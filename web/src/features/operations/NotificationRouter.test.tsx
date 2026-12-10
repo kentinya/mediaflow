@@ -2204,6 +2204,101 @@ describe("[Task65.1] Notification card opening", () => {
     });
   });
 
+  it("keeps a switched delivery filter's focus when the original recovery read returns late", async () => {
+    const held = heldResponse();
+    let requeued = false;
+    let heldReadStarted = false;
+    recordingFetch(async (call) => {
+      if (call.method === "GET" && call.url === deliveryUrl) {
+        return jsonResponse(deliveryDetailPayload());
+      }
+      if (
+        call.method === "POST" &&
+        call.url === `/api/notifications/${DELIVERY_ID}/requeue`
+      ) {
+        requeued = true;
+        return jsonResponse({
+          action: "requeue-dead-letter",
+          outcome: "success",
+          deliveryId: DELIVERY_ID,
+          previousStatus: "dead-letter",
+          status: "pending",
+          attempts: 0,
+          durableState: "dead_letter_requeued_same_identity",
+          sideEffects: "delivery_queue_state_only_no_new_row_no_media_change",
+          retrySafe: true,
+          atLeastOnce: "the receiver may process the event more than once",
+          nextAction: "the worker will retry it",
+        });
+      }
+      if (call.method === "GET" && call.url.startsWith("/api/notifications?")) {
+        const status =
+          new URL(call.url, "http://localhost").searchParams.get("status") ??
+          "all";
+        if (status === "pending") {
+          return jsonResponse(deliveryListPayload("pending"));
+        }
+        if (requeued) {
+          heldReadStarted = true;
+          await held.gate;
+          return jsonResponse({
+            ...deliveryListPayload("dead-letter"),
+            items: [],
+          });
+        }
+        return jsonResponse(deliveryListPayload("dead-letter"));
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    const { router } = renderApp(
+      `/operations/notifications/deliveries/${DELIVERY_ID}?status=dead-letter`,
+    );
+    const detail = within(await dialog());
+    await userEvent.click(detail.getByRole("button", { name: "重新入队" }));
+    const confirmation = within(
+      await screen.findByRole("dialog", {
+        name: `重新入队 ${DELIVERY_ID}`,
+      }),
+    );
+    await userEvent.click(
+      confirmation.getByRole("button", { name: "确认重新入队" }),
+    );
+    expect(
+      await screen.findByText("已将投递重新入队。", { exact: true }),
+    ).toBeVisible();
+    await waitFor(() => expect(heldReadStarted).toBe(true));
+
+    // The user moves to the pending condition while the original dead-letter
+    // readback is still held. Its late 200 must not reuse the old row index.
+    await userEvent.selectOptions(
+      screen.getByRole("combobox", { name: "投递状态" }),
+      "pending",
+    );
+    await waitFor(() => {
+      const row = document.getElementById(
+        `notification-delivery-${DELIVERY_ID}`,
+      );
+      expect(row).not.toBeNull();
+      expect(within(row as HTMLElement).getByText("待投递")).toBeVisible();
+    });
+    // The new condition is the user's current control before the old read
+    // returns. Its focus is what the late response must leave alone.
+    const filter = screen.getByRole("combobox", { name: "投递状态" });
+    filter.focus();
+    expect(filter).toHaveFocus();
+    held.release();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(filter).toHaveFocus();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await userEvent.keyboard("{Enter}");
+    expect(router.state.location.search).toEqual({ status: "pending" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(filter);
+  });
+
   it("keeps a conflicting recovery on its card until the unchanged delivery is checked", async () => {
     let attempts = 0;
     recordingFetch((call) => {
@@ -4038,6 +4133,175 @@ describe("[Task65.4] Webhook signed test in the create and edit forms", () => {
       nextAction: "no further action required",
     });
   }
+
+  function failedTest(
+    category: string,
+    responseStatus: number | null,
+    webhookId: string = WEBHOOK_ID,
+  ) {
+    return jsonResponse({
+      testId: "test-form-failed",
+      testEvidenceId: null,
+      webhookId,
+      revision: {
+        revisionId: ACTIVE_REVISION,
+        version: 3,
+        status: "active",
+      },
+      webhook: webhookDocument({ id: webhookId }),
+      outcome: "failure",
+      category,
+      responseStatus,
+      message: "the signed test did not pass",
+      durableState: "no_delivery_created_no_configuration_change",
+      sideEffects: "none",
+      retrySafe: true,
+      nextAction: "act on the stated cause",
+    });
+  }
+
+  it("keeps an edit form receiver refusal and missing secret as the only result", async () => {
+    let nextResult: () => Response = () => successfulTest();
+    let testWrites = 0;
+    const { calls } = recordingFetch((call) => {
+      if (call.url === "/api/auth/principal") {
+        return jsonResponse({ principal_id: "notification-admin" });
+      }
+      if (
+        call.method === "POST" &&
+        call.url === `/api/operations/notifications/webhooks/${WEBHOOK_ID}/test`
+      ) {
+        testWrites += 1;
+        return nextResult();
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    renderApp(`/operations/notifications/editor/${WEBHOOK_ID}`);
+    const view = within(await dialog());
+    const address = await view.findByLabelText("HTTPS 接收地址");
+    await userEvent.clear(address);
+    await userEvent.type(address, "https://example.invalid/hooks/task656-edit");
+    const testButton = view.getByRole("button", { name: "发送签名测试" });
+
+    await userEvent.click(testButton);
+    expect(await view.findByText("✓ 已通过")).toBeVisible();
+    expect(
+      await screen.findByText("签名测试通过。未发布配置，也未创建投递。"),
+    ).toBeVisible();
+
+    nextResult = () => failedTest("http_403", 403);
+    await userEvent.click(testButton);
+    expect(await view.findByText(/接收端返回 HTTP 403/)).toBeVisible();
+    expect(view.queryByText("✓ 已通过")).toBeNull();
+    expect(
+      screen.queryByText("签名测试通过。未发布配置，也未创建投递。"),
+    ).toBeNull();
+    expect(address).toHaveValue("https://example.invalid/hooks/task656-edit");
+
+    nextResult = () => failedTest("missing_secret", null);
+    await userEvent.click(testButton);
+    expect(await view.findByText(/缺少该 Webhook 的签名密钥/)).toBeVisible();
+    expect(view.queryByText("✓ 已通过")).toBeNull();
+    expect(
+      screen.queryByText("签名测试通过。未发布配置，也未创建投递。"),
+    ).toBeNull();
+    expect(view.getByRole("button", { name: "保存" })).toBeEnabled();
+
+    expect(testWrites).toBe(3);
+    expect(
+      calls.filter(
+        (call) =>
+          call.method === "POST" &&
+          call.url ===
+            `/api/operations/notifications/webhooks/${WEBHOOK_ID}/test`,
+      ),
+    ).toHaveLength(3);
+    expect(
+      calls.filter(
+        (call) =>
+          call.method !== "GET" &&
+          call.url.includes("/configuration/revisions/"),
+      ),
+    ).toEqual([]);
+  });
+
+  it("keeps a create form receiver refusal and missing secret as the only result", async () => {
+    let nextResult: () => Response = () => successfulTest("task656-form-test");
+    let testWrites = 0;
+    const { calls } = recordingFetch((call) => {
+      if (call.url === "/api/auth/principal") {
+        return jsonResponse({ principal_id: "notification-admin" });
+      }
+      if (
+        call.method === "POST" &&
+        call.url ===
+          "/api/operations/notifications/webhooks/task656-form-test/test"
+      ) {
+        testWrites += 1;
+        return nextResult();
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    renderApp("/operations/notifications/webhooks/new");
+    const view = within(await dialog());
+    await userEvent.type(
+      await view.findByLabelText("标识符"),
+      "task656-form-test",
+    );
+    await userEvent.type(
+      view.getByLabelText("HTTPS 接收地址"),
+      "https://example.invalid/hooks/task656-form-test",
+    );
+    await userEvent.type(
+      view.getByLabelText("密钥环境变量"),
+      "MEDIAFLOW_WEBHOOK_SECRET",
+    );
+    await userEvent.click(view.getAllByRole("checkbox")[0]);
+    const testButton = view.getByRole("button", { name: "发送签名测试" });
+
+    await userEvent.click(testButton);
+    expect(await view.findByText("✓ 已通过")).toBeVisible();
+    expect(
+      await screen.findByText("签名测试通过。未发布配置，也未创建投递。"),
+    ).toBeVisible();
+
+    nextResult = () => failedTest("http_403", 403, "task656-form-test");
+    await userEvent.click(testButton);
+    expect(await view.findByText(/接收端返回 HTTP 403/)).toBeVisible();
+    expect(view.queryByText("✓ 已通过")).toBeNull();
+    expect(
+      screen.queryByText("签名测试通过。未发布配置，也未创建投递。"),
+    ).toBeNull();
+    expect(view.getByLabelText("HTTPS 接收地址")).toHaveValue(
+      "https://example.invalid/hooks/task656-form-test",
+    );
+
+    nextResult = () => failedTest("missing_secret", null, "task656-form-test");
+    await userEvent.click(testButton);
+    expect(await view.findByText(/缺少该 Webhook 的签名密钥/)).toBeVisible();
+    expect(view.queryByText("✓ 已通过")).toBeNull();
+    expect(
+      screen.queryByText("签名测试通过。未发布配置，也未创建投递。"),
+    ).toBeNull();
+    expect(view.getByRole("button", { name: "保存" })).toBeEnabled();
+
+    expect(testWrites).toBe(3);
+    expect(
+      calls.filter(
+        (call) =>
+          call.method === "POST" &&
+          call.url.endsWith("/task656-form-test/test"),
+      ),
+    ).toHaveLength(3);
+    expect(
+      calls.filter(
+        (call) =>
+          call.method !== "GET" && call.url.endsWith("/objects/webhooks"),
+      ),
+    ).toEqual([]);
+  });
 
   it("reads the latest configuration once after a refused test and keeps the input", async () => {
     let definitionReads = 0;

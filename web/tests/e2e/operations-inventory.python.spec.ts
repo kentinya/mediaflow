@@ -12776,3 +12776,233 @@ test("[Task65.4] the create form only tests a valid identifier", async ({
     "valid-identifier-test",
   );
 });
+
+test("[Task65.6] both Webhook forms report the receiver's real signed-test result", async ({
+  page,
+  request,
+}) => {
+  const before = await activeWebhooks(request);
+  const deliveriesBefore = (await (
+    await request.get(`${BASE}/api/notifications?limit=200`, {
+      headers: WEBHOOK_ADMIN,
+    })
+  ).json()) as { readonly total: number };
+  const successNotice = "签名测试通过。未发布配置，也未创建投递。";
+  const api = recordApiCalls(page);
+  await openWebhooks(page);
+
+  // Create: a 204 is a pass; a receiver refusal is the only result shown; a
+  // missing deployment secret sends nothing and is still not a pass.
+  await request.post(`${BASE}/__harness__/reset-webhook-requests`);
+  await page.getByRole("link", { name: "新建 Webhook" }).click();
+  const create = page.getByRole("dialog", { name: "新建 Webhook" });
+  const createEndpoint = "https://example.invalid/hooks/task656-create";
+  await create.getByLabel("标识符").fill("task656-create");
+  await create.getByLabel("HTTPS 接收地址").fill(createEndpoint);
+  await create.getByLabel("密钥环境变量").fill("MEDIAFLOW_WEBHOOK_SECRET");
+  await create.getByRole("checkbox").first().check();
+  const createTest = create.getByRole("button", { name: "发送签名测试" });
+  await createTest.click();
+  await expect(create.getByText("✓ 已通过")).toBeVisible();
+  await expect(page.getByText(successNotice, { exact: true })).toBeVisible();
+
+  await request.post(`${BASE}/__harness__/webhook-response?status=403`);
+  await createTest.click();
+  await expect(create.getByText(/接收端返回 HTTP 403/)).toBeVisible();
+  await expect(create.getByText("✓ 已通过")).toHaveCount(0);
+  await expect(page.getByText(successNotice, { exact: true })).toHaveCount(0);
+  await expect(create.getByLabel("HTTPS 接收地址")).toHaveValue(createEndpoint);
+
+  await create
+    .getByLabel("密钥环境变量")
+    .fill("MEDIAFLOW_TASK656_MISSING_SECRET");
+  await createTest.click();
+  await expect(create.getByText(/缺少该 Webhook 的签名密钥/)).toBeVisible();
+  await expect(create.getByText("✓ 已通过")).toHaveCount(0);
+  await expect(page.getByText(successNotice, { exact: true })).toHaveCount(0);
+  await expect(
+    create.getByRole("button", { name: "保存", exact: true }),
+  ).toBeEnabled();
+  let sent = (await (
+    await request.get(`${BASE}/__harness__/webhook-requests`)
+  ).json()) as { readonly requests: readonly unknown[] };
+  expect(sent.requests).toHaveLength(2);
+  await create.getByRole("button", { name: "取消", exact: true }).click();
+  const createDiscard = page.getByRole("alertdialog", {
+    name: "放弃未保存的修改？",
+  });
+  await expect(createDiscard).toBeVisible();
+  await createDiscard
+    .getByRole("button", { name: "放弃并关闭", exact: true })
+    .click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  // Edit: the same three results, with the edited input retained and a legal
+  // form still independently saveable.
+  await request.post(`${BASE}/__harness__/reset-webhook-requests`);
+  const row = webhookRow(page, "operations-webhook");
+  await row.getByRole("link", { name: "编辑定义", exact: true }).click();
+  const edit = page.getByRole("dialog", {
+    name: "编辑 Webhook operations-webhook",
+  });
+  const editEndpoint = "https://example.invalid/hooks/task656-edit";
+  await edit.getByLabel("HTTPS 接收地址").fill(editEndpoint);
+  const editTest = edit.getByRole("button", { name: "发送签名测试" });
+  await editTest.click();
+  await expect(edit.getByText("✓ 已通过")).toBeVisible();
+  await expect(page.getByText(successNotice, { exact: true })).toBeVisible();
+
+  await request.post(`${BASE}/__harness__/webhook-response?status=403`);
+  await editTest.click();
+  await expect(edit.getByText(/接收端返回 HTTP 403/)).toBeVisible();
+  await expect(edit.getByText("✓ 已通过")).toHaveCount(0);
+  await expect(page.getByText(successNotice, { exact: true })).toHaveCount(0);
+  await expect(edit.getByLabel("HTTPS 接收地址")).toHaveValue(editEndpoint);
+
+  await edit
+    .getByLabel("密钥环境变量")
+    .fill("MEDIAFLOW_TASK656_MISSING_SECRET");
+  await editTest.click();
+  await expect(edit.getByText(/缺少该 Webhook 的签名密钥/)).toBeVisible();
+  await expect(edit.getByText("✓ 已通过")).toHaveCount(0);
+  await expect(page.getByText(successNotice, { exact: true })).toHaveCount(0);
+  await expect(
+    edit.getByRole("button", { name: "保存", exact: true }),
+  ).toBeEnabled();
+  sent = (await (
+    await request.get(`${BASE}/__harness__/webhook-requests`)
+  ).json()) as { readonly requests: readonly unknown[] };
+  expect(sent.requests).toHaveLength(2);
+
+  await edit.getByRole("button", { name: "取消", exact: true }).click();
+  const editDiscard = page.getByRole("alertdialog", {
+    name: "放弃未保存的修改？",
+  });
+  await expect(editDiscard).toBeVisible();
+  await editDiscard
+    .getByRole("button", { name: "放弃并关闭", exact: true })
+    .click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await request.post(`${BASE}/__harness__/reset-webhook-requests`);
+
+  const after = await activeWebhooks(request);
+  expect(after.activeConfiguration).toEqual(before.activeConfiguration);
+  const deliveriesAfter = (await (
+    await request.get(`${BASE}/api/notifications?limit=200`, {
+      headers: WEBHOOK_ADMIN,
+    })
+  ).json()) as { readonly total: number };
+  expect(deliveriesAfter.total).toBe(deliveriesBefore.total);
+  expect(
+    api.filter((call) => call.method === "POST" && call.path.endsWith("/test")),
+  ).toHaveLength(6);
+  expect(
+    api.filter(
+      (call) =>
+        call.method !== "GET" &&
+        call.method !== "HEAD" &&
+        call.path.startsWith("/api/configuration/"),
+    ),
+  ).toEqual([]);
+  expect(
+    api.filter(
+      (call) =>
+        call.method === "POST" && call.path.startsWith("/api/notifications"),
+    ),
+  ).toEqual([]);
+});
+
+test("[Task65.6] a late recovery read leaves a switched delivery filter and focus alone", async ({
+  page,
+  request,
+}) => {
+  const seeded = await request.post(
+    `${BASE}/__harness__/seed-dead-letter-delivery`,
+  );
+  expect(seeded.ok()).toBeTruthy();
+  const seededDelivery = (await seeded.json()) as {
+    readonly deliveryId: string;
+  };
+
+  await connect(page, ADMIN_TOKEN);
+  await page.goto("/operations/notifications/deliveries?status=dead-letter");
+  const row = page.locator(
+    `#notification-delivery-${seededDelivery.deliveryId}`,
+  );
+  await expect(row.getByText("死信", { exact: true })).toBeVisible();
+  await row.getByRole("link", { name: "查看投递", exact: true }).click();
+  const detail = page.getByRole("dialog", {
+    name: `投递 ${seededDelivery.deliveryId}`,
+  });
+  await detail.getByRole("button", { name: "重新入队" }).click();
+  const confirmation = page.getByRole("dialog", {
+    name: `重新入队 ${seededDelivery.deliveryId}`,
+  });
+
+  let releaseOldRead!: () => void;
+  const oldReadGate = new Promise<void>((resolve) => {
+    releaseOldRead = resolve;
+  });
+  let holdOldRead = false;
+  let oldReadStarted = false;
+  await page.route("**/api/notifications?*", async (route) => {
+    const url = new URL(route.request().url());
+    if (
+      holdOldRead &&
+      route.request().method() === "GET" &&
+      url.searchParams.get("status") === "dead-letter"
+    ) {
+      oldReadStarted = true;
+      await oldReadGate;
+    }
+    await route.continue().catch(() => undefined);
+  });
+  try {
+    holdOldRead = true;
+    await confirmation.getByRole("button", { name: "确认重新入队" }).click();
+    await expect(
+      page.getByText("已将投递重新入队。", { exact: true }),
+    ).toBeVisible();
+    await expect.poll(() => oldReadStarted).toBe(true);
+
+    // The user moves to the pending condition while the original dead-letter
+    // readback is still held, and the new list shows the recovered row.
+    await page
+      .getByRole("combobox", { name: "投递状态" })
+      .selectOption("pending");
+    const pendingRow = page.locator(
+      `#notification-delivery-${seededDelivery.deliveryId}`,
+    );
+    await expect(pendingRow.getByText("待投递", { exact: true })).toBeVisible();
+    const filter = page.getByRole("combobox", { name: "投递状态" });
+    await filter.focus();
+    await expect(filter).toBeFocused();
+    const scrollBefore = await page.evaluate(() => window.scrollY);
+
+    const oldResponse = page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return (
+        response.request().method() === "GET" &&
+        url.pathname === "/api/notifications" &&
+        url.searchParams.get("status") === "dead-letter"
+      );
+    });
+    releaseOldRead();
+    await oldResponse;
+    await page.waitForTimeout(200);
+
+    await expect(filter).toBeFocused();
+    await expect(filter).toHaveValue("pending");
+    await expect(page).toHaveURL(/\/deliveries\?status=pending$/);
+    expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/\/deliveries\?status=pending$/);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(filter).toBeFocused();
+    await expect(pendingRow.getByText("待投递", { exact: true })).toBeVisible();
+  } finally {
+    releaseOldRead();
+    await page.unroute("**/api/notifications?*");
+  }
+});

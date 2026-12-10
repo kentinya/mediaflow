@@ -762,11 +762,15 @@ export function NotificationEditorPage() {
           const feedback = webhookTestFeedback(result.model);
           setTestFeedback({ context, feedback });
           setTestReadRequired(false);
-          setTestToast({
-            sequence: Date.now(),
-            message: NOTIFICATION_FORM_TEST_SUCCESS_MESSAGE,
-            context,
-          });
+          if (feedback.passed) {
+            setTestToast({
+              sequence: Date.now(),
+              message: NOTIFICATION_FORM_TEST_SUCCESS_MESSAGE,
+              context,
+            });
+          } else {
+            setTestToast(null);
+          }
           return;
         }
         const refusal = webhookTestReplyFailure(result.status, result.code);

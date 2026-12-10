@@ -105,11 +105,26 @@ export function DeliveryListPage() {
   const activeReadback =
     readback !== null && readback.subject === retainedSubject ? readback : null;
   const [focusAfterRead, setFocusAfterRead] = useState<{
+    readonly subject: string;
     readonly deliveryId: string;
     readonly index: number;
   } | null>(null);
   const presentedState = useRef<unknown>(null);
   const readbackFetching = useRef(false);
+  const focusGeneration = useRef(0);
+  const cancelFocusAfterRead = () => {
+    focusGeneration.current += 1;
+    setFocusAfterRead(null);
+  };
+
+  useEffect(() => {
+    // A filter or page change is a new list decision. It ends any readback
+    // focus the previous list had pending, including one whose response has
+    // not arrived yet.
+    focusGeneration.current += 1;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setFocusAfterRead(null);
+  }, [retainedSubject]);
 
   useEffect(() => {
     const outcome = readDeliveryRecoveryOutcome(location.state);
@@ -124,17 +139,24 @@ export function DeliveryListPage() {
       `notification-delivery-${outcome.deliveryId}`,
     );
     const index = row === null ? 0 : Math.max(0, rows.indexOf(row));
+    const subject = retainedSubject;
+    const generation = focusGeneration.current;
     setRecoveryOutcome(outcome);
     setReadback({
       outcome,
-      subject: retainedSubject,
+      subject,
       dataUpdatedAt: query.dataUpdatedAt,
     });
     readbackFetching.current = false;
     void queryClient
       .invalidateQueries({ queryKey: [notificationDeliveriesQueryKey] })
       .finally(() => {
-        setFocusAfterRead({ deliveryId: outcome.deliveryId, index });
+        if (focusGeneration.current !== generation) return;
+        setFocusAfterRead({
+          subject,
+          deliveryId: outcome.deliveryId,
+          index,
+        });
       });
     void navigate({
       to: "/operations/notifications/deliveries",
@@ -188,7 +210,15 @@ export function DeliveryListPage() {
   }, [recoveryOutcome]);
 
   useEffect(() => {
-    if (focusAfterRead === null || query.isFetching || livePage === null) {
+    if (focusAfterRead === null) return;
+    if (focusAfterRead.subject !== retainedSubject) {
+      // The list this focus belongs to is no longer the visible one. Nothing
+      // from its readback may move the current list's focus or cursor.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setFocusAfterRead(null);
+      return;
+    }
+    if (query.isFetching || livePage === null) {
       return;
     }
     const rows = Array.from(
@@ -199,12 +229,15 @@ export function DeliveryListPage() {
     if (rows.length === 0 && cursor !== null) {
       // The recovered row left the last page of this condition. A bounded
       // page that no longer exists falls back to this condition's first page.
-      // eslint-disable-next-line react-hooks/set-state-in-effect
       setCursor(null);
       return;
     }
     setFocusAfterRead(null);
+    const direct = document.getElementById(
+      `notification-delivery-${focusAfterRead.deliveryId}`,
+    );
     const order = [
+      ...(direct !== null && rows.includes(direct) ? [direct] : []),
       ...rows.slice(focusAfterRead.index),
       ...rows.slice(0, focusAfterRead.index).reverse(),
     ];
@@ -220,7 +253,7 @@ export function DeliveryListPage() {
     document
       .getElementById("notification-deliveries-background")
       ?.focus({ preventScroll: true });
-  }, [cursor, focusAfterRead, livePage, query.isFetching]);
+  }, [cursor, focusAfterRead, livePage, query.isFetching, retainedSubject]);
 
   return (
     <>
@@ -312,6 +345,7 @@ export function DeliveryListPage() {
                         id="delivery-status-filter"
                         value={statusFilter}
                         onChange={(event) => {
+                          cancelFocusAfterRead();
                           setCursor(null);
                           const next = event.target.value as
                             NotificationDeliveryStatus | "all";
@@ -334,6 +368,7 @@ export function DeliveryListPage() {
                         type="button"
                         className="mf-button mf-button-secondary"
                         onClick={() => {
+                          cancelFocusAfterRead();
                           setCursor(null);
                           void navigate({
                             to: "/operations/notifications/deliveries",
@@ -459,7 +494,10 @@ export function DeliveryListPage() {
                     type="button"
                     className="mf-button mf-button-secondary"
                     disabled={page.previousCursor === null || isFetching}
-                    onClick={() => setCursor(page.previousCursor)}
+                    onClick={() => {
+                      cancelFocusAfterRead();
+                      setCursor(page.previousCursor);
+                    }}
                   >
                     上一页
                   </button>
@@ -467,7 +505,10 @@ export function DeliveryListPage() {
                     type="button"
                     className="mf-button mf-button-secondary"
                     disabled={page.nextCursor === null || isFetching}
-                    onClick={() => setCursor(page.nextCursor)}
+                    onClick={() => {
+                      cancelFocusAfterRead();
+                      setCursor(page.nextCursor);
+                    }}
                   >
                     下一页
                   </button>
