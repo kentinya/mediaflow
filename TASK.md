@@ -176,6 +176,8 @@ Next: SAME TASK FIX LOOP
   → **2 文件、80/80 通过**，墙钟约 51 秒。
 - 生产构建后 `npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/operations-inventory.python.spec.ts --grep 'Task65\.6'`
   → **3/3 通过**，墙钟约 6 秒；末页用例 **989ms** 通过。
+- 直接受影响的原生回归：`Task65\.5` **5/5 通过**（约 24 秒），
+  `a filtered delivery page|a paged delivery list` **2/2 通过**（约 4 秒）。
 - 首次末页用例因测试夹具分页读取参数超限失败；修正为真实分页读取后通过。源码修改后首次运行使用了旧 `dist`，
   重建生产资产后 3/3 通过。
 - `npm run typecheck`、变更文件 `eslint` 与 `prettier --check`、`npm run build`、`scripts/check_governance.py`、
