@@ -33,11 +33,14 @@ import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { Button } from "../../shared/ui/Button";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
 import {
+  measureModalCardBox,
+  type ModalCardBox,
+} from "../../shared/ui/modal-card";
+import {
   deliveryLatestResultLabel,
   deliveryStatusLabel,
   deliveryTargetBlockedEvidence,
   formatNotificationTime,
-  knownNotificationEffects,
   leaseStateLabel,
   notificationEventLabel,
 } from "./notification-presentation";
@@ -114,26 +117,52 @@ function useRetainedDelivery(
   return value ?? current;
 }
 
-function nextStepForStatus(model: NotificationDeliveryDetailModel): string {
-  const blocked = deliveryTargetBlockedEvidence(
-    model.recovery.reason,
-    model.nextAction,
-  );
-  if (blocked !== null) return blocked.nextAction;
-  switch (model.delivery.status) {
-    case "pending":
-      return "等待 Notification Worker 领取并发送。";
+/** The latest recorded result, or the durable state when none was recorded. */
+function latestResultText(
+  latestResult: string | null,
+  status: string,
+  leaseState: string,
+): string {
+  if (latestResult !== null) return latestResult;
+  if (leaseState === "expired") return "没有已记录的接收结果";
+  switch (status) {
     case "delivering":
-      return "投递正在进行；租约到期后可检查过期租约恢复。";
+      return "尚无接收结果";
     case "retry":
-      return "等待有界自动重试；也可以核对接收端是否可达。";
+      return "等待自动重试";
     case "delivered":
-      return "接收端已确认成功，无需人工恢复。";
+      return "已确认送达";
     case "dead-letter":
-      return "确认接收端可达后，明确恢复所选死信投递；接收端需要容忍重复。";
+      return "没有已记录的接收结果";
     default:
-      return "读取当前持久状态后再决定下一步。";
+      return "等待下一次投递";
   }
+}
+
+/** One bounded caveat beside the result when the receiver effect is not proven. */
+function resultCaveat(
+  status: string,
+  leaseState: string,
+  attempts: number,
+  targetBlockedReason: string | null,
+): string | null {
+  if (targetBlockedReason !== null) return targetBlockedReason;
+  if (status === "delivering" && leaseState === "expired") {
+    return "投递租约已过期，原请求可能已到达接收端。";
+  }
+  if (status === "delivering") {
+    return "接收端尚未确认最终结果；原请求可能已到达接收端。";
+  }
+  if (status === "retry") {
+    return "自动重试仍可能让接收端收到重复请求。";
+  }
+  if (status === "dead-letter") {
+    return "没有确认成功；恢复会再次发送，接收端需要容忍重复。";
+  }
+  if (status === "pending" && attempts > 0) {
+    return "此前是否已有请求到达接收端，不能仅由当前状态证明。";
+  }
+  return null;
 }
 
 function recoveryAction(
@@ -154,6 +183,7 @@ function DeliveryDetailCard({
   readonly onBeginRecovery: (
     action: DeliveryRecoveryAction,
     model: NotificationDeliveryDetailModel,
+    fromBox: ModalCardBox | null,
   ) => void;
 }) {
   const token = useAuthToken();
@@ -220,15 +250,19 @@ function DeliveryDetailCard({
     model === null
       ? null
       : deliveryTargetBlockedEvidence(model.recovery.reason, model.nextAction);
-  const knownEffects =
-    model === null || delivery === null
+  const resultFallback =
+    delivery === null || model === null
+      ? "等待下一次投递"
+      : latestResultText(latestResult, delivery.status, model.lease.state);
+  const caveat =
+    delivery === null || model === null
       ? null
-      : (targetBlocked?.reason ??
-        knownNotificationEffects(
+      : resultCaveat(
           delivery.status,
           model.lease.state,
-          delivery.failureCategory,
-        ));
+          delivery.attempts,
+          targetBlocked?.reason ?? null,
+        );
 
   return (
     <>
@@ -266,7 +300,16 @@ function DeliveryDetailCard({
                 variant="primary"
                 id={`notification-delivery-recover-${deliveryId}`}
                 disabled={readUnavailable}
-                onClick={() => onBeginRecovery(action, model)}
+                onClick={() =>
+                  onBeginRecovery(
+                    action,
+                    model,
+                    measureModalCardBox(
+                      guard.layerRef.current?.querySelector(".mf-modal-card") ??
+                        null,
+                    ),
+                  )
+                }
               >
                 {deliveryRecoveryActionLabel(action)}
               </Button>
@@ -274,7 +317,7 @@ function DeliveryDetailCard({
           ) : (
             <Button
               type="button"
-              variant="secondary"
+              variant="primary"
               id="notification-delivery-close"
               onClick={guard.attemptClose}
             >
@@ -356,14 +399,15 @@ function DeliveryDetailCard({
               <dt>已尝试</dt>
               <dd>{delivery.attempts} 次</dd>
               <dt>最近结果</dt>
-              <dd>{latestResult ?? "等待下一次投递"}</dd>
-              <dt>已知接收效果</dt>
-              <dd>{knownEffects}</dd>
+              <dd>
+                <span className="mf-notification-fact-result">
+                  {resultFallback}
+                </span>
+                {caveat !== null && (
+                  <span className="mf-notification-fact-note">{caveat}</span>
+                )}
+              </dd>
             </dl>
-
-            <p className="mf-notification-field-help">
-              {nextStepForStatus(model)}
-            </p>
 
             <details className="mf-notification-diagnostics">
               <summary>诊断信息</summary>
@@ -399,6 +443,8 @@ function DeliveryDetailCard({
                 <dd>{model.knownEffects}</dd>
                 <dt>服务端下一步</dt>
                 <dd>{targetBlocked?.nextAction ?? model.nextAction}</dd>
+                <dt>展示边界</dt>
+                <dd>投递正文、签名请求头和密钥值不会显示。</dd>
               </dl>
               <div className="mf-notification-diagnostics-actions">
                 <Button
@@ -411,9 +457,6 @@ function DeliveryDetailCard({
                 </Button>
               </div>
             </details>
-            <p className="mf-notification-field-help">
-              投递正文、签名请求头和密钥值不会显示。
-            </p>
           </ScrollRegion>
         )}
       </NotificationCard>
@@ -441,6 +484,7 @@ export function DeliveryDetailPage() {
   const [pending, setPending] = useState<{
     readonly action: DeliveryRecoveryAction;
     readonly model: NotificationDeliveryDetailModel;
+    readonly fromBox: ModalCardBox | null;
   } | null>(null);
 
   const backToList = (outcome: DeliveryRecoveryOutcome | null) => {
@@ -459,6 +503,7 @@ export function DeliveryDetailPage() {
         action={pending.action}
         model={pending.model}
         returnSearch={returnSearchString}
+        handoffFrom={pending.fromBox}
         returnFocusId={`notification-delivery-view-${deliveryId}`}
         onCancel={() => backToList(null)}
         onSettled={(outcome) => backToList(outcome)}
@@ -470,7 +515,9 @@ export function DeliveryDetailPage() {
     <DeliveryDetailCard
       deliveryId={deliveryId}
       returnSearch={returnSearch}
-      onBeginRecovery={(action, model) => setPending({ action, model })}
+      onBeginRecovery={(action, model, fromBox) =>
+        setPending({ action, model, fromBox })
+      }
     />
   );
 }

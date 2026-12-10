@@ -507,12 +507,14 @@ export function NotificationCard({
   }, [layerRef, savePending]);
   if (phase === "reading") return null;
   const compact = phase !== "ready";
+  const answered = phase === "failed" || phase === "timeout";
   const classes = [
     cardClassName ?? "",
     size === "form"
       ? "mf-notification-form-card"
       : "mf-notification-detail-card",
     compact ? "mf-card-opening-compact" : "",
+    answered ? "mf-card-opening-answered" : "",
   ]
     .filter((value) => value !== "")
     .join(" ");
@@ -534,6 +536,11 @@ export function NotificationCard({
       cardClassName={classes}
       bodyClassName={
         compact ? "mf-card-opening-body" : "mf-notification-card-body"
+      }
+      footerClassName={
+        opening !== undefined && opening.shown && phase === "ready"
+          ? "mf-card-opening-footer-in"
+          : undefined
       }
       footer={
         compact ? (

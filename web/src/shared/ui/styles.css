@@ -14382,6 +14382,25 @@ input.mf-notification-switch:disabled {
   text-align: right;
 }
 
+/* The form's one concise signed-test reason at the top of its input column.
+   The footer keeps the short test state; the body does not repeat its title. */
+.mf-notification-form-test-reason {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--theme-bad) 55%, var(--theme-edge));
+  border-radius: 8px;
+  background: var(--theme-bad-bg);
+  color: var(--theme-bad);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.mf-notification-form-test-reason[data-tone="warning"] {
+  border-color: color-mix(in srgb, var(--theme-warn) 55%, var(--theme-edge));
+  background: var(--theme-warn-bg);
+  color: var(--theme-warn);
+}
+
 .mf-notification-form-test,
 .mf-notification-copy-note {
   margin-right: auto;
@@ -21159,6 +21178,39 @@ html[data-appearance-scheme="dark"]
   max-height: min(194px, calc(100dvh - 24px));
 }
 
+/* A failed or timed-out opening keeps the same compact width but takes the
+   height its real reason needs. The mark and its wrapped detail are laid out
+   in the body instead of being centred inside a fixed band that clips them. */
+.mf-modal-card.mf-card-opening-compact.mf-card-opening-answered {
+  width: min(424px, 100vw - 32px);
+  height: auto;
+  min-height: min(194px, calc(100dvh - 24px));
+  max-height: calc(100dvh - 24px);
+}
+
+.mf-card-opening-answered .mf-card-opening-surface,
+.mf-card-opening-answered .mf-card-opening-content {
+  flex: 0 0 auto;
+  min-height: max-content;
+}
+
+.mf-card-opening-answered .mf-card-opening-status {
+  position: static;
+  padding: 16px 20px;
+  place-content: start center;
+}
+
+.mf-modal-card.mf-card-opening-compact > .mf-modal-footer {
+  align-items: center;
+  padding: 11px 24px 14px;
+}
+
+/* The settled footer joins the content handoff instead of replacing the
+   compact footer one frame before the body arrives. */
+.mf-card-opening-footer-in {
+  animation: mf-card-opening-in 240ms cubic-bezier(0.24, 0.65, 0.35, 1) both;
+}
+
 .mf-modal-card.mf-storage-lifecycle-confirm-card.mf-card-opening-compact {
   width: min(424px, 100%);
 }
@@ -21205,8 +21257,9 @@ html[data-appearance-scheme="dark"]
 .mf-card-opening-expanding .mf-card-opening-status.is-leaving,
 .mf-modal-card.mf-card-opening-compact.mf-card-opening-expanding
   .mf-card-opening-status.is-leaving {
-  inset-block-end: auto;
-  height: 75px;
+  inset-block-end: 0;
+  height: auto;
+  max-height: 75px;
 }
 
 .mf-storage-detail-card
@@ -21223,7 +21276,8 @@ html[data-appearance-scheme="dark"]
   }
 
   .mf-card-opening-spinner,
-  .mf-card-opening-content.is-entering {
+  .mf-card-opening-content.is-entering,
+  .mf-card-opening-footer-in {
     animation: none;
   }
 
@@ -21405,6 +21459,16 @@ html[data-appearance-scheme="dark"]
   flex: 0 1 auto;
   min-height: 0;
   padding: 18px 24px;
+  position: relative;
+}
+
+/* A pre-submit refusal or recovery conflict stays inside the compact card as
+   the same closeable overlay the form cards use. It never changes the card's
+   height or moves the footer. */
+.mf-notification-confirm-body .mf-notification-save-review {
+  inset: 4px 12px auto;
+  width: auto;
+  max-height: calc(100% - 8px);
 }
 
 .mf-notification-confirm-card .mf-notification-identity {
@@ -21463,6 +21527,10 @@ html[data-appearance-scheme]
     padding: 12px 16px;
   }
 
+  .mf-notification-confirm-body .mf-notification-save-review {
+    inset: 4px 8px auto;
+  }
+
   .mf-notification-confirm-card .mf-modal-footer {
     padding: 10px 16px 12px;
   }
@@ -21479,6 +21547,13 @@ html[data-appearance-scheme]
   width: min(424px, 100vw - 32px);
   height: min(194px, calc(100dvh - 24px));
   max-height: min(194px, calc(100dvh - 24px));
+}
+
+.mf-modal-card.mf-notification-detail-card.mf-card-opening-compact.mf-card-opening-answered,
+.mf-modal-card.mf-notification-form-card.mf-card-opening-compact.mf-card-opening-answered {
+  height: auto;
+  min-height: min(194px, calc(100dvh - 24px));
+  max-height: calc(100dvh - 24px);
 }
 
 /* The settled definition/delivery card reads as one column of facts. */
@@ -21524,6 +21599,14 @@ html[data-appearance-scheme]
 
 .mf-notification-facts dd {
   color: var(--theme-ink);
+}
+
+.mf-notification-fact-note {
+  display: block;
+  margin-top: 6px;
+  color: var(--theme-muted);
+  font-size: 12px;
+  line-height: 1.45;
 }
 
 .mf-notification-identity {

@@ -1005,6 +1005,16 @@ export function NotificationNewPage() {
             axis="y"
           >
             <div className="mf-notification-seamless-form">
+              {activeTestFeedback !== null &&
+                activeTestFeedback.tone !== "success" && (
+                  <p
+                    className="mf-notification-form-test-reason"
+                    data-tone={activeTestFeedback.tone}
+                    role="alert"
+                  >
+                    {activeTestFeedback.message}
+                  </p>
+                )}
               {readDegraded && (
                 <StatusBanner variant="warning" title="最新读取失败">
                   <p>
@@ -1043,25 +1053,6 @@ export function NotificationNewPage() {
                   <p>{testNotice}</p>
                 </StatusBanner>
               )}
-              {activeTestFeedback !== null &&
-                activeTestFeedback.tone !== "success" && (
-                  <div className="mf-notification-save-feedback">
-                    <StatusBanner
-                      variant={
-                        activeTestFeedback.tone === "warning"
-                          ? "warning"
-                          : "error"
-                      }
-                      title={
-                        testReadRequired
-                          ? "配置已更新，本次测试未发送"
-                          : "签名测试失败"
-                      }
-                    >
-                      <p>{activeTestFeedback.message}</p>
-                    </StatusBanner>
-                  </div>
-                )}
               <NotificationWebhookFormFields
                 idPrefix="notification-new"
                 form={form}

@@ -39,7 +39,6 @@ import {
   useModalCardExit,
   useModalLayer,
 } from "../../shared/ui/modal-card";
-import { StatusBanner } from "../../shared/ui/StatusBanner";
 import {
   startNotificationSubmission,
   type NotificationSubmission,
@@ -53,6 +52,10 @@ import {
   clearNotificationAction,
   retainNotificationAction,
 } from "./notification-action-session";
+import {
+  NotificationSaveReview,
+  type NotificationSaveReviewFeedback,
+} from "./notification-card";
 import { usePrincipalIdentity } from "./principal-identity-query";
 import { newRequestId } from "../../shared/api/request-id";
 import {
@@ -196,6 +199,7 @@ function rejectionForFailure(
 }
 
 const CONFIRM_CLOSE_ID = "notification-confirm-close";
+const CONFIRM_PRIMARY_ID = "notification-confirm-primary";
 
 /**
  * The one removal statement the design keeps under the identity.
@@ -236,7 +240,8 @@ export function NotificationActionConfirmation({
   const titleId = useId();
   const [progress, setProgress] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [preflight, setPreflight] =
+    useState<NotificationSaveReviewFeedback | null>(null);
   const submissionRef = useRef<NotificationSubmission | null>(null);
   const exit = useModalCardExit();
   const busy = saving || exit.closing;
@@ -322,7 +327,7 @@ export function NotificationActionConfirmation({
   const confirm = () => {
     if (busy) return;
     const generation = authStore.getGeneration();
-    setError(null);
+    setPreflight(null);
     setSaving(false);
     setProgress(false);
     if (action === "test") {
@@ -390,7 +395,10 @@ export function NotificationActionConfirmation({
     }
     const submissionId = newRequestId();
     if (submissionId === null) {
-      setError("浏览器无法生成请求身份，本次未提交。");
+      setPreflight({
+        title: "本次未提交",
+        message: "浏览器无法生成请求身份。请更新浏览器后，再确认。",
+      });
       return;
     }
     const intent = {
@@ -401,9 +409,11 @@ export function NotificationActionConfirmation({
       baselineVersion: target.version,
     };
     if (!retainNotificationAction(principalId, intent)) {
-      setError(
-        "浏览器无法保存这次的核对信息，本次未提交。恢复会话存储后再确认。",
-      );
+      setPreflight({
+        title: "本次未提交，没有写入",
+        message:
+          "浏览器无法保存这次的核对信息，本次未提交。恢复会话存储后再确认。",
+      });
       return;
     }
     const receiptAction = RECEIPT_ACTIONS[action];
@@ -513,6 +523,7 @@ export function NotificationActionConfirmation({
           </Button>
           <Button
             ref={confirmRef}
+            id={CONFIRM_PRIMARY_ID}
             type="button"
             variant="primary"
             className={
@@ -557,11 +568,12 @@ export function NotificationActionConfirmation({
             : "无法核对当前账号，本次不会提交。恢复连接后关闭卡片，从清单重新选择。"}
         </p>
       )}
-      {error !== null && (
-        <StatusBanner variant="error" title="本次未应用">
-          <p>{error}</p>
-        </StatusBanner>
-      )}
+      <NotificationSaveReview
+        feedback={preflight}
+        checking={false}
+        returnFocusId={CONFIRM_PRIMARY_ID}
+        onDismiss={() => setPreflight(null)}
+      />
     </ModalCardShell>
   );
 }

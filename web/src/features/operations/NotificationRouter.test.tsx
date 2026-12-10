@@ -2349,8 +2349,9 @@ describe("[Task65.1] Notification card opening", () => {
     await userEvent.click(
       confirmation.getByRole("button", { name: "确认重新入队" }),
     );
+    const conflictNotice = await confirmation.findByRole("alert");
     expect(
-      await confirmation.findByText("投递状态或租约已变化，未恢复"),
+      within(conflictNotice).getByText("投递状态或租约已变化，未恢复"),
     ).toBeVisible();
     const confirm = confirmation.getByRole("button", {
       name: "确认重新入队",
@@ -2361,6 +2362,12 @@ describe("[Task65.1] Notification card opening", () => {
     const check = confirmation.getByRole("button", {
       name: "核对当前投递",
     });
+    // The closeable in-card notice leaves the footer in place and returns the
+    // keyboard to the only legal next action.
+    await userEvent.click(
+      within(conflictNotice).getByRole("button", { name: "关闭提示" }),
+    );
+    expect(check).toHaveFocus();
     // The operator is still holding Enter when the check answers. Focus moves
     // to confirm, but that same key cannot submit the recovery.
     fireEvent.keyDown(check, { key: "Enter" });
@@ -2757,8 +2764,92 @@ describe("[Task65.1] Notification card opening", () => {
     if (facts === null) throw new Error("no facts column");
     expect(within(facts as HTMLElement).getByText(DELIVERY_ID)).toBeVisible();
     expect(
+      within(facts as HTMLElement)
+        .getAllByRole("term")
+        .map((node) => node.textContent),
+    ).toEqual(["Webhook", "投递标识", "更新时间", "已尝试", "最近结果"]);
+    expect(within(facts as HTMLElement).queryByText("已知接收效果")).toBeNull();
+    expect(
       card.querySelector(".mf-notification-diagnostics")?.textContent,
     ).toContain("task.failed（task:task-1:failed）");
+  });
+
+  it("states the expired lease beside the result instead of waiting for a next attempt", async () => {
+    recordingFetch((call) => {
+      if (call.method === "GET" && call.url === deliveryUrl) {
+        return jsonResponse(
+          deliveryDetailPayload({
+            status: "delivering",
+            attempts: 1,
+            failureCategory: null,
+            responseStatus: null,
+            lease: {
+              state: "expired",
+              leaseSeconds: 30,
+              claimedAt: "2026-12-04T00:20:00Z",
+              expiresAt: "2026-12-04T00:24:00Z",
+            },
+            knownEffects: "the original attempt may have reached the receiver",
+            nextAction: "confirm recovery of the exact expired lease",
+            recovery: {
+              availableActions: ["resolve-stale"],
+              reason: "the delivery lease expired",
+              actions: [
+                {
+                  name: "resolve-stale",
+                  durableState:
+                    "the expired lease returns to pending with the same identity",
+                  sideEffects:
+                    "no new delivery and no media, Task, Job, schedule or Storage change",
+                  retrySafe: true,
+                  duplicateImplication:
+                    "the receiver may process the event more than once (at-least-once)",
+                  nextAction: "explicitly resolve the expired lease",
+                },
+              ],
+            },
+            actions: {
+              requeue: null,
+              resolveStale: {
+                available: true,
+                reason: null,
+                method: "POST",
+                path: `/api/notifications/${DELIVERY_ID}/resolve-stale`,
+                requiresConfirmation: true,
+                sideEffects: "delivery_queue_state_only",
+                durableOutcome:
+                  "the expired lease returns to pending with the same identity",
+                nextAction: "confirm the exact delivery",
+              },
+            },
+          }),
+        );
+      }
+      if (call.method === "GET" && call.url.startsWith("/api/notifications?")) {
+        return jsonResponse({
+          limit: 20,
+          status: null,
+          items: [],
+          previous_cursor: null,
+          next_cursor: null,
+        });
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    renderApp(`/operations/notifications/deliveries/${DELIVERY_ID}`);
+    const card = await dialog();
+    const view = within(card);
+    expect(view.getByText("没有已记录的接收结果")).toBeVisible();
+    expect(
+      view.getByText("投递租约已过期，原请求可能已到达接收端。", {
+        exact: true,
+      }),
+    ).toBeVisible();
+    expect(view.queryByText("等待下一次投递")).toBeNull();
+    expect(view.getByRole("button", { name: "恢复过期租约" })).toBeEnabled();
+    expect(view.queryByRole("button", { name: "关闭" })).toBeNull();
+    expect(view.getByRole("button", { name: "取消" })).toBeVisible();
   });
 });
 
@@ -2949,8 +3040,17 @@ describe("[Task65.1] Notification inventory read states", () => {
     const diagnostics = card.querySelector(".mf-notification-diagnostics");
     if (diagnostics === null) throw new Error("no diagnostics block");
     expect(diagnostics.hasAttribute("open")).toBe(false);
-    expect(diagnostics.querySelector("dt")?.textContent).toBe("Webhook 标识");
+    expect(diagnostics.querySelector("dt")?.textContent).toBe("密钥环境变量");
     expect(within(diagnostics as HTMLElement).getByText("密钥环境变量"));
+    expect(
+      within(diagnostics as HTMLElement).queryByText("Webhook 标识"),
+    ).toBeNull();
+    expect(
+      within(diagnostics as HTMLElement).queryByText("事件标识"),
+    ).toBeNull();
+    expect(
+      within(diagnostics as HTMLElement).queryByText("发布方式"),
+    ).toBeNull();
     // The manual re-read of an already open card sits with the diagnostics, so
     // the first screen keeps the facts the design shows without scrolling.
     expect(
@@ -3590,9 +3690,14 @@ describe("[Task65.3] Webhook in-list removal and its recovery", () => {
       within(card).queryByRole("button", { name: "发送签名测试" }),
     ).toBeNull();
     expect(card.textContent).not.toContain("发送一次签名测试");
-    // The read-only and independent entries stay available.
-    expect(within(card).getByRole("button", { name: "关闭" })).toBeVisible();
-    expect(within(card).getByText("定义内动作")).toBeVisible();
+    // The read-only card keeps only its main close action. Edit and copy stay
+    // on the existing inventory row entries.
+    const close = within(card).getByRole("button", { name: "关闭" });
+    expect(close).toBeVisible();
+    expect(close.className).toContain("mf-button-primary");
+    expect(within(card).queryByRole("button", { name: "编辑定义" })).toBeNull();
+    expect(within(card).queryByRole("button", { name: "复制定义" })).toBeNull();
+    expect(card.textContent).not.toContain("定义内动作");
     expect(calls.filter((call) => call.method !== "GET")).toEqual([]);
   });
 });
@@ -3807,9 +3912,19 @@ describe("[Task65.3] confirmation submission rhythm and receipt", () => {
       await userEvent.click(
         within(card).getByRole("button", { name: "确认停用" }),
       );
+      const notice = await within(card).findByRole("alert");
       expect(
-        await within(card).findByText(/无法保存这次的核对信息，本次未提交/),
+        within(notice).getByText(/无法保存这次的核对信息，本次未提交/),
       ).toBeVisible();
+      // The notice is the existing closeable in-card overlay: it does not
+      // change the card body, and its close returns to the confirm action.
+      await userEvent.click(
+        within(notice).getByRole("button", { name: "关闭提示" }),
+      );
+      expect(
+        within(card).getByRole("button", { name: "确认停用" }),
+      ).toHaveFocus();
+      expect(within(card).queryByRole("alert")).toBeNull();
       expect(calls.filter((call) => call.method !== "GET")).toEqual([]);
     } finally {
       setItem.mockRestore();
@@ -4192,7 +4307,15 @@ describe("[Task65.4] Webhook signed test in the create and edit forms", () => {
 
     nextResult = () => failedTest("http_403", 403);
     await userEvent.click(testButton);
-    expect(await view.findByText(/接收端返回 HTTP 403/)).toBeVisible();
+    const refusal = await view.findByRole("alert");
+    expect(refusal).toHaveTextContent(/接收端返回 HTTP 403/);
+    expect(refusal.className).toContain("mf-notification-form-test-reason");
+    // One concise reason at the top of the form and one short state in the
+    // footer; the body does not repeat the test title.
+    expect(view.getAllByText("签名测试失败")).toHaveLength(1);
+    expect(
+      refusal.closest(".mf-notification-seamless-form")?.firstElementChild,
+    ).toBe(refusal);
     expect(view.queryByText("✓ 已通过")).toBeNull();
     expect(
       screen.queryByText("签名测试通过。未发布配置，也未创建投递。"),

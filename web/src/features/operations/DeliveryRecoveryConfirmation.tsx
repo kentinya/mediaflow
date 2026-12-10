@@ -28,8 +28,9 @@ import {
   ModalCardShell,
   useModalCardExit,
   useModalLayer,
+  type ModalCardBox,
 } from "../../shared/ui/modal-card";
-import { StatusBanner } from "../../shared/ui/StatusBanner";
+import { NotificationSaveReview } from "./notification-card";
 import { NotificationShortNotice } from "./NotificationShortNotice";
 import { createCardReadDeadline } from "../../shared/ui/card-opening-read";
 import {
@@ -48,6 +49,9 @@ import { NOTIFICATION_TIMEOUT_MESSAGE } from "./notification-submission";
 import { useNotificationFormSignIn } from "./notification-form-sign-in";
 
 const CONFIRM_CLOSE_ID = "notification-delivery-confirm-close";
+const CONFIRM_PRIMARY_ID = "notification-delivery-confirm-primary";
+const CONFIRM_CANCEL_ID = "notification-delivery-confirm-cancel";
+const CONFIRM_CHECK_ID = "notification-delivery-confirm-check";
 
 function duplicateStatement(action: DeliveryRecoveryAction): string {
   return action === "requeue"
@@ -66,6 +70,8 @@ export interface DeliveryRecoveryConfirmationProps {
   readonly model: NotificationDeliveryDetailModel;
   /** The plain list route this card closes back to. */
   readonly returnSearch: string;
+  /** The box of the detail card this confirmation directly replaces. */
+  readonly handoffFrom?: ModalCardBox | null;
   readonly returnFocusId: string;
   readonly onCancel: () => void;
   readonly onSettled: (outcome: DeliveryRecoveryOutcome) => void;
@@ -75,6 +81,7 @@ export function DeliveryRecoveryConfirmation({
   action,
   model,
   returnSearch,
+  handoffFrom = null,
   returnFocusId,
   onCancel,
   onSettled,
@@ -430,6 +437,7 @@ export function DeliveryRecoveryConfirmation({
         layerRef={layer.layerRef}
         closing={exit.closing}
         skipEntrance
+        handoffFrom={handoffFrom}
         busy={busy}
         title={actionTitle}
         titleId={titleId}
@@ -451,6 +459,7 @@ export function DeliveryRecoveryConfirmation({
             <Button
               type="button"
               variant="secondary"
+              id={CONFIRM_CANCEL_ID}
               disabled={busy}
               onClick={() => {
                 if (busy) return;
@@ -463,6 +472,7 @@ export function DeliveryRecoveryConfirmation({
               <Button
                 type="button"
                 variant="secondary"
+                id={CONFIRM_CHECK_ID}
                 disabled={checking || saving}
                 onClick={checkCurrentDelivery}
               >
@@ -473,6 +483,7 @@ export function DeliveryRecoveryConfirmation({
               ref={confirmRef}
               type="button"
               variant="primary"
+              id={CONFIRM_PRIMARY_ID}
               disabled={!saving && (checkRequired || blocked)}
               aria-disabled={
                 saving ||
@@ -499,16 +510,27 @@ export function DeliveryRecoveryConfirmation({
           <p className="mf-notification-endpoint">{model.delivery.webhookId}</p>
         </div>
         <p className="mf-notification-confirm-statement">{statement}</p>
-        {feedback !== null && (
-          <StatusBanner variant={feedback.variant} title={feedback.title}>
-            <p>{feedback.message}</p>
-            {checkRequired && (
-              <p>
-                核对只读取这一条投递；若事实未变且仍符合资格，才可再次明确确认。
-              </p>
-            )}
-          </StatusBanner>
-        )}
+        <NotificationSaveReview
+          feedback={
+            feedback === null
+              ? null
+              : {
+                  title: feedback.title,
+                  message: checkRequired
+                    ? `${feedback.message} 核对只读取这一条投递；若事实未变且仍符合资格，才可再次明确确认。`
+                    : feedback.message,
+                }
+          }
+          checking={false}
+          returnFocusId={
+            checkRequired
+              ? CONFIRM_CHECK_ID
+              : blocked
+                ? CONFIRM_CANCEL_ID
+                : CONFIRM_PRIMARY_ID
+          }
+          onDismiss={() => setFeedback(null)}
+        />
       </ModalCardShell>
       {checkedNotice && (
         <NotificationShortNotice message="已核对当前投递" tone="status" />

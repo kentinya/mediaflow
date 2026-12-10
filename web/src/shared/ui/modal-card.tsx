@@ -12,12 +12,14 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
   type RefObject,
 } from "react";
 import { ScrollRegion } from "./scroll-area";
+import { CARD_OPENING_EASING, CARD_OPENING_HANDOFF_MS } from "./card-opening";
 
 let bodyLockCount = 0;
 let savedBodyStyle: {
@@ -392,11 +394,38 @@ export function useModalLayer(options: ModalLayerOptions): ModalLayer {
   return { layerRef };
 }
 
+export interface ModalCardBox {
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** The painted border box one modal card hands over from. */
+export function measureModalCardBox(
+  element: Element | null,
+): ModalCardBox | null {
+  if (!(element instanceof HTMLElement)) return null;
+  const rect = element.getBoundingClientRect();
+  return {
+    left: rect.left,
+    top: rect.top,
+    width: rect.width,
+    height: rect.height,
+  };
+}
+
 export interface ModalCardShellProps {
   readonly layerRef: RefObject<HTMLDivElement | null>;
   readonly closing: boolean;
   /** A destination card replacing a visible card can enter fully opaque. */
   readonly skipEntrance?: boolean;
+  /**
+   * The visible card this one directly replaces. The new card keeps the shared
+   * 280ms box handoff from that exact box to its own settled box; reduced
+   * motion presents it directly.
+   */
+  readonly handoffFrom?: ModalCardBox | null;
   readonly busy: boolean;
   readonly title: string;
   readonly titleId: string;
@@ -446,6 +475,7 @@ export function ModalCardShell({
   layerRef,
   closing,
   skipEntrance,
+  handoffFrom,
   busy,
   title,
   titleId,
@@ -471,6 +501,34 @@ export function ModalCardShell({
 }: ModalCardShellProps) {
   const scrollBody =
     bodyScroll || bodyClassName?.split(" ").includes("mf-modal-body-scroll");
+  // A detail card that switches to its own confirmation keeps the same
+  // centred layer and backdrop; only this card shrinks from the box the
+  // operator was reading to the confirmation's own box.
+  useLayoutEffect(() => {
+    if (handoffFrom === null || handoffFrom === undefined) return undefined;
+    const card = layerRef.current?.querySelector<HTMLElement>(".mf-modal-card");
+    if (!card || prefersReducedMotion()) return undefined;
+    const width = card.offsetWidth;
+    const height = card.offsetHeight;
+    if (
+      Math.abs(width - handoffFrom.width) <= 1 &&
+      Math.abs(height - handoffFrom.height) <= 1
+    ) {
+      return undefined;
+    }
+    const animation = card.animate(
+      [
+        { width: `${handoffFrom.width}px`, height: `${handoffFrom.height}px` },
+        { width: `${width}px`, height: `${height}px` },
+      ],
+      {
+        duration: CARD_OPENING_HANDOFF_MS,
+        easing: CARD_OPENING_EASING,
+        fill: "backwards",
+      },
+    );
+    return () => animation.cancel();
+  }, [handoffFrom, layerRef]);
   return (
     <div
       ref={layerRef}

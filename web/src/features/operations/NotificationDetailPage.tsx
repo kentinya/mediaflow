@@ -2,10 +2,10 @@
  * V2 Webhook definition card.
  *
  * The card opens over the Notification definition list and reads the bounded
- * definition document: exact published Active identity, deployment-owned secret
- * readiness and the backend-advertised copy transport. The signed test is a
- * row command in that inventory; this deep link stays read-only so the test
- * always reviews the definition the list actually showed.
+ * definition document: exact published Active identity and deployment-owned
+ * secret readiness. Edit, copy and the signed test stay row entries in that
+ * inventory; this deep link stays read-only so it always reviews the
+ * definition the list actually showed.
  */
 
 import { useState } from "react";
@@ -26,7 +26,6 @@ import { ScrollRegion } from "../../shared/ui/scroll-area";
 import {
   activeConfigurationSummary,
   notificationEventLabel,
-  notificationReasonLabel,
   secretReadinessDetail,
 } from "./notification-presentation";
 import {
@@ -192,10 +191,6 @@ export function NotificationDetailPage() {
   // the card says that instead.
   const readDegraded =
     liveDefinition === null && definition !== null && !refreshing;
-  // Every command of this card needs a definition that is current now: while
-  // its own re-read is in flight or after that re-read failed, the retained
-  // document stays visible but its copy entry does not.
-  const readUnavailable = readDegraded || refreshing;
   const document = definition?.document ?? null;
   const busy = false;
   const closeCard = () => {
@@ -214,8 +209,6 @@ export function NotificationDetailPage() {
   const knownOutcome =
     readActivationOutcome(location.state, webhookId) ??
     readCreatedOutcome(location.state, webhookId);
-  const canEdit = definition?.actions.edit.available ?? false;
-  const canCopy = definition?.actions.copy.available ?? false;
 
   return (
     <>
@@ -243,43 +236,15 @@ export function NotificationDetailPage() {
           opening.phase === "failed" ? readFailureDetail(opening.value) : null
         }
         footer={
-          <>
-            <Button
-              type="button"
-              variant="secondary"
-              id="notification-detail-close"
-              disabled={busy}
-              onClick={guard.attemptClose}
-            >
-              关闭
-            </Button>
-            {canEdit ? (
-              <Button
-                type="button"
-                onClick={() =>
-                  guard.guardNavigation(() =>
-                    navigate({
-                      to: "/operations/notifications/editor/$webhookId",
-                      params: { webhookId },
-                    }),
-                  )
-                }
-              >
-                编辑定义
-              </Button>
-            ) : (
-              <Button
-                type="button"
-                variant="secondary"
-                disabled
-                title={
-                  definition?.actions.edit.reason ?? "当前没有可编辑的定义"
-                }
-              >
-                编辑定义（不可用）
-              </Button>
-            )}
-          </>
+          <Button
+            type="button"
+            variant="primary"
+            id="notification-detail-close"
+            disabled={busy}
+            onClick={guard.attemptClose}
+          >
+            关闭
+          </Button>
         }
       >
         {knownOutcome !== null && (
@@ -398,20 +363,14 @@ export function NotificationDetailPage() {
             <details className="mf-notification-diagnostics">
               <summary>诊断信息</summary>
               <dl>
-                <dt>Webhook 标识</dt>
-                <dd>{document.id}</dd>
                 <dt>密钥环境变量</dt>
                 <dd>{document.secretEnv}</dd>
                 <dt>密钥引用状态</dt>
                 <dd>{secretReadinessDetail(document.secretReadiness)}</dd>
-                <dt>事件标识</dt>
-                <dd>{document.events.join(", ")}</dd>
                 <dt>已生效修订</dt>
                 <dd>
                   {activeConfigurationSummary(definition.activeConfiguration)}
                 </dd>
-                <dt>发布方式</dt>
-                <dd>直接校验并发布为生效配置</dd>
               </dl>
               <div className="mf-notification-diagnostics-actions">
                 <Button
@@ -424,35 +383,6 @@ export function NotificationDetailPage() {
                 </Button>
               </div>
             </details>
-
-            <section className="mf-notification-form-section">
-              <h3>定义内动作</h3>
-              <p className="mf-notification-field-help">
-                复制会打开可编辑的副本表单，只有明确保存才发布一个停用副本。启用、停用和删除在通知清单的行内确认；失败时当前
-                Active 保持不变。
-              </p>
-              <div className="mf-notification-actions">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  disabled={!canCopy || busy || readUnavailable}
-                  title={notificationReasonLabel(
-                    definition.actions.copy.reason,
-                    "当前不能复制定义",
-                  )}
-                  onClick={() =>
-                    guard.guardNavigation(() =>
-                      navigate({
-                        to: "/operations/notifications/copy/$webhookId",
-                        params: { webhookId },
-                      }),
-                    )
-                  }
-                >
-                  复制定义
-                </Button>
-              </div>
-            </section>
           </ScrollRegion>
         )}
       </NotificationCard>

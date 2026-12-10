@@ -5511,7 +5511,12 @@ test("[Task63.5] Notifications creates, edits and enables a Webhook without a si
     path: testInfo.outputPath("missing-signing-key-enabled.png"),
   });
 
-  await detail.getByRole("button", { name: "编辑定义", exact: true }).click();
+  await detail.getByRole("button", { name: "关闭", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page
+    .locator(`#notification-definition-${webhookId}`)
+    .getByRole("link", { name: "编辑定义", exact: true })
+    .click();
   const edit = page.getByRole("dialog", { name: `编辑 Webhook ${webhookId}` });
   const editedUrl = url + "-edited";
   await edit.getByLabel("HTTPS 接收地址").fill(editedUrl);
@@ -8219,6 +8224,206 @@ test("[Task65.1] a slow and a failed definition read show the same close-only ca
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
+test("[PATCH-20261210-1] a slow opening keeps its mark and wrapped failure reason inside the card", async ({
+  page,
+}, testInfo) => {
+  const detailPath =
+    "/api/operations/notifications/webhooks/operations-webhook";
+  let releaseDetail!: () => void;
+  let gate = new Promise<void>((resolve) => {
+    releaseDetail = resolve;
+  });
+  let holdNext = true;
+  let failNext = false;
+  await page.route(`**${detailPath}`, async (route) => {
+    if (holdNext) {
+      holdNext = false;
+      await gate;
+    }
+    if (failNext) {
+      failNext = false;
+      await route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({ error: { code: "service_unavailable" } }),
+      });
+      return;
+    }
+    await route.continue().catch(() => undefined);
+  });
+  await connect(page, ADMIN_TOKEN);
+  await page.getByRole("link", { name: "Notifications", exact: true }).click();
+  const entry = page.locator("#notification-definition-operations-webhook");
+  const view = entry.getByRole("link", { name: "查看定义", exact: true });
+  await expect(view).toBeVisible();
+  await view.click();
+  const card = page.getByRole("dialog", {
+    name: "Webhook operations-webhook",
+  });
+  await expect(card.getByRole("status")).toHaveText("加载中", {
+    timeout: 4_000,
+  });
+  // The painted loading mark, including its label, is wholly inside the one
+  // compact body instead of being centred through a clipped band.
+  const loadingBox = await card.evaluate((node) => {
+    const body = node.querySelector<HTMLElement>(".mf-card-opening-body");
+    const mark = node.querySelector<HTMLElement>(".mf-card-opening-mark");
+    if (body === null || mark === null) return null;
+    const bodyBox = body.getBoundingClientRect();
+    const markBox = mark.getBoundingClientRect();
+    return {
+      bodyHeight: Math.round(bodyBox.height),
+      markHeight: Math.round(markBox.height),
+      top: Math.round(markBox.top - bodyBox.top),
+      bottom: Math.round(bodyBox.bottom - markBox.bottom),
+    };
+  });
+  expect(loadingBox).not.toBeNull();
+  expect(loadingBox?.top ?? -1).toBeGreaterThanOrEqual(0);
+  expect(loadingBox?.bottom ?? -1).toBeGreaterThanOrEqual(0);
+  expect(loadingBox?.markHeight ?? 0).toBeLessThanOrEqual(
+    loadingBox?.bodyHeight ?? 0,
+  );
+  await page.screenshot({
+    path: testInfo.outputPath("notification-opening-compact-mark.png"),
+  });
+
+  // Sample the same card through the slow handoff: the old mark fades in
+  // place, the body arrives, and the settled footer enters with it.
+  await page.evaluate(() => {
+    type Frame = {
+      t: number;
+      height: number;
+      bodyHeight: number;
+      markInside: boolean;
+      content: boolean;
+      footerIn: boolean;
+    };
+    const frames: Frame[] = [];
+    (window as unknown as { patchOpeningFrames: Frame[] }).patchOpeningFrames =
+      frames;
+    const started = performance.now();
+    const sample = () => {
+      const card = document.querySelector<HTMLElement>(".mf-modal-card");
+      if (card !== null) {
+        const body = card.querySelector<HTMLElement>(".mf-card-opening-body");
+        const mark = card.querySelector<HTMLElement>(".mf-card-opening-mark");
+        const bodyBox = body?.getBoundingClientRect() ?? null;
+        const markBox = mark?.getBoundingClientRect() ?? null;
+        frames.push({
+          t: Math.round(performance.now() - started),
+          height: Math.round(card.getBoundingClientRect().height),
+          bodyHeight: Math.round(bodyBox?.height ?? 0),
+          markInside:
+            markBox === null ||
+            bodyBox === null ||
+            (markBox.top >= bodyBox.top - 1 &&
+              markBox.bottom <= bodyBox.bottom + 1),
+          content: card.querySelector(".mf-notification-card-scroll") !== null,
+          footerIn:
+            card.querySelector(".mf-modal-footer.mf-card-opening-footer-in") !==
+            null,
+        });
+      }
+      if (performance.now() - started < 3_000) requestAnimationFrame(sample);
+    };
+    requestAnimationFrame(sample);
+  });
+  releaseDetail();
+  await expect(card.getByText("HTTPS 接收地址")).toBeVisible({
+    timeout: 6_000,
+  });
+  const settledHeight = await card.evaluate((node) =>
+    Math.round(node.getBoundingClientRect().height),
+  );
+  await page.waitForTimeout(400);
+  const frames = await page.evaluate(
+    () =>
+      (
+        window as unknown as {
+          patchOpeningFrames: {
+            t: number;
+            height: number;
+            bodyHeight: number;
+            markInside: boolean;
+            content: boolean;
+            footerIn: boolean;
+          }[];
+        }
+      ).patchOpeningFrames,
+  );
+  expect(frames.every((frame) => frame.markInside)).toBe(true);
+  expect(frames.some((frame) => frame.content && frame.footerIn)).toBe(true);
+  expect(
+    frames.some(
+      (frame) => frame.height > 200 && frame.height < settledHeight - 1,
+    ),
+  ).toBe(true);
+  await card.getByRole("button", { name: "关闭", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  // A real read failure keeps the same compact width but takes the height its
+  // wrapped reason needs, so neither the mark nor the reason is clipped.
+  holdNext = true;
+  failNext = true;
+  gate = new Promise<void>((resolve) => {
+    releaseDetail = resolve;
+  });
+  await view.click();
+  const failedCard = page.getByRole("dialog", {
+    name: "Webhook operations-webhook",
+  });
+  await expect(failedCard.getByRole("status")).toHaveText("加载中", {
+    timeout: 4_000,
+  });
+  releaseDetail();
+  await expect(failedCard.getByRole("alert")).toHaveText("加载失败", {
+    timeout: 6_000,
+  });
+  await expect(
+    failedCard.getByText("通知服务暂时不可用", { exact: true }),
+  ).toBeVisible();
+  const failureBox = await failedCard.evaluate((node) => {
+    const body = node.querySelector<HTMLElement>(".mf-card-opening-body");
+    const surface = node.querySelector<HTMLElement>(".mf-card-opening-surface");
+    const mark = node.querySelector<HTMLElement>(".mf-card-opening-mark");
+    const detail = node.querySelector<HTMLElement>(".mf-card-opening-detail");
+    if (body === null || surface === null || mark === null || detail === null) {
+      return null;
+    }
+    const bodyBox = body.getBoundingClientRect();
+    const surfaceBox = surface.getBoundingClientRect();
+    const markBox = mark.getBoundingClientRect();
+    const detailBox = detail.getBoundingClientRect();
+    const content = node.querySelector<HTMLElement>(".mf-card-opening-content");
+    const status = node.querySelector<HTMLElement>(
+      ".mf-card-opening-status:not(.is-leaving)",
+    );
+    return {
+      bodyHeight: Math.round(bodyBox.height),
+      surfaceHeight: Math.round(surfaceBox.height),
+      contentHeight: Math.round(content?.getBoundingClientRect().height ?? 0),
+      statusHeight: Math.round(status?.getBoundingClientRect().height ?? 0),
+      cardHeight: Math.round(node.getBoundingClientRect().height),
+      markTop: Math.round(markBox.top - surfaceBox.top),
+      markBottom: Math.round(surfaceBox.bottom - markBox.bottom),
+      detailBottom: Math.round(surfaceBox.bottom - detailBox.bottom),
+      detailText: detail.textContent,
+    };
+  });
+  expect(failureBox).not.toBeNull();
+  expect(failureBox?.cardHeight ?? 0).toBeGreaterThan(194);
+  expect(failureBox?.markTop ?? -1).toBeGreaterThanOrEqual(0);
+  expect(failureBox?.markBottom ?? -1).toBeGreaterThanOrEqual(0);
+  expect(failureBox?.detailBottom ?? -1).toBeGreaterThanOrEqual(0);
+  await page.screenshot({
+    path: testInfo.outputPath("notification-opening-failure.png"),
+  });
+  await failedCard.getByRole("button", { name: "关闭", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.unroute(`**${detailPath}`);
+});
+
 test("[Task65.1] a slow edit grows the same card into its form and keeps focus inside", async ({
   page,
 }, testInfo) => {
@@ -9023,6 +9228,158 @@ test("[Task65.5] expired-lease recovery keeps its identity, rejects a stale conf
   });
 });
 
+test("[PATCH-20261210-1] expired-lease recovery shrinks the detail card into its confirmation over one backdrop", async ({
+  page,
+}, testInfo) => {
+  const seeded = await page.request.post(
+    `${BASE}/__harness__/seed-expired-lease-delivery`,
+  );
+  expect(seeded.ok()).toBeTruthy();
+  const expired = (await seeded.json()) as {
+    readonly deliveryId: string;
+  };
+  await connect(page, ADMIN_TOKEN);
+  await page.goto("/operations/notifications/deliveries?status=delivering");
+  const row = page.locator(`#notification-delivery-${expired.deliveryId}`);
+  await expect(row).toBeVisible();
+  const open = row.getByRole("link", { name: "查看投递", exact: true });
+  await open.click();
+  const detail = page.getByRole("dialog", {
+    name: `投递 ${expired.deliveryId}`,
+  });
+  await expect(
+    detail.getByText("投递租约已过期，原请求可能已到达接收端。", {
+      exact: true,
+    }),
+  ).toBeVisible();
+  const detailHeight = await detail.evaluate((node) =>
+    Math.round(node.getBoundingClientRect().height),
+  );
+
+  await page.evaluate(() => {
+    type Frame = {
+      t: number;
+      dialogs: number;
+      backdrops: number;
+      height: number;
+      title: string;
+      focused: boolean;
+    };
+    const frames: Frame[] = [];
+    (
+      window as unknown as { patchRecoveryFrames: Frame[] }
+    ).patchRecoveryFrames = frames;
+    const started = performance.now();
+    const sample = () => {
+      const cards = [
+        ...document.querySelectorAll<HTMLElement>(".mf-modal-card"),
+      ];
+      const backdrops = [
+        ...document.querySelectorAll<HTMLElement>(".mf-modal-backdrop"),
+      ].filter((node) => {
+        const box = node.getBoundingClientRect();
+        return box.width > 0 && box.height > 0;
+      });
+      const card = cards[0] ?? null;
+      frames.push({
+        t: Math.round(performance.now() - started),
+        dialogs: document.querySelectorAll('[role="dialog"]').length,
+        backdrops: backdrops.length,
+        height:
+          card === null ? 0 : Math.round(card.getBoundingClientRect().height),
+        title: card?.querySelector("h2")?.textContent ?? "",
+        focused: card?.contains(document.activeElement) ?? false,
+      });
+      if (performance.now() - started < 800) requestAnimationFrame(sample);
+    };
+    requestAnimationFrame(sample);
+  });
+  await detail.getByRole("button", { name: "恢复过期租约" }).click();
+  const confirmation = page.getByRole("dialog", {
+    name: `恢复过期租约 ${expired.deliveryId}`,
+  });
+  await expect(confirmation).toBeVisible();
+  await page.waitForTimeout(500);
+  const frames = await page.evaluate(
+    () =>
+      (
+        window as unknown as {
+          patchRecoveryFrames: {
+            t: number;
+            dialogs: number;
+            backdrops: number;
+            height: number;
+            title: string;
+            focused: boolean;
+          }[];
+        }
+      ).patchRecoveryFrames,
+  );
+  const confirmationHeight = await confirmation.evaluate((node) =>
+    Math.round(node.getBoundingClientRect().height),
+  );
+  expect(confirmationHeight).toBeLessThan(detailHeight);
+  // One card and one continuous backdrop are painted through the handoff.
+  expect(
+    frames
+      .filter((frame) => frame.height > 0)
+      .every((frame) => frame.dialogs >= 1 && frame.backdrops >= 1),
+  ).toBe(true);
+  expect(
+    frames.some(
+      (frame) =>
+        frame.height > confirmationHeight + 2 &&
+        frame.height < detailHeight - 2,
+    ),
+  ).toBe(true);
+  expect(frames.at(-1)?.title).toBe("恢复过期租约");
+  // Focus is moved to the confirmation card, not left on the closed detail.
+  await expect
+    .poll(() =>
+      confirmation.evaluate((node) => node.contains(document.activeElement)),
+    )
+    .toBe(true);
+  await page.screenshot({
+    path: testInfo.outputPath("notification-recovery-handoff.png"),
+  });
+  await confirmation.getByRole("button", { name: "取消" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(open).toBeFocused();
+
+  // Reduced motion presents the same confirmation directly, with no 280ms
+  // box handoff replay.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await open.click();
+  const reducedDetail = page.getByRole("dialog", {
+    name: `投递 ${expired.deliveryId}`,
+  });
+  await expect(
+    reducedDetail.getByText("投递租约已过期，原请求可能已到达接收端。", {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await reducedDetail.getByRole("button", { name: "恢复过期租约" }).click();
+  const reducedConfirmation = page.getByRole("dialog", {
+    name: `恢复过期租约 ${expired.deliveryId}`,
+  });
+  await expect(reducedConfirmation).toBeVisible();
+  expect(
+    await reducedConfirmation.evaluate((node) => {
+      const card = node
+        .closest(".mf-modal-layer")
+        ?.querySelector<HTMLElement>(".mf-modal-card");
+      return (
+        card
+          ?.getAnimations()
+          .map((animation) => animation.effect?.getTiming().duration) ?? []
+      );
+    }),
+  ).not.toContain(280);
+  await reducedConfirmation.getByRole("button", { name: "取消" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+});
+
 test("[Task65.5] a confirmed recovery keeps its known success when the list read fails and shows the worker's real HTTP 204", async ({
   page,
 }, testInfo) => {
@@ -9460,6 +9817,9 @@ test("[Task65.1] the two read-only cards keep the design's identity row, fact co
     await expect(diagnostics).toContainText("密钥环境变量");
     await expect(diagnostics).toContainText("MEDIAFLOW_WEBHOOK_SECRET");
     await expect(diagnostics).toContainText("已生效修订");
+    await expect(diagnostics).not.toContainText("Webhook 标识");
+    await expect(diagnostics).not.toContainText("事件标识");
+    await expect(diagnostics).not.toContainText("发布方式");
     await page.screenshot({
       path: testInfo.outputPath(`definition-diagnostics-${label}.png`),
       animations: "disabled",
@@ -9536,6 +9896,7 @@ test("[Task65.1] the two read-only cards keep the design's identity row, fact co
     await expect(deliveryFacts).toContainText("更新时间");
     await expect(deliveryFacts).toContainText("已尝试");
     await expect(deliveryFacts).toContainText("最近结果");
+    await expect(deliveryFacts).not.toContainText("已知接收效果");
     // The manual re-read sits inside the diagnostics, and reading it again
     // sends exactly one more GET.
     await delivery.locator(".mf-notification-diagnostics summary").click();
@@ -12838,6 +13199,19 @@ test("[Task65.6] both Webhook forms report the receiver's real signed-test resul
   await request.post(`${BASE}/__harness__/webhook-response?status=403`);
   await createTest.click();
   await expect(create.getByText(/接收端返回 HTTP 403/)).toBeVisible();
+  // One concise reason at the top of the input column; the footer keeps the
+  // short test state and no second failure title repeats in the body.
+  await expect(
+    create.locator(
+      ".mf-notification-seamless-form > .mf-notification-form-test-reason",
+    ),
+  ).toContainText("接收端返回 HTTP 403");
+  await expect(
+    create.locator(".mf-notification-seamless-form > :first-child"),
+  ).toHaveClass(/mf-notification-form-test-reason/);
+  await expect(create.getByText("签名测试失败", { exact: true })).toHaveCount(
+    1,
+  );
   await expect(create.getByText("✓ 已通过")).toHaveCount(0);
   await expect(page.getByText(successNotice, { exact: true })).toHaveCount(0);
   await expect(create.getByLabel("HTTPS 接收地址")).toHaveValue(createEndpoint);
