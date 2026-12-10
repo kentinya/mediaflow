@@ -21099,8 +21099,17 @@ html[data-appearance-scheme="dark"]
 }
 
 .mf-card-opening-spinner {
+  position: relative;
   width: 36px;
   height: 36px;
+}
+
+/* The ring rotates inside a stable 36px box, so its painted square never
+   grows into the compact body's edge while it is visible. */
+.mf-card-opening-spinner::before {
+  content: "";
+  position: absolute;
+  inset: 0;
   border: 3px solid
     color-mix(in srgb, var(--theme-accent, #8065eb) 22%, transparent);
   border-top-color: var(--theme-accent, #8065eb);
@@ -21194,7 +21203,7 @@ html[data-appearance-scheme="dark"]
   min-height: max-content;
 }
 
-.mf-card-opening-answered .mf-card-opening-status {
+.mf-card-opening-answered .mf-card-opening-content .mf-card-opening-status {
   position: static;
   padding: 16px 20px;
   place-content: start center;
@@ -21209,6 +21218,25 @@ html[data-appearance-scheme="dark"]
    compact footer one frame before the body arrives. */
 .mf-card-opening-footer-in {
   animation: mf-card-opening-in 240ms cubic-bezier(0.24, 0.65, 0.35, 1) both;
+}
+
+/* A destination card that replaces a detail card enters its title, body and
+   footer with the same box handoff. The exiting detail stays visible as a
+   display-only layer above it until this one owns the full frame. */
+.mf-modal-card.mf-card-handoff-enter > .mf-modal-header h2,
+.mf-modal-card.mf-card-handoff-enter > .mf-modal-header p,
+.mf-modal-card.mf-card-handoff-enter > .mf-modal-header > .mf-modal-close,
+.mf-modal-card.mf-card-handoff-enter > .mf-modal-body,
+.mf-modal-card.mf-card-handoff-enter > .mf-modal-footer {
+  animation: mf-card-opening-in 200ms cubic-bezier(0.24, 0.65, 0.35, 1) 80ms
+    both;
+}
+
+.mf-modal-visual-exit {
+  position: fixed;
+  inset: 0;
+  z-index: 96;
+  pointer-events: none;
 }
 
 .mf-modal-card.mf-storage-lifecycle-confirm-card.mf-card-opening-compact {
@@ -21257,9 +21285,9 @@ html[data-appearance-scheme="dark"]
 .mf-card-opening-expanding .mf-card-opening-status.is-leaving,
 .mf-modal-card.mf-card-opening-compact.mf-card-opening-expanding
   .mf-card-opening-status.is-leaving {
-  inset-block-end: 0;
-  height: auto;
-  max-height: 75px;
+  inset-block-end: auto;
+  height: var(--mf-card-opening-compact-body, 64px);
+  max-height: var(--mf-card-opening-compact-body, 64px);
 }
 
 .mf-storage-detail-card
@@ -21275,9 +21303,14 @@ html[data-appearance-scheme="dark"]
     transition: none;
   }
 
-  .mf-card-opening-spinner,
+  .mf-card-opening-spinner::before,
   .mf-card-opening-content.is-entering,
-  .mf-card-opening-footer-in {
+  .mf-card-opening-footer-in,
+  .mf-modal-card.mf-card-handoff-enter > .mf-modal-header h2,
+  .mf-modal-card.mf-card-handoff-enter > .mf-modal-header p,
+  .mf-modal-card.mf-card-handoff-enter > .mf-modal-header > .mf-modal-close,
+  .mf-modal-card.mf-card-handoff-enter > .mf-modal-body,
+  .mf-modal-card.mf-card-handoff-enter > .mf-modal-footer {
     animation: none;
   }
 

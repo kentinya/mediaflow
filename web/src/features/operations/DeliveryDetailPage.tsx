@@ -14,7 +14,8 @@
  * read fails; the list then labels its retained rows as not current.
  */
 
-import { useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { useAuthGeneration, useAuthToken } from "../../shared/api/auth-context";
 import {
@@ -34,8 +35,13 @@ import { Button } from "../../shared/ui/Button";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
 import {
   measureModalCardBox,
+  prefersReducedMotion,
   type ModalCardBox,
 } from "../../shared/ui/modal-card";
+import {
+  CARD_OPENING_EASING,
+  CARD_OPENING_HANDOFF_MS,
+} from "../../shared/ui/card-opening";
 import {
   deliveryLatestResultLabel,
   deliveryStatusLabel,
@@ -173,6 +179,125 @@ function recoveryAction(
   return null;
 }
 
+/** A display-only copy of the detail card as it was before the switch. */
+function cloneNotificationCard(card: HTMLElement): HTMLElement {
+  const clone = card.cloneNode(true) as HTMLElement;
+  clone.removeAttribute("id");
+  for (const node of clone.querySelectorAll<HTMLElement>("[id]")) {
+    node.removeAttribute("id");
+  }
+  clone.setAttribute("aria-hidden", "true");
+  clone.setAttribute("inert", "");
+  clone.removeAttribute("role");
+  clone.removeAttribute("tabindex");
+  clone.removeAttribute("aria-modal");
+  clone.removeAttribute("aria-labelledby");
+  clone.removeAttribute("aria-label");
+  clone.style.animation = "none";
+  clone.style.pointerEvents = "none";
+  clone.style.margin = "0";
+  const originalScroll = card.querySelectorAll<HTMLElement>(
+    ".mf-notification-card-scroll",
+  );
+  const cloneScroll = clone.querySelectorAll<HTMLElement>(
+    ".mf-notification-card-scroll",
+  );
+  originalScroll.forEach((node, index) => {
+    const target = cloneScroll[index];
+    if (target !== undefined) target.scrollTop = node.scrollTop;
+  });
+  return clone;
+}
+
+/** The exiting detail card, painted above the confirmation until it lands. */
+function RecoveryCardVisualExit({
+  card,
+  fromBox,
+  targetBox,
+  onDone,
+}: {
+  readonly card: HTMLElement;
+  readonly fromBox: ModalCardBox;
+  readonly targetBox: ModalCardBox;
+  readonly onDone: () => void;
+}) {
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    const host = hostRef.current;
+    if (host === null) return undefined;
+    Object.assign(card.style, {
+      position: "fixed",
+      left: `${fromBox.left}px`,
+      top: `${fromBox.top}px`,
+      width: `${fromBox.width}px`,
+      height: `${fromBox.height}px`,
+      margin: "0",
+      zIndex: "96",
+      pointerEvents: "none",
+    });
+    host.appendChild(card);
+    const animation = card.animate(
+      [
+        {
+          left: `${fromBox.left}px`,
+          top: `${fromBox.top}px`,
+          width: `${fromBox.width}px`,
+          height: `${fromBox.height}px`,
+          opacity: 1,
+          offset: 0,
+        },
+        {
+          left: `${fromBox.left}px`,
+          top: `${fromBox.top}px`,
+          width: `${fromBox.width}px`,
+          height: `${fromBox.height}px`,
+          opacity: 1,
+          offset: 0.15,
+        },
+        {
+          left: `${targetBox.left}px`,
+          top: `${targetBox.top}px`,
+          width: `${targetBox.width}px`,
+          height: `${targetBox.height}px`,
+          opacity: 0,
+          offset: 0.7,
+        },
+        {
+          left: `${targetBox.left}px`,
+          top: `${targetBox.top}px`,
+          width: `${targetBox.width}px`,
+          height: `${targetBox.height}px`,
+          opacity: 0,
+          offset: 1,
+        },
+      ],
+      {
+        duration: CARD_OPENING_HANDOFF_MS,
+        easing: CARD_OPENING_EASING,
+        fill: "forwards",
+      },
+    );
+    let cancelled = false;
+    void animation.finished.then(
+      () => {
+        if (!cancelled) onDone();
+      },
+      () => {
+        if (!cancelled) onDone();
+      },
+    );
+    return () => {
+      cancelled = true;
+      animation.cancel();
+      card.remove();
+    };
+  }, [card, fromBox, targetBox, onDone]);
+  return createPortal(
+    <div ref={hostRef} className="mf-modal-visual-exit" aria-hidden="true" />,
+    document.body,
+  );
+}
+
 function DeliveryDetailCard({
   deliveryId,
   returnSearch,
@@ -184,6 +309,7 @@ function DeliveryDetailCard({
     action: DeliveryRecoveryAction,
     model: NotificationDeliveryDetailModel,
     fromBox: ModalCardBox | null,
+    visual: HTMLElement | null,
   ) => void;
 }) {
   const token = useAuthToken();
@@ -300,16 +426,22 @@ function DeliveryDetailCard({
                 variant="primary"
                 id={`notification-delivery-recover-${deliveryId}`}
                 disabled={readUnavailable}
-                onClick={() =>
+                onClick={() => {
+                  const card =
+                    guard.layerRef.current?.querySelector<HTMLElement>(
+                      ".mf-modal-card",
+                    ) ?? null;
+                  const animate =
+                    action === "resolveStale" &&
+                    card !== null &&
+                    !prefersReducedMotion();
                   onBeginRecovery(
                     action,
                     model,
-                    measureModalCardBox(
-                      guard.layerRef.current?.querySelector(".mf-modal-card") ??
-                        null,
-                    ),
-                  )
-                }
+                    animate ? measureModalCardBox(card) : null,
+                    animate ? cloneNotificationCard(card) : null,
+                  );
+                }}
               >
                 {deliveryRecoveryActionLabel(action)}
               </Button>
@@ -485,7 +617,19 @@ export function DeliveryDetailPage() {
     readonly action: DeliveryRecoveryAction;
     readonly model: NotificationDeliveryDetailModel;
     readonly fromBox: ModalCardBox | null;
+    readonly visual: HTMLElement | null;
+    readonly targetBox: ModalCardBox | null;
   } | null>(null);
+  const handoffTarget = useCallback((box: ModalCardBox) => {
+    setPending((previous) =>
+      previous === null ? previous : { ...previous, targetBox: box },
+    );
+  }, []);
+  const visualDone = useCallback(() => {
+    setPending((previous) =>
+      previous === null ? previous : { ...previous, visual: null },
+    );
+  }, []);
 
   const backToList = (outcome: DeliveryRecoveryOutcome | null) => {
     void navigate({
@@ -499,15 +643,28 @@ export function DeliveryDetailPage() {
 
   if (pending !== null) {
     return (
-      <DeliveryRecoveryConfirmation
-        action={pending.action}
-        model={pending.model}
-        returnSearch={returnSearchString}
-        handoffFrom={pending.fromBox}
-        returnFocusId={`notification-delivery-view-${deliveryId}`}
-        onCancel={() => backToList(null)}
-        onSettled={(outcome) => backToList(outcome)}
-      />
+      <>
+        <DeliveryRecoveryConfirmation
+          action={pending.action}
+          model={pending.model}
+          returnSearch={returnSearchString}
+          handoffFrom={pending.fromBox}
+          onHandoffTarget={handoffTarget}
+          returnFocusId={`notification-delivery-view-${deliveryId}`}
+          onCancel={() => backToList(null)}
+          onSettled={(outcome) => backToList(outcome)}
+        />
+        {pending.visual !== null &&
+          pending.fromBox !== null &&
+          pending.targetBox !== null && (
+            <RecoveryCardVisualExit
+              card={pending.visual}
+              fromBox={pending.fromBox}
+              targetBox={pending.targetBox}
+              onDone={visualDone}
+            />
+          )}
+      </>
     );
   }
 
@@ -515,8 +672,14 @@ export function DeliveryDetailPage() {
     <DeliveryDetailCard
       deliveryId={deliveryId}
       returnSearch={returnSearch}
-      onBeginRecovery={(action, model, fromBox) =>
-        setPending({ action, model, fromBox })
+      onBeginRecovery={(action, model, fromBox, visual) =>
+        setPending({
+          action,
+          model,
+          fromBox,
+          visual,
+          targetBox: null,
+        })
       }
     />
   );

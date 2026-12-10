@@ -8333,10 +8333,10 @@ test("[PATCH-20261210-1] a slow opening keeps its mark and wrapped failure reaso
   await expect(card.getByText("HTTPS 接收地址")).toBeVisible({
     timeout: 6_000,
   });
+  await page.waitForTimeout(400);
   const settledHeight = await card.evaluate((node) =>
     Math.round(node.getBoundingClientRect().height),
   );
-  await page.waitForTimeout(400);
   const frames = await page.evaluate(
     () =>
       (
@@ -8359,6 +8359,10 @@ test("[PATCH-20261210-1] a slow opening keeps its mark and wrapped failure reaso
       (frame) => frame.height > 200 && frame.height < settledHeight - 1,
     ),
   ).toBe(true);
+  expect(frames.at(-1)?.content).toBe(true);
+  expect(frames.at(-1)?.footerIn).toBe(true);
+  expect(frames.at(-1)?.markInside).toBe(true);
+  expect(frames.at(-1)?.height).toBe(settledHeight);
   await card.getByRole("button", { name: "关闭", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
@@ -8376,6 +8380,64 @@ test("[PATCH-20261210-1] a slow opening keeps its mark and wrapped failure reaso
   await expect(failedCard.getByRole("status")).toHaveText("加载中", {
     timeout: 4_000,
   });
+  // Sample every frame through the failure handoff and past the leaving
+  // mark's removal. The card must take its final failure height once, keep the
+  // loading mark in its original body band, and never clip either mark.
+  await page.evaluate(() => {
+    type Frame = {
+      t: number;
+      height: number;
+      leaving: boolean;
+      error: boolean;
+      loadingClip: number;
+      errorClip: number;
+      detailClip: number;
+    };
+    const frames: Frame[] = [];
+    (window as unknown as { patchFailureFrames: Frame[] }).patchFailureFrames =
+      frames;
+    const started = performance.now();
+    const clip = (rect: DOMRect | undefined, body: DOMRect): number =>
+      rect === undefined
+        ? 0
+        : Math.round(
+            Math.max(0, body.top - rect.top, rect.bottom - body.bottom),
+          );
+    const sample = () => {
+      const card = document.querySelector<HTMLElement>(".mf-modal-card");
+      if (card !== null) {
+        const body = card
+          .querySelector<HTMLElement>(".mf-card-opening-body")
+          ?.getBoundingClientRect();
+        const leaving = card.querySelector<HTMLElement>(
+          ".mf-card-opening-status.is-leaving",
+        );
+        const loadingLabel = leaving
+          ?.querySelector<HTMLElement>(".mf-card-opening-label")
+          ?.getBoundingClientRect();
+        const error = card
+          .querySelector<HTMLElement>(".mf-card-opening-error")
+          ?.getBoundingClientRect();
+        const detail = card.querySelector<HTMLElement>(
+          ".mf-card-opening-detail",
+        );
+        const detailBox = detail?.getBoundingClientRect();
+        if (body !== undefined) {
+          frames.push({
+            t: Math.round(performance.now() - started),
+            height: Math.round(card.getBoundingClientRect().height),
+            leaving: leaving !== null,
+            error: error !== undefined,
+            loadingClip: clip(loadingLabel, body),
+            errorClip: clip(error, body),
+            detailClip: clip(detailBox, body),
+          });
+        }
+      }
+      if (performance.now() - started < 2_500) requestAnimationFrame(sample);
+    };
+    requestAnimationFrame(sample);
+  });
   releaseDetail();
   await expect(failedCard.getByRole("alert")).toHaveText("加载失败", {
     timeout: 6_000,
@@ -8383,6 +8445,40 @@ test("[PATCH-20261210-1] a slow opening keeps its mark and wrapped failure reaso
   await expect(
     failedCard.getByText("通知服务暂时不可用", { exact: true }),
   ).toBeVisible();
+  await page.waitForTimeout(700);
+  const failureFrames = await page.evaluate(
+    () =>
+      (
+        window as unknown as {
+          patchFailureFrames: {
+            t: number;
+            height: number;
+            leaving: boolean;
+            error: boolean;
+            loadingClip: number;
+            errorClip: number;
+            detailClip: number;
+          }[];
+        }
+      ).patchFailureFrames,
+  );
+  expect(failureFrames.some((frame) => frame.error)).toBe(true);
+  expect(
+    failureFrames.every(
+      (frame) =>
+        frame.loadingClip <= 0 && frame.errorClip <= 0 && frame.detailClip <= 0,
+    ),
+  ).toBe(true);
+  const failedHeights = failureFrames
+    .filter((frame) => frame.error)
+    .map((frame) => frame.height);
+  expect(
+    Math.max(...failedHeights) - Math.min(...failedHeights),
+  ).toBeLessThanOrEqual(1);
+  // The last sampled frame is after the leaving mark is gone and still holds
+  // the same final box: no late shrink or jump.
+  expect(failureFrames.at(-1)?.leaving).toBe(false);
+  expect(failureFrames.at(-1)?.height).toBe(failedHeights[0]);
   const failureBox = await failedCard.evaluate((node) => {
     const body = node.querySelector<HTMLElement>(".mf-card-opening-body");
     const surface = node.querySelector<HTMLElement>(".mf-card-opening-surface");
@@ -9264,6 +9360,9 @@ test("[PATCH-20261210-1] expired-lease recovery shrinks the detail card into its
       height: number;
       title: string;
       focused: boolean;
+      opacity: number[];
+      visual: boolean;
+      anims: number[];
     };
     const frames: Frame[] = [];
     (
@@ -9271,16 +9370,19 @@ test("[PATCH-20261210-1] expired-lease recovery shrinks the detail card into its
     ).patchRecoveryFrames = frames;
     const started = performance.now();
     const sample = () => {
-      const cards = [
-        ...document.querySelectorAll<HTMLElement>(".mf-modal-card"),
-      ];
+      const card = document.querySelector<HTMLElement>(
+        ".mf-modal-layer:not([hidden]) .mf-modal-card",
+      );
+      const visual =
+        document.querySelector<HTMLElement>(
+          ".mf-modal-visual-exit .mf-modal-card",
+        ) !== null;
       const backdrops = [
         ...document.querySelectorAll<HTMLElement>(".mf-modal-backdrop"),
       ].filter((node) => {
         const box = node.getBoundingClientRect();
         return box.width > 0 && box.height > 0;
       });
-      const card = cards[0] ?? null;
       frames.push({
         t: Math.round(performance.now() - started),
         dialogs: document.querySelectorAll('[role="dialog"]').length,
@@ -9289,6 +9391,25 @@ test("[PATCH-20261210-1] expired-lease recovery shrinks the detail card into its
           card === null ? 0 : Math.round(card.getBoundingClientRect().height),
         title: card?.querySelector("h2")?.textContent ?? "",
         focused: card?.contains(document.activeElement) ?? false,
+        opacity: card
+          ? [
+              card.querySelector(".mf-modal-header h2"),
+              card.querySelector(".mf-modal-body"),
+              card.querySelector(".mf-modal-footer"),
+            ].map((node) =>
+              node === null
+                ? 1
+                : Number.parseFloat(getComputedStyle(node).opacity),
+            )
+          : [1, 1, 1],
+        visual,
+        anims:
+          card
+            ?.getAnimations()
+            .filter((animation) => animation.playState === "running")
+            .map((animation) =>
+              Number(animation.effect?.getTiming().duration ?? 0),
+            ) ?? [],
       });
       if (performance.now() - started < 800) requestAnimationFrame(sample);
     };
@@ -9299,7 +9420,12 @@ test("[PATCH-20261210-1] expired-lease recovery shrinks the detail card into its
     name: `恢复过期租约 ${expired.deliveryId}`,
   });
   await expect(confirmation).toBeVisible();
-  await page.waitForTimeout(500);
+  await page.waitForTimeout(110);
+  await page.screenshot({
+    path: testInfo.outputPath("notification-recovery-handoff-mid.png"),
+    animations: "allow",
+  });
+  await page.waitForTimeout(390);
   const frames = await page.evaluate(
     () =>
       (
@@ -9311,6 +9437,9 @@ test("[PATCH-20261210-1] expired-lease recovery shrinks the detail card into its
             height: number;
             title: string;
             focused: boolean;
+            opacity: number[];
+            visual: boolean;
+            anims: number[];
           }[];
         }
       ).patchRecoveryFrames,
@@ -9332,7 +9461,22 @@ test("[PATCH-20261210-1] expired-lease recovery shrinks the detail card into its
         frame.height < detailHeight - 2,
     ),
   ).toBe(true);
+  // The exiting detail stays visible as the display-only layer while the
+  // confirmation's own title, body and footer cross-fade with the box.
+  expect(
+    frames.some(
+      (frame) => frame.visual && frame.opacity.some((value) => value < 1),
+    ),
+  ).toBe(true);
+  expect(
+    frames.some(
+      (frame) =>
+        frame.opacity.length === 3 &&
+        frame.opacity.every((value) => value > 0 && value < 1),
+    ),
+  ).toBe(true);
   expect(frames.at(-1)?.title).toBe("恢复过期租约");
+  expect(frames.at(-1)?.visual).toBe(false);
   // Focus is moved to the confirmation card, not left on the closed detail.
   await expect
     .poll(() =>
@@ -9378,6 +9522,79 @@ test("[PATCH-20261210-1] expired-lease recovery shrinks the detail card into its
   await reducedConfirmation.getByRole("button", { name: "取消" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.emulateMedia({ reducedMotion: "no-preference" });
+
+  // Requeue keeps its original direct card switch: no 280ms box handoff and no
+  // display-only exiting layer.
+  const dead = await page.request.post(
+    `${BASE}/__harness__/seed-dead-letter-delivery`,
+  );
+  expect(dead.ok()).toBeTruthy();
+  const deadDelivery = (await dead.json()) as {
+    readonly deliveryId: string;
+  };
+  await page.goto("/operations/notifications/deliveries?status=dead-letter");
+  await page
+    .locator(`#notification-delivery-${deadDelivery.deliveryId}`)
+    .getByRole("link", { name: "查看投递", exact: true })
+    .click();
+  const deadDetail = page.getByRole("dialog", {
+    name: `投递 ${deadDelivery.deliveryId}`,
+  });
+  await expect(
+    deadDetail.getByText("接收端返回 HTTP 400", { exact: true }).first(),
+  ).toBeVisible();
+  await page.evaluate(() => {
+    type Frame = { anims: number[]; visual: boolean; title: string };
+    const frames: Frame[] = [];
+    (window as unknown as { patchRequeueFrames: Frame[] }).patchRequeueFrames =
+      frames;
+    const started = performance.now();
+    const sample = () => {
+      const card = document.querySelector<HTMLElement>(
+        ".mf-modal-layer:not([hidden]) .mf-modal-card",
+      );
+      frames.push({
+        anims:
+          card
+            ?.getAnimations()
+            .filter((animation) => animation.playState === "running")
+            .map((animation) =>
+              Number(animation.effect?.getTiming().duration ?? 0),
+            ) ?? [],
+        visual:
+          document.querySelector<HTMLElement>(
+            ".mf-modal-visual-exit .mf-modal-card",
+          ) !== null,
+        title: card?.querySelector("h2")?.textContent ?? "",
+      });
+      if (performance.now() - started < 450) requestAnimationFrame(sample);
+    };
+    requestAnimationFrame(sample);
+  });
+  await deadDetail.getByRole("button", { name: "重新入队" }).click();
+  const deadConfirmation = page.getByRole("dialog", {
+    name: `重新入队 ${deadDelivery.deliveryId}`,
+  });
+  await expect(deadConfirmation).toBeVisible();
+  await page.waitForTimeout(500);
+  const requeueFrames = await page.evaluate(
+    () =>
+      (
+        window as unknown as {
+          patchRequeueFrames: {
+            anims: number[];
+            visual: boolean;
+            title: string;
+          }[];
+        }
+      ).patchRequeueFrames,
+  );
+  expect(requeueFrames.length).toBeGreaterThan(0);
+  expect(requeueFrames.every((frame) => !frame.anims.includes(280))).toBe(true);
+  expect(requeueFrames.every((frame) => frame.visual === false)).toBe(true);
+  expect(requeueFrames.at(-1)?.title).toBe("重新入队");
+  await deadConfirmation.getByRole("button", { name: "取消" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
 test("[Task65.5] a confirmed recovery keeps its known success when the list read fails and shows the worker's real HTTP 204", async ({

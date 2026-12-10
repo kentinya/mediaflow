@@ -3,6 +3,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type CSSProperties,
   type ReactNode,
 } from "react";
 import { prefersReducedMotion } from "./modal-card";
@@ -105,8 +106,15 @@ export function CardOpeningSurface({
 }) {
   const surfaceRef = useRef<HTMLDivElement | null>(null);
   const compactBoxRef = useRef<CompactBox | null>(null);
+  const [compactBodyHeight, setCompactBodyHeight] = useState<number | null>(
+    null,
+  );
   const [markGone, setMarkGone] = useState(false);
   const handoff = shown && phase !== "loading";
+  // A failed or timed-out card takes its final content height at once. Only a
+  // settled card grows from the compact box: growing the failure card through
+  // an intermediate height would clip the reason and then jump back.
+  const boxHandoff = handoff && phase === "ready";
   const measured = grow === "measured";
 
   // Read the layout border box, not the painted rect: the entrance transform
@@ -114,12 +122,16 @@ export function CardOpeningSurface({
   useLayoutEffect(() => {
     if (!measured || phase !== "loading") return undefined;
     const card = surfaceRef.current?.closest<HTMLElement>(".mf-modal-card");
+    const body = surfaceRef.current?.closest<HTMLElement>(".mf-modal-body");
     if (!card) return undefined;
     const measure = () => {
       compactBoxRef.current = {
         width: card.offsetWidth,
         height: card.offsetHeight,
       };
+      if (body !== null && body !== undefined) {
+        setCompactBodyHeight(body.offsetHeight);
+      }
     };
     measure();
     if (typeof ResizeObserver === "undefined") return undefined;
@@ -128,9 +140,9 @@ export function CardOpeningSurface({
     return () => observer.disconnect();
   }, [phase, measured]);
 
-  // The handoff grows the one card from that box to its settled size.
+  // The settled handoff grows the one card from that box to its final size.
   useLayoutEffect(() => {
-    if (!measured || !handoff || prefersReducedMotion()) return undefined;
+    if (!measured || !boxHandoff || prefersReducedMotion()) return undefined;
     const card = surfaceRef.current?.closest<HTMLElement>(".mf-modal-card");
     const box = compactBoxRef.current;
     if (!card || box === null) return undefined;
@@ -154,7 +166,7 @@ export function CardOpeningSurface({
       },
     );
     return () => animation.cancel();
-  }, [handoff, measured]);
+  }, [boxHandoff, measured]);
 
   // The leaving mark keeps its own exit before it leaves the surface.
   useEffect(() => {
@@ -168,6 +180,13 @@ export function CardOpeningSurface({
     <div
       className={`mf-card-opening-surface${leaving ? " mf-card-opening-expanding" : ""}`}
       ref={surfaceRef}
+      style={
+        compactBodyHeight === null
+          ? undefined
+          : ({
+              "--mf-card-opening-compact-body": `${compactBodyHeight}px`,
+            } as CSSProperties)
+      }
     >
       {phase === "loading" ? <CardOpeningState kind="loading" /> : null}
       {leaving ? <CardOpeningState kind="loading" leaving /> : null}
