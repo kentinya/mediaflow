@@ -7,7 +7,7 @@ Task 65.1–65.5 的 B 交接与 A 终审见 `93b246de:SLICE.md` 和 `7723d129:T
 Task ID: 65.6
 Task Type: SLICE
 Parent Slice: 65
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: 93b246dedecc221e194fe22cbc66374e80a577d7
 Difficulty: Medium
 Test Level: T4
@@ -128,3 +128,34 @@ B 用正式管理员登录、匹配候选的生产资产、真实 Python API、�
 - 分页、续页恢复和原清单读取中的分页禁用由 B 按 Task 验收复核；Developer 本轮新增的直接回归覆盖筛选切换，
   实现同时绑定游标身份并在换页时取消旧回焦。
 - 本轮测试墙钟约 3 分钟，低于本轮总耗时 30%。
+
+## B 独立复核 — FIX REQUIRED
+
+```text
+Reviewed: 93b246dedecc221e194fe22cbc66374e80a577d7..cb8f3e9495870428375f9ebc13a46967ad43a279
+Implementation Head: bf7f8590a9aefa60cae81e7e305343ebd782c66c
+Decision: FIX REQUIRED
+Task blockers: A65-02 · 末页恢复后自动回首页时焦点丢失（P1）
+Slice Required Outcomes / Surfaces all satisfied: NO
+Next: SAME TASK FIX LOOP
+```
+
+管理员从「通知 → 投递记录」打开死信筛选，点「下一页」，将第二页唯一一条死信重新入队。
+原页读回为 0 条，页面自动回到同筛选首页并显示 20 条。基线将焦点放在首页第一条「查看投递」，候选把焦点留在页面正文。
+两个版本都只提交一次重新入队，原投递都变为「待投递」。
+
+### 本轮开发指导
+
+1. 保留用户主动换筛选或页码时取消旧回焦的规则。末页读空而自动回首页时，把同一次恢复的回焦延续到该筛选的首页，
+   首页读回后按现有规则聚焦可用入口。复用投递清单已有的读回和回焦逻辑。
+2. 在现有 `[Task65.6]` 原生回归中补一条末页用例。用现有夹具准备 21 条死信，通过「下一页」打开最后一条并确认重新入队。
+   核对一次恢复请求、原投递转待投递、死信列表回首页及「查看投递」获焦。复跑原有两条阻塞用例与此次变更直接影响的测试。
+
+### 实际验证
+
+- 生产构建通过。正式管理员登录后，新建和编辑收到 HTTP 403 均只显示失败。新建缺部署密钥时显示未发送，编辑收到 HTTP 204 时显示通过。
+  切换到「待投递」后，旧死信清单响应到达，焦点仍在筛选控件。末页用例用同一旅程分别验证基线和候选，确认候选回归。
+- 日志、截图和资产摘要见 Git common dir 下
+  `validation-evidence/bf7f8590a9aefa60cae81e7e305343ebd782c66c/task65-6-b/`，
+  末页对照见 `empty-page-base.log`、`empty-page-candidate.log`。
+  浏览器探测和构建合计约 13 秒。T4 全量验收待修正候选。
