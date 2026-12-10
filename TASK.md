@@ -7,7 +7,7 @@ Task 65.1–65.5 的 B 交接与 A 终审见 `93b246de:SLICE.md` 和 `7723d129:T
 Task ID: 65.6
 Task Type: SLICE
 Parent Slice: 65
-Status: IN PROGRESS
+Status: READY FOR B REVIEW
 Task Base: 93b246dedecc221e194fe22cbc66374e80a577d7
 Difficulty: Medium
 Test Level: T4
@@ -97,3 +97,34 @@ B 用正式管理员登录、匹配候选的生产资产、真实 Python API、�
 | 4 两种签名测试 | 已交付清单和表单测试。A65-01 阻塞表单失败反馈。 |
 | 5 查看投递与安全恢复 | 已交付两种精确恢复、并发核对及未知结果读回。A65-02 阻塞恢复后的清单操作。 |
 | 6 退出、重新登录与稿外状态 | 既有验收覆盖独立退出、正式登录续转、权限和动效。 |
+
+## Developer 交接 — READY FOR B REVIEW
+
+- 源码候选 `bf7f8590`，本轮区间 `93b246dedecc221e194fe22cbc66374e80a577d7..bf7f8590`。
+  包含激活 `17f960c1` 与实现 `bf7f8590`；未改写历史、未推送。
+- **A65-01。** 两张表单在收到已解析的测试结果后统一用 `webhookTestFeedback(...).passed` 决定右上角提示：
+  只有通过才显示固定短提示，明确失败（接收端 403、缺部署密钥等）只保留卡内原因和下一步，并清掉旧通过提示。
+  表单结果、输入保留、旧结果失效和本地保存条件沿用现有上下文。
+- **A65-02。** 恢复读回的回焦请求绑定原清单的筛选／游标身份和一次导航代次；用户换筛选或页码即取消旧代次，
+  迟到回执不再设置回焦。停留在原清单时优先按投递对象找当前行，找不到才按原位置取相邻可用入口；
+  末页为空的既有回首页行为未变。原清单读取中分页按钮仍按 `isFetching` 禁用。
+
+### 实际结果（Developer）
+
+- Vitest：`npm run test -- run src/features/operations/NotificationRouter.test.tsx src/features/operations/notification-test-result.test.ts`
+  → **2 文件、80/80 通过**，墙钟约 52 秒。
+- 真实 Python／SQLite／Chromium：`npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/operations-inventory.python.spec.ts --grep 'Task65\.6'`
+  → **2/2 通过**，墙钟约 6 秒。新建与编辑各核对 204、403、缺部署密钥：通过结果只出现一次通过标记和短提示；
+  403 与缺密钥留卡、输入保留、无通过标记或短提示；接收端请求计数分别为 2 和 0；Active 与投递总数不变；
+  六次显式测试命令，无配置发布、投递或媒体写入。切换筛选后迟到的死信清单响应不再抢焦点，Enter 不打开详情。
+- 首次 e2e 运行在测试自身关闭新建卡时未等待「放弃未保存的修改？」出现，导致超时；改为显式等待确认卡后
+  复跑 2/2 通过。该失败不是产品断言失败。
+- `npm run typecheck`、变更文件 `eslint` 与 `prettier --check`、`npm run build`、`scripts/check_governance.py`、
+  `git diff --check`：通过。
+
+### 未执行／剩余风险
+
+- 未执行 T4 全量 Python／Web 回归、原生通知分组、打包与安全门禁；由 B 在候选上验收。
+- 分页、续页恢复和原清单读取中的分页禁用由 B 按 Task 验收复核；Developer 本轮新增的直接回归覆盖筛选切换，
+  实现同时绑定游标身份并在换页时取消旧回焦。
+- 本轮测试墙钟约 3 分钟，低于本轮总耗时 30%。
