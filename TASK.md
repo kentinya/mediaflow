@@ -1,6 +1,6 @@
 # Task PATCH-20261210-1 — 通知页详情卡、失败反馈与开卡过渡修复
 
-Next Action: Developer 修正下列 B 复验阻塞，补齐逐帧与详情卡高度断言后交 B 复验。
+Next Action: Developer 修正恢复过期租约过渡中的文字重叠，补齐逐帧验证后交 B 复验。
 
 用户已授权激活本 Task。按[独立修复流程](docs/development-workflow.md#31-independent-minor-bugs)执行。
 Slice 65 的已接受合同和固定离线稿作为引用。
@@ -117,32 +117,25 @@ npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/operations-in
 ### B 复验 — FIX REQUIRED
 
 ```text
-Reviewed: 979041a78d5c5f6bb6155a0d0e1d344122847026..328db8c3cfa7bc1c22f9e56d0e327e0880881e70
+Reviewed: 979041a78d5c5f6bb6155a0d0e1d344122847026..dba73851386ace7e91c96032cf8968500a625304
 Decision: FIX REQUIRED
 Next: SAME TASK FIX LOOP
 ```
 
-1. **P1 — 「查看投递」到「恢复过期租约」出现双卡框和近空白帧。** 两个卡框分别缩放。
-   1280×720 浅色在约 50 ms 可看到内外两道轮廓。约 80 ms 时，原内容已淡至 7%，
-   确认内容仍为 0%。390×520 深浅主题均复现，且首帧内外高度相差 54 px。
-   复用共享动效，只绘制一个连续收缩的卡框，让标题、正文和底栏在框内接续。
-   逐帧检验实际可见内容与卡框，保留单遮罩、接焦、减动效和显式确认。
-2. **P1 — 「查看定义」慢读成功在矮窗首帧仍裁切。** 1280×380 深浅主题均复现。
-   卡框仍为 194 px，「加载中」仍全不透明，文字底部被裁约 4.9 px。
-   保持加载标记原来能完整显示的区域，直到正文和底栏接入。用矮窗逐帧断言覆盖首帧及退场，
-   保留慢读转失败时完整显示图标、标题和原因的表现。
-3. **P1 — 「查看定义」及「查看投递」的常态只读卡底栏仍远离正文。** 1280×720 下两张卡
-   均继承通用 634 px 固定高度，折叠诊断后到页脚分别留白约 198 px、178 px。
-   离线稿的页脚紧随正文。保持视口高度上限，按实际内容定高，内容较长时滚动正文。
-   桌面和窄、矮视口核对折叠诊断前后以及底栏的位置。
+**P1 — 「查看投递」到「恢复过期租约」的标题和正文在过渡中重叠。**
+正常播放约 100–150 ms 时，两层文字在同一位置同时可见。1280×720 浅色和
+390×520 深色的连续帧中，「查看投递」叠在「恢复过期租约」上，事件状态也叠在
+投递标识上。其余两组主题和视口的定点截图复现同一问题。
+保持一个连续收缩的卡框，让旧内容平顺退出，再接入新内容。
+逐帧核对标题、正文和底栏，覆盖重叠和内容近乎空白两种情况，保留显式确认和减动效。
 
-慢读转失败已移除裁切和二次跳高。桌面及 390×520 深浅主题的恢复过渡均保持单遮罩，
-按住 Enter 开卡发出零写请求，取消后回到原筛选及入口焦点。重新入队直接切卡。
+两张只读卡已按内容定高，桌面实测正文到页脚约 14 px。窄窗和矮窗的详情、诊断及只读
+回归通过。1280×380 和 390×520 的深浅主题逐帧核对加载标记及失败内容，未见裁切。
+恢复过渡只显示一层卡框和遮罩，按住 Enter 开卡发出零写请求，取消后回原筛选及入口焦点。
 
 生产构建、类型、ESLint、Prettier、定向 Vitest 124 项及通知与存储 Playwright 76 项通过。
-原生 Playwright 合跑 76 项通过、8 项因缺少预期定义条目失败。用全新隔离夹具原样复跑
-这 8 项均通过。合跑门禁待下版重新核对。
-证据位于 Git common dir 下的 `validation-evidence/328db8c3cfa7bc1c22f9e56d0e327e0880881e70/patch-20261210-1-b/`。
-见 `recovery-frames.log`、`recovery-*-50.png`、`recovery-*-80.png`、
-`opening-short.log`、`layout-opening.log`、`compare-reference.log`、
-`compare-failures.log`、`native.log` 和 `native-isolated.log`。
+原生 Playwright 合跑已通过 46 项，含两个修复专项、详情卡和真实租约恢复。
+确认视觉阻塞后中止合跑，余下门禁待修正后复验。
+证据位于 Git common dir 下的 `validation-evidence/dba73851386ace7e91c96032cf8968500a625304/patch-20261210-1-b/`。
+正常播放见 `live-1280x720-light-08.png`、`live-390x520-dark-08.png` 和 `recovery-live.log`。
+其余见 `recovery-frames.log`、`layout-opening.log`、`compare-reference.log`、`compare-failures.log` 和 `native.log`。
