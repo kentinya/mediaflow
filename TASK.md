@@ -1,6 +1,6 @@
 # Task PATCH-20261210-1 — 通知页详情卡、失败反馈与开卡过渡修复
 
-Next Action: Developer 开始实施，完成受影响验证后交 B 独立验收。
+Next Action: Developer 修正下列 B 复核阻塞，补齐逐帧断言后交 B 复验。
 
 用户已授权激活本 Task。按[独立修复流程](docs/development-workflow.md#31-independent-minor-bugs)执行。
 Slice 65 的已接受合同和固定离线稿作为引用。
@@ -9,7 +9,7 @@ Slice 65 的已接受合同和固定离线稿作为引用。
 Task ID: PATCH-20261210-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: PLANNED
+Status: FIX REQUIRED
 Task Base: 979041a78d5c5f6bb6155a0d0e1d344122847026
 Difficulty: Medium
 Test Level: T3
@@ -113,3 +113,26 @@ npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/operations-in
 本 Task 对应调查的第 1–4 项及第 6 项。第 5 项按用户复核从修复清单移除。第 6 项按
 用户补充的过渡要求验收。修复范围为上述通知 Web 卡片及其呈现测试，操作与验收均以
 现行通知业务契约为准。
+
+### B 复核 — FIX REQUIRED
+
+```text
+Reviewed: 979041a78d5c5f6bb6155a0d0e1d344122847026..33b262d7d572486903c9de66bea2d42ca5fa4621
+Decision: FIX REQUIRED
+Next: SAME TASK FIX LOOP
+```
+
+1. **P1 — 慢读转失败仍裁切并跳高。** 将退场的加载标记固定在原正文区域，移出布局流。
+   用最终失败内容的实际尺寸作为过渡终点，让红叉、文字和原因在可见期间完整呈现，
+   保留短视口的可读与关闭。为慢读成功和慢读转失败补逐帧断言，贯穿最后一帧，
+   用实际裁剪边界检查进入和退场内容。桌面 1280×720 的「查看定义」慢读转 503
+   首帧裁掉约 12 px 加载文字和整个红叉，卡片从 194 px 长到 319 px 后跳回 244 px。
+   「新建 Webhook」复现同类裁切。
+2. **P1 — 过期租约确认卡内容跳换。** 让标题、正文和底栏随卡框过渡平顺交接，
+   逐帧验证可见内容与遮罩。退场层只用于显示，确认卡接焦仍由现有机制处理。
+   将尺寸动画限定在「恢复过期租约」，并验证「重新入队」沿用原切卡。
+   目前两条入口都播放 280 ms 尺寸动画，过期租约确认的全部内容在首帧以全不透明度替换。
+
+生产构建通过，定向原生 Playwright 3 项通过。独立逐帧探测复现上述问题。
+证据在 Git common dir 下的 `validation-evidence/33b262d7d572486903c9de66bea2d42ca5fa4621/patch-20261210-1-b/`，
+见 `native-probe.log`、`handoff-review.log` 和 `clipping-new.log`。其余 T3 验收待修正候选。
