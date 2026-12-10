@@ -112,17 +112,24 @@ export function DeliveryListPage() {
   const presentedState = useRef<unknown>(null);
   const readbackFetching = useRef(false);
   const focusGeneration = useRef(0);
+  const automaticFallbackSubject = useRef<string | null>(null);
   const cancelFocusAfterRead = () => {
     focusGeneration.current += 1;
+    automaticFallbackSubject.current = null;
     setFocusAfterRead(null);
   };
 
   useEffect(() => {
+    if (automaticFallbackSubject.current === retainedSubject) {
+      // The empty last page fell back to this condition's first page as part
+      // of the same recovery. Its focus continues on that page.
+      automaticFallbackSubject.current = null;
+      return;
+    }
     // A filter or page change is a new list decision. It ends any readback
     // focus the previous list had pending, including one whose response has
     // not arrived yet.
     focusGeneration.current += 1;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setFocusAfterRead(null);
   }, [retainedSubject]);
 
@@ -228,7 +235,15 @@ export function DeliveryListPage() {
     );
     if (rows.length === 0 && cursor !== null) {
       // The recovered row left the last page of this condition. A bounded
-      // page that no longer exists falls back to this condition's first page.
+      // page that no longer exists falls back to this condition's first page,
+      // and this same recovery keeps its focus for that page's readback.
+      const fallbackSubject = `${effectiveStatus ?? "all"}:`;
+      automaticFallbackSubject.current = fallbackSubject;
+      setFocusAfterRead({
+        subject: fallbackSubject,
+        deliveryId: focusAfterRead.deliveryId,
+        index: 0,
+      });
       setCursor(null);
       return;
     }
@@ -253,7 +268,14 @@ export function DeliveryListPage() {
     document
       .getElementById("notification-deliveries-background")
       ?.focus({ preventScroll: true });
-  }, [cursor, focusAfterRead, livePage, query.isFetching, retainedSubject]);
+  }, [
+    cursor,
+    effectiveStatus,
+    focusAfterRead,
+    livePage,
+    query.isFetching,
+    retainedSubject,
+  ]);
 
   return (
     <>

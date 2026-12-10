@@ -9736,6 +9736,39 @@ test("[Task65.2] Notifications copies a Webhook through the editable form and wr
 const WEBHOOK_LIST = "/api/operations/notifications/webhooks";
 const WEBHOOK_ADMIN = { Authorization: `Bearer ${ADMIN_TOKEN}` };
 
+type DeliveryRecord = {
+  readonly deliveryId: string;
+  readonly status: string;
+  readonly updatedAt: string;
+};
+
+/** Read every durable delivery through the real bounded cursor pages. */
+async function readAllDeliveries(
+  request: APIRequestContext,
+  status?: string,
+): Promise<DeliveryRecord[]> {
+  const items: DeliveryRecord[] = [];
+  let cursor: string | null = null;
+  for (;;) {
+    const query = new URLSearchParams({ limit: "100" });
+    if (status !== undefined) query.set("status", status);
+    if (cursor !== null) query.set("cursor", cursor);
+    const response = await request.get(
+      `${BASE}/api/notifications?${query.toString()}`,
+      { headers: WEBHOOK_ADMIN },
+    );
+    expect(response.ok()).toBeTruthy();
+    const page = (await response.json()) as {
+      readonly items: readonly DeliveryRecord[];
+      readonly next_cursor: string | null;
+    };
+    items.push(...page.items);
+    if (page.next_cursor === null) break;
+    cursor = page.next_cursor;
+  }
+  return items;
+}
+
 type WebhookBaseline = { revisionId: string; version: number };
 
 async function activeWebhooks(request: APIRequestContext) {
@@ -12782,11 +12815,7 @@ test("[Task65.6] both Webhook forms report the receiver's real signed-test resul
   request,
 }) => {
   const before = await activeWebhooks(request);
-  const deliveriesBefore = (await (
-    await request.get(`${BASE}/api/notifications?limit=200`, {
-      headers: WEBHOOK_ADMIN,
-    })
-  ).json()) as { readonly total: number };
+  const deliveriesBefore = await readAllDeliveries(request);
   const successNotice = "签名测试通过。未发布配置，也未创建投递。";
   const api = recordApiCalls(page);
   await openWebhooks(page);
@@ -12887,12 +12916,18 @@ test("[Task65.6] both Webhook forms report the receiver's real signed-test resul
 
   const after = await activeWebhooks(request);
   expect(after.activeConfiguration).toEqual(before.activeConfiguration);
-  const deliveriesAfter = (await (
-    await request.get(`${BASE}/api/notifications?limit=200`, {
-      headers: WEBHOOK_ADMIN,
-    })
-  ).json()) as { readonly total: number };
-  expect(deliveriesAfter.total).toBe(deliveriesBefore.total);
+  const deliveriesAfter = await readAllDeliveries(request);
+  expect(
+    deliveriesAfter.map((item) => ({
+      deliveryId: item.deliveryId,
+      status: item.status,
+    })),
+  ).toEqual(
+    deliveriesBefore.map((item) => ({
+      deliveryId: item.deliveryId,
+      status: item.status,
+    })),
+  );
   expect(
     api.filter((call) => call.method === "POST" && call.path.endsWith("/test")),
   ).toHaveLength(6);
@@ -13005,4 +13040,87 @@ test("[Task65.6] a late recovery read leaves a switched delivery filter and focu
     releaseOldRead();
     await page.unroute("**/api/notifications?*");
   }
+});
+
+test("[Task65.6] an emptied last delivery page keeps its recovery focus on the first page", async ({
+  page,
+  request,
+}) => {
+  const headers = { Authorization: `Bearer ${ADMIN_TOKEN}` };
+  // The shared real database can already hold other dead letters. Requeue
+  // them through the same supported command so this journey owns exactly the
+  // bounded 21 rows it is about to seed.
+  const existing = await readAllDeliveries(request, "dead-letter");
+  for (const item of existing) {
+    const cleared = await request.post(
+      `${BASE}/api/notifications/${item.deliveryId}/requeue`,
+      {
+        headers,
+        data: {
+          expectedStatus: item.status,
+          expectedUpdatedAt: item.updatedAt,
+        },
+      },
+    );
+    expect(cleared.ok()).toBeTruthy();
+  }
+  for (let index = 0; index < 21; index += 1) {
+    const seeded = await request.post(
+      `${BASE}/__harness__/seed-dead-letter-delivery`,
+    );
+    expect(seeded.ok()).toBeTruthy();
+  }
+
+  const api = recordApiCalls(page);
+  await connect(page, ADMIN_TOKEN);
+  await page.goto("/operations/notifications/deliveries?status=dead-letter");
+  const list = page.getByRole("region", { name: "投递记录", exact: true });
+  const cards = list.getByRole("listitem");
+  await expect(cards).toHaveCount(20);
+  await page.getByRole("button", { name: "下一页", exact: true }).click();
+  await expect(cards).toHaveCount(1);
+  const lastRow = cards.first();
+  const lastDeliveryId = (await lastRow.getAttribute("id"))!.replace(
+    "notification-delivery-",
+    "",
+  );
+  await lastRow.getByRole("link", { name: "查看投递", exact: true }).click();
+  const detail = page.getByRole("dialog", { name: `投递 ${lastDeliveryId}` });
+  await detail.getByRole("button", { name: "重新入队" }).click();
+  const confirmation = page.getByRole("dialog", {
+    name: `重新入队 ${lastDeliveryId}`,
+  });
+  await confirmation.getByRole("button", { name: "确认重新入队" }).click();
+  await expect(
+    page.getByText("已将投递重新入队。", { exact: true }),
+  ).toBeVisible();
+
+  // The emptied last page falls back to this condition's first page; the
+  // recovery's focus continues there instead of landing on the page body.
+  await expect(cards).toHaveCount(20);
+  await expect(page).toHaveURL(/\/deliveries\?status=dead-letter$/);
+  await expect(page.getByRole("combobox", { name: "投递状态" })).toHaveValue(
+    "dead-letter",
+  );
+  await expect(
+    cards.first().getByRole("link", { name: "查看投递", exact: true }),
+  ).toBeFocused();
+
+  const recovered = await request.get(
+    `${BASE}/api/operations/notifications/deliveries/${lastDeliveryId}`,
+    { headers },
+  );
+  expect(recovered.ok()).toBeTruthy();
+  expect(await recovered.json()).toMatchObject({
+    deliveryId: lastDeliveryId,
+    status: "pending",
+    attempts: 0,
+  });
+  expect(
+    api.filter(
+      (call) =>
+        call.method === "POST" &&
+        call.path === `/api/notifications/${lastDeliveryId}/requeue`,
+    ),
+  ).toHaveLength(1);
 });
