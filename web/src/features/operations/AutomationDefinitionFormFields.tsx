@@ -97,6 +97,7 @@ export function AutomationDefinitionFormFields({
     readonly path: string;
     readonly selectingRoot?: boolean;
   } | null>(null);
+  const directoryReturnFocus = useRef<"scope" | null>(null);
   const showSubdirectory = form.scopeMode === "subdirectory";
   if (
     directoryPicker !== null &&
@@ -270,6 +271,19 @@ export function AutomationDefinitionFormFields({
     });
   }
 
+  function closeDirectoryPicker() {
+    const focusScope = directoryReturnFocus.current === "scope" && !locked;
+    directoryReturnFocus.current = null;
+    setDirectoryPicker(null);
+    if (focusScope) {
+      window.requestAnimationFrame(() => {
+        document
+          .getElementById("automation-create-scope-mode")
+          ?.focus({ preventScroll: true });
+      });
+    }
+  }
+
   function openDirectoryBrowser() {
     const host = cardLayer.layerRef.current;
     if (
@@ -426,7 +440,9 @@ export function AutomationDefinitionFormFields({
                   type="button"
                   variant="secondary"
                   disabled={sourceLibrary === undefined}
-                  aria-disabled={locked || undefined}
+                  aria-disabled={
+                    locked || directoryPicker !== null || undefined
+                  }
                   aria-haspopup="dialog"
                   id="automation-create-browse-directory"
                   onClick={openDirectoryBrowser}
@@ -462,10 +478,17 @@ export function AutomationDefinitionFormFields({
           libraryId={directoryPicker.libraryId}
           libraryName={sourceLibrary?.name ?? directoryPicker.libraryId}
           initialPath={directoryPicker.path}
-          onClosed={() => setDirectoryPicker(null)}
+          focusReturnId={
+            directoryPicker.selectingRoot
+              ? "automation-create-scope-mode"
+              : "automation-create-browse-directory"
+          }
+          onClosed={closeDirectoryPicker}
           onChoose={(path) => {
-            if (path === "")
+            if (path === "") {
+              directoryReturnFocus.current = "scope";
               setDirectoryPicker({ ...directoryPicker, selectingRoot: true });
+            }
             onPatch({
               scopeMode: path === "" ? "root" : "subdirectory",
               sourceScope: path,

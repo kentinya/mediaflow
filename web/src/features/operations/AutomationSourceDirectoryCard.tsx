@@ -1,18 +1,19 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { fetchStorageFiles } from "../../shared/api/api-client";
-import { CardOpeningHint } from "../../shared/ui/CardOpeningHint";
-import { ReadFailureCard } from "../../shared/ui/ReadFailureCard";
 import { readOpeningCard } from "../../shared/ui/card-opening-read";
 import type { StorageFilesModel } from "../../entities/library/storage-files";
 import { Button } from "../../shared/ui/Button";
 import { Icon } from "../../shared/ui/Icons";
+import { CardOpeningSurface } from "../../shared/ui/CardOpening";
+import type { CardOpeningViewPhase } from "../../shared/ui/CardOpening";
 import {
   ModalCardShell,
   useModalCardExit,
   useModalLayer,
 } from "../../shared/ui/modal-card";
+import { useAutomationQueryOpening } from "./automation-opening";
 
 interface Props {
   readonly host: HTMLDivElement;
@@ -20,12 +21,13 @@ interface Props {
   readonly libraryId: string;
   readonly libraryName: string;
   readonly initialPath: string;
+  readonly focusReturnId?: string;
   readonly onClosed: () => void;
   readonly onChoose: (path: string) => void;
 }
 
 export function AutomationSourceDirectoryCard(props: Props) {
-  const { host, token, libraryId, initialPath } = props;
+  const { host, token, libraryId, initialPath, focusReturnId } = props;
   const [path, setPath] = useState(initialPath);
   const directory = useInfiniteQuery({
     queryKey: [
@@ -54,45 +56,49 @@ export function AutomationSourceDirectoryCard(props: Props) {
     getNextPageParam: ({ result }) =>
       result.ok && result.model.hasNext ? result.model.nextCursor : null,
     placeholderData: keepPreviousData,
+    staleTime: 0,
+    gcTime: 0,
     retry: false,
     refetchOnWindowFocus: false,
   });
-  const openingHint = (
-    <CardOpeningHint
-      entryId="automation-create-browse-directory"
-      placement="right"
-    />
-  );
-  if (directory.isPending) return openingHint;
-
   const pages = directory.data?.pages ?? [];
+  const failedRead =
+    directory.isError || pages.some(({ result }) => !result.ok);
+  const opening = useAutomationQueryOpening({
+    subject: "automation:source-directory",
+    ready: directory.data !== undefined && !failedRead,
+    failed: failedRead,
+  });
+  if (opening.phase === "reading") return null;
+
+  // A read that fails after the list has settled keeps the same card. The
+  // initial opening keeps its shared compact stage before reporting failure.
+  const phase: CardOpeningViewPhase | "ready" =
+    opening.phase === "timeout"
+      ? "timeout"
+      : opening.phase === "failed" || (opening.phase === "ready" && failedRead)
+        ? "failed"
+        : opening.phase;
   const listing = pages[0]?.result;
   const model = listing?.ok ? listing.model : null;
-  if (directory.isError || pages.some(({ result }) => !result.ok)) {
-    if (directory.isFetching && !directory.isFetchedAfterMount)
-      return openingHint;
-    return createPortal(
-      <ReadFailureCard
-        onClose={props.onClosed}
-        fallbackFocusId="automation-create-browse-directory"
-        scrollLock={false}
-      />,
-      host,
-    );
-  }
+  const entries = pages.flatMap(({ result }) =>
+    result.ok ? result.model.entries.filter((entry) => entry.isDirectory) : [],
+  );
 
   return createPortal(
     <SourceDirectoryDialog
       libraryName={props.libraryName}
       path={model?.path ?? pages[0]?.path ?? path}
+      phase={phase}
+      openingShown={opening.shown}
       model={model}
-      entries={pages.flatMap(({ result }) =>
-        result.ok
-          ? result.model.entries.filter((entry) => entry.isDirectory)
-          : [],
-      )}
-      waiting={directory.isFetching || directory.isPlaceholderData}
+      entries={entries}
+      waiting={
+        phase === "ready" &&
+        (directory.isFetching || directory.isPlaceholderData)
+      }
       hasMore={directory.hasNextPage}
+      focusReturnId={focusReturnId}
       onBrowse={setPath}
       onMore={() => void directory.fetchNextPage()}
       onClosed={props.onClosed}
@@ -105,10 +111,13 @@ export function AutomationSourceDirectoryCard(props: Props) {
 function SourceDirectoryDialog({
   libraryName,
   path,
+  phase,
+  openingShown,
   model,
   entries,
   waiting,
   hasMore,
+  focusReturnId,
   onBrowse,
   onMore,
   onClosed,
@@ -116,22 +125,27 @@ function SourceDirectoryDialog({
 }: {
   readonly libraryName: string;
   readonly path: string;
+  readonly phase: CardOpeningViewPhase | "ready";
+  readonly openingShown: boolean;
   readonly model: StorageFilesModel | null;
   readonly entries: StorageFilesModel["entries"];
   readonly waiting: boolean;
   readonly hasMore: boolean;
+  readonly focusReturnId: string | undefined;
   readonly onBrowse: (path: string) => void;
   readonly onMore: () => void;
   readonly onClosed: () => void;
   readonly onChoose: (path: string) => void;
 }) {
   const titleId = useId();
+  const compactCloseRef = useRef<HTMLButtonElement | null>(null);
   const exit = useModalCardExit();
   const close = () => exit.beginClose(onClosed);
   const layer = useModalLayer({
     onEscape: close,
     escapeDisabled: () => exit.closing,
     scrollLock: false,
+    invokerId: focusReturnId,
     fallbackFocusId: "automation-create-scope-mode",
   });
   useEffect(() => {
@@ -139,6 +153,20 @@ function SourceDirectoryDialog({
       ?.querySelector<HTMLElement>(".mf-modal-close")
       ?.focus({ preventScroll: true });
   }, [layer.layerRef]);
+  useEffect(() => {
+    if (phase === "ready") {
+      const layerNode = layer.layerRef.current;
+      if (layerNode !== null && !layerNode.contains(document.activeElement)) {
+        layerNode
+          .querySelector<HTMLElement>(".mf-modal-close")
+          ?.focus({ preventScroll: true });
+      }
+      return;
+    }
+    // The compact loading, failure and timeout card has one close action in
+    // its footer; handoff and failure keep that control owned by the card.
+    compactCloseRef.current?.focus({ preventScroll: true });
+  }, [layer.layerRef, phase]);
   useEffect(() => {
     const body = layer.layerRef.current?.querySelector(
       ".mf-automation-source-directory-body",
@@ -160,45 +188,105 @@ function SourceDirectoryDialog({
     onChoose(next);
     exit.beginClose(onClosed);
   };
+  const compact = phase !== "ready";
 
   return (
     <ModalCardShell
       layerRef={layer.layerRef}
       closing={exit.closing}
-      busy={waiting}
+      busy={phase === "loading" || waiting}
       title="选择来源子目录"
       titleId={titleId}
-      description={libraryName}
+      description={compact ? null : libraryName}
       closeLabel="关闭目录选择"
       closeDisabled={exit.closing}
       keepCloseStyle
       onRequestClose={close}
       size="detail"
-      cardClassName="mf-automation-source-directory-card"
-      bodyClassName="mf-modal-body-scroll mf-automation-source-directory-body"
-      bodyLabel="可选子目录"
-      footerClassName="mf-automation-source-directory-footer"
+      cardClassName={[
+        "mf-automation-source-directory-card",
+        compact ? "mf-card-opening-compact" : "",
+        phase === "failed" || phase === "timeout"
+          ? "mf-card-opening-answered"
+          : "",
+      ]
+        .filter((value) => value !== "")
+        .join(" ")}
+      bodyClassName={
+        compact
+          ? "mf-card-opening-body"
+          : "mf-modal-body-scroll mf-automation-source-directory-body"
+      }
+      bodyLabel={compact ? undefined : "可选子目录"}
+      footerClassName={
+        compact ? undefined : "mf-automation-source-directory-footer"
+      }
       footer={
-        <>
-          <Button
-            type="button"
-            variant="secondary"
-            aria-disabled={exit.closing || undefined}
-            onClick={close}
-          >
-            取消
+        compact ? (
+          <Button ref={compactCloseRef} type="button" onClick={close}>
+            关闭
           </Button>
-          <Button
-            type="button"
-            disabled={model === null}
-            aria-disabled={locked || undefined}
-            onClick={() => choose(path)}
-          >
-            {path === "" ? "选择资源库根目录" : "选择当前目录"}
-          </Button>
-        </>
+        ) : (
+          <>
+            <Button
+              type="button"
+              variant="secondary"
+              aria-disabled={exit.closing || undefined}
+              onClick={close}
+            >
+              取消
+            </Button>
+            <Button
+              type="button"
+              disabled={model === null}
+              aria-disabled={locked || undefined}
+              onClick={() => choose(path)}
+            >
+              {path === "" ? "选择资源库根目录" : "选择当前目录"}
+            </Button>
+          </>
+        )
       }
     >
+      <CardOpeningSurface phase={phase} shown={openingShown}>
+        {phase === "ready" ? (
+          <DirectoryListing
+            path={path}
+            model={model}
+            entries={entries}
+            locked={locked}
+            hasMore={hasMore}
+            onBrowse={browse}
+            onMore={onMore}
+            onChoose={choose}
+          />
+        ) : null}
+      </CardOpeningSurface>
+    </ModalCardShell>
+  );
+}
+
+function DirectoryListing({
+  path,
+  model,
+  entries,
+  locked,
+  hasMore,
+  onBrowse,
+  onMore,
+  onChoose,
+}: {
+  readonly path: string;
+  readonly model: StorageFilesModel | null;
+  readonly entries: StorageFilesModel["entries"];
+  readonly locked: boolean;
+  readonly hasMore: boolean;
+  readonly onBrowse: (path: string) => void;
+  readonly onMore: () => void;
+  readonly onChoose: (path: string) => void;
+}) {
+  return (
+    <>
       <nav className="mf-automation-create-breadcrumbs" aria-label="目录位置">
         {(
           model?.breadcrumbs ??
@@ -209,7 +297,7 @@ function SourceDirectoryDialog({
             type="button"
             aria-current={crumb.path === path ? "location" : undefined}
             aria-disabled={locked || undefined}
-            onClick={() => browse(crumb.path)}
+            onClick={() => onBrowse(crumb.path)}
           >
             {crumb.isRoot ? "资源库根目录" : crumb.name}
           </button>
@@ -235,7 +323,7 @@ function SourceDirectoryDialog({
                     type="button"
                     variant="secondary"
                     aria-disabled={locked || undefined}
-                    onClick={() => browse(entry.path)}
+                    onClick={() => onBrowse(entry.path)}
                   >
                     进入
                   </Button>
@@ -243,7 +331,7 @@ function SourceDirectoryDialog({
                     type="button"
                     variant="secondary"
                     aria-disabled={locked || undefined}
-                    onClick={() => choose(entry.path)}
+                    onClick={() => onChoose(entry.path)}
                   >
                     选择此目录
                   </Button>
@@ -269,6 +357,6 @@ function SourceDirectoryDialog({
           加载更多目录
         </Button>
       )}
-    </ModalCardShell>
+    </>
   );
 }

@@ -491,7 +491,7 @@ test("opening and cancelling the canonical create deep link creates nothing", as
   expect(api.every((call) => call.method === "GET")).toBe(true);
 });
 
-test("browses a confined directory in a separate card without shifting the form", async ({
+test("[Task66.2] browses a confined directory in one card without shifting the form", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 520 });
@@ -509,79 +509,17 @@ test("browses a confined directory in a separate card without shifting the form"
   await form.getByLabel("来源范围").selectOption("subdirectory");
   await browse.scrollIntoViewIfNeeded();
   const before = await position();
+  const input = form.getByLabel("来源子目录");
+  const browseBox = await browse.boundingBox();
+  const inputBox = await input.boundingBox();
 
-  // Hold the existing directory request, then return the provider's failure.
-  // The form stays unchanged until the picker has real content to show.
-  const files = "**/api/resource-libraries/source/files*";
-  let release!: () => void;
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  await page.route(
-    files,
-    async (route) => {
-      await held;
-      await route.fulfill({
-        status: 503,
-        json: {
-          error: {
-            code: "storage_browser_provider_unavailable",
-            details: {
-              category: "connection_failed",
-              durableState: "active_runtime_preserved",
-              sideEffects: "none",
-              retrySafe: true,
-            },
-          },
-        },
-      });
-    },
-    { times: 1 },
-  );
-  await page.clock.install();
-  const readStarted = page.waitForRequest(files);
-  try {
-    await browse.click();
-    await readStarted;
-    const hint = browse.getByText("读取中…", { exact: true });
-    await page.clock.fastForward(500);
-    await expect(hint).toHaveCount(0);
-    const buttonBox = (await browse.boundingBox())!;
-    const input = form.getByLabel("来源子目录");
-    const inputBox = await input.boundingBox();
-    await page.clock.fastForward(600);
-    await expect(hint).toBeInViewport({ ratio: 1 });
-    const hintBox = (await hint.boundingBox())!;
-    expect(hintBox.x).toBeGreaterThan(buttonBox.x + buttonBox.width);
-    expect(hintBox.y + hintBox.height / 2).toBeCloseTo(
-      buttonBox.y + buttonBox.height / 2,
-      0,
-    );
-    expect(await browse.boundingBox()).toEqual(buttonBox);
-    expect(await input.boundingBox()).toEqual(inputBox);
-    await expect(browse).toHaveClass("mf-button mf-button-secondary");
-    await expect(picker).toHaveCount(0);
-    await expect(form).not.toHaveAttribute("inert");
-    expect(await position()).toBe(before);
-  } finally {
-    release();
-  }
-
-  const failed = page.getByRole("dialog", { name: "读取失败" });
-  await expect(failed).toHaveText("读取失败关闭");
-  await expect(form.getByText("读取中…", { exact: true })).toHaveCount(0);
-  await expect(failed.getByRole("button")).toHaveCount(1);
-  await expect(form).toHaveAttribute("inert");
-  await expect(picker).toHaveCount(0);
-  const close = failed.getByRole("button", { name: "关闭" });
-  await expect(close).toBeFocused();
-  await close.click();
-  await expect(failed).toHaveCount(0);
-  await expect(browse).toBeFocused();
-  expect(await position()).toBe(before);
-  await expect(form.getByLabel(/任务名称/)).toHaveValue("目录范围任务");
   await browse.click();
   await expect(picker.getByText("Live", { exact: true })).toBeVisible();
+  await expect(form).toHaveAttribute("inert");
+  await expect(form.getByText("读取中…", { exact: true })).toHaveCount(0);
+  expect(await position()).toBe(before);
+  expect(await browse.boundingBox()).toEqual(browseBox);
+  expect(await input.boundingBox()).toEqual(inputBox);
 
   const enterLive = () =>
     picker
@@ -589,7 +527,21 @@ test("browses a confined directory in a separate card without shifting the form"
       .filter({ hasText: "Live" })
       .getByRole("button", { name: "进入" })
       .click();
-  // Opening a nested folder can also fail after the picker is already visible.
+  await enterLive();
+  await expect(picker.getByText("当前目录：Live")).toBeVisible();
+  await expect(picker.getByText("Gamma-Directory")).toBeVisible();
+
+  // The breadcrumb returns to the current library's root without closing
+  // the picker or changing the parent form.
+  await picker
+    .getByRole("button", { name: "资源库根目录", exact: true })
+    .click();
+  await expect(picker.getByText("当前目录：资源库根目录")).toBeVisible();
+  expect(await position()).toBe(before);
+
+  // A nested read failure keeps the same directory card and leaves the form
+  // draft untouched when it closes.
+  const files = "**/api/resource-libraries/source/files*";
   await page.route(
     files,
     (route) =>
@@ -600,21 +552,21 @@ test("browses a confined directory in a separate card without shifting the form"
     { times: 1 },
   );
   await enterLive();
-  await expect(failed).toHaveText("读取失败关闭");
-  await expect(close).toBeFocused();
+  await expect(picker.getByText("加载失败", { exact: true })).toBeVisible();
+  await expect(
+    picker.getByRole("button", { name: "关闭", exact: true }),
+  ).toBeFocused();
+  await expect(form).toHaveAttribute("inert");
   await page.keyboard.press("Escape");
-  await expect(failed).toHaveCount(0);
+  await expect(picker).toHaveCount(0);
   await expect(browse).toBeFocused();
   await expect(form.getByLabel(/任务名称/)).toHaveValue("目录范围任务");
   expect(await position()).toBe(before);
 
   await browse.click();
+  await expect(picker.getByText("Live", { exact: true })).toBeVisible();
   await enterLive();
   await expect(picker.getByText("当前目录：Live")).toBeVisible();
-  await expect(picker.getByText("Gamma-Directory")).toBeVisible();
-  await expect(
-    picker.getByRole("button", { name: "选择当前目录" }),
-  ).toBeInViewport();
   await page.keyboard.press("Escape");
   await expect(picker).toHaveCount(0);
   await expect(browse).toBeFocused();
@@ -656,6 +608,187 @@ test("browses a confined directory in a separate card without shifting the form"
     await expect(form).toHaveCount(0);
   }
   expect(await harnessState(page)).toEqual(state);
+});
+
+test("[Task66.2] keeps one directory card through slow reading, failure and timeout", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await connectOn(page, "/operations/automation/lifecycle");
+  await openCreateCard(page);
+  const form = page.locator(".mf-automation-create-dialog");
+  const picker = page.getByRole("dialog", { name: "选择来源子目录" });
+  const browse = form.getByRole("button", { name: "浏览目录" });
+  await form.getByLabel(/任务名称/).fill("慢速目录任务");
+  await form.getByLabel(/资源库/).selectOption("source");
+  await form.getByLabel("来源范围").selectOption("subdirectory");
+  await browse.scrollIntoViewIfNeeded();
+  const files = "**/api/resource-libraries/source/files*";
+  const position = () =>
+    form
+      .locator(".mf-automation-create-scroll")
+      .evaluate((scroller) => scroller.scrollTop);
+  const before = await position();
+
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    files,
+    async (route) => {
+      await held;
+      await route.fulfill({
+        status: 503,
+        json: {
+          error: {
+            code: "storage_browser_provider_unavailable",
+            details: {
+              category: "connection_failed",
+              durableState: "active_runtime_preserved",
+              sideEffects: "none",
+              retrySafe: true,
+            },
+          },
+        },
+      });
+    },
+    { times: 1 },
+  );
+  await page.clock.install();
+  const readStarted = page.waitForRequest(files);
+  await browse.click();
+  await readStarted;
+
+  // The first half second paints nothing: no card, no adjacent hint and no
+  // focus or background change.
+  await expect(picker).toHaveCount(0);
+  await expect(form.getByText("读取中…", { exact: true })).toHaveCount(0);
+  await page.clock.fastForward(490);
+  await expect(picker).toHaveCount(0);
+  await page.clock.fastForward(20);
+  await expect(picker).toBeVisible();
+  await expect(picker.getByText("加载中", { exact: true })).toBeVisible();
+  await expect(picker).toHaveAttribute("aria-busy", "true");
+  const compact = await picker.boundingBox();
+  expect(compact).not.toBeNull();
+  expect(compact?.width ?? 0).toBeLessThanOrEqual(424);
+  expect(compact?.height ?? 0).toBeLessThanOrEqual(194);
+  await expect(form).toHaveAttribute("inert");
+  expect(await position()).toBe(before);
+
+  // A fast failure answer cannot replace the compact mark before its painted
+  // two-second minimum.
+  await page.clock.fastForward(600);
+  const failedAnswer = page.waitForResponse(files);
+  release();
+  await failedAnswer;
+  await expect(picker.getByText("加载中", { exact: true })).toBeVisible();
+  await page.clock.fastForward(1_300);
+  await expect(picker.getByText("加载中", { exact: true })).toBeVisible();
+  await page.clock.fastForward(200);
+  await expect(picker.getByText("加载失败", { exact: true })).toBeVisible();
+  await expect(
+    picker.getByRole("button", { name: "关闭", exact: true }),
+  ).toBeFocused();
+  await picker.getByRole("button", { name: "关闭", exact: true }).click();
+  await expect(picker).toHaveCount(0);
+  await expect(browse).toBeFocused();
+  await expect(form.getByLabel(/任务名称/)).toHaveValue("慢速目录任务");
+  expect(await position()).toBe(before);
+
+  // No answer inside eight seconds becomes its own timeout state. A late
+  // answer is dropped instead of replacing that state.
+  let lateRelease!: () => void;
+  const late = new Promise<void>((resolve) => {
+    lateRelease = resolve;
+  });
+  await page.route(
+    files,
+    async (route) => {
+      await late;
+      await route.abort().catch(() => undefined);
+    },
+    { times: 1 },
+  );
+  const timeoutStarted = page.waitForRequest(files);
+  await browse.click();
+  await timeoutStarted;
+  await page.clock.fastForward(500);
+  await expect(picker.getByText("加载中", { exact: true })).toBeVisible();
+  await page.clock.fastForward(7_600);
+  await expect(picker.getByText("加载超时", { exact: true })).toBeVisible();
+  await expect(
+    picker.getByRole("button", { name: "关闭", exact: true }),
+  ).toBeFocused();
+  lateRelease();
+  await page.unroute(files);
+  await page.clock.fastForward(2_000);
+  await expect(picker.getByText("加载超时", { exact: true })).toBeVisible();
+  await expect(picker.getByText("Live", { exact: true })).toHaveCount(0);
+  await picker.getByRole("button", { name: "关闭", exact: true }).click();
+  await expect(picker).toHaveCount(0);
+  await expect(browse).toBeFocused();
+  await expect(form.getByLabel(/任务名称/)).toHaveValue("慢速目录任务");
+
+  // Reopening starts a fresh read from the original entry.
+  await browse.click();
+  await expect(picker.getByText("Live", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(picker).toHaveCount(0);
+  await expect(browse).toBeFocused();
+});
+
+test("[Task66.2] loads the next real directory page without leaving the form", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await connectOn(page, "/operations/automation/lifecycle");
+  await openCreateCard(page);
+  const form = page.locator(".mf-automation-create-dialog");
+  const picker = page.getByRole("dialog", { name: "选择来源子目录" });
+  const browse = form.getByRole("button", { name: "浏览目录" });
+  await form.getByLabel(/任务名称/).fill("分页目录任务");
+  await form.getByLabel(/资源库/).selectOption("source");
+  await form.getByLabel("来源范围").selectOption("subdirectory");
+  const files = "**/api/resource-libraries/source/files*";
+  const requests: string[] = [];
+  // The production browse supports a bounded page size. Keep the harness's
+  // real entries and real cursor, but ask for one entry per page so this
+  // journey can exercise the actual continuation path on a small fixture.
+  await page.route(files, async (route) => {
+    const url = new URL(route.request().url());
+    expect(url.pathname).toBe("/api/resource-libraries/source/files");
+    if (requests.length === 0) {
+      expect(url.searchParams.get("path") ?? "").toBe("");
+    }
+    requests.push(url.toString());
+    url.searchParams.set("limit", "1");
+    await route.continue({ url: url.toString() });
+  });
+  await browse.click();
+  await expect(picker.getByText("Dialog", { exact: true })).toBeVisible();
+  const more = picker.getByRole("button", { name: "加载更多目录" });
+  await expect(more).toBeVisible();
+  for (let step = 0; step < 8; step += 1) {
+    if ((await picker.getByText("Live", { exact: true }).count()) > 0) break;
+    const nextPage = page.waitForResponse(files);
+    await more.click();
+    await nextPage;
+  }
+  await expect(picker.getByText("Live", { exact: true })).toBeVisible();
+  expect(requests.length).toBeGreaterThan(1);
+  await expect(picker.getByText("当前目录：资源库根目录")).toBeVisible();
+  await picker
+    .getByRole("listitem")
+    .filter({ hasText: "Live" })
+    .getByRole("button", { name: "进入" })
+    .click();
+  await expect(picker.getByText("当前目录：Live")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(picker).toHaveCount(0);
+  await expect(browse).toBeFocused();
+  expect((await harnessState(page)).definitions).toHaveLength(0);
 });
 
 for (const reducedMotion of ["no-preference", "reduce"] as const) {

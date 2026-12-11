@@ -9362,11 +9362,18 @@ tr[aria-selected="true"] {
   flex: 0 0 auto;
 }
 
-.mf-automation-source-directory-body > .mf-button {
+.mf-automation-source-directory-body .mf-card-opening-surface,
+.mf-automation-source-directory-body .mf-card-opening-content {
+  gap: 8px;
+}
+
+.mf-automation-source-directory-body .mf-card-opening-content > .mf-button {
   align-self: start;
 }
 
-.mf-automation-source-directory-body > .mf-automation-create-hint {
+.mf-automation-source-directory-body
+  .mf-card-opening-content
+  > .mf-automation-create-hint {
   margin: 0;
   overflow-wrap: anywhere;
 }
@@ -10110,39 +10117,8 @@ tr[aria-selected="true"] {
   width: min(680px, 100%);
 }
 
-.mf-card-opening-invoker,
-#automation-create-browse-directory {
+.mf-card-opening-invoker {
   position: relative;
-}
-
-.mf-card-opening-hint {
-  position: absolute;
-  z-index: 2;
-  inset-block-end: calc(100% + 3px);
-  left: 50%;
-  transform: translateX(-50%);
-  padding: 2px 5px;
-  border: 1px solid var(--theme-edge);
-  border-radius: 5px;
-  background: var(--theme-panel);
-  color: var(--theme-muted);
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 1.4;
-  white-space: nowrap;
-  pointer-events: none;
-}
-
-.mf-card-opening-hint[data-placement="right"] {
-  inset-block-start: 50%;
-  inset-block-end: auto;
-  left: calc(100% + 8px);
-  transform: translateY(-50%);
-}
-
-.mf-modal-card.mf-read-failure-card {
-  width: min(360px, 100%);
-  height: auto;
 }
 
 .mf-modal-layer[hidden],
