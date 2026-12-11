@@ -152,11 +152,10 @@ export function CardOpeningSurface({
       // that painted band fixed while the full header, body and footer enter,
       // so the leaving mark never travels into the settled layout.
       if (custom && surfaceRef.current !== null) {
-        const cardRect = custom.getBoundingClientRect();
         const surfaceRect = surfaceRef.current.getBoundingClientRect();
         compactSurfaceRect.current = {
-          top: surfaceRect.top - cardRect.top,
-          left: surfaceRect.left - cardRect.left,
+          top: surfaceRect.top,
+          left: surfaceRect.left,
           width: surfaceRect.width,
           height: surfaceRect.height,
         };
@@ -194,12 +193,11 @@ export function CardOpeningSurface({
       card === null
     )
       return;
-    const cardRect = card.getBoundingClientRect();
     const surfaceRect = surface.getBoundingClientRect();
     setLeavingStyle({
       position: "absolute",
-      top: compact.top - (surfaceRect.top - cardRect.top),
-      left: compact.left - (surfaceRect.left - cardRect.left),
+      top: compact.top - surfaceRect.top,
+      left: compact.left - surfaceRect.left,
       right: "auto",
       bottom: "auto",
       width: compact.width,
