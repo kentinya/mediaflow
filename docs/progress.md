@@ -8,7 +8,7 @@ workflow authority. Closure rules live only in
 
 ## Current development pointer
 
-[Slice 65](../SLICE.md) is **PASS / CLOSED**. A selects the next large Slice.
+[Slice 66](../SLICE.md) is **PLANNED**. [No active implementation Task](../TASK.md).
 
 ## Latest accepted closure — Slice 65
 
@@ -18,7 +18,7 @@ Active. Row and form signature tests distinguish receiver failures from a test t
 Dead-letter and expired-lease recovery retain the original delivery identity and target.
 Final review independently verified truthful form feedback and the focus of switched and emptied
 delivery lists.
-[A Final Review](../SLICE.md#a-final-review--pass--closed) · B Closure Packet at
+A Final Review at `979041a78d5c5f6bb6155a0d0e1d344122847026:SLICE.md` · B Closure Packet at
 `e3ce47b11e724a0ba58c5ef723b1bfb0661ae5b2:TASK.md`.
 
 <a name="latest-accepted-closure--slice-64"></a>
@@ -138,7 +138,7 @@ rewrite older acceptance. Detailed prior closure/validation pointers remain at
 
 | Slice | Immutable Contract / A review | B Closure Packet |
 |---|---|---|
-| 65 | [A PASS / CLOSED](../SLICE.md#a-final-review--pass--closed) · prior FIX REQUIRED at `93b246dedecc221e194fe22cbc66374e80a577d7:SLICE.md` | `e3ce47b11e724a0ba58c5ef723b1bfb0661ae5b2:TASK.md` |
+| 65 | A PASS / CLOSED at `979041a78d5c5f6bb6155a0d0e1d344122847026:SLICE.md` · prior FIX REQUIRED at `93b246dedecc221e194fe22cbc66374e80a577d7:SLICE.md` | `e3ce47b11e724a0ba58c5ef723b1bfb0661ae5b2:TASK.md` |
 | 56 | [A PASS / CLOSED](https://github.com/kentinya/mediaflow/blob/ce502d161dde1268fa26a8665db14cbb932f2e57/SLICE.md#a-final-review--pass--closed) | [B Closure Packet](https://github.com/kentinya/mediaflow/blob/38f9b407a63509580a205209139ddc424ae54666/TASK.md#b-复核与-slice-56-交接) |
 | 55 | [A PASS / CLOSED](https://github.com/kentinya/mediaflow/blob/f1a0b10e29ec6fdbdad67fd97345065113f45626/SLICE.md#a-final-review--pass--closed) | [B Closure Packet](https://github.com/kentinya/mediaflow/blob/db079872dd348569d6f5f2e86682aaebf7e28325/TASK.md#b-修订复核与-slice55-closure-packet) |
 | 54 | [A PASS / CLOSED](https://github.com/kentinya/mediaflow/blob/05b51268f60f8cc932f6c71d9cfa1efac1227b3e/SLICE.md#a-final-review--pass--closed) | [B final acceptance](https://github.com/kentinya/mediaflow/blob/9220f34420bc4807d4c0bbbe98cf7dece5f100dd/TASK.md#b-final-task-review) |

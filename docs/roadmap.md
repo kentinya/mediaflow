@@ -51,10 +51,11 @@ only in [the development workflow](development-workflow.md).
 | 63 — Local Validation for All Configuration Saves and Publications | Automatically publish default Active on first startup; validate all saves, imports, replacements and Webhook changes locally and publish atomically without diagnostic probes or evidence | PASS / CLOSED | Independent A Final Review on 2026-12-06, Base `d4314c7f209fa3975b76d9d9783e0b3a231ab333` through implementation `bf37cfcfbb55a08dec2127dbfeb169fd54be916e`; integrated into main |
 | 64 — Storage Management Workspace and Operation Feedback | Rebuild the Storage management page 1:1 against the pinned offline design as specified in the Contract; preserve local checked publication and read-only diagnostics | PASS / CLOSED | Accepted Storage and configuration foundations in Slices 39, 50 and 62–63; independent A Final Review on 2026-12-08 through `ca569c820a3ada315a4a109628e870d85cfc26ca` |
 | 65 — Notification Workspace and Webhook Interaction Parity | Rebuild Notifications 1:1 against the pinned offline design: definition and delivery inventories, configuration forms and confirmations, signed tests, timed feedback and exact delivery recovery | PASS / CLOSED | Accepted Webhook, notification, appearance and publication foundations in Slices 28, 33, 60, 62–64. Independent A Final Review on 2026-12-10 through `548b0558316281f7a30d43ec7797a1c0bb2bcea3`. |
+| 66 — Automation Workspace and Operation Feedback Parity | Rebuild Automation 1:1 against the pinned offline design: definitions and execution records, five action cards, timed feedback and safe recovery | PLANNED | Accepted Automation, Task, appearance, publication and shared-card foundations in Slices 43, 46–49, 52, 60 and 62–65 |
 
 ## Current boundary
 
-[Slice 65](../SLICE.md) is **PASS / CLOSED**. A selects the next large Slice.
+[Slice 66](../SLICE.md) is **PLANNED**. No active implementation Task; activation awaits user authorization.
 
 ## Accepted boundary references
 
