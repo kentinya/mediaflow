@@ -9383,6 +9383,96 @@ tr[aria-selected="true"] {
   padding: 8px 16px 12px;
 }
 
+/* The directory's compact opening keeps the fixed design's 424x194 shell:
+   the gradient header, square close control and single footer action are
+   specific to this picker rather than the generic detail-card shell. */
+.mf-modal-card.mf-automation-source-directory-card.mf-card-opening-compact {
+  width: min(424px, calc(100vw - 32px));
+  height: min(194px, calc(100dvh - 24px));
+  max-height: min(194px, calc(100dvh - 24px));
+  border-radius: 17px;
+  background: var(--theme-pop, var(--theme-panel));
+}
+
+.mf-modal-card.mf-automation-source-directory-card.mf-card-opening-compact.mf-card-opening-answered {
+  width: min(424px, calc(100vw - 32px));
+  height: auto;
+  min-height: min(194px, calc(100dvh - 24px));
+  max-height: calc(100dvh - 24px);
+}
+
+.mf-automation-source-directory-card.mf-card-opening-compact
+  > .mf-modal-header {
+  padding: 18px 26px 14px;
+  background: linear-gradient(
+    110deg,
+    color-mix(
+      in srgb,
+      var(--theme-primary) 12%,
+      var(--theme-pop, var(--theme-panel))
+    ),
+    var(--theme-pop, var(--theme-panel)) 68%
+  );
+}
+
+.mf-automation-source-directory-card.mf-card-opening-compact
+  > .mf-modal-header
+  h2 {
+  font-size: 21px;
+  line-height: 1.25;
+  font-weight: 700;
+}
+
+.mf-automation-source-directory-card.mf-card-opening-compact
+  > .mf-modal-header
+  > .mf-modal-close {
+  display: grid;
+  place-items: center;
+  width: 35px;
+  height: 35px;
+  min-height: 35px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--theme-edge) 75%, transparent);
+  border-radius: 8px;
+  background: transparent;
+  font-size: 24px;
+}
+
+.mf-modal-card.mf-automation-source-directory-card.mf-card-opening-compact
+  > .mf-modal-footer {
+  align-items: center;
+  justify-content: flex-end;
+  min-height: 55px;
+  padding: 8px 26px;
+}
+
+.mf-automation-source-directory-card.mf-card-opening-compact
+  > .mf-modal-footer
+  .mf-button {
+  min-width: 77px;
+  min-height: 36px;
+  border-radius: 7px;
+}
+
+/* One card expands from its measured compact box; the settled header, body
+   and footer enter with the same handoff instead of painting over the mark. */
+.mf-automation-source-directory-card.mf-card-opening-handoff > .mf-modal-header,
+.mf-automation-source-directory-card.mf-card-opening-handoff .mf-modal-body,
+.mf-automation-source-directory-card.mf-card-opening-handoff
+  > .mf-modal-footer {
+  animation: mf-card-opening-in 240ms cubic-bezier(0.24, 0.65, 0.35, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mf-automation-source-directory-card.mf-card-opening-handoff
+    > .mf-modal-header,
+  .mf-automation-source-directory-card.mf-card-opening-handoff .mf-modal-body,
+  .mf-automation-source-directory-card.mf-card-opening-handoff
+    > .mf-modal-footer {
+    animation: none;
+  }
+}
+
 .mf-automation-source-scope {
   display: grid;
   grid-template-rows: 1fr;

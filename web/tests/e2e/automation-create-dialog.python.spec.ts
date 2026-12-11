@@ -664,9 +664,9 @@ test("[Task66.2] keeps one directory card through slow reading, failure and time
   // focus or background change.
   await expect(picker).toHaveCount(0);
   await expect(form.getByText("读取中…", { exact: true })).toHaveCount(0);
-  await page.clock.fastForward(490);
+  await page.clock.fastForward(400);
   await expect(picker).toHaveCount(0);
-  await page.clock.fastForward(20);
+  await page.clock.fastForward(200);
   await expect(picker).toBeVisible();
   await expect(picker.getByText("加载中", { exact: true })).toBeVisible();
   await expect(picker).toHaveAttribute("aria-busy", "true");
@@ -737,6 +737,164 @@ test("[Task66.2] keeps one directory card through slow reading, failure and time
   await page.keyboard.press("Escape");
   await expect(picker).toHaveCount(0);
   await expect(browse).toBeFocused();
+});
+
+test("[Task66.2] expands a slow directory in one card and freezes its exit", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1482, height: 460 });
+  await connectOn(page, "/operations/automation/lifecycle");
+  await openCreateCard(page);
+  const form = page.locator(".mf-automation-create-dialog");
+  const picker = page.getByRole("dialog", { name: "选择来源子目录" });
+  const browse = form.getByRole("button", { name: "浏览目录" });
+  await form.getByLabel(/任务名称/).fill("慢速目录成功");
+  await form.getByLabel(/资源库/).selectOption("source");
+  await form.getByLabel("来源范围").selectOption("subdirectory");
+  const files = "**/api/resource-libraries/source/files*";
+
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    files,
+    async (route) => {
+      await held;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  await browse.click();
+  await expect(picker.getByText("加载中", { exact: true })).toBeVisible();
+  await page.evaluate(() => {
+    interface Frame {
+      readonly at: number;
+      readonly height: number;
+      readonly header: number;
+      readonly body: number;
+      readonly footer: number;
+    }
+    const frames: Frame[] = [];
+    const started = performance.now();
+    let stopped = false;
+    const tick = () => {
+      const card = document.querySelector<HTMLElement>(
+        ".mf-automation-source-directory-card",
+      );
+      if (card !== null) {
+        const opacity = (selector: string) => {
+          const element = card.querySelector<HTMLElement>(selector);
+          return element === null
+            ? 1
+            : Number.parseFloat(getComputedStyle(element).opacity);
+        };
+        frames.push({
+          at: performance.now() - started,
+          height: card.offsetHeight,
+          header: opacity(".mf-modal-header"),
+          body: opacity(".mf-modal-body"),
+          footer: opacity(".mf-modal-footer"),
+        });
+      }
+      if (!stopped && performance.now() - started < 5_000) {
+        requestAnimationFrame(tick);
+      }
+    };
+    requestAnimationFrame(tick);
+    (
+      window as unknown as {
+        __directoryFrames: { frames: Frame[]; stop: () => void };
+      }
+    ).__directoryFrames = {
+      frames,
+      stop: () => {
+        stopped = true;
+      },
+    };
+  });
+  const response = page.waitForResponse(files);
+  release();
+  await response;
+  await expect(picker.getByText("当前目录：资源库根目录")).toBeVisible();
+  await page.waitForTimeout(350);
+  const finalHeight = await picker.evaluate(
+    (card) => (card as HTMLElement).offsetHeight,
+  );
+  const frames = await page.evaluate(() => {
+    const sampler = (
+      window as unknown as {
+        __directoryFrames: {
+          frames: {
+            at: number;
+            height: number;
+            header: number;
+            body: number;
+            footer: number;
+          }[];
+          stop: () => void;
+        };
+      }
+    ).__directoryFrames;
+    sampler.stop();
+    return sampler.frames;
+  });
+  const compact = frames.filter((frame) => frame.height === 194);
+  expect(compact.length).toBeGreaterThan(0);
+  expect(
+    frames.some((frame) => frame.height > 194 && frame.height < finalHeight),
+  ).toBe(true);
+  expect(
+    frames.some(
+      (frame) =>
+        frame.header > 0 &&
+        frame.header < 1 &&
+        frame.body > 0 &&
+        frame.body < 1 &&
+        frame.footer > 0 &&
+        frame.footer < 1,
+    ),
+  ).toBe(true);
+  expect(frames.at(-1)?.height).toBe(finalHeight);
+
+  await page.keyboard.press("Escape");
+  await expect(picker).toHaveCount(0);
+  await expect(browse).toBeFocused();
+
+  // Closing while the compact card is visible ends this opening. The real
+  // directory answer may still arrive during the exit, but it must not
+  // expand the card or replace its single close action.
+  await page.clock.install();
+  let releaseClose!: () => void;
+  const heldClose = new Promise<void>((resolve) => {
+    releaseClose = resolve;
+  });
+  await page.route(
+    files,
+    async (route) => {
+      await heldClose;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  await browse.click();
+  await page.clock.fastForward(500);
+  await expect(picker.getByText("加载中", { exact: true })).toBeVisible();
+  const close = picker.getByRole("button", { name: "关闭", exact: true });
+  await close.click();
+  await expect(picker).toBeVisible();
+  const lateResponse = page.waitForResponse(files);
+  releaseClose();
+  await lateResponse;
+  await expect(picker.getByText("加载中", { exact: true })).toBeVisible();
+  await expect(close).toBeVisible();
+  await expect(
+    picker.getByRole("button", { name: "取消", exact: true }),
+  ).toHaveCount(0);
+  await page.clock.fastForward(200);
+  await expect(picker).toHaveCount(0);
+  await expect(browse).toBeFocused();
+  await expect(form.getByLabel(/任务名称/)).toHaveValue("慢速目录成功");
 });
 
 test("[Task66.2] loads the next real directory page without leaving the form", async ({

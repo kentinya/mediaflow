@@ -106,7 +106,12 @@ export function useAutomationQueryOpening(input: {
   readonly subject: string;
   readonly ready: boolean;
   readonly failed: boolean;
-}): { readonly phase: AutomationOpeningPhase; readonly shown: boolean } {
+}): {
+  readonly phase: AutomationOpeningPhase;
+  readonly shown: boolean;
+  /** End this opening before its card leaves; no later result is painted. */
+  readonly cancel: () => void;
+} {
   const { subject, ready, failed } = input;
   const [state, setState] = useState<{
     readonly subject: string;
@@ -118,6 +123,7 @@ export function useAutomationQueryOpening(input: {
     setState({ subject, phase: "reading", shown: false });
   }
   const settleRef = useRef<((kind: "ready" | "failed") => void) | null>(null);
+  const cancelRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     let settled = false;
@@ -151,9 +157,15 @@ export function useAutomationQueryOpening(input: {
         });
       },
     );
+    cancelRef.current = () => {
+      settled = true;
+      settleRef.current = null;
+      opening.cancel();
+    };
     return () => {
       settled = true;
       settleRef.current = null;
+      cancelRef.current = null;
       opening.cancel();
     };
   }, [subject]);
@@ -163,7 +175,11 @@ export function useAutomationQueryOpening(input: {
     else if (failed) settleRef.current?.("failed");
   }, [failed, ready]);
 
-  return { phase: state.phase, shown: state.shown };
+  return {
+    phase: state.phase,
+    shown: state.shown,
+    cancel: () => cancelRef.current?.(),
+  };
 }
 
 /**

@@ -96,6 +96,25 @@ describe("[Task66.1] Automation card opening", () => {
     expect(result.current.phase).toBe("failed");
   });
 
+  it("cancels a pending opening without painting a late result", async () => {
+    vi.useFakeTimers();
+    const { result, rerender } = renderHook(
+      ({ ready }: { readonly ready: boolean }) =>
+        useAutomationQueryOpening({
+          subject: "directory",
+          ready,
+          failed: false,
+        }),
+      { initialProps: { ready: false } },
+    );
+    await act(() => vi.advanceTimersByTimeAsync(CARD_OPENING_REVEAL_MS + 1));
+    expect(result.current.phase).toBe("loading");
+    act(() => result.current.cancel());
+    rerender({ ready: true });
+    await act(() => vi.advanceTimersByTimeAsync(CARD_OPENING_MINIMUM_MS * 2));
+    expect(result.current.phase).toBe("loading");
+  });
+
   it("starts a fresh silent opening when the subject changes", async () => {
     vi.useFakeTimers();
     const { result, rerender } = renderHook(

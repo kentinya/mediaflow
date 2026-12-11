@@ -71,6 +71,8 @@ export function AutomationSourceDirectoryCard(props: Props) {
   });
   if (opening.phase === "reading") return null;
 
+  const cancelOpening = () => opening.cancel();
+
   // A read that fails after the list has settled keeps the same card. The
   // initial opening keeps its shared compact stage before reporting failure.
   const phase: CardOpeningViewPhase | "ready" =
@@ -99,6 +101,7 @@ export function AutomationSourceDirectoryCard(props: Props) {
       }
       hasMore={directory.hasNextPage}
       focusReturnId={focusReturnId}
+      onCancelOpening={cancelOpening}
       onBrowse={setPath}
       onMore={() => void directory.fetchNextPage()}
       onClosed={props.onClosed}
@@ -118,6 +121,7 @@ function SourceDirectoryDialog({
   waiting,
   hasMore,
   focusReturnId,
+  onCancelOpening,
   onBrowse,
   onMore,
   onClosed,
@@ -132,6 +136,7 @@ function SourceDirectoryDialog({
   readonly waiting: boolean;
   readonly hasMore: boolean;
   readonly focusReturnId: string | undefined;
+  readonly onCancelOpening: () => void;
   readonly onBrowse: (path: string) => void;
   readonly onMore: () => void;
   readonly onClosed: () => void;
@@ -140,7 +145,10 @@ function SourceDirectoryDialog({
   const titleId = useId();
   const compactCloseRef = useRef<HTMLButtonElement | null>(null);
   const exit = useModalCardExit();
-  const close = () => exit.beginClose(onClosed);
+  const close = () => {
+    onCancelOpening();
+    exit.beginClose(onClosed);
+  };
   const layer = useModalLayer({
     onEscape: close,
     escapeDisabled: () => exit.closing,
@@ -185,6 +193,7 @@ function SourceDirectoryDialog({
   const choose = (next: string) => {
     if (locked) return;
     // The scope changes during the picker fade, not in a second jump after it.
+    onCancelOpening();
     onChoose(next);
     exit.beginClose(onClosed);
   };
@@ -209,14 +218,17 @@ function SourceDirectoryDialog({
         phase === "failed" || phase === "timeout"
           ? "mf-card-opening-answered"
           : "",
+        openingShown && phase === "ready" ? "mf-card-opening-handoff" : "",
       ]
         .filter((value) => value !== "")
         .join(" ")}
-      bodyClassName={
-        compact
-          ? "mf-card-opening-body"
-          : "mf-modal-body-scroll mf-automation-source-directory-body"
-      }
+      bodyClassName={[
+        "mf-modal-body-scroll",
+        "mf-automation-source-directory-body",
+        compact ? "mf-card-opening-body" : "",
+      ]
+        .filter((value) => value !== "")
+        .join(" ")}
       bodyLabel={compact ? undefined : "可选子目录"}
       footerClassName={
         compact ? undefined : "mf-automation-source-directory-footer"
