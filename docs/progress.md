@@ -8,7 +8,7 @@ workflow authority. Closure rules live only in
 
 ## Current development pointer
 
-[Slice 66](../SLICE.md) is **PLANNED**. [No active implementation Task](../TASK.md).
+[Slice 66](../SLICE.md) is **ACTIVE**. See [Task 66.1](../TASK.md).
 
 ## Latest accepted closure — Slice 65
 

@@ -4,14 +4,14 @@
 Slice ID: 66
 Name: Automation Workspace and Operation Feedback Parity
 Owner: A — Slice Owner / Architect / Final Reviewer
-Status: PLANNED
+Status: ACTIVE
 Base SHA: b9f4c7d15f796073ee30ef52525dc0f70dc0bc2c
 Implementation Head: NOT SET
 Working Branch: main
-Development Authorization: PLANNING ONLY
+Development Authorization: USER AUTHORIZED TASK 66.1 ACTIVATION
 Risk: High
 Target Test Level: T4
-Next Action: USER AUTHORIZES ACTIVATION; THEN B PLANS THE FIRST TASK
+Next Action: EXECUTE TASK 66.1; THEN INDEPENDENT B REVIEW
 ```
 
 ## 用户目标与设计基准
