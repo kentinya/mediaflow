@@ -8696,6 +8696,8 @@ tr[aria-selected="true"] {
   width: min(424px, calc(100vw - 32px));
   height: min(194px, calc(100dvh - 24px));
   max-height: min(194px, calc(100dvh - 24px));
+  border-radius: 17px;
+  background: var(--theme-pop, var(--theme-panel));
 }
 
 .mf-automation-create-dialog.mf-automation-create-dialog-compact.mf-automation-create-dialog-answered {
@@ -8711,16 +8713,39 @@ tr[aria-selected="true"] {
 }
 
 .mf-automation-create-dialog-compact .mf-automation-create-header {
-  padding: 16px 20px 10px;
+  padding: 18px 26px 14px;
+  background: linear-gradient(
+    110deg,
+    color-mix(
+      in srgb,
+      var(--theme-primary) 12%,
+      var(--theme-pop, var(--theme-panel))
+    ),
+    var(--theme-pop, var(--theme-panel)) 68%
+  );
 }
 
 .mf-automation-create-dialog-compact .mf-automation-create-header h2 {
-  font-size: 18px;
-  line-height: 1.3;
+  font-size: 21px;
+  line-height: 1.25;
+  font-weight: 700;
 }
 
 .mf-automation-create-dialog-compact .mf-automation-create-header p {
   display: none;
+}
+
+.mf-automation-create-dialog-compact .mf-automation-create-close {
+  display: grid;
+  place-items: center;
+  width: 35px;
+  height: 35px;
+  min-height: 35px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--theme-edge) 75%, transparent);
+  border-radius: 8px;
+  background: transparent;
+  font-size: 24px;
 }
 
 .mf-automation-create-dialog-compact .mf-automation-create-body {
@@ -8729,14 +8754,51 @@ tr[aria-selected="true"] {
 }
 
 .mf-automation-create-dialog-compact .mf-automation-create-footer {
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: 55px;
   margin-top: auto;
-  padding: 10px 20px 14px;
+  padding: 8px 26px;
+}
+
+.mf-automation-create-dialog-compact .mf-automation-create-footer .mf-actions {
+  display: flex;
+  width: auto;
+  grid-template-columns: none;
+  justify-content: flex-end;
+  margin-top: 0;
+}
+
+.mf-automation-create-dialog-compact .mf-automation-create-footer .mf-button {
+  width: auto;
+  min-width: 77px;
+  min-height: 36px;
+  border-radius: 7px;
 }
 
 .mf-automation-create-dialog-answered .mf-card-opening-status {
   position: static;
   padding: 12px 20px 16px;
   place-content: start center;
+}
+
+@media (max-width: 680px) {
+  .mf-automation-create-dialog.mf-automation-create-dialog-compact {
+    border-radius: 13px;
+  }
+
+  .mf-automation-create-dialog-compact .mf-automation-create-header {
+    padding: 12px 14px 10px;
+  }
+
+  .mf-automation-create-dialog-compact .mf-automation-create-header h2 {
+    font-size: 19px;
+  }
+
+  .mf-automation-create-dialog-compact .mf-automation-create-footer {
+    padding-inline: 14px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

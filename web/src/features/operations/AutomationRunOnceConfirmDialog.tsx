@@ -93,15 +93,15 @@ export function AutomationRunOnceConfirmDialog({
   });
 
   useEffect(() => {
-    if (opening.phase === "ready" && !activeConflict) {
-      cancelRef.current?.focus();
+    if (opening.phase === "reading") return;
+    if (compact) {
+      layer.layerRef.current
+        ?.querySelector<HTMLButtonElement>(".mf-card-opening-dismiss")
+        ?.focus({ preventScroll: true });
       return;
     }
-    if (opening.phase === "reading") return;
-    layer.layerRef.current
-      ?.querySelector<HTMLButtonElement>(".mf-modal-close")
-      ?.focus({ preventScroll: true });
-  }, [activeConflict, layer.layerRef, opening.phase]);
+    cancelRef.current?.focus();
+  }, [compact, layer.layerRef, opening.phase]);
 
   if (opening.phase === "reading") return null;
 

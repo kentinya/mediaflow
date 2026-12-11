@@ -245,6 +245,7 @@ export function AutomationCreateDialog({
   // the submit until the command's real outcome, and stay frozen through the
   // success exit, so later typing can never be silently discarded.
   const [submissionLocked, setSubmissionLocked] = useState(false);
+  const compactCloseRef = useRef<HTMLButtonElement | null>(null);
 
   const [notice, setNotice] = useState<string | null>(null);
   const [commandError, setCommandError] = useState<CommandError | null>(null);
@@ -293,6 +294,7 @@ export function AutomationCreateDialog({
     form === null &&
     ((!authorityQuery.isFetching &&
       (authorityFailed !== null || authorityQuery.isError)) ||
+      (authorityQuery.isError && !authorityQuery.isFetching) ||
       (!principalIdentity.resolved &&
         principalIdentity.reason === "unavailable"));
   const opening = useAutomationQueryOpening({
@@ -757,12 +759,17 @@ export function AutomationCreateDialog({
     }
   }, [form, pendingPublication, onReceiptPending, onClose]);
 
+  const compact = opening.phase !== "ready";
+  useEffect(() => {
+    if (compact && opening.phase !== "reading") {
+      compactCloseRef.current?.focus({ preventScroll: true });
+    }
+  }, [compact, opening.phase]);
   if (
     opening.phase === "reading" ||
     (opening.phase === "failed" && unauthorized)
   )
     return null;
-  const compact = opening.phase !== "ready";
   return (
     <>
       <AutomationCardShell
@@ -903,11 +910,13 @@ export function AutomationCreateDialog({
         </CardOpeningSurface>
         {compact && (
           <footer className="mf-automation-create-footer">
-            <div className="mf-automation-create-footer-note">
-              <span>关闭后可从「新建自动化任务」重新打开。</span>
-            </div>
             <div className="mf-actions">
-              <Button type="button" variant="secondary" onClick={onClose}>
+              <Button
+                ref={compactCloseRef}
+                type="button"
+                variant="primary"
+                onClick={onClose}
+              >
                 关闭
               </Button>
             </div>

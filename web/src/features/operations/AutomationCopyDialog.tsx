@@ -209,13 +209,19 @@ export function AutomationCopyDialog({
       ? authorityResult.model
       : null;
   const failed =
-    (candidateResult !== undefined && !candidateResult.ok) ||
-    (authorityResult !== undefined && !authorityResult.ok) ||
-    candidateQuery.isError ||
-    authorityQuery.isError;
+    (candidateResult !== undefined &&
+      !candidateResult.ok &&
+      !candidateQuery.isFetching) ||
+    (authorityResult !== undefined &&
+      !authorityResult.ok &&
+      !authorityQuery.isFetching) ||
+    (candidateQuery.isError && !candidateQuery.isFetching) ||
+    (authorityQuery.isError && !authorityQuery.isFetching);
   const activeMismatch =
     candidate !== null &&
     authority !== null &&
+    !candidateQuery.isFetching &&
+    !authorityQuery.isFetching &&
     !sameActive(candidate, authority);
   const copyAvailable =
     authority !== null && authority.actions.copy && candidate !== null;
@@ -228,6 +234,7 @@ export function AutomationCopyDialog({
   // keystrokes are refused instead of being accepted and then discarded when
   // the response closes the card.
   const [submissionLocked, setSubmissionLocked] = useState(false);
+  const compactCloseRef = useRef<HTMLButtonElement | null>(null);
   const [commandError, setCommandError] = useState<CopyCommandError | null>(
     null,
   );
@@ -253,10 +260,8 @@ export function AutomationCopyDialog({
   );
   const openError =
     form === null &&
-    ((failed && !candidateQuery.isFetching && !authorityQuery.isFetching) ||
-      (activeMismatch &&
-        !candidateQuery.isFetching &&
-        !authorityQuery.isFetching) ||
+    (failed ||
+      activeMismatch ||
       (!principalIdentity.resolved &&
         principalIdentity.reason === "unavailable"));
   const opening = useAutomationQueryOpening({
@@ -489,12 +494,17 @@ export function AutomationCopyDialog({
     }
   }
 
+  const compact = opening.phase !== "ready";
+  useEffect(() => {
+    if (compact && opening.phase !== "reading") {
+      compactCloseRef.current?.focus({ preventScroll: true });
+    }
+  }, [compact, opening.phase]);
   if (
     opening.phase === "reading" ||
     (opening.phase === "failed" && unauthorized)
   )
     return null;
-  const compact = opening.phase !== "ready";
   if (compact) {
     return (
       <AutomationCardShell
@@ -519,11 +529,13 @@ export function AutomationCopyDialog({
           detail={opening.phase === "failed" ? openingDetail : null}
         />
         <footer className="mf-automation-create-footer">
-          <div className="mf-automation-create-footer-note">
-            <span>关闭后可从当前任务行的「复制」重新打开。</span>
-          </div>
           <div className="mf-actions">
-            <Button type="button" variant="secondary" onClick={onClose}>
+            <Button
+              ref={compactCloseRef}
+              type="button"
+              variant="primary"
+              onClick={onClose}
+            >
               关闭
             </Button>
           </div>

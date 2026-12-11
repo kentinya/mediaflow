@@ -11,10 +11,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
-  CARD_OPENING_DEADLINE_MS,
-  CARD_OPENING_MINIMUM_MS,
-  CARD_OPENING_PAINT_ALLOWANCE_MS,
-  CARD_OPENING_REVEAL_MS,
   startCardOpening,
   type CardOpeningOutcome,
 } from "../../shared/ui/card-opening";
@@ -115,69 +111,59 @@ export function useAutomationQueryOpening(input: {
   const [state, setState] = useState<{
     readonly subject: string;
     readonly phase: AutomationOpeningPhase;
-    readonly shownAt: number | null;
-  }>({ subject, phase: "reading", shownAt: null });
+    readonly shown: boolean;
+  }>({ subject, phase: "reading", shown: false });
   // A different subject is a fresh opening at its own silent stage.
   if (state.subject !== subject) {
-    setState({ subject, phase: "reading", shownAt: null });
+    setState({ subject, phase: "reading", shown: false });
   }
+  const settleRef = useRef<((kind: "ready" | "failed") => void) | null>(null);
 
   useEffect(() => {
-    const reveal = window.setTimeout(() => {
-      setState((previous) =>
-        previous.subject === subject && previous.phase === "reading"
-          ? { ...previous, phase: "loading", shownAt: performance.now() }
-          : previous,
-      );
-    }, CARD_OPENING_REVEAL_MS);
-    const deadline = window.setTimeout(() => {
-      setState((previous) =>
-        previous.subject === subject &&
-        (previous.phase === "reading" || previous.phase === "loading")
-          ? { ...previous, phase: "timeout" }
-          : previous,
-      );
-    }, CARD_OPENING_DEADLINE_MS);
+    let settled = false;
+    let settle: ((kind: "ready" | "failed") => void) | null = null;
+    const dependencies = new Promise<"ready" | "failed">((resolve) => {
+      settle = resolve;
+    });
+    settleRef.current = (kind) => {
+      if (settled) return;
+      settled = true;
+      settle?.(kind);
+    };
+    // The shared opening owns the silent reveal, the painted minimum and the
+    // eight second deadline. This hook only resolves when the card's required
+    // reads reach a definite conclusion; a failure settles the opening even
+    // while another dependency is still running.
+    const opening = startCardOpening<"ready" | "failed">(
+      () => dependencies,
+      () => {
+        setState({ subject, phase: "loading", shown: true });
+      },
+      (outcome) => {
+        if (outcome.kind === "timeout") {
+          setState({ subject, phase: "timeout", shown: true });
+          return;
+        }
+        setState({
+          subject,
+          phase: outcome.kind === "ready" ? outcome.value : "failed",
+          shown: outcome.shown,
+        });
+      },
+    );
     return () => {
-      window.clearTimeout(reveal);
-      window.clearTimeout(deadline);
+      settled = true;
+      settleRef.current = null;
+      opening.cancel();
     };
   }, [subject]);
 
   useEffect(() => {
-    if (!ready && !failed) return undefined;
-    if (state.phase !== "reading" && state.phase !== "loading") {
-      return undefined;
-    }
-    const remaining =
-      state.phase === "loading"
-        ? (state.shownAt ?? 0) +
-          CARD_OPENING_MINIMUM_MS +
-          CARD_OPENING_PAINT_ALLOWANCE_MS -
-          performance.now()
-        : 0;
-    const settle = window.setTimeout(
-      () => {
-        setState((previous) =>
-          previous.subject === subject &&
-          (previous.phase === "reading" || previous.phase === "loading")
-            ? {
-                ...previous,
-                phase: failed ? "failed" : "ready",
-                shown: previous.shownAt !== null,
-              }
-            : previous,
-        );
-      },
-      Math.max(0, remaining),
-    );
-    return () => window.clearTimeout(settle);
-  }, [ready, failed, state.phase, state.shownAt, state.subject, subject]);
+    if (ready) settleRef.current?.("ready");
+    else if (failed) settleRef.current?.("failed");
+  }, [failed, ready]);
 
-  return {
-    phase: state.phase,
-    shown: state.phase === "timeout" || state.shownAt !== null,
-  };
+  return { phase: state.phase, shown: state.shown };
 }
 
 /**

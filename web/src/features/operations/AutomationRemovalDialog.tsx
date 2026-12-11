@@ -139,12 +139,20 @@ export function AutomationRemovalDialog({
       ? authorityQuery.data.model
       : null;
   const failed =
-    (impactQuery.data !== undefined && !impactQuery.data.ok) ||
-    (authorityQuery.data !== undefined && !authorityQuery.data.ok) ||
-    impactQuery.isError ||
-    authorityQuery.isError;
+    (impactQuery.data !== undefined &&
+      !impactQuery.data.ok &&
+      !impactQuery.isFetching) ||
+    (authorityQuery.data !== undefined &&
+      !authorityQuery.data.ok &&
+      !authorityQuery.isFetching) ||
+    (impactQuery.isError && !impactQuery.isFetching) ||
+    (authorityQuery.isError && !authorityQuery.isFetching);
   const activeMismatch =
-    impact !== null && authority !== null && !sameActive(impact, authority);
+    impact !== null &&
+    authority !== null &&
+    !impactQuery.isFetching &&
+    !authorityQuery.isFetching &&
+    !sameActive(impact, authority);
   const ready =
     impact !== null &&
     authority !== null &&
@@ -164,11 +172,7 @@ export function AutomationRemovalDialog({
     authorityQuery.isFetchedAfterMount &&
     !activeMismatch;
   const openError =
-    !opened &&
-    ((!impactQuery.isFetching &&
-      !authorityQuery.isFetching &&
-      (failed || activeMismatch)) ||
-      identityUnavailable);
+    !opened && (failed || activeMismatch || identityUnavailable);
   const opening = useAutomationQueryOpening({
     subject: `automation:remove:${sourceId}`,
     ready: opened,
@@ -179,6 +183,7 @@ export function AutomationRemovalDialog({
   useAutomationUnauthorizedRecovery(queryErrors);
   const openingDetail = automationOpeningFailureDetail(queryErrors);
   const cardReady = opening.phase !== "reading";
+  const compact = opening.phase !== "ready";
   const layer = useModalLayer({
     active: cardReady,
     scrollLock: cardReady,
@@ -189,15 +194,15 @@ export function AutomationRemovalDialog({
   });
 
   useEffect(() => {
-    if (opened) {
-      cancelRef.current?.focus();
+    if (!cardReady) return;
+    if (compact) {
+      layer.layerRef.current
+        ?.querySelector<HTMLButtonElement>(".mf-card-opening-dismiss")
+        ?.focus({ preventScroll: true });
       return;
     }
-    if (!cardReady) return;
-    layer.layerRef.current
-      ?.querySelector<HTMLButtonElement>(".mf-modal-close")
-      ?.focus({ preventScroll: true });
-  }, [cardReady, layer.layerRef, opened]);
+    cancelRef.current?.focus();
+  }, [cardReady, compact, layer.layerRef]);
 
   async function confirmRemoval() {
     if (
@@ -318,7 +323,6 @@ export function AutomationRemovalDialog({
     (opening.phase === "failed" && unauthorized)
   )
     return null;
-  const compact = opening.phase !== "ready";
   return (
     <ModalCardShell
       layerRef={layer.layerRef}

@@ -209,6 +209,7 @@ export function AutomationEditDialog({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [showIssues, setShowIssues] = useState(false);
+  const compactCloseRef = useRef<HTMLButtonElement | null>(null);
   const authority = authorityQuery.data;
   const editQueryResult = editQuery.data;
   const authorityModel =
@@ -417,12 +418,12 @@ export function AutomationEditDialog({
   );
   const openError =
     !opened &&
-    ((!authorityQuery.isFetching &&
-      !editQuery.isFetching &&
-      (editFailed ||
-        editQuery.isError ||
-        authorityQuery.isError ||
-        (authority !== undefined && !authority.ok))) ||
+    ((editFailed && !editQuery.isFetching) ||
+      (editQuery.isError && !editQuery.isFetching) ||
+      (authorityQuery.isError && !authorityQuery.isFetching) ||
+      (authority !== undefined &&
+        !authority.ok &&
+        !authorityQuery.isFetching) ||
       (!principalIdentity.resolved &&
         principalIdentity.reason === "unavailable"));
   const opening = useAutomationQueryOpening({
@@ -495,12 +496,17 @@ export function AutomationEditDialog({
     }
   }, [publicationOverride, pendingPublication, onReceiptPending, onClose]);
 
+  const compact = opening.phase !== "ready";
+  useEffect(() => {
+    if (compact && opening.phase !== "reading") {
+      compactCloseRef.current?.focus({ preventScroll: true });
+    }
+  }, [compact, opening.phase]);
   if (
     opening.phase === "reading" ||
     (opening.phase === "failed" && unauthorized)
   )
     return null;
-  const compact = opening.phase !== "ready";
   if (compact) {
     return withConfirmation(
       <AutomationCardShell
@@ -525,11 +531,13 @@ export function AutomationEditDialog({
           detail={opening.phase === "failed" ? openingDetail : null}
         />
         <footer className="mf-automation-create-footer">
-          <div className="mf-automation-create-footer-note">
-            <span>关闭后可从当前任务行的「编辑」重新打开。</span>
-          </div>
           <div className="mf-actions">
-            <Button type="button" variant="secondary" onClick={onClose}>
+            <Button
+              ref={compactCloseRef}
+              type="button"
+              variant="primary"
+              onClick={onClose}
+            >
               关闭
             </Button>
           </div>

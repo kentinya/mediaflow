@@ -2517,6 +2517,9 @@ test("[Task66.1] automation entries keep one compact card and only reopen after 
         exact: true,
       });
       await expect(compact.getByText("加载中", { exact: true })).toBeVisible();
+      await expect(
+        compact.getByRole("button", { name: "关闭", exact: true }),
+      ).toBeFocused();
       expect(await entry.boundingBox()).toEqual(box);
       await expect(
         page.locator(".mf-automation-create-background"),
@@ -2539,6 +2542,11 @@ test("[Task66.1] automation entries keep one compact card and only reopen after 
     await entry.click();
     const card = page.getByRole(role, { name: title });
     await expect(card).toBeVisible();
+    if (title === "移除自动化任务") {
+      await expect(
+        card.getByRole("button", { name: "取消", exact: true }),
+      ).toBeFocused();
+    }
     await card.getByRole("button", { name: "取消", exact: true }).click();
     await expect(card).toHaveCount(0);
   }
@@ -2549,6 +2557,67 @@ test("[Task66.1] automation entries keep one compact card and only reopen after 
         call.method !== "GET" && !call.path.endsWith("/schedule-preview"),
     ),
   ).toHaveLength(0);
+});
+
+test("[Task66.1] a definite copy read failure hands off before the deadline while its peer still reads", async ({
+  page,
+}) => {
+  await publishNewDefinition(page);
+  await connectOn(page, "/operations/automation");
+  const row = page
+    .getByRole("row")
+    .filter({ has: page.getByText("Harness automation", { exact: true }) });
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    "**/api/operations/automation/definitions",
+    async (route) => {
+      if (route.request().method() !== "GET") return route.continue();
+      await held;
+      await route.continue();
+    },
+  );
+  await page.route("**/definitions/*/copy-candidate", async (route) => {
+    // Let the shared compact card paint before the definite failure arrives;
+    // the peer authority read stays unanswered past the same point.
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    await route.fulfill({
+      status: 503,
+      json: { error: { code: "configuration_unavailable" } },
+    });
+  });
+  try {
+    await row.getByRole("button", { name: "复制", exact: true }).click();
+    const compact = page.getByRole("dialog", {
+      name: "复制自动化任务",
+      exact: true,
+    });
+    await expect(compact.getByText("加载中", { exact: true })).toBeVisible();
+    const failure = page.getByRole("dialog", { name: "读取失败", exact: true });
+    await expect(failure.getByText("加载失败")).toBeVisible();
+    await expect(failure.getByText("加载超时")).toHaveCount(0);
+    await failure.getByRole("button", { name: "关闭", exact: true }).click();
+    await expect(failure).toHaveCount(0);
+    await expect(
+      row.getByRole("button", { name: "复制", exact: true }),
+    ).toBeFocused();
+  } finally {
+    release();
+  }
+  await page.unroute("**/api/operations/automation/definitions");
+  await page.unroute("**/definitions/*/copy-candidate");
+
+  // The same entry opens again from the row after the failed read.
+  await row.getByRole("button", { name: "复制", exact: true }).click();
+  const reopened = page.getByRole("dialog", {
+    name: "复制自动化任务",
+    exact: true,
+  });
+  await expect(reopened).toBeVisible();
+  await reopened.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(reopened).toHaveCount(0);
 });
 
 test("[Task66.1] slow row editing keeps one compact card, times out and never opens on a late reply", async ({
