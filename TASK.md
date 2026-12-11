@@ -7,7 +7,7 @@
 Task ID: 66.1
 Task Type: SLICE
 Parent Slice: 66
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: 5aca2208efd846a27dab8f740546cfc758b2a9d6
 Difficulty: Medium
 Test Level: T3
@@ -441,3 +441,26 @@ Task Base 沿用规划时的 `main` 基线。激活前已核对代码与离线�
 - T4 全量 Python／Web、打包、安全门禁和 Slice Final 验证仍由 B 在候选上验收。
 - 未保存本轮两页签读回提示的截图；真实浏览器用例覆盖位置、筛选、旧值与重读回焦。
 - 完整 `automation-lifecycle.python.spec.ts` 与 `automation-create-dialog.python.spec.ts` 未执行；B 按 Task 指定筛选复核。
+
+## B 复审 · 2026-12-11 · 执行记录入口
+
+**FIX REQUIRED。** 独立审查 `5aca2208efd846a27dab8f740546cfc758b2a9d6..6afb632e1545dc65c12601e909dc661b06e44b9a`。
+交接提交 `d85062dd` 仅修改本文件。清单失败重读时，原任务行位置未移动，重读成功后回到该行「编辑」。执行记录遇到 503 时也保留原表格。
+
+**P1 · 两条以上记录时，重读成功把焦点交给另一条。** 管理员运行两个自动化任务，在「执行记录」用键盘展开第二条「复验任务甲」，
+切到「任务列表」再回来。同条件后台读取返回 503，表格和记录均保留，但原详情已收起。按 Enter 激活「重新读取执行记录」，焦点落在第一条
+「复验任务乙」。下一次 Enter 将展开另一条运行。现有新增回归只有一条记录，因此无法验证焦点是否回到原入口。
+
+### 返工开发指导
+
+- 在当前执行记录查询上下文保存操作者最后展开的真实 `recordId`。切回原记录页和重读成功后，按该标识恢复展开和入口焦点。
+  记录已离开当前结果时，把焦点交给该页仍可操作的入口。沿用现有记录查询、表格和只读重读命令。
+- 扩充现有 `[Task66.1]` 执行记录重读用例，让同一结果页有至少两条真实记录，展开非首行，经切换、503、键盘重读后核对该条记录的展开与焦点。
+  保留任务列表位置、原筛选和一次保存断言，按原计划运行直接受影响测试。
+
+### 本轮验证与 Slice 结果
+
+- Web 构建、治理、完整候选区间 `git diff --check` 通过。定向 Vitest 120/120、Python 记录 9/9、Web 浏览器 20/20、
+  真实浏览器卡片 8/8、真实执行记录 11/11 通过。独立复现见 `.git/validation-evidence/6afb632e1545dc65c12601e909dc661b06e44b9a/task66.1-b/two-tabs.log`。
+- Outcome 1 的执行记录入口仍待修正。Outcome 2 的五类开卡已验收，表单内目录浏览属于后续交付。
+  Outcome 3 保存、Outcome 4 移除／运行结果、Outcome 5 提交反馈与恢复均待各自 Slice 验收。继续 Task 66.1。
