@@ -7,7 +7,7 @@
 Task ID: 66.1
 Task Type: SLICE
 Parent Slice: 66
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 5aca2208efd846a27dab8f740546cfc758b2a9d6
 Difficulty: Medium
 Test Level: T3
@@ -287,3 +287,37 @@ Task Base 沿用规划时的 `main` 基线。激活前已核对代码与离线�
   其余 T3 套件待交接修正后复跑。
 - Outcome 1 的窄窗记录回归已通过。Outcome 2 的卡片交接仍待修正，表单内目录浏览由后续 Task 覆盖。
   Outcome 3 保存、Outcome 4 移除／运行结果和 Outcome 5 提交反馈与恢复均待 Slice 验收。继续 Task 66.1。
+
+
+## Developer 修正 — READY FOR B REVIEW（题头交接与加载环原位退出）
+
+- 源码候选 `760966f624d9735f70b18fd8e2f48ef385233219`，本轮修正区间
+  `2e22634a5c700fec38ac7b31240b12e9962f135e..760966f624d9735f70b18fd8e2f48ef385233219`，
+  Task Base 仍为 `5aca2208efd846a27dab8f740546cfc758b2a9d6`。未改写历史、未推送；
+  `AGENTS.md` 的既有改动保持在工作区，未纳入提交。
+- **题头与正文一起进入。** 新建、编辑、复制在慢读完整卡交接时，完整题头与正文、页脚使用同一
+  240ms 共享缓动进入；紧凑题头不再在首帧完全可见。减动效下关闭该动画。
+- **加载环原位退出。** 退出的「加载中」标记改为直接挂到同一卡框，按紧凑正文带相对卡框的位置绘制，
+  不再依赖展开后题头高度或每 50ms 采样正文位置。编辑、复制沿用同一个 `CardOpeningSurface` 交接。
+- **保留已通过项。** 新建、编辑、复制慢读后「任务名称」获焦；移除、运行一次由「取消」先获焦；
+  普通开卡、共享 8 秒期限、明确失败交接和 390px 执行记录展开不变。
+- 本轮浏览器探针：交接中题头透明度处于淡入过程（实测 0.65），加载环距卡顶约 75px，接近固定稿
+  记录的 74px；最终卡框与正文正常。
+
+### 实际结果（Developer）
+
+- Vitest：`npm run test -- run` 指定 9 个用例文件 → **9 文件、120/120 通过**，墙钟约 30 秒。
+- 真实 Python／SQLite／Chromium：
+  `npm run test:e2e -- --config=playwright.python.automation.config.ts tests/e2e/automation-workspace.python.spec.ts tests/e2e/automation-lifecycle.python.spec.ts -g 'Task66\.1'`
+  → **5/5 通过**，墙钟约 34 秒。
+- `npm run test:e2e -- tests/e2e/automation-presentation.spec.ts -g '390px'` → **1/1 通过**。
+- `Affected` 回归：完整 `automation-workspace.python.spec.ts` → **10/10 通过**，墙钟约 18 秒。
+- `npm run typecheck`、`npm run lint`、`npm run format:check`、`npm run build`、
+  `python3 scripts/check_governance.py`、`git diff --check`：通过。
+- 本轮测试墙钟约 1.5 分钟，低于本轮总耗时 30%。
+
+### 未执行／剩余风险
+
+- T4 全量 Python／Web、打包、安全门禁和 Slice Final 验证仍由 B 在候选上验收。
+- 未保存本轮三视口、两主题的连续帧截图；已用浏览器探针核对题头淡入与本位加载环，B 按 AC-01／AC-02 复验。
+- 完整 `automation-lifecycle.python.spec.ts` 与 `automation-create-dialog.python.spec.ts` 未执行；B 按 Task 指定筛选复核。
