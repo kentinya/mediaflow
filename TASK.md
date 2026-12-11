@@ -9,7 +9,7 @@ Task 66.1 已通过，原验收记录见 `2c45b4af:TASK.md`。
 Task ID: 66.2
 Task Type: SLICE
 Parent Slice: 66
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 2c45b4afe92e801d6e11e0dce2fabceb77cfaeeb
 Difficulty: Medium
 Test Level: T3
@@ -169,3 +169,35 @@ Slice 进度沿用 Task 66.1 对 Outcome 1 和五类开卡入口的验收。Outc
 治理、完整区间 `git diff --check` 和生产 Web 构建通过。首轮对照在复用固定稿窄窗时未取到加载态，重新打开固定稿后取得同屏截图。两种主题与三类视口的完整矩阵及其余定向回归待修后执行。本轮测试用时低于复核用时的一半。证据见 `.git/validation-evidence/f7f9183b6448f3984aa2b9bac0d9068b178a4b35/task66.2-b/`。
 
 Outcome 1 和 Outcome 2 的五类开卡入口沿用 66.1 的验收。Outcome 2 的表单内目录仍在本 Task。Outcome 3 保存、Outcome 4 移除和运行一次、Outcome 5 提交反馈与恢复待后续交付。
+
+
+## Developer 修正 — READY FOR B REVIEW（目录卡交接与窄窗）
+
+- 源码候选 `485b39d8974342090b738b058bd7bfc16fbb444c`，修复区间
+  `f7f9183b6448f3984aa2b9bac0d9068b178a4b35..485b39d8974342090b738b058bd7bfc16fbb444c`，
+  Task Base 仍为 `2c45b4afe92e801d6e11e0dce2fabceb77cfaeeb`。未改写历史、未推送；
+  `AGENTS.md` 的既有改动保持在工作区，未纳入提交。
+- **正文只淡入一次。** 删除目录卡正文容器上的重复淡入；正文继续由 `CardOpeningSurface`
+  的 `mf-card-opening-content` 淡入，题头与页脚使用同一 240 ms 节奏。加载环不再被正文容器
+  的透明度先清零，首帧保持可见并随共享开卡逐步淡出。
+- **窄窗紧凑态。** 680 px 以下沿用固定稿：紧凑卡圆角 13 px、题头 `12px 14px 10px`、
+  标题 19 px、页脚左右 14 px。390×520 实测紧凑卡 358×194，题头内边距 14 px，
+  右上角 35×35 关闭按钮和页脚关闭按钮保持独立可点。
+- **回归覆盖。** `[Task66.2]` 慢读成功用例从真实目录 GET 放行后的连续帧核对加载环首帧
+  约 1、随后下降，正文与题头／页脚在同一帧的透明度差小于 0.08；390×520 用例核对
+  紧凑卡尺寸、圆角、标题字号与题头／页脚内边距。慢读超时后退场放行、回焦与重开断言保留。
+
+### 实际结果（Developer）
+
+- `python3 scripts/check_governance.py` → **PASS**；`git diff --check` → 通过。
+- `web/`：`npm run typecheck`、`npm run build`、改动文件 ESLint、Prettier → 通过。
+- Vitest 指定 6 个文件 → **6 文件、73/73 通过**，墙钟 20.7 秒。
+- 真实 Python／SQLite／Chromium：
+  `npm run test:e2e -- --config=playwright.python.automation.config.ts tests/e2e/automation-create-dialog.python.spec.ts tests/e2e/automation-lifecycle.python.spec.ts -g 'Task66\.2|confined directory|whole-library scope|changes execution frequency|fits narrow screens'`
+  → **8/8 通过**，墙钟 16.7 秒。
+- 本轮测试墙钟约 1 分钟，低于本轮总耗时 30%。
+
+### 未执行／剩余风险
+
+- 两种主题、桌面与桌面矮窗的最终逐字／逐帧截图仍由 B 在候选上对照固定稿保存。
+- 默认 50 条分页边界、T4 全量、打包、安全门禁和 Slice Final 待 B 执行。
