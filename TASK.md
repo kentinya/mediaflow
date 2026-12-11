@@ -7,7 +7,7 @@
 Task ID: 66.1
 Task Type: SLICE
 Parent Slice: 66
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: 5aca2208efd846a27dab8f740546cfc758b2a9d6
 Difficulty: Medium
 Test Level: T3
@@ -260,3 +260,30 @@ Task Base 沿用规划时的 `main` 基线。激活前已核对代码与离线�
 - T4 全量 Python／Web、打包、安全门禁和 Slice Final 验证仍由 B 在候选上验收。
 - 未保存本轮三视口、两主题的连续帧截图；交接标记位置已用浏览器探针核对，B 按 AC-01／AC-02 复验真实视觉。
 - 完整 `automation-lifecycle.python.spec.ts` 与 `automation-create-dialog.python.spec.ts` 未执行；B 按 Task 指定筛选复核。
+
+## B 再复审 · 2026-12-11
+
+**FIX REQUIRED。** 独立审查 `5aca2208efd846a27dab8f740546cfc758b2a9d6..2e22634a5c700fec38ac7b31240b12e9962f135e`。
+候选之后的 `3119de40` 仅更新本文件。新建、编辑、复制待完整表单出现时均已把焦点交给「任务名称」，
+390px 执行记录展开已通过原失败原因可见性用例。
+
+**剩余 P1 · 慢读完成后的画面交接。** 管理员从侧栏进入「自动化」，点击「新建自动化任务」并等到「加载中」。
+真实读取返回时，同一卡片开始展开。1482×830 下的连续帧显示，候选标题区直接从 68px 切到 106px，第一帧已完全可见，
+而固定稿的完整题头随正文淡入。候选退出中的加载环在展开中从距卡顶约 74px 移到 53px；固定稿在相应展开阶段仍位于
+原正文带附近。1482×460 同样复现，390×520 也可看到题头提前切换。焦点在正确的字段上，画面交接仍需完成。
+
+### 返工开发指导
+
+1. 让紧凑和完整阶段沿用同一卡框以及同一个 `CardOpeningSurface`，包括编辑和复制。复用共享开卡交接，让完整题头、正文和页脚按稿一起进入。
+   使用紧凑正文带相对卡框的位置绘制退出标记，使位置独立于已展开题头的高度和换行。替换 `CardOpeningSurface` 目前通过 Automation 专有选择器
+   每 50ms 采样并将标记放回变化中正文的做法。保留普通开卡、共享读期限和已通过的回焦。
+2. 在现有 `[Task66.1]` 的慢读成功旅程中核对同一遮罩、题头与正文的交接以及加载环在原正文带退出。对照 `#preview` 的桌面、390×520、
+   1482×460 关键帧并保留两种主题和减动效的验证。沿用本 Task 的直接受影响测试命令和 390px 记录回归。
+
+### 本轮验证与 Slice 结果
+
+- 构建、治理检查、完整候选区间 `git diff --check` 通过。Python 记录 9/9，真实 Python／SQLite／Chromium 卡片 7/7，390px Web 回归 1/1 通过。
+  候选与设计稿的连续帧保存在 `.git/validation-evidence/2e22634a5c700fec38ac7b31240b12e9962f135e/task66.1-b/continuity.log`。
+  其余 T3 套件待交接修正后复跑。
+- Outcome 1 的窄窗记录回归已通过。Outcome 2 的卡片交接仍待修正，表单内目录浏览由后续 Task 覆盖。
+  Outcome 3 保存、Outcome 4 移除／运行结果和 Outcome 5 提交反馈与恢复均待 Slice 验收。继续 Task 66.1。
