@@ -9,7 +9,7 @@ Task 66.1 已通过，原验收记录见 `2c45b4af:TASK.md`。
 Task ID: 66.2
 Task Type: SLICE
 Parent Slice: 66
-Status: IN PROGRESS
+Status: READY FOR B REVIEW
 Task Base: 2c45b4afe92e801d6e11e0dce2fabceb77cfaeeb
 Difficulty: Medium
 Test Level: T3
@@ -61,3 +61,39 @@ Planner / Reviewer: B
 
 - 在候选上复跑上述定向 Vitest、构建和真实浏览器旅程。从真实资源库目录和服务端预览对账，控制既有读取边界的失败、迟到和超时。
 - 另跑 `npm run test:e2e -- --config=playwright.python.automation.config.ts tests/e2e/automation-lifecycle.python.spec.ts -g 'separate durable commands|protects unsaved input|a later authority read'`，核对已接受的写入入口、保存值与退出行为。按候选 SHA 和固定稿摘要保留三类视口、两种主题和关键连续帧。
+
+
+## Developer 交接 — READY FOR B REVIEW（表单内来源目录）
+
+- 源码候选 `444fa6dd5b42c2498fc6df63f274ce1cbe5a8a8a`，Task Base 仍为
+  `2c45b4afe92e801d6e11e0dce2fabceb77cfaeeb`。未改写历史、未推送。
+  `AGENTS.md` 的既有改动保持在工作区，未纳入提交。
+- **同一张目录卡。** `浏览目录` 复用共享 `useAutomationQueryOpening` 与 `CardOpeningSurface`：
+  0.5 秒内读完直接打开完整目录，慢读先显示同一张紧凑「加载中」卡并至少保留 2 秒再交接；
+  读取失败显示「加载失败」，8 秒无结果显示「加载超时」。关闭回父表单，原入口获焦。
+  旧的按钮旁「读取中…」提示和独立 `ReadFailureCard` 已无消费者，连同样式移除。
+- **目录与回填。** 保留既有 `GET /api/resource-libraries/{id}/files`、限域游标分页和真实目录内容。
+  深目录、面包屑返回、加载更多、不可遍历项、取消浏览和手填路径沿用原读取。
+  选择子目录回填相对路径；选择资源库根目录收卡后「来源范围」获焦并保持可操作；
+  切换资源库继续清除旧路径。目录读取关闭后不再复用超时／迟到结果。
+- **表单与频率。** 三个入口继续共用 `AutomationDefinitionFormFields`。字段分组、说明、单位和页脚
+  已与固定稿目标代码一致，未改表单模型、校验或保存入口；间隔精度、每日／每周、Cron／时区、
+  处理上限和复制停用候选保持不变。频率切换继续原位过渡，预览仍由现有 `schedule-preview` 计算，
+  启用切换不重发预览。预览和目录操作不发布配置、不创建 Task、不修改媒体。
+
+### 实际结果（Developer）
+
+- `python3 scripts/check_governance.py` → **PASS**；`git diff --check` → 通过。
+- `web/`：`npm run typecheck`、`npm run build`、改动文件 ESLint、Prettier → 通过。
+- Vitest 指定 5 个文件 → **5 文件、66/66 通过**，墙钟 20.4 秒。
+- 真实 Python／SQLite／Chromium：
+  `npm run test:e2e -- --config=playwright.python.automation.config.ts tests/e2e/automation-create-dialog.python.spec.ts tests/e2e/automation-lifecycle.python.spec.ts -g 'Task66\.2|confined directory|whole-library scope|changes execution frequency|fits narrow screens'`
+  → **7/7 通过**，墙钟 12.3 秒。覆盖快读、慢读 0.5／2 秒、明确失败、8 秒超时、迟到丢弃、
+  目录深进与返回、真实 API 游标分页、根目录回焦、取消、编辑／复制入口和零写入。
+- 本轮测试墙钟合计约 2 分钟，低于本轮总耗时 30%。
+
+### 未执行／剩余风险
+
+- T4 全量 Python／Web、打包、安全门禁、完整浏览器矩阵和 Slice Final 验证仍由 B 在候选上执行。
+- 分页旅程通过生产 API 的 `limit=1` 使用真实目录和真实游标验证；默认 50 条边界及更大分页夹具由 B 复核。
+- Developer 未另存两种主题、三类视口和关键连续帧截图；固定稿逐帧／逐字对照由 B 按 Task 验收。
