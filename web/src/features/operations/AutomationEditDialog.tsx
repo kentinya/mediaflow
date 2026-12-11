@@ -502,6 +502,12 @@ export function AutomationEditDialog({
       compactCloseRef.current?.focus({ preventScroll: true });
     }
   }, [compact, opening.phase]);
+
+  useEffect(() => {
+    if (opening.phase !== "ready" || currentForm === null) return;
+    const target = document.getElementById("automation-create-name");
+    target?.focus({ preventScroll: true });
+  }, [opening.phase, currentForm === null]); // eslint-disable-line react-hooks/exhaustive-deps
   if (
     opening.phase === "reading" ||
     (opening.phase === "failed" && unauthorized)

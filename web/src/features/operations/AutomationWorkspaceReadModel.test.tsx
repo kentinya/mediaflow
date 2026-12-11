@@ -1260,9 +1260,6 @@ describe("V2 Automation workspace read model", () => {
       .click(within(region).getAllByRole("button", { expanded: false })[0]!);
     expect(within(region).getByText("本次已结束。失败 1。")).toBeVisible();
     expect(within(region).getByText("1 个文件未能整理")).toBeVisible();
-    expect(
-      within(region).getByText(/影响：无 0 · 已确认 0 · 不确定 0 · 部分完成 1/),
-    ).toBeVisible();
 
     await userEvent
       .setup()

@@ -27,16 +27,20 @@ export function CardOpeningState({
   kind,
   leaving = false,
   detail = null,
+  style,
 }: {
   readonly kind: CardOpeningViewPhase;
   readonly leaving?: boolean;
   /** One bounded line naming why the read failed, never a raw exception. */
   readonly detail?: ReactNode;
+  /** A pinned handoff keeps the leaving mark in its original painted band. */
+  readonly style?: CSSProperties;
 }) {
   const loading = kind === "loading";
   return (
     <div
       className={`mf-card-opening-status${leaving ? " is-leaving" : ""}`}
+      style={style}
       aria-hidden={leaving ? true : undefined}
     >
       <div
@@ -109,6 +113,13 @@ export function CardOpeningSurface({
   const [compactBodyHeight, setCompactBodyHeight] = useState<number | null>(
     null,
   );
+  const [leavingStyle, setLeavingStyle] = useState<CSSProperties | null>(null);
+  const compactSurfaceRect = useRef<{
+    readonly top: number;
+    readonly left: number;
+    readonly width: number;
+    readonly height: number;
+  } | null>(null);
   const [markGone, setMarkGone] = useState(false);
   const handoff = shown && phase !== "loading";
   // A failed or timed-out card takes its final content height at once. Only a
@@ -123,22 +134,78 @@ export function CardOpeningSurface({
     if (!measured || phase !== "loading") return undefined;
     const card = surfaceRef.current?.closest<HTMLElement>(".mf-modal-card");
     const body = surfaceRef.current?.closest<HTMLElement>(".mf-modal-body");
-    if (!card) return undefined;
+    const custom = surfaceRef.current?.closest<HTMLElement>(
+      ".mf-automation-create-dialog",
+    );
+    if (!card && !custom) return undefined;
     const measure = () => {
-      compactBoxRef.current = {
-        width: card.offsetWidth,
-        height: card.offsetHeight,
-      };
+      if (card) {
+        compactBoxRef.current = {
+          width: card.offsetWidth,
+          height: card.offsetHeight,
+        };
+      }
       if (body !== null && body !== undefined) {
         setCompactBodyHeight(body.offsetHeight);
       }
+      // The Automation form's compact mark sits in its own body band. Keep
+      // that painted band fixed while the full header, body and footer enter,
+      // so the leaving mark never travels into the settled layout.
+      if (custom && surfaceRef.current !== null) {
+        const cardRect = custom.getBoundingClientRect();
+        const surfaceRect = surfaceRef.current.getBoundingClientRect();
+        compactSurfaceRect.current = {
+          top: surfaceRect.top - cardRect.top,
+          left: surfaceRect.left - cardRect.left,
+          width: surfaceRect.width,
+          height: surfaceRect.height,
+        };
+      }
     };
     measure();
-    if (typeof ResizeObserver === "undefined") return undefined;
+    // The entrance animation is still scaling the card when this effect first
+    // runs; keep reading the painted band until the compact stage ends.
+    const settled = custom ? window.setInterval(measure, 50) : undefined;
+    if (typeof ResizeObserver === "undefined" || custom !== null) {
+      return () => {
+        if (settled !== undefined) window.clearInterval(settled);
+      };
+    }
     const observer = new ResizeObserver(measure);
-    observer.observe(card);
-    return () => observer.disconnect();
+    observer.observe(card!);
+    return () => {
+      if (settled !== undefined) window.clearInterval(settled);
+      observer.disconnect();
+    };
   }, [phase, measured]);
+
+  // Keep the leaving Automation mark in the compact body band it painted.
+  // The rect is expressed against the settled surface so the card's own
+  // entrance transform cannot shift a viewport-fixed mark.
+  useLayoutEffect(() => {
+    if (!measured || !handoff || phase !== "ready") return;
+    const surface = surfaceRef.current;
+    const compact = compactSurfaceRect.current;
+    const card = surface?.closest<HTMLElement>(".mf-automation-create-dialog");
+    if (
+      surface === null ||
+      compact === null ||
+      card === undefined ||
+      card === null
+    )
+      return;
+    const cardRect = card.getBoundingClientRect();
+    const surfaceRect = surface.getBoundingClientRect();
+    setLeavingStyle({
+      position: "absolute",
+      top: compact.top - (surfaceRect.top - cardRect.top),
+      left: compact.left - (surfaceRect.left - cardRect.left),
+      right: "auto",
+      bottom: "auto",
+      width: compact.width,
+      height: compact.height,
+    });
+  }, [handoff, measured, phase]);
 
   // The settled handoff grows the one card from that box to its final size.
   useLayoutEffect(() => {
@@ -189,7 +256,13 @@ export function CardOpeningSurface({
       }
     >
       {phase === "loading" ? <CardOpeningState kind="loading" /> : null}
-      {leaving ? <CardOpeningState kind="loading" leaving /> : null}
+      {leaving ? (
+        <CardOpeningState
+          kind="loading"
+          leaving
+          style={leavingStyle ?? undefined}
+        />
+      ) : null}
       {phase !== "loading" ? (
         <div
           className={`mf-card-opening-content${handoff ? " is-entering" : ""}`}

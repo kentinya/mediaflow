@@ -2559,6 +2559,61 @@ test("[Task66.1] automation entries keep one compact card and only reopen after 
   ).toHaveLength(0);
 });
 
+test("[Task66.1] slow create, edit and copy hand the settled card to the task name", async ({
+  page,
+}) => {
+  await publishNewDefinition(page);
+  await connectOn(page, "/operations/automation");
+  const row = page
+    .getByRole("row")
+    .filter({ has: page.getByText("Harness automation", { exact: true }) });
+  const routes = [
+    {
+      entry: page.getByRole("link", { name: "新建自动化任务" }),
+      title: "新建自动化任务",
+      path: "**/api/operations/automation/definitions",
+    },
+    {
+      entry: row.getByRole("button", { name: "编辑", exact: true }),
+      title: "编辑自动化任务",
+      path: `**/api/operations/automation/definitions/${DEFINITION_ID}`,
+    },
+    {
+      entry: row.getByRole("button", { name: "复制", exact: true }),
+      title: "复制自动化任务",
+      path: "**/definitions/*/copy-candidate",
+    },
+  ] as const;
+  for (const motion of ["no-preference", "reduce"] as const) {
+    await page.emulateMedia({ reducedMotion: motion });
+    for (const target of routes) {
+      await page.route(target.path, async (route) => {
+        if (route.request().method() !== "GET") return route.continue();
+        await new Promise((resolve) => setTimeout(resolve, 700));
+        await route.continue();
+      });
+      try {
+        await target.entry.click();
+        const compact = page.getByRole("dialog", {
+          name: target.title,
+          exact: true,
+        });
+        await expect(
+          compact.getByText("加载中", { exact: true }),
+        ).toBeVisible();
+        const name = page.getByLabel(/任务名称/);
+        await expect(name).toBeVisible();
+        await expect(name).toBeFocused();
+        await page.getByRole("button", { name: "取消", exact: true }).click();
+        await expect(page.getByRole("dialog")).toHaveCount(0);
+        await expect(target.entry).toBeFocused();
+      } finally {
+        await page.unroute(target.path);
+      }
+    }
+  }
+});
+
 test("[Task66.1] a definite copy read failure hands off before the deadline while its peer still reads", async ({
   page,
 }) => {

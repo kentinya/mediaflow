@@ -374,10 +374,10 @@ export function AutomationCreateDialog({
   const { attemptClose, beginExit } = card;
 
   useEffect(() => {
-    if (form === null) return;
+    if (opening.phase !== "ready" || form === null) return;
     const target = document.getElementById("automation-create-name");
-    target?.focus();
-  }, [form === null]); // eslint-disable-line react-hooks/exhaustive-deps
+    target?.focus({ preventScroll: true });
+  }, [opening.phase, form === null]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function updateFields(patch: Partial<AutomationCreateForm>) {
     if (form === null || submissionLocked || card.closing) return;
