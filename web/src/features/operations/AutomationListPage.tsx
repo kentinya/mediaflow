@@ -39,6 +39,7 @@ import {
   readAutomationReturnContext,
 } from "../../shared/navigation/automation-return";
 import { useAuthGeneration, useAuthToken } from "../../shared/api/auth-context";
+import { ApiReadError } from "../../shared/api/api-errors";
 import {
   admitAutomationRunOnce,
   fetchAutomationDefinitions,
@@ -356,7 +357,19 @@ export function AutomationListPage({
         limit: 20,
         cursor: pageParam,
       });
-      if (pageParam !== null && !page.ok) throw new Error(page.failure.title);
+      if (!page.ok) {
+        const previous = queryClient.getQueryData<{
+          readonly pages?: readonly AutomationDefinitionsRead[];
+        }>([automationListQueryKey, "published", token]);
+        const hasSnapshot = previous?.pages?.some((value) => value.ok) === true;
+        // A later same-condition read keeps the last readable snapshot:
+        // throwing lets TanStack Query retain its data while the page shows
+        // the readback notice. The first read still publishes its bounded
+        // failure document.
+        if (pageParam !== null || hasSnapshot) {
+          throw new Error(page.failure.title);
+        }
+      }
       return page;
     },
     getNextPageParam: (last) =>
@@ -399,6 +412,20 @@ export function AutomationListPage({
     };
   }, [definitionsQuery]);
   useAuthorizedReadAuthorityRecovery(listQuery);
+  // A same-condition background re-read does not discard the last readable
+  // list: a temporary failure marks the retained snapshot as needing
+  // verification and offers the same read again. Authority rejection never
+  // retains content.
+  const authorityRejected =
+    listQuery.isError &&
+    listQuery.error instanceof ApiReadError &&
+    (listQuery.error.category === "unauthorized" ||
+      listQuery.error.category === "forbidden");
+  const listReadbackPending =
+    listQuery.isError && listQuery.data?.ok === true && !authorityRejected;
+  const displayedListQuery = listReadbackPending
+    ? { ...listQuery, isError: false, error: null }
+    : listQuery;
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
   const {
     fetchNextPage,
@@ -939,8 +966,9 @@ export function AutomationListPage({
     markDefinitionReadBack(definition);
   }
   const definitionsPage =
-    listQuery.data?.ok === true ? listQuery.data.model : null;
-  const headerReadFailed = listQuery.isError || listQuery.data?.ok === false;
+    displayedListQuery.data?.ok === true ? displayedListQuery.data.model : null;
+  const headerReadFailed =
+    displayedListQuery.isError || displayedListQuery.data?.ok === false;
   const headerFailure =
     listQuery.data?.ok === false
       ? listQuery.data.failure
@@ -1083,7 +1111,7 @@ export function AutomationListPage({
 
         {tab === "definitions" && (
           <AuthorizedReadBoundary<AutomationDefinitionsRead>
-            query={listQuery}
+            query={displayedListQuery}
             unavailableTitle="自动化不可用"
           >
             {({ data, isFetching, refresh }) => {
@@ -1116,61 +1144,79 @@ export function AutomationListPage({
                 );
               }
               return (
-                <DefinitionsTab
-                  page={data.model}
-                  scrollMemoryKey={listKey}
-                  initialized={data.model.activeConfiguration !== null}
-                  latestRuns={latestRuns}
-                  highlightedDefinitionId={highlightedDefinitionId}
-                  onEdit={openEditDialog}
-                  copyAllowed={
-                    copyActionAvailable && !data.model.capacityReached
-                  }
-                  copyUnavailableReason={
-                    data.model.capacityReached
-                      ? "已达到自动化任务上限，请先移除不用的任务。"
-                      : copyAuthorityFailed || copyAuthorityQuery.isError
-                        ? "复制暂不可用：无法读取当前配置授权；请刷新后重试。"
-                        : copyAuthority !== null && !copyAuthority.actions.copy
-                          ? "复制暂不可用：当前身份没有配置管理或配置激活权限。"
-                          : null
-                  }
-                  onCopy={(definition) =>
-                    openCopyDialog(definition.document.id)
-                  }
-                  onRemove={(definition, entry) => {
-                    if (removalSource?.id === definition.document.id) return;
-                    abandonOpening();
-                    if (createDialogOpen || editDialogOpen)
-                      void navigateBackToList();
-                    if (
-                      readRemovalSession(principalId).pending.some(
-                        (item) => item.sourceId === definition.document.id,
-                      )
-                    ) {
-                      onReceiptPending();
-                      return;
+                <>
+                  {listReadbackPending && (
+                    <StatusBanner variant="warning" title="清单读回待核对">
+                      <p>
+                        当前显示上次同条件成功读取的任务与统计；保存结果仍需核对。
+                      </p>
+                      <div className="mf-actions">
+                        <RefreshControl
+                          label="重新读取清单"
+                          refreshingLabel="重新读取中…"
+                          onRefresh={refresh}
+                          refreshing={listQuery.isFetching}
+                        />
+                      </div>
+                    </StatusBanner>
+                  )}
+                  <DefinitionsTab
+                    page={data.model}
+                    scrollMemoryKey={listKey}
+                    initialized={data.model.activeConfiguration !== null}
+                    latestRuns={latestRuns}
+                    highlightedDefinitionId={highlightedDefinitionId}
+                    onEdit={openEditDialog}
+                    copyAllowed={
+                      copyActionAvailable && !data.model.capacityReached
                     }
-                    const row = entry.closest("tr");
-                    removedRowIndexRef.current =
-                      row === null
-                        ? 0
-                        : Array.from(row.parentElement?.children ?? []).indexOf(
-                            row,
-                          );
-                    setRemovalSource({
-                      id: definition.document.id,
-                      name: definition.document.name,
-                    });
-                  }}
-                  onRunOnce={requestRunOnce}
-                  loadMoreRef={loadMoreRef}
-                  retryLoadMore={
-                    isFetchNextPageError
-                      ? () => void fetchNextPage()
-                      : undefined
-                  }
-                />
+                    copyUnavailableReason={
+                      data.model.capacityReached
+                        ? "已达到自动化任务上限，请先移除不用的任务。"
+                        : copyAuthorityFailed || copyAuthorityQuery.isError
+                          ? "复制暂不可用：无法读取当前配置授权；请刷新后重试。"
+                          : copyAuthority !== null &&
+                              !copyAuthority.actions.copy
+                            ? "复制暂不可用：当前身份没有配置管理或配置激活权限。"
+                            : null
+                    }
+                    onCopy={(definition) =>
+                      openCopyDialog(definition.document.id)
+                    }
+                    onRemove={(definition, entry) => {
+                      if (removalSource?.id === definition.document.id) return;
+                      abandonOpening();
+                      if (createDialogOpen || editDialogOpen)
+                        void navigateBackToList();
+                      if (
+                        readRemovalSession(principalId).pending.some(
+                          (item) => item.sourceId === definition.document.id,
+                        )
+                      ) {
+                        onReceiptPending();
+                        return;
+                      }
+                      const row = entry.closest("tr");
+                      removedRowIndexRef.current =
+                        row === null
+                          ? 0
+                          : Array.from(
+                              row.parentElement?.children ?? [],
+                            ).indexOf(row);
+                      setRemovalSource({
+                        id: definition.document.id,
+                        name: definition.document.name,
+                      });
+                    }}
+                    onRunOnce={requestRunOnce}
+                    loadMoreRef={loadMoreRef}
+                    retryLoadMore={
+                      isFetchNextPageError
+                        ? () => void fetchNextPage()
+                        : undefined
+                    }
+                  />
+                </>
               );
             }}
           </AuthorizedReadBoundary>

@@ -2447,6 +2447,61 @@ test("a lost removal receipt closes by the deadline and refresh verifies without
   expect((await harnessState(page)).definitions).toHaveLength(0);
 });
 
+test("[Task66.1] a failed list re-read keeps the saved edit visible and verifies on retry", async ({
+  page,
+}) => {
+  await publishNewDefinition(page);
+  await connectOn(page, "/operations/automation");
+  const row = page.getByRole("row").filter({ hasText: "Harness automation" });
+  await row.getByRole("button", { name: "编辑", exact: true }).click();
+  await page.getByLabel("处理上限").fill("9");
+  let failList = true;
+  const listPath =
+    "**/api/operations/automation/task-definitions?sort=published&limit=20";
+  const writes: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "PUT") writes.push(request.url());
+  });
+  await page.route(listPath, async (route) => {
+    if (failList) {
+      failList = false;
+      await route.fulfill({
+        status: 503,
+        json: { error: { code: "service_unavailable" } },
+      });
+      return;
+    }
+    await route.continue();
+  });
+  try {
+    await page.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(
+      page.locator(".mf-automation-success-toast").getByText(/已保存/),
+    ).toBeVisible();
+    await expect(page.getByText("清单读回待核对")).toBeVisible();
+    const retained = page
+      .getByRole("row")
+      .filter({ hasText: "Harness automation" });
+    await expect(retained).toBeVisible();
+    await expect(retained.getByText("5", { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("region", { name: "自动化统计" }),
+    ).toBeVisible();
+
+    await page.getByRole("button", { name: "重新读取清单" }).click();
+    await expect(page.getByText("清单读回待核对")).toHaveCount(0);
+    await expect(
+      page
+        .getByRole("row")
+        .filter({ hasText: "Harness automation" })
+        .getByText("9", { exact: true }),
+    ).toBeVisible();
+    expect(writes).toHaveLength(1);
+  } finally {
+    await page.unroute(listPath);
+  }
+});
+
 test("[Task66.1] automation entries keep one compact card and only reopen after a successful read", async ({
   page,
 }) => {
