@@ -7,7 +7,7 @@
 Task ID: 66.1
 Task Type: SLICE
 Parent Slice: 66
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 5aca2208efd846a27dab8f740546cfc758b2a9d6
 Difficulty: Medium
 Test Level: T3
@@ -349,3 +349,37 @@ Task Base 沿用规划时的 `main` 基线。激活前已核对代码与离线�
   连续帧、截图和额外的清单读回复现保存在 `.git/validation-evidence/4ecf18bee5c0b7bd1a6a23a9c20e010ded07b205/task66.1-b/`。
 - Outcome 1 的清单后台重读仍待修正，Outcome 2 的慢读交接已验收，表单内目录浏览待后续交付。
   Outcome 3 保存、Outcome 4 移除／运行结果和 Outcome 5 提交反馈与恢复均待各自 Slice 验收。继续 Task 66.1。
+
+
+## Developer 修正 — READY FOR B REVIEW（清单后台读回保留）
+
+- 源码候选 `7cec628e59f3aaf685dadca18e52973378d07787`，本轮修正区间
+  `4ecf18bee5c0b7bd1a6a23a9c20e010ded07b205..7cec628e59f3aaf685dadca18e52973378d07787`，
+  Task Base 仍为 `5aca2208efd846a27dab8f740546cfc758b2a9d6`。未改写历史、未推送；
+  `AGENTS.md` 的既有改动保持在工作区，未纳入提交。
+- **同条件后台重读保留。** 任务列表在同条件重读失败时沿用上次成功的清单数据，原表格、四张统计卡、
+  滚动位置和焦点保持可读；在原页显示「清单读回待核对」和「重新读取清单」入口。首次读取失败、真实空、
+  401／403 仍按各自状态呈现，权限拒绝不保留旧内容。
+- **不改写读结果。** 失败保留由现有查询缓存承担：同条件后续失败让查询保留上次数据并标记错误，
+  只有非权限失败才切换为保留展示；用户明确重新读取成功后清除提示并显示新值。
+- **真实浏览器回归。** `automation-lifecycle.python.spec.ts` 新增 `[Task66.1]` 编辑旅程：保存通过真实服务
+  返回 200，随后只控制一次清单 GET 返回 503，核对同一列表、统计和处理上限旧值仍可见，点击「重新读取清单」
+  读到 9，整个旅程只有一次保存请求。
+
+### 实际结果（Developer）
+
+- Vitest：`npm run test -- run` 指定 9 个用例文件 → **9 文件、120/120 通过**，墙钟约 30 秒。
+- 真实 Python／SQLite／Chromium：
+  `npm run test:e2e -- --config=playwright.python.automation.config.ts tests/e2e/automation-workspace.python.spec.ts tests/e2e/automation-lifecycle.python.spec.ts -g 'Task66\.1'`
+  → **6/6 通过**，墙钟约 38 秒。新增清单读回保留用例通过。
+- `npm run test:e2e -- tests/e2e/automation-presentation.spec.ts -g '390px'` → **1/1 通过**。
+- `Affected` 回归：完整 `automation-workspace.python.spec.ts` → **10/10 通过**，墙钟约 18 秒。
+- `npm run typecheck`、`npm run lint`、`npm run format:check`、`npm run build`、
+  `python3 scripts/check_governance.py`、`git diff --check`：通过。
+- 本轮测试墙钟约 1.5 分钟，低于本轮总耗时 30%。
+
+### 未执行／剩余风险
+
+- T4 全量 Python／Web、打包、安全门禁和 Slice Final 验证仍由 B 在候选上验收。
+- 未保存本轮清单读回失败的截图与连续帧；真实浏览器用例覆盖列表、统计、旧值与重读新值。
+- 完整 `automation-lifecycle.python.spec.ts` 与 `automation-create-dialog.python.spec.ts` 未执行；B 按 Task 指定筛选复核。
