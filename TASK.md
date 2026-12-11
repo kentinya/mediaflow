@@ -2,13 +2,14 @@
 
 承接 [Slice 66](SLICE.md) Outcome 2 的表单内使用体验和 AC-01／AC-02 的对应读取验收。
 Task 66.1 已通过，原验收记录见 `2c45b4af:TASK.md`。
+用户已授权激活 Task 66.2，由 Developer 实施后交独立 B 评审。
 适用 `V2-AUTO-013/014`、`V2-UX-004/012`、`REQ-SCHED-004`。
 
 ```text
 Task ID: 66.2
 Task Type: SLICE
 Parent Slice: 66
-Status: PLANNED
+Status: IN PROGRESS
 Task Base: 2c45b4afe92e801d6e11e0dce2fabceb77cfaeeb
 Difficulty: Medium
 Test Level: T3
