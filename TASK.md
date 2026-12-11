@@ -9,7 +9,7 @@ Task 66.1 已通过，原验收记录见 `2c45b4af:TASK.md`。
 Task ID: 66.2
 Task Type: SLICE
 Parent Slice: 66
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: 2c45b4afe92e801d6e11e0dce2fabceb77cfaeeb
 Difficulty: Medium
 Test Level: T3
@@ -97,3 +97,23 @@ Planner / Reviewer: B
 - T4 全量 Python／Web、打包、安全门禁、完整浏览器矩阵和 Slice Final 验证仍由 B 在候选上执行。
 - 分页旅程通过生产 API 的 `limit=1` 使用真实目录和真实游标验证；默认 50 条边界及更大分页夹具由 B 复核。
 - Developer 未另存两种主题、三类视口和关键连续帧截图；固定稿逐帧／逐字对照由 B 按 Task 验收。
+
+## B 复核 · 2026-12-11
+
+**FIX REQUIRED。** 完整审查 `2c45b4afe92e801d6e11e0dce2fabceb77cfaeeb..3486f8fad3ee7a8eeb211cc7bc589443dca31437`。
+可执行候选 `444fa6dd5b42c2498fc6df63f274ce1cbe5a8a8a`，后继提交仅补交接文档。
+
+从正式登录和侧栏进入「自动化 → 新建自动化任务 → 指定子目录 → 浏览目录」，在 1482×460 的 Chromium 中用真实 Python API 和隔离 SQLite 验证。
+
+1. **P1 · 慢读卡和展开偏离固定稿（AC-01／02）。** 加载卡的标题、右上角关闭按钮、底色和页脚按钮与稿中不同。真实目录回来后，同一外框从 194 px 直接跳到 380 px，标题和页脚在第一帧就完全显示。稿中的外框逐帧展开，标题、正文和页脚同步淡入。正式页面取消后回到原表单，输入和浏览入口焦点都保留。
+2. **P1 · 关闭时到达的目录结果仍会展开（Outcome 2）。** 在「加载中」点「关闭」，同一次真实目录读回恰好在退场期间到达时，目录卡在消失前展开，页脚短暂换成「取消／选择资源库根目录」。收卡后原输入和焦点都保留。
+
+### 返工开发指导
+
+1. 对照固定稿 `#preview` 校准目录专用的紧凑卡外观。`AutomationSourceDirectoryCard` 在紧凑态和展开态共用同一个正文容器及 `CardOpeningSurface` 实例。保留共享开卡已测量的紧凑尺寸，让它驱动展开，并让题头、正文和页脚同步交接。沿用共享动效及减动效处理。
+2. 用共享开卡和弹卡退出机制，在点击关闭或按 Escape 时结束本次开卡，让当前画面退场。随后从原入口重开，读取当前目录。
+3. 扩充现有 `[Task66.2]` 浏览器用例。使用同一个真实目录 GET 验证慢读成功展开，以及在收卡时放行结果。核对展开帧、退场期间的画面和回焦，再运行本 Task 的直接受影响检查。
+
+治理、候选区间 `git diff --check` 和生产 Web 构建通过。真实目录读取、取消回焦及上述两处差异均已实测。固定稿的 iframe 取消回焦断言未通过，动效差异使用两边已取得的帧记录判定。其余定向回归和视口矩阵待修后执行。本轮测试用时低于复核用时的一半。截图和帧记录在 `.git/validation-evidence/444fa6dd5b42c2498fc6df63f274ce1cbe5a8a8a/task66.2-b/`。
+
+Slice 进度沿用 Task 66.1 对 Outcome 1 和五类开卡入口的验收。Outcome 2 的表单内目录待本 Task 修正。Outcome 3 保存、Outcome 4 移除与运行一次、Outcome 5 提交反馈与恢复仍待后续交付。
