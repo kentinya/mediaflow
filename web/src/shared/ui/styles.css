@@ -9454,19 +9454,40 @@ tr[aria-selected="true"] {
   border-radius: 7px;
 }
 
-/* One card expands from its measured compact box; the settled header, body
-   and footer enter with the same handoff instead of painting over the mark. */
+/* One card expands from its measured compact box. The settled body fades
+   once through CardOpeningSurface; the header and footer join that same
+   rhythm, and the leaving loading mark starts fully visible. */
 .mf-automation-source-directory-card.mf-card-opening-handoff > .mf-modal-header,
-.mf-automation-source-directory-card.mf-card-opening-handoff .mf-modal-body,
 .mf-automation-source-directory-card.mf-card-opening-handoff
   > .mf-modal-footer {
   animation: mf-card-opening-in 240ms cubic-bezier(0.24, 0.65, 0.35, 1) both;
 }
 
+@media (max-width: 680px) {
+  .mf-modal-card.mf-automation-source-directory-card.mf-card-opening-compact {
+    border-radius: 13px;
+  }
+
+  .mf-automation-source-directory-card.mf-card-opening-compact
+    > .mf-modal-header {
+    padding: 12px 14px 10px;
+  }
+
+  .mf-automation-source-directory-card.mf-card-opening-compact
+    > .mf-modal-header
+    h2 {
+    font-size: 19px;
+  }
+
+  .mf-modal-card.mf-automation-source-directory-card.mf-card-opening-compact
+    > .mf-modal-footer {
+    padding-inline: 14px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .mf-automation-source-directory-card.mf-card-opening-handoff
     > .mf-modal-header,
-  .mf-automation-source-directory-card.mf-card-opening-handoff .mf-modal-body,
   .mf-automation-source-directory-card.mf-card-opening-handoff
     > .mf-modal-footer {
     animation: none;

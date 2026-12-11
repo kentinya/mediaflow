@@ -613,7 +613,7 @@ test("[Task66.2] browses a confined directory in one card without shifting the f
 test("[Task66.2] keeps one directory card through slow reading, failure and timeout", async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.setViewportSize({ width: 390, height: 520 });
   await connectOn(page, "/operations/automation/lifecycle");
   await openCreateCard(page);
   const form = page.locator(".mf-automation-create-dialog");
@@ -670,10 +670,27 @@ test("[Task66.2] keeps one directory card through slow reading, failure and time
   await expect(picker).toBeVisible();
   await expect(picker.getByText("加载中", { exact: true })).toBeVisible();
   await expect(picker).toHaveAttribute("aria-busy", "true");
-  const compact = await picker.boundingBox();
-  expect(compact).not.toBeNull();
-  expect(compact?.width ?? 0).toBeLessThanOrEqual(424);
-  expect(compact?.height ?? 0).toBeLessThanOrEqual(194);
+  const compact = await picker.evaluate((card) => ({
+    width: (card as HTMLElement).offsetWidth,
+    height: (card as HTMLElement).offsetHeight,
+  }));
+  expect(compact).toEqual({ width: 358, height: 194 });
+  const narrowStyle = await picker.evaluate((card) => {
+    const header = card.querySelector<HTMLElement>(".mf-modal-header")!;
+    const footer = card.querySelector<HTMLElement>(".mf-modal-footer")!;
+    return {
+      radius: getComputedStyle(card).borderTopLeftRadius,
+      titleFont: getComputedStyle(header.querySelector("h2")!).fontSize,
+      headerInset: getComputedStyle(header).paddingLeft,
+      footerInset: getComputedStyle(footer).paddingLeft,
+    };
+  });
+  expect(narrowStyle).toEqual({
+    radius: "13px",
+    titleFont: "19px",
+    headerInset: "14px",
+    footerInset: "14px",
+  });
   await expect(form).toHaveAttribute("inert");
   expect(await position()).toBe(before);
 
@@ -767,6 +784,11 @@ test("[Task66.2] expands a slow directory in one card and freezes its exit", asy
   );
   await browse.click();
   await expect(picker.getByText("加载中", { exact: true })).toBeVisible();
+  const desktopCompact = await picker.evaluate((card) => ({
+    width: (card as HTMLElement).offsetWidth,
+    height: (card as HTMLElement).offsetHeight,
+  }));
+  expect(desktopCompact).toEqual({ width: 424, height: 194 });
   await page.evaluate(() => {
     interface Frame {
       readonly at: number;
@@ -774,6 +796,7 @@ test("[Task66.2] expands a slow directory in one card and freezes its exit", asy
       readonly header: number;
       readonly body: number;
       readonly footer: number;
+      readonly mark: number;
     }
     const frames: Frame[] = [];
     const started = performance.now();
@@ -793,8 +816,9 @@ test("[Task66.2] expands a slow directory in one card and freezes its exit", asy
           at: performance.now() - started,
           height: card.offsetHeight,
           header: opacity(".mf-modal-header"),
-          body: opacity(".mf-modal-body"),
+          body: opacity(".mf-card-opening-content"),
           footer: opacity(".mf-modal-footer"),
+          mark: opacity(".mf-card-opening-status"),
         });
       }
       if (!stopped && performance.now() - started < 5_000) {
@@ -831,6 +855,7 @@ test("[Task66.2] expands a slow directory in one card and freezes its exit", asy
             header: number;
             body: number;
             footer: number;
+            mark: number;
           }[];
           stop: () => void;
         };
@@ -839,22 +864,29 @@ test("[Task66.2] expands a slow directory in one card and freezes its exit", asy
     sampler.stop();
     return sampler.frames;
   });
-  const compact = frames.filter((frame) => frame.height === 194);
-  expect(compact.length).toBeGreaterThan(0);
+  const compactFrames = frames.filter((frame) => frame.height === 194);
+  expect(compactFrames.length).toBeGreaterThan(0);
+  const handoffFrames = frames.filter(
+    (frame) =>
+      frame.height < finalHeight && (frame.header < 1 || frame.mark < 1),
+  );
+  expect(handoffFrames.length).toBeGreaterThan(0);
+  // The leaving loading mark starts from its painted state instead of being
+  // erased by a second body fade, then fades with the same handoff.
+  expect(handoffFrames[0].mark).toBeGreaterThan(0.9);
   expect(
-    frames.some((frame) => frame.height > 194 && frame.height < finalHeight),
+    handoffFrames.some((frame) => frame.mark > 0 && frame.mark < 0.9),
   ).toBe(true);
+  const synchronous = handoffFrames.find(
+    (frame) => frame.header > 0.35 && frame.header < 0.65,
+  );
+  expect(synchronous).toBeDefined();
   expect(
-    frames.some(
-      (frame) =>
-        frame.header > 0 &&
-        frame.header < 1 &&
-        frame.body > 0 &&
-        frame.body < 1 &&
-        frame.footer > 0 &&
-        frame.footer < 1,
-    ),
-  ).toBe(true);
+    Math.abs((synchronous?.body ?? 0) - (synchronous?.header ?? 1)),
+  ).toBeLessThan(0.08);
+  expect(
+    Math.abs((synchronous?.footer ?? 0) - (synchronous?.header ?? 1)),
+  ).toBeLessThan(0.08);
   expect(frames.at(-1)?.height).toBe(finalHeight);
 
   await page.keyboard.press("Escape");
