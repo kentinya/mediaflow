@@ -7,7 +7,7 @@
 Task ID: 66.1
 Task Type: SLICE
 Parent Slice: 66
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 5aca2208efd846a27dab8f740546cfc758b2a9d6
 Difficulty: Medium
 Test Level: T3
@@ -153,3 +153,42 @@ Task Base 沿用规划时的 `main` 基线。激活前已核对代码与离线�
 - 正式登录后的真实 Python／SQLite／Chromium 定向验收 7/7 通过，覆盖记录深链、窄宽窗、五入口失败后重开、编辑超时迟到、同一副本的版本绑定、独立命令和脏表单退出。独立浏览器复现另证实以上三个阻塞。固定稿摘要与合同一致。
 - 日志和新建紧凑卡的六组对照图在 `.git/validation-evidence/18529da0b7ffb4e358b39e2bc9a0ba23a0e82621/task66.1-b/`。其余 T3 套件及完整视觉验收留待更正候选。
 - Slice Outcome 1 的记录深链已读到统计与入口，完整视觉和读状态验收待完成。Outcome 2 的五入口仍有上述阻塞，表单内浏览属于后续交付。Outcome 3 的保存、Outcome 4 的移除／运行确认结果、Outcome 5 的提交反馈与恢复，均待各自 Slice 验收。当前继续 Task 66.1。
+
+
+## Developer 修正 — READY FOR B REVIEW（紧凑卡、失败交接与移除回焦）
+
+- 源码候选 `7235747d735b66dbda3b3cec8bbab3689e317fe0`，修正区间
+  `18529da0b7ffb4e358b39e2bc9a0ba23a0e82621..7235747d735b66dbda3b3cec8bbab3689e317fe0`，
+  Task Base 仍为 `5aca2208efd846a27dab8f740546cfc758b2a9d6`。未改写历史、未推送；
+  `AGENTS.md` 的既有改动保持在工作区，未纳入提交。
+- **紧凑卡 1:1。** 五入口的紧凑卡沿用稿中 424×194 卡框：桌面标题 21px、390×520 标题 19px，
+  窄窗圆角 13px；页脚不再加说明行，只保留靠右的主按钮「关闭」，打开时焦点落在该按钮；
+  标题区、关闭按钮和页脚尺寸按稿校准。登录令牌仍用于重建卡实例。
+- **移除回焦。** 移除确认以紧凑阶段进入完整确认后，焦点从紧凑关闭按钮交给已挂载的「取消」；
+  快读、慢读和减动效走同一就绪时机。
+- **失败与超时。** `useAutomationQueryOpening` 删除自管反馈定时器，改用共享 `startCardOpening`
+  的 0.5／2／8 秒期限。任一必需读取明确失败时，在紧凑卡最短显示时间满足后进入「加载失败」，
+  不再等待另一读取或拖到 8 秒超时；重新开卡时正在重试的旧失败缓存不当作当前结论。
+- **回归用例。** `automation-lifecycle.python.spec.ts` 的 `[Task66.1]` 增加「副本读取明确失败、
+  配套授权读未回」用例，核对先显示「加载失败」而非「加载超时」、关闭回原行、重新打开可取消；
+  五入口紧凑卡增加焦点断言，移除完整确认增加取消获焦断言。
+
+### 实际结果（Developer）
+
+- 浏览器探针（真实 Python／SQLite／Chromium，慢读紧凑卡）：
+  1482×830 与 1482×460 为 424×194、标题 21px、页脚「关闭」、焦点「关闭」、圆角 17px；
+  390×520 为 358×194、标题 19px、页脚「关闭」、焦点「关闭」、圆角 13px。与 B 记录的固定稿目标一致。
+- Vitest：`npm run test -- run` 指定 9 个用例文件 → **9 文件、120/120 通过**，墙钟约 30 秒。
+- 真实 Python／SQLite／Chromium：
+  `npm run test:e2e -- --config=playwright.python.automation.config.ts tests/e2e/automation-workspace.python.spec.ts tests/e2e/automation-lifecycle.python.spec.ts -g 'Task66\.1'`
+  → **4/4 通过**，墙钟约 16 秒。覆盖五入口紧凑卡焦点、移除取消获焦、副本 503 与授权挂起、失败关闭重开和编辑超时迟到。
+- `Affected` 回归：完整 `automation-workspace.python.spec.ts` → **10/10 通过**，墙钟约 18 秒。
+- `npm run typecheck`、`npm run lint`、`npm run format:check`、`npm run build`、
+  `python3 scripts/check_governance.py`、`git diff --check`：通过。
+- 本轮测试墙钟约 1 分钟，低于本轮总耗时 30%。
+
+### 未执行／剩余风险
+
+- T4 全量 Python／Web、打包、安全门禁和 Slice Final 验证仍由 B 在候选上验收。
+- 未保存三视口、两主题的连续帧截图；已用浏览器探针核对关键尺寸、页脚、焦点和圆角，B 按 AC-01／AC-02 复核真实视觉。
+- 完整 `automation-lifecycle.python.spec.ts` 与 `automation-create-dialog.python.spec.ts` 未执行；B 按 Task 指定筛选复核。
