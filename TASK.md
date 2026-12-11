@@ -7,7 +7,7 @@
 Task ID: 66.1
 Task Type: SLICE
 Parent Slice: 66
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: 5aca2208efd846a27dab8f740546cfc758b2a9d6
 Difficulty: Medium
 Test Level: T3
@@ -325,3 +325,27 @@ Task Base 沿用规划时的 `main` 基线。激活前已核对代码与离线�
 - T4 全量 Python／Web、打包、安全门禁和 Slice Final 验证仍由 B 在候选上验收。
 - 未保存本轮三视口、两主题的连续帧截图；已用浏览器探针核对题头淡入与本位加载环，B 按 AC-01／AC-02 复验。
 - 完整 `automation-lifecycle.python.spec.ts` 与 `automation-create-dialog.python.spec.ts` 未执行；B 按 Task 指定筛选复核。
+
+## B 评审 · 2026-12-11
+
+**FIX REQUIRED。** 独立审查 `5aca2208efd846a27dab8f740546cfc758b2a9d6..4ecf18bee5c0b7bd1a6a23a9c20e010ded07b205`。
+交接提交 `134499b3` 仅修改本文件。慢读交接已复验：新建在深浅两色和三个目标视口均由题头随正文淡入，加载环留在紧凑正文带，
+焦点进入「任务名称」。实际浏览器套件也通过编辑与复制的同卡交接、移除取消获焦、明确失败和迟到恢复，以及 390px 记录展开。
+
+**P1 · 同条件后台重读失败会撤下整个任务列表。** 管理员在「自动化 → 任务列表」编辑其中一项、把处理上限改为 9 并保存。
+真实保存返回 200，随后原清单首批读取返回 503。页面同时显示「已保存」和读取错误，正在查看的任务、其他任务及四张统计卡全部消失。
+网络恢复后点「刷新」，处理上限读回为 9，整个旅程只有一次保存请求。Task 要求同条件重读失败时保留上次可用内容并标明待核对。
+
+### 返工开发指导
+
+1. 在现有任务清单查询中保留当前会话、同条件最后一次成功的清单结果。临时重读失败时在原页展示简短读回提示和原条件重读入口，
+   保持清单位置、焦点和统计；确认新读结果后更新。首次读取、实际空和权限拒绝按各自状态呈现。
+2. 在既有 `automation-lifecycle.python.spec.ts` 加到 `[Task66.1]` 的编辑旅程。保存走真实服务，只控制随后的清单 GET。
+   验收同一列表仍可读、状态标明待核对、点击「刷新」读到新值和只有一次保存。跑原计划中的直接受影响 Vitest、构建及真实浏览器命令。
+
+### 本轮验证与 Slice 结果
+
+- Web 构建、治理、完整候选区间 `git diff --check` 通过。定向 Vitest 120/120、Python 记录 9/9、Web 浏览器 20/20、真实卡片 7/7 和执行记录 10/10 通过。
+  连续帧、截图和额外的清单读回复现保存在 `.git/validation-evidence/4ecf18bee5c0b7bd1a6a23a9c20e010ded07b205/task66.1-b/`。
+- Outcome 1 的清单后台重读仍待修正，Outcome 2 的慢读交接已验收，表单内目录浏览待后续交付。
+  Outcome 3 保存、Outcome 4 移除／运行结果和 Outcome 5 提交反馈与恢复均待各自 Slice 验收。继续 Task 66.1。
