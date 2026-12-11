@@ -17,7 +17,6 @@ import {
   useAutomationUnauthorizedRecovery,
 } from "./automation-opening";
 import { CardOpeningSurface } from "../../shared/ui/CardOpening";
-import { AutomationOpeningStatus } from "./AutomationOpeningStatus";
 import {
   automationCopyReceiptMessage,
   awaitAutomationReceipt,
@@ -507,51 +506,58 @@ export function AutomationCopyDialog({
     return null;
   if (compact) {
     return (
-      <AutomationCardShell
-        layerRef={card.layerRef}
-        closing={card.closing || card.formExiting}
-        hidden={card.formHidden}
-        inert={card.formInert}
-        busy={opening.phase === "loading"}
-        compact
-        openingShown={opening.shown}
-        answered={opening.phase !== "loading"}
-        title={opening.phase !== "loading" ? "读取失败" : "复制自动化任务"}
-        titleId={titleId}
-        description="保存后会发布一个停用副本；来源任务和定时授权都不变。"
-        closeLabel="关闭复制自动化任务"
-        closeDisabled={card.closing}
-        onRequestClose={card.attemptClose}
-      >
-        <AutomationOpeningStatus
-          phase={opening.phase}
-          shown={opening.shown}
-          detail={opening.phase === "failed" ? openingDetail : null}
-        />
-        <footer className="mf-automation-create-footer">
-          <div className="mf-actions">
-            <Button
-              ref={compactCloseRef}
-              type="button"
-              variant="primary"
-              onClick={onClose}
-            >
-              关闭
-            </Button>
-          </div>
-        </footer>
-      </AutomationCardShell>
+      <>
+        <AutomationCardShell
+          key="automation-copy-shell"
+          layerRef={card.layerRef}
+          closing={card.closing || card.formExiting}
+          hidden={card.formHidden}
+          inert={card.formInert}
+          busy={opening.phase === "loading"}
+          compact
+          openingShown={opening.shown}
+          answered={opening.phase !== "loading"}
+          title={opening.phase !== "loading" ? "读取失败" : "复制自动化任务"}
+          titleId={titleId}
+          description="保存后会发布一个停用副本；来源任务和定时授权都不变。"
+          closeLabel="关闭复制自动化任务"
+          closeDisabled={card.closing}
+          onRequestClose={card.attemptClose}
+        >
+          <CardOpeningSurface
+            phase={opening.phase as "loading" | "failed" | "timeout"}
+            shown={opening.shown}
+            detail={opening.phase === "failed" ? openingDetail : null}
+          >
+            <></>
+          </CardOpeningSurface>
+          <footer className="mf-automation-create-footer">
+            <div className="mf-actions">
+              <Button
+                ref={compactCloseRef}
+                type="button"
+                variant="primary"
+                onClick={onClose}
+              >
+                关闭
+              </Button>
+            </div>
+          </footer>
+        </AutomationCardShell>
+      </>
     );
   }
   if (form === null || authority === null) return null;
   return (
     <>
       <AutomationCardShell
+        key="automation-copy-shell"
         layerRef={card.layerRef}
         closing={card.closing || card.formExiting}
         hidden={card.formHidden}
         inert={card.formInert}
         busy={submitting}
+        openingShown={opening.shown}
         title="复制自动化任务"
         titleId={titleId}
         description="保存后会发布一个停用副本；来源任务和定时授权都不变。"

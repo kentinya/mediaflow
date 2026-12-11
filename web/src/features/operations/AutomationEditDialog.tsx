@@ -36,7 +36,6 @@ import {
   useAutomationUnauthorizedRecovery,
 } from "./automation-opening";
 import { CardOpeningSurface } from "../../shared/ui/CardOpening";
-import { AutomationOpeningStatus } from "./AutomationOpeningStatus";
 import {
   useCallback,
   useEffect,
@@ -516,6 +515,7 @@ export function AutomationEditDialog({
   if (compact) {
     return withConfirmation(
       <AutomationCardShell
+        key="automation-edit-shell"
         layerRef={card.layerRef}
         closing={card.closing || card.formExiting}
         hidden={card.formHidden}
@@ -531,11 +531,13 @@ export function AutomationEditDialog({
         closeDisabled={card.closing}
         onRequestClose={attemptClose}
       >
-        <AutomationOpeningStatus
-          phase={opening.phase}
+        <CardOpeningSurface
+          phase={opening.phase as "loading" | "failed" | "timeout"}
           shown={opening.shown}
           detail={opening.phase === "failed" ? openingDetail : null}
-        />
+        >
+          <></>
+        </CardOpeningSurface>
         <footer className="mf-automation-create-footer">
           <div className="mf-actions">
             <Button
@@ -640,11 +642,13 @@ export function AutomationEditDialog({
     };
     return withConfirmation(
       <AutomationCardShell
+        key="automation-edit-shell"
         layerRef={card.layerRef}
         closing={card.closing || card.formExiting}
         hidden={card.formHidden}
         inert={card.formInert}
         busy={busy}
+        openingShown={opening.shown}
         title="编辑自动化任务"
         titleId="automation-edit-title"
         description="修改来源、运行时间与启用状态；保存发布一次经过校验的后继配置，不会扫描或运行媒体文件。运行一次请在任务列表发起。"

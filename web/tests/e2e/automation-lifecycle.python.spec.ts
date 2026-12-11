@@ -2559,6 +2559,66 @@ test("[Task66.1] automation entries keep one compact card and only reopen after 
   ).toHaveLength(0);
 });
 
+interface HandoffFrame {
+  readonly width: number;
+  readonly height: number;
+  readonly headerHeight: number;
+  readonly headerOpacity: number;
+  readonly spinY: number | null;
+  readonly surfaces: number;
+  readonly focused: string;
+}
+
+async function installHandoffSampler(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const frames: HandoffFrame[] = [];
+    const started = performance.now();
+    const tick = () => {
+      const card = document.querySelector<HTMLElement>(
+        ".mf-automation-create-dialog",
+      );
+      const header = card?.querySelector<HTMLElement>(
+        ".mf-automation-create-header",
+      );
+      const spinner = document.querySelector<HTMLElement>(
+        ".mf-card-opening-spinner",
+      );
+      if (card && header) {
+        const cardRect = card.getBoundingClientRect();
+        const spinnerRect = spinner?.getBoundingClientRect();
+        frames.push({
+          width: Math.round(cardRect.width),
+          height: Math.round(cardRect.height),
+          headerHeight: Math.round(header.getBoundingClientRect().height),
+          headerOpacity: Number(
+            getComputedStyle(header.firstElementChild!).opacity,
+          ),
+          spinY: spinnerRect
+            ? Math.round(spinnerRect.top - cardRect.top)
+            : null,
+          surfaces: document.querySelectorAll(".mf-card-opening-surface")
+            .length,
+          focused: (document.activeElement as HTMLElement | null)?.id ?? "",
+        });
+      }
+      if (performance.now() - started < 3_000) {
+        window.requestAnimationFrame(tick);
+      }
+    };
+    window.requestAnimationFrame(tick);
+    (window as unknown as { __handoffFrames: HandoffFrame[] }).__handoffFrames =
+      frames;
+  });
+}
+
+async function readHandoffFrames(page: Page): Promise<HandoffFrame[]> {
+  return page.evaluate(
+    () =>
+      (window as unknown as { __handoffFrames: HandoffFrame[] })
+        .__handoffFrames,
+  );
+}
+
 test("[Task66.1] slow create, edit and copy hand the settled card to the task name", async ({
   page,
 }) => {
@@ -2601,9 +2661,30 @@ test("[Task66.1] slow create, edit and copy hand the settled card to the task na
         await expect(
           compact.getByText("加载中", { exact: true }),
         ).toBeVisible();
+        await installHandoffSampler(page);
         const name = page.getByLabel(/任务名称/);
         await expect(name).toBeVisible();
         await expect(name).toBeFocused();
+        await page.waitForTimeout(400);
+        const frames = (await readHandoffFrames(page)).filter(
+          (frame) => frame.width > 0,
+        );
+        expect(frames.length).toBeGreaterThan(0);
+        expect(Math.max(...frames.map((frame) => frame.surfaces))).toBe(1);
+        const spins = frames
+          .map((frame) => frame.spinY)
+          .filter((value): value is number => value !== null);
+        expect(spins.length).toBeGreaterThan(0);
+        expect(Math.min(...spins)).toBeGreaterThanOrEqual(55);
+        expect(Math.max(...spins)).toBeLessThanOrEqual(90);
+        if (motion === "no-preference") {
+          expect(
+            frames.some(
+              (frame) => frame.headerOpacity > 0 && frame.headerOpacity < 1,
+            ),
+          ).toBe(true);
+          expect(frames.at(-1)?.headerOpacity).toBe(1);
+        }
         await page.getByRole("button", { name: "取消", exact: true }).click();
         await expect(page.getByRole("dialog")).toHaveCount(0);
         await expect(target.entry).toBeFocused();
