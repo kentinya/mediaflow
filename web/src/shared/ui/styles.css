@@ -21228,7 +21228,7 @@ html[data-appearance-scheme="dark"]
 .mf-modal-card.mf-card-handoff-enter > .mf-modal-header > .mf-modal-close,
 .mf-modal-card.mf-card-handoff-enter > .mf-modal-body,
 .mf-modal-card.mf-card-handoff-enter > .mf-modal-footer {
-  animation: mf-card-opening-in 140ms linear 140ms both;
+  animation: mf-card-opening-in 0s linear 140ms both;
 }
 
 /* The old detail content lives inside the one confirmation frame, without a

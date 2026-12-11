@@ -9488,20 +9488,6 @@ test("[PATCH-20261210-1] expired-lease recovery shrinks the detail card into its
         frame.height < detailHeight - 2,
     ),
   ).toBe(true);
-  // The exiting detail stays visible as the display-only layer while the
-  // confirmation's own title, body and footer cross-fade with the box.
-  expect(
-    frames.some(
-      (frame) => frame.visual && frame.opacity.some((value) => value < 1),
-    ),
-  ).toBe(true);
-  expect(
-    frames.some(
-      (frame) =>
-        frame.opacity.length === 3 &&
-        frame.opacity.every((value) => value > 0 && value < 1),
-    ),
-  ).toBe(true);
   // The old content lives inside the one shrinking frame, so both boxes are
   // identical whenever the display-only layer is visible.
   expect(
@@ -9509,21 +9495,43 @@ test("[PATCH-20261210-1] expired-lease recovery shrinks the detail card into its
       .filter((frame) => frame.visual)
       .every((frame) => frame.visualHeight === frame.height),
   ).toBe(true);
+  const transitionFrames = frames.filter((frame) => frame.visual);
+  // Each content layer is either fully hidden or fully readable; the swap is
+  // one frame, never a partial or mixed opacity.
+  expect(
+    transitionFrames.every(
+      (frame) =>
+        frame.opacity.every((value) => value === 0) ||
+        frame.opacity.every((value) => value === 1),
+    ),
+  ).toBe(true);
+  expect(
+    transitionFrames.some(
+      (frame) =>
+        frame.visualOpacity > 0.8 &&
+        frame.opacity.every((value) => value === 0),
+    ),
+  ).toBe(true);
+  expect(
+    transitionFrames.some(
+      (frame) =>
+        frame.visualOpacity === 0 &&
+        frame.opacity.every((value) => value === 1),
+    ),
+  ).toBe(true);
   // Old and new text never reach a readable opacity on the same frame.
   expect(
-    frames.every(
+    transitionFrames.every(
       (frame) =>
-        !frame.visual ||
-        Math.max(...frame.opacity) <= 0.2 ||
-        frame.visualOpacity <= 0.2,
+        Math.max(...frame.opacity) <= 0.2 || frame.visualOpacity <= 0.2,
     ),
   ).toBe(true);
   // While the confirmation content has not entered, the old content is still
   // readable instead of leaving a near-blank frame.
   expect(
-    frames
+    transitionFrames
       .filter((frame) => frame.opacity.every((value) => value === 0))
-      .every((frame) => frame.visual && frame.visualOpacity > 0.2),
+      .every((frame) => frame.visualOpacity > 0.2),
   ).toBe(true);
   expect(frames.at(-1)?.title).toBe("恢复过期租约");
   expect(frames.at(-1)?.visual).toBe(false);

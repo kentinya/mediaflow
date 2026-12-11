@@ -233,11 +233,14 @@ function RecoveryContentExit({
     host.setAttribute("aria-hidden", "true");
     host.appendChild(card);
     target.appendChild(host);
+    // Both content layers switch on the same frame: the old detail stays
+    // readable through the first half, the confirmation appears at the half
+    // way point, and the card box continues to its final box.
     const animation = card.animate(
       [
         { opacity: 1, offset: 0 },
-        { opacity: 1, offset: 0.29 },
-        { opacity: 0, offset: 0.57 },
+        { opacity: 1, offset: 0.4999 },
+        { opacity: 0, offset: 0.5 },
         { opacity: 0, offset: 1 },
       ],
       {
@@ -246,6 +249,26 @@ function RecoveryContentExit({
         fill: "forwards",
       },
     );
+    const incomingAnimation = target
+      .querySelector<HTMLElement>(".mf-modal-header h2")
+      ?.getAnimations()
+      .find(
+        (candidate) =>
+          candidate instanceof CSSAnimation &&
+          candidate.animationName === "mf-card-opening-in",
+      );
+    let alignFrame: number | null = null;
+    const alignStart = () => {
+      alignFrame = null;
+      if (incomingAnimation?.startTime != null) {
+        animation.startTime = incomingAnimation.startTime;
+      }
+    };
+    if (incomingAnimation?.startTime != null) {
+      alignStart();
+    } else {
+      alignFrame = window.requestAnimationFrame(alignStart);
+    }
     let cancelled = false;
     void animation.finished.then(
       () => {
@@ -257,6 +280,7 @@ function RecoveryContentExit({
     );
     return () => {
       cancelled = true;
+      if (alignFrame !== null) window.cancelAnimationFrame(alignFrame);
       animation.cancel();
       host.remove();
     };
