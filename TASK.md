@@ -7,7 +7,7 @@
 Task ID: 66.1
 Task Type: SLICE
 Parent Slice: 66
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 5aca2208efd846a27dab8f740546cfc758b2a9d6
 Difficulty: Medium
 Test Level: T3
@@ -464,3 +464,35 @@ Task Base 沿用规划时的 `main` 基线。激活前已核对代码与离线�
   真实浏览器卡片 8/8、真实执行记录 11/11 通过。独立复现见 `.git/validation-evidence/6afb632e1545dc65c12601e909dc661b06e44b9a/task66.1-b/two-tabs.log`。
 - Outcome 1 的执行记录入口仍待修正。Outcome 2 的五类开卡已验收，表单内目录浏览属于后续交付。
   Outcome 3 保存、Outcome 4 移除／运行结果、Outcome 5 提交反馈与恢复均待各自 Slice 验收。继续 Task 66.1。
+
+
+## Developer 修正 — READY FOR B REVIEW（记录展开与入口恢复）
+
+- 源码候选 `7d711eec7212c6bc3ff15aa8dbdd771c415adc13`，本轮修正区间
+  `6afb632e1545dc65c12601e909dc661b06e44b9a..7d711eec7212c6bc3ff15aa8dbdd771c415adc13`，
+  Task Base 仍为 `5aca2208efd846a27dab8f740546cfc758b2a9d6`。未改写历史、未推送；
+  `AGENTS.md` 的既有改动保持在工作区，未纳入提交。
+- **记录展开归当前查询上下文。** 执行记录展开状态由清单页按当前定义／触发方式／结果／时间／游标保存，
+  支持同时展开多条，并记录最后展开的 `recordId`。切到任务列表再返回时同一记录仍保持展开。
+- **重读后回原入口。** 同条件 503 保留原记录页后，键盘重读成功按最后展开的 `recordId` 找到该记录入口并聚焦；
+  该记录已离开当前结果时，回退到本页仍展开或首个可用记录入口。
+- **真实回归。** 同一结果页生成两条真实记录，键盘展开非首行，切到任务列表再返回并令同条件 GET 返回 503，
+  核对原记录详情仍展开；键盘触发「重新读取执行记录」后同一 `recordId` 仍展开且其入口获焦。
+
+### 实际结果（Developer）
+
+- Vitest：`npm run test -- run` 指定 9 个用例文件 → **9 文件、120/120 通过**，墙钟约 30 秒。
+- 真实 Python／SQLite／Chromium：
+  `npm run test:e2e -- --config=playwright.python.automation.config.ts tests/e2e/automation-workspace.python.spec.ts tests/e2e/automation-lifecycle.python.spec.ts -g 'Task66\.1'`
+  → **7/7 通过**，墙钟约 46 秒。
+- `npm run test:e2e -- tests/e2e/automation-presentation.spec.ts -g '390px'` → **1/1 通过**。
+- `Affected` 回归：完整 `automation-workspace.python.spec.ts` → **11/11 通过**，墙钟约 26 秒。
+- `npm run typecheck`、`npm run lint`、`npm run format:check`、`npm run build`、
+  `python3 scripts/check_governance.py`、`git diff --check`：通过。
+- 本轮测试墙钟约 1.5 分钟，低于本轮总耗时 30%。
+
+### 未执行／剩余风险
+
+- T4 全量 Python／Web、打包、安全门禁和 Slice Final 验证仍由 B 在候选上验收。
+- 记录已离开当前结果时的回退焦点由同一恢复逻辑覆盖，未另造记录消失场景。
+- 完整 `automation-lifecycle.python.spec.ts` 与 `automation-create-dialog.python.spec.ts` 未执行；B 按 Task 指定筛选复核。
