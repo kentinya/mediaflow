@@ -348,6 +348,73 @@ test("the records tab reports this execution only, without recovery details", as
   await expect(page.getByText(/没有匹配的执行记录/)).toBeVisible();
 });
 
+test("[Task66.1] a failed records reread keeps the same filtered page and record entry", async ({
+  page,
+}) => {
+  await publishDefinition(page, {
+    sourceScope: "电影",
+    name: "Records reread workspace",
+  });
+  await enableDefinitionFromEdit(page);
+  const tick = await page.request.post(
+    "/__harness__/run-automation-scheduler-tick",
+  );
+  const tickBody = (await tick.json()) as { emitted?: string[] };
+  expect(tickBody.emitted).toContain(DEFINITION_ID);
+
+  await connectOn(page, "/operations/automation");
+  await page.getByRole("button", { name: "执行记录" }).click();
+  await page.getByLabel("定义").fill(DEFINITION_ID);
+  await page.getByLabel("定义").press("Enter");
+  const region = page.getByRole("region", {
+    name: "自动化执行记录",
+    exact: true,
+  });
+  await expect(region.getByText(/共 1 条执行记录/)).toBeVisible();
+  const record = region.getByRole("row").filter({
+    hasText: /Records reread workspace|harness-workspace-definition/,
+  });
+  await expect(record).toBeVisible();
+  await record.getByRole("button").first().click();
+
+  // Let the same-condition records read become stale, then return to the tab
+  // with exactly one failing background GET.
+  await page.waitForTimeout(5_200);
+  let failRecords = true;
+  const recordsPath = /\/api\/operations\/automation\/records(\?.*)?$/;
+  await page.route(recordsPath, async (route) => {
+    if (failRecords) {
+      failRecords = false;
+      await route.fulfill({
+        status: 503,
+        json: { error: { code: "service_unavailable" } },
+      });
+      return;
+    }
+    await route.continue();
+  });
+  try {
+    await page.getByRole("button", { name: "任务列表" }).click();
+    await expect(
+      page.getByRole("region", { name: "自动化任务列表" }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "执行记录" }).click();
+    await expect(page.getByText("执行记录读回待核对")).toBeVisible();
+    await expect(region).toBeVisible();
+    await expect(page.getByLabel("定义")).toHaveValue(DEFINITION_ID);
+    await expect(record).toBeVisible();
+    await expect(region.getByText(/共 1 条执行记录/)).toBeVisible();
+
+    await page.getByRole("button", { name: "重新读取执行记录" }).click();
+    await expect(page.getByText("执行记录读回待核对")).toHaveCount(0);
+    await expect(region).toBeVisible();
+    await expect(record).toBeVisible();
+    await expect(record.getByRole("button").first()).toBeFocused();
+  } finally {
+    await page.unroute(recordsPath);
+  }
+});
+
 test("[Task66.1] a direct records link reads the header statistics and action beside the records", async ({
   page,
 }) => {

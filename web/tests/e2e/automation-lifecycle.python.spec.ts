@@ -2455,6 +2455,7 @@ test("[Task66.1] a failed list re-read keeps the saved edit visible and verifies
   const row = page.getByRole("row").filter({ hasText: "Harness automation" });
   await row.getByRole("button", { name: "编辑", exact: true }).click();
   await page.getByLabel("处理上限").fill("9");
+  const rowBox = await row.boundingBox();
   let failList = true;
   const listPath =
     "**/api/operations/automation/task-definitions?sort=published&limit=20";
@@ -2487,6 +2488,7 @@ test("[Task66.1] a failed list re-read keeps the saved edit visible and verifies
     await expect(
       page.getByRole("region", { name: "自动化统计" }),
     ).toBeVisible();
+    expect(await retained.boundingBox()).toEqual(rowBox);
 
     await page.getByRole("button", { name: "重新读取清单" }).click();
     await expect(page.getByText("清单读回待核对")).toHaveCount(0);
@@ -2496,6 +2498,12 @@ test("[Task66.1] a failed list re-read keeps the saved edit visible and verifies
         .filter({ hasText: "Harness automation" })
         .getByText("9", { exact: true }),
     ).toBeVisible();
+    await expect(
+      page
+        .getByRole("row")
+        .filter({ hasText: "Harness automation" })
+        .getByRole("button", { name: "编辑", exact: true }),
+    ).toBeFocused();
     expect(writes).toHaveLength(1);
   } finally {
     await page.unroute(listPath);

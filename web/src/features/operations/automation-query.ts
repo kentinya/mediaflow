@@ -15,6 +15,7 @@ import {
   fetchAutomationRecords,
   type AutomationInventoryQueryOptions,
   type AutomationRecordsQueryOptions,
+  type AutomationRecordsRead,
 } from "../../shared/api/api-client";
 
 export const automationListQueryKey = "operations.automation-list" as const;
@@ -81,23 +82,33 @@ export function automationRecordsQueryOptions(
   options: AutomationRecordsQueryOptions = {},
   enabled = true,
 ) {
+  const queryKey = [
+    automationRecordsQueryKey,
+    options.definition ?? null,
+    options.trigger ?? null,
+    options.status ?? null,
+    options.outcome ?? null,
+    options.from ?? null,
+    options.to ?? null,
+    // The paging direction is part of the key: the backend refuses a cursor
+    // whose direction does not match, so a page reached backwards must never
+    // be served from the forward page's cache entry.
+    options.direction ?? null,
+    options.limit ?? null,
+    options.cursor ?? null,
+  ] as const;
   return queryOptions({
-    queryKey: [
-      automationRecordsQueryKey,
-      options.definition ?? null,
-      options.trigger ?? null,
-      options.status ?? null,
-      options.outcome ?? null,
-      options.from ?? null,
-      options.to ?? null,
-      // The paging direction is part of the key: the backend refuses a cursor
-      // whose direction does not match, so a page reached backwards must never
-      // be served from the forward page's cache entry.
-      options.direction ?? null,
-      options.limit ?? null,
-      options.cursor ?? null,
-    ],
-    queryFn: () => fetchAutomationRecords(token, options),
+    queryKey,
+    queryFn: async ({ client }) => {
+      const result = await fetchAutomationRecords(token, options);
+      if (!result.ok) {
+        const previous = client.getQueryData<AutomationRecordsRead>(queryKey);
+        // A later same-condition read keeps the last readable record page;
+        // the first read still publishes its bounded failure document.
+        if (previous?.ok === true) throw new Error(result.failure.title);
+      }
+      return result;
+    },
     enabled: token !== null && enabled,
     retry: false,
     refetchOnWindowFocus: false,

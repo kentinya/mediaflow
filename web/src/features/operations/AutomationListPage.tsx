@@ -100,6 +100,7 @@ import {
   type RemovalOutcomeMeta,
 } from "./AutomationRemovalDialog";
 import { AutomationRunOnceConfirmDialog } from "./AutomationRunOnceConfirmDialog";
+import { AutomationReadbackNotice } from "./AutomationReadbackNotice";
 import {
   AutomationSuccessToast,
   type AutomationSuccessToastModel,
@@ -304,6 +305,8 @@ export function AutomationListPage({
   // The row position the operator just removed, captured before its command so
   // the settled list can continue from the row that took its place.
   const removedRowIndexRef = useRef(0);
+  const listReadbackFocusRef = useRef(false);
+  const recordsReadbackFocusRef = useRef(false);
   const [runOnceSource, setRunOnceSource] =
     useState<AutomationDefinitionModel | null>(null);
   const [highlightedDefinitionId, setHighlightedDefinitionId] = useState<
@@ -691,6 +694,18 @@ export function AutomationListPage({
       recordsQuery.data === undefined &&
       !recordsQuery.isError,
   );
+  const recordsAuthorityRejected =
+    recordsQuery.isError &&
+    recordsQuery.error instanceof ApiReadError &&
+    (recordsQuery.error.category === "unauthorized" ||
+      recordsQuery.error.category === "forbidden");
+  const recordsReadbackPending =
+    recordsQuery.isError &&
+    recordsQuery.data?.ok === true &&
+    !recordsAuthorityRejected;
+  const displayedRecordsQuery = recordsReadbackPending
+    ? { ...recordsQuery, isError: false, error: null }
+    : recordsQuery;
 
   // The reconciled row mark is bounded like the toast: it names the row while
   // the operator reads the reconciliation notice, then drops away.
@@ -729,6 +744,13 @@ export function AutomationListPage({
       tab: "definitions",
       cursor: "",
       dir: "",
+      // The record filters belong to the other tab, but they stay in the URL
+      // while that tab is left so returning restores the same record query.
+      rstatus: recordStatus,
+      rtrigger: recordTrigger,
+      rdefinition: recordDefinition,
+      rfrom: recordFrom,
+      rto: recordTo,
       ...overrides,
     };
   }
@@ -967,6 +989,51 @@ export function AutomationListPage({
   }
   const definitionsPage =
     displayedListQuery.data?.ok === true ? displayedListQuery.data.model : null;
+  useEffect(() => {
+    if (
+      !listReadbackFocusRef.current ||
+      listReadbackPending ||
+      listQuery.isFetching
+    )
+      return;
+    listReadbackFocusRef.current = false;
+    window.requestAnimationFrame(() => {
+      const id = highlightedDefinitionId ?? savedRow?.definition.id ?? null;
+      const named =
+        id === null
+          ? null
+          : document.getElementById(`automation-edit-entry-${id}`);
+      (
+        named ??
+        document.querySelector<HTMLElement>("[data-automation-edit-entry]")
+      )?.focus({ preventScroll: true });
+    });
+  }, [
+    highlightedDefinitionId,
+    listQuery.isFetching,
+    listReadbackPending,
+    savedRow,
+  ]);
+  useEffect(() => {
+    if (
+      !recordsReadbackFocusRef.current ||
+      recordsReadbackPending ||
+      recordsQuery.isFetching
+    )
+      return;
+    recordsReadbackFocusRef.current = false;
+    window.requestAnimationFrame(() => {
+      const expanded = document.querySelector<HTMLElement>(
+        '[aria-label="自动化执行记录"] .mf-automation-record-expand[aria-expanded="true"]',
+      );
+      (
+        expanded ??
+        document.querySelector<HTMLElement>(
+          '[aria-label="自动化执行记录"] .mf-automation-record-expand',
+        )
+      )?.focus({ preventScroll: true });
+    });
+  }, [recordsQuery.isFetching, recordsReadbackPending]);
   const headerReadFailed =
     displayedListQuery.isError || displayedListQuery.data?.ok === false;
   const headerFailure =
@@ -1144,79 +1211,61 @@ export function AutomationListPage({
                 );
               }
               return (
-                <>
-                  {listReadbackPending && (
-                    <StatusBanner variant="warning" title="清单读回待核对">
-                      <p>
-                        当前显示上次同条件成功读取的任务与统计；保存结果仍需核对。
-                      </p>
-                      <div className="mf-actions">
-                        <RefreshControl
-                          label="重新读取清单"
-                          refreshingLabel="重新读取中…"
-                          onRefresh={refresh}
-                          refreshing={listQuery.isFetching}
-                        />
-                      </div>
-                    </StatusBanner>
-                  )}
-                  <DefinitionsTab
-                    page={data.model}
-                    scrollMemoryKey={listKey}
-                    initialized={data.model.activeConfiguration !== null}
-                    latestRuns={latestRuns}
-                    highlightedDefinitionId={highlightedDefinitionId}
-                    onEdit={openEditDialog}
-                    copyAllowed={
-                      copyActionAvailable && !data.model.capacityReached
+                <DefinitionsTab
+                  page={data.model}
+                  scrollMemoryKey={listKey}
+                  initialized={data.model.activeConfiguration !== null}
+                  latestRuns={latestRuns}
+                  highlightedDefinitionId={highlightedDefinitionId}
+                  onEdit={openEditDialog}
+                  copyAllowed={
+                    copyActionAvailable && !data.model.capacityReached
+                  }
+                  copyUnavailableReason={
+                    data.model.capacityReached
+                      ? "已达到自动化任务上限，请先移除不用的任务。"
+                      : copyAuthorityFailed || copyAuthorityQuery.isError
+                        ? "复制暂不可用：无法读取当前配置授权；请刷新后重试。"
+                        : copyAuthority !== null && !copyAuthority.actions.copy
+                          ? "复制暂不可用：当前身份没有配置管理或配置激活权限。"
+                          : null
+                  }
+                  onCopy={(definition) =>
+                    openCopyDialog(definition.document.id)
+                  }
+                  onRemove={(definition, entry) => {
+                    if (removalSource?.id === definition.document.id) return;
+                    abandonOpening();
+                    if (createDialogOpen || editDialogOpen)
+                      void navigateBackToList();
+                    if (
+                      readRemovalSession(principalId).pending.some(
+                        (item) => item.sourceId === definition.document.id,
+                      )
+                    ) {
+                      onReceiptPending();
+                      return;
                     }
-                    copyUnavailableReason={
-                      data.model.capacityReached
-                        ? "已达到自动化任务上限，请先移除不用的任务。"
-                        : copyAuthorityFailed || copyAuthorityQuery.isError
-                          ? "复制暂不可用：无法读取当前配置授权；请刷新后重试。"
-                          : copyAuthority !== null &&
-                              !copyAuthority.actions.copy
-                            ? "复制暂不可用：当前身份没有配置管理或配置激活权限。"
-                            : null
-                    }
-                    onCopy={(definition) =>
-                      openCopyDialog(definition.document.id)
-                    }
-                    onRemove={(definition, entry) => {
-                      if (removalSource?.id === definition.document.id) return;
-                      abandonOpening();
-                      if (createDialogOpen || editDialogOpen)
-                        void navigateBackToList();
-                      if (
-                        readRemovalSession(principalId).pending.some(
-                          (item) => item.sourceId === definition.document.id,
-                        )
-                      ) {
-                        onReceiptPending();
-                        return;
-                      }
-                      const row = entry.closest("tr");
-                      removedRowIndexRef.current =
-                        row === null
-                          ? 0
-                          : Array.from(
-                              row.parentElement?.children ?? [],
-                            ).indexOf(row);
-                      setRemovalSource({
-                        id: definition.document.id,
-                        name: definition.document.name,
-                      });
-                    }}
-                    onRunOnce={requestRunOnce}
-                    loadMoreRef={loadMoreRef}
-                    retryLoadMore={
-                      isFetchNextPageError
-                        ? () => void fetchNextPage()
-                        : undefined
-                    }
-                  />
-                </>
+                    const row = entry.closest("tr");
+                    removedRowIndexRef.current =
+                      row === null
+                        ? 0
+                        : Array.from(row.parentElement?.children ?? []).indexOf(
+                            row,
+                          );
+                    setRemovalSource({
+                      id: definition.document.id,
+                      name: definition.document.name,
+                    });
+                  }}
+                  onRunOnce={requestRunOnce}
+                  loadMoreRef={loadMoreRef}
+                  retryLoadMore={
+                    isFetchNextPageError
+                      ? () => void fetchNextPage()
+                      : undefined
+                  }
+                />
               );
             }}
           </AuthorizedReadBoundary>
@@ -1224,7 +1273,7 @@ export function AutomationListPage({
 
         {tab === "records" && (
           <AuthorizedReadBoundary
-            query={recordsQuery}
+            query={displayedRecordsQuery}
             unavailableTitle="执行记录不可用"
           >
             {({ data, isFetching, refresh }) => {
@@ -1367,6 +1416,30 @@ export function AutomationListPage({
             setRunOnceSource(null);
           }}
           onConfirm={confirmRunOnce}
+        />
+      )}
+      {listReadbackPending && (
+        <AutomationReadbackNotice
+          title="清单读回待核对"
+          message="当前显示上次同条件成功读取的任务与统计；保存结果仍需核对。"
+          retryLabel="重新读取清单"
+          refreshing={listQuery.isFetching}
+          onRetry={() => {
+            listReadbackFocusRef.current = true;
+            refreshDefinitionRead();
+          }}
+        />
+      )}
+      {recordsReadbackPending && (
+        <AutomationReadbackNotice
+          title="执行记录读回待核对"
+          message="当前显示上次同条件成功读取的执行记录；请重新读取后核对。"
+          retryLabel="重新读取执行记录"
+          refreshing={recordsQuery.isFetching}
+          onRetry={() => {
+            recordsReadbackFocusRef.current = true;
+            void recordsQuery.refetch();
+          }}
         />
       )}
       {successToast !== null && (

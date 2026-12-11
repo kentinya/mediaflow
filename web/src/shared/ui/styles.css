@@ -9547,6 +9547,42 @@ tr[aria-selected="true"] {
   pointer-events: none;
 }
 
+.mf-automation-readback-feedback {
+  position: fixed;
+  right: calc(env(safe-area-inset-right, 0px) + 12px);
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 18px);
+  z-index: 118;
+  max-width: min(420px, calc(100vw - 24px));
+  pointer-events: auto;
+}
+
+.mf-automation-readback-notice {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 10px;
+  background: var(--theme-panel);
+  box-shadow: 0 8px 28px rgb(12 19 40 / 25%);
+  color: var(--theme-ink);
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.mf-automation-readback-notice strong {
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.mf-automation-readback-notice p {
+  margin: 3px 0 0;
+  color: var(--theme-muted);
+}
+
+.mf-automation-readback-notice .mf-actions {
+  margin-top: 0;
+}
+
 .mf-automation-success-toast {
   display: grid;
   grid-template-columns: 21px minmax(0, 1fr) 28px;
