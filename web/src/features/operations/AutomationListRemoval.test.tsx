@@ -628,9 +628,10 @@ describe("Automation list removal", () => {
       );
       if (testCase.message === "读取失败") {
         const card = await screen.findByRole("dialog", { name: "读取失败" });
-        expect(within(card).getAllByRole("button")).toEqual([
+        expect(within(card).getByText("加载失败")).toBeVisible();
+        expect(
           within(card).getByRole("button", { name: "关闭" }),
-        ]);
+        ).toBeVisible();
       } else {
         const dialog = await screen.findByRole("alertdialog", {
           name: removalTitle,

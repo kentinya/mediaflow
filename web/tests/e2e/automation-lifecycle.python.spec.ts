@@ -1807,8 +1807,10 @@ test("corrupt published evidence is reported as unavailable, never a draft or ab
   // absence.
   await connectOn(page, `/operations/automation/lifecycle/${DEFINITION_ID}`);
   const editCard = page.getByRole("dialog", { name: "读取失败" });
-  await expect(editCard).toHaveText("读取失败关闭");
-  await expect(editCard.getByRole("button")).toHaveCount(1);
+  await expect(editCard.getByText("加载失败")).toBeVisible();
+  await expect(
+    editCard.getByRole("button", { name: "关闭", exact: true }),
+  ).toBeVisible();
   await expect(editCard.getByLabel(/任务名称/)).toHaveCount(0);
   await expect(editCard.getByText(/NEVER PUBLISHED browser draft/)).toHaveCount(
     0,
@@ -2445,7 +2447,7 @@ test("a lost removal receipt closes by the deadline and refresh verifies without
   expect((await harnessState(page)).definitions).toHaveLength(0);
 });
 
-test("automation entries show only a close action when opening reads fail", async ({
+test("[Task66.1] automation entries keep one compact card and only reopen after a successful read", async ({
   page,
 }) => {
   await publishNewDefinition(page);
@@ -2507,26 +2509,28 @@ test("automation entries show only a close action when opening reads fail", asyn
       const requested = page.waitForRequest(path);
       await entry.click();
       await requested;
-      await expect(page.getByText("读取中…", { exact: true })).toHaveCount(0);
+      await expect(page.getByText("加载中", { exact: true })).toHaveCount(0);
       const box = await entry.boundingBox();
-      await page.clock.fastForward(1_100);
-      const hint = entry.getByText("读取中…", { exact: true });
-      await expect(hint).toBeInViewport();
-      await expect(page.getByText("读取中…", { exact: true })).toHaveCount(1);
+      await page.clock.fastForward(600);
+      const compact = page.getByRole("dialog", {
+        name: title,
+        exact: true,
+      });
+      await expect(compact.getByText("加载中", { exact: true })).toBeVisible();
       expect(await entry.boundingBox()).toEqual(box);
-      await expect(page.getByRole("dialog")).toHaveCount(0);
-      await expect(page.getByRole("alertdialog")).toHaveCount(0);
       await expect(
         page.locator(".mf-automation-create-background"),
-      ).not.toHaveAttribute("inert");
+      ).toHaveAttribute("inert");
     } finally {
       release();
     }
+    await page.clock.fastForward(2_100);
     const failed = page.getByRole("dialog", { name: "读取失败" });
-    await expect(failed).toHaveText("读取失败关闭");
-    await expect(page.getByText("读取中…", { exact: true })).toHaveCount(0);
-    await expect(failed.getByRole("button")).toHaveCount(1);
-    await failed.getByRole("button", { name: "关闭" }).click();
+    await expect(failed.getByText("加载失败")).toBeVisible();
+    await expect(
+      failed.getByRole("button", { name: "关闭", exact: true }),
+    ).toBeVisible();
+    await failed.getByRole("button", { name: "关闭", exact: true }).click();
     await expect(failed).toHaveCount(0);
     await expect(page).toHaveURL(/\/operations\/automation$/);
     await expect(entry).toBeFocused();
@@ -2547,7 +2551,7 @@ test("automation entries show only a close action when opening reads fail", asyn
   ).toHaveLength(0);
 });
 
-test("slow row editing shows a delayed hint and times out without reopening on a late reply", async ({
+test("[Task66.1] slow row editing keeps one compact card, times out and never opens on a late reply", async ({
   page,
 }) => {
   await publishNewDefinition(page);
@@ -2558,7 +2562,10 @@ test("slow row editing shows a delayed hint and times out without reopening on a
     .filter({ has: page.getByText("Harness automation", { exact: true }) })
     .getByRole("button", { name: "编辑", exact: true });
   const anyDialog = page.getByRole("dialog");
-  const hint = page.getByText("读取中…", { exact: true });
+  const compact = page.getByRole("dialog", {
+    name: "编辑自动化任务",
+    exact: true,
+  });
   const failure = page.getByRole("dialog", { name: "读取失败", exact: true });
   const target = `**/api/operations/automation/definitions/${DEFINITION_ID}`;
   const requests = recordApiCalls(page);
@@ -2587,23 +2594,23 @@ test("slow row editing shows a delayed hint and times out without reopening on a
     await edit.click();
     await started;
     await edit.click();
-    await page.clock.fastForward(500);
-    await expect(hint).toHaveCount(0);
-    await page.clock.fastForward(2_500);
-    await expect(edit.getByText("读取中…", { exact: true })).toBeVisible();
-    await expect(anyDialog).toHaveCount(0);
+    await page.clock.fastForward(400);
+    await expect(page.getByText("加载中", { exact: true })).toHaveCount(0);
+    await page.clock.fastForward(200);
+    await expect(compact.getByText("加载中", { exact: true })).toBeVisible();
+    await page.clock.fastForward(3_000);
+    await expect(compact.getByText("加载中", { exact: true })).toBeVisible();
     expect(
       requests.filter((call) =>
         call.path.endsWith(`/definitions/${DEFINITION_ID}`),
       ),
     ).toHaveLength(1);
     await page.clock.fastForward(5_000);
-    await expect(failure).toHaveText("读取失败关闭");
-    await expect(hint).toHaveCount(0);
+    await expect(failure.getByText("加载超时")).toBeVisible();
     release();
     await finished;
-    await expect(failure).toHaveText("读取失败关闭");
-    await failure.getByRole("button", { name: "关闭" }).click();
+    await expect(failure.getByText("加载超时")).toBeVisible();
+    await failure.getByRole("button", { name: "关闭", exact: true }).click();
     await expect(anyDialog).toHaveCount(0);
   } finally {
     release();
@@ -2627,13 +2634,14 @@ test("slow row editing shows a delayed hint and times out without reopening on a
     await edit.click();
     await started;
     await page.clock.fastForward(3_000);
-    await expect(hint).toBeVisible();
-    await expect(anyDialog).toHaveCount(0);
+    await expect(compact.getByText("加载中", { exact: true })).toBeVisible();
   } finally {
     allowSuccess();
   }
   await expect(page.getByLabel(/任务名称/)).toHaveValue("Harness automation");
-  await expect(hint).toHaveCount(0);
+  await expect(
+    page.getByRole("dialog", { name: "编辑自动化任务" }),
+  ).toBeVisible();
   await page.getByRole("button", { name: "取消", exact: true }).click();
   await expect(anyDialog).toHaveCount(0);
 
@@ -2647,15 +2655,13 @@ test("slow row editing shows a delayed hint and times out without reopening on a
     const started = page.waitForRequest(target);
     await edit.click();
     await started;
-    await page.clock.fastForward(1_100);
-    await expect(hint).toBeVisible();
-    const cancelled = page.waitForEvent("requestfailed", {
-      predicate: (request) =>
-        request.url().endsWith(`/definitions/${DEFINITION_ID}`),
-    });
-    await page.getByRole("button", { name: "执行记录", exact: true }).click();
-    await cancelled;
-    await expect(hint).toHaveCount(0);
+    await page.clock.fastForward(600);
+    await expect(compact.getByText("加载中", { exact: true })).toBeVisible();
+    // The visible compact card owns the background, so the operator leaves
+    // the opening through the workspace's own Back navigation.
+    await page.goBack();
+    await expect(page).toHaveURL(/\/operations\/automation(\?.*)?$/);
+    await expect(anyDialog).toHaveCount(0);
     await page.clock.fastForward(8_000);
     await expect(anyDialog).toHaveCount(0);
   } finally {

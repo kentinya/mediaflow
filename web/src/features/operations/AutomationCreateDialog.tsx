@@ -16,12 +16,14 @@
  * "no longer present" or "current state unconfirmable".
  */
 
-import { CardOpeningHint } from "../../shared/ui/CardOpeningHint";
-import { ReadFailureCard } from "../../shared/ui/ReadFailureCard";
+import { readOpeningCard } from "../../shared/ui/card-opening-read";
 import {
-  readOpeningCard,
-  useCardOpeningTimeout,
-} from "../../shared/ui/card-opening-read";
+  automationOpeningFailureDetail,
+  automationOpeningUnauthorized,
+  useAutomationQueryOpening,
+  useAutomationUnauthorizedRecovery,
+} from "./automation-opening";
+import { CardOpeningSurface } from "../../shared/ui/CardOpening";
 import {
   awaitAutomationReceipt,
   readAutomationPublication,
@@ -266,7 +268,7 @@ export function AutomationCreateDialog({
   };
 
   const authorityQuery = useQuery({
-    queryKey: ["operations.automation-lifecycle-authority"],
+    queryKey: ["operations.automation-lifecycle-authority", token],
     queryFn: ({ signal }) =>
       readOpeningCard(
         (read) => fetchAutomationFormAuthority(token, read),
@@ -293,10 +295,17 @@ export function AutomationCreateDialog({
       (authorityFailed !== null || authorityQuery.isError)) ||
       (!principalIdentity.resolved &&
         principalIdentity.reason === "unavailable"));
-  const timedOut = useCardOpeningTimeout(form !== null || openError);
+  const opening = useAutomationQueryOpening({
+    subject: "automation:create",
+    ready: form !== null,
+    failed: openError,
+  });
+  const unauthorized = automationOpeningUnauthorized([authorityQuery.error]);
+  useAutomationUnauthorizedRecovery([authorityQuery.error]);
+  const openingDetail = automationOpeningFailureDetail([authorityQuery.error]);
   const card = useAutomationCardExit({
     onClose,
-    ready: form !== null && !timedOut,
+    ready: opening.phase !== "reading",
     shouldBlockLeave: () =>
       submittingRef.current || (dirty && pendingPublication === null),
     isSubmitting: () => submittingRef.current,
@@ -748,16 +757,12 @@ export function AutomationCreateDialog({
     }
   }, [form, pendingPublication, onReceiptPending, onClose]);
 
-  if (openError || timedOut) {
-    return (
-      <ReadFailureCard
-        onClose={onClose}
-        fallbackFocusId="automation-create-entry"
-      />
-    );
-  }
-  if (form === null || authorityModel === null)
-    return <CardOpeningHint entryId="automation-create-entry" />;
+  if (
+    opening.phase === "reading" ||
+    (opening.phase === "failed" && unauthorized)
+  )
+    return null;
+  const compact = opening.phase !== "ready";
   return (
     <>
       <AutomationCardShell
@@ -765,119 +770,148 @@ export function AutomationCreateDialog({
         closing={card.closing || card.formExiting}
         hidden={card.formHidden}
         inert={card.formInert}
-        busy={submitting}
-        title="新建自动化任务"
+        busy={submitting || opening.phase === "loading"}
+        compact={compact}
+        openingShown={opening.shown}
+        answered={compact && opening.phase !== "loading"}
+        title={
+          compact && opening.phase !== "loading" ? "读取失败" : "新建自动化任务"
+        }
         titleId="automation-create-title"
         description="设置来源、运行时间与启用状态；创建本身不会扫描、整理或运行媒体文件。"
         closeLabel="关闭新建自动化任务"
         closeDisabled={submitting || card.closing}
         onRequestClose={attemptClose}
       >
-        {form !== null && authorityModel !== null && (
-          <form
-            className="mf-automation-create-form"
-            onSubmit={handleSubmit}
-            noValidate
-          >
-            <ScrollRegion className="mf-automation-create-scroll" axis="y">
-              <AutomationDefinitionFormFields
-                mode="create"
-                locked={submissionLocked}
-                form={form}
-                authority={authorityModel}
-                issues={validationIssues}
-                showIssues={showIssues}
-                scheduleRejected={scheduleRejected}
-                onPatch={updateFields}
-                onScheduleKind={updateSchedule}
-              />
-
-              <details
-                className="mf-automation-create-diagnostics"
-                ref={diagnosticsRef}
-              >
-                <summary>诊断信息（内部 ID 与发布机制）</summary>
-                <dl>
-                  <dt>内部 ID</dt>
-                  <dd>
-                    <code id="automation-create-id" tabIndex={-1}>
-                      {form.id.length > 0 ? form.id : "未生成"}
-                    </code>{" "}
-                    {
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        aria-disabled={
-                          submissionLocked || card.closing || undefined
-                        }
-                        onClick={regenerateId}
-                      >
-                        重新生成 ID
-                      </Button>
-                    }
-                  </dd>
-                  <dt>创建依据的 Active</dt>
-                  <dd>
-                    <code>{observedAuthority?.revisionId ?? "尚未读取"}</code>
-                    {observedAuthority !== null && (
-                      <>
-                        {" "}
-                        · 版本 {observedAuthority.version} · digest{" "}
-                        <code className="mf-automation-create-digest">
-                          {observedAuthority.digest}
-                        </code>
-                      </>
-                    )}
-                  </dd>
-                  <dt>发布机制</dt>
-                  <dd>
-                    一次明确创建直接提交经过后端校验的候选并原子发布；不创建
-                    Draft，不运行任务。选择“启用定时计划”后，同一次创建会按共享的发布链路完成启用。
-                  </dd>
-                </dl>
-              </details>
-            </ScrollRegion>
-
-            <AutomationFormMessage
-              messageKey={hasMessage ? messageState.key : "none"}
-              tone={messageState.tone}
-              title={messageState.title}
-              reopenable={messageState.reopenable}
-              autoFocus={messageState.autoFocus}
-              id={COMMAND_ERROR_ID}
-              attentionAttribute="create"
-              actions={messageState.actions}
+        <CardOpeningSurface
+          phase={
+            compact
+              ? (opening.phase as "loading" | "failed" | "timeout")
+              : "ready"
+          }
+          shown={opening.shown}
+          detail={opening.phase === "failed" ? openingDetail : null}
+        >
+          {!compact && form !== null && authorityModel !== null && (
+            <form
+              className="mf-automation-create-form"
+              onSubmit={handleSubmit}
+              noValidate
             >
-              {messageState.body.length > 0 && <p>{messageState.body}</p>}
-              {messageState.details}
-            </AutomationFormMessage>
+              <ScrollRegion className="mf-automation-create-scroll" axis="y">
+                <AutomationDefinitionFormFields
+                  mode="create"
+                  locked={submissionLocked}
+                  form={form}
+                  authority={authorityModel}
+                  issues={validationIssues}
+                  showIssues={showIssues}
+                  scheduleRejected={scheduleRejected}
+                  onPatch={updateFields}
+                  onScheduleKind={updateSchedule}
+                />
 
-            <footer className="mf-automation-create-footer">
-              <div className="mf-automation-create-footer-note">
-                <span>{footerNote}</span>
-              </div>
-              <div className="mf-actions">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  aria-disabled={inFlight || card.closing || undefined}
-                  onClick={attemptClose}
+                <details
+                  className="mf-automation-create-diagnostics"
+                  ref={diagnosticsRef}
                 >
-                  取消
-                </Button>
-                <Button
-                  type="submit"
-                  data-automation-create-primary="true"
-                  aria-disabled={inFlight || card.closing || undefined}
-                  disabled={
-                    !inFlight && !card.closing && createDisabledReason !== null
-                  }
-                >
-                  {form.enabled ? "创建并启用" : "创建任务"}
-                </Button>
-              </div>
-            </footer>
-          </form>
+                  <summary>诊断信息（内部 ID 与发布机制）</summary>
+                  <dl>
+                    <dt>内部 ID</dt>
+                    <dd>
+                      <code id="automation-create-id" tabIndex={-1}>
+                        {form.id.length > 0 ? form.id : "未生成"}
+                      </code>{" "}
+                      {
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          aria-disabled={
+                            submissionLocked || card.closing || undefined
+                          }
+                          onClick={regenerateId}
+                        >
+                          重新生成 ID
+                        </Button>
+                      }
+                    </dd>
+                    <dt>创建依据的 Active</dt>
+                    <dd>
+                      <code>{observedAuthority?.revisionId ?? "尚未读取"}</code>
+                      {observedAuthority !== null && (
+                        <>
+                          {" "}
+                          · 版本 {observedAuthority.version} · digest{" "}
+                          <code className="mf-automation-create-digest">
+                            {observedAuthority.digest}
+                          </code>
+                        </>
+                      )}
+                    </dd>
+                    <dt>发布机制</dt>
+                    <dd>
+                      一次明确创建直接提交经过后端校验的候选并原子发布；不创建
+                      Draft，不运行任务。选择“启用定时计划”后，同一次创建会按共享的发布链路完成启用。
+                    </dd>
+                  </dl>
+                </details>
+              </ScrollRegion>
+
+              <AutomationFormMessage
+                messageKey={hasMessage ? messageState.key : "none"}
+                tone={messageState.tone}
+                title={messageState.title}
+                reopenable={messageState.reopenable}
+                autoFocus={messageState.autoFocus}
+                id={COMMAND_ERROR_ID}
+                attentionAttribute="create"
+                actions={messageState.actions}
+              >
+                {messageState.body.length > 0 && <p>{messageState.body}</p>}
+                {messageState.details}
+              </AutomationFormMessage>
+
+              <footer className="mf-automation-create-footer">
+                <div className="mf-automation-create-footer-note">
+                  <span>{footerNote}</span>
+                </div>
+                <div className="mf-actions">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    aria-disabled={inFlight || card.closing || undefined}
+                    onClick={attemptClose}
+                  >
+                    取消
+                  </Button>
+                  <Button
+                    type="submit"
+                    data-automation-create-primary="true"
+                    aria-disabled={inFlight || card.closing || undefined}
+                    disabled={
+                      !inFlight &&
+                      !card.closing &&
+                      createDisabledReason !== null
+                    }
+                  >
+                    {form.enabled ? "创建并启用" : "创建任务"}
+                  </Button>
+                </div>
+              </footer>
+            </form>
+          )}
+        </CardOpeningSurface>
+        {compact && (
+          <footer className="mf-automation-create-footer">
+            <div className="mf-automation-create-footer-note">
+              <span>关闭后可从「新建自动化任务」重新打开。</span>
+            </div>
+            <div className="mf-actions">
+              <Button type="button" variant="secondary" onClick={onClose}>
+                关闭
+              </Button>
+            </div>
+          </footer>
         )}
       </AutomationCardShell>
       {card.confirmVisible && (

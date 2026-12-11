@@ -327,6 +327,12 @@ export interface AutomationCardShellProps {
   readonly onRequestClose: () => void;
   readonly hidden?: boolean;
   readonly inert?: boolean;
+  /** The compact opening shell, before the settled form is shown. */
+  readonly compact?: boolean;
+  /** The compact card has already been painted for this opening. */
+  readonly openingShown?: boolean;
+  /** A failed or timed-out compact card takes the height its reason needs. */
+  readonly answered?: boolean;
   readonly children: ReactNode;
 }
 
@@ -354,6 +360,9 @@ export function AutomationCardShell({
   onRequestClose,
   hidden = false,
   inert = false,
+  compact = false,
+  openingShown = false,
+  answered = false,
   children,
 }: AutomationCardShellProps) {
   return (
@@ -380,7 +389,14 @@ export function AutomationCardShell({
         }}
       />
       <section
-        className="mf-automation-create-dialog"
+        className={[
+          "mf-automation-create-dialog",
+          compact ? "mf-automation-create-dialog-compact" : "",
+          answered ? "mf-automation-create-dialog-answered" : "",
+          openingShown ? "mf-automation-create-dialog-transition" : "",
+        ]
+          .filter((value) => value !== "")
+          .join(" ")}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

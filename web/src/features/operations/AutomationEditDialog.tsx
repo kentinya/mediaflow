@@ -28,12 +28,15 @@ import {
  * poses as the present saved state and never receives a new baseline.
  */
 
-import { CardOpeningHint } from "../../shared/ui/CardOpeningHint";
-import { ReadFailureCard } from "../../shared/ui/ReadFailureCard";
+import { readOpeningCard } from "../../shared/ui/card-opening-read";
 import {
-  readOpeningCard,
-  useCardOpeningTimeout,
-} from "../../shared/ui/card-opening-read";
+  automationOpeningFailureDetail,
+  automationOpeningUnauthorized,
+  useAutomationQueryOpening,
+  useAutomationUnauthorizedRecovery,
+} from "./automation-opening";
+import { CardOpeningSurface } from "../../shared/ui/CardOpening";
+import { AutomationOpeningStatus } from "./AutomationOpeningStatus";
 import {
   useCallback,
   useEffect,
@@ -173,7 +176,7 @@ export function AutomationEditDialog({
   };
 
   const authorityQuery = useQuery({
-    queryKey: ["operations.automation-lifecycle-authority"],
+    queryKey: ["operations.automation-lifecycle-authority", token],
     queryFn: ({ signal }) =>
       readOpeningCard(
         (read) => fetchAutomationFormAuthority(token, read),
@@ -185,7 +188,7 @@ export function AutomationEditDialog({
     refetchOnMount: "always",
   });
   const editQuery = useQuery({
-    queryKey: ["operations.automation-lifecycle-edit", definitionId],
+    queryKey: ["operations.automation-lifecycle-edit", token, definitionId],
     queryFn: ({ signal }) =>
       readOpeningCard(
         (read) => fetchAutomationEditProjection(token, definitionId, read),
@@ -278,10 +281,10 @@ export function AutomationEditDialog({
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: [automationListQueryKey] });
     void queryClient.invalidateQueries({
-      queryKey: ["operations.automation-lifecycle-authority"],
+      queryKey: ["operations.automation-lifecycle-authority", token],
     });
     void queryClient.invalidateQueries({
-      queryKey: ["operations.automation-lifecycle-edit", definitionId],
+      queryKey: ["operations.automation-lifecycle-edit", token, definitionId],
     });
   };
 
@@ -422,12 +425,18 @@ export function AutomationEditDialog({
         (authority !== undefined && !authority.ok))) ||
       (!principalIdentity.resolved &&
         principalIdentity.reason === "unavailable"));
-  const timedOut = useCardOpeningTimeout(
-    (opened && initialPreviewReady) || openError,
-  );
+  const opening = useAutomationQueryOpening({
+    subject: `automation:edit:${definitionId}`,
+    ready: opened,
+    failed: openError,
+  });
+  const queryErrors = [authorityQuery.error, editQuery.error];
+  const unauthorized = automationOpeningUnauthorized(queryErrors);
+  useAutomationUnauthorizedRecovery(queryErrors);
+  const openingDetail = automationOpeningFailureDetail(queryErrors);
   const card = useAutomationCardExit({
     onClose,
-    ready: opened && initialPreviewReady && !timedOut,
+    ready: opening.phase !== "reading",
     shouldBlockLeave: () =>
       (dirty && pendingPublication === null) || submittingRef.current,
     isSubmitting: () => submittingRef.current,
@@ -451,10 +460,6 @@ export function AutomationEditDialog({
   ) : null;
   const withConfirmation = (shell: ReactNode): ReactNode => (
     <>
-      <CardOpeningHint
-        entryId={`automation-edit-entry-${definitionId}`}
-        pending={!initialPreviewReady}
-      />
       {shell}
       {confirmation}
     </>
@@ -490,12 +495,46 @@ export function AutomationEditDialog({
     }
   }, [publicationOverride, pendingPublication, onReceiptPending, onClose]);
 
-  if (openError || timedOut) {
-    return (
-      <ReadFailureCard
-        onClose={onClose}
-        fallbackFocusId={`automation-edit-entry-${definitionId}`}
-      />
+  if (
+    opening.phase === "reading" ||
+    (opening.phase === "failed" && unauthorized)
+  )
+    return null;
+  const compact = opening.phase !== "ready";
+  if (compact) {
+    return withConfirmation(
+      <AutomationCardShell
+        layerRef={card.layerRef}
+        closing={card.closing || card.formExiting}
+        hidden={card.formHidden}
+        inert={card.formInert}
+        busy={opening.phase === "loading"}
+        compact
+        openingShown={opening.shown}
+        answered={opening.phase !== "loading"}
+        title={opening.phase !== "loading" ? "读取失败" : "编辑自动化任务"}
+        titleId="automation-edit-title"
+        description="修改来源、运行时间与启用状态；保存发布一次经过校验的后继配置，不会扫描或运行媒体文件。运行一次请在任务列表发起。"
+        closeLabel="关闭编辑自动化任务"
+        closeDisabled={card.closing}
+        onRequestClose={attemptClose}
+      >
+        <AutomationOpeningStatus
+          phase={opening.phase}
+          shown={opening.shown}
+          detail={opening.phase === "failed" ? openingDetail : null}
+        />
+        <footer className="mf-automation-create-footer">
+          <div className="mf-automation-create-footer-note">
+            <span>关闭后可从当前任务行的「编辑」重新打开。</span>
+          </div>
+          <div className="mf-actions">
+            <Button type="button" variant="secondary" onClick={onClose}>
+              关闭
+            </Button>
+          </div>
+        </footer>
+      </AutomationCardShell>,
     );
   }
   if (!opened || currentForm === null || authorityModel === null)
@@ -540,7 +579,11 @@ export function AutomationEditDialog({
     const adoptCurrentValues = () => {
       void queryClient
         .refetchQueries({
-          queryKey: ["operations.automation-lifecycle-edit", definitionId],
+          queryKey: [
+            "operations.automation-lifecycle-edit",
+            token,
+            definitionId,
+          ],
           exact: true,
         })
         .then(() => {
@@ -550,7 +593,7 @@ export function AutomationEditDialog({
                 readonly model: AutomationEditProjectionModel;
               }
             | { readonly ok: false }
-          >(["operations.automation-lifecycle-edit", definitionId]);
+          >(["operations.automation-lifecycle-edit", token, definitionId]);
           if (
             fresh === undefined ||
             !fresh.ok ||
@@ -585,7 +628,7 @@ export function AutomationEditDialog({
       <AutomationCardShell
         layerRef={card.layerRef}
         closing={card.closing || card.formExiting}
-        hidden={!initialPreviewReady || card.formHidden}
+        hidden={card.formHidden}
         inert={card.formInert}
         busy={busy}
         title="编辑自动化任务"
@@ -595,231 +638,234 @@ export function AutomationEditDialog({
         closeDisabled={busy || card.closing}
         onRequestClose={attemptClose}
       >
-        <form
-          className="mf-automation-create-form"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (submittingRef.current || card.closing) return;
-            setShowIssues(true);
-            if (
-              !valid ||
-              candidate === null ||
-              !canManage ||
-              candidateIsStale ||
-              candidateAuthority === null
-            ) {
-              if (!valid) {
-                const first = validationIssues[0];
-                if (first !== undefined) {
-                  window.requestAnimationFrame(() => {
-                    document.getElementById(first.fieldId)?.focus();
-                  });
+        <CardOpeningSurface phase="ready" shown={opening.shown}>
+          <form
+            className="mf-automation-create-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (submittingRef.current || card.closing) return;
+              setShowIssues(true);
+              if (
+                !valid ||
+                candidate === null ||
+                !canManage ||
+                candidateIsStale ||
+                candidateAuthority === null
+              ) {
+                if (!valid) {
+                  const first = validationIssues[0];
+                  if (first !== undefined) {
+                    window.requestAnimationFrame(() => {
+                      document.getElementById(first.fieldId)?.focus();
+                    });
+                  }
                 }
+                return;
               }
-              return;
-            }
-            submittingRef.current = true;
-            saveMutation.mutate({
-              form: currentForm,
-              authority: candidateAuthority,
-              targetId: routeTargetId,
-            });
-          }}
-          noValidate
-        >
-          <ScrollRegion className="mf-automation-create-scroll" axis="y">
-            <AutomationDefinitionFormFields
-              mode="edit"
-              onInitialPreviewReady={
-                initialPreviewReady ? undefined : completeInitialPreview
-              }
-              locked={busy || card.closing}
-              form={currentForm}
-              authority={authorityModel}
-              issues={validationIssues}
-              showIssues={showIssues}
-              scheduleRejected={scheduleRejected}
-              onPatch={update}
-              onScheduleKind={(kind: CreateScheduleKind) =>
-                update(scheduleKindPatch(currentForm, kind))
-              }
-            />
+              submittingRef.current = true;
+              saveMutation.mutate({
+                form: currentForm,
+                authority: candidateAuthority,
+                targetId: routeTargetId,
+              });
+            }}
+            noValidate
+          >
+            <ScrollRegion className="mf-automation-create-scroll" axis="y">
+              <AutomationDefinitionFormFields
+                mode="edit"
+                onInitialPreviewReady={
+                  initialPreviewReady ? undefined : completeInitialPreview
+                }
+                locked={busy || card.closing}
+                form={currentForm}
+                authority={authorityModel}
+                issues={validationIssues}
+                showIssues={showIssues}
+                scheduleRejected={scheduleRejected}
+                onPatch={update}
+                onScheduleKind={(kind: CreateScheduleKind) =>
+                  update(scheduleKindPatch(currentForm, kind))
+                }
+              />
 
-            <details className="mf-automation-create-diagnostics">
-              <summary>诊断信息（内部 ID 与发布机制）</summary>
-              <dl>
-                <dt>内部 ID</dt>
-                <dd>
-                  <code id="automation-edit-id" tabIndex={-1}>
-                    {currentForm.id}
-                  </code>{" "}
-                  （固定不变）
-                </dd>
-                <dt>保存依据的 Active</dt>
-                <dd>
-                  <code>{candidateAuthority?.revisionId ?? "尚未读取"}</code>
-                  {candidateAuthority !== null && (
+              <details className="mf-automation-create-diagnostics">
+                <summary>诊断信息（内部 ID 与发布机制）</summary>
+                <dl>
+                  <dt>内部 ID</dt>
+                  <dd>
+                    <code id="automation-edit-id" tabIndex={-1}>
+                      {currentForm.id}
+                    </code>{" "}
+                    （固定不变）
+                  </dd>
+                  <dt>保存依据的 Active</dt>
+                  <dd>
+                    <code>{candidateAuthority?.revisionId ?? "尚未读取"}</code>
+                    {candidateAuthority !== null && (
+                      <>
+                        {" "}
+                        · 版本 {candidateAuthority.version} · digest{" "}
+                        <code className="mf-automation-create-digest">
+                          {candidateAuthority.digest}
+                        </code>
+                      </>
+                    )}
+                  </dd>
+                  <dt>发布机制</dt>
+                  <dd>
+                    一次「保存」从当前读取的 Active
+                    组合出精确后继并原子发布，无需单独的
+                    Draft/验证/激活步骤，无关修改也不会捎带发布。
+                  </dd>
+                  {authorityModel.executionEffects && (
                     <>
-                      {" "}
-                      · 版本 {candidateAuthority.version} · digest{" "}
-                      <code className="mf-automation-create-digest">
-                        {candidateAuthority.digest}
-                      </code>
+                      <dt>已保存策略的可用效果</dt>
+                      <dd>
+                        {authorityModel.executionEffects.operations.join("、")}
+                        。
+                        {authorityModel.executionEffects.overwrite
+                          ? "策略允许的覆盖仍需已有明确许可。"
+                          : "不允许覆盖现有目标。"}
+                        {authorityModel.executionEffects.sourceCleanup
+                          ? "包含策略明确允许的源目录清理。"
+                          : "不清理源目录。"}
+                      </dd>
                     </>
                   )}
-                </dd>
-                <dt>发布机制</dt>
-                <dd>
-                  一次「保存」从当前读取的 Active
-                  组合出精确后继并原子发布，无需单独的
-                  Draft/验证/激活步骤，无关修改也不会捎带发布。
-                </dd>
-                {authorityModel.executionEffects && (
+                </dl>
+              </details>
+            </ScrollRegion>
+
+            <AutomationFormMessage
+              messageKey={
+                candidateIsStale
+                  ? `stale:${error ?? notice ?? ""}`
+                  : error !== null
+                    ? `error:${error}`
+                    : !authorityAvailable
+                      ? "unavailable"
+                      : notice !== null
+                        ? `notice:${notice}`
+                        : showIssues && validationIssues.length > 0
+                          ? `issues:${validationIssues.length}:${validationIssues[0]?.fieldId ?? ""}`
+                          : "none"
+              }
+              tone={
+                candidateIsStale || !authorityAvailable
+                  ? "warning"
+                  : error !== null
+                    ? "error"
+                    : notice !== null
+                      ? "info"
+                      : "error"
+              }
+              title={
+                candidateIsStale
+                  ? "未保存的修改基于较旧的配置"
+                  : error !== null
+                    ? "命令未完成"
+                    : !authorityAvailable
+                      ? "保存暂不可用"
+                      : notice !== null
+                        ? "保存状态"
+                        : showIssues && validationIssues.length > 0
+                          ? `有 ${validationIssues.length} 处输入需要修正`
+                          : ""
+              }
+              reopenable={candidateIsStale}
+              autoFocus={false}
+              attentionAttribute="edit"
+              actions={
+                candidateIsStale ? (
                   <>
-                    <dt>已保存策略的可用效果</dt>
-                    <dd>
-                      {authorityModel.executionEffects.operations.join("、")}。
-                      {authorityModel.executionEffects.overwrite
-                        ? "策略允许的覆盖仍需已有明确许可。"
-                        : "不允许覆盖现有目标。"}
-                      {authorityModel.executionEffects.sourceCleanup
-                        ? "包含策略明确允许的源目录清理。"
-                        : "不清理源目录。"}
-                    </dd>
+                    <Button type="button" onClick={adoptCurrentValues}>
+                      核对当前值并采用
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={() => {
+                        setFormEntry(null);
+                        setDirty(false);
+                      }}
+                    >
+                      放弃未保存的修改
+                    </Button>
                   </>
-                )}
-              </dl>
-            </details>
-          </ScrollRegion>
-
-          <AutomationFormMessage
-            messageKey={
-              candidateIsStale
-                ? `stale:${error ?? notice ?? ""}`
-                : error !== null
-                  ? `error:${error}`
-                  : !authorityAvailable
-                    ? "unavailable"
-                    : notice !== null
-                      ? `notice:${notice}`
-                      : showIssues && validationIssues.length > 0
-                        ? `issues:${validationIssues.length}:${validationIssues[0]?.fieldId ?? ""}`
-                        : "none"
-            }
-            tone={
-              candidateIsStale || !authorityAvailable
-                ? "warning"
-                : error !== null
-                  ? "error"
-                  : notice !== null
-                    ? "info"
-                    : "error"
-            }
-            title={
-              candidateIsStale
-                ? "未保存的修改基于较旧的配置"
-                : error !== null
-                  ? "命令未完成"
-                  : !authorityAvailable
-                    ? "保存暂不可用"
-                    : notice !== null
-                      ? "保存状态"
-                      : showIssues && validationIssues.length > 0
-                        ? `有 ${validationIssues.length} 处输入需要修正`
-                        : ""
-            }
-            reopenable={candidateIsStale}
-            autoFocus={false}
-            attentionAttribute="edit"
-            actions={
-              candidateIsStale ? (
+                ) : null
+              }
+            >
+              {candidateIsStale && (
                 <>
-                  <Button type="button" onClick={adoptCurrentValues}>
-                    核对当前值并采用
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={() => {
-                      setFormEntry(null);
-                      setDirty(false);
-                    }}
-                  >
-                    放弃未保存的修改
-                  </Button>
+                  {error !== null && <p>{error}</p>}
+                  {error === null && notice !== null && <p>{notice}</p>}
+                  <p>
+                    在填写此表单后，Active
+                    配置已被其他操作更新。按旧身份提交会被拒绝；本页不会悄悄替换当前值。请先核对当前持久值，再明确采用为下一次候选，或放弃未保存的修改。
+                  </p>
                 </>
-              ) : null
-            }
-          >
-            {candidateIsStale && (
-              <>
-                {error !== null && <p>{error}</p>}
-                {error === null && notice !== null && <p>{notice}</p>}
-                <p>
-                  在填写此表单后，Active
-                  配置已被其他操作更新。按旧身份提交会被拒绝；本页不会悄悄替换当前值。请先核对当前持久值，再明确采用为下一次候选，或放弃未保存的修改。
-                </p>
-              </>
-            )}
-            {!candidateIsStale && error !== null && <p>{error}</p>}
-            {!candidateIsStale && error === null && !authorityAvailable && (
-              <p>
-                无法读取确切的 Active 授权，因此暂不提供保存。请在 Active
-                配置可用后刷新。
-              </p>
-            )}
-            {!candidateIsStale &&
-              error === null &&
-              authorityAvailable &&
-              notice !== null && <p>{notice}</p>}
-            {!candidateIsStale &&
-              error === null &&
-              notice === null &&
-              showIssues &&
-              validationIssues.length > 0 && (
-                <ul>
-                  {validationIssues.map((issue) => (
-                    <li key={`${issue.fieldId}:${issue.message}`}>
-                      {issue.label}：{issue.message}
-                    </li>
-                  ))}
-                </ul>
               )}
-          </AutomationFormMessage>
+              {!candidateIsStale && error !== null && <p>{error}</p>}
+              {!candidateIsStale && error === null && !authorityAvailable && (
+                <p>
+                  无法读取确切的 Active 授权，因此暂不提供保存。请在 Active
+                  配置可用后刷新。
+                </p>
+              )}
+              {!candidateIsStale &&
+                error === null &&
+                authorityAvailable &&
+                notice !== null && <p>{notice}</p>}
+              {!candidateIsStale &&
+                error === null &&
+                notice === null &&
+                showIssues &&
+                validationIssues.length > 0 && (
+                  <ul>
+                    {validationIssues.map((issue) => (
+                      <li key={`${issue.fieldId}:${issue.message}`}>
+                        {issue.label}：{issue.message}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+            </AutomationFormMessage>
 
-          <footer className="mf-automation-create-footer">
-            <div className="mf-automation-create-footer-note">
-              <span>
-                保存发布后返回自动化列表；运行一次请在任务列表对已保存的定义发起。
-              </span>
-            </div>
-            <div className="mf-actions">
-              <Button
-                type="button"
-                variant="secondary"
-                aria-disabled={busy || card.closing || undefined}
-                onClick={attemptClose}
-              >
-                取消
-              </Button>
-              <Button
-                type="submit"
-                data-automation-edit-primary="true"
-                aria-disabled={busy || card.closing || undefined}
-                disabled={
-                  !busy &&
-                  !card.closing &&
-                  (!valid ||
-                    candidate === null ||
-                    !canManage ||
-                    candidateIsStale)
-                }
-              >
-                保存
-              </Button>
-            </div>
-          </footer>
-        </form>
+            <footer className="mf-automation-create-footer">
+              <div className="mf-automation-create-footer-note">
+                <span>
+                  保存发布后返回自动化列表；运行一次请在任务列表对已保存的定义发起。
+                </span>
+              </div>
+              <div className="mf-actions">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  aria-disabled={busy || card.closing || undefined}
+                  onClick={attemptClose}
+                >
+                  取消
+                </Button>
+                <Button
+                  type="submit"
+                  data-automation-edit-primary="true"
+                  aria-disabled={busy || card.closing || undefined}
+                  disabled={
+                    !busy &&
+                    !card.closing &&
+                    (!valid ||
+                      candidate === null ||
+                      !canManage ||
+                      candidateIsStale)
+                  }
+                >
+                  保存
+                </Button>
+              </div>
+            </footer>
+          </form>
+        </CardOpeningSurface>
       </AutomationCardShell>,
     );
   }

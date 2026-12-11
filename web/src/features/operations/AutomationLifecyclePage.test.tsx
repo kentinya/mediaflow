@@ -636,10 +636,8 @@ describe("AutomationLifecyclePage", () => {
     await connect();
     renderApp("/operations/automation/lifecycle/nightly");
     const failed = await screen.findByRole("dialog", { name: "读取失败" });
-    expect(within(failed).getAllByRole("button")).toEqual([
-      within(failed).getByRole("button", { name: "关闭" }),
-    ]);
-    expect(failed).toHaveTextContent(/^读取失败关闭$/);
+    expect(within(failed).getByText("加载失败")).toBeVisible();
+    expect(within(failed).getByRole("button", { name: "关闭" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "保存" })).toBeNull();
   });
 
@@ -685,10 +683,8 @@ describe("AutomationLifecyclePage", () => {
     await connect();
     renderApp("/operations/automation/lifecycle/nightly");
     const failed = await screen.findByRole("dialog", { name: "读取失败" });
-    expect(within(failed).getAllByRole("button")).toEqual([
-      within(failed).getByRole("button", { name: "关闭" }),
-    ]);
-    expect(failed).toHaveTextContent(/^读取失败关闭$/);
+    expect(within(failed).getByText("加载失败")).toBeVisible();
+    expect(within(failed).getByRole("button", { name: "关闭" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "保存" })).toBeNull();
     expect(screen.queryByLabelText(/任务名称/)).toBeNull();
     expect(screen.queryByText("draft-only")).toBeNull();

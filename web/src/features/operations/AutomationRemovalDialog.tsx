@@ -2,12 +2,14 @@ import {
   awaitAutomationReceipt,
   readAutomationRemoval,
 } from "./automation-receipt";
-import { CardOpeningHint } from "../../shared/ui/CardOpeningHint";
-import { ReadFailureCard } from "../../shared/ui/ReadFailureCard";
+import { CardOpeningSurface } from "../../shared/ui/CardOpening";
+import { readOpeningCard } from "../../shared/ui/card-opening-read";
 import {
-  readOpeningCard,
-  useCardOpeningTimeout,
-} from "../../shared/ui/card-opening-read";
+  automationOpeningFailureDetail,
+  automationOpeningUnauthorized,
+  useAutomationQueryOpening,
+  useAutomationUnauthorizedRecovery,
+} from "./automation-opening";
 import { useEffect, useId, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AutomationFormMessage } from "./automation-form-message";
@@ -105,7 +107,7 @@ export function AutomationRemovalDialog({
     exit.beginClose(onClose);
   };
   const impactQuery = useQuery({
-    queryKey: ["operations.automation-removal-impact", sourceId],
+    queryKey: ["operations.automation-removal-impact", token, sourceId],
     queryFn: ({ signal }) =>
       readOpeningCard(
         (read) => fetchAutomationRemovalImpact(token, sourceId, read),
@@ -117,7 +119,7 @@ export function AutomationRemovalDialog({
     refetchOnMount: "always",
   });
   const authorityQuery = useQuery({
-    queryKey: ["operations.automation-lifecycle-authority"],
+    queryKey: ["operations.automation-lifecycle-authority", token],
     queryFn: ({ signal }) =>
       readOpeningCard(
         (read) => fetchAutomationFormAuthority(token, read),
@@ -167,10 +169,19 @@ export function AutomationRemovalDialog({
       !authorityQuery.isFetching &&
       (failed || activeMismatch)) ||
       identityUnavailable);
-  const timedOut = useCardOpeningTimeout(opened || openError);
+  const opening = useAutomationQueryOpening({
+    subject: `automation:remove:${sourceId}`,
+    ready: opened,
+    failed: openError,
+  });
+  const queryErrors = [impactQuery.error, authorityQuery.error];
+  const unauthorized = automationOpeningUnauthorized(queryErrors);
+  useAutomationUnauthorizedRecovery(queryErrors);
+  const openingDetail = automationOpeningFailureDetail(queryErrors);
+  const cardReady = opening.phase !== "reading";
   const layer = useModalLayer({
-    active: opened && !timedOut,
-    scrollLock: opened && !timedOut,
+    active: cardReady,
+    scrollLock: cardReady,
     onEscape: requestClose,
     escapeDisabled: () => locked,
     fallbackFocusId: `automation-remove-entry-${sourceId}`,
@@ -178,8 +189,15 @@ export function AutomationRemovalDialog({
   });
 
   useEffect(() => {
-    if (opened) cancelRef.current?.focus();
-  }, [opened]);
+    if (opened) {
+      cancelRef.current?.focus();
+      return;
+    }
+    if (!cardReady) return;
+    layer.layerRef.current
+      ?.querySelector<HTMLButtonElement>(".mf-modal-close")
+      ?.focus({ preventScroll: true });
+  }, [cardReady, layer.layerRef, opened]);
 
   async function confirmRemoval() {
     if (
@@ -295,87 +313,114 @@ export function AutomationRemovalDialog({
   }
 
   const references = impact?.referenceTotal ?? null;
-  if (openError || timedOut) {
-    return (
-      <ReadFailureCard
-        onClose={onClose}
-        fallbackFocusId={`automation-remove-entry-${sourceId}`}
-      />
-    );
-  }
-  if (!opened)
-    return <CardOpeningHint entryId={`automation-remove-entry-${sourceId}`} />;
+  if (
+    opening.phase === "reading" ||
+    (opening.phase === "failed" && unauthorized)
+  )
+    return null;
+  const compact = opening.phase !== "ready";
   return (
     <ModalCardShell
       layerRef={layer.layerRef}
       closing={exit.closing}
-      busy={submitting}
-      title="移除自动化任务"
+      busy={submitting || opening.phase === "loading"}
+      title={
+        compact && opening.phase !== "loading" ? "读取失败" : "移除自动化任务"
+      }
       titleId={titleId}
       description="移除后停止后续定时运行；已完成文件操作、执行记录与审计保留。"
       closeLabel="关闭移除确认"
-      closeDisabled={locked}
+      closeDisabled={locked && !compact}
       keepCloseStyle
       onRequestClose={requestClose}
-      role="alertdialog"
+      role={compact ? "dialog" : "alertdialog"}
       size="detail"
-      cardClassName="mf-automation-confirm-card"
-      bodyClassName="mf-automation-confirm-body"
+      cardClassName={[
+        "mf-automation-confirm-card",
+        compact ? "mf-card-opening-compact" : "",
+        compact && opening.phase !== "loading"
+          ? "mf-card-opening-compact mf-card-opening-answered"
+          : "",
+        compact ? "mf-card-opening-transition" : "",
+      ]
+        .filter((value) => value !== "")
+        .join(" ")}
+      bodyClassName={
+        compact ? "mf-card-opening-body" : "mf-automation-confirm-body"
+      }
       bodyLabel="移除确认正文"
       footerClassName="mf-automation-confirm-footer"
       footer={
-        <>
+        compact ? (
           <button
-            ref={cancelRef}
             type="button"
-            className="mf-button mf-button-secondary"
-            aria-disabled={locked || undefined}
+            className="mf-button mf-button-primary mf-card-opening-dismiss"
             onClick={requestClose}
           >
-            取消
+            关闭
           </button>
-          <Button
-            type="button"
-            aria-disabled={locked || undefined}
-            disabled={!locked && !ready}
-            onClick={() => void confirmRemoval()}
-          >
-            确认移除
-          </Button>
-        </>
+        ) : (
+          <>
+            <button
+              ref={cancelRef}
+              type="button"
+              className="mf-button mf-button-secondary"
+              aria-disabled={locked || undefined}
+              onClick={requestClose}
+            >
+              取消
+            </button>
+            <Button
+              type="button"
+              aria-disabled={locked || undefined}
+              disabled={!locked && !ready}
+              onClick={() => void confirmRemoval()}
+            >
+              确认移除
+            </Button>
+          </>
+        )
       }
     >
-      {impact !== null && authority !== null && (
-        <>
-          <dl className="mf-automation-confirm-summary">
-            <div>
-              <dt>任务</dt>
-              <dd>{impact.definitionName ?? sourceName}</dd>
-            </div>
-            <div>
-              <dt>当前状态</dt>
-              <dd>{impact.definitionEnabled ? "启用" : "停用"}</dd>
-            </div>
-          </dl>
-          {references !== null && references > 0 && (
-            <StatusBanner variant="error" title="任务仍被其他配置引用">
-              <p>请先解除引用，再重新打开确认卡。</p>
-            </StatusBanner>
-          )}
-          {!authority.actions.remove && (
-            <StatusBanner variant="error" title="当前身份不能移除任务">
-              <p>需要配置管理与配置激活权限。当前没有发送移除命令。</p>
-            </StatusBanner>
-          )}
-        </>
-      )}
-      <AutomationFormMessage
-        messageKey={commandError ?? "none"}
-        tone="error"
-        title="移除未完成"
+      <CardOpeningSurface
+        phase={compact ? opening.phase : "ready"}
+        shown={opening.shown}
+        detail={opening.phase === "failed" ? openingDetail : null}
       >
-        {commandError !== null && <p>{commandError}</p>}
-      </AutomationFormMessage>
+        {!compact && impact !== null && authority !== null && (
+          <>
+            <dl className="mf-automation-confirm-summary">
+              <div>
+                <dt>任务</dt>
+                <dd>{impact.definitionName ?? sourceName}</dd>
+              </div>
+              <div>
+                <dt>当前状态</dt>
+                <dd>{impact.definitionEnabled ? "启用" : "停用"}</dd>
+              </div>
+            </dl>
+            {references !== null && references > 0 && (
+              <StatusBanner variant="error" title="任务仍被其他配置引用">
+                <p>请先解除引用，再重新打开确认卡。</p>
+              </StatusBanner>
+            )}
+            {!authority.actions.remove && (
+              <StatusBanner variant="error" title="当前身份不能移除任务">
+                <p>需要配置管理与配置激活权限。当前没有发送移除命令。</p>
+              </StatusBanner>
+            )}
+          </>
+        )}
+        {!compact && (
+          <AutomationFormMessage
+            messageKey={commandError ?? "none"}
+            tone="error"
+            title="移除未完成"
+          >
+            {commandError !== null && <p>{commandError}</p>}
+          </AutomationFormMessage>
+        )}
+      </CardOpeningSurface>
     </ModalCardShell>
   );
 }

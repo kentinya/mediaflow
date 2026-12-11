@@ -1078,4 +1078,209 @@ describe("V2 Automation workspace read model", () => {
       calls.filter((c) => c.url.includes("automation/records")).at(-1)?.url,
     ).not.toContain("outcome=");
   });
+
+  it("reads the header statistics and create entry beside a direct records link", async () => {
+    const { calls } = recordingFetch((call) => {
+      if (call.url === LIST_URL) return jsonResponse(listDocument());
+      if (call.url.startsWith("/api/operations/automation/records")) {
+        return jsonResponse(recordsDocument());
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    renderApp("/operations/automation?tab=records");
+
+    expect(await screen.findByText("27")).toBeVisible();
+    expect(screen.getByRole("link", { name: "新建自动化任务" })).toBeVisible();
+    expect(
+      await screen.findByRole("region", { name: "自动化执行记录" }),
+    ).toBeVisible();
+    expect(calls.filter((call) => call.url === LIST_URL)).toHaveLength(1);
+    expect(
+      calls.some((call) =>
+        call.url.startsWith("/api/operations/automation/records"),
+      ),
+    ).toBe(true);
+  });
+
+  it("distinguishes a missing Active configuration from a failed records read", async () => {
+    recordingFetch((call) => {
+      if (call.url === LIST_URL) {
+        return jsonResponse(
+          listDocument({
+            activeConfiguration: null,
+            items: [],
+            total: 0,
+            actions: {
+              create: action({
+                available: false,
+                reason: "no Active configuration exists",
+              }),
+            },
+          }),
+        );
+      }
+      if (call.url.startsWith("/api/operations/automation/records")) {
+        return jsonResponse(recordsDocument());
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    renderApp("/operations/automation?tab=records");
+
+    expect(await screen.findByText("尚未初始化配置")).toBeVisible();
+    expect(
+      screen.getByRole("region", { name: "自动化执行记录" }),
+    ).toBeVisible();
+    expect(screen.queryByRole("link", { name: "新建自动化任务" })).toBeNull();
+  });
+
+  it("no longer offers the paused result filter and clears its retired link", async () => {
+    const { calls } = recordingFetch((call) => {
+      if (call.url === LIST_URL) return jsonResponse(listDocument());
+      if (call.url.startsWith("/api/operations/automation/records")) {
+        return call.url.includes("outcome=paused")
+          ? jsonResponse({ error: { code: "invalid_request" } }, 400)
+          : jsonResponse(recordsDocument());
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    renderApp("/operations/automation?tab=records&rstatus=paused");
+
+    expect(await screen.findByText("结果筛选已退役")).toBeVisible();
+    await userEvent
+      .setup()
+      .click(screen.getByRole("button", { name: "清除筛选" }));
+    const region = await screen.findByRole("region", {
+      name: "自动化执行记录",
+    });
+    expect(within(region).queryByRole("option", { name: "已暂停" })).toBeNull();
+    await screen.findByRole("table", { name: "自动化执行记录" });
+    expect(
+      calls
+        .filter((call) =>
+          call.url.startsWith("/api/operations/automation/records"),
+        )
+        .at(-1)?.url,
+    ).not.toContain("outcome=");
+  });
+
+  it("shows a completed flow with failed files, a cancellation and unavailable evidence by their real meaning", async () => {
+    const completed = recordDocument({
+      recordId: "run-completed",
+      status: "completed",
+      completed_items: 0,
+      failed_items: 1,
+      recordOutcome: {
+        status: "completed",
+        noWork: false,
+        successItems: 0,
+        statement: "本次已结束。失败 1。",
+        failureReason: null,
+        nextStep: "本次无需修复；文件结果不代表来源文件已全部处理",
+      },
+      result: {
+        status: "completed",
+        organized: true,
+        noWork: false,
+        successItems: 0,
+        uncertainSuccessItems: 0,
+        admittedItemBound: 1,
+        reachedItemBound: false,
+        statement: "本次执行结束，文件结果保留",
+      },
+      failureStage: {
+        stage: "organizing_stage",
+        category: "storage_failure",
+        nextAction: null,
+        statement: "1 个文件未能整理",
+        items: [],
+        effects: { none: 0, known: 0, uncertain: 0, partial: 1 },
+        itemsTruncated: false,
+        unavailable: false,
+      },
+    });
+    const cancelled = recordDocument({
+      recordId: "run-cancelled",
+      status: "cancelled",
+      recordOutcome: {
+        status: "cancelled",
+        noWork: false,
+        successItems: 1,
+        statement: "本次已取消；已完成的操作保留（成功 1）",
+        failureReason: null,
+        nextStep: "本次已取消，不会自动继续；如需处理请重新发起",
+      },
+      failureStage: null,
+    });
+    const missing = recordDocument({
+      recordId: "run-missing",
+      status: "completed",
+      recordOutcome: {
+        status: "completed",
+        noWork: false,
+        successItems: 0,
+        statement: "本次已结束。",
+        failureReason: null,
+        nextStep: "本次无需修复；文件结果不代表来源文件已全部处理",
+      },
+      failureStage: {
+        stage: "organizing_stage",
+        category: null,
+        nextAction: null,
+        statement: "失败文件证据不可用",
+        items: [],
+        effects: { none: 0, known: 0, uncertain: 0, partial: 0 },
+        itemsTruncated: false,
+        unavailable: true,
+      },
+    });
+    recordingFetch((call) => {
+      if (call.url === LIST_URL) return jsonResponse(listDocument());
+      if (call.url.startsWith("/api/operations/automation/records")) {
+        return jsonResponse(
+          recordsDocument({
+            items: [completed, cancelled, missing],
+            total: 3,
+            statusCounts: { completed: 2, cancelled: 1 },
+          }),
+        );
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    renderApp("/operations/automation?tab=records");
+    const region = await screen.findByRole("region", {
+      name: "自动化执行记录",
+    });
+
+    await userEvent
+      .setup()
+      .click(within(region).getAllByRole("button", { expanded: false })[0]!);
+    expect(within(region).getByText("本次已结束。失败 1。")).toBeVisible();
+    expect(within(region).getByText("1 个文件未能整理")).toBeVisible();
+    expect(
+      within(region).getByText(/影响：无 0 · 已确认 0 · 不确定 0 · 部分完成 1/),
+    ).toBeVisible();
+
+    await userEvent
+      .setup()
+      .click(within(region).getAllByRole("button", { expanded: false })[0]!);
+    expect(
+      within(region).getByText(/本次已取消；已完成的操作保留/),
+    ).toBeVisible();
+    expect(
+      within(region).getByText("本次已取消，不会自动继续；如需处理请重新发起"),
+    ).toBeVisible();
+
+    await userEvent
+      .setup()
+      .click(within(region).getAllByRole("button", { expanded: false })[0]!);
+    expect(
+      within(region).getByText(
+        "失败文件证据暂不可用；请刷新记录或到任务中心核对，勿重复执行。",
+      ),
+    ).toBeVisible();
+  });
 });

@@ -1,26 +1,42 @@
-import { useEffect, useId, useRef } from "react";
+import { useCallback, useEffect, useId, useRef } from "react";
 import type { AutomationDefinitionModel } from "../../entities/operations/automation";
+import { fetchAutomationFormAuthority } from "../../shared/api/api-client";
+import { useAuthToken } from "../../shared/api/auth-context";
+import { CardOpeningSurface } from "../../shared/ui/CardOpening";
 import {
   ModalCardShell,
   useModalCardExit,
   useModalLayer,
 } from "../../shared/ui/modal-card";
+import { useAutomationOpening } from "./automation-opening";
 
 export const AUTOMATION_RUN_ONCE_PRIMARY_LIMIT = 100;
 
+/**
+ * The list Run-once card.
+ *
+ * The card keeps the saved row snapshot and reads only the current authority
+ * and resource-library name it needs. The shared opening gives the read its
+ * one bounded card: a fast answer opens the confirmation directly, a slow one
+ * paints the compact card first, and eight seconds without a result is the
+ * timeout. Cancel receives focus only after the confirmation is settled.
+ */
 export function AutomationRunOnceConfirmDialog({
   definition,
-  resourceLibraryName,
+  entryId,
   submitting,
   onCancel,
   onConfirm,
 }: {
   readonly definition: AutomationDefinitionModel;
-  readonly resourceLibraryName: string | null;
+  readonly entryId: string;
   readonly submitting: boolean;
   readonly onCancel: () => void;
-  readonly onConfirm: () => Promise<(() => void) | undefined>;
+  readonly onConfirm: (
+    definition: AutomationDefinitionModel,
+  ) => Promise<(() => void) | undefined>;
 }) {
+  const token = useAuthToken();
   const titleId = useId();
   const cancelRef = useRef<HTMLButtonElement | null>(null);
   const exit = useModalCardExit();
@@ -29,23 +45,75 @@ export function AutomationRunOnceConfirmDialog({
     if (locked) return;
     exit.beginClose(onCancel);
   };
+  const read = useCallback(
+    (fetchImpl: Parameters<typeof fetchAutomationFormAuthority>[1]) =>
+      fetchAutomationFormAuthority(token, fetchImpl),
+    [token],
+  );
+  const opening = useAutomationOpening({
+    subject: `automation:run-once:${definition.document.id}`,
+    read,
+    isFailure: (value) => !value.ok,
+  });
+  const authority =
+    opening.value !== null && opening.value.ok ? opening.value.model : null;
+  const resource =
+    authority === null
+      ? null
+      : authority.resourceLibraries.find(
+          (library) => library.id === definition.document.resourceLibraryId,
+        );
+  const observed = definition.activeConfiguration;
+  const activeConflict =
+    authority !== null &&
+    (resource === undefined ||
+      observed === null ||
+      authority.active.revisionId !== observed.revisionId ||
+      authority.active.revisionSequence !== observed.revisionSequence);
+  const compact =
+    opening.phase === "loading" ||
+    opening.phase === "failed" ||
+    opening.phase === "timeout" ||
+    activeConflict;
+  const phase =
+    opening.phase === "timeout"
+      ? "timeout"
+      : opening.phase === "loading"
+        ? "loading"
+        : "failed";
+  const detail =
+    opening.detail ??
+    (activeConflict ? "任务或配置已更新；关闭后从任务列表重新打开。" : null);
+  const layer = useModalLayer({
+    active: opening.phase !== "reading",
+    scrollLock: opening.phase !== "reading",
+    onEscape: requestClose,
+    escapeDisabled: () => locked,
+    fallbackFocusId: entryId,
+  });
+
+  useEffect(() => {
+    if (opening.phase === "ready" && !activeConflict) {
+      cancelRef.current?.focus();
+      return;
+    }
+    if (opening.phase === "reading") return;
+    layer.layerRef.current
+      ?.querySelector<HTMLButtonElement>(".mf-modal-close")
+      ?.focus({ preventScroll: true });
+  }, [activeConflict, layer.layerRef, opening.phase]);
+
+  if (opening.phase === "reading") return null;
+
   async function confirm() {
-    if (locked) return;
-    const complete = await onConfirm();
+    if (locked || compact) return;
+    const complete = await onConfirm(definition);
     if (complete === undefined) return;
     exit.beginClose(() => {
       onCancel();
       complete();
     });
   }
-  const layer = useModalLayer({
-    onEscape: requestClose,
-    escapeDisabled: () => locked,
-    fallbackFocusId: `automation-run-once-entry-${definition.document.id}`,
-  });
-  useEffect(() => {
-    cancelRef.current?.focus();
-  }, []);
 
   const effectiveLimit = Math.min(
     definition.document.itemLimit,
@@ -57,64 +125,90 @@ export function AutomationRunOnceConfirmDialog({
     <ModalCardShell
       layerRef={layer.layerRef}
       closing={exit.closing}
-      busy={submitting}
-      title="确认运行一次"
+      busy={submitting || opening.phase === "loading"}
+      title={compact && phase !== "loading" ? "读取失败" : "确认运行一次"}
       titleId={titleId}
       description="确认后才会提交本次运行，不会启用或修改定时计划。"
       closeLabel="关闭运行确认"
-      closeDisabled={locked}
+      closeDisabled={locked && !compact}
       keepCloseStyle
       onRequestClose={requestClose}
+      role="dialog"
       size="detail"
-      cardClassName="mf-automation-confirm-card"
-      bodyClassName="mf-automation-confirm-body"
+      cardClassName={[
+        "mf-automation-confirm-card",
+        compact ? "mf-card-opening-compact" : "",
+        compact && phase !== "loading"
+          ? "mf-card-opening-compact mf-card-opening-answered"
+          : "",
+        compact ? "mf-card-opening-transition" : "",
+      ]
+        .filter((value) => value !== "")
+        .join(" ")}
+      bodyClassName={
+        compact ? "mf-card-opening-body" : "mf-automation-confirm-body"
+      }
       bodyLabel="运行一次确认正文"
       footerClassName="mf-automation-confirm-footer"
       footer={
-        <>
+        compact ? (
           <button
-            ref={cancelRef}
             type="button"
-            className="mf-button mf-button-secondary"
-            aria-disabled={locked || undefined}
+            className="mf-button mf-button-primary mf-card-opening-dismiss"
             onClick={requestClose}
           >
-            取消
+            关闭
           </button>
-          <button
-            type="button"
-            className="mf-button mf-button-primary"
-            aria-disabled={locked || undefined}
-            onClick={() => void confirm()}
-          >
-            确认运行
-          </button>
-        </>
+        ) : (
+          <>
+            <button
+              ref={cancelRef}
+              type="button"
+              className="mf-button mf-button-secondary"
+              aria-disabled={locked || undefined}
+              onClick={requestClose}
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              className="mf-button mf-button-primary"
+              aria-disabled={locked || undefined}
+              onClick={() => void confirm()}
+            >
+              确认运行
+            </button>
+          </>
+        )
       }
     >
-      <dl className="mf-automation-confirm-summary">
-        <div>
-          <dt>任务</dt>
-          <dd>{definition.document.name}</dd>
-        </div>
-        <div>
-          <dt>资源库</dt>
-          <dd>
-            {resourceLibraryName ?? definition.document.resourceLibraryId}
-          </dd>
-        </div>
-        <div>
-          <dt>来源范围</dt>
-          <dd>{sourceScope}</dd>
-        </div>
-        <div>
-          <dt>本次单次上限</dt>
-          <dd>{effectiveLimit} 项</dd>
-        </div>
-      </dl>
-      <p className="mf-dashboard-meta">
-        受理后会创建真实整理任务；受理不等于文件整理成功，进度和结果在任务中心查看。
-      </p>
+      <CardOpeningSurface
+        phase={compact ? phase : "ready"}
+        shown={opening.shown}
+        detail={phase === "failed" ? detail : null}
+      >
+        <dl className="mf-automation-confirm-summary">
+          <div>
+            <dt>任务</dt>
+            <dd>{definition.document.name}</dd>
+          </div>
+          <div>
+            <dt>资源库</dt>
+            <dd>{resource?.name ?? definition.document.resourceLibraryId}</dd>
+          </div>
+          <div>
+            <dt>来源范围</dt>
+            <dd>{sourceScope}</dd>
+          </div>
+          <div>
+            <dt>本次单次上限</dt>
+            <dd>{effectiveLimit} 项</dd>
+          </div>
+        </dl>
+        <p className="mf-dashboard-meta">
+          受理后会创建真实整理任务；受理不等于文件整理成功，进度和结果在任务中心查看。
+        </p>
+      </CardOpeningSurface>
     </ModalCardShell>
   );
 }

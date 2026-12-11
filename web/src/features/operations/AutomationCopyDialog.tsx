@@ -9,12 +9,15 @@
  * and generated candidate ID for read-only reconciliation.
  */
 
-import { CardOpeningHint } from "../../shared/ui/CardOpeningHint";
-import { ReadFailureCard } from "../../shared/ui/ReadFailureCard";
+import { readOpeningCard } from "../../shared/ui/card-opening-read";
 import {
-  readOpeningCard,
-  useCardOpeningTimeout,
-} from "../../shared/ui/card-opening-read";
+  automationOpeningFailureDetail,
+  automationOpeningUnauthorized,
+  useAutomationQueryOpening,
+  useAutomationUnauthorizedRecovery,
+} from "./automation-opening";
+import { CardOpeningSurface } from "../../shared/ui/CardOpening";
+import { AutomationOpeningStatus } from "./AutomationOpeningStatus";
 import {
   automationCopyReceiptMessage,
   awaitAutomationReceipt,
@@ -171,7 +174,7 @@ export function AutomationCopyDialog({
   const baselineRef = useRef<AutomationCreateForm | null>(null);
 
   const candidateQuery = useQuery({
-    queryKey: ["operations.automation-copy-candidate", sourceId],
+    queryKey: ["operations.automation-copy-candidate", token, sourceId],
     queryFn: ({ signal }) =>
       readOpeningCard(
         (read) => fetchAutomationCopyCandidate(token, sourceId, read),
@@ -183,7 +186,7 @@ export function AutomationCopyDialog({
     refetchOnMount: "always",
   });
   const authorityQuery = useQuery({
-    queryKey: ["operations.automation-lifecycle-authority"],
+    queryKey: ["operations.automation-lifecycle-authority", token],
     queryFn: ({ signal }) =>
       readOpeningCard(
         (read) => fetchAutomationFormAuthority(token, read),
@@ -256,12 +259,18 @@ export function AutomationCopyDialog({
         !authorityQuery.isFetching) ||
       (!principalIdentity.resolved &&
         principalIdentity.reason === "unavailable"));
-  const timedOut = useCardOpeningTimeout(
-    (form !== null && initialPreviewReady) || openError,
-  );
+  const opening = useAutomationQueryOpening({
+    subject: `automation:copy:${sourceId}`,
+    ready: form !== null && authority !== null,
+    failed: openError,
+  });
+  const queryErrors = [authorityQuery.error, candidateQuery.error];
+  const unauthorized = automationOpeningUnauthorized(queryErrors);
+  useAutomationUnauthorizedRecovery(queryErrors);
+  const openingDetail = automationOpeningFailureDetail(queryErrors);
   const card = useAutomationCardExit({
     onClose,
-    ready: form !== null && initialPreviewReady && !timedOut,
+    ready: opening.phase !== "reading",
     shouldBlockLeave: () =>
       submittingRef.current || (dirty && pending === null),
     isSubmitting: () => submittingRef.current,
@@ -310,7 +319,7 @@ export function AutomationCopyDialog({
     sourceId,
   ]);
 
-  const formReady = form !== null && initialPreviewReady && !timedOut;
+  const formReady = form !== null && opening.phase === "ready";
   useEffect(() => {
     if (!formReady || card.closing) return;
     const timer = window.setTimeout(() => {
@@ -480,28 +489,55 @@ export function AutomationCopyDialog({
     }
   }
 
-  if (openError || timedOut) {
+  if (
+    opening.phase === "reading" ||
+    (opening.phase === "failed" && unauthorized)
+  )
+    return null;
+  const compact = opening.phase !== "ready";
+  if (compact) {
     return (
-      <ReadFailureCard
-        onClose={onClose}
-        fallbackFocusId={`automation-copy-entry-${sourceId}`}
-      />
-    );
-  }
-  const openingHint = (
-    <CardOpeningHint
-      entryId={`automation-copy-entry-${sourceId}`}
-      pending={!initialPreviewReady}
-    />
-  );
-  if (form === null || authority === null) return <>{openingHint}</>;
-  return (
-    <>
-      {openingHint}
       <AutomationCardShell
         layerRef={card.layerRef}
         closing={card.closing || card.formExiting}
-        hidden={!initialPreviewReady || card.formHidden}
+        hidden={card.formHidden}
+        inert={card.formInert}
+        busy={opening.phase === "loading"}
+        compact
+        openingShown={opening.shown}
+        answered={opening.phase !== "loading"}
+        title={opening.phase !== "loading" ? "读取失败" : "复制自动化任务"}
+        titleId={titleId}
+        description="保存后会发布一个停用副本；来源任务和定时授权都不变。"
+        closeLabel="关闭复制自动化任务"
+        closeDisabled={card.closing}
+        onRequestClose={card.attemptClose}
+      >
+        <AutomationOpeningStatus
+          phase={opening.phase}
+          shown={opening.shown}
+          detail={opening.phase === "failed" ? openingDetail : null}
+        />
+        <footer className="mf-automation-create-footer">
+          <div className="mf-automation-create-footer-note">
+            <span>关闭后可从当前任务行的「复制」重新打开。</span>
+          </div>
+          <div className="mf-actions">
+            <Button type="button" variant="secondary" onClick={onClose}>
+              关闭
+            </Button>
+          </div>
+        </footer>
+      </AutomationCardShell>
+    );
+  }
+  if (form === null || authority === null) return null;
+  return (
+    <>
+      <AutomationCardShell
+        layerRef={card.layerRef}
+        closing={card.closing || card.formExiting}
+        hidden={card.formHidden}
         inert={card.formInert}
         busy={submitting}
         title="复制自动化任务"
@@ -511,81 +547,83 @@ export function AutomationCopyDialog({
         closeDisabled={submitting || card.closing}
         onRequestClose={card.attemptClose}
       >
-        {form !== null && authority !== null && (
-          <form
-            id="automation-copy-form"
-            className="mf-automation-create-form"
-            onSubmit={(event) => void submit(event)}
-            noValidate
-          >
-            <ScrollRegion className="mf-automation-create-scroll" axis="y">
-              <AutomationDefinitionFormFields
-                mode="copy"
-                onInitialPreviewReady={
-                  initialPreviewReady ? undefined : completeInitialPreview
-                }
-                locked={submissionLocked || pending !== null}
-                form={form}
-                authority={authority}
-                issues={issues}
-                showIssues={showIssues}
-                scheduleRejected={false}
-                onPatch={updateFields}
-                onScheduleKind={(kind: CreateScheduleKind) =>
-                  updateFields(scheduleKindPatch(form, kind))
-                }
-              />
-            </ScrollRegion>
-
-            <AutomationFormMessage
-              messageKey={
-                commandError === null
-                  ? "none"
-                  : `copy:${commandError.kind}:${commandError.reason}`
-              }
-              tone="error"
-              title="复制未生效"
-              autoFocus={false}
+        <CardOpeningSurface phase="ready" shown={opening.shown}>
+          {form !== null && authority !== null && (
+            <form
+              id="automation-copy-form"
+              className="mf-automation-create-form"
+              onSubmit={(event) => void submit(event)}
+              noValidate
             >
-              {commandError !== null && (
-                <>
-                  <p>{commandError.reason}</p>
-                  {commandError.kind === "rejected" && (
-                    <p>{commandError.next}</p>
-                  )}
-                </>
-              )}
-            </AutomationFormMessage>
-
-            <footer className="mf-automation-create-footer">
-              <div className="mf-automation-create-footer-note">
-                副本固定停用，不继承运行授权。
-              </div>
-              <div className="mf-actions">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  aria-disabled={submitting || card.closing || undefined}
-                  onClick={card.attemptClose}
-                >
-                  取消
-                </Button>
-                <Button
-                  type="submit"
-                  variant="primary"
-                  aria-disabled={submitting || card.closing || undefined}
-                  disabled={
-                    !submitting &&
-                    !card.closing &&
-                    (pending !== null || !copyAvailable || activeMismatch)
+              <ScrollRegion className="mf-automation-create-scroll" axis="y">
+                <AutomationDefinitionFormFields
+                  mode="copy"
+                  onInitialPreviewReady={
+                    initialPreviewReady ? undefined : completeInitialPreview
                   }
-                >
-                  保存
-                </Button>
-              </div>
-            </footer>
-          </form>
-        )}
+                  locked={submissionLocked || pending !== null}
+                  form={form}
+                  authority={authority}
+                  issues={issues}
+                  showIssues={showIssues}
+                  scheduleRejected={false}
+                  onPatch={updateFields}
+                  onScheduleKind={(kind: CreateScheduleKind) =>
+                    updateFields(scheduleKindPatch(form, kind))
+                  }
+                />
+              </ScrollRegion>
+
+              <AutomationFormMessage
+                messageKey={
+                  commandError === null
+                    ? "none"
+                    : `copy:${commandError.kind}:${commandError.reason}`
+                }
+                tone="error"
+                title="复制未生效"
+                autoFocus={false}
+              >
+                {commandError !== null && (
+                  <>
+                    <p>{commandError.reason}</p>
+                    {commandError.kind === "rejected" && (
+                      <p>{commandError.next}</p>
+                    )}
+                  </>
+                )}
+              </AutomationFormMessage>
+
+              <footer className="mf-automation-create-footer">
+                <div className="mf-automation-create-footer-note">
+                  副本固定停用，不继承运行授权。
+                </div>
+                <div className="mf-actions">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    aria-disabled={submitting || card.closing || undefined}
+                    onClick={card.attemptClose}
+                  >
+                    取消
+                  </Button>
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    aria-disabled={submitting || card.closing || undefined}
+                    disabled={
+                      !submitting &&
+                      !card.closing &&
+                      (pending !== null || !copyAvailable || activeMismatch)
+                    }
+                  >
+                    保存
+                  </Button>
+                </div>
+              </footer>
+            </form>
+          )}
+        </CardOpeningSurface>
       </AutomationCardShell>
       {card.confirmVisible && (
         <FormDiscardConfirmation

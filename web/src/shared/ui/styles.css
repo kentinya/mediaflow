@@ -8688,6 +8688,63 @@ tr[aria-selected="true"] {
   animation: mf-automation-create-exit 160ms ease-in both;
 }
 
+/* One Automation entry keeps one card: the compact reading shell, the clear
+   failure/timeout mark and the settled form share the same layer, backdrop and
+   dialog box. The compact stage is the shared 424x194 shell; the settled form
+   grows this same card into its declared 760x880 box. */
+.mf-automation-create-dialog.mf-automation-create-dialog-compact {
+  width: min(424px, calc(100vw - 32px));
+  height: min(194px, calc(100dvh - 24px));
+  max-height: min(194px, calc(100dvh - 24px));
+}
+
+.mf-automation-create-dialog.mf-automation-create-dialog-compact.mf-automation-create-dialog-answered {
+  height: auto;
+  min-height: min(194px, calc(100dvh - 24px));
+  max-height: calc(100dvh - 24px);
+}
+
+.mf-automation-create-dialog.mf-automation-create-dialog-transition {
+  transition:
+    width 280ms cubic-bezier(0.24, 0.65, 0.35, 1),
+    height 280ms cubic-bezier(0.24, 0.65, 0.35, 1);
+}
+
+.mf-automation-create-dialog-compact .mf-automation-create-header {
+  padding: 16px 20px 10px;
+}
+
+.mf-automation-create-dialog-compact .mf-automation-create-header h2 {
+  font-size: 18px;
+  line-height: 1.3;
+}
+
+.mf-automation-create-dialog-compact .mf-automation-create-header p {
+  display: none;
+}
+
+.mf-automation-create-dialog-compact .mf-automation-create-body {
+  position: relative;
+  padding: 0;
+}
+
+.mf-automation-create-dialog-compact .mf-automation-create-footer {
+  margin-top: auto;
+  padding: 10px 20px 14px;
+}
+
+.mf-automation-create-dialog-answered .mf-card-opening-status {
+  position: static;
+  padding: 12px 20px 16px;
+  place-content: start center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mf-automation-create-dialog.mf-automation-create-dialog-transition {
+    transition: none;
+  }
+}
+
 .mf-automation-create-header {
   display: flex;
   align-items: flex-start;

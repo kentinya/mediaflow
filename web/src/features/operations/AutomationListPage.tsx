@@ -18,8 +18,6 @@
  * organizing Task exists, Task Center owns execution recovery.
  */
 
-import { CardOpeningHint } from "../../shared/ui/CardOpeningHint";
-import { ReadFailureCard } from "../../shared/ui/ReadFailureCard";
 import { readOpeningCard } from "../../shared/ui/card-opening-read";
 import {
   useCallback,
@@ -41,7 +39,6 @@ import {
   readAutomationReturnContext,
 } from "../../shared/navigation/automation-return";
 import { useAuthGeneration, useAuthToken } from "../../shared/api/auth-context";
-import { authStore } from "../../shared/api/auth-store";
 import {
   admitAutomationRunOnce,
   fetchAutomationDefinitions,
@@ -85,7 +82,10 @@ import {
   AutomationRecordRow,
   type AutomationTab,
 } from "./AutomationInventory";
-import { AuthorizedReadBoundary } from "../../shared/auth/AuthorizedReadBoundary";
+import {
+  AuthorizedReadBoundary,
+  useAuthorizedReadAuthorityRecovery,
+} from "../../shared/auth/AuthorizedReadBoundary";
 import { PageHeader } from "../../shared/ui/PageHeader";
 import { RefreshControl } from "../../shared/ui/RefreshControl";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
@@ -120,7 +120,6 @@ const RECORD_STATUS_OPTIONS = [
   ["cancelled", "已取消"],
   ["running", "进行中"],
   ["pending", "等待执行"],
-  ["paused", "已暂停"],
   ["waiting", "等待中"],
   ["unknown", "状态未知"],
 ] as const;
@@ -304,13 +303,8 @@ export function AutomationListPage({
   // The row position the operator just removed, captured before its command so
   // the settled list can continue from the row that took its place.
   const removedRowIndexRef = useRef(0);
-  const [runOnceReadFailure, setRunOnceReadFailure] = useState<string | null>(
-    null,
-  );
-  const [runOnceConfirmation, setRunOnceConfirmation] = useState<{
-    definition: AutomationDefinitionModel;
-    resourceLibraryName: string;
-  } | null>(null);
+  const [runOnceSource, setRunOnceSource] =
+    useState<AutomationDefinitionModel | null>(null);
   const [highlightedDefinitionId, setHighlightedDefinitionId] = useState<
     string | null
   >(null);
@@ -367,7 +361,10 @@ export function AutomationListPage({
     },
     getNextPageParam: (last) =>
       last.ok ? (last.model.nextCursor ?? undefined) : undefined,
-    enabled: token !== null && tab === "definitions",
+    // The first published page also supplies the header statistics and the
+    // create action. A direct records link reads it in parallel with the
+    // record page; scrolling still appends only in the task tab.
+    enabled: token !== null,
     retry: false,
     staleTime: 5_000,
     refetchOnWindowFocus: false,
@@ -401,6 +398,7 @@ export function AutomationListPage({
       },
     };
   }, [definitionsQuery]);
+  useAuthorizedReadAuthorityRecovery(listQuery);
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
   const {
     fetchNextPage,
@@ -411,6 +409,7 @@ export function AutomationListPage({
   useEffect(() => {
     const end = loadMoreRef.current;
     if (
+      tab !== "definitions" ||
       end === null ||
       !hasNextPage ||
       fetchingDefinitions ||
@@ -543,7 +542,6 @@ export function AutomationListPage({
   const [runOnceBusy, setRunOnceBusy] = useState(false);
   const runOnceInFlight = useRef(false);
   const runOnceOpening = useRef<{ readonly id: string } | null>(null);
-  const [runOnceOpeningId, setRunOnceOpeningId] = useState<string | null>(null);
   useEffect(
     () => () => {
       runOnceOpening.current = null;
@@ -552,7 +550,7 @@ export function AutomationListPage({
   );
 
   const copyAuthorityQuery = useQuery({
-    queryKey: ["operations.automation-lifecycle-authority"],
+    queryKey: ["operations.automation-lifecycle-authority", token],
     queryFn: ({ signal }) =>
       readOpeningCard(
         (read) => fetchAutomationFormAuthority(token, read),
@@ -724,8 +722,7 @@ export function AutomationListPage({
 
   function abandonOpening() {
     runOnceOpening.current = null;
-    setRunOnceOpeningId(null);
-    setRunOnceReadFailure(null);
+    setRunOnceSource(null);
     setCopySourceId(null);
     setRemovalSource(null);
   }
@@ -787,7 +784,7 @@ export function AutomationListPage({
     });
   }
 
-  async function requestRunOnce(definition: AutomationDefinitionModel) {
+  function requestRunOnce(definition: AutomationDefinitionModel) {
     const id = definition.document.id;
     if (runOnceOpening.current?.id === id) return;
     abandonOpening();
@@ -800,45 +797,8 @@ export function AutomationListPage({
       onReceiptPending();
       return;
     }
-    const entry = { id };
-    runOnceOpening.current = entry;
-    setRunOnceOpeningId(id);
-    const generation = authStore.getGeneration();
-    const data = await queryClient
-      .fetchQuery({
-        queryKey: ["operations.automation-lifecycle-authority"],
-        queryFn: ({ signal }) =>
-          readOpeningCard(
-            (read) => fetchAutomationFormAuthority(token, read),
-            signal,
-          ),
-        retry: false,
-      })
-      .catch(() => null);
-    if (runOnceOpening.current !== entry) return;
-    runOnceOpening.current = null;
-    setRunOnceOpeningId(null);
-    if (generation !== authStore.getGeneration()) return;
-    const resource = data?.ok
-      ? data.model.resourceLibraries.find(
-          (library) => library.id === definition.document.resourceLibraryId,
-        )
-      : undefined;
-    const observed = definition.activeConfiguration;
-    if (
-      !data?.ok ||
-      !resource ||
-      !observed ||
-      data.model.active.revisionId !== observed.revisionId ||
-      data.model.active.revisionSequence !== observed.revisionSequence
-    ) {
-      setRunOnceReadFailure(definition.document.id);
-      return;
-    }
-    setRunOnceConfirmation({
-      definition,
-      resourceLibraryName: resource.name ?? resource.id,
-    });
+    runOnceOpening.current = { id };
+    setRunOnceSource(definition);
   }
 
   async function confirmRunOnce(definition: AutomationDefinitionModel) {
@@ -980,6 +940,23 @@ export function AutomationListPage({
   }
   const definitionsPage =
     listQuery.data?.ok === true ? listQuery.data.model : null;
+  const headerReadFailed = listQuery.isError || listQuery.data?.ok === false;
+  const headerFailure =
+    listQuery.data?.ok === false
+      ? listQuery.data.failure
+      : listQuery.isError
+        ? {
+            title: "统计与新建入口暂不可用",
+            nextAction:
+              "重新读取只重复这次只读查询；执行记录仍按当前筛选独立读取。",
+          }
+        : null;
+  const showHeaderWait = useReadReveal(
+    tab === "records" && !headerReadFailed && definitionsPage === null,
+  );
+  const retiredRecordStatus =
+    recordStatus !== "" &&
+    !RECORD_STATUS_OPTIONS.some(([value]) => value === recordStatus);
   // Creation is offered only when this exact principal's backend projection
   // advertises it; the page never infers the permission.
   const createAvailable =
@@ -1041,6 +1018,35 @@ export function AutomationListPage({
           }
         />
 
+        {tab === "records" && headerFailure !== null && (
+          <StatusBanner variant="error" title={headerFailure.title}>
+            <p>{headerFailure.nextAction}</p>
+            <div className="mf-actions">
+              <RefreshControl
+                label="重新读取统计"
+                refreshingLabel="重新读取中…"
+                onRefresh={refreshDefinitionRead}
+                refreshing={listQuery.isFetching}
+              />
+            </div>
+          </StatusBanner>
+        )}
+        {tab === "records" && showHeaderWait && (
+          <p className="mf-dashboard-meta" role="status">
+            正在读取统计与新建入口…
+          </p>
+        )}
+        {tab === "records" &&
+          definitionsPage !== null &&
+          definitionsPage.activeConfiguration === null && (
+            <StatusBanner variant="info" title="尚未初始化配置">
+              <p>
+                执行记录仍可读取；创建自动化任务需要先前往
+                <Link to="/configuration">系统设置</Link>
+                完成初始化。
+              </p>
+            </StatusBanner>
+          )}
         {definitionsPage !== null && (
           <section className="mf-automation-metrics" aria-label="自动化统计">
             <AutomationMetricCards
@@ -1185,8 +1191,19 @@ export function AutomationListPage({
               }
               if (!data.ok) {
                 return (
-                  <StatusBanner variant="error" title={data.failure.title}>
-                    <p>{data.failure.nextAction}</p>
+                  <StatusBanner
+                    variant="error"
+                    title={
+                      retiredRecordStatus
+                        ? "结果筛选已退役"
+                        : data.failure.title
+                    }
+                  >
+                    <p>
+                      {retiredRecordStatus
+                        ? "当前结果筛选已不再提供；清除筛选可查看全部记录。"
+                        : data.failure.nextAction}
+                    </p>
                     <div className="mf-actions">
                       {recordFiltered && (
                         <button
@@ -1255,6 +1272,7 @@ export function AutomationListPage({
 
       {createDialogOpen && (
         <AutomationCreateDialog
+          key={token ?? "no-session"}
           onReceiptPending={onReceiptPending}
           onFeedback={showFeedback}
           onClose={() => void navigateBackToList()}
@@ -1263,7 +1281,7 @@ export function AutomationListPage({
       )}
       {editDialogOpen && editDefinitionId !== undefined && (
         <AutomationEditDialog
-          key={editDefinitionId}
+          key={`${token ?? "no-session"}:${editDefinitionId}`}
           definitionId={editDefinitionId}
           onReceiptPending={onReceiptPending}
           onFeedback={showFeedback}
@@ -1273,6 +1291,7 @@ export function AutomationListPage({
       )}
       {copySourceId !== null && (
         <AutomationCopyDialog
+          key={`${token ?? "no-session"}:${copySourceId}`}
           sourceId={copySourceId}
           onReceiptPending={onReceiptPending}
           onFeedback={showFeedback}
@@ -1282,6 +1301,7 @@ export function AutomationListPage({
       )}
       {removalSource !== null && (
         <AutomationRemovalDialog
+          key={`${token ?? "no-session"}:${removalSource.id}`}
           sourceId={removalSource.id}
           sourceName={removalSource.name}
           onReceiptPending={onReceiptPending}
@@ -1290,25 +1310,17 @@ export function AutomationListPage({
           onRemoved={handleRemoved}
         />
       )}
-      {runOnceOpeningId !== null && (
-        <CardOpeningHint
-          key={runOnceOpeningId}
-          entryId={`automation-run-once-entry-${runOnceOpeningId}`}
-        />
-      )}
-      {runOnceReadFailure !== null && (
-        <ReadFailureCard
-          onClose={() => setRunOnceReadFailure(null)}
-          fallbackFocusId={`automation-run-once-entry-${runOnceReadFailure}`}
-        />
-      )}
-      {runOnceConfirmation !== null && (
+      {runOnceSource !== null && (
         <AutomationRunOnceConfirmDialog
-          definition={runOnceConfirmation.definition}
-          resourceLibraryName={runOnceConfirmation.resourceLibraryName}
+          key={`${token ?? "no-session"}:${runOnceSource.document.id}`}
+          definition={runOnceSource}
+          entryId={`automation-run-once-entry-${runOnceSource.document.id}`}
           submitting={runOnceBusy}
-          onCancel={() => setRunOnceConfirmation(null)}
-          onConfirm={() => confirmRunOnce(runOnceConfirmation.definition)}
+          onCancel={() => {
+            runOnceOpening.current = null;
+            setRunOnceSource(null);
+          }}
+          onConfirm={confirmRunOnce}
         />
       )}
       {successToast !== null && (

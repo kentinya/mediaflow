@@ -348,6 +348,45 @@ test("the records tab reports this execution only, without recovery details", as
   await expect(page.getByText(/没有匹配的执行记录/)).toBeVisible();
 });
 
+test("[Task66.1] a direct records link reads the header statistics and action beside the records", async ({
+  page,
+}) => {
+  await publishDefinition(page, { name: "Header projection workspace" });
+  const api = recordApiCalls(page);
+  await connectOn(page, "/operations/automation?tab=records");
+
+  await expect(
+    page.getByRole("region", { name: "自动化执行记录", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole("region", { name: "自动化统计" })).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "新建自动化任务" }),
+  ).toBeVisible();
+  expect(
+    api.filter(
+      (call) =>
+        call.method === "GET" &&
+        call.path === "/api/operations/automation/task-definitions",
+    ),
+  ).toHaveLength(1);
+  expect(
+    api.filter(
+      (call) =>
+        call.method === "GET" &&
+        call.path === "/api/operations/automation/records",
+    ).length,
+  ).toBeGreaterThan(0);
+
+  // The retired "paused" outcome link names its own recovery instead of
+  // pretending to be an ordinary empty or failed read.
+  await connectOn(page, "/operations/automation?tab=records&rstatus=paused");
+  await expect(page.getByText("结果筛选已退役")).toBeVisible();
+  await page.getByRole("button", { name: "清除筛选" }).click();
+  await expect(
+    page.getByRole("region", { name: "自动化执行记录", exact: true }),
+  ).toBeVisible();
+});
+
 test("the records page traverses beyond one page and back with its own filters", async ({
   page,
 }) => {

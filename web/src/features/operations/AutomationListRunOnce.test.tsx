@@ -10,9 +10,20 @@
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { authStore } from "../../shared/api/auth-store";
+import {
+  CARD_OPENING_MINIMUM_MS,
+  CARD_OPENING_REVEAL_MS,
+} from "../../shared/ui/card-opening";
 import { principalIdStorageSegment } from "../../shared/auth/principal-identity";
 import { renderApp } from "../../../tests/utils";
 
@@ -572,8 +583,8 @@ describe("Automation list Run once", () => {
     await user.click(run);
     const failed = await screen.findByRole("dialog", { name: "读取失败" });
     const close = within(failed).getByRole("button", { name: "关闭" });
-    expect(within(failed).getAllByRole("button")).toEqual([close]);
-    expect(failed).toHaveTextContent(/^读取失败关闭$/);
+    expect(within(failed).getByText("加载失败")).toBeVisible();
+    expect(close).toBeVisible();
     await user.click(close);
     await waitFor(() => expect(failed).not.toBeInTheDocument());
     expect(run).toHaveFocus();
@@ -582,5 +593,47 @@ describe("Automation list Run once", () => {
         (call) => call.method === "POST" && call.url.endsWith("/run-once"),
       ),
     ).toHaveLength(0);
+  });
+  it("keeps one compact card for a slow authority read and hands it to the confirmation", async () => {
+    const pending = deferred<Response>();
+    let authorityCalls = 0;
+    const calls = recordingFetch((call) => {
+      if (
+        call.method === "GET" &&
+        call.url === "/api/operations/automation/definitions"
+      ) {
+        authorityCalls += 1;
+        // The list's copy-authority projection reads first; the Run-once card
+        // owns the slow read this test controls.
+        return authorityCalls === 1
+          ? jsonResponse(formAuthority)
+          : pending.promise;
+      }
+      return baseResponder()(call);
+    });
+    const { table } = await renderConnected();
+    vi.useFakeTimers();
+    fireEvent.click(
+      within(row(table)).getByRole("button", { name: "运行一次" }),
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(CARD_OPENING_REVEAL_MS + 1);
+    });
+    const compact = screen.getAllByRole("dialog")[0]!;
+    expect(within(compact).getByText("加载中")).toBeVisible();
+
+    await act(async () => {
+      pending.resolve(jsonResponse(formAuthority));
+      await vi.advanceTimersByTimeAsync(CARD_OPENING_MINIMUM_MS + 40);
+    });
+    const settled = screen.getAllByRole("dialog")[0]!;
+    expect(within(settled).getByText("Source")).toBeVisible();
+    expect(within(settled).getByRole("button", { name: "取消" })).toHaveFocus();
+    expect(
+      calls.filter(
+        (call) => call.method === "POST" && call.url.endsWith("/run-once"),
+      ),
+    ).toHaveLength(0);
+    vi.useRealTimers();
   });
 });

@@ -341,7 +341,6 @@ const RECORD_RESULT_LABELS: Readonly<Record<string, string>> = {
   cancelled: "已取消",
   pending: "等待中",
   running: "进行中",
-  paused: "已暂停",
   waiting: "等待中",
   unknown: "状态未知",
 };
@@ -417,6 +416,39 @@ export function AutomationRecordRow({
             <div>
               <h3>执行结果和时间</h3>
               <p>{outcome.statement}</p>
+              {record.totalItems !== null && (
+                <p>
+                  条目：成功 {outcome.successItems} / 共 {record.totalItems}
+                  {record.failedItems !== null
+                    ? ` · 失败 ${record.failedItems}`
+                    : ""}
+                </p>
+              )}
+              {record.failureStage !== null &&
+                (outcome.status !== "failed" ||
+                  record.failureStage.unavailable) && (
+                  <div className="mf-automation-record-file-results">
+                    <p>
+                      {record.failureStage.unavailable
+                        ? "失败文件证据暂不可用；请刷新记录或到任务中心核对，勿重复执行。"
+                        : record.failureStage.statement}
+                    </p>
+                    {!record.failureStage.unavailable && (
+                      <>
+                        <p>
+                          涉及 {record.failureStage.items.length} 个文件 ·
+                          影响：无 {record.failureStage.effects.none} · 已确认{" "}
+                          {record.failureStage.effects.known} · 不确定{" "}
+                          {record.failureStage.effects.uncertain} · 部分完成{" "}
+                          {record.failureStage.effects.partial}
+                        </p>
+                        {record.failureStage.itemsTruncated && (
+                          <p>仅显示部分失败文件证据。</p>
+                        )}
+                      </>
+                    )}
+                  </div>
+                )}
               <p>
                 开始：<span>{record.executionStartedAt ?? "—"}</span>
               </p>
