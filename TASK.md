@@ -227,8 +227,8 @@ Task Base 沿用规划时的 `main` 基线。激活前已核对代码与离线�
 
 ## Developer 修正 — READY FOR B REVIEW（表单交接焦点与 390px 记录）
 
-- 源码候选 `84999d9cbfdfa5a02a01c97d8baba7f8dcfbe534`，修正区间
-  `7235747d735b66dbda3b3cec8bbab3689e317fe0..84999d9cbfdfa5a02a01c97d8baba7f8dcfbe534`，
+- 源码候选 `2e22634a5c700fec38ac7b31240b12e9962f135e`，修正区间
+  `7235747d735b66dbda3b3cec8bbab3689e317fe0..2e22634a5c700fec38ac7b31240b12e9962f135e`，
   Task Base 仍为 `5aca2208efd846a27dab8f740546cfc758b2a9d6`。未改写历史、未推送；
   `AGENTS.md` 的既有改动保持在工作区，未纳入提交。
 - **表单交接焦点。** 新建、编辑的慢读完整卡出现时把焦点交给「任务名称」；复制沿用同一就绪时机。
