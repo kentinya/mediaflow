@@ -1,22 +1,13 @@
-# NO ACTIVE IMPLEMENTATION TASK
+# Task 66.1 — 自动化清单与五类开卡
 
-Next Action: USER AUTHORIZES SLICE 66 ACTIVATION AND TASK 66.1 START
-
-[Slice 66](SLICE.md) is **PLANNED**. This checkpoint does not authorize implementation.
-
-Prior standalone correction: PATCH-20261210-1 — B PASS at
-`b9f4c7d15f796073ee30ef52525dc0f70dc0bc2c:TASK.md`.
-
-## Task 66.1 — 自动化清单与五类开卡（草案）
-
-用户委托 A 代 B 规划首个 Task。Slice 66 仍为 **PLANNED**，实现由独立 B 评审。
-范围对应已提交 Slice 的 Outcome 1、Outcome 2 的五个开卡入口及 AC-01／AC-02 的读取验收。 [Slice 66](SLICE.md) · [开发工作流](docs/development-workflow.md)
+用户委托 A 代 B 规划并已确认激活 Task 66.1。Developer 实施后交独立 B 评审。
+范围对应已激活 Slice 的 Outcome 1、Outcome 2 的五个开卡入口及 AC-01／AC-02 的读取验收。 [Slice 66](SLICE.md) · [开发工作流](docs/development-workflow.md)
 
 ```text
 Task ID: 66.1
 Task Type: SLICE
 Parent Slice: 66
-Status: DRAFT — PLANNING ONLY
+Status: IN PROGRESS
 Task Base: 5aca2208efd846a27dab8f740546cfc758b2a9d6
 Difficulty: Medium
 Test Level: T3
@@ -24,7 +15,7 @@ Planner: A for B (user-authorized)
 Reviewer: Independent B
 ```
 
-规划时 `main` 的 HEAD 为上述 Task Base，仓库及 Git 目录可写，暂存区为空。工作区已有 `AGENTS.md` 改动。
+Task Base 沿用规划时的 `main` 基线。激活前已核对代码与离线稿摘要，暂存区为空。工作区已有 `AGENTS.md` 改动。
 
 ### Goal
 
