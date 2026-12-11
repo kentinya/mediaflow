@@ -7,7 +7,7 @@
 Task ID: 66.1
 Task Type: SLICE
 Parent Slice: 66
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 5aca2208efd846a27dab8f740546cfc758b2a9d6
 Difficulty: Medium
 Test Level: T3
@@ -408,3 +408,36 @@ Task Base 沿用规划时的 `main` 基线。激活前已核对代码与离线�
   真实浏览器卡片 8/8、真实执行记录 10/10 通过。独立复现证据在 `.git/validation-evidence/7cec628e59f3aaf685dadca18e52973378d07787/task66.1-b/`。
 - Outcome 1 仍有上述两页签验收问题。Outcome 2 的开卡已验收，表单目录浏览留待后续。
   Outcome 3 保存、Outcome 4 移除／运行结果、Outcome 5 提交反馈与恢复均待各自 Slice 验收。继续 Task 66.1。
+
+
+## Developer 修正 — READY FOR B REVIEW（两页签保留与回焦）
+
+- 源码候选 `6afb632e1545dc65c12601e909dc661b06e44b9a`，本轮修正区间
+  `7cec628e59f3aaf685dadca18e52973378d07787..6afb632e1545dc65c12601e909dc661b06e44b9a`，
+  Task Base 仍为 `5aca2208efd846a27dab8f740546cfc758b2a9d6`。未改写历史、未推送；
+  `AGENTS.md` 的既有改动保持在工作区，未纳入提交。
+- **两个页签共用保留语义。** 任务列表与执行记录在同条件后台重读失败时都保留上次成功结果；
+  记录页签保留原定义筛选、触发方式、结果与分页，任务页签保留任务行、统计和旧值。
+- **提示不移动阅读位置。** 读回提示改为固定位置的简短通知，不再插入文档流，因此任务行和记录表不因提示出现或消失而下移。
+- **重读后回焦。** 点击「重新读取清单／执行记录」成功后，焦点回到原任务行的编辑入口或原记录展开入口；
+  筛选丢失时的回到页签也保留记录筛选。权限拒绝仍由鉴权边界收起旧内容。
+- **真实回归。** 编辑保存后清单 503 用例补充任务行位置与重读后编辑入口焦点断言；新增执行记录用例，
+  展开真实记录后切到任务列表并返回，控制同条件 503，核对筛选、记录表与页脚条目仍在，重读后记录入口获焦。
+
+### 实际结果（Developer）
+
+- Vitest：`npm run test -- run` 指定 9 个用例文件 → **9 文件、120/120 通过**，墙钟约 30 秒。
+- 真实 Python／SQLite／Chromium：
+  `npm run test:e2e -- --config=playwright.python.automation.config.ts tests/e2e/automation-workspace.python.spec.ts tests/e2e/automation-lifecycle.python.spec.ts -g 'Task66\.1'`
+  → **7/7 通过**，墙钟约 45 秒。
+- `npm run test:e2e -- tests/e2e/automation-presentation.spec.ts -g '390px'` → **1/1 通过**。
+- `Affected` 回归：完整 `automation-workspace.python.spec.ts` → **11/11 通过**，墙钟约 25 秒。
+- `npm run typecheck`、`npm run lint`、`npm run format:check`、`npm run build`、
+  `python3 scripts/check_governance.py`、`git diff --check`：通过。
+- 本轮测试墙钟约 1.5 分钟，低于本轮总耗时 30%。
+
+### 未执行／剩余风险
+
+- T4 全量 Python／Web、打包、安全门禁和 Slice Final 验证仍由 B 在候选上验收。
+- 未保存本轮两页签读回提示的截图；真实浏览器用例覆盖位置、筛选、旧值与重读回焦。
+- 完整 `automation-lifecycle.python.spec.ts` 与 `automation-create-dialog.python.spec.ts` 未执行；B 按 Task 指定筛选复核。
