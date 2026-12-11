@@ -348,34 +348,49 @@ test("the records tab reports this execution only, without recovery details", as
   await expect(page.getByText(/没有匹配的执行记录/)).toBeVisible();
 });
 
-test("[Task66.1] a failed records reread keeps the same filtered page and record entry", async ({
+test("[Task66.1] a failed records reread keeps the same expanded record and entry", async ({
   page,
 }) => {
+  const firstId = await publishDefinition(page, {
+    sourceScope: "电影",
+    name: "Records reread first",
+  });
+  await enableDefinitionFromEdit(page);
   await publishDefinition(page, {
     sourceScope: "电影",
-    name: "Records reread workspace",
+    name: "Records reread second",
   });
   await enableDefinitionFromEdit(page);
   const tick = await page.request.post(
     "/__harness__/run-automation-scheduler-tick",
   );
   const tickBody = (await tick.json()) as { emitted?: string[] };
-  expect(tickBody.emitted).toContain(DEFINITION_ID);
+  expect(tickBody.emitted).toEqual(
+    expect.arrayContaining([firstId, DEFINITION_ID]),
+  );
 
   await connectOn(page, "/operations/automation");
   await page.getByRole("button", { name: "执行记录" }).click();
-  await page.getByLabel("定义").fill(DEFINITION_ID);
-  await page.getByLabel("定义").press("Enter");
   const region = page.getByRole("region", {
     name: "自动化执行记录",
     exact: true,
   });
-  await expect(region.getByText(/共 1 条执行记录/)).toBeVisible();
-  const record = region.getByRole("row").filter({
-    hasText: /Records reread workspace|harness-workspace-definition/,
-  });
-  await expect(record).toBeVisible();
-  await record.getByRole("button").first().click();
+  const ownRows = region
+    .locator("tbody tr.mf-automation-record-row")
+    .filter({ hasText: /Records reread/ });
+  await expect(ownRows).toHaveCount(2);
+  // Expand a non-first row with the keyboard: that exact record must survive
+  // the tab switch, the failed reread and the retry.
+  const expandedRow = ownRows.nth(1);
+  const recordId = await expandedRow.getAttribute("data-automation-record-row");
+  expect(recordId).toBeTruthy();
+  const toggle = expandedRow.getByRole("button").first();
+  await toggle.focus();
+  await toggle.press("Enter");
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  const detailId = await toggle.getAttribute("aria-controls");
+  const detail = region.locator(`[id="${detailId}"]`);
+  await expect(detail).toBeVisible();
 
   // Let the same-condition records read become stale, then return to the tab
   // with exactly one failing background GET.
@@ -401,15 +416,27 @@ test("[Task66.1] a failed records reread keeps the same filtered page and record
     await page.getByRole("button", { name: "执行记录" }).click();
     await expect(page.getByText("执行记录读回待核对")).toBeVisible();
     await expect(region).toBeVisible();
-    await expect(page.getByLabel("定义")).toHaveValue(DEFINITION_ID);
-    await expect(record).toBeVisible();
-    await expect(region.getByText(/共 1 条执行记录/)).toBeVisible();
+    const sameRow = region.locator(
+      `tbody tr[data-automation-record-row="${recordId}"]`,
+    );
+    await expect(sameRow).toBeVisible();
+    const sameToggle = sameRow.getByRole("button").first();
+    await expect(sameToggle).toHaveAttribute("aria-expanded", "true");
+    const sameDetailId = await sameToggle.getAttribute("aria-controls");
+    await expect(region.locator(`[id="${sameDetailId}"]`)).toBeVisible();
 
-    await page.getByRole("button", { name: "重新读取执行记录" }).click();
+    const retry = page.getByRole("button", {
+      name: "重新读取执行记录",
+    });
+    await retry.focus();
+    await page.keyboard.press("Enter");
     await expect(page.getByText("执行记录读回待核对")).toHaveCount(0);
-    await expect(region).toBeVisible();
-    await expect(record).toBeVisible();
-    await expect(record.getByRole("button").first()).toBeFocused();
+    await expect(sameRow).toBeVisible();
+    await expect(sameRow.getByRole("button").first()).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    await expect(sameRow.getByRole("button").first()).toBeFocused();
   } finally {
     await page.unroute(recordsPath);
   }

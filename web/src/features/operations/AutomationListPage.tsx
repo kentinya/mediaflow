@@ -112,6 +112,8 @@ import type {
   AutomationRecordModel,
 } from "../../entities/operations/automation";
 
+const EMPTY_RECORD_IDS: ReadonlySet<string> = new Set<string>();
+
 const RECORD_STATUS_OPTIONS = [
   ["", "全部结果"],
   // Slice 48 RO-4: the outcome is the Task flow status — "已完成" says the
@@ -342,6 +344,26 @@ export function AutomationListPage({
   const recordDefinition = searchText(searchParams, "rdefinition");
   const recordFrom = searchText(searchParams, "rfrom");
   const recordTo = searchText(searchParams, "rto");
+  const [recordExpansion, setRecordExpansion] = useState<{
+    readonly key: string;
+    readonly ids: ReadonlySet<string>;
+    readonly last: string | null;
+  } | null>(null);
+  const recordsViewKey = JSON.stringify({
+    definition: recordDefinition.trim(),
+    trigger: recordTrigger,
+    status: recordStatus,
+    from: recordFrom,
+    to: recordTo,
+    cursor,
+    direction,
+  });
+  const expandedRecordIds =
+    recordExpansion?.key === recordsViewKey
+      ? recordExpansion.ids
+      : EMPTY_RECORD_IDS;
+  const lastExpandedRecordId =
+    recordExpansion?.key === recordsViewKey ? recordExpansion.last : null;
 
   const [definitionDraft, setDefinitionDraft] = useState(recordDefinition);
   const [lastSubmittedDefinition, setLastSubmittedDefinition] =
@@ -1023,17 +1045,24 @@ export function AutomationListPage({
       return;
     recordsReadbackFocusRef.current = false;
     window.requestAnimationFrame(() => {
+      const named =
+        lastExpandedRecordId === null
+          ? null
+          : document.querySelector<HTMLElement>(
+              `[data-automation-record-row="${lastExpandedRecordId}"] .mf-automation-record-expand`,
+            );
       const expanded = document.querySelector<HTMLElement>(
         '[aria-label="自动化执行记录"] .mf-automation-record-expand[aria-expanded="true"]',
       );
       (
+        named ??
         expanded ??
         document.querySelector<HTMLElement>(
           '[aria-label="自动化执行记录"] .mf-automation-record-expand',
         )
       )?.focus({ preventScroll: true });
     });
-  }, [recordsQuery.isFetching, recordsReadbackPending]);
+  }, [lastExpandedRecordId, recordsQuery.isFetching, recordsReadbackPending]);
   const headerReadFailed =
     displayedListQuery.isError || displayedListQuery.data?.ok === false;
   const headerFailure =
@@ -1323,6 +1352,24 @@ export function AutomationListPage({
                 <RecordsTab
                   page={data.model}
                   scrollMemoryKey={listKey}
+                  expandedRecordIds={expandedRecordIds}
+                  onToggleRecord={(recordId) =>
+                    setRecordExpansion((current) => {
+                      const ids = new Set(
+                        current?.key === recordsViewKey ? current.ids : [],
+                      );
+                      let last =
+                        current?.key === recordsViewKey ? current.last : null;
+                      if (ids.has(recordId)) {
+                        ids.delete(recordId);
+                        if (last === recordId) last = null;
+                      } else {
+                        ids.add(recordId);
+                        last = recordId;
+                      }
+                      return { key: recordsViewKey, ids, last };
+                    })
+                  }
                   status={recordStatus}
                   trigger={recordTrigger}
                   definition={definitionDraft}
@@ -1599,6 +1646,8 @@ function DefinitionsTab({
 function RecordsTab({
   page,
   scrollMemoryKey,
+  expandedRecordIds,
+  onToggleRecord,
   status,
   trigger,
   definition,
@@ -1616,6 +1665,8 @@ function RecordsTab({
   onPrevious,
 }: {
   readonly scrollMemoryKey: string;
+  readonly expandedRecordIds: ReadonlySet<string>;
+  readonly onToggleRecord: (recordId: string) => void;
   readonly page: {
     readonly items: readonly AutomationRecordModel[];
     readonly total: number;
@@ -1753,7 +1804,12 @@ function RecordsTab({
               </thead>
               <tbody>
                 {page.items.map((record) => (
-                  <AutomationRecordRow key={record.recordId} record={record} />
+                  <AutomationRecordRow
+                    key={record.recordId}
+                    record={record}
+                    expanded={expandedRecordIds.has(record.recordId)}
+                    onToggle={onToggleRecord}
+                  />
                 ))}
               </tbody>
             </table>

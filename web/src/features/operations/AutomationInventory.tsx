@@ -7,7 +7,7 @@
  * renders a control whose action the backend did not advertise.
  */
 
-import { useId, useState } from "react";
+import { useId } from "react";
 
 import type {
   AutomationDefinitionModel,
@@ -354,16 +354,23 @@ const RECORD_RESULT_LABELS: Readonly<Record<string, string>> = {
  */
 export function AutomationRecordRow({
   record,
+  expanded,
+  onToggle,
 }: {
   readonly record: AutomationRecordModel;
+  readonly expanded: boolean;
+  readonly onToggle: (recordId: string) => void;
 }) {
-  const [expanded, setExpanded] = useState(false);
   const detailId = useId();
   const outcome = record.recordOutcome;
-  const toggle = () => setExpanded((current) => !current);
+  const toggle = () => onToggle(record.recordId);
   return (
     <>
-      <tr className="mf-automation-record-row" onClick={toggle}>
+      <tr
+        className="mf-automation-record-row"
+        data-automation-record-row={record.recordId}
+        onClick={toggle}
+      >
         <td>
           <button
             type="button"
