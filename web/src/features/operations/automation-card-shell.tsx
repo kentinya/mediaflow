@@ -394,6 +394,7 @@ export function AutomationCardShell({
           compact ? "mf-automation-create-dialog-compact" : "",
           answered ? "mf-automation-create-dialog-answered" : "",
           openingShown ? "mf-automation-create-dialog-transition" : "",
+          openingShown && !compact ? "mf-automation-create-dialog-handoff" : "",
         ]
           .filter((value) => value !== "")
           .join(" ")}

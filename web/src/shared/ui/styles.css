@@ -8712,6 +8712,15 @@ tr[aria-selected="true"] {
     height 280ms cubic-bezier(0.24, 0.65, 0.35, 1);
 }
 
+/* The complete header enters with the form instead of appearing one frame
+   before its body. The compact card's own title has already handed over. */
+.mf-automation-create-dialog-handoff > .mf-automation-create-header > div,
+.mf-automation-create-dialog-handoff
+  > .mf-automation-create-header
+  > .mf-automation-create-close {
+  animation: mf-card-opening-in 240ms cubic-bezier(0.24, 0.65, 0.35, 1) both;
+}
+
 .mf-automation-create-dialog-compact .mf-automation-create-header {
   padding: 18px 26px 14px;
   background: linear-gradient(
@@ -8804,6 +8813,13 @@ tr[aria-selected="true"] {
 @media (prefers-reduced-motion: reduce) {
   .mf-automation-create-dialog.mf-automation-create-dialog-transition {
     transition: none;
+  }
+
+  .mf-automation-create-dialog-handoff > .mf-automation-create-header > div,
+  .mf-automation-create-dialog-handoff
+    > .mf-automation-create-header
+    > .mf-automation-create-close {
+    animation: none;
   }
 }
 

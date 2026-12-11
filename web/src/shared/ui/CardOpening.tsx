@@ -6,6 +6,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react";
+import { createPortal } from "react-dom";
 import { prefersReducedMotion } from "./modal-card";
 import {
   CARD_OPENING_EASING,
@@ -17,6 +18,24 @@ import {
 interface CompactBox {
   readonly width: number;
   readonly height: number;
+}
+
+/** A layout band inside one card, unaffected by entrance transforms. */
+function offsetWithin(element: HTMLElement, ancestor: HTMLElement) {
+  let top = 0;
+  let left = 0;
+  let node: HTMLElement | null = element;
+  while (node !== null && node !== ancestor) {
+    top += node.offsetTop;
+    left += node.offsetLeft;
+    node = node.offsetParent as HTMLElement | null;
+  }
+  return {
+    top,
+    left,
+    width: element.offsetWidth,
+    height: element.offsetHeight,
+  };
 }
 
 export type CardOpeningViewPhase = "loading" | "failed" | "timeout";
@@ -113,7 +132,10 @@ export function CardOpeningSurface({
   const [compactBodyHeight, setCompactBodyHeight] = useState<number | null>(
     null,
   );
-  const [leavingStyle, setLeavingStyle] = useState<CSSProperties | null>(null);
+  const [customLeaving, setCustomLeaving] = useState<{
+    readonly card: HTMLElement;
+    readonly style: CSSProperties;
+  } | null>(null);
   const compactSurfaceRect = useRef<{
     readonly top: number;
     readonly left: number;
@@ -148,39 +170,24 @@ export function CardOpeningSurface({
       if (body !== null && body !== undefined) {
         setCompactBodyHeight(body.offsetHeight);
       }
-      // The Automation form's compact mark sits in its own body band. Keep
-      // that painted band fixed while the full header, body and footer enter,
-      // so the leaving mark never travels into the settled layout.
+      // The Automation form's compact mark sits in its own body band. Store
+      // that band relative to the card frame so the leaving mark does not
+      // depend on the expanded header's height or wrapping.
       if (custom && surfaceRef.current !== null) {
-        const surfaceRect = surfaceRef.current.getBoundingClientRect();
-        compactSurfaceRect.current = {
-          top: surfaceRect.top,
-          left: surfaceRect.left,
-          width: surfaceRect.width,
-          height: surfaceRect.height,
-        };
+        compactSurfaceRect.current = offsetWithin(surfaceRef.current, custom);
       }
     };
     measure();
-    // The entrance animation is still scaling the card when this effect first
-    // runs; keep reading the painted band until the compact stage ends.
-    const settled = custom ? window.setInterval(measure, 50) : undefined;
     if (typeof ResizeObserver === "undefined" || custom !== null) {
-      return () => {
-        if (settled !== undefined) window.clearInterval(settled);
-      };
+      return undefined;
     }
     const observer = new ResizeObserver(measure);
     observer.observe(card!);
-    return () => {
-      if (settled !== undefined) window.clearInterval(settled);
-      observer.disconnect();
-    };
+    return () => observer.disconnect();
   }, [phase, measured]);
 
   // Keep the leaving Automation mark in the compact body band it painted.
-  // The rect is expressed against the settled surface so the card's own
-  // entrance transform cannot shift a viewport-fixed mark.
+  // It is a child of the card frame, so the expanded header cannot move it.
   useLayoutEffect(() => {
     if (!measured || !handoff || phase !== "ready") return;
     const surface = surfaceRef.current;
@@ -193,15 +200,17 @@ export function CardOpeningSurface({
       card === null
     )
       return;
-    const surfaceRect = surface.getBoundingClientRect();
-    setLeavingStyle({
-      position: "absolute",
-      top: compact.top - surfaceRect.top,
-      left: compact.left - surfaceRect.left,
-      right: "auto",
-      bottom: "auto",
-      width: compact.width,
-      height: compact.height,
+    setCustomLeaving({
+      card,
+      style: {
+        position: "absolute",
+        top: compact.top,
+        left: compact.left,
+        right: "auto",
+        bottom: "auto",
+        width: compact.width,
+        height: compact.height,
+      },
     });
   }, [handoff, measured, phase]);
 
@@ -254,12 +263,17 @@ export function CardOpeningSurface({
       }
     >
       {phase === "loading" ? <CardOpeningState kind="loading" /> : null}
-      {leaving ? (
-        <CardOpeningState
-          kind="loading"
-          leaving
-          style={leavingStyle ?? undefined}
-        />
+      {leaving && customLeaving !== null ? (
+        createPortal(
+          <CardOpeningState
+            kind="loading"
+            leaving
+            style={customLeaving.style}
+          />,
+          customLeaving.card,
+        )
+      ) : leaving ? (
+        <CardOpeningState kind="loading" leaving />
       ) : null}
       {phase !== "loading" ? (
         <div
