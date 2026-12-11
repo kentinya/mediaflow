@@ -9,7 +9,7 @@ Task 66.1 已通过，原验收记录见 `2c45b4af:TASK.md`。
 Task ID: 66.2
 Task Type: SLICE
 Parent Slice: 66
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 2c45b4afe92e801d6e11e0dce2fabceb77cfaeeb
 Difficulty: Medium
 Test Level: T3
@@ -117,3 +117,36 @@ Planner / Reviewer: B
 治理、候选区间 `git diff --check` 和生产 Web 构建通过。真实目录读取、取消回焦及上述两处差异均已实测。固定稿的 iframe 取消回焦断言未通过，动效差异使用两边已取得的帧记录判定。其余定向回归和视口矩阵待修后执行。本轮测试用时低于复核用时的一半。截图和帧记录在 `.git/validation-evidence/444fa6dd5b42c2498fc6df63f274ce1cbe5a8a8a/task66.2-b/`。
 
 Slice 进度沿用 Task 66.1 对 Outcome 1 和五类开卡入口的验收。Outcome 2 的表单内目录待本 Task 修正。Outcome 3 保存、Outcome 4 移除与运行一次、Outcome 5 提交反馈与恢复仍待后续交付。
+
+
+## Developer 修正 — READY FOR B REVIEW（目录卡外观与退场）
+
+- 源码候选 `f7f9183b6448f3984aa2b9bac0d9068b178a4b35`，修复区间
+  `444fa6dd5b42c2498fc6df63f274ce1cbe5a8a8a..f7f9183b6448f3984aa2b9bac0d9068b178a4b35`，
+  Task Base 仍为 `2c45b4afe92e801d6e11e0dce2fabceb77cfaeeb`。未改写历史、未推送；
+  `AGENTS.md` 的既有改动保持在工作区，未纳入提交。
+- **紧凑卡按稿。** 目录专用紧凑态使用 424×194、`theme-pop` 底色、18/26/14 渐变题头、
+  35×35 方形关闭按钮、8/26 页脚和 77×36 主按钮；不再套用通用详情卡的头部与页脚。
+- **同一正文容器展开。** 紧凑态和展开态始终渲染同一个 `ScrollRegion` 与 `CardOpeningSurface`
+  实例，紧凑尺寸由共享开卡测量并驱动外框展开。展开时题头、正文、页脚同步淡入，
+  减动效直接交接。1482×460 实际帧采样为高度 194→224→253→279→302…，
+  三块透明度 0→0.188→0.366→0.522…，不再首帧跳到终态。
+- **收卡冻结当前画面。** `useAutomationQueryOpening` 暴露共享开卡取消；点击关闭、Escape
+  或取消浏览时先结束本次开卡再走弹卡退场。退场期间放行的真实目录结果不再展开目录或替换页脚。
+- **回归覆盖。** 新增 `[Task66.2]` 慢读成功展开与收卡放行用例，使用真实目录 GET、真实帧采样和
+  `page.clock` 控制退场窗口；原失败、超时、分页、根目录回焦、编辑／复制和零写入断言保留。
+
+### 实际结果（Developer）
+
+- `python3 scripts/check_governance.py` → **PASS**；`git diff --check` → 通过。
+- `web/`：`npm run typecheck`、`npm run build`、改动文件 ESLint、Prettier → 通过。
+- Vitest 指定 6 个文件 → **6 文件、73/73 通过**，墙钟 20.9 秒。
+- 真实 Python／SQLite／Chromium：
+  `npm run test:e2e -- --config=playwright.python.automation.config.ts tests/e2e/automation-create-dialog.python.spec.ts tests/e2e/automation-lifecycle.python.spec.ts -g 'Task66\.2|confined directory|whole-library scope|changes execution frequency|fits narrow screens'`
+  → **8/8 通过**，墙钟 17.0 秒。
+- 本轮测试墙钟约 1 分钟，低于本轮总耗时 30%。
+
+### 未执行／剩余风险
+
+- 两种主题、三类视口的最终逐字／逐帧截图仍由 B 在候选上对照固定稿保存。
+- 默认 50 条分页边界继续由 B 用更大夹具复核；T4 全量、打包、安全门禁和 Slice Final 待 B 执行。
