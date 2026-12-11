@@ -7,7 +7,7 @@
 Task ID: 66.1
 Task Type: SLICE
 Parent Slice: 66
-Status: IN PROGRESS
+Status: READY FOR B REVIEW
 Task Base: 5aca2208efd846a27dab8f740546cfc758b2a9d6
 Difficulty: Medium
 Test Level: T3
@@ -89,9 +89,45 @@ Task Base 沿用规划时的 `main` 基线。激活前已核对代码与离线�
 三类表单的字段与目录浏览改版，以及五类命令的提交动画、拒绝处理、回执和最终读回，由本 Slice 后续 Task 覆盖。
 本 Task 的交付边界止于清单读取、卡片打开至完整可操作，以及关闭返回。
 
-### Developer Completion Report
+## Developer 交接 — READY FOR B REVIEW
 
-待实施。
+- 源码候选 `18529da0b7ffb4e358b39e2bc9a0ba23a0e82621`，实现区间
+  `5aca2208efd846a27dab8f740546cfc758b2a9d6..18529da0b7ffb4e358b39e2bc9a0ba23a0e82621`。
+  未改写历史、未推送；`AGENTS.md` 的既有改动保持在工作区，未纳入提交。
+- **清单读取。** 任务列表首批数据在任务页签和执行记录页签都读取，直达执行记录时与记录查询并行；
+  统计和新建入口使用同一份后端全量投影，滚动追加仍只在任务列表触发。记录页签区分统计/入口读取中、
+  初始化缺失、读取失败与记录本身的首次读取、真实空、筛选无匹配和权限边界。记录请求失败时保留清除筛选入口。
+- **结果筛选与展开。** 移除「已暂停」筛选；旧 `rstatus=paused` 深链显示「结果筛选已退役」和清除入口。
+  记录展开保留执行结果和时间、失败原因、下一步，并补上完成但有失败文件、取消、失败证据不可用和条目计数；
+  不显示原始技术类别或恢复动作。
+- **五类开卡。** 新建、编辑、复制、移除和运行一次统一使用共享 0.5／2／8 秒开卡期限与同卡交接。
+  前 0.5 秒不挂卡；慢读显示紧凑「加载中」至少 2 秒后在同一卡内进入完整内容；明确失败显示「加载失败」，
+  8 秒无结果显示「加载超时」；关闭回到原页签、滚动位置和入口。运行一次和移除就绪后将焦点交给取消。
+  五卡按登录令牌重建，旧身份的表单、查询结果和未完成读取不进入新身份。
+- **读取归属。** 复制、移除和运行一次的重复点击共用一次期限；关闭、切页、换对象、返回或身份变化后，
+  旧卡不再接管迟到结果。401 走共享登录恢复，403 显示卡内权限失败。请求计数保持只读路径。
+
+### 实际结果（Developer）
+
+- Vitest：`npm run test -- run` 指定 9 个用例文件（Task 要求的 8 个加新增
+  `automation-opening.test.ts`）→ **9 文件、120/120 通过**，墙钟约 28 秒。
+  覆盖快速直开、慢读最少 2 秒、8 秒超时、明确失败、换对象、权限文案、记录深链并行读取、
+  已退役筛选、完成但文件失败/取消/证据不可用和无写入。
+- 真实 Python／SQLite／Chromium：
+  `npm run test:e2e -- --config=playwright.python.automation.config.ts tests/e2e/automation-workspace.python.spec.ts tests/e2e/automation-lifecycle.python.spec.ts -g 'Task66\.1'`
+  → **3/3 通过**，墙钟约 12 秒。五入口慢读、失败和超时检查通过；直达记录页签并行显示统计和新建入口；
+  旧 paused 筛选有清除入口。
+- `Affected` 回归：完整 `automation-workspace.python.spec.ts` → **10/10 通过**，墙钟约 17 秒。
+- `npm run typecheck`、`npm run lint`、`npm run format:check`、`npm run build`、
+  `python3 scripts/check_governance.py`、`git diff --check`：通过。
+- 本轮测试墙钟约 1 分钟，低于本轮总耗时 30%。
+
+### 未执行／剩余风险
+
+- 未执行 T4 全量 Python／Web、打包、安全门禁和 Slice Final 验证；由 B 在候选上验收。
+- 未在三种视口和两种主题逐帧截图比对紧凑卡、交接和记录展开；由 B 按 AC-01／AC-02 复核真实视觉。
+- 未执行完整 `automation-lifecycle.python.spec.ts` 与 `automation-create-dialog.python.spec.ts`；
+  B 按 Task 指定筛选复核。
 
 ### B Review Result
 
