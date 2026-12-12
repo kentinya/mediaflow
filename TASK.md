@@ -4,7 +4,7 @@
 Task ID: 66.3
 Task Type: SLICE
 Parent Slice: 66
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: 247d436a15852ac32f6cac8d103462de0cc7c696
 Difficulty: High
 Test Level: T4
@@ -38,15 +38,30 @@ Planner / Reviewer: B
 
 ## 测试与交接
 
-Developer 先核对原生成功旅程，再覆盖本轮改动。后端在仓库根目录，Web 命令在 `web/` 执行。
+**Developer — 新增／修改与直接受影响测试。** 先核对原生成功旅程，再覆盖本轮改动。后端在仓库根目录，Web 命令在 `web/` 执行。
 
 - `.venv/bin/python -m unittest tests.test_automation_definition_publication tests.test_v2_automation_lifecycle` 核对发布、拒绝、并发、原请求归属、审计及兼容。
 - `npm run test -- run AutomationCreateDialog.test.tsx AutomationLifecyclePage.test.tsx AutomationListCopy.test.tsx automation-receipt.test.ts notification-submission.test.ts`，覆盖三个按钮、共享计时和清单读回。改到请求编解码或登录恢复时，同跑对应变更用例。
 - `npm run typecheck`、`npm run build`。在既有 `automation-create-dialog.python.spec.ts`、`automation-lifecycle.python.spec.ts` 中更新原来断言两秒关闭／刷新核对的保存用例，将此次变更及新增原生用例标记为 `Task66.3`。运行 `npm run test:e2e -- --config=playwright.python.automation.config.ts --grep 'Task66[.]3'`。使用真实 Python 和隔离 SQLite，只在实际已发出的请求上控制传输时序。
 - 每轮测试墙钟耗时小于该轮总耗时的一半。优先使用包含定向用例的同一次运行，交接记录实际耗时、命令、结果及未完成项。
-- B 在 Developer 提交 READY FOR B REVIEW 后独立审查完整 Task Base..候选。先复现双页同值、换版核对、丢回执与重新登录，再以生产资产核对明暗主题、桌面、390×520、1482×460、减动效及键盘。对固定稿 `#preview` 核对文案、静态截图和提交连续帧，保存实际请求数、Active 与审计结果。真实浏览器运行两个上述 spec 的完整文件，复用其中的定向结果。按[工作流 T4](docs/development-workflow.md#shared-full-regression-commands)完成全量回归、安全与打包验收后判定 PASS 或 FIX REQUIRED。证据放在 Git common dir 的 `validation-evidence/<候选 SHA>/`。
 
-## B 复核与返工指导
+**B — 独立验收与完整回归。** 在 Developer 提交 READY FOR B REVIEW 后独立审查完整 Task Base..候选。先复现双页同值、换版核对、丢回执与重新登录，再以生产资产核对明暗主题、桌面、390×520、1482×460、减动效及键盘。对固定稿 `#preview` 核对文案、静态截图和提交连续帧，保存实际请求数、Active 与审计结果。真实浏览器运行两个上述 spec 的完整文件，复用其中的定向结果。按[工作流 T4](docs/development-workflow.md#shared-full-regression-commands)完成全量回归、安全与打包验收后判定 PASS 或 FIX REQUIRED。证据放在 Git common dir 的 `validation-evidence/<候选 SHA>/`。
+
+## B 最新复核与返工指导
+
+**FIX REQUIRED，继续 Task 66.3。** 审查范围 `247d436a15852ac32f6cac8d103462de0cc7c696..fdacf4c0be37e7b4fb968804f1bc54210ad1e351`，其中 `fdacf4c0` 仅更新 B 的滚动验收用例。
+
+### P1 · 通知列表的读取拒绝不应跳走
+
+1. 沿 `NotificationListPage` 与 `shared/auth/form-sign-in.ts` 区分读取拒绝与明确操作收到的 401。读取拒绝继续由现有权限边界处理；只有现有命令明确发起重新登录时，才记录返回位置并进入正式登录。保留通知命令原有的回跳与重新选择方式，不改全局 401／403 处理。
+2. 核对两条入口：通过通知列表地址进入，使用服务已拒绝的会话时，仍在通知列表看到 `Not authorized`，无可执行操作；在自动化编辑卡明确保存收到 401 时，走正式登录。同一管理员回到原卡取回草稿，核对后主动再次保存；登录及返回不重发原保存。三个自动化保存入口共用这条命令回跳路径，账号隔离和 403 行为不变。
+3. 在 `web/` 跑 `npm run typecheck`、`npm run build`、`npm run test:e2e -- tests/e2e/notifications.spec.ts`，以及 `npm run test:e2e -- --config=playwright.python.automation.config.ts --grep 're-login keeps the name draft'`。保留通知的现有拒绝断言。
+
+**实测。** 通知拒绝用例在 Base 通过、在候选失败。全量 Web E2E 347 通过、1 失败；Web 单测 2062 通过。两份真实 Python／Chromium 自动化 spec 80/80 通过，包含第二次保存超时后旧读回不覆盖提示、迟到响应不补写反馈，以及真实滚动、开卡和回焦。发布 wheel 实测和 Docker 发布安全验收通过。Python 全量共 2416 项，7 跳过、1 失败；唯一失败是本 Task 缺少测试归属标记，由 B 在本次文档修订补齐。固定稿其余视觉验收及后续候选的 T4 门禁归 B。证据见 `.git/validation-evidence/d5e6cdbed01ea38a17f221b095b070ea682cc471/b-review/`。
+
+**Slice 66 复评。** Outcome 1 的清单和执行记录、Outcome 2 的开卡和表单浏览沿用已验收结果。Outcome 3 与 5 的三种保存已通过真实浏览器自动化用例，Task 仍受通知回归阻塞，固定稿验收未完成。Outcome 4 和 Outcome 5 中移除、运行一次待交付。不开下一 Task。
+
+## 上轮 B 复核与返工指导
 
 **FIX REQUIRED，继续 Task 66.3。** 独立审查
 `247d436a15852ac32f6cac8d103462de0cc7c696..3da5c197fa92c41869cbafde8553811c92baf2ec`。
