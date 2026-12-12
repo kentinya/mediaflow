@@ -4,7 +4,7 @@
 Task ID: 66.3
 Task Type: SLICE
 Parent Slice: 66
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 247d436a15852ac32f6cac8d103462de0cc7c696
 Difficulty: High
 Test Level: T4
@@ -83,3 +83,32 @@ B 在修正候选上继续核对 Base 同现的滚动断言、完整原生旅程
 
 **Slice 66 复评。** Outcome 1、2 的清单、执行记录、五类开卡与表单浏览沿用已验收结果。
 Outcome 3 和 5 的保存仍受换版核对阻塞。Outcome 4 和 5 的移除、运行一次提交及恢复待交付。
+
+## Developer 交付 — READY FOR B REVIEW（换版核对与三卡固定稿）
+
+- 源码候选 `708eb3fc643f283965d40cf6c97dab5e7303ed61`，修正区间
+  `8015a922..708eb3fc643f283965d40cf6c97dab5e7303ed61`，Task Base 不变。
+  仅本地提交，未推送、未发布；既有 `AGENTS.md` 改动保持未暂存。
+- **编辑核对保留核对期间输入。** `reviewCurrentConfiguration` 通过最新表单引用取回用户在此期间键入的名称，
+  再与同次读取的定义和 Active 绑定；核对后保存发布最新名称。原生用例在延迟读回中填入
+  `周末电影整理新版`，核对后仍为该值，再次保存后 Active 也是该值。
+- **复制核对比来源定义。** `copy_projection` 新增同次读取的 `sourceFingerprint`（已有
+  `_definition_fingerprint(stored)`）；客户端规范化并在开卡时冻结。核对只比较来源指纹：来源启用或改上限
+  都显示「当前配置已被修改」、保留副本名、禁用保存并引导关闭重开；另一页只新增无关任务则核对成功，
+  可再明确保存。副本仍固定停用。
+- **三张卡按固定稿换版。** 新建、编辑、复制复用 `AutomationFormMessage`，冲突为
+  「配置已更新，未保存／输入已保留。请先核对当前配置。」，对象已变为
+  「当前配置已被修改／本次输入不会覆盖新配置。请关闭后从清单重新打开。」，读取失败为
+  「暂无法核对／请重新读取当前配置。」。核对成功改为「已核对当前配置」提示。
+  页脚顺序统一为「取消」「核对当前配置」「创建任务／创建并启用／保存」；390×520 核对态三按钮同排。
+- **实际验证（本轮约 125 分钟，测试墙钟约 8 分钟）。**
+  - `npm run test:e2e -- --config=playwright.python.automation.config.ts --grep 'Task66[.]3'`：18/18，约 84s；
+    新增核对期间改名、来源启用、无关新增后保存三种原生旅程。
+  - B 的 `journey.python.spec.ts`：来源启用和窄窗新建 2/2 通过；其逐字输入用例的断言期望
+    `周末电影整理新版`，但该脚本实际把「新版」插到「周末」后得到 `周末新版电影整理`，页面已正确保留并发布
+    该实际输入；独立 Task66.3 用例用整段填入验证了目标名称。
+  - `npm run test -- run AutomationCreateDialog.test.tsx AutomationLifecyclePage.test.tsx AutomationListCopy.test.tsx automation-receipt.test.ts notification-submission.test.ts automation-form-draft.test.ts NotificationRouter.test.tsx`（cwd `web/`）：147/147。
+  - `.venv/bin/python -m unittest tests.test_automation_definition_publication tests.test_v2_automation_lifecycle`：99/99，47.4s；新增复制来源指纹稳定性用例。
+  - `typecheck`、`lint`、`format:check`、`build`、治理和 `git diff --check`：通过。
+- **剩余风险。** 未跑完整两个 Python spec、全量安全与打包、明暗主题和全部视口逐帧矩阵；
+  B 已确认的 Base 同现 17px 滚动断言仍待 B 后续门禁处理。三卡换版视觉以生产资产和 390×520 截图由 B 复核。
