@@ -1,24 +1,13 @@
-import {
-  awaitAutomationReceipt,
-  readAutomationRemoval,
-} from "./automation-receipt";
-import { CardOpeningSurface } from "../../shared/ui/CardOpening";
-import { readOpeningCard } from "../../shared/ui/card-opening-read";
-import {
-  automationOpeningFailureDetail,
-  automationOpeningUnauthorized,
-  useAutomationQueryOpening,
-  useAutomationUnauthorizedRecovery,
-} from "./automation-opening";
 import { useEffect, useId, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AutomationFormMessage } from "./automation-form-message";
 import { useAuthToken } from "../../shared/api/auth-context";
-import { authStore } from "../../shared/api/auth-store";
 import {
+  automationRejectionResult,
   fetchAutomationFormAuthority,
   fetchAutomationRemovalImpact,
   removeAutomationDefinitionFocused,
+  type AutomationMutationResult,
 } from "../../shared/api/api-client";
 import type {
   AutomationDefinitionFormAuthorityModel,
@@ -31,13 +20,26 @@ import {
   useModalLayer,
 } from "../../shared/ui/modal-card";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
+import { useNotificationFormSignIn } from "../../shared/auth/form-sign-in";
 import { usePrincipalIdentity } from "./principal-identity-query";
 import {
   beginRemovalIntent,
   clearRemovalIntent,
-  readRemovalSession,
-  type PendingRemovalIntent,
 } from "./automation-removal-session";
+import { CardOpeningSurface } from "../../shared/ui/CardOpening";
+import { readOpeningCard } from "../../shared/ui/card-opening-read";
+import {
+  automationOpeningFailureDetail,
+  automationOpeningUnauthorized,
+  useAutomationQueryOpening,
+  useAutomationUnauthorizedRecovery,
+} from "./automation-opening";
+import {
+  COMMAND_TIMEOUT_MESSAGE,
+  readAutomationRemoval,
+  startAutomationLifecycleSubmission,
+} from "./automation-receipt";
+import type { CommandSubmission } from "../../shared/ui/command-submission";
 
 function sameActive(
   impact: AutomationRemovalImpactModel | null,
@@ -56,19 +58,75 @@ export type RemovalOutcomeMeta = {
   readonly currentDefinitionState: "present" | "absent" | "unreadable";
 };
 
+/** The exact service refusal this removal's own answer or evidence proved. */
+function removalRefusal(
+  result: AutomationMutationResult<unknown>,
+): { readonly message: string; readonly sessionExpired: boolean } | null {
+  if (result.ok) return null;
+  const { status, code, details } = result;
+  if (status === 401)
+    return {
+      message: "未移除：登录已过期。请重新登录。本次未执行。",
+      sessionExpired: true,
+    };
+  if (status === 404 && code === "automation_definition_not_found")
+    return {
+      message: "未移除：对象已被其他操作移除。请刷新清单后重新选择。",
+      sessionExpired: false,
+    };
+  if (
+    status === 409 &&
+    (code === "configuration_version_conflict" || code === "active_changed")
+  )
+    return {
+      message: "未移除：配置已更新。请刷新清单后重新确认。",
+      sessionExpired: false,
+    };
+  if (status === 422 && code === "automation_definition_validation_failed")
+    return {
+      message: "未移除：配置校验未通过。请修正配置后再试。",
+      sessionExpired: false,
+    };
+  if (details?.durableState === "active_preserved") {
+    if (code === "automation_definition_persistence_failed")
+      return {
+        message: "未移除：配置写入失败，本次未发布。请检查配置存储后再操作。",
+        sessionExpired: false,
+      };
+    if (code === "automation_definition_removal_not_published")
+      return {
+        message:
+          "未移除：新配置无法切换生效。原配置仍在使用。请检查服务状态，恢复后再试。",
+        sessionExpired: false,
+      };
+  }
+  if (
+    status === 503 &&
+    code === "configuration_unavailable" &&
+    details?.sideEffects === "none" &&
+    details.retrySafe === true &&
+    (details.durableState === "managed_active_unavailable" ||
+      details.durableState === "no_active_configuration")
+  )
+    return {
+      message:
+        "未移除：生效配置不可用。请先在系统设置恢复生效配置，再重新读取。",
+      sessionExpired: false,
+    };
+  return null;
+}
+
 export function AutomationRemovalDialog({
   sourceId,
   sourceName,
   onClose,
   onRemoved,
-  onReceiptPending,
   onFeedback,
 }: {
   readonly sourceId: string;
   readonly sourceName: string;
   readonly onClose: () => void;
-  readonly onReceiptPending?: () => void;
-  readonly onFeedback?: (message: string) => void;
+  readonly onFeedback?: (message: string, tone?: "error" | "warning") => void;
   readonly onRemoved: (
     definitionId: string,
     name: string | null,
@@ -76,6 +134,9 @@ export function AutomationRemovalDialog({
   ) => void;
 }) {
   const token = useAuthToken();
+  const returnToSignIn = useNotificationFormSignIn({
+    path: "/operations/automation",
+  });
   const principalIdentity = usePrincipalIdentity();
   const principalId = principalIdentity.resolved
     ? principalIdentity.principalId
@@ -83,22 +144,11 @@ export function AutomationRemovalDialog({
   const titleId = useId();
   const cancelRef = useRef<HTMLButtonElement | null>(null);
   const submittingRef = useRef(false);
+  const submissionRef = useRef<CommandSubmission | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [progressShown, setProgressShown] = useState(false);
 
   const [commandError, setCommandError] = useState<string | null>(null);
-  const [pendingOverride, setPendingOverride] = useState<{
-    readonly owner: string | null;
-    readonly intent: PendingRemovalIntent | null;
-  } | null>(null);
-  const pending =
-    pendingOverride?.owner === principalId
-      ? pendingOverride.intent
-      : (readRemovalSession(principalId).pending.find(
-          (item) => item.sourceId === sourceId,
-        ) ?? null);
-  const setPending = (intent: PendingRemovalIntent | null) => {
-    setPendingOverride({ owner: principalId, intent });
-  };
 
   const exit = useModalCardExit();
   const locked = submitting || exit.closing;
@@ -159,8 +209,7 @@ export function AutomationRemovalDialog({
     principalIdentity.resolved &&
     !activeMismatch &&
     impact.referenceTotal === 0 &&
-    authority.actions.remove &&
-    pending === null;
+    authority.actions.remove;
 
   const identityUnavailable =
     !principalIdentity.resolved && principalIdentity.reason === "unavailable";
@@ -204,6 +253,45 @@ export function AutomationRemovalDialog({
     cancelRef.current?.focus();
   }, [cardReady, compact, layer.layerRef]);
 
+  useEffect(
+    () => () => {
+      submissionRef.current?.stop();
+      submissionRef.current = null;
+    },
+    [],
+  );
+
+  function release() {
+    submittingRef.current = false;
+    setSubmitting(false);
+    setProgressShown(false);
+  }
+
+  function settleRefusal(
+    result: AutomationMutationResult<unknown>,
+    finishAfterExit: (then: () => void) => void,
+  ) {
+    const refusal = removalRefusal(result);
+    if (refusal === null) {
+      release();
+      setCommandError(
+        result.status === 403
+          ? "当前身份没有移除权限，本次移除未提交。"
+          : "任务未移除，请刷新列表后重试。",
+      );
+      return;
+    }
+    if (refusal.sessionExpired) {
+      release();
+      returnToSignIn();
+      return;
+    }
+    finishAfterExit(() => {
+      onFeedback?.(refusal.message, "error");
+      onClose();
+    });
+  }
+
   async function confirmRemoval() {
     if (
       locked ||
@@ -231,90 +319,85 @@ export function AutomationRemovalDialog({
           ? "浏览器无法保存这次移除的核对信息，本次移除未提交。"
           : begin.reason === "request-id-unavailable"
             ? "浏览器无法生成这次移除的请求身份，本次移除未提交。"
-            : begin.reason === "already-pending"
-              ? "这个任务已有待核对的移除结果，本次未再次提交。"
-              : "当前移除身份或配置版本不可用，本次移除未提交。",
-      );
-      setPending(
-        readRemovalSession(principalId).pending.find(
-          (item) => item.sourceId === sourceId,
-        ) ?? null,
+            : "当前移除身份或配置版本不可用，本次移除未提交。",
       );
       return;
     }
     submittingRef.current = true;
     setSubmitting(true);
+    setProgressShown(false);
     setCommandError(null);
-    setPending(null);
-    const generation = authStore.getGeneration();
-    try {
-      const outcome = await awaitAutomationReceipt(
+    const submitted = begin.intent;
+    const name = impact.definitionName ?? sourceName;
+    submissionRef.current = startAutomationLifecycleSubmission({
+      send: () =>
         removeAutomationDefinitionFocused(token, {
           definitionId: impact.definitionId,
           authority: {
-            expectedRevisionId: begin.intent.authority.revisionId,
-            expectedVersion: begin.intent.authority.version,
-            expectedDigest: begin.intent.authority.digest,
+            expectedRevisionId: submitted.authority.revisionId,
+            expectedVersion: submitted.authority.version,
+            expectedDigest: submitted.authority.digest,
           },
-          requestId: begin.intent.requestId,
+          requestId: submitted.requestId,
         }),
-        () => readAutomationRemoval(token, begin.intent),
-        { onLateRejection: () => clearRemovalIntent(principalId, sourceId) },
-      );
-      if (
-        authStore.getGeneration() !== generation ||
-        outcome.kind === "abandoned"
-      )
-        return;
-      if (outcome.kind === "pending") {
-        onReceiptPending?.();
-        exit.beginClose(onClose);
-        return;
-      }
-      if (outcome.kind === "verified") {
+      verify: (signal) => readAutomationRemoval(token, submitted, signal),
+      onProgress: () => setProgressShown(true),
+      onOutcome: (outcome) => {
+        submissionRef.current = null;
+        if (outcome.kind === "abandoned") {
+          release();
+          return;
+        }
         clearRemovalIntent(principalId, sourceId);
-        onFeedback?.(
-          outcome.proof.currentDefinitionState === "absent"
-            ? `已核对：已移除「${impact.definitionName ?? sourceName}」。`
-            : "已核对：任务曾移除，当前状态已变化，请刷新查看。",
-        );
-        exit.beginClose(() =>
+        const finishAfterExit = (then: () => void) => {
+          exit.beginClose(() => {
+            release();
+            then();
+          });
+        };
+        if (outcome.kind === "timeout") {
+          finishAfterExit(() => {
+            onFeedback?.(COMMAND_TIMEOUT_MESSAGE, "warning");
+            onClose();
+          });
+          return;
+        }
+        if (outcome.kind === "verified") {
+          const { proof } = outcome;
+          if (proof.rejection !== null) {
+            settleRefusal(
+              automationRejectionResult(proof.rejection),
+              finishAfterExit,
+            );
+            return;
+          }
+          finishAfterExit(() => {
+            onFeedback?.(
+              proof.currentDefinitionState === "absent"
+                ? `已核对：已移除「${name}」。`
+                : "已核对：任务曾移除，当前状态已变化，请刷新查看。",
+            );
+            onRemoved(impact.definitionId, impact.definitionName, {
+              reconciled: true,
+              currentDefinitionState: proof.currentDefinitionState,
+            });
+          });
+          return;
+        }
+        const { result } = outcome;
+        if (!result.ok) {
+          settleRefusal(result, finishAfterExit);
+          return;
+        }
+        finishAfterExit(() => {
+          onFeedback?.(`已移除「${name}」。`);
           onRemoved(impact.definitionId, impact.definitionName, {
-            reconciled: true,
-            currentDefinitionState: outcome.proof.currentDefinitionState,
-          }),
-        );
-        return;
-      }
-      const { result } = outcome;
-      if (!result.ok) {
-        clearRemovalIntent(principalId, sourceId);
-        setPending(null);
-        setCommandError(
-          result.status === 403
-            ? "当前身份没有移除权限，本次移除未提交。"
-            : result.status === 409 ||
-                result.code === "active_changed" ||
-                result.code === "configuration_version_conflict"
-              ? "当前配置已被其他操作更新。请关闭卡片，刷新后再移除。"
-              : "任务未移除，请刷新列表后重试。",
-        );
-        return;
-      }
-      clearRemovalIntent(principalId, sourceId);
-      onFeedback?.(`已移除「${impact.definitionName ?? sourceName}」。`);
-      exit.beginClose(() =>
-        onRemoved(impact.definitionId, impact.definitionName, {
-          reconciled: false,
-          currentDefinitionState: "absent",
-        }),
-      );
-    } finally {
-      if (authStore.getGeneration() === generation) {
-        submittingRef.current = false;
-        setSubmitting(false);
-      }
-    }
+            reconciled: false,
+            currentDefinitionState: "absent",
+          });
+        });
+      },
+    });
   }
 
   const references = impact?.referenceTotal ?? null;
@@ -332,7 +415,7 @@ export function AutomationRemovalDialog({
         compact && opening.phase !== "loading" ? "读取失败" : "移除自动化任务"
       }
       titleId={titleId}
-      description="移除后停止后续定时运行；已完成文件操作、执行记录与审计保留。"
+      description={impact?.definitionName ?? sourceName}
       closeLabel="关闭移除确认"
       closeDisabled={locked && !compact}
       keepCloseStyle
@@ -378,6 +461,11 @@ export function AutomationRemovalDialog({
               type="button"
               aria-disabled={locked || undefined}
               disabled={!locked && !ready}
+              progress={{
+                shown: progressShown,
+                label: "正在移除",
+                idleLabel: "确认移除",
+              }}
               onClick={() => void confirmRemoval()}
             >
               确认移除
@@ -393,16 +481,7 @@ export function AutomationRemovalDialog({
       >
         {!compact && impact !== null && authority !== null && (
           <>
-            <dl className="mf-automation-confirm-summary">
-              <div>
-                <dt>任务</dt>
-                <dd>{impact.definitionName ?? sourceName}</dd>
-              </div>
-              <div>
-                <dt>当前状态</dt>
-                <dd>{impact.definitionEnabled ? "启用" : "停用"}</dd>
-              </div>
-            </dl>
+            <p>移除后停止后续定时运行；已完成文件操作、执行记录与审计保留。</p>
             {references !== null && references > 0 && (
               <StatusBanner variant="error" title="任务仍被其他配置引用">
                 <p>请先解除引用，再重新打开确认卡。</p>

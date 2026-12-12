@@ -565,6 +565,8 @@ export interface AutomationRemovalIntentModel {
     readonly publishedRevisionId: string | null;
   } | null;
   readonly currentDefinitionState: "present" | "absent" | "unreadable";
+  /** This exact request's durable refusal, when the evidence proved one. */
+  readonly rejection: AutomationPublicationRejectionModel | null;
   readonly active: AutomationActiveIdentityModel | null;
   readonly nextAction: string;
 }
@@ -603,6 +605,7 @@ export function normalizeAutomationRemovalIntent(
       "currentDefinitionState",
       ["present", "absent", "unreadable"] as const,
     ),
+    rejection: normalizedRejection(source["rejection"], "removalRejection"),
     active:
       source["active"] === null || source["active"] === undefined
         ? null

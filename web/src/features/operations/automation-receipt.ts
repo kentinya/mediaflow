@@ -119,68 +119,62 @@ export function startAutomationSaveSubmission<T, P>(options: {
   });
 }
 
-export function awaitAutomationReceipt<T, P>(
-  write: Promise<AutomationMutationResult<T>>,
-  verify: () => Promise<P | null>,
-  options?: {
-    readonly accept?: (model: T) => boolean;
-    readonly onLateRejection?: () => void;
-  },
-): Promise<
-  | { kind: "reply"; result: AutomationMutationResult<T> }
-  | { kind: "verified"; proof: P }
-  | { kind: "pending" }
-  | { kind: "abandoned" }
-> {
+/** What one Automation lifecycle command established about its exact request. */
+export type AutomationLifecycleOutcome<T, P> =
+  | {
+      readonly kind: "reply";
+      readonly result: AutomationMutationResult<T>;
+      readonly progressShown: boolean;
+    }
+  | {
+      readonly kind: "verified";
+      readonly proof: P;
+      readonly progressShown: boolean;
+    }
+  | { readonly kind: "timeout"; readonly progressShown: boolean }
+  | { readonly kind: "abandoned"; readonly progressShown: boolean };
+
+/**
+ * The shared submission rhythm for one Automation removal or Run once.
+ *
+ * The caller captures the exact observed definition/fence and request identity
+ * before this call. One write is sent; the main button's progress is painted
+ * only after the silent half second; an unsettled reply is checked only by its
+ * retained request identity until the eight second deadline. A reply that is
+ * not this request's outcome, a transport failure and an unexplained server
+ * failure all fall back to that exact evidence instead of being guessed.
+ */
+export function startAutomationLifecycleSubmission<T, P>(options: {
+  readonly send: () => Promise<AutomationMutationResult<T>>;
+  readonly verify: (signal: AbortSignal) => Promise<P | null>;
+  readonly onProgress: () => void;
+  readonly onOutcome: (outcome: AutomationLifecycleOutcome<T, P>) => void;
+}): CommandSubmission {
   const generation = authStore.getGeneration();
-  return new Promise((resolve) => {
-    let done = false;
-    let timedOut = false;
-    let reading = false;
-    const finish = (result: Parameters<typeof resolve>[0]) => {
-      if (done) return;
-      done = true;
-      window.clearTimeout(probe);
-      window.clearTimeout(deadline);
-      resolve(
-        generation === authStore.getGeneration()
-          ? result
-          : { kind: "abandoned" },
-      );
-    };
-    const check = async () => {
-      if (done || reading || generation !== authStore.getGeneration()) return;
-      reading = true;
-      try {
-        const proof = await verify();
-        if (proof !== null) finish({ kind: "verified", proof });
-      } finally {
-        reading = false;
+  return startCommandSubmission<AutomationMutationResult<T>, P>({
+    send: options.send,
+    reconcile: options.verify,
+    answered: automationSaveAnswered,
+    isCurrent: () => generation === authStore.getGeneration(),
+    onProgress: options.onProgress,
+    onOutcome: (outcome, timing) => {
+      const progressShown = timing.progressShown;
+      if (outcome.kind === "abandoned" || outcome.kind === "timeout") {
+        options.onOutcome({ kind: outcome.kind, progressShown });
+      } else if (outcome.kind === "evidence") {
+        options.onOutcome({
+          kind: "verified",
+          proof: outcome.value,
+          progressShown,
+        });
+      } else {
+        options.onOutcome({
+          kind: "reply",
+          result: outcome.value,
+          progressShown,
+        });
       }
-    };
-    const startCheck = () => void check().catch(() => {});
-    const probe = window.setTimeout(startCheck, 1_000);
-    const deadline = window.setTimeout(() => {
-      timedOut = true;
-      finish({ kind: "pending" });
-    }, 2_000);
-    void write.then((result) => {
-      if (
-        (result.ok && options?.accept && !options.accept(result.model)) ||
-        (!result.ok &&
-          (result.status === 0 ||
-            result.code === "malformed_response" ||
-            (result.status >= 500 &&
-              result.details?.durableState !== "active_preserved" &&
-              result.details?.durableState !== "active_unchanged" &&
-              result.details?.durableState !== "no_work_started")))
-      ) {
-        startCheck();
-      } else if (timedOut) {
-        if (!result.ok && generation === authStore.getGeneration())
-          options?.onLateRejection?.();
-      } else finish({ kind: "reply", result });
-    }, startCheck);
+    },
   });
 }
 
@@ -266,12 +260,19 @@ export function automationCopyReceiptMessage(proof: AutomationCopyIntentModel) {
 export async function readAutomationRemoval(
   token: string | null,
   intent: PendingRemovalIntent,
+  signal?: AbortSignal,
+  fetchImpl: typeof fetch = fetch,
 ) {
   const result = await fetchAutomationRemovalIntent(
     token,
     intent.sourceId,
-    fetch,
+    signal === undefined
+      ? fetchImpl
+      : (url, init) => fetchImpl(url, { ...init, signal }),
     intentQuery(intent),
   );
-  return result.ok && result.model.committed ? result.model : null;
+  return result.ok &&
+    (result.model.committed || result.model.rejection !== null)
+    ? result.model
+    : null;
 }

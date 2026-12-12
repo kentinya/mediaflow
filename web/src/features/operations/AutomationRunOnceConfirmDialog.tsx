@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef } from "react";
 import type { AutomationDefinitionModel } from "../../entities/operations/automation";
 import { fetchAutomationFormAuthority } from "../../shared/api/api-client";
 import { useAuthToken } from "../../shared/api/auth-context";
+import { Button } from "../../shared/ui/Button";
 import { CardOpeningSurface } from "../../shared/ui/CardOpening";
 import {
   ModalCardShell,
@@ -25,12 +26,14 @@ export function AutomationRunOnceConfirmDialog({
   definition,
   entryId,
   submitting,
+  progressShown,
   onCancel,
   onConfirm,
 }: {
   readonly definition: AutomationDefinitionModel;
   readonly entryId: string;
   readonly submitting: boolean;
+  readonly progressShown: boolean;
   readonly onCancel: () => void;
   readonly onConfirm: (
     definition: AutomationDefinitionModel,
@@ -170,14 +173,18 @@ export function AutomationRunOnceConfirmDialog({
             >
               取消
             </button>
-            <button
+            <Button
               type="button"
-              className="mf-button mf-button-primary"
               aria-disabled={locked || undefined}
+              progress={{
+                shown: progressShown,
+                label: "正在提交",
+                idleLabel: "确认运行",
+              }}
               onClick={() => void confirm()}
             >
               确认运行
-            </button>
+            </Button>
           </>
         )
       }

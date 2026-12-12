@@ -1549,8 +1549,16 @@ class AutomationLifecycleApiTests(unittest.TestCase):
         )
         self.assertEqual(status, 200, rejected_intent)
         self.assertFalse(rejected_intent["committed"])
-        self.assertEqual(rejected_intent["observedCommands"], 0)
+        # The exact dropped refusal is durable command evidence: it can settle
+        # this request even though its HTTP answer is gone.
+        self.assertEqual(rejected_intent["observedCommands"], 1)
         self.assertTrue(rejected_intent["evidenceComplete"])
+        self.assertEqual(rejected_intent["rejection"]["status"], 409)
+        self.assertEqual(
+            rejected_intent["rejection"]["code"],
+            "configuration_version_conflict",
+        )
+        self.assertFalse(rejected_intent["lastObserved"]["published"])
 
         status, exact_intent = self.request(
             "GET", f"{BASE}/nightly/removal-intent", query=query("remove-tab-a")

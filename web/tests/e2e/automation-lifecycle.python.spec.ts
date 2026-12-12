@@ -2427,7 +2427,7 @@ test("a later authority read never pairs with an older displayed row", async ({
   expect(copy?.itemLimit).toBe(9);
 });
 
-test("a rejected tab never claims another removal with the same object and fence", async ({
+test("[Task66.4] a rejected tab never claims another removal and settles its own refusal", async ({
   page,
   context,
 }) => {
@@ -2491,20 +2491,22 @@ test("a rejected tab never claims another removal with the same object and fence
   expect(requestB?.requestId).toBeTruthy();
   expect(requestA?.requestId).not.toBe(requestB?.requestId);
 
-  await expect(other.getByText("结果暂未确认，请刷新页面核对。")).toBeVisible();
+  // The refusal reply was lost, but this exact request's refused command is
+  // durable evidence: the card closes with its own refusal and never claims
+  // the other tab's successful removal.
+  await expect(
+    other.getByText("未移除：配置已更新。请刷新清单后重新确认。"),
+  ).toBeVisible();
   await expect(otherDialog).toHaveCount(0);
-  const intentRead = other.waitForResponse((response) =>
-    response.url().includes("/removal-intent?"),
-  );
+  await expect(other.getByText(/已移除「/)).toHaveCount(0);
+  let intentReads = 0;
+  other.on("request", (request) => {
+    if (request.url().includes("/removal-intent?")) intentReads += 1;
+  });
   await other.reload();
-  const evidence = (await (await intentRead).json()) as {
-    committed?: boolean;
-    observedCommands?: number;
-    currentDefinitionState?: string;
-  };
-  expect(evidence.committed).toBe(false);
-  expect(evidence.observedCommands).toBe(0);
-  expect(evidence.currentDefinitionState).toBe("absent");
+  await expect(other.getByText("还没有自动化任务")).toBeVisible();
+  await other.waitForTimeout(300);
+  expect(intentReads).toBe(0);
   await expect(other.locator(".mf-automation-success-toast")).toHaveCount(0);
   expect(secondDeletes).toBe(1);
 });
@@ -2867,7 +2869,10 @@ test("the edit card fits a narrow viewport and stays keyboard operable", async (
   await page.getByRole("button", { name: "编辑", exact: true }).first().click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();
-  const box = await dialog.boundingBox();
+  const box = await dialog.evaluate((element) => ({
+    width: (element as HTMLElement).offsetWidth,
+    height: (element as HTMLElement).offsetHeight,
+  }));
   expect(box).not.toBeNull();
   expect(box?.width ?? 0).toBeLessThanOrEqual(390);
   const overflow = await page.evaluate(
@@ -3595,7 +3600,78 @@ test("the removal return lands on a rendered list control", async ({
   expect(deletes).toBe(1);
 });
 
-test("a lost removal receipt closes by the deadline and refresh verifies without another DELETE", async ({
+test("[Task66.4] removal cancels without a DELETE and paints only its button on success", async ({
+  page,
+}) => {
+  await publishNewDefinition(page);
+  await connectOn(page, "/operations/automation");
+  const row = page
+    .getByRole("row")
+    .filter({ has: page.getByText("Harness automation", { exact: true }) });
+  let deletes = 0;
+  page.on("request", (request) => {
+    if (request.method() === "DELETE") deletes += 1;
+  });
+  await row.getByRole("button", { name: "移除", exact: true }).click();
+  const dialog = page.getByRole("alertdialog", { name: "移除自动化任务" });
+  await expect(
+    dialog.getByText("Harness automation", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    dialog.getByText(
+      "移除后停止后续定时运行；已完成文件操作、执行记录与审计保留。",
+    ),
+  ).toBeVisible();
+  await expect(
+    dialog.getByRole("button", { name: "取消", exact: true }),
+  ).toBeFocused();
+  await dialog.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(deletes).toBe(0);
+
+  let releaseDelete!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    releaseDelete = resolve;
+  });
+  await page.route(
+    "**/api/operations/automation/definitions/*",
+    async (route) => {
+      if (route.request().method() !== "DELETE") return route.continue();
+      await gate;
+      await route.continue();
+    },
+  );
+  await row.getByRole("button", { name: "移除", exact: true }).click();
+  const reopened = page.getByRole("alertdialog", {
+    name: "移除自动化任务",
+  });
+  const box = await reopened.evaluate((element) => ({
+    width: (element as HTMLElement).offsetWidth,
+    height: (element as HTMLElement).offsetHeight,
+  }));
+  const removed = page.waitForResponse(
+    (response) => response.request().method() === "DELETE",
+  );
+  await reopened.getByRole("button", { name: "确认移除" }).click();
+  await expect(
+    reopened.getByRole("button", { name: "正在移除", exact: true }),
+  ).toHaveAttribute("aria-busy", "true");
+  const steady = await reopened.evaluate((element) => ({
+    width: (element as HTMLElement).offsetWidth,
+    height: (element as HTMLElement).offsetHeight,
+  }));
+  expect(steady.width).toBe(box.width);
+  expect(steady.height).toBe(box.height);
+  releaseDelete();
+  expect((await removed).status()).toBe(200);
+  await expect(page.getByText("已移除「Harness automation」。")).toBeVisible();
+  await expect(reopened).toHaveCount(0);
+  await expect(row).toHaveCount(0);
+  expect(deletes).toBe(1);
+  await page.unrouteAll({ behavior: "wait" });
+});
+
+test("[Task66.4] a lost removal receipt closes by the deadline and refresh reads only the current list", async ({
   page,
 }) => {
   await publishNewDefinition(page);
@@ -3618,13 +3694,25 @@ test("a lost removal receipt closes by the deadline and refresh verifies without
   await row.getByRole("button", { name: "移除", exact: true }).click();
   const dialog = page.getByRole("alertdialog");
   await dialog.getByRole("button", { name: "确认移除" }).click();
-  await expect(page.getByText("结果暂未确认，请刷新页面核对。")).toBeVisible();
+  await expect(
+    dialog.getByRole("button", { name: "正在移除", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText("操作超时，请以实际页面为准")).toBeVisible({
+    timeout: 10_000,
+  });
   await expect(dialog).toHaveCount(0);
   await expect(row).toBeVisible();
   await page.unroute(intentPath);
+  let intentReads = 0;
+  page.on("request", (request) => {
+    if (request.url().includes("/removal-intent?")) intentReads += 1;
+  });
   await page.reload();
-  await expect(page.getByText(/已核对：已移除/)).toBeVisible();
+  await expect(page.getByText("还没有自动化任务")).toBeVisible();
   await expect(row).toHaveCount(0);
+  await expect(page.getByText(/已核对：已移除/)).toHaveCount(0);
+  await page.waitForTimeout(300);
+  expect(intentReads).toBe(0);
   expect(api.filter((call) => call.method === "DELETE")).toHaveLength(1);
   expect((await harnessState(page)).definitions).toHaveLength(0);
 });

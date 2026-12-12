@@ -1,15 +1,11 @@
 /**
- * Principal-scoped retention of one list Run-once submission.
+ * Principal-scoped request identity for one list Run-once submission.
  *
- * The browser creates the request identity before the POST. If the response is
- * lost, the exact durable admission can then be read back by that identity
- * instead of starting a second run. Only a principal/definition/request tuple
- * is retained; no token, configuration digest, definition fingerprint or
- * reusable execution authority is stored here.
- *
- * The list keeps one bounded entry per definition. A new submission is refused
- * if its persistence context or random identity cannot be established, because
- * a request that cannot be reconciled must not be sent.
+ * The identity is created before the POST so a lost reply can be read back by
+ * this exact admission while the page still waits. It is not a pending result:
+ * a reload reads only the current inventory, and a later explicit Run once
+ * never waits for or replays an earlier one. No token, configuration digest,
+ * definition fingerprint or reusable execution authority is stored here.
  */
 
 import { newRequestId } from "../../shared/api/request-id";
@@ -17,17 +13,12 @@ import { principalIdStorageSegment } from "../../shared/auth/principal-identity"
 import { registerPrincipalSessionDataCleaner } from "../../shared/auth/principal-session-data";
 
 const LIST_INTENT_PREFIX = "mediaflow.operations.automation-run-once-intents:";
-const MAX_PENDING = 20;
 const MAX_DEFINITION_ID_LENGTH = 64;
 const MAX_REQUEST_ID_LENGTH = 200;
 
 export interface PendingRunOnceIntent {
   readonly definitionId: string;
   readonly requestId: string;
-}
-
-export interface RunOnceSessionRead {
-  readonly pending: readonly PendingRunOnceIntent[];
 }
 
 export type BeginRunOnceResult =
@@ -37,9 +28,7 @@ export type BeginRunOnceResult =
       readonly reason:
         | "identity-unavailable"
         | "request-id-unavailable"
-        | "storage-unavailable"
-        | "already-pending"
-        | "capacity";
+        | "storage-unavailable";
     };
 
 function hasControlCharacter(value: string): boolean {
@@ -70,12 +59,8 @@ function safeRequestId(value: unknown): value is string {
   );
 }
 
-function listKeyPrefix(principalSegment: string): string {
-  return `${LIST_INTENT_PREFIX}${principalSegment}:`;
-}
-
 function listKey(principalSegment: string, definitionId: string): string {
-  return `${listKeyPrefix(principalSegment)}${encodeURIComponent(definitionId)}`;
+  return `${LIST_INTENT_PREFIX}${principalSegment}:${encodeURIComponent(definitionId)}`;
 }
 
 function storage(): Storage | null {
@@ -95,83 +80,12 @@ function principalSegment(principalId: string): string | null {
   }
 }
 
-interface StoredIntent {
-  readonly version: 1;
-  readonly definitionId: string;
-  readonly requestId: string;
-  readonly createdAt: number;
-}
-
-function readListIntent(raw: string | null, expectedDefinitionId: string) {
-  if (raw === null) return null;
-  let value: unknown;
-  try {
-    value = JSON.parse(raw);
-  } catch {
-    return null;
-  }
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    return null;
-  }
-  const source = value as Record<string, unknown>;
-  if (
-    source.version !== 1 ||
-    source.definitionId !== expectedDefinitionId ||
-    !safeDefinitionId(source.definitionId) ||
-    !safeRequestId(source.requestId)
-  ) {
-    return null;
-  }
-  return {
-    definitionId: source.definitionId,
-    requestId: source.requestId,
-  } satisfies PendingRunOnceIntent;
-}
-
-function listPendingForPrincipal(
-  session: Storage,
-  principalId: string,
-): PendingRunOnceIntent[] {
-  const segment = principalSegment(principalId);
-  if (segment === null) return [];
-  const prefix = listKeyPrefix(segment);
-  const pending: PendingRunOnceIntent[] = [];
-  for (let index = 0; index < session.length; index += 1) {
-    const key = session.key(index);
-    if (key === null || !key.startsWith(prefix)) continue;
-    let encodedId = key.slice(prefix.length);
-    try {
-      encodedId = decodeURIComponent(encodedId);
-    } catch {
-      continue;
-    }
-    const intent = readListIntent(session.getItem(key), encodedId);
-    if (intent !== null) pending.push(intent);
-    if (pending.length >= MAX_PENDING) break;
-  }
-  return pending;
-}
-
-/** Read the bounded principal-scoped pending submissions for the list. */
-export function readRunOnceSession(
-  principalId: string | null,
-): RunOnceSessionRead {
-  const session = storage();
-  if (session === null || principalId === null) {
-    return { pending: [] };
-  }
-  if (principalSegment(principalId) === null) {
-    return { pending: [] };
-  }
-  return { pending: listPendingForPrincipal(session, principalId) };
-}
-
 /**
- * Generate and persist the exact context a new submission needs before POST.
+ * Create this submission's exact request identity.
  *
- * The write is synchronous and checked: if session storage is unavailable or
- * full, no request is sent. An existing entry for the same definition is never
- * overwritten, and the bounded capacity is never silently exceeded.
+ * An earlier identity for the same definition is replaced: it belongs to a
+ * request the operator can no longer observe, so it must neither block nor be
+ * mistaken for this one.
  */
 export function beginRunOnceSubmission(
   principalId: string | null,
@@ -179,31 +93,22 @@ export function beginRunOnceSubmission(
 ): BeginRunOnceResult {
   const session = storage();
   const segment = principalId === null ? null : principalSegment(principalId);
-  if (session === null || segment === null) {
+  if (session === null || segment === null || !safeDefinitionId(definitionId)) {
     return { ok: false, reason: "identity-unavailable" };
-  }
-  if (!safeDefinitionId(definitionId)) {
-    return { ok: false, reason: "identity-unavailable" };
-  }
-  const existing = readRunOnceSession(principalId);
-  if (existing.pending.some((item) => item.definitionId === definitionId)) {
-    return { ok: false, reason: "already-pending" };
-  }
-  if (existing.pending.length >= MAX_PENDING) {
-    return { ok: false, reason: "capacity" };
   }
   const requestId = newRequestId();
-  if (requestId === null) {
+  if (requestId === null || !safeRequestId(requestId)) {
     return { ok: false, reason: "request-id-unavailable" };
   }
-  const stored: StoredIntent = {
-    version: 1,
-    definitionId,
-    requestId,
-    createdAt: Date.now(),
-  };
   try {
-    session.setItem(listKey(segment, definitionId), JSON.stringify(stored));
+    session.setItem(
+      listKey(segment, definitionId),
+      JSON.stringify({
+        version: 1,
+        definitionId,
+        requestId,
+      }),
+    );
   } catch {
     return { ok: false, reason: "storage-unavailable" };
   }
@@ -229,20 +134,31 @@ export function clearRunOnceIntent(
   if (session === null || segment === null || !safeDefinitionId(definitionId)) {
     return;
   }
+  const key = listKey(segment, definitionId);
   try {
-    const stored = readListIntent(
-      session.getItem(listKey(segment, definitionId)),
-      definitionId,
-    );
+    const raw = session.getItem(key);
+    if (raw === null) return;
+    let stored: unknown;
+    try {
+      stored = JSON.parse(raw);
+    } catch {
+      return;
+    }
+    if (stored === null || typeof stored !== "object") return;
+    const value = stored as Record<string, unknown>;
     if (
-      stored !== null &&
-      (requestId === undefined || stored.requestId === requestId)
+      value.version !== 1 ||
+      value.definitionId !== definitionId ||
+      !safeRequestId(value.requestId)
     ) {
-      session.removeItem(listKey(segment, definitionId));
+      return;
+    }
+    if (requestId === undefined || value.requestId === requestId) {
+      session.removeItem(key);
     }
   } catch {
-    // A failed cleanup cannot make the admission untrue; the next read still
-    // shows only the bounded durable context, and reconciliation is read-only.
+    // A failed cleanup cannot make the outcome untrue; the next explicit
+    // action creates its own identity regardless.
   }
 }
 

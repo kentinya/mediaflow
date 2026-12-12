@@ -39,6 +39,8 @@ import {
   readAutomationReturnContext,
 } from "../../shared/navigation/automation-return";
 import { useAuthGeneration, useAuthToken } from "../../shared/api/auth-context";
+import { useNotificationFormSignIn } from "../../shared/auth/form-sign-in";
+import type { CommandSubmission } from "../../shared/ui/command-submission";
 import { ApiReadError } from "../../shared/api/api-errors";
 import {
   admitAutomationRunOnce,
@@ -51,8 +53,7 @@ import {
 import {
   AUTOMATION_RECEIPT_PENDING,
   COMMAND_TIMEOUT_MESSAGE,
-  awaitAutomationReceipt,
-  readAutomationRemoval,
+  startAutomationLifecycleSubmission,
 } from "./automation-receipt";
 import {
   readPendingAutomationPublication,
@@ -63,13 +64,8 @@ import { usePrincipalIdentity } from "./principal-identity-query";
 import {
   beginRunOnceSubmission,
   clearRunOnceIntent,
-  readRunOnceSession,
 } from "./automation-run-once-session";
 import { clearCopyIntent, readCopySession } from "./automation-copy-session";
-import {
-  clearRemovalIntent,
-  readRemovalSession,
-} from "./automation-removal-session";
 import {
   automationListQueryKey,
   automationRecordsQueryOptions,
@@ -614,6 +610,9 @@ export function AutomationListPage({
   const principalId = principalIdentity.resolved
     ? principalIdentity.principalId
     : null;
+  const returnToSignIn = useNotificationFormSignIn({
+    path: "/operations/automation",
+  });
   const showFeedback = useCallback(
     (message: string, tone?: "error" | "warning") => {
       setSuccessToast((current) =>
@@ -647,11 +646,15 @@ export function AutomationListPage({
     [showFeedback],
   );
   const [runOnceBusy, setRunOnceBusy] = useState(false);
+  const [runOnceProgress, setRunOnceProgress] = useState(false);
   const runOnceInFlight = useRef(false);
   const runOnceOpening = useRef<{ readonly id: string } | null>(null);
+  const runOnceSubmission = useRef<CommandSubmission | null>(null);
   useEffect(
     () => () => {
       runOnceOpening.current = null;
+      runOnceSubmission.current?.stop();
+      runOnceSubmission.current = null;
     },
     [token],
   );
@@ -697,11 +700,10 @@ export function AutomationListPage({
     showSaveFeedback(COMMAND_TIMEOUT_MESSAGE, "warning");
   }, [showSaveFeedback]);
 
-  // Reopen/reload reads the existing evidence once for the original request.
-  // This Task's saves are different: a refresh reads only the current list.
-  // It never reads, replays or resends a create/edit/copy command that the
-  // eight second window already released, and the released identities do not
-  // block the next explicit action.
+  // A reopen reads only current state. Submission identities from an earlier
+  // page are released here; no removal or Run once is read back, replayed or
+  // allowed to occupy the next explicit action. Saves keep their own retained
+  // commands and the Copy cleanup accepted with them.
   useEffect(() => {
     if (principalId === null || token === null) return;
     for (const scope of ["create", "definition"] as const) {
@@ -711,52 +713,7 @@ export function AutomationListPage({
     for (const intent of readCopySession(principalId).pending) {
       clearCopyIntent(principalId, intent.sourceId);
     }
-    let cancelled = false;
-    let checking = false;
-    const reconcile = async () => {
-      if (checking) return;
-      checking = true;
-      try {
-        const results = await Promise.allSettled([
-          ...readRemovalSession(principalId).pending.map(async (intent) => {
-            const result = await readAutomationRemoval(token, intent);
-            if (cancelled || result === null) return null;
-            clearRemovalIntent(principalId, intent.sourceId);
-            return result.currentDefinitionState === "absent"
-              ? `已核对：已移除「${intent.sourceName ?? "自动化任务"}」。`
-              : "已核对：任务曾移除，当前状态已变化，请刷新查看。";
-          }),
-          ...readRunOnceSession(principalId).pending.map(async (intent) => {
-            const result = await reconcileAutomationRunOnce(token, {
-              definitionId: intent.definitionId,
-              admissionRequestId: intent.requestId,
-            });
-            if (cancelled || !result.ok || !result.model?.taskId) return null;
-            clearRunOnceIntent(
-              principalId,
-              intent.definitionId,
-              intent.requestId,
-            );
-            return "已受理";
-          }),
-        ]);
-        if (cancelled) return;
-        const confirmed = results.flatMap((result) =>
-          result.status === "fulfilled" && result.value ? [result.value] : [],
-        );
-        if (confirmed.length > 0) {
-          showFeedback(confirmed.join(" "));
-          refreshDefinitionRead();
-        }
-      } finally {
-        checking = false;
-      }
-    };
-    void reconcile();
-    return () => {
-      cancelled = true;
-    };
-  }, [principalId, token, authGeneration, showFeedback, refreshDefinitionRead]);
+  }, [principalId, token, authGeneration]);
 
   const recordsQuery = useQuery(
     automationRecordsQueryOptions(
@@ -924,29 +881,17 @@ export function AutomationListPage({
     if (runOnceOpening.current?.id === id) return;
     abandonOpening();
     if (createDialogOpen || editDialogOpen) void navigateBackToList();
-    if (
-      readRunOnceSession(principalId).pending.some(
-        (intent) => intent.definitionId === definition.document.id,
-      )
-    ) {
-      onReceiptPending();
-      return;
-    }
     runOnceOpening.current = { id };
     setRunOnceSource(definition);
   }
 
-  async function confirmRunOnce(definition: AutomationDefinitionModel) {
+  async function confirmRunOnce(
+    definition: AutomationDefinitionModel,
+  ): Promise<(() => void) | undefined> {
     if (runOnceInFlight.current) return undefined;
     runOnceInFlight.current = true;
     setRunOnceBusy(true);
-    const finished =
-      (refresh = false) =>
-      () => {
-        runOnceInFlight.current = false;
-        setRunOnceBusy(false);
-        if (refresh) refreshDefinitionRead();
-      };
+    setRunOnceProgress(false);
     const authority = definition.activeConfiguration;
     if (
       principalId === null ||
@@ -954,55 +899,100 @@ export function AutomationListPage({
       authority === null ||
       !definition.actions.runOnce.available
     ) {
-      showFeedback("运行未受理，请刷新后重试。", "error");
-      return finished();
+      return () => {
+        runOnceInFlight.current = false;
+        setRunOnceBusy(false);
+        showFeedback("运行未受理，请刷新后重试。", "error");
+      };
     }
     const id = definition.document.id;
     const begin = beginRunOnceSubmission(principalId, id);
     if (!begin.ok) {
-      if (begin.reason === "already-pending") onReceiptPending();
-      else showFeedback("运行未提交，请刷新后重试。", "error");
-      return finished();
+      return () => {
+        runOnceInFlight.current = false;
+        setRunOnceBusy(false);
+        showFeedback("运行未提交，请刷新后重试。", "error");
+      };
     }
     const requestId = begin.intent.requestId;
-    const result = await awaitAutomationReceipt(
-      admitAutomationRunOnce(token, {
-        definitionId: id,
-        admissionRequestId: requestId,
-        expectedRevisionId: authority.revisionId,
-        expectedRevisionVersion: authority.revisionSequence,
-      }).then((reply) =>
-        reply.ok && reply.model?.taskId
-          ? { ok: true as const, status: reply.status, model: reply.model }
-          : {
-              ok: false as const,
-              status: reply.status,
-              code: reply.code ?? "malformed_response",
-              details: reply.details,
-            },
-      ),
-      async () => {
-        const read = await reconcileAutomationRunOnce(token, {
-          definitionId: id,
-          admissionRequestId: requestId,
-        });
-        return read.ok ? (read.model?.taskId ?? null) : null;
-      },
-      { onLateRejection: () => clearRunOnceIntent(principalId, id, requestId) },
-    );
-    if (result.kind === "abandoned") return finished();
-    if (result.kind === "pending") {
-      onReceiptPending();
-      return finished();
-    }
-    clearRunOnceIntent(principalId, id, requestId);
-    if (result.kind === "verified" || result.result.ok) showFeedback("已受理");
-    else
-      showFeedback(
-        rejectedRunOnceMessage(result.result.status, result.result.code),
-        "error",
-      );
-    return finished(true);
+    return new Promise((resolve) => {
+      runOnceSubmission.current = startAutomationLifecycleSubmission({
+        send: () =>
+          admitAutomationRunOnce(token, {
+            definitionId: id,
+            admissionRequestId: requestId,
+            expectedRevisionId: authority.revisionId,
+            expectedRevisionVersion: authority.revisionSequence,
+          }).then((reply) =>
+            reply.ok && reply.model?.taskId
+              ? { ok: true as const, status: reply.status, model: reply.model }
+              : {
+                  ok: false as const,
+                  status: reply.status,
+                  code: reply.code ?? "malformed_response",
+                  details: reply.details,
+                },
+          ),
+        verify: async () => {
+          const read = await reconcileAutomationRunOnce(token, {
+            definitionId: id,
+            admissionRequestId: requestId,
+          });
+          return read.ok ? (read.model?.taskId ?? null) : null;
+        },
+        onProgress: () => setRunOnceProgress(true),
+        onOutcome: (outcome) => {
+          runOnceSubmission.current = null;
+          const release = (refresh = false) => {
+            runOnceInFlight.current = false;
+            setRunOnceBusy(false);
+            setRunOnceProgress(false);
+            if (refresh) refreshDefinitionRead();
+          };
+          if (outcome.kind === "abandoned") {
+            release();
+            resolve(undefined);
+            return;
+          }
+          clearRunOnceIntent(principalId, id, requestId);
+          if (outcome.kind === "timeout") {
+            resolve(() => {
+              release();
+              showFeedback(COMMAND_TIMEOUT_MESSAGE, "warning");
+            });
+            return;
+          }
+          if (outcome.kind === "verified") {
+            resolve(() => {
+              release(true);
+              showFeedback("已受理");
+            });
+            return;
+          }
+          const result = outcome.result;
+          if (result.ok) {
+            resolve(() => {
+              release(true);
+              showFeedback("已受理");
+            });
+            return;
+          }
+          if (result.status === 401) {
+            release();
+            returnToSignIn();
+            resolve(undefined);
+            return;
+          }
+          resolve(() => {
+            release(true);
+            showFeedback(
+              rejectedRunOnceMessage(result.status, result.code),
+              "error",
+            );
+          });
+        },
+      });
+    });
   }
 
   function savedResultLabel(
@@ -1562,14 +1552,6 @@ export function AutomationListPage({
                     abandonOpening();
                     if (createDialogOpen || editDialogOpen)
                       void navigateBackToList();
-                    if (
-                      readRemovalSession(principalId).pending.some(
-                        (item) => item.sourceId === definition.document.id,
-                      )
-                    ) {
-                      onReceiptPending();
-                      return;
-                    }
                     const row = entry.closest("tr");
                     removedRowIndexRef.current =
                       row === null
@@ -1753,7 +1735,6 @@ export function AutomationListPage({
           key={`${token ?? "no-session"}:${removalSource.id}`}
           sourceId={removalSource.id}
           sourceName={removalSource.name}
-          onReceiptPending={onReceiptPending}
           onFeedback={showFeedback}
           onClose={() => setRemovalSource(null)}
           onRemoved={handleRemoved}
@@ -1765,6 +1746,7 @@ export function AutomationListPage({
           definition={runOnceSource}
           entryId={`automation-run-once-entry-${runOnceSource.document.id}`}
           submitting={runOnceBusy}
+          progressShown={runOnceProgress}
           onCancel={() => {
             runOnceOpening.current = null;
             setRunOnceSource(null);

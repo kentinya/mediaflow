@@ -444,7 +444,7 @@ async function openRemoval(
 
 const removalTitle = "移除自动化任务";
 const removedMessage = "已移除「Nightly automation」。";
-const pendingMessage = "结果暂未确认，请刷新页面核对。";
+const timeoutMessage = "操作超时，请以实际页面为准";
 const changedMessage = "已核对：任务曾移除，当前状态已变化，请刷新查看。";
 const removalStorageKey = `${REMOVAL_PREFIX}${principalIdStorageSegment(PRINCIPAL)}:${DEFINITION_ID}`;
 
@@ -505,12 +505,12 @@ async function letReceiptExpire(dialog: HTMLElement) {
   fireEvent.click(within(dialog).getByRole("button", { name: "确认移除" }));
   try {
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(2_300);
+      await vi.advanceTimersByTimeAsync(8_300);
     });
   } finally {
     vi.useRealTimers();
   }
-  expect(await screen.findByText(pendingMessage)).toBeVisible();
+  expect(await screen.findByText(timeoutMessage)).toBeVisible();
   expect(screen.queryByRole("alertdialog", { name: removalTitle })).toBeNull();
 }
 
@@ -575,6 +575,14 @@ describe("Automation list removal", () => {
     const user = userEvent.setup();
     const calls = recordingFetch(responder());
     const dialog = await openRemoval(user, await renderConnected());
+    expect(
+      within(dialog).getByText(
+        "移除后停止后续定时运行；已完成文件操作、执行记录与审计保留。",
+      ),
+    ).toBeVisible();
+    expect(
+      within(dialog).getByText("Nightly automation", { exact: true }),
+    ).toBeVisible();
     expect(within(dialog).getByRole("button", { name: "取消" })).toHaveFocus();
     expect(
       within(dialog).getByRole("button", { name: "确认移除" }),
@@ -609,6 +617,80 @@ describe("Automation list removal", () => {
         screen.getByRole("link", { name: "新建自动化任务" }),
       ).toHaveFocus();
     });
+  });
+
+  it("[Task66.4] keeps a removal 403 in the card and sends a 401 to formal sign-in", async () => {
+    const user = userEvent.setup();
+    let deletes = 0;
+    const read = responder();
+    const calls = recordingFetch((call) => {
+      if (isRemoval(call)) {
+        deletes += 1;
+        return jsonResponse(
+          { error: { code: deletes === 1 ? "forbidden" : "unauthorized" } },
+          deletes === 1 ? 403 : 401,
+        );
+      }
+      return read(call);
+    });
+    const dialog = await openRemoval(user, await renderConnected());
+    await confirm(user, dialog);
+    expect(
+      await screen.findByText("当前身份没有移除权限，本次移除未提交。"),
+    ).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Sign in again" })).toBeNull();
+    expect(calls.filter(isRemoval)).toHaveLength(1);
+    expect(dialog).toBeVisible();
+    await confirm(user, dialog);
+    expect(await screen.findByRole("heading", { name: "登录" })).toBeVisible();
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("alertdialog", { name: removalTitle }),
+      ).toBeNull(),
+    );
+    expect(calls.filter(isRemoval)).toHaveLength(2);
+  });
+
+  it("[Task66.4] paints only the removal button for a slow reply and keeps the card steady", async () => {
+    const user = userEvent.setup();
+    let resolveDelete!: (reply: Response) => void;
+    const deleteReply = new Promise<Response>((resolve) => {
+      resolveDelete = resolve;
+    });
+    let removed = false;
+    const read = responder({ items: () => (removed ? [] : [definition()]) });
+    const calls = recordingFetch((call) => {
+      if (isRemoval(call)) {
+        removed = true;
+        return deleteReply;
+      }
+      return read(call);
+    });
+    const dialog = await openRemoval(user, await renderConnected());
+    const confirm = within(dialog).getByRole("button", { name: "确认移除" });
+    const cancel = within(dialog).getByRole("button", { name: "取消" });
+    const box = dialog.getBoundingClientRect();
+    await user.click(confirm);
+    expect(confirm).toHaveAttribute("aria-disabled", "true");
+    expect(cancel).toHaveAttribute("aria-disabled", "true");
+    expect(
+      within(dialog).queryByRole("button", { name: "正在移除" }),
+    ).toBeNull();
+    await waitFor(
+      () =>
+        expect(
+          within(dialog).getByRole("button", { name: "正在移除" }),
+        ).toHaveAttribute("aria-busy", "true"),
+      { timeout: 1_500 },
+    );
+    const steady = dialog.getBoundingClientRect();
+    expect(steady.width).toBe(box.width);
+    expect(steady.height).toBe(box.height);
+    resolveDelete(jsonResponse(removalPublication()));
+    expect(
+      await screen.findByText(removedMessage, undefined, { timeout: 5_000 }),
+    ).toBeVisible();
+    expect(calls.filter(isRemoval)).toHaveLength(1);
   });
 
   it("blocks confirmation for references, permission loss, or unreadable impact", async () => {
@@ -646,48 +728,67 @@ describe("Automation list removal", () => {
     }
   });
 
-  it("closes on a lost receipt and verifies the original removal on reload", async () => {
+  it("[Task66.4] closes an unconfirmed removal at eight seconds and a refresh reads only the current list", async () => {
     const user = userEvent.setup();
-    let reloaded = false;
-    const read = responder({ items: () => (reloaded ? [] : [definition()]) });
+    const read = responder();
     const calls = recordingFetch((call) => {
       if (isRemoval(call)) return lostReply();
-      if (isReceiptRead(call))
-        return reloaded ? committedReceipt() : lostReply();
+      if (isReceiptRead(call)) return lostReply();
       return read(call);
     });
     await letReceiptExpire(await openRemoval(user, await renderConnected()));
-    expect(
-      screen.getByRole("row", { name: /Nightly automation/ }),
-    ).toBeVisible();
-    expect(screen.queryByRole("button", { name: /核对移除结果/ })).toBeNull();
+    const readsAtTimeout = calls.filter(isReceiptRead).length;
+    expect(readsAtTimeout).toBeGreaterThan(0);
+    expect(window.sessionStorage.getItem(removalStorageKey)).toBeNull();
+    expect(calls.filter(isRemoval)).toHaveLength(1);
 
     cleanup();
-    reloaded = true;
     authStore.setToken(TOKEN);
     renderApp("/operations/automation");
     expect(
-      await screen.findByText("已核对：已移除「Nightly automation」。"),
+      await screen.findByRole("row", { name: /Nightly automation/ }),
     ).toBeVisible();
-    expect(
-      screen.queryByRole("row", { name: /Nightly automation/ }),
-    ).toBeNull();
-    const deletes = calls.filter(isRemoval);
-    expect(deletes).toHaveLength(1);
-    const lastRead = new URL(
-      calls.filter(isReceiptRead).at(-1)!.url,
-      "http://localhost",
-    );
-    expect(Object.fromEntries(lastRead.searchParams)).toEqual({
-      expectedRevisionId: REVISION,
-      expectedVersion: "2",
-      expectedDigest: DIGEST,
-      requestId: deletes[0]?.body?.requestId,
-    });
-    expect(window.sessionStorage.getItem(removalStorageKey)).toBeNull();
+    expect(screen.queryByText(/已核对：已移除/)).toBeNull();
+    expect(calls.filter(isReceiptRead)).toHaveLength(readsAtTimeout);
+    expect(calls.filter(isRemoval)).toHaveLength(1);
   });
 
-  it("does not credit a rejected tab with another request's removal", async () => {
+  it("[Task66.4] settles a dropped removal refusal from its exact request evidence", async () => {
+    const user = userEvent.setup();
+    const read = responder();
+    const calls = recordingFetch((call) => {
+      if (isRemoval(call)) return lostReply();
+      if (isReceiptRead(call))
+        return jsonResponse(
+          removalIntent({
+            committed: false,
+            observedCommands: 1,
+            rejection: {
+              status: 409,
+              code: "configuration_version_conflict",
+              details: { reason: "configuration_updated" },
+            },
+          }),
+        );
+      return read(call);
+    });
+    await confirm(user, await openRemoval(user, await renderConnected()));
+    expect(
+      await screen.findByText("未移除：配置已更新。请刷新清单后重新确认。"),
+    ).toBeVisible();
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("alertdialog", { name: removalTitle }),
+      ).toBeNull(),
+    );
+    expect(calls.filter(isRemoval)).toHaveLength(1);
+    const reads = calls.filter(isReceiptRead).length;
+    await waitFor(() =>
+      expect(calls.filter(isReceiptRead)).toHaveLength(reads),
+    );
+  });
+
+  it("[Task66.4] does not credit a timed-out tab with another request's removal", async () => {
     const user = userEvent.setup();
     let peerRemoved = false;
     const read = responder({
@@ -705,29 +806,20 @@ describe("Automation list removal", () => {
       return read(call);
     });
     await letReceiptExpire(await openRemoval(user, await renderConnected()));
-    const stored = window.sessionStorage.getItem(removalStorageKey);
-    expect(stored).not.toBeNull();
     const requestId = calls.filter(isRemoval)[0]?.body?.requestId;
     expect(requestId).toEqual(expect.any(String));
+    const readsAtTimeout = calls.filter(isReceiptRead).length;
+    expect(window.sessionStorage.getItem(removalStorageKey)).toBeNull();
 
-    const readsBeforeReload = calls.filter(isReceiptRead).length;
     cleanup();
     peerRemoved = true;
     authStore.setToken(TOKEN);
     renderApp("/operations/automation");
     expect(await screen.findByText("还没有自动化任务")).toBeVisible();
-    await waitFor(() =>
-      expect(calls.filter(isReceiptRead)).toHaveLength(readsBeforeReload + 1),
-    );
-    const lastRead = new URL(
-      calls.filter(isReceiptRead).at(-1)!.url,
-      "http://localhost",
-    );
-    expect(lastRead.searchParams.get("requestId")).toBe(requestId);
+    expect(calls.filter(isReceiptRead)).toHaveLength(readsAtTimeout);
     expect(
       screen.queryByText(/已(?:核对：)?移除「Nightly automation」/),
     ).toBeNull();
-    expect(window.sessionStorage.getItem(removalStorageKey)).toBe(stored);
     expect(calls.filter(isRemoval)).toHaveLength(1);
   });
 
@@ -773,45 +865,43 @@ describe("Automation list removal", () => {
     expect(screen.queryByText(changedMessage)).toBeNull();
   });
 
-  it("does not replay while the receipt remains unknown, then reads proof on reload", async () => {
+  it("[Task66.4] releases the row after a timeout and a refresh reads no old request", async () => {
     const user = userEvent.setup();
-    let committed = false;
-    const read = responder({ items: () => (committed ? [] : [definition()]) });
+    const read = responder();
     const calls = recordingFetch((call) => {
       if (isRemoval(call)) return lostReply();
       if (isReceiptRead(call))
-        return committed
-          ? committedReceipt()
-          : jsonResponse(
-              removalIntent({
-                sourcePresent: true,
-                currentDefinitionState: "present",
-              }),
-            );
+        return jsonResponse(
+          removalIntent({
+            sourcePresent: true,
+            currentDefinitionState: "present",
+          }),
+        );
       return read(call);
     });
     const table = await renderConnected();
     await letReceiptExpire(await openRemoval(user, table));
-    await user.click(
-      within(table.getByRole("row", { name: /Nightly automation/ })).getByRole(
-        "button",
-        { name: "移除" },
-      ),
+    const dialog = await openRemoval(user, table);
+    expect(
+      within(dialog).getByRole("button", { name: "确认移除" }),
+    ).toBeEnabled();
+    await user.click(within(dialog).getByRole("button", { name: "取消" }));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("alertdialog", { name: removalTitle }),
+      ).toBeNull(),
     );
-    expect(screen.queryByRole("button", { name: "确认移除" })).toBeNull();
-    expect(screen.getByText(pendingMessage)).toBeVisible();
     expect(calls.filter(isRemoval)).toHaveLength(1);
+    const readsAtTimeout = calls.filter(isReceiptRead).length;
 
     cleanup();
-    committed = true;
     authStore.setToken(TOKEN);
     renderApp("/operations/automation");
     expect(
-      await screen.findByText("已核对：已移除「Nightly automation」。"),
+      await screen.findByRole("row", { name: /Nightly automation/ }),
     ).toBeVisible();
-    expect(
-      screen.queryByRole("row", { name: /Nightly automation/ }),
-    ).toBeNull();
+    expect(screen.queryByText(/已核对：已移除/)).toBeNull();
+    expect(calls.filter(isReceiptRead)).toHaveLength(readsAtTimeout);
     expect(calls.filter(isRemoval)).toHaveLength(1);
   });
 

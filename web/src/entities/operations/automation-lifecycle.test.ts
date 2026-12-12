@@ -418,6 +418,26 @@ describe("normalizeAutomationRemovalIntent", () => {
     expect(model.lastObserved?.publishedRevisionId).toBe("rev-2");
   });
 
+  it("[Task66.4] accepts this request's durable refusal evidence", () => {
+    const model = normalizeAutomationRemovalIntent(
+      payload({
+        committed: false,
+        rejection: {
+          status: 409,
+          code: "configuration_version_conflict",
+          details: { reason: "configuration_updated" },
+        },
+        lastObserved: null,
+      }),
+    );
+    expect(model.committed).toBe(false);
+    expect(model.rejection).toEqual({
+      status: 409,
+      code: "configuration_version_conflict",
+      details: { reason: "configuration_updated" },
+    });
+  });
+
   it("rejects an unknown current-state marker", () => {
     expect(() =>
       normalizeAutomationRemovalIntent(

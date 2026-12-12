@@ -5,7 +5,6 @@ import { clearPrincipalSessionData } from "../../shared/auth/principal-session-d
 import {
   beginRunOnceSubmission,
   clearRunOnceIntent,
-  readRunOnceSession,
 } from "./automation-run-once-session";
 
 const PRINCIPAL = "operator-1";
@@ -15,6 +14,12 @@ const REQUEST = "11111111-1111-4111-8111-111111111111";
 
 function listKey(definitionId: string): string {
   return `${LIST_PREFIX}${PRINCIPAL_SEGMENT}:${encodeURIComponent(definitionId)}`;
+}
+
+function storedRequest(definitionId: string): string | null {
+  const raw = window.sessionStorage.getItem(listKey(definitionId));
+  if (raw === null) return null;
+  return (JSON.parse(raw) as { requestId: string }).requestId;
 }
 
 function stubRequestId(value: string | null) {
@@ -38,64 +43,46 @@ afterEach(() => {
 });
 
 describe("automation Run-once session", () => {
-  it("persists independent requests per definition without overwriting another row", () => {
+  it("creates independent request identities per definition", () => {
     const first = beginRunOnceSubmission(PRINCIPAL, "nightly");
-    expect(first.ok).toBe(true);
+    expect(first).toEqual({
+      ok: true,
+      intent: { definitionId: "nightly", requestId: REQUEST },
+    });
     stubRequestId("22222222-2222-4222-8222-222222222222");
     const second = beginRunOnceSubmission(PRINCIPAL, "weekly");
     expect(second.ok).toBe(true);
-
-    expect(readRunOnceSession(PRINCIPAL).pending).toEqual([
-      {
-        definitionId: "nightly",
-        requestId: REQUEST,
-      },
-      {
-        definitionId: "weekly",
-        requestId: "22222222-2222-4222-8222-222222222222",
-      },
-    ]);
+    expect(storedRequest("nightly")).toBe(REQUEST);
+    expect(storedRequest("weekly")).toBe(
+      "22222222-2222-4222-8222-222222222222",
+    );
   });
 
-  it("refuses a second request for the same row instead of overwriting its identity", () => {
+  it("replaces an earlier identity for the same row instead of blocking a new action", () => {
     expect(beginRunOnceSubmission(PRINCIPAL, "nightly").ok).toBe(true);
     stubRequestId("33333333-3333-4333-8333-333333333333");
     expect(beginRunOnceSubmission(PRINCIPAL, "nightly")).toEqual({
-      ok: false,
-      reason: "already-pending",
+      ok: true,
+      intent: {
+        definitionId: "nightly",
+        requestId: "33333333-3333-4333-8333-333333333333",
+      },
     });
-    expect(readRunOnceSession(PRINCIPAL).pending).toEqual([
-      { definitionId: "nightly", requestId: REQUEST },
-    ]);
+    expect(storedRequest("nightly")).toBe(
+      "33333333-3333-4333-8333-333333333333",
+    );
   });
 
   it("does not read a retired edit-page entry as a pending run", () => {
     // The retired edit-card writer is gone from every current button. Its old
-    // whole-principal key is not a current record: it is ignored instead of
-    // being merged into the list's per-definition population.
+    // whole-principal key is not a current record, so a new explicit action
+    // writes only its own per-definition identity.
     window.sessionStorage.setItem(
       "mediaflow.operations.automation-run-once-intent:operator-1",
       JSON.stringify({ definitionId: "nightly", requestId: "legacy-request" }),
     );
-    expect(readRunOnceSession(PRINCIPAL)).toEqual({ pending: [] });
     expect(beginRunOnceSubmission(PRINCIPAL, "nightly").ok).toBe(true);
-    expect(readRunOnceSession(PRINCIPAL).pending).toEqual([
-      { definitionId: "nightly", requestId: REQUEST },
-    ]);
-  });
-
-  it("ignores malformed list text instead of reading it as a run", () => {
-    window.sessionStorage.setItem(
-      listKey("nightly"),
-      JSON.stringify({ version: 1, definitionId: "", requestId: "" }),
-    );
-    expect(readRunOnceSession(PRINCIPAL)).toEqual({ pending: [] });
-    // The unreadable entry cannot be reconciled, so it is no pending request:
-    // the new explicit click stores its own validated identity for that row.
-    expect(beginRunOnceSubmission(PRINCIPAL, "nightly").ok).toBe(true);
-    expect(readRunOnceSession(PRINCIPAL).pending).toEqual([
-      { definitionId: "nightly", requestId: REQUEST },
-    ]);
+    expect(storedRequest("nightly")).toBe(REQUEST);
   });
 
   it("does not send work when no random request identity exists", () => {
@@ -106,7 +93,7 @@ describe("automation Run-once session", () => {
     expect(window.sessionStorage.getItem(listKey("nightly"))).toBeNull();
   });
 
-  it("does not send work when the reconciliation context cannot be stored", () => {
+  it("does not send work when the request identity cannot be stored", () => {
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
       throw new Error("quota");
     });
@@ -116,52 +103,24 @@ describe("automation Run-once session", () => {
     });
   });
 
-  it("keeps the pending population bounded without dropping existing rows", () => {
-    for (let index = 0; index < 20; index += 1) {
-      window.sessionStorage.setItem(
-        listKey(`definition-${index}`),
-        JSON.stringify({
-          version: 1,
-          definitionId: `definition-${index}`,
-          requestId: `request-${index}`,
-          createdAt: index,
-        }),
-      );
-    }
-    expect(readRunOnceSession(PRINCIPAL).pending).toHaveLength(20);
-    expect(beginRunOnceSubmission(PRINCIPAL, "one-more")).toEqual({
-      ok: false,
-      reason: "capacity",
-    });
-    expect(readRunOnceSession(PRINCIPAL).pending).toHaveLength(20);
-  });
-
   it("clears only the exact request for one definition", () => {
     beginRunOnceSubmission(PRINCIPAL, "nightly");
+    stubRequestId("22222222-2222-4222-8222-222222222222");
     beginRunOnceSubmission(PRINCIPAL, "weekly");
 
     clearRunOnceIntent(PRINCIPAL, "nightly");
-    expect(
-      readRunOnceSession(PRINCIPAL).pending.map((item) => item.definitionId),
-    ).toEqual(["weekly"]);
+    expect(storedRequest("nightly")).toBeNull();
+    expect(storedRequest("weekly")).toBe(
+      "22222222-2222-4222-8222-222222222222",
+    );
 
     clearRunOnceIntent(PRINCIPAL, "weekly", "different-request");
-    expect(
-      readRunOnceSession(PRINCIPAL).pending.map((item) => item.definitionId),
-    ).toEqual(["weekly"]);
+    expect(storedRequest("weekly")).toBe(
+      "22222222-2222-4222-8222-222222222222",
+    );
 
     clearRunOnceIntent(PRINCIPAL, "weekly");
-    expect(readRunOnceSession(PRINCIPAL).pending).toEqual([]);
-  });
-
-  it("does not clear a row's newer request with an older request identity", () => {
-    beginRunOnceSubmission(PRINCIPAL, "nightly");
-    clearRunOnceIntent(PRINCIPAL, "nightly", "older-request");
-    expect(readRunOnceSession(PRINCIPAL).pending).toEqual([
-      { definitionId: "nightly", requestId: REQUEST },
-    ]);
-    clearRunOnceIntent(PRINCIPAL, "nightly", REQUEST);
-    expect(readRunOnceSession(PRINCIPAL).pending).toEqual([]);
+    expect(storedRequest("weekly")).toBeNull();
   });
 
   it("drops every run-once session key when the principal changes", () => {

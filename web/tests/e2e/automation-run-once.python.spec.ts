@@ -346,7 +346,7 @@ test("a disabled published definition runs once from the list without a file pic
   ).toBe(false);
 });
 
-test("list feedback distinguishes a proved refusal from an unknown submission", async ({
+test("[Task66.4] list feedback distinguishes a proved refusal from an unknown submission", async ({
   page,
 }, testInfo) => {
   await publishRunOnceDefinition(page, { sourceScope: "电影" });
@@ -401,7 +401,9 @@ test("list feedback distinguishes a proved refusal from an unknown submission", 
 
   await row.getByRole("button", { name: "运行一次" }).click();
   await confirmRunOnce(page);
-  await expect(toast).toHaveText("结果暂未确认，请刷新页面核对。");
+  await expect(toast).toHaveText("操作超时，请以实际页面为准", {
+    timeout: 12_000,
+  });
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(row.getByRole("button", { name: "查看提交结果" })).toHaveCount(
     0,
@@ -412,6 +414,82 @@ test("list feedback distinguishes a proved refusal from an unknown submission", 
       () => document.documentElement.scrollWidth <= window.innerWidth,
     ),
   ).toBe(true);
+});
+
+test("[Task66.4] a held Run once paints only its button, then admits exactly one Task", async ({
+  page,
+}, testInfo) => {
+  await publishRunOnceDefinition(page, { sourceScope: "电影" });
+  await openAutomationList(page);
+  const api = recordApiCalls(page);
+  const before = await lifecycleState(page);
+  let releasePost!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    releasePost = resolve;
+  });
+  await page.route(
+    "**/api/operations/automation/definitions/*/run-once",
+    async (route) => {
+      if (route.request().method() !== "POST") {
+        await route.continue();
+        return;
+      }
+      await gate;
+      await route.continue();
+    },
+  );
+  const row = definitionRow(page);
+  await row.getByRole("button", { name: "运行一次" }).click();
+  const dialog = page.getByRole("dialog", { name: "确认运行一次" });
+  await expect(dialog.getByText("电影", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("5 项", { exact: true })).toBeVisible();
+  await expect(
+    dialog.getByRole("button", { name: "取消", exact: true }),
+  ).toBeFocused();
+  expect(
+    api.filter(
+      (call) => call.method === "POST" && call.path.endsWith("/run-once"),
+    ),
+  ).toHaveLength(0);
+  const box = await dialog.evaluate((element) => ({
+    width: (element as HTMLElement).offsetWidth,
+    height: (element as HTMLElement).offsetHeight,
+  }));
+  const admission = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      response.url().endsWith("/run-once") &&
+      response.status() === 202,
+  );
+  await dialog.getByRole("button", { name: "确认运行" }).click();
+  await expect(
+    dialog.getByRole("button", { name: "正在提交", exact: true }),
+  ).toHaveAttribute("aria-busy", "true");
+  const steady = await dialog.evaluate((element) => ({
+    width: (element as HTMLElement).offsetWidth,
+    height: (element as HTMLElement).offsetHeight,
+  }));
+  expect(steady.width).toBe(box.width);
+  expect(steady.height).toBe(box.height);
+  releasePost();
+  const body = (await (await admission).json()) as { taskId?: string };
+  expect(body.taskId).toMatch(/^[0-9a-f-]{36}$/);
+  await expect(
+    page.locator(".mf-automation-success-toast").getByRole("status"),
+  ).toHaveText("已受理");
+  await expect(dialog).toHaveCount(0);
+  expect(
+    api.filter(
+      (call) => call.method === "POST" && call.path.endsWith("/run-once"),
+    ),
+  ).toHaveLength(1);
+  const after = await lifecycleState(page);
+  expect(after.activeRevisionId).toBe(before.activeRevisionId);
+  expect(after.definitions[0]?.enabled).toBe(false);
+  await page.screenshot({
+    path: testInfo.outputPath("list-run-once-held-admitted.png"),
+    fullPage: true,
+  });
 });
 
 test("a repeated list Run once shows its own lost reply and reconciles that Task", async ({

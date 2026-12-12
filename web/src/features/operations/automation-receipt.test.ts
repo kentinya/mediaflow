@@ -1,52 +1,116 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AutomationMutationResult } from "../../shared/api/api-client";
 import {
-  awaitAutomationReceipt,
+  startAutomationLifecycleSubmission,
   startAutomationSaveSubmission,
 } from "./automation-receipt";
 
 afterEach(() => vi.useRealTimers());
 
-describe("Automation receipt deadline", () => {
-  it("checks without replay and settles as unknown at exactly two seconds", async () => {
+describe("Automation lifecycle submission", () => {
+  it("answers a fast refusal without a progress mark or a receipt read", async () => {
     vi.useFakeTimers();
-    const verify = vi.fn(async () => null);
+    let progress = 0;
+    let reads = 0;
     const settled = vi.fn();
-    const write = new Promise<AutomationMutationResult<never>>(() => {});
-    void awaitAutomationReceipt(write, verify).then(settled);
-
-    await vi.advanceTimersByTimeAsync(1_999);
-    expect(verify).toHaveBeenCalled();
-    expect(settled).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(1);
-    expect(settled).toHaveBeenCalledOnce();
-    expect(settled).toHaveBeenCalledWith({ kind: "pending" });
-  });
-
-  it("uses a proved receipt when the original response is lost", async () => {
-    const write = Promise.resolve({
-      ok: false as const,
-      status: 503,
-      code: "service_unavailable",
+    startAutomationLifecycleSubmission<string, string>({
+      send: () =>
+        Promise.resolve({ ok: false as const, status: 409, code: "conflict" }),
+      verify: async () => {
+        reads += 1;
+        return null;
+      },
+      onProgress: () => {
+        progress += 1;
+      },
+      onOutcome: settled,
     });
-    await expect(
-      awaitAutomationReceipt(write, async () => "original"),
-    ).resolves.toEqual({
-      kind: "verified",
-      proof: "original",
-    });
-  });
-
-  it("settles a definitive rejection without querying for a receipt", async () => {
-    const result = { ok: false as const, status: 409, code: "queue_full" };
-    const verify = vi.fn(async () => null);
-    await expect(
-      awaitAutomationReceipt(Promise.resolve(result), verify),
-    ).resolves.toEqual({
+    await vi.advanceTimersByTimeAsync(10);
+    expect(progress).toBe(0);
+    expect(reads).toBe(0);
+    expect(settled).toHaveBeenCalledWith({
       kind: "reply",
-      result,
+      result: { ok: false, status: 409, code: "conflict" },
+      progressShown: false,
     });
-    expect(verify).not.toHaveBeenCalled();
+  });
+
+  it("paints the main progress after half a second and keeps its two seconds", async () => {
+    vi.useFakeTimers();
+    let progress = 0;
+    let resolve!: (value: AutomationMutationResult<string>) => void;
+    const settled = vi.fn();
+    startAutomationLifecycleSubmission<string, string>({
+      send: () =>
+        new Promise<AutomationMutationResult<string>>((done) => {
+          resolve = done;
+        }),
+      verify: async () => null,
+      onProgress: () => {
+        progress += 1;
+      },
+      onOutcome: settled,
+    });
+    await vi.advanceTimersByTimeAsync(501);
+    expect(progress).toBe(1);
+    resolve({ ok: true, status: 200, model: "admitted" });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(settled).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(settled).toHaveBeenCalledWith({
+      kind: "reply",
+      result: { ok: true, status: 200, model: "admitted" },
+      progressShown: true,
+    });
+  });
+
+  it("settles the exact lifecycle request by its own evidence after an unknown reply", async () => {
+    vi.useFakeTimers();
+    let reads = 0;
+    const settled = vi.fn();
+    startAutomationLifecycleSubmission<string, string>({
+      send: () =>
+        Promise.resolve({ ok: false as const, status: 503, code: "lost" }),
+      verify: async () => {
+        reads += 1;
+        return reads < 2 ? null : "PROVED";
+      },
+      onProgress: () => {},
+      onOutcome: settled,
+    });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(reads).toBe(1);
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(settled).toHaveBeenCalledWith({
+      kind: "verified",
+      proof: "PROVED",
+      progressShown: true,
+    });
+  });
+
+  it("releases an unconfirmed lifecycle command at exactly eight seconds and reads no more", async () => {
+    vi.useFakeTimers();
+    let reads = 0;
+    const settled = vi.fn();
+    startAutomationLifecycleSubmission<string, string>({
+      send: () => new Promise(() => {}),
+      verify: async () => {
+        reads += 1;
+        return null;
+      },
+      onProgress: () => {},
+      onOutcome: settled,
+    });
+    await vi.advanceTimersByTimeAsync(7_999);
+    expect(settled).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(2);
+    expect(settled).toHaveBeenCalledWith({
+      kind: "timeout",
+      progressShown: true,
+    });
+    const readsAtTimeout = reads;
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(reads).toBe(readsAtTimeout);
   });
 });
 

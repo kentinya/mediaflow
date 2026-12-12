@@ -401,7 +401,7 @@ describe("Automation list Run once", () => {
     const dialog = await confirmRunOnce(user, within(row(table)));
     const confirm = within(dialog).getByRole("button", { name: "确认运行" });
     expect(confirm).toHaveAttribute("aria-disabled", "true");
-    expect(screen.queryByText("正在提交，请稍候。")).toBeNull();
+    expect(screen.queryByRole("button", { name: "正在提交" })).toBeNull();
     await user.click(confirm);
     expect(writeCalls(calls)).toHaveLength(1);
     expect(writeCalls(calls)[0]?.body).toMatchObject({
@@ -498,7 +498,7 @@ describe("Automation list Run once", () => {
     expect(screen.queryByRole("button", { name: "查看提交结果" })).toBeNull();
   });
 
-  it("checks a restored request even when its row is no longer in the list", async () => {
+  it("[Task66.4] ignores a retained identity on reload and lets the row start a new explicit run", async () => {
     const hiddenId = "hidden-definition";
     const hiddenRequest = "22222222-2222-4222-8222-222222222222";
     window.sessionStorage.setItem(
@@ -510,24 +510,23 @@ describe("Automation list Run once", () => {
         createdAt: 1,
       }),
     );
-    const calls = recordingFetch((call) => {
-      if (
-        call.url.includes(
-          `/definitions/${hiddenId}/run-once?admissionRequestId=`,
-        )
-      )
-        return jsonResponse(runOnceDocument("task-hidden"));
-      return baseResponder()(call);
-    });
+    const calls = recordingFetch((call) => baseResponder()(call));
     const { table, router } = await renderConnected();
-    await screen.findByText("已受理", { exact: true });
-    const reads = calls.filter((call) =>
-      call.url.includes("admissionRequestId="),
+    expect(calls.some((call) => call.url.includes("admissionRequestId="))).toBe(
+      false,
     );
-    expect(reads).toHaveLength(1);
-    expect(reads[0]?.url).toContain(`admissionRequestId=${hiddenRequest}`);
+    expect(
+      within(row(table)).getByRole("button", { name: "运行一次" }),
+    ).toBeVisible();
+    expect(screen.queryByText("已受理", { exact: true })).toBeNull();
+    const user = userEvent.setup();
+    await user.click(
+      within(row(table)).getByRole("button", { name: "运行一次" }),
+    );
+    const dialog = await screen.findByRole("dialog", { name: "确认运行一次" });
+    await user.click(within(dialog).getByRole("button", { name: "取消" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(writeCalls(calls)).toHaveLength(0);
-    expect(table.getByText("Nightly automation")).toBeVisible();
     expect(router.state.location.pathname).toBe("/operations/automation");
   });
 
@@ -562,6 +561,82 @@ describe("Automation list Run once", () => {
         (call) => call.method === "POST" && call.url.endsWith("/run-once"),
       ),
     ).toHaveLength(0);
+  });
+
+  it("[Task66.4] closes a lost Run once at eight seconds without claiming an admission", async () => {
+    const calls = recordingFetch((call) => {
+      if (call.method === "POST" && call.url.endsWith("/run-once"))
+        return jsonResponse({ error: { code: "unavailable" } }, 503);
+      if (
+        call.method === "GET" &&
+        call.url.includes("/run-once?admissionRequestId=")
+      )
+        return jsonResponse(
+          { error: { code: "run_once_request_not_found" } },
+          404,
+        );
+      return baseResponder()(call);
+    });
+    const { table } = await renderConnected();
+    const user = userEvent.setup();
+    await user.click(
+      within(row(table)).getByRole("button", { name: "运行一次" }),
+    );
+    const dialog = await screen.findByRole("dialog", { name: "确认运行一次" });
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(within(dialog).getByRole("button", { name: "确认运行" }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(501);
+      });
+      expect(
+        within(dialog).getByRole("button", { name: "正在提交" }),
+      ).toHaveAttribute("aria-busy", "true");
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(7_800);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(await screen.findByText("操作超时，请以实际页面为准")).toBeVisible();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(writeCalls(calls)).toHaveLength(1);
+    const reads = calls.filter((call) =>
+      call.url.includes("admissionRequestId="),
+    );
+    expect(reads.length).toBeGreaterThan(0);
+    expect(screen.queryByText("已受理", { exact: true })).toBeNull();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(
+      calls.filter((call) => call.url.includes("admissionRequestId=")),
+    ).toHaveLength(reads.length);
+  });
+
+  it("[Task66.4] keeps a 403 on the list and sends a 401 to formal sign-in without re-posting", async () => {
+    const user = userEvent.setup();
+    let posts = 0;
+    const calls = recordingFetch((call) => {
+      if (call.method === "POST" && call.url.endsWith("/run-once")) {
+        posts += 1;
+        return posts === 1
+          ? jsonResponse({ error: { code: "forbidden" } }, 403)
+          : jsonResponse({ error: { code: "unauthorized" } }, 401);
+      }
+      return baseResponder()(call);
+    });
+    const { table } = await renderConnected();
+    const first = await confirmRunOnce(user, within(row(table)));
+    expect(
+      await screen.findByText("当前身份没有运行一次的权限，本次提交未受理。"),
+    ).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Sign in again" })).toBeNull();
+    await waitFor(() => expect(first).not.toBeInTheDocument());
+    await confirmRunOnce(user, within(row(table)));
+    expect(await screen.findByRole("heading", { name: "登录" })).toBeVisible();
+    expect(writeCalls(calls)).toHaveLength(2);
+    expect(screen.queryByText(/已受理/)).toBeNull();
   });
 
   it("refuses to POST when the row has no saved Active version", async () => {

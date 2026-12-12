@@ -458,9 +458,12 @@ never proves non-submission while the original request may still commit.
 `GET .../removal-intent` extends the existing durable command-evidence chain for read-only
 reconciliation by the same principal, source and observed Active revision. Each submitted removal
 also carries a random request identity into its checked DELETE audit; reconciliation matches that
-identity when supplied. A legacy pending record without one never claims a newer identified
-submission, and another tab's command with the same principal/source/Active fence is not this
-request's result. A proved removal is ordinary success only while the exact ID is still absent;
+identity when supplied. An explicit refusal of that same identified removal is recorded in the same
+audit chain, so a dropped refusal reply returns this request's `rejection` instead of remaining
+unknown. Missing records, another request's command or a later definition state never prove refusal.
+A legacy pending record without a request identity never claims a newer identified submission, and
+another tab's command with the same principal/source/Active fence is not this request's result. A
+proved removal is ordinary success only while the exact ID is still absent;
 a re-created or unreadable current state remains a short notification describing the historical
 removal, current state and next action. It does not alter the removal transaction. Run-once
 confirmation and inline record expansion are Web presentation; the admitted request, Task identity,

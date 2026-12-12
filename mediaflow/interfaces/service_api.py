@@ -14960,10 +14960,10 @@ class MediaFlowApi:
     ):
         """Publish one focused successor and keep an explicit refusal ownable.
 
-        A new save carries a browser request identity. Its explicit refusal is
-        written to the same configuration audit ledger as a successful
-        command, so a dropped refusal reply can be reconciled by that exact
-        request instead of being reported as an unknown timeout.
+        A save, copy or removal carries a browser request identity. Its explicit
+        refusal is written to the same configuration audit ledger as a
+        successful command, so a dropped refusal reply can be reconciled by
+        that exact request instead of being reported as an unknown timeout.
         """
 
         try:
@@ -14983,7 +14983,12 @@ class MediaFlowApi:
             ConfigurationActivationConflict,
             ConfigurationVersionConflict,
         ) as error:
-            if request_id is None or action not in {"create", "edit", "copy"}:
+            if request_id is None or action not in {
+                "create",
+                "edit",
+                "copy",
+                "remove",
+            }:
                 raise
             failure, replacement = self._automation_publication_refusal(
                 error, object_id=object_id, action=action, authority=authority

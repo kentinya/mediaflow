@@ -661,7 +661,7 @@ class AutomationWorkspaceCommandService:
         """
 
         self._request_identifier(request_id, "publication rejection")
-        if action not in {"create", "edit", "copy"}:
+        if action not in {"create", "edit", "copy", "remove"}:
             return
         target_id = object_id
         if target_id is None and isinstance(candidate, Mapping):
@@ -1017,6 +1017,7 @@ class AutomationWorkspaceCommandService:
         committed = False
         observed_commands = 0
         unresolved_proof = False
+        rejection: dict[str, object] | None = None
         for command in trail.commands:
             change = command.context
             if command.action != "remove" or command.actor != actor:
@@ -1038,6 +1039,22 @@ class AutomationWorkspaceCommandService:
                 # claims an identified submission from another tab.
                 continue
             observed_commands += 1
+            if change.get("rejected") is True:
+                failure = change.get("failure")
+                if isinstance(failure, dict):
+                    # This exact request's own explicit refusal is durable
+                    # evidence; a dropped refusal reply is therefore not an
+                    # unknown outcome.
+                    rejection = copy.deepcopy(failure)
+                    evidence = {
+                        "auditId": command.audit_id[:64],
+                        "action": command.action,
+                        "occurredAt": command.occurred_at,
+                        "baseRevisionId": command_fence,
+                        "requestId": command_request_id,
+                        "published": False,
+                    }
+                break
             proof = self._candidate_publication(
                 command.revision_id, definition_id, expect_absent=True
             )
@@ -1076,7 +1093,13 @@ class AutomationWorkspaceCommandService:
                 }
 
         evidence_complete = trail.complete and not unresolved_proof
-        if committed:
+        if rejection is not None:
+            next_action = (
+                "this submitted removal was explicitly rejected by durable command "
+                "evidence; review the current Automation inventory and decide deliberately "
+                "whether to remove it again"
+            )
+        elif committed:
             next_action = (
                 "this removal is proved by durable activation evidence; reload the "
                 "current Automation inventory instead of submitting DELETE again"
@@ -1103,6 +1126,7 @@ class AutomationWorkspaceCommandService:
             "observedCommands": observed_commands,
             "evidenceComplete": evidence_complete,
             "lastObserved": evidence,
+            "rejection": rejection,
             "currentDefinitionState": current_state,
             "active": active,
             "sideEffects": "none",
