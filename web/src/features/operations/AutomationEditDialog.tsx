@@ -773,6 +773,12 @@ export function AutomationEditDialog({
           setNotice(null);
           return;
         }
+        // The fields, validation, actions and next Save use the same reviewed
+        // authority the Copy card binds after its successful review.
+        queryClient.setQueryData(
+          ["operations.automation-lifecycle-authority", token],
+          authorityRead,
+        );
         const projection = editRead.model;
         const current = editFormFromDefinition(
           projection.definition,

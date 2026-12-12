@@ -38,7 +38,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuthToken } from "../../shared/api/auth-context";
 import {
   automationRejectionResult,
@@ -196,6 +196,7 @@ export function AutomationCreateDialog({
   onCreated,
 }: AutomationCreateDialogProps) {
   const token = useAuthToken();
+  const queryClient = useQueryClient();
   const returnToSignIn = useNotificationFormSignIn();
   const principalIdentity = usePrincipalIdentity();
   const principalId = principalIdentity.resolved
@@ -425,6 +426,12 @@ export function AutomationCreateDialog({
     if (!mountedRef.current) return;
     setRechecking(false);
     if (result !== null && result.ok) {
+      // The fields, validation and next Save all use this same reviewed
+      // configuration, exactly like the Copy card's successful review.
+      queryClient.setQueryData(
+        ["operations.automation-lifecycle-authority", token],
+        result,
+      );
       setObservedAuthority(activeAuthority(result.model));
       setNeedsReview(false);
       setReviewState(null);

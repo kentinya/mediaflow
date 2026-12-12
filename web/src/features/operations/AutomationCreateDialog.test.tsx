@@ -1233,4 +1233,94 @@ describe("AutomationCreateDialog", () => {
       ),
     ).toHaveLength(0);
   });
+
+  it("uses the reviewed configuration for current resource library choices", async () => {
+    let reviewed = false;
+    let posts = 0;
+    const calls = recordingFetch((call) => {
+      if (call.url === "/api/auth/principal") return jsonResponse(principal());
+      if (
+        call.url === "/api/operations/automation/definitions" &&
+        call.method === "GET"
+      ) {
+        return jsonResponse(
+          reviewed
+            ? authority({
+                active: {
+                  ...(authority().active as Record<string, unknown>),
+                  revisionId: "active-reviewed",
+                  revisionSequence: 6,
+                },
+                resourceLibraries: [
+                  {
+                    id: "source",
+                    name: "Source",
+                    enabled: true,
+                    storageId: "source-storage",
+                    storagePath: "Media",
+                  },
+                  {
+                    id: "other",
+                    name: "Other",
+                    enabled: false,
+                    storageId: "other-storage",
+                    storagePath: "Other",
+                  },
+                  {
+                    id: "replacement",
+                    name: "Replacement",
+                    enabled: true,
+                    storageId: "other-storage",
+                    storagePath: "Other",
+                  },
+                ],
+              })
+            : authority(),
+        );
+      }
+      if (
+        call.url === "/api/operations/automation/definitions" &&
+        call.method === "POST"
+      ) {
+        posts += 1;
+        return posts === 1
+          ? jsonResponse({ error: { code: "active_changed" } }, 409)
+          : jsonResponse(publication());
+      }
+      return undefined;
+    });
+    const { onCreated } = renderDialog();
+    await expectReady();
+    await userEvent.type(screen.getByLabelText(/任务名称/), "换库任务");
+    const library = screen.getByLabelText(/资源库/);
+    await userEvent.selectOptions(library, "other");
+    await userEvent.click(screen.getByRole("button", { name: "创建任务" }));
+    await screen.findByText(/配置已更新，未保存/);
+
+    reviewed = true;
+    await userEvent.click(screen.getByRole("button", { name: "核对当前配置" }));
+    await waitFor(() =>
+      expect(screen.getByRole("option", { name: "Replacement" })).toBeVisible(),
+    );
+    expect(
+      screen.getByRole("option", { name: "Other（已停用）" }),
+    ).toBeVisible();
+    expect(library).toHaveValue("other");
+    expect(screen.getByLabelText(/任务名称/)).toHaveValue("换库任务");
+    await userEvent.click(screen.getByRole("button", { name: "创建任务" }));
+    expect(posts).toBe(1);
+    await userEvent.selectOptions(library, "replacement");
+    await userEvent.click(screen.getByRole("button", { name: "创建任务" }));
+    await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
+    expect(posts).toBe(2);
+    const submitted = calls.filter(
+      (call) =>
+        call.method === "POST" &&
+        call.url === "/api/operations/automation/definitions",
+    );
+    expect(submitted[1]?.body).toMatchObject({
+      expectedRevisionId: "active-reviewed",
+      object: { resourceLibraryId: "replacement" },
+    });
+  });
 });
