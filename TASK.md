@@ -4,7 +4,7 @@
 Task ID: 66.3
 Task Type: SLICE
 Parent Slice: 66
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 247d436a15852ac32f6cac8d103462de0cc7c696
 Difficulty: High
 Test Level: T4
@@ -209,5 +209,21 @@ Outcome 4 及 Outcome 5 的移除、运行一次待交付。
   - 旧 `deadline.python.spec.ts`：1/1，36.2s；三卡超时保持进度、关闭帧提示和回焦不变。
   - `npm run test -- run AutomationCreateDialog.test.tsx AutomationLifecyclePage.test.tsx AutomationListCopy.test.tsx automation-receipt.test.ts notification-submission.test.ts automation-form-draft.test.ts`：71/71；`NotificationRouter.test.tsx`：77/77。
   - `.venv/bin/python -m unittest tests.test_automation_definition_publication tests.test_v2_automation_lifecycle`：99/99，49.1s。
+  - `typecheck`、`lint`、`format:check`、`build`、治理和 `git diff --check`：通过。
+- **剩余风险。** 未跑完整 Python／Web 全量、全部视觉矩阵、安全与打包；由 B 在修正候选上完成剩余 T4 与固定稿验收。
+
+## Developer 交付 — READY FOR B REVIEW（保存退场延迟不再影响运行一次）
+
+- 源码候选 `7d3517e2dab4a6202a2cd980ee06ecd3ea7c352b`，修正区间
+  `1fc40d52..7d3517e2dab4a6202a2cd980ee06ecd3ea7c352b`，Task Base 不变。
+  仅本地提交，未推送、未发布；既有 `AGENTS.md` 改动保持未暂存。
+- **退场延迟限定保存变体。** `html:has(...exiting) .mf-automation-success-toast` 改为
+  `.mf-automation-success-toast.is-save`。运行一次、移除和通知提示恢复原有进场／退场节奏，
+  保存提示的 12px 对齐与无关闭按钮布局保持。
+- **实际验证（本轮约 10 分钟，测试墙钟约 3 分钟）。**
+  - 新增 `[Task66.3] a run-once receipt keeps the shared toast entrance`：任务列表真实「运行一次 → 确认运行」
+    收到 202；「已受理」100ms 后透明度大于 0.1（旧全局延迟会为 0），关闭按钮仍在。
+  - `npm run test:e2e -- --config=playwright.python.automation.config.ts --grep 'a narrow save result uses the fixed toast placement|run-once receipt keeps the shared toast entrance'`：2/2，4.3s。
+  - `npm run test:e2e -- --config=playwright.python.automation.config.ts --grep 'Task66[.]3'`：28/28，约 120s。
   - `typecheck`、`lint`、`format:check`、`build`、治理和 `git diff --check`：通过。
 - **剩余风险。** 未跑完整 Python／Web 全量、全部视觉矩阵、安全与打包；由 B 在修正候选上完成剩余 T4 与固定稿验收。
