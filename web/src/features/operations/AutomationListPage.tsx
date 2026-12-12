@@ -246,6 +246,7 @@ interface PendingSaveHandoff {
   readonly afterUpdate: number;
   /** The fixed-copy success line when this exact readback value matches. */
   readonly matchedMessage?: string;
+  readonly sequence: number;
 }
 
 interface SaveHandoffMeta {
@@ -334,10 +335,12 @@ export function AutomationListPage({
   const [saveHandoff, setSaveHandoff] = useState<PendingSaveHandoff | null>(
     null,
   );
+  const saveHandoffSequenceRef = useRef(0);
   const [pagedSaveReadback, setPagedSaveReadback] = useState<{
     readonly definition: ReadBackDefinition;
     readonly action: SaveReadbackAction;
     readonly matchedMessage?: string;
+    readonly sequence: number;
   } | null>(null);
   const [pagedSaveReadbackChecking, setPagedSaveReadbackChecking] =
     useState(false);
@@ -555,6 +558,7 @@ export function AutomationListPage({
       saveHandoff.definition,
       saveHandoff.action,
       saveHandoff.matchedMessage,
+      saveHandoff.sequence,
     );
     // The helper reads this render's current list/query state and is not state.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1020,7 +1024,10 @@ export function AutomationListPage({
     definition: ReadBackDefinition,
     action: SaveReadbackAction,
     matchedMessage?: string,
+    sequence?: number,
   ) {
+    if (sequence !== undefined && sequence !== saveHandoffSequenceRef.current)
+      return;
     setPagedSaveReadback(null);
     const model = listQuery.data?.ok === true ? listQuery.data.model : null;
     const current =
@@ -1037,8 +1044,17 @@ export function AutomationListPage({
     if (current === null) {
       // The bounded page may not contain this row yet. Keep the append-only
       // list and verify the saved identity with one read-only projection.
-      if (model?.nextCursor !== null && model?.nextCursor !== undefined) {
-        void verifyUnloadedSaveHandoff(definition, action, matchedMessage);
+      if (
+        sequence !== undefined &&
+        model?.nextCursor !== null &&
+        model?.nextCursor !== undefined
+      ) {
+        void verifyUnloadedSaveHandoff(
+          definition,
+          action,
+          matchedMessage,
+          sequence,
+        );
         return;
       }
       setHighlightedDefinitionId(null);
@@ -1070,8 +1086,13 @@ export function AutomationListPage({
     definition: ReadBackDefinition,
     action: SaveReadbackAction,
     matchedMessage?: string,
+    sequence?: number,
   ) {
     const result = await fetchAutomationEditProjection(token, definition.id);
+    // A newer save result owns the feedback now; this older read must not
+    // replace its conclusion, highlight or recovery entry.
+    if (sequence !== undefined && sequence !== saveHandoffSequenceRef.current)
+      return;
     if (result.ok && result.model.definitionState === "active") {
       const current = result.model.definition;
       if (matchesReadBack(current, definition)) {
@@ -1105,10 +1126,12 @@ export function AutomationListPage({
     }
     // The saved identity is still confirmed, but this single current read did
     // not finish. Keep the conclusion and offer the existing list recovery.
+    if (sequence === undefined) return;
     setPagedSaveReadback({
       definition,
       action,
       matchedMessage,
+      sequence,
     });
     showFeedback(
       `${savedResultLabel(action, definition)}；当前清单读取失败，请使用“重新读取清单”核对。`,
@@ -1132,6 +1155,7 @@ export function AutomationListPage({
         pending.definition,
         pending.action,
         pending.matchedMessage,
+        pending.sequence,
       );
     } finally {
       setPagedSaveReadbackChecking(false);
@@ -1143,6 +1167,9 @@ export function AutomationListPage({
     action: SaveReadbackAction,
     matchedMessage?: string,
   ) {
+    // This save result takes ownership of all feedback from every older
+    // handoff and paged recovery read.
+    const sequence = ++saveHandoffSequenceRef.current;
     const readAfter = saveReadbackAfterRef.current;
     saveReadbackAfterRef.current = null;
     if (readAfter === null) {
@@ -1153,6 +1180,7 @@ export function AutomationListPage({
         action,
         afterUpdate: listQuery.dataUpdatedAt,
         matchedMessage,
+        sequence,
       });
       refreshDefinitionRead();
       return;
@@ -1168,11 +1196,12 @@ export function AutomationListPage({
         action,
         afterUpdate: readAfter,
         matchedMessage,
+        sequence,
       });
       showFeedback(matchedMessage ?? savedSuccessMessage(action, definition));
       return;
     }
-    completeSaveHandoff(definition, action, matchedMessage);
+    completeSaveHandoff(definition, action, matchedMessage, sequence);
   }
 
   const handleSaveConfirmed = useCallback(() => {

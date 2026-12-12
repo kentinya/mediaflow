@@ -3076,6 +3076,100 @@ test("[Task66.3] a saved task beyond the first list page is verified by identity
   await peerContext.close();
 });
 
+test("[Task66.3] late paged readback does not replace a newer save result", async ({
+  browser,
+  page,
+}) => {
+  const { removableName } = await seedTwoPages(page);
+  const source = page.getByRole("row").filter({
+    has: page.getByText(removableName, { exact: true }),
+  });
+  await source.getByRole("button", { name: "编辑", exact: true }).click();
+  const peerContext = await browser.newContext();
+  const peer = await peerContext.newPage();
+  await peer.goto(page.url());
+  await submitSignIn(peer, "admin");
+  const dialog = peer.getByRole("dialog", { name: "编辑自动化任务" });
+  await expect(dialog.getByLabel(/任务名称/)).toHaveValue(removableName);
+
+  const endpoint = `/api/operations/automation/definitions/${DEFINITION_ID}`;
+  let writes = 0;
+  peer.on("request", (request) => {
+    if (request.method() === "PUT") writes += 1;
+  });
+  let firstWrites = 0;
+  let held = false;
+  let release: () => void = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await peer.route(
+    (url) => url.pathname === endpoint,
+    async (route) => {
+      if (route.request().method() === "PUT") firstWrites += 1;
+      if (route.request().method() === "GET" && firstWrites === 1 && !held) {
+        const response = await route.fetch();
+        expect(response.ok(), await response.text()).toBe(true);
+        held = true;
+        await gate;
+        await route.fulfill({ response });
+        return;
+      }
+      await route.continue();
+    },
+  );
+  try {
+    await dialog.getByLabel(/任务名称/).fill("周末电影整理");
+    await dialog.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect.poll(() => held).toBe(true);
+
+    const firstRow = peer.getByRole("row").filter({
+      has: peer.getByText("A Fixture 19", { exact: true }),
+    });
+    await firstRow.getByRole("button", { name: "编辑", exact: true }).click();
+    await expect(dialog.getByLabel(/任务名称/)).toHaveValue("A Fixture 19");
+    await dialog.getByLabel(/任务名称/).fill("每天整理剧集");
+    await dialog.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    const toast = peer.locator(".mf-automation-success-toast");
+    await expect(toast).toContainText("已保存「每天整理剧集」");
+    const newerRow = peer.getByRole("row").filter({
+      has: peer.getByText("每天整理剧集", { exact: true }),
+    });
+    await expect(newerRow).toHaveAttribute("data-created", "true");
+
+    const completed = peer.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === endpoint &&
+        response.request().method() === "GET",
+    );
+    release();
+    await completed;
+    await peer.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        ),
+    );
+    await expect(toast).toContainText("已保存「每天整理剧集」");
+    await expect(toast).not.toContainText("周末电影整理");
+    await expect(newerRow).toHaveAttribute("data-created", "true");
+    const state = await harnessState(peer);
+    expect(state.definitions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: "周末电影整理" }),
+        expect.objectContaining({ name: "每天整理剧集" }),
+      ]),
+    );
+    expect(firstWrites).toBe(1);
+    expect(writes).toBe(2);
+  } finally {
+    release();
+    await peerContext.close();
+  }
+});
+
 test("[Task66.3] paged readback recovery verifies the saved row by identity", async ({
   browser,
   page,
