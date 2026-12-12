@@ -4,7 +4,7 @@
 Task ID: 66.3
 Task Type: SLICE
 Parent Slice: 66
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 247d436a15852ac32f6cac8d103462de0cc7c696
 Difficulty: High
 Test Level: T4
@@ -169,3 +169,22 @@ Outcome 4 及 Outcome 5 的移除、运行一次待交付。
   - `.venv/bin/python -m unittest tests.test_automation_definition_publication tests.test_v2_automation_lifecycle`：99/99，46.8s。
   - `typecheck`、`lint`、`format:check`、`build`、治理和 `git diff --check`：通过。
 - **剩余风险。** 未跑完整 Python／Web 全量、视觉矩阵、安全与打包；由 B 在修正候选上完成剩余 T4 与固定稿验收。
+
+## Developer 交付 — READY FOR B REVIEW（保存结果提示按固定稿）
+
+- 源码候选 `63108d4338610a2f3868730fab3a0d8f6fb91ac6`，修正区间
+  `51d09ddf..63108d4338610a2f3868730fab3a0d8f6fb91ac6`，Task Base 不变。
+  仅本地提交，未推送、未发布；既有 `AGENTS.md` 改动保持未暂存。
+- **保存反馈使用独立变体。** 三个保存入口的提示在 390×520 下距顶部/右侧 12px、宽 366px、
+  内容列约 305px、无额外关闭按钮，任务名按固定稿断行；成功、拒绝/读取失败、超时提示均沿用该保存位置。
+  通知、移除和运行一次继续使用原提示布局与关闭按钮。
+- **保持机制。** 结果文案、提示时间、回焦和完整匹配行高亮不变；仅成功/超时保存结果标记 `variant: "save"`。
+- **实际验证（本轮约 32 分钟，测试墙钟约 6 分钟）。**
+  - 新增 `[Task66.3] a narrow save result uses the fixed toast placement and text width`：390×520、长任务名；
+    实测 `[12,12,366,68]`、内容宽 305、关闭按钮 0、只写一次、任务生效。
+  - `npm run test:e2e -- --config=playwright.python.automation.config.ts --grep 'Task66[.]3'`：27/27，约 114s。
+  - 旧 `deadline.python.spec.ts`：1/1，36.2s；三卡超时保持进度、关闭帧提示和回焦不变。
+  - `npm run test -- run AutomationCreateDialog.test.tsx AutomationLifecyclePage.test.tsx AutomationListCopy.test.tsx automation-receipt.test.ts notification-submission.test.ts automation-form-draft.test.ts`：71/71；`NotificationRouter.test.tsx`：77/77。
+  - `.venv/bin/python -m unittest tests.test_automation_definition_publication tests.test_v2_automation_lifecycle`：99/99，49.1s。
+  - `typecheck`、`lint`、`format:check`、`build`、治理和 `git diff --check`：通过。
+- **剩余风险。** 未跑完整 Python／Web 全量、全部视觉矩阵、安全与打包；由 B 在修正候选上完成剩余 T4 与固定稿验收。
