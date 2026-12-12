@@ -4,7 +4,7 @@
 Task ID: 66.4
 Task Type: SLICE
 Parent Slice: 66
-Status: IN PROGRESS
+Status: READY FOR B REVIEW
 Task Base: d2bb87c8ce811877feadded56f090abd462392a6
 Difficulty: High
 Test Level: T4
@@ -79,3 +79,32 @@ Planner / Reviewer: B
 
 **不在范围：** 重做已验收的清单、开卡、表单保存、执行记录；改权限模型、队列、Scheduler／Worker 行为、数据结构或迁移；
 改离线稿、引入批量操作或生产部署。
+
+## Developer 交付 — READY FOR B REVIEW（移除与运行一次的提交节奏）
+
+- 源码候选 `710acf0b3e22ce3fdf3a5dd35def51dc472b5f12`（`7ef3bafc` 主体 + `710acf0b` 截止读取中止），
+  Task Base `d2bb87c8ce811877feadded56f090abd462392a6`，仅本地提交，未推送、未发布。
+  `AGENTS.md` 的既有改动保持未暂存，未进入提交。
+- **移除。** 确认卡继续只使用开启时读到的同一发布版本、真实引用和操作权限；删除旧 pending
+  会话与挂载核对，清单和卡片不再被旧请求占用。确认后立即锁定并按共享节奏在 0.5 秒后把
+  「确认移除」切换为「正在移除」，至少显示 2 秒；请求、业务结果和清单读回不等待动画。
+  丢回执时只按本次 requestId 读取原请求：已发布证据收卡提示实际结果；同一请求的明确拒绝
+  （新增在既有配置审计链路，`removal-intent` 返回 `rejection`）收卡提示具体原因；8 秒仍未知
+  收卡并只提示「操作超时，请以实际页面为准」，清除本次占用，不重发、不取消已发出的 DELETE。
+  401 进入正式登录并在回任务清单后重选；403 留在卡内说明未提交。刷新只读当前清单。
+- **运行一次。** 确认卡展示已保存任务、资源库、来源范围和 `min(配置上限, 100)`，取消先获焦。
+  确认后仅提交一次固定版本/范围的 POST；共享节奏在 0.5 秒后把「确认运行」切换为「正在提交」，
+  至少 2 秒；受理只提示「已受理」，不改计划、不启用、不加链接。明确拒绝按现有分类说明；
+  401 进入正式登录并从清单重选；403 不跳登录。8 秒仍未知只提示超时，并中止本次核对读取；
+  刷新不再读取或重放旧请求。丢回执的拒绝若没有可归属证据，仍按未知超时处理，不猜测。
+- **验证。** 后端 `.venv/bin/python -m unittest tests.test_v2_automation_lifecycle
+  tests.test_v2_automation_run_once`：100 tests OK，37.1s。Web 定向
+  `npm run test -- run AutomationListRemoval.test.tsx AutomationListRunOnce.test.tsx
+  automation-run-once-session.test.ts automation-receipt.test.ts AutomationSuccessToast.test.tsx
+  automation-lifecycle.test.ts`：69 tests passed，12.4s。`npm run typecheck`、`lint`、
+  `format:check`、`build` 通过。E2E
+  `npm run test:e2e -- --config=playwright.python.automation.config.ts --grep 'Task66[.]4'`：
+  5 passed，34.0s；最终候选上重跑通过。Ruff、`compileall`、治理和 `git diff --check` 通过。
+  本轮约 29 分钟，测试命令墙钟约 6 分钟，低于 30%。
+- **剩余风险。** 完整 Python/Web 回归、打包/安全门禁、明暗主题与桌面/窄窗/矮窗逐态视觉、
+  连续帧和 401/403 的真实浏览器矩阵仍由 B 在候选上执行；产品旅程文档待 A 最终同步。
