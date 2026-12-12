@@ -4,7 +4,7 @@
 Task ID: 66.3
 Task Type: SLICE
 Parent Slice: 66
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: 247d436a15852ac32f6cac8d103462de0cc7c696
 Difficulty: High
 Test Level: T4
@@ -46,22 +46,17 @@ Developer 先核对原生成功旅程，再覆盖本轮改动。后端在仓库�
 - 每轮测试墙钟耗时小于该轮总耗时的一半。优先使用包含定向用例的同一次运行，交接记录实际耗时、命令、结果及未完成项。
 - B 在 Developer 提交 READY FOR B REVIEW 后独立审查完整 Task Base..候选。先复现双页同值、换版核对、丢回执与重新登录，再以生产资产核对明暗主题、桌面、390×520、1482×460、减动效及键盘。对固定稿 `#preview` 核对文案、静态截图和提交连续帧，保存实际请求数、Active 与审计结果。真实浏览器运行两个上述 spec 的完整文件，复用其中的定向结果。按[工作流 T4](docs/development-workflow.md#shared-full-regression-commands)完成全量回归、安全与打包验收后判定 PASS 或 FIX REQUIRED。证据放在 Git common dir 的 `validation-evidence/<候选 SHA>/`。
 
-Developer 提交实现候选后交 B。
+## B 复核与返工指导
 
+**FIX REQUIRED，继续 Task 66.3。** 审查 `247d436a15852ac32f6cac8d103462de0cc7c696..b13b411588806568f0caf01ad43900df75ba9f44`。源码候选 `8dc91aae9e364e9b6a2f129b321bc846d8c66d78`，交接仅改 TASK.md，见 `b13b4115:TASK.md`。
 
-## Developer 交付 — READY FOR B REVIEW（三种保存反馈与恢复）
+1. **P0，重新登录后保住他人已保存的修改。** 三个保存入口收到 401 后直接进入正式登录。在列表与弹卡交接处完成跳转。恢复同一账号的输入时，用开卡原值与当前任务或复制源核对。验收时只改名称，在登录期间让另一会话把处理上限从 5 改到 9。返回后留住名称草稿，提示重开，不能把上限写回 5。另验对象未变时核对后可主动保存。
+2. **P1，原卡核对与移除反馈。** 三张卡按稿提供页脚「核对当前配置」。另一页仅新建「剧集」时，编辑「电影」的名称和副本输入均应原样保留，核对零写，再点保存才生效。目标或源改变时按上表处理。另一页先移除时，服务应在判定版本冲突时明确区分对象已移除，编辑和复制均收卡、提示未保存并读回。
+3. **P1，记录请求和拒绝。** 让 `writePendingAutomationPublication` 返回写入结果，新建和编辑同复制一样在记录失败时留卡，验证浏览器存储已满时零写。用现有审计记录可确认的拒绝，贯通三种保存的服务和 Web 核对。两页同值保存，丢弃后提交者的真实 409 回包，凭本次证据恢复拒绝和核对入口。无证据仍按八秒超时。
+4. **P1，读回与动效分开。** 在 `command-submission.ts` 收到首个明确结果时结束核对，立即启动所需读回。按钮显示时长、收卡及清单展示按稿交接。慢保存期间另一页改名，核对原请求结果、最新读回、提示和高亮。保持通知的交互节奏。
 
-- 源码候选 `8dc91aae9e364e9b6a2f129b321bc846d8c66d78`，实现区间
-  `247d436a15852ac32f6cac8d103462de0cc7c696..8dc91aae9e364e9b6a2f129b321bc846d8c66d78`，
-  Task Base 不变。仅本地提交，未推送、未发布；`AGENTS.md` 的既有改动保持未暂存。
-- **共享节奏与单次写入。** 通知提交的 0.5／2／8 秒节奏移到
-  `shared/ui/command-submission.ts`，通知原消费者外观不变。新建、编辑、复制共用同一节奏：末次点击立即冻结输入并只发一次写，前 0.5 秒无进度，慢时只在主按钮出现「正在保存」和转圈，出现后至少 2 秒；明确回执立即结束核对并单独完成视觉交接。
-- **本次请求身份贯穿核对。** 新建／编辑生成请求 ID，随命令、耐久审计和只读核对保存；`publication-intent` 仅在请求 ID 匹配时证明本次发布。复制沿用原请求 ID。同值、对象消失、他次发布和历史成功都不能结案。
-- **超时与恢复。** 8 秒仍未知时清除占用、收卡，右上角仅提示「操作超时，请以实际页面为准」；刷新只读当前清单，不再核对或重发旧请求。401 清除未决命令、按账号隔离保留未保存输入并进入正式登录；403 保留输入并提示权限原因；提交时对象／复制源已移除则收卡提示未保存并读回清单。保存成功后仍按真实 Active 回读并只高亮相符行。
-- **实际验证。**
-  - `.venv/bin/python -m unittest tests.test_automation_definition_publication tests.test_automation_execution_intent tests.test_v2_automation_operations`：79/79，19.3s。
-  - `.venv/bin/python -m unittest tests.test_v2_automation_lifecycle`：47/47，28.2s（含新增请求身份绑定用例）。
-  - Vitest 定向 5 文件：64/64，26.7s；含 0.5／2／8 秒、证据结算与请求身份单测。
-  - `npm run typecheck`、`npm run lint`、`npm run format:check`、`npm run build`：通过。
-  - `npm run test:e2e -- --config=playwright.python.automation.config.ts --grep 'Task66[.]3'`：5/5，46.9s（真实 Python／隔离 SQLite／Chromium）。
-- **剩余风险。** 两个 Python e2e 文件只跑了 `Task66.3` 定向用例，未跑完整文件；B 仍需按计划运行完整文件、全量回归、安全与打包验收。本轮未做视觉矩阵截图和明暗主题逐帧比对；固定稿中 403／移除等文案差异由 B 按稿核对。复制遇到 401 后需从同一复制源重新开卡才能取回输入；创建／编辑由原路由回卡。
+Developer 按上方定向命令覆盖四项，更新旧用例中「采用当前值」替换输入和复制只能重开的断言。原生用例从登录和任务列表操作，记录写入次数、回执与清单读取起点，以及重新打开后的生效值。
+
+**B 已验证。** 治理、完整区间差异检查、生产构建通过。Chromium、真实 Python 和隔离 SQLite 复现上述问题。双页同值时后提交者没有误领成功，八秒后刷新未重发。日志和截图见 `.git/validation-evidence/8dc91aae9e364e9b6a2f129b321bc846d8c66d78/b-review-663/`。修正后由 B 复验并完成完整浏览器、视觉矩阵及 T4 门禁。
+
+**Slice 66 未齐。** Outcome 1、2 保留既有验收。Outcome 3 和 5 的保存与恢复待修正。Outcome 4 和 5 的移除、运行一次提交待后续交付。
