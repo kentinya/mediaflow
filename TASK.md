@@ -4,7 +4,7 @@
 Task ID: 66.3
 Task Type: SLICE
 Parent Slice: 66
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: 247d436a15852ac32f6cac8d103462de0cc7c696
 Difficulty: High
 Test Level: T4
@@ -54,7 +54,27 @@ Planner / Reviewer: B
 
 撤回 `054d2e81` 的文案返工要求。固定稿 `#preview` 已覆盖新配置切换失败，实页文案一致，不属于可补文案的缺失。
 实页验证本次未发布、旧配置及草稿保留、恢复后由用户再次明确保存。固定稿与产品均不修改。
-Task 回到 B 复核，继续完成固定稿对照和 T4 门禁。
+
+### P1 · 保存后的提示位置和文字区域没有按固定稿还原（AC-01）
+
+复核范围 `247d436a..23babfd2`。管理员在 390×520 的任务列表新建「周末电影整理和节假日期间的原盘电影归档任务」，
+保持停用并保存。两边收卡后提示文案逐字一致，但固定稿 `#preview` 在距视口顶部 12 像素处显示提示，
+实页在 72 像素处；实页多出的关闭按钮将文字区域从 305 像素缩到 269 像素，任务名因此在不同位置断行。
+实页保存反馈仍沿用原 `AutomationSuccessToast` 的位置和三列布局。
+
+1. 从 `AutomationListPage` 的三个保存结果接入现有提示组件，在保存场景应用固定稿的提示位置、内边距和内容列，
+   保持结果文案、提示时间、回焦及匹配行高亮机制。不要把预览脚本移入产品，不改离线稿，不改变通知、
+   移除或运行一次的提示。
+2. 在现有 Automation 原生用例中走同一新建入口，用 390×520 和固定稿相同的长任务名核对收卡后提示位置与断行，
+   并确认任务生效、只写一次和焦点返回。以 1482×460 对照保存提示，确认不遮挡当前卡片或操作焦点。
+   在 `web/` 运行 `npm run typecheck`、`npm run build`，再运行包含本轮新增用例的 Automation Python 浏览器定向测试。
+
+**Slice 66 复评。** Outcome 1 的清单与执行记录、Outcome 2 的开卡与表单内浏览保留原验收结论。
+Outcome 3 与 5 的三种保存已见一次写入、收卡回焦和稳定按钮，结果提示仍有上述布局差异。
+Outcome 4 与 Outcome 5 的移除及运行一次待交付；不开下一 Task。
+
+实页与固定稿截图和测量：`.git/validation-evidence/5f97243d45151f971395e4f85cd7592f7ea06c65/b-review-resumed/` 下的
+`narrow-toast-*.png`、`narrow-toast-rerun.log`。同目录保留三种保存的明暗主题采样和回归日志。
 
 ## B 前轮复核与返工指导
 
