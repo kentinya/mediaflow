@@ -1107,8 +1107,7 @@ export function AutomationListPage({
   }
   function handleCopied(definition: ReadBackDefinition | null) {
     setCopySourceId(null);
-    if (definition !== null) markDefinitionReadBack(definition, "copy");
-    else refreshDefinitionRead();
+    if (definition === null) refreshDefinitionRead();
   }
   function handleRemoved(
     removedId: string,
@@ -1137,18 +1136,26 @@ export function AutomationListPage({
     }
     refreshDefinitionRead();
   }
-  async function handleCreated(
-    definition: AutomationDefinitionDocumentModel | null,
-  ) {
-    await navigateBackToList();
-    if (definition !== null) markDefinitionReadBack(definition, "create");
+  // The confirmed result is announced as the card starts its exit; routing and
+  // focus complete after the exit, so the toast and the button progress begin
+  // together instead of appearing only after the card is gone.
+  function handleCreatedResult(definition: AutomationDefinitionDocumentModel) {
+    markDefinitionReadBack(definition, "create");
   }
-  async function handleSaved(
+  function handleSavedResult(
     definition: AutomationDefinitionDocumentModel,
     meta?: SaveHandoffMeta,
   ) {
-    await navigateBackToList();
     markDefinitionReadBack(definition, "edit", meta?.matchedMessage);
+  }
+  function handleCopiedResult(definition: ReadBackDefinition | null) {
+    if (definition !== null) markDefinitionReadBack(definition, "copy");
+  }
+  async function handleCreated() {
+    await navigateBackToList();
+  }
+  async function handleSaved() {
+    await navigateBackToList();
   }
   const definitionsPage =
     displayedListQuery.data?.ok === true ? displayedListQuery.data.model : null;
@@ -1560,6 +1567,7 @@ export function AutomationListPage({
           onTimeout={onSaveTimedOut}
           onFeedback={showFeedback}
           onSaveConfirmed={handleSaveConfirmed}
+          onSaveResult={handleCreatedResult}
           onClose={() => void navigateBackToList()}
           onCreated={handleCreated}
         />
@@ -1572,6 +1580,7 @@ export function AutomationListPage({
           onTimeout={onSaveTimedOut}
           onFeedback={showFeedback}
           onSaveConfirmed={handleSaveConfirmed}
+          onSaveResult={handleSavedResult}
           onClose={() => void navigateBackToList()}
           onSaved={handleSaved}
         />
@@ -1584,6 +1593,7 @@ export function AutomationListPage({
           onTimeout={onSaveTimedOut}
           onFeedback={showFeedback}
           onSaveConfirmed={handleSaveConfirmed}
+          onSaveResult={handleCopiedResult}
           onClose={() => setCopySourceId(null)}
           onCopied={handleCopied}
         />

@@ -9655,6 +9655,12 @@ tr[aria-selected="true"] {
   min-width: 102px;
 }
 
+@media (min-width: 421px) {
+  .mf-automation-create-footer .mf-button:last-child {
+    min-width: 114px;
+  }
+}
+
 .mf-automation-load-sentinel {
   height: 1px;
   margin-top: -1px;

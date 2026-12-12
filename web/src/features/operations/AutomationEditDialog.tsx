@@ -163,6 +163,11 @@ export interface AutomationEditDialogProps {
     definition: AutomationDefinitionDocumentModel,
     meta?: { readonly matchedMessage?: string },
   ) => void;
+  /** Announce the same Save as the card begins its exit. */
+  readonly onSaveResult?: (
+    definition: AutomationDefinitionDocumentModel,
+    meta?: { readonly matchedMessage?: string },
+  ) => void;
 }
 
 export function AutomationEditDialog({
@@ -172,6 +177,7 @@ export function AutomationEditDialog({
   onReceiptPending,
   onFeedback,
   onSaveConfirmed,
+  onSaveResult,
   onTimeout,
 }: AutomationEditDialogProps) {
   const token = useAuthToken();
@@ -450,10 +456,13 @@ export function AutomationEditDialog({
     },
     onSuccess: (outcome) => {
       submittingRef.current = false;
-      setSavingProgress(false);
-      if (outcome.kind === "abandoned") return;
+      if (outcome.kind === "abandoned") {
+        setSavingProgress(false);
+        return;
+      }
       card.releaseBlockedNavigation();
       if (outcome.kind === "timeout") {
+        setSavingProgress(false);
         // The window closed without a provable outcome. Only the timeout
         // statement and the current inventory are offered; this request is
         // never read again and never resent.
@@ -472,6 +481,8 @@ export function AutomationEditDialog({
         const saved = outcome.proof.publication?.definition ?? null;
         // The list compares its one current readback against what this
         // request published, exactly as for an ordinary reply.
+        if (saved !== null)
+          onSaveResult?.(saved, { matchedMessage: matchedSaveMessage(saved) });
         beginExit(
           saved === null
             ? onClose
@@ -491,11 +502,13 @@ export function AutomationEditDialog({
         }
         card.bypassBlockerRef.current = true;
         card.releaseBlockedNavigation();
+        onSaveResult?.(saved, { matchedMessage: matchedSaveMessage(saved) });
         beginExit(() =>
           onSaved(saved, { matchedMessage: matchedSaveMessage(saved) }),
         );
         return;
       }
+      setSavingProgress(false);
       if (result.status === 401) {
         // The pushed write was definitively refused before publication. The
         // submitted input is ordinary unsaved input: retain it for this

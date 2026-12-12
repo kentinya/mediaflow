@@ -1723,6 +1723,7 @@ test("[Task66.3] paints only the save button for a slow save and keeps the card 
   // Measure the settled card, not its 200ms opening entrance.
   await page.waitForTimeout(400);
   const before = await save.boundingBox();
+  expect(Math.round(before?.width ?? 0)).toBe(114);
   const cardBefore = await dialog.boundingBox();
   const startedAt = Date.now();
   await save.click();

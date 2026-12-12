@@ -174,6 +174,7 @@ export function AutomationCopyDialog({
   onReceiptPending,
   onTimeout,
   onCopied,
+  onSaveResult,
 }: {
   readonly sourceId: string;
   readonly onClose: () => void;
@@ -185,6 +186,10 @@ export function AutomationCopyDialog({
   readonly onTimeout?: () => void;
   readonly onCopied: (
     definition: AutomationCopyIntentModel["currentDefinition"],
+  ) => void;
+  /** Announce the same Copy as the card begins its exit. */
+  readonly onSaveResult?: (
+    definition: AutomationDefinitionDocumentModel | null,
   ) => void;
 }) {
   const token = useAuthToken();
@@ -567,13 +572,15 @@ export function AutomationCopyDialog({
           onOutcome: resolve,
         });
       });
-      setSavingProgress(false);
       if (
         authStore.getGeneration() !== generation ||
         outcome.kind === "abandoned"
-      )
+      ) {
+        setSavingProgress(false);
         return;
+      }
       if (outcome.kind === "timeout") {
+        setSavingProgress(false);
         // The window closed without a provable outcome. Only the timeout
         // statement and the current inventory are offered; this request is
         // never read again and never resent.
@@ -609,11 +616,13 @@ export function AutomationCopyDialog({
             frozenCopy = null;
           }
         }
+        onSaveResult?.(frozenCopy);
         beginExit(() => onCopied(frozenCopy));
         return;
       }
       const { result } = outcome;
       if (!result.ok) {
+        setSavingProgress(false);
         clearCopyIntent(principalId, sourceId);
         setPending(null);
         setSubmissionLocked(false);
@@ -651,6 +660,7 @@ export function AutomationCopyDialog({
       }
       const copied = result.model.definition;
       if (copied === null) {
+        setSavingProgress(false);
         onReceiptPending?.();
         beginExit(onClose);
         return;
@@ -662,6 +672,7 @@ export function AutomationCopyDialog({
       // The confirmed Copy returns through the shared card exit exactly like
       // Cancel: the submitted form stays mounted and the list handoff happens
       // after the exit. Match the full published copy before highlighting it.
+      onSaveResult?.(copied);
       beginExit(() => onCopied(copied));
     } finally {
       if (authStore.getGeneration() === generation) {

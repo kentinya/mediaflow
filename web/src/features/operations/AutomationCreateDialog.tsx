@@ -99,6 +99,10 @@ export interface AutomationCreateDialogProps {
   readonly onCreated: (
     definition: AutomationDefinitionDocumentModel | null,
   ) => void;
+  /** The same confirmed create, announced as the card begins its exit. */
+  readonly onSaveResult?: (
+    definition: AutomationDefinitionDocumentModel,
+  ) => void;
 }
 
 type CommandError =
@@ -194,6 +198,7 @@ export function AutomationCreateDialog({
   onReceiptPending,
   onTimeout,
   onCreated,
+  onSaveResult,
 }: AutomationCreateDialogProps) {
   const token = useAuthToken();
   const queryClient = useQueryClient();
@@ -564,11 +569,11 @@ export function AutomationCreateDialog({
         if (!mountedRef.current || outcome.kind === "abandoned") return;
         submittingRef.current = false;
         setSubmitting(false);
-        setSavingProgress(false);
         // A leave attempted while the command was still in flight is released
         // together with the result, so the operator sees the real outcome first.
         card.releaseBlockedNavigation();
         if (outcome.kind === "timeout") {
+          setSavingProgress(false);
           // The retained command reached its deadline without a provable
           // outcome. The operator gets only the timeout statement and the
           // current inventory; this request is never read or resent again.
@@ -587,6 +592,7 @@ export function AutomationCreateDialog({
           card.bypassBlockerRef.current = true;
           // The list compares its one current readback against the proved
           // publication, exactly as it does for an ordinary reply.
+          if (published !== null) onSaveResult?.(published);
           beginExit(published === null ? onClose : () => onCreated(published));
           return;
         }
@@ -600,9 +606,11 @@ export function AutomationCreateDialog({
           // through its exit.
           setDirty(false);
           card.bypassBlockerRef.current = true;
+          if (definition !== null) onSaveResult?.(definition);
           beginExit(() => onCreated(definition));
           return;
         }
+        setSavingProgress(false);
         if (result.status === 401) {
           // The write was definitively refused before publication. The
           // submitted input, the values it was measured against and the
