@@ -33,7 +33,7 @@ import {
   useState,
   type FormEvent,
 } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuthToken } from "../../shared/api/auth-context";
 import {
   automationRejectionResult,
@@ -188,6 +188,7 @@ export function AutomationCopyDialog({
   ) => void;
 }) {
   const token = useAuthToken();
+  const queryClient = useQueryClient();
   const returnToSignIn = useNotificationFormSignIn();
   const titleId = useId();
   const principalIdentity = usePrincipalIdentity();
@@ -406,22 +407,36 @@ export function AutomationCopyDialog({
     if (reviewChecking) return;
     setReviewChecking(true);
     try {
-      const [candidateResult, authorityResult] = await Promise.all([
-        candidateQuery.refetch(),
-        authorityQuery.refetch(),
+      const [candidateRead, authorityRead] = await Promise.all([
+        readOpeningCard((read) =>
+          fetchAutomationCopyCandidate(token, sourceId, read),
+        ).catch(() => null),
+        readOpeningCard((read) =>
+          fetchAutomationFormAuthority(token, read),
+        ).catch(() => null),
       ]);
       if (
-        candidateResult.data === undefined ||
-        !candidateResult.data.ok ||
-        authorityResult.data === undefined ||
-        !authorityResult.data.ok
+        candidateRead === null ||
+        !candidateRead.ok ||
+        authorityRead === null ||
+        !authorityRead.ok ||
+        !sameActive(candidateRead.model, authorityRead.model)
       ) {
         setNeedsReview(true);
         setReviewState("failed");
         setCommandError(null);
         return;
       }
-      const fresh = candidateResult.data.model;
+      const fresh = candidateRead.model;
+      // Bind the reviewed pair to the queries the next explicit Save reads.
+      queryClient.setQueryData(
+        ["operations.automation-copy-candidate", token, sourceId],
+        candidateRead,
+      );
+      queryClient.setQueryData(
+        ["operations.automation-lifecycle-authority", token],
+        authorityRead,
+      );
       const current = editFormFromDefinition(
         fresh.definition,
         browserZone.timeZone,
@@ -821,7 +836,7 @@ export function AutomationCopyDialog({
                       disabled={submitting || reviewChecking || card.closing}
                       onClick={() => void reviewCurrentConfiguration()}
                     >
-                      {reviewChecking ? "核对中…" : "核对当前配置"}
+                      核对当前配置
                     </Button>
                   )}
                   <Button

@@ -59,7 +59,6 @@ import {
 } from "../../shared/api/api-client";
 import { automationListQueryKey } from "./automation-query";
 import type {
-  AutomationEditProjectionModel,
   AutomationPublicationModel,
   AutomationPublicationReconciliationModel,
 } from "../../entities/operations/automation-lifecycle";
@@ -746,29 +745,27 @@ export function AutomationEditDialog({
       if (reviewChecking) return;
       setReviewChecking(true);
       try {
-        await queryClient.refetchQueries({
-          queryKey: [
-            "operations.automation-lifecycle-edit",
-            token,
-            definitionId,
-          ],
-          exact: true,
-        });
-        await queryClient.refetchQueries({
-          queryKey: ["operations.automation-lifecycle-authority", token],
-          exact: true,
-        });
-        const fresh = queryClient.getQueryData<
-          | {
-              readonly ok: true;
-              readonly model: AutomationEditProjectionModel;
-            }
-          | { readonly ok: false }
-        >(["operations.automation-lifecycle-edit", token, definitionId]);
+        // These are this review's own reads. Neither an interrupted request nor
+        // a cached opening projection may be reported as freshly reviewed.
+        const [authorityRead, editRead] = await Promise.all([
+          readOpeningCard((read) =>
+            fetchAutomationFormAuthority(token, read),
+          ).catch(() => null),
+          readOpeningCard((read) =>
+            fetchAutomationEditProjection(token, definitionId, read),
+          ).catch(() => null),
+        ]);
         if (
-          fresh === undefined ||
-          !fresh.ok ||
-          fresh.model.definition.id !== definitionId
+          authorityRead === null ||
+          !authorityRead.ok ||
+          editRead === null ||
+          !editRead.ok ||
+          editRead.model.definition.id !== definitionId ||
+          authorityRead.model.active.revisionId !==
+            editRead.model.active.revisionId ||
+          authorityRead.model.active.revisionSequence !==
+            editRead.model.active.revisionSequence ||
+          authorityRead.model.active.digest !== editRead.model.active.digest
         ) {
           setReviewState("failed");
           setNeedsReview(true);
@@ -776,7 +773,7 @@ export function AutomationEditDialog({
           setNotice(null);
           return;
         }
-        const projection = fresh.model;
+        const projection = editRead.model;
         const current = editFormFromDefinition(
           projection.definition,
           browserZone.timeZone,
@@ -1065,7 +1062,7 @@ export function AutomationEditDialog({
                     disabled={busy || reviewChecking || card.closing}
                     onClick={() => void reviewCurrentConfiguration()}
                   >
-                    {reviewChecking ? "核对中…" : "核对当前配置"}
+                    核对当前配置
                   </Button>
                 )}
                 <Button

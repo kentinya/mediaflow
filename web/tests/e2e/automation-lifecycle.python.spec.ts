@@ -2133,6 +2133,72 @@ for (const change of ["enable", "unrelated"] as const) {
   });
 }
 
+for (const action of ["edit", "copy"] as const) {
+  test(`[Task66.3] an interrupted ${action} review keeps the card and can be retried`, async ({
+    browser,
+    page,
+  }) => {
+    await publishNewDefinition(page);
+    let dialog: ReturnType<Page["getByRole"]>;
+    if (action === "edit") {
+      await connectOn(
+        page,
+        `/operations/automation/lifecycle/${DEFINITION_ID}`,
+      );
+      dialog = page.getByRole("dialog", { name: "编辑自动化任务" });
+      await expect(dialog).toBeVisible();
+    } else {
+      await connectOn(page, "/operations/automation");
+      dialog = await openCopyCard(page, "Harness automation");
+    }
+    await dialog.getByLabel(/任务名称/).fill("Recovered review");
+    const peerContext = await browser.newContext();
+    const peer = await peerContext.newPage();
+    await publishNewDefinition(peer);
+    await peerContext.close();
+
+    let writes = 0;
+    page.on("request", (request) => {
+      if (["PUT", "POST"].includes(request.method())) writes += 1;
+    });
+    await dialog.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(
+      dialog.getByRole("button", { name: "核对当前配置" }),
+    ).toBeVisible();
+    await page.route(
+      action === "edit"
+        ? "**/api/operations/automation/definitions/*"
+        : "**/copy-candidate",
+      async (route) => {
+        if (action === "edit" && route.request().method() !== "GET") {
+          await route.continue();
+          return;
+        }
+        await route.abort("connectionreset");
+      },
+      { times: 1 },
+    );
+    await dialog.getByRole("button", { name: "核对当前配置" }).click();
+    await expect(dialog.getByText("暂无法核对")).toBeVisible();
+    await expect(dialog.getByLabel(/任务名称/)).toHaveValue("Recovered review");
+    await expect(
+      dialog.getByRole("button", { name: "保存", exact: true }),
+    ).toBeDisabled();
+    await dialog.getByRole("button", { name: "核对当前配置" }).click();
+    await expect(
+      dialog.getByRole("button", { name: "保存", exact: true }),
+    ).toBeEnabled();
+    await dialog.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(
+      page.getByRole("row").filter({
+        has: page.getByText("Recovered review", { exact: true }),
+      }),
+    ).toBeVisible();
+    expect(writes).toBe(2);
+  });
+}
+
 test("[Task66.3] a lost Copy receipt reports a peer limit change without highlighting", async ({
   browser,
   page,

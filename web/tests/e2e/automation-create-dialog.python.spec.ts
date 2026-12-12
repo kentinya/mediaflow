@@ -1552,6 +1552,60 @@ test("explains an invalid Cron, keeps Active unchanged and creates the corrected
   ).toHaveLength(2);
 });
 
+test("[Task66.3] an interrupted create review keeps the card and retries cleanly", async ({
+  browser,
+  page,
+}) => {
+  await connectOn(page, "/operations/automation/lifecycle");
+  await openCreateCard(page);
+  await page.getByLabel(/任务名称/).fill("Recovered create");
+  await page.getByLabel(/资源库/).selectOption("source");
+  const peerContext = await browser.newContext();
+  const peer = await peerContext.newPage();
+  await connectOn(peer, "/operations/automation/lifecycle");
+  await openCreateCard(peer);
+  await peer.getByLabel(/任务名称/).fill("Peer create");
+  await peer.getByLabel(/资源库/).selectOption("source");
+  await peer.getByRole("button", { name: "创建任务" }).click();
+  await expect(peer.getByRole("dialog")).toHaveCount(0);
+  await peerContext.close();
+
+  let writes = 0;
+  page.on("request", (request) => {
+    if (request.method() === "POST") writes += 1;
+  });
+  const dialog = page.getByRole("dialog", { name: "新建自动化任务" });
+  await dialog.getByRole("button", { name: "创建任务" }).click();
+  await expect(
+    dialog.getByRole("button", { name: "核对当前配置" }),
+  ).toBeVisible();
+  await page.route(
+    "**/api/operations/automation/definitions",
+    async (route) => {
+      if (route.request().method() !== "GET") {
+        await route.continue();
+        return;
+      }
+      await route.abort("connectionreset");
+    },
+    { times: 1 },
+  );
+  await dialog.getByRole("button", { name: "核对当前配置" }).click();
+  await expect(dialog.getByText("暂无法核对")).toBeVisible();
+  await expect(dialog.getByLabel(/任务名称/)).toHaveValue("Recovered create");
+  await expect(dialog.getByRole("button", { name: "创建任务" })).toBeDisabled();
+  await dialog.getByRole("button", { name: "核对当前配置" }).click();
+  await expect(dialog.getByRole("button", { name: "创建任务" })).toBeEnabled();
+  await dialog.getByRole("button", { name: "创建任务" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(
+    page.getByRole("row").filter({
+      has: page.getByText("Recovered create", { exact: true }),
+    }),
+  ).toBeVisible();
+  expect(writes).toBe(2);
+});
+
 test("[Task66.3] a proved create reconciliation reports the current saved state after a peer change", async ({
   page,
   browser,

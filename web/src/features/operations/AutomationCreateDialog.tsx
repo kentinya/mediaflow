@@ -417,11 +417,15 @@ export function AutomationCreateDialog({
     if (rechecking) return;
     setRechecking(true);
     setCommandError(null);
-    const result = await authorityQuery.refetch();
+    // Read this review's own configuration. Query cache may still hold the
+    // values this card opened with when a refetch is interrupted.
+    const result = await readOpeningCard((read) =>
+      fetchAutomationFormAuthority(token, read),
+    ).catch(() => null);
     if (!mountedRef.current) return;
     setRechecking(false);
-    if (result.data !== undefined && result.data.ok) {
-      setObservedAuthority(activeAuthority(result.data.model));
+    if (result !== null && result.ok) {
+      setObservedAuthority(activeAuthority(result.model));
       setNeedsReview(false);
       setReviewState(null);
       setCommandError(null);
@@ -949,7 +953,7 @@ export function AutomationCreateDialog({
                       disabled={rechecking || card.closing}
                       onClick={() => void recheckAuthority()}
                     >
-                      {rechecking ? "核对中…" : "核对当前配置"}
+                      核对当前配置
                     </Button>
                   )}
                   <Button
