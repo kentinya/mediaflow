@@ -808,6 +808,7 @@ for (const openingViewport of [
         readonly footer: number;
         readonly mark: number;
         readonly statusTop: number | null;
+        readonly markTop: number | null;
       }
       const frames: Frame[] = [];
       const started = performance.now();
@@ -826,6 +827,8 @@ for (const openingViewport of [
           const status = card.querySelector<HTMLElement>(
             ".mf-card-opening-status",
           );
+          const mark = card.querySelector<HTMLElement>(".mf-card-opening-mark");
+          const cardTop = card.getBoundingClientRect().top;
           frames.push({
             at: performance.now() - started,
             height: card.offsetHeight,
@@ -836,10 +839,11 @@ for (const openingViewport of [
             statusTop:
               status === null
                 ? null
-                : Math.round(
-                    status.getBoundingClientRect().top -
-                      card.getBoundingClientRect().top,
-                  ),
+                : Math.round(status.getBoundingClientRect().top - cardTop),
+            markTop:
+              mark === null
+                ? null
+                : Math.round(mark.getBoundingClientRect().top - cardTop),
           });
         }
         if (!stopped && performance.now() - started < 5_000) {
@@ -878,6 +882,7 @@ for (const openingViewport of [
               footer: number;
               mark: number;
               statusTop: number | null;
+              markTop: number | null;
             }[];
             stop: () => void;
           };
@@ -903,9 +908,14 @@ for (const openingViewport of [
     const lastCompactStatus = frames
       .slice(0, firstHandoffIndex)
       .reverse()
-      .find((frame) => frame.statusTop !== null);
-    expect(lastCompactStatus?.statusTop).not.toBeNull();
-    expect(handoffFrames[0].statusTop).not.toBeNull();
+      .find((frame) => frame.markTop !== null);
+    expect(lastCompactStatus?.markTop).not.toBeNull();
+    expect(handoffFrames[0].markTop).not.toBeNull();
+    expect(
+      Math.abs(
+        (handoffFrames[0].markTop ?? 0) - (lastCompactStatus?.markTop ?? 0),
+      ),
+    ).toBeLessThanOrEqual(1);
     expect(
       Math.abs(
         (handoffFrames[0].statusTop ?? 0) - (lastCompactStatus?.statusTop ?? 0),
