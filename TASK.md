@@ -4,7 +4,7 @@
 Task ID: 66.3
 Task Type: SLICE
 Parent Slice: 66
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: 247d436a15852ac32f6cac8d103462de0cc7c696
 Difficulty: High
 Test Level: T4
@@ -49,122 +49,40 @@ Developer 先核对原生成功旅程，再覆盖本轮改动。后端在仓库�
 ## B 复核与返工指导
 
 **FIX REQUIRED，继续 Task 66.3。** 独立审查
-`247d436a15852ac32f6cac8d103462de0cc7c696..a98b2b62af2184dd5262a57bd5aabc3d5e34b1fb`。
-源码候选为 `eb9747a970cfca8c41a3e67184772b1f9b7d0123`，之后仅有 Task 交接变更。
+`247d436a15852ac32f6cac8d103462de0cc7c696..3da5c197fa92c41869cbafde8553811c92baf2ec`。
+源码与测试候选为 `2f088e0fd9432009ae161d281d393f6d43d11586`，随后仅有 Task 交接变更。
+连续两次保存均收到明确回执时，最新提示及高亮已通过复验。
 
-### P1 · 连续保存两条任务，第一条慢读回覆盖第二条结果（Outcome 3、AC-02）
+### P1 · 第二次保存超时后，第一次的读回覆盖超时提示（Outcome 3、5，AC-02）
 
-从任务列表第 21 行取得编辑地址，在新窗口登录后把它改名为「周末电影整理」并保存。
-卡片关闭，列表已读回，按 ID 核对第 21 条的读取还在等待。此时编辑列表第一条并保存为
-「每天整理剧集」。页面先正确显示「已保存『每天整理剧集』」，第一条读回随后到达，右上角
-却改回「已保存『周末电影整理』」。两次保存都已生效，各发了一次 PUT。
+在新窗口打开第 21 条任务的编辑链接并登录，保存「周末电影整理」。它的单条读回还在等待时，
+从可见列表编辑另一条为「每天整理剧集」并保存。第二次保存的回执一直未到，八秒后页面收卡并显示
+「操作超时，请以实际页面为准」。第一条读回随后到达，右上角随即改成「已保存『周末电影整理』」，
+第二次操作的超时结论消失。两条定义均已生效，浏览器各发送了一次 PUT。
 
-1. 在 `AutomationListPage` 让同一次保存的清单读回、按 ID 核对和手动重读共用同一结果归属。
-   新的保存结果接管反馈后，旧读取的成功或失败均不再改动当前提示、高亮或恢复入口。
-   保留第 21 条单独保存时的核对及只读恢复，不锁住列表等待读回。
-2. 在 `automation-lifecycle.python.spec.ts` 沿用分页深链旅程。只延后第一条保存后实际发出的
-   单条 GET 回包；第二条从可见行进入、保存并出现提示后，再放行第一条的回包。
-   核对第二条提示及高亮不被覆盖，两条均与生效配置一致，各写一次。保留分页恢复和第一页恢复用例。
-   新用例标题包含 `[Task66.3] late paged readback`。在 `web/` 运行下列原生用例、
-   `npm run typecheck` 和 `npm run build`。
-
-   ```sh
-   npm run test:e2e -- --config=playwright.python.automation.config.ts --grep 'late paged readback|beyond the first list page|failed list re-read|paged readback recovery'
-   ```
-
-**B 实测。** 治理、完整区间差异检查和生产构建通过。真实 Chromium、Python API 和隔离 SQLite 下，
-分页保存、分页断线恢复、第一页读回失败恢复 3/3 通过；连续保存用例复现上述阻塞。测试约 16 秒，
-低于本轮总耗时一半。日志、两张截图和 trace 见
-`.git/validation-evidence/eb9747a970cfca8c41a3e67184772b1f9b7d0123/b-review/`。
-完整原生、其余视觉及 T4 门禁在修正候选继续。
-
-**Slice 66 复评。** Outcome 1 的清单与记录、Outcome 2 的开卡及表单浏览沿用已验收结果。
-Outcome 3 分页恢复已通过，连续保存仍受阻。Outcome 5 三种保存继续由本 Task 验收；
-Outcome 4 及 Outcome 5 的移除、运行一次仍待交付。
-
-## 上轮复核与交接
-
-**FIX REQUIRED，继续 Task 66.3。** `main` 上独立审查
-`247d436a15852ac32f6cac8d103462de0cc7c696..3331b0cfd53a9db9d5be9dd887fcaed9ca58175f`。
-源码和测试候选为 `859af3680bec4a63725b5a52757c1e62ede2a12f`，之后仅有 Task 交接变更。
-上轮复核和 Developer 交接见 `3331b0cf:TASK.md`。
-
-### P1 · 第 21 条任务已保存，读回失败提示指向不存在的按钮（Outcome 3、AC-02／03）
-
-管理员从自动化任务列表滚到第 21 行，点「编辑」，在新窗口打开该地址并登录。将任务改名为
-「周末电影整理」、处理上限改为 9，点「保存」。Active 已保存这两个值。第一页 20 条正常读回，
-核对第 21 条任务的查询断线后，卡片关闭，提示要求点「重新读取清单」，页面上找不到这个按钮。
-继续滚到第 21 行并重开编辑，能读到新名称和上限 9。
-
-1. 在 `AutomationListPage` 的保存交接中，将未加载行的按 ID 查询失败接到现有
-   `AutomationReadbackNotice`。保留已确认的保存结论、当前可读的列表和滚动位置。提示说明
-   当前任务尚未核对，并提供实际可点击的「重新读取清单」。
-2. 点击后沿用现有清单读回。目标行仍未加载时，再按该任务 ID 读取当前生效值。
-   核对完成后撤下待核对提示，沿用当前一致、随后被改或已移除的结果。
-   整段操作只发送首次点击产生的一个 PUT，恢复只读当前配置。
-3. 在 `automation-lifecycle.python.spec.ts` 复用 `seedTwoPages` 和第 21 行深链旅程，
-   新用例标题包含 `[Task66.3] paged readback recovery`。
-   在 PUT 成功、第一页读回后断开实际发出的单条 GET。断言已保存、恢复按钮可见并可点击。
-   放行恢复读取，核对提示结束、任务行顺序、滚动与重开所见以及 Active。保留正常读回和原有
-   「第一页读回失败」用例。运行下列命令和 Web 类型检查、生产构建。
+1. 在 `AutomationListPage` 复用现有的保存交接序号。新保存到达八秒结论时接管反馈，
+   旧保存的清单读回、按 ID 查询和手动核对均结束本次反馈交接。当前清单读回与退场沿用现有节奏，
+   收卡后显示原有超时提示。
+2. 在 `automation-lifecycle.python.spec.ts` 用既有连续保存旅程覆盖第二次保存超时。
+   只控制实际已发出的读取和回执，在超时提示出现后放行第一条读回，再放行第二次迟到回执。
+   核对超时提示保持、两次保存各写一次、超时后旧请求核对次数不再增长。保留连续确认成功及
+   分页只读恢复用例。新用例标题包含 `[Task66.3] late paged readback`。在 `web/` 跑
+   `npm run typecheck`、`npm run build` 和下列原生用例。
 
    ```sh
-   npm run test:e2e -- --config=playwright.python.automation.config.ts --grep 'beyond the first list page|failed list re-read|paged readback recovery'
+   npm run test:e2e -- --config=playwright.python.automation.config.ts --grep 'late paged readback|paged readback recovery|failed list re-read'
    ```
 
-**B 实测。** 治理、完整区间差异检查和生产构建通过。Chromium、真实 Python API、隔离 SQLite 下，
-5 个原生用例中 4 个通过，包括第 21 行正常保存读回、同值并发丢拒绝回执、重新登录保留草稿和慢编辑退场。
-读回断线用例复现上述阻塞。实测一个 PUT，Active 为「周末电影整理／9」，恢复按钮为 0 个。
-测试墙钟约 19 秒，低于本轮总耗时一半。日志、截图、trace 与复现脚本见
-`.git/validation-evidence/859af3680bec4a63725b5a52757c1e62ede2a12f/b-review/`。
-完整两个原生 spec、其余视觉验收和 T4 全量、安全、打包门禁留待修正候选。
+**B 实测。** 治理、完整区间差异检查和生产构建通过。两份真实浏览器 spec 共 79 项，78 项通过，
+包含全部 25 项 Task 66.3 用例，以及分页与第一页恢复。第 21 条的已确认保存也在按 ID 读回结束前显示。
+剩余一项滚动用例在 Base 和候选均只准备出 17 像素可滚距离，用例在开卡前要求超过 20 像素。
+补入多条真实任务后，该用例仍等待旧版开卡提示。由 B 按现行合同补齐采样，保留对背景几何、滚动和回焦的验收。
+第二次保存超时用例复现上述 P1。日志、脚本和截图见
+`.git/validation-evidence/2f088e0fd9432009ae161d281d393f6d43d11586/b-review/`。
+其余视觉及 T4 门禁继续由 B 验收。
 
 **Slice 66 复评。** Outcome 1 的清单和执行记录、Outcome 2 的开卡和表单浏览沿用已验收结果。
-Outcome 3 的第 21 行正常读回通过，读回失败恢复仍阻塞。Outcome 5 的三种保存进入本 Task 的最终验收，
-本轮复验了慢编辑退场与 401 恢复。Outcome 4 及 Outcome 5 的移除、运行一次继续待交付。
+Outcome 3 的分页恢复与连续成功通过复验，Outcome 5 的保存超时交接仍受阻。
+Outcome 4 及 Outcome 5 的移除、运行一次待交付。
 
-## Developer 交付 — READY FOR B REVIEW（分页保存读回恢复）
-
-- 源码候选 `eb9747a970cfca8c41a3e67184772b1f9b7d0123`，修正区间
-  `88d3ade3..eb9747a970cfca8c41a3e67184772b1f9b7d0123`，Task Base 不变。
-  仅本地提交，未推送、未发布；既有 `AGENTS.md` 改动保持未暂存。
-- **失败接入实际恢复入口。** 未加载行按 ID 读取失败时保留“已确认保存”结论，同时显示
-  `AutomationReadbackNotice`「任务读回待核对」，消息说明当前任务尚未核对，并提供真实可点击的
-  「重新读取清单」；不再只提示一个页面上不存在的按钮。
-- **恢复沿用现有清单读回。** 点击后重读当前分页清单，再按保存 ID 只读核对当前 Active。成功时撤下提示，
-  按一致／随后被修改／已移除分别显示；再次失败仍保留提示可重试。列表保持滚动追加和前 20 行顺序，
-  整段只保留首次点击的一次 PUT。
-- **实际验证（本轮约 12 分钟，测试墙钟约 4 分钟）。**
-  - B 的 `paged-recovery.python.spec.ts`：1/1；PUT 一次，首条 POST 后 GET 断线，Active 为
-    「周末电影整理／9」，警告与「重新读取清单」按钮均可见，恢复后第 21 行顺序、值和重开一致。
-  - `npm run test:e2e -- --config=playwright.python.automation.config.ts --grep 'beyond the first list page|failed list re-read|paged readback recovery'`：3/3，8.8s。
-  - 新增 `[Task66.3] paged readback recovery verifies the saved row by identity`：点击恢复后提示撤下、
-    恢复成功提示、首行仍为 `A Fixture 19`、第 21 行上限 9、重开一致、写入一次。
-  - `npm run test:e2e -- --config=playwright.python.automation.config.ts --grep 'Task66[.]3'`：24/24，约 96s。
-  - `npm run test -- run AutomationCreateDialog.test.tsx AutomationLifecyclePage.test.tsx AutomationListCopy.test.tsx automation-receipt.test.ts notification-submission.test.ts automation-form-draft.test.ts`：71/71。
-  - `.venv/bin/python -m unittest tests.test_automation_definition_publication tests.test_v2_automation_lifecycle`：99/99，47.5s。
-  - `typecheck`、`lint`、`format:check`、`build`、治理和 `git diff --check`：通过。
-- **剩余风险。** 未跑完整两个 Python spec、全量安全与打包。Base 同现的 17px 滚动断言仍待 B 后续门禁；
-  其余明暗主题与视口视觉由 B 复核。
-
-## Developer 交付 — READY FOR B REVIEW（最新保存结果归属）
-
-- 源码候选 `2f088e0fd9432009ae161d281d393f6d43d11586`，修正区间
-  `208f5686..2f088e0fd9432009ae161d281d393f6d43d11586`，Task Base 不变。
-  仅本地提交，未推送、未发布；既有 `AGENTS.md` 改动保持未暂存。
-- **保存交接使用单调结果归属。** 每次新保存结果取得新的交接序号；该次清单读回、分页按 ID 核对和手动重读
-  共用同一序号。旧保存的迟到读取在应用提示、高亮或恢复入口前检查序号，已被新保存接管时直接丢弃。
-- **列表不等待读回。** 第 21 条单独保存仍立即核对并提供只读恢复；新保存无需等待旧分页读取，也不改变
-  既有追加顺序。
-- **实际验证（本轮约 12 分钟，测试墙钟约 3 分钟）。**
-  - B 的 `late-readback.python.spec.ts`：1/1；第一次保存的分页 GET 被扣留，第二条可见行保存为
-    「每天整理剧集」后提示与高亮正确；放行旧 GET 后提示仍为「每天整理剧集」，两条 Active 均已生效，
-    PUT 共 2 次。
-  - `npm run test:e2e -- --config=playwright.python.automation.config.ts --grep 'late paged readback|beyond the first list page|failed list re-read|paged readback recovery'`：4/4，11.7s。
-  - 新增 `[Task66.3] late paged readback does not replace a newer save result`。
-  - `npm run test:e2e -- --config=playwright.python.automation.config.ts --grep 'Task66[.]3'`：25/25，约 102s。
-  - `npm run test -- run AutomationCreateDialog.test.tsx AutomationLifecyclePage.test.tsx AutomationListCopy.test.tsx automation-receipt.test.ts notification-submission.test.ts automation-form-draft.test.ts`：71/71。
-  - `.venv/bin/python -m unittest tests.test_automation_definition_publication tests.test_v2_automation_lifecycle`：99/99，46.4s。
-  - `typecheck`、`lint`、`format:check`、`build`、治理和 `git diff --check`：通过。
-- **剩余风险。** 未跑完整两个 Python spec、全量安全与打包。Base 同现的 17px 滚动断言仍待 B 后续门禁；
-  其余明暗主题与视口视觉由 B 复核。
+过往复核与交接见 `3da5c197:TASK.md`。
