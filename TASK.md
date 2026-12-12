@@ -4,7 +4,7 @@
 Task ID: 66.4
 Task Type: SLICE
 Parent Slice: 66
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: d2bb87c8ce811877feadded56f090abd462392a6
 Difficulty: High
 Test Level: T4
@@ -136,3 +136,25 @@ Planner / Reviewer: B
 Slice 66 复评沿用 Task 66.1 对清单与执行记录（Outcome 1）的验收、Task 66.1／66.2 对五类开卡和表单内浏览
 （Outcome 2）的验收，以及 Task 66.3 对三种保存（Outcome 3 和 Outcome 5 中保存部分）的验收。
 Outcome 4 和 Outcome 5 中的移除／运行一次仍有上述缺口。Slice 保持 ACTIVE，继续 Task 66.4。
+
+## Developer 修正 — READY FOR B REVIEW（确认后读回时点、对象已移除分类）
+
+- 源码候选 `7f827c8c032ce4bf538ec5ce773f015213db85c9`，修正区间 `5bebd8e5..7f827c8c`，Task Base 不变。
+  仅本地提交，未推送、未发布；`AGENTS.md` 的既有改动仍未暂存。
+- **P1 读回时点。** `startAutomationLifecycleSubmission` 新增首次成功确认回调：直接回执成功或匹配证据证明
+  提交成功时立即启动一次当前清单读取，不再等按钮至少 2 秒的进度和卡片退场。移除在确认时冻结当前可读清单，
+  保持卡片/按钮尺寸和进度；清单读回可提前完成，行变化、行位移和焦点仍在卡片退场后呈现。运行一次在回执或
+  证据确认受理时启动同一次读回，卡片退场和「已受理」提示不等待读回。
+- **P1 对象已移除分类。** 删除的陈旧栅栏若确认目标已不在当前 Active，既有拒绝审计和直接回包都使用
+  `automation_definition_not_found`（404）；移除卡和丢失回包核对都显示
+  「未移除：对象已被其他操作移除。请刷新清单后重新选择。」。目标仍存在时保留「配置已更新」的 409 提示。
+  补了同任务两页的正常回包和丢回包用例：两页各确认一次，仅第一页发布成功；第二页不借另一页报成功，
+  刷新后只读当前清单。
+- **验证。** 后端 `.venv/bin/python -m unittest tests.test_v2_automation_lifecycle
+  tests.test_v2_automation_run_once`：100 tests OK，40.5s。Web 定向 6 个文件：71 tests passed，11.7s。
+  `typecheck`、`lint`、`format:check`、`build` 通过。E2E
+  `npm run test:e2e -- --config=playwright.python.automation.config.ts --grep 'Task66[.]4'`：
+  6 passed，36.6s；慢回执用例断言清单读回在反馈交接前发出。Ruff、`compileall`、治理和
+  `git diff --check` 通过。本轮修正约 12 分钟，测试命令墙钟约 3 分钟，低于 30%。
+- **剩余风险。** 完整 T4、明暗主题/桌面/390×520/1482×460/减动效逐态截图与连续帧、打包和安全门禁
+  仍由 B 在候选上执行；产品旅程文档待 A 最终同步。
