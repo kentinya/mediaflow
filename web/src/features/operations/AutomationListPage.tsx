@@ -667,6 +667,12 @@ export function AutomationListPage({
   // statement waits for the card's exit callback, so it is never painted over
   // the still-visible form.
   const onSaveTimeoutRead = useCallback(() => {
+    // The timeout is this save's final conclusion: it takes the feedback handoff
+    // from every older save. Any older list, identity or manual read which
+    // resolves later must not replace the timeout statement or its highlight.
+    saveHandoffSequenceRef.current += 1;
+    setSaveHandoff(null);
+    setPagedSaveReadback(null);
     refreshDefinitionRead();
   }, [refreshDefinitionRead]);
   const onSaveTimedOut = useCallback(() => {

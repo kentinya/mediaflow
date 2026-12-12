@@ -3170,6 +3170,132 @@ test("[Task66.3] late paged readback does not replace a newer save result", asyn
   }
 });
 
+test("[Task66.3] late paged readback keeps a newer save timeout", async ({
+  browser,
+  page,
+}) => {
+  const { removableName } = await seedTwoPages(page);
+  const source = page.getByRole("row").filter({
+    has: page.getByText(removableName, { exact: true }),
+  });
+  await source.getByRole("button", { name: "编辑", exact: true }).click();
+  const peerContext = await browser.newContext();
+  const peer = await peerContext.newPage();
+  await peer.goto(page.url());
+  await submitSignIn(peer, "admin");
+  const dialog = peer.getByRole("dialog", { name: "编辑自动化任务" });
+  await expect(dialog.getByLabel(/任务名称/)).toHaveValue(removableName);
+
+  const endpoint = `/api/operations/automation/definitions/${DEFINITION_ID}`;
+  let firstWrites = 0;
+  let held = false;
+  let releaseFirst: () => void = () => {};
+  const firstGate = new Promise<void>((resolve) => {
+    releaseFirst = resolve;
+  });
+  await peer.route(
+    (url) => url.pathname === endpoint,
+    async (route) => {
+      if (route.request().method() === "PUT") firstWrites += 1;
+      if (route.request().method() === "GET" && firstWrites === 1 && !held) {
+        const response = await route.fetch();
+        expect(response.ok(), await response.text()).toBe(true);
+        held = true;
+        await firstGate;
+        await route.fulfill({ response });
+        return;
+      }
+      await route.continue();
+    },
+  );
+
+  let releaseSecond: () => void = () => {};
+  const secondGate = new Promise<void>((resolve) => {
+    releaseSecond = resolve;
+  });
+  let secondWrites = 0;
+  let secondCommitted = () => {};
+  const committed = new Promise<void>((resolve) => {
+    secondCommitted = resolve;
+  });
+  let receiptReads = 0;
+  try {
+    await dialog.getByLabel(/任务名称/).fill("周末电影整理");
+    await dialog.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect.poll(() => held).toBe(true);
+
+    const firstRow = peer.getByRole("row").filter({
+      has: peer.getByText("A Fixture 19", { exact: true }),
+    });
+    const nextId = await firstRow.getAttribute(
+      "data-automation-definition-row",
+    );
+    if (!nextId) throw new Error("second row identity missing");
+    const nextEndpoint = `/api/operations/automation/definitions/${nextId}`;
+    await peer.route(
+      (url) => url.pathname === nextEndpoint,
+      async (route) => {
+        if (route.request().method() !== "PUT") {
+          await route.continue();
+          return;
+        }
+        secondWrites += 1;
+        const response = await route.fetch();
+        expect(response.ok(), await response.text()).toBe(true);
+        secondCommitted();
+        await secondGate;
+        await route.fulfill({ response });
+      },
+    );
+    await peer.route("**/publication-intent", async (route) => {
+      receiptReads += 1;
+      await route.abort("connectionreset");
+    });
+
+    await firstRow.getByRole("button", { name: "编辑", exact: true }).click();
+    await expect(dialog.getByLabel(/任务名称/)).toHaveValue("A Fixture 19");
+    await dialog.getByLabel(/任务名称/).fill("每天整理剧集");
+    await dialog.getByRole("button", { name: "保存", exact: true }).click();
+    await committed;
+    const toast = peer.locator(".mf-automation-success-toast");
+    const timeout = "操作超时，请以实际页面为准";
+    await expect(toast).toContainText(timeout, { timeout: 10_000 });
+    await expect(dialog).toHaveCount(0);
+    const readsAtTimeout = receiptReads;
+
+    const completed = peer.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === endpoint &&
+        response.request().method() === "GET",
+    );
+    releaseFirst();
+    await completed;
+    await peer.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        ),
+    );
+    await expect(toast).toContainText(timeout);
+    await expect(toast).not.toContainText("周末电影整理");
+    expect(receiptReads).toBe(readsAtTimeout);
+    const state = await harnessState(peer);
+    expect(state.definitions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: "周末电影整理" }),
+        expect.objectContaining({ name: "每天整理剧集" }),
+      ]),
+    );
+    expect(firstWrites).toBe(1);
+    expect(secondWrites).toBe(1);
+  } finally {
+    releaseFirst();
+    releaseSecond();
+    await peerContext.close();
+  }
+});
+
 test("[Task66.3] paged readback recovery verifies the saved row by identity", async ({
   browser,
   page,
