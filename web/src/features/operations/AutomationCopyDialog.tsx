@@ -47,7 +47,10 @@ import type {
   AutomationDefinitionFormAuthorityModel,
   AutomationPublicationModel,
 } from "../../entities/operations/automation-lifecycle";
-import type { AutomationDefinitionDocumentModel } from "../../entities/operations/automation";
+import {
+  normalizeAutomationDefinitionDocument,
+  type AutomationDefinitionDocumentModel,
+} from "../../entities/operations/automation";
 import { Button } from "../../shared/ui/Button";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
 import { usePrincipalIdentity } from "./principal-identity-query";
@@ -569,13 +572,20 @@ export function AutomationCopyDialog({
         writeAutomationFormDraft(principalId, "copy", sourceId, null);
         // The list compares its one current readback against the complete
         // copy content frozen for this request, never a later current value.
-        beginExit(() =>
-          onCopied(
-            copy.committedDefinitionId === null
-              ? null
-              : (object as unknown as AutomationDefinitionDocumentModel),
-          ),
-        );
+        // Normalizing to the list's document shape makes root and subdirectory
+        // candidates compare field-for-field with the readback.
+        let frozenCopy: AutomationDefinitionDocumentModel | null = null;
+        if (copy.committedDefinitionId !== null) {
+          try {
+            frozenCopy = normalizeAutomationDefinitionDocument({
+              ...object,
+              id: copy.committedDefinitionId,
+            });
+          } catch {
+            frozenCopy = null;
+          }
+        }
+        beginExit(() => onCopied(frozenCopy));
         return;
       }
       const { result } = outcome;

@@ -1905,8 +1905,11 @@ test("a second lost Copy after a successful copy shows the current unknown and r
   const copyBodies = recordCopyBodies(page);
   await connectOn(page, "/operations/automation");
   const firstDialog = await openCopyCard(page, "Harness automation");
+  await firstDialog.getByLabel(/任务名称/).fill("First backup");
   await firstDialog.getByRole("button", { name: "保存", exact: true }).click();
-  await expect(page.getByText(/已保存停用副本/)).toBeVisible();
+  await expect(
+    page.getByText("已保存停用副本「First backup」。"),
+  ).toBeVisible();
   const afterFirst = await harnessState(page);
   const firstCopy = afterFirst.definitions
     .map((item) => item.id)
@@ -1916,15 +1919,21 @@ test("a second lost Copy after a successful copy shows the current unknown and r
   // Drop only the second Copy response: the backend still commits it.
   const dropped = await dropCopyResponse(page);
   const secondDialog = await openCopyCard(page, "Harness automation");
+  await secondDialog.getByLabel(/任务名称/).fill("Second backup");
   await secondDialog.getByRole("button", { name: "保存", exact: true }).click();
   const submitted = (await dropped.request).postDataJSON() as {
     object: { id: string; name: string };
   };
+  expect(submitted.object.name).toBe("Second backup");
   await expect(
-    page.getByText(`已保存停用副本「${submitted.object.name}」。`),
+    page.getByText("已保存停用副本「Second backup」。"),
   ).toBeVisible();
-  await expect(page.getByText(/已保存停用副本/)).toHaveCount(0);
   await expect(secondDialog).toHaveCount(0);
+  const secondRow = page.getByRole("row").filter({
+    has: page.getByText("Second backup", { exact: true }),
+  });
+  await expect(secondRow).toBeVisible();
+  await expect(secondRow).toHaveAttribute("data-created", "true");
   const afterSecond = await harnessState(page);
   const secondCopy = afterSecond.definitions
     .map((item) => item.id)
@@ -1949,6 +1958,124 @@ test("a second lost Copy after a successful copy shows the current unknown and r
   await expect(page).toHaveURL(
     new RegExp(`/operations/automation/lifecycle/${secondCopy}(\\?.*)?$`),
   );
+  const reopened = page.getByRole("dialog", { name: "编辑自动化任务" });
+  await expect(reopened.getByLabel("处理上限")).toHaveValue("5");
+  await expect(reopened.getByLabel("来源范围")).toHaveValue("root");
+  await expect(reopened.getByLabel("启用定时计划")).not.toBeChecked();
+});
+
+for (const scope of ["root", "subdirectory"] as const) {
+  test(`[Task66.3] a lost Copy receipt hands off the confirmed ${scope} copy`, async ({
+    page,
+  }) => {
+    await publishNewDefinition(
+      page,
+      scope === "subdirectory" ? { sourceScope: "Live" } : {},
+    );
+    const copyName = scope === "root" ? "全库整理备份" : "子目录整理备份";
+    await connectOn(page, "/operations/automation");
+    const dialog = await openCopyCard(page, "Harness automation");
+    await dialog.getByLabel(/任务名称/).fill(copyName);
+    if (scope === "subdirectory") {
+      await dialog.getByLabel("来源范围").selectOption("subdirectory");
+      await dialog.getByLabel("来源子目录").fill("Live");
+    }
+    let writes = 0;
+    await page.route("**/copy", async (route) => {
+      writes += 1;
+      const saved = await route.fetch();
+      expect(saved.status()).toBe(200);
+      await route.abort();
+    });
+    const intent = page.waitForResponse((response) =>
+      response.url().includes("/copy-intent?"),
+    );
+    await dialog.getByRole("button", { name: "保存", exact: true }).click();
+    const proof = await (await intent).json();
+    expect(proof.currentDefinitionState).toBe("current");
+    await expect(dialog).toHaveCount(0);
+    const row = page.getByRole("row").filter({
+      has: page.getByText(copyName, { exact: true }),
+    });
+    await expect(row).toBeVisible();
+    await expect(row).toHaveAttribute("data-created", "true");
+    await expect(page.getByRole("status")).toContainText(
+      `已保存停用副本「${copyName}」。`,
+    );
+    expect(writes).toBe(1);
+    const reopened = page.getByRole("dialog", { name: "编辑自动化任务" });
+    await row.getByRole("button", { name: "编辑", exact: true }).click();
+    await expect(reopened).toBeVisible();
+    await expect(reopened.getByLabel("处理上限")).toHaveValue("5");
+    await expect(reopened.getByLabel("来源范围")).toHaveValue(scope);
+    await expect(reopened.getByLabel("启用定时计划")).not.toBeChecked();
+    if (scope === "subdirectory")
+      await expect(reopened.getByLabel("来源子目录")).toHaveValue("Live");
+  });
+}
+
+test("[Task66.3] a lost Copy receipt reports a peer limit change without highlighting", async ({
+  browser,
+  page,
+}) => {
+  await publishNewDefinition(page);
+  await connectOn(page, "/operations/automation");
+  const dialog = await openCopyCard(page, "Harness automation");
+  await dialog.getByLabel(/任务名称/).fill("Limit backup");
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let writes = 0;
+  await page.route("**/copy", async (route) => {
+    writes += 1;
+    const saved = await route.fetch();
+    expect(saved.status()).toBe(200);
+    await route.abort();
+  });
+  await page.route("**/copy-intent?*", async (route) => {
+    await gate;
+    await route.continue();
+  });
+  const intent = page.waitForRequest((request) =>
+    request.url().includes("/copy-intent?"),
+  );
+  await dialog.getByRole("button", { name: "保存", exact: true }).click();
+  await intent;
+
+  const peerContext = await browser.newContext();
+  const peer = await peerContext.newPage();
+  try {
+    await connectOn(peer, "/operations/automation");
+    const peerRow = peer
+      .getByRole("row")
+      .filter({ has: peer.getByText("Limit backup", { exact: true }) });
+    await expect(peerRow).toBeVisible();
+    await peerRow.getByRole("button", { name: "编辑", exact: true }).click();
+    const peerDialog = peer.getByRole("dialog", {
+      name: "编辑自动化任务",
+    });
+    await expect(peerDialog).toBeVisible();
+    await peerDialog.getByLabel("处理上限").fill("9");
+    await peerDialog.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(
+      peerRow.getByRole("cell", { name: "9", exact: true }),
+    ).toBeVisible();
+  } finally {
+    release();
+    await peerContext.close();
+  }
+
+  await expect(dialog).toHaveCount(0);
+  const row = page.getByRole("row").filter({
+    has: page.getByText("Limit backup", { exact: true }),
+  });
+  await expect(row).toBeVisible();
+  await expect(row.getByRole("cell", { name: "9", exact: true })).toBeVisible();
+  await expect(page.getByRole("status")).toContainText("设置随后有变");
+  await expect(page.getByRole("status")).toContainText("上限 9");
+  await expect(row).not.toHaveAttribute("data-created", "true");
+  expect(writes).toBe(1);
 });
 
 test("a later authority read never pairs with an older displayed row", async ({

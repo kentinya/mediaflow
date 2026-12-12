@@ -683,7 +683,7 @@ describe("Automation list Copy", () => {
     [
       "modified",
       { id: COPY_ID, name: "Enabled renamed copy", enabled: true },
-      "已保存停用副本「Frozen tab copy」；当前为「Enabled renamed copy」，已启用。",
+      "已保存停用副本「Frozen tab copy」；设置随后有变，当前为「Enabled renamed copy」，上限 12，已启用。",
     ],
     ["absent", null, "已保存停用副本「Frozen tab copy」；当前不在任务列表。"],
     [
