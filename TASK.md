@@ -4,7 +4,7 @@
 Task ID: 66.3
 Task Type: SLICE
 Parent Slice: 66
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 247d436a15852ac32f6cac8d103462de0cc7c696
 Difficulty: High
 Test Level: T4
@@ -86,3 +86,23 @@ Outcome 3 的分页恢复与连续成功通过复验，Outcome 5 的保存超时
 Outcome 4 及 Outcome 5 的移除、运行一次待交付。
 
 过往复核与交接见 `3da5c197:TASK.md`。
+
+## Developer 交付 — READY FOR B REVIEW（最新超时接管保存反馈）
+
+- 源码候选 `d5e6cdbed01ea38a17f221b095b070ea682cc471`，修正区间
+  `cf1b7807..d5e6cdbed01ea38a17f221b095b070ea682cc471`，Task Base 不变。
+  仅本地提交，未推送、未发布；既有 `AGENTS.md` 改动保持未暂存。
+- **超时取得同一交接归属。** 八秒结论也递增保存交接序号，并撤销前一次保存尚未完成的清单交接和分页待核对提示；
+  旧保存的清单读回、按 ID 查询和手动核对在应用前检查序号，不再覆盖新超时提示、高亮或恢复入口。
+  超时读回、收卡和原提示节奏保持不变。
+- **实际验证（本轮约 17 分钟，测试墙钟约 4 分钟）。**
+  - B 的 `newer-timeout.python.spec.ts`：1/1；第二次保存回执扣留、核对断开后出现「操作超时，请以实际页面为准」；
+    放行第一条分页读回后提示仍为超时，两次定义均已生效、PUT 各一次、超时后核对次数不再增长。
+  - `npm run test:e2e -- --config=playwright.python.automation.config.ts --grep 'late paged readback|paged readback recovery|failed list re-read'`：4/4，20.8s。
+  - 新增 `[Task66.3] late paged readback keeps a newer save timeout`。
+  - `npm run test:e2e -- --config=playwright.python.automation.config.ts --grep 'Task66[.]3'`：26/26，约 114s。
+  - `npm run test -- run AutomationCreateDialog.test.tsx AutomationLifecyclePage.test.tsx AutomationListCopy.test.tsx automation-receipt.test.ts notification-submission.test.ts automation-form-draft.test.ts`：71/71。
+  - `.venv/bin/python -m unittest tests.test_automation_definition_publication tests.test_v2_automation_lifecycle`：99/99，46.5s。
+  - `typecheck`、`lint`、`format:check`、`build`、治理和 `git diff --check`：通过。
+- **剩余风险。** 未跑完整两个 Python spec、全量安全与打包。Base 同现的 17px 滚动断言由 B 按现行合同补齐采样；
+  其余视觉及 T4 门禁由 B 复核。
