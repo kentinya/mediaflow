@@ -9837,7 +9837,7 @@ tr[aria-selected="true"] {
 }
 
 html:has(.mf-modal-layer-exiting, .mf-automation-create-layer-exiting)
-  .mf-automation-success-toast {
+  .mf-automation-success-toast.is-save {
   animation-delay: 0.16s;
 }
 

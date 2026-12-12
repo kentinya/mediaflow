@@ -1547,6 +1547,43 @@ test("a reduced-motion Copy returns to the list through the same success path", 
   ]);
 });
 
+test("[Task66.3] a run-once receipt keeps the shared toast entrance", async ({
+  page,
+}) => {
+  await publishNewDefinition(page);
+  await connectOn(page, "/operations/automation");
+  const row = page.getByRole("row").filter({
+    has: page.getByText("Harness automation", { exact: true }),
+  });
+  const admission = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      response.url().endsWith("/run-once") &&
+      response.status() === 202,
+  );
+  await row.getByRole("button", { name: "运行一次", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "确认运行一次" });
+  await expect(dialog).toBeVisible();
+  await expect(
+    dialog.getByRole("button", { name: "取消", exact: true }),
+  ).toBeFocused();
+  await dialog.getByRole("button", { name: "确认运行" }).click();
+  await admission;
+
+  const toast = page.locator(".mf-automation-success-toast");
+  await expect(toast.getByRole("status")).toHaveText("已受理");
+  // The save-only exit delay must not hold the ordinary run-once toast
+  // transparent during its entrance.
+  await page.waitForTimeout(100);
+  const opacity = await toast.evaluate((element) =>
+    Number(
+      element.ownerDocument.defaultView!.getComputedStyle(element).opacity,
+    ),
+  );
+  expect(opacity).toBeGreaterThan(0.1);
+  await expect(toast.getByRole("button", { name: "关闭提示" })).toBeVisible();
+});
+
 test("[Task66.3] a narrow save result uses the fixed toast placement and text width", async ({
   page,
 }) => {
