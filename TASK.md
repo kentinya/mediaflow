@@ -4,7 +4,7 @@
 Task ID: 66.3
 Task Type: SLICE
 Parent Slice: 66
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 247d436a15852ac32f6cac8d103462de0cc7c696
 Difficulty: High
 Test Level: T4
@@ -86,3 +86,27 @@ Developer 先核对原生成功旅程，再覆盖本轮改动。后端在仓库�
 **Slice 66 复评。** Outcome 1 的清单和执行记录、Outcome 2 的开卡和表单浏览沿用已验收结果。
 Outcome 3 的第 21 行正常读回通过，读回失败恢复仍阻塞。Outcome 5 的三种保存进入本 Task 的最终验收，
 本轮复验了慢编辑退场与 401 恢复。Outcome 4 及 Outcome 5 的移除、运行一次继续待交付。
+
+## Developer 交付 — READY FOR B REVIEW（分页保存读回恢复）
+
+- 源码候选 `eb9747a970cfca8c41a3e67184772b1f9b7d0123`，修正区间
+  `88d3ade3..eb9747a970cfca8c41a3e67184772b1f9b7d0123`，Task Base 不变。
+  仅本地提交，未推送、未发布；既有 `AGENTS.md` 改动保持未暂存。
+- **失败接入实际恢复入口。** 未加载行按 ID 读取失败时保留“已确认保存”结论，同时显示
+  `AutomationReadbackNotice`「任务读回待核对」，消息说明当前任务尚未核对，并提供真实可点击的
+  「重新读取清单」；不再只提示一个页面上不存在的按钮。
+- **恢复沿用现有清单读回。** 点击后重读当前分页清单，再按保存 ID 只读核对当前 Active。成功时撤下提示，
+  按一致／随后被修改／已移除分别显示；再次失败仍保留提示可重试。列表保持滚动追加和前 20 行顺序，
+  整段只保留首次点击的一次 PUT。
+- **实际验证（本轮约 12 分钟，测试墙钟约 4 分钟）。**
+  - B 的 `paged-recovery.python.spec.ts`：1/1；PUT 一次，首条 POST 后 GET 断线，Active 为
+    「周末电影整理／9」，警告与「重新读取清单」按钮均可见，恢复后第 21 行顺序、值和重开一致。
+  - `npm run test:e2e -- --config=playwright.python.automation.config.ts --grep 'beyond the first list page|failed list re-read|paged readback recovery'`：3/3，8.8s。
+  - 新增 `[Task66.3] paged readback recovery verifies the saved row by identity`：点击恢复后提示撤下、
+    恢复成功提示、首行仍为 `A Fixture 19`、第 21 行上限 9、重开一致、写入一次。
+  - `npm run test:e2e -- --config=playwright.python.automation.config.ts --grep 'Task66[.]3'`：24/24，约 96s。
+  - `npm run test -- run AutomationCreateDialog.test.tsx AutomationLifecyclePage.test.tsx AutomationListCopy.test.tsx automation-receipt.test.ts notification-submission.test.ts automation-form-draft.test.ts`：71/71。
+  - `.venv/bin/python -m unittest tests.test_automation_definition_publication tests.test_v2_automation_lifecycle`：99/99，47.5s。
+  - `typecheck`、`lint`、`format:check`、`build`、治理和 `git diff --check`：通过。
+- **剩余风险。** 未跑完整两个 Python spec、全量安全与打包。Base 同现的 17px 滚动断言仍待 B 后续门禁；
+  其余明暗主题与视口视觉由 B 复核。
