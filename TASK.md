@@ -4,7 +4,7 @@
 Task ID: 66.4
 Task Type: SLICE
 Parent Slice: 66
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: d2bb87c8ce811877feadded56f090abd462392a6
 Difficulty: High
 Test Level: T4
@@ -184,3 +184,25 @@ Outcome 4 和 Outcome 5 中的移除／运行一次仍有上述缺口。Slice �
 
 Outcome 1 至 3 及 Outcome 5 的保存部分沿用既有验收。移除和运行一次在 Outcome 5 的超时恢复仍有
 上述缺口，继续 Task 66.4，Slice 保持 ACTIVE。
+
+## Developer 修正 — READY FOR B REVIEW（迟到回执不再触发读回）
+
+- 源码候选 `caa1f0ff9ce8c59718365522f7ff4d8222232805`，修正区间 `29d34b9c..caa1f0ff`，Task Base 不变。
+  仅本地提交，未推送、未发布；`AGENTS.md` 的既有改动仍未暂存。
+- **回执接纳位置。** `shared/ui/command-submission.ts` 的首次确认回调改为接收已接纳的回执或证据，
+  并且只在原提交仍未超时、未被替换时调用；超时后的迟到 200／202 不再进入该回调。
+  移除与运行一次的生命周期包装删除 send/verify 内的提前回调，只有回执成功或证据证明成功才启动一次
+  当前清单读回；拒绝、超时和迟到回执均不读回。共享 timeout 结果、已有进度与退场节奏不变。
+- **迟到回执回归。** 移除超时用例现在延迟真实 DELETE 至收卡后再放行 200：断言仅一次 DELETE、
+  迟到结果产生零次清单读取、超时提示保持；刷新并切换「执行记录 → 任务列表」后显示当前空清单，
+  不再出现已移除的任务。运行一次新增同类用例，延迟真实 POST 至收卡后再放行 202：断言仅一次 POST、
+  零次额外清单读取、超时提示保持，同时该迟到 Task 在服务端真实存在；刷新和切换页签后核对当前清单。
+  原慢回执用例仍断言窗内成功确认立即读回、进度显示与退场后行变化。
+- **验证。** 后端 `.venv/bin/python -m unittest tests.test_v2_automation_lifecycle
+  tests.test_v2_automation_run_once`：100 tests OK，38.1s（本轮未改后端）。Web 定向 6 个文件：
+  72 tests passed，11.7s。`typecheck`、`lint`、`format:check`、`build` 通过。E2E
+  `npm run test:e2e -- --config=playwright.python.automation.config.ts --grep 'Task66[.]4'`：
+  7 passed，47.5s。Ruff 334 文件、`compileall`、治理和 `git diff --check` 通过。
+  本轮修正约 10 分钟，测试命令墙钟约 2.5 分钟，低于 30%。
+- **剩余风险。** 完整 T4、明暗主题/桌面/390×520/1482×460/减动效逐态截图与连续帧、打包和安全门禁
+  仍由 B 在候选上执行；产品旅程文档待 A 最终同步。
