@@ -334,6 +334,13 @@ export function AutomationListPage({
   const [saveHandoff, setSaveHandoff] = useState<PendingSaveHandoff | null>(
     null,
   );
+  const [pagedSaveReadback, setPagedSaveReadback] = useState<{
+    readonly definition: ReadBackDefinition;
+    readonly action: SaveReadbackAction;
+    readonly matchedMessage?: string;
+  } | null>(null);
+  const [pagedSaveReadbackChecking, setPagedSaveReadbackChecking] =
+    useState(false);
   const rowMotion = useRef<Map<string, number> | null>(null);
   // A Task Center record round trip returns here with the exact `执行记录` list
   // state it left. The marker is consumed once and dropped, so the URL stays
@@ -1014,6 +1021,7 @@ export function AutomationListPage({
     action: SaveReadbackAction,
     matchedMessage?: string,
   ) {
+    setPagedSaveReadback(null);
     const model = listQuery.data?.ok === true ? listQuery.data.model : null;
     const current =
       model?.items.find((row) => row.document.id === definition.id)?.document ??
@@ -1069,10 +1077,12 @@ export function AutomationListPage({
       if (matchesReadBack(current, definition)) {
         // The row is not rendered, so there is nothing to mark; the confirmed
         // value is reported from the same read-only projection.
+        setPagedSaveReadback(null);
         setHighlightedDefinitionId(null);
         showFeedback(matchedMessage ?? savedSuccessMessage(action, definition));
         return;
       }
+      setPagedSaveReadback(null);
       setHighlightedDefinitionId(null);
       showFeedback(
         action === "copy"
@@ -1085,12 +1095,47 @@ export function AutomationListPage({
       return;
     }
     setHighlightedDefinitionId(null);
+    if (result.ok) {
+      setPagedSaveReadback(null);
+      showFeedback(
+        `${savedResultLabel(action, definition)}；当前不在任务列表。`,
+        "warning",
+      );
+      return;
+    }
+    // The saved identity is still confirmed, but this single current read did
+    // not finish. Keep the conclusion and offer the existing list recovery.
+    setPagedSaveReadback({
+      definition,
+      action,
+      matchedMessage,
+    });
     showFeedback(
-      result.ok
-        ? `${savedResultLabel(action, definition)}；当前不在任务列表。`
-        : `${savedResultLabel(action, definition)}；当前清单读取失败，请使用“重新读取清单”核对。`,
+      `${savedResultLabel(action, definition)}；当前清单读取失败，请使用“重新读取清单”核对。`,
       "warning",
     );
+  }
+
+  async function retryPagedSaveReadback() {
+    const pending = pagedSaveReadback;
+    if (pending === null || pagedSaveReadbackChecking) return;
+    setPagedSaveReadbackChecking(true);
+    try {
+      // Repeat only the existing bounded list read. When the target is still
+      // beyond the loaded rows, the same identity projection is read again.
+      await queryClient.refetchQueries({
+        queryKey: [automationListQueryKey, "published", token],
+        exact: true,
+        type: "active",
+      });
+      await verifyUnloadedSaveHandoff(
+        pending.definition,
+        pending.action,
+        pending.matchedMessage,
+      );
+    } finally {
+      setPagedSaveReadbackChecking(false);
+    }
   }
 
   function markDefinitionReadBack(
@@ -1666,6 +1711,15 @@ export function AutomationListPage({
             setRunOnceSource(null);
           }}
           onConfirm={confirmRunOnce}
+        />
+      )}
+      {pagedSaveReadback !== null && (
+        <AutomationReadbackNotice
+          title="任务读回待核对"
+          message="已确认的保存结果仍然有效；当前任务尚未核对。"
+          retryLabel="重新读取清单"
+          refreshing={pagedSaveReadbackChecking}
+          onRetry={() => void retryPagedSaveReadback()}
         />
       )}
       {listReadbackPending && (

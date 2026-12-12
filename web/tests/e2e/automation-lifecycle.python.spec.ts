@@ -3076,6 +3076,81 @@ test("[Task66.3] a saved task beyond the first list page is verified by identity
   await peerContext.close();
 });
 
+test("[Task66.3] paged readback recovery verifies the saved row by identity", async ({
+  browser,
+  page,
+}) => {
+  const { removableName } = await seedTwoPages(page);
+  const source = page.getByRole("row").filter({
+    has: page.getByText(removableName, { exact: true }),
+  });
+  await source.getByRole("button", { name: "编辑", exact: true }).click();
+  await expect(page.getByLabel(/任务名称/)).toHaveValue(removableName);
+
+  const peerContext = await browser.newContext();
+  const peer = await peerContext.newPage();
+  await peer.goto(page.url());
+  await submitSignIn(peer, "admin");
+  const dialog = peer.getByRole("dialog", { name: "编辑自动化任务" });
+  const rows = peer.locator("[data-automation-definition-row]");
+  await expect(rows).toHaveCount(20);
+  await expect(dialog.getByLabel(/任务名称/)).toHaveValue(removableName);
+
+  const endpoint = `/api/operations/automation/definitions/${DEFINITION_ID}`;
+  let writes = 0;
+  let dropped = 0;
+  await peer.route(
+    (url) => url.pathname === endpoint,
+    async (route) => {
+      if (route.request().method() === "PUT") writes += 1;
+      if (route.request().method() === "GET" && writes === 1 && dropped === 0) {
+        dropped += 1;
+        await route.abort("connectionreset");
+        return;
+      }
+      await route.continue();
+    },
+  );
+
+  await dialog.getByLabel(/任务名称/).fill("周末电影整理");
+  await dialog.getByLabel("处理上限").fill("9");
+  await dialog.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  const toast = peer.locator(".mf-automation-success-toast");
+  await expect(toast).toContainText("请使用“重新读取清单”核对");
+  expect(dropped).toBe(1);
+  expect(writes).toBe(1);
+  const retry = peer.getByRole("button", {
+    name: "重新读取清单",
+    exact: true,
+  });
+  await expect(retry).toBeVisible();
+  await expect(retry).toBeEnabled();
+  await retry.click();
+  await expect(retry).toHaveCount(0);
+  await expect(toast).toContainText("已保存「周末电影整理」");
+  await expect(toast).not.toContainText("读取失败");
+
+  const state = await harnessState(peer);
+  const saved = state.definitions.find((row) => row.id === DEFINITION_ID);
+  expect(saved).toMatchObject({ name: "周末电影整理", itemLimit: 9 });
+  await expect(rows).toHaveCount(20);
+  await rows.last().scrollIntoViewIfNeeded();
+  await expect(rows).toHaveCount(21);
+  await expect(rows.first()).toContainText("A Fixture 19");
+  const updated = peer.getByRole("row").filter({
+    has: peer.getByText("周末电影整理", { exact: true }),
+  });
+  await expect(
+    updated.getByRole("cell", { name: "9", exact: true }),
+  ).toBeVisible();
+  await updated.getByRole("button", { name: "编辑", exact: true }).click();
+  await expect(dialog.getByLabel(/任务名称/)).toHaveValue("周末电影整理");
+  await expect(dialog.getByLabel("处理上限")).toHaveValue("9");
+  expect(writes).toBe(1);
+  await peerContext.close();
+});
+
 test("a late removal read does not pull the operator back from the records tab", async ({
   page,
 }) => {
