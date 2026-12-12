@@ -1276,6 +1276,7 @@ class AutomationLifecycleApiTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(candidate["definition"]["name"], "Automation nightly（副本）")
         self.assertFalse(candidate["definition"]["enabled"])
+        self.assertRegex(candidate["sourceFingerprint"], r"^[0-9a-f]{64}$")
         copy_id = candidate["definition"]["id"]
         self.assertNotEqual(copy_id, "nightly")
         self.assertEqual(candidate["active"]["revisionId"], self.authority()["expectedRevisionId"])
@@ -1348,6 +1349,34 @@ class AutomationLifecycleApiTests(unittest.TestCase):
         )
         self.assertEqual(status, 400)
         self.assertEqual(self.managed.active().version, copied["active"]["version"])
+
+    def test_copy_candidate_binds_the_exact_source_definition(self) -> None:
+        """An unrelated Active change keeps the source identity; a source edit
+        changes it, so a read-only review can compare the source itself."""
+
+        self.request("POST", BASE, {**self.authority(), "object": _definition()})
+        status, first = self.request("GET", f"{BASE}/nightly/copy-candidate")
+        self.assertEqual(status, 200)
+        fingerprint = first["sourceFingerprint"]
+        self.assertRegex(fingerprint, r"^[0-9a-f]{64}$")
+
+        # An unrelated publication keeps the same source definition.
+        status, _other = self.request(
+            "POST", BASE, {**self.authority(), "object": _definition("other")}
+        )
+        self.assertEqual(status, 200)
+        status, unrelated = self.request("GET", f"{BASE}/nightly/copy-candidate")
+        self.assertEqual(status, 200)
+        self.assertEqual(unrelated["sourceFingerprint"], fingerprint)
+
+        # Enabling the source itself changes its identity even though the copy
+        # candidate stays disabled and otherwise unchanged.
+        status, _enabled = self.request("POST", f"{BASE}/nightly/enable", self.authority())
+        self.assertEqual(status, 200)
+        status, changed = self.request("GET", f"{BASE}/nightly/copy-candidate")
+        self.assertEqual(status, 200)
+        self.assertFalse(changed["definition"]["enabled"])
+        self.assertNotEqual(changed["sourceFingerprint"], fingerprint)
 
     def test_copy_intent_binds_the_exact_request_and_candidate(self) -> None:
         """Two tabs with one generated copy ID cannot claim each other's result."""

@@ -60,7 +60,11 @@ import {
 } from "./automation-card-shell";
 import { FormDiscardConfirmation } from "../../shared/ui/form-exit";
 import { AutomationDefinitionFormFields } from "./AutomationDefinitionFormFields";
-import { AutomationFormMessage } from "./automation-form-message";
+import {
+  AUTOMATION_REVIEW_COPY,
+  AutomationFormMessage,
+  type AutomationReviewState,
+} from "./automation-form-message";
 import {
   buildCreateCandidate,
   browserTimeZone,
@@ -266,6 +270,10 @@ export function AutomationCopyDialog({
   const [needsReview, setNeedsReview] = useState(false);
   const [reviewChecking, setReviewChecking] = useState(false);
   const [restoredChange, setRestoredChange] = useState(false);
+  const [reviewState, setReviewState] = useState<AutomationReviewState | null>(
+    null,
+  );
+  const sourceFingerprintRef = useRef<string | null>(null);
 
   const [pendingOverride, setPendingOverride] = useState<{
     readonly owner: string | null;
@@ -340,18 +348,14 @@ export function AutomationCopyDialog({
         : restoreAutomationFormDraft(retained, loadedForm);
     const initial = restored?.form ?? loadedForm;
     baselineRef.current = loadedForm;
+    sourceFingerprintRef.current = candidate.sourceFingerprint;
     queueMicrotask(() => {
       setForm(initial);
       setDirty(!sameAutomationDraft(initial, loadedForm));
       setNeedsReview(retained !== null);
       if (restored?.definitionChanged) {
         setRestoredChange(true);
-        setCommandError({
-          kind: "rejected",
-          reason:
-            "当前配置已被其他操作更新。你的输入已保留，未修改的字段已显示当前值；请关闭后从清单重新打开核对。",
-          next: "关闭后重新打开复制卡，核对最新复制源再明确保存。",
-        });
+        setReviewState("changed");
       }
       setPendingOverride({
         owner: principalId,
@@ -412,29 +416,34 @@ export function AutomationCopyDialog({
         authorityResult.data === undefined ||
         !authorityResult.data.ok
       ) {
-        setCommandError({
-          kind: "unavailable",
-          reason: "暂时无法读取当前复制源，输入已保留。请稍后重试核对。",
-        });
+        setNeedsReview(true);
+        setReviewState("failed");
+        setCommandError(null);
         return;
       }
+      const fresh = candidateResult.data.model;
       const current = editFormFromDefinition(
-        candidateResult.data.model.definition,
+        fresh.definition,
         browserZone.timeZone,
       );
-      if (!sameAutomationDraft(baselineRef.current ?? current, current)) {
+      // Compare the source definition itself, not the copy candidate (which
+      // is always disabled and would hide a source enablement change).
+      if (
+        fresh.sourceFingerprint === null ||
+        sourceFingerprintRef.current === null ||
+        fresh.sourceFingerprint !== sourceFingerprintRef.current
+      ) {
         setNeedsReview(false);
         setRestoredChange(true);
-        setCommandError({
-          kind: "rejected",
-          reason:
-            "当前复制源已被修改，本次输入不会覆盖新内容。请关闭后从清单重新打开。",
-          next: "关闭后重新打开复制卡，核对最新复制源再明确保存。",
-        });
+        setReviewState("changed");
+        setCommandError(null);
         return;
       }
+      baselineRef.current = current;
+      sourceFingerprintRef.current = fresh.sourceFingerprint;
       setNeedsReview(false);
       setRestoredChange(false);
+      setReviewState(null);
       setCommandError(null);
       onFeedback?.("已核对当前配置。");
     } finally {
@@ -619,8 +628,10 @@ export function AutomationCopyDialog({
         }
         const rejected = rejectedCopy(result.status, result.code ?? null);
         setCommandError(rejected);
-        if (rejected.kind === "rejected" && rejected.review === true)
+        if (rejected.kind === "rejected" && rejected.review === true) {
           setNeedsReview(true);
+          setReviewState("conflict");
+        }
         return;
       }
       const copied = result.model.definition;
@@ -746,31 +757,62 @@ export function AutomationCopyDialog({
 
               <AutomationFormMessage
                 messageKey={
-                  commandError === null
-                    ? "none"
-                    : `copy:${commandError.kind}:${commandError.reason}`
+                  reviewState !== null
+                    ? `review:${reviewState}`
+                    : commandError === null
+                      ? "none"
+                      : `copy:${commandError.kind}:${commandError.reason}`
                 }
-                tone="error"
-                title="复制未生效"
+                tone={
+                  reviewState === "failed"
+                    ? "warning"
+                    : reviewState !== null
+                      ? "error"
+                      : "error"
+                }
+                title={
+                  reviewState === null
+                    ? "复制未生效"
+                    : AUTOMATION_REVIEW_COPY[reviewState].title
+                }
+                reopenable={reviewState !== null}
                 autoFocus={false}
               >
-                {commandError !== null && (
-                  <>
-                    <p>{commandError.reason}</p>
-                    {commandError.kind === "rejected" && (
-                      <p>{commandError.next}</p>
-                    )}
-                  </>
+                {reviewState !== null ? (
+                  <p>{AUTOMATION_REVIEW_COPY[reviewState].body}</p>
+                ) : (
+                  commandError !== null && (
+                    <>
+                      <p>{commandError.reason}</p>
+                      {commandError.kind === "rejected" && (
+                        <p>{commandError.next}</p>
+                      )}
+                    </>
+                  )
                 )}
               </AutomationFormMessage>
 
-              <footer className="mf-automation-create-footer">
+              <footer
+                className="mf-automation-create-footer"
+                data-reviewing={
+                  reviewState !== null || needsReview ? "true" : undefined
+                }
+              >
                 <div className="mf-automation-create-footer-note">
                   副本固定停用，不继承运行授权。
                 </div>
                 <div className="mf-actions">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    aria-disabled={submitting || card.closing || undefined}
+                    onClick={card.attemptClose}
+                  >
+                    取消
+                  </Button>
                   {(needsReview ||
                     restoredChange ||
+                    reviewState !== null ||
                     (commandError?.kind === "rejected" &&
                       commandError.review === true)) && (
                     <Button
@@ -783,14 +825,6 @@ export function AutomationCopyDialog({
                     </Button>
                   )}
                   <Button
-                    type="button"
-                    variant="secondary"
-                    aria-disabled={submitting || card.closing || undefined}
-                    onClick={card.attemptClose}
-                  >
-                    取消
-                  </Button>
-                  <Button
                     type="submit"
                     variant="primary"
                     aria-disabled={submitting || card.closing || undefined}
@@ -800,6 +834,7 @@ export function AutomationCopyDialog({
                       (pending !== null ||
                         needsReview ||
                         restoredChange ||
+                        reviewState !== null ||
                         !copyAvailable ||
                         activeMismatch)
                     }

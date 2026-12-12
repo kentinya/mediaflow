@@ -1135,7 +1135,7 @@ describe("AutomationLifecyclePage", () => {
     // The retained input is still visible (no silent value replacement), but
     // the page truthfully reports the stale candidate and blocks Save.
     expect(screen.getByLabelText(/任务名称/)).toHaveValue("Nightly retained");
-    await screen.findByText(/未保存的修改基于较旧的配置/);
+    await screen.findByText(/配置已更新，未保存/);
     const save = screen.getByRole("button", { name: "保存" });
     expect(save).toBeDisabled();
     // Closing the conflict message keeps the draft and the blocked Save, and
@@ -1264,17 +1264,16 @@ describe("AutomationLifecyclePage", () => {
     // The explicit Save is refused by the peer's newer Active; the page then
     // re-reads the current state instead of silently repinning the candidate.
     await userEvent.click(screen.getByRole("button", { name: "保存" }));
-    await screen.findByText(/未保存的修改基于较旧的配置/);
+    await screen.findByText(/配置已更新，未保存/);
     await expect(screen.getByRole("button", { name: "保存" })).toBeDisabled();
     // The task itself changed while this card was open: the explicit review
     // keeps the operator's Name, reports the changed target and never writes
     // the older item limit back. A fresh open is the only next step.
     await userEvent.click(screen.getByRole("button", { name: "核对当前配置" }));
-    expect(
-      await screen.findByText(
-        "当前配置已被修改，本次输入不会覆盖新配置。请关闭后从清单重新打开。",
-      ),
-    ).toBeVisible();
+    expect(await screen.findByText("当前配置已被修改")).toBeVisible();
+    expect(screen.getByRole("group", { name: "提交反馈" })).toHaveTextContent(
+      "本次输入不会覆盖新配置。请关闭后从清单重新打开。",
+    );
     expect(screen.getByLabelText("处理上限")).toHaveValue("10");
     await expect(screen.getByLabelText(/任务名称/)).toHaveValue(
       "Nightly retained",
@@ -1438,9 +1437,7 @@ describe("AutomationLifecyclePage", () => {
     expect(screen.getByLabelText("\u5904\u7406\u4e0a\u9650")).toHaveValue("10");
     await userEvent.clear(name);
     await userEvent.type(name, "\u4e0d\u5e94\u53d1\u5e03");
-    await screen.findByText(
-      /\u672a\u4fdd\u5b58\u7684\u4fee\u6539\u57fa\u4e8e\u8f83\u65e7\u7684\u914d\u7f6e/,
-    );
+    await screen.findByText(/配置已更新，未保存/);
     expect(screen.getByRole("button", { name: "\u4fdd\u5b58" })).toBeDisabled();
     expect(calls.some((call) => call.method === "PUT")).toBe(false);
     // The deliberate re-read adopts the peer's current values with the Active
@@ -1451,8 +1448,9 @@ describe("AutomationLifecyclePage", () => {
         name: "\u6838\u5bf9\u5f53\u524d\u914d\u7f6e",
       }),
     );
-    await screen.findByText(
-      "当前配置已被修改，本次输入不会覆盖新配置。请关闭后从清单重新打开。",
+    await screen.findByText("当前配置已被修改");
+    expect(screen.getByRole("group", { name: "提交反馈" })).toHaveTextContent(
+      "本次输入不会覆盖新配置。请关闭后从清单重新打开。",
     );
     expect(calls.some((call) => call.method === "PUT")).toBe(false);
   });
@@ -1501,11 +1499,7 @@ describe("AutomationLifecyclePage", () => {
     const name = await screen.findByLabelText(/\u4efb\u52a1\u540d\u79f0/);
     await waitFor(() => expect(name).toHaveValue("Nightly"));
     await userEvent.type(name, " retained");
-    expect(
-      screen.queryByText(
-        /\u672a\u4fdd\u5b58\u7684\u4fee\u6539\u57fa\u4e8e\u8f83\u65e7\u7684\u914d\u7f6e/,
-      ),
-    ).toBeNull();
+    expect(screen.queryByText(/配置已更新，未保存/)).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "\u4fdd\u5b58" }));
     await waitFor(() =>
       expect(calls.some((call) => call.method === "PUT")).toBe(true),

@@ -10,6 +10,29 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 
 export type AutomationFormMessageTone = "error" | "warning" | "info";
 
+export type AutomationReviewState = "conflict" | "changed" | "failed";
+
+/** The fixed review copy shared by the three Automation save cards. */
+export const AUTOMATION_REVIEW_COPY: Readonly<
+  Record<
+    AutomationReviewState,
+    { readonly title: string; readonly body: string }
+  >
+> = {
+  conflict: {
+    title: "配置已更新，未保存",
+    body: "输入已保留。请先核对当前配置。",
+  },
+  changed: {
+    title: "当前配置已被修改",
+    body: "本次输入不会覆盖新配置。请关闭后从清单重新打开。",
+  },
+  failed: {
+    title: "暂无法核对",
+    body: "请重新读取当前配置。",
+  },
+};
+
 export interface AutomationFormMessageProps {
   /** Identity of the current message; a new value re-opens the layer. */
   readonly messageKey: string;

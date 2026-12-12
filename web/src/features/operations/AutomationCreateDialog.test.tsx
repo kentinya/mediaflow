@@ -398,11 +398,13 @@ describe("AutomationCreateDialog", () => {
     // A peer publication lands after this form observed its fence.
     activeRevision = "active-create-peer";
     await userEvent.click(screen.getByRole("button", { name: "创建任务" }));
-    await screen.findByText(/当前配置已被其他操作更新/);
+    await screen.findByText(/配置已更新，未保存/);
     expect(screen.getByLabelText(/任务名称/)).toHaveValue("冲突后的任务");
 
     await userEvent.click(screen.getByRole("button", { name: "核对当前配置" }));
-    await screen.findByText(/已核对当前配置/);
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "创建任务" })).toBeEnabled(),
+    );
     await userEvent.click(screen.getByRole("button", { name: "创建任务" }));
     await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
     const creates = calls.filter(
@@ -758,7 +760,7 @@ describe("AutomationCreateDialog", () => {
         { status: 409, headers: { "Content-Type": "application/json" } },
       ),
     );
-    await screen.findByText(/当前配置已被其他操作更新/);
+    await screen.findByText(/配置已更新，未保存/);
     expect(onReceiptPending).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
     expect(onCreated).not.toHaveBeenCalled();
@@ -1173,7 +1175,7 @@ describe("AutomationCreateDialog", () => {
     await userEvent.type(screen.getByLabelText(/任务名称/), "拒绝核对任务");
     await userEvent.selectOptions(screen.getByLabelText(/资源库/), "source");
     await userEvent.click(screen.getByRole("button", { name: "创建任务" }));
-    await screen.findByText(/当前配置已被其他操作更新/);
+    await screen.findByText(/配置已更新，未保存/);
     expect(onCreated).not.toHaveBeenCalled();
     expect(screen.getByLabelText(/任务名称/)).toHaveValue("拒绝核对任务");
     expect(screen.getByRole("button", { name: "核对当前配置" })).toBeVisible();

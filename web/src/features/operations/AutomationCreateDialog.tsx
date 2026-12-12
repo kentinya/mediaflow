@@ -58,7 +58,11 @@ import {
 } from "./automation-card-shell";
 import { FormDiscardConfirmation } from "../../shared/ui/form-exit";
 import { AutomationDefinitionFormFields } from "./AutomationDefinitionFormFields";
-import { AutomationFormMessage } from "./automation-form-message";
+import {
+  AUTOMATION_REVIEW_COPY,
+  AutomationFormMessage,
+  type AutomationReviewState,
+} from "./automation-form-message";
 import {
   buildCreateCandidate,
   browserTimeZone,
@@ -227,6 +231,9 @@ export function AutomationCreateDialog({
   // A restored input or an explicit conflict needs one read-only review before
   // the next Save is enabled. The review never writes and never replaces input.
   const [needsReview, setNeedsReview] = useState(false);
+  const [reviewState, setReviewState] = useState<AutomationReviewState | null>(
+    null,
+  );
 
   // Retain the exact submission for automatic readback, not a second create.
   const [pendingOverride, setPendingOverride] = useState<{
@@ -416,14 +423,15 @@ export function AutomationCreateDialog({
     if (result.data !== undefined && result.data.ok) {
       setObservedAuthority(activeAuthority(result.data.model));
       setNeedsReview(false);
+      setReviewState(null);
       setCommandError(null);
-      setNotice("已核对当前配置；输入和创建 ID 保持不变，请确认后再次创建。");
+      setNotice(null);
+      onFeedback?.("已核对当前配置。");
     } else {
-      setCommandError({
-        kind: "local",
-        message:
-          "仍无法读取当前配置，因此没有更新创建所依据的 Active。请稍后重试；输入已保留。",
-      });
+      setNeedsReview(true);
+      setReviewState("failed");
+      setCommandError(null);
+      setNotice(null);
       focusCommandError();
     }
   }
@@ -607,6 +615,12 @@ export function AutomationCreateDialog({
         if (result.status === 409) {
           setCommandError({ kind: "conflict", code: result.code });
           setNeedsReview(true);
+          if (
+            result.code !== "automation_definition_duplicate" &&
+            result.code !== "automation_definition_capacity"
+          ) {
+            setReviewState("conflict");
+          }
           focusCommandError();
           return;
         }
@@ -721,49 +735,60 @@ export function AutomationCreateDialog({
     readonly reopenable: boolean;
     readonly autoFocus: boolean;
   } =
-    commandError !== null && commandErrorCopy !== null
+    reviewState !== null
       ? {
-          key: `error:${commandError.kind}:${commandErrorCode ?? ""}`,
-          tone: "error",
-          title: commandErrorCopy.title,
-          body: commandErrorCopy.body,
+          key: `review:${reviewState}`,
+          tone: reviewState === "failed" ? "warning" : "error",
+          title: AUTOMATION_REVIEW_COPY[reviewState].title,
+          body: AUTOMATION_REVIEW_COPY[reviewState].body,
           details: null,
-          actions: commandErrorActions,
-          reopenable: false,
-          autoFocus: !scheduleRejected,
+          actions: null,
+          reopenable: true,
+          autoFocus: false,
         }
-      : notice !== null
+      : commandError !== null && commandErrorCopy !== null
         ? {
-            key: notice,
-            tone: "info",
-            title: "创建状态",
-            body: notice,
+            key: `error:${commandError.kind}:${commandErrorCode ?? ""}`,
+            tone: "error",
+            title: commandErrorCopy.title,
+            body: commandErrorCopy.body,
             details: null,
-            actions: null,
+            actions: commandErrorActions,
             reopenable: false,
-            autoFocus: false,
+            autoFocus: !scheduleRejected,
           }
-        : showIssues && validationIssues.length > 0
+        : notice !== null
           ? {
-              key: `issues:${validationIssues.length}:${validationIssues[0]?.fieldId ?? ""}`,
-              tone: "error",
-              title: `有 ${validationIssues.length} 处输入需要修正`,
-              body: "",
-              details: validationMessage,
-              actions: null,
-              reopenable: false,
-              autoFocus: false,
-            }
-          : {
-              key: "none",
+              key: notice,
               tone: "info",
-              title: "",
-              body: "",
+              title: "创建状态",
+              body: notice,
               details: null,
               actions: null,
               reopenable: false,
               autoFocus: false,
-            };
+            }
+          : showIssues && validationIssues.length > 0
+            ? {
+                key: `issues:${validationIssues.length}:${validationIssues[0]?.fieldId ?? ""}`,
+                tone: "error",
+                title: `有 ${validationIssues.length} 处输入需要修正`,
+                body: "",
+                details: validationMessage,
+                actions: null,
+                reopenable: false,
+                autoFocus: false,
+              }
+            : {
+                key: "none",
+                tone: "info",
+                title: "",
+                body: "",
+                details: null,
+                actions: null,
+                reopenable: false,
+                autoFocus: false,
+              };
   // The message layer needs a mounted form to float above; without one (the
   // permission read, the loading shell) its own alert stays inline.
   const hasMessage = messageState.key !== "none";
@@ -894,12 +919,26 @@ export function AutomationCreateDialog({
                 {messageState.details}
               </AutomationFormMessage>
 
-              <footer className="mf-automation-create-footer">
+              <footer
+                className="mf-automation-create-footer"
+                data-reviewing={
+                  reviewState !== null || needsReview ? "true" : undefined
+                }
+              >
                 <div className="mf-automation-create-footer-note">
                   <span>{footerNote}</span>
                 </div>
                 <div className="mf-actions">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    aria-disabled={inFlight || card.closing || undefined}
+                    onClick={attemptClose}
+                  >
+                    取消
+                  </Button>
                   {(needsReview ||
+                    reviewState !== null ||
                     (commandError?.kind === "conflict" &&
                       commandError.code !== "automation_definition_duplicate" &&
                       commandError.code !==
@@ -914,21 +953,15 @@ export function AutomationCreateDialog({
                     </Button>
                   )}
                   <Button
-                    type="button"
-                    variant="secondary"
-                    aria-disabled={inFlight || card.closing || undefined}
-                    onClick={attemptClose}
-                  >
-                    取消
-                  </Button>
-                  <Button
                     type="submit"
                     data-automation-create-primary="true"
                     aria-disabled={inFlight || card.closing || undefined}
                     disabled={
                       !inFlight &&
                       !card.closing &&
-                      (createDisabledReason !== null || needsReview)
+                      (createDisabledReason !== null ||
+                        needsReview ||
+                        reviewState !== null)
                     }
                     progress={{
                       shown: savingProgress,

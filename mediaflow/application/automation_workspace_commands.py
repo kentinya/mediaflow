@@ -444,6 +444,11 @@ class AutomationWorkspaceCommandService:
         return {
             "definition": values,
             "source": {"id": definition_id, "name": _bounded(stored.get("name"), 120)},
+            # The exact source definition identity this candidate was computed
+            # from. A review compares this itself, so an unrelated Active
+            # publication stays reviewable while any source edit requires a
+            # fresh open.
+            "sourceFingerprint": self._definition_fingerprint(stored),
             "sourceState": definition_state,
             "active": self._safe_active(active),
             "sideEffects": "none",

@@ -366,6 +366,8 @@ export interface AutomationCopyCandidateModel {
   readonly definition: AutomationDefinitionDocumentModel;
   readonly sourceId: string;
   readonly sourceName: string | null;
+  /** The exact source definition identity this candidate was computed from. */
+  readonly sourceFingerprint: string | null;
   readonly sourceState: "active" | "draft-only";
   readonly active: AutomationActiveIdentityModel;
 }
@@ -385,6 +387,7 @@ export function normalizeAutomationCopyCandidate(
     definition: candidate,
     sourceId: text(origin, "id"),
     sourceName: optionalText(origin, "name"),
+    sourceFingerprint: optionalText(source, "sourceFingerprint"),
     sourceState: enumOrFail(source["sourceState"], "sourceState", [
       "active",
       "draft-only",

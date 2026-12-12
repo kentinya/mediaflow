@@ -587,7 +587,7 @@ describe("Automation list Copy", () => {
     completeCopy?.(
       jsonResponse({ error: { code: "configuration_version_conflict" } }, 409),
     );
-    expect(await within(dialog).findByText("复制未生效")).toBeVisible();
+    expect(await within(dialog).findByText("配置已更新，未保存")).toBeVisible();
     expect(dialog.querySelector("form")).toBe(form);
     expect(within(dialog).getByLabelText(/任务名称/)).toBe(name);
     expect(name).toHaveValue("Nightly automation（副本）");
@@ -922,7 +922,7 @@ describe("Automation list Copy", () => {
     const { table } = await renderConnected();
     const dialog = await openCopyCard(user, table);
     await user.click(within(dialog).getByRole("button", { name: "保存" }));
-    expect(await within(dialog).findByText("复制未生效")).toBeVisible();
+    expect(await within(dialog).findByText("配置已更新，未保存")).toBeVisible();
     // The refused card keeps the values the operator submitted.
     expect(within(dialog).getByLabelText(/处理上限/)).toHaveValue("12");
     // The first confirmed refusal starts the required list read immediately,
@@ -1124,9 +1124,9 @@ describe("Automation list Copy", () => {
     const { table } = await renderConnected();
     const dialog = await openCopyCard(user, table);
     await user.click(within(dialog).getByRole("button", { name: "保存" }));
-    expect(await within(dialog).findByText("复制未生效")).toBeVisible();
+    expect(await within(dialog).findByText("配置已更新，未保存")).toBeVisible();
     expect(
-      within(dialog).getByText("当前配置已被其他操作更新，本次复制未生效。"),
+      within(dialog).getByText("输入已保留。请先核对当前配置。"),
     ).toBeVisible();
     expect(screen.queryByText(/已保存停用副本/)).toBeNull();
     expect(

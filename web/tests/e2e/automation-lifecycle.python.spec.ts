@@ -1039,7 +1039,7 @@ test("[Task66.3] a concurrent peer publication is surfaced before a stale Save c
   // Back in the first tab, the explicit Save is refused by the peer's newer
   // Active. The card then re-reads the current state; it does not resubmit.
   await page.getByRole("button", { name: "保存", exact: true }).click();
-  await expect(page.getByText(/未保存的修改基于较旧的配置/)).toBeVisible();
+  await expect(page.getByText(/配置已更新，未保存/)).toBeVisible();
   // The retained input is still shown — no silent value replacement.
   await expect(page.getByLabel(/任务名称/)).toHaveValue(
     "Unsaved operator name",
@@ -1051,11 +1051,10 @@ test("[Task66.3] a concurrent peer publication is surfaced before a stale Save c
   // it keeps the operator's name, reports the change and points at a fresh
   // open instead of writing the older item limit back.
   await page.getByRole("button", { name: "核对当前配置" }).click();
-  await expect(
-    page.getByText(
-      "当前配置已被修改，本次输入不会覆盖新配置。请关闭后从清单重新打开。",
-    ),
-  ).toBeVisible();
+  await expect(page.getByText("当前配置已被修改")).toBeVisible();
+  await expect(page.getByRole("group", { name: "提交反馈" })).toContainText(
+    "本次输入不会覆盖新配置。请关闭后从清单重新打开。",
+  );
   await expect(page.getByLabel(/任务名称/)).toHaveValue(
     "Unsaved operator name",
   );
@@ -1119,7 +1118,7 @@ test("[Task66.3] an unrelated new definition keeps the edit draft and needs no w
   await peerContext.close();
 
   await page.getByRole("button", { name: "保存", exact: true }).click();
-  await expect(page.getByText(/当前配置已被其他操作更新/)).toBeVisible();
+  await expect(page.getByText(/配置已更新，未保存/)).toBeVisible();
   await expect(page.getByLabel(/任务名称/)).toHaveValue("电影夜间整理");
   await page.getByRole("button", { name: "核对当前配置" }).click();
   await expect(page.getByLabel(/任务名称/)).toHaveValue("电影夜间整理");
@@ -1201,11 +1200,7 @@ test("[Task66.3] re-login keeps the name draft without replaying the peer's valu
   ).toBeVisible();
   await expect(loser.getByLabel(/任务名称/)).toHaveValue("电影夜间整理");
   await expect(loser.getByLabel("处理上限")).toHaveValue("9");
-  await expect(
-    loser.getByText(
-      "当前配置已被其他操作更新。你的输入已保留，未修改的字段已显示当前值；请关闭后从清单重新打开核对。",
-    ),
-  ).toBeVisible();
+  await expect(loser.getByText("当前配置已被修改")).toBeVisible();
   await expect(
     loser.getByRole("button", { name: "保存", exact: true }),
   ).toBeDisabled();
@@ -1266,7 +1261,7 @@ test("[Task66.3] a dropped same-value 409 is settled by its own request evidence
     },
   );
   await loser.getByRole("button", { name: "保存", exact: true }).click();
-  await expect(loser.getByText(/当前配置已被其他操作更新/)).toBeVisible({
+  await expect(loser.getByText(/配置已更新，未保存/)).toBeVisible({
     timeout: 10_000,
   });
   // The dropped refusal is proved by this exact request identity, never by
@@ -2014,6 +2009,130 @@ for (const scope of ["root", "subdirectory"] as const) {
   });
 }
 
+test("[Task66.3] a review keeps the edit typed while its read is in flight", async ({
+  browser,
+  page,
+}) => {
+  await publishNewDefinition(page);
+  await openLifecycle(page, DEFINITION_ID);
+  const name = page.getByLabel(/任务名称/);
+  await name.fill("周末电影整理");
+  const peerContext = await browser.newContext();
+  const peer = await peerContext.newPage();
+  await publishNewDefinition(peer);
+  await peerContext.close();
+
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    "**/api/operations/automation/definitions/*",
+    async (route) => {
+      if (route.request().method() !== "GET") {
+        await route.continue();
+        return;
+      }
+      const response = await route.fetch();
+      await gate;
+      await route.fulfill({ response });
+    },
+  );
+  let writes = 0;
+  page.on("request", (request) => {
+    if (request.method() === "PUT") writes += 1;
+  });
+  await page.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "核对当前配置" }),
+  ).toBeVisible();
+  const read = page.waitForRequest(
+    (request) =>
+      request.method() === "GET" &&
+      new URL(request.url()).pathname.startsWith(
+        "/api/operations/automation/definitions/",
+      ),
+  );
+  await page.getByRole("button", { name: "核对当前配置" }).click();
+  await read;
+  await name.fill("周末电影整理新版");
+  expect(await name.inputValue()).toBe("周末电影整理新版");
+  release();
+
+  await expect(
+    page.getByRole("button", { name: "保存", exact: true }),
+  ).toBeEnabled();
+  await expect(name).toHaveValue("周末电影整理新版");
+  expect(writes).toBe(1);
+  await page.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const state = await harnessState(page);
+  expect(
+    state.definitions.some((item) => item.name === "周末电影整理新版"),
+  ).toBe(true);
+});
+
+for (const change of ["enable", "unrelated"] as const) {
+  test(`[Task66.3] a review compares the copy source itself (${change})`, async ({
+    browser,
+    page,
+  }) => {
+    await publishNewDefinition(page);
+    await connectOn(page, "/operations/automation");
+    const dialog = await openCopyCard(page, "Harness automation");
+    await dialog.getByLabel(/任务名称/).fill("Harness backup");
+    const peerContext = await browser.newContext();
+    const peer = await peerContext.newPage();
+    await connectOn(peer, "/operations/automation");
+    if (change === "unrelated") {
+      await publishNewDefinition(peer);
+    } else {
+      const sourceRow = peer.getByRole("row").filter({
+        has: peer.getByText("Harness automation", { exact: true }),
+      });
+      await sourceRow
+        .getByRole("button", { name: "编辑", exact: true })
+        .click();
+      const source = peer.getByRole("dialog", { name: "编辑自动化任务" });
+      await source.getByLabel("启用定时计划").check();
+      await source.getByRole("button", { name: "保存", exact: true }).click();
+      await expect(peer).toHaveURL(/\/operations\/automation(\?.*)?$/);
+      await expect(sourceRow.getByText("启用", { exact: true })).toBeVisible();
+    }
+    await peerContext.close();
+
+    let writes = 0;
+    page.on("response", (response) => {
+      if (response.url().endsWith("/copy")) writes += 1;
+    });
+    await dialog.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(
+      dialog.getByRole("button", { name: "核对当前配置" }),
+    ).toBeVisible();
+    await dialog.getByRole("button", { name: "核对当前配置" }).click();
+    await expect(dialog.getByLabel(/任务名称/)).toHaveValue("Harness backup");
+    if (change === "unrelated") {
+      await expect(
+        dialog.getByRole("button", { name: "保存", exact: true }),
+      ).toBeEnabled();
+      await dialog.getByRole("button", { name: "保存", exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+      await expect(
+        page.getByRole("row").filter({
+          has: page.getByText("Harness backup", { exact: true }),
+        }),
+      ).toBeVisible();
+    } else {
+      await expect(dialog.getByText("当前配置已被修改")).toBeVisible();
+      expect(await dialog.innerText()).toContain("重新打开");
+      await expect(
+        dialog.getByRole("button", { name: "保存", exact: true }),
+      ).toBeDisabled();
+    }
+    expect(writes).toBe(change === "unrelated" ? 2 : 1);
+  });
+}
+
 test("[Task66.3] a lost Copy receipt reports a peer limit change without highlighting", async ({
   browser,
   page,
@@ -2247,7 +2366,7 @@ test("reopening Copy after a conflict reads the current source and authority", a
 
   await staleDialog.getByRole("button", { name: "保存", exact: true }).click();
   await expect(
-    staleDialog.getByText("复制未生效", { exact: true }),
+    staleDialog.getByText("配置已更新，未保存", { exact: true }),
   ).toBeVisible();
   expect(copyBodies).toHaveLength(1);
   expect(copyBodies[0]?.expectedRevisionId).toBe(before.activeRevisionId);

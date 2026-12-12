@@ -72,7 +72,11 @@ import {
 } from "./automation-card-shell";
 import { FormDiscardConfirmation } from "../../shared/ui/form-exit";
 import { AutomationDefinitionFormFields } from "./AutomationDefinitionFormFields";
-import { AutomationFormMessage } from "./automation-form-message";
+import {
+  AUTOMATION_REVIEW_COPY,
+  AutomationFormMessage,
+  type AutomationReviewState,
+} from "./automation-form-message";
 import {
   buildCreateCandidate,
   browserTimeZone,
@@ -243,6 +247,12 @@ export function AutomationEditDialog({
   const [needsReview, setNeedsReview] = useState(false);
   const [reviewChecking, setReviewChecking] = useState(false);
   const [restoredChange, setRestoredChange] = useState(false);
+  const [reviewState, setReviewState] = useState<AutomationReviewState | null>(
+    null,
+  );
+  // The latest field state, including input typed while a review read is in
+  // flight. The review result must bind that input, never a stale render.
+  const latestFormRef = useRef<FormState | null>(null);
   const compactCloseRef = useRef<HTMLButtonElement | null>(null);
   const authority = authorityQuery.data;
   const editQueryResult = editQuery.data;
@@ -288,6 +298,10 @@ export function AutomationEditDialog({
 
   // A restored draft is unsaved input measured against the values this route
   // just read. The card states that fact instead of presenting it as saved.
+  useEffect(() => {
+    if (currentForm !== null) latestFormRef.current = currentForm;
+  }, [currentForm]);
+
   const seededDraftRef = useRef(false);
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
@@ -352,6 +366,13 @@ export function AutomationEditDialog({
     formEntry !== null &&
     formEntry.key === formContextKey &&
     newestObservedActiveVersion > formEntry.authority.version;
+  const displayReviewState: AutomationReviewState | null =
+    reviewState ??
+    (restoredChange ? "changed" : candidateIsStale ? "conflict" : null);
+  const reviewCopy =
+    displayReviewState === null
+      ? null
+      : AUTOMATION_REVIEW_COPY[displayReviewState];
   // Refresh after a refused stale Save. The retained form keeps the fence
   // it was composed with until the operator explicitly adopts fresh values.
   const invalidate = () => {
@@ -501,6 +522,7 @@ export function AutomationEditDialog({
           "当前配置已被其他操作更新，保存命令没有生效。请核对当前配置；核对只读，输入已保留，不会自动重试。",
         );
         setNeedsReview(true);
+        setReviewState("conflict");
         // Re-read the current durable state so the retained input is
         // truthfully reported as stale and the explicit review entry is
         // reachable. This is a read: nothing is rebound or republished.
@@ -748,7 +770,10 @@ export function AutomationEditDialog({
           !fresh.ok ||
           fresh.model.definition.id !== definitionId
         ) {
-          setError("暂时无法读取当前任务，输入已保留。请稍后重试核对。");
+          setReviewState("failed");
+          setNeedsReview(true);
+          setError(null);
+          setNotice(null);
           return;
         }
         const projection = fresh.model;
@@ -764,12 +789,14 @@ export function AutomationEditDialog({
         if (!sameAutomationDraft(openedBaseline, current)) {
           setNeedsReview(false);
           setRestoredChange(true);
-          setError(
-            "当前配置已被修改，本次输入不会覆盖新配置。请关闭后从清单重新打开。",
-          );
+          setReviewState("changed");
+          setError(null);
+          setNotice(null);
           return;
         }
-        const input = currentForm ?? current;
+        // The check is read-only: bind the latest typed input and the exact
+        // values/authority read together, so text typed during the read stays.
+        const input = latestFormRef.current ?? currentForm ?? current;
         setFormEntry({
           key: formContextKey,
           form: input,
@@ -780,9 +807,11 @@ export function AutomationEditDialog({
             digest: projection.active.digest,
           },
         });
+        latestFormRef.current = input;
         setDirty(!sameAutomationDraft(input, current));
         setNeedsReview(false);
         setRestoredChange(false);
+        setReviewState(null);
         setError(null);
         setNotice(null);
         onFeedback?.("已核对当前配置。");
@@ -936,8 +965,8 @@ export function AutomationEditDialog({
 
             <AutomationFormMessage
               messageKey={
-                candidateIsStale
-                  ? `stale:${error ?? notice ?? ""}`
+                reviewCopy !== null
+                  ? `review:${displayReviewState}`
                   : error !== null
                     ? `error:${error}`
                     : !authorityAvailable
@@ -949,17 +978,21 @@ export function AutomationEditDialog({
                           : "none"
               }
               tone={
-                candidateIsStale || !authorityAvailable
-                  ? "warning"
-                  : error !== null
-                    ? "error"
-                    : notice !== null
-                      ? "info"
-                      : "error"
+                reviewCopy !== null
+                  ? displayReviewState === "failed"
+                    ? "warning"
+                    : "error"
+                  : !authorityAvailable
+                    ? "warning"
+                    : error !== null
+                      ? "error"
+                      : notice !== null
+                        ? "info"
+                        : "error"
               }
               title={
-                candidateIsStale
-                  ? "未保存的修改基于较旧的配置"
+                reviewCopy !== null
+                  ? reviewCopy.title
                   : error !== null
                     ? "命令未完成"
                     : !authorityAvailable
@@ -970,58 +1003,62 @@ export function AutomationEditDialog({
                           ? `有 ${validationIssues.length} 处输入需要修正`
                           : ""
               }
-              reopenable={candidateIsStale}
+              reopenable={reviewCopy !== null}
               autoFocus={false}
               attentionAttribute="edit"
               actions={null}
             >
-              {candidateIsStale && (
+              {reviewCopy !== null ? (
+                <p>{reviewCopy.body}</p>
+              ) : (
                 <>
                   {error !== null && <p>{error}</p>}
-                  {error === null && notice !== null && <p>{notice}</p>}
-                  <p>
-                    在填写此表单后，Active
-                    配置已被其他操作更新。按旧身份提交会被拒绝；本页不会悄悄替换当前值。请先核对当前配置；只要本任务未变，你的输入会原样保留并绑定最新版本。
-                  </p>
+                  {error === null && !authorityAvailable && (
+                    <p>
+                      无法读取确切的 Active 授权，因此暂不提供保存。请在 Active
+                      配置可用后刷新。
+                    </p>
+                  )}
+                  {error === null && authorityAvailable && notice !== null && (
+                    <p>{notice}</p>
+                  )}
+                  {error === null &&
+                    notice === null &&
+                    showIssues &&
+                    validationIssues.length > 0 && (
+                      <ul>
+                        {validationIssues.map((issue) => (
+                          <li key={`${issue.fieldId}:${issue.message}`}>
+                            {issue.label}：{issue.message}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                 </>
               )}
-              {!candidateIsStale && error !== null && <p>{error}</p>}
-              {!candidateIsStale && error === null && !authorityAvailable && (
-                <p>
-                  无法读取确切的 Active 授权，因此暂不提供保存。请在 Active
-                  配置可用后刷新。
-                </p>
-              )}
-              {!candidateIsStale &&
-                error === null &&
-                authorityAvailable &&
-                notice !== null && <p>{notice}</p>}
-              {!candidateIsStale &&
-                error === null &&
-                notice === null &&
-                showIssues &&
-                validationIssues.length > 0 && (
-                  <ul>
-                    {validationIssues.map((issue) => (
-                      <li key={`${issue.fieldId}:${issue.message}`}>
-                        {issue.label}：{issue.message}
-                      </li>
-                    ))}
-                  </ul>
-                )}
             </AutomationFormMessage>
 
-            <footer className="mf-automation-create-footer">
+            <footer
+              className="mf-automation-create-footer"
+              data-reviewing={
+                reviewCopy !== null || needsReview ? "true" : undefined
+              }
+            >
               <div className="mf-automation-create-footer-note">
                 <span>
                   保存发布后返回自动化列表；运行一次请在任务列表对已保存的定义发起。
                 </span>
               </div>
               <div className="mf-actions">
-                {(needsReview ||
-                  restoredChange ||
-                  candidateIsStale ||
-                  error?.includes("其他操作更新")) && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  aria-disabled={busy || card.closing || undefined}
+                  onClick={attemptClose}
+                >
+                  取消
+                </Button>
+                {(reviewCopy !== null || needsReview) && (
                   <Button
                     type="button"
                     variant="secondary"
@@ -1031,14 +1068,6 @@ export function AutomationEditDialog({
                     {reviewChecking ? "核对中…" : "核对当前配置"}
                   </Button>
                 )}
-                <Button
-                  type="button"
-                  variant="secondary"
-                  aria-disabled={busy || card.closing || undefined}
-                  onClick={attemptClose}
-                >
-                  取消
-                </Button>
                 <Button
                   type="submit"
                   data-automation-edit-primary="true"
@@ -1051,7 +1080,8 @@ export function AutomationEditDialog({
                       !canManage ||
                       needsReview ||
                       restoredChange ||
-                      candidateIsStale)
+                      candidateIsStale ||
+                      reviewState !== null)
                   }
                   progress={{
                     shown: savingProgress,
