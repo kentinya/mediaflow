@@ -4,7 +4,7 @@
 Task ID: 66.3
 Task Type: SLICE
 Parent Slice: 66
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 247d436a15852ac32f6cac8d103462de0cc7c696
 Difficulty: High
 Test Level: T4
@@ -82,3 +82,28 @@ B 在修正候选上继续核对 Base 同现的滚动断言、完整原生旅程
 
 **Slice 66 复评。** Outcome 1、2 的清单、记录、五类开卡及表单浏览沿用已验收结果。
 Outcome 3、5 的保存仍受资源库核对阻塞。Outcome 4、5 的移除、运行一次提交及恢复待交付。
+
+## Developer 交付 — READY FOR B REVIEW（核对后改选当前资源库）
+
+- 源码候选 `06ccbb98e92705cac302f35800572aba9590eb3f`，修正区间
+  `70fdda68..06ccbb98e92705cac302f35800572aba9590eb3f`，Task Base 不变。
+  仅本地提交，未推送、未发布；既有 `AGENTS.md` 改动保持未暂存。
+- **核对结果绑定表单权限。** 新建核对成功后把同一份 authority 写入
+  `operations.automation-lifecycle-authority`，与复制卡一致；字段选项、校验、操作权限和下一次保存版本都来自
+  本次成功读取。编辑核对成功后同样更新该查询，再绑定最新输入与同次 Active。
+- **停用选项与改选路径。** 资源库字段沿用现有选择与 `validateCreateForm`：原选择显示「（已停用）」，
+  输入和计划保留，未改选时再次提交不会发出写；改选核对读回的新启用资源库后，点一次保存完成。
+  核对仍只读，读取失败、超时、目标／来源变化及期间继续输入的行为保持。
+- **实际验证（本轮约 20 分钟，测试墙钟约 4 分钟）。**
+  - B 的 `library.python.spec.ts`：1/1；新建核对后选项同时包含「周末下载（已停用）」和「电影下载」，
+    先点保存仍只有原 409，改选后一次 200，清单重开为 `friday`。
+  - B 的 `alternatives.python.spec.ts`：2/2；编辑和复制核对后均看到停用来源与替代库，编辑保留新名称，
+    改选后保存成功。
+  - B 的 `automation-review-663.python.spec.ts`：8/8，29.6s（资源库修改前的同候选相关旅程在本次缓存更新后
+    由上述两份资源库 spec 覆盖）。
+  - `Task66.3` 原生：21/21，约 84s。
+  - `npm run test -- run AutomationCreateDialog.test.tsx AutomationLifecyclePage.test.tsx AutomationListCopy.test.tsx automation-receipt.test.ts notification-submission.test.ts automation-form-draft.test.ts`：71/71；新增核对后资源库选项与再次保存单测。`NotificationRouter.test.tsx` 单文件 77/77。
+  - `.venv/bin/python -m unittest tests.test_automation_definition_publication tests.test_v2_automation_lifecycle`：99/99，47.0s。
+  - `typecheck`、`lint`、`format:check`、`build`、治理和 `git diff --check`：通过。
+- **剩余风险。** 未跑完整两个 Python spec、全量安全与打包、全部视口和明暗主题逐帧矩阵。
+  Base 同现的 17px 滚动断言仍待 B 后续门禁处理；核对态视觉由 B 用生产资产复核。
