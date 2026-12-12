@@ -4,7 +4,7 @@
 Task ID: 66.3
 Task Type: SLICE
 Parent Slice: 66
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 247d436a15852ac32f6cac8d103462de0cc7c696
 Difficulty: High
 Test Level: T4
@@ -84,3 +84,29 @@ B 在修正候选上继续核对 Base 同现的滚动断言、完整原生旅程
 
 **Slice 66 复评。** Outcome 1、2 的清单、记录、五类开卡和表单浏览沿用已验收结果。
 Outcome 3、5 的保存仍受核对失败恢复阻塞。Outcome 4、5 的移除及运行一次提交与恢复待交付。
+
+## Developer 交付 — READY FOR B REVIEW（核对失败保留原卡与本次读回）
+
+- 源码候选 `9379a3a594a0bce40f4ce04a3f81130d94b93ef2`，修正区间
+  `aeb6e8df..9379a3a594a0bce40f4ce04a3f81130d94b93ef2`，Task Base 不变。
+  仅本地提交，未推送、未发布；既有 `AGENTS.md` 改动保持未暂存。
+- **核对使用本次直接读取。** 新建通过一次 `readOpeningCard(fetchAutomationFormAuthority)`；编辑并行读取
+  authority 与 edit projection，并要求两者 Active 标识一致；复制并行读取 authority 与 copy candidate，
+  同样要求同版本并更新下一次保存所用的查询数据。读取中断、超时、失败或版本不一致都显示
+  「暂无法核对／请重新读取当前配置。」，保留原表单、最新输入、页脚和禁用保存；再次点击可重读。
+  查询缓存中的开卡数据不再冒充本次核对结果。
+- **按钮保持原貌。** 三张卡核对期间按钮文字始终为「核对当前配置」且位置不变，重复点击只启动一轮。
+  页脚核对态为靠右、按内容定宽、间距 7px，主按钮最小宽度 102px；390×520 三按钮同排。
+- **实际验证（本轮约 45 分钟，测试墙钟约 4 分钟）。**
+  - B 的 `recovery.python.spec.ts`：3/3，20.7s；新建、复制、编辑各自中断实际配置 GET 后保留原卡和输入，
+    首次核对零写、显示失败、保存禁用；再次核对后才允许保存并发布。
+  - B 的 `timeout.python.spec.ts`：1/1，12.9s；新建核对等满八秒保持原卡，不误报成功，恢复后重读可保存。
+  - B 的 `automation-review-663.python.spec.ts`：8/8，29.6s；来源启停／上限、无关新增、核对期间改名、
+    窄窗新建冲突与三卡断网恢复全部通过。
+  - `npm run test:e2e -- --config=playwright.python.automation.config.ts --grep 'Task66[.]3'`：21/21，约 84s；
+    新增编辑／复制中断核对重试和新建中断核对重试用例。
+  - `npm run test -- run AutomationCreateDialog.test.tsx AutomationLifecyclePage.test.tsx AutomationListCopy.test.tsx automation-receipt.test.ts notification-submission.test.ts automation-form-draft.test.ts NotificationRouter.test.tsx`（cwd `web/`）：147/147。
+  - `.venv/bin/python -m unittest tests.test_automation_definition_publication tests.test_v2_automation_lifecycle`：99/99，47.3s。
+  - `typecheck`、`lint`、`format:check`、`build`、ruff、治理和 `git diff --check`：通过。
+- **剩余风险。** 未跑完整两个 Python spec、全量安全与打包、全部视口和明暗主题逐帧矩阵。
+  Base 同现的 17px 滚动断言仍待 B 后续门禁处理；三卡核对态视觉由 B 用生产资产复核。
