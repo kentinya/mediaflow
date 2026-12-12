@@ -24,12 +24,10 @@ export function useNotificationFormSignIn(
   const navigate = useNavigate();
   const reject = useRejectedAuthorityEntry();
   const rejected = useRejected();
-
-  // A rejected form command leaves for the formal sign-in entry. The intended
-  // route is already recorded, so the same principal can deliberately return
-  // and continue from the retained input.
+  // A read rejection handled by the route boundary must stay on its page. Only
+  // the explicit command continuation recorded below may jump to formal sign-in.
   useEffect(() => {
-    if (rejected) {
+    if (rejected && authStore.hasExplicitIntendedContinuation()) {
       void navigate({ to: "/", replace: true, ignoreBlocker: true });
     }
   }, [navigate, rejected]);

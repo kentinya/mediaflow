@@ -107,6 +107,8 @@ export interface MemoryAuthStore {
     path: DestinationPath,
     search: string | null,
   ): void;
+  /** Whether a command, rather than a route boundary, recorded the return. */
+  hasExplicitIntendedContinuation(): boolean;
   clearIntendedPath(): void;
   /** A one-shot non-secret outcome notice for the root account entry. */
   getEntryNotice(): AuthEntryNotice | null;
@@ -269,6 +271,7 @@ export function createMemoryAuthStore(): MemoryAuthStore {
     },
     getIntendedPath: () => intendedPath,
     getIntendedSearch: () => intendedSearch,
+    hasExplicitIntendedContinuation: () => intendedExplicit,
     setIntendedSearch: (next) => {
       // Only meaningful alongside a recorded supported destination; safe
       // view-state values are copied verbatim and never token material.
