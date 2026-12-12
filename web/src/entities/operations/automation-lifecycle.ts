@@ -421,6 +421,7 @@ export interface AutomationCopyIntentModel {
     readonly candidateId: string;
     readonly published: boolean;
   } | null;
+  readonly rejection: AutomationPublicationRejectionModel | null;
   readonly observedCommands: number;
   /**
    * Whether the backend walked the whole durable command trail and could read
@@ -500,6 +501,7 @@ export function normalizeAutomationCopyIntent(
             candidateId: text(observed, "candidateId"),
             published: flag(observed, "published"),
           },
+    rejection: normalizedRejection(source["rejection"], "copyRejection"),
     observedCommands: count(source, "observedCommands"),
     // Fail closed: only an explicit `true` from the backend proves the durable
     // evidence read was complete. An absent, malformed or false value leaves
@@ -714,14 +716,55 @@ const AUTOMATION_CURRENT_DEFINITION_STATES = [
   "unreadable",
 ] as const;
 
+export interface AutomationPublicationRejectionModel {
+  readonly status: number;
+  readonly code: string;
+  readonly details: Record<string, unknown> | null;
+}
+
 export interface AutomationPublicationReconciliationModel {
-  readonly state: "published" | "unknown";
+  readonly state: "published" | "rejected" | "unknown";
   readonly publication: AutomationPublicationModel | null;
-  /** Only meaningful when `state` is `"published"`; `null` for `unknown`. */
+  /** The exact request's durable rejection when `state` is `"rejected"`. */
+  readonly rejection: AutomationPublicationRejectionModel | null;
+  /** Only meaningful when `state` is `"published"`; `null` otherwise. */
   readonly currentState: AutomationCurrentDefinitionState | null;
   readonly currentDefinition: AutomationDefinitionDocumentModel | null;
   /** The current Active identity when it could be read; `null` otherwise. */
   readonly currentActive: AutomationActiveIdentityModel | null;
+}
+
+function normalizedRejection(
+  value: unknown,
+  field: string,
+): AutomationPublicationRejectionModel | null {
+  if (value === null || value === undefined) return null;
+  const source = readRecord(value, field);
+  const status = source["status"];
+  if (
+    typeof status !== "number" ||
+    !Number.isSafeInteger(status) ||
+    status < 400 ||
+    status > 599
+  ) {
+    fail(`${field}.status`);
+  }
+  const details = source["details"];
+  if (
+    details !== null &&
+    details !== undefined &&
+    (typeof details !== "object" || Array.isArray(details))
+  ) {
+    fail(`${field}.details`);
+  }
+  return {
+    status,
+    code: text(source, "code"),
+    details:
+      details === null || details === undefined
+        ? null
+        : (details as Record<string, unknown>),
+  };
 }
 
 export function normalizeAutomationPublicationReconciliation(
@@ -769,9 +812,25 @@ export function normalizeAutomationPublicationReconciliation(
     return {
       state: "published",
       publication,
+      rejection: null,
       currentState,
       currentDefinition,
       currentActive,
+    };
+  }
+  if (value["state"] === "rejected" && value["publication"] === null) {
+    const rejection = normalizedRejection(
+      value["rejection"],
+      "publicationRejection",
+    );
+    if (rejection === null) fail("publicationRejection");
+    return {
+      state: "rejected",
+      publication: null,
+      rejection,
+      currentState: null,
+      currentDefinition: null,
+      currentActive: null,
     };
   }
   if (value["state"] !== "unknown" || value["publication"] !== null) {
@@ -780,6 +839,7 @@ export function normalizeAutomationPublicationReconciliation(
   return {
     state: "unknown",
     publication: null,
+    rejection: null,
     currentState: null,
     currentDefinition: null,
     currentActive: null,

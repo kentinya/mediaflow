@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useRejected } from "../../shared/api/auth-context";
 import { authStore } from "../../shared/api/auth-store";
@@ -24,20 +24,21 @@ export function useNotificationFormSignIn(
   const navigate = useNavigate();
   const reject = useRejectedAuthorityEntry();
   const rejected = useRejected();
-  const [returningToSignIn, setReturningToSignIn] = useState(false);
 
+  // A rejected form command leaves for the formal sign-in entry. The intended
+  // route is already recorded, so the same principal can deliberately return
+  // and continue from the retained input.
   useEffect(() => {
-    if (returningToSignIn && rejected) {
+    if (rejected) {
       void navigate({ to: "/", replace: true, ignoreBlocker: true });
     }
-  }, [navigate, rejected, returningToSignIn]);
+  }, [navigate, rejected]);
 
   return () => {
     authStore.setExplicitIntendedContinuation(
       destination?.path ?? (location.pathname as DestinationPath),
       destination?.search ?? location.searchStr ?? "",
     );
-    setReturningToSignIn(true);
     reject();
   };
 }

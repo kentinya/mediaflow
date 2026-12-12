@@ -14518,9 +14518,7 @@ class MediaFlowApi:
                 # a lost reply can be reconciled against this exact command.
                 request_id = document.get("requestId")
                 if "requestId" in document:
-                    document = {
-                        key: value for key, value in document.items() if key != "requestId"
-                    }
+                    document = {key: value for key, value in document.items() if key != "requestId"}
                 value, authority = self._automation_command_envelope(
                     document, None, allow_create_enabled=True
                 )
@@ -14575,9 +14573,7 @@ class MediaFlowApi:
                 document = self._document(environ)
                 request_id = document.get("requestId")
                 if "requestId" in document:
-                    document = {
-                        key: value for key, value in document.items() if key != "requestId"
-                    }
+                    document = {key: value for key, value in document.items() if key != "requestId"}
                 value, authority = self._automation_command_envelope(document, definition_id)
                 return self._automation_definition_publish(
                     start_response,
@@ -14950,6 +14946,154 @@ class MediaFlowApi:
         )
 
     def _automation_definition_publish(
+        self,
+        start_response: Callable,
+        principal: ResolvedApiPrincipal,
+        *,
+        object_id: str | None,
+        value: dict | None,
+        authority: tuple[str, int, str],
+        action: str,
+        reason: str | None = None,
+        enabled: bool | None = None,
+        request_id: str | None = None,
+    ):
+        """Publish one focused successor and keep an explicit refusal ownable.
+
+        A new save carries a browser request identity. Its explicit refusal is
+        written to the same configuration audit ledger as a successful
+        command, so a dropped refusal reply can be reconciled by that exact
+        request instead of being reported as an unknown timeout.
+        """
+
+        try:
+            return self._automation_definition_publish_checked(
+                start_response,
+                principal,
+                object_id=object_id,
+                value=value,
+                authority=authority,
+                action=action,
+                reason=reason,
+                enabled=enabled,
+                request_id=request_id,
+            )
+        except (
+            AutomationDefinitionSaveError,
+            ConfigurationActivationConflict,
+            ConfigurationVersionConflict,
+        ) as error:
+            if request_id is None or action not in {"create", "edit", "copy"}:
+                raise
+            failure, replacement = self._automation_publication_refusal(
+                error, object_id=object_id, action=action, authority=authority
+            )
+            try:
+                self._automation_workspace.record_publication_rejection(
+                    actor=principal.principal_id,
+                    action=action,
+                    candidate=value,
+                    object_id=object_id,
+                    expected_revision_id=authority[0],
+                    request_id=request_id,
+                    failure=failure,
+                )
+            except Exception:
+                pass
+            if replacement is not None:
+                raise replacement from error
+            raise
+
+    def _automation_publication_refusal(
+        self,
+        error: Exception,
+        *,
+        object_id: str | None,
+        action: str,
+        authority: tuple[str, int, str],
+    ) -> tuple[dict[str, object], AutomationDefinitionSaveError | None]:
+        """The bounded refusal document and a subject-removed replacement.
+
+        A concurrency conflict is not uniform: when the winning Active no
+        longer contains the card's target or copy source, the operator needs
+        the removed fact instead of a generic stale-configuration conflict.
+        """
+
+        if isinstance(error, AutomationDefinitionSaveError):
+            failure: dict[str, object] = {
+                "code": error.code,
+                "status": error.status,
+                "details": dict(error.details),
+            }
+        elif isinstance(error, (ConfigurationActivationConflict, ConfigurationVersionConflict)):
+            failure = {
+                "code": "configuration_version_conflict",
+                "status": 409,
+                "details": {
+                    "stage": "activate",
+                    "durableState": getattr(error, "durable_state", None) or "active_preserved",
+                    "sideEffects": "none",
+                    "retrySafe": True,
+                    "reason": "configuration_updated",
+                    **(
+                        {"currentRevisionId": error.revision_id}
+                        if getattr(error, "revision_id", None)
+                        else {}
+                    ),
+                    **(
+                        {"currentVersion": error.current_version}
+                        if getattr(error, "current_version", None) is not None
+                        else {}
+                    ),
+                },
+            }
+        else:
+            raise error
+        replacement = None
+        if action in {"edit", "copy"} and object_id is not None:
+            try:
+                current = self._configuration_service.active()
+                present = current is not None and object_id in {
+                    str(item.get("id"))
+                    for item in self._configuration_objects._automation_definition_objects(
+                        current.document
+                    )
+                }
+            except Exception:
+                present = True
+            if not present:
+                failure = {
+                    "code": "automation_definition_not_found",
+                    "status": 404,
+                    "details": {
+                        "stage": "activate",
+                        "durableState": "active_preserved",
+                        "sideEffects": "none",
+                        "retrySafe": True,
+                        "reason": "definition_removed",
+                        "nextAction": (
+                            "refresh the Active Automation inventory and choose an existing "
+                            "definition"
+                        ),
+                    },
+                }
+                replacement = AutomationDefinitionSaveError(
+                    "automation_definition_not_found",
+                    "the observed Automation definition is no longer in the current Active "
+                    "configuration; this command was not published",
+                    status=404,
+                    definition_id=object_id,
+                    stage="activate",
+                    durable_state="active_preserved",
+                    side_effects="none",
+                    retry_safe=True,
+                    next_action=(
+                        "refresh the Active Automation inventory and choose an existing definition"
+                    ),
+                )
+        return failure, replacement
+
+    def _automation_definition_publish_checked(
         self,
         start_response: Callable,
         principal: ResolvedApiPrincipal,

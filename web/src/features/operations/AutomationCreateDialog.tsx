@@ -38,9 +38,10 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuthToken } from "../../shared/api/auth-context";
 import {
+  automationRejectionResult,
   createAutomationDefinitionFocused,
   fetchAutomationFormAuthority,
   type AutomationMutationFailureDetails,
@@ -84,6 +85,7 @@ import {
   readAutomationFormDraft,
   writeAutomationFormDraft,
 } from "./automation-form-draft";
+import { automationListQueryKey } from "./automation-query";
 
 export interface AutomationCreateOutcomeMeta {
   readonly reconciled: true;
@@ -234,6 +236,7 @@ export function AutomationCreateDialog({
 }: AutomationCreateDialogProps) {
   const token = useAuthToken();
   const returnToSignIn = useNotificationFormSignIn();
+  const queryClient = useQueryClient();
   const principalIdentity = usePrincipalIdentity();
   const principalId = principalIdentity.resolved
     ? principalIdentity.principalId
@@ -265,6 +268,9 @@ export function AutomationCreateDialog({
   const [commandError, setCommandError] = useState<CommandError | null>(null);
 
   const [rechecking, setRechecking] = useState(false);
+  // A restored input or an explicit conflict needs one read-only review before
+  // the next Save is enabled. The review never writes and never replaces input.
+  const [needsReview, setNeedsReview] = useState(false);
 
   // Retain the exact submission for automatic readback, not a second create.
   const [pendingOverride, setPendingOverride] = useState<{
@@ -277,9 +283,14 @@ export function AutomationCreateDialog({
       : readPendingAutomationPublication(principalId, "create");
   const setPendingPublication = (
     value: PendingAutomationPublication | null,
-  ) => {
+  ): boolean => {
+    const recorded = writePendingAutomationPublication(
+      principalId,
+      "create",
+      value,
+    );
     setPendingOverride({ owner: principalId, value });
-    writePendingAutomationPublication(principalId, "create", value);
+    return recorded;
   };
 
   const authorityQuery = useQuery({
@@ -348,17 +359,18 @@ export function AutomationCreateDialog({
     queueMicrotask(() => {
       if (!mountedRef.current) return;
       const retained = readAutomationFormDraft(principalId, "create", "");
-      const id = retained?.id ?? newAutomationDefinitionId();
+      const id = retained?.form.id ?? newAutomationDefinitionId();
       if (retained === null && id === null) {
         setIdGenerationFailed(true);
       }
       const baseline = initialCreateForm({
-        id: retained?.id ?? id ?? "",
+        id: retained?.form.id ?? id ?? "",
         timeZone: browserZone.timeZone,
       });
-      baselineFormRef.current = baseline;
-      setForm(retained ?? baseline);
-      if (retained !== null) setDirty(true);
+      baselineFormRef.current = retained?.baseline ?? baseline;
+      setForm(retained?.form ?? baseline);
+      setDirty(retained !== null);
+      setNeedsReview(retained !== null);
       setObservedAuthority(activeAuthority(authorityModel));
     });
   }, [
@@ -447,9 +459,9 @@ export function AutomationCreateDialog({
     setRechecking(false);
     if (result.data !== undefined && result.data.ok) {
       setObservedAuthority(activeAuthority(result.data.model));
-      setNotice(
-        "已重新读取当前配置。输入和创建 ID 保持不变；请确认后再次明确创建。",
-      );
+      setNeedsReview(false);
+      setCommandError(null);
+      setNotice("已核对当前配置；输入和创建 ID 保持不变，请确认后再次创建。");
     } else {
       setCommandError({
         kind: "local",
@@ -538,7 +550,12 @@ export function AutomationCreateDialog({
       authority: submittedAuthority,
       requestId,
     };
-    setPendingPublication(intent);
+    if (!setPendingPublication(intent)) {
+      raiseLocalError(
+        "浏览器无法保存这次创建的核对信息，本次创建未提交。请释放浏览器存储空间后重新打开本卡；输入和内部 ID 已保留。",
+      );
+      return;
+    }
     submittingRef.current = true;
     setSubmitting(true);
     setSavingProgress(false);
@@ -562,6 +579,15 @@ export function AutomationCreateDialog({
         }),
       verify: () => readAutomationPublication(token, intent),
       accept: (model) => model.definition !== null,
+      rejection: (proof) =>
+        proof.state === "rejected" && proof.rejection !== null
+          ? automationRejectionResult(proof.rejection)
+          : null,
+      onConfirmed: () => {
+        void queryClient.invalidateQueries({
+          queryKey: [automationListQueryKey],
+        });
+      },
       onProgress: () => setSavingProgress(true),
       onOutcome: (outcome) => {
         if (!mountedRef.current || outcome.kind === "abandoned") return;
@@ -625,12 +651,16 @@ export function AutomationCreateDialog({
         }
         if (result.status === 401) {
           // The write was definitively refused before publication. The
-          // submitted input and internal ID are ordinary unsaved input,
-          // retained for this confirmed principal only; the next save is
-          // another explicit click after the formal sign-in returns here.
+          // submitted input, the values it was measured against and the
+          // internal ID are ordinary unsaved input, retained for this
+          // confirmed principal only; the next save is another explicit click
+          // after the formal sign-in returns here.
           setPendingPublication(null);
           if (principalId !== null)
-            writeAutomationFormDraft(principalId, "create", "", form);
+            writeAutomationFormDraft(principalId, "create", "", {
+              form,
+              baseline: baselineFormRef.current ?? form,
+            });
           returnToSignIn();
           return;
         }
@@ -641,6 +671,7 @@ export function AutomationCreateDialog({
         setSubmissionLocked(false);
         if (result.status === 409) {
           setCommandError({ kind: "conflict", code: result.code });
+          setNeedsReview(true);
           focusCommandError();
           return;
         }
@@ -726,18 +757,6 @@ export function AutomationCreateDialog({
             检查时间计划
           </Button>
         )}
-        {commandError.kind === "conflict" &&
-          commandError.code !== "automation_definition_duplicate" &&
-          commandError.code !== "automation_definition_capacity" && (
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={rechecking || card.closing}
-              onClick={() => void recheckAuthority()}
-            >
-              {rechecking ? "重新核对中…" : "重新核对当前配置"}
-            </Button>
-          )}
         {commandError.kind === "conflict" &&
           commandError.code === "automation_definition_duplicate" && (
             <Button type="button" variant="secondary" onClick={regenerateId}>
@@ -945,6 +964,20 @@ export function AutomationCreateDialog({
                   <span>{footerNote}</span>
                 </div>
                 <div className="mf-actions">
+                  {(needsReview ||
+                    (commandError?.kind === "conflict" &&
+                      commandError.code !== "automation_definition_duplicate" &&
+                      commandError.code !==
+                        "automation_definition_capacity")) && (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      disabled={rechecking || card.closing}
+                      onClick={() => void recheckAuthority()}
+                    >
+                      {rechecking ? "核对中…" : "核对当前配置"}
+                    </Button>
+                  )}
                   <Button
                     type="button"
                     variant="secondary"
@@ -960,7 +993,7 @@ export function AutomationCreateDialog({
                     disabled={
                       !inFlight &&
                       !card.closing &&
-                      createDisabledReason !== null
+                      (createDisabledReason !== null || needsReview)
                     }
                     progress={{
                       shown: savingProgress,

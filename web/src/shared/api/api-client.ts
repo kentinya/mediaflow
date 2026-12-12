@@ -2551,6 +2551,21 @@ function normalizeAutomationMutationFailureDetails(
   return Object.keys(details).length > 0 ? details : undefined;
 }
 
+/** Convert one reconciled durable rejection into the ordinary refusal shape. */
+export function automationRejectionResult(rejection: {
+  readonly status: number;
+  readonly code: string;
+  readonly details: Record<string, unknown> | null;
+}): AutomationMutationResult<never> {
+  const details = normalizeAutomationMutationFailureDetails(rejection.details);
+  return {
+    ok: false,
+    status: rejection.status,
+    code: rejection.code,
+    ...(details === undefined ? {} : { details }),
+  };
+}
+
 function failureDetailsSpread(value: unknown): {
   details?: AutomationMutationFailureDetails;
 } {

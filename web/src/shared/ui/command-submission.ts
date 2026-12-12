@@ -43,6 +43,11 @@ export interface CommandSubmissionOptions<T, E = never> {
   readonly answered?: (value: T) => boolean;
   /** Still the same authenticated operator and page that submitted. */
   readonly isCurrent?: () => boolean;
+  /**
+   * The first confirmed result arrived. Required readback may start here; the
+   * visible handoff still follows the painted minimum below.
+   */
+  readonly onConfirmed?: () => void;
   /** The silent half second passed; paint the main button's progress. */
   readonly onProgress: () => void;
   readonly onOutcome: (
@@ -95,8 +100,13 @@ export function startCommandSubmission<T, E = never>(
     options.onOutcome(outcome, timing());
   };
   /** Deliver now, or after the painted progress mark has had its minimum. */
+  let confirmed = false;
   const settle = (outcome: Outcome) => {
     if (settled) return;
+    if (!confirmed) {
+      confirmed = true;
+      options.onConfirmed?.();
+    }
     if (progressShownAt === null) {
       deliver(outcome);
       return;

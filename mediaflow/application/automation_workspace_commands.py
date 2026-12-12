@@ -33,6 +33,7 @@ import re
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from uuid import NAMESPACE_URL, uuid5
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from mediaflow.application.configuration_objects import ConfigurationObjectService
@@ -40,6 +41,7 @@ from mediaflow.domain.automation import AutomationTaskDefinition, AutomationTask
 from mediaflow.domain.configuration_management import (
     AutomationDefinitionSaveError,
     ConfigurationActivationConflict,
+    ConfigurationChangeAudit,
     ConfigurationObjectKind,
     ConfigurationVersionConflict,
     ManagedConfigurationRevision,
@@ -541,11 +543,23 @@ class AutomationWorkspaceCommandService:
                 or command.context.get("publishedFromRevisionId") != expected_revision_id
             ):
                 continue
-            if (
-                request_id is not None
-                and str(command.context.get("requestId") or "") != request_id
-            ):
+            if request_id is not None and str(command.context.get("requestId") or "") != request_id:
                 continue
+            if command.context.get("rejected") is True:
+                if request_id is None:
+                    continue
+                failure = command.context.get("failure")
+                if not isinstance(failure, dict):
+                    continue
+                return {
+                    "state": "rejected",
+                    "publication": None,
+                    "rejection": copy.deepcopy(failure),
+                    "currentDefinitionState": None,
+                    "currentDefinition": None,
+                    "currentActive": None,
+                    "sideEffects": "none",
+                }
             raw = command.context.get("after") or command.context.get("candidate")
             if not isinstance(raw, dict):
                 continue
@@ -619,6 +633,73 @@ class AutomationWorkspaceCommandService:
                 "currentDefinition": None,
                 "currentActive": None,
             }
+
+    def record_publication_rejection(
+        self,
+        *,
+        actor: str,
+        action: str,
+        candidate: Mapping[str, object] | None,
+        object_id: str | None,
+        expected_revision_id: str,
+        request_id: str,
+        failure: Mapping[str, object],
+    ) -> None:
+        """Record one explicit command rejection as this request's own evidence.
+
+        A dropped 409/404/422 reply must not remain indistinguishable from a
+        still-running write. The refusal row reuses the existing configuration
+        audit ledger and is keyed by the exact request identity, so a later
+        read-only reconciliation can prove what this request established
+        without replaying it. Recording is best effort: the direct reply remains
+        authoritative and an unavailable audit never invents an outcome.
+        """
+
+        self._request_identifier(request_id, "publication rejection")
+        if action not in {"create", "edit", "copy"}:
+            return
+        target_id = object_id
+        if target_id is None and isinstance(candidate, Mapping):
+            value = candidate.get("id")
+            if isinstance(value, str):
+                target_id = value
+        if not target_id:
+            return
+        audit_id = str(
+            uuid5(
+                NAMESPACE_URL,
+                f"mediaflow:automation-publication-rejection:{actor}:{request_id}",
+            )
+        )
+        change = {
+            "surface": "automation",
+            "kind": "schedule",
+            "action": action,
+            "candidate": copy.deepcopy(dict(candidate)) if candidate is not None else None,
+            "routeObjectId": object_id,
+            "sourceObjectId": object_id if action == "copy" else None,
+            "requestId": request_id,
+            "publishedFromRevisionId": expected_revision_id,
+            "rejected": True,
+            "failure": copy.deepcopy(dict(failure)),
+        }
+        try:
+            self._repository.record_configuration_audit(
+                ConfigurationChangeAudit(
+                    audit_id,
+                    ConfigurationObjectKind.SCHEDULE,
+                    target_id,
+                    "draft_edit",
+                    {},
+                    {"objectChange": change},
+                    datetime.now(UTC),
+                    actor,
+                )
+            )
+        except Exception:
+            # The command's direct refusal is still returned. Reconciliation
+            # remains unknown rather than claiming a rejection it cannot prove.
+            return
 
     def copy_intent(
         self,
@@ -704,6 +785,7 @@ class AutomationWorkspaceCommandService:
         committed_state: dict[str, object] | None = None
         observed_commands = 0
         unresolved_proof = False
+        rejection: dict[str, object] | None = None
         for command in trail.commands:
             change = command.context
             command_action = command.action
@@ -735,6 +817,12 @@ class AutomationWorkspaceCommandService:
             # and is never named as this one's result.
             command_fence = str(change.get("publishedFromRevisionId") or "")
             if expected_revision_id is not None and command_fence != expected_revision_id:
+                continue
+            if change.get("rejected") is True:
+                failure = change.get("failure")
+                if isinstance(failure, dict):
+                    rejection = copy.deepcopy(failure)
+                    break
                 continue
             proof = self._candidate_publication(command.revision_id, observed_candidate_id)
             if not proof.available:
@@ -801,7 +889,12 @@ class AutomationWorkspaceCommandService:
         # walked to its end whose every relevant proof was readable may be
         # presented as a proven non-publication.
         evidence_complete = trail.complete and not unresolved_proof
-        if committed_id is not None:
+        if rejection is not None:
+            next_action = (
+                "this submitted copy was explicitly rejected by durable command evidence; "
+                "review the current copy source before deciding whether to save again"
+            )
+        elif committed_id is not None:
             next_action = (
                 f"the copy of {definition_id!r} committed durably as {committed_id!r}; "
                 "reload the current authority instead of submitting another copy"
@@ -848,6 +941,7 @@ class AutomationWorkspaceCommandService:
             "lastObserved": evidence,
             "observedCommands": observed_commands,
             "evidenceComplete": evidence_complete,
+            "rejection": rejection,
             "active": active_document,
             "sideEffects": "none",
             "nextAction": next_action,

@@ -401,10 +401,8 @@ describe("AutomationCreateDialog", () => {
     await screen.findByText(/当前配置已被其他操作更新/);
     expect(screen.getByLabelText(/任务名称/)).toHaveValue("冲突后的任务");
 
-    await userEvent.click(
-      screen.getByRole("button", { name: "重新核对当前配置" }),
-    );
-    await screen.findByText(/已重新读取当前配置/);
+    await userEvent.click(screen.getByRole("button", { name: "核对当前配置" }));
+    await screen.findByText(/已核对当前配置/);
     await userEvent.click(screen.getByRole("button", { name: "创建任务" }));
     await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
     const creates = calls.filter(
@@ -1135,5 +1133,102 @@ describe("AutomationCreateDialog", () => {
     await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
     expect(onClose).not.toHaveBeenCalled();
     expect(onCreated.mock.calls[0][0]).toMatchObject({ enabled: false });
+  });
+
+  it("reconciles its own dropped 409 refusal without resubmitting", async () => {
+    const calls = recordingFetch((call) => {
+      if (call.url === "/api/auth/principal") return jsonResponse(principal());
+      if (
+        call.url === "/api/operations/automation/definitions" &&
+        call.method === "GET"
+      ) {
+        return jsonResponse(authority());
+      }
+      if (
+        call.url === "/api/operations/automation/definitions" &&
+        call.method === "POST"
+      ) {
+        return jsonResponse({ error: { code: "service_unavailable" } }, 503);
+      }
+      if (call.url.endsWith("/publication-intent")) {
+        return jsonResponse({
+          state: "rejected",
+          publication: null,
+          rejection: {
+            status: 409,
+            code: "configuration_version_conflict",
+            details: {
+              stage: "activate",
+              durableState: "active_preserved",
+              sideEffects: "none",
+              retrySafe: true,
+            },
+          },
+        });
+      }
+      return undefined;
+    });
+    const { onCreated } = renderDialog();
+    await expectReady();
+    await userEvent.type(screen.getByLabelText(/任务名称/), "拒绝核对任务");
+    await userEvent.selectOptions(screen.getByLabelText(/资源库/), "source");
+    await userEvent.click(screen.getByRole("button", { name: "创建任务" }));
+    await screen.findByText(/当前配置已被其他操作更新/);
+    expect(onCreated).not.toHaveBeenCalled();
+    expect(screen.getByLabelText(/任务名称/)).toHaveValue("拒绝核对任务");
+    expect(screen.getByRole("button", { name: "核对当前配置" })).toBeVisible();
+    const posts = calls.filter(
+      (call) =>
+        call.method === "POST" &&
+        call.url === "/api/operations/automation/definitions",
+    );
+    expect(posts).toHaveLength(1);
+  });
+
+  it("sends nothing when this save's own request context cannot be retained", async () => {
+    const calls = recordingFetch((call) => {
+      if (call.url === "/api/auth/principal") return jsonResponse(principal());
+      if (
+        call.url === "/api/operations/automation/definitions" &&
+        call.method === "GET"
+      ) {
+        return jsonResponse(authority());
+      }
+      if (
+        call.url === "/api/operations/automation/definitions" &&
+        call.method === "POST"
+      ) {
+        return jsonResponse(publication());
+      }
+      return undefined;
+    });
+    const original = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (
+      this: Storage,
+      key: string,
+      value: string,
+    ) {
+      if (
+        String(key).includes("automation-") &&
+        String(key).includes("publication")
+      ) {
+        throw new DOMException("QuotaExceededError", "QuotaExceededError");
+      }
+      return original.call(this, key, value);
+    });
+    const { onCreated } = renderDialog();
+    await expectReady();
+    await userEvent.type(screen.getByLabelText(/任务名称/), "存储已满任务");
+    await userEvent.selectOptions(screen.getByLabelText(/资源库/), "source");
+    await userEvent.click(screen.getByRole("button", { name: "创建任务" }));
+    await screen.findByText(/浏览器无法保存这次创建的核对信息/);
+    expect(onCreated).not.toHaveBeenCalled();
+    expect(
+      calls.filter(
+        (call) =>
+          call.method === "POST" &&
+          call.url === "/api/operations/automation/definitions",
+      ),
+    ).toHaveLength(0);
   });
 });

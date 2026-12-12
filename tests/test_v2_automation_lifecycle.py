@@ -289,9 +289,7 @@ class AutomationLifecycleApiTests(unittest.TestCase):
         )
         self.assertEqual(status, 200, other)
         self.assertEqual("unknown", other["state"])
-        status, legacy = self.request(
-            "POST", f"{BASE}/nightly/publication-intent", create_body
-        )
+        status, legacy = self.request("POST", f"{BASE}/nightly/publication-intent", create_body)
         self.assertEqual(status, 200, legacy)
         self.assertEqual("published", legacy["state"])
 
@@ -328,6 +326,48 @@ class AutomationLifecycleApiTests(unittest.TestCase):
         self.assertEqual(status, 200, other_edit)
         self.assertEqual("unknown", other_edit["state"])
 
+        # Two tabs editing the same baseline with the same values: the second
+        # receives a real 409, and its own durable refusal settles a lost reply.
+        same_authority = self.authority()
+        same_request = "save-edit-same-0001"
+        status, winner = self.request(
+            "PUT",
+            f"{BASE}/nightly",
+            {
+                **same_authority,
+                "object": _definition(name="Same value"),
+                "requestId": "save-edit-same-0000",
+            },
+        )
+        self.assertEqual(status, 200, winner)
+        status, refused = self.request(
+            "PUT",
+            f"{BASE}/nightly",
+            {
+                **same_authority,
+                "object": _definition(name="Same value"),
+                "requestId": same_request,
+            },
+        )
+        self.assertEqual(status, 409, refused)
+        status, refused_proof = self.request(
+            "POST",
+            f"{BASE}/nightly/publication-intent",
+            {
+                "action": "edit",
+                "object": _definition(name="Same value"),
+                "expectedRevisionId": same_authority["expectedRevisionId"],
+                "expectedVersion": same_authority["expectedVersion"],
+                "expectedDigest": same_authority["expectedDigest"],
+                "requestId": same_request,
+            },
+        )
+        self.assertEqual(status, 200, refused_proof)
+        self.assertEqual(refused_proof["state"], "rejected")
+        self.assertIsNone(refused_proof["publication"])
+        self.assertEqual(refused_proof["rejection"]["status"], 409)
+        self.assertEqual(refused_proof["rejection"]["code"], "configuration_version_conflict")
+
         # A malformed identity never reaches durable matching.
         status, invalid = self.request(
             "POST",
@@ -335,6 +375,83 @@ class AutomationLifecycleApiTests(unittest.TestCase):
             {**create_body, "requestId": "not/valid"},
         )
         self.assertEqual(400, status, invalid)
+
+    def test_version_conflict_distinguishes_a_removed_edit_or_copy_source(self) -> None:
+        """A losing stale card is told when its target/source was removed, not
+        merely that some unrelated configuration changed. The exact refusal is
+        also reconcilable by the request identity that received it."""
+
+        status, created = self.request("POST", BASE, {**self.authority(), "object": _definition()})
+        self.assertEqual(status, 200, created)
+        stale = self.authority()
+        status, removed = self.request("DELETE", f"{BASE}/nightly", stale)
+        self.assertEqual(status, 200, removed)
+
+        edit_request = "save-edit-removed-1"
+        status, refused_edit = self.request(
+            "PUT",
+            f"{BASE}/nightly",
+            {
+                **stale,
+                "object": _definition(name="Late edit"),
+                "requestId": edit_request,
+            },
+        )
+        self.assertEqual(status, 404, refused_edit)
+        self.assertEqual(refused_edit["error"]["code"], "automation_definition_not_found")
+        status, edit_proof = self.request(
+            "POST",
+            f"{BASE}/nightly/publication-intent",
+            {
+                "action": "edit",
+                "object": _definition(name="Late edit"),
+                "expectedRevisionId": stale["expectedRevisionId"],
+                "expectedVersion": stale["expectedVersion"],
+                "expectedDigest": stale["expectedDigest"],
+                "requestId": edit_request,
+            },
+        )
+        self.assertEqual(status, 200, edit_proof)
+        self.assertEqual(edit_proof["state"], "rejected")
+        self.assertEqual(edit_proof["rejection"]["status"], 404)
+        self.assertEqual(edit_proof["rejection"]["details"]["reason"], "definition_removed")
+
+        # The same subject-removed distinction applies to a Copy source.
+        status, recreated = self.request(
+            "POST", BASE, {**self.authority(), "object": _definition()}
+        )
+        self.assertEqual(status, 200, recreated)
+        stale = self.authority()
+        status, _removed = self.request("DELETE", f"{BASE}/nightly", stale)
+        self.assertEqual(status, 200, _removed)
+        copy_request = "copy-removed-source"
+        status, refused_copy = self.request(
+            "POST",
+            f"{BASE}/nightly/copy",
+            {
+                **stale,
+                "object": {
+                    **_definition(),
+                    "id": "nightly-copy",
+                    "name": "Late copy",
+                    "enabled": False,
+                },
+                "requestId": copy_request,
+            },
+        )
+        self.assertEqual(status, 404, refused_copy)
+        self.assertEqual(refused_copy["error"]["code"], "automation_definition_not_found")
+        query = (
+            f"expectedRevisionId={stale['expectedRevisionId']}"
+            f"&expectedVersion={stale['expectedVersion']}"
+            f"&expectedDigest={stale['expectedDigest']}"
+            "&candidateId=nightly-copy"
+            f"&requestId={copy_request}"
+        )
+        status, copy_proof = self.request("GET", f"{BASE}/nightly/copy-intent", query=query)
+        self.assertEqual(status, 200, copy_proof)
+        self.assertFalse(copy_proof["committed"])
+        self.assertEqual(copy_proof["rejection"]["status"], 404)
 
     def test_smb_resource_library_can_publish_enabled_automation_without_credentials(self):
         username_env = "TASK635_AUTOMATION_SMB_USER"
@@ -1264,7 +1381,11 @@ class AutomationLifecycleApiTests(unittest.TestCase):
         status, result = self.request("GET", f"{BASE}/nightly/copy-intent", query=query)
         self.assertEqual(status, 200, result)
         self.assertFalse(result["committed"])
-        self.assertEqual(result["observedCommands"], 0)
+        # The explicit conflict is this exact request's own durable evidence,
+        # so a lost 409 reply can be reconciled without resubmitting.
+        self.assertEqual(result["observedCommands"], 1)
+        self.assertEqual(result["rejection"]["status"], 409)
+        self.assertEqual(result["rejection"]["code"], "configuration_version_conflict")
 
         candidate_only_query = (
             f"expectedRevisionId={fence['expectedRevisionId']}"

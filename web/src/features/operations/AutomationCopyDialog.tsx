@@ -34,9 +34,10 @@ import {
   useState,
   type FormEvent,
 } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuthToken } from "../../shared/api/auth-context";
 import {
+  automationRejectionResult,
   copyAutomationDefinitionFocused,
   fetchAutomationCopyCandidate,
   fetchAutomationFormAuthority,
@@ -76,9 +77,11 @@ import {
 } from "./automation-copy-session";
 import {
   readAutomationFormDraft,
+  restoreAutomationFormDraft,
   writeAutomationFormDraft,
 } from "./automation-form-draft";
 import { authStore } from "../../shared/api/auth-store";
+import { automationListQueryKey } from "./automation-query";
 
 type CopyCommandError =
   | { readonly kind: "unavailable"; readonly reason: string }
@@ -86,6 +89,8 @@ type CopyCommandError =
       readonly kind: "rejected";
       readonly reason: string;
       readonly next: string;
+      /** The source may still be current; one read-only review is required. */
+      readonly review?: boolean;
     };
 
 function sameActive(
@@ -130,7 +135,8 @@ function rejectedCopy(status: number, code: string | null): CopyCommandError {
     return {
       kind: "rejected",
       reason: "当前配置已被其他操作更新，本次复制未生效。",
-      next: "关闭后重新打开复制卡，核对最新保存内容再明确保存。",
+      next: "核对当前配置；只要复制源未变，输入会原样保留，再明确保存。",
+      review: true,
     };
   }
   if (code === "automation_definition_duplicate") {
@@ -173,6 +179,7 @@ export function AutomationCopyDialog({
   ) => void;
 }) {
   const token = useAuthToken();
+  const queryClient = useQueryClient();
   const returnToSignIn = useNotificationFormSignIn();
   const titleId = useId();
   const principalIdentity = usePrincipalIdentity();
@@ -252,6 +259,9 @@ export function AutomationCopyDialog({
   const [commandError, setCommandError] = useState<CopyCommandError | null>(
     null,
   );
+  const [needsReview, setNeedsReview] = useState(false);
+  const [reviewChecking, setReviewChecking] = useState(false);
+  const [restoredChange, setRestoredChange] = useState(false);
 
   const [pendingOverride, setPendingOverride] = useState<{
     readonly owner: string | null;
@@ -320,11 +330,25 @@ export function AutomationCopyDialog({
       candidate.definition,
       browserZone.timeZone,
     );
-    const initial = retained ?? loadedForm;
+    const restored =
+      retained === null
+        ? null
+        : restoreAutomationFormDraft(retained, loadedForm);
+    const initial = restored?.form ?? loadedForm;
     baselineRef.current = loadedForm;
     queueMicrotask(() => {
       setForm(initial);
       setDirty(!sameAutomationDraft(initial, loadedForm));
+      setNeedsReview(retained !== null);
+      if (restored?.definitionChanged) {
+        setRestoredChange(true);
+        setCommandError({
+          kind: "rejected",
+          reason:
+            "当前配置已被其他操作更新。你的输入已保留，未修改的字段已显示当前值；请关闭后从清单重新打开核对。",
+          next: "关闭后重新打开复制卡，核对最新复制源再明确保存。",
+        });
+      }
       setPendingOverride({
         owner: principalId,
         intent:
@@ -370,6 +394,50 @@ export function AutomationCopyDialog({
     setCommandError(null);
   }
 
+  async function reviewCurrentConfiguration() {
+    if (reviewChecking) return;
+    setReviewChecking(true);
+    try {
+      const [candidateResult, authorityResult] = await Promise.all([
+        candidateQuery.refetch(),
+        authorityQuery.refetch(),
+      ]);
+      if (
+        candidateResult.data === undefined ||
+        !candidateResult.data.ok ||
+        authorityResult.data === undefined ||
+        !authorityResult.data.ok
+      ) {
+        setCommandError({
+          kind: "unavailable",
+          reason: "暂时无法读取当前复制源，输入已保留。请稍后重试核对。",
+        });
+        return;
+      }
+      const current = editFormFromDefinition(
+        candidateResult.data.model.definition,
+        browserZone.timeZone,
+      );
+      if (!sameAutomationDraft(baselineRef.current ?? current, current)) {
+        setNeedsReview(false);
+        setRestoredChange(true);
+        setCommandError({
+          kind: "rejected",
+          reason:
+            "当前复制源已被修改，本次输入不会覆盖新内容。请关闭后从清单重新打开。",
+          next: "关闭后重新打开复制卡，核对最新复制源再明确保存。",
+        });
+        return;
+      }
+      setNeedsReview(false);
+      setRestoredChange(false);
+      setCommandError(null);
+      onFeedback?.("已核对当前配置。");
+    } finally {
+      setReviewChecking(false);
+    }
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (
@@ -379,6 +447,8 @@ export function AutomationCopyDialog({
       pending !== null ||
       submittingRef.current ||
       card.closing ||
+      needsReview ||
+      restoredChange ||
       !copyAvailable ||
       activeMismatch
     ) {
@@ -460,6 +530,15 @@ export function AutomationCopyDialog({
             }),
           verify: () => readAutomationCopy(token, begin.intent),
           accept: (model) => model.definition !== null,
+          rejection: (proof) =>
+            proof.rejection !== null
+              ? automationRejectionResult(proof.rejection)
+              : null,
+          onConfirmed: () => {
+            void queryClient.invalidateQueries({
+              queryKey: [automationListQueryKey],
+            });
+          },
           onProgress: () => setSavingProgress(true),
           onOutcome: resolve,
         });
@@ -509,9 +588,13 @@ export function AutomationCopyDialog({
         setSubmissionLocked(false);
         if (result.status === 401) {
           // The write was definitively refused before publication. The
-          // submitted input is retained for this confirmed principal only.
+          // submitted input and the copy source values it was measured against
+          // are retained for this confirmed principal only.
           if (submitted !== null)
-            writeAutomationFormDraft(principalId, "copy", sourceId, submitted);
+            writeAutomationFormDraft(principalId, "copy", sourceId, {
+              form: submitted,
+              baseline: baselineRef.current ?? submitted,
+            });
           returnToSignIn();
           return;
         }
@@ -527,7 +610,10 @@ export function AutomationCopyDialog({
           beginExit(onClose);
           return;
         }
-        setCommandError(rejectedCopy(result.status, result.code ?? null));
+        const rejected = rejectedCopy(result.status, result.code ?? null);
+        setCommandError(rejected);
+        if (rejected.kind === "rejected" && rejected.review === true)
+          setNeedsReview(true);
         return;
       }
       const copied = result.model.definition;
@@ -677,6 +763,19 @@ export function AutomationCopyDialog({
                   副本固定停用，不继承运行授权。
                 </div>
                 <div className="mf-actions">
+                  {(needsReview ||
+                    restoredChange ||
+                    (commandError?.kind === "rejected" &&
+                      commandError.review === true)) && (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      disabled={submitting || reviewChecking || card.closing}
+                      onClick={() => void reviewCurrentConfiguration()}
+                    >
+                      {reviewChecking ? "核对中…" : "核对当前配置"}
+                    </Button>
+                  )}
                   <Button
                     type="button"
                     variant="secondary"
@@ -692,7 +791,11 @@ export function AutomationCopyDialog({
                     disabled={
                       !submitting &&
                       !card.closing &&
-                      (pending !== null || !copyAvailable || activeMismatch)
+                      (pending !== null ||
+                        needsReview ||
+                        restoredChange ||
+                        !copyAvailable ||
+                        activeMismatch)
                     }
                     progress={{
                       shown: savingProgress,

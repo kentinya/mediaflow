@@ -52,6 +52,7 @@ import { useAuthToken } from "../../shared/api/auth-context";
 import { newRequestId } from "../../shared/api/request-id";
 import { usePrincipalIdentity } from "./principal-identity-query";
 import {
+  automationRejectionResult,
   fetchAutomationEditProjection,
   fetchAutomationFormAuthority,
   saveAutomationDefinitionFocused,
@@ -90,6 +91,7 @@ import {
 } from "./automation-publication-session";
 import {
   readAutomationFormDraft,
+  restoreAutomationFormDraft,
   writeAutomationFormDraft,
 } from "./automation-form-draft";
 
@@ -185,9 +187,14 @@ export function AutomationEditDialog({
       : readPendingAutomationPublication(principalId, "definition");
   const setPendingPublication = (
     value: PendingAutomationPublication | null,
-  ) => {
+  ): boolean => {
+    const recorded = writePendingAutomationPublication(
+      principalId,
+      "definition",
+      value,
+    );
     setPublicationOverride({ owner: principalId, value });
-    writePendingAutomationPublication(principalId, "definition", value);
+    return recorded;
   };
 
   const authorityQuery = useQuery({
@@ -225,6 +232,11 @@ export function AutomationEditDialog({
   const [notice, setNotice] = useState<string | null>(null);
   const [showIssues, setShowIssues] = useState(false);
   const [savingProgress, setSavingProgress] = useState(false);
+  // A restored input, a stale candidate or an explicit 409 asks for one
+  // read-only review. The review never replaces the operator's fields.
+  const [needsReview, setNeedsReview] = useState(false);
+  const [reviewChecking, setReviewChecking] = useState(false);
+  const [restoredChange, setRestoredChange] = useState(false);
   const compactCloseRef = useRef<HTMLButtonElement | null>(null);
   const authority = authorityQuery.data;
   const editQueryResult = editQuery.data;
@@ -249,40 +261,52 @@ export function AutomationEditDialog({
       : null;
 
   // Unsaved input retained for this principal after a rejected 401 save. It is
-  // ordinary input only: the next save still uses the freshly read Active and
-  // requires an explicit click.
+  // ordinary input only: every edited field survives, while fields this draft
+  // never touched take the values read now. The next save still requires an
+  // explicit click and one read-only review.
   const restoredDraft =
     formEntry === null
       ? readAutomationFormDraft(principalId, "edit", definitionId)
       : null;
+  const loadedForm =
+    loadedForRoute !== null
+      ? editFormFromDefinition(loadedForRoute, browserZone.timeZone)
+      : null;
+  const restored =
+    restoredDraft !== null && loadedForm !== null
+      ? restoreAutomationFormDraft(restoredDraft, loadedForm)
+      : null;
 
   const currentForm: FormState | null =
-    retainedForm !== null
-      ? retainedForm
-      : loadedForRoute !== null
-        ? (restoredDraft ??
-          editFormFromDefinition(loadedForRoute, browserZone.timeZone))
-        : null;
+    retainedForm !== null ? retainedForm : (restored?.form ?? loadedForm);
 
   // A restored draft is unsaved input measured against the values this route
   // just read. The card states that fact instead of presenting it as saved.
   const seededDraftRef = useRef(false);
+  /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     if (
       seededDraftRef.current ||
       formEntry !== null ||
       loadedForRoute === null ||
-      restoredDraft === null
+      restoredDraft === null ||
+      loadedForm === null
     )
       return;
     seededDraftRef.current = true;
-    setDirty(
-      !sameAutomationDraft(
-        restoredDraft,
-        editFormFromDefinition(loadedForRoute, browserZone.timeZone),
-      ),
-    );
-  }, [formEntry, loadedForRoute, restoredDraft, browserZone.timeZone]);
+    const restoredInput = restoreAutomationFormDraft(restoredDraft, loadedForm);
+    setDirty(!sameAutomationDraft(restoredInput.form, loadedForm));
+    setNeedsReview(true);
+    if (restoredInput.definitionChanged) {
+      setRestoredChange(true);
+      setError(
+        "当前配置已被其他操作更新。你的输入已保留，未修改的字段已显示当前值；请关闭后从清单重新打开核对。",
+      );
+    } else {
+      setNotice("已恢复未保存的输入；核对当前配置后可再次明确保存。");
+    }
+  }, [formEntry, loadedForRoute, loadedForm, restoredDraft]);
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   const activeIdentity = authorityModel?.active ?? null;
   // The newest Active any read reported. It only decides whether a retained
@@ -379,6 +403,15 @@ export function AutomationEditDialog({
             }),
           verify: () => readAutomationPublication(token, intent),
           accept: (model) => model.definition !== null,
+          rejection: (proof) =>
+            proof.state === "rejected" && proof.rejection !== null
+              ? automationRejectionResult(proof.rejection)
+              : null,
+          onConfirmed: () => {
+            void queryClient.invalidateQueries({
+              queryKey: [automationListQueryKey],
+            });
+          },
           onProgress: () => setSavingProgress(true),
           onOutcome: resolve,
         });
@@ -386,16 +419,6 @@ export function AutomationEditDialog({
     retry: false,
     onMutate: (input) => {
       submittedFormRef.current = input.form;
-      setPendingPublication({
-        definitionId: input.targetId,
-        action: "edit",
-        form: publicationFormFromCreateForm({
-          ...input.form,
-          id: input.targetId,
-        }),
-        authority: input.authority,
-        requestId: input.requestId,
-      });
       setError(null);
       setNotice(null);
     },
@@ -455,10 +478,15 @@ export function AutomationEditDialog({
         // confirmed principal and return through the formal sign-in flow.
         setPendingPublication(null);
         const submitted = submittedFormRef.current;
+        const baseline =
+          formEntry?.baseline ??
+          restoredDraft?.baseline ??
+          loadedForm ??
+          submitted;
         if (principalId !== null && submitted !== null)
           writeAutomationFormDraft(principalId, "edit", definitionId, {
-            ...submitted,
-            id: definitionId,
+            form: { ...submitted, id: definitionId },
+            baseline: baseline ?? submitted,
           });
         returnToSignIn();
         return;
@@ -466,10 +494,11 @@ export function AutomationEditDialog({
       setPendingPublication(null);
       if (result.status === 409) {
         setError(
-          "当前配置已被其他操作更新，保存命令没有生效。请先核对当前配置再明确重试；不会自动重试。",
+          "当前配置已被其他操作更新，保存命令没有生效。请核对当前配置；核对只读，输入已保留，不会自动重试。",
         );
+        setNeedsReview(true);
         // Re-read the current durable state so the retained input is
-        // truthfully reported as stale and the explicit re-adoption entry is
+        // truthfully reported as stale and the explicit review entry is
         // reachable. This is a read: nothing is rebound or republished.
         invalidate();
         return;
@@ -681,63 +710,81 @@ export function AutomationEditDialog({
       setDirty(!sameAutomationDraft(next, baseline));
       setNotice(null);
     };
-    // Deliberate re-adoption: replace the stale retained candidate with the
-    // current durable values and the authority those exact values were read
-    // with. Re-adoption always re-reads the definition first: a cached
-    // edit projection may be older than the publication the latest
-    // authority reports, and joining cached values to a newer fence would
-    // silently overwrite a peer's concurrent edit. The re-read resolves the
-    // definition and its own Active identity together, so the offered
-    // fence always belongs to the values the operator actually reviewed.
-    // Nothing is published by this action; it only makes the reviewed
-    // current state the next Save's candidate.
-    const adoptCurrentValues = () => {
-      void queryClient
-        .refetchQueries({
+    /**
+     * One read-only review of the current definition. The operator's fields
+     * stay exactly as typed. When this card's opened values are unchanged the
+     * latest Active fence is bound without publishing; a changed definition
+     * keeps the input and directs a fresh open instead of silently repinning.
+     */
+    const reviewCurrentConfiguration = async () => {
+      if (reviewChecking) return;
+      setReviewChecking(true);
+      try {
+        await queryClient.refetchQueries({
           queryKey: [
             "operations.automation-lifecycle-edit",
             token,
             definitionId,
           ],
           exact: true,
-        })
-        .then(() => {
-          const fresh = queryClient.getQueryData<
-            | {
-                readonly ok: true;
-                readonly model: AutomationEditProjectionModel;
-              }
-            | { readonly ok: false }
-          >(["operations.automation-lifecycle-edit", token, definitionId]);
-          if (
-            fresh === undefined ||
-            !fresh.ok ||
-            fresh.model.definition.id !== definitionId
-          ) {
-            // The definition cannot be re-read right now: discard the
-            // stale input instead of repinning it with a fence its
-            // values were never read against.
-            setError("暂时无法读取当前任务，输入已保留。请稍后重试。");
-            return;
-          }
-          const projection = fresh.model;
-          const adoptedForm = editFormFromDefinition(
-            projection.definition,
-            browserZone.timeZone,
-          );
-          setFormEntry({
-            key: formContextKey,
-            form: adoptedForm,
-            baseline: adoptedForm,
-            authority: {
-              revisionId: projection.active.revisionId,
-              version: projection.active.revisionSequence,
-              digest: projection.active.digest,
-            },
-          });
-          setDirty(false);
-          setError(null);
         });
+        await queryClient.refetchQueries({
+          queryKey: ["operations.automation-lifecycle-authority", token],
+          exact: true,
+        });
+        const fresh = queryClient.getQueryData<
+          | {
+              readonly ok: true;
+              readonly model: AutomationEditProjectionModel;
+            }
+          | { readonly ok: false }
+        >(["operations.automation-lifecycle-edit", token, definitionId]);
+        if (
+          fresh === undefined ||
+          !fresh.ok ||
+          fresh.model.definition.id !== definitionId
+        ) {
+          setError("暂时无法读取当前任务，输入已保留。请稍后重试核对。");
+          return;
+        }
+        const projection = fresh.model;
+        const current = editFormFromDefinition(
+          projection.definition,
+          browserZone.timeZone,
+        );
+        const openedBaseline =
+          formEntry?.baseline ??
+          restoredDraft?.baseline ??
+          loadedForm ??
+          current;
+        if (!sameAutomationDraft(openedBaseline, current)) {
+          setNeedsReview(false);
+          setRestoredChange(true);
+          setError(
+            "当前配置已被修改，本次输入不会覆盖新配置。请关闭后从清单重新打开。",
+          );
+          return;
+        }
+        const input = currentForm ?? current;
+        setFormEntry({
+          key: formContextKey,
+          form: input,
+          baseline: current,
+          authority: {
+            revisionId: projection.active.revisionId,
+            version: projection.active.revisionSequence,
+            digest: projection.active.digest,
+          },
+        });
+        setDirty(!sameAutomationDraft(input, current));
+        setNeedsReview(false);
+        setRestoredChange(false);
+        setError(null);
+        setNotice(null);
+        onFeedback?.("已核对当前配置。");
+      } finally {
+        setReviewChecking(false);
+      }
     };
     return withConfirmation(
       <AutomationCardShell
@@ -766,6 +813,8 @@ export function AutomationEditDialog({
                 !valid ||
                 candidate === null ||
                 !canManage ||
+                needsReview ||
+                restoredChange ||
                 candidateIsStale ||
                 candidateAuthority === null
               ) {
@@ -786,6 +835,23 @@ export function AutomationEditDialog({
                 submittingRef.current = false;
                 setError(
                   "当前浏览器无法生成这次保存的请求身份，本次保存未提交。请刷新页面后重试；输入已保留。",
+                );
+                return;
+              }
+              const intent: PendingAutomationPublication = {
+                definitionId: routeTargetId,
+                action: "edit",
+                form: publicationFormFromCreateForm({
+                  ...currentForm,
+                  id: routeTargetId,
+                }),
+                authority: candidateAuthority,
+                requestId,
+              };
+              if (!setPendingPublication(intent)) {
+                submittingRef.current = false;
+                setError(
+                  "浏览器无法保存这次保存的核对信息，本次保存未提交。请释放浏览器存储空间后重新打开本卡；输入已保留。",
                 );
                 return;
               }
@@ -903,31 +969,7 @@ export function AutomationEditDialog({
               reopenable={candidateIsStale}
               autoFocus={false}
               attentionAttribute="edit"
-              actions={
-                candidateIsStale ? (
-                  <>
-                    <Button type="button" onClick={adoptCurrentValues}>
-                      核对当前值并采用
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      onClick={() => {
-                        setFormEntry(null);
-                        setDirty(false);
-                        writeAutomationFormDraft(
-                          principalId,
-                          "edit",
-                          definitionId,
-                          null,
-                        );
-                      }}
-                    >
-                      放弃未保存的修改
-                    </Button>
-                  </>
-                ) : null
-              }
+              actions={null}
             >
               {candidateIsStale && (
                 <>
@@ -935,7 +977,7 @@ export function AutomationEditDialog({
                   {error === null && notice !== null && <p>{notice}</p>}
                   <p>
                     在填写此表单后，Active
-                    配置已被其他操作更新。按旧身份提交会被拒绝；本页不会悄悄替换当前值。请先核对当前持久值，再明确采用为下一次候选，或放弃未保存的修改。
+                    配置已被其他操作更新。按旧身份提交会被拒绝；本页不会悄悄替换当前值。请先核对当前配置；只要本任务未变，你的输入会原样保留并绑定最新版本。
                   </p>
                 </>
               )}
@@ -972,6 +1014,19 @@ export function AutomationEditDialog({
                 </span>
               </div>
               <div className="mf-actions">
+                {(needsReview ||
+                  restoredChange ||
+                  candidateIsStale ||
+                  error?.includes("其他操作更新")) && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={busy || reviewChecking || card.closing}
+                    onClick={() => void reviewCurrentConfiguration()}
+                  >
+                    {reviewChecking ? "核对中…" : "核对当前配置"}
+                  </Button>
+                )}
                 <Button
                   type="button"
                   variant="secondary"
@@ -990,6 +1045,8 @@ export function AutomationEditDialog({
                     (!valid ||
                       candidate === null ||
                       !canManage ||
+                      needsReview ||
+                      restoredChange ||
                       candidateIsStale)
                   }
                   progress={{

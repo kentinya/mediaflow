@@ -11,9 +11,20 @@
 
 import { principalIdStorageSegment } from "../../shared/auth/principal-identity";
 import { registerPrincipalSessionDataCleaner } from "../../shared/auth/principal-session-data";
-import type { AutomationCreateForm } from "./automation-create-form";
+import {
+  sameAutomationDraft,
+  type AutomationCreateForm,
+} from "./automation-create-form";
+import { sameFormValue } from "../../shared/ui/form-values";
 
 const DRAFT_PREFIX = "mediaflow.operations.automation-form-draft:";
+
+export interface AutomationFormDraft {
+  /** The operator's exact typed input at the refusal. */
+  readonly form: AutomationCreateForm;
+  /** The saved values the refused card was opened with. */
+  readonly baseline: AutomationCreateForm;
+}
 
 export type AutomationFormDraftScope = "create" | "edit" | "copy";
 
@@ -57,12 +68,12 @@ function isForm(value: unknown): value is AutomationCreateForm {
   );
 }
 
-/** Read the retained unsaved input of this principal and form, if any. */
+/** Read the retained unsaved input and the values it was measured against. */
 export function readAutomationFormDraft(
   principalId: string | null,
   scope: AutomationFormDraftScope,
   subject: string,
-): AutomationCreateForm | null {
+): AutomationFormDraft | null {
   if (principalId === null || typeof window === "undefined") return null;
   try {
     const raw = window.sessionStorage.getItem(
@@ -70,7 +81,13 @@ export function readAutomationFormDraft(
     );
     if (raw === null || raw.length > 16384) return null;
     const value = JSON.parse(raw) as unknown;
-    return isForm(value) ? value : null;
+    if (value === null || typeof value !== "object") return null;
+    const record = value as Record<string, unknown>;
+    if (isForm(record.form) && isForm(record.baseline)) {
+      return { form: record.form, baseline: record.baseline };
+    }
+    // A draft written before the baseline existed remains readable input.
+    return isForm(value) ? { form: value, baseline: value } : null;
   } catch {
     return null;
   }
@@ -81,20 +98,47 @@ export function writeAutomationFormDraft(
   principalId: string | null,
   scope: AutomationFormDraftScope,
   subject: string,
-  form: AutomationCreateForm | null,
-): void {
-  if (principalId === null || typeof window === "undefined") return;
+  draft: AutomationFormDraft | null,
+): boolean {
+  if (principalId === null || typeof window === "undefined") return false;
   try {
     const key = draftKey(principalId, scope, subject);
-    if (form === null) {
+    if (draft === null) {
       window.sessionStorage.removeItem(key);
-      return;
+      return true;
     }
-    window.sessionStorage.setItem(key, JSON.stringify(form));
+    window.sessionStorage.setItem(key, JSON.stringify(draft));
+    return true;
   } catch {
-    // Draft retention is best effort; the sign-in path still returns to the
-    // route, and the operator sees an empty form instead of a wrong one.
+    return false;
   }
+}
+
+/**
+ * Keep the operator's edited fields and take every untouched field from the
+ * values read now. A peer's saved change in a field this draft never edited is
+ * therefore never written back by a later save.
+ */
+export function restoreAutomationFormDraft(
+  draft: AutomationFormDraft,
+  current: AutomationCreateForm,
+): {
+  readonly form: AutomationCreateForm;
+  readonly definitionChanged: boolean;
+} {
+  const form: Record<string, unknown> = { ...current };
+  for (const key of Object.keys(current)) {
+    if (key === "id") continue;
+    const typed = draft.form[key as keyof AutomationCreateForm];
+    const baseline = draft.baseline[key as keyof AutomationCreateForm];
+    if (!sameFormValue(typed, baseline)) {
+      form[key] = typed;
+    }
+  }
+  return {
+    form: form as unknown as AutomationCreateForm,
+    definitionChanged: !sameAutomationDraft(draft.baseline, current),
+  };
 }
 
 const CLEARED_PREFIXES = [DRAFT_PREFIX];

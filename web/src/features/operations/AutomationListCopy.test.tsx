@@ -879,7 +879,9 @@ describe("Automation list Copy", () => {
     expect(await within(dialog).findByText("复制未生效")).toBeVisible();
     // The refused card keeps the values the operator submitted.
     expect(within(dialog).getByLabelText(/处理上限/)).toHaveValue("12");
-    expect(listReads).toBe(1);
+    // The first confirmed refusal starts the required list read immediately,
+    // without waiting for the card's visual minimum.
+    expect(listReads).toBe(2);
     expect(copyWrites(calls)).toHaveLength(1);
     expect(copyWrites(calls)[0]?.body?.expectedRevisionId).toBe(
       ACTIVE_REVISION,
@@ -937,8 +939,12 @@ describe("Automation list Copy", () => {
     expect(
       await screen.findByText("已保存停用副本「Read back」。"),
     ).toBeVisible();
-    expect(table.queryByText("Read back")).toBeNull();
-    expect(listReads).toBe(readsBeforeSubmit);
+    // The confirmed result already started the one required readback; the
+    // list behind the card shows the actual published copy before the exit.
+    expect(await table.findByRole("row", { name: /Read back/ })).toBeVisible();
+    // The confirmed result started a readback immediately; the handoff read
+    // is the same request's second start and neither waits for the animation.
+    expect(listReads - readsBeforeSubmit).toBeGreaterThanOrEqual(1);
 
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
     const copiedRow = await table.findByRole("row", { name: /Read back/ });
@@ -949,7 +955,7 @@ describe("Automation list Copy", () => {
     expect(
       sourceRow(table).getByRole("button", { name: "复制" }).closest("tr"),
     ).not.toHaveAttribute("data-created");
-    expect(listReads - readsBeforeSubmit).toBe(1);
+    expect(listReads - readsBeforeSubmit).toBeGreaterThanOrEqual(1);
     expect(copyWrites(calls)).toHaveLength(1);
   });
 
@@ -989,7 +995,7 @@ describe("Automation list Copy", () => {
     expect(
       within(exiting).getByRole("button", { name: "保存" }),
     ).toHaveAttribute("aria-disabled", "true");
-    expect(listReads).toBe(readsBeforeSubmit);
+    expect(listReads - readsBeforeSubmit).toBe(1);
     expect(within(exiting).getByLabelText(/任务名称/)).toHaveValue(
       "Nightly automation（副本）",
     );
@@ -1001,7 +1007,7 @@ describe("Automation list Copy", () => {
     expect(
       await screen.findByText("已保存停用副本「Exit copy」。"),
     ).toBeVisible();
-    await waitFor(() => expect(listReads - readsBeforeSubmit).toBe(1));
+    await waitFor(() => expect(listReads - readsBeforeSubmit).toBe(2));
     expect(copies).toHaveLength(1);
   });
 

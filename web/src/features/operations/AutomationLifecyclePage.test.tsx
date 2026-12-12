@@ -1144,10 +1144,8 @@ describe("AutomationLifecyclePage", () => {
     await userEvent.click(
       screen.getByRole("button", { name: "查看待处理提示" }),
     );
-    const reopened = await screen.findByRole("group", { name: "提交反馈" });
-    expect(
-      within(reopened).getByRole("button", { name: "核对当前值并采用" }),
-    ).toBeVisible();
+    await screen.findByRole("group", { name: "提交反馈" });
+    expect(screen.getByRole("button", { name: "核对当前配置" })).toBeVisible();
     expect(refused).toHaveLength(1);
     expect(refused[0]?.body).toMatchObject({
       expectedRevisionId: ACTIVE_REVISION,
@@ -1160,14 +1158,14 @@ describe("AutomationLifecyclePage", () => {
     // definition with the fresh fence.
     await userEvent.click(
       screen.getByRole("button", {
-        name: "核对当前值并采用",
+        name: "核对当前配置",
       }),
     );
     await waitFor(() =>
-      expect(screen.getByLabelText(/任务名称/)).toHaveValue("Nightly"),
+      expect(screen.getByLabelText(/任务名称/)).toHaveValue("Nightly retained"),
     );
     const freshSave = screen.getByRole("button", { name: "保存" });
-    expect(freshSave).toBeEnabled();
+    await waitFor(() => expect(freshSave).toBeEnabled());
   });
 
   it("re-adoption re-reads the definition with its own fence and preserves the peer's fields", async () => {
@@ -1264,38 +1262,21 @@ describe("AutomationLifecyclePage", () => {
     await userEvent.click(screen.getByRole("button", { name: "保存" }));
     await screen.findByText(/未保存的修改基于较旧的配置/);
     await expect(screen.getByRole("button", { name: "保存" })).toBeDisabled();
-    // Deliberate re-adoption re-reads the definition: the current durable
-    // values (the peer's limit 9) are loaded with the fence they were read
-    // with, and the operator's retained Name is discarded — the re-read is
-    // the values the operator reviews before saving again.
-    await userEvent.click(
-      screen.getByRole("button", {
-        name: "核对当前值并采用",
-      }),
+    // The task itself changed while this card was open: the explicit review
+    // keeps the operator's Name, reports the changed target and never writes
+    // the older item limit back. A fresh open is the only next step.
+    await userEvent.click(screen.getByRole("button", { name: "核对当前配置" }));
+    expect(
+      await screen.findByText(
+        "当前配置已被修改，本次输入不会覆盖新配置。请关闭后从清单重新打开。",
+      ),
+    ).toBeVisible();
+    expect(screen.getByLabelText("处理上限")).toHaveValue("10");
+    await expect(screen.getByLabelText(/任务名称/)).toHaveValue(
+      "Nightly retained",
     );
-    await waitFor(() =>
-      expect(screen.getByLabelText("处理上限")).toHaveValue("9"),
-    );
-    await expect(screen.getByLabelText(/任务名称/)).toHaveValue("Nightly");
-    const freshSave = screen.getByRole("button", { name: "保存" });
-    await waitFor(() => expect(freshSave).toBeEnabled());
-    await userEvent.click(freshSave);
-    // The confirmed Save returns to the list: the card closes.
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    // The Save submitted the reviewed current values with the matching fence:
-    // the peer's durable limit 9 survives; only the Name changed.
-    expect(savedBodies).toHaveLength(1);
-    const save = savedBodies[0] as {
-      expectedRevisionId: string;
-      expectedDigest: string;
-      object: { itemLimit: number; name: string };
-    };
-    expect(save.expectedRevisionId).toBe("revision-active-2");
-    expect(save.expectedDigest).toBe("b".repeat(64));
-    expect(save.object.itemLimit).toBe(9);
-    // The reviewed current Name is what Save publishes; the peer's durable
-    // item limit 9 was preserved through the re-adoption.
-    expect(save.object.name).toBe("Nightly");
+    await expect(screen.getByRole("button", { name: "保存" })).toBeDisabled();
+    expect(savedBodies).toHaveLength(0);
   });
 
   it("re-opens only the confirmed save's own values and fence while the definition read is slow", async () => {
@@ -1463,26 +1444,13 @@ describe("AutomationLifecyclePage", () => {
     peerRead = true;
     await userEvent.click(
       screen.getByRole("button", {
-        name: "\u6838\u5bf9\u5f53\u524d\u503c\u5e76\u91c7\u7528",
+        name: "\u6838\u5bf9\u5f53\u524d\u914d\u7f6e",
       }),
     );
-    await waitFor(() =>
-      expect(screen.getByLabelText("\u5904\u7406\u4e0a\u9650")).toHaveValue(
-        "9",
-      ),
+    await screen.findByText(
+      "当前配置已被修改，本次输入不会覆盖新配置。请关闭后从清单重新打开。",
     );
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "\u4fdd\u5b58" }),
-      ).toBeEnabled(),
-    );
-    await userEvent.click(screen.getByRole("button", { name: "\u4fdd\u5b58" }));
-    await waitFor(() =>
-      expect(calls.some((call) => call.method === "PUT")).toBe(true),
-    );
-    const write = calls.find((call) => call.method === "PUT");
-    expect(write?.body?.expectedRevisionId).toBe("revision-peer");
-    expect((write?.body?.object as Record<string, unknown>).itemLimit).toBe(9);
+    expect(calls.some((call) => call.method === "PUT")).toBe(false);
   });
 
   it("keeps a candidate composed from a newer projection savable", async () => {

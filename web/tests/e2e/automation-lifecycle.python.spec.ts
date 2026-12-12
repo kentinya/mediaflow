@@ -1007,7 +1007,7 @@ test("navigating to the copy route never applies the origin's unsaved input", as
   expect(origin?.name).toBe("Harness automation");
 });
 
-test("a concurrent peer publication is surfaced before a stale Save can publish", async ({
+test("[Task66.3] a concurrent peer publication is surfaced before a stale Save can publish", async ({
   browser,
 }) => {
   // P1 regression: open the definition in one tab, change only its Name
@@ -1047,42 +1047,242 @@ test("a concurrent peer publication is surfaced before a stale Save can publish"
   await expect(
     page.getByRole("button", { name: "保存", exact: true }),
   ).toBeDisabled();
-  // Closing the conflict message keeps the draft and the blocked Save, and
-  // leaves a keyboard-reachable reopen entry: the reviewed values can still be
-  // re-read and adopted without closing the card and losing the draft.
-  const conflict = page.getByRole("group", { name: "提交反馈" });
-  await conflict.getByRole("button", { name: "关闭提交提示" }).click();
-  await expect(conflict).toHaveCount(0);
+  // The footer review is read-only. Because the definition itself changed,
+  // it keeps the operator's name, reports the change and points at a fresh
+  // open instead of writing the older item limit back.
+  await page.getByRole("button", { name: "核对当前配置" }).click();
+  await expect(
+    page.getByText(
+      "当前配置已被修改，本次输入不会覆盖新配置。请关闭后从清单重新打开。",
+    ),
+  ).toBeVisible();
   await expect(page.getByLabel(/任务名称/)).toHaveValue(
     "Unsaved operator name",
   );
   await expect(
     page.getByRole("button", { name: "保存", exact: true }),
   ).toBeDisabled();
-  await page.getByRole("button", { name: "查看待处理提示" }).focus();
-  await page.keyboard.press("Enter");
+  const state = await harnessState(page);
+  expect(state.definitions[0]?.itemLimit).toBe(9);
+  await first.close();
+});
+
+test("[Task66.3] a peer removal closes the stale edit with an explicit unsaved notice", async ({
+  browser,
+}) => {
+  const page = await browser.newPage();
+  await publishNewDefinition(page);
+  const targetId = DEFINITION_ID;
+  await openLifecycle(page, targetId);
+  await page.getByLabel(/任务名称/).fill("电影夜间整理");
+
+  const peerContext = await browser.newContext();
+  const peer = await peerContext.newPage();
+  await removeDefinitionFromList(peer, "Harness automation");
+  await peerContext.close();
+
+  await page.getByRole("button", { name: "保存", exact: true }).click();
   await expect(
-    page.getByRole("button", { name: "核对当前值并采用" }),
-  ).toBeVisible();
-  // The deliberate re-adoption re-reads the definition with the authority its
-  // values were read against: the peer's durable item limit 9 is loaded with
-  // a matching fence, never the stale cached limit 5 paired to the newer
-  // identity.
-  await page.getByRole("button", { name: "核对当前值并采用" }).click();
-  await expect(page.getByLabel(/任务名称/)).toHaveValue("Harness automation");
-  await expect(page.getByLabel("处理上限")).toHaveValue("9");
+    page.getByText(
+      "本次未保存：任务已被其他操作移除，请从当前任务列表重新选择。",
+    ),
+  ).toBeVisible({ timeout: 10_000 });
+  await expect(
+    page.getByRole("heading", { name: "编辑自动化任务" }),
+  ).toHaveCount(0);
+  const state = await harnessState(page);
+  expect(state.definitions).toHaveLength(0);
+  await page.close();
+});
+
+test("[Task66.3] an unrelated new definition keeps the edit draft and needs no write to review", async ({
+  browser,
+}) => {
+  const page = await browser.newPage();
+  await publishNewDefinition(page);
+  const targetId = DEFINITION_ID;
+  await openLifecycle(page, targetId);
+  await page.getByLabel(/任务名称/).fill("电影夜间整理");
+  let puts = 0;
+  page.on("request", (request) => {
+    if (
+      request.method() === "PUT" &&
+      request.url().includes(`/definitions/${targetId}`)
+    )
+      puts += 1;
+  });
+
+  // A peer publishes an unrelated definition while this edit card is open.
+  const peerContext = await browser.newContext();
+  const peer = await peerContext.newPage();
+  await publishNewDefinition(peer);
+  await peerContext.close();
+
+  await page.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(page.getByText(/当前配置已被其他操作更新/)).toBeVisible();
+  await expect(page.getByLabel(/任务名称/)).toHaveValue("电影夜间整理");
+  await page.getByRole("button", { name: "核对当前配置" }).click();
+  await expect(page.getByLabel(/任务名称/)).toHaveValue("电影夜间整理");
   await expect(
     page.getByRole("button", { name: "保存", exact: true }),
   ).toBeEnabled();
-  // Saving the re-adopted candidate publishes exactly the reviewed values:
-  // the peer's durable item limit 9 survives, never overwritten by the stale
-  // cached value. The confirmed Save returns to the list.
+  // The review itself wrote nothing; only the deliberate Save after it did.
+  expect(puts).toBe(1);
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await expect(page).toHaveURL(/\/operations\/automation(\?.*)?$/);
   const state = await harnessState(page);
+  expect(state.definitions).toHaveLength(2);
+  const target = state.definitions.find((item) => item.id === targetId);
+  expect(target?.name).toBe("电影夜间整理");
+  expect(target?.itemLimit).toBe(5);
+  expect(puts).toBe(2);
+  await page.close();
+});
+
+test("[Task66.3] re-login keeps the name draft without replaying the peer's value", async ({
+  browser,
+}) => {
+  const seedContext = await browser.newContext();
+  await publishNewDefinition(await seedContext.newPage());
+  await seedContext.close();
+  const loserContext = await browser.newContext();
+  const loser = await loserContext.newPage();
+  await connectOn(loser, `/operations/automation/lifecycle/${DEFINITION_ID}`);
+  await expect(
+    loser.getByRole("heading", { name: "编辑自动化任务" }),
+  ).toBeVisible();
+  await expect(loser.getByLabel("处理上限")).toHaveValue("5");
+  await loser.getByLabel(/任务名称/).fill("电影夜间整理");
+
+  let loserPuts = 0;
+  loser.on("request", (request) => {
+    if (
+      request.method() === "PUT" &&
+      request.url().includes("/api/operations/automation/definitions/")
+    )
+      loserPuts += 1;
+  });
+  await loser.route(
+    "**/api/operations/automation/definitions/*",
+    async (route) => {
+      if (route.request().method() !== "PUT") {
+        await route.continue();
+        return;
+      }
+      await route.fulfill({
+        status: 401,
+        contentType: "application/json",
+        body: JSON.stringify({ error: { code: "unauthorized" } }),
+      });
+    },
+  );
+  await loser.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(loser).toHaveURL(/\/$/);
+  expect(loserPuts).toBe(1);
+
+  // The peer changes only the processing limit while the operator signs in.
+  const peerContext = await browser.newContext();
+  const peer = await peerContext.newPage();
+  await connectOn(peer, `/operations/automation/lifecycle/${DEFINITION_ID}`);
+  await expect(
+    peer.getByRole("heading", { name: "编辑自动化任务" }),
+  ).toBeVisible();
+  await peer.getByLabel("处理上限").fill("9");
+  await peer.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(peer).toHaveURL(/\/operations\/automation(\?.*)?$/);
+  await peerContext.close();
+
+  // A real new sign-in returns to this exact card. The name draft survives;
+  // the untouched limit is taken from current truth, never written back to 5.
+  await loserContext.clearCookies();
+  await submitSignIn(loser, "admin");
+  await expect(
+    loser.getByRole("heading", { name: "编辑自动化任务" }),
+  ).toBeVisible();
+  await expect(loser.getByLabel(/任务名称/)).toHaveValue("电影夜间整理");
+  await expect(loser.getByLabel("处理上限")).toHaveValue("9");
+  await expect(
+    loser.getByText(
+      "当前配置已被其他操作更新。你的输入已保留，未修改的字段已显示当前值；请关闭后从清单重新打开核对。",
+    ),
+  ).toBeVisible();
+  await expect(
+    loser.getByRole("button", { name: "保存", exact: true }),
+  ).toBeDisabled();
+  const state = await harnessState(loser);
   expect(state.definitions[0]?.name).toBe("Harness automation");
   expect(state.definitions[0]?.itemLimit).toBe(9);
-  await first.close();
+  expect(loserPuts).toBe(1);
+  await loserContext.close();
+});
+
+test("[Task66.3] a dropped same-value 409 is settled by its own request evidence", async ({
+  browser,
+}) => {
+  const seedContext = await browser.newContext();
+  await publishNewDefinition(await seedContext.newPage());
+  await seedContext.close();
+  const loserContext = await browser.newContext();
+  const loser = await loserContext.newPage();
+  const winnerContext = await browser.newContext();
+  const winner = await winnerContext.newPage();
+  await connectOn(loser, `/operations/automation/lifecycle/${DEFINITION_ID}`);
+  await connectOn(winner, `/operations/automation/lifecycle/${DEFINITION_ID}`);
+  await expect(
+    loser.getByRole("heading", { name: "编辑自动化任务" }),
+  ).toBeVisible();
+  await expect(
+    winner.getByRole("heading", { name: "编辑自动化任务" }),
+  ).toBeVisible();
+  await expect(loser.getByLabel("处理上限")).toHaveValue("5");
+  await expect(winner.getByLabel("处理上限")).toHaveValue("5");
+
+  await winner.getByLabel(/任务名称/).fill("Same value");
+  let winnerPuts = 0;
+  winner.on("request", (request) => {
+    if (request.method() === "PUT") winnerPuts += 1;
+  });
+  await winner.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(winner).toHaveURL(/\/operations\/automation(\?.*)?$/);
+  expect(winnerPuts).toBe(1);
+
+  await loser.getByLabel(/任务名称/).fill("Same value");
+  let loserPuts = 0;
+  let loserIntentReads = 0;
+  loser.on("request", (request) => {
+    if (request.method() === "PUT") loserPuts += 1;
+    if (request.url().includes("/publication-intent")) loserIntentReads += 1;
+  });
+  await loser.route(
+    "**/api/operations/automation/definitions/*",
+    async (route) => {
+      if (route.request().method() !== "PUT") {
+        await route.continue();
+        return;
+      }
+      const response = await route.fetch();
+      expect(response.status()).toBe(409);
+      await route.abort();
+    },
+  );
+  await loser.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(loser.getByText(/当前配置已被其他操作更新/)).toBeVisible({
+    timeout: 10_000,
+  });
+  // The dropped refusal is proved by this exact request identity, never by
+  // the peer's matching value. The card keeps the input and offers the same
+  // read-only review entry instead of resubmitting.
+  expect(loserPuts).toBe(1);
+  expect(loserIntentReads).toBe(1);
+  await expect(
+    loser.getByRole("button", { name: "核对当前配置" }),
+  ).toBeVisible();
+  await expect(loser.getByLabel(/任务名称/)).toHaveValue("Same value");
+  const state = await harnessState(loser);
+  expect(state.definitions).toHaveLength(1);
+  expect(state.definitions[0]?.name).toBe("Same value");
+  await loserContext.close();
+  await winnerContext.close();
 });
 
 test("a committed create with a lost response reconciles automatically without a second create", async ({

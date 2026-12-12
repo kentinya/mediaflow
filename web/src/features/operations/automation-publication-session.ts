@@ -158,13 +158,19 @@ export function readPendingAutomationPublication(
   }
 }
 
-/** Retain or clear one exact submitted command for this principal. */
+/**
+ * Retain or clear one exact submitted command for this principal.
+ *
+ * Returns whether the exact context is readable later. A save whose request
+ * identity cannot be retained must not be sent: its dropped reply would be
+ * impossible to reconcile without replaying the command.
+ */
 export function writePendingAutomationPublication(
   principalId: string | null,
   scope: AutomationPublicationSessionScope,
   value: PendingAutomationPublication | null,
-): void {
-  if (principalId === null || typeof window === "undefined") return;
+): boolean {
+  if (principalId === null || typeof window === "undefined") return false;
   try {
     const key = automationPublicationSessionKey(principalId, scope);
     if (value === null) {
@@ -172,9 +178,9 @@ export function writePendingAutomationPublication(
     } else {
       window.sessionStorage.setItem(key, JSON.stringify(value));
     }
+    return true;
   } catch {
-    // Persisting the reconciliation context is best-effort. The live pending
-    // command remains blocked even when session storage is unavailable.
+    return false;
   }
 }
 
