@@ -151,6 +151,8 @@ export interface AutomationEditDialogProps {
   readonly onClose: () => void;
   readonly onReceiptPending?: () => void;
   readonly onFeedback?: (message: string, tone?: "error" | "warning") => void;
+  /** The first confirmed reply started the list's required readback. */
+  readonly onSaveConfirmed?: () => void;
   /** The eight second window closed with this save's outcome still unknown. */
   readonly onTimeout?: () => void;
   /** Return the confirmed Save to the list after the card exits. */
@@ -163,6 +165,7 @@ export function AutomationEditDialog({
   onSaved,
   onReceiptPending,
   onFeedback,
+  onSaveConfirmed,
   onTimeout,
 }: AutomationEditDialogProps) {
   const token = useAuthToken();
@@ -384,34 +387,34 @@ export function AutomationEditDialog({
           requestId: input.requestId,
         };
         startAutomationSaveSubmission({
-          send: () =>
-            saveAutomationDefinitionFocused(token, {
-              // The route's definition identity is the command target. A
-              // retained form can never retarget a Save at another definition,
-              // even after Copy navigation changed the route.
-              definitionId: input.targetId,
-              object: buildCreateCandidate({
-                ...input.form,
-                id: input.targetId,
-              }) as Record<string, unknown>,
-              authority: {
-                expectedRevisionId: input.authority.revisionId,
-                expectedVersion: input.authority.version,
-                expectedDigest: input.authority.digest,
+          send: (signal) =>
+            saveAutomationDefinitionFocused(
+              token,
+              {
+                // The route's definition identity is the command target. A
+                // retained form can never retarget a Save at another
+                // definition, even after Copy navigation changed the route.
+                definitionId: input.targetId,
+                object: buildCreateCandidate({
+                  ...input.form,
+                  id: input.targetId,
+                }) as Record<string, unknown>,
+                authority: {
+                  expectedRevisionId: input.authority.revisionId,
+                  expectedVersion: input.authority.version,
+                  expectedDigest: input.authority.digest,
+                },
+                requestId: input.requestId,
               },
-              requestId: input.requestId,
-            }),
+              (url, init) => fetch(url, { ...init, signal }),
+            ),
           verify: () => readAutomationPublication(token, intent),
           accept: (model) => model.definition !== null,
           rejection: (proof) =>
             proof.state === "rejected" && proof.rejection !== null
               ? automationRejectionResult(proof.rejection)
               : null,
-          onConfirmed: () => {
-            void queryClient.invalidateQueries({
-              queryKey: [automationListQueryKey],
-            });
-          },
+          onConfirmed: onSaveConfirmed,
           onProgress: () => setSavingProgress(true),
           onOutcome: resolve,
         });
@@ -443,14 +446,10 @@ export function AutomationEditDialog({
         setPendingPublication(null);
         writeAutomationFormDraft(principalId, "edit", definitionId, null);
         card.bypassBlockerRef.current = true;
-        const saved = outcome.proof.currentDefinition;
-        if (outcome.proof.currentState === "current" && saved !== null) {
-          onFeedback?.(`已核对：已保存「${saved.name}」。`);
-          beginExit(() => onSaved(saved));
-        } else {
-          onFeedback?.("已核对：任务曾保存，当前状态已变化，请刷新查看。");
-          beginExit(onClose);
-        }
+        const saved = outcome.proof.publication?.definition ?? null;
+        // The list compares its one current readback against what this
+        // request published, exactly as for an ordinary reply.
+        beginExit(saved === null ? onClose : () => onSaved(saved));
         return;
       }
       const { result } = outcome;
@@ -464,11 +463,6 @@ export function AutomationEditDialog({
         }
         card.bypassBlockerRef.current = true;
         card.releaseBlockedNavigation();
-        onFeedback?.(
-          saved.enabled && loadedForRoute?.enabled === false
-            ? `已保存并启用「${saved.name}」。`
-            : `已保存「${saved.name}」，当前${saved.enabled ? "启用" : "停用"}。`,
-        );
         beginExit(() => onSaved(saved));
         return;
       }

@@ -38,7 +38,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useAuthToken } from "../../shared/api/auth-context";
 import {
   automationRejectionResult,
@@ -47,10 +47,7 @@ import {
   type AutomationMutationFailureDetails,
 } from "../../shared/api/api-client";
 import type { AutomationDefinitionDocumentModel } from "../../entities/operations/automation";
-import type {
-  AutomationCurrentDefinitionState,
-  AutomationDefinitionFormAuthorityModel,
-} from "../../entities/operations/automation-lifecycle";
+import type { AutomationDefinitionFormAuthorityModel } from "../../entities/operations/automation-lifecycle";
 import { Button } from "../../shared/ui/Button";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
 import { usePrincipalIdentity } from "./principal-identity-query";
@@ -85,30 +82,18 @@ import {
   readAutomationFormDraft,
   writeAutomationFormDraft,
 } from "./automation-form-draft";
-import { automationListQueryKey } from "./automation-query";
-
-export interface AutomationCreateOutcomeMeta {
-  readonly reconciled: true;
-  readonly publishedEnabled: boolean;
-  readonly currentState: AutomationCurrentDefinitionState;
-}
 
 export interface AutomationCreateDialogProps {
   readonly onClose: () => void;
   readonly onFeedback?: (message: string, tone?: "error" | "warning") => void;
+  /** The first confirmed reply started the list's required readback. */
+  readonly onSaveConfirmed?: () => void;
   readonly onReceiptPending?: () => void;
   /** The eight second window closed with this save's outcome still unknown. */
   readonly onTimeout?: () => void;
-  /**
-   * One confirmed create (or its reconciliation) for the list feedback. The
-   * definition is the definition the list should present: the proved
-   * publication's own document only while it is still current, the current
-   * saved document when a later command modified it, and `null` when the
-   * current state cannot be named.
-   */
+  /** One confirmed create for the list's current-readback handoff. */
   readonly onCreated: (
     definition: AutomationDefinitionDocumentModel | null,
-    meta?: AutomationCreateOutcomeMeta,
   ) => void;
 }
 
@@ -198,45 +183,16 @@ function commandErrorMessage(error: CommandError): {
   }
 }
 
-/**
- * The reconciliation feedback separates what the command did at its own
- * revision from the definition's current saved state; it never reports the
- * published outcome as the present one.
- */
-export function reconciliationOutcomeCopy(
-  publishedEnabled: boolean,
-  currentState: AutomationCurrentDefinitionState,
-  currentDefinition: AutomationDefinitionDocumentModel | null,
-): string {
-  const publishedFact = publishedEnabled ? "创建当时已启用" : "创建当时未启用";
-  switch (currentState) {
-    case "current":
-      return publishedEnabled
-        ? "已核对本次创建；已创建并启用，当前保存状态与之一致。"
-        : "已核对本次创建；结果已持久发布，当前保存状态与之一致。";
-    case "modified": {
-      const currentEnabled = currentDefinition?.enabled === true;
-      return `已核对本次创建：${publishedFact}；该定义之后被再次修改，当前为${
-        currentEnabled ? "启用" : "停用"
-      }状态。列表显示的是当前实际状态。`;
-    }
-    case "absent":
-      return `已核对本次创建：${publishedFact}；该定义当前已不在生效配置中（可能已被移除）。`;
-    case "unreadable":
-      return `已核对本次创建：${publishedFact}；当前保存状态暂时无法确认。请刷新列表核对实际状态；不会重新创建或自动启停。`;
-  }
-}
-
 export function AutomationCreateDialog({
   onClose,
   onFeedback,
+  onSaveConfirmed,
   onReceiptPending,
   onTimeout,
   onCreated,
 }: AutomationCreateDialogProps) {
   const token = useAuthToken();
   const returnToSignIn = useNotificationFormSignIn();
-  const queryClient = useQueryClient();
   const principalIdentity = usePrincipalIdentity();
   const principalId = principalIdentity.resolved
     ? principalIdentity.principalId
@@ -563,31 +519,31 @@ export function AutomationCreateDialog({
     setCommandError(null);
     setNotice(null);
     startAutomationSaveSubmission({
-      send: () =>
-        createAutomationDefinitionFocused(token, {
-          object: candidate,
-          authority: {
-            expectedRevisionId: submittedAuthority.revisionId,
-            expectedVersion: submittedAuthority.version,
-            expectedDigest: submittedAuthority.digest,
+      send: (signal) =>
+        createAutomationDefinitionFocused(
+          token,
+          {
+            object: candidate,
+            authority: {
+              expectedRevisionId: submittedAuthority.revisionId,
+              expectedVersion: submittedAuthority.version,
+              expectedDigest: submittedAuthority.digest,
+            },
+            // The explicit enablement choice rides beside the candidate;
+            // omitting it keeps a disabled create, and only a true selection
+            // is ever sent.
+            enabled: form.enabled === true ? true : undefined,
+            requestId,
           },
-          // The explicit enablement choice rides beside the candidate;
-          // omitting it keeps a disabled create, and only a true selection is
-          // ever sent.
-          enabled: form.enabled === true ? true : undefined,
-          requestId,
-        }),
+          (url, init) => fetch(url, { ...init, signal }),
+        ),
       verify: () => readAutomationPublication(token, intent),
       accept: (model) => model.definition !== null,
       rejection: (proof) =>
         proof.state === "rejected" && proof.rejection !== null
           ? automationRejectionResult(proof.rejection)
           : null,
-      onConfirmed: () => {
-        void queryClient.invalidateQueries({
-          queryKey: [automationListQueryKey],
-        });
-      },
+      onConfirmed: onSaveConfirmed,
       onProgress: () => setSavingProgress(true),
       onOutcome: (outcome) => {
         if (!mountedRef.current || outcome.kind === "abandoned") return;
@@ -610,24 +566,13 @@ export function AutomationCreateDialog({
           return;
         }
         if (outcome.kind === "verified") {
-          const { publication, currentState, currentDefinition } =
-            outcome.proof;
+          const published = outcome.proof.publication?.definition ?? null;
           setPendingPublication(null);
           writeAutomationFormDraft(principalId, "create", "", null);
           card.bypassBlockerRef.current = true;
-          if (currentState === "current" && currentDefinition !== null) {
-            onFeedback?.(`已核对：已创建「${currentDefinition.name}」。`);
-            beginExit(() => onCreated(currentDefinition));
-          } else {
-            onFeedback?.(
-              reconciliationOutcomeCopy(
-                publication?.definition?.enabled === true,
-                currentState ?? "unreadable",
-                currentDefinition,
-              ),
-            );
-            beginExit(onClose);
-          }
+          // The list compares its one current readback against the proved
+          // publication, exactly as it does for an ordinary reply.
+          beginExit(published === null ? onClose : () => onCreated(published));
           return;
         }
         const { result } = outcome;
@@ -635,17 +580,11 @@ export function AutomationCreateDialog({
           const definition = result.model.definition;
           setPendingPublication(null);
           writeAutomationFormDraft(principalId, "create", "", null);
-          // The list's top-right toast carries the durable feedback. The card
-          // keeps the exact submitted presentation through its exit: no in-card
-          // success block that would push the fields after the command settles.
+          // The list's top-right toast carries the confirmed-save/current
+          // readback feedback. The card keeps the exact submitted presentation
+          // through its exit.
           setDirty(false);
           card.bypassBlockerRef.current = true;
-          if (definition !== null)
-            onFeedback?.(
-              definition.enabled
-                ? `已创建并启用「${definition.name}」。`
-                : `已创建「${definition.name}」，当前停用。`,
-            );
           beginExit(() => onCreated(definition));
           return;
         }

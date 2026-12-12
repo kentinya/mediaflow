@@ -18,7 +18,6 @@ import {
 } from "./automation-opening";
 import { CardOpeningSurface } from "../../shared/ui/CardOpening";
 import {
-  automationCopyReceiptMessage,
   COMMAND_TIMEOUT_MESSAGE,
   readAutomationCopy,
   startAutomationSaveSubmission,
@@ -34,7 +33,7 @@ import {
   useState,
   type FormEvent,
 } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useAuthToken } from "../../shared/api/auth-context";
 import {
   automationRejectionResult,
@@ -81,7 +80,6 @@ import {
   writeAutomationFormDraft,
 } from "./automation-form-draft";
 import { authStore } from "../../shared/api/auth-store";
-import { automationListQueryKey } from "./automation-query";
 
 type CopyCommandError =
   | { readonly kind: "unavailable"; readonly reason: string }
@@ -164,6 +162,7 @@ export function AutomationCopyDialog({
   sourceId,
   onClose,
   onFeedback,
+  onSaveConfirmed,
   onReceiptPending,
   onTimeout,
   onCopied,
@@ -171,6 +170,8 @@ export function AutomationCopyDialog({
   readonly sourceId: string;
   readonly onClose: () => void;
   readonly onFeedback?: (message: string, tone?: "error" | "warning") => void;
+  /** The first confirmed reply started the list's required readback. */
+  readonly onSaveConfirmed?: () => void;
   readonly onReceiptPending?: () => void;
   /** The eight second window closed with this save's outcome still unknown. */
   readonly onTimeout?: () => void;
@@ -179,7 +180,6 @@ export function AutomationCopyDialog({
   ) => void;
 }) {
   const token = useAuthToken();
-  const queryClient = useQueryClient();
   const returnToSignIn = useNotificationFormSignIn();
   const titleId = useId();
   const principalIdentity = usePrincipalIdentity();
@@ -517,28 +517,28 @@ export function AutomationCopyDialog({
         >
       >((resolve) => {
         startAutomationSaveSubmission({
-          send: () =>
-            copyAutomationDefinitionFocused(token, {
-              definitionId: sourceId,
-              object,
-              authority: {
-                expectedRevisionId: authorityFence.revisionId,
-                expectedVersion: authorityFence.version,
-                expectedDigest: authorityFence.digest,
+          send: (signal) =>
+            copyAutomationDefinitionFocused(
+              token,
+              {
+                definitionId: sourceId,
+                object,
+                authority: {
+                  expectedRevisionId: authorityFence.revisionId,
+                  expectedVersion: authorityFence.version,
+                  expectedDigest: authorityFence.digest,
+                },
+                requestId,
               },
-              requestId,
-            }),
+              (url, init) => fetch(url, { ...init, signal }),
+            ),
           verify: () => readAutomationCopy(token, begin.intent),
           accept: (model) => model.definition !== null,
           rejection: (proof) =>
             proof.rejection !== null
               ? automationRejectionResult(proof.rejection)
               : null,
-          onConfirmed: () => {
-            void queryClient.invalidateQueries({
-              queryKey: [automationListQueryKey],
-            });
-          },
+          onConfirmed: onSaveConfirmed,
           onProgress: () => setSavingProgress(true),
           onOutcome: resolve,
         });
@@ -570,13 +570,18 @@ export function AutomationCopyDialog({
         }
         clearCopyIntent(principalId, sourceId);
         writeAutomationFormDraft(principalId, "copy", sourceId, null);
-        onFeedback?.(automationCopyReceiptMessage(copy));
+        // The list compares its one current readback against this exact
+        // committed copy; the reconciliation's later current state never
+        // poses as what this request saved.
         beginExit(() =>
           onCopied(
-            copy.currentDefinitionState === "current" ||
-              copy.currentDefinitionState === "present"
-              ? copy.currentDefinition
-              : null,
+            copy.committedDefinitionId === null
+              ? null
+              : {
+                  id: copy.committedDefinitionId,
+                  name: copy.committedName ?? "自动化任务",
+                  enabled: false,
+                },
           ),
         );
         return;
@@ -622,7 +627,6 @@ export function AutomationCopyDialog({
         beginExit(onClose);
         return;
       }
-      onFeedback?.(`已保存停用副本「${copied.name}」。`);
       clearCopyIntent(principalId, sourceId);
       writeAutomationFormDraft(principalId, "copy", sourceId, null);
       setPending(null);

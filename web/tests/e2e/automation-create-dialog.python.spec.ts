@@ -1636,7 +1636,9 @@ test("[Task66.3] a proved create reconciliation reports the current saved state 
   await peerContext.close();
 
   releaseVerify();
-  await expect(page.getByText(/之后被再次修改/)).toBeVisible();
+  await expect(
+    page.getByText(/当前为「核对当前状态任务」，已停用/),
+  ).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
   // A real reload reads only the current inventory: the released command is

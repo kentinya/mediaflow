@@ -65,7 +65,7 @@ export type AutomationSaveOutcome<T, P> =
  * reads at the eight second deadline.
  */
 export function startAutomationSaveSubmission<T, P>(options: {
-  readonly send: () => Promise<AutomationMutationResult<T>>;
+  readonly send: (signal: AbortSignal) => Promise<AutomationMutationResult<T>>;
   readonly verify: (signal: AbortSignal) => Promise<P | null>;
   readonly accept: (model: T) => boolean;
   /** This exact request's reconciled explicit refusal, if its proof carries one. */

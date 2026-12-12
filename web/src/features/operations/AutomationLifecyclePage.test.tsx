@@ -373,7 +373,9 @@ describe("AutomationLifecyclePage", () => {
       jsonResponse(publication("save", definition({ name: "Submitted" }))),
     );
     expect(
-      await screen.findByText("已保存「Submitted」，当前停用。"),
+      await screen.findByText(
+        "已保存「Submitted」，保存时停用；当前清单读取失败，请使用“重新读取清单”核对。",
+      ),
     ).toBeVisible();
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
   });
@@ -419,7 +421,7 @@ describe("AutomationLifecyclePage", () => {
     );
     expect(
       await screen.findByText(
-        "已保存「Slow」，当前停用。",
+        "已保存「Slow」，保存时停用；当前清单读取失败，请使用“重新读取清单”核对。",
         {},
         { timeout: 3_000 },
       ),
@@ -466,7 +468,9 @@ describe("AutomationLifecyclePage", () => {
     await userEvent.type(name, "Submitted once");
     await userEvent.click(form.getByRole("button", { name: "保存" }));
     expect(
-      await screen.findByText("已核对：已保存「Submitted once」。"),
+      await screen.findByText(
+        "已保存「Submitted once」，保存时停用；当前清单读取失败，请使用“重新读取清单”核对。",
+      ),
     ).toBeVisible();
     expect(form.queryByRole("button", { name: "核对本次发布" })).toBeNull();
     await waitFor(() => expect(dialog).not.toBeInTheDocument());

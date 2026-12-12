@@ -632,13 +632,22 @@ describe("Automation list Copy", () => {
           }),
         );
       }
-      return baseResponder()(call);
+      return baseResponder(
+        listDocument([
+          definitionDocument({
+            id: COPY_ID,
+            name: "Frozen tab copy",
+            enabled: false,
+          }),
+          definitionDocument(),
+        ]),
+      )(call);
     });
     const { table } = await renderConnected();
     const dialog = await openCopyCard(user, table);
     await user.click(within(dialog).getByRole("button", { name: "保存" }));
     expect(
-      await screen.findByText("已核对：已复制「Frozen tab copy」。"),
+      await screen.findByText("已保存停用副本「Frozen tab copy」。"),
     ).toBeVisible();
     expect(
       within(dialog).queryByRole("button", { name: "核对复制结果" }),
@@ -669,18 +678,19 @@ describe("Automation list Copy", () => {
     [
       "modified",
       { id: COPY_ID, name: "Enabled renamed copy", enabled: true },
-      "副本曾保存为「Frozen tab copy」；当前为「Enabled renamed copy」，已启用。",
+      "已保存停用副本「Frozen tab copy」；当前为「Enabled renamed copy」，已启用。",
     ],
-    ["absent", null, "副本曾保存为「Frozen tab copy」；当前不在任务列表。"],
+    ["absent", null, "已保存停用副本「Frozen tab copy」；当前不在任务列表。"],
     [
       "unreadable",
       null,
-      "副本曾保存为「Frozen tab copy」；当前状态暂无法确认，请刷新查看。",
+      "已保存停用副本「Frozen tab copy」；当前清单读取失败，请使用“重新读取清单”核对。",
     ],
   ] as const)(
     "distinguishes the committed copy from the %s current state without an extra action",
     async (currentDefinitionState, currentDefinition, feedback) => {
       const user = userEvent.setup();
+      let taskListReads = 0;
       const calls = recordingFetch((call) => {
         if (
           call.method === "POST" &&
@@ -709,7 +719,25 @@ describe("Automation list Copy", () => {
             }),
           );
         }
-        return baseResponder()(call);
+        if (
+          call.url.startsWith("/api/operations/automation/task-definitions?")
+        ) {
+          taskListReads += 1;
+          if (currentDefinitionState === "unreadable" && taskListReads > 1) {
+            return jsonResponse(
+              { error: { code: "service_unavailable" } },
+              503,
+            );
+          }
+        }
+        return baseResponder(
+          currentDefinition === null
+            ? listDocument()
+            : listDocument([
+                definitionDocument(currentDefinition),
+                definitionDocument(),
+              ]),
+        )(call);
       });
       const { table } = await renderConnected();
       const dialog = await openCopyCard(user, table);
@@ -822,6 +850,7 @@ describe("Automation list Copy", () => {
     let concurrentLimit = 5;
     let copyAttempts = 0;
     let listReads = 0;
+    let publishedCopy: Record<string, unknown> | null = null;
     const calls = recordingFetch((call) => {
       if (
         call.method === "POST" &&
@@ -835,6 +864,10 @@ describe("Automation list Copy", () => {
             409,
           );
         }
+        publishedCopy = definitionDocument({
+          ...(call.body?.object as Record<string, unknown>),
+          definitionState: "active",
+        });
         return jsonResponse(
           copyPublication(call.body?.object as Record<string, unknown>),
         );
@@ -868,7 +901,10 @@ describe("Automation list Copy", () => {
       if (call.url.startsWith("/api/operations/automation/task-definitions?")) {
         listReads += 1;
         return jsonResponse(
-          listDocument([definitionDocument({ itemLimit: concurrentLimit })]),
+          listDocument([
+            ...(publishedCopy === null ? [] : [publishedCopy]),
+            definitionDocument({ itemLimit: concurrentLimit }),
+          ]),
         );
       }
       return baseResponder()(call);
@@ -959,6 +995,51 @@ describe("Automation list Copy", () => {
     expect(copyWrites(calls)).toHaveLength(1);
   });
 
+  it("keeps the confirmed copy when the current list read fails and uses the list recovery", async () => {
+    const user = userEvent.setup();
+    const copy = definitionDocument({
+      id: COPY_ID,
+      name: "Readback copy",
+      enabled: false,
+    });
+    let failListReads = false;
+    let writes = 0;
+    recordingFetch((call) => {
+      if (
+        call.method === "POST" &&
+        call.url.endsWith(`/definitions/${DEFINITION_ID}/copy`)
+      ) {
+        writes += 1;
+        return jsonResponse(copyPublication(copy));
+      }
+      if (call.url.startsWith("/api/operations/automation/task-definitions?")) {
+        if (failListReads) {
+          return jsonResponse({ error: { code: "service_unavailable" } }, 503);
+        }
+        return jsonResponse(listDocument([copy, definitionDocument()]));
+      }
+      return baseResponder()(call);
+    });
+    const { table } = await renderConnected();
+    const dialog = await openCopyCard(user, table);
+    failListReads = true;
+    await user.click(within(dialog).getByRole("button", { name: "保存" }));
+    await expect(
+      await screen.findByText(
+        "已保存停用副本「Readback copy」；当前清单读取失败，请使用“重新读取清单”核对。",
+      ),
+    ).toBeVisible();
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(await screen.findByText("清单读回待核对")).toBeVisible();
+    expect(screen.getByText(/当前显示上次同条件成功读取/)).toBeVisible();
+    failListReads = false;
+    await user.click(screen.getByRole("button", { name: "重新读取清单" }));
+    expect(
+      await table.findByRole("row", { name: /Readback copy/ }),
+    ).toBeVisible();
+    expect(writes).toBe(1);
+  });
+
   it("writes the confirmed copy back after the shared card exit, not by unmounting the card", async () => {
     const user = userEvent.setup();
     const copies: string[] = [];
@@ -977,7 +1058,12 @@ describe("Automation list Copy", () => {
       }
       if (call.url.startsWith("/api/operations/automation/task-definitions?"))
         listReads += 1;
-      return baseResponder()(call);
+      return baseResponder(
+        listDocument([
+          definitionDocument({ id: COPY_ID, name: "Exit copy" }),
+          definitionDocument(),
+        ]),
+      )(call);
     });
     const { table } = await renderConnected();
     const dialog = await openCopyCard(user, table);
@@ -1007,7 +1093,7 @@ describe("Automation list Copy", () => {
     expect(
       await screen.findByText("已保存停用副本「Exit copy」。"),
     ).toBeVisible();
-    await waitFor(() => expect(listReads - readsBeforeSubmit).toBe(2));
+    await waitFor(() => expect(listReads - readsBeforeSubmit).toBe(1));
     expect(copies).toHaveLength(1);
   });
 

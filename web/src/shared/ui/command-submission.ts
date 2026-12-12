@@ -33,7 +33,7 @@ export interface CommandSubmissionTiming {
 
 export interface CommandSubmissionOptions<T, E = never> {
   /** Perform the one write this submission consists of. */
-  readonly send: () => Promise<T>;
+  readonly send: (signal: AbortSignal) => Promise<T>;
   /**
    * Read this exact request's evidence. Returning `null` means the evidence
    * does not settle the request yet; a thrown read is the same as `null`.
@@ -59,7 +59,7 @@ export interface CommandSubmissionOptions<T, E = never> {
 }
 
 export interface CommandSubmission {
-  /** Stop the progress and the receipt reads without cancelling the write. */
+  /** Stop the progress and every remaining receipt read. */
   stop(): void;
 }
 
@@ -76,10 +76,27 @@ export function startCommandSubmission<T, E = never>(
   let stopped = false;
   const timers: ReturnType<typeof setTimeout>[] = [];
   const receipt = new AbortController();
+  let deadlineTimer: ReturnType<typeof setTimeout> | null = null;
+  let receiptTimer: ReturnType<typeof setTimeout> | null = null;
+  let receiptClosed = false;
 
   const stopTimers = () => {
     for (const timer of timers) clearTimeout(timer);
     timers.length = 0;
+  };
+  /** Fixed result: no receipt read or result-deadline wait remains. */
+  const closeReceipt = () => {
+    if (receiptClosed) return;
+    receiptClosed = true;
+    if (receiptTimer !== null) {
+      clearTimeout(receiptTimer);
+      receiptTimer = null;
+    }
+    if (deadlineTimer !== null) {
+      clearTimeout(deadlineTimer);
+      deadlineTimer = null;
+    }
+    receipt.abort();
   };
   const timing = (): CommandSubmissionTiming => ({
     progressShown: progressShownAt !== null,
@@ -87,8 +104,8 @@ export function startCommandSubmission<T, E = never>(
   const stop = () => {
     if (stopped) return;
     stopped = true;
+    closeReceipt();
     stopTimers();
-    receipt.abort();
   };
   type Outcome =
     | CommandSubmissionOutcome<T>
@@ -105,6 +122,10 @@ export function startCommandSubmission<T, E = never>(
     if (settled) return;
     if (!confirmed) {
       confirmed = true;
+      // The first clear reply or trusted evidence fixes this request's
+      // outcome: stop every receipt read and its deadline immediately. The
+      // already painted progress still completes its own minimum below.
+      closeReceipt();
       options.onConfirmed?.();
     }
     if (progressShownAt === null) {
@@ -133,17 +154,21 @@ export function startCommandSubmission<T, E = never>(
       ),
     ),
   );
-  timers.push(
-    setTimeout(
-      () => deliver({ kind: "timeout" }),
-      COMMAND_SUBMISSION_DEADLINE_MS,
-    ),
+  deadlineTimer = setTimeout(
+    () => deliver({ kind: "timeout" }),
+    COMMAND_SUBMISSION_DEADLINE_MS,
   );
+  timers.push(deadlineTimer);
 
   let reading = false;
-  let receiptTimer: ReturnType<typeof setTimeout> | null = null;
   const scheduleReceipt = (delay: number) => {
-    if (options.reconcile === undefined || settled || stopped || reading) {
+    if (
+      options.reconcile === undefined ||
+      settled ||
+      stopped ||
+      receiptClosed ||
+      reading
+    ) {
       return;
     }
     if (receiptTimer !== null) clearTimeout(receiptTimer);
@@ -155,7 +180,7 @@ export function startCommandSubmission<T, E = never>(
   };
 
   const readReceipt = async () => {
-    if (settled || stopped) return;
+    if (settled || stopped || receiptClosed) return;
     if (!isCurrent()) {
       deliver({ kind: "abandoned" });
       return;
@@ -168,7 +193,7 @@ export function startCommandSubmission<T, E = never>(
       evidence = null;
     }
     reading = false;
-    if (settled || stopped) return;
+    if (settled || stopped || receiptClosed) return;
     if (!isCurrent()) {
       deliver({ kind: "abandoned" });
       return;
@@ -185,7 +210,7 @@ export function startCommandSubmission<T, E = never>(
   // answer starts it at once. Every read stays inside the eight second window.
   scheduleReceipt(COMMAND_SUBMISSION_REVEAL_MS);
 
-  void options.send().then(
+  void options.send(receipt.signal).then(
     (value) => {
       if (settled || stopped) return;
       if (!isCurrent()) {

@@ -1552,6 +1552,150 @@ test("a reduced-motion Copy returns to the list through the same success path", 
   ]);
 });
 
+test("[Task66.3] a confirmed save stops receipt reads and hands off the current list read", async ({
+  page,
+}) => {
+  await publishNewDefinition(page);
+  await openLifecycle(page, DEFINITION_ID);
+  await page.getByLabel(/任务名称/).fill("电影凌晨整理");
+  const events: { operation: string; time: number }[] = [];
+  const startedAt = Date.now();
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (
+      path.endsWith("/publication-intent") ||
+      (path === "/api/operations/automation/task-definitions" &&
+        request.method() === "GET") ||
+      request.method() === "PUT"
+    ) {
+      events.push({
+        operation: path.endsWith("/publication-intent")
+          ? "核对"
+          : request.method(),
+        time: Date.now() - startedAt,
+      });
+    }
+  });
+  page.on("response", (response) => {
+    if (
+      response.url().includes("/api/operations/automation/definitions") &&
+      response.request().method() === "PUT"
+    ) {
+      events.push({
+        operation: `保存回执 ${response.status()}`,
+        time: Date.now() - startedAt,
+      });
+    }
+  });
+  await page.route(
+    "**/api/operations/automation/definitions/*",
+    async (route) => {
+      if (route.request().method() !== "PUT") {
+        await route.continue();
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 850));
+      await route.fulfill({ response: await route.fetch() });
+    },
+  );
+  await page.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(page.getByText("正在保存", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "编辑自动化任务" }),
+  ).toHaveCount(0);
+  const row = page.getByRole("row").filter({
+    has: page.getByText("电影凌晨整理", { exact: true }),
+  });
+  await expect(row).toBeVisible();
+  await expect(row).toHaveAttribute("data-created", "true");
+  const acknowledged = events.find((event) =>
+    event.operation.startsWith("保存回执 200"),
+  );
+  expect(acknowledged).toBeDefined();
+  expect(
+    events.filter(
+      (event) => event.operation === "核对" && event.time > acknowledged!.time,
+    ),
+  ).toEqual([]);
+  expect(events.filter((event) => event.operation === "PUT")).toHaveLength(1);
+  const state = await harnessState(page);
+  expect(state.definitions[0]?.name).toBe("电影凌晨整理");
+});
+
+test("[Task66.3] a newer save is distinguished from the confirmed earlier save", async ({
+  browser,
+  page,
+}) => {
+  await publishNewDefinition(page);
+  await openLifecycle(page, DEFINITION_ID);
+  await page.getByLabel(/任务名称/).fill("电影整理");
+  await page.getByLabel("启用定时计划").check();
+  let release!: () => void;
+  let sent!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const published = new Promise<void>((resolve) => {
+    sent = resolve;
+  });
+  await page.route(
+    "**/api/operations/automation/definitions/*",
+    async (route) => {
+      if (route.request().method() !== "PUT") {
+        await route.continue();
+        return;
+      }
+      const response = await route.fetch();
+      expect(response.status()).toBe(200);
+      sent();
+      await gate;
+      await route.fulfill({ response });
+    },
+  );
+  await page.route("**/publication-intent", async (route) => {
+    await gate;
+    await route.continue();
+  });
+
+  const peerContext = await browser.newContext();
+  const peer = await peerContext.newPage();
+  await page.getByRole("button", { name: "保存", exact: true }).click();
+  await published;
+  try {
+    await openLifecycle(peer, DEFINITION_ID);
+    await peer.getByLabel(/任务名称/).fill("剧集整理");
+    await peer.getByLabel("启用定时计划").uncheck();
+    await peer.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(
+      peer.getByRole("row").filter({
+        has: peer.getByText("剧集整理", { exact: true }),
+      }),
+    ).toBeVisible();
+  } finally {
+    release();
+    await peerContext.close();
+  }
+
+  await expect(
+    page.getByRole("heading", { name: "编辑自动化任务" }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("row").filter({
+      has: page.getByText("剧集整理", { exact: true }),
+    }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("row").filter({
+      has: page.getByText("电影整理", { exact: true }),
+    }),
+  ).toHaveCount(0);
+  const state = await harnessState(page);
+  expect(
+    state.definitions.find((item) => item.name === "剧集整理")?.enabled,
+  ).toBe(false);
+  await expect(page.getByRole("status")).toContainText("剧集整理");
+});
+
 test("[Task66.3] paints only the save button for a slow save and keeps the card steady", async ({
   page,
 }) => {

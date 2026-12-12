@@ -75,6 +75,38 @@ describe("Automation save submission deadline", () => {
     });
   });
 
+  it("stops receipt reads as soon as the direct reply fixes the result", async () => {
+    vi.useFakeTimers();
+    let reads = 0;
+    let resolve!: (value: { ok: true; status: number; model: string }) => void;
+    const settled = vi.fn();
+    startAutomationSaveSubmission({
+      send: () =>
+        new Promise<{ ok: true; status: number; model: string }>((value) => {
+          resolve = value;
+        }),
+      verify: async () => {
+        reads += 1;
+        return null;
+      },
+      accept: () => true,
+      onProgress: () => {},
+      onOutcome: settled,
+    });
+    await vi.advanceTimersByTimeAsync(501);
+    expect(reads).toBe(1);
+    resolve({ ok: true, status: 200, model: "saved" });
+    await vi.advanceTimersByTimeAsync(10);
+    const readsAtReply = reads;
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(reads).toBe(readsAtReply);
+    expect(settled).toHaveBeenCalledWith({
+      kind: "reply",
+      result: { ok: true, status: 200, model: "saved" },
+      progressShown: true,
+    });
+  });
+
   it("keeps the painted save progress for its own two seconds", async () => {
     vi.useFakeTimers();
     let progress = 0;

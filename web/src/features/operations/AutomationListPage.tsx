@@ -236,6 +236,15 @@ type ReadBackDefinition = Pick<
 > &
   Partial<AutomationDefinitionDocumentModel>;
 
+type SaveReadbackAction = "create" | "edit" | "copy";
+
+interface PendingSaveHandoff {
+  readonly definition: ReadBackDefinition;
+  readonly action: SaveReadbackAction;
+  /** The list read that was already newer than this timestamp is current. */
+  readonly afterUpdate: number;
+}
+
 function matchesReadBack(
   current: AutomationDefinitionDocumentModel,
   expected: ReadBackDefinition,
@@ -312,10 +321,12 @@ export function AutomationListPage({
   const [highlightedDefinitionId, setHighlightedDefinitionId] = useState<
     string | null
   >(null);
-  const [savedRow, setSavedRow] = useState<{
-    definition: ReadBackDefinition;
-    afterUpdate: number;
-  } | null>(null);
+  // The one current-list read started by the first confirmed save reply. The
+  // card handoff waits for this same read instead of issuing another.
+  const saveReadbackAfterRef = useRef<number | null>(null);
+  const [saveHandoff, setSaveHandoff] = useState<PendingSaveHandoff | null>(
+    null,
+  );
   const rowMotion = useRef<Map<string, number> | null>(null);
   // A Task Center record round trip returns here with the exact `执行记录` list
   // state it left. The marker is consumed once and dropped, so the URL stays
@@ -517,23 +528,25 @@ export function AutomationListPage({
     removalReadAfter,
   ]);
 
+  /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
+    if (saveHandoff === null || listQuery.isFetching) return;
     if (
-      savedRow === null ||
-      listQuery.isFetching ||
-      listQuery.dataUpdatedAt <= savedRow.afterUpdate ||
-      !listQuery.data?.ok ||
-      !listQuery.data.model.items.some((row) =>
-        matchesReadBack(row.document, savedRow.definition),
-      )
+      listQuery.dataUpdatedAt <= saveHandoff.afterUpdate &&
+      !listQuery.isError
     )
       return;
-    const frame = window.requestAnimationFrame(() => {
-      setSavedRow(null);
-      setHighlightedDefinitionId(savedRow.definition.id);
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [savedRow, listQuery.data, listQuery.dataUpdatedAt, listQuery.isFetching]);
+    setSaveHandoff(null);
+    completeSaveHandoff(saveHandoff.definition, saveHandoff.action);
+    // The helper reads this render's current list/query state and is not state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    saveHandoff,
+    listQuery.dataUpdatedAt,
+    listQuery.isFetching,
+    listQuery.isError,
+  ]);
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   // The removal's visible return lands on the list this page really renders:
   // a readable page when the submitted one was lost. It
@@ -940,18 +953,115 @@ export function AutomationListPage({
     return finished(true);
   }
 
-  function markDefinitionReadBack(definition: ReadBackDefinition) {
-    const alreadyCurrent =
-      listQuery.data?.ok &&
-      listQuery.data.model.items.some((row) =>
-        matchesReadBack(row.document, definition),
-      );
-    if (!alreadyCurrent) {
-      setHighlightedDefinitionId(null);
-      setSavedRow({ definition, afterUpdate: listQuery.dataUpdatedAt });
+  function savedResultLabel(
+    action: SaveReadbackAction,
+    definition: ReadBackDefinition,
+  ): string {
+    if (action === "create") {
+      return definition.enabled
+        ? `已创建并启用「${definition.name}」`
+        : `已创建「${definition.name}」，保存时停用`;
     }
-    refreshDefinitionRead();
+    if (action === "copy") {
+      return `已保存停用副本「${definition.name}」`;
+    }
+    return `已保存「${definition.name}」，保存时${
+      definition.enabled ? "启用" : "停用"
+    }`;
   }
+
+  function savedSuccessMessage(
+    action: SaveReadbackAction,
+    definition: ReadBackDefinition,
+  ): string {
+    if (action === "create") {
+      return definition.enabled
+        ? `已创建并启用「${definition.name}」。`
+        : `已创建「${definition.name}」，当前停用。`;
+    }
+    if (action === "copy") {
+      return `已保存停用副本「${definition.name}」。`;
+    }
+    return `已保存「${definition.name}」，当前${
+      definition.enabled ? "启用" : "停用"
+    }。`;
+  }
+
+  /**
+   * Finish the save handoff from the one current readback already requested by
+   * the first confirmed reply. A peer change, removal or failed read is never
+   * presented as the save's present value.
+   */
+  function completeSaveHandoff(
+    definition: ReadBackDefinition,
+    action: SaveReadbackAction,
+  ) {
+    const current =
+      listQuery.data?.ok === true
+        ? (listQuery.data.model.items.find(
+            (row) => row.document.id === definition.id,
+          )?.document ?? null)
+        : null;
+    if (listQuery.isError || listQuery.data?.ok !== true) {
+      setHighlightedDefinitionId(null);
+      showFeedback(
+        `${savedResultLabel(action, definition)}；当前清单读取失败，请使用“重新读取清单”核对。`,
+        "warning",
+      );
+      return;
+    }
+    if (current === null) {
+      setHighlightedDefinitionId(null);
+      showFeedback(
+        `${savedResultLabel(action, definition)}；当前不在任务列表。`,
+        "warning",
+      );
+      return;
+    }
+    setHighlightedDefinitionId(current.id);
+    if (matchesReadBack(current, definition)) {
+      showFeedback(savedSuccessMessage(action, definition));
+      return;
+    }
+    showFeedback(
+      `${savedResultLabel(action, definition)}；当前为「${current.name}」，已${
+        current.enabled ? "启用" : "停用"
+      }。`,
+      "warning",
+    );
+  }
+
+  function markDefinitionReadBack(
+    definition: ReadBackDefinition,
+    action: SaveReadbackAction,
+  ) {
+    const readAfter = saveReadbackAfterRef.current;
+    saveReadbackAfterRef.current = null;
+    if (readAfter === null) {
+      // No first-reply callback reached this mount: start the one required
+      // read now and finish from it rather than reusing stale content.
+      setSaveHandoff({
+        definition,
+        action,
+        afterUpdate: listQuery.dataUpdatedAt,
+      });
+      refreshDefinitionRead();
+      return;
+    }
+    if (
+      listQuery.isFetching ||
+      (listQuery.dataUpdatedAt <= readAfter && !listQuery.isError)
+    ) {
+      setSaveHandoff({ definition, action, afterUpdate: readAfter });
+      return;
+    }
+    completeSaveHandoff(definition, action);
+  }
+
+  const handleSaveConfirmed = useCallback(() => {
+    saveReadbackAfterRef.current = listQuery.dataUpdatedAt;
+    refreshDefinitionRead();
+  }, [listQuery.dataUpdatedAt, refreshDefinitionRead]);
   function openCopyDialog(sourceId: string) {
     if (copySourceId === sourceId) return;
     abandonOpening();
@@ -968,7 +1078,7 @@ export function AutomationListPage({
   }
   function handleCopied(definition: ReadBackDefinition | null) {
     setCopySourceId(null);
-    if (definition !== null) markDefinitionReadBack(definition);
+    if (definition !== null) markDefinitionReadBack(definition, "copy");
     else refreshDefinitionRead();
   }
   function handleRemoved(
@@ -1002,11 +1112,11 @@ export function AutomationListPage({
     definition: AutomationDefinitionDocumentModel | null,
   ) {
     await navigateBackToList();
-    if (definition !== null) markDefinitionReadBack(definition);
+    if (definition !== null) markDefinitionReadBack(definition, "create");
   }
   async function handleSaved(definition: AutomationDefinitionDocumentModel) {
     await navigateBackToList();
-    markDefinitionReadBack(definition);
+    markDefinitionReadBack(definition, "edit");
   }
   const definitionsPage =
     displayedListQuery.data?.ok === true ? displayedListQuery.data.model : null;
@@ -1019,7 +1129,7 @@ export function AutomationListPage({
       return;
     listReadbackFocusRef.current = false;
     window.requestAnimationFrame(() => {
-      const id = highlightedDefinitionId ?? savedRow?.definition.id ?? null;
+      const id = highlightedDefinitionId ?? saveHandoff?.definition.id ?? null;
       const named =
         id === null
           ? null
@@ -1033,7 +1143,7 @@ export function AutomationListPage({
     highlightedDefinitionId,
     listQuery.isFetching,
     listReadbackPending,
-    savedRow,
+    saveHandoff,
   ]);
   useEffect(() => {
     if (
@@ -1417,6 +1527,7 @@ export function AutomationListPage({
           onReceiptPending={onReceiptPending}
           onTimeout={onSaveTimedOut}
           onFeedback={showFeedback}
+          onSaveConfirmed={handleSaveConfirmed}
           onClose={() => void navigateBackToList()}
           onCreated={handleCreated}
         />
@@ -1428,6 +1539,7 @@ export function AutomationListPage({
           onReceiptPending={onReceiptPending}
           onTimeout={onSaveTimedOut}
           onFeedback={showFeedback}
+          onSaveConfirmed={handleSaveConfirmed}
           onClose={() => void navigateBackToList()}
           onSaved={handleSaved}
         />
@@ -1439,6 +1551,7 @@ export function AutomationListPage({
           onReceiptPending={onReceiptPending}
           onTimeout={onSaveTimedOut}
           onFeedback={showFeedback}
+          onSaveConfirmed={handleSaveConfirmed}
           onClose={() => setCopySourceId(null)}
           onCopied={handleCopied}
         />
