@@ -4,7 +4,7 @@
 Task ID: 66.3
 Task Type: SLICE
 Parent Slice: 66
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 247d436a15852ac32f6cac8d103462de0cc7c696
 Difficulty: High
 Test Level: T4
@@ -81,3 +81,26 @@ Base 同现的滚动断言、完整原生旅程、其余视觉及 T4 门禁。
 
 **Slice 66 复评。** Outcome 1、2 的列表、记录、开卡和表单浏览沿用已验收结果。
 Outcome 3、5 的保存仍受收卡反馈阻塞。Outcome 4、5 的移除、运行一次提交与恢复待交付。
+
+## Developer 交付 — READY FOR B REVIEW（收卡反馈与按钮进度）
+
+- 源码候选 `5052c09aa9662467ee676217b9a49a664d5eb8d6`，修正区间
+  `70ca4306..5052c09aa9662467ee676217b9a49a664d5eb8d6`，Task Base 不变。
+  仅本地提交，未推送、未发布；既有 `AGENTS.md` 改动保持未暂存。
+- **成功提交保持已显示进度直至卸载。** 新建、编辑、复制在明确成功后不再提前清除 `savingProgress`；
+  已显示的转圈和「正在保存」覆盖收卡全过程。失败、拒绝、401、超时仍恢复为空闲按钮或按既有阶段收卡。
+  快返从未显示进度，保持原按钮。
+- **提示与收卡起点对齐。** 已确认结果通过新的 `onSaveResult` 在 `beginExit` 前交给清单，提示和当前读回同时开始；
+  导航与回焦仍在卡片退场后完成。清单后续变化／读取失败继续更新同一提示，只高亮完整匹配行。
+- **按钮宽度。** 桌面普通保存主按钮最小宽度 114px；核对态 102px 与窄窗同排布局保持。
+- **实际验证（本轮约 100 分钟，测试墙钟约 8 分钟）。**
+  - B 的 `frames.python.spec.ts` 逐帧对照：1/1；新建、编辑、复制实际按钮均为 114×40，进度阶段只显示
+    「正在保存」，退场帧 idle 透明度 0／busy 1 直至关闭，提示分别在收卡开始前 10～60ms 出现。
+  - B 的 `light2.python.spec.ts`：1/1；390×520 新建、复制与 1482×460 编辑均无叠字。
+  - B 的 `library.python.spec.ts`：1/1；`alternatives.python.spec.ts`：2/2；跨页换库仍通过。
+  - `npm run test:e2e -- --config=playwright.python.automation.config.ts --grep 'Task66[.]3'`：21/21，约 90s。
+  - `npm run test -- run AutomationCreateDialog.test.tsx AutomationLifecyclePage.test.tsx AutomationListCopy.test.tsx automation-receipt.test.ts notification-submission.test.ts automation-form-draft.test.ts`：71/71；`NotificationRouter.test.tsx` 单文件 77/77。
+  - `.venv/bin/python -m unittest tests.test_automation_definition_publication tests.test_v2_automation_lifecycle`：99/99，50.2s。
+  - `typecheck`、`lint`、`format:check`、`build`、治理和 `git diff --check`：通过。
+- **剩余风险。** 未跑完整两个 Python spec、全量安全与打包。B 已确认 Base 与候选均为 17px 的既有滚动断言仍在
+  后续门禁核对；其余明暗主题与视口视觉由 B 复核。
