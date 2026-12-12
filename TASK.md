@@ -4,7 +4,7 @@
 Task ID: 66.3
 Task Type: SLICE
 Parent Slice: 66
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: 247d436a15852ac32f6cac8d103462de0cc7c696
 Difficulty: High
 Test Level: T4
@@ -48,6 +48,29 @@ Planner / Reviewer: B
 **B — 独立验收与完整回归。** 在 Developer 提交 READY FOR B REVIEW 后独立审查完整 Task Base..候选。先复现双页同值、换版核对、丢回执与重新登录，再以生产资产核对明暗主题、桌面、390×520、1482×460、减动效及键盘。对固定稿 `#preview` 核对文案、静态截图和提交连续帧，保存实际请求数、Active 与审计结果。真实浏览器运行两个上述 spec 的完整文件，复用其中的定向结果。按[工作流 T4](docs/development-workflow.md#shared-full-regression-commands)完成全量回归、安全与打包验收后判定 PASS 或 FIX REQUIRED。证据放在 Git common dir 的 `validation-evidence/<候选 SHA>/`。
 
 ## B 当前复核
+
+**FIX REQUIRED，继续 Task 66.3。** 复核 `247d436a..f2e22557`，源码候选 `63108d43`。
+390×520 从任务列表新建停用任务并保存，提示位置、尺寸、文字列和文案与固定稿一致，无额外关闭按钮。
+真实 Python 定向用例 1/1 通过，验证只发一次保存、任务生效。
+
+### P1 · 保存样式改变了「运行一次」的结果提示
+
+从同一任务列表点「运行一次 → 确认运行」。两版都收到真实 API 的 202 受理结果。
+上一候选的「已受理」在确认卡退场时平滑淡入；`63108d43` 的新规则让它在约 160 毫秒的退场期间保持透明，
+卡片离场时直接跳到接近不透明。原因是 `styles.css` 的退场延迟选中了所有共用提示，而非仅保存变体。
+
+1. 将新退场延迟限于已有的保存变体。保留保存提示的对齐结果，不改「运行一次」、移除、通知的提示布局或节奏。
+2. 复用真实任务列表的「运行一次」流程，在原生用例对照卡片退场帧，确认「已受理」按原节奏淡入。
+   在 `web/` 跑 `npm run typecheck`、`npm run build`，再跑新增定向用例和
+   `npm run test:e2e -- --config=playwright.python.automation.config.ts --grep 'a narrow save result uses the fixed toast placement'`。
+
+证据见 `.git/validation-evidence/63108d4338610a2f3868730fab3a0d8f6fb91ac6/b-review/` 的
+`narrow-toast.log`、`run-once-toast.log` 和连续帧记录。固定稿和产品文案未改。当前候选的剩余视觉及 T4 门禁仍由 B 完成。
+
+**Slice 66 复评。** 清单、执行记录、开卡及表单内浏览沿用验收结论。三种保存待解除对现有「运行一次」提示的回归；
+移除和运行一次的新版交互仍未交付。不启动下一 Task。
+
+## B 上次固定稿复核
 
 维持源码候选 `5f97243d45151f971395e4f85cd7592f7ea06c65`。通知读取拒绝仍留在原页，浏览器用例 12/12 通过；
 自动化编辑保存收到 401 后，同一管理员重新登录能返回原卡取回草稿，无自动重发，原生用例 1/1 通过。
