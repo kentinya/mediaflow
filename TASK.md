@@ -4,7 +4,7 @@
 Task ID: 66.3
 Task Type: SLICE
 Parent Slice: 66
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 247d436a15852ac32f6cac8d103462de0cc7c696
 Difficulty: High
 Test Level: T4
@@ -78,3 +78,27 @@ Developer 在上述定向 Web 测试与既有 `automation-lifecycle.python.spec.
 **Slice 66 复评。** Outcome 1 的任务清单与执行记录、Outcome 2 的五类开卡和表单内浏览沿用既有验收。
 Outcome 3 的保存读回与 Outcome 5 的保存回执仍有上述阻塞。Outcome 4 及 Outcome 5 中移除和运行一次的
 提交反馈、原请求核对与恢复仍待交付。
+
+## Developer 交付 — READY FOR B REVIEW（回执冻结与当前清单交接）
+
+- 源码候选 `1d6c1512932a553511af936a3047080ebcc99ff4`，修正区间
+  `a5befe62..1d6c1512932a553511af936a3047080ebcc99ff4`，Task Base 不变。
+  仅本地提交，未推送、未发布；既有 `AGENTS.md` 改动保持未暂存。
+- **首个明确结果即冻结回执。** `command-submission.ts` 在首个明确回包或可信证据到达时立即关闭回执控制器、
+  清除回执查询计时和八秒结果等待计时；已显示的主按钮进度仍单独完成两秒，之后只交付一次结果。
+  三个保存入口把该请求信号传给实际 PUT／POST。约 850 毫秒成功保存的原生用例记录到
+  `核对@752ms → 保存回执200@1127ms → 清单GET@1128ms`，回执后新增核对为零，PUT 仍为一次。
+- **成功提示和行高亮使用同一次当前清单读回。** 新建、编辑、复制成功后不再使用旧回包的文档直接提示；
+  首个确认结果启动的唯一清单读回成为收卡交接依据。与保存内容一致时按稿提示并高亮；后来改名／停用、
+  移除或读回失败时分别说明实际保存结果与现状，读回失败沿用既有清单只读恢复入口。
+  双页原生用例在首卡回包前把「电影整理／启用」改为「剧集整理／停用」：收卡后清单和 Active 为
+  「剧集整理／停用」，提示包含「当前为『剧集整理』，已停用」，且只有一次当前读回；不再二次读同一清单。
+  丢回执核对的新建／编辑／复制也走同一交接。
+- **实际验证（本轮约 104 分钟，测试墙钟约 8 分钟，低于 30%）。**
+  - `npm run test -- run AutomationCreateDialog.test.tsx AutomationLifecyclePage.test.tsx AutomationListCopy.test.tsx automation-receipt.test.ts notification-submission.test.ts automation-form-draft.test.ts NotificationRouter.test.tsx`（cwd `web/`）：147/147。
+  - `npm run test:e2e -- --config=playwright.python.automation.config.ts --grep 'Task66[.]3'`：12/12，约 66s；含回执后零核对、双页更新提示、保存已确认但清单读失败后的只读恢复。
+  - `.venv/bin/python -m unittest tests.test_automation_definition_publication tests.test_v2_automation_lifecycle`：98/98，47.2s（后端本轮未改，防回归）。
+  - `npm run typecheck`、`npm run lint`、`npm run format:check`、`npm run build`、治理检查、`git diff --check`：通过。
+- **剩余风险。** 未跑两个 Python spec 完整文件、全量 Python/Web 回归、明暗主题与桌面／390×520／1482×460
+  视觉矩阵、减动效、键盘和打包；仍由 B 在修正候选上按 T4 完成。未保留本轮截图，原生断言以实际请求顺序、
+  清单行状态和提示文本为准。
