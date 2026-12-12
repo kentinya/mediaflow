@@ -243,6 +243,12 @@ interface PendingSaveHandoff {
   readonly action: SaveReadbackAction;
   /** The list read that was already newer than this timestamp is current. */
   readonly afterUpdate: number;
+  /** The fixed-copy success line when this exact readback value matches. */
+  readonly matchedMessage?: string;
+}
+
+interface SaveHandoffMeta {
+  readonly matchedMessage?: string;
 }
 
 function matchesReadBack(
@@ -537,7 +543,11 @@ export function AutomationListPage({
     )
       return;
     setSaveHandoff(null);
-    completeSaveHandoff(saveHandoff.definition, saveHandoff.action);
+    completeSaveHandoff(
+      saveHandoff.definition,
+      saveHandoff.action,
+      saveHandoff.matchedMessage,
+    );
     // The helper reads this render's current list/query state and is not state.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
@@ -594,7 +604,11 @@ export function AutomationListPage({
     : null;
   const showFeedback = useCallback(
     (message: string, tone?: "error" | "warning") => {
-      setSuccessToast({ message, tone, sequence: ++toastSequence.current });
+      setSuccessToast((current) =>
+        current !== null && current.message === message && current.tone === tone
+          ? current
+          : { message, tone, sequence: ++toastSequence.current },
+      );
     },
     [setSuccessToast],
   );
@@ -995,6 +1009,7 @@ export function AutomationListPage({
   function completeSaveHandoff(
     definition: ReadBackDefinition,
     action: SaveReadbackAction,
+    matchedMessage?: string,
   ) {
     const current =
       listQuery.data?.ok === true
@@ -1018,11 +1033,13 @@ export function AutomationListPage({
       );
       return;
     }
-    setHighlightedDefinitionId(current.id);
     if (matchesReadBack(current, definition)) {
-      showFeedback(savedSuccessMessage(action, definition));
+      setHighlightedDefinitionId(current.id);
+      showFeedback(matchedMessage ?? savedSuccessMessage(action, definition));
       return;
     }
+    // A later value is explained, never highlighted as this save's row.
+    setHighlightedDefinitionId(null);
     showFeedback(
       `${savedResultLabel(action, definition)}；当前为「${current.name}」，已${
         current.enabled ? "启用" : "停用"
@@ -1034,6 +1051,7 @@ export function AutomationListPage({
   function markDefinitionReadBack(
     definition: ReadBackDefinition,
     action: SaveReadbackAction,
+    matchedMessage?: string,
   ) {
     const readAfter = saveReadbackAfterRef.current;
     saveReadbackAfterRef.current = null;
@@ -1044,6 +1062,7 @@ export function AutomationListPage({
         definition,
         action,
         afterUpdate: listQuery.dataUpdatedAt,
+        matchedMessage,
       });
       refreshDefinitionRead();
       return;
@@ -1052,10 +1071,18 @@ export function AutomationListPage({
       listQuery.isFetching ||
       (listQuery.dataUpdatedAt <= readAfter && !listQuery.isError)
     ) {
-      setSaveHandoff({ definition, action, afterUpdate: readAfter });
+      // The save fact is already confirmed. State it as the card closes; the
+      // same toast is updated by the single current read that follows.
+      setSaveHandoff({
+        definition,
+        action,
+        afterUpdate: readAfter,
+        matchedMessage,
+      });
+      showFeedback(matchedMessage ?? savedSuccessMessage(action, definition));
       return;
     }
-    completeSaveHandoff(definition, action);
+    completeSaveHandoff(definition, action, matchedMessage);
   }
 
   const handleSaveConfirmed = useCallback(() => {
@@ -1114,9 +1141,12 @@ export function AutomationListPage({
     await navigateBackToList();
     if (definition !== null) markDefinitionReadBack(definition, "create");
   }
-  async function handleSaved(definition: AutomationDefinitionDocumentModel) {
+  async function handleSaved(
+    definition: AutomationDefinitionDocumentModel,
+    meta?: SaveHandoffMeta,
+  ) {
     await navigateBackToList();
-    markDefinitionReadBack(definition, "edit");
+    markDefinitionReadBack(definition, "edit", meta?.matchedMessage);
   }
   const definitionsPage =
     displayedListQuery.data?.ok === true ? displayedListQuery.data.model : null;

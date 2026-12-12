@@ -127,7 +127,10 @@ export async function sampleSubmissionCard(
         // whole card, which must not read as a footer resize.
         footerHeight: footer === null ? null : footer.offsetHeight,
         footerNote,
-        primaryText: primary?.textContent?.trim() ?? null,
+        primaryText:
+          primary?.getAttribute("aria-label")?.trim() ||
+          primary?.textContent?.trim() ||
+          null,
         primaryDisabled:
           primary === null
             ? null
@@ -195,7 +198,10 @@ export async function startExitSampler(page: Page): Promise<void> {
       const text = dialog?.innerText ?? "";
       samples.push({
         dialog: dialog !== null,
-        primaryText: primary?.textContent?.trim() ?? null,
+        primaryText:
+          primary?.getAttribute("aria-label")?.trim() ||
+          primary?.textContent?.trim() ||
+          null,
         primaryDisabled:
           primary === null
             ? null

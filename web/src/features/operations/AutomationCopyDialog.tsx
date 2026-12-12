@@ -47,6 +47,7 @@ import type {
   AutomationDefinitionFormAuthorityModel,
   AutomationPublicationModel,
 } from "../../entities/operations/automation-lifecycle";
+import type { AutomationDefinitionDocumentModel } from "../../entities/operations/automation";
 import { Button } from "../../shared/ui/Button";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
 import { usePrincipalIdentity } from "./principal-identity-query";
@@ -517,22 +518,18 @@ export function AutomationCopyDialog({
         >
       >((resolve) => {
         startAutomationSaveSubmission({
-          send: (signal) =>
-            copyAutomationDefinitionFocused(
-              token,
-              {
-                definitionId: sourceId,
-                object,
-                authority: {
-                  expectedRevisionId: authorityFence.revisionId,
-                  expectedVersion: authorityFence.version,
-                  expectedDigest: authorityFence.digest,
-                },
-                requestId,
+          send: () =>
+            copyAutomationDefinitionFocused(token, {
+              definitionId: sourceId,
+              object,
+              authority: {
+                expectedRevisionId: authorityFence.revisionId,
+                expectedVersion: authorityFence.version,
+                expectedDigest: authorityFence.digest,
               },
-              (url, init) => fetch(url, { ...init, signal }),
-            ),
-          verify: () => readAutomationCopy(token, begin.intent),
+              requestId,
+            }),
+          verify: (signal) => readAutomationCopy(token, begin.intent, signal),
           accept: (model) => model.definition !== null,
           rejection: (proof) =>
             proof.rejection !== null
@@ -570,18 +567,13 @@ export function AutomationCopyDialog({
         }
         clearCopyIntent(principalId, sourceId);
         writeAutomationFormDraft(principalId, "copy", sourceId, null);
-        // The list compares its one current readback against this exact
-        // committed copy; the reconciliation's later current state never
-        // poses as what this request saved.
+        // The list compares its one current readback against the complete
+        // copy content frozen for this request, never a later current value.
         beginExit(() =>
           onCopied(
             copy.committedDefinitionId === null
               ? null
-              : {
-                  id: copy.committedDefinitionId,
-                  name: copy.committedName ?? "自动化任务",
-                  enabled: false,
-                },
+              : (object as unknown as AutomationDefinitionDocumentModel),
           ),
         );
         return;

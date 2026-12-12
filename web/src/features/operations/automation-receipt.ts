@@ -65,7 +65,7 @@ export type AutomationSaveOutcome<T, P> =
  * reads at the eight second deadline.
  */
 export function startAutomationSaveSubmission<T, P>(options: {
-  readonly send: (signal: AbortSignal) => Promise<AutomationMutationResult<T>>;
+  readonly send: () => Promise<AutomationMutationResult<T>>;
   readonly verify: (signal: AbortSignal) => Promise<P | null>;
   readonly accept: (model: T) => boolean;
   /** This exact request's reconciled explicit refusal, if its proof carries one. */
@@ -187,6 +187,7 @@ export function awaitAutomationReceipt<T, P>(
 export async function readAutomationPublication(
   token: string | null,
   intent: PendingAutomationPublication,
+  signal?: AbortSignal,
   fetchImpl: typeof fetch = fetch,
 ) {
   const result = await reconcileAutomationPublicationFocused(
@@ -203,7 +204,9 @@ export async function readAutomationPublication(
       // candidate never does.
       ...(intent.requestId === null ? {} : { requestId: intent.requestId }),
     },
-    fetchImpl,
+    signal === undefined
+      ? fetchImpl
+      : (url, init) => fetchImpl(url, { ...init, signal }),
   );
   return result.ok &&
     (result.model.state === "published" || result.model.state === "rejected")
@@ -226,11 +229,15 @@ function intentQuery(intent: PendingCopyIntent | PendingRemovalIntent) {
 export async function readAutomationCopy(
   token: string | null,
   intent: PendingCopyIntent,
+  signal?: AbortSignal,
+  fetchImpl: typeof fetch = fetch,
 ) {
   const result = await fetchAutomationCopyIntent(
     token,
     intent.sourceId,
-    fetch,
+    signal === undefined
+      ? fetchImpl
+      : (url, init) => fetchImpl(url, { ...init, signal }),
     intentQuery(intent),
   );
   return result.ok &&

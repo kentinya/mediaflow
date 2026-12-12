@@ -156,7 +156,10 @@ export interface AutomationEditDialogProps {
   /** The eight second window closed with this save's outcome still unknown. */
   readonly onTimeout?: () => void;
   /** Return the confirmed Save to the list after the card exits. */
-  readonly onSaved: (definition: AutomationDefinitionDocumentModel) => void;
+  readonly onSaved: (
+    definition: AutomationDefinitionDocumentModel,
+    meta?: { readonly matchedMessage?: string },
+  ) => void;
 }
 
 export function AutomationEditDialog({
@@ -363,6 +366,10 @@ export function AutomationEditDialog({
 
   const submittingRef = useRef(false);
   const submittedFormRef = useRef<FormState | null>(null);
+  const matchedSaveMessage = (saved: AutomationDefinitionDocumentModel) =>
+    saved.enabled && loadedForRoute?.enabled === false
+      ? `已保存并启用「${saved.name}」。`
+      : `已保存「${saved.name}」，当前${saved.enabled ? "启用" : "停用"}。`;
   const saveMutation = useMutation({
     mutationFn: (input: {
       readonly form: FormState;
@@ -387,28 +394,24 @@ export function AutomationEditDialog({
           requestId: input.requestId,
         };
         startAutomationSaveSubmission({
-          send: (signal) =>
-            saveAutomationDefinitionFocused(
-              token,
-              {
-                // The route's definition identity is the command target. A
-                // retained form can never retarget a Save at another
-                // definition, even after Copy navigation changed the route.
-                definitionId: input.targetId,
-                object: buildCreateCandidate({
-                  ...input.form,
-                  id: input.targetId,
-                }) as Record<string, unknown>,
-                authority: {
-                  expectedRevisionId: input.authority.revisionId,
-                  expectedVersion: input.authority.version,
-                  expectedDigest: input.authority.digest,
-                },
-                requestId: input.requestId,
+          send: () =>
+            saveAutomationDefinitionFocused(token, {
+              // The route's definition identity is the command target. A
+              // retained form can never retarget a Save at another definition,
+              // even after Copy navigation changed the route.
+              definitionId: input.targetId,
+              object: buildCreateCandidate({
+                ...input.form,
+                id: input.targetId,
+              }) as Record<string, unknown>,
+              authority: {
+                expectedRevisionId: input.authority.revisionId,
+                expectedVersion: input.authority.version,
+                expectedDigest: input.authority.digest,
               },
-              (url, init) => fetch(url, { ...init, signal }),
-            ),
-          verify: () => readAutomationPublication(token, intent),
+              requestId: input.requestId,
+            }),
+          verify: (signal) => readAutomationPublication(token, intent, signal),
           accept: (model) => model.definition !== null,
           rejection: (proof) =>
             proof.state === "rejected" && proof.rejection !== null
@@ -449,7 +452,12 @@ export function AutomationEditDialog({
         const saved = outcome.proof.publication?.definition ?? null;
         // The list compares its one current readback against what this
         // request published, exactly as for an ordinary reply.
-        beginExit(saved === null ? onClose : () => onSaved(saved));
+        beginExit(
+          saved === null
+            ? onClose
+            : () =>
+                onSaved(saved, { matchedMessage: matchedSaveMessage(saved) }),
+        );
         return;
       }
       const { result } = outcome;
@@ -463,7 +471,9 @@ export function AutomationEditDialog({
         }
         card.bypassBlockerRef.current = true;
         card.releaseBlockedNavigation();
-        beginExit(() => onSaved(saved));
+        beginExit(() =>
+          onSaved(saved, { matchedMessage: matchedSaveMessage(saved) }),
+        );
         return;
       }
       if (result.status === 401) {

@@ -1307,7 +1307,7 @@ test("a committed create with a lost response reconciles automatically without a
     void route.fetch().then(() => route.abort());
   });
   await page.getByRole("button", { name: "创建任务" }).click();
-  await expect(page.getByText(/已核对：已创建/)).toBeVisible();
+  await expect(page.getByText(/已创建「Harness automation」/)).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   let state = await harnessState(page);
   expect(state.definitions).toHaveLength(1);
@@ -1921,7 +1921,7 @@ test("a second lost Copy after a successful copy shows the current unknown and r
     object: { id: string; name: string };
   };
   await expect(
-    page.getByText(`已核对：已复制「${submitted.object.name}」。`),
+    page.getByText(`已保存停用副本「${submitted.object.name}」。`),
   ).toBeVisible();
   await expect(page.getByText(/已保存停用副本/)).toHaveCount(0);
   await expect(secondDialog).toHaveCount(0);
@@ -2348,6 +2348,12 @@ test("a submitting save blocks accidental departure; an unknown outcome stays re
       await route.fulfill({ response });
     },
   );
+  // No trusted evidence may settle the command before the held reply either:
+  // this segment proves the in-flight card, not the reconciliation handoff.
+  await page.route("**/publication-intent", async (route) => {
+    await gate;
+    await route.continue();
+  });
   await page.getByLabel(/任务名称/).fill("提交中离开");
   // Scroll the card's own body so a re-render that resets reading position
   // becomes visible in the in-flight sample.
@@ -2366,12 +2372,14 @@ test("a submitting save blocks accidental departure; an unknown outcome stays re
   const beforeSubmit = await sampleSubmissionCard(page, editSelectors);
   expect(beforeSubmit.bodyScrollTop).toBeGreaterThan(0);
   await page.getByRole("button", { name: "保存", exact: true }).click();
-  // The in-flight card keeps the submitted presentation instead of showing
-  // progress copy, a pending-reconciliation banner or the unavailable banner.
-  await expect(page.getByRole("button", { name: "保存" })).toBeDisabled();
-  const inFlight = await sampleSubmissionCard(page, editSelectors);
-  expectSubmittedPresentation(beforeSubmit, inFlight);
-  await expect(page.getByText(/正在保存/)).toHaveCount(0);
+  // The card keeps the submitted fields and body while only the main button
+  // carries the shared progress state after the silent half second.
+  const primary = page.locator('[data-automation-edit-primary="true"]');
+  await expect(primary).toHaveAttribute("data-pending", "true", {
+    timeout: 2_000,
+  });
+  await expect(primary).toHaveAttribute("aria-label", "正在保存");
+  await expect(page.getByText("正在保存", { exact: true })).toBeVisible();
   await expect(page.getByText("发布结果待核对")).toHaveCount(0);
   await expect(page.getByText("保存暂不可用")).toHaveCount(0);
   await expect(page.getByLabel(/任务名称/)).toHaveValue("提交中离开");
@@ -2404,11 +2412,22 @@ test("a submitting save blocks accidental departure; an unknown outcome stays re
   await expect(
     page.locator(".mf-automation-success-toast").getByText(/已保存/),
   ).toBeVisible();
-  expectQuietSuccessExit(
-    await stopExitSampler(page),
-    "保存",
-    "保存发布后返回自动化列表；运行一次请在任务列表对已保存的定义发起。",
-  );
+  const frames = await stopExitSampler(page);
+  expect(frames.some((frame) => frame.dialog)).toBe(true);
+  expect(frames.some((frame) => !frame.dialog)).toBe(true);
+  const visible = frames.filter((frame) => frame.dialog);
+  // The waiting frames show the shared progress label; the confirmation
+  // returns the button to its submitted words before the card exits.
+  expect(frames.some((frame) => frame.primaryText === "正在保存")).toBe(true);
+  expect(visible.at(-1)?.primaryText).toBe("保存");
+  expect(
+    visible.every(
+      (frame) =>
+        frame.primaryDisabled === true &&
+        frame.footerNote ===
+          "保存发布后返回自动化列表；运行一次请在任务列表对已保存的定义发起。",
+    ),
+  ).toBe(true);
   const saved = await harnessState(page);
   expect(saved.definitions[0]?.name).toBe("提交中离开");
 
@@ -2425,9 +2444,7 @@ test("a submitting save blocks accidental departure; an unknown outcome stays re
   await openLifecycle(page, DEFINITION_ID);
   await page.getByLabel(/任务名称/).fill("自动核对保存名称");
   await page.getByRole("button", { name: "保存", exact: true }).click();
-  await expect(
-    page.getByText(/已核对：已保存「自动核对保存名称」/),
-  ).toBeVisible();
+  await expect(page.getByText(/已保存「自动核对保存名称」/)).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   const durable = await harnessState(page);
   expect(durable.definitions[0]?.name).toBe("自动核对保存名称");

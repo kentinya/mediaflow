@@ -645,6 +645,11 @@ describe("Automation list Copy", () => {
     });
     const { table } = await renderConnected();
     const dialog = await openCopyCard(user, table);
+    await user.clear(within(dialog).getByLabelText(/任务名称/));
+    await user.type(
+      within(dialog).getByLabelText(/任务名称/),
+      "Frozen tab copy",
+    );
     await user.click(within(dialog).getByRole("button", { name: "保存" }));
     expect(
       await screen.findByText("已保存停用副本「Frozen tab copy」。"),
@@ -741,6 +746,11 @@ describe("Automation list Copy", () => {
       });
       const { table } = await renderConnected();
       const dialog = await openCopyCard(user, table);
+      await user.clear(within(dialog).getByLabelText(/任务名称/));
+      await user.type(
+        within(dialog).getByLabelText(/任务名称/),
+        "Frozen tab copy",
+      );
       await user.click(within(dialog).getByRole("button", { name: "保存" }));
       expect(await screen.findByText(feedback)).toBeVisible();
       await waitFor(() => expect(dialog).not.toBeInTheDocument());

@@ -519,25 +519,21 @@ export function AutomationCreateDialog({
     setCommandError(null);
     setNotice(null);
     startAutomationSaveSubmission({
-      send: (signal) =>
-        createAutomationDefinitionFocused(
-          token,
-          {
-            object: candidate,
-            authority: {
-              expectedRevisionId: submittedAuthority.revisionId,
-              expectedVersion: submittedAuthority.version,
-              expectedDigest: submittedAuthority.digest,
-            },
-            // The explicit enablement choice rides beside the candidate;
-            // omitting it keeps a disabled create, and only a true selection
-            // is ever sent.
-            enabled: form.enabled === true ? true : undefined,
-            requestId,
+      send: () =>
+        createAutomationDefinitionFocused(token, {
+          object: candidate,
+          authority: {
+            expectedRevisionId: submittedAuthority.revisionId,
+            expectedVersion: submittedAuthority.version,
+            expectedDigest: submittedAuthority.digest,
           },
-          (url, init) => fetch(url, { ...init, signal }),
-        ),
-      verify: () => readAutomationPublication(token, intent),
+          // The explicit enablement choice rides beside the candidate;
+          // omitting it keeps a disabled create, and only a true selection is
+          // ever sent.
+          enabled: form.enabled === true ? true : undefined,
+          requestId,
+        }),
+      verify: (signal) => readAutomationPublication(token, intent, signal),
       accept: (model) => model.definition !== null,
       rejection: (proof) =>
         proof.state === "rejected" && proof.rejection !== null

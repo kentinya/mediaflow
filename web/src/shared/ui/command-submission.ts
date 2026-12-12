@@ -33,7 +33,7 @@ export interface CommandSubmissionTiming {
 
 export interface CommandSubmissionOptions<T, E = never> {
   /** Perform the one write this submission consists of. */
-  readonly send: (signal: AbortSignal) => Promise<T>;
+  readonly send: () => Promise<T>;
   /**
    * Read this exact request's evidence. Returning `null` means the evidence
    * does not settle the request yet; a thrown read is the same as `null`.
@@ -210,7 +210,7 @@ export function startCommandSubmission<T, E = never>(
   // answer starts it at once. Every read stays inside the eight second window.
   scheduleReceipt(COMMAND_SUBMISSION_REVEAL_MS);
 
-  void options.send(receipt.signal).then(
+  void options.send().then(
     (value) => {
       if (settled || stopped) return;
       if (!isCurrent()) {
