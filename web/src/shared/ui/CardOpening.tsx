@@ -20,6 +20,10 @@ interface CompactBox {
   readonly height: number;
 }
 
+/** Automation cards that pin the leaving mark to their own compact body band. */
+const AUTOMATION_OPENING_CARD =
+  ".mf-automation-create-dialog, .mf-automation-source-directory-card";
+
 /** A layout band inside one card, unaffected by entrance transforms. */
 function offsetWithin(element: HTMLElement, ancestor: HTMLElement) {
   let top = 0;
@@ -157,7 +161,7 @@ export function CardOpeningSurface({
     const card = surfaceRef.current?.closest<HTMLElement>(".mf-modal-card");
     const body = surfaceRef.current?.closest<HTMLElement>(".mf-modal-body");
     const custom = surfaceRef.current?.closest<HTMLElement>(
-      ".mf-automation-create-dialog",
+      AUTOMATION_OPENING_CARD,
     );
     if (!card && !custom) return undefined;
     const measure = () => {
@@ -192,7 +196,7 @@ export function CardOpeningSurface({
     if (!measured || !handoff || phase !== "ready") return;
     const surface = surfaceRef.current;
     const compact = compactSurfaceRect.current;
-    const card = surface?.closest<HTMLElement>(".mf-automation-create-dialog");
+    const card = surface?.closest<HTMLElement>(AUTOMATION_OPENING_CARD);
     if (
       surface === null ||
       compact === null ||
