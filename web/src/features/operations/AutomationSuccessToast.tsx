@@ -4,6 +4,8 @@ export interface AutomationSuccessToastModel {
   readonly sequence: number;
   readonly message: string;
   readonly tone?: "error" | "warning";
+  /** A confirmed Automation save uses the fixed save-result placement. */
+  readonly variant?: "save";
 }
 
 const TOAST_DURATION_MS = 6_000;
@@ -48,10 +50,14 @@ export function AutomationSuccessToast({
   }
 
   return (
-    <div className="mf-automation-success-feedback">
+    <div
+      className={`mf-automation-success-feedback${toast.variant === "save" ? " is-save" : ""}`}
+    >
       <div
         ref={rootRef}
-        className={`mf-automation-success-toast${toast.tone ? ` is-${toast.tone}` : ""}`}
+        className={`mf-automation-success-toast${toast.tone ? ` is-${toast.tone}` : ""}${
+          toast.variant === "save" ? " is-save" : ""
+        }`}
         onMouseEnter={() => {
           pointerInsideRef.current = true;
           syncPaused();
@@ -78,14 +84,16 @@ export function AutomationSuccessToast({
         <div className="mf-automation-success-content">
           <p role="status">{toast.message}</p>
         </div>
-        <button
-          type="button"
-          className="mf-automation-success-close"
-          aria-label="关闭提示"
-          onClick={onClose}
-        >
-          ×
-        </button>
+        {toast.variant !== "save" && (
+          <button
+            type="button"
+            className="mf-automation-success-close"
+            aria-label="关闭提示"
+            onClick={onClose}
+          >
+            ×
+          </button>
+        )}
       </div>
     </div>
   );

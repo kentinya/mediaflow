@@ -1547,6 +1547,63 @@ test("a reduced-motion Copy returns to the list through the same success path", 
   ]);
 });
 
+test("[Task66.3] a narrow save result uses the fixed toast placement and text width", async ({
+  page,
+}) => {
+  await connectOn(page, "/operations/automation");
+  await page.setViewportSize({ width: 390, height: 520 });
+  const name = "周末电影整理和节假日期间的原盘电影归档任务";
+  await page.getByRole("link", { name: "新建自动化任务" }).click();
+  const dialog = page.getByRole("dialog", { name: "新建自动化任务" });
+  await dialog.getByLabel(/任务名称/).fill(name);
+  await dialog.getByLabel(/资源库/).selectOption({ index: 1 });
+  let writes = 0;
+  page.on("request", (request) => {
+    if (
+      request.method() === "POST" &&
+      new URL(request.url()).pathname ===
+        "/api/operations/automation/definitions"
+    )
+      writes += 1;
+  });
+  await dialog.getByRole("button", { name: "创建任务", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  const toast = page.locator(".mf-automation-success-toast");
+  await expect(toast).toContainText(name);
+  await page.waitForTimeout(230);
+  const measured = await toast.evaluate((element) => {
+    const content = element.querySelector<HTMLElement>(
+      ".mf-automation-success-content",
+    );
+    const rect = element.getBoundingClientRect();
+    const contentRect = content?.getBoundingClientRect();
+    return {
+      viewport: [window.innerWidth, window.innerHeight],
+      position: [rect.x, rect.y, rect.width, rect.height],
+      contentWidth: contentRect?.width ?? 0,
+      closeButton:
+        element
+          .querySelector<HTMLElement>(".mf-automation-success-close")
+          ?.getBoundingClientRect().width ?? 0,
+    };
+  });
+  expect(measured.viewport).toEqual([390, 520]);
+  expect(measured.position[0]).toBeCloseTo(12, 0);
+  expect(measured.position[1]).toBeCloseTo(12, 0);
+  expect(measured.position[2]).toBeCloseTo(366, 0);
+  expect(measured.contentWidth).toBeGreaterThanOrEqual(303);
+  expect(measured.contentWidth).toBeLessThanOrEqual(307);
+  expect(measured.closeButton).toBe(0);
+  expect(writes).toBe(1);
+  const state = await harnessState(page);
+  expect(state.definitions.some((item) => item.name === name)).toBe(true);
+  await expect(
+    page.locator("[data-automation-definition-row]").filter({
+      has: page.getByText(name, { exact: true }),
+    }),
+  ).toHaveCount(1);
+});
+
 test("[Task66.3] a confirmed save stops receipt reads and hands off the current list read", async ({
   page,
 }) => {

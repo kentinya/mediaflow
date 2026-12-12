@@ -624,6 +624,24 @@ export function AutomationListPage({
     },
     [setSuccessToast],
   );
+  const showSaveFeedback = useCallback(
+    (message: string, tone?: "error" | "warning") => {
+      setSuccessToast((current) =>
+        current !== null &&
+        current.message === message &&
+        current.tone === tone &&
+        current.variant === "save"
+          ? current
+          : {
+              message,
+              tone,
+              variant: "save",
+              sequence: ++toastSequence.current,
+            },
+      );
+    },
+    [setSuccessToast],
+  );
   const onReceiptPending = useCallback(
     () => showFeedback(AUTOMATION_RECEIPT_PENDING, "warning"),
     [showFeedback],
@@ -676,8 +694,8 @@ export function AutomationListPage({
     refreshDefinitionRead();
   }, [refreshDefinitionRead]);
   const onSaveTimedOut = useCallback(() => {
-    showFeedback(COMMAND_TIMEOUT_MESSAGE, "warning");
-  }, [showFeedback]);
+    showSaveFeedback(COMMAND_TIMEOUT_MESSAGE, "warning");
+  }, [showSaveFeedback]);
 
   // Reopen/reload reads the existing evidence once for the original request.
   // This Task's saves are different: a refresh reads only the current list.
@@ -1041,7 +1059,7 @@ export function AutomationListPage({
       null;
     if (listQuery.isError || listQuery.data?.ok !== true) {
       setHighlightedDefinitionId(null);
-      showFeedback(
+      showSaveFeedback(
         `${savedResultLabel(action, definition)}；当前清单读取失败，请使用“重新读取清单”核对。`,
         "warning",
       );
@@ -1064,7 +1082,7 @@ export function AutomationListPage({
         return;
       }
       setHighlightedDefinitionId(null);
-      showFeedback(
+      showSaveFeedback(
         `${savedResultLabel(action, definition)}；当前不在任务列表。`,
         "warning",
       );
@@ -1072,12 +1090,14 @@ export function AutomationListPage({
     }
     if (matchesReadBack(current, definition)) {
       setHighlightedDefinitionId(current.id);
-      showFeedback(matchedMessage ?? savedSuccessMessage(action, definition));
+      showSaveFeedback(
+        matchedMessage ?? savedSuccessMessage(action, definition),
+      );
       return;
     }
     // A later value is explained, never highlighted as this save's row.
     setHighlightedDefinitionId(null);
-    showFeedback(
+    showSaveFeedback(
       action === "copy"
         ? `${savedResultLabel(action, definition)}；设置随后有变，当前为「${current.name}」，上限 ${current.itemLimit}，已${current.enabled ? "启用" : "停用"}。`
         : `${savedResultLabel(action, definition)}；当前为「${current.name}」，已${
@@ -1106,12 +1126,14 @@ export function AutomationListPage({
         // value is reported from the same read-only projection.
         setPagedSaveReadback(null);
         setHighlightedDefinitionId(null);
-        showFeedback(matchedMessage ?? savedSuccessMessage(action, definition));
+        showSaveFeedback(
+          matchedMessage ?? savedSuccessMessage(action, definition),
+        );
         return;
       }
       setPagedSaveReadback(null);
       setHighlightedDefinitionId(null);
-      showFeedback(
+      showSaveFeedback(
         action === "copy"
           ? `${savedResultLabel(action, definition)}；设置随后有变，当前为「${current.name}」，上限 ${current.itemLimit}，已${current.enabled ? "启用" : "停用"}。`
           : `${savedResultLabel(action, definition)}；当前为「${current.name}」，已${
@@ -1124,7 +1146,7 @@ export function AutomationListPage({
     setHighlightedDefinitionId(null);
     if (result.ok) {
       setPagedSaveReadback(null);
-      showFeedback(
+      showSaveFeedback(
         `${savedResultLabel(action, definition)}；当前不在任务列表。`,
         "warning",
       );
@@ -1139,7 +1161,7 @@ export function AutomationListPage({
       matchedMessage,
       sequence,
     });
-    showFeedback(
+    showSaveFeedback(
       `${savedResultLabel(action, definition)}；当前清单读取失败，请使用“重新读取清单”核对。`,
       "warning",
     );
@@ -1204,7 +1226,9 @@ export function AutomationListPage({
         matchedMessage,
         sequence,
       });
-      showFeedback(matchedMessage ?? savedSuccessMessage(action, definition));
+      showSaveFeedback(
+        matchedMessage ?? savedSuccessMessage(action, definition),
+      );
       return;
     }
     completeSaveHandoff(definition, action, matchedMessage, sequence);

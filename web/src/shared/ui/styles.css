@@ -9810,6 +9810,37 @@ tr[aria-selected="true"] {
   }
 }
 
+/* Confirmed save results use the reference placement and content column. */
+.mf-automation-success-feedback.is-save {
+  top: calc(env(safe-area-inset-top, 0px) + 12px);
+  right: calc(env(safe-area-inset-right, 0px) + 12px);
+  max-width: min(380px, calc(100vw - 24px));
+}
+
+.mf-automation-success-toast.is-save {
+  grid-template-columns: 21px minmax(0, 1fr);
+  padding: 12px 14px;
+  font-weight: 550;
+  animation-duration: 0.2s;
+}
+
+.mf-automation-success-toast.is-save .mf-automation-success-close {
+  display: none;
+}
+
+.mf-automation-success-toast.is-save.is-warning {
+  display: block;
+}
+
+.mf-automation-success-toast.is-save.is-warning .mf-automation-success-icon {
+  display: none;
+}
+
+html:has(.mf-modal-layer-exiting, .mf-automation-create-layer-exiting)
+  .mf-automation-success-toast {
+  animation-delay: 0.16s;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .mf-automation-success-toast {
     animation: none;
