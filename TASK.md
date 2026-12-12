@@ -4,7 +4,7 @@
 Task ID: 66.3
 Task Type: SLICE
 Parent Slice: 66
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: 247d436a15852ac32f6cac8d103462de0cc7c696
 Difficulty: High
 Test Level: T4
@@ -47,6 +47,42 @@ Developer 先核对原生成功旅程，再覆盖本轮改动。后端在仓库�
 - B 在 Developer 提交 READY FOR B REVIEW 后独立审查完整 Task Base..候选。先复现双页同值、换版核对、丢回执与重新登录，再以生产资产核对明暗主题、桌面、390×520、1482×460、减动效及键盘。对固定稿 `#preview` 核对文案、静态截图和提交连续帧，保存实际请求数、Active 与审计结果。真实浏览器运行两个上述 spec 的完整文件，复用其中的定向结果。按[工作流 T4](docs/development-workflow.md#shared-full-regression-commands)完成全量回归、安全与打包验收后判定 PASS 或 FIX REQUIRED。证据放在 Git common dir 的 `validation-evidence/<候选 SHA>/`。
 
 ## B 复核与返工指导
+
+**FIX REQUIRED，继续 Task 66.3。** 独立审查
+`247d436a15852ac32f6cac8d103462de0cc7c696..a98b2b62af2184dd5262a57bd5aabc3d5e34b1fb`。
+源码候选为 `eb9747a970cfca8c41a3e67184772b1f9b7d0123`，之后仅有 Task 交接变更。
+
+### P1 · 连续保存两条任务，第一条慢读回覆盖第二条结果（Outcome 3、AC-02）
+
+从任务列表第 21 行取得编辑地址，在新窗口登录后把它改名为「周末电影整理」并保存。
+卡片关闭，列表已读回，按 ID 核对第 21 条的读取还在等待。此时编辑列表第一条并保存为
+「每天整理剧集」。页面先正确显示「已保存『每天整理剧集』」，第一条读回随后到达，右上角
+却改回「已保存『周末电影整理』」。两次保存都已生效，各发了一次 PUT。
+
+1. 在 `AutomationListPage` 让同一次保存的清单读回、按 ID 核对和手动重读共用同一结果归属。
+   新的保存结果接管反馈后，旧读取的成功或失败均不再改动当前提示、高亮或恢复入口。
+   保留第 21 条单独保存时的核对及只读恢复，不锁住列表等待读回。
+2. 在 `automation-lifecycle.python.spec.ts` 沿用分页深链旅程。只延后第一条保存后实际发出的
+   单条 GET 回包；第二条从可见行进入、保存并出现提示后，再放行第一条的回包。
+   核对第二条提示及高亮不被覆盖，两条均与生效配置一致，各写一次。保留分页恢复和第一页恢复用例。
+   新用例标题包含 `[Task66.3] late paged readback`。在 `web/` 运行下列原生用例、
+   `npm run typecheck` 和 `npm run build`。
+
+   ```sh
+   npm run test:e2e -- --config=playwright.python.automation.config.ts --grep 'late paged readback|beyond the first list page|failed list re-read|paged readback recovery'
+   ```
+
+**B 实测。** 治理、完整区间差异检查和生产构建通过。真实 Chromium、Python API 和隔离 SQLite 下，
+分页保存、分页断线恢复、第一页读回失败恢复 3/3 通过；连续保存用例复现上述阻塞。测试约 16 秒，
+低于本轮总耗时一半。日志、两张截图和 trace 见
+`.git/validation-evidence/eb9747a970cfca8c41a3e67184772b1f9b7d0123/b-review/`。
+完整原生、其余视觉及 T4 门禁在修正候选继续。
+
+**Slice 66 复评。** Outcome 1 的清单与记录、Outcome 2 的开卡及表单浏览沿用已验收结果。
+Outcome 3 分页恢复已通过，连续保存仍受阻。Outcome 5 三种保存继续由本 Task 验收；
+Outcome 4 及 Outcome 5 的移除、运行一次仍待交付。
+
+## 上轮复核与交接
 
 **FIX REQUIRED，继续 Task 66.3。** `main` 上独立审查
 `247d436a15852ac32f6cac8d103462de0cc7c696..3331b0cfd53a9db9d5be9dd887fcaed9ca58175f`。
