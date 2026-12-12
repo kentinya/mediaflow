@@ -4,7 +4,7 @@
 Task ID: 66.3
 Task Type: SLICE
 Parent Slice: 66
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 247d436a15852ac32f6cac8d103462de0cc7c696
 Difficulty: High
 Test Level: T4
@@ -82,3 +82,23 @@ B 在修正候选上继续核对 Base 同现的滚动断言、完整原生旅程
 
 **Slice 66 复评。** Outcome 1、2 的列表、记录、开卡和表单浏览沿用已验收结果。
 Outcome 3、5 的保存受超时收卡反馈阻塞。Outcome 4、5 的移除、运行一次提交与恢复待交付。
+
+## Developer 交付 — READY FOR B REVIEW（八秒超时收卡反馈）
+
+- 源码候选 `2ffe35214b7f7e34212d50ef54879a7800260ae1`，修正区间
+  `222ec7ad..2ffe35214b7f7e34212d50ef54879a7800260ae1`，Task Base 不变。
+  仅本地提交，未推送、未发布；既有 `AGENTS.md` 改动保持未暂存。
+- **超时不再提前清除进度。** 新建、编辑、复制的 timeout 分支移除 `setSavingProgress(false)`；已显示的
+  「正在保存」与转圈随卡片一起消失，不再叠出空闲按钮。
+- **读回与提示拆开。** 八秒到期由 `onTimeoutRead` 立即读取当前清单；卡片 `beginExit` 完成后才调用
+  `onSaveTimedOut` 显示「操作超时，请以实际页面为准」并恢复回焦。减动效直接完成。
+- **实际验证（本轮约 20 分钟，测试墙钟约 3 分钟）。**
+  - B 的 `deadline.python.spec.ts`：1/1，36.2s。新建、编辑、复制各写入一次、核对 8 次；390×520 按钮
+    168×40，进度阶段 idle 0／busy 1 保持到卡片关闭；超时提示在关闭帧出现；回焦分别到新建、编辑、复制入口。
+  - B 的 `frames.python.spec.ts` 成功对照与 `light.python.spec.ts` 视觉矩阵在上一候选已通过本变更未触及成功路径。
+  - `npm run test:e2e -- --config=playwright.python.automation.config.ts --grep 'Task66[.]3'`：21/21，约 84s。
+  - `npm run test -- run AutomationCreateDialog.test.tsx AutomationLifecyclePage.test.tsx AutomationListCopy.test.tsx automation-receipt.test.ts notification-submission.test.ts automation-form-draft.test.ts`：71/71。
+  - `.venv/bin/python -m unittest tests.test_automation_definition_publication tests.test_v2_automation_lifecycle`：99/99，46.8s。
+  - `typecheck`、`lint`、`format:check`、`build`、治理和 `git diff --check`：通过。
+- **剩余风险。** 未跑完整两个 Python spec、全量安全与打包。Base 同现的 17px 滚动断言仍待 B 后续门禁；
+  其余明暗主题与视口视觉由 B 复核。
