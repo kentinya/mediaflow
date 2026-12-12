@@ -2636,7 +2636,7 @@ test("the row edit entry opens the same card over the list and protects unsaved 
   await expect(page.getByLabel(/任务名称/)).toHaveValue("卡片保存返回");
 });
 
-test("a submitting save blocks accidental departure; an unknown outcome stays reconcilable", async ({
+test("[Task66.3] a submitting save blocks accidental departure; an unknown outcome stays reconcilable", async ({
   page,
 }) => {
   await publishNewDefinition(page);
@@ -2729,10 +2729,10 @@ test("a submitting save blocks accidental departure; an unknown outcome stays re
   expect(frames.some((frame) => frame.dialog)).toBe(true);
   expect(frames.some((frame) => !frame.dialog)).toBe(true);
   const visible = frames.filter((frame) => frame.dialog);
-  // The waiting frames show the shared progress label; the confirmation
-  // returns the button to its submitted words before the card exits.
+  // Once progress is painted, the whole exit keeps the progress label and
+  // spinner; the submitted words stay hidden until the card unmounts.
   expect(frames.some((frame) => frame.primaryText === "正在保存")).toBe(true);
-  expect(visible.at(-1)?.primaryText).toBe("保存");
+  expect(visible.every((frame) => frame.primaryText === "正在保存")).toBe(true);
   expect(
     visible.every(
       (frame) =>
@@ -3029,6 +3029,52 @@ async function seedTwoPages(
   await expect(rows.last()).toContainText("Zulu paged removal");
   return { removableName: "Zulu paged removal" };
 }
+
+test("[Task66.3] a saved task beyond the first list page is verified by identity", async ({
+  browser,
+  page,
+}) => {
+  const { removableName } = await seedTwoPages(page);
+  const rows = page.locator("[data-automation-definition-row]");
+  const lastRow = rows.last();
+  await lastRow.scrollIntoViewIfNeeded();
+  await expect(rows).toHaveCount(21);
+  await expect(lastRow).toContainText(removableName);
+  await lastRow.getByRole("button", { name: "编辑", exact: true }).click();
+  await expect(page).toHaveURL(/\/operations\/automation\/lifecycle\//);
+  const editAddress = page.url();
+
+  const peerContext = await browser.newContext();
+  const peer = await peerContext.newPage();
+  await peer.goto(editAddress);
+  await submitSignIn(peer, "admin");
+  const dialog = peer.getByRole("dialog", { name: "编辑自动化任务" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel(/任务名称/).fill("周末电影整理");
+  await dialog.getByLabel("处理上限").fill("9");
+  await dialog.getByRole("button", { name: "保存", exact: true }).click();
+
+  await expect(peer.getByText(/当前不在任务列表/)).toHaveCount(0);
+  await expect(peer.locator(".mf-automation-success-toast")).toContainText(
+    "已保存「周末电影整理」",
+  );
+  const peerRows = peer.locator("[data-automation-definition-row]");
+  await expect(peerRows).toHaveCount(20);
+  await peerRows.last().scrollIntoViewIfNeeded();
+  await expect(peerRows).toHaveCount(21);
+  const savedRow = peer.getByRole("row").filter({
+    has: peer.getByText("周末电影整理", { exact: true }),
+  });
+  await expect(savedRow).toBeVisible();
+  await expect(
+    savedRow.getByRole("cell", { name: "9", exact: true }),
+  ).toBeVisible();
+  await savedRow.getByRole("button", { name: "编辑", exact: true }).click();
+  const reopened = peer.getByRole("dialog", { name: "编辑自动化任务" });
+  await expect(reopened.getByLabel(/任务名称/)).toHaveValue("周末电影整理");
+  await expect(reopened.getByLabel("处理上限")).toHaveValue("9");
+  await peerContext.close();
+});
 
 test("a late removal read does not pull the operator back from the records tab", async ({
   page,

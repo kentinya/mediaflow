@@ -43,6 +43,7 @@ import { ApiReadError } from "../../shared/api/api-errors";
 import {
   admitAutomationRunOnce,
   fetchAutomationDefinitions,
+  fetchAutomationEditProjection,
   fetchAutomationFormAuthority,
   reconcileAutomationRunOnce,
   type AutomationDefinitionsRead,
@@ -1013,12 +1014,10 @@ export function AutomationListPage({
     action: SaveReadbackAction,
     matchedMessage?: string,
   ) {
+    const model = listQuery.data?.ok === true ? listQuery.data.model : null;
     const current =
-      listQuery.data?.ok === true
-        ? (listQuery.data.model.items.find(
-            (row) => row.document.id === definition.id,
-          )?.document ?? null)
-        : null;
+      model?.items.find((row) => row.document.id === definition.id)?.document ??
+      null;
     if (listQuery.isError || listQuery.data?.ok !== true) {
       setHighlightedDefinitionId(null);
       showFeedback(
@@ -1028,6 +1027,12 @@ export function AutomationListPage({
       return;
     }
     if (current === null) {
+      // The bounded page may not contain this row yet. Keep the append-only
+      // list and verify the saved identity with one read-only projection.
+      if (model?.nextCursor !== null && model?.nextCursor !== undefined) {
+        void verifyUnloadedSaveHandoff(definition, action, matchedMessage);
+        return;
+      }
       setHighlightedDefinitionId(null);
       showFeedback(
         `${savedResultLabel(action, definition)}；当前不在任务列表。`,
@@ -1048,6 +1053,42 @@ export function AutomationListPage({
         : `${savedResultLabel(action, definition)}；当前为「${current.name}」，已${
             current.enabled ? "启用" : "停用"
           }。`,
+      "warning",
+    );
+  }
+
+  /** Verify a saved row that the bounded list read has not loaded yet. */
+  async function verifyUnloadedSaveHandoff(
+    definition: ReadBackDefinition,
+    action: SaveReadbackAction,
+    matchedMessage?: string,
+  ) {
+    const result = await fetchAutomationEditProjection(token, definition.id);
+    if (result.ok && result.model.definitionState === "active") {
+      const current = result.model.definition;
+      if (matchesReadBack(current, definition)) {
+        // The row is not rendered, so there is nothing to mark; the confirmed
+        // value is reported from the same read-only projection.
+        setHighlightedDefinitionId(null);
+        showFeedback(matchedMessage ?? savedSuccessMessage(action, definition));
+        return;
+      }
+      setHighlightedDefinitionId(null);
+      showFeedback(
+        action === "copy"
+          ? `${savedResultLabel(action, definition)}；设置随后有变，当前为「${current.name}」，上限 ${current.itemLimit}，已${current.enabled ? "启用" : "停用"}。`
+          : `${savedResultLabel(action, definition)}；当前为「${current.name}」，已${
+              current.enabled ? "启用" : "停用"
+            }。`,
+        "warning",
+      );
+      return;
+    }
+    setHighlightedDefinitionId(null);
+    showFeedback(
+      result.ok
+        ? `${savedResultLabel(action, definition)}；当前不在任务列表。`
+        : `${savedResultLabel(action, definition)}；当前清单读取失败，请使用“重新读取清单”核对。`,
       "warning",
     );
   }
