@@ -4,7 +4,7 @@
 Task ID: 66.3
 Task Type: SLICE
 Parent Slice: 66
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 247d436a15852ac32f6cac8d103462de0cc7c696
 Difficulty: High
 Test Level: T4
@@ -121,3 +121,22 @@ Outcome 4 及 Outcome 5 的移除、运行一次待交付。
   - `typecheck`、`lint`、`format:check`、`build`、治理和 `git diff --check`：通过。
 - **剩余风险。** 未跑完整两个 Python spec、全量安全与打包。Base 同现的 17px 滚动断言由 B 按现行合同补齐采样；
   其余视觉及 T4 门禁由 B 复核。
+
+## Developer 交付 — READY FOR B REVIEW（读取拒绝与命令重新登录分离）
+
+- 源码候选 `5f97243d45151f971395e4f85cd7592f7ea06c65`，修正区间
+  `598ef566..5f97243d45151f971395e4f85cd7592f7ea06c65`，Task Base 不变。
+  仅本地提交，未推送、未发布；既有 `AGENTS.md` 改动保持未暂存。
+- **只有明确命令触发正式登录跳转。** `authStore` 暴露“当前返回位置是否由命令显式记录”。
+  `useNotificationFormSignIn` 仅在 rejected 且该标记存在时导航 `/`；读取拒绝继续由权限边界留在原页，
+  全局 401／403 处理不变。命令仍先记录自己的返回位置，自动化编辑保存 401 的草稿恢复路径不变。
+- **实际验证（本轮约 45 分钟，测试墙钟约 3 分钟）。**
+  - `npm run test:e2e -- tests/e2e/notifications.spec.ts`（cwd `web/`）：12/12，20.2s；通知列表读取拒绝
+    仍停在 `/operations/notifications` 并显示 `Not authorized`，无自动跳转。
+  - `npm run test:e2e -- --config=playwright.python.automation.config.ts --grep 're-login keeps the name draft'`：1/1，4.2s；
+    自动化编辑明确 401 后进入正式登录，同一管理员返回原卡取得名称草稿，核对后主动保存；未重发。
+  - `npm run test -- run NotificationRouter.test.tsx`：77/77。
+  - `npm run test -- run AutomationCreateDialog.test.tsx AutomationLifecyclePage.test.tsx AutomationListCopy.test.tsx automation-receipt.test.ts notification-submission.test.ts automation-form-draft.test.ts`：71/71。
+  - `.venv/bin/python -m unittest tests.test_automation_definition_publication tests.test_v2_automation_lifecycle`：99/99，46.8s。
+  - `typecheck`、`lint`、`format:check`、`build`、治理和 `git diff --check`：通过。
+- **剩余风险。** 未跑完整 Python／Web 全量、视觉矩阵、安全与打包；由 B 在修正候选上完成剩余 T4 与固定稿验收。
