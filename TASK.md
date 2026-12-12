@@ -4,7 +4,7 @@
 Task ID: 66.3
 Task Type: SLICE
 Parent Slice: 66
-Status: IN PROGRESS
+Status: READY FOR B REVIEW
 Task Base: 247d436a15852ac32f6cac8d103462de0cc7c696
 Difficulty: High
 Test Level: T4
@@ -47,3 +47,21 @@ Developer 先核对原生成功旅程，再覆盖本轮改动。后端在仓库�
 - B 在 Developer 提交 READY FOR B REVIEW 后独立审查完整 Task Base..候选。先复现双页同值、换版核对、丢回执与重新登录，再以生产资产核对明暗主题、桌面、390×520、1482×460、减动效及键盘。对固定稿 `#preview` 核对文案、静态截图和提交连续帧，保存实际请求数、Active 与审计结果。真实浏览器运行两个上述 spec 的完整文件，复用其中的定向结果。按[工作流 T4](docs/development-workflow.md#shared-full-regression-commands)完成全量回归、安全与打包验收后判定 PASS 或 FIX REQUIRED。证据放在 Git common dir 的 `validation-evidence/<候选 SHA>/`。
 
 Developer 提交实现候选后交 B。
+
+
+## Developer 交付 — READY FOR B REVIEW（三种保存反馈与恢复）
+
+- 源码候选 `8dc91aae9e364e9b6a2f129b321bc846d8c66d78`，实现区间
+  `247d436a15852ac32f6cac8d103462de0cc7c696..8dc91aae9e364e9b6a2f129b321bc846d8c66d78`，
+  Task Base 不变。仅本地提交，未推送、未发布；`AGENTS.md` 的既有改动保持未暂存。
+- **共享节奏与单次写入。** 通知提交的 0.5／2／8 秒节奏移到
+  `shared/ui/command-submission.ts`，通知原消费者外观不变。新建、编辑、复制共用同一节奏：末次点击立即冻结输入并只发一次写，前 0.5 秒无进度，慢时只在主按钮出现「正在保存」和转圈，出现后至少 2 秒；明确回执立即结束核对并单独完成视觉交接。
+- **本次请求身份贯穿核对。** 新建／编辑生成请求 ID，随命令、耐久审计和只读核对保存；`publication-intent` 仅在请求 ID 匹配时证明本次发布。复制沿用原请求 ID。同值、对象消失、他次发布和历史成功都不能结案。
+- **超时与恢复。** 8 秒仍未知时清除占用、收卡，右上角仅提示「操作超时，请以实际页面为准」；刷新只读当前清单，不再核对或重发旧请求。401 清除未决命令、按账号隔离保留未保存输入并进入正式登录；403 保留输入并提示权限原因；提交时对象／复制源已移除则收卡提示未保存并读回清单。保存成功后仍按真实 Active 回读并只高亮相符行。
+- **实际验证。**
+  - `.venv/bin/python -m unittest tests.test_automation_definition_publication tests.test_automation_execution_intent tests.test_v2_automation_operations`：79/79，19.3s。
+  - `.venv/bin/python -m unittest tests.test_v2_automation_lifecycle`：47/47，28.2s（含新增请求身份绑定用例）。
+  - Vitest 定向 5 文件：64/64，26.7s；含 0.5／2／8 秒、证据结算与请求身份单测。
+  - `npm run typecheck`、`npm run lint`、`npm run format:check`、`npm run build`：通过。
+  - `npm run test:e2e -- --config=playwright.python.automation.config.ts --grep 'Task66[.]3'`：5/5，46.9s（真实 Python／隔离 SQLite／Chromium）。
+- **剩余风险。** 两个 Python e2e 文件只跑了 `Task66.3` 定向用例，未跑完整文件；B 仍需按计划运行完整文件、全量回归、安全与打包验收。本轮未做视觉矩阵截图和明暗主题逐帧比对；固定稿中 403／移除等文案差异由 B 按稿核对。复制遇到 401 后需从同一复制源重新开卡才能取回输入；创建／编辑由原路由回卡。
