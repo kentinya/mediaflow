@@ -4,7 +4,7 @@
 Task ID: 66.3
 Task Type: SLICE
 Parent Slice: 66
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 247d436a15852ac32f6cac8d103462de0cc7c696
 Difficulty: High
 Test Level: T4
@@ -77,3 +77,27 @@ Developer 先核对原生成功旅程，再覆盖本轮改动。后端在仓库�
 
 **Slice 66 复评。** Outcome 1、2 的清单、记录、五类开卡及表单浏览沿用既有验收。
 Outcome 3 和 5 的保存仍受上述复制反馈阻塞。Outcome 4 和 5 的移除、运行一次提交与恢复待交付。
+
+## Developer 交付 — READY FOR B REVIEW（丢回执复制的完整比较）
+
+- 源码候选 `c7c02a05383554c87d5f191ef1988ab69d4ec1f3`，修正区间
+  `458823db..c7c02a05383554c87d5f191ef1988ab69d4ec1f3`，Task Base 不变。
+  仅本地提交，未推送、未发布；既有 `AGENTS.md` 改动保持未暂存。
+- **冻结副本按清单文档比较。** 复制 `verified` 分支用已有
+  `normalizeAutomationDefinitionDocument` 把本次冻结候选规范化为清单字段格式，并以原请求确认的副本 ID 交接；
+  不再直接类型断言。根目录 `sourceScope: ""` 与读回的 `null` 因而按同一文档形状完整比较。
+- **只有完整匹配才高亮。** 根目录与 `Live` 子目录复制丢回包后，读回值一致时提示
+  `已保存停用副本「名称」。` 并高亮新行。另一页只把上限从 5 改为 9 时，提示
+  `已保存停用副本「名称」；设置随后有变，当前为「名称」，上限 9，已停用。`，清单显示 9，行不高亮。
+- **原生覆盖。** 在 `automation-lifecycle.python.spec.ts` 用 `First backup` / `Second backup`
+  区分连续两次复制，仅丢弃第二次成功响应；第二张卡关闭读回后核对成功提示、`data-created`、写入一次及重开的
+  根范围、上限 5、停用状态。新增根目录与 `Live` 子目录的丢回包成功旅程，以及另一页只改上限的旅程。
+- **实际验证（本轮约 25 分钟，测试墙钟约 4 分钟）。**
+  - B 的独立 spec 复跑：7/7，30.6s；根目录与子目录 `highlight=true` 且精确成功提示，只改上限时
+    `highlight=null` 并显示上限 9。
+  - `npm run test:e2e -- --config=playwright.python.automation.config.ts --grep 'Task66[.]3'`：15/15，约 72s。
+  - `npm run test -- run AutomationCreateDialog.test.tsx AutomationLifecyclePage.test.tsx AutomationListCopy.test.tsx automation-receipt.test.ts notification-submission.test.ts automation-form-draft.test.ts NotificationRouter.test.tsx`（cwd `web/`）：147/147。
+  - `.venv/bin/python -m unittest tests.test_automation_definition_publication tests.test_v2_automation_lifecycle`：98/98，48.0s。
+  - `typecheck`、`lint`、`format:check`、`build`、治理和 `git diff --check`：通过。
+- **剩余风险。** 未跑明暗主题／桌面／390×520／1482×460 视觉矩阵、减动效逐帧截图、全量安全与打包；
+  B 已说明 Base 与候选均为 17px 的滚动断言仍在后续门禁核对。其余由 B 在修正候选上完成 T4。
