@@ -4,7 +4,7 @@
 Task ID: 66.3
 Task Type: SLICE
 Parent Slice: 66
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: 247d436a15852ac32f6cac8d103462de0cc7c696
 Difficulty: High
 Test Level: T4
@@ -48,66 +48,41 @@ Developer 先核对原生成功旅程，再覆盖本轮改动。后端在仓库�
 
 ## B 复核与返工指导
 
-**FIX REQUIRED，继续 Task 66.3。** 独立审查
-`247d436a15852ac32f6cac8d103462de0cc7c696..c7037e1d0f3b7b3649c5590b6f78f0c3cc342084`。
-源码候选 `2ffe35214b7f7e34212d50ef54879a7800260ae1`，上轮指导和交接见 `c7037e1d:TASK.md`。
+**FIX REQUIRED，继续 Task 66.3。** `main` 上独立审查
+`247d436a15852ac32f6cac8d103462de0cc7c696..3331b0cfd53a9db9d5be9dd887fcaed9ca58175f`。
+源码和测试候选为 `859af3680bec4a63725b5a52757c1e62ede2a12f`，之后仅有 Task 交接变更。
+上轮复核和 Developer 交接见 `3331b0cf:TASK.md`。
 
-### P1，编辑第 21 条任务后误报「当前不在任务列表」（Outcome 3、AC-01、03）
+### P1 · 第 21 条任务已保存，读回失败提示指向不存在的按钮（Outcome 3、AC-02／03）
 
-管理员在任务列表滚到第 21 行，点「编辑」，把此时的地址复制到新窗口，登录后将任务改名为
-「周末电影整理」，处理上限改为 9，点「保存」。页面提示“已保存「周末电影整理」，保存时停用；
-当前不在任务列表。”往下滚动，提示仍在，第 21 行同时显示新名称和上限 9。重开编辑也能读到这两个值。
+管理员从自动化任务列表滚到第 21 行，点「编辑」，在新窗口打开该地址并登录。将任务改名为
+「周末电影整理」、处理上限改为 9，点「保存」。Active 已保存这两个值。第一页 20 条正常读回，
+核对第 21 条任务的查询断线后，卡片关闭，提示要求点「重新读取清单」，页面上找不到这个按钮。
+继续滚到第 21 行并重开编辑，能读到新名称和上限 9。
 
-1. 在 `AutomationListPage.completeSaveHandoff` 区分「已加载的行中找不到」和「当前清单已无该任务」。
-   保留现有清单读回和发布顺序。读回还有 `nextCursor` 且未找到目标时，复用
-   `fetchAutomationEditProjection(token, definition.id)` 按 ID 只读核对该任务，保持列表按滚动追加。
-2. 用 `definitionState` 和完整定义核对当前生效值。与已确认候选一致时显示正常保存结果，
-   行出现时只高亮完整匹配的值。沿用随后被修改、已移除、读取失败各自的提示和恢复入口。
-   验收时同一次保存只有一次 PUT，前 20 行顺序不变，滚动到原行和重开所得值与 Active 一致。
-3. 在 `automation-lifecycle.python.spec.ts` 复用 `seedTwoPages`，从末行按钮取得真实编辑地址，
-   用新窗口登录并完成上述旅程。保存后先核对提示，再滚动、重开和对账。保留已有同页、读回失败和另一页修改的覆盖。
+1. 在 `AutomationListPage` 的保存交接中，将未加载行的按 ID 查询失败接到现有
+   `AutomationReadbackNotice`。保留已确认的保存结论、当前可读的列表和滚动位置。提示说明
+   当前任务尚未核对，并提供实际可点击的「重新读取清单」。
+2. 点击后沿用现有清单读回。目标行仍未加载时，再按该任务 ID 读取当前生效值。
+   核对完成后撤下待核对提示，沿用当前一致、随后被改或已移除的结果。
+   整段操作只发送首次点击产生的一个 PUT，恢复只读当前配置。
+3. 在 `automation-lifecycle.python.spec.ts` 复用 `seedTwoPages` 和第 21 行深链旅程，
+   新用例标题包含 `[Task66.3] paged readback recovery`。
+   在 PUT 成功、第一页读回后断开实际发出的单条 GET。断言已保存、恢复按钮可见并可点击。
+   放行恢复读取，核对提示结束、任务行顺序、滚动与重开所见以及 Active。保留正常读回和原有
+   「第一页读回失败」用例。运行下列命令和 Web 类型检查、生产构建。
 
-### 修正直接受影响的慢保存验收
+   ```sh
+   npm run test:e2e -- --config=playwright.python.automation.config.ts --grep 'beyond the first list page|failed list re-read|paged readback recovery'
+   ```
 
-`automation-lifecycle.python.spec.ts:2735` 仍要求慢编辑退场最后一帧恢复「保存」。
-按固定稿核对已显示进度时的整个退场保持「正在保存」和转圈，原文字隐藏。
-保留返回键、禁用、页脚、最终写入及后半段丢回包核对。把本用例和新增深链用例标为 `Task66.3`。
-复用现有逐帧取样，把上轮三卡超时的退场与提示顺序纳入原生回归。运行上方 Web 定向、类型、构建及
-`Task66.3` 原生命令。
+**B 实测。** 治理、完整区间差异检查和生产构建通过。Chromium、真实 Python API、隔离 SQLite 下，
+5 个原生用例中 4 个通过，包括第 21 行正常保存读回、同值并发丢拒绝回执、重新登录保留草稿和慢编辑退场。
+读回断线用例复现上述阻塞。实测一个 PUT，Active 为「周末电影整理／9」，恢复按钮为 0 个。
+测试墙钟约 19 秒，低于本轮总耗时一半。日志、截图、trace 与复现脚本见
+`.git/validation-evidence/859af3680bec4a63725b5a52757c1e62ede2a12f/b-review/`。
+完整两个原生 spec、其余视觉验收和 T4 全量、安全、打包门禁留待修正候选。
 
-**B 实测。** 治理、完整区间差异检查和生产构建通过。Chromium、真实 Python、隔离 SQLite 下，
-浅色 390×520 三卡超时与固定稿逐帧对照通过，每次各写一次，卡片消失当帧显示提示，回焦正确，
-刷新时自动化接口仅收到两次 GET。另跑 8 个保存相关原生用例，7 通过，1 个失败为上述慢编辑旧断言。
-第 21 行深链旅程中，Active 共 21 条，首次读回 20 条；实测提示与滚动后的行相矛盾。
-测试墙钟约 61 秒，低于本轮总耗时一半。证据见
-`.git/validation-evidence/2ffe35214b7f7e34212d50ef54879a7800260ae1/b-review/`，
-其中 `deep/` 存有同屏截图，`deadline/` 为超时对照，`native.log` 记录旧断言失败。
-B 在修正候选上继续核对 Base 同现的滚动断言、完整原生旅程、其余视觉及 T4 门禁。
-
-**Slice 66 复评。** Outcome 1、2 的列表、记录、开卡和表单浏览沿用已验收结果。
-Outcome 3 的保存读回受阻，Outcome 5 的三卡超时已复验通过。Outcome 4、5 的移除和运行一次待交付。
-
-## Developer 交付 — READY FOR B REVIEW（超出已加载清单的保存核对）
-
-- 源码候选 `859af3680bec4a63725b5a52757c1e62ede2a12f`，修正区间
-  `46bf8437..859af3680bec4a63725b5a52757c1e62ede2a12f`，Task Base 不变。
-  仅本地提交，未推送、未发布；既有 `AGENTS.md` 改动保持未暂存。
-- **区分未加载与已移除。** `completeSaveHandoff` 在当前已加载页找不到目标且 `nextCursor` 仍存在时，
-  只读调用 `fetchAutomationEditProjection(token, definition.id)` 按 ID 核对；不再直接提示不在任务列表。
-  列表保持既有滚动追加和前 20 行顺序。
-- **按当前定义结案。** 只有 `definitionState === "active"` 且完整定义与已确认候选一致时显示正常保存提示；
-  后续修改显示当前名称／启停／上限，历史或缺失显示不在清单，投影读取失败沿用只读恢复提示。
-  因目标行未渲染，此路径不伪造高亮；滚到该行时仍按完整匹配规则处理。
-- **慢编辑退场断言。** 已显示进度时整个退场保持「正在保存」和转圈，原文字保持隐藏；用例标记 `Task66.3`。
-- **实际验证（本轮约 15 分钟，测试墙钟约 4 分钟）。**
-  - B 的 `deep.python.spec.ts`：1/1；Active 21 条，首读 20 条；新窗口保存「周末电影整理／9」后显示
-    `已保存「周末电影整理」，当前停用。`，不再出现“当前不在任务列表”；滚到第 21 行看到名称和上限 9，
-    重开同样读到 9；PUT 一次。
-  - B 的 `deadline.python.spec.ts` 上轮已通过，本轮仅改清单交接未触及超时收卡。
-  - `npm run test:e2e -- --config=playwright.python.automation.config.ts --grep 'Task66[.]3'`：23/23，约 96s；
-    含新增第 21 行深链用例和更新后的慢编辑退场断言。
-  - `npm run test -- run AutomationCreateDialog.test.tsx AutomationLifecyclePage.test.tsx AutomationListCopy.test.tsx automation-receipt.test.ts notification-submission.test.ts automation-form-draft.test.ts`：71/71。
-  - `.venv/bin/python -m unittest tests.test_automation_definition_publication tests.test_v2_automation_lifecycle`：99/99，46.3s。
-  - `typecheck`、`lint`、`format:check`、`build`、治理和 `git diff --check`：通过。
-- **剩余风险。** 未跑完整两个 Python spec、全量安全与打包。Base 同现的 17px 滚动断言仍待 B 后续门禁；
-  其余明暗主题与视口视觉由 B 复核。
+**Slice 66 复评。** Outcome 1 的清单和执行记录、Outcome 2 的开卡和表单浏览沿用已验收结果。
+Outcome 3 的第 21 行正常读回通过，读回失败恢复仍阻塞。Outcome 5 的三种保存进入本 Task 的最终验收，
+本轮复验了慢编辑退场与 401 恢复。Outcome 4 及 Outcome 5 的移除、运行一次继续待交付。
