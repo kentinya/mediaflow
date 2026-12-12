@@ -4,7 +4,7 @@
 Task ID: 66.3
 Task Type: SLICE
 Parent Slice: 66
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 247d436a15852ac32f6cac8d103462de0cc7c696
 Difficulty: High
 Test Level: T4
@@ -60,3 +60,20 @@ Developer 按上方定向命令覆盖四项，更新旧用例中「采用当前�
 **B 已验证。** 治理、完整区间差异检查、生产构建通过。Chromium、真实 Python 和隔离 SQLite 复现上述问题。双页同值时后提交者没有误领成功，八秒后刷新未重发。日志和截图见 `.git/validation-evidence/8dc91aae9e364e9b6a2f129b321bc846d8c66d78/b-review-663/`。修正后由 B 复验并完成完整浏览器、视觉矩阵及 T4 门禁。
 
 **Slice 66 未齐。** Outcome 1、2 保留既有验收。Outcome 3 和 5 的保存与恢复待修正。Outcome 4 和 5 的移除、运行一次提交待后续交付。
+
+## Developer 交付 — READY FOR B REVIEW（保存恢复与读回修正）
+
+- 源码候选 `9a7e04f4c1af018378905ff3859bf78cd29adbb2`，修正区间
+  `b3a27fb4940fab0eb5e2130bb4e63893fdc8545b..9a7e04f4c1af018378905ff3859bf78cd29adbb2`，
+  Task Base 不变。仅本地提交，未推送、未发布；既有 `AGENTS.md` 改动保持未暂存。
+- **重新登录保留输入且不写回旧值。** 新建／编辑／复制的 401 草稿同时记录开卡基线与本次输入；回卡时仅保留用户实际改过的字段，其余取当前任务／复制源值。相同账号重新登录后编辑原生用例让另一会话把上限 5 改为 9：名称草稿保留、上限显示 9、卡内提示关闭重开、保存保持禁用，真实 Active 未被写回 5。对象未变时页脚「核对当前配置」只读并保留输入，再点保存才发布。
+- **原卡核对与移除。** 三张卡在冲突或恢复草稿后于页脚提供「核对当前配置」；核对要求一次新鲜定义／复制源与 Active 成对读取。对象值未变时保留输入并绑定核对过的版本；已变时保留输入并提示关闭重开。另一页仅新建无关任务时，编辑卡核对零写、输入原样保留，随后一次明确保存成功。目标或复制源在冲突前被移除时，服务返回明确的 `automation_definition_not_found`，编辑原生用例收卡、提示未保存并读回空清单；复制同路径由服务用例覆盖。
+- **记录请求和明确拒绝。** `writePendingAutomationPublication` 返回可持久化结果，新建／编辑在发送前记录本次请求，浏览器存储满时卡内说明未提交且写请求数为零。服务把新建／编辑／复制的明确拒绝写入现有配置审计，`publication-intent`／`copy-intent` 仅凭同一请求身份恢复拒绝。双页同值、丢弃后提交者的真实 409 回包原生用例凭本次证据显示拒绝与「核对当前配置」，不补发、不误领成功。
+- **读回与动效分开。** `command-submission.ts` 在首个明确结果到达时触发 `onConfirmed`，三个保存入口立即启动清单读回；主按钮 0.5／2 秒呈现与退卡仍按原节奏单独完成。慢保存、超时后迟到、刷新与迟到结果不重发/不接管由既有及定向用例保留。
+- **实际验证（测试墙钟约 7 分钟，低于本轮约 30%）。**
+  - `.venv/bin/python -m unittest tests.test_automation_definition_publication tests.test_v2_automation_lifecycle`：98/98，46.5s；含同值真实 409 拒绝证据、编辑／复制源移除区分和拒绝回包核对。
+  - `npm run test -- run AutomationCreateDialog.test.tsx AutomationLifecyclePage.test.tsx AutomationListCopy.test.tsx automation-receipt.test.ts notification-submission.test.ts automation-form-draft.test.ts NotificationRouter.test.tsx`（cwd `web/`）：145/145；含存储满零写、拒绝核对、草稿按字段合并及通知消费者回归。
+  - `npm run typecheck`、`npm run lint`、`npm run format:check`、`npm run build`：通过。
+  - `npm run test:e2e -- --config=playwright.python.automation.config.ts --grep 'Task66[.]3'`：10/10，58.7s；真实 Python／隔离 SQLite／Chromium，新增重新登录、无关新建核对、同值丢 409、移除收卡与既有超时／读回用例。
+  - `python3 scripts/check_governance.py`、`ruff format --check`、`ruff check`、`git diff --check`：通过。
+- **剩余风险。** 仅跑 `Task66.3` 定向 e2e，未跑两个 Python spec 完整文件、全量 Python/Web 回归、视觉矩阵、明暗主题、窄窗／矮窗及打包；这些仍由 B 按 T4 完成。新建／复制的 401 原生回卡未单独跑浏览器用例，使用与编辑相同的草稿合并和刷新路径并由单测覆盖。
