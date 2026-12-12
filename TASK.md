@@ -4,7 +4,7 @@
 Task ID: 66.3
 Task Type: SLICE
 Parent Slice: 66
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 247d436a15852ac32f6cac8d103462de0cc7c696
 Difficulty: High
 Test Level: T4
@@ -47,31 +47,14 @@ Planner / Reviewer: B
 
 **B — 独立验收与完整回归。** 在 Developer 提交 READY FOR B REVIEW 后独立审查完整 Task Base..候选。先复现双页同值、换版核对、丢回执与重新登录，再以生产资产核对明暗主题、桌面、390×520、1482×460、减动效及键盘。对固定稿 `#preview` 核对文案、静态截图和提交连续帧，保存实际请求数、Active 与审计结果。真实浏览器运行两个上述 spec 的完整文件，复用其中的定向结果。按[工作流 T4](docs/development-workflow.md#shared-full-regression-commands)完成全量回归、安全与打包验收后判定 PASS 或 FIX REQUIRED。证据放在 Git common dir 的 `validation-evidence/<候选 SHA>/`。
 
-## B 最新复核与返工指导
+## B 当前复核
 
-**FIX REQUIRED，继续 Task 66.3。** 审查
-`247d436a15852ac32f6cac8d103462de0cc7c696..528f4024f0ffbba38a50b8759429ec194b8a709f`。
-源码是 `5f97243d45151f971395e4f85cd7592f7ea06c65`；后续提交仅更新交接。
-通知列表拒绝读取仍留在原页，通知浏览器用例 12/12 通过；自动化编辑保存遇到 401 后，同一管理员重新登录可返回原卡取回草稿，无自动重发，原生用例 1/1 通过。
+维持源码候选 `5f97243d45151f971395e4f85cd7592f7ea06c65`。通知读取拒绝仍留在原页，浏览器用例 12/12 通过；
+自动化编辑保存收到 401 后，同一管理员重新登录能返回原卡取回草稿，无自动重发，原生用例 1/1 通过。
 
-### P1 · 新配置切换失败时，保存卡没有说明旧配置仍生效以及如何继续
-
-从「自动化 → 任务列表」编辑一条已保存任务，改名后点「保存」。隔离 SQLite 拒绝写入切换生效所需的记录时，
-真实服务明确返回本次候选未发布、旧配置保留。编辑卡保留输入，却只显示「本次未保存，输入已保留。请检查当前配置后再试。」
-读回确认旧名称仍生效。恢复存储后，用户再次点击「保存」才发布新名称，两次明确点击各发送一次请求。
-固定稿 `#preview` 的同一预置场景也落入通用文案；按已提交合同对这处缺失补最短的准确提示，不改布局和提交节奏。
-
-1. 在三个保存卡现有的失败反馈中消费服务已确认的原因。对 `automation_definition_activation_failed` 且旧配置保留的结果，说明新配置未生效、原配置继续使用，并指向配置服务恢复后由用户再次保存。用现有卡内反馈和已返回的有界状态，不显示原始异常，不新增接口或自动重发。
-2. 直接拒绝与丢回执后核对到的同一明确拒绝使用同一反馈。保留草稿、原配置和再次明确保存的入口；没有原请求证据时仍走原超时路径。仅在现有路径核对已明确区分的完整校验、资源库和持久化错误，保留各自原因和下一步，不按状态码一律提示核对配置。
-3. 在现有 Automation Web 受影响测试中断言三个保存入口的明确激活失败反馈，覆盖直接拒绝和从原请求核对读出的拒绝。复用真实 Python 编辑旅程验证一次拒绝、旧 Active 不变、保留草稿与恢复后一次明确保存。在 `web/` 运行 `npm run typecheck`、`npm run build`、`npm run test -- run AutomationCreateDialog.test.tsx AutomationLifecyclePage.test.tsx AutomationListCopy.test.tsx automation-receipt.test.ts`，并运行两份原生 spec 中新增或受影响的用例。
-
-**B 实测。** 治理和完整区间差异检查通过。实页和固定稿截图、真实响应和恢复日志见
-`.git/validation-evidence/5f97243d45151f971395e4f85cd7592f7ea06c65/b-review/`。本轮未重跑完整 T4；
-剩余固定稿视觉验收和全量门禁由 B 在修正候选上继续。
-
-**Slice 66 复评。** Outcome 1 的清单和执行记录、Outcome 2 的开卡和表单浏览沿用验收结果。
-Outcome 3 的明确拒绝恢复仍受阻；Outcome 5 的保存登录回跳已复验通过，固定稿验收未完成。
-Outcome 4 与 Outcome 5 的移除、运行一次尚待交付。不启动下一 Task。
+撤回 `054d2e81` 的文案返工要求。固定稿 `#preview` 已覆盖新配置切换失败，实页文案一致，不属于可补文案的缺失。
+实页验证本次未发布、旧配置及草稿保留、恢复后由用户再次明确保存。固定稿与产品均不修改。
+Task 回到 B 复核，继续完成固定稿对照和 T4 门禁。
 
 ## B 前轮复核与返工指导
 
