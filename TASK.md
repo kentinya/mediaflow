@@ -9,7 +9,7 @@ Task 66.1 已通过，原验收记录见 `2c45b4af:TASK.md`。
 Task ID: 66.2
 Task Type: SLICE
 Parent Slice: 66
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 2c45b4afe92e801d6e11e0dce2fabceb77cfaeeb
 Difficulty: Medium
 Test Level: T3
@@ -216,3 +216,34 @@ Outcome 1 和 Outcome 2 的五类开卡入口沿用 66.1 的验收。Outcome 2 �
 治理、完整区间差异检查、生产构建通过；定向 Vitest 73/73、真实 Python／SQLite／Chromium 11/11。视觉矩阵首轮的窄窗登录后导航定位超时，改为从可见侧栏导航后调整到窄窗，两种主题均补取截图和帧记录。证据见 `.git/validation-evidence/485b39d8974342090b738b058bd7bfc16fbb444c/task66.2-b/` 的 `native.log`、`vitest.log`、`visual.log` 和 `handoff-and-narrow.log`。默认分页边界和最终视觉验收待修后继续。
 
 Slice 的清单、执行记录和五类开卡入口沿用 66.1 验收。表单内目录仍在 66.2，保存、移除与运行一次、提交反馈和恢复待后续交付。
+
+
+## Developer 修正 — READY FOR B REVIEW（目录加载环定位）
+
+- 源码候选 `22f7ff1965a33e84c3b2b6712abb61857924cc3b`，修复区间
+  `485b39d8974342090b738b058bd7bfc16fbb444c..22f7ff1965a33e84c3b2b6712abb61857924cc3b`，
+  Task Base 仍为 `2c45b4afe92e801d6e11e0dce2fabceb77cfaeeb`。未改写历史、未推送；
+  `AGENTS.md` 的既有改动保持在工作区，未纳入提交。
+- **复用共享加载区域定位。** `CardOpeningSurface` 原有的 Automation 紧凑区域测量同时识别
+  `.mf-automation-source-directory-card`。目录卡离开紧凑态时，加载环通过同一份实测区域
+  固定到原紧凑卡位置，脱离展开后的标题和正文布局，再按共享开卡淡出。
+- **保留已通过交接。** 正文单次淡入、题头／页脚同步淡入、680 px 以下紧凑样式、
+  收卡取消开卡、退场期间放行结果不展开、回焦与草稿保留均未改动。
+- **回归覆盖。** 慢读成功用例分别在 1482×460 和 390×520 比较最后一个紧凑帧与首个展开帧的
+  加载区域相对卡顶位置，差值不超过 1 px；同时保留正文／题头／页脚同步、加载环淡出和
+  收卡退场断言。收卡前先让慢读保持 2.5 秒，再点击关闭并放行真实目录 GET。
+
+### 实际结果（Developer）
+
+- `python3 scripts/check_governance.py` → **PASS**；`git diff --check` → 通过。
+- `web/`：`npm run typecheck`、`npm run build`、改动文件 ESLint、Prettier → 通过。
+- Vitest 指定 6 个文件 → **6 文件、73/73 通过**，墙钟 20.5 秒。
+- 真实 Python／SQLite／Chromium：
+  `npm run test:e2e -- --config=playwright.python.automation.config.ts tests/e2e/automation-create-dialog.python.spec.ts tests/e2e/automation-lifecycle.python.spec.ts -g 'Task66\.2|confined directory|whole-library scope|changes execution frequency|fits narrow screens'`
+  → **9/9 通过**，墙钟 20.5 秒。
+- 本轮测试墙钟约 1 分钟，低于本轮总耗时 30%。
+
+### 未执行／剩余风险
+
+- 两种主题、桌面与桌面矮窗的最终逐字／逐帧截图仍由 B 在候选上对照固定稿保存。
+- 默认 50 条分页边界、T4 全量、打包、安全门禁和 Slice Final 待 B 执行。
