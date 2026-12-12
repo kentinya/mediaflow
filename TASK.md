@@ -4,7 +4,7 @@
 Task ID: 66.3
 Task Type: SLICE
 Parent Slice: 66
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 247d436a15852ac32f6cac8d103462de0cc7c696
 Difficulty: High
 Test Level: T4
@@ -143,6 +143,28 @@ Outcome 3 的第 21 行正常读回通过，读回失败恢复仍阻塞。Outcom
   - `npm run test:e2e -- --config=playwright.python.automation.config.ts --grep 'Task66[.]3'`：24/24，约 96s。
   - `npm run test -- run AutomationCreateDialog.test.tsx AutomationLifecyclePage.test.tsx AutomationListCopy.test.tsx automation-receipt.test.ts notification-submission.test.ts automation-form-draft.test.ts`：71/71。
   - `.venv/bin/python -m unittest tests.test_automation_definition_publication tests.test_v2_automation_lifecycle`：99/99，47.5s。
+  - `typecheck`、`lint`、`format:check`、`build`、治理和 `git diff --check`：通过。
+- **剩余风险。** 未跑完整两个 Python spec、全量安全与打包。Base 同现的 17px 滚动断言仍待 B 后续门禁；
+  其余明暗主题与视口视觉由 B 复核。
+
+## Developer 交付 — READY FOR B REVIEW（最新保存结果归属）
+
+- 源码候选 `2f088e0fd9432009ae161d281d393f6d43d11586`，修正区间
+  `208f5686..2f088e0fd9432009ae161d281d393f6d43d11586`，Task Base 不变。
+  仅本地提交，未推送、未发布；既有 `AGENTS.md` 改动保持未暂存。
+- **保存交接使用单调结果归属。** 每次新保存结果取得新的交接序号；该次清单读回、分页按 ID 核对和手动重读
+  共用同一序号。旧保存的迟到读取在应用提示、高亮或恢复入口前检查序号，已被新保存接管时直接丢弃。
+- **列表不等待读回。** 第 21 条单独保存仍立即核对并提供只读恢复；新保存无需等待旧分页读取，也不改变
+  既有追加顺序。
+- **实际验证（本轮约 12 分钟，测试墙钟约 3 分钟）。**
+  - B 的 `late-readback.python.spec.ts`：1/1；第一次保存的分页 GET 被扣留，第二条可见行保存为
+    「每天整理剧集」后提示与高亮正确；放行旧 GET 后提示仍为「每天整理剧集」，两条 Active 均已生效，
+    PUT 共 2 次。
+  - `npm run test:e2e -- --config=playwright.python.automation.config.ts --grep 'late paged readback|beyond the first list page|failed list re-read|paged readback recovery'`：4/4，11.7s。
+  - 新增 `[Task66.3] late paged readback does not replace a newer save result`。
+  - `npm run test:e2e -- --config=playwright.python.automation.config.ts --grep 'Task66[.]3'`：25/25，约 102s。
+  - `npm run test -- run AutomationCreateDialog.test.tsx AutomationLifecyclePage.test.tsx AutomationListCopy.test.tsx automation-receipt.test.ts notification-submission.test.ts automation-form-draft.test.ts`：71/71。
+  - `.venv/bin/python -m unittest tests.test_automation_definition_publication tests.test_v2_automation_lifecycle`：99/99，46.4s。
   - `typecheck`、`lint`、`format:check`、`build`、治理和 `git diff --check`：通过。
 - **剩余风险。** 未跑完整两个 Python spec、全量安全与打包。Base 同现的 17px 滚动断言仍待 B 后续门禁；
   其余明暗主题与视口视觉由 B 复核。
