@@ -4,7 +4,7 @@
 Task ID: 66.3
 Task Type: SLICE
 Parent Slice: 66
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: 247d436a15852ac32f6cac8d103462de0cc7c696
 Difficulty: High
 Test Level: T4
@@ -49,55 +49,37 @@ Developer 先核对原生成功旅程，再覆盖本轮改动。后端在仓库�
 ## B 复核与返工指导
 
 **FIX REQUIRED，继续 Task 66.3。** 独立审查
-`247d436a15852ac32f6cac8d103462de0cc7c696..de7500114bd5a9411250729eb519b532565273fc`。
-源码候选 `4b15712552033b4183e59747463eda2570af1994`。上轮指导与交接见 `de750011:TASK.md`。
+`247d436a15852ac32f6cac8d103462de0cc7c696..c23b2c8102e9b6e288eabd1b4f6d392dd22633e0`。
+源码候选 `c7c02a05383554c87d5f191ef1988ab69d4ec1f3`。上轮指导和交接见 `c23b2c81:TASK.md`。
 
-**P1，复制回包丢失后，区分原样保存和后续修改。** 管理员从侧栏进入「自动化 → 任务列表」，
-复制「全库整理」，取名「全库整理备份」，保留资源库根目录和上限 5，点一次保存。服务已保存，
-浏览器丢失回包，原请求核对确认内容一致。回到清单时应提示`已保存停用副本「全库整理备份」。`
-并高亮新行。另一次保存后，另一页把副本上限从 5 改为 9，原页面应说明副本已保存、设置随后有变，
-显示当前上限 9，行不高亮。两次实测都只把相同名称和停用状态重复了一遍，均未高亮。
+### 换版核对（Outcome 3、5，AC-01～03）
 
-1. 在 `AutomationCopyDialog.tsx` 的 `verified` 分支，对本次冻结的副本使用已有的
-   `normalizeAutomationDefinitionDocument`，替换直接类型断言。按原请求确认的副本 ID 交接，
-   让整库和子目录都按清单的字段格式参与完整比较。
-2. 在 `AutomationListPage.tsx` 的 `completeSaveHandoff` 保留完整匹配才高亮的规则。
-   名称和启停相同、其他设置已变时，提示副本已保存且设置随后有变。沿用当前清单展示实际值。
-3. 在 `automation-lifecycle.python.spec.ts` 用不同的副本名区分连续两次复制。仅丢弃第二次成功响应，
-   等第二张卡关闭、清单读回后，核对第二个副本的成功提示、行高亮、写入次数及重开的范围、上限和停用状态。
-   覆盖根目录和 `Live` 子目录，再核对另一页只改上限的旅程。按上方 Web 定向命令运行受影响用例，
-   将这些原生用例标记为 `Task66.3`。
+1. **P1，编辑核对保留最新输入。** 在「自动化 → 任务列表」编辑「每日电影整理」，改名「周末电影整理」。
+   另一页新增任务后，原页保存被拒绝。点「核对当前配置」，读取期间把名称改成「周末电影整理新版」。
+   核对返回后应保留新版名称，再点保存才发布新版。实测名称回退，最终生效的也是旧名。
+   在 `AutomationEditDialog.reviewCurrentConfiguration` 用最新表单状态更新基线、版本和脏状态，
+   保留核对期间的输入。核对本身只读。
+2. **P1，核对复制源的实际定义。** 复制停用的「周末整理」，填入「周末整理备份」。
+   另一页只开启来源的定时计划并保存。原页保存被拒后点核对，应保留副本名、提示来源已变并引导关闭重开。
+   实测提示核对成功，再点保存发布了副本。沿 `copy_projection → normalizeAutomationCopyCandidate →
+   AutomationCopyDialog`，在同次读取中用已有 `_definition_fingerprint(stored)` 标识来源定义，
+   开卡与核对比较来源本身。副本仍固定停用。来源只改上限也需重开，另一页只新增无关任务则可核对后主动保存。
+3. **AC-01，三张卡按固定稿呈现换版。** 新建、编辑、复制遇到配置换版时，复用 `AutomationFormMessage`，
+   标题「配置已更新，未保存」，正文「输入已保留。请先核对当前配置。」。按稿区分核对成功、对象已变和读取失败。
+   页脚顺序为「取消」「核对当前配置」「创建任务／创建并启用／保存」。在 `styles.css` 调整这三张卡核对时的布局，
+   390×520 三个按钮同排。核对期间保持按钮标题和位置，保留单次读取。
 
-**B 复验。** 治理、区间差异检查、生产构建通过。Chromium、真实 Python 和隔离 SQLite 定向 14/16 通过。
-已确认八秒超时保留写请求、编辑启用提示、双页改名停用、收卡时慢读提示及子目录副本高亮。
-两项失败为上述整库复制和滚动用例。滚动用例在 Base 与候选开卡前均测得 17 px，断言要求大于 20 px，
-由 B 在后续门禁继续核对。测试墙钟约 70 秒，低于本轮总耗时一半。证据见
-`.git/validation-evidence/4b15712552033b4183e59747463eda2570af1994/b-663/`。
-修正后由 B 完成原生全文件、视觉及剩余 T4 门禁。
+**开发验证。** 在现有两份 Python 浏览器用例中走正式登录、侧栏及两页操作。编辑只延迟核对读回，
+通过键盘继续改名，核对后检查输入、再次保存的内容和重开值。复制验证上述三种变化，记录核对零写入、
+保存可用性、提示和实际生效值。三张卡核对换版提示、按钮顺序和窄窗布局。更新原先匹配旧提示的断言，
+保留业务断言。按上方受影响的 Web、Python 和 `Task66.3` 原生命令执行。
 
-**Slice 66 复评。** Outcome 1、2 的清单、记录、五类开卡及表单浏览沿用既有验收。
-Outcome 3 和 5 的保存仍受上述复制反馈阻塞。Outcome 4 和 5 的移除、运行一次提交与恢复待交付。
+**B 复验。** 治理、完整差异检查、生产构建通过。真实 Python、隔离 SQLite 和 Chromium 首轮 12/14。
+上轮整库、Live 子目录、连续复制及副本上限变化均通过。两项失败均已继续到再次保存，复跑 1/3，
+其中窄窗新建可完成，截图与固定稿的文案、按钮顺序和行数有差异。编辑逐字输入另跑一次，确认旧名生效。
+测试墙钟约 75 秒，低于本轮总耗时一半。日志、截图与复验用例见
+`.git/validation-evidence/c7c02a05383554c87d5f191ef1988ab69d4ec1f3/b-review/`。
+B 在修正候选上继续核对 Base 同现的滚动断言、完整原生旅程、视觉和剩余 T4 门禁。
 
-## Developer 交付 — READY FOR B REVIEW（丢回执复制的完整比较）
-
-- 源码候选 `c7c02a05383554c87d5f191ef1988ab69d4ec1f3`，修正区间
-  `458823db..c7c02a05383554c87d5f191ef1988ab69d4ec1f3`，Task Base 不变。
-  仅本地提交，未推送、未发布；既有 `AGENTS.md` 改动保持未暂存。
-- **冻结副本按清单文档比较。** 复制 `verified` 分支用已有
-  `normalizeAutomationDefinitionDocument` 把本次冻结候选规范化为清单字段格式，并以原请求确认的副本 ID 交接；
-  不再直接类型断言。根目录 `sourceScope: ""` 与读回的 `null` 因而按同一文档形状完整比较。
-- **只有完整匹配才高亮。** 根目录与 `Live` 子目录复制丢回包后，读回值一致时提示
-  `已保存停用副本「名称」。` 并高亮新行。另一页只把上限从 5 改为 9 时，提示
-  `已保存停用副本「名称」；设置随后有变，当前为「名称」，上限 9，已停用。`，清单显示 9，行不高亮。
-- **原生覆盖。** 在 `automation-lifecycle.python.spec.ts` 用 `First backup` / `Second backup`
-  区分连续两次复制，仅丢弃第二次成功响应；第二张卡关闭读回后核对成功提示、`data-created`、写入一次及重开的
-  根范围、上限 5、停用状态。新增根目录与 `Live` 子目录的丢回包成功旅程，以及另一页只改上限的旅程。
-- **实际验证（本轮约 25 分钟，测试墙钟约 4 分钟）。**
-  - B 的独立 spec 复跑：7/7，30.6s；根目录与子目录 `highlight=true` 且精确成功提示，只改上限时
-    `highlight=null` 并显示上限 9。
-  - `npm run test:e2e -- --config=playwright.python.automation.config.ts --grep 'Task66[.]3'`：15/15，约 72s。
-  - `npm run test -- run AutomationCreateDialog.test.tsx AutomationLifecyclePage.test.tsx AutomationListCopy.test.tsx automation-receipt.test.ts notification-submission.test.ts automation-form-draft.test.ts NotificationRouter.test.tsx`（cwd `web/`）：147/147。
-  - `.venv/bin/python -m unittest tests.test_automation_definition_publication tests.test_v2_automation_lifecycle`：98/98，48.0s。
-  - `typecheck`、`lint`、`format:check`、`build`、治理和 `git diff --check`：通过。
-- **剩余风险。** 未跑明暗主题／桌面／390×520／1482×460 视觉矩阵、减动效逐帧截图、全量安全与打包；
-  B 已说明 Base 与候选均为 17px 的滚动断言仍在后续门禁核对。其余由 B 在修正候选上完成 T4。
+**Slice 66 复评。** Outcome 1、2 的清单、执行记录、五类开卡与表单浏览沿用已验收结果。
+Outcome 3 和 5 的保存仍受换版核对阻塞。Outcome 4 和 5 的移除、运行一次提交及恢复待交付。
