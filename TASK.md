@@ -4,7 +4,7 @@
 Task ID: 66.3
 Task Type: SLICE
 Parent Slice: 66
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: 247d436a15852ac32f6cac8d103462de0cc7c696
 Difficulty: High
 Test Level: T4
@@ -49,56 +49,40 @@ Developer 先核对原生成功旅程，再覆盖本轮改动。后端在仓库�
 ## B 复核与返工指导
 
 **FIX REQUIRED，继续 Task 66.3。** 独立审查
-`247d436a15852ac32f6cac8d103462de0cc7c696..c5ee013abae35d7e8bb8f289462500ac94edf60f`。
-源码候选 `5052c09aa9662467ee676217b9a49a664d5eb8d6`，上轮指导与交接见 `c5ee013a:TASK.md`。
+`247d436a15852ac32f6cac8d103462de0cc7c696..c7037e1d0f3b7b3649c5590b6f78f0c3cc342084`。
+源码候选 `2ffe35214b7f7e34212d50ef54879a7800260ae1`，上轮指导和交接见 `c7037e1d:TASK.md`。
 
-### P1，八秒超时收卡时按钮叠字、提示遮住表单（Outcome 3、5，AC-01、02）
+### P1，编辑第 21 条任务后误报「当前不在任务列表」（Outcome 3、AC-01、03）
 
-管理员从「自动化 → 任务列表」新建「周末电影整理」，选资源库，点「创建任务」。
-服务已保存，浏览器收不到回包，核对也没拿到结果。八秒后「创建任务」和「正在保存」
-叠在一起，超时提示盖在尚未关闭的表单上。刷新清单能看到新任务。改名保存、复制保存也复现。
-固定稿三张卡均保持转圈和「正在保存」直至消失，随后只显示「操作超时，请以实际页面为准」。
+管理员在任务列表滚到第 21 行，点「编辑」，把此时的地址复制到新窗口，登录后将任务改名为
+「周末电影整理」，处理上限改为 9，点「保存」。页面提示“已保存「周末电影整理」，保存时停用；
+当前不在任务列表。”往下滚动，提示仍在，第 21 行同时显示新名称和上限 9。重开编辑也能读到这两个值。
 
-1. 在 `AutomationCreateDialog`、`AutomationEditDialog`、`AutomationCopyDialog` 的
-   `outcome.kind === "timeout"` 分支，去掉收卡前的 `setSavingProgress(false)`。
-   沿用这次已修正的成功退场方式，让已显示的按钮进度随卡片一起消失。明确拒绝留卡时恢复按钮。
-2. 拆开 `AutomationListPage.onSaveTimedOut` 的读回和提示。到八秒立即结束原请求核对并读当前清单，
-   用已有 `beginExit` 完成回调衔接超时提示和回焦。减动效时直接完成。保留成功提示在收卡开始时显示的行为。
-3. 在 `automation-create-dialog.python.spec.ts`、`automation-lifecycle.python.spec.ts` 的
-   `Task66.3` 超时旅程中覆盖三个入口。复用 `submission-presentation.ts` 逐帧核对原按钮文字隐藏、
-   转圈和「正在保存」保持、提示在收卡后出现。核对每次只写一次，刷新只读清单，迟到结果不追加提示。
-   跑上方 Web 定向用例、类型、构建和 `Task66.3` 原生命令。
+1. 在 `AutomationListPage.completeSaveHandoff` 区分「已加载的行中找不到」和「当前清单已无该任务」。
+   保留现有清单读回和发布顺序。读回还有 `nextCursor` 且未找到目标时，复用
+   `fetchAutomationEditProjection(token, definition.id)` 按 ID 只读核对该任务，保持列表按滚动追加。
+2. 用 `definitionState` 和完整定义核对当前生效值。与已确认候选一致时显示正常保存结果，
+   行出现时只高亮完整匹配的值。沿用随后被修改、已移除、读取失败各自的提示和恢复入口。
+   验收时同一次保存只有一次 PUT，前 20 行顺序不变，滚动到原行和重开所得值与 Active 一致。
+3. 在 `automation-lifecycle.python.spec.ts` 复用 `seedTwoPages`，从末行按钮取得真实编辑地址，
+   用新窗口登录并完成上述旅程。保存后先核对提示，再滚动、重开和对账。保留已有同页、读回失败和另一页修改的覆盖。
 
-**B 实测。** 治理、完整区间差异检查和生产构建通过。真实 Python、隔离 SQLite 和 Chromium 下，
-深色桌面三卡慢保存成功时按钮均为 114×40，提示随收卡开始，回焦正确。浅色窄窗新建、复制和
-矮窗减动效编辑的键盘提交通过。浅色 390×520 超时对照中三次写入各一次，服务均返回 200，
-中断回包与核对后，刷新分别看到新任务、改名和副本。新建第 8068 毫秒两层文字同时可见，
-提示在 8019 毫秒出现，卡片在 8169 毫秒消失。固定稿在 8170 毫秒退完并显示提示。
+### 修正直接受影响的慢保存验收
 
-证据见 `.git/validation-evidence/5052c09aa9662467ee676217b9a49a664d5eb8d6/b-review/`。
-`frames/`、`light/` 为成功对照，`deadline/` 为超时对照。首次采集时重载固定稿将超时选项还原为成功，
-调整选择顺序后完成对照。含首次采集测试约 130 秒，低于本轮总耗时一半。
+`automation-lifecycle.python.spec.ts:2735` 仍要求慢编辑退场最后一帧恢复「保存」。
+按固定稿核对已显示进度时的整个退场保持「正在保存」和转圈，原文字隐藏。
+保留返回键、禁用、页脚、最终写入及后半段丢回包核对。把本用例和新增深链用例标为 `Task66.3`。
+复用现有逐帧取样，把上轮三卡超时的退场与提示顺序纳入原生回归。运行上方 Web 定向、类型、构建及
+`Task66.3` 原生命令。
+
+**B 实测。** 治理、完整区间差异检查和生产构建通过。Chromium、真实 Python、隔离 SQLite 下，
+浅色 390×520 三卡超时与固定稿逐帧对照通过，每次各写一次，卡片消失当帧显示提示，回焦正确，
+刷新时自动化接口仅收到两次 GET。另跑 8 个保存相关原生用例，7 通过，1 个失败为上述慢编辑旧断言。
+第 21 行深链旅程中，Active 共 21 条，首次读回 20 条；实测提示与滚动后的行相矛盾。
+测试墙钟约 61 秒，低于本轮总耗时一半。证据见
+`.git/validation-evidence/2ffe35214b7f7e34212d50ef54879a7800260ae1/b-review/`，
+其中 `deep/` 存有同屏截图，`deadline/` 为超时对照，`native.log` 记录旧断言失败。
 B 在修正候选上继续核对 Base 同现的滚动断言、完整原生旅程、其余视觉及 T4 门禁。
 
 **Slice 66 复评。** Outcome 1、2 的列表、记录、开卡和表单浏览沿用已验收结果。
-Outcome 3、5 的保存受超时收卡反馈阻塞。Outcome 4、5 的移除、运行一次提交与恢复待交付。
-
-## Developer 交付 — READY FOR B REVIEW（八秒超时收卡反馈）
-
-- 源码候选 `2ffe35214b7f7e34212d50ef54879a7800260ae1`，修正区间
-  `222ec7ad..2ffe35214b7f7e34212d50ef54879a7800260ae1`，Task Base 不变。
-  仅本地提交，未推送、未发布；既有 `AGENTS.md` 改动保持未暂存。
-- **超时不再提前清除进度。** 新建、编辑、复制的 timeout 分支移除 `setSavingProgress(false)`；已显示的
-  「正在保存」与转圈随卡片一起消失，不再叠出空闲按钮。
-- **读回与提示拆开。** 八秒到期由 `onTimeoutRead` 立即读取当前清单；卡片 `beginExit` 完成后才调用
-  `onSaveTimedOut` 显示「操作超时，请以实际页面为准」并恢复回焦。减动效直接完成。
-- **实际验证（本轮约 20 分钟，测试墙钟约 3 分钟）。**
-  - B 的 `deadline.python.spec.ts`：1/1，36.2s。新建、编辑、复制各写入一次、核对 8 次；390×520 按钮
-    168×40，进度阶段 idle 0／busy 1 保持到卡片关闭；超时提示在关闭帧出现；回焦分别到新建、编辑、复制入口。
-  - B 的 `frames.python.spec.ts` 成功对照与 `light.python.spec.ts` 视觉矩阵在上一候选已通过本变更未触及成功路径。
-  - `npm run test:e2e -- --config=playwright.python.automation.config.ts --grep 'Task66[.]3'`：21/21，约 84s。
-  - `npm run test -- run AutomationCreateDialog.test.tsx AutomationLifecyclePage.test.tsx AutomationListCopy.test.tsx automation-receipt.test.ts notification-submission.test.ts automation-form-draft.test.ts`：71/71。
-  - `.venv/bin/python -m unittest tests.test_automation_definition_publication tests.test_v2_automation_lifecycle`：99/99，46.8s。
-  - `typecheck`、`lint`、`format:check`、`build`、治理和 `git diff --check`：通过。
-- **剩余风险。** 未跑完整两个 Python spec、全量安全与打包。Base 同现的 17px 滚动断言仍待 B 后续门禁；
-  其余明暗主题与视口视觉由 B 复核。
+Outcome 3 的保存读回受阻，Outcome 5 的三卡超时已复验通过。Outcome 4、5 的移除和运行一次待交付。
