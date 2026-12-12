@@ -15055,7 +15055,7 @@ class MediaFlowApi:
         else:
             raise error
         replacement = None
-        if action in {"edit", "copy"} and object_id is not None:
+        if action in {"edit", "copy", "remove"} and object_id is not None:
             try:
                 current = self._configuration_service.active()
                 present = current is not None and object_id in {
@@ -15094,6 +15094,11 @@ class MediaFlowApi:
                     retry_safe=True,
                     next_action=(
                         "refresh the Active Automation inventory and choose an existing definition"
+                        if action != "remove"
+                        else (
+                            "refresh the Active Automation inventory; the definition is "
+                            "already absent, so no removal is needed"
+                        )
                     ),
                 )
         return failure, replacement

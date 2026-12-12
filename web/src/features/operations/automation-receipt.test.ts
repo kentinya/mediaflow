@@ -64,6 +64,53 @@ describe("Automation lifecycle submission", () => {
     });
   });
 
+  it("starts the confirmed readback before the progress minimum ends", async () => {
+    vi.useFakeTimers();
+    let resolve!: (value: AutomationMutationResult<string>) => void;
+    const confirmed = vi.fn();
+    const settled = vi.fn();
+    startAutomationLifecycleSubmission<string, string>({
+      send: () =>
+        new Promise<AutomationMutationResult<string>>((done) => {
+          resolve = done;
+        }),
+      verify: async () => null,
+      onConfirmed: confirmed,
+      onProgress: () => {},
+      onOutcome: settled,
+    });
+    await vi.advanceTimersByTimeAsync(501);
+    resolve({ ok: true, status: 200, model: "admitted" });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(confirmed).toHaveBeenCalledOnce();
+    expect(settled).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(settled).toHaveBeenCalledOnce();
+    expect(confirmed).toHaveBeenCalledOnce();
+  });
+
+  it("does not start a success readback for a proved rejection", async () => {
+    vi.useFakeTimers();
+    const confirmed = vi.fn();
+    const settled = vi.fn();
+    startAutomationLifecycleSubmission<string, { rejected: boolean }>({
+      send: () =>
+        Promise.resolve({ ok: false as const, status: 503, code: "lost" }),
+      verify: async () => ({ rejected: true }),
+      proofConfirmed: (proof) => !proof.rejected,
+      onConfirmed: confirmed,
+      onProgress: () => {},
+      onOutcome: settled,
+    });
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(confirmed).not.toHaveBeenCalled();
+    expect(settled).toHaveBeenCalledWith({
+      kind: "verified",
+      proof: { rejected: true },
+      progressShown: false,
+    });
+  });
+
   it("settles the exact lifecycle request by its own evidence after an unknown reply", async () => {
     vi.useFakeTimers();
     let reads = 0;

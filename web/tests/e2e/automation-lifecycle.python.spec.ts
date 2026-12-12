@@ -2485,7 +2485,7 @@ test("[Task66.4] a rejected tab never claims another removal and settles its own
   await otherDialog.getByRole("button", { name: "确认移除" }).click();
   await lostB;
   expect(secondDeletes).toBe(1);
-  expect([404, 409]).toContain(secondDeleteStatus);
+  expect(secondDeleteStatus).toBe(404);
   expect(requestA?.expectedRevisionId).toBe(requestB?.expectedRevisionId);
   expect(requestA?.requestId).toBeTruthy();
   expect(requestB?.requestId).toBeTruthy();
@@ -2495,7 +2495,7 @@ test("[Task66.4] a rejected tab never claims another removal and settles its own
   // durable evidence: the card closes with its own refusal and never claims
   // the other tab's successful removal.
   await expect(
-    other.getByText("未移除：配置已更新。请刷新清单后重新确认。"),
+    other.getByText("未移除：对象已被其他操作移除。请刷新清单后重新选择。"),
   ).toBeVisible();
   await expect(otherDialog).toHaveCount(0);
   await expect(other.getByText(/已移除「/)).toHaveCount(0);
@@ -3662,13 +3662,75 @@ test("[Task66.4] removal cancels without a DELETE and paints only its button on 
   }));
   expect(steady.width).toBe(box.width);
   expect(steady.height).toBe(box.height);
+  const listRead = page.waitForRequest(
+    (request) =>
+      request.method() === "GET" &&
+      request.url().includes("/task-definitions?") &&
+      request.url().includes("sort=published"),
+  );
   releaseDelete();
   expect((await removed).status()).toBe(200);
+  expect(
+    await Promise.race([
+      listRead.then(() => true),
+      page.waitForTimeout(1_000).then(() => false),
+    ]),
+  ).toBe(true);
+  await expect(reopened).toBeVisible();
   await expect(page.getByText("已移除「Harness automation」。")).toBeVisible();
   await expect(reopened).toHaveCount(0);
   await expect(row).toHaveCount(0);
   expect(deletes).toBe(1);
   await page.unrouteAll({ behavior: "wait" });
+});
+
+test("[Task66.4] a second tab's direct removal reply reports the object already removed", async ({
+  browser,
+  page,
+}) => {
+  await publishNewDefinition(page);
+  await connectOn(page, "/operations/automation");
+  const row = page
+    .getByRole("row")
+    .filter({ has: page.getByText("Harness automation", { exact: true }) });
+  const peerContext = await browser.newContext();
+  const peer = await peerContext.newPage();
+  await connectOn(peer, "/operations/automation");
+  const peerRow = peer
+    .getByRole("row")
+    .filter({ has: peer.getByText("Harness automation", { exact: true }) });
+  const before = await harnessState(page);
+
+  await row.getByRole("button", { name: "移除", exact: true }).click();
+  const dialog = page.getByRole("alertdialog", { name: "移除自动化任务" });
+  await expect(dialog.getByRole("button", { name: "确认移除" })).toBeEnabled();
+  await peerRow.getByRole("button", { name: "移除", exact: true }).click();
+  const peerDialog = peer.getByRole("alertdialog", {
+    name: "移除自动化任务",
+  });
+  await expect(
+    peerDialog.getByRole("button", { name: "确认移除" }),
+  ).toBeEnabled();
+
+  await dialog.getByRole("button", { name: "确认移除" }).click();
+  await expect(page.getByText("已移除「Harness automation」。")).toBeVisible();
+
+  const refused = peer.waitForResponse(
+    (response) => response.request().method() === "DELETE",
+  );
+  await peerDialog.getByRole("button", { name: "确认移除" }).click();
+  expect((await refused).status()).toBe(404);
+  await expect(
+    peer.getByText("未移除：对象已被其他操作移除。请刷新清单后重新选择。"),
+  ).toBeVisible();
+  await expect(peerDialog).toHaveCount(0);
+
+  await peer.reload();
+  await expect(peer.getByText("还没有自动化任务")).toBeVisible();
+  const after = await harnessState(page);
+  expect(after.definitions).toHaveLength(0);
+  expect(after.activeRevisionId).not.toBe(before.activeRevisionId);
+  await peerContext.close();
 });
 
 test("[Task66.4] a lost removal receipt closes by the deadline and refresh reads only the current list", async ({

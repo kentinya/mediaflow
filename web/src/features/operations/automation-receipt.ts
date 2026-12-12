@@ -147,13 +147,38 @@ export type AutomationLifecycleOutcome<T, P> =
 export function startAutomationLifecycleSubmission<T, P>(options: {
   readonly send: () => Promise<AutomationMutationResult<T>>;
   readonly verify: (signal: AbortSignal) => Promise<P | null>;
+  /**
+   * The first settled success of this request. Required readback starts here,
+   * not after the visible progress has finished its minimum.
+   */
+  readonly onConfirmed?: () => void;
+  /** Whether a verified proof is this request's success (default yes). */
+  readonly proofConfirmed?: (proof: P) => boolean;
   readonly onProgress: () => void;
   readonly onOutcome: (outcome: AutomationLifecycleOutcome<T, P>) => void;
 }): CommandSubmission {
   const generation = authStore.getGeneration();
+  let confirmed = false;
+  const confirmOnce = () => {
+    if (confirmed) return;
+    confirmed = true;
+    options.onConfirmed?.();
+  };
   return startCommandSubmission<AutomationMutationResult<T>, P>({
-    send: options.send,
-    reconcile: options.verify,
+    send: async () => {
+      const result = await options.send();
+      if (result.ok) confirmOnce();
+      return result;
+    },
+    reconcile: async (signal) => {
+      const proof = await options.verify(signal);
+      if (
+        proof !== null &&
+        (options.proofConfirmed === undefined || options.proofConfirmed(proof))
+      )
+        confirmOnce();
+      return proof;
+    },
     answered: automationSaveAnswered,
     isCurrent: () => generation === authStore.getGeneration(),
     onProgress: options.onProgress,

@@ -309,6 +309,13 @@ export function AutomationListPage({
     readonly id: string;
     readonly name: string;
   } | null>(null);
+  // A confirmed removal starts its list read while the card still holds the
+  // progress minimum. The readable snapshot it was confirmed over stays on
+  // screen until that exit, so the row change is presented afterwards.
+  const [removalHold, setRemovalHold] =
+    useState<AutomationDefinitionsRead | null>(null);
+  const removalReadStarted = useRef(false);
+  const removalReadBaseline = useRef(0);
   // A confirmed removal closes its card over a list whose page is still being
   // decided, so the card's own exit cannot name the control the operator
   // continues from: it returns focus to the removed row's button, which the
@@ -473,6 +480,10 @@ export function AutomationListPage({
   const displayedListQuery = listReadbackPending
     ? { ...listQuery, isError: false, error: null }
     : listQuery;
+  const viewListQuery =
+    removalHold === null
+      ? displayedListQuery
+      : { ...displayedListQuery, data: removalHold };
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
   const {
     fetchNextPage,
@@ -650,6 +661,7 @@ export function AutomationListPage({
   const runOnceInFlight = useRef(false);
   const runOnceOpening = useRef<{ readonly id: string } | null>(null);
   const runOnceSubmission = useRef<CommandSubmission | null>(null);
+  const runOnceReadStarted = useRef(false);
   useEffect(
     () => () => {
       runOnceOpening.current = null;
@@ -892,6 +904,7 @@ export function AutomationListPage({
     runOnceInFlight.current = true;
     setRunOnceBusy(true);
     setRunOnceProgress(false);
+    runOnceReadStarted.current = false;
     const authority = definition.activeConfiguration;
     if (
       principalId === null ||
@@ -941,6 +954,11 @@ export function AutomationListPage({
           });
           return read.ok ? (read.model?.taskId ?? null) : null;
         },
+        onConfirmed: () => {
+          if (runOnceReadStarted.current) return;
+          runOnceReadStarted.current = true;
+          refreshDefinitionRead();
+        },
         onProgress: () => setRunOnceProgress(true),
         onOutcome: (outcome) => {
           runOnceSubmission.current = null;
@@ -965,7 +983,7 @@ export function AutomationListPage({
           }
           if (outcome.kind === "verified") {
             resolve(() => {
-              release(true);
+              release(false);
               showFeedback("已受理");
             });
             return;
@@ -973,7 +991,7 @@ export function AutomationListPage({
           const result = outcome.result;
           if (result.ok) {
             resolve(() => {
-              release(true);
+              release(false);
               showFeedback("已受理");
             });
             return;
@@ -1247,32 +1265,54 @@ export function AutomationListPage({
     setCopySourceId(null);
     if (definition === null) refreshDefinitionRead();
   }
+  /** The first settled removal result; start its one current-list read. */
+  function handleRemovalConfirmed() {
+    if (removalReadStarted.current) return;
+    removalReadStarted.current = true;
+    removalReadBaseline.current = listQuery.dataUpdatedAt;
+    captureRemovalMotion(removalSource?.id ?? "");
+    if (displayedListQuery.data !== undefined) {
+      setRemovalHold(displayedListQuery.data);
+    }
+    refreshDefinitionRead();
+  }
+
+  function captureRemovalMotion(removedId: string) {
+    rowMotion.current = new Map(
+      Array.from(
+        Array.from(
+          document.querySelectorAll<HTMLTableRowElement>(
+            "[data-automation-definition-row]",
+          ),
+        )
+          .slice(removedRowIndexRef.current + 1)
+          .filter((row) => row.dataset.automationDefinitionRow !== removedId),
+        (row) =>
+          [
+            row.dataset.automationDefinitionRow!,
+            row.getBoundingClientRect().top,
+          ] as const,
+      ),
+    );
+  }
+
   function handleRemoved(
     removedId: string,
     _name: string | null,
     meta: RemovalOutcomeMeta,
   ) {
     setRemovalSource(null);
+    setRemovalHold(null);
     if (meta.currentDefinitionState === "absent") {
-      rowMotion.current = new Map(
-        Array.from(
-          Array.from(
-            document.querySelectorAll<HTMLTableRowElement>(
-              "[data-automation-definition-row]",
-            ),
-          )
-            .slice(removedRowIndexRef.current + 1)
-            .filter((row) => row.dataset.automationDefinitionRow !== removedId),
-          (row) =>
-            [
-              row.dataset.automationDefinitionRow!,
-              row.getBoundingClientRect().top,
-            ] as const,
-        ),
-      );
-      setRemovalReadAfter(listQuery.dataUpdatedAt);
+      // The read already started at the confirmed reply. Present its settled
+      // list only now, and let the captured positions animate the rows that
+      // remain.
+      setRemovalReadAfter(removalReadBaseline.current);
+      if (rowMotion.current === null) captureRemovalMotion(removedId);
     }
-    refreshDefinitionRead();
+    if (!removalReadStarted.current) refreshDefinitionRead();
+    removalReadStarted.current = false;
+    removalReadBaseline.current = 0;
   }
   // The confirmed result is announced as the card starts its exit; routing and
   // focus complete after the exit, so the toast and the button progress begin
@@ -1296,7 +1336,7 @@ export function AutomationListPage({
     await navigateBackToList();
   }
   const definitionsPage =
-    displayedListQuery.data?.ok === true ? displayedListQuery.data.model : null;
+    viewListQuery.data?.ok === true ? viewListQuery.data.model : null;
   useEffect(() => {
     if (
       !listReadbackFocusRef.current ||
@@ -1493,7 +1533,7 @@ export function AutomationListPage({
 
         {tab === "definitions" && (
           <AuthorizedReadBoundary<AutomationDefinitionsRead>
-            query={displayedListQuery}
+            query={viewListQuery}
             unavailableTitle="自动化不可用"
           >
             {({ data, isFetching, refresh }) => {
@@ -1560,6 +1600,9 @@ export function AutomationListPage({
                         : Array.from(row.parentElement?.children ?? []).indexOf(
                             row,
                           );
+                    removalReadStarted.current = false;
+                    removalReadBaseline.current = 0;
+                    setRemovalHold(null);
                     setRemovalSource({
                       id: definition.document.id,
                       name: definition.document.name,
@@ -1737,7 +1780,11 @@ export function AutomationListPage({
           sourceId={removalSource.id}
           sourceName={removalSource.name}
           onFeedback={showFeedback}
-          onClose={() => setRemovalSource(null)}
+          onClose={() => {
+            setRemovalSource(null);
+            setRemovalHold(null);
+          }}
+          onConfirmed={handleRemovalConfirmed}
           onRemoved={handleRemoved}
         />
       )}

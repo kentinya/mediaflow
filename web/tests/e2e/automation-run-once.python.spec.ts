@@ -471,9 +471,22 @@ test("[Task66.4] a held Run once paints only its button, then admits exactly one
   }));
   expect(steady.width).toBe(box.width);
   expect(steady.height).toBe(box.height);
+  const listRead = page.waitForRequest(
+    (request) =>
+      request.method() === "GET" &&
+      request.url().includes("/task-definitions?") &&
+      request.url().includes("sort=published"),
+  );
   releasePost();
   const body = (await (await admission).json()) as { taskId?: string };
   expect(body.taskId).toMatch(/^[0-9a-f-]{36}$/);
+  expect(
+    await Promise.race([
+      listRead.then(() => true),
+      page.waitForTimeout(1_000).then(() => false),
+    ]),
+  ).toBe(true);
+  await expect(dialog).toBeVisible();
   await expect(
     page.locator(".mf-automation-success-toast").getByRole("status"),
   ).toHaveText("已受理");

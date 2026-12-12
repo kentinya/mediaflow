@@ -1534,7 +1534,8 @@ class AutomationLifecycleApiTests(unittest.TestCase):
             f"{BASE}/nightly",
             {**fence, "requestId": "remove-tab-b"},
         )
-        self.assertEqual(status, 409, rejected)
+        self.assertEqual(status, 404, rejected)
+        self.assertEqual(rejected["error"]["code"], "automation_definition_not_found")
 
         def query(request_id: str | None) -> str:
             value = (
@@ -1553,10 +1554,10 @@ class AutomationLifecycleApiTests(unittest.TestCase):
         # this request even though its HTTP answer is gone.
         self.assertEqual(rejected_intent["observedCommands"], 1)
         self.assertTrue(rejected_intent["evidenceComplete"])
-        self.assertEqual(rejected_intent["rejection"]["status"], 409)
+        self.assertEqual(rejected_intent["rejection"]["status"], 404)
         self.assertEqual(
             rejected_intent["rejection"]["code"],
-            "configuration_version_conflict",
+            "automation_definition_not_found",
         )
         self.assertFalse(rejected_intent["lastObserved"]["published"])
 

@@ -121,11 +121,14 @@ export function AutomationRemovalDialog({
   sourceName,
   onClose,
   onRemoved,
+  onConfirmed,
   onFeedback,
 }: {
   readonly sourceId: string;
   readonly sourceName: string;
   readonly onClose: () => void;
+  /** This removal is settled successfully; start the current-list read now. */
+  readonly onConfirmed?: () => void;
   readonly onFeedback?: (message: string, tone?: "error" | "warning") => void;
   readonly onRemoved: (
     definitionId: string,
@@ -341,6 +344,8 @@ export function AutomationRemovalDialog({
           requestId: submitted.requestId,
         }),
       verify: (signal) => readAutomationRemoval(token, submitted, signal),
+      onConfirmed,
+      proofConfirmed: (proof) => proof.committed,
       onProgress: () => setProgressShown(true),
       onOutcome: (outcome) => {
         submissionRef.current = null;
