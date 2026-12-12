@@ -651,13 +651,15 @@ export function AutomationListPage({
     void queryClient.invalidateQueries({ queryKey: [automationListQueryKey] });
   }, [queryClient]);
 
-  // The eight second save window closed with its outcome still unknown. Only
-  // the timeout statement and the current list are offered; the original
-  // request is not read again.
+  // At eight seconds the current inventory is read at once. The timeout
+  // statement waits for the card's exit callback, so it is never painted over
+  // the still-visible form.
+  const onSaveTimeoutRead = useCallback(() => {
+    refreshDefinitionRead();
+  }, [refreshDefinitionRead]);
   const onSaveTimedOut = useCallback(() => {
     showFeedback(COMMAND_TIMEOUT_MESSAGE, "warning");
-    refreshDefinitionRead();
-  }, [refreshDefinitionRead, showFeedback]);
+  }, [showFeedback]);
 
   // Reopen/reload reads the existing evidence once for the original request.
   // This Task's saves are different: a refresh reads only the current list.
@@ -1564,6 +1566,7 @@ export function AutomationListPage({
         <AutomationCreateDialog
           key={token ?? "no-session"}
           onReceiptPending={onReceiptPending}
+          onTimeoutRead={onSaveTimeoutRead}
           onTimeout={onSaveTimedOut}
           onFeedback={showFeedback}
           onSaveConfirmed={handleSaveConfirmed}
@@ -1577,6 +1580,7 @@ export function AutomationListPage({
           key={`${token ?? "no-session"}:${editDefinitionId}`}
           definitionId={editDefinitionId}
           onReceiptPending={onReceiptPending}
+          onTimeoutRead={onSaveTimeoutRead}
           onTimeout={onSaveTimedOut}
           onFeedback={showFeedback}
           onSaveConfirmed={handleSaveConfirmed}
@@ -1590,6 +1594,7 @@ export function AutomationListPage({
           key={`${token ?? "no-session"}:${copySourceId}`}
           sourceId={copySourceId}
           onReceiptPending={onReceiptPending}
+          onTimeoutRead={onSaveTimeoutRead}
           onTimeout={onSaveTimedOut}
           onFeedback={showFeedback}
           onSaveConfirmed={handleSaveConfirmed}

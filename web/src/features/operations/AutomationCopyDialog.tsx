@@ -172,6 +172,7 @@ export function AutomationCopyDialog({
   onFeedback,
   onSaveConfirmed,
   onReceiptPending,
+  onTimeoutRead,
   onTimeout,
   onCopied,
   onSaveResult,
@@ -182,7 +183,9 @@ export function AutomationCopyDialog({
   /** The first confirmed reply started the list's required readback. */
   readonly onSaveConfirmed?: () => void;
   readonly onReceiptPending?: () => void;
-  /** The eight second window closed with this save's outcome still unknown. */
+  /** The eight second window closed; read the current inventory immediately. */
+  readonly onTimeoutRead?: () => void;
+  /** The timeout card has finished exiting; announce the timeout then. */
   readonly onTimeout?: () => void;
   readonly onCopied: (
     definition: AutomationCopyIntentModel["currentDefinition"],
@@ -580,16 +583,18 @@ export function AutomationCopyDialog({
         return;
       }
       if (outcome.kind === "timeout") {
-        setSavingProgress(false);
         // The window closed without a provable outcome. Only the timeout
         // statement and the current inventory are offered; this request is
         // never read again and never resent.
         clearCopyIntent(principalId, sourceId);
         setPending(null);
         writeAutomationFormDraft(principalId, "copy", sourceId, null);
-        if (onTimeout !== undefined) onTimeout();
-        else onFeedback?.(COMMAND_TIMEOUT_MESSAGE, "warning");
-        beginExit(onClose);
+        onTimeoutRead?.();
+        beginExit(() => {
+          if (onTimeout !== undefined) onTimeout();
+          else onFeedback?.(COMMAND_TIMEOUT_MESSAGE, "warning");
+          onClose();
+        });
         return;
       }
       if (outcome.kind === "verified") {

@@ -93,7 +93,9 @@ export interface AutomationCreateDialogProps {
   /** The first confirmed reply started the list's required readback. */
   readonly onSaveConfirmed?: () => void;
   readonly onReceiptPending?: () => void;
-  /** The eight second window closed with this save's outcome still unknown. */
+  /** The eight second window closed; read the current inventory immediately. */
+  readonly onTimeoutRead?: () => void;
+  /** The timeout card has finished exiting; announce the timeout then. */
   readonly onTimeout?: () => void;
   /** One confirmed create for the list's current-readback handoff. */
   readonly onCreated: (
@@ -196,6 +198,7 @@ export function AutomationCreateDialog({
   onFeedback,
   onSaveConfirmed,
   onReceiptPending,
+  onTimeoutRead,
   onTimeout,
   onCreated,
   onSaveResult,
@@ -573,16 +576,18 @@ export function AutomationCreateDialog({
         // together with the result, so the operator sees the real outcome first.
         card.releaseBlockedNavigation();
         if (outcome.kind === "timeout") {
-          setSavingProgress(false);
           // The retained command reached its deadline without a provable
           // outcome. The operator gets only the timeout statement and the
           // current inventory; this request is never read or resent again.
           setPendingPublication(null);
           writeAutomationFormDraft(principalId, "create", "", null);
           card.bypassBlockerRef.current = true;
-          if (onTimeout !== undefined) onTimeout();
-          else onFeedback?.(COMMAND_TIMEOUT_MESSAGE, "warning");
-          beginExit(onClose);
+          onTimeoutRead?.();
+          beginExit(() => {
+            if (onTimeout !== undefined) onTimeout();
+            else onFeedback?.(COMMAND_TIMEOUT_MESSAGE, "warning");
+            onClose();
+          });
           return;
         }
         if (outcome.kind === "verified") {

@@ -156,7 +156,9 @@ export interface AutomationEditDialogProps {
   readonly onFeedback?: (message: string, tone?: "error" | "warning") => void;
   /** The first confirmed reply started the list's required readback. */
   readonly onSaveConfirmed?: () => void;
-  /** The eight second window closed with this save's outcome still unknown. */
+  /** The eight second window closed; read the current inventory immediately. */
+  readonly onTimeoutRead?: () => void;
+  /** The timeout card has finished exiting; announce the timeout then. */
   readonly onTimeout?: () => void;
   /** Return the confirmed Save to the list after the card exits. */
   readonly onSaved: (
@@ -178,6 +180,7 @@ export function AutomationEditDialog({
   onFeedback,
   onSaveConfirmed,
   onSaveResult,
+  onTimeoutRead,
   onTimeout,
 }: AutomationEditDialogProps) {
   const token = useAuthToken();
@@ -462,16 +465,18 @@ export function AutomationEditDialog({
       }
       card.releaseBlockedNavigation();
       if (outcome.kind === "timeout") {
-        setSavingProgress(false);
         // The window closed without a provable outcome. Only the timeout
         // statement and the current inventory are offered; this request is
         // never read again and never resent.
         setPendingPublication(null);
         writeAutomationFormDraft(principalId, "edit", definitionId, null);
         card.bypassBlockerRef.current = true;
-        if (onTimeout !== undefined) onTimeout();
-        else onFeedback?.(COMMAND_TIMEOUT_MESSAGE, "warning");
-        beginExit(onClose);
+        onTimeoutRead?.();
+        beginExit(() => {
+          if (onTimeout !== undefined) onTimeout();
+          else onFeedback?.(COMMAND_TIMEOUT_MESSAGE, "warning");
+          onClose();
+        });
         return;
       }
       if (outcome.kind === "verified") {
