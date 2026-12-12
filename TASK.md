@@ -4,7 +4,7 @@
 Task ID: 66.3
 Task Type: SLICE
 Parent Slice: 66
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 247d436a15852ac32f6cac8d103462de0cc7c696
 Difficulty: High
 Test Level: T4
@@ -81,3 +81,34 @@ Developer 先核对原生成功旅程，再覆盖本轮改动。后端在仓库�
 
 **Slice 66 复评。** Outcome 1、2 的清单、执行记录、五类开卡和表单内浏览沿用既有验收。
 Outcome 3 和 5 的三个保存入口按上述指导修正。Outcome 4 和 5 的移除、运行一次提交与恢复待交付。
+
+## Developer 交付 — READY FOR B REVIEW（独立写入、匹配高亮与及时提示）
+
+- 源码候选 `4b15712552033b4183e59747463eda2570af1994`，修正区间
+  `8a6f43c9..4b15712552033b4183e59747463eda2570af1994`，Task Base 不变。
+  仅本地提交，未推送、未发布；既有 `AGENTS.md` 改动保持未暂存。
+- **八秒到期不取消写入。** `command-submission.ts` 的取消信号只交给 `verify` 下精确的
+  `readAutomationPublication`／`readAutomationCopy`；三个保存入口的实际 PUT／POST 独立完成。
+  首个明确回包或可信证据仍立即停止回执查询和八秒计时。B 的四条原生复验全部通过：
+  超时后 PUT 无 `requestfailed`、回执后无新增核对、双页当前提示、丢回执副本上限变化。
+- **只高亮本次保存完整匹配的行。** `completeSaveHandoff` 仅在读回文档与确认保存内容完整一致时设置高亮；
+  后来改名／停用、移除、读回失败都不再把当前行标绿。复制丢回执改用本次冻结的完整副本候选比对；
+  只改上限为 9 时提示先后结果与当前值，行不高亮。
+- **收卡即说明已确认保存。** 当前清单仍在读时，收卡先显示确认的保存事实；同一提示随后由唯一当前读回
+  更新为一致、已变更或读取失败。编辑停用任务打开定时计划且读回一致时使用
+  `已保存并启用「任务名」。`；原本启用时保留普通 `已保存「任务名」，当前启用。` 反馈。
+- **按钮取样按可见标签。** 共享取样改为按钮 `aria-label`（空闲／正在保存的真实可见词），
+  不再把 DOM 中隐藏的「正在保存」并入空闲文字；同时同步旧的「已核对」前缀断言。
+- **实际验证（本轮约 60 分钟，测试墙钟约 8 分钟）。**
+  - B 的独立 spec 复跑：4/4，24.2s；超时无 PUT 取消、匹配行高亮且回执后零核对、双页当前提示不误高亮、
+    丢回执副本上限变化不误高亮。
+  - `npm run test -- run AutomationCreateDialog.test.tsx AutomationLifecyclePage.test.tsx AutomationListCopy.test.tsx automation-receipt.test.ts notification-submission.test.ts automation-form-draft.test.ts NotificationRouter.test.tsx`（cwd `web/`）：147/147。
+  - `npm run test:e2e -- --config=playwright.python.automation.config.ts --grep 'Task66[.]3'`：12/12，约 66s。
+  - 指定旧原生用例（编辑启用、丢回执新建／复制、窄窗复制、提交中离开、窄窗编辑）：6/6，23.6s。
+  - 两个完整 Python e2e 文件：65/67。`keeps the close choice reachable from every close entry` 在整文件顺序下
+    一次焦点失败（单跑通过）；`opens create and edit cards from a scrolled list...` 仍在既有 `targetY > 20`
+    布局断言失败（当前该屏可滚动 17px），两条均非本轮保存路径改动；需 B 在完整门禁中判定。
+  - `.venv/bin/python -m unittest tests.test_automation_definition_publication tests.test_v2_automation_lifecycle`：98/98，51.4s。
+  - `typecheck`、`lint`、`format:check`、`build`、治理和 `git diff --check`：通过。
+- **剩余风险。** 未跑明暗主题／桌面／390×520／1482×460 视觉矩阵、减动效逐帧截图和 T4 全量、安全、打包；
+  上述两条完整 spec 失败仍未修复，由 B 以修正候选完成门禁并判定。
