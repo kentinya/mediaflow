@@ -4,7 +4,7 @@
 Task ID: 66.3
 Task Type: SLICE
 Parent Slice: 66
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: 247d436a15852ac32f6cac8d103462de0cc7c696
 Difficulty: High
 Test Level: T4
@@ -49,64 +49,36 @@ Developer 先核对原生成功旅程，再覆盖本轮改动。后端在仓库�
 ## B 复核与返工指导
 
 **FIX REQUIRED，继续 Task 66.3。** 独立审查
-`247d436a15852ac32f6cac8d103462de0cc7c696..4ae5a2e3c44cefd9070d41ccb6c821524dd36e78`。
-源码候选 `708eb3fc643f283965d40cf6c97dab5e7303ed61`。上轮指导和交接见 `4ae5a2e3:TASK.md`。
+`247d436a15852ac32f6cac8d103462de0cc7c696..5500d24cf88d39773a1031562b8e9f54bc65290b`。
+源码候选 `9379a3a594a0bce40f4ce04a3f81130d94b93ef2`。上轮指导与交接见 `5500d24c:TASK.md`。
 
-### P1，核对读取失败后能在原卡继续（Outcome 3、5，AC-01～03）
+### P1，核对后能在原卡改选当前可用的资源库（Outcome 3、5，AC-01～03）
 
-管理员从「自动化 → 任务列表」新建、编辑或复制任务，另一页新增无关任务。原页保存被拒，
-点「核对当前配置」。当前配置的读取响应中断后，新建卡只剩标题，编辑和复制卡消失，
-编辑还提示已核对。新建等满八秒仍未收到核对结果也提示成功，点创建又遇到同一冲突。
+管理员在「自动化 → 新建自动化任务」填入「周末电影整理」，选择「周末下载」。
+另一页从「文件」停用该库并新增「电影下载」。原页创建被拒，点「核对当前配置」后，
+服务已返回两个库的最新状态，表单仍将「周末下载」列为可用，也找不到「电影下载」。
+再次创建被明确拒绝，页面又要求核对。编辑时若在首次保存被拒后、点核对前新增替代库，
+核对后同样选不到它。复制卡可改选新库并保存。
 
-1. **保留原卡和输入。** 在 `AutomationCreateDialog.recheckAuthority` 及编辑、复制卡的
-   `reviewCurrentConfiguration` 中，将本次核对读取与渲染表单使用的已读数据分开。
-   复用现有读取方法。核对失败时保留原表单、最新输入和页脚，显示「暂无法核对」「请重新读取当前配置。」，
-   允许再次核对，保存保持禁用。
-2. **按本次读回结案。** 检查本轮配置读取结果，编辑与复制还要检查同一版本的任务或来源。
-   读取超时后查询缓存仍可能带有开卡数据。只有本次读取成功且目标或来源未变，才更新保存依据、
-   提示「已核对当前配置」并允许主动保存。目标或来源已变仍引导关闭重开。
-3. **核对按钮按固定稿保持原貌。** 三张卡读取期间保留「核对当前配置」和位置，单次点击只启动一轮核对。
-   在 `styles.css` 将核对态三个等宽按钮调整为稿中的靠右排列、按内容定宽、间距 7px、主按钮最小宽度 102px。
-   390×520 下保持「取消」「核对当前配置」「创建任务／创建并启用／保存」同排。
+1. 在 `AutomationCreateDialog.recheckAuthority` 和 `AutomationEditDialog.reviewCurrentConfiguration`
+   复用复制卡成功读取后更新 `operations.automation-lifecycle-authority` 的做法。
+   让表单选项、字段校验、操作权限和保存版本取自本次成功核对的同一份配置。
+   保留核对期间的输入、编辑目标比对及读取失败时原卡可重读的行为。
+2. 沿用 `AutomationDefinitionFormFields` 和 `validateCreateForm` 的资源库选项与字段提示。
+   原选择已停用时标明状态，引导改选，保留任务名和计划。无效选择不得再次发出保存请求。
+   用户改选「电影下载」后，点一次保存即可完成。核对只读。
 
-**开发验证。** 在现有两份原生用例中复现上述三条旅程。只中断点核对后实际发出的配置 GET 响应，
-另测新建核对超时。恢复网络后重读，保留输入，核对零写入，用户再点一次即可保存，重开核实。
-另保留单独中断编辑目标或复制候选读取后可恢复、核对时继续改名、来源启停及上限变化的验证。
-按上方 Web 定向命令运行受影响用例，新增原生用例标记 `Task66.3`。
+**开发验证。** 在现有两份 Python 浏览器用例中覆盖上述新建、编辑旅程，以复制为对照。
+参考 `direct-files.python.spec.ts` 的「文件 → 添加资源库／编辑资源库」操作，使用隔离夹具。
+核对后检查下拉框、原输入和提示，改选并保存后从清单重开，确认实际生效的资源库。
+保留读取中断、超时重读及来源已变的断言。按上方 Web 定向、类型、构建和 `Task66.3` 原生命令运行。
 
-**B 复验。** 治理、完整区间差异检查及生产构建通过。真实 Python、隔离 SQLite 和 Chromium 下，
-首轮 5/8 通过。核对期间逐字改名已正确生效，复制源启停、只改上限、无关新增均通过，窄窗新建冲突提示、
-按钮顺序与同排已修正。三张卡配置读取中断均失败。对照组 2/3 通过，编辑目标和复制候选读取中断可恢复，
-新建核对超时误报成功。继续走到发布，三次手动创建依次返回 409、409、200。测试墙钟约 71 秒，
-低于本轮总耗时一半。证据见
-`.git/validation-evidence/708eb3fc643f283965d40cf6c97dab5e7303ed61/b-review/`。
-B 在修正候选上继续核对 Base 同现的滚动断言、完整原生旅程、视觉与剩余 T4 门禁。
+**B 复验。** 治理、完整差异检查与生产构建通过。真实 Python、隔离 SQLite 和 Chromium 下，
+上轮三卡读取中断、核对期间改名、来源变化、无关新增及窄窗新建通过。首轮 8/9，超时用例因同名夹具
+停在准备阶段，独立复跑通过。新建超时保留输入和核对按钮，恢复后写请求依次为 409、200。
+跨页资源库旅程新建、编辑失败，复制通过。测试墙钟约 75 秒，低于本轮总耗时一半。
+日志、截图和复验用例见 `.git/validation-evidence/9379a3a594a0bce40f4ce04a3f81130d94b93ef2/b-review/`。
+B 在修正候选上继续核对 Base 同现的滚动断言、完整原生旅程、视觉及剩余 T4 门禁。
 
-**Slice 66 复评。** Outcome 1、2 的清单、记录、五类开卡和表单浏览沿用已验收结果。
-Outcome 3、5 的保存仍受核对失败恢复阻塞。Outcome 4、5 的移除及运行一次提交与恢复待交付。
-
-## Developer 交付 — READY FOR B REVIEW（核对失败保留原卡与本次读回）
-
-- 源码候选 `9379a3a594a0bce40f4ce04a3f81130d94b93ef2`，修正区间
-  `aeb6e8df..9379a3a594a0bce40f4ce04a3f81130d94b93ef2`，Task Base 不变。
-  仅本地提交，未推送、未发布；既有 `AGENTS.md` 改动保持未暂存。
-- **核对使用本次直接读取。** 新建通过一次 `readOpeningCard(fetchAutomationFormAuthority)`；编辑并行读取
-  authority 与 edit projection，并要求两者 Active 标识一致；复制并行读取 authority 与 copy candidate，
-  同样要求同版本并更新下一次保存所用的查询数据。读取中断、超时、失败或版本不一致都显示
-  「暂无法核对／请重新读取当前配置。」，保留原表单、最新输入、页脚和禁用保存；再次点击可重读。
-  查询缓存中的开卡数据不再冒充本次核对结果。
-- **按钮保持原貌。** 三张卡核对期间按钮文字始终为「核对当前配置」且位置不变，重复点击只启动一轮。
-  页脚核对态为靠右、按内容定宽、间距 7px，主按钮最小宽度 102px；390×520 三按钮同排。
-- **实际验证（本轮约 45 分钟，测试墙钟约 4 分钟）。**
-  - B 的 `recovery.python.spec.ts`：3/3，20.7s；新建、复制、编辑各自中断实际配置 GET 后保留原卡和输入，
-    首次核对零写、显示失败、保存禁用；再次核对后才允许保存并发布。
-  - B 的 `timeout.python.spec.ts`：1/1，12.9s；新建核对等满八秒保持原卡，不误报成功，恢复后重读可保存。
-  - B 的 `automation-review-663.python.spec.ts`：8/8，29.6s；来源启停／上限、无关新增、核对期间改名、
-    窄窗新建冲突与三卡断网恢复全部通过。
-  - `npm run test:e2e -- --config=playwright.python.automation.config.ts --grep 'Task66[.]3'`：21/21，约 84s；
-    新增编辑／复制中断核对重试和新建中断核对重试用例。
-  - `npm run test -- run AutomationCreateDialog.test.tsx AutomationLifecyclePage.test.tsx AutomationListCopy.test.tsx automation-receipt.test.ts notification-submission.test.ts automation-form-draft.test.ts NotificationRouter.test.tsx`（cwd `web/`）：147/147。
-  - `.venv/bin/python -m unittest tests.test_automation_definition_publication tests.test_v2_automation_lifecycle`：99/99，47.3s。
-  - `typecheck`、`lint`、`format:check`、`build`、ruff、治理和 `git diff --check`：通过。
-- **剩余风险。** 未跑完整两个 Python spec、全量安全与打包、全部视口和明暗主题逐帧矩阵。
-  Base 同现的 17px 滚动断言仍待 B 后续门禁处理；三卡核对态视觉由 B 用生产资产复核。
+**Slice 66 复评。** Outcome 1、2 的清单、记录、五类开卡及表单浏览沿用已验收结果。
+Outcome 3、5 的保存仍受资源库核对阻塞。Outcome 4、5 的移除、运行一次提交及恢复待交付。
