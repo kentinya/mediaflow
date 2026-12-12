@@ -111,6 +111,38 @@ describe("Automation lifecycle submission", () => {
     });
   });
 
+  it("ignores a success that arrives after the deadline without a readback", async () => {
+    vi.useFakeTimers();
+    let resolve!: (value: AutomationMutationResult<string>) => void;
+    const confirmed = vi.fn();
+    const settled = vi.fn();
+    let reads = 0;
+    startAutomationLifecycleSubmission<string, string>({
+      send: () =>
+        new Promise<AutomationMutationResult<string>>((done) => {
+          resolve = done;
+        }),
+      verify: async () => {
+        reads += 1;
+        return null;
+      },
+      onConfirmed: confirmed,
+      onProgress: () => {},
+      onOutcome: settled,
+    });
+    await vi.advanceTimersByTimeAsync(8_001);
+    expect(settled).toHaveBeenCalledWith({
+      kind: "timeout",
+      progressShown: true,
+    });
+    const readsAtTimeout = reads;
+    resolve({ ok: true, status: 200, model: "late" });
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(confirmed).not.toHaveBeenCalled();
+    expect(settled).toHaveBeenCalledOnce();
+    expect(reads).toBe(readsAtTimeout);
+  });
+
   it("settles the exact lifecycle request by its own evidence after an unknown reply", async () => {
     vi.useFakeTimers();
     let reads = 0;

@@ -3745,12 +3745,17 @@ test("[Task66.4] a lost removal receipt closes by the deadline and refresh reads
   const intentPath =
     "**/api/operations/automation/definitions/*/removal-intent?*";
   await page.route(intentPath, (route) => route.abort());
+  let releaseDelete!: () => void;
+  const deleteGate = new Promise<void>((resolve) => {
+    releaseDelete = resolve;
+  });
   await page.route(
     "**/api/operations/automation/definitions/*",
     async (route) => {
       if (route.request().method() !== "DELETE") return route.continue();
-      await route.fetch();
-      await route.abort();
+      const response = await route.fetch();
+      await deleteGate;
+      await route.fulfill({ response });
     },
   );
   await row.getByRole("button", { name: "移除", exact: true }).click();
@@ -3764,6 +3769,27 @@ test("[Task66.4] a lost removal receipt closes by the deadline and refresh reads
   });
   await expect(dialog).toHaveCount(0);
   await expect(row).toBeVisible();
+  const listReadsAtTimeout = api.filter(
+    (call) =>
+      call.method === "GET" &&
+      call.path.endsWith("/api/operations/automation/task-definitions"),
+  ).length;
+  const lateRemoval = page.waitForResponse(
+    (response) => response.request().method() === "DELETE",
+  );
+  releaseDelete();
+  expect((await lateRemoval).status()).toBe(200);
+  await page.waitForTimeout(500);
+  expect(
+    api.filter(
+      (call) =>
+        call.method === "GET" &&
+        call.path.endsWith("/api/operations/automation/task-definitions"),
+    ).length,
+  ).toBe(listReadsAtTimeout);
+  await expect(page.getByText("操作超时，请以实际页面为准")).toBeVisible();
+  expect(api.filter((call) => call.method === "DELETE")).toHaveLength(1);
+
   await page.unroute(intentPath);
   let intentReads = 0;
   page.on("request", (request) => {
@@ -3777,6 +3803,19 @@ test("[Task66.4] a lost removal receipt closes by the deadline and refresh reads
   expect(intentReads).toBe(0);
   expect(api.filter((call) => call.method === "DELETE")).toHaveLength(1);
   expect((await harnessState(page)).definitions).toHaveLength(0);
+
+  // The current list really is the removed population, also after the two
+  // workspace tabs have been visited.
+  await page.getByRole("button", { name: "执行记录", exact: true }).click();
+  await expect(
+    page.getByRole("region", { name: "自动化执行记录", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "任务列表", exact: true }).click();
+  await expect(
+    page.getByRole("region", { name: "自动化任务列表", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText("还没有自动化任务")).toBeVisible();
+  await expect(row).toHaveCount(0);
 });
 
 test("[Task66.1] a failed list re-read keeps the saved edit visible and verifies on retry", async ({

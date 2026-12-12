@@ -31,6 +31,11 @@ export interface CommandSubmissionTiming {
   readonly progressShown: boolean;
 }
 
+/** The first settled answer or evidence this submission accepted. */
+export type CommandSubmissionSettlement<T, E = never> =
+  | { readonly kind: "reply"; readonly value: T }
+  | { readonly kind: "evidence"; readonly value: E };
+
 export interface CommandSubmissionOptions<T, E = never> {
   /** Perform the one write this submission consists of. */
   readonly send: () => Promise<T>;
@@ -44,10 +49,11 @@ export interface CommandSubmissionOptions<T, E = never> {
   /** Still the same authenticated operator and page that submitted. */
   readonly isCurrent?: () => boolean;
   /**
-   * The first confirmed result arrived. Required readback may start here; the
-   * visible handoff still follows the painted minimum below.
+   * The first accepted answer or evidence, before the visible handoff. The
+   * caller starts required readback here when that settlement proves success;
+   * a late reply after the deadline never reaches this callback.
    */
-  readonly onConfirmed?: () => void;
+  readonly onConfirmed?: (outcome: CommandSubmissionSettlement<T, E>) => void;
   /** The silent half second passed; paint the main button's progress. */
   readonly onProgress: () => void;
   readonly onOutcome: (
@@ -108,8 +114,7 @@ export function startCommandSubmission<T, E = never>(
     stopTimers();
   };
   type Outcome =
-    | CommandSubmissionOutcome<T>
-    | { readonly kind: "evidence"; readonly value: E };
+    CommandSubmissionOutcome<T> | CommandSubmissionSettlement<T, E>;
   const deliver = (outcome: Outcome) => {
     if (settled) return;
     settled = true;
@@ -118,7 +123,7 @@ export function startCommandSubmission<T, E = never>(
   };
   /** Deliver now, or after the painted progress mark has had its minimum. */
   let confirmed = false;
-  const settle = (outcome: Outcome) => {
+  const settle = (outcome: CommandSubmissionSettlement<T, E>) => {
     if (settled) return;
     if (!confirmed) {
       confirmed = true;
@@ -126,7 +131,7 @@ export function startCommandSubmission<T, E = never>(
       // outcome: stop every receipt read and its deadline immediately. The
       // already painted progress still completes its own minimum below.
       closeReceipt();
-      options.onConfirmed?.();
+      options.onConfirmed?.(outcome);
     }
     if (progressShownAt === null) {
       deliver(outcome);

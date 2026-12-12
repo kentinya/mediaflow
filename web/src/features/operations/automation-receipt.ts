@@ -158,29 +158,19 @@ export function startAutomationLifecycleSubmission<T, P>(options: {
   readonly onOutcome: (outcome: AutomationLifecycleOutcome<T, P>) => void;
 }): CommandSubmission {
   const generation = authStore.getGeneration();
-  let confirmed = false;
-  const confirmOnce = () => {
-    if (confirmed) return;
-    confirmed = true;
-    options.onConfirmed?.();
-  };
   return startCommandSubmission<AutomationMutationResult<T>, P>({
-    send: async () => {
-      const result = await options.send();
-      if (result.ok) confirmOnce();
-      return result;
-    },
-    reconcile: async (signal) => {
-      const proof = await options.verify(signal);
-      if (
-        proof !== null &&
-        (options.proofConfirmed === undefined || options.proofConfirmed(proof))
-      )
-        confirmOnce();
-      return proof;
-    },
+    send: options.send,
+    reconcile: options.verify,
     answered: automationSaveAnswered,
     isCurrent: () => generation === authStore.getGeneration(),
+    onConfirmed: (outcome) => {
+      const success =
+        outcome.kind === "reply"
+          ? outcome.value.ok
+          : options.proofConfirmed === undefined ||
+            options.proofConfirmed(outcome.value);
+      if (success) options.onConfirmed?.();
+    },
     onProgress: options.onProgress,
     onOutcome: (outcome, timing) => {
       const progressShown = timing.progressShown;

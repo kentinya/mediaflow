@@ -416,6 +416,94 @@ test("[Task66.4] list feedback distinguishes a proved refusal from an unknown su
   ).toBe(true);
 });
 
+test("[Task66.4] a late Run once success after the deadline adds no list read", async ({
+  page,
+}, testInfo) => {
+  await publishRunOnceDefinition(page, { sourceScope: "电影" });
+  await openAutomationList(page);
+  const api = recordApiCalls(page);
+  const before = await lifecycleState(page);
+  let releasePost!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    releasePost = resolve;
+  });
+  await page.route(
+    "**/api/operations/automation/definitions/*/run-once",
+    async (route) => {
+      if (route.request().method() !== "POST") {
+        await route.continue();
+        return;
+      }
+      await gate;
+      await route.continue();
+    },
+  );
+  const row = definitionRow(page);
+  await row.getByRole("button", { name: "运行一次" }).click();
+  await confirmRunOnce(page);
+  const toast = page
+    .locator(".mf-automation-success-toast")
+    .getByRole("status");
+  await expect(toast).toHaveText("操作超时，请以实际页面为准", {
+    timeout: 12_000,
+  });
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const listReadsAtTimeout = api.filter(
+    (call) =>
+      call.method === "GET" &&
+      call.path.endsWith("/api/operations/automation/task-definitions"),
+  ).length;
+
+  const lateAdmission = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      response.url().endsWith("/run-once") &&
+      response.status() === 202,
+  );
+  releasePost();
+  const body = (await (await lateAdmission).json()) as { taskId?: string };
+  expect(body.taskId).toMatch(/^[0-9a-f-]{36}$/);
+  await page.waitForTimeout(500);
+  expect(
+    api.filter(
+      (call) =>
+        call.method === "GET" &&
+        call.path.endsWith("/api/operations/automation/task-definitions"),
+    ).length,
+  ).toBe(listReadsAtTimeout);
+  await expect(toast).toHaveText("操作超时，请以实际页面为准");
+  expect(
+    api.filter(
+      (call) => call.method === "POST" && call.path.endsWith("/run-once"),
+    ),
+  ).toHaveLength(1);
+
+  // The late service success is durable, but the page keeps the timeout result
+  // until the operator explicitly refreshes the current inventory.
+  const state = await runOnceState(page, body.taskId!);
+  expect(state.found).toBe(true);
+  const after = await lifecycleState(page);
+  expect(after.activeRevisionId).toBe(before.activeRevisionId);
+
+  await page.reload();
+  await expect(
+    page.getByRole("table", { name: "自动化任务", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "执行记录", exact: true }).click();
+  await expect(
+    page.getByRole("region", { name: "自动化执行记录", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "任务列表", exact: true }).click();
+  await expect(
+    page.getByRole("region", { name: "自动化任务列表", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.screenshot({
+    path: testInfo.outputPath("list-run-once-late-success.png"),
+    fullPage: true,
+  });
+});
+
 test("[Task66.4] a held Run once paints only its button, then admits exactly one Task", async ({
   page,
 }, testInfo) => {
