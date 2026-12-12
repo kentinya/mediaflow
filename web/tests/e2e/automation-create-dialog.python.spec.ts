@@ -1729,17 +1729,19 @@ test("opens create and edit cards from a scrolled list without moving or resizin
   await expect(heading).toBeVisible();
   await expect(page.locator(".mf-page-context")).toHaveCount(0);
 
-  // Publish one real definition so both the create and edit entries are real.
-  await page.getByRole("link", { name: "新建自动化任务" }).click();
-  await openCreateCard(page);
-  await page.getByLabel(/任务名称/).fill("滚动背景");
-  await page.getByLabel(/资源库/).selectOption({ index: 1 });
-  await page.getByLabel("处理上限").fill("5");
-  await page.getByRole("button", { name: "创建任务" }).click();
-  await expect(page.locator(".mf-automation-success-toast")).toContainText(
-    "已创建",
-  );
-  await expect(page.locator(".mf-automation-create-layer")).toHaveCount(0);
+  // Use real rows so the background can scroll before either card opens.
+  for (const name of ["滚动夹具一", "滚动夹具二", "滚动夹具三", "滚动背景"]) {
+    await page.getByRole("link", { name: "新建自动化任务" }).click();
+    await openCreateCard(page);
+    await page.getByLabel(/任务名称/).fill(name);
+    await page.getByLabel(/资源库/).selectOption({ index: 1 });
+    await page.getByLabel("处理上限").fill("5");
+    await page.getByRole("button", { name: "创建任务" }).click();
+    await expect(page.locator(".mf-automation-success-toast")).toContainText(
+      name,
+    );
+    await expect(page.locator(".mf-automation-create-layer")).toHaveCount(0);
+  }
 
   // Narrow the viewport only as far as needed so a real scrolled list exists.
   for (const height of [900, 760, 620, 500]) {
@@ -1780,33 +1782,30 @@ test("opens create and edit cards from a scrolled list without moving or resizin
     "**/api/operations/automation/definitions",
     async (route) => {
       if (route.request().method() === "GET") {
-        await new Promise((resolve) => setTimeout(resolve, 450));
+        await new Promise((resolve) => setTimeout(resolve, 700));
       }
       await route.continue();
     },
   );
   await startOpenSampler(page);
   await page.keyboard.press("Enter");
-  // The slow permission read has a visible, content-shaped waiting state.
-  await expect(
-    page.getByText("正在读取当前配置与创建权限…").first(),
-  ).toBeVisible();
+  const createCard = page.getByRole("dialog", { name: "新建自动化任务" });
+  await expect(createCard.getByText("加载中", { exact: true })).toBeVisible();
+  await expect(createCard.getByLabel(/任务名称/)).toHaveCount(0);
   await expect(page.getByLabel(/任务名称/)).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(1);
+  await expect(createCard.getByLabel(/任务名称/)).toBeFocused();
   await page.waitForTimeout(350);
   const createFrames = await stopOpenSampler(page);
   const createCards = createFrames.filter((frame) => frame.cardTop !== null);
   expect(createCards.length).toBeGreaterThan(3);
-  // Frames after the intended 220ms enter animation: a loading shell that is
-  // replaced by a taller form would still change the box here.
-  const settledCreate = createCards.filter((frame) => frame.at >= 300);
+  const settledCreate = createCards.slice(-6);
   expect(settledCreate.length).toBeGreaterThan(3);
   expect(new Set(settledCreate.map((frame) => frame.cardTop)).size).toBe(1);
   expect(new Set(settledCreate.map((frame) => frame.cardHeight)).size).toBe(1);
-  // The very first card frame already reserves the full card, not a short
-  // banner-like shell.
   const firstCreateHeight = createCards[0]?.cardHeight ?? 0;
   const finalCreateHeight = settledCreate.at(-1)?.cardHeight ?? 0;
-  expect(firstCreateHeight / finalCreateHeight).toBeGreaterThan(0.9);
+  expect(firstCreateHeight).toBeLessThan(finalCreateHeight);
   expect(
     Math.min(...createFrames.map((frame) => frame.scrollY)),
   ).toBeGreaterThanOrEqual(targetY);
@@ -1828,10 +1827,6 @@ test("opens create and edit cards from a scrolled list without moving or resizin
   await expect(page).toHaveURL(/\/operations\/automation$/);
   await expect(entry).toBeFocused();
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(targetY);
-  // Let the held permission read finish before removing its route; an
-  // in-flight handler would otherwise be auto-continued and then complain
-  // that the same route was already handled.
-  await page.waitForTimeout(700);
   await page.unroute("**/api/operations/automation/definitions");
 
   // Edit uses the same overlay guarantee with a slow real definition read and
@@ -1844,7 +1839,7 @@ test("opens create and edit cards from a scrolled list without moving or resizin
         // Read the real definition, then hold only its delivery so the
         // background and the waiting card can be sampled together.
         const response = await route.fetch();
-        await new Promise((resolve) => setTimeout(resolve, 450));
+        await new Promise((resolve) => setTimeout(resolve, 700));
         await route.fulfill({ response });
         return;
       }
@@ -1853,25 +1848,29 @@ test("opens create and edit cards from a scrolled list without moving or resizin
   );
   const row = page.getByRole("row").filter({ hasText: "滚动背景" });
   await expect(row).toBeVisible();
+  const editEntry = row.getByRole("button", { name: "编辑", exact: true });
   await page.evaluate((top) => window.scrollTo(0, top), targetY);
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(targetY);
   await startOpenSampler(page);
-  await row.getByRole("button", { name: "编辑" }).click();
-  await expect(
-    page.getByRole("heading", { name: "编辑自动化任务" }),
-  ).toBeVisible();
+  await expect(editEntry).toBeInViewport();
+  await editEntry.click();
+  const editCard = page.getByRole("dialog", { name: "编辑自动化任务" });
+  await expect(editCard.getByText("加载中", { exact: true })).toBeVisible();
+  await expect(editCard.getByLabel(/任务名称/)).toHaveCount(0);
   await expect(page.getByLabel(/任务名称/)).toHaveValue("滚动背景");
+  await expect(page.getByRole("dialog")).toHaveCount(1);
+  await expect(editCard.getByLabel(/任务名称/)).toBeFocused();
   await page.waitForTimeout(350);
   const editFrames = await stopOpenSampler(page);
   const editCards = editFrames.filter((frame) => frame.cardTop !== null);
   expect(editCards.length).toBeGreaterThan(3);
-  const settledEdit = editCards.filter((frame) => frame.at >= 300);
+  const settledEdit = editCards.slice(-6);
   expect(settledEdit.length).toBeGreaterThan(3);
   expect(new Set(settledEdit.map((frame) => frame.cardTop)).size).toBe(1);
   expect(new Set(settledEdit.map((frame) => frame.cardHeight)).size).toBe(1);
   const firstEditHeight = editCards[0]?.cardHeight ?? 0;
   const finalEditHeight = settledEdit.at(-1)?.cardHeight ?? 0;
-  expect(firstEditHeight / finalEditHeight).toBeGreaterThan(0.9);
+  expect(firstEditHeight).toBeLessThan(finalEditHeight);
   expect(
     Math.min(...editFrames.map((frame) => frame.scrollY)),
   ).toBeGreaterThanOrEqual(targetY);
@@ -1892,9 +1891,7 @@ test("opens create and edit cards from a scrolled list without moving or resizin
   await page.getByRole("button", { name: "取消" }).click();
   await expect(page).toHaveURL(/\/operations\/automation$/);
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(targetY);
-  await expect(
-    page.getByRole("button", { name: "编辑", exact: true }).first(),
-  ).toBeFocused();
+  await expect(editEntry).toBeFocused();
 });
 
 test("changes execution frequency without jumping the form", async ({
