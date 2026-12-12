@@ -4,7 +4,7 @@
 Task ID: 66.3
 Task Type: SLICE
 Parent Slice: 66
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 247d436a15852ac32f6cac8d103462de0cc7c696
 Difficulty: High
 Test Level: T4
@@ -86,3 +86,28 @@ B 在修正候选上继续核对 Base 同现的滚动断言、完整原生旅程
 
 **Slice 66 复评。** Outcome 1、2 的列表、记录、开卡和表单浏览沿用已验收结果。
 Outcome 3 的保存读回受阻，Outcome 5 的三卡超时已复验通过。Outcome 4、5 的移除和运行一次待交付。
+
+## Developer 交付 — READY FOR B REVIEW（超出已加载清单的保存核对）
+
+- 源码候选 `859af3680bec4a63725b5a52757c1e62ede2a12f`，修正区间
+  `46bf8437..859af3680bec4a63725b5a52757c1e62ede2a12f`，Task Base 不变。
+  仅本地提交，未推送、未发布；既有 `AGENTS.md` 改动保持未暂存。
+- **区分未加载与已移除。** `completeSaveHandoff` 在当前已加载页找不到目标且 `nextCursor` 仍存在时，
+  只读调用 `fetchAutomationEditProjection(token, definition.id)` 按 ID 核对；不再直接提示不在任务列表。
+  列表保持既有滚动追加和前 20 行顺序。
+- **按当前定义结案。** 只有 `definitionState === "active"` 且完整定义与已确认候选一致时显示正常保存提示；
+  后续修改显示当前名称／启停／上限，历史或缺失显示不在清单，投影读取失败沿用只读恢复提示。
+  因目标行未渲染，此路径不伪造高亮；滚到该行时仍按完整匹配规则处理。
+- **慢编辑退场断言。** 已显示进度时整个退场保持「正在保存」和转圈，原文字保持隐藏；用例标记 `Task66.3`。
+- **实际验证（本轮约 15 分钟，测试墙钟约 4 分钟）。**
+  - B 的 `deep.python.spec.ts`：1/1；Active 21 条，首读 20 条；新窗口保存「周末电影整理／9」后显示
+    `已保存「周末电影整理」，当前停用。`，不再出现“当前不在任务列表”；滚到第 21 行看到名称和上限 9，
+    重开同样读到 9；PUT 一次。
+  - B 的 `deadline.python.spec.ts` 上轮已通过，本轮仅改清单交接未触及超时收卡。
+  - `npm run test:e2e -- --config=playwright.python.automation.config.ts --grep 'Task66[.]3'`：23/23，约 96s；
+    含新增第 21 行深链用例和更新后的慢编辑退场断言。
+  - `npm run test -- run AutomationCreateDialog.test.tsx AutomationLifecyclePage.test.tsx AutomationListCopy.test.tsx automation-receipt.test.ts notification-submission.test.ts automation-form-draft.test.ts`：71/71。
+  - `.venv/bin/python -m unittest tests.test_automation_definition_publication tests.test_v2_automation_lifecycle`：99/99，46.3s。
+  - `typecheck`、`lint`、`format:check`、`build`、治理和 `git diff --check`：通过。
+- **剩余风险。** 未跑完整两个 Python spec、全量安全与打包。Base 同现的 17px 滚动断言仍待 B 后续门禁；
+  其余明暗主题与视口视觉由 B 复核。
