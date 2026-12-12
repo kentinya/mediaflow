@@ -1112,7 +1112,7 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
   });
 }
 
-test("closes after two seconds without a receipt and refresh verifies the exact create", async ({
+test("[Task66.3] closes a lost create at the eight second deadline and never rereads it", async ({
   page,
 }) => {
   await connectOn(page, "/operations/automation/lifecycle");
@@ -1120,6 +1120,10 @@ test("closes after two seconds without a receipt and refresh verifies the exact 
   await page.getByLabel(/任务名称/).fill("丢响应任务");
   await page.getByLabel(/资源库/).selectOption("source");
   const api = recordApiCalls(page);
+  let verifyReads = 0;
+  page.on("request", (request) => {
+    if (request.url().includes("/publication-intent")) verifyReads += 1;
+  });
   let release!: () => void;
   const hold = new Promise<void>((resolve) => {
     release = resolve;
@@ -1137,14 +1141,22 @@ test("closes after two seconds without a receipt and refresh verifies the exact 
   try {
     await create.click();
     await expect(create).toHaveAttribute("aria-disabled", "true");
-    await expect(page.locator(".mf-automation-success-toast")).toHaveCount(0);
+    // Nothing is painted in the silent first half second; the locked values
+    // stay exactly as submitted.
     await expect(
-      page.getByText("结果暂未确认，请刷新页面核对。"),
-    ).toBeVisible();
+      page.locator("[data-automation-create-primary][data-pending]"),
+    ).toHaveCount(0);
+    await expect(page.getByLabel(/任务名称/)).toBeDisabled();
+    // The deadline closes the card with only the timeout statement. No
+    // pending receipt block or reconciliation entry is inserted.
+    await expect(page.getByText("操作超时，请以实际页面为准")).toBeVisible({
+      timeout: 10_000,
+    });
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(
       page.getByRole("button", { name: "核对本次创建" }),
     ).toHaveCount(0);
+    await expect(page.locator(".mf-automation-success-toast")).toHaveCount(0);
     expect((await harnessState(page)).definitions).toHaveLength(0);
   } finally {
     release();
@@ -1154,8 +1166,12 @@ test("closes after two seconds without a receipt and refresh verifies the exact 
     .poll(async () => (await harnessState(page)).definitions.length)
     .toBe(1);
   const createdId = (await harnessState(page)).definitions[0].id;
+  // A refresh reads only the current inventory. It never reconciles the
+  // released request again and never claims its success.
+  const readsBeforeReload = verifyReads;
   await page.reload();
-  await expect(page.getByText(/已核对：已保存「丢响应任务」/)).toBeVisible();
+  await expect(page.getByText(/已核对：已保存「丢响应任务」/)).toHaveCount(0);
+  await expect.poll(() => verifyReads).toBe(readsBeforeReload);
   await expect(
     page.locator("[data-automation-definition-row]").first(),
   ).toHaveAttribute("data-automation-definition-row", createdId);
@@ -1536,18 +1552,19 @@ test("explains an invalid Cron, keeps Active unchanged and creates the corrected
   ).toHaveLength(2);
 });
 
-test("a proved create reconciliation reports the current saved state after a peer change", async ({
+test("[Task66.3] a proved create reconciliation reports the current saved state after a peer change", async ({
   page,
   browser,
 }) => {
-  // B49.2-02: the create commits with enablement but only its response is
-  // lost. A peer then disables the definition through the list's edit card.
-  // The original session reloads, reconciles the original create from durable
-  // audit and must distinguish what the command did (created and enabled)
-  // from the current saved state (disabled by a later modification): no
-  // "已创建并启用" present-tense claim, no second create POST and no
-  // automatic re-enable.
+  // The create commits with enablement but only its response is lost. A peer
+  // then disables the definition while the original card is still inside its
+  // eight second window, so the original request's own durable proof must
+  // separate what the command did (created and enabled) from the current
+  // saved state (disabled by a later modification): no present-tense claim,
+  // no second create POST and no automatic re-enable. A refresh afterwards
+  // reads only the current list and never re-reads the released command.
   let createPosts = 0;
+  let verifyReads = 0;
   page.on("request", (request) => {
     if (
       request.method() === "POST" &&
@@ -1556,6 +1573,7 @@ test("a proved create reconciliation reports the current saved state after a pee
     ) {
       createPosts += 1;
     }
+    if (request.url().includes("/publication-intent")) verifyReads += 1;
   });
   await connectOn(page, "/operations/automation/lifecycle");
   await openCreateCard(page);
@@ -1581,13 +1599,24 @@ test("a proved create reconciliation reports the current saved state after a pee
       });
     },
   );
+  // Hold the original request's evidence until the peer has changed the
+  // saved definition, so the reconciliation really reports that later state.
+  let releaseVerify!: () => void;
+  const verifyGate = new Promise<void>((resolve) => {
+    releaseVerify = resolve;
+  });
   const verifyPath =
     "**/api/operations/automation/definitions/*/publication-intent";
-  await page.route(verifyPath, (route) => route.abort());
+  await page.route(verifyPath, async (route) => {
+    await verifyGate;
+    await route.continue();
+  });
   await page.getByRole("button", { name: "创建并启用" }).click();
-  await expect(page.getByText("结果暂未确认，请刷新页面核对。")).toBeVisible();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  await page.unroute(verifyPath);
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(page.getByRole("button", { name: "创建并启用" })).toBeDisabled();
+  await expect
+    .poll(async () => (await harnessState(page)).definitions.length)
+    .toBe(1);
   const created = await harnessState(page);
   expect(created.definitions[0]?.enabled).toBe(true);
 
@@ -1606,18 +1635,24 @@ test("a proved create reconciliation reports the current saved state after a pee
   expect(durable.definitions[0]?.enabled).toBe(false);
   await peerContext.close();
 
-  // A real reload and same-principal reconnect; the retained command identity
-  // is reconciled exactly once.
+  releaseVerify();
+  await expect(page.getByText(/之后被再次修改/)).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  // A real reload reads only the current inventory: the released command is
+  // not read again, and the list shows the peer's durable state.
+  const readsBeforeReload = verifyReads;
   await page.reload();
   await expect(
     page.getByText(/已核对：任务曾保存，当前状态已变化/),
-  ).toBeVisible();
+  ).toHaveCount(0);
   await expect(
     page
       .getByRole("row")
       .filter({ hasText: "核对当前状态任务" })
       .getByText("停用", { exact: true }),
   ).toBeVisible();
+  await expect.poll(() => verifyReads).toBe(readsBeforeReload);
   expect(createPosts).toBe(1);
   const after = await harnessState(page);
   expect(after.definitions[0]?.enabled).toBe(false);

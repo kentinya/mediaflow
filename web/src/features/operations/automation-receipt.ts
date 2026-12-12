@@ -11,8 +11,99 @@ import { buildCandidateFromPublicationForm } from "./automation-create-form";
 
 import type { PendingCopyIntent } from "./automation-copy-session";
 import type { PendingRemovalIntent } from "./automation-removal-session";
+import {
+  COMMAND_TIMEOUT_MESSAGE,
+  startCommandSubmission,
+  type CommandSubmission,
+} from "../../shared/ui/command-submission";
 
 export const AUTOMATION_RECEIPT_PENDING = "结果暂未确认，请刷新页面核对。";
+export { COMMAND_TIMEOUT_MESSAGE };
+
+/**
+ * Whether one save reply really answers this request rather than leaving its
+ * durable outcome unknown. A transport failure, a malformed answer and an
+ * unexplained server failure are unknown; a refused save whose reported prior
+ * Active was preserved is that request's own answer.
+ */
+export function automationSaveAnswered(
+  result: AutomationMutationResult<unknown>,
+): boolean {
+  if (result.ok) return true;
+  if (result.status === 0 || result.code === "malformed_response") return false;
+  if (result.status < 500) return true;
+  const durableState = result.details?.durableState;
+  return (
+    durableState === "active_preserved" ||
+    durableState === "active_unchanged" ||
+    durableState === "no_work_started"
+  );
+}
+
+/** What one Automation save submission established about its exact request. */
+export type AutomationSaveOutcome<T, P> =
+  | {
+      readonly kind: "reply";
+      readonly result: AutomationMutationResult<T>;
+      readonly progressShown: boolean;
+    }
+  | {
+      readonly kind: "verified";
+      readonly proof: P;
+      readonly progressShown: boolean;
+    }
+  | { readonly kind: "timeout"; readonly progressShown: boolean }
+  | { readonly kind: "abandoned"; readonly progressShown: boolean };
+
+/**
+ * The shared submission rhythm for one Automation create, edit or copy save.
+ *
+ * The caller keeps the exact typed form, the observed Active fence and the
+ * generated request identity; this function sends one write, paints the main
+ * button's progress only after the silent half second, reads only this exact
+ * request's durable evidence when the reply cannot settle it, and stops all
+ * reads at the eight second deadline.
+ */
+export function startAutomationSaveSubmission<T, P>(options: {
+  readonly send: () => Promise<AutomationMutationResult<T>>;
+  readonly verify: (signal: AbortSignal) => Promise<P | null>;
+  readonly accept: (model: T) => boolean;
+  readonly onProgress: () => void;
+  readonly onOutcome: (outcome: AutomationSaveOutcome<T, P>) => void;
+}): CommandSubmission {
+  const generation = authStore.getGeneration();
+  return startCommandSubmission<AutomationMutationResult<T>, P>({
+    send: options.send,
+    reconcile: options.verify,
+    // A successful answer that does not carry the expected publication is not
+    // this request's proved outcome; its own evidence may still settle it.
+    answered: (result) =>
+      automationSaveAnswered(result) &&
+      (!result.ok || options.accept(result.model)),
+    isCurrent: () => generation === authStore.getGeneration(),
+    onProgress: options.onProgress,
+    onOutcome: (outcome, timing) => {
+      const progressShown = timing.progressShown;
+      if (outcome.kind === "abandoned") {
+        options.onOutcome({ kind: "abandoned", progressShown });
+      } else if (outcome.kind === "timeout") {
+        options.onOutcome({ kind: "timeout", progressShown });
+      } else if (outcome.kind === "evidence") {
+        options.onOutcome({
+          kind: "verified",
+          proof: outcome.value,
+          progressShown,
+        });
+      } else {
+        options.onOutcome({
+          kind: "reply",
+          result: outcome.value,
+          progressShown,
+        });
+      }
+    },
+  });
+}
 
 export function awaitAutomationReceipt<T, P>(
   write: Promise<AutomationMutationResult<T>>,
@@ -82,6 +173,7 @@ export function awaitAutomationReceipt<T, P>(
 export async function readAutomationPublication(
   token: string | null,
   intent: PendingAutomationPublication,
+  fetchImpl: typeof fetch = fetch,
 ) {
   const result = await reconcileAutomationPublicationFocused(
     token,
@@ -92,7 +184,12 @@ export async function readAutomationPublication(
       expectedRevisionId: intent.authority.revisionId,
       expectedVersion: intent.authority.version,
       expectedDigest: intent.authority.digest,
+      // The exact request identity this page submitted. Only the command that
+      // carries it can settle this save; a peer's publication or an identical
+      // candidate never does.
+      ...(intent.requestId === null ? {} : { requestId: intent.requestId }),
     },
+    fetchImpl,
   );
   return result.ok && result.model.state === "published" ? result.model : null;
 }

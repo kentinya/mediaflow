@@ -8177,6 +8177,7 @@ export async function createAutomationDefinitionFocused(
     readonly object: Record<string, unknown>;
     readonly authority: AutomationDefinitionAuthority;
     readonly enabled?: boolean;
+    readonly requestId?: string | null;
   },
   fetchImpl: FetchLike = fetch,
 ): Promise<AutomationMutationResult<AutomationPublicationModel>> {
@@ -8186,6 +8187,9 @@ export async function createAutomationDefinitionFocused(
   };
   if (options.enabled === true) {
     body.enabled = true;
+  }
+  if (options.requestId !== undefined && options.requestId !== null) {
+    body.requestId = options.requestId;
   }
   return submitAutomationDefinitionCommand(
     token,
@@ -8204,6 +8208,7 @@ export async function saveAutomationDefinitionFocused(
     readonly definitionId: string;
     readonly object: Record<string, unknown>;
     readonly authority: AutomationDefinitionAuthority;
+    readonly requestId?: string | null;
   },
   fetchImpl: FetchLike = fetch,
 ): Promise<AutomationMutationResult<AutomationPublicationModel>> {
@@ -8213,7 +8218,13 @@ export async function saveAutomationDefinitionFocused(
     token,
     "PUT",
     `${AUTOMATION_DEFINITIONS_BASE}/${encodeURIComponent(options.definitionId)}`,
-    { object: options.object, ...options.authority },
+    {
+      object: options.object,
+      ...options.authority,
+      ...(options.requestId === undefined || options.requestId === null
+        ? {}
+        : { requestId: options.requestId }),
+    },
     normalizeAutomationPublication,
     fetchImpl,
   );

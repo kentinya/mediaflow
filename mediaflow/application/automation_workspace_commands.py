@@ -501,15 +501,22 @@ class AutomationWorkspaceCommandService:
         expected_revision_id,
         expected_version,
         expected_digest,
+        request_id: str | None = None,
     ):
         """Prove an unknown own publication from exact durable command evidence.
 
         Absence is unknown: an HTTP request may still be in flight. This read
         never invents a rejection or authorizes automatic resubmission.
+
+        When ``request_id`` is supplied, only the command whose recorded
+        request identity matches it can settle this read; an identical
+        candidate submitted by another tab is that other request's outcome.
         """
         self._identifier(definition_id, "publication reconciliation")
         if action not in {"create", "edit", "enable", "disable"}:
             raise ValueError("unsupported publication reconciliation action")
+        if request_id is not None:
+            self._request_identifier(request_id, "publication reconciliation")
         observed = self._managed.require(expected_revision_id)
         self._managed.verify_integrity(observed)
         if (
@@ -532,6 +539,11 @@ class AutomationWorkspaceCommandService:
                 command.actor != actor
                 or command.action != action
                 or command.context.get("publishedFromRevisionId") != expected_revision_id
+            ):
+                continue
+            if (
+                request_id is not None
+                and str(command.context.get("requestId") or "") != request_id
             ):
                 continue
             raw = command.context.get("after") or command.context.get("candidate")
@@ -1540,6 +1552,7 @@ class AutomationWorkspaceCommandService:
         expected_digest: str,
         object_id: str | None = None,
         enabled: bool | None = None,
+        request_id: str | None = None,
         before_publish: Callable[[ManagedConfigurationRevision], object] | None = None,
     ) -> ManagedConfigurationRevision:
         """Validate and atomically activate one focused create/edit successor.
@@ -1567,6 +1580,8 @@ class AutomationWorkspaceCommandService:
                 object_id,
                 "compose",
             )
+        if request_id is not None:
+            self._request_identifier(request_id, "save")
         if not isinstance(candidate, Mapping):
             raise self._invalid(
                 "the Automation Task Definition candidate must be an object", object_id, "compose"
@@ -1649,6 +1664,7 @@ class AutomationWorkspaceCommandService:
             object_id=object_id if editing_published else None,
             actor=actor,
             audit_action="edit" if editing_published else "create",
+            request_id=request_id,
             before_publish=before_publish,
         )
 

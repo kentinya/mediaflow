@@ -359,9 +359,8 @@ describe("AutomationLifecyclePage", () => {
     expect(save).toHaveAttribute("aria-disabled", "true");
     expect(save).toBeEnabled(); // Native disabled styling must not flash.
     expect(form.getByLabelText(/任务名称/)).toBe(name);
-    expect(
-      form.queryByText(/发布结果待核对|保存暂不可用|正在保存|保存中/),
-    ).toBeNull();
+    expect(save).not.toHaveAttribute("data-pending");
+    expect(form.queryByText(/发布结果待核对|保存暂不可用/)).toBeNull();
     await userEvent.type(name, "Later typing");
     await userEvent.click(save);
     expect(name).toHaveValue("Submitted");
@@ -376,6 +375,56 @@ describe("AutomationLifecyclePage", () => {
     expect(
       await screen.findByText("已保存「Submitted」，当前停用。"),
     ).toBeVisible();
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+  });
+
+  it("paints only the edit save button after the silent half second", async () => {
+    let completeSave!: (response: Response) => void;
+    recordingFetch((call) => {
+      if (call.url === "/api/auth/principal") return principalResponse();
+      if (call.url.endsWith("/automation/definitions") && call.method === "GET")
+        return jsonResponse(formAuthority());
+      if (call.url.endsWith("/nightly/removal-impact"))
+        return jsonResponse(removalImpact());
+      if (call.url.endsWith("/definitions/nightly") && call.method === "GET")
+        return jsonResponse(editProjection());
+      if (call.url.endsWith("/definitions/nightly") && call.method === "PUT") {
+        return new Promise<Response>((resolve) => {
+          completeSave = resolve;
+        });
+      }
+      return undefined;
+    });
+    await connect();
+    renderApp("/operations/automation/lifecycle/nightly");
+    const dialog = await screen.findByRole("dialog", {
+      name: "编辑自动化任务",
+    });
+    const form = within(dialog);
+    const save = form.getByRole("button", { name: "保存" });
+    await userEvent.clear(form.getByLabelText(/任务名称/));
+    await userEvent.type(form.getByLabelText(/任务名称/), "Slow");
+    const startedAt = Date.now();
+    await userEvent.click(save);
+    // The silent first half second keeps the ordinary presentation.
+    expect(save).not.toHaveAttribute("data-pending");
+    await waitFor(() => expect(save).toHaveAttribute("data-pending"), {
+      timeout: 1_500,
+    });
+    const progressShownAt = Date.now();
+    expect(progressShownAt - startedAt).toBeLessThan(1_500);
+    expect(save).toHaveAttribute("aria-label", "正在保存");
+    completeSave(
+      jsonResponse(publication("save", definition({ name: "Slow" }))),
+    );
+    expect(
+      await screen.findByText(
+        "已保存「Slow」，当前停用。",
+        {},
+        { timeout: 3_000 },
+      ),
+    ).toBeVisible();
+    expect(Date.now() - progressShownAt).toBeGreaterThanOrEqual(1_900);
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
   });
 

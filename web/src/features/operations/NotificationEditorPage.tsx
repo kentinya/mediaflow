@@ -36,7 +36,7 @@ import {
 } from "../../shared/api/api-client";
 import { notificationDefinitionDetailQueryOptions } from "./notification-query";
 import { useAuthorizedReadAuthorityRecovery } from "../../shared/auth/AuthorizedReadBoundary";
-import { useNotificationFormSignIn } from "./notification-form-sign-in";
+import { useNotificationFormSignIn } from "../../shared/auth/form-sign-in";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { Button } from "../../shared/ui/Button";
 import { ScrollRegion } from "../../shared/ui/scroll-area";

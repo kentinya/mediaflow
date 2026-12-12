@@ -1352,19 +1352,90 @@ test("a reduced-motion Copy returns to the list through the same success path", 
   ]);
 });
 
-test("a lost Copy response stays unknown across reload until reconciled from the list", async ({
+test("[Task66.3] paints only the save button for a slow save and keeps the card steady", async ({
   page,
 }) => {
-  // P1 regression: the Copy command commits durably but only its response is
-  // lost. After a real page reload the list must still block a second Copy
-  // until the submitted intent is reconciled, and the reconciliation read
-  // carries the exact submitted authority fence so another tab's later copy
-  // is never named as this intent's result.
+  await publishNewDefinition(page);
+  await connectOn(page, "/operations/automation");
+  const row = page.getByRole("row").filter({
+    has: page.getByText("Harness automation", { exact: true }),
+  });
+  await row.getByRole("button", { name: "编辑", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "编辑自动化任务" });
+  await expect(dialog).toBeVisible();
+  const save = dialog.locator('[data-automation-edit-primary="true"]');
+  await expect(save).toHaveAttribute("aria-label", "保存");
+  await dialog.getByLabel("处理上限").fill("9");
+
+  // The real backend receives and commits this exact one write; only its
+  // response delivery is slowed so the mid-command state is observable.
+  await page.route(
+    "**/api/operations/automation/definitions/*",
+    async (route) => {
+      if (route.request().method() !== "PUT") {
+        await route.continue();
+        return;
+      }
+      const response = await route.fetch();
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      await route.fulfill({ response });
+    },
+  );
+  // Measure the settled card, not its 200ms opening entrance.
+  await page.waitForTimeout(400);
+  const before = await save.boundingBox();
+  const cardBefore = await dialog.boundingBox();
+  const startedAt = Date.now();
+  await save.click();
+  // The silent first half second keeps the button's ordinary presentation.
+  await expect(save).not.toHaveAttribute("data-pending");
+  await expect(save).toHaveAttribute("data-pending", "true", {
+    timeout: 2_000,
+  });
+  const progressShownAt = Date.now();
+  expect(progressShownAt - startedAt).toBeLessThan(1_500);
+  const during = await save.boundingBox();
+  const cardDuring = await dialog.boundingBox();
+  expect(Math.abs((before?.width ?? 0) - (during?.width ?? 0))).toBeLessThan(2);
+  expect(Math.abs((before?.height ?? 0) - (during?.height ?? 0))).toBeLessThan(
+    2,
+  );
+  expect(
+    Math.abs((cardBefore?.height ?? 0) - (cardDuring?.height ?? 0)),
+  ).toBeLessThan(2);
+  // Only the main button carries the mark and its words; the form itself does
+  // not grow a progress banner.
+  await expect(save).toHaveAttribute("aria-busy", "true");
+  await expect(save).toHaveAttribute("aria-label", "正在保存");
+  await expect(dialog.getByText("正在保存")).toBeVisible();
+
+  await expect(page.locator(".mf-automation-success-toast")).toContainText(
+    "已保存",
+    { timeout: 4_000 },
+  );
+  expect(Date.now() - progressShownAt).toBeGreaterThanOrEqual(1_900);
+  await expect(dialog).toHaveCount(0);
+  const state = await harnessState(page);
+  expect(state.definitions[0]?.itemLimit).toBe(9);
+});
+
+test("[Task66.3] releases a lost Copy at the deadline and refresh reads only the current list", async ({
+  page,
+}) => {
+  // The Copy command commits durably but only its response is lost. Within its
+  // eight second window the card reads the original request's own evidence and
+  // then closes. A later refresh reads only the current inventory: it does not
+  // reconcile the released request, does not replay it and shows the real copy
+  // that is present.
   await publishNewDefinition(page);
 
   await connectOn(page, "/operations/automation");
   // Drop only the Copy response: the backend still executes the command.
   const copyBodies = recordCopyBodies(page);
+  let verifyReads = 0;
+  page.on("request", (request) => {
+    if (request.url().includes("/copy-intent?")) verifyReads += 1;
+  });
   const verifyPath = "**/api/operations/automation/definitions/*/copy-intent?*";
   await page.route(verifyPath, (route) => route.abort());
   const dropped = await dropCopyResponse(page);
@@ -1382,11 +1453,16 @@ test("a lost Copy response stays unknown across reload until reconciled from the
       enabled: false,
     }),
   );
-  await expect(page.getByText("结果暂未确认，请刷新页面核对。")).toBeVisible();
+  await expect(page.getByText("操作超时，请以实际页面为准")).toBeVisible({
+    timeout: 10_000,
+  });
   await expect(dialog).toHaveCount(0);
+  await expect(page.getByText(/已核对：已复制/)).toHaveCount(0);
   await page.unroute(verifyPath);
+  const readsBeforeReload = verifyReads;
   await page.reload();
-  await expect(page.getByText(/已核对：已复制/)).toBeVisible();
+  await expect(page.getByText(/已核对：已复制/)).toHaveCount(0);
+  await expect.poll(() => verifyReads).toBe(readsBeforeReload);
   await expect(
     page.locator("[data-automation-definition-row]").first(),
   ).toHaveAttribute("data-automation-definition-row", copyId);
@@ -1401,22 +1477,23 @@ test("a lost Copy response stays unknown across reload until reconciled from the
   ]);
 });
 
-test("a committed Copy beyond the audit page boundary still reconciles after reload", async ({
+test("[Task66.3] a released Copy is not reconciled after later command history and reload", async ({
   page,
 }) => {
-  // P1 (fix loop 4) regression: the exact production shape B reproduced. A
-  // real Copy commits durably; ordinary focused publications then push its
-  // command row past a full evidence page. A reconciliation read that stopped
-  // at its first page — or that anchored on a cursor the domain audit object
-  // never carried — reported the committed Copy as unpublished and released a
-  // duplicate. The read must page the durable ledger to its end, resolve the
-  // original committed identity from that command revision's own activation
-  // authority, survive a real reload, and leave no second copy.
+  // A real Copy commits durably; ordinary focused publications then push its
+  // command row past a full evidence page. The released request keeps no
+  // occupancy: a refresh reads only the current inventory and shows the
+  // definition's present name, without claiming this request's outcome or
+  // allocating another copy.
   await publishNewDefinition(page);
 
   await connectOn(page, "/operations/automation");
   // Drop only the Copy response: the backend still executes the command.
   const copyBodies = recordCopyBodies(page);
+  let verifyReads = 0;
+  page.on("request", (request) => {
+    if (request.url().includes("/copy-intent?")) verifyReads += 1;
+  });
   const verifyPath = "**/api/operations/automation/definitions/*/copy-intent?*";
   await page.route(verifyPath, (route) => route.abort());
   const dropped = await dropCopyResponse(page);
@@ -1434,7 +1511,9 @@ test("a committed Copy beyond the audit page boundary still reconciles after rel
       enabled: false,
     }),
   );
-  await expect(page.getByText("结果暂未确认，请刷新页面核对。")).toBeVisible();
+  await expect(page.getByText("操作超时，请以实际页面为准")).toBeVisible({
+    timeout: 10_000,
+  });
   await expect(dialog).toHaveCount(0);
   await page.unroute(verifyPath);
 
@@ -1455,24 +1534,18 @@ test("a committed Copy beyond the audit page boundary still reconciles after rel
     `${DEFINITION_ID}-copy`,
   );
 
-  // A real reload: the pending intent survives in principal-scoped session
-  // storage, Copy stays blocked, and the reconciliation pages the durable
-  // ledger to resolve the original committed copy rather than allocating a
-  // duplicate.
+  // A real reload reads only the current inventory: no receipt read, no
+  // "副本曾保存为" claim and no second copy.
+  const readsBeforeReload = verifyReads;
   await page.reload();
   await connectOn(page, "/operations/automation");
-  await expect(
-    page.getByText(
-      `副本曾保存为「${submitted.object.name}」；当前为「Harness crowd 259」，已停用。`,
-    ),
-  ).toBeVisible();
+  await expect(page.getByText(/副本曾保存为/)).toHaveCount(0);
+  await expect.poll(() => verifyReads).toBe(readsBeforeReload);
   await expect(
     page.getByRole("row").filter({ hasText: "Harness crowd 259" }),
   ).toHaveAttribute("data-automation-definition-row", copyId);
   expect(copyBodies).toHaveLength(1);
 
-  // The original committed identity is the one resolved, and no second copy
-  // exists for the unresolved intent.
   const state = await harnessState(page);
   expect(state.definitions.map((item) => item.id).sort()).toEqual([
     DEFINITION_ID,

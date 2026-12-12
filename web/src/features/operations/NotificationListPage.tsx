@@ -58,7 +58,7 @@ import { NOTIFICATION_TEST_UNKNOWN_MESSAGE } from "./notification-test-result";
 import { AutomationSuccessToast } from "./AutomationSuccessToast";
 import { NotificationShortNotice } from "./NotificationShortNotice";
 import { Icon } from "../../shared/ui/Icons";
-import { useNotificationFormSignIn } from "./notification-form-sign-in";
+import { useNotificationFormSignIn } from "../../shared/auth/form-sign-in";
 import { authStore } from "../../shared/api/auth-store";
 
 import { useLastSuccessfulRead } from "./notification-card";

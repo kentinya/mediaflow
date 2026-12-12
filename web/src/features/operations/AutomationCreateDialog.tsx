@@ -17,6 +17,7 @@
  */
 
 import { readOpeningCard } from "../../shared/ui/card-opening-read";
+import { useNotificationFormSignIn } from "../../shared/auth/form-sign-in";
 import {
   automationOpeningFailureDetail,
   automationOpeningUnauthorized,
@@ -25,8 +26,9 @@ import {
 } from "./automation-opening";
 import { CardOpeningSurface } from "../../shared/ui/CardOpening";
 import {
-  awaitAutomationReceipt,
+  COMMAND_TIMEOUT_MESSAGE,
   readAutomationPublication,
+  startAutomationSaveSubmission,
 } from "./automation-receipt";
 import {
   useEffect,
@@ -51,6 +53,7 @@ import type {
 import { Button } from "../../shared/ui/Button";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
 import { usePrincipalIdentity } from "./principal-identity-query";
+import { newRequestId } from "../../shared/api/request-id";
 import {
   AutomationCardShell,
   useAutomationCardExit,
@@ -77,6 +80,10 @@ import {
   type AutomationPublicationAuthority,
   type PendingAutomationPublication,
 } from "./automation-publication-session";
+import {
+  readAutomationFormDraft,
+  writeAutomationFormDraft,
+} from "./automation-form-draft";
 
 export interface AutomationCreateOutcomeMeta {
   readonly reconciled: true;
@@ -86,8 +93,10 @@ export interface AutomationCreateOutcomeMeta {
 
 export interface AutomationCreateDialogProps {
   readonly onClose: () => void;
-  readonly onFeedback?: (message: string) => void;
+  readonly onFeedback?: (message: string, tone?: "error" | "warning") => void;
   readonly onReceiptPending?: () => void;
+  /** The eight second window closed with this save's outcome still unknown. */
+  readonly onTimeout?: () => void;
   /**
    * One confirmed create (or its reconciliation) for the list feedback. The
    * definition is the definition the list should present: the proved
@@ -220,9 +229,11 @@ export function AutomationCreateDialog({
   onClose,
   onFeedback,
   onReceiptPending,
+  onTimeout,
   onCreated,
 }: AutomationCreateDialogProps) {
   const token = useAuthToken();
+  const returnToSignIn = useNotificationFormSignIn();
   const principalIdentity = usePrincipalIdentity();
   const principalId = principalIdentity.resolved
     ? principalIdentity.principalId
@@ -241,6 +252,9 @@ export function AutomationCreateDialog({
   const [dirty, setDirty] = useState(false);
   const [showIssues, setShowIssues] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  // The main button's own progress mark. It starts only after the silent half
+  // second and stays for its minimum even when the answer was already there.
+  const [savingProgress, setSavingProgress] = useState(false);
   // Creation and Copy submit one immutable command: the fields are frozen from
   // the submit until the command's real outcome, and stay frozen through the
   // success exit, so later typing can never be silently discarded.
@@ -312,7 +326,10 @@ export function AutomationCreateDialog({
       submittingRef.current || (dirty && pendingPublication === null),
     isSubmitting: () => submittingRef.current,
     hasUnsavedInput: () => dirty && pendingPublication === null,
-    onDiscardCommitted: () => setDirty(false),
+    onDiscardCommitted: () => {
+      setDirty(false);
+      writeAutomationFormDraft(principalId, "create", "", null);
+    },
     focusReturnId: "automation-create-entry",
   });
 
@@ -330,16 +347,18 @@ export function AutomationCreateDialog({
     initializedRef.current = true;
     queueMicrotask(() => {
       if (!mountedRef.current) return;
-      const id = newAutomationDefinitionId();
-      if (id === null) {
+      const retained = readAutomationFormDraft(principalId, "create", "");
+      const id = retained?.id ?? newAutomationDefinitionId();
+      if (retained === null && id === null) {
         setIdGenerationFailed(true);
       }
-      const initial = initialCreateForm({
-        id: id ?? "",
+      const baseline = initialCreateForm({
+        id: retained?.id ?? id ?? "",
         timeZone: browserZone.timeZone,
       });
-      baselineFormRef.current = initial;
-      setForm(initial);
+      baselineFormRef.current = baseline;
+      setForm(retained ?? baseline);
+      if (retained !== null) setDirty(true);
       setObservedAuthority(activeAuthority(authorityModel));
     });
   }, [
@@ -347,6 +366,7 @@ export function AutomationCreateDialog({
     authorityQuery.isFetchedAfterMount,
     browserZone.timeZone,
     pendingPublication,
+    principalId,
     principalIdentity.resolved,
   ]);
 
@@ -502,6 +522,13 @@ export function AutomationCreateDialog({
       raiseLocalError("时间计划无法转换为现有字段，请检查后重试。");
       return;
     }
+    const requestId = newRequestId();
+    if (requestId === null) {
+      raiseLocalError(
+        "当前浏览器无法生成这次保存的请求身份，本次保存未提交。请刷新页面后重试；输入和内部 ID 已保留。",
+      );
+      return;
+    }
     const submittedForm = publicationFormFromCreateForm(form);
     const submittedAuthority = observedAuthority;
     const intent = {
@@ -509,106 +536,141 @@ export function AutomationCreateDialog({
       action: "create" as const,
       form: submittedForm,
       authority: submittedAuthority,
+      requestId,
     };
     setPendingPublication(intent);
     submittingRef.current = true;
     setSubmitting(true);
+    setSavingProgress(false);
     setSubmissionLocked(true);
     setCommandError(null);
     setNotice(null);
-    void awaitAutomationReceipt(
-      createAutomationDefinitionFocused(token, {
-        object: candidate,
-        authority: {
-          expectedRevisionId: submittedAuthority.revisionId,
-          expectedVersion: submittedAuthority.version,
-          expectedDigest: submittedAuthority.digest,
-        },
-        // The explicit enablement choice rides beside the candidate; omitting
-        // it keeps a disabled create, and only a true selection is ever sent.
-        enabled: form.enabled === true ? true : undefined,
-      }),
-      () => readAutomationPublication(token, intent),
-      {
-        accept: (model) => model.definition !== null,
-        onLateRejection: () =>
-          writePendingAutomationPublication(principalId, "create", null),
-      },
-    ).then((outcome) => {
-      if (!mountedRef.current || outcome.kind === "abandoned") return;
-      submittingRef.current = false;
-      setSubmitting(false);
-      // A leave attempted while the command was still in flight is released
-      // together with the result, so the operator sees the real outcome first.
-      card.releaseBlockedNavigation();
-      if (outcome.kind === "pending") {
-        card.bypassBlockerRef.current = true;
-        onReceiptPending?.();
-        beginExit(onClose);
-        return;
-      }
-      if (outcome.kind === "verified") {
-        const { publication, currentState, currentDefinition } = outcome.proof;
-        setPendingPublication(null);
-        card.bypassBlockerRef.current = true;
-        if (currentState === "current" && currentDefinition !== null) {
-          onFeedback?.(`已核对：已创建「${currentDefinition.name}」。`);
-          beginExit(() => onCreated(currentDefinition));
-        } else {
-          onFeedback?.(
-            reconciliationOutcomeCopy(
-              publication?.definition?.enabled === true,
-              currentState ?? "unreadable",
-              currentDefinition,
-            ),
-          );
+    startAutomationSaveSubmission({
+      send: () =>
+        createAutomationDefinitionFocused(token, {
+          object: candidate,
+          authority: {
+            expectedRevisionId: submittedAuthority.revisionId,
+            expectedVersion: submittedAuthority.version,
+            expectedDigest: submittedAuthority.digest,
+          },
+          // The explicit enablement choice rides beside the candidate;
+          // omitting it keeps a disabled create, and only a true selection is
+          // ever sent.
+          enabled: form.enabled === true ? true : undefined,
+          requestId,
+        }),
+      verify: () => readAutomationPublication(token, intent),
+      accept: (model) => model.definition !== null,
+      onProgress: () => setSavingProgress(true),
+      onOutcome: (outcome) => {
+        if (!mountedRef.current || outcome.kind === "abandoned") return;
+        submittingRef.current = false;
+        setSubmitting(false);
+        setSavingProgress(false);
+        // A leave attempted while the command was still in flight is released
+        // together with the result, so the operator sees the real outcome first.
+        card.releaseBlockedNavigation();
+        if (outcome.kind === "timeout") {
+          // The retained command reached its deadline without a provable
+          // outcome. The operator gets only the timeout statement and the
+          // current inventory; this request is never read or resent again.
+          setPendingPublication(null);
+          writeAutomationFormDraft(principalId, "create", "", null);
+          card.bypassBlockerRef.current = true;
+          if (onTimeout !== undefined) onTimeout();
+          else onFeedback?.(COMMAND_TIMEOUT_MESSAGE, "warning");
           beginExit(onClose);
+          return;
         }
-        return;
-      }
-      const { result } = outcome;
-      if (result.ok) {
-        const definition = result.model.definition;
+        if (outcome.kind === "verified") {
+          const { publication, currentState, currentDefinition } =
+            outcome.proof;
+          setPendingPublication(null);
+          writeAutomationFormDraft(principalId, "create", "", null);
+          card.bypassBlockerRef.current = true;
+          if (currentState === "current" && currentDefinition !== null) {
+            onFeedback?.(`已核对：已创建「${currentDefinition.name}」。`);
+            beginExit(() => onCreated(currentDefinition));
+          } else {
+            onFeedback?.(
+              reconciliationOutcomeCopy(
+                publication?.definition?.enabled === true,
+                currentState ?? "unreadable",
+                currentDefinition,
+              ),
+            );
+            beginExit(onClose);
+          }
+          return;
+        }
+        const { result } = outcome;
+        if (result.ok) {
+          const definition = result.model.definition;
+          setPendingPublication(null);
+          writeAutomationFormDraft(principalId, "create", "", null);
+          // The list's top-right toast carries the durable feedback. The card
+          // keeps the exact submitted presentation through its exit: no in-card
+          // success block that would push the fields after the command settles.
+          setDirty(false);
+          card.bypassBlockerRef.current = true;
+          if (definition !== null)
+            onFeedback?.(
+              definition.enabled
+                ? `已创建并启用「${definition.name}」。`
+                : `已创建「${definition.name}」，当前停用。`,
+            );
+          beginExit(() => onCreated(definition));
+          return;
+        }
+        if (result.status === 401) {
+          // The write was definitively refused before publication. The
+          // submitted input and internal ID are ordinary unsaved input,
+          // retained for this confirmed principal only; the next save is
+          // another explicit click after the formal sign-in returns here.
+          setPendingPublication(null);
+          if (principalId !== null)
+            writeAutomationFormDraft(principalId, "create", "", form);
+          returnToSignIn();
+          return;
+        }
+        // A proved rejection releases the retained command; the input and ID
+        // stay exactly as submitted so a correction never masquerades as a
+        // retry.
         setPendingPublication(null);
-        // The list's top-right toast carries the durable feedback. The card
-        // keeps the exact submitted presentation through its exit: no in-card
-        // success block that would push the fields after the command settles.
-        setDirty(false);
-        card.bypassBlockerRef.current = true;
-        if (definition !== null)
-          onFeedback?.(
-            definition.enabled
-              ? `已创建并启用「${definition.name}」。`
-              : `已创建「${definition.name}」，当前停用。`,
-          );
-        beginExit(() => onCreated(definition));
-        return;
-      }
-      // A proved rejection releases the retained command; the input and ID stay
-      // exactly as submitted so a correction never masquerades as a retry.
-      setPendingPublication(null);
-      setSubmissionLocked(false);
-      if (result.status === 409) {
-        setCommandError({ kind: "conflict", code: result.code });
-        focusCommandError();
-        return;
-      }
-      setCommandError({
-        kind: "rejected",
-        code: result.code,
-        details: result.details,
-      });
-      if (result.code === "automation_definition_invalid_field") {
-        // The time plan is the only candidate part the ordinary controls do not
-        // fully validate for the backend, so the correction is located there.
-        const fieldId = scheduleFieldId(form.schedule);
-        window.requestAnimationFrame(() => {
-          const field = document.getElementById(fieldId);
-          (field ?? document.getElementById(COMMAND_ERROR_ID))?.focus();
+        setSubmissionLocked(false);
+        if (result.status === 409) {
+          setCommandError({ kind: "conflict", code: result.code });
+          focusCommandError();
+          return;
+        }
+        if (result.status === 403) {
+          setCommandError({
+            kind: "local",
+            message:
+              "本次未保存：当前账号没有创建自动化任务的权限。输入和内部 ID 已保留；请改用具备配置管理与激活权限的账号。",
+          });
+          focusCommandError();
+          return;
+        }
+        setCommandError({
+          kind: "rejected",
+          code: result.code,
+          details: result.details,
         });
-        return;
-      }
-      focusCommandError();
+        if (result.code === "automation_definition_invalid_field") {
+          // The time plan is the only candidate part the ordinary controls do
+          // not fully validate for the backend, so the correction is located
+          // there.
+          const fieldId = scheduleFieldId(form.schedule);
+          window.requestAnimationFrame(() => {
+            const field = document.getElementById(fieldId);
+            (field ?? document.getElementById(COMMAND_ERROR_ID))?.focus();
+          });
+          return;
+        }
+        focusCommandError();
+      },
     });
   }
 
@@ -900,6 +962,11 @@ export function AutomationCreateDialog({
                       !card.closing &&
                       createDisabledReason !== null
                     }
+                    progress={{
+                      shown: savingProgress,
+                      label: "正在保存",
+                      idleLabel: form.enabled ? "创建并启用" : "创建任务",
+                    }}
                   >
                     {form.enabled ? "创建并启用" : "创建任务"}
                   </Button>

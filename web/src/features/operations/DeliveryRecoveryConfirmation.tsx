@@ -46,7 +46,7 @@ import {
 } from "./delivery-recovery";
 import { notificationReasonLabel } from "./notification-presentation";
 import { NOTIFICATION_TIMEOUT_MESSAGE } from "./notification-submission";
-import { useNotificationFormSignIn } from "./notification-form-sign-in";
+import { useNotificationFormSignIn } from "../../shared/auth/form-sign-in";
 
 const CONFIRM_CLOSE_ID = "notification-delivery-confirm-close";
 const CONFIRM_PRIMARY_ID = "notification-delivery-confirm-primary";

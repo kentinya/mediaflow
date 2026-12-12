@@ -172,6 +172,7 @@ describe("automation create form", () => {
         version: 2,
         digest: "b".repeat(64),
       },
+      requestId: null,
     };
     expect(pending.form).toMatchObject({
       scheduleType: "cron",
@@ -262,6 +263,7 @@ describe("automation create form", () => {
             version: 2,
             digest: "b".repeat(64),
           },
+          requestId: null,
         },
         "UTC",
       ),

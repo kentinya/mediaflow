@@ -1,6 +1,8 @@
 import {
-  awaitAutomationReceipt,
+  COMMAND_TIMEOUT_MESSAGE,
   readAutomationPublication,
+  startAutomationSaveSubmission,
+  type AutomationSaveOutcome,
 } from "./automation-receipt";
 /**
  * The Automation saved-definition edit dialog.
@@ -29,6 +31,7 @@ import {
  */
 
 import { readOpeningCard } from "../../shared/ui/card-opening-read";
+import { useNotificationFormSignIn } from "../../shared/auth/form-sign-in";
 import {
   automationOpeningFailureDetail,
   automationOpeningUnauthorized,
@@ -46,6 +49,7 @@ import {
 } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuthToken } from "../../shared/api/auth-context";
+import { newRequestId } from "../../shared/api/request-id";
 import { usePrincipalIdentity } from "./principal-identity-query";
 import {
   fetchAutomationEditProjection,
@@ -53,7 +57,11 @@ import {
   saveAutomationDefinitionFocused,
 } from "../../shared/api/api-client";
 import { automationListQueryKey } from "./automation-query";
-import type { AutomationEditProjectionModel } from "../../entities/operations/automation-lifecycle";
+import type {
+  AutomationEditProjectionModel,
+  AutomationPublicationModel,
+  AutomationPublicationReconciliationModel,
+} from "../../entities/operations/automation-lifecycle";
 import type { AutomationDefinitionDocumentModel } from "../../entities/operations/automation";
 import { Button } from "../../shared/ui/Button";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
@@ -80,6 +88,10 @@ import {
   writePendingAutomationPublication,
   type PendingAutomationPublication,
 } from "./automation-publication-session";
+import {
+  readAutomationFormDraft,
+  writeAutomationFormDraft,
+} from "./automation-form-draft";
 
 type FormState = AutomationCreateForm;
 
@@ -136,7 +148,9 @@ export interface AutomationEditDialogProps {
   readonly definitionId: string;
   readonly onClose: () => void;
   readonly onReceiptPending?: () => void;
-  readonly onFeedback?: (message: string) => void;
+  readonly onFeedback?: (message: string, tone?: "error" | "warning") => void;
+  /** The eight second window closed with this save's outcome still unknown. */
+  readonly onTimeout?: () => void;
   /** Return the confirmed Save to the list after the card exits. */
   readonly onSaved: (definition: AutomationDefinitionDocumentModel) => void;
 }
@@ -147,8 +161,10 @@ export function AutomationEditDialog({
   onSaved,
   onReceiptPending,
   onFeedback,
+  onTimeout,
 }: AutomationEditDialogProps) {
   const token = useAuthToken();
+  const returnToSignIn = useNotificationFormSignIn();
   const browserZone = useMemo(() => browserTimeZone(), []);
   const principalIdentity = usePrincipalIdentity();
   const principalId = principalIdentity.resolved
@@ -208,6 +224,7 @@ export function AutomationEditDialog({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [showIssues, setShowIssues] = useState(false);
+  const [savingProgress, setSavingProgress] = useState(false);
   const compactCloseRef = useRef<HTMLButtonElement | null>(null);
   const authority = authorityQuery.data;
   const editQueryResult = editQuery.data;
@@ -231,12 +248,41 @@ export function AutomationEditDialog({
       ? formEntry.form
       : null;
 
+  // Unsaved input retained for this principal after a rejected 401 save. It is
+  // ordinary input only: the next save still uses the freshly read Active and
+  // requires an explicit click.
+  const restoredDraft =
+    formEntry === null
+      ? readAutomationFormDraft(principalId, "edit", definitionId)
+      : null;
+
   const currentForm: FormState | null =
     retainedForm !== null
       ? retainedForm
       : loadedForRoute !== null
-        ? editFormFromDefinition(loadedForRoute, browserZone.timeZone)
+        ? (restoredDraft ??
+          editFormFromDefinition(loadedForRoute, browserZone.timeZone))
         : null;
+
+  // A restored draft is unsaved input measured against the values this route
+  // just read. The card states that fact instead of presenting it as saved.
+  const seededDraftRef = useRef(false);
+  useEffect(() => {
+    if (
+      seededDraftRef.current ||
+      formEntry !== null ||
+      loadedForRoute === null ||
+      restoredDraft === null
+    )
+      return;
+    seededDraftRef.current = true;
+    setDirty(
+      !sameAutomationDraft(
+        restoredDraft,
+        editFormFromDefinition(loadedForRoute, browserZone.timeZone),
+      ),
+    );
+  }, [formEntry, loadedForRoute, restoredDraft, browserZone.timeZone]);
 
   const activeIdentity = authorityModel?.active ?? null;
   // The newest Active any read reported. It only decides whether a retained
@@ -289,46 +335,57 @@ export function AutomationEditDialog({
   };
 
   const submittingRef = useRef(false);
+  const submittedFormRef = useRef<FormState | null>(null);
   const saveMutation = useMutation({
     mutationFn: (input: {
       readonly form: FormState;
       readonly authority: CandidateAuthority;
       readonly targetId: string;
+      readonly requestId: string;
     }) =>
-      awaitAutomationReceipt(
-        saveAutomationDefinitionFocused(token, {
-          // The route's definition identity is the command target. A retained
-          // form can never retarget a Save at another definition, even after
-          // Copy navigation changed the route.
+      new Promise<
+        AutomationSaveOutcome<
+          AutomationPublicationModel,
+          AutomationPublicationReconciliationModel
+        >
+      >((resolve) => {
+        const intent: PendingAutomationPublication = {
           definitionId: input.targetId,
-          object: buildCreateCandidate({
+          action: "edit",
+          form: publicationFormFromCreateForm({
             ...input.form,
             id: input.targetId,
-          }) as Record<string, unknown>,
-          authority: {
-            expectedRevisionId: input.authority.revisionId,
-            expectedVersion: input.authority.version,
-            expectedDigest: input.authority.digest,
-          },
-        }),
-        () =>
-          readAutomationPublication(token, {
-            definitionId: input.targetId,
-            action: "edit",
-            form: publicationFormFromCreateForm({
-              ...input.form,
-              id: input.targetId,
-            }),
-            authority: input.authority,
           }),
-        {
+          authority: input.authority,
+          requestId: input.requestId,
+        };
+        startAutomationSaveSubmission({
+          send: () =>
+            saveAutomationDefinitionFocused(token, {
+              // The route's definition identity is the command target. A
+              // retained form can never retarget a Save at another definition,
+              // even after Copy navigation changed the route.
+              definitionId: input.targetId,
+              object: buildCreateCandidate({
+                ...input.form,
+                id: input.targetId,
+              }) as Record<string, unknown>,
+              authority: {
+                expectedRevisionId: input.authority.revisionId,
+                expectedVersion: input.authority.version,
+                expectedDigest: input.authority.digest,
+              },
+              requestId: input.requestId,
+            }),
+          verify: () => readAutomationPublication(token, intent),
           accept: (model) => model.definition !== null,
-          onLateRejection: () =>
-            writePendingAutomationPublication(principalId, "definition", null),
-        },
-      ),
+          onProgress: () => setSavingProgress(true),
+          onOutcome: resolve,
+        });
+      }),
     retry: false,
     onMutate: (input) => {
+      submittedFormRef.current = input.form;
       setPendingPublication({
         definitionId: input.targetId,
         action: "edit",
@@ -337,22 +394,31 @@ export function AutomationEditDialog({
           id: input.targetId,
         }),
         authority: input.authority,
+        requestId: input.requestId,
       });
       setError(null);
       setNotice(null);
     },
     onSuccess: (outcome) => {
       submittingRef.current = false;
+      setSavingProgress(false);
       if (outcome.kind === "abandoned") return;
       card.releaseBlockedNavigation();
-      if (outcome.kind === "pending") {
+      if (outcome.kind === "timeout") {
+        // The window closed without a provable outcome. Only the timeout
+        // statement and the current inventory are offered; this request is
+        // never read again and never resent.
+        setPendingPublication(null);
+        writeAutomationFormDraft(principalId, "edit", definitionId, null);
         card.bypassBlockerRef.current = true;
-        onReceiptPending?.();
+        if (onTimeout !== undefined) onTimeout();
+        else onFeedback?.(COMMAND_TIMEOUT_MESSAGE, "warning");
         beginExit(onClose);
         return;
       }
       if (outcome.kind === "verified") {
         setPendingPublication(null);
+        writeAutomationFormDraft(principalId, "edit", definitionId, null);
         card.bypassBlockerRef.current = true;
         const saved = outcome.proof.currentDefinition;
         if (outcome.proof.currentState === "current" && saved !== null) {
@@ -368,6 +434,7 @@ export function AutomationEditDialog({
       if (result.ok) {
         const saved = result.model.definition;
         setPendingPublication(null);
+        writeAutomationFormDraft(principalId, "edit", definitionId, null);
         if (saved === null) {
           setError("保存结果缺少定义内容；请刷新核对当前持久状态。");
           return;
@@ -382,6 +449,20 @@ export function AutomationEditDialog({
         beginExit(() => onSaved(saved));
         return;
       }
+      if (result.status === 401) {
+        // The pushed write was definitively refused before publication. The
+        // submitted input is ordinary unsaved input: retain it for this
+        // confirmed principal and return through the formal sign-in flow.
+        setPendingPublication(null);
+        const submitted = submittedFormRef.current;
+        if (principalId !== null && submitted !== null)
+          writeAutomationFormDraft(principalId, "edit", definitionId, {
+            ...submitted,
+            id: definitionId,
+          });
+        returnToSignIn();
+        return;
+      }
       setPendingPublication(null);
       if (result.status === 409) {
         setError(
@@ -393,12 +474,29 @@ export function AutomationEditDialog({
         invalidate();
         return;
       }
+      if (result.status === 404) {
+        // The exact definition left the current Active while this card was
+        // open. Nothing was written; the list is read again from truth.
+        writeAutomationFormDraft(principalId, "edit", definitionId, null);
+        card.bypassBlockerRef.current = true;
+        onFeedback?.(
+          "本次未保存：任务已被其他操作移除，请从当前任务列表重新选择。",
+          "error",
+        );
+        invalidate();
+        beginExit(onClose);
+        return;
+      }
+      if (result.status === 403) {
+        setError(
+          "当前账号没有保存权限，输入已保留。请改用具备配置管理权限的账号；系统没有自动重试。",
+        );
+        return;
+      }
       setError(
-        result.status === 403
-          ? "当前账号没有保存权限，请使用有权限的账号。"
-          : result.code === "automation_definition_invalid_field"
-            ? "任务设置未通过校验，请检查来源范围、运行时间和上限后再保存。"
-            : "本次未保存，输入已保留。请检查当前配置后再试。",
+        result.code === "automation_definition_invalid_field"
+          ? "任务设置未通过校验，请检查来源范围、运行时间和上限后再保存。"
+          : "本次未保存，输入已保留。请检查当前配置后再试。",
       );
     },
   });
@@ -444,6 +542,7 @@ export function AutomationEditDialog({
     onDiscardCommitted: () => {
       setDirty(false);
       setFormEntry(null);
+      writeAutomationFormDraft(principalId, "edit", definitionId, null);
     },
     focusReturnId: `automation-edit-entry-${definitionId}`,
   });
@@ -681,10 +780,20 @@ export function AutomationEditDialog({
                 return;
               }
               submittingRef.current = true;
+              setSavingProgress(false);
+              const requestId = newRequestId();
+              if (requestId === null) {
+                submittingRef.current = false;
+                setError(
+                  "当前浏览器无法生成这次保存的请求身份，本次保存未提交。请刷新页面后重试；输入已保留。",
+                );
+                return;
+              }
               saveMutation.mutate({
                 form: currentForm,
                 authority: candidateAuthority,
                 targetId: routeTargetId,
+                requestId,
               });
             }}
             noValidate
@@ -806,6 +915,12 @@ export function AutomationEditDialog({
                       onClick={() => {
                         setFormEntry(null);
                         setDirty(false);
+                        writeAutomationFormDraft(
+                          principalId,
+                          "edit",
+                          definitionId,
+                          null,
+                        );
                       }}
                     >
                       放弃未保存的修改
@@ -877,6 +992,11 @@ export function AutomationEditDialog({
                       !canManage ||
                       candidateIsStale)
                   }
+                  progress={{
+                    shown: savingProgress,
+                    label: "正在保存",
+                    idleLabel: "保存",
+                  }}
                 >
                   保存
                 </Button>

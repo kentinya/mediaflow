@@ -49,10 +49,8 @@ import {
 } from "../../shared/api/api-client";
 import {
   AUTOMATION_RECEIPT_PENDING,
-  automationCopyReceiptMessage,
+  COMMAND_TIMEOUT_MESSAGE,
   awaitAutomationReceipt,
-  readAutomationCopy,
-  readAutomationPublication,
   readAutomationRemoval,
 } from "./automation-receipt";
 import {
@@ -626,10 +624,28 @@ export function AutomationListPage({
     void queryClient.invalidateQueries({ queryKey: [automationListQueryKey] });
   }, [queryClient]);
 
+  // The eight second save window closed with its outcome still unknown. Only
+  // the timeout statement and the current list are offered; the original
+  // request is not read again.
+  const onSaveTimedOut = useCallback(() => {
+    showFeedback(COMMAND_TIMEOUT_MESSAGE, "warning");
+    refreshDefinitionRead();
+  }, [refreshDefinitionRead, showFeedback]);
+
   // Reopen/reload reads the existing evidence once for the original request.
-  // None of these calls invokes a mutation.
+  // This Task's saves are different: a refresh reads only the current list.
+  // It never reads, replays or resends a create/edit/copy command that the
+  // eight second window already released, and the released identities do not
+  // block the next explicit action.
   useEffect(() => {
     if (principalId === null || token === null) return;
+    for (const scope of ["create", "definition"] as const) {
+      if (readPendingAutomationPublication(principalId, scope) !== null)
+        writePendingAutomationPublication(principalId, scope, null);
+    }
+    for (const intent of readCopySession(principalId).pending) {
+      clearCopyIntent(principalId, intent.sourceId);
+    }
     let cancelled = false;
     let checking = false;
     const reconcile = async () => {
@@ -637,23 +653,6 @@ export function AutomationListPage({
       checking = true;
       try {
         const results = await Promise.allSettled([
-          ...(["create", "definition"] as const).map(async (scope) => {
-            const intent = readPendingAutomationPublication(principalId, scope);
-            if (intent === null) return null;
-            const result = await readAutomationPublication(token, intent);
-            if (cancelled || result === null) return null;
-            writePendingAutomationPublication(principalId, scope, null);
-            const name = result.currentDefinition?.name;
-            return result.currentState === "current" && name
-              ? `已核对：已保存「${name}」。`
-              : "已核对：任务曾保存，当前状态已变化，请刷新查看。";
-          }),
-          ...readCopySession(principalId).pending.map(async (intent) => {
-            const result = await readAutomationCopy(token, intent);
-            if (cancelled || result?.committedDefinitionId == null) return null;
-            clearCopyIntent(principalId, intent.sourceId);
-            return automationCopyReceiptMessage(result);
-          }),
           ...readRemovalSession(principalId).pending.map(async (intent) => {
             const result = await readAutomationRemoval(token, intent);
             if (cancelled || result === null) return null;
@@ -1416,6 +1415,7 @@ export function AutomationListPage({
         <AutomationCreateDialog
           key={token ?? "no-session"}
           onReceiptPending={onReceiptPending}
+          onTimeout={onSaveTimedOut}
           onFeedback={showFeedback}
           onClose={() => void navigateBackToList()}
           onCreated={handleCreated}
@@ -1426,6 +1426,7 @@ export function AutomationListPage({
           key={`${token ?? "no-session"}:${editDefinitionId}`}
           definitionId={editDefinitionId}
           onReceiptPending={onReceiptPending}
+          onTimeout={onSaveTimedOut}
           onFeedback={showFeedback}
           onClose={() => void navigateBackToList()}
           onSaved={handleSaved}
@@ -1436,6 +1437,7 @@ export function AutomationListPage({
           key={`${token ?? "no-session"}:${copySourceId}`}
           sourceId={copySourceId}
           onReceiptPending={onReceiptPending}
+          onTimeout={onSaveTimedOut}
           onFeedback={showFeedback}
           onClose={() => setCopySourceId(null)}
           onCopied={handleCopied}

@@ -698,7 +698,7 @@ describe("AutomationCreateDialog", () => {
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   });
 
-  it("shows one in-flight creation state and does not submit or reconcile twice", async () => {
+  it("locks one create command and refuses a duplicate submit while it is in flight", async () => {
     let releaseCreate: ((response: Response) => void) | null = null;
     const calls = recordingFetch((call) => {
       if (call.url === "/api/auth/principal") return jsonResponse(principal());
@@ -727,15 +727,13 @@ describe("AutomationCreateDialog", () => {
     // The in-flight card keeps the submitted presentation: the primary button
     // keeps its own words and the retained command is not yet an unknown result.
     await waitFor(() => expect(releaseCreate).not.toBeNull());
-    expect(screen.getByRole("button", { name: "创建任务" })).toHaveAttribute(
-      "aria-disabled",
-      "true",
-    );
+    const primary = screen.getByRole("button", { name: "创建任务" });
+    expect(primary).toHaveAttribute("aria-disabled", "true");
+    expect(primary).not.toHaveAttribute("data-pending");
     expect(screen.queryByText("创建中…")).toBeNull();
     expect(screen.queryByRole("button", { name: "核对本次创建" })).toBeNull();
     expect(screen.queryByText("上次创建结果待核对")).toBeNull();
     expect(screen.queryByText("创建结果待核对")).toBeNull();
-    expect(screen.queryByText(/正在创建/)).toBeNull();
 
     // Enter, a second click and a duplicate submit event cannot issue another
     // create command while the first one is still in flight.
@@ -752,22 +750,21 @@ describe("AutomationCreateDialog", () => {
       ),
     ).toHaveLength(1);
 
-    // The response ends in an unknown outcome: only now is reconciliation
-    // offered, and it reads instead of resubmitting the create command.
+    // A definitive conflict did not publish and releases the locked command:
+    // the submitted input stays for correction instead of a replay.
     const resolve = releaseCreate as ((response: Response) => void) | null;
     expect(resolve).not.toBeNull();
     (resolve as (response: Response) => void)(
-      new Response(JSON.stringify({ error: { code: "transport_lost" } }), {
-        status: 503,
-        headers: { "Content-Type": "application/json" },
-      }),
+      new Response(
+        JSON.stringify({ error: { code: "configuration_version_conflict" } }),
+        { status: 409, headers: { "Content-Type": "application/json" } },
+      ),
     );
-    await waitFor(() => expect(onReceiptPending).toHaveBeenCalledTimes(1), {
-      timeout: 2_500,
-    });
-    expect(screen.queryByRole("button", { name: "核对本次创建" })).toBeNull();
-    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    await screen.findByText(/当前配置已被其他操作更新/);
+    expect(onReceiptPending).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
     expect(onCreated).not.toHaveBeenCalled();
+    expect(screen.getByLabelText(/任务名称/)).toHaveValue("进行中的任务");
   });
 
   it("locates a rejected time plan at its field and keeps the submitted input", async () => {

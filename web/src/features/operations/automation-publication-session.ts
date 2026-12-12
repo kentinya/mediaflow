@@ -49,6 +49,12 @@ export interface PendingAutomationPublication {
   readonly action: AutomationPublicationAction;
   readonly form: AutomationPublicationFormState;
   readonly authority: AutomationPublicationAuthority;
+  /**
+   * The exact request identity included in this save's command body. A read
+   * of durable evidence only settles the command carrying this identity, so a
+   * concurrent peer save can never be presented as this request's result.
+   */
+  readonly requestId: string | null;
 }
 
 export const AUTOMATION_PUBLICATION_SESSION_PREFIX =
@@ -133,7 +139,10 @@ export function readPendingAutomationPublication(
       (scope === "create" && record.action !== "create") ||
       (scope === "definition" && record.action === "create") ||
       !isAuthority(record.authority) ||
-      !isForm(record.form)
+      !isForm(record.form) ||
+      (record.requestId !== undefined &&
+        record.requestId !== null &&
+        typeof record.requestId !== "string")
     ) {
       return null;
     }
@@ -142,6 +151,7 @@ export function readPendingAutomationPublication(
       action: record.action as AutomationPublicationAction,
       form: record.form,
       authority: record.authority,
+      requestId: typeof record.requestId === "string" ? record.requestId : null,
     };
   } catch {
     return null;

@@ -728,82 +728,87 @@ describe("Automation list Copy", () => {
     },
   );
 
-  it("keeps empty evidence pending at the deadline and verifies only the original request on reload", async () => {
-    const user = userEvent.setup();
-    let committed = false;
-    const calls = recordingFetch((call) => {
-      if (
-        call.method === "POST" &&
-        call.url.endsWith(`/definitions/${DEFINITION_ID}/copy`)
-      ) {
-        return jsonResponse({ error: { code: "unavailable" } }, 503);
-      }
-      if (
-        call.method === "GET" &&
-        call.url.includes(`/definitions/${DEFINITION_ID}/copy-intent?`)
-      ) {
-        return !committed
-          ? jsonResponse(copyIntentDocument())
-          : jsonResponse(
-              copyIntentDocument({
-                committed: true,
-                committedDefinitionId: COPY_ID,
-                committedName: "Frozen tab copy",
-                currentDefinitionState: "current",
-                currentDefinition: {
-                  id: COPY_ID,
-                  name: "Frozen tab copy",
-                  enabled: false,
-                },
-                observedCommands: 1,
-                lastObserved: {
-                  auditId: "audit-copy-late",
-                  action: "copy",
-                  occurredAt: "2026-03-15T20:00:00+00:00",
-                  candidateId: COPY_ID,
-                  published: true,
-                },
-              }),
-            );
-      }
-      return baseResponder()(call);
-    });
-    const { table } = await renderConnected();
-    const dialog = await openCopyCard(user, table);
-    await user.click(within(dialog).getByRole("button", { name: "保存" }));
-    await waitFor(() => expect(copyReads(calls).length).toBeGreaterThan(0));
-    const pending = retainedCopy();
-    expect(pending?.candidateId).toBe(COPY_ID);
-    expect(
-      within(dialog).queryByRole("button", { name: "核对复制结果" }),
-    ).toBeNull();
-    expect(
-      screen.queryByText("已核对：已复制「Frozen tab copy」。"),
-    ).toBeNull();
-    expect(
-      await screen.findByText(
-        "结果暂未确认，请刷新页面核对。",
-        {},
-        { timeout: 3_000 },
-      ),
-    ).toBeVisible();
-    await waitFor(() => expect(dialog).not.toBeInTheDocument());
-    expect(retainedCopy()).toEqual(pending);
-    // Repeated intent before refresh must not open another form or write again.
-    await user.click(sourceRow(table).getByRole("button", { name: "复制" }));
-    expect(screen.queryByRole("dialog")).toBeNull();
-    const readCount = copyReads(calls).length;
-    committed = true;
-    cleanup(); // New router and query cache; the tab's session storage survives.
-    await renderConnected();
-    expect(
-      await screen.findByText("已核对：已复制「Frozen tab copy」。"),
-    ).toBeVisible();
-    expect(copyReads(calls)).toHaveLength(readCount + 1);
-    expect(copyReads(calls).at(-1)?.url).toBe(copyReads(calls)[0]?.url);
-    expect(copyWrites(calls)).toHaveLength(1);
-    expect(retainedCopy()).toBeNull();
-  });
+  it(
+    "releases an unconfirmed copy at the eight second deadline without rereading it",
+    { timeout: 20_000 },
+    async () => {
+      const user = userEvent.setup();
+      let committed = false;
+      const calls = recordingFetch((call) => {
+        if (
+          call.method === "POST" &&
+          call.url.endsWith(`/definitions/${DEFINITION_ID}/copy`)
+        ) {
+          return jsonResponse({ error: { code: "unavailable" } }, 503);
+        }
+        if (
+          call.method === "GET" &&
+          call.url.includes(`/definitions/${DEFINITION_ID}/copy-intent?`)
+        ) {
+          return !committed
+            ? jsonResponse(copyIntentDocument())
+            : jsonResponse(
+                copyIntentDocument({
+                  committed: true,
+                  committedDefinitionId: COPY_ID,
+                  committedName: "Frozen tab copy",
+                  currentDefinitionState: "current",
+                  currentDefinition: {
+                    id: COPY_ID,
+                    name: "Frozen tab copy",
+                    enabled: false,
+                  },
+                  observedCommands: 1,
+                  lastObserved: {
+                    auditId: "audit-copy-late",
+                    action: "copy",
+                    occurredAt: "2026-03-15T20:00:00+00:00",
+                    candidateId: COPY_ID,
+                    published: true,
+                  },
+                }),
+              );
+        }
+        return baseResponder()(call);
+      });
+      const { table } = await renderConnected();
+      const dialog = await openCopyCard(user, table);
+      await user.click(within(dialog).getByRole("button", { name: "保存" }));
+      await waitFor(() => expect(copyReads(calls).length).toBeGreaterThan(0));
+      const pending = retainedCopy();
+      expect(pending?.candidateId).toBe(COPY_ID);
+      expect(
+        within(dialog).queryByRole("button", { name: "核对复制结果" }),
+      ).toBeNull();
+      expect(
+        screen.queryByText("已核对：已复制「Frozen tab copy」。"),
+      ).toBeNull();
+      expect(
+        await screen.findByText(
+          "操作超时，请以实际页面为准",
+          {},
+          { timeout: 9_000 },
+        ),
+      ).toBeVisible();
+      await waitFor(() => expect(dialog).not.toBeInTheDocument());
+      // The eight second window released the occupancy: the current list can be
+      // used again, and a refresh never reads that old request's evidence.
+      expect(retainedCopy()).toBeNull();
+      await user.click(sourceRow(table).getByRole("button", { name: "复制" }));
+      expect(await screen.findByRole("dialog")).toBeVisible();
+      await user.keyboard("{Escape}");
+      const readCount = copyReads(calls).length;
+      committed = true;
+      cleanup(); // New router and query cache; session storage does not revive it.
+      await renderConnected();
+      expect(
+        screen.queryByText("已核对：已复制「Frozen tab copy」。"),
+      ).toBeNull();
+      expect(copyReads(calls)).toHaveLength(readCount);
+      expect(copyWrites(calls)).toHaveLength(1);
+      expect(retainedCopy()).toBeNull();
+    },
+  );
 
   it("keeps the refused copy input and reads the peer values and fence on reopen", async () => {
     const user = userEvent.setup();

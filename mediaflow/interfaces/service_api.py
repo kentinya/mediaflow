@@ -14514,6 +14514,13 @@ class MediaFlowApi:
                 enabled = document.get("enabled")
                 if "enabled" in document and not isinstance(enabled, bool):
                     raise ValueError("automation definition create enabled must be boolean")
+                # The explicit request identity rides beside the candidate so
+                # a lost reply can be reconciled against this exact command.
+                request_id = document.get("requestId")
+                if "requestId" in document:
+                    document = {
+                        key: value for key, value in document.items() if key != "requestId"
+                    }
                 value, authority = self._automation_command_envelope(
                     document, None, allow_create_enabled=True
                 )
@@ -14525,6 +14532,7 @@ class MediaFlowApi:
                     authority=authority,
                     action="create",
                     enabled=enabled if isinstance(enabled, bool) else None,
+                    request_id=request_id,
                 )
             return self._error(start_response, 405, "method_not_allowed", "GET or POST required")
         if len(parts) == 5 and parts[4] == "schedule-preview":
@@ -14565,6 +14573,11 @@ class MediaFlowApi:
                 self._require(principal, ApiPermission.MANAGE_CONFIGURATION)
                 self._require(principal, ApiPermission.ACTIVATE_CONFIGURATION)
                 document = self._document(environ)
+                request_id = document.get("requestId")
+                if "requestId" in document:
+                    document = {
+                        key: value for key, value in document.items() if key != "requestId"
+                    }
                 value, authority = self._automation_command_envelope(document, definition_id)
                 return self._automation_definition_publish(
                     start_response,
@@ -14573,6 +14586,7 @@ class MediaFlowApi:
                     value=value,
                     authority=authority,
                     action="edit",
+                    request_id=request_id,
                 )
             if method == "DELETE":
                 self._require_empty_query(environ, "automation definition removal")
@@ -14626,16 +14640,20 @@ class MediaFlowApi:
                 )
             self._require_empty_query(environ, "publication reconciliation")
             document = self._document(environ)
-            if set(document) != {
+            allowed = {
                 "action",
                 "object",
                 "expectedRevisionId",
                 "expectedVersion",
                 "expectedDigest",
-            }:
+                "requestId",
+            }
+            required = allowed - {"requestId"}
+            if not required <= set(document) or set(document).difference(allowed):
                 raise ValueError(
                     "publication reconciliation requires the exact command and observed identity"
                 )
+            request_id = document.get("requestId")
             return self._automation_definition_document(
                 start_response,
                 lambda: self._automation_workspace.publication_intent(
@@ -14646,6 +14664,7 @@ class MediaFlowApi:
                     expected_revision_id=document["expectedRevisionId"],
                     expected_version=document["expectedVersion"],
                     expected_digest=document["expectedDigest"],
+                    request_id=request_id,
                 ),
             )
         if len(parts) == 6 and parts[5] == "copy-candidate":
@@ -15009,6 +15028,7 @@ class MediaFlowApi:
                         expected_digest=authority[2],
                         object_id=object_id,
                         enabled=enabled if action == "create" else None,
+                        request_id=request_id,
                         before_publish=lambda successor: prepared.append(
                             self._prepare_automation_binding_for_revision(successor)
                         ),

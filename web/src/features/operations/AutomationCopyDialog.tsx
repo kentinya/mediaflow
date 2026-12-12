@@ -19,9 +19,12 @@ import {
 import { CardOpeningSurface } from "../../shared/ui/CardOpening";
 import {
   automationCopyReceiptMessage,
-  awaitAutomationReceipt,
+  COMMAND_TIMEOUT_MESSAGE,
   readAutomationCopy,
+  startAutomationSaveSubmission,
+  type AutomationSaveOutcome,
 } from "./automation-receipt";
+import { useNotificationFormSignIn } from "../../shared/auth/form-sign-in";
 import {
   useCallback,
   useEffect,
@@ -42,6 +45,7 @@ import type {
   AutomationCopyCandidateModel,
   AutomationCopyIntentModel,
   AutomationDefinitionFormAuthorityModel,
+  AutomationPublicationModel,
 } from "../../entities/operations/automation-lifecycle";
 import { Button } from "../../shared/ui/Button";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
@@ -70,6 +74,10 @@ import {
   readCopySession,
   type PendingCopyIntent,
 } from "./automation-copy-session";
+import {
+  readAutomationFormDraft,
+  writeAutomationFormDraft,
+} from "./automation-form-draft";
 import { authStore } from "../../shared/api/auth-store";
 
 type CopyCommandError =
@@ -151,17 +159,21 @@ export function AutomationCopyDialog({
   onClose,
   onFeedback,
   onReceiptPending,
+  onTimeout,
   onCopied,
 }: {
   readonly sourceId: string;
   readonly onClose: () => void;
-  readonly onFeedback?: (message: string) => void;
+  readonly onFeedback?: (message: string, tone?: "error" | "warning") => void;
   readonly onReceiptPending?: () => void;
+  /** The eight second window closed with this save's outcome still unknown. */
+  readonly onTimeout?: () => void;
   readonly onCopied: (
     definition: AutomationCopyIntentModel["currentDefinition"],
   ) => void;
 }) {
   const token = useAuthToken();
+  const returnToSignIn = useNotificationFormSignIn();
   const titleId = useId();
   const principalIdentity = usePrincipalIdentity();
   const principalId = principalIdentity.resolved
@@ -229,6 +241,9 @@ export function AutomationCopyDialog({
   const [dirty, setDirty] = useState(false);
   const [showIssues, setShowIssues] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  // The main button's own progress mark: silent for the first half second,
+  // then at least two seconds before the real outcome takes over.
+  const [savingProgress, setSavingProgress] = useState(false);
   // Copy publishes one immutable command from the exact submitted form: later
   // keystrokes are refused instead of being accepted and then discarded when
   // the response closes the card.
@@ -279,7 +294,10 @@ export function AutomationCopyDialog({
       submittingRef.current || (dirty && pending === null),
     isSubmitting: () => submittingRef.current,
     hasUnsavedInput: () => dirty && pending === null,
-    onDiscardCommitted: () => setDirty(false),
+    onDiscardCommitted: () => {
+      setDirty(false);
+      writeAutomationFormDraft(principalId, "copy", sourceId, null);
+    },
     focusReturnId: `automation-copy-entry-${sourceId}`,
   });
   const { beginExit } = card;
@@ -297,13 +315,16 @@ export function AutomationCopyDialog({
       return;
     }
     initializedRef.current = true;
-    const initial = editFormFromDefinition(
+    const retained = readAutomationFormDraft(principalId, "copy", sourceId);
+    const loadedForm = editFormFromDefinition(
       candidate.definition,
       browserZone.timeZone,
     );
-    baselineRef.current = initial;
+    const initial = retained ?? loadedForm;
+    baselineRef.current = loadedForm;
     queueMicrotask(() => {
       setForm(initial);
+      setDirty(!sameAutomationDraft(initial, loadedForm));
       setPendingOverride({
         owner: principalId,
         intent:
@@ -413,34 +434,51 @@ export function AutomationCopyDialog({
     }
     submittingRef.current = true;
     setSubmitting(true);
+    setSavingProgress(false);
     setSubmissionLocked(true);
     setPending(begin.intent);
     const generation = authStore.getGeneration();
     try {
-      const outcome = await awaitAutomationReceipt(
-        copyAutomationDefinitionFocused(token, {
-          definitionId: sourceId,
-          object,
-          authority: {
-            expectedRevisionId: authorityFence.revisionId,
-            expectedVersion: authorityFence.version,
-            expectedDigest: authorityFence.digest,
-          },
-          requestId,
-        }),
-        () => readAutomationCopy(token, begin.intent),
-        {
+      const submitted = form;
+      const outcome = await new Promise<
+        AutomationSaveOutcome<
+          AutomationPublicationModel,
+          AutomationCopyIntentModel
+        >
+      >((resolve) => {
+        startAutomationSaveSubmission({
+          send: () =>
+            copyAutomationDefinitionFocused(token, {
+              definitionId: sourceId,
+              object,
+              authority: {
+                expectedRevisionId: authorityFence.revisionId,
+                expectedVersion: authorityFence.version,
+                expectedDigest: authorityFence.digest,
+              },
+              requestId,
+            }),
+          verify: () => readAutomationCopy(token, begin.intent),
           accept: (model) => model.definition !== null,
-          onLateRejection: () => clearCopyIntent(principalId, sourceId),
-        },
-      );
+          onProgress: () => setSavingProgress(true),
+          onOutcome: resolve,
+        });
+      });
+      setSavingProgress(false);
       if (
         authStore.getGeneration() !== generation ||
         outcome.kind === "abandoned"
       )
         return;
-      if (outcome.kind === "pending") {
-        onReceiptPending?.();
+      if (outcome.kind === "timeout") {
+        // The window closed without a provable outcome. Only the timeout
+        // statement and the current inventory are offered; this request is
+        // never read again and never resent.
+        clearCopyIntent(principalId, sourceId);
+        setPending(null);
+        writeAutomationFormDraft(principalId, "copy", sourceId, null);
+        if (onTimeout !== undefined) onTimeout();
+        else onFeedback?.(COMMAND_TIMEOUT_MESSAGE, "warning");
         beginExit(onClose);
         return;
       }
@@ -452,6 +490,7 @@ export function AutomationCopyDialog({
           return;
         }
         clearCopyIntent(principalId, sourceId);
+        writeAutomationFormDraft(principalId, "copy", sourceId, null);
         onFeedback?.(automationCopyReceiptMessage(copy));
         beginExit(() =>
           onCopied(
@@ -468,6 +507,26 @@ export function AutomationCopyDialog({
         clearCopyIntent(principalId, sourceId);
         setPending(null);
         setSubmissionLocked(false);
+        if (result.status === 401) {
+          // The write was definitively refused before publication. The
+          // submitted input is retained for this confirmed principal only.
+          if (submitted !== null)
+            writeAutomationFormDraft(principalId, "copy", sourceId, submitted);
+          returnToSignIn();
+          return;
+        }
+        if (result.status === 404) {
+          // The exact copy source left the current Active while this card was
+          // open. Nothing was written; the list is read again from truth.
+          writeAutomationFormDraft(principalId, "copy", sourceId, null);
+          card.bypassBlockerRef.current = true;
+          onFeedback?.(
+            "本次未保存：复制源已被其他操作移除，请从当前任务列表重新选择。",
+            "error",
+          );
+          beginExit(onClose);
+          return;
+        }
         setCommandError(rejectedCopy(result.status, result.code ?? null));
         return;
       }
@@ -479,6 +538,7 @@ export function AutomationCopyDialog({
       }
       onFeedback?.(`已保存停用副本「${copied.name}」。`);
       clearCopyIntent(principalId, sourceId);
+      writeAutomationFormDraft(principalId, "copy", sourceId, null);
       setPending(null);
       setDirty(false);
       // The confirmed Copy returns through the shared card exit exactly like
@@ -634,6 +694,11 @@ export function AutomationCopyDialog({
                       !card.closing &&
                       (pending !== null || !copyAvailable || activeMismatch)
                     }
+                    progress={{
+                      shown: savingProgress,
+                      label: "正在保存",
+                      idleLabel: "保存",
+                    }}
                   >
                     保存
                   </Button>

@@ -252,6 +252,90 @@ class AutomationLifecycleApiTests(unittest.TestCase):
         # Exactly one activation published the enabled successor.
         self.assertEqual(self.managed.active().version, before.version + 1)
 
+    def test_request_identity_binds_reconciliation_to_the_original_command(self) -> None:
+        """Only the command carrying this request identity settles its outcome."""
+
+        create_request = "save-create-1234"
+        create_authority = self.authority()
+        candidate = _definition()
+        status, created = self.request(
+            "POST",
+            BASE,
+            {**create_authority, "object": candidate, "requestId": create_request},
+        )
+        self.assertEqual(status, 200, created)
+        self.assertEqual(created["definition"]["id"], "nightly")
+        create_body = {
+            "action": "create",
+            "object": candidate,
+            "expectedRevisionId": create_authority["expectedRevisionId"],
+            "expectedVersion": create_authority["expectedVersion"],
+            "expectedDigest": create_authority["expectedDigest"],
+        }
+        status, proof = self.request(
+            "POST",
+            f"{BASE}/nightly/publication-intent",
+            {**create_body, "requestId": create_request},
+        )
+        self.assertEqual(status, 200, proof)
+        self.assertEqual("published", proof["state"])
+        # Another tab's identical candidate is a different request: the exact
+        # identity never borrows that command's success. A legacy read without
+        # an identity keeps its prior candidate/fence evidence.
+        status, other = self.request(
+            "POST",
+            f"{BASE}/nightly/publication-intent",
+            {**create_body, "requestId": "save-create-9999"},
+        )
+        self.assertEqual(status, 200, other)
+        self.assertEqual("unknown", other["state"])
+        status, legacy = self.request(
+            "POST", f"{BASE}/nightly/publication-intent", create_body
+        )
+        self.assertEqual(status, 200, legacy)
+        self.assertEqual("published", legacy["state"])
+
+        # The same binding applies to an edit Save.
+        edit_request = "save-edit-5678"
+        edit_authority = self.authority()
+        edited_candidate = _definition(name="Renamed")
+        status, edited = self.request(
+            "PUT",
+            f"{BASE}/nightly",
+            {**edit_authority, "object": edited_candidate, "requestId": edit_request},
+        )
+        self.assertEqual(status, 200, edited)
+        self.assertEqual(edited["definition"]["name"], "Renamed")
+        edit_body = {
+            "action": "edit",
+            "object": edited_candidate,
+            "expectedRevisionId": edit_authority["expectedRevisionId"],
+            "expectedVersion": edit_authority["expectedVersion"],
+            "expectedDigest": edit_authority["expectedDigest"],
+        }
+        status, edit_proof = self.request(
+            "POST",
+            f"{BASE}/nightly/publication-intent",
+            {**edit_body, "requestId": edit_request},
+        )
+        self.assertEqual(status, 200, edit_proof)
+        self.assertEqual("published", edit_proof["state"])
+        status, other_edit = self.request(
+            "POST",
+            f"{BASE}/nightly/publication-intent",
+            {**edit_body, "requestId": "save-edit-0000"},
+        )
+        self.assertEqual(status, 200, other_edit)
+        self.assertEqual("unknown", other_edit["state"])
+
+        # A malformed identity never reaches durable matching.
+        status, invalid = self.request(
+            "POST",
+            f"{BASE}/nightly/publication-intent",
+            {**create_body, "requestId": "not/valid"},
+        )
+        self.assertEqual(400, status, invalid)
+
     def test_smb_resource_library_can_publish_enabled_automation_without_credentials(self):
         username_env = "TASK635_AUTOMATION_SMB_USER"
         password_env = "TASK635_AUTOMATION_SMB_PASSWORD"
