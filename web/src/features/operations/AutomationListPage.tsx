@@ -933,10 +933,11 @@ export function AutomationListPage({
                   details: reply.details,
                 },
           ),
-        verify: async () => {
+        verify: async (signal) => {
           const read = await reconcileAutomationRunOnce(token, {
             definitionId: id,
             admissionRequestId: requestId,
+            signal,
           });
           return read.ok ? (read.model?.taskId ?? null) : null;
         },

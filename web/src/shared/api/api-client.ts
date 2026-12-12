@@ -8497,6 +8497,8 @@ export async function reconcileAutomationRunOnce(
   options: {
     readonly definitionId: string;
     readonly admissionRequestId: string;
+    /** Stop the read when the page's eight-second reconciliation window ends. */
+    readonly signal?: AbortSignal;
   },
   fetchImpl: FetchLike = fetch,
 ): Promise<AutomationRunOnceReadResult> {
@@ -8510,7 +8512,10 @@ export async function reconcileAutomationRunOnce(
     response = await fetchImpl(
       `${AUTOMATION_DEFINITIONS_BASE}/${encodeURIComponent(options.definitionId)}/run-once` +
         `?admissionRequestId=${encodeURIComponent(options.admissionRequestId)}`,
-      { headers: { ...operationsHeaders(token) } },
+      {
+        headers: { ...operationsHeaders(token) },
+        ...(options.signal === undefined ? {} : { signal: options.signal }),
+      },
     );
   } catch {
     return { ok: false, status: 0, code: "transport_unavailable" };
