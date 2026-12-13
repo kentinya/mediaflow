@@ -4,7 +4,7 @@
 Task ID: 66.4
 Task Type: SLICE
 Parent Slice: 66
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: d2bb87c8ce811877feadded56f090abd462392a6
 Difficulty: High
 Test Level: T4
@@ -660,3 +660,20 @@ Slice 66 保持 ACTIVE，完整 T4 和余下视觉验收待修正候选。
 日志和截图见 `.git/validation-evidence/5212088203e8be819cd6963baa771d6a57380c4a/b-task66.4/`。
 Outcome 1、3 和 Outcome 5 的保存部分沿用已有验收。Outcome 2 的晚到读回由本 Task 修正，Outcome 4 的定向重开与回焦已通过。
 Slice 66 保持 ACTIVE。完整 T4 和余下视觉验收待修正候选。
+
+## Developer 修正 — READY FOR B REVIEW（晚到清单不接管已取消/超时的开卡）
+
+- 源码候选 `95a648f00dcf8fe3599f55ac0150cd4d34555072`，修正区间 `64189800..95a648f0`，Task Base 不变。
+  仅本地提交，未推送、未发布；`AGENTS.md` 的既有改动仍未暂存。
+- **切页签取消开卡。** `abandonOpening` 清除待开卡、在途等待、冲突基线与待回焦；晚到清单只更新列表，
+  只有该次开卡仍活动时才更新确认卡来源。重开后切到执行记录，不再被回包挂回确认卡。
+- **超时后保持卡片。** 清单回包不再直接收卡；已显示的超时/失败卡保留到用户关闭。原任务已移除时，
+  关闭后仍按现有相邻行或新建入口回焦；待重开时保留冲突目标，关闭超时卡能正确回焦。
+- **验证。** 双页慢回包用例改为重开后趁静默切到执行记录：放行后无确认卡、回任务列表显示 9、一次读取、
+  零 POST。新增超时移除用例：重开后加载至少 2 秒，8 秒显示「加载超时」，晚到回包更新列表但超时卡保持，
+  关闭后焦点落到相邻「运行一次」，一次读取、零 POST。原生 18 条定向全部通过，1.6m。
+  Web 定向 6 个文件：75 tests passed。`typecheck`、`lint`、`format:check`、`build` 通过；
+  本轮未改后端，沿用 100 tests OK。Ruff 334 文件、`compileall`、治理和 `git diff --check` 通过。
+  本轮修正约 20 分钟，测试命令墙钟约 4 分钟，低于 30%。
+- **剩余风险。** 完整 T4、明暗主题逐态截图与连续帧、打包和安全门禁仍由 B 在候选上执行；
+  产品旅程文档待 A 最终同步。
