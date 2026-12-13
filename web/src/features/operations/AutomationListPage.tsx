@@ -701,6 +701,14 @@ export function AutomationListPage({
   const [runOnceBusy, setRunOnceBusy] = useState(false);
   const [runOnceProgress, setRunOnceProgress] = useState(false);
   const [runOnceReadAfter, setRunOnceReadAfter] = useState<number | null>(null);
+  const [runOnceAwaiting, setRunOnceAwaiting] = useState(false);
+  const runOncePendingRefresh = useRef<{
+    readonly id: string;
+    readonly baseline: number;
+  } | null>(null);
+  const runOnceAwaitingId = useRef<string | null>(null);
+  const runOnceConflictId = useRef<string | null>(null);
+  const runOnceConflictBaseline = useRef(0);
   const runOnceFocusPending = useRef(false);
   const runOnceFocusId = useRef("");
   const runOnceReadBaseline = useRef(0);
@@ -755,6 +763,38 @@ export function AutomationListPage({
     continuation?.focus({ preventScroll: true });
   }, [listQuery.dataUpdatedAt, listQuery.isFetching, runOnceReadAfter, tab]);
   /* eslint-enable react-hooks/set-state-in-effect */
+
+  // One conflicted opening reuses its in-flight current-list read. When the
+  // refreshed row exists, reopen that exact task; when it is gone, finish the
+  // waiting card on the list's normal focus handoff.
+  useEffect(() => {
+    const pending = runOncePendingRefresh.current;
+    if (pending === null || listQuery.isFetching) return;
+    if (!listQuery.isError && listQuery.dataUpdatedAt <= pending.baseline)
+      return;
+    runOncePendingRefresh.current = null;
+    if (runOnceAwaitingId.current !== pending.id) return;
+    runOnceAwaitingId.current = null;
+    setRunOnceAwaiting(false);
+    const refreshed = listQuery.data?.ok
+      ? (listQuery.data.model.items.find(
+          (item) => item.document.id === pending.id,
+        ) ?? null)
+      : null;
+    if (refreshed !== null) {
+      setRunOnceSource(refreshed);
+      return;
+    }
+    setRunOnceSource(null);
+    runOnceFocusPending.current = true;
+    runOnceFocusId.current = pending.id;
+    setRunOnceReadAfter(pending.baseline);
+  }, [
+    listQuery.data,
+    listQuery.dataUpdatedAt,
+    listQuery.isError,
+    listQuery.isFetching,
+  ]);
 
   const copyAuthorityQuery = useQuery({
     queryKey: ["operations.automation-lifecycle-authority", token],
@@ -993,11 +1033,49 @@ export function AutomationListPage({
     return null;
   }
 
+  function handleRunOnceStale(id: string) {
+    runOnceConflictId.current = id;
+    runOnceConflictBaseline.current = listQuery.dataUpdatedAt;
+    if (runOncePendingRefresh.current?.id === id) return;
+    runOncePendingRefresh.current = {
+      id,
+      baseline: listQuery.dataUpdatedAt,
+    };
+    refreshDefinitionRead();
+  }
+
+  function closeRunOnce() {
+    runOnceOpening.current = null;
+    setRunOnceSource(null);
+    setRunOnceAwaiting(false);
+    runOnceAwaitingId.current = null;
+    const conflictId = runOnceConflictId.current;
+    const conflictBaseline = runOnceConflictBaseline.current;
+    runOnceConflictId.current = null;
+    runOnceConflictBaseline.current = 0;
+    if (conflictId === null) return;
+    runOnceFocusPending.current = true;
+    runOnceFocusId.current = conflictId;
+    setRunOnceReadAfter(conflictBaseline);
+  }
+
   function requestRunOnce(definition: AutomationDefinitionModel) {
     const id = definition.document.id;
     if (runOnceOpening.current?.id === id) return;
     abandonOpening();
     if (createDialogOpen || editDialogOpen) void navigateBackToList();
+    const pending = runOncePendingRefresh.current;
+    if (pending?.id === id) {
+      runOnceAwaitingId.current = id;
+      setRunOnceAwaiting(true);
+      runOnceOpening.current = { id };
+      setRunOnceSource(definition);
+      return;
+    }
+    runOnceAwaitingId.current = null;
+    setRunOnceAwaiting(false);
+    runOnceConflictId.current = null;
+    runOnceConflictBaseline.current = 0;
     const entry = document.getElementById(`automation-run-once-entry-${id}`);
     const row = entry?.closest("tr");
     runOnceRowIndex.current =
@@ -1952,11 +2030,9 @@ export function AutomationListPage({
           entryId={`automation-run-once-entry-${runOnceSource.document.id}`}
           submitting={runOnceBusy}
           progressShown={runOnceProgress}
-          onCancel={() => {
-            runOnceOpening.current = null;
-            setRunOnceSource(null);
-          }}
-          onStale={refreshDefinitionRead}
+          awaitingRefresh={runOnceAwaiting}
+          onCancel={closeRunOnce}
+          onStale={handleRunOnceStale}
           onConfirm={confirmRunOnce}
         />
       )}

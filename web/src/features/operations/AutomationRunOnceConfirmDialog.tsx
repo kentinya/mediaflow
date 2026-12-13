@@ -27,6 +27,7 @@ export function AutomationRunOnceConfirmDialog({
   entryId,
   submitting,
   progressShown,
+  awaitingRefresh,
   onCancel,
   onStale,
   onConfirm,
@@ -35,9 +36,11 @@ export function AutomationRunOnceConfirmDialog({
   readonly entryId: string;
   readonly submitting: boolean;
   readonly progressShown: boolean;
+  /** Reopening waits for the current list's row instead of the stale one. */
+  readonly awaitingRefresh?: boolean;
   readonly onCancel: () => void;
   /** The observed row no longer matches the current Active; refresh the list. */
-  readonly onStale?: () => void;
+  readonly onStale?: (definitionId: string) => void;
   readonly onConfirm: (
     definition: AutomationDefinitionModel,
   ) => Promise<(() => void) | undefined>;
@@ -80,22 +83,26 @@ export function AutomationRunOnceConfirmDialog({
   useEffect(() => {
     if (!activeConflict || staleNotified.current) return;
     staleNotified.current = true;
-    onStale?.();
-  }, [activeConflict, onStale]);
+    onStale?.(definition.document.id);
+  }, [activeConflict, definition.document.id, onStale]);
+  const waiting = awaitingRefresh === true;
   const compact =
+    waiting ||
     opening.phase === "loading" ||
     opening.phase === "failed" ||
     opening.phase === "timeout" ||
     activeConflict;
-  const phase =
-    opening.phase === "timeout"
+  const phase = waiting
+    ? "loading"
+    : opening.phase === "timeout"
       ? "timeout"
       : opening.phase === "loading"
         ? "loading"
         : "failed";
-  const detail =
-    opening.detail ??
-    (activeConflict ? "任务或配置已更新；关闭后从任务列表重新打开。" : null);
+  const detail = waiting
+    ? null
+    : (opening.detail ??
+      (activeConflict ? "任务或配置已更新；关闭后从任务列表重新打开。" : null));
   const layer = useModalLayer({
     active: opening.phase !== "reading",
     scrollLock: opening.phase !== "reading",
@@ -137,7 +144,7 @@ export function AutomationRunOnceConfirmDialog({
     <ModalCardShell
       layerRef={layer.layerRef}
       closing={exit.closing}
-      busy={submitting || opening.phase === "loading"}
+      busy={submitting || waiting || opening.phase === "loading"}
       title={compact && phase !== "loading" ? "读取失败" : "确认运行一次"}
       titleId={titleId}
       description="确认后才会提交本次运行，不会启用或修改定时计划。"
@@ -202,7 +209,7 @@ export function AutomationRunOnceConfirmDialog({
     >
       <CardOpeningSurface
         phase={compact ? phase : "ready"}
-        shown={opening.shown}
+        shown={waiting ? true : opening.shown}
         detail={phase === "failed" ? detail : null}
       >
         <dl className="mf-automation-confirm-summary">

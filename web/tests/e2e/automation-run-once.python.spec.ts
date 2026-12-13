@@ -516,7 +516,7 @@ test("[Task66.4] a late Run once success after the deadline adds no list read", 
   });
 });
 
-test("[Task66.4] a defined change before opening Run once refreshes the list", async ({
+test("[Task66.4] a defined change before opening Run once reuses the pending list read", async ({
   browser,
   page,
 }) => {
@@ -528,11 +528,19 @@ test("[Task66.4] a defined change before opening Run once refreshes the list", a
   await saveItemLimit(peer, DEFINITION_ID, 9);
 
   const api = recordApiCalls(page);
-  const listRead = page.waitForRequest(
-    (request) =>
-      request.method() === "GET" &&
-      request.url().includes("/task-definitions?") &&
-      request.url().includes("sort=published"),
+  let releaseRead!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    releaseRead = resolve;
+  });
+  let heldReads = 0;
+  await page.route(
+    "**/api/operations/automation/task-definitions?*",
+    async (route) => {
+      heldReads += 1;
+      const response = await route.fetch();
+      await gate;
+      await route.fulfill({ response });
+    },
   );
   await row.getByRole("button", { name: "运行一次" }).click();
   const failed = page.getByRole("dialog", { name: "读取失败" });
@@ -541,12 +549,6 @@ test("[Task66.4] a defined change before opening Run once refreshes the list", a
     failed.getByText("任务或配置已更新；关闭后从任务列表重新打开。"),
   ).toBeVisible();
   expect(
-    await Promise.race([
-      listRead.then(() => true),
-      page.waitForTimeout(1_000).then(() => false),
-    ]),
-  ).toBe(true);
-  expect(
     api.filter(
       (call) => call.method === "POST" && call.path.endsWith("/run-once"),
     ),
@@ -554,19 +556,25 @@ test("[Task66.4] a defined change before opening Run once refreshes the list", a
   await failed.getByRole("button", { name: "关闭", exact: true }).click();
   await expect(failed).toHaveCount(0);
 
+  // The list reply is still held, so the row is stale. Reopening must reuse
+  // that in-flight read and wait on the same opening card.
   await row.getByRole("button", { name: "运行一次" }).click();
-  const dialog = page.getByRole("dialog", { name: "确认运行一次" });
-  await expect(dialog.getByText("9 项", { exact: true })).toBeVisible();
+  const waiting = page.getByRole("dialog", { name: "确认运行一次" });
+  await expect(waiting.getByText("加载中")).toBeVisible();
+  releaseRead();
+  await expect(waiting.getByText("9 项", { exact: true })).toBeVisible();
   await expect(
-    dialog.getByRole("button", { name: "取消", exact: true }),
+    waiting.getByRole("button", { name: "取消", exact: true }),
   ).toBeFocused();
-  await dialog.getByRole("button", { name: "取消", exact: true }).click();
-  await expect(dialog).toHaveCount(0);
+  await waiting.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(waiting).toHaveCount(0);
+  expect(heldReads).toBe(1);
   expect(
     api.filter(
       (call) => call.method === "POST" && call.path.endsWith("/run-once"),
     ),
   ).toHaveLength(0);
+  await page.unroute("**/api/operations/automation/task-definitions?*");
   await peerContext.close();
 });
 
@@ -697,6 +705,57 @@ test("[Task66.4] a Run once card for a removed task reads the current list", asy
   await expect(
     page.getByRole("link", { name: "新建自动化任务" }),
   ).toBeFocused();
+  await peerContext.close();
+});
+
+test("[Task66.4] closing a stale Run once opening focuses the neighboring row", async ({
+  browser,
+  page,
+}) => {
+  await publishRunOnceDefinition(page, {
+    sourceScope: "电影",
+    name: "Harness target",
+  });
+  await publishRunOnceDefinition(page, {
+    sourceScope: "电影",
+    name: "Harness neighbor",
+  });
+  await openAutomationList(page);
+  const targetRow = definitionRow(page, "Harness target");
+  const neighborRow = definitionRow(page, "Harness neighbor");
+  const api = recordApiCalls(page);
+
+  const peerContext = await browser.newContext();
+  const peer = await peerContext.newPage();
+  await openAutomationList(peer);
+  const peerRow = definitionRow(peer, "Harness target");
+  await peerRow.getByRole("button", { name: "移除", exact: true }).click();
+  const peerDialog = peer.getByRole("alertdialog", {
+    name: "移除自动化任务",
+  });
+  await peerDialog.getByRole("button", { name: "确认移除" }).click();
+  await expect(peer.getByText(/已移除/)).toBeVisible();
+
+  const runOnceEntry = targetRow.getByRole("button", { name: "运行一次" });
+  await runOnceEntry.focus();
+  await page.keyboard.press("Enter");
+  const failed = page.getByRole("dialog", { name: "读取失败" });
+  await expect(failed.getByText("加载失败")).toBeVisible();
+  await expect(targetRow).toHaveCount(0);
+  await expect(
+    failed.getByRole("button", { name: "关闭", exact: true }),
+  ).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(failed).toHaveCount(0);
+  await expect(neighborRow).toBeVisible();
+  await expect(
+    neighborRow.getByRole("button", { name: "运行一次" }),
+  ).toBeFocused();
+  expect(
+    api.filter(
+      (call) => call.method === "POST" && call.path.endsWith("/run-once"),
+    ),
+  ).toHaveLength(0);
   await peerContext.close();
 });
 
