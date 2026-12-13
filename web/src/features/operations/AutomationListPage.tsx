@@ -662,11 +662,19 @@ export function AutomationListPage({
     path: "/operations/automation",
   });
   const showFeedback = useCallback(
-    (message: string, tone?: "error" | "warning") => {
+    (message: string, tone?: "error" | "warning", afterCardExit?: boolean) => {
       setSuccessToast((current) =>
-        current !== null && current.message === message && current.tone === tone
+        current !== null &&
+        current.message === message &&
+        current.tone === tone &&
+        current.afterCardExit === afterCardExit
           ? current
-          : { message, tone, sequence: ++toastSequence.current },
+          : {
+              message,
+              tone,
+              sequence: ++toastSequence.current,
+              ...(afterCardExit === true ? { afterCardExit } : {}),
+            },
       );
     },
     [setSuccessToast],
@@ -1232,7 +1240,7 @@ export function AutomationListPage({
           }
           const refusal = rejectedRunOnceMessage(result.status, result.code);
           if (runOnceRefusalUsesResultNotice(result.status, result.code))
-            showFeedback(refusal, "error");
+            showFeedback(refusal, "error", true);
           else showLifecycleFeedback(refusal, "error");
           // A conflict or missing target already started its current-list
           // read at the accepted reply; do not issue a second one on exit.
@@ -2014,6 +2022,9 @@ export function AutomationListPage({
           onTimeoutRead={onSaveTimeoutRead}
           onTimeout={onSaveTimedOut}
           onFeedback={showFeedback}
+          onSubjectRemoved={() =>
+            showLifecycleFeedback("未保存：要编辑的任务已被移除。", "error")
+          }
           onSaveConfirmed={handleSaveConfirmed}
           onSaveResult={handleSavedResult}
           onClose={() => void navigateBackToList()}
@@ -2028,6 +2039,9 @@ export function AutomationListPage({
           onTimeoutRead={onSaveTimeoutRead}
           onTimeout={onSaveTimedOut}
           onFeedback={showFeedback}
+          onSubjectRemoved={() =>
+            showLifecycleFeedback("未保存：复制源已被移除。", "error")
+          }
           onSaveConfirmed={handleSaveConfirmed}
           onSaveResult={handleCopiedResult}
           onClose={() => setCopySourceId(null)}

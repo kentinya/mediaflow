@@ -445,6 +445,7 @@ describe("Automation list Run once", () => {
     // notice keeps its own mark and close control instead of the compact
     // configuration-changed row.
     expect(toast).not.toHaveClass("is-lifecycle");
+    expect(toast).toHaveClass("is-card-exit-entry");
     expect(
       toast?.querySelector(".mf-automation-success-icon")?.textContent,
     ).toBe("!");
@@ -511,6 +512,7 @@ describe("Automation list Run once", () => {
     const toast = refusal.closest(".mf-automation-success-toast");
     expect(toast).not.toBeNull();
     expect(toast).not.toHaveClass("is-lifecycle");
+    expect(toast).toHaveClass("is-card-exit-entry");
     expect(
       toast?.querySelector(".mf-automation-success-icon")?.textContent,
     ).toBe("!");

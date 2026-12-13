@@ -154,6 +154,8 @@ export interface AutomationEditDialogProps {
   readonly onClose: () => void;
   readonly onReceiptPending?: () => void;
   readonly onFeedback?: (message: string, tone?: "error" | "warning") => void;
+  /** The compact lifecycle refusal for an edit target that is already gone. */
+  readonly onSubjectRemoved?: () => void;
   /** The first confirmed reply started the list's required readback. */
   readonly onSaveConfirmed?: () => void;
   /** The eight second window closed; read the current inventory immediately. */
@@ -178,6 +180,7 @@ export function AutomationEditDialog({
   onSaved,
   onReceiptPending,
   onFeedback,
+  onSubjectRemoved,
   onSaveConfirmed,
   onSaveResult,
   onTimeoutRead,
@@ -551,10 +554,7 @@ export function AutomationEditDialog({
         // open. Nothing was written; the list is read again from truth.
         writeAutomationFormDraft(principalId, "edit", definitionId, null);
         card.bypassBlockerRef.current = true;
-        onFeedback?.(
-          "本次未保存：任务已被其他操作移除，请从当前任务列表重新选择。",
-          "error",
-        );
+        onSubjectRemoved?.();
         invalidate();
         beginExit(onClose);
         return;

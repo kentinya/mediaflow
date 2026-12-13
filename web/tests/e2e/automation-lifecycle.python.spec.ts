@@ -1066,7 +1066,7 @@ test("[Task66.3] a concurrent peer publication is surfaced before a stale Save c
   await first.close();
 });
 
-test("[Task66.3] a peer removal closes the stale edit with an explicit unsaved notice", async ({
+test("[Task66.5] a peer removal closes the stale edit with the compact unsaved notice", async ({
   browser,
 }) => {
   const page = await browser.newPage();
@@ -1079,18 +1079,141 @@ test("[Task66.3] a peer removal closes the stale edit with an explicit unsaved n
   const peer = await peerContext.newPage();
   await removeDefinitionFromList(peer, "Harness automation");
   await peerContext.close();
+  const before = await harnessState(page);
 
+  let puts = 0;
+  page.on("request", (request) => {
+    if (
+      request.method() === "PUT" &&
+      request.url().includes(`/definitions/${targetId}`)
+    )
+      puts += 1;
+  });
+  const refused = page.waitForResponse(
+    (response) =>
+      response.request().method() === "PUT" &&
+      response.url().includes(`/definitions/${targetId}`),
+  );
   await page.getByRole("button", { name: "保存", exact: true }).click();
-  await expect(
-    page.getByText(
-      "本次未保存：任务已被其他操作移除，请从当前任务列表重新选择。",
+  // The real command is refused once and publishes nothing.
+  expect((await refused).status()).toBe(404);
+  const refusedAt = Date.now();
+  const notice = page.locator(".mf-automation-success-toast");
+  await expect(notice.getByRole("status")).toHaveText(
+    "未保存：要编辑的任务已被移除。",
+  );
+  // The fixed draft's compact refusal: right-top ×, no close control. The
+  // Run once card-exit entry delay belongs to those two refusals only.
+  await expect(notice).toHaveClass(/is-lifecycle/);
+  await expect(notice).not.toHaveClass(/is-card-exit-entry/);
+  await expect(notice.locator(".mf-automation-success-icon")).toHaveText("×");
+  await expect(page.locator(".mf-automation-success-close")).toHaveCount(0);
+  // Measure the settled placement, not a mid-entry frame.
+  await notice.evaluate((node) =>
+    Promise.all(
+      node
+        .getAnimations()
+        .map((animation) => animation.finished.catch(() => undefined)),
     ),
-  ).toBeVisible({ timeout: 10_000 });
+  );
+  const box = await notice.boundingBox();
+  const viewport = page.viewportSize()!;
+  expect(box).not.toBeNull();
+  expect(Math.round(viewport.width - (box!.x + box!.width))).toBe(12);
+  expect(Math.round(box!.y)).toBe(12);
   await expect(
     page.getByRole("heading", { name: "编辑自动化任务" }),
   ).toHaveCount(0);
+  // The current list is read again: the removed definition's row is gone and
+  // the list shows its real empty state.
+  const list = page.getByRole("region", { name: "自动化任务列表" });
+  await expect(list).toBeVisible();
+  await expect(list.getByText("还没有自动化任务")).toBeVisible();
+  await expect(notice).toHaveCount(0, { timeout: 6_000 });
+  const visibleFor = Date.now() - refusedAt;
+  expect(visibleFor).toBeGreaterThan(3_000);
+  expect(visibleFor).toBeLessThan(5_500);
+  // Keyboard continues from the current list entry.
+  await page.getByRole("link", { name: "新建自动化任务" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByRole("heading", { name: "新建自动化任务" }),
+  ).toBeVisible();
+  expect(puts).toBe(1);
   const state = await harnessState(page);
   expect(state.definitions).toHaveLength(0);
+  expect(state.activeRevisionId).toBe(before.activeRevisionId);
+  await page.close();
+});
+
+test("[Task66.5] a peer removal closes the stale copy with the compact unsaved notice", async ({
+  browser,
+}) => {
+  const page = await browser.newPage();
+  await publishNewDefinition(page);
+  await connectOn(page, "/operations/automation");
+  const copy = await openCopyCard(page, "Harness automation");
+  await copy.getByLabel(/任务名称/).fill("未保存的副本名");
+
+  const peerContext = await browser.newContext();
+  const peer = await peerContext.newPage();
+  await removeDefinitionFromList(peer, "Harness automation");
+  await peerContext.close();
+  const before = await harnessState(page);
+
+  const api = recordApiCalls(page);
+  const refused = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      response.url().endsWith("/copy"),
+  );
+  await copy.getByRole("button", { name: "保存", exact: true }).click();
+  // The real Copy is refused once and publishes no copy.
+  expect((await refused).status()).toBe(404);
+  const refusedAt = Date.now();
+  const notice = page.locator(".mf-automation-success-toast");
+  await expect(notice.getByRole("status")).toHaveText(
+    "未保存：复制源已被移除。",
+  );
+  await expect(notice).toHaveClass(/is-lifecycle/);
+  await expect(notice).not.toHaveClass(/is-card-exit-entry/);
+  await expect(notice.locator(".mf-automation-success-icon")).toHaveText("×");
+  await expect(page.locator(".mf-automation-success-close")).toHaveCount(0);
+  // Measure the settled placement, not a mid-entry frame.
+  await notice.evaluate((node) =>
+    Promise.all(
+      node
+        .getAnimations()
+        .map((animation) => animation.finished.catch(() => undefined)),
+    ),
+  );
+  const box = await notice.boundingBox();
+  const viewport = page.viewportSize()!;
+  expect(box).not.toBeNull();
+  expect(Math.round(viewport.width - (box!.x + box!.width))).toBe(12);
+  expect(Math.round(box!.y)).toBe(12);
+  await expect(copy).toHaveCount(0);
+  // The list is read again: the removed source row is gone and the list shows
+  // its real empty state.
+  const list = page.getByRole("region", { name: "自动化任务列表" });
+  await expect(list).toBeVisible();
+  await expect(list.getByText("还没有自动化任务")).toBeVisible();
+  await expect(notice).toHaveCount(0, { timeout: 6_000 });
+  const visibleFor = Date.now() - refusedAt;
+  expect(visibleFor).toBeGreaterThan(3_000);
+  expect(visibleFor).toBeLessThan(5_500);
+  expect(
+    api.filter((call) => call.method === "POST" && call.path.endsWith("/copy")),
+  ).toHaveLength(1);
+  // Keyboard continues from the current list entry.
+  await page.getByRole("link", { name: "新建自动化任务" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByRole("heading", { name: "新建自动化任务" }),
+  ).toBeVisible();
+  const state = await harnessState(page);
+  expect(state.definitions).toHaveLength(0);
+  expect(state.activeRevisionId).toBe(before.activeRevisionId);
   await page.close();
 });
 

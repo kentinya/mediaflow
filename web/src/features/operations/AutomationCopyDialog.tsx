@@ -75,6 +75,7 @@ import {
   type AutomationCreateForm,
   type CreateScheduleKind,
 } from "./automation-create-form";
+import { automationListQueryKey } from "./automation-query";
 import {
   beginCopyIntent,
   clearCopyIntent,
@@ -170,6 +171,7 @@ export function AutomationCopyDialog({
   sourceId,
   onClose,
   onFeedback,
+  onSubjectRemoved,
   onSaveConfirmed,
   onReceiptPending,
   onTimeoutRead,
@@ -180,6 +182,8 @@ export function AutomationCopyDialog({
   readonly sourceId: string;
   readonly onClose: () => void;
   readonly onFeedback?: (message: string, tone?: "error" | "warning") => void;
+  /** The compact lifecycle refusal for a copy source that is already gone. */
+  readonly onSubjectRemoved?: () => void;
   /** The first confirmed reply started the list's required readback. */
   readonly onSaveConfirmed?: () => void;
   readonly onReceiptPending?: () => void;
@@ -645,13 +649,14 @@ export function AutomationCopyDialog({
         }
         if (result.status === 404) {
           // The exact copy source left the current Active while this card was
-          // open. Nothing was written; the list is read again from truth.
+          // open. Nothing was written; the list is read again from truth and
+          // the removed source row disappears.
           writeAutomationFormDraft(principalId, "copy", sourceId, null);
           card.bypassBlockerRef.current = true;
-          onFeedback?.(
-            "本次未保存：复制源已被其他操作移除，请从当前任务列表重新选择。",
-            "error",
-          );
+          onSubjectRemoved?.();
+          void queryClient.invalidateQueries({
+            queryKey: [automationListQueryKey],
+          });
           beginExit(onClose);
           return;
         }

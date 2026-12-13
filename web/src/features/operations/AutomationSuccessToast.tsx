@@ -6,6 +6,8 @@ export interface AutomationSuccessToastModel {
   readonly tone?: "error" | "warning";
   /** Confirmed save or lifecycle result presentation from the fixed draft. */
   readonly variant?: "save" | "lifecycle";
+  /** This result replaces a card that still exits; wait for that exit. */
+  readonly afterCardExit?: boolean;
 }
 
 const ERROR_TOAST_DURATION_MS = 6_000;
@@ -74,7 +76,7 @@ export function AutomationSuccessToast({
           toast.tone ? ` is-${toast.tone}` : ""
         }${toast.variant === "save" ? " is-save" : ""}${
           toast.variant === "lifecycle" ? " is-lifecycle" : ""
-        }`}
+        }${toast.afterCardExit ? " is-card-exit-entry" : ""}`}
         onMouseEnter={() => {
           pointerInsideRef.current = true;
           syncPaused();
