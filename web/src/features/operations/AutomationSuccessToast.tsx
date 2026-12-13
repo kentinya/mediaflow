@@ -8,6 +8,12 @@ export interface AutomationSuccessToastModel {
   readonly variant?: "save" | "lifecycle";
   /** This result replaces a card that still exits; wait for that exit. */
   readonly afterCardExit?: boolean;
+  /**
+   * The display window counts from the moment this result is actually shown.
+   * The entry waits out the card exit above it, so a window that began at
+   * mount would end before it was ever visible for its full length.
+   */
+  readonly startAtEntry?: boolean;
 }
 
 const ERROR_TOAST_DURATION_MS = 6_000;
@@ -32,6 +38,7 @@ export function AutomationSuccessToast({
   const focusInsideRef = useRef(false);
   const pausedRef = useRef(false);
   const [paused, setPaused] = useState(false);
+  const [entered, setEntered] = useState(toast.startAtEntry !== true);
 
   useEffect(() => {
     onCloseRef.current = onClose;
@@ -43,19 +50,43 @@ export function AutomationSuccessToast({
     remainingRef.current = duration;
   }, [duration, toast.sequence]);
 
+  // A result that counts from its entry starts its window when its own entry
+  // begins, so the exit delay above the notice is never spent already hidden.
   useEffect(() => {
-    if (paused) return undefined;
+    if (entered) return undefined;
+    const node = rootRef.current;
+    if (node === null) return undefined;
+    const begin = () => setEntered(true);
+    // Reduced motion, or a result with no entry animation at all, is already
+    // displayed: there is no entry to wait for.
+    const reduced = window.matchMedia?.(
+      "(prefers-reduced-motion: reduce)",
+    )?.matches;
+    if (
+      reduced === true ||
+      (typeof node.getAnimations === "function" &&
+        node.getAnimations().length === 0)
+    ) {
+      begin();
+      return undefined;
+    }
+    node.addEventListener("animationstart", begin);
+    return () => node.removeEventListener("animationstart", begin);
+  }, [entered]);
+
+  useEffect(() => {
+    if (paused || !entered) return undefined;
     deadlineRef.current = Date.now() + remainingRef.current;
     const timer = window.setTimeout(() => {
       onCloseRef.current();
     }, remainingRef.current);
     return () => window.clearTimeout(timer);
-  }, [paused, toast.sequence]);
+  }, [entered, paused, toast.sequence]);
 
   function syncPaused() {
     const nextPaused = pointerInsideRef.current || focusInsideRef.current;
     if (nextPaused === pausedRef.current) return;
-    if (nextPaused) {
+    if (nextPaused && deadlineRef.current !== 0) {
       remainingRef.current = Math.max(0, deadlineRef.current - Date.now());
     }
     pausedRef.current = nextPaused;

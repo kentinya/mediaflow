@@ -245,6 +245,68 @@ async function saveItemLimit(
   await expect(page.getByText(/已保存/)).toBeVisible();
 }
 
+interface NoticeLifetime {
+  readonly enteredAt: number | null;
+  readonly removedAt: number | null;
+}
+
+/** Sample the visible window of the next compact refusal notice. */
+async function probeNoticeLifetime(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const state: { enteredAt: number | null; removedAt: number | null } = {
+      enteredAt: null,
+      removedAt: null,
+    };
+    (window as unknown as { __noticeLifetime: typeof state }).__noticeLifetime =
+      state;
+    document.addEventListener(
+      "animationstart",
+      (event) => {
+        if (
+          (event as AnimationEvent).animationName !== "automation-success-enter"
+        )
+          return;
+        if (state.enteredAt !== null) return;
+        state.enteredAt = performance.now();
+      },
+      true,
+    );
+    const sample = () => {
+      if (state.enteredAt === null) {
+        window.requestAnimationFrame(sample);
+        return;
+      }
+      if (document.querySelector(".mf-automation-success-toast") === null) {
+        state.removedAt = performance.now();
+        return;
+      }
+      window.requestAnimationFrame(sample);
+    };
+    window.requestAnimationFrame(sample);
+  });
+}
+
+/** Assert the four second window counted from the visible notice. */
+async function expectNoticeWindow(page: Page): Promise<void> {
+  await page.waitForFunction(
+    () =>
+      (
+        window as unknown as {
+          __noticeLifetime?: { removedAt: number | null };
+        }
+      ).__noticeLifetime?.removedAt != null,
+  );
+  const state = await page.evaluate(
+    () =>
+      (window as unknown as { __noticeLifetime: NoticeLifetime })
+        .__noticeLifetime,
+  );
+  expect(state.enteredAt).not.toBeNull();
+  const shownFor = state.removedAt! - state.enteredAt!;
+  expect(shownFor).toBeGreaterThan(3_900);
+  expect(shownFor).toBeLessThan(4_600);
+}
+
 async function removeDefinitionFromList(
   page: Page,
   name: string,
@@ -1094,10 +1156,10 @@ test("[Task66.5] a peer removal closes the stale edit with the compact unsaved n
       response.request().method() === "PUT" &&
       response.url().includes(`/definitions/${targetId}`),
   );
+  await probeNoticeLifetime(page);
   await page.getByRole("button", { name: "保存", exact: true }).click();
   // The real command is refused once and publishes nothing.
   expect((await refused).status()).toBe(404);
-  const refusedAt = Date.now();
   const notice = page.locator(".mf-automation-success-toast");
   await expect(notice.getByRole("status")).toHaveText(
     "未保存：要编辑的任务已被移除。",
@@ -1130,9 +1192,7 @@ test("[Task66.5] a peer removal closes the stale edit with the compact unsaved n
   await expect(list).toBeVisible();
   await expect(list.getByText("还没有自动化任务")).toBeVisible();
   await expect(notice).toHaveCount(0, { timeout: 6_000 });
-  const visibleFor = Date.now() - refusedAt;
-  expect(visibleFor).toBeGreaterThan(3_000);
-  expect(visibleFor).toBeLessThan(5_500);
+  await expectNoticeWindow(page);
   // Keyboard continues from the current list entry.
   await page.getByRole("link", { name: "新建自动化任务" }).focus();
   await page.keyboard.press("Enter");
@@ -1167,10 +1227,10 @@ test("[Task66.5] a peer removal closes the stale copy with the compact unsaved n
       response.request().method() === "POST" &&
       response.url().endsWith("/copy"),
   );
+  await probeNoticeLifetime(page);
   await copy.getByRole("button", { name: "保存", exact: true }).click();
   // The real Copy is refused once and publishes no copy.
   expect((await refused).status()).toBe(404);
-  const refusedAt = Date.now();
   const notice = page.locator(".mf-automation-success-toast");
   await expect(notice.getByRole("status")).toHaveText(
     "未保存：复制源已被移除。",
@@ -1199,9 +1259,7 @@ test("[Task66.5] a peer removal closes the stale copy with the compact unsaved n
   await expect(list).toBeVisible();
   await expect(list.getByText("还没有自动化任务")).toBeVisible();
   await expect(notice).toHaveCount(0, { timeout: 6_000 });
-  const visibleFor = Date.now() - refusedAt;
-  expect(visibleFor).toBeGreaterThan(3_000);
-  expect(visibleFor).toBeLessThan(5_500);
+  await expectNoticeWindow(page);
   expect(
     api.filter((call) => call.method === "POST" && call.path.endsWith("/copy")),
   ).toHaveLength(1);

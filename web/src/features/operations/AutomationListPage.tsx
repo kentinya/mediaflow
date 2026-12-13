@@ -680,18 +680,20 @@ export function AutomationListPage({
     [setSuccessToast],
   );
   const showLifecycleFeedback = useCallback(
-    (message: string, tone?: "error" | "warning") => {
+    (message: string, tone?: "error" | "warning", startAtEntry?: boolean) => {
       setSuccessToast((current) =>
         current !== null &&
         current.message === message &&
         current.tone === tone &&
-        current.variant === "lifecycle"
+        current.variant === "lifecycle" &&
+        current.startAtEntry === startAtEntry
           ? current
           : {
               message,
               tone,
               variant: "lifecycle",
               sequence: ++toastSequence.current,
+              ...(startAtEntry === true ? { startAtEntry } : {}),
             },
       );
     },
@@ -2023,7 +2025,11 @@ export function AutomationListPage({
           onTimeout={onSaveTimedOut}
           onFeedback={showFeedback}
           onSubjectRemoved={() =>
-            showLifecycleFeedback("未保存：要编辑的任务已被移除。", "error")
+            showLifecycleFeedback(
+              "未保存：要编辑的任务已被移除。",
+              "error",
+              true,
+            )
           }
           onSaveConfirmed={handleSaveConfirmed}
           onSaveResult={handleSavedResult}
@@ -2040,7 +2046,7 @@ export function AutomationListPage({
           onTimeout={onSaveTimedOut}
           onFeedback={showFeedback}
           onSubjectRemoved={() =>
-            showLifecycleFeedback("未保存：复制源已被移除。", "error")
+            showLifecycleFeedback("未保存：复制源已被移除。", "error", true)
           }
           onSaveConfirmed={handleSaveConfirmed}
           onSaveResult={handleCopiedResult}
