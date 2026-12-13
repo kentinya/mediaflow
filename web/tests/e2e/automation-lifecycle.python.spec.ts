@@ -1547,7 +1547,7 @@ test("a reduced-motion Copy returns to the list through the same success path", 
   ]);
 });
 
-test("[Task66.3] a run-once receipt keeps the shared toast entrance", async ({
+test("[Task66.4] a run-once receipt keeps the compact delayed toast entrance", async ({
   page,
 }) => {
   await publishNewDefinition(page);
@@ -1572,16 +1572,17 @@ test("[Task66.3] a run-once receipt keeps the shared toast entrance", async ({
 
   const toast = page.locator(".mf-automation-success-toast");
   await expect(toast.getByRole("status")).toHaveText("已受理");
-  // The save-only exit delay must not hold the ordinary run-once toast
-  // transparent during its entrance.
-  await page.waitForTimeout(100);
+  // The lifecycle result mounts with the shared 160 ms delayed entrance; the
+  // compact success row keeps no manual close control.
+  await expect(toast).toHaveCSS("animation-delay", "0.16s");
+  await page.waitForTimeout(230);
   const opacity = await toast.evaluate((element) =>
     Number(
       element.ownerDocument.defaultView!.getComputedStyle(element).opacity,
     ),
   );
   expect(opacity).toBeGreaterThan(0.1);
-  await expect(toast.getByRole("button", { name: "关闭提示" })).toBeVisible();
+  await expect(toast.getByRole("button", { name: "关闭提示" })).toHaveCount(0);
 });
 
 test("[Task66.3] a narrow save result uses the fixed toast placement and text width", async ({
@@ -3649,6 +3650,10 @@ test("[Task66.4] removal cancels without a DELETE and paints only its button on 
     width: (element as HTMLElement).offsetWidth,
     height: (element as HTMLElement).offsetHeight,
   }));
+  expect(box).toEqual({ width: 424, height: 194 });
+  await expect(reopened.getByRole("button", { name: "确认移除" })).toHaveClass(
+    /mf-button-danger/,
+  );
   const removed = page.waitForResponse(
     (response) => response.request().method() === "DELETE",
   );
@@ -3678,6 +3683,13 @@ test("[Task66.4] removal cancels without a DELETE and paints only its button on 
   ).toBe(true);
   await expect(reopened).toBeVisible();
   await expect(page.getByText("已移除「Harness automation」。")).toBeVisible();
+  await expect(page.locator(".mf-automation-success-toast")).toHaveCSS(
+    "animation-delay",
+    "0.16s",
+  );
+  await expect(
+    page.locator(".mf-automation-success-toast .mf-automation-success-close"),
+  ).toHaveCount(0);
   await expect(reopened).toHaveCount(0);
   await expect(row).toHaveCount(0);
   expect(deletes).toBe(1);
@@ -3731,6 +3743,68 @@ test("[Task66.4] a second tab's direct removal reply reports the object already 
   expect(after.definitions).toHaveLength(0);
   expect(after.activeRevisionId).not.toBe(before.activeRevisionId);
   await peerContext.close();
+});
+
+test("[Task66.4] both confirmation cards keep their footer geometry at contract viewports", async ({
+  page,
+}) => {
+  await publishNewDefinition(page);
+  await connectOn(page, "/operations/automation");
+  const viewports = [
+    { width: 1536, height: 1024 },
+    { width: 390, height: 520 },
+    { width: 1482, height: 460 },
+  ] as const;
+  for (const viewport of viewports) {
+    await page.setViewportSize(viewport);
+    const row = page
+      .getByRole("row")
+      .filter({ has: page.getByText("Harness automation", { exact: true }) });
+    await row.getByRole("button", { name: "移除", exact: true }).click();
+    const removal = page.getByRole("alertdialog", {
+      name: "移除自动化任务",
+    });
+    const removalBox = await removal.evaluate((element) => ({
+      width: (element as HTMLElement).offsetWidth,
+      height: (element as HTMLElement).offsetHeight,
+    }));
+    expect(removalBox.height).toBe(194);
+    expect(removalBox.width).toBe(
+      Math.min(424, viewport.width - (viewport.width <= 420 ? 8 : 48)),
+    );
+    const removeConfirm = removal.getByRole("button", { name: "确认移除" });
+    await expect(removeConfirm).toHaveClass(/mf-button-danger/);
+    expect(
+      await removeConfirm.evaluate(
+        (element) => (element as HTMLElement).offsetWidth,
+      ),
+    ).toBeGreaterThanOrEqual(114);
+    await removal.getByRole("button", { name: "取消", exact: true }).click();
+    await expect(removal).toHaveCount(0);
+
+    await row.getByRole("button", { name: "运行一次", exact: true }).click();
+    const runOnce = page.getByRole("dialog", { name: "确认运行一次" });
+    const runBox = await runOnce.evaluate((element) => ({
+      width: (element as HTMLElement).offsetWidth,
+      height: (element as HTMLElement).offsetHeight,
+    }));
+    expect(runBox.width).toBe(viewport.width <= 420 ? viewport.width - 8 : 520);
+    const runConfirm = runOnce.getByRole("button", { name: "确认运行" });
+    if (viewport.width > 420) {
+      expect(
+        await runConfirm.evaluate(
+          (element) => (element as HTMLElement).offsetWidth,
+        ),
+      ).toBeGreaterThanOrEqual(114);
+    }
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true);
+    await runOnce.getByRole("button", { name: "取消", exact: true }).click();
+    await expect(runOnce).toHaveCount(0);
+  }
 });
 
 test("[Task66.4] a lost removal receipt closes by the deadline and refresh reads only the current list", async ({

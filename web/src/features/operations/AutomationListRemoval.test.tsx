@@ -861,8 +861,7 @@ describe("Automation list removal", () => {
     expect(await screen.findByText(changedMessage)).toBeVisible();
     expect(screen.queryByText(removedMessage)).toBeNull();
     expect(calls.filter(isRemoval)).toHaveLength(1);
-    await user.click(screen.getByRole("button", { name: "关闭提示" }));
-    expect(screen.queryByText(changedMessage)).toBeNull();
+    expect(screen.queryByRole("button", { name: "关闭提示" })).toBeNull();
   });
 
   it("[Task66.4] releases the row after a timeout and a refresh reads no old request", async () => {

@@ -4,8 +4,8 @@ export interface AutomationSuccessToastModel {
   readonly sequence: number;
   readonly message: string;
   readonly tone?: "error" | "warning";
-  /** A confirmed Automation save uses the fixed save-result placement. */
-  readonly variant?: "save";
+  /** Confirmed save or lifecycle result presentation from the fixed draft. */
+  readonly variant?: "save" | "lifecycle";
 }
 
 const TOAST_DURATION_MS = 6_000;
@@ -51,12 +51,18 @@ export function AutomationSuccessToast({
 
   return (
     <div
-      className={`mf-automation-success-feedback${toast.variant === "save" ? " is-save" : ""}`}
+      className={`mf-automation-success-feedback${
+        toast.variant === "save" ? " is-save" : ""
+      }${toast.variant === "lifecycle" ? " is-lifecycle" : ""}${
+        toast.tone === "error" ? " is-error" : ""
+      }`}
     >
       <div
         ref={rootRef}
-        className={`mf-automation-success-toast${toast.tone ? ` is-${toast.tone}` : ""}${
-          toast.variant === "save" ? " is-save" : ""
+        className={`mf-automation-success-toast${
+          toast.tone ? ` is-${toast.tone}` : ""
+        }${toast.variant === "save" ? " is-save" : ""}${
+          toast.variant === "lifecycle" ? " is-lifecycle" : ""
         }`}
         onMouseEnter={() => {
           pointerInsideRef.current = true;
@@ -84,16 +90,17 @@ export function AutomationSuccessToast({
         <div className="mf-automation-success-content">
           <p role="status">{toast.message}</p>
         </div>
-        {toast.variant !== "save" && (
-          <button
-            type="button"
-            className="mf-automation-success-close"
-            aria-label="关闭提示"
-            onClick={onClose}
-          >
-            ×
-          </button>
-        )}
+        {toast.variant !== "save" &&
+          !(toast.variant === "lifecycle" && toast.tone !== "error") && (
+            <button
+              type="button"
+              className="mf-automation-success-close"
+              aria-label="关闭提示"
+              onClick={onClose}
+            >
+              ×
+            </button>
+          )}
       </div>
     </div>
   );

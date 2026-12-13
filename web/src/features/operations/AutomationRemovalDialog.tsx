@@ -289,10 +289,8 @@ export function AutomationRemovalDialog({
       returnToSignIn();
       return;
     }
-    finishAfterExit(() => {
-      onFeedback?.(refusal.message, "error");
-      onClose();
-    });
+    onFeedback?.(refusal.message, "error");
+    finishAfterExit(onClose);
   }
 
   async function confirmRemoval() {
@@ -376,12 +374,12 @@ export function AutomationRemovalDialog({
             );
             return;
           }
+          onFeedback?.(
+            proof.currentDefinitionState === "absent"
+              ? `已核对：已移除「${name}」。`
+              : "已核对：任务曾移除，当前状态已变化，请刷新查看。",
+          );
           finishAfterExit(() => {
-            onFeedback?.(
-              proof.currentDefinitionState === "absent"
-                ? `已核对：已移除「${name}」。`
-                : "已核对：任务曾移除，当前状态已变化，请刷新查看。",
-            );
             onRemoved(impact.definitionId, impact.definitionName, {
               reconciled: true,
               currentDefinitionState: proof.currentDefinitionState,
@@ -394,8 +392,8 @@ export function AutomationRemovalDialog({
           settleRefusal(result, finishAfterExit);
           return;
         }
+        onFeedback?.(`已移除「${name}」。`);
         finishAfterExit(() => {
-          onFeedback?.(`已移除「${name}」。`);
           onRemoved(impact.definitionId, impact.definitionName, {
             reconciled: false,
             currentDefinitionState: "absent",
@@ -429,6 +427,7 @@ export function AutomationRemovalDialog({
       size="detail"
       cardClassName={[
         "mf-automation-confirm-card",
+        "mf-automation-removal-confirm",
         compact ? "mf-card-opening-compact" : "",
         compact && opening.phase !== "loading"
           ? "mf-card-opening-compact mf-card-opening-answered"
@@ -464,6 +463,8 @@ export function AutomationRemovalDialog({
             </button>
             <Button
               type="button"
+              variant="danger"
+              className="mf-automation-removal-submit"
               aria-disabled={locked || undefined}
               disabled={!locked && !ready}
               progress={{
@@ -486,7 +487,9 @@ export function AutomationRemovalDialog({
       >
         {!compact && impact !== null && authority !== null && (
           <>
-            <p>移除后停止后续定时运行；已完成文件操作、执行记录与审计保留。</p>
+            <p className="mf-automation-removal-summary">
+              移除后停止后续定时运行；已完成文件操作、执行记录与审计保留。
+            </p>
             {references !== null && references > 0 && (
               <StatusBanner variant="error" title="任务仍被其他配置引用">
                 <p>请先解除引用，再重新打开确认卡。</p>

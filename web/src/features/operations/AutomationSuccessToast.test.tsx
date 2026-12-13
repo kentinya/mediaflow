@@ -83,6 +83,27 @@ describe("AutomationSuccessToast", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it("uses the compact lifecycle result without a close control", () => {
+    vi.useFakeTimers();
+    const onClose = vi.fn();
+    render(
+      <AutomationSuccessToast
+        toast={{ sequence: 1, message: "已移除", variant: "lifecycle" }}
+        onClose={onClose}
+      />,
+    );
+    const toast = screen
+      .getByRole("status")
+      .closest(".mf-automation-success-toast")!;
+    expect(toast).toHaveClass("is-lifecycle");
+    expect(toast.closest(".mf-automation-success-feedback")).toHaveClass(
+      "is-lifecycle",
+    );
+    expect(screen.queryByRole("button", { name: "关闭提示" })).toBeNull();
+    act(() => vi.advanceTimersByTime(6_000));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it("can be closed manually", () => {
     const { close, onClose } = renderToast();
 

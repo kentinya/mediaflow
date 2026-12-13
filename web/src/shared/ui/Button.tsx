@@ -1,7 +1,7 @@
 import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
-  readonly variant?: "primary" | "secondary";
+  readonly variant?: "primary" | "secondary" | "danger";
   /**
    * The main command's own progress state. Nothing is painted for the silent
    * first half second; once a caller sets this, the button alone carries the

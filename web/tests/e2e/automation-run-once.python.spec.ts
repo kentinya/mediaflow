@@ -578,6 +578,9 @@ test("[Task66.4] a held Run once paints only its button, then admits exactly one
   await expect(
     page.locator(".mf-automation-success-toast").getByRole("status"),
   ).toHaveText("已受理");
+  await expect(
+    page.locator(".mf-automation-success-toast .mf-automation-success-close"),
+  ).toHaveCount(0);
   await expect(dialog).toHaveCount(0);
   expect(
     api.filter(

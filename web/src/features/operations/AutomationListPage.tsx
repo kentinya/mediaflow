@@ -642,6 +642,24 @@ export function AutomationListPage({
     },
     [setSuccessToast],
   );
+  const showLifecycleFeedback = useCallback(
+    (message: string, tone?: "error" | "warning") => {
+      setSuccessToast((current) =>
+        current !== null &&
+        current.message === message &&
+        current.tone === tone &&
+        current.variant === "lifecycle"
+          ? current
+          : {
+              message,
+              tone,
+              variant: "lifecycle",
+              sequence: ++toastSequence.current,
+            },
+      );
+    },
+    [setSuccessToast],
+  );
   const showSaveFeedback = useCallback(
     (message: string, tone?: "error" | "warning") => {
       setSuccessToast((current) =>
@@ -923,7 +941,7 @@ export function AutomationListPage({
       return () => {
         runOnceInFlight.current = false;
         setRunOnceBusy(false);
-        showFeedback("运行未受理，请刷新后重试。", "error");
+        showLifecycleFeedback("运行未受理，请刷新后重试。", "error");
       };
     }
     const id = definition.document.id;
@@ -932,7 +950,7 @@ export function AutomationListPage({
       return () => {
         runOnceInFlight.current = false;
         setRunOnceBusy(false);
-        showFeedback("运行未提交，请刷新后重试。", "error");
+        showLifecycleFeedback("运行未提交，请刷新后重试。", "error");
       };
     }
     const requestId = begin.intent.requestId;
@@ -985,23 +1003,19 @@ export function AutomationListPage({
           if (outcome.kind === "timeout") {
             resolve(() => {
               release();
-              showFeedback(COMMAND_TIMEOUT_MESSAGE, "warning");
+              showLifecycleFeedback(COMMAND_TIMEOUT_MESSAGE, "warning");
             });
             return;
           }
           if (outcome.kind === "verified") {
-            resolve(() => {
-              release(false);
-              showFeedback("已受理");
-            });
+            showLifecycleFeedback("已受理");
+            resolve(() => release(false));
             return;
           }
           const result = outcome.result;
           if (result.ok) {
-            resolve(() => {
-              release(false);
-              showFeedback("已受理");
-            });
+            showLifecycleFeedback("已受理");
+            resolve(() => release(false));
             return;
           }
           if (result.status === 401) {
@@ -1010,13 +1024,11 @@ export function AutomationListPage({
             resolve(undefined);
             return;
           }
-          resolve(() => {
-            release(true);
-            showFeedback(
-              rejectedRunOnceMessage(result.status, result.code),
-              "error",
-            );
-          });
+          showLifecycleFeedback(
+            rejectedRunOnceMessage(result.status, result.code),
+            "error",
+          );
+          resolve(() => release(true));
         },
       });
     });
@@ -1789,7 +1801,7 @@ export function AutomationListPage({
           key={`${token ?? "no-session"}:${removalSource.id}`}
           sourceId={removalSource.id}
           sourceName={removalSource.name}
-          onFeedback={showFeedback}
+          onFeedback={showLifecycleFeedback}
           onClose={() => {
             setRemovalSource(null);
             setRemovalHold(null);

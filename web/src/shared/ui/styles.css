@@ -9810,6 +9810,33 @@ tr[aria-selected="true"] {
   }
 }
 
+/* Lifecycle success and warning use the reference's compact result column. */
+.mf-automation-success-feedback.is-lifecycle:not(.is-error) {
+  top: calc(env(safe-area-inset-top, 0px) + 12px);
+  right: calc(env(safe-area-inset-right, 0px) + 12px);
+  max-width: min(380px, calc(100vw - 24px));
+}
+
+.mf-automation-success-toast.is-lifecycle {
+  animation-delay: 0.16s;
+}
+
+.mf-automation-success-toast.is-lifecycle:not(.is-error) {
+  grid-template-columns: 21px minmax(0, 1fr);
+  padding: 12px 14px;
+  font-weight: 550;
+  animation-duration: 0.2s;
+}
+
+.mf-automation-success-toast.is-lifecycle.is-warning {
+  display: block;
+}
+
+.mf-automation-success-toast.is-lifecycle.is-warning
+  .mf-automation-success-icon {
+  display: none;
+}
+
 /* Confirmed save results use the reference placement and content column. */
 .mf-automation-success-feedback.is-save {
   top: calc(env(safe-area-inset-top, 0px) + 12px);
@@ -9921,6 +9948,75 @@ html:has(.mf-modal-layer-exiting, .mf-automation-create-layer-exiting)
 
 .mf-automation-confirm-footer {
   flex-wrap: wrap;
+}
+
+.mf-automation-confirm-card > .mf-modal-footer button.mf-button-primary {
+  position: relative;
+  min-width: 114px;
+}
+
+@media (max-width: 420px) {
+  .mf-automation-confirm-card > .mf-modal-footer button.mf-button-primary {
+    min-width: 0;
+  }
+}
+
+/* The removal confirmation is the design's compact danger card, not a copy of
+   the wider form card. Its fixed frame keeps the header, body and footer in
+   place while the main button switches between its idle and progress label. */
+.mf-modal-card.mf-automation-confirm-card.mf-automation-removal-confirm {
+  width: min(424px, 100%);
+  height: min(194px, calc(100dvh - 24px));
+  max-height: min(194px, calc(100dvh - 24px));
+}
+
+.mf-automation-removal-confirm > .mf-modal-header {
+  padding: 10px 14px 8px;
+}
+
+.mf-automation-removal-confirm > .mf-modal-header h2 {
+  font-size: 18px;
+  line-height: 24px;
+}
+
+.mf-automation-removal-confirm > .mf-modal-header p {
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
+
+.mf-automation-removal-confirm .mf-automation-confirm-body {
+  padding: 0 14px;
+  font-size: 14px;
+}
+
+.mf-automation-removal-confirm .mf-automation-confirm-body p {
+  margin: 0;
+}
+
+.mf-automation-removal-summary {
+  display: grid;
+  place-items: center;
+  flex: 1 0 auto;
+  min-height: 100%;
+  margin: 0;
+  padding: 8px 0;
+  color: var(--theme-muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.mf-automation-removal-confirm > .mf-modal-footer {
+  align-items: center;
+  min-height: 53px;
+  padding: 7px 14px 8px;
+}
+
+.mf-automation-removal-confirm .mf-button {
+  min-height: 34px;
+}
+
+.mf-automation-removal-confirm .mf-automation-removal-submit {
+  min-width: 114px;
 }
 
 @keyframes mf-automation-create-fade-in {
