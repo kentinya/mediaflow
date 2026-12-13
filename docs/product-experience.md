@@ -774,9 +774,12 @@ read/check.
 
 - **Entry and inventory:** open `存储管理` (`/storage`) from the sidebar. The inventory
   shows name, type, location, state, references and row actions from the current Active.
-  `继续显示更多` appears only when another page exists and `返回第一页` on any later page,
-  even one emptied after removal. A genuinely empty Active and an unavailable Active have
-  separate states. There is no keyword search, type filter or provider count.
+  Near the bottom it appends the next bounded batch from the stable ID cursor, keeps every
+  read row in place and ends after the last batch; there are no paging controls. A healthy
+  empty Active shows `没有存储` with the Add entry. An unavailable or unreadable Active shows
+  the configuration-unavailable state with the configuration troubleshooting entry; the
+  API publishes the default empty configuration before it serves. There is no keyword search,
+  type filter or provider count.
 - **Open a card:** View, Add, Edit, Copy, Enable, Disable and Remove wait silently for the first
   0.5 seconds. A fast read opens the complete card; a slow read shows the compact `加载中`
   card for at least 2 seconds before handing over in place. Reads share one 8-second deadline
@@ -802,11 +805,13 @@ read/check.
   the operator is directed to reopen from the current list.
 - **Wait and read back:** the final click sends at most one write. Nothing changes for the
   first 0.5 seconds; on a slow command only the primary button shows progress for at least
-  2 seconds. A confirmed success closes with an upper-right message lasting about four seconds.
-  The list incorporates the real Active readback after exit, not a placeholder. Add/Edit/Copy can highlight
-  a row when the exact published revision is read back. Enable and Disable reveal the new state;
-  on removal the remaining rows settle once. Reduced motion skips the transition. A failed
-  readback marks the prior list as not current and only that page can be read again.
+  2 seconds. A confirmed success closes, reads the real Active back immediately, and shows one
+  upper-right message lasting about four seconds only after the exit finished and that real list
+  is displayed. Add/Edit/Copy can highlight a row when the exact published revision is read back.
+  Enable and Disable reveal the new state; on removal the remaining rows settle once. Reduced
+  motion skips the transition. A readback that cannot be verified is not a success: one bounded
+  background list refresh follows, the read rows stay in place and only the corner timeout is
+  shown; there is no stale-list label or manual retry.
 - **Confirmed refusal:** a form keeps input and explains the field, conflicting state or
   failure and next action. A confirmed write failure directs the deployment administrator to
   [database permissions and disk space](deployment.md#failure-and-recovery); save explicitly in

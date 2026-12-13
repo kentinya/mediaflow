@@ -619,44 +619,37 @@ function StorageEditCardBody({
              */}
             {(saveError !== null || authorityRefreshRequired) && (
               <section
-                className={
-                  saveError === null
-                    ? "mf-storage-save-layer"
-                    : `mf-storage-save-layer is-error${saveTitle ? " mf-storage-save-layer-titled" : ""}`
-                }
+                className={`mf-storage-save-layer${saveError === null ? " is-warning" : " is-error"}`}
                 role={saveError === null ? "status" : "alert"}
                 aria-label="保存结果"
               >
-                {saveNotice !== null &&
-                  (saveTitle ? (
+                <span className="mf-storage-save-mark" aria-hidden="true">
+                  !
+                </span>
+                <div className="mf-storage-save-text">
+                  {saveNotice !== null && (
                     <>
-                      <span className="mf-storage-save-mark" aria-hidden="true">
-                        !
-                      </span>
-                      <div>
-                        <strong>{saveTitle}</strong>
-                        <p>{saveNotice.message}</p>
-                      </div>
+                      {saveTitle !== undefined && <strong>{saveTitle}</strong>}
+                      <p>{saveNotice.message}</p>
                     </>
-                  ) : (
-                    <p>{saveNotice.message}</p>
-                  ))}
-                {authorityRefreshRequired && (
-                  <div className="mf-storage-save-next">
-                    <p>
-                      {copying
-                        ? "复制源若有变化，将载入最新源设置，保留副本名称和 ID。"
-                        : "请先重新读取当前配置。"}
-                    </p>
-                    <button
-                      type="button"
-                      className="mf-button mf-button-secondary"
-                      onClick={onRefreshAuthority}
-                    >
-                      重新读取
-                    </button>
-                  </div>
-                )}
+                  )}
+                  {authorityRefreshRequired && (
+                    <div className="mf-storage-save-next">
+                      <p>
+                        {copying
+                          ? "复制源若有变化，将载入最新源设置，保留副本名称和 ID。"
+                          : "请先重新读取当前配置。"}
+                      </p>
+                      <button
+                        type="button"
+                        className="mf-button mf-button-secondary"
+                        onClick={onRefreshAuthority}
+                      >
+                        重新读取
+                      </button>
+                    </div>
+                  )}
+                </div>
                 {saveError !== null && (
                   <button
                     type="button"

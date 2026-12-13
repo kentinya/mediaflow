@@ -1,44 +1,74 @@
-import { queryOptions } from "@tanstack/react-query";
-import {
-  fetchStorageInventory,
-  type StorageInventoryQuery,
-} from "../../shared/api/api-client";
+import { infiniteQueryOptions } from "@tanstack/react-query";
+import { fetchStorageInventory } from "../../shared/api/api-client";
+import type { StorageInventoryModel } from "../../entities/storage/storage-management";
 /** Query key for the bounded exact-Active Storage inventory read. */
 export const STORAGE_INVENTORY_QUERY_KEY =
   "storage-management-inventory" as const;
 
 /**
- * The operator-visible inventory selection.
- *
- * The Web workspace browses the complete Active object set page by page; the
- * provider `family` filter stays an API-only contract and is never sent from
- * this surface. Only the stable ID cursor selects a bounded continuation.
+ * The workspace reads the complete Active object set one bounded batch at a
+ * time. The first batch starts at the first stable ID; each following batch
+ * continues from the cursor the server returned, and a last batch ends the
+ * walk. No provider `family` filter is ever sent from this surface.
  */
-export interface StorageInventorySelection {
-  /** Stable ID cursor for explicit continuation to the next bounded page. */
-  readonly after: string | null;
-}
-
-export function storageInventoryQueryOptions(
-  token: string | null,
-  selection: StorageInventorySelection,
-) {
-  const request: StorageInventoryQuery = {
-    after: selection.after,
-  };
-  return queryOptions({
+export function storageInventoryQueryOptions(token: string | null) {
+  return infiniteQueryOptions({
     // The principal is part of the cache identity, so one account's retained
-    // page can never be presented as another account's current inventory.
-    queryKey: [STORAGE_INVENTORY_QUERY_KEY, token, selection] as const,
-    queryFn: () => fetchStorageInventory(token, request),
+    // batches can never be presented as another account's current inventory.
+    queryKey: [STORAGE_INVENTORY_QUERY_KEY, token] as const,
+    queryFn: ({ pageParam }) =>
+      fetchStorageInventory(token, { after: pageParam }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) =>
+      last.available && last.hasMore && last.nextAfter !== null
+        ? last.nextAfter
+        : null,
     enabled: token !== null,
     retry: false,
-    // The same account's previous page stays visible while a continuation
-    // resolves, so paging never flashes an empty table. A cache entry from a
-    // different principal is never adopted as placeholder data.
-    placeholderData: (previousData, previousQuery) =>
-      previousQuery?.queryKey[1] === token && token !== null
-        ? previousData
-        : undefined,
   });
+}
+
+/**
+ * Merge the batches already read into one inventory view for the exact same
+ * Active. Rows keep the server order and an ID appears once, even if a
+ * concurrent publish made a boundary overlap. The first batch owns the
+ * inventory's authority and setup facts; the last batch owns continuation.
+ */
+export function mergeStorageInventoryPages(
+  pages: readonly StorageInventoryModel[],
+): StorageInventoryModel | null {
+  const first = pages[0];
+  if (first === undefined) return null;
+  const seen = new Set<string>();
+  const items = pages
+    .flatMap((page) => page.items)
+    .filter((item) => {
+      if (seen.has(item.id)) return false;
+      seen.add(item.id);
+      return true;
+    });
+  const last = pages[pages.length - 1] ?? first;
+  return {
+    ...first,
+    items,
+    returned: items.length,
+    truncated: false,
+    hasMore: last.hasMore,
+    nextAfter: last.nextAfter,
+  };
+}
+
+/**
+ * Whether every read batch still belongs to the same immutable Active. A
+ * publish between two batch reads changes the revision identity, and those
+ * rows must not be stitched into one list.
+ */
+export function storageInventoryPagesShareActive(
+  pages: readonly StorageInventoryModel[],
+): boolean {
+  const first = pages[0];
+  if (first === undefined) return true;
+  return pages.every(
+    (page) => page.active?.revisionId === first.active?.revisionId,
+  );
 }

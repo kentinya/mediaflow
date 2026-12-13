@@ -608,7 +608,7 @@ test("[Task64.2] storage feedback keeps a duplicate rejection inside the card an
   await expect(page.locator("tr[data-updated='true']")).toHaveCount(0);
 });
 
-test("unfiltered inventory keeps the last page returnable and starts no family read", async ({
+test("unfiltered inventory continues near the bottom and starts no family read", async ({
   page,
 }) => {
   const inventoryReads: URL[] = [];
@@ -620,29 +620,22 @@ test("unfiltered inventory keeps the last page returnable and starts no family r
   });
   await openStorage(page);
 
-  // No provider count summary and no type filter block sits above the table.
+  // No provider count summary, type filter or explicit paging control.
   await expect(page.getByRole("list", { name: "存储类型汇总" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "全部类型" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "继续显示更多" })).toHaveCount(
+    0,
+  );
   await expect(page.getByRole("table")).toBeVisible();
 
-  // A configured object reached on a later bounded page stays inspectable, and
-  // closing its detail leaves the first page reachable again.
-  const more = page.getByRole("button", { name: "继续显示更多" });
-  if (await more.isVisible()) {
-    await more.click();
-    await expect(more).toHaveCount(0);
-    await expect(
-      page.getByRole("button", { name: "返回第一页" }),
-    ).toBeVisible();
-    await page.getByRole("button", { name: "返回第一页" }).click();
-    await expect(more).toBeVisible();
-  } else {
-    await expect(page.getByRole("button", { name: "返回第一页" })).toHaveCount(
-      0,
-    );
-  }
+  // Bringing the end into view continues a longer inventory in place; the
+  // workspace never introduces a paging block, and a short list ends without
+  // an extra batch.
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await expect(page.getByRole("table")).toBeVisible();
+  await expect(page.getByRole("button", { name: "返回第一页" })).toHaveCount(0);
+  await expect(page.getByText(/正在加载更多存储/)).toHaveCount(0);
 
-  await expect.poll(() => inventoryReads.length).toBeGreaterThan(0);
   for (const read of inventoryReads) {
     expect(read.searchParams.has("family")).toBe(false);
     expect(read.searchParams.has("q")).toBe(false);
@@ -982,23 +975,20 @@ for (const recovery of [
       await expect(
         page.getByRole("dialog", { name: `移除存储配置 ${name}` }),
       ).toHaveCount(0);
-      if (failReadback) {
-        await expect(
-          page.getByText("清单未更新，显示上次结果。"),
-        ).toBeVisible();
-        await expect(row).toBeVisible();
-      }
       await expect(
         page.getByRole("button", { name: "+ 添加存储" }),
       ).toBeFocused();
       if (failReadback) {
-        await page.keyboard.press("Tab");
+        // The failed one-shot list refresh keeps the retained row without a
+        // stale label or another manual read entry.
+        await expect(row).toBeVisible();
+        await expect(page.getByText(/清单未更新，显示上次结果/)).toHaveCount(0);
         await expect(
           page.getByRole("button", { name: "重新读取" }),
-        ).toBeFocused();
-        await page.keyboard.press("Enter");
+        ).toHaveCount(0);
+      } else {
+        await expect(row).toHaveCount(0);
       }
-      await expect(row).toHaveCount(0);
       expect(requests).toEqual([]);
       await page.screenshot({
         animations: "disabled",
@@ -1010,8 +1000,14 @@ for (const recovery of [
         page.getByRole("heading", { name: "存储管理" }),
       ).toBeVisible();
     }
-    expect(inventoryReads).toBe(recovery === "reopen-readback-failed" ? 2 : 1);
-    await expect(row).toHaveCount(0);
+    // The missing subject starts exactly one list read. When that read fails,
+    // the last read rows stay in place without another manual attempt.
+    expect(inventoryReads).toBe(1);
+    if (recovery === "reopen-readback-failed") {
+      await expect(row).toBeVisible();
+    } else {
+      await expect(row).toHaveCount(0);
+    }
     await expect(page.getByText(/^已核对：/)).toHaveCount(0);
     await expect(page.getByText(`已移除「${name}」的配置。`)).toHaveCount(0);
     expect(verificationReads).toBe(1);
@@ -2143,6 +2139,115 @@ function storageMutations(requests: string[]): string[] {
       entry.startsWith("DELETE"),
   );
 }
+
+test("[PATCH-20261213-1] rejection and reread overlays keep the message, actions and close control in one stable row", async ({
+  page,
+}) => {
+  for (const viewport of [
+    { width: 1440, height: 900 },
+    { width: 390, height: 520 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await openStorage(page);
+    await page.getByRole("button", { name: "+ 添加存储" }).click();
+    const form = card(page, "添加存储");
+    await fillLocalCard(page, {
+      id: "source-storage",
+      name: "浮层核对存储",
+      rootPath: "/tmp",
+    });
+    await form.getByRole("button", { name: "保存" }).click();
+
+    // A confirmed rejection keeps its reason and its close control in the
+    // floating layer without moving the form or the footer.
+    const rejected = form.locator(".mf-storage-save-layer");
+    await expect(rejected.getByText(/该存储 ID 已存在/)).toBeVisible();
+    await expect(
+      rejected.getByRole("button", { name: "关闭提示" }),
+    ).toBeVisible();
+    const rejectedBox = await rejected.boundingBox();
+    const rejectedClose = await rejected
+      .getByRole("button", { name: "关闭提示" })
+      .boundingBox();
+    expect(rejectedBox).not.toBeNull();
+    expect(rejectedClose).not.toBeNull();
+    expect(rejectedClose!.x + rejectedClose!.width).toBeLessThanOrEqual(
+      rejectedBox!.x + rejectedBox!.width + 1,
+    );
+    expect(rejectedClose!.x).toBeGreaterThan(rejectedBox!.x + 24);
+
+    await rejected.getByRole("button", { name: "关闭提示" }).click();
+    await form.getByRole("button", { name: "取消" }).click();
+    const discardRejected = page.getByRole("button", { name: "放弃并关闭" });
+    await expect(discardRejected).toBeVisible();
+    await discardRejected.click();
+    await expect(form).toHaveCount(0);
+
+    // A changed Active adds the explicit reread action beside the same close
+    // control; both stay inside the layer at this viewport.
+    await page.getByRole("button", { name: "+ 添加存储" }).click();
+    const rereadForm = card(page, "添加存储");
+    await fillLocalCard(page, {
+      id: `overlay-read-${viewport.width}`,
+      name: "浮层重读存储",
+      rootPath: "/tmp",
+    });
+    await page.route("**/api/storages", async (route) => {
+      if (route.request().method() === "POST") {
+        const submitted = JSON.parse(route.request().postData() ?? "{}");
+        await route.fulfill({
+          status: 409,
+          json: {
+            state: "NOT_COMMITTED",
+            submissionId: submitted.submissionId,
+            failure: {
+              status: 409,
+              code: "configuration_version_conflict",
+            },
+          },
+        });
+        return;
+      }
+      await route.continue();
+    });
+    await rereadForm.getByRole("button", { name: "保存" }).click();
+    const rereadLayer = rereadForm.locator(".mf-storage-save-layer");
+    await expect(
+      rereadLayer.getByRole("button", { name: "重新读取" }),
+    ).toBeEnabled();
+    await expect(
+      rereadLayer.getByRole("button", { name: "关闭提示" }),
+    ).toBeVisible();
+    const layerBox = await rereadLayer.boundingBox();
+    const actionBox = await rereadLayer
+      .getByRole("button", { name: "重新读取" })
+      .boundingBox();
+    const closeBox = await rereadLayer
+      .getByRole("button", { name: "关闭提示" })
+      .boundingBox();
+    expect(layerBox).not.toBeNull();
+    expect(actionBox).not.toBeNull();
+    expect(closeBox).not.toBeNull();
+    expect(actionBox!.y).toBeGreaterThan(layerBox!.y);
+    expect(closeBox!.x).toBeGreaterThan(actionBox!.x + actionBox!.width - 1);
+    expect(closeBox!.x + closeBox!.width).toBeLessThanOrEqual(
+      layerBox!.x + layerBox!.width + 1,
+    );
+    expect(
+      await rereadLayer.evaluate(
+        (element) => element.scrollHeight <= element.clientHeight + 1,
+      ),
+    ).toBe(true);
+
+    await rereadLayer.getByRole("button", { name: "关闭提示" }).click();
+    await page.unroute("**/api/storages");
+    await rereadForm.getByRole("button", { name: "取消" }).click();
+    const discard = page.getByRole("button", { name: "放弃并关闭" });
+    await expect(discard).toBeVisible();
+    await discard.click();
+    await expect(rereadForm).toHaveCount(0);
+  }
+});
 
 test("closes view, add and edit cards through the shared visible exit", async ({
   page,
@@ -3891,20 +3996,23 @@ for (const operation of ["edit", "copy"] as const) {
       await expect(
         page.getByRole("button", { name: "放弃并关闭" }),
       ).toHaveCount(0);
-      if (!copying) {
-        await expect(
-          page.getByText("清单未更新，显示上次结果。"),
-        ).toBeVisible();
+      if (copying) {
+        await expect(row).toHaveCount(0);
+      } else {
+        // The aborted list refresh leaves the last read row in place and does
+        // not present a stale label or a second manual read.
         await expect(row).toBeVisible();
-        await page.getByRole("button", { name: "重新读取" }).click();
+        await expect(page.getByText(/清单未更新，显示上次结果/)).toHaveCount(0);
+        await expect(
+          page.getByRole("button", { name: "重新读取" }),
+        ).toHaveCount(0);
       }
-      await expect(row).toHaveCount(0);
       await expect(page.getByText(input, { exact: true })).toHaveCount(0);
       await expect(page.locator("tr[data-updated='true']")).toHaveCount(0);
       expect(writes).toEqual([`${writeMethod} ${writePath}`]);
       expect(submissionId).toBeTruthy();
       if (copying) expect(receiptReads).toContain(submissionId);
-      expect(reads).toHaveLength(copying ? 1 : 2);
+      expect(reads).toHaveLength(1);
       expect(new Set(reads).size).toBe(1);
     } finally {
       await second.close();

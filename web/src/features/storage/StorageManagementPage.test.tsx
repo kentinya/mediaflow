@@ -429,6 +429,30 @@ function lastInventoryUrl(fetchMock: ReturnType<typeof vi.fn>): string {
   return String(match?.[0] ?? "");
 }
 
+// A browser brings the list's continuation edge into view when the operator
+// scrolls near the bottom.
+function observeStorageListEnd() {
+  let intersect: IntersectionObserverCallback | undefined;
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      constructor(callback: IntersectionObserverCallback) {
+        intersect = callback;
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  return async () => {
+    await waitFor(() => expect(intersect).toBeDefined());
+    intersect?.(
+      [{ isIntersecting: true } as IntersectionObserverEntry],
+      {} as IntersectionObserver,
+    );
+  };
+}
+
 describe("Storage management journey", () => {
   it("renders the prescribed header and six-column table without a type summary", async () => {
     stubInventory([STORAGE_LOCAL, STORAGE_R2]);
@@ -493,7 +517,8 @@ describe("Storage management journey", () => {
     expect(lastInventoryUrl(fetchMock)).toBe(INVENTORY_PATH);
   });
 
-  it("discloses truncation, pages the unfiltered inventory and returns to the first page", async () => {
+  it("continues the unfiltered inventory near the bottom without paging controls", async () => {
+    const triggerContinuation = observeStorageListEnd();
     const fetchMock = vi.fn(async (input: string) => {
       const url = String(input);
       if (!url.startsWith(INVENTORY_PATH)) {
@@ -504,7 +529,6 @@ describe("Storage management journey", () => {
       if (after === null) {
         return jsonResponse(overLimitInventoryPayload());
       }
-      // The explicit continuation returns the last configured Storage.
       const last = inventoryPayload([STORAGE_BEYOND_PAGE]) as Record<
         string,
         unknown
@@ -524,43 +548,26 @@ describe("Storage management journey", () => {
     await screen.findByRole("heading", { name: "存储管理" });
     await screen.findByRole("table");
 
-    // No provider summary block and no type filter entry exist above the list.
+    // No provider summary, type filter or explicit paging control remains.
     expect(screen.queryByRole("list", { name: "存储类型汇总" })).toBeNull();
-
-    // Truncation is disclosed honestly instead of implying a complete list.
-    const scopeNote = await screen.findByText(/当前显示 4 \/ 105 个存储/);
-    expect(scopeNote).toBeVisible();
-    expect(screen.getByText(/Active 配置中共有 105/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "继续显示更多" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "返回第一页" })).toBeNull();
+    expect(screen.queryByText(/当前显示 4 \/ 105 个存储/)).toBeNull();
     expect(lastInventoryUrl(fetchMock)).toBe(INVENTORY_PATH);
 
-    // Explicit bounded continuation reaches the object beyond the page.
-    await userEvent.click(screen.getByRole("button", { name: "继续显示更多" }));
-    await waitFor(() => {
-      expect(lastInventoryUrl(fetchMock)).toContain("after=local-3");
-      expect(
-        within(screen.getAllByRole("row")[1]).getByText(
-          STORAGE_BEYOND_PAGE.name,
-        ),
-      ).toBeVisible();
-    });
-
-    // The continuation page is the complete remaining set, so the truncation
-    // disclosure honestly disappears instead of implying there is more.
-    await waitFor(() => {
-      expect(screen.queryByText(/当前显示 4 \/ 105 个存储/)).toBeNull();
-    });
-
-    // The last page has no further page but keeps the cursor decided return to
-    // the first batch, so a Storage reached from it is never a one-way trip.
-    const returnToFirst = screen.getByRole("button", { name: "返回第一页" });
-    expect(screen.getAllByRole("row")).toHaveLength(2);
-    await userEvent.click(returnToFirst);
-    expect(await screen.findByText("Local 0")).toBeVisible();
-    expect(lastInventoryUrl(fetchMock)).toBe(INVENTORY_PATH);
+    // Approaching the bottom appends the next bounded batch in place.
+    await triggerContinuation();
+    await waitFor(() =>
+      expect(lastInventoryUrl(fetchMock)).toContain("after=local-3"),
+    );
+    expect(await screen.findByText(STORAGE_BEYOND_PAGE.name)).toBeVisible();
+    // The rows already read stay visible beside the appended batch.
+    expect(screen.getByText("Local 0")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "继续显示更多" })).toBeNull();
     expect(screen.queryByRole("button", { name: "返回第一页" })).toBeNull();
 
-    // The dashboard never reintroduced the independent API keyword or family
-    // contracts: the Web surface asks only for the bounded page cursor.
+    // The Web surface asks only for the bounded cursor, never a keyword or
+    // family contract owned by another API client.
     const inventoryRequests = (fetchMock.mock.calls as unknown as [string][])
       .map(([requestUrl]) => String(requestUrl))
       .filter((requestUrl) => requestUrl.startsWith(INVENTORY_PATH));
@@ -604,7 +611,8 @@ describe("Storage management journey", () => {
     ).toBe(true);
   });
 
-  it("labels the previous page while a continuation read is pending", async () => {
+  it("keeps read rows while the next batch is still slow", async () => {
+    const triggerContinuation = observeStorageListEnd();
     let releaseNext: () => void = () => {};
     const nextGate = new Promise<void>((resolve) => {
       releaseNext = resolve;
@@ -637,21 +645,24 @@ describe("Storage management journey", () => {
     await screen.findByRole("heading", { name: "存储管理" });
     await screen.findByRole("table");
 
-    await userEvent.click(screen.getByRole("button", { name: "继续显示更多" }));
+    await triggerContinuation();
+    await waitFor(() =>
+      expect(lastInventoryUrl(fetchMock)).toContain("after=local-3"),
+    );
 
-    // The previous page stays readable and is labelled as a pending update
-    // instead of being presented as the continuation's own result.
-    expect(await screen.findByText("正在更新清单。")).toBeVisible();
+    // The read rows stay in place and the slow batch gets one stable line.
     expect(screen.getByText("Local 0")).toBeVisible();
+    expect(await screen.findByText("正在加载更多存储。")).toBeVisible();
     expect(screen.queryByText(STORAGE_BEYOND_PAGE.name)).toBeNull();
 
     releaseNext();
     expect(await screen.findByText(STORAGE_BEYOND_PAGE.name)).toBeVisible();
-    expect(screen.queryByText("正在更新清单。")).toBeNull();
-    expect(lastInventoryUrl(fetchMock)).toContain("after=local-3");
+    expect(screen.getByText("Local 0")).toBeVisible();
+    expect(screen.queryByText("正在加载更多存储。")).toBeNull();
   });
 
-  it("returns to the first page from a last page emptied by its own removals", async () => {
+  it("keeps earlier rows when the last batch is emptied by its own removals", async () => {
+    const triggerContinuation = observeStorageListEnd();
     const fetchMock = vi.fn(async (input: string) => {
       const url = String(input);
       if (!url.startsWith(INVENTORY_PATH)) {
@@ -676,22 +687,17 @@ describe("Storage management journey", () => {
     renderApp("/storage");
 
     await screen.findByRole("table");
-    await userEvent.click(screen.getByRole("button", { name: "继续显示更多" }));
+    await triggerContinuation();
     await waitFor(() =>
       expect(lastInventoryUrl(fetchMock)).toContain("after=local-3"),
     );
 
-    // The empty page offers no false Add guidance, but the cursor still makes
-    // the first page reachable.
-    await waitFor(() => expect(screen.queryByRole("table")).toBeNull());
+    // The empty batch adds nothing and offers no false Add guidance; every row
+    // read before it stays in place.
+    expect(screen.getByText("Local 0")).toBeVisible();
     expect(screen.queryByText("没有存储")).toBeNull();
-    const returnToFirst = screen.getByRole("button", { name: "返回第一页" });
-    expect(screen.queryByRole("button", { name: "继续显示更多" })).toBeNull();
-
-    await userEvent.click(returnToFirst);
-    expect(await screen.findByText("Local 0")).toBeVisible();
-    expect(lastInventoryUrl(fetchMock)).toBe(INVENTORY_PATH);
     expect(screen.queryByRole("button", { name: "返回第一页" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "继续显示更多" })).toBeNull();
   });
 
   it("offers Add guidance only when the whole configuration has no Storage", async () => {
@@ -856,7 +862,7 @@ describe("Storage management journey", () => {
     expect(root).toHaveValue("/");
   });
 
-  it("offers the current initialization path instead of a resumable draft", async () => {
+  it("shows a configuration-unavailable state instead of a manual initialization entry", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () =>
@@ -875,16 +881,18 @@ describe("Storage management journey", () => {
     );
     authStore.setToken(TOKEN);
     renderApp("/storage");
+    expect(await screen.findByText("存储配置暂不可用")).toBeVisible();
+    expect(screen.getByText(/当前没有可用的存储配置/)).toBeVisible();
+    // The page never asks the administrator to initialize configuration by
+    // hand; it keeps the existing configuration troubleshooting entry.
+    expect(screen.queryByText(/初始化空配置/)).toBeNull();
+    expect(screen.queryByRole("link", { name: "去完成设置" })).toBeNull();
     expect(
-      await screen.findByText(/请在现有配置页初始化空配置或导入完整配置/),
-    ).toBeVisible();
-    expect(screen.getByRole("link", { name: "去完成设置" })).toHaveAttribute(
-      "href",
-      "/configuration?returnTo=storage",
-    );
+      screen.getByRole("link", { name: "打开配置页面排查" }),
+    ).toHaveAttribute("href", "/configuration?returnTo=storage");
   });
 
-  it("gives a viewer administrator guidance instead of a setup control", async () => {
+  it("gives a read-only administrator the same configuration troubleshooting entry", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () =>
@@ -898,21 +906,15 @@ describe("Storage management journey", () => {
     );
     authStore.setToken(TOKEN);
     renderApp("/storage");
-    expect(await screen.findByText(/没有管理配置的权限/)).toBeVisible();
-    // The read-only principal is never shown a control it cannot use, but is
-    // still told exactly where the workflow lives.
-    expect(screen.queryByRole("link", { name: "去完成设置" })).toBeNull();
-    expect(screen.getByRole("link", { name: "查看设置页面" })).toHaveAttribute(
-      "href",
-      "/configuration?returnTo=storage",
-    );
+    expect(await screen.findByText("存储配置暂不可用")).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: "打开配置页面排查" }),
+    ).toHaveAttribute("href", "/configuration?returnTo=storage");
     // No mutation surface is offered to a viewer.
     expect(screen.getByRole("button", { name: "+ 添加存储" })).toBeDisabled();
   });
 
-  it("keeps an existing-but-unavailable Active distinct from first setup", async () => {
-    // Repeating initialization would be wrong here: a managed Active was
-    // already published, so this is a temporary unavailability.
+  it("keeps an existing-but-unavailable Active distinct from an empty Active", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () =>
@@ -932,9 +934,9 @@ describe("Storage management journey", () => {
     );
     authStore.setToken(TOKEN);
     renderApp("/storage");
-    expect(await screen.findByText("已激活配置暂不可用")).toBeVisible();
-    // The state states what did not happen; it never offers to start over.
-    expect(screen.getByText(/这不是首次设置/)).toBeVisible();
+    expect(await screen.findByText("存储配置暂不可用")).toBeVisible();
+    expect(screen.getByText(/已激活的配置快照暂不可用/)).toBeVisible();
+    expect(screen.queryByText("没有存储")).toBeNull();
     expect(screen.queryByRole("link", { name: "去完成设置" })).toBeNull();
   });
 
@@ -964,7 +966,7 @@ describe("Storage management journey", () => {
     expect(screen.queryByRole("link", { name: "去完成设置" })).toBeNull();
   });
 
-  it("keeps navigation into setup read-only and starts no configuration work", async () => {
+  it("keeps configuration troubleshooting read-only and starts no configuration work", async () => {
     const calls: [string, RequestInit | undefined][] = [];
     const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
       calls.push([String(input), init]);
@@ -973,7 +975,9 @@ describe("Storage management journey", () => {
     vi.stubGlobal("fetch", fetchMock);
     authStore.setToken(TOKEN);
     renderApp("/storage");
-    const setupLink = await screen.findByRole("link", { name: "去完成设置" });
+    const setupLink = await screen.findByRole("link", {
+      name: "打开配置页面排查",
+    });
     expect(setupLink).toHaveAttribute(
       "href",
       "/configuration?returnTo=storage",
@@ -1063,24 +1067,20 @@ describe("Storage management journey", () => {
     await waitFor(() => expect(storageCheckPosts(fetchMock)).toHaveLength(2));
   });
 
-  it("renders the truthful setup handoff when no Active configuration exists", async () => {
+  it("renders the truthful unavailable state when no Active configuration exists", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => jsonResponse(setupRequiredInventory())),
     );
     authStore.setToken(TOKEN);
     renderApp("/storage");
-    expect(await screen.findByText("尚未完成首次设置")).toBeVisible();
-    // The recovery handoff the empty state previously lacked: one explicit
-    // action that continues the existing V1 setup workflow.
-    const setupLink = screen.getByRole("link", { name: "去完成设置" });
-    expect(setupLink).toHaveAttribute(
-      "href",
-      "/configuration?returnTo=storage",
-    );
+    expect(await screen.findByText("存储配置暂不可用")).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: "打开配置页面排查" }),
+    ).toHaveAttribute("href", "/configuration?returnTo=storage");
   });
 
-  it("distinguishes a healthy empty inventory from the setup state", async () => {
+  it("distinguishes a healthy empty inventory from an unavailable configuration", async () => {
     stubInventory([]);
     authStore.setToken(TOKEN);
     renderApp("/storage");
@@ -1089,7 +1089,7 @@ describe("Storage management journey", () => {
         "当前 Active 配置中没有存储对象。可以添加一个存储。",
       ),
     ).toBeVisible();
-    expect(screen.queryByText("尚未完成首次设置")).toBeNull();
+    expect(screen.queryByText("存储配置暂不可用")).toBeNull();
     expect(screen.queryByText(/类型筛选/)).toBeNull();
     expect(screen.getByRole("button", { name: "+ 添加存储" })).toBeEnabled();
   });
@@ -2064,6 +2064,7 @@ function stubWorkspace(options: {
   ) => [number, unknown] | Promise<[number, unknown]>;
 }): ReturnType<typeof vi.fn> {
   let submittedTargetId: unknown;
+  let publishedRevisionId: string | null = null;
   const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
     const url = String(input);
     const method = (init?.method ?? "GET").toUpperCase();
@@ -2104,6 +2105,14 @@ function stubWorkspace(options: {
         method as "POST" | "PUT" | "DELETE",
         body,
       ) ?? [200, saveResponsePayload()]);
+      if (status >= 200 && status < 300 && body.submissionId) {
+        const published = payload as {
+          active?: { revisionId?: unknown } | null;
+        };
+        if (typeof published?.active?.revisionId === "string") {
+          publishedRevisionId = published.active.revisionId;
+        }
+      }
       return formWriteResponse(payload, status, init);
     }
     if (url.startsWith(INVENTORY_PATH)) {
@@ -2112,6 +2121,7 @@ function stubWorkspace(options: {
           commandInventoryPayload(
             options.items ?? [STORAGE_LOCAL, STORAGE_SMB],
             options.canManage ?? true,
+            publishedRevisionId ?? undefined,
           ),
       );
     }
@@ -2586,30 +2596,21 @@ describe("Storage lifecycle actions", () => {
         within(drawer).getByRole("button", { name: "保存并激活" }),
       );
 
-      // The success message keeps its own lifetime while the reread is still
-      // pending: no optimistic row or progress text appears in the meantime.
-      expect(
-        await screen.findByText("已保存存储「NAS 媒体慢读名称」。"),
-      ).toBeVisible();
-      expect(screen.queryByText(/正在更新清单/)).toBeNull();
-      expect(document.querySelectorAll("[data-updated='true']")).toHaveLength(
-        0,
-      );
-
-      // The message is gone before the list lands; the row highlight is spent on
-      // the readback itself, not on the write receipt.
-      await waitFor(
-        () =>
-          expect(
-            screen.queryByText("已保存存储「NAS 媒体慢读名称」。"),
-          ).toBeNull(),
-        { timeout: 6_000 },
-      );
+      // While the real list is unread, the confirmed write is not shown as a
+      // success and no optimistic row or highlight appears.
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(screen.queryByText("已保存存储「NAS 媒体慢读名称」。")).toBeNull();
+      expect(screen.getByText("NAS 媒体")).toBeVisible();
       expect(document.querySelectorAll("[data-updated='true']")).toHaveLength(
         0,
       );
 
       releaseReadback();
+      // The message appears only once the successor list is displayed; the
+      // highlight belongs to that same readback.
+      expect(
+        await screen.findByText("已保存存储「NAS 媒体慢读名称」。"),
+      ).toBeVisible();
       const updated = await screen.findByText("NAS 媒体慢读名称");
       expect(updated.closest("tr")).toHaveAttribute("data-updated", "true");
       expect(document.querySelectorAll("[data-updated='true']")).toHaveLength(
@@ -2633,7 +2634,7 @@ describe("Storage lifecycle actions", () => {
     },
   );
 
-  it("keeps a confirmed success when the list reread is temporarily unavailable", async () => {
+  it("reports only the corner timeout when the confirmed reread cannot be read", async () => {
     let saveApplied = false;
     const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
       const url = String(input);
@@ -2688,186 +2689,95 @@ describe("Storage lifecycle actions", () => {
     await userEvent.click(
       within(drawer).getByRole("button", { name: "下一步" }),
     );
-    await userEvent.click(
-      within(drawer).getByRole("button", { name: "保存并激活" }),
-    );
+    vi.useFakeTimers();
+    fireEvent.click(within(drawer).getByRole("button", { name: "保存并激活" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(9000);
+    });
+    vi.useRealTimers();
 
-    // The confirmed success keeps its own four-second message; the stale list
-    // is labelled and only the list read is retried.
+    // A confirmed publication whose real list could not be read is shown only
+    // as the corner timeout; no success message and no stale-list retry exist.
+    expect(await screen.findByText("操作超时，请以实际页面为准")).toBeVisible();
+    expect(screen.queryByText("已保存存储「保存后读回失败」。")).toBeNull();
+    expect(screen.queryByText(/清单未更新，显示上次结果/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "重新读取" })).toBeNull();
+    expect(await screen.findByText("NAS 媒体")).toBeVisible();
     expect(
-      await screen.findByText("已保存存储「保存后读回失败」。"),
-    ).toBeVisible();
-    expect(await screen.findByText(/清单未更新，显示上次结果/)).toBeVisible();
-    expect(screen.queryByText(/已保存存储「保存后读回失败」。/)).not.toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "重新读取" }));
-    await waitFor(() =>
-      expect(
-        fetchMock.mock.calls.filter(
-          ([url, init]) =>
-            String(url) === "/api/storages/nas-media" &&
-            (init as RequestInit | undefined)?.method === "PUT",
-        ),
-      ).toHaveLength(1),
-    );
+      fetchMock.mock.calls.filter(
+        ([url, init]) =>
+          String(url) === "/api/storages/nas-media" &&
+          (init as RequestInit | undefined)?.method === "PUT",
+      ),
+    ).toHaveLength(1);
   });
 
-  it("leaves a middle page's paging block unmoved when its reread fails", async () => {
-    // A page between the first and the last keeps both paging directions. The
-    // failed reread must not remove that block: removing it collapsed the table
-    // by the block's height and put it back on retry. Continuation is the one
-    // direction that depends on the retained response, so it waits for a read
-    // again while the cursor-decided return stays usable.
-    let failReads = false;
-    let saveApplied = false;
-    let inventoryReads = 0;
-    const savedName = "中间页新名称";
-    const publication = saveResponsePayload({
-      id: "local-mid",
-      name: savedName,
-      type: "local",
-      rootPath: "/media/mid",
-      options: {},
-      secretReadiness: [],
+  it("rebuilds the browsed range when a publish changes the Active between batches", async () => {
+    const triggerContinuation = observeStorageListEnd();
+    let activeRevision = "rev-1";
+    let continuationReads = 0;
+    const itemName = () => `Active ${activeRevision} row`;
+    const active = (revisionId: string) => ({
+      revisionId,
+      version: 3,
+      revisionSequence: 2,
+      status: "active",
     });
-    const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
+    const page = (index: number) => ({
+      ...STORAGE_LOCAL,
+      id: `local-${index}`,
+      name: index === 0 ? itemName() : `Local ${index}`,
+    });
+    const fetchMock = vi.fn(async (input: string) => {
       const url = String(input);
-      const method = (init?.method ?? "GET").toUpperCase();
-      if (url === "/api/storages" && method === "GET") {
+      if (!url.startsWith(INVENTORY_PATH)) {
+        return jsonResponse({ error: { code: "not_found" } }, 404);
+      }
+      const after = new URL(url, "http://test").searchParams.get("after");
+      if (after === null) {
         return jsonResponse({
-          active: SMB_EDIT_PROJECTION.active,
-          sideEffects: "none",
+          ...(inventoryPayload(
+            Array.from({ length: 4 }, (_, index) => page(index)),
+          ) as Record<string, unknown>),
+          active: active(activeRevision),
+          total: 5,
+          matched: 5,
+          returned: 4,
+          truncated: true,
+          hasMore: true,
+          nextAfter: "local-3",
         });
       }
-      if (url.endsWith("/api/storages/local-mid/edit")) {
-        return jsonResponse({
-          ...SMB_EDIT_PROJECTION,
-          storage: {
-            ...SMB_EDIT_PROJECTION.storage,
-            id: "local-mid",
-            name: "中间页存储",
-            type: "local",
-            rootPath: "/media/mid",
-          },
-        });
-      }
-      if (url === "/api/storages/local-mid" && method === "PUT") {
-        saveApplied = true;
-        failReads = true;
-        return formWriteResponse(publication, 200, init);
-      }
-      if (url.startsWith(INVENTORY_PATH)) {
-        inventoryReads += 1;
-        const after = new URL(url, "http://test").searchParams.get("after");
-        if (failReads) {
-          return jsonResponse(errorPayload("service_unavailable"), 503);
-        }
-        if (after === null) {
-          return jsonResponse(overLimitInventoryPayload());
-        }
-        const item =
-          after === "local-3"
-            ? {
-                ...STORAGE_BEYOND_PAGE,
-                id: "local-mid",
-                name: saveApplied ? savedName : "中间页存储",
-              }
-            : { ...STORAGE_BEYOND_PAGE, id: "local-end", name: "末页存储" };
-        return jsonResponse({
-          ...(inventoryPayload([item]) as Record<string, unknown>),
-          active: saveApplied ? publication.active : SMB_EDIT_PROJECTION.active,
-          total: 6,
-          matched: 1,
-          returned: 1,
-          truncated: after === "local-3",
-          hasMore: after === "local-3",
-          nextAfter: after === "local-3" ? "local-mid" : null,
-        });
-      }
-      return jsonResponse(detailPayload(STORAGE_SMB));
+      continuationReads += 1;
+      // The first continuation was read after a publish, so its Active no
+      // longer matches the first batch and must not be stitched onto it.
+      activeRevision = "rev-2";
+      return jsonResponse({
+        ...(inventoryPayload([
+          { ...STORAGE_BEYOND_PAGE, id: "local-4", name: itemName() },
+        ]) as Record<string, unknown>),
+        active: active("rev-2"),
+        total: 5,
+        matched: 1,
+        returned: 1,
+        nextAfter: null,
+      });
     });
     vi.stubGlobal("fetch", fetchMock);
     authStore.setToken(TOKEN);
     renderApp("/storage");
 
     await screen.findByRole("table");
-    await userEvent.click(screen.getByRole("button", { name: "继续显示更多" }));
-    expect(await screen.findByText("中间页存储")).toBeVisible();
-    const continueButton = screen.getByRole("button", {
-      name: "继续显示更多",
+    await triggerContinuation();
+    // The mixed batches are dropped and the browsed range is rebuilt from the
+    // first cursor before the new list is shown.
+    await waitFor(() => expect(continuationReads).toBeGreaterThanOrEqual(2), {
+      timeout: 5_000,
     });
-    expect(screen.getByRole("button", { name: "返回第一页" })).toBeEnabled();
-    const pagingBlock = continueButton.parentElement?.parentElement;
-    expect(pagingBlock).not.toBeNull();
-
-    await userEvent.click(
-      await screen.findByRole("button", { name: "编辑 中间页存储" }),
-    );
-    const drawer = await screen.findByRole("dialog", {
-      name: "编辑存储 local-mid",
-    });
-    await userEvent.clear(within(drawer).getByLabelText("名称 *"));
-    await userEvent.type(within(drawer).getByLabelText("名称 *"), savedName);
-    await userEvent.click(
-      within(drawer).getByRole("button", { name: "下一步" }),
-    );
-    await userEvent.click(
-      within(drawer).getByRole("button", { name: "下一步" }),
-    );
-    await userEvent.click(
-      within(drawer).getByRole("button", { name: "下一步" }),
-    );
-    await userEvent.click(
-      within(drawer).getByRole("button", { name: "保存并激活" }),
-    );
-
-    // The failed reread keeps the same page and the same paging block in the
-    // same place: the previous row stays readable but starts no command.
-    expect(await screen.findByText(/清单未更新，显示上次结果/)).toBeVisible();
     expect(
-      screen.getByRole("button", { name: "继续显示更多" }).parentElement
-        ?.parentElement,
-    ).toBe(pagingBlock);
-    expect(screen.getByRole("button", { name: "继续显示更多" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "返回第一页" })).toBeEnabled();
-    expect(
-      screen.getByRole("button", { name: "编辑 中间页存储" }),
-    ).toBeDisabled();
-    const readsAtFailure = inventoryReads;
-
-    failReads = false;
-    await userEvent.click(screen.getByRole("button", { name: "重新读取" }));
-    // Recovery rereads only that page, puts the correct row in place and
-    // restores both paging directions.
-    const savedRow = await within(screen.getByRole("table")).findByText(
-      savedName,
-    );
-    expect(savedRow.closest("tr")).toHaveAttribute("data-updated", "true");
-    await waitFor(() =>
-      expect(screen.queryByText(/清单未更新，显示上次结果/)).toBeNull(),
-    );
-    expect(inventoryReads).toBeGreaterThan(readsAtFailure);
-    const rereads = (fetchMock.mock.calls as unknown as [string][])
-      .map(([requestUrl]) => new URL(String(requestUrl), "http://test"))
-      .filter(
-        (requestUrl) =>
-          requestUrl.pathname === INVENTORY_PATH &&
-          requestUrl.searchParams.has("after"),
-      );
-    expect(
-      rereads
-        .slice(-(inventoryReads - readsAtFailure))
-        .map((requestUrl) => requestUrl.searchParams.get("after")),
-    ).toEqual(["local-3"]);
-    expect(screen.getByRole("button", { name: "继续显示更多" })).toBeEnabled();
-    expect(commandCalls(fetchMock, "PUT")).toHaveLength(1);
-
-    // The recovered middle page still reaches the last page and returns.
-    await userEvent.click(screen.getByRole("button", { name: "继续显示更多" }));
-    expect(await screen.findByText("末页存储")).toBeVisible();
-    expect(screen.queryByRole("button", { name: "继续显示更多" })).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "返回第一页" }));
-    expect(await screen.findByText("Local 0")).toBeVisible();
-    expect(lastInventoryUrl(fetchMock)).toBe(INVENTORY_PATH);
+      (await screen.findAllByText(/Active rev-2 row/)).length,
+    ).toBeGreaterThan(0);
+    expect(screen.queryAllByText("Active rev-1 row")).toHaveLength(0);
   });
 
   it("keeps a slow post-save reread silent and never inserts an optimistic row", async () => {
@@ -2943,20 +2853,22 @@ describe("Storage lifecycle actions", () => {
       within(drawer).getByRole("button", { name: "保存并激活" }),
     );
 
-    // The four-second toast is independent of the list reread, and no row for
-    // the confirmed successor exists before that read returns.
+    // The confirmed publication is not shown as success before the real list
+    // is read back; the old rows stay in place while that read is pending.
+    await waitFor(() => expect(held).toBe(true));
+    expect(screen.queryByText("已保存存储「慢读后已保存」。")).toBeNull();
+    expect(screen.queryByText("慢读后已保存", { selector: "td *" })).toBeNull();
+    expect(screen.getByText("NAS 媒体")).toBeVisible();
+    expect(document.querySelectorAll("[data-updated='true']")).toHaveLength(0);
+
+    releaseRead();
+    // Exit completed and the successor list displayed, then the one success
+    // message appears with the anchored row highlight.
     expect(
       await screen.findByText("已保存存储「慢读后已保存」。"),
     ).toBeVisible();
-    expect(screen.queryByText("慢读后已保存", { selector: "td *" })).toBeNull();
-    expect(screen.queryByText("Local source")).toBeNull();
-    await waitFor(() => expect(held).toBe(true));
-    expect(screen.queryByText(/正在更新清单/)).toBeNull();
-
-    releaseRead();
     const updated = await screen.findByText("慢读后已保存");
     expect(updated.closest("tr")).toHaveAttribute("data-updated", "true");
-    expect(screen.queryByText(/正在更新清单/)).toBeNull();
     expect(
       fetchMock.mock.calls.filter(
         ([url, init]) =>
@@ -3033,346 +2945,6 @@ describe("Storage lifecycle actions", () => {
     expect(commandCalls(fetchMock, "POST")).toHaveLength(1);
   });
 
-  it("does not let a late page response replace the current page", async () => {
-    let releaseFirst: () => void = () => {};
-    const firstGate = new Promise<void>((resolve) => {
-      releaseFirst = resolve;
-    });
-    const laterPage = {
-      ...STORAGE_BEYOND_PAGE,
-      id: "later-page-item",
-      name: "Later page item",
-    };
-    const fetchMock = vi.fn(async (input: string) => {
-      const url = String(input);
-      if (!url.startsWith(INVENTORY_PATH)) {
-        return jsonResponse({ error: { code: "not_found" } }, 404);
-      }
-      const after = new URL(url, "http://test").searchParams.get("after");
-      if (after === "local-3") {
-        await firstGate;
-        return jsonResponse({
-          ...(inventoryPayload([laterPage]) as Record<string, unknown>),
-          nextAfter: null,
-        });
-      }
-      return jsonResponse(overLimitInventoryPayload());
-    });
-    vi.stubGlobal("fetch", fetchMock);
-    authStore.setToken(TOKEN);
-    renderApp("/storage");
-
-    await screen.findByRole("table");
-    await userEvent.click(screen.getByRole("button", { name: "继续显示更多" }));
-    // Returning to the first page is the current selection; the late page
-    // response belongs to an abandoned selection and must not appear.
-    await waitFor(() =>
-      expect(lastInventoryUrl(fetchMock)).toContain("after=local-3"),
-    );
-    releaseFirst();
-    await waitFor(() => expect(screen.getByText(laterPage.name)).toBeVisible());
-    expect(lastInventoryUrl(fetchMock)).toContain("after=local-3");
-  });
-
-  it("starts no row action from a list marked as not updated", async () => {
-    let failReads = false;
-    const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
-      const url = String(input);
-      const method = (init?.method ?? "GET").toUpperCase();
-      if (url === "/api/storages" && method === "GET") {
-        return jsonResponse({
-          active: SMB_EDIT_PROJECTION.active,
-          sideEffects: "none",
-        });
-      }
-      if (url.endsWith("/api/storages/nas-media/edit")) {
-        return jsonResponse(SMB_EDIT_PROJECTION);
-      }
-      if (url === "/api/storages/nas-media" && method === "PUT") {
-        failReads = true;
-        return formWriteResponse(
-          saveResponsePayload({ name: "读回失败已保存" }),
-          200,
-          init,
-        );
-      }
-      if (url.startsWith(INVENTORY_PATH)) {
-        if (failReads) {
-          return jsonResponse(errorPayload("service_unavailable"), 503);
-        }
-        return jsonResponse(commandInventoryPayload([STORAGE_SMB]));
-      }
-      return jsonResponse(detailPayload(STORAGE_SMB));
-    });
-    vi.stubGlobal("fetch", fetchMock);
-    authStore.setToken(TOKEN);
-    renderApp("/storage");
-
-    const editTrigger = await screen.findByRole("button", {
-      name: "编辑 NAS 媒体",
-    });
-    expect(editTrigger).toBeEnabled();
-    // One confirmed edit whose reread then fails leaves the previous page on
-    // screen, explicitly labelled as not current.
-    await userEvent.click(editTrigger);
-    const drawer = await screen.findByRole("dialog", {
-      name: "编辑存储 nas-media",
-    });
-    await userEvent.click(
-      within(drawer).getByRole("button", { name: "下一步" }),
-    );
-    await userEvent.click(
-      within(drawer).getByRole("button", { name: "下一步" }),
-    );
-    await userEvent.click(
-      within(drawer).getByRole("button", { name: "下一步" }),
-    );
-    await userEvent.click(
-      within(drawer).getByRole("button", { name: "保存并激活" }),
-    );
-    // A retained earlier page keeps its rows readable but starts no command:
-    // every row action is disabled until the page is read again.
-    expect(await screen.findByText(/清单未更新，显示上次结果/)).toBeVisible();
-    expect(
-      screen.getByRole("button", { name: "编辑 NAS 媒体" }),
-    ).toBeDisabled();
-    expect(
-      screen.getByRole("button", { name: "查看 NAS 媒体" }),
-    ).toBeDisabled();
-    expect(screen.getByLabelText("更多操作 NAS 媒体")).toHaveAttribute(
-      "aria-disabled",
-      "true",
-    );
-
-    failReads = false;
-    await userEvent.click(screen.getByRole("button", { name: "重新读取" }));
-    await waitFor(() =>
-      expect(screen.queryByText(/清单未更新，显示上次结果/)).toBeNull(),
-    );
-    expect(screen.getByRole("button", { name: "编辑 NAS 媒体" })).toBeEnabled();
-  });
-
-  it("removes the type summary without adding a filter entry", async () => {
-    stubWorkspace({ items: [STORAGE_LOCAL, STORAGE_R2] });
-    authStore.setToken(TOKEN);
-    renderApp("/storage");
-
-    await screen.findByRole("table");
-    expect(screen.queryByRole("list", { name: "存储类型汇总" })).toBeNull();
-    expect(screen.queryByText("存储类型汇总")).toBeNull();
-    expect(screen.queryByRole("button", { name: "全部类型" })).toBeNull();
-    expect(screen.queryByText(/类型筛选/)).toBeNull();
-    // The table's type column and the Add/Edit provider field still carry the
-    // provider identity.
-    expect(within(screen.getAllByRole("row")[2]).getByText("R2")).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "+ 添加存储" }));
-    const drawer = await screen.findByRole("dialog", { name: "添加存储" });
-    expect(within(drawer).getByLabelText("存储类型 *")).toBeVisible();
-  });
-
-  it("[Task64.2] keeps duplicate copy input for correction", async () => {
-    stubWorkspace({
-      items: [STORAGE_SMB],
-      onSave: () => [
-        409,
-        errorPayload("storage_duplicate", {
-          nextAction: "choose a different Storage ID",
-        }),
-      ],
-    });
-    authStore.setToken(TOKEN);
-    renderApp("/storage");
-    await userEvent.click(await screen.findByLabelText("更多操作 NAS 媒体"));
-    await userEvent.click(screen.getByRole("menuitem", { name: "复制" }));
-    const copy = await screen.findByRole("dialog", { name: "复制存储" });
-    await finishCopySteps(copy, "nas-copy-failure", "NAS Copy Failure");
-    await userEvent.click(
-      within(copy).getByRole("button", { name: "保存副本" }),
-    );
-    // The affected dependency and one authored Chinese reason/next step are
-    // shown; the backend category code and free-form English prose are not.
-    expect(await within(copy).findByText(/该存储 ID 已存在/)).toBeVisible();
-    expect(within(copy).getByText(/请更换 ID/)).toBeVisible();
-    expect(within(copy).queryByText(/not_found/)).toBeNull();
-    expect(
-      within(copy).queryByText(/choose a different Storage ID/),
-    ).toBeNull();
-    await userEvent.click(
-      within(copy).getByRole("button", { name: /1\s*基本信息/ }),
-    );
-    expect(within(copy).getByLabelText("存储 ID *")).toHaveValue(
-      "nas-copy-failure",
-    );
-  });
-
-  it("retains copy input when only deployment readiness changes during stale recovery and requires an explicit Save again", async () => {
-    let stale = true;
-    const fetchMock = stubWorkspace({
-      items: [STORAGE_SMB],
-      authority: () =>
-        stale
-          ? SMB_EDIT_PROJECTION.active
-          : {
-              ...SMB_EDIT_PROJECTION.active,
-              revisionId: "rev-2",
-              revisionSequence: 3,
-              digest: "digest-2",
-            },
-      editProjection: () =>
-        stale
-          ? SMB_EDIT_PROJECTION
-          : {
-              ...SMB_EDIT_PROJECTION,
-              active: {
-                ...SMB_EDIT_PROJECTION.active,
-                revisionId: "rev-2",
-                revisionSequence: 3,
-                digest: "digest-2",
-              },
-              storage: {
-                ...SMB_EDIT_PROJECTION.storage,
-                secretReadiness: STORAGE_SMB.secretReadiness.map((entry) => ({
-                  ...entry,
-                  state: "SET",
-                })),
-              },
-            },
-      onSave: () => {
-        if (stale) {
-          stale = false;
-          return [
-            409,
-            errorPayload("storage_copy_stale", {
-              durableState: "active_preserved",
-              candidateState: "not_published",
-              nextAction: "refresh and review the action again",
-            }),
-          ];
-        }
-        return [
-          200,
-          saveResponsePayload({
-            id: "retained-copy",
-            name: "Retained Copy",
-            enabled: false,
-          }),
-        ];
-      },
-    });
-    authStore.setToken(TOKEN);
-    renderApp("/storage");
-    await userEvent.click(await screen.findByLabelText("更多操作 NAS 媒体"));
-    await userEvent.click(screen.getByRole("menuitem", { name: "复制" }));
-    const copy = await screen.findByRole("dialog", { name: "复制存储" });
-    await finishCopySteps(copy, "retained-copy", "Retained Copy");
-    await userEvent.click(
-      within(copy).getByRole("button", { name: "保存副本" }),
-    );
-    expect(
-      await within(copy).findByText(/复制源或当前 Active 已变化/),
-    ).toBeVisible();
-    expect(
-      within(copy).getByRole("button", { name: "保存副本" }),
-    ).toBeDisabled();
-    expect(within(copy).getByText("retained-copy")).toBeVisible();
-    await userEvent.click(
-      within(copy).getByRole("button", { name: "重新读取" }),
-    );
-    await waitFor(() =>
-      expect(
-        within(copy).getByRole("button", { name: "保存副本" }),
-      ).toBeEnabled(),
-    );
-    expect(within(copy).queryByLabelText("保存结果")).toBeNull();
-    await userEvent.click(
-      within(copy).getByRole("button", { name: "保存副本" }),
-    );
-    expect(
-      await screen.findByText("已复制存储「Retained Copy」。"),
-    ).toBeVisible();
-    expect(
-      fetchMock.mock.calls.filter(
-        ([url, init]) =>
-          String(url).endsWith("/copy") && init?.method === "POST",
-      ),
-    ).toHaveLength(2);
-  });
-
-  it("[Task64.2] refills a changed copy source without replacing the current copy identity", async () => {
-    let changed = false;
-    const latestActive = {
-      ...SMB_EDIT_PROJECTION.active,
-      revisionId: "rev-2",
-      revisionSequence: 3,
-      digest: "digest-2",
-    };
-    const fetchMock = stubWorkspace({
-      items: [STORAGE_SMB],
-      authority: () => (changed ? latestActive : SMB_EDIT_PROJECTION.active),
-      editProjection: () =>
-        changed
-          ? {
-              ...SMB_EDIT_PROJECTION,
-              active: latestActive,
-              storage: {
-                ...SMB_EDIT_PROJECTION.storage,
-                rootPath: "media-updated",
-              },
-            }
-          : SMB_EDIT_PROJECTION,
-      onSave: () => {
-        changed = true;
-        return [409, errorPayload("storage_copy_stale")];
-      },
-    });
-    authStore.setToken(TOKEN);
-    renderApp("/storage");
-    await userEvent.click(await screen.findByLabelText("更多操作 NAS 媒体"));
-    await userEvent.click(screen.getByRole("menuitem", { name: "复制" }));
-    const copy = await screen.findByRole("dialog", { name: "复制存储" });
-    await finishCopySteps(copy, "copy-current-source", "Copy Current Source");
-    await userEvent.click(
-      within(copy).getByRole("button", { name: "保存副本" }),
-    );
-    await within(copy).findByText(/复制源或当前 Active 已变化/);
-    await userEvent.click(
-      within(copy).getByRole("button", { name: /基本信息/ }),
-    );
-    const name = within(copy).getByLabelText("名称 *");
-    const id = within(copy).getByLabelText("存储 ID *");
-    await userEvent.clear(name);
-    await userEvent.type(name, "Edited After Rejection");
-    await userEvent.clear(id);
-    await userEvent.type(id, "edited-after-rejection");
-    await userEvent.click(
-      within(copy).getByRole("button", { name: "重新读取" }),
-    );
-    await waitFor(() =>
-      expect(within(copy).queryByLabelText("保存结果")).toBeNull(),
-    );
-    expect(within(copy).getByLabelText("名称 *")).toHaveValue(
-      "Edited After Rejection",
-    );
-    expect(within(copy).getByLabelText("存储 ID *")).toHaveValue(
-      "edited-after-rejection",
-    );
-    expect(
-      within(copy).queryByRole("button", {
-        name: /采用当前源设置|保留我的输入/,
-      }),
-    ).toBeNull();
-    await userEvent.click(within(copy).getByRole("button", { name: "下一步" }));
-    expect(within(copy).getByLabelText("根路径 *")).toHaveValue(
-      "media-updated",
-    );
-    expect(
-      fetchMock.mock.calls.filter(
-        ([url, init]) =>
-          String(url).endsWith("/copy") && init?.method === "POST",
-      ),
-    ).toHaveLength(1);
-  });
-
   it("[Task64.2] verifies a copy from its original receipt without resubmitting", async () => {
     let applied = false;
     let copyPosts = 0;
@@ -3437,7 +3009,13 @@ describe("Storage lifecycle actions", () => {
         return jsonResponse(errorPayload("internal_error"), 500);
       }
       if (url.startsWith(INVENTORY_PATH)) {
-        return jsonResponse(commandInventoryPayload([STORAGE_SMB]));
+        return jsonResponse(
+          commandInventoryPayload(
+            [STORAGE_SMB],
+            true,
+            applied ? "rev-2" : undefined,
+          ),
+        );
       }
       return jsonResponse(detailPayload(STORAGE_SMB));
     });
@@ -3825,6 +3403,7 @@ describe("Storage lifecycle actions", () => {
     };
     let authorityAttempts = 0;
     let enablePosts = 0;
+    let enableApplied = false;
     const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
       const url = String(input);
       const method = (init?.method ?? "GET").toUpperCase();
@@ -3861,6 +3440,7 @@ describe("Storage lifecycle actions", () => {
       }
       if (url.endsWith("/api/storages/r2-media/enable") && method === "POST") {
         enablePosts += 1;
+        enableApplied = true;
         return formWriteResponse(
           saveResponsePayload({ enabled: true }),
           200,
@@ -3873,7 +3453,13 @@ describe("Storage lifecycle actions", () => {
         );
       }
       if (url.startsWith(INVENTORY_PATH)) {
-        return jsonResponse(commandInventoryPayload([disabled]));
+        return jsonResponse(
+          commandInventoryPayload(
+            [disabled],
+            true,
+            enableApplied ? "rev-2" : undefined,
+          ),
+        );
       }
       return jsonResponse(detailPayload(disabled));
     });
@@ -3915,7 +3501,7 @@ describe("Storage lifecycle actions", () => {
     expect(await screen.findByText("已启用「R2 media」。")).toBeVisible();
   });
 
-  it("closes a slow missing lifecycle opening and retries only the failed list read", async () => {
+  it("closes a slow missing lifecycle opening and rereads the list once", async () => {
     const current = {
       ...SMB_EDIT_PROJECTION.active,
       revisionId: "rev-2",
@@ -3969,20 +3555,19 @@ describe("Storage lifecycle actions", () => {
     ).toBeVisible();
     expect(loading).not.toBeInTheDocument();
     expect(screen.queryByRole("alertdialog")).toBeNull();
-    expect(await screen.findByText(/清单未更新，显示上次结果/)).toBeVisible();
+    // The failed one-shot list refresh neither labels the retained rows as
+    // stale nor offers another manual read.
+    expect(screen.queryByText(/清单未更新，显示上次结果/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "重新读取" })).toBeNull();
     expect(more).toBeVisible();
     expect(screen.getByRole("button", { name: "+ 添加存储" })).toHaveFocus();
-
-    await userEvent.click(screen.getByRole("button", { name: "重新读取" }));
-    await waitFor(() => expect(more).not.toBeInTheDocument());
-    expect(screen.queryByText(/清单未更新，显示上次结果/)).toBeNull();
-    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
-      expect.stringContaining(INVENTORY_PATH),
-      "/api/storages",
-      "/api/storages/r2-media/edit",
-      expect.stringContaining(INVENTORY_PATH),
-      expect.stringContaining(INVENTORY_PATH),
-    ]);
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls
+          .map(([url]) => url)
+          .filter((url) => String(url).startsWith(INVENTORY_PATH)),
+      ).toHaveLength(2),
+    );
   });
 
   it.each([
@@ -4970,7 +4555,7 @@ describe("Storage Add/Edit drawer", () => {
     expect(commandCalls(fetchMock, "PUT")).toHaveLength(1);
   });
 
-  it("retries only the list read after an Edit succeeds but its refresh fails", async () => {
+  it("shows the confirmed Save once after one bounded list retry recovers", async () => {
     let inventoryReads = 0;
     let putCount = 0;
     const successMessage = "已保存存储「刷新失败后已保存」。";
@@ -4988,10 +4573,20 @@ describe("Storage Add/Edit drawer", () => {
       }
       if (url.startsWith(INVENTORY_PATH)) {
         inventoryReads += 1;
+        // The first read after the confirmed write fails; one bounded retry
+        // reads the published successor and its real row.
         if (inventoryReads === 2) {
           return jsonResponse(errorPayload("service_unavailable"), 503);
         }
-        return jsonResponse(commandInventoryPayload([STORAGE_SMB]));
+        return jsonResponse(
+          inventoryReads === 1
+            ? commandInventoryPayload([STORAGE_SMB])
+            : commandInventoryPayload(
+                [{ ...STORAGE_SMB, name: "刷新失败后已保存" }],
+                true,
+                "rev-2",
+              ),
+        );
       }
       if (url === "/api/storages/nas-media" && method === "PUT") {
         putCount += 1;
@@ -5018,30 +4613,17 @@ describe("Storage Add/Edit drawer", () => {
       within(drawer).getByRole("button", { name: "保存并激活" }),
     );
 
-    const toast = await screen.findByText(successMessage);
-    expect(toast.closest(".mf-storage-success-toast")).not.toBeNull();
-    // A failed reread keeps the same page and labels it as not current instead
-    // of replacing the workspace with an unavailable boundary.
-    expect(await screen.findByText(/清单未更新，显示上次结果/)).toBeVisible();
-    expect(screen.getByRole("button", { name: "编辑 NAS 媒体" })).toBeVisible();
-    expect(screen.queryByText("存储管理不可用")).toBeNull();
-    expect(putCount).toBe(1);
-    expect(inventoryReads).toBeGreaterThanOrEqual(2);
-    await waitFor(() => expect(screen.queryByText(successMessage)).toBeNull(), {
-      timeout: 5_000,
-    });
-    expect(screen.getByText(/清单未更新，显示上次结果/)).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "重新读取" }));
-
     expect(
-      await screen.findByRole("button", { name: "编辑 NAS 媒体" }),
+      await screen.findByText(successMessage, {}, { timeout: 4_000 }),
     ).toBeVisible();
-    await waitFor(() =>
-      expect(screen.queryByText(/清单未更新，显示上次结果/)).toBeNull(),
-    );
-    expect(inventoryReads).toBeGreaterThanOrEqual(3);
-    // Only the list read was retried; the confirmed write is never replayed.
+    // No stale-list label and no manual retry entry remain in the workspace.
+    expect(screen.queryByText(/清单未更新，显示上次结果/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "重新读取" })).toBeNull();
+    const row = await screen.findByText("刷新失败后已保存");
+    expect(row.closest("tr")).toHaveAttribute("data-updated", "true");
+    // Only the list was read again; the confirmed write is never replayed.
     expect(putCount).toBe(1);
+    expect(inventoryReads).toBeGreaterThanOrEqual(3);
   });
 
   it("keeps a failed Save correctable and never replays it automatically", async () => {
@@ -5101,7 +4683,7 @@ describe("Storage Add/Edit drawer", () => {
     [
       503,
       errorPayload("configuration_unavailable", { reason: "active_missing" }),
-      /没有已激活的托管配置/,
+      /当前没有可用的存储配置/,
     ],
   ] as Array<[number, Record<string, unknown>, RegExp]>)(
     "maps failure %i to its recovery action",
