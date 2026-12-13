@@ -94,22 +94,25 @@ export function AutomationSuccessToast({
         }}
       >
         <span className="mf-automation-success-icon" aria-hidden="true">
-          {toast.tone ? "!" : "✓"}
+          {toast.variant === "lifecycle" && toast.tone === "error"
+            ? "×"
+            : toast.tone
+              ? "!"
+              : "✓"}
         </span>
         <div className="mf-automation-success-content">
           <p role="status">{toast.message}</p>
         </div>
-        {toast.variant !== "save" &&
-          !(toast.variant === "lifecycle" && toast.tone !== "error") && (
-            <button
-              type="button"
-              className="mf-automation-success-close"
-              aria-label="关闭提示"
-              onClick={onClose}
-            >
-              ×
-            </button>
-          )}
+        {toast.variant !== "save" && toast.variant !== "lifecycle" && (
+          <button
+            type="button"
+            className="mf-automation-success-close"
+            aria-label="关闭提示"
+            onClick={onClose}
+          >
+            ×
+          </button>
+        )}
       </div>
     </div>
   );

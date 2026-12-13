@@ -121,6 +121,34 @@ describe("AutomationSuccessToast", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it("uses the compact lifecycle error row with a refusal mark", () => {
+    vi.useFakeTimers();
+    const onClose = vi.fn();
+    render(
+      <AutomationSuccessToast
+        toast={{
+          sequence: 1,
+          message: "未运行：配置已更新。请从任务列表重新确认。",
+          tone: "error",
+          variant: "lifecycle",
+        }}
+        onClose={onClose}
+      />,
+    );
+    const toast = screen
+      .getByRole("status")
+      .closest(".mf-automation-success-toast")!;
+    expect(toast).toHaveClass("is-lifecycle", "is-error");
+    expect(
+      toast.querySelector(".mf-automation-success-icon")?.textContent,
+    ).toBe("×");
+    expect(screen.queryByRole("button", { name: "关闭提示" })).toBeNull();
+    act(() => vi.advanceTimersByTime(5_999));
+    expect(onClose).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(1));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it("can be closed manually", () => {
     const { close, onClose } = renderToast();
 

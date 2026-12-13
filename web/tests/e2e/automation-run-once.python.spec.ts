@@ -658,7 +658,7 @@ test("[Task66.4] a timed-out Run once reopening keeps the timeout card for a lat
 test("[Task66.4] a stale Run once card reads the updated inventory on conflict", async ({
   browser,
   page,
-}) => {
+}, testInfo) => {
   await publishRunOnceDefinition(page, { sourceScope: "电影" });
   await openAutomationList(page);
   const row = definitionRow(page);
@@ -714,6 +714,33 @@ test("[Task66.4] a stale Run once card reads the updated inventory on conflict",
     page.getByText("未运行：配置已更新。请从任务列表重新确认。"),
   ).toBeVisible();
   await expect(dialog).toHaveCount(0);
+  const createEntry = page.getByRole("link", { name: "新建自动化任务" });
+  for (const viewport of [
+    { width: 1482, height: 460 },
+    { width: 390, height: 520 },
+  ] as const) {
+    await page.setViewportSize(viewport);
+    await page.waitForTimeout(250);
+    const toastBox = await page
+      .locator(".mf-automation-success-toast")
+      .boundingBox();
+    const createBox = await createEntry.boundingBox();
+    expect(toastBox).not.toBeNull();
+    expect(createBox).not.toBeNull();
+    const overlaps =
+      toastBox!.x < createBox!.x + createBox!.width &&
+      toastBox!.x + toastBox!.width > createBox!.x &&
+      toastBox!.y < createBox!.y + createBox!.height &&
+      toastBox!.y + toastBox!.height > createBox!.y;
+    expect(overlaps).toBe(false);
+    await expect(page.locator(".mf-automation-success-close")).toHaveCount(0);
+    await page.screenshot({
+      path: testInfo.outputPath(
+        `run-once-refusal-${viewport.width}x${viewport.height}.png`,
+      ),
+      fullPage: true,
+    });
+  }
   await expect(row.getByRole("cell", { name: "9", exact: true })).toBeVisible();
   expect(
     api.filter(

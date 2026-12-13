@@ -9811,21 +9811,22 @@ tr[aria-selected="true"] {
 }
 
 /* Lifecycle success and warning use the reference's compact result column. */
-.mf-automation-success-feedback.is-lifecycle:not(.is-error) {
+.mf-automation-success-feedback.is-lifecycle {
   top: calc(env(safe-area-inset-top, 0px) + 12px);
   right: calc(env(safe-area-inset-right, 0px) + 12px);
   max-width: min(380px, calc(100vw - 24px));
 }
 
 .mf-automation-success-toast.is-lifecycle {
-  animation-delay: 0.16s;
-}
-
-.mf-automation-success-toast.is-lifecycle:not(.is-error) {
   grid-template-columns: 21px minmax(0, 1fr);
   padding: 12px 14px;
   font-weight: 550;
+  animation-delay: 0.16s;
   animation-duration: 0.2s;
+}
+
+.mf-automation-success-toast.is-lifecycle .mf-automation-success-close {
+  display: none;
 }
 
 .mf-automation-success-toast.is-lifecycle.is-warning {
