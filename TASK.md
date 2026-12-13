@@ -4,7 +4,7 @@
 Task ID: 66.4
 Task Type: SLICE
 Parent Slice: 66
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: d2bb87c8ce811877feadded56f090abd462392a6
 Difficulty: High
 Test Level: T4
@@ -223,5 +223,23 @@ Outcome 1 至 3 及 Outcome 5 的保存部分沿用既有验收。移除和运�
   `npm run test:e2e -- --config=playwright.python.automation.config.ts --grep 'Task66[.]4'`：
   7 passed，47.5s。Ruff 334 文件、`compileall`、治理和 `git diff --check` 通过。
   本轮修正约 10 分钟，测试命令墙钟约 2.5 分钟，低于 30%。
+- **剩余风险。** 完整 T4、明暗主题/桌面/390×520/1482×460/减动效逐态截图与连续帧、打包和安全门禁
+  仍由 B 在候选上执行；产品旅程文档待 A 最终同步。
+
+## Developer 修正 — READY FOR B REVIEW（成功移除后回焦剩余操作）
+
+- 源码候选 `605c1453910e54108ffc4489ffc88d1552d5e23b`，修正区间 `b68a1d29..605c1453`，Task Base 不变。
+  仅本地提交，未推送、未发布；`AGENTS.md` 的既有改动仍未暂存。
+- **回焦归属。** 成功移除仍保留确认即读回。移除退场时设置「回焦待交接」；显示最终清单的页面在
+  读回呈现后复用现有回焦入口，回到删除行位置的剩余任务操作。若清单已读完，退场提交后直接回焦；
+  若仍在读，等待该读回呈现再回焦。只接管关闭卡片恢复到通用「新建」入口的情形；操作者已选择其他
+  控件或已打开别的卡片时不抢焦点。取消、拒绝、超时仍由原卡回到原入口；切到执行记录会清除待回焦。
+  未增加动画计时器。
+- **验证。** 上轮失败的原生用例
+  `the removal return lands on a rendered list control`：1 passed，4.4s。Task66.4 原生 7 条
+  （慢回执、迟到回执、页签与读取次数、同任务两页、末行回焦）全部通过，47.5s。Web 定向 6 个文件：
+  73 tests passed；新增「读回先于卡退场完成时回焦下一行」用例。`typecheck`、`lint`、`format:check`、
+  `build` 通过；本轮未改后端，沿用 100 tests OK 结果。Ruff 334 文件、`compileall`、治理和
+  `git diff --check` 通过。本轮修正约 7 分钟，测试命令墙钟约 1.5 分钟，低于 30%。
 - **剩余风险。** 完整 T4、明暗主题/桌面/390×520/1482×460/减动效逐态截图与连续帧、打包和安全门禁
   仍由 B 在候选上执行；产品旅程文档待 A 最终同步。
