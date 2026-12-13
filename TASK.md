@@ -4,7 +4,7 @@
 Task ID: 66.4
 Task Type: SLICE
 Parent Slice: 66
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: d2bb87c8ce811877feadded56f090abd462392a6
 Difficulty: High
 Test Level: T4
@@ -696,3 +696,18 @@ Slice 66 保持 ACTIVE。完整 T4 和余下视觉验收待修正候选。
 `.git/validation-evidence/548763bead691780c05c3aa029c305131be96eec/b-task66.4/`。
 Outcome 1、3 和 Outcome 5 的保存部分沿用既有验收。Outcome 2 本轮迟到回包复核通过。
 Outcome 4／5 的提示时长留在 Task 66.4 修正。Slice 66 保持 ACTIVE，完整 T4 和余下视觉验收待修正候选。
+
+## Developer 修正 — READY FOR B REVIEW（结果提示 4 秒）
+
+- 源码候选 `f8ceb141000fe4dd991372883de0771f35ef6a43`，修正区间 `713783d5..f8ceb141`，Task Base 不变。
+  仅本地提交，未推送、未发布；`AGENTS.md` 的既有改动仍未暂存。
+- **时长。** `AutomationSuccessToast` 对普通结果（成功/警告）使用固定稿的 4 秒，错误提示保留 6 秒；
+  新结果或语气变化重新获得完整窗口，悬停/聚焦仍保留剩余时间。进场延迟和紧凑呈现不变。
+- **验证。** 组件用例：普通结果 3.999 秒未退、4 秒退场；错误 5.999 秒未退、6 秒退场；
+  生命周期紧凑结果 4 秒退场。原生「运行一次 → 确认运行 → 已受理」用例实测提示在 3–5.5 秒内退场，
+  进场延迟 0.16 秒与无关闭按钮断言保留。原生 18 条定向全部通过，1.6m。Web 定向 6 个文件：
+  76 tests passed。`typecheck`、`lint`、`format:check`、`build` 通过；本轮未改后端，沿用
+  100 tests OK。Ruff 334 文件、`compileall`、治理和 `git diff --check` 通过。
+  本轮修正约 15 分钟，测试命令墙钟约 3 分钟，低于 30%。
+- **剩余风险。** 完整 T4、明暗主题逐态截图与连续帧、打包和安全门禁仍由 B 在候选上执行；
+  产品旅程文档待 A 最终同步。
