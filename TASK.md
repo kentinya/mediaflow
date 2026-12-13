@@ -4,7 +4,7 @@
 Task ID: 66.4
 Task Type: SLICE
 Parent Slice: 66
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: d2bb87c8ce811877feadded56f090abd462392a6
 Difficulty: High
 Test Level: T4
@@ -158,6 +158,25 @@ Outcome 4 和 Outcome 5 中的移除／运行一次仍有上述缺口。Slice �
   `git diff --check` 通过。本轮修正约 12 分钟，测试命令墙钟约 3 分钟，低于 30%。
 - **剩余风险。** 完整 T4、明暗主题/桌面/390×520/1482×460/减动效逐态截图与连续帧、打包和安全门禁
   仍由 B 在候选上执行；产品旅程文档待 A 最终同步。
+
+## B 复核 · 移除后回焦 · 2026-12-13
+
+**FIX REQUIRED。** 复核 `d2bb87c8..b68a1d29`，生产源码候选 `caa1f0ff`。上轮迟到回执修复通过：
+移除和运行一次各提交一次，超时后的成功回执不启动清单读回；刷新只读当前状态。
+
+**P1（Outcome 4，AC-01／02）** 管理员在「自动化 → 任务列表」移除一条任务。成功提示出现，清单也已更新，
+但焦点没有回到剩余任务的操作按钮。原生用例「the removal return lands on a rendered list control」在本候选失败，
+同一用例在 Task Base 的等价可执行版本 `7d3517e2` 上有 B 通过记录。
+
+**开发指导：** 保留确认成功即开始读回。把成功移除的回焦交给显示最终清单的页面：退场时如清单已读完，
+直接回到剩余行的可用操作；如清单仍在读，在该清单呈现后完成回焦。取消仍回到原按钮，切到执行记录后
+不抢焦点。复用现有回焦入口，不加动画计时器。运行上述原生回焦用例，同时保留慢回执、末行位移、
+切换页签和超时后的读取次数断言。
+
+生产构建、治理和差异检查通过。真实 Python／SQLite 浏览器复测 **9 通过、1 失败**，测试墙钟约 65 秒，
+低于本轮耗时的 50%。日志与 trace 位于 `.git/validation-evidence/b68a1d291f91a970ee518b874cf200402d432d29/b-task66.4/`。
+Outcome 1 至 3 和 Outcome 5 的保存部分沿用既有验收。移除回焦继续留在 Task 66.4，Slice 保持 ACTIVE，
+不启动下一 Task；T4 和视觉验收留待修复候选。
 
 ## B 复核 · 迟到回执 · 2026-12-13
 
