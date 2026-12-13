@@ -4,7 +4,7 @@
 Task ID: 66.4
 Task Type: SLICE
 Parent Slice: 66
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: d2bb87c8ce811877feadded56f090abd462392a6
 Difficulty: High
 Test Level: T4
@@ -617,3 +617,21 @@ Slice 66 保持 ACTIVE。完整 T4 和余下视觉验收待修正候选。
 日志、截图见 `.git/validation-evidence/dbf4167e6618ef7020938f728194538c4a52ece2/b-task66.4/`。
 Outcome 1、3 和 Outcome 5 的保存部分沿用既有验收。Outcome 4 的本轮重开及回焦修正通过，Outcome 2 的加载节奏待修。
 Slice 66 保持 ACTIVE，完整 T4 和余下视觉验收待修正候选。
+
+## Developer 修正 — READY FOR B REVIEW（重开等待纳入共享开卡节奏）
+
+- 源码候选 `022ce907778b9aa9a040a408771585ad1173ba0d`，修正区间 `8def35af..022ce907`，Task Base 不变。
+  仅本地提交，未推送、未发布；`AGENTS.md` 的既有改动仍未暂存。
+- **同一开卡等待。** 重开时把在途清单读取和随后的权限读取放进同一个 `useAutomationOpening`：
+  前 0.5 秒不显示，慢读才出现紧凑加载并至少保持 2 秒，8 秒未读完显示「加载超时」。
+  不再由功能代码直接展示加载卡，也不绕开共享计时。
+- **超时后。** 超时卡保持；晚到的清单读取仍更新列表，下一次由用户从列表明确重开。
+  仍复用一次在途读取，开卡与取消零 POST；任务消失时的相邻/新建回焦保持不变。
+- **验证。** 慢回包用例：重开后 100ms 内无卡，随后出现「加载中」，1 秒时仍在加载，放行后显示 9 项；
+  ​​一次清单读取、两趟开卡与取消零 POST。新增超时用例：8 秒显示「加载超时」，晚到回包更新行 9
+  但卡保持超时，关闭重开显示 9 项，零 POST。原生 17 条定向全部通过，1.4m。
+  Web 定向 6 个文件：75 tests passed。`typecheck`、`lint`、`format:check`、`build` 通过；
+  本轮未改后端，沿用 100 tests OK。Ruff 334 文件、`compileall`、治理和 `git diff --check` 通过。
+  本轮修正约 15 分钟，测试命令墙钟约 3 分钟，低于 30%。
+- **剩余风险。** 完整 T4、明暗主题逐态截图与连续帧、打包和安全门禁仍由 B 在候选上执行；
+  产品旅程文档待 A 最终同步。
