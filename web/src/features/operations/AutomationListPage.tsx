@@ -214,6 +214,10 @@ function listSearchForClose(
   return search;
 }
 
+function runOnceRefusalReadsCurrent(status: number, code: string): boolean {
+  return status === 404 || code === "definition_changed";
+}
+
 function rejectedRunOnceMessage(status: number, code: string) {
   if (code === "definition_changed")
     return "保存的任务或配置已更新，本次提交未受理。";
@@ -993,7 +997,14 @@ export function AutomationListPage({
           return read.ok ? (read.model?.taskId ?? null) : null;
         },
         onConfirmed: (settlement) => {
-          if (settlement.kind === "reply" && !settlement.result.ok) return;
+          if (settlement.kind === "reply") {
+            const result = settlement.result;
+            if (
+              !result.ok &&
+              !runOnceRefusalReadsCurrent(result.status, result.code)
+            )
+              return;
+          }
           if (runOnceReadStarted.current) return;
           runOnceReadStarted.current = true;
           refreshDefinitionRead();
@@ -1041,7 +1052,9 @@ export function AutomationListPage({
             rejectedRunOnceMessage(result.status, result.code),
             "error",
           );
-          resolve(() => release(true));
+          // A conflict or missing target already started its current-list
+          // read at the accepted reply; do not issue a second one on exit.
+          resolve(() => release(!runOnceReadStarted.current));
         },
       });
     });

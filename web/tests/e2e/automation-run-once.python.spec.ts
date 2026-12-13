@@ -134,6 +134,18 @@ async function publishRunOnceDefinition(
   DEFINITION_ID = created.id;
 }
 
+async function saveItemLimit(
+  page: Page,
+  definitionId: string,
+  itemLimit: number,
+): Promise<void> {
+  await connectOn(page, `/operations/automation/lifecycle/${definitionId}`);
+  await page.getByLabel("处理上限").fill(String(itemLimit));
+  await page.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(page).toHaveURL(/\/operations\/automation(\?.*)?$/);
+  await expect(page.getByText(/已保存/)).toBeVisible();
+}
+
 async function openLifecycleEdit(page: Page): Promise<void> {
   await connectOn(page, `/operations/automation/lifecycle/${DEFINITION_ID}`);
   await expect(
@@ -502,6 +514,126 @@ test("[Task66.4] a late Run once success after the deadline adds no list read", 
     path: testInfo.outputPath("list-run-once-late-success.png"),
     fullPage: true,
   });
+});
+
+test("[Task66.4] a stale Run once card reads the updated inventory on conflict", async ({
+  browser,
+  page,
+}) => {
+  await publishRunOnceDefinition(page, { sourceScope: "电影" });
+  await openAutomationList(page);
+  const row = definitionRow(page);
+  await row.getByRole("button", { name: "运行一次" }).click();
+  const dialog = page.getByRole("dialog", { name: "确认运行一次" });
+  await expect(dialog.getByText("5 项", { exact: true })).toBeVisible();
+
+  const peerContext = await browser.newContext();
+  const peer = await peerContext.newPage();
+  await saveItemLimit(peer, DEFINITION_ID, 9);
+  const afterSave = await lifecycleState(page);
+
+  let releasePost!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    releasePost = resolve;
+  });
+  await page.route(
+    "**/api/operations/automation/definitions/*/run-once",
+    async (route) => {
+      if (route.request().method() !== "POST") {
+        await route.continue();
+        return;
+      }
+      await gate;
+      await route.continue();
+    },
+  );
+  const api = recordApiCalls(page);
+  const listRead = page.waitForRequest(
+    (request) =>
+      request.method() === "GET" &&
+      request.url().includes("/task-definitions?") &&
+      request.url().includes("sort=published"),
+  );
+  const refused = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      response.url().endsWith("/run-once"),
+  );
+  await dialog.getByRole("button", { name: "确认运行" }).click();
+  await expect(
+    dialog.getByRole("button", { name: "正在提交", exact: true }),
+  ).toHaveAttribute("aria-busy", "true");
+  releasePost();
+  expect((await refused).status()).toBe(409);
+  expect(
+    await Promise.race([
+      listRead.then(() => true),
+      page.waitForTimeout(1_000).then(() => false),
+    ]),
+  ).toBe(true);
+  await expect(
+    page.getByText("保存的任务或配置已更新，本次提交未受理。"),
+  ).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  await expect(row.getByRole("cell", { name: "9", exact: true })).toBeVisible();
+  expect(
+    api.filter(
+      (call) => call.method === "POST" && call.path.endsWith("/run-once"),
+    ),
+  ).toHaveLength(1);
+  const afterRun = await lifecycleState(page);
+  expect(afterRun.activeRevisionId).toBe(afterSave.activeRevisionId);
+  expect(afterRun.definitions).toHaveLength(1);
+  await page.unroute("**/api/operations/automation/definitions/*/run-once");
+  await peerContext.close();
+});
+
+test("[Task66.4] a Run once card for a removed task reads the current list", async ({
+  browser,
+  page,
+}) => {
+  await publishRunOnceDefinition(page, { sourceScope: "电影" });
+  await openAutomationList(page);
+  const row = definitionRow(page);
+  await row.getByRole("button", { name: "运行一次" }).click();
+  const dialog = page.getByRole("dialog", { name: "确认运行一次" });
+
+  const peerContext = await browser.newContext();
+  const peer = await peerContext.newPage();
+  await openAutomationList(peer);
+  const peerRow = definitionRow(peer);
+  await peerRow.getByRole("button", { name: "移除", exact: true }).click();
+  const peerDialog = peer.getByRole("alertdialog", {
+    name: "移除自动化任务",
+  });
+  await peerDialog.getByRole("button", { name: "确认移除" }).click();
+  await expect(peer.getByText(/已移除/)).toBeVisible();
+
+  const listRead = page.waitForRequest(
+    (request) =>
+      request.method() === "GET" &&
+      request.url().includes("/task-definitions?") &&
+      request.url().includes("sort=published"),
+  );
+  const refused = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      response.url().endsWith("/run-once"),
+  );
+  await dialog.getByRole("button", { name: "确认运行" }).click();
+  expect((await refused).status()).toBe(404);
+  expect(
+    await Promise.race([
+      listRead.then(() => true),
+      page.waitForTimeout(1_000).then(() => false),
+    ]),
+  ).toBe(true);
+  await expect(
+    page.getByText("这项任务已不存在，本次提交未受理。"),
+  ).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  await expect(row).toHaveCount(0);
+  await peerContext.close();
 });
 
 test("[Task66.4] a held Run once paints only its button, then admits exactly one Task", async ({
