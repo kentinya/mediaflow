@@ -949,9 +949,11 @@ test("system runtime settings use the System Settings page as the one ordinary e
       exact: true,
     }),
   ).toBeVisible();
-  await expect(
-    panel.getByText(new RegExp(document.target!.revisionId)),
-  ).toBeVisible();
+  const activeRevision = panel
+    .getByText("Active 修订", { exact: true })
+    .locator("xpath=following-sibling::dd[1]");
+  await expect(activeRevision).toBeVisible();
+  await expect(activeRevision).toHaveText(document.target!.revisionId);
   // It is the same three-field form, not a second settings store.
   await expect(panel.getByLabel(/整理任务队列上限|并行任务上限/)).toBeVisible();
   await expect(panel.getByLabel(/调度器轮询间隔/)).toBeVisible();
@@ -992,6 +994,9 @@ async function organizeOneFileThroughFiles(
   request: APIRequestContext,
   file: string,
 ): Promise<void> {
+  // Register against the Active revision just published by Settings.
+  const worker = await request.post("/__harness__/register-manual-worker");
+  expect(await worker.json()).toEqual({ registered: true });
   await page.getByRole("link", { name: "Files", exact: true }).click();
   await expect(page).toHaveURL(/\/resourcelib\/files/);
   await page
@@ -1027,7 +1032,7 @@ async function organizeOneFileThroughFiles(
   expect(before).toEqual({ sourceExists: true, destinationTargets: [] });
   await page.getByRole("button", { name: /整批复核/ }).click();
   await page.getByRole("button", { name: /^确认整理 1 项$/ }).click();
-  await expect(page).toHaveURL(/\/operations\?.*run=/);
+  await expect(page).toHaveURL(/\/resourcelib\/files\?.*run=/);
   await expect(page.getByRole("dialog", { name: "运行详情" })).toBeVisible({
     timeout: 20_000,
   });
@@ -1143,7 +1148,7 @@ test("system runtime settings share one organizing allowance across automation a
   ).toBeVisible({ timeout: 30_000 });
   await page.getByRole("button", { name: /整批复核/ }).click();
   await page.getByRole("button", { name: /^确认整理 1 项$/ }).click();
-  await expect(page).toHaveURL(/\/operations\?.*run=/);
+  await expect(page).toHaveURL(/\/resourcelib\/files\?.*run=/);
   await expect(page.getByRole("dialog", { name: "运行详情" })).toBeVisible({
     timeout: 20_000,
   });
