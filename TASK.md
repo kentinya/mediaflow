@@ -4,7 +4,7 @@
 Task ID: 66.4
 Task Type: SLICE
 Parent Slice: 66
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: d2bb87c8ce811877feadded56f090abd462392a6
 Difficulty: High
 Test Level: T4
@@ -577,3 +577,21 @@ Outcome 1、3 和 Outcome 5 的保存部分沿用既有验收。Slice 66 保持 
 `.git/validation-evidence/1fd913558b9f9cb6d10f6cb9d5c23d6a228507e6/b-task66.4/`。
 Outcome 1、3 和 Outcome 5 的保存部分沿用既有验收。Outcome 2、4 留在 Task 66.4 修正。
 Slice 66 保持 ACTIVE。完整 T4 和余下视觉验收待修正候选。
+
+## Developer 修正 — READY FOR B REVIEW（开卡冲突复用在途清单读取）
+
+- 源码候选 `0e7ce488a486ff05b2999ed8e9564198786391ea`，修正区间 `bc84aad9..0e7ce488`，Task Base 不变。
+  仅本地提交，未推送、未发布；`AGENTS.md` 的既有改动仍未暂存。
+- **复用读回。** 开卡冲突发起的清单读取由列表保留；读取未完成时再次点同一行「运行一次」，
+  确认卡以现有紧凑加载卡等待该读取，完成后用清单读回的任务（新上限）继续打开，仍由用户确认。
+  一次关闭重开即可看到 9 项，不再重复清单读取。
+- **冲突关闭回焦。** 开卡冲突在读回后按当前清单处理：原任务仍在时回原「运行一次」，已消失时
+  回相邻行「运行一次」，清单为空时回「新建自动化任务」；键盘关闭后不再落到页面主体。
+- **验证。** 双页慢回包用例：冲突卡关闭后立即重开，加载卡等待在途读取，放行后显示 9 项；一次读取、
+  两趟开卡与取消均零 POST。新增双页旧行开卡后对象被移除用例：清单读回行消失，Enter 关闭后焦点
+  落到相邻「运行一次」。原有任务仍在、清单为空、任务已移除三条回焦断言保留。
+  原生 16 条定向全部通过，1.2m。Web 定向 6 个文件：75 tests passed。`typecheck`、`lint`、
+  `format:check`、`build` 通过；本轮未改后端，沿用 100 tests OK。Ruff 334 文件、`compileall`、
+  治理和 `git diff --check` 通过。本轮修正约 15 分钟，测试命令墙钟约 3 分钟，低于 30%。
+- **剩余风险。** 完整 T4、明暗主题逐态截图与连续帧、打包和安全门禁仍由 B 在候选上执行；
+  产品旅程文档待 A 最终同步。
