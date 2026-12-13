@@ -317,6 +317,8 @@ export function AutomationListPage({
   const removalReadStarted = useRef(false);
   const removalReadBaseline = useRef(0);
   const removalFocusPending = useRef(false);
+  const removalFocusTarget = useRef<"same" | "continuation">("continuation");
+  const removalFocusId = useRef("");
   // A confirmed removal closes its card over a list whose page is still being
   // decided, so the card's own exit cannot name the control the operator
   // continues from: it returns focus to the removed row's button, which the
@@ -604,13 +606,23 @@ export function AutomationListPage({
     const restoredFallback =
       active === document.getElementById("automation-create-entry") &&
       document.querySelector("[data-modal-card]") === null;
+    const target = removalFocusTarget.current;
+    const sameTarget =
+      target === "same" && removalFocusId.current !== ""
+        ? document.getElementById(
+            `automation-remove-entry-${removalFocusId.current}`,
+          )
+        : null;
+    const restoredSame = sameTarget !== null && active === sameTarget;
     const pending = removalFocusPending.current;
     removalFocusPending.current = false;
-    if (!released && !(pending && restoredFallback)) return;
-    // The removed row's own button is gone with the row. Continue from the
-    // neighbour that really rendered in its place, so the operator's next
-    // action is one click away.
+    removalFocusTarget.current = "continuation";
+    removalFocusId.current = "";
+    if (!released && !(pending && (restoredFallback || restoredSame))) return;
+    // A changed object returns to its own available operation; a removed row
+    // continues from the neighbour that really rendered in its place.
     const continuation =
+      (target === "same" ? sameTarget : null) ??
       removalContinuationEntry(removedRowIndexRef.current) ??
       document.querySelector<HTMLElement>(
         '[aria-label="自动化任务"] [data-automation-edit-entry]',
@@ -980,7 +992,8 @@ export function AutomationListPage({
           });
           return read.ok ? (read.model?.taskId ?? null) : null;
         },
-        onConfirmed: () => {
+        onConfirmed: (settlement) => {
+          if (settlement.kind === "reply" && !settlement.result.ok) return;
           if (runOnceReadStarted.current) return;
           runOnceReadStarted.current = true;
           refreshDefinitionRead();
@@ -1286,9 +1299,11 @@ export function AutomationListPage({
     if (definition === null) refreshDefinitionRead();
   }
   /** The first settled removal result; start its one current-list read. */
-  function handleRemovalConfirmed() {
+  function handleRemovalConfirmed(target: "same" | "continuation") {
     if (removalReadStarted.current) return;
     removalReadStarted.current = true;
+    removalFocusTarget.current = target;
+    removalFocusId.current = removalSource?.id ?? "";
     removalReadBaseline.current = listQuery.dataUpdatedAt;
     captureRemovalMotion(removalSource?.id ?? "");
     if (displayedListQuery.data !== undefined) {
@@ -1321,6 +1336,17 @@ export function AutomationListPage({
       reconciled: true,
       currentDefinitionState: "absent",
     });
+  }
+
+  function handleRemovedPresent() {
+    setRemovalSource(null);
+    setRemovalHold(null);
+    removalFocusPending.current = true;
+    rowMotion.current = null;
+    setRemovalReadAfter(removalReadBaseline.current);
+    if (!removalReadStarted.current) refreshDefinitionRead();
+    removalReadStarted.current = false;
+    removalReadBaseline.current = 0;
   }
 
   function handleRemoved(
@@ -1631,6 +1657,8 @@ export function AutomationListPage({
                     removalReadStarted.current = false;
                     removalReadBaseline.current = 0;
                     removalFocusPending.current = false;
+                    removalFocusTarget.current = "continuation";
+                    removalFocusId.current = definition.document.id;
                     setRemovalHold(null);
                     setRemovalSource({
                       id: definition.document.id,
@@ -1817,6 +1845,7 @@ export function AutomationListPage({
           onConfirmed={handleRemovalConfirmed}
           onRemoved={handleRemoved}
           onRemovedElsewhere={handleRemovedElsewhere}
+          onRemovedPresent={handleRemovedPresent}
         />
       )}
       {runOnceSource !== null && (

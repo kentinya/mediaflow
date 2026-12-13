@@ -89,7 +89,7 @@ describe("Automation lifecycle submission", () => {
     expect(confirmed).toHaveBeenCalledOnce();
   });
 
-  it("does not start a success readback for a proved rejection", async () => {
+  it("forwards a verified refusal for the caller's own classification", async () => {
     vi.useFakeTimers();
     const confirmed = vi.fn();
     const settled = vi.fn();
@@ -97,13 +97,15 @@ describe("Automation lifecycle submission", () => {
       send: () =>
         Promise.resolve({ ok: false as const, status: 503, code: "lost" }),
       verify: async () => ({ rejected: true }),
-      proofConfirmed: (proof) => !proof.rejected,
       onConfirmed: confirmed,
       onProgress: () => {},
       onOutcome: settled,
     });
     await vi.advanceTimersByTimeAsync(3_000);
-    expect(confirmed).not.toHaveBeenCalled();
+    expect(confirmed).toHaveBeenCalledWith({
+      kind: "verified",
+      proof: { rejected: true },
+    });
     expect(settled).toHaveBeenCalledWith({
       kind: "verified",
       proof: { rejected: true },

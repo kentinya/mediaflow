@@ -2479,6 +2479,12 @@ test("[Task66.4] a rejected tab never claims another removal and settles its own
   const responseA = page.waitForResponse((response) =>
     isDelete(response.request()),
   );
+  const otherListRead = other.waitForRequest(
+    (request) =>
+      request.method() === "GET" &&
+      request.url().includes("/task-definitions?") &&
+      request.url().includes("sort=published"),
+  );
   const lostB = other.waitForEvent("requestfailed", {
     predicate: isDelete,
   });
@@ -2489,6 +2495,12 @@ test("[Task66.4] a rejected tab never claims another removal and settles its own
   await expect(page.getByText(/已移除/)).toBeVisible();
   await otherDialog.getByRole("button", { name: "确认移除" }).click();
   await lostB;
+  expect(
+    await Promise.race([
+      otherListRead.then(() => true),
+      other.waitForTimeout(1_000).then(() => false),
+    ]),
+  ).toBe(true);
   expect(secondDeletes).toBe(1);
   expect(secondDeleteStatus).toBe(404);
   expect(requestA?.expectedRevisionId).toBe(requestB?.expectedRevisionId);
@@ -3745,8 +3757,20 @@ test("[Task66.4] a second tab's direct removal reply reports the object already 
   const refused = peer.waitForResponse(
     (response) => response.request().method() === "DELETE",
   );
+  const peerListRead = peer.waitForRequest(
+    (request) =>
+      request.method() === "GET" &&
+      request.url().includes("/task-definitions?") &&
+      request.url().includes("sort=published"),
+  );
   await peerDialog.getByRole("button", { name: "确认移除" }).click();
   expect((await refused).status()).toBe(404);
+  expect(
+    await Promise.race([
+      peerListRead.then(() => true),
+      peer.waitForTimeout(1_000).then(() => false),
+    ]),
+  ).toBe(true);
   await expect(
     peer.getByText("未移除：对象已被其他操作移除。请刷新清单后重新选择。"),
   ).toBeVisible();
@@ -3760,6 +3784,59 @@ test("[Task66.4] a second tab's direct removal reply reports the object already 
   const after = await harnessState(page);
   expect(after.definitions).toHaveLength(0);
   expect(after.activeRevisionId).not.toBe(before.activeRevisionId);
+  await peerContext.close();
+});
+
+test("[Task66.4] a stale removal card reads the updated inventory on conflict", async ({
+  browser,
+  page,
+}) => {
+  await publishNewDefinition(page);
+  await connectOn(page, "/operations/automation");
+  const peerContext = await browser.newContext();
+  const peer = await peerContext.newPage();
+  await connectOn(peer, "/operations/automation");
+  const peerRow = peer
+    .getByRole("row")
+    .filter({ has: peer.getByText("Harness automation", { exact: true }) });
+  await peerRow.getByRole("button", { name: "移除", exact: true }).click();
+  const peerDialog = peer.getByRole("alertdialog", {
+    name: "移除自动化任务",
+  });
+  await expect(
+    peerDialog.getByRole("button", { name: "确认移除" }),
+  ).toBeEnabled();
+
+  await saveItemLimit(page, DEFINITION_ID, 9);
+  const refused = peer.waitForResponse(
+    (response) => response.request().method() === "DELETE",
+  );
+  const peerListRead = peer.waitForRequest(
+    (request) =>
+      request.method() === "GET" &&
+      request.url().includes("/task-definitions?") &&
+      request.url().includes("sort=published"),
+  );
+  await peerDialog.getByRole("button", { name: "确认移除" }).click();
+  expect((await refused).status()).toBe(409);
+  expect(
+    await Promise.race([
+      peerListRead.then(() => true),
+      peer.waitForTimeout(1_000).then(() => false),
+    ]),
+  ).toBe(true);
+  await expect(
+    peer.getByText("未移除：配置已更新。请刷新清单后重新确认。"),
+  ).toBeVisible();
+  await expect(peerDialog).toHaveCount(0);
+  await expect(
+    peerRow.getByRole("cell", { name: "9", exact: true }),
+  ).toBeVisible();
+  await expect(
+    peerRow.getByRole("button", { name: "移除", exact: true }),
+  ).toBeFocused();
+  const after = await harnessState(page);
+  expect(after.definitions).toHaveLength(1);
   await peerContext.close();
 });
 

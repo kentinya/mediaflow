@@ -69,6 +69,18 @@ function objectAlreadyRemoved(
   );
 }
 
+function removalReadsCurrent(
+  result: AutomationMutationResult<unknown>,
+): boolean {
+  if (result.ok) return false;
+  if (objectAlreadyRemoved(result)) return true;
+  return (
+    result.status === 409 &&
+    (result.code === "configuration_version_conflict" ||
+      result.code === "active_changed")
+  );
+}
+
 function removalRefusal(
   result: AutomationMutationResult<unknown>,
 ): { readonly message: string; readonly sessionExpired: boolean } | null {
@@ -132,16 +144,19 @@ export function AutomationRemovalDialog({
   onClose,
   onRemoved,
   onRemovedElsewhere,
+  onRemovedPresent,
   onConfirmed,
   onFeedback,
 }: {
   readonly sourceId: string;
   readonly sourceName: string;
   readonly onClose: () => void;
-  /** This removal is settled successfully; start the current-list read now. */
-  readonly onConfirmed?: () => void;
+  /** This removal needs its current list read now. */
+  readonly onConfirmed?: (target: "same" | "continuation") => void;
   /** The target is already gone; finish the handoff on the current list. */
   readonly onRemovedElsewhere?: () => void;
+  /** The target still exists with a newer configuration; keep its row focused. */
+  readonly onRemovedPresent?: () => void;
   readonly onFeedback?: (message: string, tone?: "error" | "warning") => void;
   readonly onRemoved: (
     definitionId: string,
@@ -303,10 +318,15 @@ export function AutomationRemovalDialog({
       return;
     }
     const alreadyRemoved = objectAlreadyRemoved(result);
+    const configurationUpdated =
+      !result.ok &&
+      result.status === 409 &&
+      (result.code === "configuration_version_conflict" ||
+        result.code === "active_changed");
     onFeedback?.(refusal.message, "error");
-    if (alreadyRemoved) onConfirmed?.();
     finishAfterExit(() => {
       if (alreadyRemoved) onRemovedElsewhere?.();
+      else if (configurationUpdated) onRemovedPresent?.();
       else onClose();
     });
   }
@@ -360,8 +380,29 @@ export function AutomationRemovalDialog({
           requestId: submitted.requestId,
         }),
       verify: (signal) => readAutomationRemoval(token, submitted, signal),
-      onConfirmed,
-      proofConfirmed: (proof) => proof.committed,
+      onConfirmed: (settlement) => {
+        if (settlement.kind === "reply") {
+          if (settlement.result.ok || removalReadsCurrent(settlement.result))
+            onConfirmed?.(
+              settlement.result.ok || objectAlreadyRemoved(settlement.result)
+                ? "continuation"
+                : "same",
+            );
+          return;
+        }
+        const { proof } = settlement;
+        if (proof.committed && proof.rejection === null) {
+          onConfirmed?.("continuation");
+          return;
+        }
+        if (proof.rejection !== null) {
+          const result = automationRejectionResult(proof.rejection);
+          if (removalReadsCurrent(result))
+            onConfirmed?.(
+              objectAlreadyRemoved(result) ? "continuation" : "same",
+            );
+        }
+      },
       onProgress: () => setProgressShown(true),
       onOutcome: (outcome) => {
         submissionRef.current = null;

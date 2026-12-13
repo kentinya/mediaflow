@@ -119,6 +119,14 @@ export function startAutomationSaveSubmission<T, P>(options: {
   });
 }
 
+/** The first accepted answer or verified evidence for one lifecycle command. */
+export type AutomationLifecycleSettlement<T, P> =
+  | {
+      readonly kind: "reply";
+      readonly result: AutomationMutationResult<T>;
+    }
+  | { readonly kind: "verified"; readonly proof: P };
+
 /** What one Automation lifecycle command established about its exact request. */
 export type AutomationLifecycleOutcome<T, P> =
   | {
@@ -148,12 +156,11 @@ export function startAutomationLifecycleSubmission<T, P>(options: {
   readonly send: () => Promise<AutomationMutationResult<T>>;
   readonly verify: (signal: AbortSignal) => Promise<P | null>;
   /**
-   * The first settled success of this request. Required readback starts here,
-   * not after the visible progress has finished its minimum.
+   * The first accepted answer or verified evidence, before the visible
+   * handoff. The caller starts required readback here when it proves success
+   * or a conflict that needs current inventory.
    */
-  readonly onConfirmed?: () => void;
-  /** Whether a verified proof is this request's success (default yes). */
-  readonly proofConfirmed?: (proof: P) => boolean;
+  readonly onConfirmed?: (outcome: AutomationLifecycleSettlement<T, P>) => void;
   readonly onProgress: () => void;
   readonly onOutcome: (outcome: AutomationLifecycleOutcome<T, P>) => void;
 }): CommandSubmission {
@@ -164,12 +171,11 @@ export function startAutomationLifecycleSubmission<T, P>(options: {
     answered: automationSaveAnswered,
     isCurrent: () => generation === authStore.getGeneration(),
     onConfirmed: (outcome) => {
-      const success =
+      options.onConfirmed?.(
         outcome.kind === "reply"
-          ? outcome.value.ok
-          : options.proofConfirmed === undefined ||
-            options.proofConfirmed(outcome.value);
-      if (success) options.onConfirmed?.();
+          ? { kind: "reply", result: outcome.value }
+          : { kind: "verified", proof: outcome.value },
+      );
     },
     onProgress: options.onProgress,
     onOutcome: (outcome, timing) => {
