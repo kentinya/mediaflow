@@ -4,14 +4,14 @@
 Slice ID: 66
 Name: Automation Workspace and Operation Feedback Parity
 Owner: A — Slice Owner / Architect / Final Reviewer
-Status: ACTIVE
+Status: PASS / CLOSED
 Base SHA: b9f4c7d15f796073ee30ef52525dc0f70dc0bc2c
-Implementation Head: 064ee3f5df9c9be56b172940ba817b69873fb960
+Implementation Head: 90d3299eb8be56b38766196c363d5f107cb3fa8f
 Working Branch: main
 Development Authorization: USER AUTHORIZED TASK 66.1 ACTIVATION
 Risk: High
 Target Test Level: T4
-Next Action: B PLANS SLICE 66 CORRECTION; THEN RETURN TO A
+Next Action: A SELECTS THE NEXT LARGE SLICE
 ```
 
 ## 用户目标与设计基准
@@ -108,56 +108,30 @@ Developer 只跑改动和直接受影响用例；B 按[工作流 T4 和 Slice Fi
 
 ## Closure Packet
 
-B 在 `6afdfc9a:TASK.md` 提交 Task 66.1–66.4 的验收和 Slice 交接。
-候选 `064ee3f5` 含设置原生门禁修正，生产源码沿用 `d61f59b8`。
-A 核对了原始日志、生产构建及候选间差异。B 的记录包含 Python 2,416 项（7 跳过）、Vitest 2,074 条、
-默认 Chromium 348 条、五份隔离原生套件 129 条，以及 wheel 安装和 Docker 安全烟测。
+B 在 `6afdfc9a:TASK.md` 记录 Task 66.1–66.4，在 `39c725e8f6775c93a9f855183232f3ef92854294:TASK.md`
+记录 Task 66.5 的独立复核与完整 Slice 交接。最终候选 Git common dir 的
+`validation-evidence/90d3299eb8be56b38766196c363d5f107cb3fa8f/b-task66.5/` 保存原始证据：
+Python 2,416 项（7 跳过）、Vitest 2,079 条、默认 Chromium 348 条（首跑端口冲突，清理后重跑通过）、
+五套隔离原生用例 131 条，生产构建、静态检查、wheel 安装与 Docker 发布安全烟测通过。
 
-## A Final Review — FIX REQUIRED
+## A Final Review — PASS / CLOSED
 
 ```text
-Reviewed Range: b9f4c7d15f796073ee30ef52525dc0f70dc0bc2c..064ee3f5df9c9be56b172940ba817b69873fb960
-Decision: FIX REQUIRED
+Reviewed Range: b9f4c7d15f796073ee30ef52525dc0f70dc0bc2c..90d3299eb8be56b38766196c363d5f107cb3fa8f
+Decision: PASS / CLOSED
 Decision Date: 2026-12-13
-P1 Blockers: A66-01, A66-02
 ```
 
-**A66-01 · 两种「运行一次」拒绝套用了换版提示（结果 4、5 / AC-01）。**
+初审 FIX REQUIRED（旧候选 `064ee3f5`、A66-01/02、原验证范围及截图）保留于
+`77456dc5dbe91dea295161d98439d6c4e0ff1201:SLICE.md`。A 初审覆盖原 63 个文件；终审核对修正差异、
+完整 64 文件清单与 B 原始门禁。生产构建、治理和区间空白检查通过。A 在正式 Web 入口与隔离 Python API
+复跑 6 条 Chromium 用例，全部通过：
 
-- **队列满。** 正式登录后，在「系统设置」保存队列上限 1。已有一条定时任务等候执行，
-  从侧栏进入「自动化」，对另一项点击「运行一次 → 确认运行」。实际返回 `409 queue_full`。
-- **任务已不存在。** 两个标签页从侧栏进入「自动化」。一页打开「运行一次」确认卡，另一页从同行「移除」并确认。
-  回到第一张卡确认运行，实际返回 `404 run_once_rejected`。当前清单自动移去该行，焦点回到相邻行的「运行一次」。
+- **A66-01：** 队列满 `409`、另一页移除后的 `404` 各只请求一次，没有准入，确认卡收起后用宽 `!` 提示，
+  可手动关闭，约 6 秒退场。移除后读回清单；配置换版仍用紧凑 4 秒提示。
+- **A66-02：** 从旧编辑／复制卡保存已移除对象，各发一次请求并收到 `404`，没有发布或创建副本，收卡后读回。
+  未保存提示为紧凑 `×`、无关闭按钮，从自身进场计约 4 秒。
 
-两次各发一个 POST，拒绝文案与固定稿一致。在同一 Chromium 深色 1482×460 视口，固定稿的两类提示为
-335×54，距右 18px、距顶 70px，带 **!** 图标和关闭按钮，约 6 秒退场。产品均为 299×47，
-距右和距顶各 12px，左侧为 **×** 图标，仅在约 4 秒后自动退场。
-`aaae089e` 和 `d61f59b8` 根据「配置已更新」场景统一了所有生命周期拒绝的样式及计时。
-
-B 在 Slice 66 内修正已证实的两类拒绝。按固定稿逐场景核对提示位置、图标、关闭方式和时长，
-并核对矮窗和窄窗的新建入口、换版提示、实际拒绝文案、清单读回和键盘回焦。
-从上述两个正式流程复验请求次数、收卡和后续操作，完成修正候选的适用门禁后重新提交 Closure Packet。
-
-**A66-02 · 编辑对象或复制源被移除时，未保存提示不符合固定稿（结果 3、5 / AC-01、AC-03）。**
-
-在「自动化」从任务行打开「编辑」或「复制」并修改输入，另一标签页从同一行确认「移除」，
-再回原卡保存。候选的两个保存入口在收到 404 后收卡，将「本次未保存」交给普通错误提示，
-默认停留 6 秒，可手动关闭。固定稿对此使用右上角的专用提示，左侧为 **×** 图标，无关闭按钮，
-默认停留 4 秒。B 已在 `edbf34da:TASK.md` 记录编辑入口的真实 `PUT 404`；两种提示的时长差异
-来自代码与固定稿对照，复制入口及两种提示的呈现由 B 从原入口复验。
-
-B 调整当前修正 Task 的范围，复用已有反馈机制对齐这两种提示的样式和进退场。
-复验一次保存请求、未发布、收卡后读回当前清单，以及从当前列表继续操作。
-字段错误和普通配置冲突仍留在卡内；「移除」的右上角提示已走 4 秒，不纳入本项修正。
-
-### 独立核验
-
-A 审查了完整 63 文件区间，覆盖清单与记录读模型、五入口开卡与表单、配置发布与回执、移除与执行准入，
-以及共享反馈、认证与通知消费者。生产构建、100 项 Python 定向用例及五条原生 Chromium 定向旅程通过。
-浏览器用例覆盖记录读取恢复、换版后保留
-编辑草稿、确认卡几何、停用定义真实执行和换版后的清单读回。两条补充对照使用正式 Web 入口和隔离的 Python API、
-SQLite、Local 夹具。
-
-日志和截图位于 Git common dir 的 `validation-evidence/064ee3f5df9c9be56b172940ba817b69873fb960/a-final/`，
-见 `python-*.log`、`native.log`、`refusal-parity.log` 和 `run-{full,missing}-{design,product}.png`。
-治理状态保持 `ACTIVE`；B 按两条终审意见更新当前修正 Task，保留已有复核记录。
+A 复跑的输出目录为同一候选的 `a-final/native/`。样式和逐帧比对同时采纳 B 在 `199b7f21`／`13f35861` 的
+对照；最终计时改动已在最终候选复验。完整回归为 B 的门禁，不计作 A 独立重跑。
+两页签、五入口、配置／准入与读回按合同验收。批量操作、历史清理及生产部署仍延期。

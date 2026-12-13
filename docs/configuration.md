@@ -576,11 +576,12 @@ workspace are delivered on the sole current V2 Web surface. Task Center is organ
 eight views and four business recovery types; ordinary file work stays on its originating library page.
 Checked Enabled publication supplies scoped scheduled intent. [Automation creation/editing](product-experience.md#current--automation-forms-and-direct-run-once-slice49-pass--closed)
 uses the same list-background card: default-disabled creation can explicitly enable, and later editing
-can enable/disable with the shared compact switch and Save. Copy is beside Edit in the list, creates
-a disabled definition with a new ID, and retains an edit/reconciliation entry even outside current
-filters. It uses saved values and their matching publication baseline, never unsaved editor input.
-The list's Run once directly submits the saved bounded scope under
-current permissions; publishing itself starts no media work. Scan/Preview/FileIndex retirement remains intact.
+can enable/disable with the shared compact switch and Save. Copy opens an editable card from saved
+values and their matching publication baseline; Save creates a disabled definition with a new ID.
+The list's Run once shows the saved bounded scope and submits only after explicit confirmation
+under current permissions. A refresh after an unconfirmed operation reads current definitions
+without rechecking or replaying the old request. Publishing itself starts no media work.
+Scan/Preview/FileIndex retirement remains intact.
 Production uses the fixed `python -m mediaflow.resident_entry api` Waitress entry; there is no
 separate development listener or command override.
 See [Roadmap](roadmap.md), [Progress](progress.md) and [Deployment](deployment.md) for their own facts.

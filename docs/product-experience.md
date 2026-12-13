@@ -351,9 +351,9 @@ Original Slice43/46 acceptance and all unchanged deferrals remain historical fac
 [standalone UI correction](https://github.com/kentinya/mediaflow/blob/8a37d1a17526347116df528dcba0467f0fdfe766/TASK.md) updates the current entries and feedback below;
 it does not replace Slice49's acceptance or introduce another lifecycle command.
 
-The user-authorized 2026-12-02 V7 correction refines the affected Web journey without changing
-the existing commands: Copy is an editable card, Run once has an explicit confirmation, removal
-has its own list card, execution records expand in place, and ordinary success uses a short toast.
+[Slice 66](progress.md#latest-accepted-closure--slice-66) aligns the automation workspace and
+feedback with the pinned design. Copy is editable, Run once and removal keep their explicit
+confirmations, and execution records expand in place. Existing command authority is unchanged.
 
 - **Goal/entry:** from `自动化 → 任务列表`, create or edit an automatic-organization definition
   in one familiar card, explicitly choose whether its schedule is enabled, open a saved
@@ -361,7 +361,8 @@ has its own list card, execution records expand in place, and ordinary success u
   as `编辑 / 复制 / 运行一次 / 移除` under backend
   authority. Names are plain text; the old Open/definition/editor journey is retired under Slice52.
   The task list puts newly published tasks first and appends bounded server batches as the operator
-  scrolls. It has no count footer, paging buttons, search, filter or sort row. Old task-list links
+  scrolls; editing does not reorder rows. It has no refresh button, count footer, paging buttons,
+  search, filter or sort row. Old task-list links
   ignore those retired controls. New and Copy are unavailable at the safety limit. Execution-record
   paging and filters remain.
   Browsing and closing do no work. The list, create/legacy-create and edit routes
@@ -379,12 +380,10 @@ has its own list card, execution records expand in place, and ordinary success u
   explains that limit while allowing disabled creation when the operator has configuration rights.
 - **Source directory:** in New, Edit or Copy, switching libraries clears the old relative path
   and restores whole-library scope without a banner. 「指定子目录 → 浏览目录」opens a compact card
-  over the form after the first read. Choose a subdirectory to fill the path, choose the library
-  root to return to whole-library scope after the picker closes, or cancel to leave the form
-  unchanged. The first read waits silently for one second, then shows `读取中…` to the right of
-  Browse without moving or restyling the form. If a directory read fails or times out at eight
-  seconds, the pop-up shows only `读取失败` and `关闭`. Close to return to the unchanged form and
-  reopen the picker, or enter a relative path manually.
+  over the form using the same opening feedback as the five main cards. Choose a subdirectory to
+  fill the path, choose the library root for whole-library scope, or cancel to leave the form
+  unchanged. After a failure or timeout, close to return to the unchanged form and reopen the
+  picker, or enter a relative path manually.
 - **Create success/failure/recovery:** one form submission completes the selected create/enable result
   in the normal success path through one atomic checked publication.
   Feedback reads `已创建，未启用` or `已创建并启用` from durable truth, refreshes the list and returns
@@ -411,35 +410,37 @@ has its own list card, execution records expand in place, and ordinary success u
   configuration version before offering another edit. Peer changes retain input and require explicit
   reread; an unknown edit retains its exact submitted candidate for automatic verification, without
   reposting.
-- **Open, submit, and return:** while opening reads are pending, all five entry points stay
-  silent for the first second, then show a small `读取中…` label by the selected entry without
-  shifting the list or changing the control. The complete card animates in once its data is ready.
-  Opening reads share one eight-second deadline; repeated clicks do not restart it, and leaving
-  abandons the opening.
-  A failed or timed-out opening shows only `读取失败` and `关闭`, not an empty form, retry button
-  or toast. Close to return to the same list and reopen from the original entry.
-  Cancel closes directly for unchanged input; unsaved input uses the shared
+- **Open, submit, and return:** the five entries and directory picker share one opening policy.
+  A fast read opens the ready card. If still pending after 0.5 seconds, show a compact `加载中`
+  card for at least two seconds before handing over in place. Show `加载失败` for a definite failure
+  and `加载超时` after eight seconds without a result. Repeated clicks do not restart the deadline;
+  closing, leaving or changing sessions abandons the read. Close and reopen from the original
+  entry. Unchanged forms close directly; edited forms use the shared
   [discard confirmation](#current--form-discard-confirmation).
-  While submitting, the content, controls, footer and background stay in place without progress
-  text or a spinner. New/Edit/Copy refusals float over the top of the card and keep the submitted
-  input for correction. Successful writes show a short top-right toast; the card and backdrop
-  fade before the list changes, and a confirmed changed row highlights once.
-- **Lost receipts:** the system reads evidence for the original request without resending it.
-  At two seconds from final submission without a definitive result, the card starts closing and the top right shows
-  `结果暂未确认，请刷新页面核对。` There are no pending rows, confirmation cards, or manual evidence
-  controls. Reload verifies the retained original request; a result not found is not proof that the
-  request did not take effect.
+  The final click sends one command and locks immediately. After 0.5 seconds without a result,
+  only the primary button shows progress, for at least two seconds once visible. The request and
+  required reads do not wait for animation. Confirmed saves close and highlight only a matching
+  current row. Correctable save refusals preserve input. On a version conflict, `核对当前配置` is
+  read-only: when the target or source is unchanged, the next Save uses the checked baseline and
+  still requires a click; if it changed, keep the draft and direct the operator to reopen.
+  A stale Edit or Copy of a removed object closes, reads back the list and shows a compact
+  `×` unsaved notice for about four seconds, without a close button.
+- **Lost receipts:** read evidence only for the original request within its eight-second submit
+  window, without sending it again. Missing evidence, the same value or a missing row do not
+  prove the result. At the deadline close and show only `操作超时，请以实际页面为准` if unresolved.
+  Late responses do not update the UI; refresh reads the current list only. A new action requires
+  a new explicit confirmation against current state. An expired session goes to sign-in: the same
+  administrator can recover a draft and explicitly submit; removal and Run once return to the list.
+  Permission denial is not session expiry, and another identity does not inherit drafts or results.
 - **Copy state/action:** click `复制` beside the saved row's `编辑`; the shared form opens prefilled
   from the backend copy candidate with saved source values, a fresh immutable identity, a Chinese
   `（副本）` name and disabled state. Fields remain editable before Save. Stay on the list and retain
   page, scroll and focus. Opening or cancelling writes nothing; one `保存` submits the actual edited,
   disabled candidate.
 - **Copy success/failure/recovery:** the new disabled copy has a fresh ID and no inherited execution
-  authority. The source is unchanged and no Task or media work begins. The card and backdrop fade
-  before the list is read again; only the row that matches the saved copy highlights, once. A
-  refusal keeps the input and explains the next action. After a configuration conflict, close and
-  reopen Copy to review the latest source before saving again. Automatic verification uses the
-  original principal, source, publication baseline, candidate ID and request identity. The toast
+  authority. The source is unchanged and no Task or media work begins. After closing, only a
+  current row that matches the saved copy highlights, once. Verification within the submit window
+  uses the original principal, source, publication baseline, candidate ID and request identity. The toast
   uses the committed name and distinguishes it from a changed, missing, or unreadable current copy.
 - **Run once state/action:** click the saved row's `运行一次`; a centered card shows the saved task,
   ResourceLibrary, source scope and `min(configured limit, 100)`. `取消` initially owns focus and
@@ -449,20 +450,26 @@ has its own list card, execution records expand in place, and ordinary success u
   submitted command. Disabled definitions
   can run once without enabling or changing due state; unsaved editor values are not executed.
 - **Run once success/failure/recovery:** the top-right success message says only `已受理`.
-  It gives no Task link and does not claim file success. A definite refusal gives one short
-  Chinese reason in the same place. Neither feedback changes the row or navigates away.
+  It gives no Task link and does not claim file success. The queue-full and removed-task refusals
+  close the card and show a wide, closable `!` notice for about six seconds. A version conflict uses
+  the compact four-second notice; reopen to review the current definition. When another operator
+  action has removed a task, current readback removes its stale list row.
 - **Removal and records:** list `移除` reads exact reference impact and removal permission, provides
   no executable confirmation when impact is unreadable or blocked, and asks once before the existing
-  checked DELETE. Each submission retains its exact request identity together with the source,
-  operator and observed baseline for read-only reconciliation after an unknown response. Only that
+  checked DELETE. If the submit-time check cannot read the required configuration, close with a
+  not-submitted notice and send no DELETE. A definite rejection closes with the actual reason.
+  Each submission binds the exact request identity to the source, operator and observed baseline
+  for read-only reconciliation within the submit window. Only that
   request can prove this removal; a same-object/same-baseline rejection in another tab never claims
   the committed one, and a legacy pending record without a request identity never claims a newer
-  identified command. After a confirmed removal the card and backdrop fade before the row is
-  removed. Following rows move up once; removing the bottom row doesn't scroll to another part of
+  identified command. On confirmed removal, the row disappears after the card fades.
+  Following rows move up once; removing the bottom row doesn't scroll to another part of
   the list. If the ID was recreated or current state is unreadable, the short toast distinguishes
   the historical removal from the current state. `执行记录` has five columns and expands evidence
   directly beneath the clicked row; the definition-cell button and row click stay synchronized, and
-  no separate action column or recovered-success claim is shown.
+  no separate action column or recovered-success claim is shown. Definition, trigger, flow result
+  and time filters retain bounded paging. Reading keeps valid content and query context; a failure
+  marks the readback as stale or unavailable. Recovery only rereads data.
 - **Scope and result:** whole-library/subdirectory sources work for Storage root and nonempty/nested
   ResourceLibrary roots, including Chinese names/spaces. Internal path composition cannot reject a
   valid whole-library source or blame the operator. Healthy empty completion says no work. A missing

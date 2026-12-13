@@ -491,9 +491,9 @@ the new Active and its audit atomically. Enabled publication requires the same
 real principal's `GRANT_UNATTENDED_EXECUTION` and exact saved effective scope as current enabled edit.
 No implicit enablement from omitted input or invalid truthy values is permitted. Copy stays disabled.
 
-Retain original user choice, submitted action/candidate and observed base through bounded existing
-principal-scoped publication sessions. Reconcile unknown outcomes against command/activation audit,
-then separately read the current Active: `current`, `modified`, `absent` or `unreadable`. Historical
+Bind original user choice, submitted action/candidate and observed base for the current
+principal-scoped submission. Reconcile unknown outcomes against command/activation audit,
+and read the current Active separately: `current`, `modified`, `absent` or `unreadable`. Historical
 publication never substitutes for current saved state or automatically republishes an enabled value.
 There is no composed-step intermediate result in this atomic implementation. Normal later
 enable/disable remains available in the edit card, independent of its initial state. Definition values
@@ -505,34 +505,36 @@ resident Scheduler independently follows the schedule using existing pins and li
 **List Copy and form controls:** the accepted [standalone UI correction](https://github.com/kentinya/mediaflow/blob/8a37d1a17526347116df528dcba0467f0fdfe766/TASK.md)
 opens the shared editable Copy card from the inventory beside Edit. The copy-candidate and
 form-authority reads must identify the same Active revision/version/sequence; only that authority's
-digest is submitted with the actual edited candidate. After a mismatch or a refused stale Save,
-reopening Copy rereads both projections and awaits another explicit Save without changing the
-original command. The optional candidate is disabled and has a fresh identity; the legacy body
+digest is submitted with the actual edited candidate. Version checking is read-only: an unchanged
+target or source may use the checked baseline for a new explicit Save; a changed object requires
+reopening. The optional candidate is disabled and has a fresh identity; the legacy body
 with only the source/Active envelope still clones the saved source as before. Backend command
 availability, source validation, publication and concurrency checks remain authoritative.
 
-Retain the bounded principal-scoped identity of each write before submission. Verification reads
-only the original command's evidence and never resends it. A two-second Web deadline starts closing the card if there
-is no definitive receipt. The retained command is read again on page refresh; incomplete evidence
-does not release repeat protection. No execution or durable state is inferred from timing.
+**Bounded feedback and receipts (Slice 66):** send and lock each of the five commands immediately.
+The shared submission mechanism reveals progress only in the primary button after 0.5 seconds,
+with at least two seconds visible once shown. This presentation never gates the command or required
+reads. Bind action, principal, target, observed version and frozen candidate as applicable.
+Within eight seconds, look up only evidence for the original request; never resend it. If still
+unconfirmed at the deadline, close the card and show `操作超时，请以实际页面为准`. Stop old receipt
+reads and ignore late UI results; refresh reads the current inventory only. The Web deadline does
+not cancel a dispatched write or imply any durable outcome.
 
 Create/edit use one compact enable switch; only Create/Save publishes its choice. Removal opens
-from the list with exact impact and authority. All five entries keep the list in place until their
-card inputs are ready. The shared Web opening feedback stays silent for one second, then shows
-a hint by the triggering control; each opening has an eight-second read deadline. Failure or
-timeout opens a close-only card, and abandoned reads cannot open stale cards. The directory picker
-uses the same feedback and deadline with the existing confined ResourceLibrary Files read; its
-first-read hint places no layout demand on the form. These Web deadlines do not change provider
-timeouts or the separate two-second write-receipt verification.
+from the list with exact impact and authority. Five entries and the picker use shared opening
+feedback over the existing list or form: 0.5-second reveal, two-second minimum when visible and one
+eight-second read deadline. Ready data replaces loading in the same card. Definite failure and
+timeout use distinct close-only states; abandoned reads cannot open stale cards. Directory browsing
+still uses the confined ResourceLibrary Files read. These Web deadlines do not change provider timeouts.
 
 The Web reads bounded batches with the definition API's `published` ordering:
 focused publication appends new identities and updates existing identities in place, so reverse
 document order puts new entries first without moving edits. The backend rejects new Create/Copy
 publications at the 10,000-definition limit. Old definition cursors are ignored by the Web;
-the API's prior orderings and execution-record paging remain available. On confirmed success, the card
-and backdrop exit before the current list is read back. Copy passes the confirmed definition to
-the inventory readback; the highlight is applied once, only to a returned row matching that
-definition. Historical Copy evidence can describe a prior publication in the toast but does not
+the API's prior orderings and execution-record paging remain available. On confirmed success, the
+card and backdrop exit before the matching readback row highlights. Copy passes the confirmed
+definition to the inventory readback; only a matching returned row highlights, once.
+Historical Copy evidence can describe a prior publication in the toast but does not
 highlight an absent, changed, or unreadable current row.
 
 **Direct list command:** read the backend's exact saved-definition/configuration identity and action
@@ -540,8 +542,8 @@ availability, then open a bounded confirmation using the existing Run once admis
 request-lookup service. Cancellation writes nothing; confirmation sends the exact row snapshot.
 Expose any necessary bounded read identity through the existing projection rather than deriving
 authority from browser state. The edit page/card has no Run once button; the list is the ordinary
-Web command entry. Reuse the existing backend admission/request-lookup behavior and preserve
-list reconciliation for pending requests previously submitted from the edit entry.
+Web command entry. Reuse the existing backend admission/request-lookup behavior within the
+submit window.
 Admission is a short `已受理` toast, without a Task link. A proved refusal is a short reason in
 the same place. The shared deadline and request lookup handle missing replies without new work.
 No file selection, grant, manual pre-analysis, post-admission gate or browser execution engine is
