@@ -3790,20 +3790,74 @@ test("[Task66.4] both confirmation cards keep their footer geometry at contract 
     }));
     expect(runBox.width).toBe(viewport.width <= 420 ? viewport.width - 8 : 520);
     const runConfirm = runOnce.getByRole("button", { name: "确认运行" });
+    const runButton = runOnce.locator(".mf-automation-run-once-submit");
+    const runCancel = runOnce.getByRole("button", {
+      name: "取消",
+      exact: true,
+    });
+    const measure = (locator: typeof runButton) =>
+      locator.evaluate((element) => {
+        const button = element as HTMLElement;
+        return {
+          width: button.offsetWidth,
+          height: button.offsetHeight,
+          cancelLeft: button.parentElement?.querySelector<HTMLElement>(
+            ".mf-button-secondary",
+          )?.offsetLeft,
+        };
+      });
     if (viewport.width > 420) {
       expect(
         await runConfirm.evaluate(
           (element) => (element as HTMLElement).offsetWidth,
         ),
       ).toBeGreaterThanOrEqual(114);
+      await runCancel.click();
+      await expect(runOnce).toHaveCount(0);
+    } else {
+      const idle = await measure(runButton);
+      expect(idle.width).toBe(83);
+      expect(idle.height).toBe(39);
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth,
+        ),
+      ).toBe(true);
+      let releasePost!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        releasePost = resolve;
+      });
+      await page.route(
+        "**/api/operations/automation/definitions/*/run-once",
+        async (route) => {
+          if (route.request().method() !== "POST") {
+            await route.continue();
+            return;
+          }
+          await gate;
+          await route.continue();
+        },
+      );
+      const admission = page.waitForResponse(
+        (response) =>
+          response.request().method() === "POST" &&
+          response.url().endsWith("/run-once") &&
+          response.status() === 202,
+      );
+      await runConfirm.click();
+      await expect(runButton).toHaveAttribute("aria-label", "正在提交");
+      const waiting = await measure(runButton);
+      expect(waiting.width).toBe(83);
+      expect(waiting.height).toBe(39);
+      expect(waiting.cancelLeft).toBe(idle.cancelLeft);
+      releasePost();
+      await admission;
+      await expect(
+        page.locator(".mf-automation-success-toast").getByRole("status"),
+      ).toHaveText("已受理");
+      await expect(runOnce).toHaveCount(0);
+      await page.unroute("**/api/operations/automation/definitions/*/run-once");
     }
-    expect(
-      await page.evaluate(
-        () => document.documentElement.scrollWidth <= window.innerWidth,
-      ),
-    ).toBe(true);
-    await runOnce.getByRole("button", { name: "取消", exact: true }).click();
-    await expect(runOnce).toHaveCount(0);
   }
 });
 

@@ -140,6 +140,7 @@ export function AutomationRunOnceConfirmDialog({
       size="detail"
       cardClassName={[
         "mf-automation-confirm-card",
+        "mf-automation-run-once-confirm",
         compact ? "mf-card-opening-compact" : "",
         compact && phase !== "loading"
           ? "mf-card-opening-compact mf-card-opening-answered"
@@ -175,6 +176,7 @@ export function AutomationRunOnceConfirmDialog({
             </button>
             <Button
               type="button"
+              className="mf-automation-run-once-submit"
               aria-disabled={locked || undefined}
               progress={{
                 shown: progressShown,
