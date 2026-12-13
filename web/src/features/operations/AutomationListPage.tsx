@@ -700,6 +700,11 @@ export function AutomationListPage({
   );
   const [runOnceBusy, setRunOnceBusy] = useState(false);
   const [runOnceProgress, setRunOnceProgress] = useState(false);
+  const [runOnceReadAfter, setRunOnceReadAfter] = useState<number | null>(null);
+  const runOnceFocusPending = useRef(false);
+  const runOnceFocusId = useRef("");
+  const runOnceReadBaseline = useRef(0);
+  const runOnceRowIndex = useRef(0);
   const runOnceInFlight = useRef(false);
   const runOnceOpening = useRef<{ readonly id: string } | null>(null);
   const runOnceSubmission = useRef<CommandSubmission | null>(null);
@@ -712,6 +717,44 @@ export function AutomationListPage({
     },
     [token],
   );
+
+  // A conflict or missing target leaves the Run once card over a list whose
+  // entry may be replaced or gone. Return focus to the same entry when it
+  // remains, otherwise to the nearest remaining row action or the create entry.
+  /* eslint-disable react-hooks/set-state-in-effect */
+  useEffect(() => {
+    if (runOnceReadAfter === null) return;
+    if (tab !== "definitions") {
+      runOnceFocusPending.current = false;
+      setRunOnceReadAfter(null);
+      return;
+    }
+    if (listQuery.isFetching || listQuery.dataUpdatedAt <= runOnceReadAfter)
+      return;
+    setRunOnceReadAfter(null);
+    const pending = runOnceFocusPending.current;
+    const focusId = runOnceFocusId.current;
+    runOnceFocusPending.current = false;
+    runOnceFocusId.current = "";
+    if (!pending || document.querySelector("[data-modal-card]") !== null)
+      return;
+    const active = document.activeElement;
+    const same =
+      focusId === ""
+        ? null
+        : document.getElementById(`automation-run-once-entry-${focusId}`);
+    const released =
+      active === null || active === document.body || !active.isConnected;
+    const restoredCreate =
+      active === document.getElementById("automation-create-entry");
+    if (!released && !restoredCreate && active !== same) return;
+    const continuation =
+      same ??
+      runOnceContinuationEntry(runOnceRowIndex.current) ??
+      document.getElementById("automation-create-entry");
+    continuation?.focus({ preventScroll: true });
+  }, [listQuery.dataUpdatedAt, listQuery.isFetching, runOnceReadAfter, tab]);
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   const copyAuthorityQuery = useQuery({
     queryKey: ["operations.automation-lifecycle-authority", token],
@@ -930,11 +973,40 @@ export function AutomationListPage({
     });
   }
 
+  function runOnceContinuationEntry(index: number): HTMLElement | null {
+    const rows = Array.from(
+      document.querySelectorAll<HTMLTableRowElement>(
+        '[aria-label="自动化任务"] tbody tr',
+      ),
+    );
+    if (rows.length === 0) return null;
+    const order = [
+      ...rows.slice(Math.max(0, index)),
+      ...rows.slice(0, Math.max(0, index)).reverse(),
+    ];
+    for (const row of order) {
+      const entry = row.querySelector<HTMLElement>(
+        "[data-automation-run-once-entry]",
+      );
+      if (entry !== null) return entry;
+    }
+    return null;
+  }
+
   function requestRunOnce(definition: AutomationDefinitionModel) {
     const id = definition.document.id;
     if (runOnceOpening.current?.id === id) return;
     abandonOpening();
     if (createDialogOpen || editDialogOpen) void navigateBackToList();
+    const entry = document.getElementById(`automation-run-once-entry-${id}`);
+    const row = entry?.closest("tr");
+    runOnceRowIndex.current =
+      row === null || row === undefined
+        ? 0
+        : Array.from(row.parentElement?.children ?? []).indexOf(row);
+    runOnceFocusPending.current = false;
+    runOnceFocusId.current = "";
+    setRunOnceReadAfter(null);
     runOnceOpening.current = { id };
     setRunOnceSource(definition);
   }
@@ -947,6 +1019,9 @@ export function AutomationListPage({
     setRunOnceBusy(true);
     setRunOnceProgress(false);
     runOnceReadStarted.current = false;
+    runOnceFocusPending.current = false;
+    runOnceFocusId.current = "";
+    setRunOnceReadAfter(null);
     const authority = definition.activeConfiguration;
     if (
       principalId === null ||
@@ -1007,6 +1082,7 @@ export function AutomationListPage({
           }
           if (runOnceReadStarted.current) return;
           runOnceReadStarted.current = true;
+          runOnceReadBaseline.current = listQuery.dataUpdatedAt;
           refreshDefinitionRead();
         },
         onProgress: () => setRunOnceProgress(true),
@@ -1054,7 +1130,15 @@ export function AutomationListPage({
           );
           // A conflict or missing target already started its current-list
           // read at the accepted reply; do not issue a second one on exit.
-          resolve(() => release(!runOnceReadStarted.current));
+          const focusAfterRead =
+            result.status === 404 || result.code === "definition_changed";
+          resolve(() => {
+            release(!runOnceReadStarted.current);
+            if (!focusAfterRead) return;
+            runOnceFocusPending.current = true;
+            runOnceFocusId.current = id;
+            setRunOnceReadAfter(runOnceReadBaseline.current);
+          });
         },
       });
     });

@@ -595,8 +595,13 @@ test("[Task66.4] a Run once card for a removed task reads the current list", asy
   await publishRunOnceDefinition(page, { sourceScope: "电影" });
   await openAutomationList(page);
   const row = definitionRow(page);
-  await row.getByRole("button", { name: "运行一次" }).click();
+  const runOnceEntry = row.getByRole("button", { name: "运行一次" });
+  await runOnceEntry.focus();
+  await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog", { name: "确认运行一次" });
+  await expect(
+    dialog.getByRole("button", { name: "取消", exact: true }),
+  ).toBeFocused();
 
   const peerContext = await browser.newContext();
   const peer = await peerContext.newPage();
@@ -620,7 +625,9 @@ test("[Task66.4] a Run once card for a removed task reads the current list", asy
       response.request().method() === "POST" &&
       response.url().endsWith("/run-once"),
   );
-  await dialog.getByRole("button", { name: "确认运行" }).click();
+  const confirm = dialog.getByRole("button", { name: "确认运行" });
+  await confirm.focus();
+  await page.keyboard.press("Enter");
   expect((await refused).status()).toBe(404);
   expect(
     await Promise.race([
@@ -633,6 +640,9 @@ test("[Task66.4] a Run once card for a removed task reads the current list", asy
   ).toBeVisible();
   await expect(dialog).toHaveCount(0);
   await expect(row).toHaveCount(0);
+  await expect(
+    page.getByRole("link", { name: "新建自动化任务" }),
+  ).toBeFocused();
   await peerContext.close();
 });
 
