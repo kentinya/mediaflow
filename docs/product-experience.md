@@ -811,9 +811,12 @@ read/check.
   only after the exit and a successful readback. Enable and Disable reveal the new state; on
   removal the remaining rows settle once. Reduced motion skips the transition. An explicit
   readback failure shows `读取清单失败`; a readback still missing eight seconds after it started
-  shows `读取清单超时`. Both keep the old list and scroll position and allow one silent list
+  shows `读取清单超时`. These are separate from the confirmed write result, which still gets its
+  one exit notification. Both keep the old list and scroll position and allow one silent list
   refresh whose later result never adds a success message or highlight; there is no stale-list
-  label or manual retry. Only a failed continuation batch offers its own `重新加载`.
+  label or manual retry. A changed-Active rebuild advances only successful batches; a failed
+  rebuilt batch keeps the retained list and offers `重新加载` for that stage, and the list is
+  replaced only after every rebuilt batch belongs to one Active.
 - **Confirmed refusal:** a form keeps input and explains the field, conflicting state or
   failure and next action. A confirmed write failure directs the deployment administrator to
   [database permissions and disk space](deployment.md#failure-and-recovery); save explicitly in

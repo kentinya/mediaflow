@@ -318,6 +318,7 @@ function InventoryContinuation({
   failed,
   waiting,
   rebuilding,
+  rebuildFailed,
   onContinue,
 }: {
   readonly data: StorageInventoryModel;
@@ -325,6 +326,8 @@ function InventoryContinuation({
   readonly waiting: boolean;
   /** The browsed range is being rebuilt; the retained table stays still. */
   readonly rebuilding: boolean;
+  /** The last rebuild attempt failed and this stage can be read again. */
+  readonly rebuildFailed: boolean;
   readonly onContinue: () => void;
 }) {
   const edge = useRef<HTMLDivElement | null>(null);
@@ -333,6 +336,7 @@ function InventoryContinuation({
       !data.hasMore ||
       failed ||
       rebuilding ||
+      rebuildFailed ||
       typeof IntersectionObserver !== "function"
     )
       return;
@@ -346,11 +350,29 @@ function InventoryContinuation({
     );
     observer.observe(node);
     return () => observer.disconnect();
-  }, [data.hasMore, data.nextAfter, failed, rebuilding, onContinue]);
-  if (!data.hasMore) return null;
+  }, [
+    data.hasMore,
+    data.nextAfter,
+    failed,
+    rebuildFailed,
+    rebuilding,
+    onContinue,
+  ]);
+  if (!data.hasMore && !rebuildFailed) return null;
   return (
     <div className="mf-storage-continuation" role="status" aria-live="polite">
-      {rebuilding ? null : failed ? (
+      {rebuildFailed ? (
+        <>
+          <p>清单重建失败，已读取的存储仍可查看。</p>
+          <button
+            type="button"
+            className="mf-button mf-button-secondary"
+            onClick={onContinue}
+          >
+            重新加载
+          </button>
+        </>
+      ) : rebuilding ? null : failed ? (
         <>
           <p>后续存储读取失败，已读取的存储仍可查看。</p>
           <button
@@ -1953,8 +1975,43 @@ export function StorageManagementPage() {
   const [settledInventory, setSettledInventory] =
     useState<StorageInventoryModel | null>(null);
   const [rebuildingInventory, setRebuildingInventory] = useState(false);
+  const [rebuildFailed, setRebuildFailed] = useState(false);
   const inventoryRebuildTargetRef = useRef(0);
   const inventoryRebuildRunRef = useRef(0);
+  const rebuildInventory = useCallback(async () => {
+    if (token === null) return;
+    const target = inventoryRebuildTargetRef.current;
+    const run = ++inventoryRebuildRunRef.current;
+    setRebuildingInventory(true);
+    setRebuildFailed(false);
+    const queryKey = [STORAGE_INVENTORY_QUERY_KEY, token];
+    await queryClient.resetQueries({ queryKey, exact: true });
+    if (inventoryRebuildRunRef.current !== run) return;
+    const currentPages = () =>
+      queryClient.getQueryData<{
+        readonly pages?: readonly StorageInventoryModel[];
+      }>(queryKey)?.pages ?? [];
+    let pages = currentPages();
+    if (pages.length === 0) {
+      setRebuildFailed(true);
+      return;
+    }
+    while (pages.length < target) {
+      if (inventoryRebuildRunRef.current !== run) return;
+      const result = await inventoryFetchNextRef.current();
+      if (inventoryRebuildRunRef.current !== run) return;
+      if (result.isError === true) {
+        setRebuildFailed(true);
+        return;
+      }
+      const nextPages = result.data?.pages ?? [];
+      // Advance only a successful, real batch. A repeated cursor or a failed
+      // read ends this attempt and exposes the retry entry for this stage.
+      if (nextPages.length <= pages.length) break;
+      pages = nextPages;
+      if (result.hasNextPage !== true) break;
+    }
+  }, [queryClient, token]);
   useEffect(() => {
     if (token === null || inventoryPages.length === 0) return;
     if (!inventoryPagesConsistent) {
@@ -1962,29 +2019,12 @@ export function StorageManagementPage() {
         inventoryRebuildTargetRef.current,
         inventoryPages.length,
       );
-      const run = ++inventoryRebuildRunRef.current;
       // eslint-disable-next-line react-hooks/set-state-in-effect -- A changed Active starts the visible rebuild handoff.
-      setRebuildingInventory(true);
-      const queryKey = [STORAGE_INVENTORY_QUERY_KEY, token];
-      void (async () => {
-        await queryClient.resetQueries({ queryKey, exact: true });
-        for (
-          let read = 1;
-          read < inventoryRebuildTargetRef.current;
-          read += 1
-        ) {
-          if (inventoryRebuildRunRef.current !== run) return;
-          const result = await inventoryFetchNextRef.current();
-          if (result.hasNextPage !== true) break;
-        }
-      })().finally(() => {
-        if (inventoryRebuildRunRef.current === run) {
-          inventoryRebuildRunRef.current = 0;
-        }
-      });
+      void rebuildInventory();
       return;
     }
     if (rebuildingInventory) {
+      if (rebuildFailed) return;
       if (
         inventoryPages.length >= inventoryRebuildTargetRef.current ||
         inventory?.hasMore !== true
@@ -2001,6 +2041,8 @@ export function StorageManagementPage() {
     inventoryPages.length,
     inventoryPagesConsistent,
     queryClient,
+    rebuildFailed,
+    rebuildInventory,
     rebuildingInventory,
     token,
   ]);
@@ -2053,7 +2095,7 @@ export function StorageManagementPage() {
     [shownInventory],
   );
   const retainedInventoryError =
-    inventory !== null &&
+    (inventory !== null || settledInventory !== null) &&
     inventoryQuery.isError &&
     inventoryQuery.error instanceof StorageManagementApiError &&
     (inventoryQuery.error.category === "unavailable" ||
@@ -2129,7 +2171,10 @@ export function StorageManagementPage() {
     readonly message: string;
     readonly previousRevisionId: string | null;
     readonly corner: boolean;
+    /** The confirmed write result has been announced at the exit. */
     readonly notified: boolean;
+    /** The read failure/timeout notice has been shown. */
+    readonly readNotified: boolean;
     readonly status: "reading" | "done" | "failed" | "timeout";
   } | null>(null);
   const commandFeedbackSequenceRef = useRef(0);
@@ -2190,6 +2235,7 @@ export function StorageManagementPage() {
         id,
         ...options,
         notified: false,
+        readNotified: false,
         status: "reading",
       });
       commandFeedbackDeadlineRef.current = window.setTimeout(() => {
@@ -2227,8 +2273,18 @@ export function StorageManagementPage() {
         current?.id === feedback.id ? null : current,
       );
     };
-    if (feedback.status === "failed" || feedback.status === "timeout") {
-      clear();
+    const readNotice =
+      (feedback.status === "failed" || feedback.status === "timeout") &&
+      !feedback.readNotified;
+    if (readNotice) {
+      // The read result is immediate and independent of the confirmed write
+      // result, which still belongs at the exit completion.
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- The read failure is the one external transition for its own notice.
+      setCommandFeedback((current) =>
+        current?.id === feedback.id
+          ? { ...current, readNotified: true }
+          : current,
+      );
       showStorageToast(
         feedback.status === "failed"
           ? STORAGE_INVENTORY_FAILED
@@ -2237,26 +2293,21 @@ export function StorageManagementPage() {
         true,
         true,
       );
-      return;
-    }
-    if (feedback.status === "done") {
-      if (feedback.notified) {
-        clear();
-      } else if (!commandExitPending && heldInventory === null) {
-        clear();
-        showStorageToast(feedback.message, false, false, feedback.corner);
-      }
+      if (feedback.notified) clear();
       return;
     }
     if (commandExitPending || heldInventory !== null) return;
-    if (feedback.notified) return;
-    // The write is confirmed and the card has left; announce it once, even if
-    // the real list read is still in flight.
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- The exit completion is the one external point that marks this command notified.
-    setCommandFeedback((current) =>
-      current?.id === feedback.id ? { ...current, notified: true } : current,
-    );
-    showStorageToast(feedback.message, false, false, feedback.corner);
+    if (!feedback.notified) {
+      // The write is confirmed and the card has left; announce it once, even
+      // if the read failed earlier or is still in flight.
+      setCommandFeedback((current) =>
+        current?.id === feedback.id ? { ...current, notified: true } : current,
+      );
+      showStorageToast(feedback.message, false, false, feedback.corner);
+      if (feedback.status === "done" || feedback.readNotified) clear();
+      return;
+    }
+    if (feedback.status === "done" || feedback.readNotified) clear();
   }, [commandExitPending, commandFeedback, heldInventory, showStorageToast]);
 
   // The highlight is one bounded beat; the timer is an external subscription,
@@ -3412,7 +3463,12 @@ export function StorageManagementPage() {
                       failed={inventoryQuery.isFetchNextPageError}
                       waiting={showNextPageWait}
                       rebuilding={rebuildingInventory}
+                      rebuildFailed={rebuildFailed}
                       onContinue={() => {
+                        if (rebuildFailed) {
+                          void rebuildInventory();
+                          return;
+                        }
                         if (inventoryQuery.isFetchingNextPage) return;
                         void inventoryFetchNextRef.current();
                       }}

@@ -2631,7 +2631,7 @@ describe("Storage lifecycle actions", () => {
     },
   );
 
-  it("reports only the corner timeout when the confirmed reread cannot be read", async () => {
+  it("reports the read failure and still announces the confirmed save at exit", async () => {
     let saveApplied = false;
     const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
       const url = String(input);
@@ -2690,10 +2690,11 @@ describe("Storage lifecycle actions", () => {
       within(drawer).getByRole("button", { name: "保存并激活" }),
     );
 
-    // A confirmed publication whose real list could not be read reports the
-    // list failure immediately; no success message and no stale-list retry.
-    expect(await screen.findByText("读取清单失败")).toBeVisible();
-    expect(screen.queryByText("已保存存储「保存后读回失败」。")).toBeNull();
+    // The already confirmed write is still announced once when the card
+    // finishes leaving, even though its list read failed.
+    expect(
+      await screen.findByText("已保存存储「保存后读回失败」。"),
+    ).toBeVisible();
     expect(screen.queryByText(/清单未更新，显示上次结果/)).toBeNull();
     expect(screen.queryByRole("button", { name: "重新读取" })).toBeNull();
     expect(await screen.findByText("NAS 媒体")).toBeVisible();
@@ -2775,6 +2776,79 @@ describe("Storage lifecycle actions", () => {
     expect(screen.queryAllByText("Active rev-1 row")).toHaveLength(0);
     expect(screen.queryAllByText("Active rev-2 row")).toHaveLength(0);
     expect(screen.getByRole("table")).toBeVisible();
+  });
+
+  it("keeps the retained table and offers one rebuild retry after its first batch fails", async () => {
+    const triggerContinuation = observeStorageListEnd();
+    let firstPageReads = 0;
+    let continuationReads = 0;
+    let failRebuild = true;
+    const active = (revisionId: string) => ({
+      revisionId,
+      version: 3,
+      revisionSequence: 2,
+      status: "active",
+    });
+    const page = (index: number, revision: string) => ({
+      ...STORAGE_LOCAL,
+      id: `retry-${index}`,
+      name: index === 0 ? `Retained ${revision} row` : `Retained ${index}`,
+    });
+    const batch = (revision: string, indexes: number[]) => ({
+      ...(inventoryPayload(
+        indexes.map((index) => page(index, revision)),
+      ) as Record<string, unknown>),
+      active: active(revision),
+      total: 5,
+      matched: indexes.length,
+      returned: indexes.length,
+      truncated: indexes.length < 5,
+      hasMore: indexes.length < 5,
+      nextAfter: indexes.length < 5 ? "retry-3" : null,
+    });
+    const fetchMock = vi.fn(async (input: string) => {
+      const url = String(input);
+      if (!url.startsWith(INVENTORY_PATH)) {
+        return jsonResponse({ error: { code: "not_found" } }, 404);
+      }
+      const after = new URL(url, "http://test").searchParams.get("after");
+      if (after === null) {
+        firstPageReads += 1;
+        if (firstPageReads === 1) {
+          return jsonResponse(batch("rev-1", [0, 1, 2, 3]));
+        }
+        if (failRebuild) {
+          failRebuild = false;
+          return jsonResponse(errorPayload("service_unavailable"), 503);
+        }
+        return jsonResponse(batch("rev-2", [0, 1, 2, 3]));
+      }
+      continuationReads += 1;
+      return jsonResponse(batch("rev-2", [4]));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    authStore.setToken(TOKEN);
+    renderApp("/storage");
+
+    await screen.findByRole("table");
+    await triggerContinuation();
+    // The changed second batch starts a rebuild; its first page fails, so the
+    // retained table stays and the failed stage offers one explicit reread.
+    expect(await screen.findByText("Retained rev-1 row")).toBeVisible();
+    expect(
+      await screen.findByText("清单重建失败，已读取的存储仍可查看。"),
+    ).toBeVisible();
+    const retry = screen.getByRole("button", { name: "重新加载" });
+    expect(retry).toBeEnabled();
+
+    await userEvent.click(retry);
+    expect(
+      (await screen.findAllByText("Retained rev-2 row")).length,
+    ).toBeGreaterThan(0);
+    expect(screen.queryByText("Retained rev-1 row")).toBeNull();
+    expect(screen.getByRole("table")).toBeVisible();
+    expect(firstPageReads).toBeGreaterThanOrEqual(3);
+    expect(continuationReads).toBeGreaterThanOrEqual(2);
   });
 
   it("keeps the published row out until the slow reread returns", async () => {
@@ -4549,7 +4623,7 @@ describe("Storage Add/Edit drawer", () => {
     expect(commandCalls(fetchMock, "PUT")).toHaveLength(1);
   });
 
-  it("reports a failed confirmed readback while one silent refresh updates rows", async () => {
+  it("keeps the confirmed save announcement when its readback fails during the exit", async () => {
     let inventoryReads = 0;
     let putCount = 0;
     const successMessage = "已保存存储「刷新失败后已保存」。";
@@ -4608,10 +4682,9 @@ describe("Storage Add/Edit drawer", () => {
       within(drawer).getByRole("button", { name: "保存并激活" }),
     );
 
-    // The failed readback reports the list failure immediately; no success
-    // claim or highlight is added by the later silent refresh.
-    expect(await screen.findByText("读取清单失败")).toBeVisible();
-    expect(screen.queryByText(successMessage)).toBeNull();
+    // The confirmed write still gets its one exit announcement; the silent
+    // refresh updates rows without a highlight.
+    expect(await screen.findByText(successMessage)).toBeVisible();
     expect(await screen.findByText("刷新失败后已保存")).toBeVisible();
     expect(document.querySelectorAll("[data-updated='true']")).toHaveLength(0);
     // Only the list was read again; the confirmed write is never replayed.

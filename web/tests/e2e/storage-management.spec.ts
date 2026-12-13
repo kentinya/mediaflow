@@ -302,6 +302,71 @@ test.describe("Storage management", () => {
     await page.unroute(/\/api\/operations\/storage-management\/inventory.*$/);
   });
 
+  test("[PATCH-20261213-1] keeps the confirmed result when the list read fails during the exit", async ({
+    page,
+  }) => {
+    await resetStorage(page);
+    await connect(page);
+    await openStorageManagement(page);
+    const paused = await page.addStyleTag({
+      content:
+        ".mf-modal-layer-exiting > .mf-modal-backdrop { animation-play-state: paused; }",
+    });
+    let releaseRead: () => void = () => {};
+    const readGate = new Promise<void>((resolve) => {
+      releaseRead = resolve;
+    });
+    let saveReturned = false;
+    let heldRead = false;
+    let failedReads = 0;
+    await page.route(
+      /\/api\/operations\/storage-management\/inventory.*$/,
+      async (route) => {
+        if (saveReturned && !heldRead) {
+          heldRead = true;
+          await readGate;
+          failedReads += 1;
+          await route.fulfill({
+            status: 503,
+            contentType: "application/json",
+            body: JSON.stringify({ error: { code: "service_unavailable" } }),
+          });
+          return;
+        }
+        await route.continue();
+      },
+    );
+    await editRow(page, "本地媒体").click();
+    const drawer = storageDrawer(page, "local-media");
+    await drawer.getByLabel("名称 *").fill("失败读回仍通知");
+    await drawer.getByRole("button", { name: "下一步" }).click();
+    await drawer.getByRole("button", { name: "下一步" }).click();
+    await drawer.getByRole("button", { name: "下一步" }).click();
+    page.on("response", (response) => {
+      if (
+        response.request().method() === "PUT" &&
+        new URL(response.url()).pathname === "/api/storages/local-media"
+      ) {
+        saveReturned = true;
+      }
+    });
+    await drawer.getByRole("button", { name: "保存并激活" }).click();
+    await expect.poll(() => heldRead).toBe(true);
+
+    // The read fails while the card is still exiting: the read notice is
+    // immediate, and the confirmed write is still announced when the exit
+    // finishes.
+    releaseRead();
+    await expect(page.getByText("读取清单失败")).toBeVisible();
+    await paused.evaluate((style) => (style as HTMLStyleElement).remove());
+    await expect(storageDrawer(page, "local-media")).toHaveCount(0);
+    await expect(
+      page.getByText("已保存存储「失败读回仍通知」。"),
+    ).toBeVisible();
+    expect(failedReads).toBe(1);
+    await page.unroute(/\/api\/operations\/storage-management\/inventory.*$/);
+  });
+
   test("[PATCH-20261213-1] keeps the shared exit at 160 ms with a 100 ms card and the backdrop fading in its last 80 ms", async ({
     page,
   }) => {
