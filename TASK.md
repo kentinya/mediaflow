@@ -4,7 +4,7 @@
 Task ID: 66.4
 Task Type: SLICE
 Parent Slice: 66
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: d2bb87c8ce811877feadded56f090abd462392a6
 Difficulty: High
 Test Level: T4
@@ -423,3 +423,21 @@ Slice 保持 ACTIVE。完整 T4 和余下视觉验收待修正候选。
 日志和截图位于 `.git/validation-evidence/c55ff8e9fd02817efcf9b1335804dbe77a166da2/b-task66.4/`。
 测试窗口约 23 秒，低于本轮耗时的 50%。Outcome 1 至 3 和 Outcome 5 的保存部分沿用既有验收。
 Slice 保持 ACTIVE。完整 T4 和余下视觉验收待修正候选。
+
+## Developer 修正 — READY FOR B REVIEW（运行一次冲突在回执处读回清单）
+
+- 源码候选 `2d1c14720be0e865168fcf679031d743a1f44d99`，修正区间 `f21c90a3..2d1c1472`，Task Base 不变。
+  仅本地提交，未推送、未发布；`AGENTS.md` 的既有改动仍未暂存。
+- **读回时点。** `confirmRunOnce` 在共享提交首次接纳回执时识别任务换版（`definition_changed`）和
+  任务不存在（404）的明确拒绝，立即发起一次当前清单读取；其他拒绝、超时和成功受理保持原判断。
+  按钮仍完成进度与退场，页面在最新清单到达时直接呈现当前值。
+- **去重。** 退场回调只在交接时未发起读取的情况下补一次清单读取；冲突与缺失路径不再等退场后
+  重复读取。
+- **验证。** 新增双页换版用例：第二页打开确认卡，第一页把上限 5 改为 9，第二页在「正在提交」
+  出现后放行真实请求；断言一次 POST、回执后 1 秒内发出清单读取、409 未受理提示、收卡后行内显示 9、
+  Active 未再变化。新增任务已移除用例：404、清单读取在退场前发出、行消失、未受理提示。原生 13 条
+  定向全部通过，1.1m。Web 定向 6 个文件：75 tests passed。`typecheck`、`lint`、`format:check`、
+  `build` 通过；本轮未改后端，沿用 100 tests OK。Ruff 334 文件、`compileall`、治理和
+  `git diff --check` 通过。本轮修正约 15 分钟，测试命令墙钟约 2.5 分钟，低于 30%。
+- **剩余风险。** 完整 T4、明暗主题逐态截图与连续帧、打包和安全门禁仍由 B 在候选上执行；
+  产品旅程文档待 A 最终同步。
