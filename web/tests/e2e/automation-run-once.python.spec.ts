@@ -559,21 +559,23 @@ test("[Task66.4] a defined change before opening Run once reuses the pending lis
   // The list reply is still held, so the row is stale. Reopening must reuse
   // that in-flight read and wait on the same opening card.
   await row.getByRole("button", { name: "运行一次" }).click();
-  const waiting = page.getByRole("dialog", { name: "确认运行一次" });
   await page.waitForTimeout(100);
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(waiting.getByText("加载中")).toBeVisible();
-  await page.waitForTimeout(1_000);
-  await expect(waiting.getByText("加载中")).toBeVisible();
-  releaseRead();
-  await expect(waiting.getByText("9 项", { exact: true })).toBeVisible({
-    timeout: 5_000,
-  });
+
+  // Moving to the other tab during the silent opening cancels it. The late
+  // list reply may only update the list; it must not mount the card there.
+  await page.getByRole("button", { name: "执行记录", exact: true }).click();
   await expect(
-    waiting.getByRole("button", { name: "取消", exact: true }),
-  ).toBeFocused();
-  await waiting.getByRole("button", { name: "取消", exact: true }).click();
-  await expect(waiting).toHaveCount(0);
+    page.getByRole("region", { name: "自动化执行记录", exact: true }),
+  ).toBeVisible();
+  releaseRead();
+  await page.waitForTimeout(300);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("button", { name: "任务列表", exact: true }).click();
+  await expect(
+    page.getByRole("cell", { name: "9", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   expect(heldReads).toBe(1);
   expect(
     api.filter(
@@ -617,6 +619,12 @@ test("[Task66.4] a timed-out Run once reopening keeps the timeout card for a lat
   await expect(failed).toHaveCount(0);
 
   await row.getByRole("button", { name: "运行一次" }).click();
+  const loading = page
+    .getByRole("dialog", { name: "确认运行一次" })
+    .getByText("加载中");
+  await expect(loading).toBeVisible();
+  await page.waitForTimeout(2_100);
+  await expect(loading).toBeVisible();
   const timedOut = page.getByRole("dialog", { name: "读取失败" });
   await expect(timedOut.getByText("加载超时")).toBeVisible({
     timeout: 12_000,
@@ -774,6 +782,81 @@ test("[Task66.4] a Run once card for a removed task reads the current list", asy
   await expect(
     page.getByRole("link", { name: "新建自动化任务" }),
   ).toBeFocused();
+  await peerContext.close();
+});
+
+test("[Task66.4] a timed-out Run once reopening keeps its card when the task is gone", async ({
+  browser,
+  page,
+}) => {
+  await publishRunOnceDefinition(page, {
+    sourceScope: "电影",
+    name: "Harness target",
+  });
+  await publishRunOnceDefinition(page, {
+    sourceScope: "电影",
+    name: "Harness neighbor",
+  });
+  await openAutomationList(page);
+  const targetRow = definitionRow(page, "Harness target");
+  const neighborRow = definitionRow(page, "Harness neighbor");
+  const looper = definitionRow(page, "Harness target");
+
+  const peerContext = await browser.newContext();
+  const peer = await peerContext.newPage();
+  await openAutomationList(peer);
+  const peerRow = definitionRow(peer, "Harness target");
+  await peerRow.getByRole("button", { name: "移除", exact: true }).click();
+  const peerDialog = peer.getByRole("alertdialog", {
+    name: "移除自动化任务",
+  });
+  await peerDialog.getByRole("button", { name: "确认移除" }).click();
+  await expect(peer.getByText(/已移除/)).toBeVisible();
+
+  const api = recordApiCalls(page);
+  let releaseRead!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    releaseRead = resolve;
+  });
+  let heldReads = 0;
+  await page.route(
+    "**/api/operations/automation/task-definitions?*",
+    async (route) => {
+      heldReads += 1;
+      const response = await route.fetch();
+      await gate;
+      await route.fulfill({ response });
+    },
+  );
+  await targetRow.getByRole("button", { name: "运行一次" }).click();
+  const failed = page.getByRole("dialog", { name: "读取失败" });
+  await expect(failed.getByText("加载失败")).toBeVisible();
+  await failed.getByRole("button", { name: "关闭", exact: true }).click();
+  await expect(failed).toHaveCount(0);
+
+  await looper.getByRole("button", { name: "运行一次" }).click();
+  await expect(
+    page.getByRole("dialog", { name: "确认运行一次" }).getByText("加载中"),
+  ).toBeVisible();
+  const timedOut = page.getByRole("dialog", { name: "读取失败" });
+  await expect(timedOut.getByText("加载超时")).toBeVisible({
+    timeout: 12_000,
+  });
+  releaseRead();
+  await expect(targetRow).toHaveCount(0);
+  await expect(timedOut.getByText("加载超时")).toBeVisible();
+  await expect(neighborRow).toBeVisible();
+  await timedOut.getByRole("button", { name: "关闭", exact: true }).click();
+  await expect(timedOut).toHaveCount(0);
+  await expect(
+    neighborRow.getByRole("button", { name: "运行一次" }),
+  ).toBeFocused();
+  expect(heldReads).toBe(1);
+  expect(
+    api.filter(
+      (call) => call.method === "POST" && call.path.endsWith("/run-once"),
+    ),
+  ).toHaveLength(0);
   await peerContext.close();
 });
 

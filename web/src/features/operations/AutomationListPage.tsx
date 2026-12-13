@@ -785,14 +785,11 @@ export function AutomationListPage({
     if (runOnceWaitingId.current !== pending.id) return;
     runOnceWaitingId.current = null;
     setRunOnceWaitPromise(null);
-    if (refreshed !== null) {
+    // A late reply updates the list only. The confirmation card's own opening
+    // still owns its appearance, failure, timeout and close; a tab change or a
+    // removed row must not mount or unmount it from here.
+    if (refreshed !== null && runOnceOpening.current?.id === pending.id)
       setRunOnceSource(refreshed);
-      return;
-    }
-    setRunOnceSource(null);
-    runOnceFocusPending.current = true;
-    runOnceFocusId.current = pending.id;
-    setRunOnceReadAfter(pending.baseline);
   }, [
     listQuery.data,
     listQuery.dataUpdatedAt,
@@ -955,7 +952,13 @@ export function AutomationListPage({
 
   function abandonOpening() {
     runOnceOpening.current = null;
+    runOnceWaitingId.current = null;
+    runOnceConflictId.current = null;
+    runOnceConflictBaseline.current = 0;
+    runOnceFocusPending.current = false;
     setRunOnceSource(null);
+    setRunOnceWaitPromise(null);
+    setRunOnceReadAfter(null);
     setCopySourceId(null);
     setRemovalSource(null);
   }
@@ -1077,6 +1080,8 @@ export function AutomationListPage({
     const pending = runOncePendingRefresh.current;
     if (pending?.id === id) {
       runOnceWaitingId.current = id;
+      runOnceConflictId.current = id;
+      runOnceConflictBaseline.current = pending.baseline;
       setRunOnceWaitPromise(pending.promise);
       runOnceOpening.current = { id };
       setRunOnceSource(definition);
