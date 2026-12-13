@@ -316,6 +316,7 @@ export function AutomationListPage({
     useState<AutomationDefinitionsRead | null>(null);
   const removalReadStarted = useRef(false);
   const removalReadBaseline = useRef(0);
+  const removalFocusPending = useRef(false);
   // A confirmed removal closes its card over a list whose page is still being
   // decided, so the card's own exit cannot name the control the operator
   // continues from: it returns focus to the removed row's button, which the
@@ -587,6 +588,7 @@ export function AutomationListPage({
     if (tab !== "definitions") {
       // The operator moved to the other tab: that is their current view.
       rowMotion.current = null;
+      removalFocusPending.current = false;
       setRemovalReadAfter(null);
       return;
     }
@@ -596,9 +598,15 @@ export function AutomationListPage({
     const active = document.activeElement;
     const released =
       active === null || active === document.body || !active.isConnected;
-    // A connected control already holds focus: that is the operator's own
-    // choice, so this return never takes it away.
-    if (!released) return;
+    // The closing removal card may restore focus to its generic create
+    // fallback. A successful removal hands that return to this rendered list,
+    // but never over an operator-chosen control or another open card.
+    const restoredFallback =
+      active === document.getElementById("automation-create-entry") &&
+      document.querySelector("[data-modal-card]") === null;
+    const pending = removalFocusPending.current;
+    removalFocusPending.current = false;
+    if (!released && !(pending && restoredFallback)) return;
     // The removed row's own button is gone with the row. Continue from the
     // neighbour that really rendered in its place, so the operator's next
     // action is one click away.
@@ -1306,7 +1314,8 @@ export function AutomationListPage({
     if (meta.currentDefinitionState === "absent") {
       // The read already started at the confirmed reply. Present its settled
       // list only now, and let the captured positions animate the rows that
-      // remain.
+      // remain. Focus returns here, not to the closing card's fallback.
+      removalFocusPending.current = true;
       setRemovalReadAfter(removalReadBaseline.current);
       if (rowMotion.current === null) captureRemovalMotion(removedId);
     }
@@ -1602,6 +1611,7 @@ export function AutomationListPage({
                           );
                     removalReadStarted.current = false;
                     removalReadBaseline.current = 0;
+                    removalFocusPending.current = false;
                     setRemovalHold(null);
                     setRemovalSource({
                       id: definition.document.id,
@@ -1783,6 +1793,7 @@ export function AutomationListPage({
           onClose={() => {
             setRemovalSource(null);
             setRemovalHold(null);
+            removalFocusPending.current = false;
           }}
           onConfirmed={handleRemovalConfirmed}
           onRemoved={handleRemoved}

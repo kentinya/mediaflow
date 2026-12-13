@@ -1103,6 +1103,32 @@ describe("Automation list removal", () => {
     expect(calls.filter(isRemoval)).toHaveLength(1);
   });
 
+  it("[Task66.4] returns focus to the next row when the removal read finished before the card exit", async () => {
+    const user = userEvent.setup();
+    let removed = false;
+    const read = responder({
+      items: () => (removed ? [sibling] : [definition(), sibling]),
+    });
+    const calls = recordingFetch((call) => {
+      if (isRemoval(call)) {
+        removed = true;
+        return jsonResponse(removalPublication());
+      }
+      return read(call);
+    });
+    await confirm(user, await openRemoval(user, await renderConnected()));
+    expect(await screen.findByText(removedMessage)).toBeVisible();
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("row", { name: /A Fixture 0/ })).getByRole(
+          "button",
+          { name: "移除" },
+        ),
+      ).toHaveFocus(),
+    );
+    expect(calls.filter(isRemoval)).toHaveLength(1);
+  });
+
   it("returns focus to the next rendered row action after removal", async () => {
     const user = userEvent.setup();
     const scrollToEnd = observeListEnd();
