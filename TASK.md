@@ -4,7 +4,7 @@
 Task ID: 66.4
 Task Type: SLICE
 Parent Slice: 66
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: d2bb87c8ce811877feadded56f090abd462392a6
 Difficulty: High
 Test Level: T4
@@ -346,3 +346,21 @@ T4 及余下视觉验收由 B 在修正候选上继续。
 `.git/validation-evidence/c5684c017229d30f2435ea7cf044053cee002088/b-task66.4/`。
 本轮记录的测试墙钟约 54 秒，低于复核耗时的 50%。Outcome 1 至 3 和 Outcome 5 的保存部分沿用既有验收。
 Slice 保持 ACTIVE，T4 和余下视觉验收待修正候选。
+
+## Developer 修正 — READY FOR B REVIEW（对象已移除时更新清单）
+
+- 源码候选 `f95e0a54e2dfd02f2c86d1425f29d7ed4d46fcf5`，修正区间 `96d54dcf..f95e0a54`，Task Base 不变。
+  仅本地提交，未推送、未发布；`AGENTS.md` 的既有改动仍未暂存。
+- **拒绝路径接回清单读回。** 移除卡收到「对象已被其他操作移除」（直接 404 回包或原请求核对出的
+  同一分类）时，在结果交接处发起一次当前清单读取并冻结已显示清单；收卡后由清单页清除冻结、
+  呈现真实清单，并复用既有回焦入口回到可用任务操作或新建入口。拒绝提示保留；其他明确拒绝
+  仍只收卡提示，不自动读回。
+- **更新双页用例。** 直接回包和丢失回包两条双页移除用例均去掉手动刷新：第二页在刷新前断言
+  任务行消失、拒绝提示可见、焦点回到可用入口；两页各一次 DELETE（第一页 200、第二页 404），
+  服务端最终只剩一次移除发布。新增单页定向用例覆盖同一拒绝证据的自动清单更新与回焦。
+- **验证。** Web 定向 6 个文件：75 tests passed。原生 10 条定向（含双页正常/丢回包、
+  回焦、慢/迟到回执、页签、双卡几何）全部通过，55.4s。`typecheck`、`lint`、`format:check`、
+  `build` 通过；本轮未改后端，沿用 100 tests OK。Ruff 334 文件、`compileall`、治理和
+  `git diff --check` 通过。本轮修正约 10 分钟，测试命令墙钟约 2 分钟，低于 30%。
+- **剩余风险。** 完整 T4、明暗主题逐态截图与连续帧、打包和安全门禁仍由 B 在候选上执行；
+  产品旅程文档待 A 最终同步。
