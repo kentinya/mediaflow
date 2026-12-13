@@ -4,7 +4,7 @@
 Task ID: 66.4
 Task Type: SLICE
 Parent Slice: 66
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: d2bb87c8ce811877feadded56f090abd462392a6
 Difficulty: High
 Test Level: T4
@@ -494,3 +494,19 @@ Slice 保持 ACTIVE。完整 T4 与余下视觉验收待修正候选。
 生产构建、治理和完整差异检查通过。使用真实 Python API 和隔离 SQLite 完成双页键盘复现，日志和截图位于
 `.git/validation-evidence/896891747a400cdbac7530250ca755575672751d/b-task66.4/`。测试窗口约 15 秒，低于本轮耗时的 50%。
 Outcome 1、3 和 Outcome 5 的保存部分沿用既有验收。Slice 66 保持 ACTIVE，完整 T4 与余下视觉验收待修正候选。
+
+## Developer 修正 — READY FOR B REVIEW（相邻运行一次入口定位）
+
+- 源码候选 `bd55d8a8680aec114c216e6c770ab6eb6432a5af`，修正区间 `700ed3c8..bd55d8a8`，Task Base 不变。
+  仅本地提交，未推送、未发布；`AGENTS.md` 的既有改动仍未暂存。
+- **根因与修正。** 相邻行查找使用了并不存在的 `[data-automation-run-once-entry]`；清单实际渲染的是
+  `automation-run-once-entry-…` 的按钮 ID。改为按清单已渲染的按钮 ID 前缀定位，原有回焦顺序与
+  未受理提示不变。
+- **验证。** 新增双页键盘旅程：清单保留「电影每日归档」时移除「动画每日归档」，确认后收到 404，
+  原行消失、焦点落到相邻行「运行一次」；原有任务仍在时回原按钮、清单为空时回「新建自动化任务」
+  两条断言保留。原生 14 条定向全部通过，1.1m。Web 定向 6 个文件：75 tests passed。
+  `typecheck`、`lint`、`format:check`、`build` 通过；本轮未改后端，沿用 100 tests OK。
+  Ruff 334 文件、`compileall`、治理和 `git diff --check` 通过。
+  本轮修正约 8 分钟，测试命令墙钟约 2 分钟，低于 30%。
+- **剩余风险。** 完整 T4、明暗主题逐态截图与连续帧、打包和安全门禁仍由 B 在候选上执行；
+  产品旅程文档待 A 最终同步。
