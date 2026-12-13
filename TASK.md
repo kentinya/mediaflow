@@ -8,7 +8,7 @@
 Task ID: 66.5
 Task Type: SLICE
 Parent Slice: 66
-Status: PLANNED
+Status: FIX REQUIRED
 Task Base: 5e56027a605e3af5c9929b14d1af5432168ab8dc
 Difficulty: Medium
 Test Level: T4
@@ -68,3 +68,18 @@ Planner / Reviewer: B
 
 不改后端、权限、配置、队列、Scheduler／Worker、原请求证据或执行记录；不修改固定稿、不调整其他拒绝和其他页面，
 不重做或关闭本 Slice。
+
+## B 复核 · FIX REQUIRED · 2026-12-13
+
+已审查 `5e56027a605e3af5c9929b14d1af5432168ab8dc..2de3a11fe74e4745883c28baaea87bcc70278bc9`。
+P1：队列已满、另一页先移除这两种拒绝的提示与确认卡同时开始动；固定稿在确认卡退场的 160 ms 内保持提示不可见，随后才淡入。
+两条真实旅程分别返回一次 `409 queue_full` 和 `404 run_once_rejected`，未受理任务。宽提示的位置、尺寸、文案和约 6 秒
+自动退场已对上。类型检查、生产构建、19 条组件测试和运行一次原生套件 18 条通过（含换版、移除后回焦、关闭和取消不重发）。
+在此阻塞修正后再完成 T4；对照和原始日志保存在 `.git/validation-evidence/2de3a11fe74e4745883c28baaea87bcc70278bc9/b-review/`。
+
+### Developer — 同一 Task 的修正指导
+
+1. 这两种宽拒绝继续复用现有提示。在确认卡退场时，让它们复用 `styles.css` 已有的 160 ms 进场延迟；只扩展这条样式的适用范围，
+   不给宽提示套保存样式，不改请求、读回、回焦或 6 秒计时，也不改变换版的紧凑提示和减动效行为。
+2. 扩展 `automation-run-once.python.spec.ts` 两条现有 `[Task66.5]` 正式旅程，核对确认卡退场时宽提示尚未开始淡入、
+   退场后提示出现。保留真实拒绝、单次 POST、无新增受理、关闭和回焦断言。运行本 Task 的受影响测试和生产构建，交接实际结果及 SHA。
