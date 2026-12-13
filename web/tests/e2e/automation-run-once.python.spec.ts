@@ -516,6 +516,60 @@ test("[Task66.4] a late Run once success after the deadline adds no list read", 
   });
 });
 
+test("[Task66.4] a defined change before opening Run once refreshes the list", async ({
+  browser,
+  page,
+}) => {
+  await publishRunOnceDefinition(page, { sourceScope: "电影" });
+  await openAutomationList(page);
+  const row = definitionRow(page);
+  const peerContext = await browser.newContext();
+  const peer = await peerContext.newPage();
+  await saveItemLimit(peer, DEFINITION_ID, 9);
+
+  const api = recordApiCalls(page);
+  const listRead = page.waitForRequest(
+    (request) =>
+      request.method() === "GET" &&
+      request.url().includes("/task-definitions?") &&
+      request.url().includes("sort=published"),
+  );
+  await row.getByRole("button", { name: "运行一次" }).click();
+  const failed = page.getByRole("dialog", { name: "读取失败" });
+  await expect(failed.getByText("加载失败")).toBeVisible();
+  await expect(
+    failed.getByText("任务或配置已更新；关闭后从任务列表重新打开。"),
+  ).toBeVisible();
+  expect(
+    await Promise.race([
+      listRead.then(() => true),
+      page.waitForTimeout(1_000).then(() => false),
+    ]),
+  ).toBe(true);
+  expect(
+    api.filter(
+      (call) => call.method === "POST" && call.path.endsWith("/run-once"),
+    ),
+  ).toHaveLength(0);
+  await failed.getByRole("button", { name: "关闭", exact: true }).click();
+  await expect(failed).toHaveCount(0);
+
+  await row.getByRole("button", { name: "运行一次" }).click();
+  const dialog = page.getByRole("dialog", { name: "确认运行一次" });
+  await expect(dialog.getByText("9 项", { exact: true })).toBeVisible();
+  await expect(
+    dialog.getByRole("button", { name: "取消", exact: true }),
+  ).toBeFocused();
+  await dialog.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(
+    api.filter(
+      (call) => call.method === "POST" && call.path.endsWith("/run-once"),
+    ),
+  ).toHaveLength(0);
+  await peerContext.close();
+});
+
 test("[Task66.4] a stale Run once card reads the updated inventory on conflict", async ({
   browser,
   page,

@@ -28,6 +28,7 @@ export function AutomationRunOnceConfirmDialog({
   submitting,
   progressShown,
   onCancel,
+  onStale,
   onConfirm,
 }: {
   readonly definition: AutomationDefinitionModel;
@@ -35,6 +36,8 @@ export function AutomationRunOnceConfirmDialog({
   readonly submitting: boolean;
   readonly progressShown: boolean;
   readonly onCancel: () => void;
+  /** The observed row no longer matches the current Active; refresh the list. */
+  readonly onStale?: () => void;
   readonly onConfirm: (
     definition: AutomationDefinitionModel,
   ) => Promise<(() => void) | undefined>;
@@ -73,6 +76,12 @@ export function AutomationRunOnceConfirmDialog({
       observed === null ||
       authority.active.revisionId !== observed.revisionId ||
       authority.active.revisionSequence !== observed.revisionSequence);
+  const staleNotified = useRef(false);
+  useEffect(() => {
+    if (!activeConflict || staleNotified.current) return;
+    staleNotified.current = true;
+    onStale?.();
+  }, [activeConflict, onStale]);
   const compact =
     opening.phase === "loading" ||
     opening.phase === "failed" ||

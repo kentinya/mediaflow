@@ -1956,6 +1956,7 @@ export function AutomationListPage({
             runOnceOpening.current = null;
             setRunOnceSource(null);
           }}
+          onStale={refreshDefinitionRead}
           onConfirm={confirmRunOnce}
         />
       )}
