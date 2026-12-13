@@ -143,7 +143,7 @@ describe("AutomationSuccessToast", () => {
       toast.querySelector(".mf-automation-success-icon")?.textContent,
     ).toBe("×");
     expect(screen.queryByRole("button", { name: "关闭提示" })).toBeNull();
-    act(() => vi.advanceTimersByTime(5_999));
+    act(() => vi.advanceTimersByTime(3_999));
     expect(onClose).not.toHaveBeenCalled();
     act(() => vi.advanceTimersByTime(1));
     expect(onClose).toHaveBeenCalledTimes(1);

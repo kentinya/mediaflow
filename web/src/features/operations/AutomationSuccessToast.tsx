@@ -21,7 +21,9 @@ export function AutomationSuccessToast({
   const rootRef = useRef<HTMLDivElement | null>(null);
   const onCloseRef = useRef(onClose);
   const duration =
-    toast.tone === "error" ? ERROR_TOAST_DURATION_MS : RESULT_TOAST_DURATION_MS;
+    toast.variant !== "lifecycle" && toast.tone === "error"
+      ? ERROR_TOAST_DURATION_MS
+      : RESULT_TOAST_DURATION_MS;
   const remainingRef = useRef(duration);
   const deadlineRef = useRef(0);
   const pointerInsideRef = useRef(false);

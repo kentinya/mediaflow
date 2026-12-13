@@ -713,6 +713,7 @@ test("[Task66.4] a stale Run once card reads the updated inventory on conflict",
   await expect(
     page.getByText("未运行：配置已更新。请从任务列表重新确认。"),
   ).toBeVisible();
+  const refusalAt = Date.now();
   await expect(dialog).toHaveCount(0);
   const createEntry = page.getByRole("link", { name: "新建自动化任务" });
   for (const viewport of [
@@ -742,6 +743,12 @@ test("[Task66.4] a stale Run once card reads the updated inventory on conflict",
     });
   }
   await expect(row.getByRole("cell", { name: "9", exact: true })).toBeVisible();
+  await expect(page.locator(".mf-automation-success-toast")).toHaveCount(0, {
+    timeout: 6_000,
+  });
+  const refusalVisibleFor = Date.now() - refusalAt;
+  expect(refusalVisibleFor).toBeGreaterThan(3_000);
+  expect(refusalVisibleFor).toBeLessThan(5_500);
   expect(
     api.filter(
       (call) => call.method === "POST" && call.path.endsWith("/run-once"),
