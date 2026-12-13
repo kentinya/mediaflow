@@ -20,24 +20,21 @@ Implementation Authorization: USER AUTHORIZED
 
 ### B 审核与修正
 
-已审候选 `1217a516006fb8b25eb1405c275038493ee0c31d`。治理检查、Base..候选空白检查和构建通过。
-受影响 Web 单测 166 项、真实 Python／SQLite 浏览器用例 18 项、Node 夹具浏览器用例 11 项通过。
-B 对该候选另跑 8 项原生复验，6 项通过，2 项复现阻塞。已通过项包含停用的收卡与慢读回、移除的清单超时、
-换版重建成功、真实 401、重复 ID 提示和文件命令遮罩。独立滚动续载可在等待慢保存时追加同版本批次。
+已审候选 `1c7c8218c4158e88bcae354a2899058031c25f07`。治理检查、Base..候选空白检查、构建和 Web 类型检查通过。
+受影响 Web 单测 167 项、真实 Python／SQLite 的存储浏览器用例 53 项、Node 夹具浏览器用例 12 项通过。
+上轮的 8 项原生复验全部通过。收卡后能发出已确认的移除通知，换版重建首批失败可从页内「重新加载」恢复。
 
-1. **读回失败发生在退场中时保留已确认的操作结果。** B 用真实移除回执和退场期间的首个清单 GET 503 复现。
-   右上角立即显示「读取清单失败」，旧行保留，但收卡完成后始终没有「已移除」。读回失败分支清除了仍待发布的写入结果。
-   保持两个结果的触发点：读取失败即提示，确认的操作在收卡完成时仍通知一次。保持旧列表和一次静默刷新。
-   [失败结算与成功通知](web/src/features/storage/StorageManagementPage.tsx#L2218)
-2. **换版重建遇到读失败时恢复续载。** B 用 220 条临时存储在真实 API 复验。第二批已确认来自另一会话的新 Active，
-   重建首批返回 503 后旧表保留，但再次触底既没有续载，也没有「重新加载」。重建只在批次成功后推进，
-   失败时结束等待并提供重读该阶段的入口，首批恢复后继续重建已浏览范围。全部批次验证同一 Active 后再整体替换。
-   [重建循环](web/src/features/storage/StorageManagementPage.tsx#L1958) ·
-   [续载恢复](web/src/features/storage/StorageManagementPage.tsx#L330)
+1. **清单失败提示需要可读停留。** B 用真实移除回执、退场期间的首个清单 GET 503 和挂起的后台刷新复现。
+   「读取清单失败」出现约 171 ms，入场动画尚未完成就被「已移除」替换。此时旧行仍显示，用户容易错过失败原因。
+   读回异常即提示，收卡完成时通知已确认的操作结果。两条结果在同一操作中紧邻时都要有正常的可读停留，
+   沿用右上角反馈区域、旧列表及一次静默刷新。复演普通动效下的同一 503 场景，验证画面而非只检查提示先后进入 DOM。
+   [通知状态](web/src/features/storage/StorageManagementPage.tsx#L1912) ·
+   [确认和读回通知](web/src/features/storage/StorageManagementPage.tsx#L2276)
 
 本轮日志、失败断言、截图、trace 和复验脚本均在 Git common dir 的
-`validation-evidence/1217a516006fb8b25eb1405c275038493ee0c31d/b-storage-review/`。
-独立复验以 `independent-final.log` 为准。其他 T4 门禁待修正候选复审，包括生产空库启动和六个浮层的完整设计稿对照。
+`validation-evidence/1c7c8218c4158e88bcae354a2899058031c25f07/b-storage-review/`。
+原有独立复验见 `independent.log`，提示停留的逐帧结果见 `visibility-confirmed.log`。
+其他 T4 门禁待修正候选复审，包括生产空库启动和六个浮层的完整设计稿对照。
 
 ### 目标与基线
 
@@ -110,7 +107,9 @@ B 对该候选另跑 8 项原生复验，6 项通过，2 项复现阻塞。已�
 
 ### 测试分工
 
-**Developer** 在仓库根目录运行 `python3 scripts/check_governance.py`、`git diff --check` 和
+**Developer — 新增／修改与直接受影响测试**
+
+在仓库根目录运行 `python3 scripts/check_governance.py`、`git diff --check` 和
 `.venv/bin/python -m unittest tests.test_storage_page_local_save tests.test_management_setup`。
 在 `web/` 运行：
 
@@ -127,7 +126,9 @@ npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/storage-dialo
 给本 Task 新增的针对性浏览器用例标注 `PATCH-20261213-1`，覆盖六个浮层、读回时序与竞态、续载和共享退场。
 对变更 Web 文件执行 ESLint 和 Prettier 检查。保留原用例的权限、回执、明确提交和零媒体效果断言。
 
-**B** 审查完整 Base..候选，独立复现五项验收并运行[适用 T4 门禁](docs/development-workflow.md#shared-full-regression-commands)。
+**B — 独立验收与完整回归**
+
+审查完整 Base..候选，独立复现五项验收并运行[适用 T4 门禁](docs/development-workflow.md#shared-full-regression-commands)。
 在 `web/` 分次运行原生用例，每次启动独立的 Python 夹具：
 
 ```sh
