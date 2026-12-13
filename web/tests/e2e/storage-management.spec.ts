@@ -363,6 +363,9 @@ test.describe("Storage management", () => {
     await expect(
       page.getByText("已保存存储「失败读回仍通知」。"),
     ).toBeVisible();
+    // The read notice keeps its readable dwell beside the confirmed result
+    // instead of being replaced during its entrance.
+    await expect(page.getByText("读取清单失败")).toBeVisible();
     expect(failedReads).toBe(1);
     await page.unroute(/\/api\/operations\/storage-management\/inventory.*$/);
   });

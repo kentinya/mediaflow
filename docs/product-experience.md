@@ -812,7 +812,9 @@ read/check.
   removal the remaining rows settle once. Reduced motion skips the transition. An explicit
   readback failure shows `读取清单失败`; a readback still missing eight seconds after it started
   shows `读取清单超时`. These are separate from the confirmed write result, which still gets its
-  one exit notification. Both keep the old list and scroll position and allow one silent list
+  one exit notification. When both results belong to the same operation and arrive close together,
+  they stay together in the corner region with their normal readable dwell instead of replacing
+  the read notice during its entrance. Both keep the old list and scroll position and allow one silent list
   refresh whose later result never adds a success message or highlight; there is no stale-list
   label or manual retry. A changed-Active rebuild advances only successful batches; a failed
   rebuilt batch keeps the retained list and offers `重新加载` for that stage, and the list is

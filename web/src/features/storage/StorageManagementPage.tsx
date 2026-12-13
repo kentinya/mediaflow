@@ -1874,9 +1874,11 @@ export function StorageManagementPage() {
   } | null>(null);
   const [storageToast, setStorageToast] = useState<{
     readonly sequence: number;
-    readonly messages: readonly string[];
-    readonly warning: boolean;
-    readonly timeout: boolean;
+    readonly messages: readonly {
+      readonly text: string;
+      readonly warning: boolean;
+      readonly timeout: boolean;
+    }[];
     readonly corner: boolean;
   } | null>(null);
   const storageToastSequenceRef = useRef(0);
@@ -1917,16 +1919,48 @@ export function StorageManagementPage() {
       corner = false,
     ) => {
       storageToastSequenceRef.current += 1;
+      const texts = typeof message === "string" ? [message] : message;
       setStorageToast({
         sequence: storageToastSequenceRef.current,
-        messages: typeof message === "string" ? [message] : message,
-        warning,
-        timeout,
-        corner,
+        messages: texts.map((text) => ({ text, warning, timeout })),
+        // Every timeout is a corner notice, including the unconfirmed-command
+        // timeout that carries no explicit corner flag.
+        corner: corner || timeout,
       });
     },
     [],
   );
+
+  /**
+   * Add the confirmed operation result beside a still-visible read notice.
+   *
+   * The two results belong to the same operation but answer different stages:
+   * replacing the read notice inside its entrance animation hides why the list
+   * is old. Both therefore share the corner region and its readable dwell.
+   */
+  const appendConfirmedStorageToast = useCallback((message: string) => {
+    setStorageToast((current) => {
+      const readNotice = current?.messages.some(
+        (entry) =>
+          entry.text === STORAGE_INVENTORY_FAILED ||
+          entry.text === STORAGE_INVENTORY_TIMEOUT,
+      );
+      storageToastSequenceRef.current += 1;
+      const confirmed = { text: message, warning: false, timeout: false };
+      if (current !== null && readNotice === true) {
+        return {
+          sequence: storageToastSequenceRef.current,
+          messages: [...current.messages, confirmed],
+          corner: current.corner,
+        };
+      }
+      return {
+        sequence: storageToastSequenceRef.current,
+        messages: [confirmed],
+        corner: false,
+      };
+    });
+  }, []);
 
   useEffect(() => {
     if (storageToast === null) return undefined;
@@ -2303,12 +2337,18 @@ export function StorageManagementPage() {
       setCommandFeedback((current) =>
         current?.id === feedback.id ? { ...current, notified: true } : current,
       );
-      showStorageToast(feedback.message, false, false, feedback.corner);
+      appendConfirmedStorageToast(feedback.message);
       if (feedback.status === "done" || feedback.readNotified) clear();
       return;
     }
     if (feedback.status === "done" || feedback.readNotified) clear();
-  }, [commandExitPending, commandFeedback, heldInventory, showStorageToast]);
+  }, [
+    appendConfirmedStorageToast,
+    commandExitPending,
+    commandFeedback,
+    heldInventory,
+    showStorageToast,
+  ]);
 
   // The highlight is one bounded beat; the timer is an external subscription,
   // so a later render never replays it.
@@ -3584,27 +3624,23 @@ export function StorageManagementPage() {
       </AuthorizedReadBoundary>
       {token !== null && storageToast !== null && (
         <div
-          className={`mf-storage-success-feedback${storageToast.timeout || storageToast.corner ? " is-corner" : ""}`}
+          className={`mf-storage-success-feedback${storageToast.corner ? " is-corner" : ""}`}
           aria-live="polite"
         >
-          {storageToast.messages.map((message) => (
+          {storageToast.messages.map((message, index) => (
             <div
-              className={`mf-storage-success-toast${storageToast.warning ? " is-warning" : ""}${storageToast.timeout ? " is-timeout" : ""}`}
-              key={message}
+              className={`mf-storage-success-toast${message.warning ? " is-warning" : ""}${message.timeout ? " is-timeout" : ""}`}
+              key={`${message.text}-${index}`}
               role="status"
             >
-              {storageToast.timeout ? (
-                message
+              {message.timeout ? (
+                message.text
               ) : (
                 <>
                   <span aria-hidden="true">
-                    {storageToast.warning
-                      ? storageToast.corner
-                        ? "×"
-                        : "!"
-                      : "✓"}
+                    {message.warning ? (storageToast.corner ? "×" : "!") : "✓"}
                   </span>
-                  <span>{message}</span>
+                  <span>{message.text}</span>
                 </>
               )}
             </div>
