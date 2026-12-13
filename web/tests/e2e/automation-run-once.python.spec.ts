@@ -560,15 +560,84 @@ test("[Task66.4] a defined change before opening Run once reuses the pending lis
   // that in-flight read and wait on the same opening card.
   await row.getByRole("button", { name: "运行一次" }).click();
   const waiting = page.getByRole("dialog", { name: "确认运行一次" });
+  await page.waitForTimeout(100);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(waiting.getByText("加载中")).toBeVisible();
+  await page.waitForTimeout(1_000);
   await expect(waiting.getByText("加载中")).toBeVisible();
   releaseRead();
-  await expect(waiting.getByText("9 项", { exact: true })).toBeVisible();
+  await expect(waiting.getByText("9 项", { exact: true })).toBeVisible({
+    timeout: 5_000,
+  });
   await expect(
     waiting.getByRole("button", { name: "取消", exact: true }),
   ).toBeFocused();
   await waiting.getByRole("button", { name: "取消", exact: true }).click();
   await expect(waiting).toHaveCount(0);
   expect(heldReads).toBe(1);
+  expect(
+    api.filter(
+      (call) => call.method === "POST" && call.path.endsWith("/run-once"),
+    ),
+  ).toHaveLength(0);
+  await page.unroute("**/api/operations/automation/task-definitions?*");
+  await peerContext.close();
+});
+
+test("[Task66.4] a timed-out Run once reopening keeps the timeout card for a late read", async ({
+  browser,
+  page,
+}) => {
+  await publishRunOnceDefinition(page, { sourceScope: "电影" });
+  await openAutomationList(page);
+  const row = definitionRow(page);
+  const peerContext = await browser.newContext();
+  const peer = await peerContext.newPage();
+  await saveItemLimit(peer, DEFINITION_ID, 9);
+
+  const api = recordApiCalls(page);
+  let releaseRead!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    releaseRead = resolve;
+  });
+  let heldReads = 0;
+  await page.route(
+    "**/api/operations/automation/task-definitions?*",
+    async (route) => {
+      heldReads += 1;
+      const response = await route.fetch();
+      await gate;
+      await route.fulfill({ response });
+    },
+  );
+  await row.getByRole("button", { name: "运行一次" }).click();
+  const failed = page.getByRole("dialog", { name: "读取失败" });
+  await expect(failed.getByText("加载失败")).toBeVisible();
+  await failed.getByRole("button", { name: "关闭", exact: true }).click();
+  await expect(failed).toHaveCount(0);
+
+  await row.getByRole("button", { name: "运行一次" }).click();
+  const timedOut = page.getByRole("dialog", { name: "读取失败" });
+  await expect(timedOut.getByText("加载超时")).toBeVisible({
+    timeout: 12_000,
+  });
+  releaseRead();
+  await expect(row.getByRole("cell", { name: "9", exact: true })).toBeVisible();
+  await expect(timedOut.getByText("加载超时")).toBeVisible();
+  expect(heldReads).toBe(1);
+  expect(
+    api.filter(
+      (call) => call.method === "POST" && call.path.endsWith("/run-once"),
+    ),
+  ).toHaveLength(0);
+  await timedOut.getByRole("button", { name: "关闭", exact: true }).click();
+  await expect(timedOut).toHaveCount(0);
+
+  await row.getByRole("button", { name: "运行一次" }).click();
+  const dialog = page.getByRole("dialog", { name: "确认运行一次" });
+  await expect(dialog.getByText("9 项", { exact: true })).toBeVisible();
+  await dialog.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
   expect(
     api.filter(
       (call) => call.method === "POST" && call.path.endsWith("/run-once"),

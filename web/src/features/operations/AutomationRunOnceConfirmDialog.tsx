@@ -27,7 +27,7 @@ export function AutomationRunOnceConfirmDialog({
   entryId,
   submitting,
   progressShown,
-  awaitingRefresh,
+  waitForDefinition,
   onCancel,
   onStale,
   onConfirm,
@@ -36,8 +36,8 @@ export function AutomationRunOnceConfirmDialog({
   readonly entryId: string;
   readonly submitting: boolean;
   readonly progressShown: boolean;
-  /** Reopening waits for the current list's row instead of the stale one. */
-  readonly awaitingRefresh?: boolean;
+  /** Reopening awaits the in-flight current-list row inside the same opening. */
+  readonly waitForDefinition?: Promise<AutomationDefinitionModel | null>;
   readonly onCancel: () => void;
   /** The observed row no longer matches the current Active; refresh the list. */
   readonly onStale?: (definitionId: string) => void;
@@ -55,24 +55,35 @@ export function AutomationRunOnceConfirmDialog({
     exit.beginClose(onCancel);
   };
   const read = useCallback(
-    (fetchImpl: Parameters<typeof fetchAutomationFormAuthority>[1]) =>
-      fetchAutomationFormAuthority(token, fetchImpl),
-    [token],
+    async (fetchImpl: Parameters<typeof fetchAutomationFormAuthority>[1]) => {
+      // A reopened conflict awaits the list read already in flight. The shared
+      // opening owns the silent half second, the two-second painted minimum and
+      // the eight-second timeout across both this wait and the authority read.
+      const resolved = await (waitForDefinition ?? Promise.resolve(definition));
+      if (resolved === null) throw new Error("automation definition removed");
+      const result = await fetchAutomationFormAuthority(token, fetchImpl);
+      return { authority: result, definition: resolved };
+    },
+    [definition, token, waitForDefinition],
   );
   const opening = useAutomationOpening({
     subject: `automation:run-once:${definition.document.id}`,
     read,
-    isFailure: (value) => !value.ok,
+    isFailure: (value) => !value.authority.ok,
   });
   const authority =
-    opening.value !== null && opening.value.ok ? opening.value.model : null;
+    opening.value !== null && opening.value.authority.ok
+      ? opening.value.authority.model
+      : null;
+  const openedDefinition = opening.value?.definition ?? definition;
   const resource =
     authority === null
       ? null
       : authority.resourceLibraries.find(
-          (library) => library.id === definition.document.resourceLibraryId,
+          (library) =>
+            library.id === openedDefinition.document.resourceLibraryId,
         );
-  const observed = definition.activeConfiguration;
+  const observed = openedDefinition.activeConfiguration;
   const activeConflict =
     authority !== null &&
     (resource === undefined ||
@@ -83,26 +94,22 @@ export function AutomationRunOnceConfirmDialog({
   useEffect(() => {
     if (!activeConflict || staleNotified.current) return;
     staleNotified.current = true;
-    onStale?.(definition.document.id);
-  }, [activeConflict, definition.document.id, onStale]);
-  const waiting = awaitingRefresh === true;
+    onStale?.(openedDefinition.document.id);
+  }, [activeConflict, onStale, openedDefinition.document.id]);
   const compact =
-    waiting ||
     opening.phase === "loading" ||
     opening.phase === "failed" ||
     opening.phase === "timeout" ||
     activeConflict;
-  const phase = waiting
-    ? "loading"
-    : opening.phase === "timeout"
+  const phase =
+    opening.phase === "timeout"
       ? "timeout"
       : opening.phase === "loading"
         ? "loading"
         : "failed";
-  const detail = waiting
-    ? null
-    : (opening.detail ??
-      (activeConflict ? "任务或配置已更新；关闭后从任务列表重新打开。" : null));
+  const detail =
+    opening.detail ??
+    (activeConflict ? "任务或配置已更新；关闭后从任务列表重新打开。" : null);
   const layer = useModalLayer({
     active: opening.phase !== "reading",
     scrollLock: opening.phase !== "reading",
@@ -126,7 +133,7 @@ export function AutomationRunOnceConfirmDialog({
 
   async function confirm() {
     if (locked || compact) return;
-    const complete = await onConfirm(definition);
+    const complete = await onConfirm(openedDefinition);
     if (complete === undefined) return;
     exit.beginClose(() => {
       onCancel();
@@ -135,16 +142,17 @@ export function AutomationRunOnceConfirmDialog({
   }
 
   const effectiveLimit = Math.min(
-    definition.document.itemLimit,
+    openedDefinition.document.itemLimit,
     AUTOMATION_RUN_ONCE_PRIMARY_LIMIT,
   );
-  const sourceScope = definition.document.sourceScope?.trim() || "整个资源库";
+  const sourceScope =
+    openedDefinition.document.sourceScope?.trim() || "整个资源库";
 
   return (
     <ModalCardShell
       layerRef={layer.layerRef}
       closing={exit.closing}
-      busy={submitting || waiting || opening.phase === "loading"}
+      busy={submitting || opening.phase === "loading"}
       title={compact && phase !== "loading" ? "读取失败" : "确认运行一次"}
       titleId={titleId}
       description="确认后才会提交本次运行，不会启用或修改定时计划。"
@@ -209,17 +217,19 @@ export function AutomationRunOnceConfirmDialog({
     >
       <CardOpeningSurface
         phase={compact ? phase : "ready"}
-        shown={waiting ? true : opening.shown}
+        shown={opening.shown}
         detail={phase === "failed" ? detail : null}
       >
         <dl className="mf-automation-confirm-summary">
           <div>
             <dt>任务</dt>
-            <dd>{definition.document.name}</dd>
+            <dd>{openedDefinition.document.name}</dd>
           </div>
           <div>
             <dt>资源库</dt>
-            <dd>{resource?.name ?? definition.document.resourceLibraryId}</dd>
+            <dd>
+              {resource?.name ?? openedDefinition.document.resourceLibraryId}
+            </dd>
           </div>
           <div>
             <dt>来源范围</dt>

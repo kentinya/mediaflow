@@ -701,12 +701,15 @@ export function AutomationListPage({
   const [runOnceBusy, setRunOnceBusy] = useState(false);
   const [runOnceProgress, setRunOnceProgress] = useState(false);
   const [runOnceReadAfter, setRunOnceReadAfter] = useState<number | null>(null);
-  const [runOnceAwaiting, setRunOnceAwaiting] = useState(false);
+  const [runOnceWaitPromise, setRunOnceWaitPromise] =
+    useState<Promise<AutomationDefinitionModel | null> | null>(null);
   const runOncePendingRefresh = useRef<{
     readonly id: string;
     readonly baseline: number;
+    readonly promise: Promise<AutomationDefinitionModel | null>;
+    readonly resolve: (definition: AutomationDefinitionModel | null) => void;
   } | null>(null);
-  const runOnceAwaitingId = useRef<string | null>(null);
+  const runOnceWaitingId = useRef<string | null>(null);
   const runOnceConflictId = useRef<string | null>(null);
   const runOnceConflictBaseline = useRef(0);
   const runOnceFocusPending = useRef(false);
@@ -773,14 +776,15 @@ export function AutomationListPage({
     if (!listQuery.isError && listQuery.dataUpdatedAt <= pending.baseline)
       return;
     runOncePendingRefresh.current = null;
-    if (runOnceAwaitingId.current !== pending.id) return;
-    runOnceAwaitingId.current = null;
-    setRunOnceAwaiting(false);
     const refreshed = listQuery.data?.ok
       ? (listQuery.data.model.items.find(
           (item) => item.document.id === pending.id,
         ) ?? null)
       : null;
+    pending.resolve(refreshed);
+    if (runOnceWaitingId.current !== pending.id) return;
+    runOnceWaitingId.current = null;
+    setRunOnceWaitPromise(null);
     if (refreshed !== null) {
       setRunOnceSource(refreshed);
       return;
@@ -1037,9 +1041,15 @@ export function AutomationListPage({
     runOnceConflictId.current = id;
     runOnceConflictBaseline.current = listQuery.dataUpdatedAt;
     if (runOncePendingRefresh.current?.id === id) return;
+    let resolve!: (definition: AutomationDefinitionModel | null) => void;
+    const promise = new Promise<AutomationDefinitionModel | null>((done) => {
+      resolve = done;
+    });
     runOncePendingRefresh.current = {
       id,
       baseline: listQuery.dataUpdatedAt,
+      promise,
+      resolve,
     };
     refreshDefinitionRead();
   }
@@ -1047,8 +1057,8 @@ export function AutomationListPage({
   function closeRunOnce() {
     runOnceOpening.current = null;
     setRunOnceSource(null);
-    setRunOnceAwaiting(false);
-    runOnceAwaitingId.current = null;
+    setRunOnceWaitPromise(null);
+    runOnceWaitingId.current = null;
     const conflictId = runOnceConflictId.current;
     const conflictBaseline = runOnceConflictBaseline.current;
     runOnceConflictId.current = null;
@@ -1066,14 +1076,14 @@ export function AutomationListPage({
     if (createDialogOpen || editDialogOpen) void navigateBackToList();
     const pending = runOncePendingRefresh.current;
     if (pending?.id === id) {
-      runOnceAwaitingId.current = id;
-      setRunOnceAwaiting(true);
+      runOnceWaitingId.current = id;
+      setRunOnceWaitPromise(pending.promise);
       runOnceOpening.current = { id };
       setRunOnceSource(definition);
       return;
     }
-    runOnceAwaitingId.current = null;
-    setRunOnceAwaiting(false);
+    runOnceWaitingId.current = null;
+    setRunOnceWaitPromise(null);
     runOnceConflictId.current = null;
     runOnceConflictBaseline.current = 0;
     const entry = document.getElementById(`automation-run-once-entry-${id}`);
@@ -2030,7 +2040,7 @@ export function AutomationListPage({
           entryId={`automation-run-once-entry-${runOnceSource.document.id}`}
           submitting={runOnceBusy}
           progressShown={runOnceProgress}
-          awaitingRefresh={runOnceAwaiting}
+          waitForDefinition={runOnceWaitPromise ?? undefined}
           onCancel={closeRunOnce}
           onStale={handleRunOnceStale}
           onConfirm={confirmRunOnce}
