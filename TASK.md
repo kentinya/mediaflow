@@ -4,7 +4,7 @@
 Task ID: 66.4
 Task Type: SLICE
 Parent Slice: 66
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: d2bb87c8ce811877feadded56f090abd462392a6
 Difficulty: High
 Test Level: T4
@@ -460,3 +460,20 @@ Slice 保持 ACTIVE。完整 T4 和余下视觉验收待修正候选。
 日志和截图见 `.git/validation-evidence/a21432358b2838f64ebd27afd997e9cf9ab764fb/b-task66.4/`。
 测试窗口约 14 秒，低于本轮耗时的 50%。Outcome 1、3 和 Outcome 5 的保存部分沿用既有验收。
 Slice 保持 ACTIVE。完整 T4 与余下视觉验收待修正候选。
+
+## Developer 修正 — READY FOR B REVIEW（运行一次冲突后的回焦）
+
+- 源码候选 `a52073b78511409b633a15ecf6c02d193a0b0d2c`，修正区间 `51660940..a52073b7`，Task Base 不变。
+  仅本地提交，未推送、未发布；`AGENTS.md` 的既有改动仍未暂存。
+- **回焦交接。** 运行一次的换版或缺失拒绝在清单读回后把焦点交回列表：任务仍在时回到原
+  「运行一次」按钮；行已被移除时按原行位置回到相邻行的运行一次入口，清单为空时回到
+  「新建自动化任务」。读回仍进行中则等其呈现；操作者已打开其他卡片或选择其他控件时不抢焦点，
+  切到执行记录会取消待回焦。卡片仍完成原有进度和退场。
+- **验证。** 双页缺失用例改为键盘打开与确认，收卡后断言焦点落到「新建自动化任务」；
+  双页换版用例在收卡、显示 9 后断言焦点回到该行「运行一次」。未受理提示、一次 POST、
+  一次清单读取和读回时点断言保留。原生 13 条定向全部通过，1.1m。Web 定向 6 个文件：
+  75 tests passed。`typecheck`、`lint`、`format:check`、`build` 通过；本轮未改后端，
+  沿用 100 tests OK。Ruff 334 文件、`compileall`、治理和 `git diff --check` 通过。
+  本轮修正约 10 分钟，测试命令墙钟约 2 分钟，低于 30%。
+- **剩余风险。** 完整 T4、明暗主题逐态截图与连续帧、打包和安全门禁仍由 B 在候选上执行；
+  产品旅程文档待 A 最终同步。
