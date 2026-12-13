@@ -7,6 +7,8 @@ import {
 import { startCardOpening } from "../../shared/ui/card-opening";
 
 export const STORAGE_FORM_TIMEOUT = "操作超时，请以实际页面为准";
+export const STORAGE_INVENTORY_FAILED = "读取清单失败";
+export const STORAGE_INVENTORY_TIMEOUT = "读取清单超时";
 
 type TerminalReceipt = Exclude<
   StorageSubmissionReceipt,
@@ -84,6 +86,7 @@ export function waitForStorageSubmission<T>(
     // A confirmed receipt starts the real readback at once; the progress
     // minimum only controls what the button shows before the exit.
     {
+      deliverImmediately: true,
       onSettled: (outcome) =>
         onSettled?.(
           outcome.kind === "ready" ? outcome.value : "timeout",

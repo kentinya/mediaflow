@@ -61,6 +61,11 @@ export function startCardOpening<T>(
      * once while the progress presentation keeps its own minimum.
      */
     readonly onSettled?: (outcome: CardOpeningOutcome<T>) => void;
+    /**
+     * Deliver the settled outcome immediately; the loading minimum then
+     * governs presentation only. A confirmed command starts its exit here.
+     */
+    readonly deliverImmediately?: boolean;
   } = {},
 ): CardOpening {
   const started = performance.now();
@@ -116,7 +121,7 @@ export function startCardOpening<T>(
   const settle = (outcome: CardOpeningOutcome<T>) => {
     if (settled) return;
     options.onSettled?.(outcome);
-    if (!shown || minimumElapsed) {
+    if (options.deliverImmediately === true || !shown || minimumElapsed) {
       deliver(outcome);
       return;
     }

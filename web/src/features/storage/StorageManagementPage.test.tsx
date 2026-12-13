@@ -2530,7 +2530,7 @@ describe("Storage lifecycle actions", () => {
   });
 
   it(
-    "highlights the published row once when the reread lands after the success message",
+    "shows success at exit while the reread is pending and marks the row once it lands",
     { timeout: 20_000 },
     async () => {
       let revision = "rev-1";
@@ -2596,21 +2596,18 @@ describe("Storage lifecycle actions", () => {
         within(drawer).getByRole("button", { name: "保存并激活" }),
       );
 
-      // While the real list is unread, the confirmed write is not shown as a
-      // success and no optimistic row or highlight appears.
+      // The exit announces the confirmed write; the old list stays until the
+      // held reread returns, with no optimistic row or highlight.
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-      expect(screen.queryByText("已保存存储「NAS 媒体慢读名称」。")).toBeNull();
+      expect(
+        await screen.findByText("已保存存储「NAS 媒体慢读名称」。"),
+      ).toBeVisible();
       expect(screen.getByText("NAS 媒体")).toBeVisible();
       expect(document.querySelectorAll("[data-updated='true']")).toHaveLength(
         0,
       );
 
       releaseReadback();
-      // The message appears only once the successor list is displayed; the
-      // highlight belongs to that same readback.
-      expect(
-        await screen.findByText("已保存存储「NAS 媒体慢读名称」。"),
-      ).toBeVisible();
       const updated = await screen.findByText("NAS 媒体慢读名称");
       expect(updated.closest("tr")).toHaveAttribute("data-updated", "true");
       expect(document.querySelectorAll("[data-updated='true']")).toHaveLength(
@@ -2689,16 +2686,13 @@ describe("Storage lifecycle actions", () => {
     await userEvent.click(
       within(drawer).getByRole("button", { name: "下一步" }),
     );
-    vi.useFakeTimers();
-    fireEvent.click(within(drawer).getByRole("button", { name: "保存并激活" }));
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(1500);
-    });
-    vi.useRealTimers();
+    await userEvent.click(
+      within(drawer).getByRole("button", { name: "保存并激活" }),
+    );
 
-    // A confirmed publication whose real list could not be read is shown only
-    // as the corner timeout; no success message and no stale-list retry exist.
-    expect(await screen.findByText("操作超时，请以实际页面为准")).toBeVisible();
+    // A confirmed publication whose real list could not be read reports the
+    // list failure immediately; no success message and no stale-list retry.
+    expect(await screen.findByText("读取清单失败")).toBeVisible();
     expect(screen.queryByText("已保存存储「保存后读回失败」。")).toBeNull();
     expect(screen.queryByText(/清单未更新，显示上次结果/)).toBeNull();
     expect(screen.queryByRole("button", { name: "重新读取" })).toBeNull();
@@ -2783,7 +2777,7 @@ describe("Storage lifecycle actions", () => {
     expect(screen.getByRole("table")).toBeVisible();
   });
 
-  it("keeps a slow post-save reread silent and never inserts an optimistic row", async () => {
+  it("keeps the published row out until the slow reread returns", async () => {
     let releaseRead: () => void = () => {};
     const readGate = new Promise<void>((resolve) => {
       releaseRead = resolve;
@@ -2856,20 +2850,17 @@ describe("Storage lifecycle actions", () => {
       within(drawer).getByRole("button", { name: "保存并激活" }),
     );
 
-    // The confirmed publication is not shown as success before the real list
-    // is read back; the old rows stay in place while that read is pending.
+    // The exit announces the confirmed write; the real row still waits for
+    // its readback, so no optimistic row or highlight appears.
     await waitFor(() => expect(held).toBe(true));
-    expect(screen.queryByText("已保存存储「慢读后已保存」。")).toBeNull();
+    expect(
+      await screen.findByText("已保存存储「慢读后已保存」。"),
+    ).toBeVisible();
     expect(screen.queryByText("慢读后已保存", { selector: "td *" })).toBeNull();
     expect(screen.getByText("NAS 媒体")).toBeVisible();
     expect(document.querySelectorAll("[data-updated='true']")).toHaveLength(0);
 
     releaseRead();
-    // Exit completed and the successor list displayed, then the one success
-    // message appears with the anchored row highlight.
-    expect(
-      await screen.findByText("已保存存储「慢读后已保存」。"),
-    ).toBeVisible();
     const updated = await screen.findByText("慢读后已保存");
     expect(updated.closest("tr")).toHaveAttribute("data-updated", "true");
     expect(
@@ -4558,7 +4549,7 @@ describe("Storage Add/Edit drawer", () => {
     expect(commandCalls(fetchMock, "PUT")).toHaveLength(1);
   });
 
-  it("settles a failed confirmed readback as timeout while one silent refresh updates rows", async () => {
+  it("reports a failed confirmed readback while one silent refresh updates rows", async () => {
     let inventoryReads = 0;
     let putCount = 0;
     const successMessage = "已保存存储「刷新失败后已保存」。";
@@ -4617,9 +4608,9 @@ describe("Storage Add/Edit drawer", () => {
       within(drawer).getByRole("button", { name: "保存并激活" }),
     );
 
-    // The failed readback settles as the corner timeout; no success claim and
-    // no highlight are added by the later silent refresh.
-    expect(await screen.findByText("操作超时，请以实际页面为准")).toBeVisible();
+    // The failed readback reports the list failure immediately; no success
+    // claim or highlight is added by the later silent refresh.
+    expect(await screen.findByText("读取清单失败")).toBeVisible();
     expect(screen.queryByText(successMessage)).toBeNull();
     expect(await screen.findByText("刷新失败后已保存")).toBeVisible();
     expect(document.querySelectorAll("[data-updated='true']")).toHaveLength(0);

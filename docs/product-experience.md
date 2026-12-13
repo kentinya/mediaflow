@@ -804,15 +804,16 @@ read/check.
   rereads current authority; if it cannot read or the baseline changed, no write is sent and
   the operator is directed to reopen from the current list.
 - **Wait and read back:** the final click sends at most one write. Nothing changes for the
-  first 0.5 seconds; on a slow command only the primary button shows progress for at least
-  2 seconds. A confirmed success closes, reads the real Active back immediately, and shows one
-  upper-right message lasting about four seconds only after the exit finished and that real list
-  is displayed. Add/Edit/Copy can highlight a row when the exact published revision is read back.
-  Enable and Disable reveal the new state; on removal the remaining rows settle once. Reduced
-  motion skips the transition. A readback that cannot be verified is not a success: one bounded
-  background list refresh follows (its later result never adds a success message or highlight),
-  the read rows stay in place and only the corner timeout is shown; there is no stale-list label
-  or manual retry. Only a failed continuation batch offers its own `重新加载`.
+  first 0.5 seconds; a slow command shows its progress on the primary button, and a confirmed
+  receipt starts the exit and the real Active read together. One upper-right success message
+  lasting about four seconds appears when the exit finishes. Add/Edit/Copy can highlight a row
+  when the exact published revision is read back, and the visible list incorporates that Active
+  only after the exit and a successful readback. Enable and Disable reveal the new state; on
+  removal the remaining rows settle once. Reduced motion skips the transition. An explicit
+  readback failure shows `读取清单失败`; a readback still missing eight seconds after it started
+  shows `读取清单超时`. Both keep the old list and scroll position and allow one silent list
+  refresh whose later result never adds a success message or highlight; there is no stale-list
+  label or manual retry. Only a failed continuation batch offers its own `重新加载`.
 - **Confirmed refusal:** a form keeps input and explains the field, conflicting state or
   failure and next action. A confirmed write failure directs the deployment administrator to
   [database permissions and disk space](deployment.md#failure-and-recovery); save explicitly in

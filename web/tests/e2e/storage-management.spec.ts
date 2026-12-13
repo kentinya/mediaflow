@@ -237,7 +237,7 @@ test.describe("Storage management", () => {
     ).toBe(true);
   });
 
-  test("[PATCH-20261213-1] shows success only after the exit and the real list, then marks exactly that row", async ({
+  test("[PATCH-20261213-1] announces the save when the card exits and marks the row after its held readback", async ({
     page,
   }) => {
     await resetStorage(page);
@@ -281,11 +281,11 @@ test.describe("Storage management", () => {
     saveReturned = true;
     await expect(drawer).toHaveCount(0);
 
-    // Exit finished, but the real list has not; no success is claimed yet and
-    // the previous rows stay exactly where the operator was reading.
-    await expect(page.getByText("已保存存储「读回后更名存储」。")).toHaveCount(
-      0,
-    );
+    // The exit finished while the real list read is still pending: the
+    // confirmed write is announced once, and the previous rows stay in place.
+    await expect(
+      page.getByText("已保存存储「读回后更名存储」。"),
+    ).toBeVisible();
     await expect(page.locator("tr[data-updated='true']")).toHaveCount(0);
     await expect.poll(() => heldRead).toBe(true);
     const siblingWhileReading = await page
@@ -295,9 +295,6 @@ test.describe("Storage management", () => {
     expect(siblingWhileReading?.y).toBe(siblingBefore?.y);
 
     releaseRead();
-    await expect(
-      page.getByText("已保存存储「读回后更名存储」。"),
-    ).toBeVisible();
     await expect(
       page.getByRole("row").filter({ hasText: "读回后更名存储" }),
     ).toHaveAttribute("data-updated", "true");
@@ -1609,10 +1606,7 @@ test.describe("Storage management", () => {
             // A failed confirmed readback settles as the corner timeout. The
             // separate silent refresh may update the row but never adds the
             // success message, a stale label or a manual retry.
-            await expect(
-              page.getByText("操作超时，请以实际页面为准"),
-            ).toBeVisible();
-            await expect(toast).toHaveCount(0);
+            await expect(page.getByText("读取清单失败")).toBeVisible();
             await expect(
               page.getByText(/清单未更新，显示上次结果/),
             ).toHaveCount(0);
@@ -3002,19 +2996,17 @@ test.describe("Storage management", () => {
     await drawer.getByRole("button", { name: "保存并激活" }).click();
     await expect(storageDrawer(page, "nas-media")).toHaveCount(0);
 
-    // The confirmation waits for the held read; the previous row stays in
-    // place and no row is inserted optimistically.
+    // The exit announces the confirmed write; the previous row stays in place
+    // and no row is inserted optimistically while the read is held.
     const toast = page.getByText("已保存存储「NAS 媒体慢读名称」。");
-    await expect(toast).toHaveCount(0);
+    await expect(toast).toBeVisible();
     await expect(page.locator("tr[data-updated='true']")).toHaveCount(0);
     await expect(
       page.getByRole("row").filter({ hasText: "NAS 媒体" }),
     ).toBeVisible();
 
-    // The held read lands; only then does the one success message appear with
-    // the real row highlighted in place.
+    // The held read then updates the list and marks the real row in place.
     releaseRead();
-    await expect(toast).toBeVisible();
     const updated = page
       .getByRole("row")
       .filter({ hasText: "NAS 媒体慢读名称" });
@@ -3037,7 +3029,7 @@ test.describe("Storage management", () => {
     await page.unroute(/\/api\/operations\/storage-management\/inventory.*$/);
   });
 
-  test("[PATCH-20261213-1] a failed post-save readback keeps the read batches and only reports the corner timeout", async ({
+  test("[PATCH-20261213-1] a failed post-save readback reports the list failure and keeps the read batches", async ({
     page,
   }) => {
     await resetStorage(page, "?overLimit=1");
@@ -3133,9 +3125,9 @@ test.describe("Storage management", () => {
     await drawer.getByRole("button", { name: "保存并激活" }).click();
     await expect(storageDrawer(page, "local-101")).toHaveCount(0);
 
-    // The confirmed write is not shown as success while the read is pending;
-    // every row read stays in place.
-    await expect(page.getByText("已保存存储「末页读回名称」。")).toHaveCount(0);
+    // The exit announces the confirmed write; every row read stays in place
+    // while the real list read is held.
+    await expect(page.getByText("已保存存储「末页读回名称」。")).toBeVisible();
     await expect(
       page.getByRole("row").filter({ hasText: "本地存储 101" }),
     ).toBeVisible();
@@ -3143,14 +3135,13 @@ test.describe("Storage management", () => {
     expect(waiting).toEqual(before);
 
     releaseRead();
-    // The failed read and its one bounded retry produce only the corner
-    // timeout; the read batches remain readable and operable.
-    await expect(page.getByText("操作超时，请以实际页面为准")).toBeVisible({
+    // The failed read reports the list failure; the read batches stay
+    // readable and operable.
+    await expect(page.getByText("读取清单失败")).toBeVisible({
       timeout: 5_000,
     });
     await expect(page.getByText(/清单未更新，显示上次结果/)).toHaveCount(0);
     await expect(page.getByRole("button", { name: "重新读取" })).toHaveCount(0);
-    await expect(page.getByText("已保存存储「末页读回名称」。")).toHaveCount(0);
     const failed = await geometry();
     expect(failed).toEqual(before);
     await expect(

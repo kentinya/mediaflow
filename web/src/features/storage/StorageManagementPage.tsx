@@ -81,6 +81,8 @@ import {
 import { useConfirmedStorageExit } from "./confirmed-storage-exit";
 import {
   STORAGE_FORM_TIMEOUT,
+  STORAGE_INVENTORY_FAILED,
+  STORAGE_INVENTORY_TIMEOUT,
   waitForStorageForm,
   waitForStorageSubmission,
 } from "./storage-form-feedback";
@@ -2118,20 +2120,17 @@ export function StorageManagementPage() {
   const showNextPageWait = useReadReveal(
     inventoryQuery.isFetchingNextPage && rows.length > 0,
   );
-  // One confirmed command starts its real list read on the receipt. The
-  // success or "was applied, current changed" message waits for the exit and
-  // the displayed readback. A read that fails or cannot verify a newer Active
-  // settles immediately as the corner timeout; one silent list refresh is
-  // separate and can never retroactively add success or a highlight.
+  // A confirmed command starts its exit and its real list read together on
+  // the receipt. The exit completion announces the write result; the visible
+  // list is updated only by a successful readback. A failed or timed-out read
+  // reports its own corner notice immediately and keeps the old list in place.
   const [commandFeedback, setCommandFeedback] = useState<{
     readonly id: number;
     readonly message: string;
-    readonly changedMessage: string;
-    readonly expectedRevisionId: string | null;
     readonly previousRevisionId: string | null;
-    readonly storageId: string | null;
     readonly corner: boolean;
-    readonly status: "reading" | "done" | "timeout";
+    readonly notified: boolean;
+    readonly status: "reading" | "done" | "failed" | "timeout";
   } | null>(null);
   const commandFeedbackSequenceRef = useRef(0);
   const commandFeedbackDeadlineRef = useRef<number | null>(null);
@@ -2140,8 +2139,8 @@ export function StorageManagementPage() {
   const scheduleSilentInventoryRefresh = useCallback(() => {
     if (silentRefreshScheduledRef.current) return;
     silentRefreshScheduledRef.current = true;
-    // The silent refresh is separate from the settled result and starts now;
-    // it may update rows but never adds success or a highlight.
+    // Separate from the settled result: it may update rows but never adds
+    // success or a highlight.
     void refetchInventory();
   }, [refetchInventory]);
 
@@ -2162,15 +2161,13 @@ export function StorageManagementPage() {
       const verified =
         !readFailed && merged !== null && revision !== previousRevisionId;
       if (!verified) {
-        // The correction's contract: a definite failed or unverifiable
-        // readback settles now; it is not retried into a later success.
         setSavedRowRevision(null);
         setUpdatedRow(null);
         scheduleSilentInventoryRefresh();
       }
       setCommandFeedback((current) =>
         current?.id === id && current.status === "reading"
-          ? { ...current, status: verified ? "done" : "timeout" }
+          ? { ...current, status: verified ? "done" : "failed" }
           : current,
       );
     },
@@ -2180,13 +2177,8 @@ export function StorageManagementPage() {
   const beginCommandFeedback = useCallback(
     (options: {
       readonly message: string;
-      readonly changedMessage: string;
-      readonly expectedRevisionId: string | null;
       readonly previousRevisionId: string | null;
-      readonly storageId: string | null;
       readonly corner: boolean;
-      /** The original final click's shared eight-second deadline. */
-      readonly deadlineAt: number;
     }) => {
       const id = ++commandFeedbackSequenceRef.current;
       if (commandFeedbackDeadlineRef.current !== null) {
@@ -2194,20 +2186,22 @@ export function StorageManagementPage() {
       }
       silentRefreshScheduledRef.current = false;
       setCommandExitPending(true);
-      setCommandFeedback({ id, ...options, status: "reading" });
-      commandFeedbackDeadlineRef.current = window.setTimeout(
-        () => {
-          commandFeedbackDeadlineRef.current = null;
-          setCommandFeedback((current) =>
-            current?.id === id && current.status !== "timeout"
-              ? { ...current, status: "timeout" }
-              : current,
-          );
-          setSavedRowRevision(null);
-          setUpdatedRow(null);
-        },
-        Math.max(0, options.deadlineAt - Date.now()),
-      );
+      setCommandFeedback({
+        id,
+        ...options,
+        notified: false,
+        status: "reading",
+      });
+      commandFeedbackDeadlineRef.current = window.setTimeout(() => {
+        commandFeedbackDeadlineRef.current = null;
+        setSavedRowRevision(null);
+        setUpdatedRow(null);
+        setCommandFeedback((current) =>
+          current?.id === id && current.status === "reading"
+            ? { ...current, status: "timeout" }
+            : current,
+        );
+      }, 8000);
       void readCommandFeedback(id, options.previousRevisionId);
     },
     [readCommandFeedback],
@@ -2223,67 +2217,47 @@ export function StorageManagementPage() {
 
   useEffect(() => {
     const feedback = commandFeedback;
-    if (feedback === null || feedback.status === "reading") return;
-    if (commandExitPending || heldInventory !== null) return;
-    if (commandFeedbackDeadlineRef.current !== null) {
-      window.clearTimeout(commandFeedbackDeadlineRef.current);
-      commandFeedbackDeadlineRef.current = null;
-    }
-    const revision = inventory?.active?.revisionId ?? null;
-    let message: string | null = null;
-    let timedOut = false;
-    if (feedback.status === "timeout") {
-      timedOut = true;
-    } else if (revision === feedback.expectedRevisionId) {
-      const rowPresent =
-        feedback.storageId === null ||
-        inventory?.items.some((item) => item.id === feedback.storageId) ===
-          true;
-      if (!rowPresent && inventory?.hasMore === true) {
-        if (inventoryQuery.isFetchNextPageError) {
-          timedOut = true;
-        } else {
-          // Continue within the original deadline until the confirmed row is
-          // anchored, so a later-batch publication is shown in place.
-          if (!inventoryQuery.isFetchingNextPage) {
-            void inventoryFetchNextRef.current();
-          }
-          return;
-        }
-      } else {
-        message = feedback.message;
+    if (feedback === null) return;
+    const clear = () => {
+      if (commandFeedbackDeadlineRef.current !== null) {
+        window.clearTimeout(commandFeedbackDeadlineRef.current);
+        commandFeedbackDeadlineRef.current = null;
       }
-    } else if (
-      inventory !== null &&
-      inventory.available &&
-      revision !== feedback.previousRevisionId
-    ) {
-      message = feedback.changedMessage;
-    } else {
-      timedOut = true;
+      setCommandFeedback((current) =>
+        current?.id === feedback.id ? null : current,
+      );
+    };
+    if (feedback.status === "failed" || feedback.status === "timeout") {
+      clear();
+      showStorageToast(
+        feedback.status === "failed"
+          ? STORAGE_INVENTORY_FAILED
+          : STORAGE_INVENTORY_TIMEOUT,
+        true,
+        true,
+        true,
+      );
+      return;
     }
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- The one settled outcome is the external toast transition for this read.
+    if (feedback.status === "done") {
+      if (feedback.notified) {
+        clear();
+      } else if (!commandExitPending && heldInventory === null) {
+        clear();
+        showStorageToast(feedback.message, false, false, feedback.corner);
+      }
+      return;
+    }
+    if (commandExitPending || heldInventory !== null) return;
+    if (feedback.notified) return;
+    // The write is confirmed and the card has left; announce it once, even if
+    // the real list read is still in flight.
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- The exit completion is the one external point that marks this command notified.
     setCommandFeedback((current) =>
-      current?.id === feedback.id ? null : current,
+      current?.id === feedback.id ? { ...current, notified: true } : current,
     );
-    if (timedOut) {
-      // A read that lands after the deadline cannot add a success message or
-      // replay the highlight from an unconfirmed result.
-      setSavedRowRevision(null);
-      setUpdatedRow(null);
-      showStorageToast(STORAGE_FORM_TIMEOUT, true, true, true);
-    } else if (message !== null) {
-      showStorageToast(message, false, false, feedback.corner);
-    }
-  }, [
-    commandExitPending,
-    commandFeedback,
-    heldInventory,
-    inventory,
-    inventoryQuery.isFetchNextPageError,
-    inventoryQuery.isFetchingNextPage,
-    showStorageToast,
-  ]);
+    showStorageToast(feedback.message, false, false, feedback.corner);
+  }, [commandExitPending, commandFeedback, heldInventory, showStorageToast]);
 
   // The highlight is one bounded beat; the timer is an external subscription,
   // so a later render never replays it.
@@ -2888,7 +2862,6 @@ export function StorageManagementPage() {
       return;
 
     const { action, authority, detail, item, target } = lifecycle;
-    const clickedAt = Date.now();
     const previousRevisionId = inventory?.active?.revisionId ?? null;
     const requestId = lifecycleRequestRef.current;
     const generation = authStore.getGeneration();
@@ -2962,12 +2935,8 @@ export function StorageManagementPage() {
             : `已${label}「${detail.storage.name}」。`;
       beginCommandFeedback({
         message,
-        changedMessage: "已核对：本次提交曾生效，当前配置已变更。",
-        expectedRevisionId: result.currentChanged ? null : result.revisionId,
         previousRevisionId,
-        storageId: action === "remove" ? null : item.id,
         corner: true,
-        deadlineAt: clickedAt + 8000,
       });
     };
 
@@ -3219,7 +3188,6 @@ export function StorageManagementPage() {
       setSaveError("本次未提交，请重新打开页面后保存。");
       return;
     }
-    const clickedAt = Date.now();
     const previousRevisionId = inventory?.active?.revisionId ?? null;
     const generation = authStore.getGeneration();
     const current = () =>
@@ -3243,12 +3211,8 @@ export function StorageManagementPage() {
           : `已${label}存储「${candidate.name}」${copying || candidate.enabled ? "。" : "；保存为停用。"}`;
       beginCommandFeedback({
         message,
-        changedMessage: "已核对：本次提交曾生效，当前配置已变更。",
-        expectedRevisionId: result.currentChanged ? null : result.revisionId,
         previousRevisionId,
-        storageId: candidate.storageId,
         corner: false,
-        deadlineAt: clickedAt + 8000,
       });
       if (!result.currentChanged) {
         markUpdatedRow(candidate.storageId, result.revisionId);
