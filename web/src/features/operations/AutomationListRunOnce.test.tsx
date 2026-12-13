@@ -417,7 +417,7 @@ describe("Automation list Run once", () => {
     expect(router.state.location.pathname).toBe("/operations/automation");
   });
 
-  it("replaces admission feedback with the next request's proved refusal", async () => {
+  it("[Task66.5] replaces an admitted result with the closable error notice for a full queue", async () => {
     const user = userEvent.setup();
     let posts = 0;
     const calls = recordingFetch((call) => {
@@ -439,13 +439,105 @@ describe("Automation list Run once", () => {
     await confirmRunOnce(user, within(row(table)));
     const refusal =
       await screen.findByText("当前整理任务已满，本次提交未受理。");
-    expect(refusal.closest(".mf-automation-success-toast")).not.toBeNull();
+    const toast = refusal.closest(".mf-automation-success-toast");
+    expect(toast).not.toBeNull();
+    // The full queue is an ordinary list refusal in the fixed draft: the wide
+    // notice keeps its own mark and close control instead of the compact
+    // configuration-changed row.
+    expect(toast).not.toHaveClass("is-lifecycle");
+    expect(
+      toast?.querySelector(".mf-automation-success-icon")?.textContent,
+    ).toBe("!");
+    expect(
+      within(toast as HTMLElement).getByRole("button", { name: "关闭提示" }),
+    ).toBeVisible();
+    expect(within(toast as HTMLElement).getByRole("status")).toHaveTextContent(
+      "当前整理任务已满，本次提交未受理。",
+    );
     expect(screen.queryByText("已受理", { exact: true })).toBeNull();
     expect(screen.queryByRole("button", { name: "查看提交结果" })).toBeNull();
     expect(writeCalls(calls)).toHaveLength(2);
     expect(writeCalls(calls)[0]?.body?.admissionRequestId).not.toBe(
       writeCalls(calls)[1]?.body?.admissionRequestId,
     );
+    // Closing the refusal changes only the notice; the same row stays usable
+    // and no old request is replayed.
+    await user.click(
+      within(toast as HTMLElement).getByRole("button", { name: "关闭提示" }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByText("当前整理任务已满，本次提交未受理。"),
+      ).toBeNull(),
+    );
+    expect(writeCalls(calls)).toHaveLength(2);
+    expect(
+      within(row(table)).getByRole("button", { name: "运行一次" }),
+    ).toBeEnabled();
+  });
+
+  it("[Task66.5] shows the closable notice for a 404 refusal and hands focus back to the list", async () => {
+    const user = userEvent.setup();
+    let listReads = 0;
+    const calls = recordingFetch((call) => {
+      if (call.method === "POST" && call.url.endsWith("/run-once")) {
+        return jsonResponse(
+          {
+            error: {
+              code: "run_once_rejected",
+              message: "published definition was not found",
+              details: {
+                durableState: "rejected_without_mutation",
+                sideEffects: "none",
+                retrySafe: true,
+              },
+            },
+          },
+          404,
+        );
+      }
+      if (call.url.startsWith("/api/operations/automation/task-definitions?")) {
+        listReads += 1;
+        return jsonResponse(
+          listReads === 1 ? listDocument() : listDocument([]),
+        );
+      }
+      return baseResponder()(call);
+    });
+    const { table } = await renderConnected();
+    const dialog = await confirmRunOnce(user, within(row(table)));
+    const refusal =
+      await screen.findByText("这项任务已不存在，本次提交未受理。");
+    const toast = refusal.closest(".mf-automation-success-toast");
+    expect(toast).not.toBeNull();
+    expect(toast).not.toHaveClass("is-lifecycle");
+    expect(
+      toast?.querySelector(".mf-automation-success-icon")?.textContent,
+    ).toBe("!");
+    const close = within(toast as HTMLElement).getByRole("button", {
+      name: "关闭提示",
+    });
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    await waitFor(() => expect(row(table)).not.toBeInTheDocument());
+    // The exact refusal reads the current list once and names no Task.
+    expect(listReads).toBe(2);
+    expect(writeCalls(calls)).toHaveLength(1);
+    expect(calls.some((call) => call.url.includes("admissionRequestId="))).toBe(
+      false,
+    );
+    expect(close).not.toHaveFocus();
+    await waitFor(() =>
+      expect(
+        screen.getByRole("link", { name: "新建自动化任务" }),
+      ).toHaveFocus(),
+    );
+    await user.click(close);
+    await waitFor(() =>
+      expect(
+        screen.queryByText("这项任务已不存在，本次提交未受理。"),
+      ).toBeNull(),
+    );
+    expect(writeCalls(calls)).toHaveLength(1);
   });
 
   it("shows a definite service refusal without waiting for unknown-receipt verification", async () => {

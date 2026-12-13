@@ -82,6 +82,59 @@ async function lifecycleState(page: Page): Promise<LifecycleState> {
   return (await response.json()) as LifecycleState;
 }
 
+const SETTINGS_PATH = "/api/operations/automation/settings";
+
+interface EngineSettings {
+  readonly target: {
+    readonly revisionId: string;
+    readonly digest: string;
+    readonly values: Record<string, number>;
+  } | null;
+}
+
+async function engineSettings(page: Page): Promise<EngineSettings> {
+  const response = await page.request.get(SETTINGS_PATH, {
+    headers: { Authorization: `Bearer ${ADMIN_TOKEN}` },
+  });
+  expect(response.ok()).toBe(true);
+  return (await response.json()) as EngineSettings;
+}
+
+/** Restore the published runtime values this journey lowered. */
+async function restoreEngineSettings(
+  page: Page,
+  values: Record<string, number>,
+): Promise<void> {
+  const current = await engineSettings(page);
+  const response = await page.request.put(SETTINGS_PATH, {
+    headers: {
+      Authorization: `Bearer ${ADMIN_TOKEN}`,
+      "Content-Type": "application/json",
+    },
+    data: {
+      settings: values,
+      expectedRevisionId: current.target!.revisionId,
+      expectedDigest: current.target!.digest,
+      submissionId: `e2e-task66-5-restore-${Date.now()}`,
+    },
+  });
+  expect(response.status()).toBe(201);
+  expect((await engineSettings(page)).target!.values).toEqual(values);
+}
+
+/** The durable organizing Tasks the shared queue currently holds. */
+async function organizingTaskIds(page: Page): Promise<string[]> {
+  const response = await page.request.get(
+    "/api/operations/tasks?command=organize&limit=100",
+    { headers: { Authorization: `Bearer ${ADMIN_TOKEN}` } },
+  );
+  expect(response.ok()).toBe(true);
+  const document = (await response.json()) as {
+    items: Array<{ task_id: string }>;
+  };
+  return document.items.map((item) => item.task_id);
+}
+
 function recordApiCalls(page: Page): { method: string; path: string }[] {
   const api: { method: string; path: string }[] = [];
   page.on("request", (request) => {
@@ -761,10 +814,122 @@ test("[Task66.4] a stale Run once card reads the updated inventory on conflict",
   await peerContext.close();
 });
 
-test("[Task66.4] a Run once card for a removed task reads the current list", async ({
+test("[Task66.5] a full organizing queue shows the closable notice and admits no Task", async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 1482, height: 460 });
+  await publishRunOnceDefinition(page, { sourceScope: "电影" });
+  // One waiting organizing Task already occupies the isolated fixture queue.
+  const seeded = await page.request.post("/__harness__/seed-queued-task");
+  expect(seeded.ok()).toBe(true);
+  const seededTask = (await seeded.json()) as {
+    taskId: string;
+    status: string;
+  };
+  expect(seededTask.status).toBe("pending");
+  const queuedBefore = await organizingTaskIds(page);
+  expect(queuedBefore).toContain(seededTask.taskId);
+
+  // The administrator lowers the shared organizing queue limit in System
+  // Settings; the form Save is the real publication boundary.
+  const before = await engineSettings(page);
+  await connectOn(page, "/configuration");
+  const panel = page.getByRole("region", { name: "系统运行设置" });
+  await expect(panel).toBeVisible();
+  await panel.getByLabel(/整理任务队列上限|并行任务上限/).fill("1");
+  await panel.getByRole("button", { name: "保存设置" }).click();
+  await expect(panel.getByText(/已发布新的目标值/)).toBeVisible();
+  expect(
+    (await engineSettings(page)).target!.values["automation.maximumActiveJobs"],
+  ).toBe(1);
+
+  await openAutomationList(page);
+  const row = definitionRow(page);
+  const api = recordApiCalls(page);
+  const refused = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      response.url().endsWith("/run-once"),
+  );
+  await row.getByRole("button", { name: "运行一次" }).click();
+  const dialog = page.getByRole("dialog", { name: "确认运行一次" });
+  await expect(dialog.getByText("5 项", { exact: true })).toBeVisible();
+  await dialog.getByRole("button", { name: "确认运行" }).click();
+  // The real admission boundary refuses the full queue and admits no Task.
+  const refusal = await refused;
+  expect(refusal.status()).toBe(409);
+  const body = (await refusal.json()) as {
+    error?: { code?: string };
+    taskId?: string;
+  };
+  expect(body.error?.code).toBe("queue_full");
+  expect(body.taskId).toBeUndefined();
+
+  const notice = page.locator(".mf-automation-success-toast");
+  await expect(notice.getByRole("status")).toHaveText(
+    "当前整理任务已满，本次提交未受理。",
+  );
+  const noticeAt = Date.now();
+  // The fixed draft's error notice: wide, an explicit mark and the keyboard
+  // close control, never the compact lifecycle row.
+  await expect(notice).not.toHaveClass(/is-lifecycle/);
+  await expect(notice.locator(".mf-automation-success-icon")).toHaveText("!");
+  const close = page.getByRole("button", { name: "关闭提示" });
+  await expect(close).toBeVisible();
+  await expect(close).not.toBeFocused();
+  await expect(dialog).toHaveCount(0);
+  await page.waitForTimeout(250);
+  const box = await notice.boundingBox();
+  expect(box).not.toBeNull();
+  expect(Math.round(box!.width)).toBe(335);
+  expect(Math.round(box!.height)).toBe(54);
+  expect(Math.round(1482 - (box!.x + box!.width))).toBe(18);
+  expect(Math.round(box!.y)).toBe(70);
+  await page.screenshot({
+    path: testInfo.outputPath("run-once-queue-full-notice.png"),
+    fullPage: true,
+  });
+
+  // One POST, no request-evidence read and no new admitted Task.
+  expect(
+    api.filter(
+      (call) => call.method === "POST" && call.path.endsWith("/run-once"),
+    ),
+  ).toHaveLength(1);
+  expect(
+    api.filter(
+      (call) => call.method === "GET" && call.path.endsWith("/run-once"),
+    ),
+  ).toHaveLength(0);
+  expect(await organizingTaskIds(page)).toEqual(queuedBefore);
+  // Without hover or focus the notice leaves on its own at about six seconds.
+  await expect(notice).toHaveCount(0, { timeout: 8_000 });
+  const visibleFor = Date.now() - noticeAt;
+  expect(visibleFor).toBeGreaterThan(5_000);
+  expect(visibleFor).toBeLessThan(7_500);
+
+  // The same row stays usable and a cancelled card writes nothing.
+  await expect(row.getByRole("button", { name: "运行一次" })).toBeEnabled();
+  await row.getByRole("button", { name: "运行一次" }).click();
+  const reopened = page.getByRole("dialog", { name: "确认运行一次" });
+  await expect(
+    reopened.getByRole("button", { name: "取消", exact: true }),
+  ).toBeFocused();
+  await reopened.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(reopened).toHaveCount(0);
+  expect(
+    api.filter(
+      (call) => call.method === "POST" && call.path.endsWith("/run-once"),
+    ),
+  ).toHaveLength(1);
+
+  await restoreEngineSettings(page, before.target!.values);
+});
+
+test("[Task66.5] a removed Run once target shows the closable notice and returns focus to the list", async ({
   browser,
   page,
-}) => {
+}, testInfo) => {
   await publishRunOnceDefinition(page, { sourceScope: "电影" });
   await openAutomationList(page);
   const row = definitionRow(page);
@@ -787,6 +952,7 @@ test("[Task66.4] a Run once card for a removed task reads the current list", asy
   await peerDialog.getByRole("button", { name: "确认移除" }).click();
   await expect(peer.getByText(/已移除/)).toBeVisible();
 
+  const api = recordApiCalls(page);
   const listRead = page.waitForRequest(
     (request) =>
       request.method() === "GET" &&
@@ -801,21 +967,62 @@ test("[Task66.4] a Run once card for a removed task reads the current list", asy
   const confirm = dialog.getByRole("button", { name: "确认运行" });
   await confirm.focus();
   await page.keyboard.press("Enter");
-  expect((await refused).status()).toBe(404);
+  // The real API proves the absence: one 404 refusal that names no Task.
+  const refusal = await refused;
+  expect(refusal.status()).toBe(404);
+  expect(await refusal.json()).toMatchObject({
+    error: { code: "run_once_rejected" },
+  });
   expect(
     await Promise.race([
       listRead.then(() => true),
       page.waitForTimeout(1_000).then(() => false),
     ]),
   ).toBe(true);
+  const notice = page.locator(".mf-automation-success-toast");
   await expect(
     page.getByText("这项任务已不存在，本次提交未受理。"),
   ).toBeVisible();
+  // The fixed draft shows this refusal as the wide, closable error notice.
+  await expect(notice).not.toHaveClass(/is-lifecycle/);
+  await expect(notice.locator(".mf-automation-success-icon")).toHaveText("!");
+  const close = page.getByRole("button", { name: "关闭提示" });
+  await expect(close).toBeVisible();
+  await page.setViewportSize({ width: 1482, height: 460 });
+  await page.waitForTimeout(250);
+  const box = await notice.boundingBox();
+  const viewport = page.viewportSize()!;
+  expect(box).not.toBeNull();
+  expect(Math.round(box!.width)).toBe(335);
+  expect(Math.round(box!.height)).toBe(54);
+  expect(Math.round(viewport.width - (box!.x + box!.width))).toBe(18);
+  expect(Math.round(box!.y)).toBe(70);
+  await page.screenshot({
+    path: testInfo.outputPath("run-once-removed-notice.png"),
+    fullPage: true,
+  });
   await expect(dialog).toHaveCount(0);
   await expect(row).toHaveCount(0);
   await expect(
     page.getByRole("link", { name: "新建自动化任务" }),
   ).toBeFocused();
+  expect(
+    api.filter(
+      (call) => call.method === "POST" && call.path.endsWith("/run-once"),
+    ),
+  ).toHaveLength(1);
+  expect(
+    api.filter(
+      (call) => call.method === "GET" && call.path.endsWith("/run-once"),
+    ),
+  ).toHaveLength(0);
+  await close.click();
+  await expect(notice).toHaveCount(0);
+  expect(
+    api.filter(
+      (call) => call.method === "POST" && call.path.endsWith("/run-once"),
+    ),
+  ).toHaveLength(1);
   await peerContext.close();
 });
 
@@ -945,7 +1152,7 @@ test("[Task66.4] closing a stale Run once opening focuses the neighboring row", 
   await peerContext.close();
 });
 
-test("[Task66.4] a removed Run once target focuses the neighboring row", async ({
+test("[Task66.5] a removed Run once target focuses the neighboring row", async ({
   browser,
   page,
 }) => {

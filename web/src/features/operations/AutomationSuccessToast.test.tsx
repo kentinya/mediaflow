@@ -49,7 +49,7 @@ describe("AutomationSuccessToast", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps an error result for six seconds", () => {
+  it("keeps a closable error result for six seconds", () => {
     vi.useFakeTimers();
     const onClose = vi.fn();
     render(
@@ -58,6 +58,14 @@ describe("AutomationSuccessToast", () => {
         onClose={onClose}
       />,
     );
+    const toast = screen
+      .getByRole("status")
+      .closest(".mf-automation-success-toast")!;
+    expect(toast).not.toHaveClass("is-lifecycle");
+    expect(
+      toast.querySelector(".mf-automation-success-icon")?.textContent,
+    ).toBe("!");
+    expect(screen.getByRole("button", { name: "关闭提示" })).toBeVisible();
     act(() => vi.advanceTimersByTime(5_999));
     expect(onClose).not.toHaveBeenCalled();
     act(() => vi.advanceTimersByTime(1));
@@ -121,7 +129,7 @@ describe("AutomationSuccessToast", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("uses the compact lifecycle error row with a refusal mark", () => {
+  it("uses the compact lifecycle result without a close control", () => {
     vi.useFakeTimers();
     const onClose = vi.fn();
     render(
@@ -139,6 +147,9 @@ describe("AutomationSuccessToast", () => {
       .getByRole("status")
       .closest(".mf-automation-success-toast")!;
     expect(toast).toHaveClass("is-lifecycle", "is-error");
+    expect(toast.closest(".mf-automation-success-feedback")).toHaveClass(
+      "is-lifecycle",
+    );
     expect(
       toast.querySelector(".mf-automation-success-icon")?.textContent,
     ).toBe("×");

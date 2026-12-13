@@ -218,6 +218,19 @@ function runOnceRefusalReadsCurrent(status: number, code: string): boolean {
   return status === 404 || code === "definition_changed";
 }
 
+/**
+ * A full organizing queue and a definition another page already removed are
+ * ordinary list refusals: the fixed draft presents each of them as the wide,
+ * closable error notice that stays for six seconds.  Only the
+ * configuration-changed result keeps the compact lifecycle row.
+ */
+function runOnceRefusalUsesResultNotice(status: number, code: string): boolean {
+  return (
+    (status === 409 && code === "queue_full") ||
+    (status === 404 && code === "run_once_rejected")
+  );
+}
+
 function rejectedRunOnceMessage(status: number, code: string) {
   if (code === "definition_changed")
     return "未运行：配置已更新。请从任务列表重新确认。";
@@ -1217,10 +1230,10 @@ export function AutomationListPage({
             resolve(undefined);
             return;
           }
-          showLifecycleFeedback(
-            rejectedRunOnceMessage(result.status, result.code),
-            "error",
-          );
+          const refusal = rejectedRunOnceMessage(result.status, result.code);
+          if (runOnceRefusalUsesResultNotice(result.status, result.code))
+            showFeedback(refusal, "error");
+          else showLifecycleFeedback(refusal, "error");
           // A conflict or missing target already started its current-list
           // read at the accepted reply; do not issue a second one on exit.
           const focusAfterRead =
