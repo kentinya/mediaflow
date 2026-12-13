@@ -4,6 +4,8 @@
 
 从侧栏「文件」选择资源库中的文件或文件夹，复核并确认整理。在原任务详情查看进度和逐文件结果，也可从侧栏「任务中心」重新打开任务。[手动整理与任务详情](product-experience.md#current--files-organize-overview-and-task-center-slice59-pass--closed)
 
+从侧栏「自动化」管理定时任务。可对已保存任务确认「运行一次」，再到「执行记录」核对流程和文件结果；「已受理」不表示文件已整理成功。[自动化操作](product-experience.md#current--automation-forms-and-direct-run-once-slice49-pass--closed)
+
 脚本使用从「系统设置」签发的分权限令牌访问 `/api/*`。[脚本令牌](deployment.md#script-api-tokens)
 
 登录后可在「系统设置 → 外观设置」选择主题、本机背景或内置场景。[外观设置操作](product-experience.md#web-entry-and-local-appearance)
