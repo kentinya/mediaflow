@@ -1,13 +1,10 @@
-# NO ACTIVE IMPLEMENTATION TASK
+# Task PATCH-20261213-1 — 存储管理反馈与清单体验修复
 
-Slice 66 已由 [A 终审关闭](SLICE.md#a-final-review--pass--closed)。
-最后一项 Task 66.5 的 B 复核及 Closure Packet 见 `39c725e8f6775c93a9f855183232f3ef92854294:TASK.md`。
+Next Action: Developer 按本 Task 实施，完成受影响验证后交 B 独立验收。
 
-Next Action: PATCH-20261213-1 已规划，等待实施授权。
-
-## 规划草案 — PATCH-20261213-1 — 存储管理反馈与清单体验修复
-
-依据用户确认的五项修正及[独立修复流程](docs/development-workflow.md#31-independent-minor-bugs)。
+用户已授权激活，按[独立修复流程](docs/development-workflow.md#31-independent-minor-bugs)执行。
+激活前 `main` 为 `9cbac35f46081cda91d6eb9d616e787b205fe0ca`，相对 Task Base 仅增加规划文档。
+工作区和暂存区干净，治理预检通过，固定稿散列吻合。
 
 ```text
 Task ID: PATCH-20261213-1
@@ -18,7 +15,7 @@ Task Base: 2ed9dfdaa9b4a7290882c7e9bb8d1d964505cf11
 Difficulty: High
 Test Level: T4
 Planner / Reviewer: B
-Implementation Authorization: PLANNING ONLY
+Implementation Authorization: USER AUTHORIZED
 ```
 
 ### 目标与基线
