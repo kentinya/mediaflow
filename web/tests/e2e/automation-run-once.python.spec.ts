@@ -135,6 +135,92 @@ async function organizingTaskIds(page: Page): Promise<string[]> {
   return document.items.map((item) => item.task_id);
 }
 
+interface RefusalEntryProbe {
+  readonly exitingFrames: number;
+  readonly maxOpacityDuringExit: number | null;
+  readonly maxOpacityAfterExit: number;
+  readonly animationStartedDuringExit: boolean;
+}
+
+/**
+ * Sample the result notice's own opacity while the submitted card still exits.
+ *
+ * The fixed draft keeps the notice invisible for the card's 160 ms exit and
+ * only then fades it in, so the two never enter at the same time.
+ */
+async function probeRefusalEntry(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const state: {
+      exitingFrames: number;
+      maxOpacityDuringExit: number | null;
+      maxOpacityAfterExit: number;
+      animationStartedDuringExit: boolean;
+    } = {
+      exitingFrames: 0,
+      maxOpacityDuringExit: null,
+      maxOpacityAfterExit: 0,
+      animationStartedDuringExit: false,
+    };
+    (window as unknown as { __refusalEntry: typeof state }).__refusalEntry =
+      state;
+    const exitingCard = () =>
+      document.querySelector(
+        ".mf-modal-layer-exiting, .mf-automation-create-layer-exiting",
+      ) !== null;
+    document.addEventListener(
+      "animationstart",
+      (event) => {
+        if (
+          (event as AnimationEvent).animationName !== "automation-success-enter"
+        )
+          return;
+        state.animationStartedDuringExit = exitingCard();
+      },
+      true,
+    );
+    const sample = () => {
+      const toast = document.querySelector(".mf-automation-success-toast");
+      if (toast !== null && exitingCard()) {
+        state.exitingFrames += 1;
+        state.maxOpacityDuringExit = Math.max(
+          state.maxOpacityDuringExit ?? 0,
+          Number(getComputedStyle(toast).opacity),
+        );
+      } else if (toast !== null && state.exitingFrames > 0) {
+        state.maxOpacityAfterExit = Math.max(
+          state.maxOpacityAfterExit,
+          Number(getComputedStyle(toast).opacity),
+        );
+      }
+      if (state.maxOpacityAfterExit < 1) window.requestAnimationFrame(sample);
+    };
+    window.requestAnimationFrame(sample);
+  });
+}
+
+/** Assert the notice stayed invisible through the exit, then faded in. */
+async function expectNoticeAfterCardExit(page: Page): Promise<void> {
+  await page.waitForFunction(
+    () =>
+      (
+        window as unknown as {
+          __refusalEntry?: { maxOpacityAfterExit: number };
+        }
+      ).__refusalEntry?.maxOpacityAfterExit === 1,
+  );
+  const entry = await page.evaluate(
+    () =>
+      (
+        window as unknown as {
+          __refusalEntry: RefusalEntryProbe;
+        }
+      ).__refusalEntry,
+  );
+  expect(entry.exitingFrames).toBeGreaterThan(0);
+  expect(entry.maxOpacityDuringExit).toBe(0);
+  expect(entry.animationStartedDuringExit).toBe(false);
+}
+
 function recordApiCalls(page: Page): { method: string; path: string }[] {
   const api: { method: string; path: string }[] = [];
   page.on("request", (request) => {
@@ -854,6 +940,7 @@ test("[Task66.5] a full organizing queue shows the closable notice and admits no
   await row.getByRole("button", { name: "运行一次" }).click();
   const dialog = page.getByRole("dialog", { name: "确认运行一次" });
   await expect(dialog.getByText("5 项", { exact: true })).toBeVisible();
+  await probeRefusalEntry(page);
   await dialog.getByRole("button", { name: "确认运行" }).click();
   // The real admission boundary refuses the full queue and admits no Task.
   const refusal = await refused;
@@ -871,9 +958,11 @@ test("[Task66.5] a full organizing queue shows the closable notice and admits no
   );
   const noticeAt = Date.now();
   // The fixed draft's error notice: wide, an explicit mark and the keyboard
-  // close control, never the compact lifecycle row.
+  // close control, never the compact lifecycle row. It never enters over the
+  // exiting confirmation card; it fades in only after that card is gone.
   await expect(notice).not.toHaveClass(/is-lifecycle/);
   await expect(notice.locator(".mf-automation-success-icon")).toHaveText("!");
+  await expectNoticeAfterCardExit(page);
   const close = page.getByRole("button", { name: "关闭提示" });
   await expect(close).toBeVisible();
   await expect(close).not.toBeFocused();
@@ -966,6 +1055,7 @@ test("[Task66.5] a removed Run once target shows the closable notice and returns
   );
   const confirm = dialog.getByRole("button", { name: "确认运行" });
   await confirm.focus();
+  await probeRefusalEntry(page);
   await page.keyboard.press("Enter");
   // The real API proves the absence: one 404 refusal that names no Task.
   const refusal = await refused;
@@ -983,9 +1073,11 @@ test("[Task66.5] a removed Run once target shows the closable notice and returns
   await expect(
     page.getByText("这项任务已不存在，本次提交未受理。"),
   ).toBeVisible();
-  // The fixed draft shows this refusal as the wide, closable error notice.
+  // The fixed draft shows this refusal as the wide, closable error notice that
+  // enters only after the exiting card is gone.
   await expect(notice).not.toHaveClass(/is-lifecycle/);
   await expect(notice.locator(".mf-automation-success-icon")).toHaveText("!");
+  await expectNoticeAfterCardExit(page);
   const close = page.getByRole("button", { name: "关闭提示" });
   await expect(close).toBeVisible();
   await page.setViewportSize({ width: 1482, height: 460 });

@@ -9864,8 +9864,10 @@ tr[aria-selected="true"] {
   display: none;
 }
 
+/* A result never fades in over the card it follows: while a card exits, every
+   result waits out that exit and only then enters. */
 html:has(.mf-modal-layer-exiting, .mf-automation-create-layer-exiting)
-  .mf-automation-success-toast.is-save {
+  .mf-automation-success-toast {
   animation-delay: 0.16s;
 }
 
