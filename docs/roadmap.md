@@ -55,7 +55,8 @@ only in [the development workflow](development-workflow.md).
 
 ## Current boundary
 
-[Slice 66](../SLICE.md) is **ACTIVE**. See [Task 66.1](../TASK.md).
+[Slice 66](../SLICE.md) is **ACTIVE**. The [A Final Review](../SLICE.md#a-final-review--fix-required)
+requires a correction to Run once refusal feedback. B plans the correction.
 
 ## Accepted boundary references
 

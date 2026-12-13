@@ -6,12 +6,12 @@ Name: Automation Workspace and Operation Feedback Parity
 Owner: A — Slice Owner / Architect / Final Reviewer
 Status: ACTIVE
 Base SHA: b9f4c7d15f796073ee30ef52525dc0f70dc0bc2c
-Implementation Head: NOT SET
+Implementation Head: 064ee3f5df9c9be56b172940ba817b69873fb960
 Working Branch: main
 Development Authorization: USER AUTHORIZED TASK 66.1 ACTIVATION
 Risk: High
 Target Test Level: T4
-Next Action: EXECUTE TASK 66.1; THEN INDEPENDENT B REVIEW
+Next Action: B PLANS SLICE 66 CORRECTION; THEN RETURN TO A
 ```
 
 ## 用户目标与设计基准
@@ -106,4 +106,46 @@ Developer 只跑改动和直接受影响用例；B 按[工作流 T4 和 Slice Fi
 `validation-evidence/<候选 SHA>/<run>/`。A 独立审阅 Base..Implementation Head；通过后同步完整的 CURRENT
 要求、旅程及架构，保留已验收 Slice 记录。
 
-Closure Packet：未提交。A Final Review：未开始。
+## Closure Packet
+
+B 在 `6afdfc9a:TASK.md` 提交 Task 66.1–66.4 的验收和 Slice 交接。
+候选 `064ee3f5` 含设置原生门禁修正，生产源码沿用 `d61f59b8`。
+A 核对了原始日志、生产构建及候选间差异。B 的记录包含 Python 2,416 项（7 跳过）、Vitest 2,074 条、
+默认 Chromium 348 条、五份隔离原生套件 129 条，以及 wheel 安装和 Docker 安全烟测。
+
+## A Final Review — FIX REQUIRED
+
+```text
+Reviewed Range: b9f4c7d15f796073ee30ef52525dc0f70dc0bc2c..064ee3f5df9c9be56b172940ba817b69873fb960
+Decision: FIX REQUIRED
+Decision Date: 2026-12-13
+P1 Blocker: A66-01
+```
+
+**A66-01 · 两种「运行一次」拒绝套用了换版提示（结果 4、5 / AC-01）。**
+
+- **队列满。** 正式登录后，在「系统设置」保存队列上限 1。已有一条定时任务等候执行，
+  从侧栏进入「自动化」，对另一项点击「运行一次 → 确认运行」。实际返回 `409 queue_full`。
+- **任务已不存在。** 两个标签页从侧栏进入「自动化」。一页打开「运行一次」确认卡，另一页从同行「移除」并确认。
+  回到第一张卡确认运行，实际返回 `404 run_once_rejected`。当前清单自动移去该行，焦点回到相邻行的「运行一次」。
+
+两次各发一个 POST，拒绝文案与固定稿一致。在同一 Chromium 深色 1482×460 视口，固定稿的两类提示为
+335×54，距右 18px、距顶 70px，带 **!** 图标和关闭按钮，约 6 秒退场。产品均为 299×47，
+距右和距顶各 12px，左侧为 **×** 图标，仅在约 4 秒后自动退场。
+`aaae089e` 和 `d61f59b8` 根据「配置已更新」场景统一了所有生命周期拒绝的样式及计时。
+
+B 在 Slice 66 内修正已证实的两类拒绝。按固定稿逐场景核对提示位置、图标、关闭方式和时长，
+并核对矮窗和窄窗的新建入口、换版提示、实际拒绝文案、清单读回和键盘回焦。
+从上述两个正式流程复验请求次数、收卡和后续操作，完成修正候选的适用门禁后重新提交 Closure Packet。
+
+### 独立核验
+
+A 审查了完整 63 文件区间，覆盖清单与记录读模型、五入口开卡与表单、配置发布与回执、移除与执行准入，
+以及共享反馈、认证与通知消费者。生产构建、100 项 Python 定向用例及五条原生 Chromium 定向旅程通过。
+浏览器用例覆盖记录读取恢复、换版后保留
+编辑草稿、确认卡几何、停用定义真实执行和换版后的清单读回。两条补充对照使用正式 Web 入口和隔离的 Python API、
+SQLite、Local 夹具。
+
+日志和截图位于 Git common dir 的 `validation-evidence/064ee3f5df9c9be56b172940ba817b69873fb960/a-final/`，
+见 `python-*.log`、`native.log`、`refusal-parity.log` 和 `run-{full,missing}-{design,product}.png`。
+当前 B 交接为 `NO ACTIVE IMPLEMENTATION TASK`，治理状态保持 `ACTIVE`，供 B 通过预检后规划修正。
