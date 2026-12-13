@@ -2692,7 +2692,7 @@ describe("Storage lifecycle actions", () => {
     vi.useFakeTimers();
     fireEvent.click(within(drawer).getByRole("button", { name: "保存并激活" }));
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(9000);
+      await vi.advanceTimersByTimeAsync(1500);
     });
     vi.useRealTimers();
 
@@ -2712,21 +2712,32 @@ describe("Storage lifecycle actions", () => {
     ).toHaveLength(1);
   });
 
-  it("rebuilds the browsed range when a publish changes the Active between batches", async () => {
+  it("rebuilds again when the Active changes during the previous rebuild", async () => {
     const triggerContinuation = observeStorageListEnd();
-    let activeRevision = "rev-1";
+    let firstPageReads = 0;
     let continuationReads = 0;
-    const itemName = () => `Active ${activeRevision} row`;
     const active = (revisionId: string) => ({
       revisionId,
       version: 3,
       revisionSequence: 2,
       status: "active",
     });
-    const page = (index: number) => ({
+    const page = (index: number, revision: string) => ({
       ...STORAGE_LOCAL,
       id: `local-${index}`,
-      name: index === 0 ? itemName() : `Local ${index}`,
+      name: index === 0 ? `Active ${revision} row` : `Local ${index}`,
+    });
+    const batch = (revision: string, indexes: number[]) => ({
+      ...(inventoryPayload(
+        indexes.map((index) => page(index, revision)),
+      ) as Record<string, unknown>),
+      active: active(revision),
+      total: 5,
+      matched: indexes.length,
+      returned: indexes.length,
+      truncated: indexes.length < 5,
+      hasMore: indexes.length < 5,
+      nextAfter: indexes.length < 5 ? "local-3" : null,
     });
     const fetchMock = vi.fn(async (input: string) => {
       const url = String(input);
@@ -2735,33 +2746,20 @@ describe("Storage lifecycle actions", () => {
       }
       const after = new URL(url, "http://test").searchParams.get("after");
       if (after === null) {
-        return jsonResponse({
-          ...(inventoryPayload(
-            Array.from({ length: 4 }, (_, index) => page(index)),
-          ) as Record<string, unknown>),
-          active: active(activeRevision),
-          total: 5,
-          matched: 5,
-          returned: 4,
-          truncated: true,
-          hasMore: true,
-          nextAfter: "local-3",
-        });
+        firstPageReads += 1;
+        const revision =
+          firstPageReads === 1
+            ? "rev-1"
+            : firstPageReads === 2
+              ? "rev-2"
+              : "rev-3";
+        return jsonResponse(batch(revision, [0, 1, 2, 3]));
       }
       continuationReads += 1;
-      // The first continuation was read after a publish, so its Active no
-      // longer matches the first batch and must not be stitched onto it.
-      activeRevision = "rev-2";
-      return jsonResponse({
-        ...(inventoryPayload([
-          { ...STORAGE_BEYOND_PAGE, id: "local-4", name: itemName() },
-        ]) as Record<string, unknown>),
-        active: active("rev-2"),
-        total: 5,
-        matched: 1,
-        returned: 1,
-        nextAfter: null,
-      });
+      // The first rebuild is overtaken by another publish; the second rebuild
+      // must restart instead of stitching either older batch.
+      const revision = continuationReads === 1 ? "rev-2" : "rev-3";
+      return jsonResponse(batch(revision, [4]));
     });
     vi.stubGlobal("fetch", fetchMock);
     authStore.setToken(TOKEN);
@@ -2769,15 +2767,20 @@ describe("Storage lifecycle actions", () => {
 
     await screen.findByRole("table");
     await triggerContinuation();
-    // The mixed batches are dropped and the browsed range is rebuilt from the
-    // first cursor before the new list is shown.
-    await waitFor(() => expect(continuationReads).toBeGreaterThanOrEqual(2), {
-      timeout: 5_000,
-    });
+    await waitFor(
+      () => {
+        expect(firstPageReads).toBeGreaterThanOrEqual(3);
+        expect(continuationReads).toBeGreaterThanOrEqual(3);
+      },
+      { timeout: 5_000 },
+    );
+    // Only the last, internally consistent Active is shown.
     expect(
-      (await screen.findAllByText(/Active rev-2 row/)).length,
+      (await screen.findAllByText(/Active rev-3 row/)).length,
     ).toBeGreaterThan(0);
     expect(screen.queryAllByText("Active rev-1 row")).toHaveLength(0);
+    expect(screen.queryAllByText("Active rev-2 row")).toHaveLength(0);
+    expect(screen.getByRole("table")).toBeVisible();
   });
 
   it("keeps a slow post-save reread silent and never inserts an optimistic row", async () => {
@@ -4555,7 +4558,7 @@ describe("Storage Add/Edit drawer", () => {
     expect(commandCalls(fetchMock, "PUT")).toHaveLength(1);
   });
 
-  it("shows the confirmed Save once after one bounded list retry recovers", async () => {
+  it("settles a failed confirmed readback as timeout while one silent refresh updates rows", async () => {
     let inventoryReads = 0;
     let putCount = 0;
     const successMessage = "已保存存储「刷新失败后已保存」。";
@@ -4573,19 +4576,20 @@ describe("Storage Add/Edit drawer", () => {
       }
       if (url.startsWith(INVENTORY_PATH)) {
         inventoryReads += 1;
-        // The first read after the confirmed write fails; one bounded retry
-        // reads the published successor and its real row.
+        if (inventoryReads === 1) {
+          return jsonResponse(commandInventoryPayload([STORAGE_SMB]));
+        }
+        // The real readback after the confirmed write fails once; the one
+        // silent refresh may update the list but proves no success.
         if (inventoryReads === 2) {
           return jsonResponse(errorPayload("service_unavailable"), 503);
         }
         return jsonResponse(
-          inventoryReads === 1
-            ? commandInventoryPayload([STORAGE_SMB])
-            : commandInventoryPayload(
-                [{ ...STORAGE_SMB, name: "刷新失败后已保存" }],
-                true,
-                "rev-2",
-              ),
+          commandInventoryPayload(
+            [{ ...STORAGE_SMB, name: "刷新失败后已保存" }],
+            true,
+            "rev-2",
+          ),
         );
       }
       if (url === "/api/storages/nas-media" && method === "PUT") {
@@ -4613,14 +4617,12 @@ describe("Storage Add/Edit drawer", () => {
       within(drawer).getByRole("button", { name: "保存并激活" }),
     );
 
-    expect(
-      await screen.findByText(successMessage, {}, { timeout: 4_000 }),
-    ).toBeVisible();
-    // No stale-list label and no manual retry entry remain in the workspace.
-    expect(screen.queryByText(/清单未更新，显示上次结果/)).toBeNull();
-    expect(screen.queryByRole("button", { name: "重新读取" })).toBeNull();
-    const row = await screen.findByText("刷新失败后已保存");
-    expect(row.closest("tr")).toHaveAttribute("data-updated", "true");
+    // The failed readback settles as the corner timeout; no success claim and
+    // no highlight are added by the later silent refresh.
+    expect(await screen.findByText("操作超时，请以实际页面为准")).toBeVisible();
+    expect(screen.queryByText(successMessage)).toBeNull();
+    expect(await screen.findByText("刷新失败后已保存")).toBeVisible();
+    expect(document.querySelectorAll("[data-updated='true']")).toHaveLength(0);
     // Only the list was read again; the confirmed write is never replayed.
     expect(putCount).toBe(1);
     expect(inventoryReads).toBeGreaterThanOrEqual(3);

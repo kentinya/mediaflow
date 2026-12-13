@@ -623,16 +623,24 @@ function StorageEditCardBody({
                 role={saveError === null ? "status" : "alert"}
                 aria-label="保存结果"
               >
-                <span className="mf-storage-save-mark" aria-hidden="true">
-                  !
-                </span>
                 <div className="mf-storage-save-text">
-                  {saveNotice !== null && (
-                    <>
-                      {saveTitle !== undefined && <strong>{saveTitle}</strong>}
+                  {saveNotice !== null &&
+                    (saveTitle ? (
+                      <div className="mf-storage-save-titled">
+                        <span
+                          className="mf-storage-save-mark"
+                          aria-hidden="true"
+                        >
+                          !
+                        </span>
+                        <div>
+                          <strong>{saveTitle}</strong>
+                          <p>{saveNotice.message}</p>
+                        </div>
+                      </div>
+                    ) : (
                       <p>{saveNotice.message}</p>
-                    </>
-                  )}
+                    ))}
                   {authorityRefreshRequired && (
                     <div className="mf-storage-save-next">
                       <p>

@@ -54,6 +54,14 @@ export function startCardOpening<T>(
   read: (signal: AbortSignal) => Promise<T>,
   onLoading: () => void,
   onOutcome: (outcome: CardOpeningOutcome<T>) => void,
+  options: {
+    /**
+     * Observe the settled outcome immediately, before the loading minimum
+     * finishes. Business follow-up such as a required reread can start at
+     * once while the progress presentation keeps its own minimum.
+     */
+    readonly onSettled?: (outcome: CardOpeningOutcome<T>) => void;
+  } = {},
 ): CardOpening {
   const started = performance.now();
   const timers: Timer[] = [];
@@ -107,6 +115,7 @@ export function startCardOpening<T>(
 
   const settle = (outcome: CardOpeningOutcome<T>) => {
     if (settled) return;
+    options.onSettled?.(outcome);
     if (!shown || minimumElapsed) {
       deliver(outcome);
       return;

@@ -73,7 +73,11 @@ import {
   fetchStorageInventory,
   submitStorageLifecycle,
 } from "../../shared/api/api-client";
-import { type StorageSaveAuthority } from "../../shared/api/api-client";
+import {
+  StorageManagementApiError,
+  type StorageSaveAuthority,
+  type StorageSubmissionReceipt,
+} from "../../shared/api/api-client";
 import { useConfirmedStorageExit } from "./confirmed-storage-exit";
 import {
   STORAGE_FORM_TIMEOUT,
@@ -311,16 +315,24 @@ function InventoryContinuation({
   data,
   failed,
   waiting,
+  rebuilding,
   onContinue,
 }: {
   readonly data: StorageInventoryModel;
   readonly failed: boolean;
   readonly waiting: boolean;
+  /** The browsed range is being rebuilt; the retained table stays still. */
+  readonly rebuilding: boolean;
   readonly onContinue: () => void;
 }) {
   const edge = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
-    if (!data.hasMore || failed || typeof IntersectionObserver !== "function")
+    if (
+      !data.hasMore ||
+      failed ||
+      rebuilding ||
+      typeof IntersectionObserver !== "function"
+    )
       return;
     const node = edge.current;
     if (node === null) return;
@@ -332,11 +344,11 @@ function InventoryContinuation({
     );
     observer.observe(node);
     return () => observer.disconnect();
-  }, [data.hasMore, data.nextAfter, failed, onContinue]);
+  }, [data.hasMore, data.nextAfter, failed, rebuilding, onContinue]);
   if (!data.hasMore) return null;
   return (
     <div className="mf-storage-continuation" role="status" aria-live="polite">
-      {failed ? (
+      {rebuilding ? null : failed ? (
         <>
           <p>后续存储读取失败，已读取的存储仍可查看。</p>
           <button
@@ -1760,6 +1772,12 @@ export function StorageManagementPage() {
     readonly retainedPage: RetainedStoragePage | null;
     readonly subjectRemoved: boolean;
   } | null>(null);
+  // The pre-command list stays in place from the receipt until the card exit
+  // takes over; the readback may land during that window.
+  const [saveHoldPage, setSaveHoldPage] = useState<RetainedStoragePage | null>(
+    null,
+  );
+  const saveHoldPageRef = useRef<RetainedStoragePage | null>(null);
   const confirmedSaveExit = savePresentation !== null;
   const lastCandidateRef = useRef<StorageSaveCandidate | null>(null);
   const [savingDrawer, setSavingDrawer] = useState(false);
@@ -1923,27 +1941,67 @@ export function StorageManagementPage() {
     inventoryQuery.data === undefined && !inventoryQuery.isError,
   );
   // A publish between two batch reads changes the immutable Active identity.
-  // Those rows must never be stitched into one list: restart from the first
-  // cursor and rebuild the browsed range before accepting the new list.
-  const inventoryMixedActive =
-    !storageInventoryPagesShareActive(inventoryPages);
-  const inventoryRebuildRef = useRef(false);
+  // Those rows must never be stitched into one list: keep the last settled
+  // list visible while restarting from the first cursor and rebuilding the
+  // browsed range. The whole list is replaced only once every rebuilt batch
+  // belongs to one Active again. A change during the rebuild restarts it.
+  const inventoryPagesConsistent =
+    inventoryPages.length === 0 ||
+    storageInventoryPagesShareActive(inventoryPages);
+  const [settledInventory, setSettledInventory] =
+    useState<StorageInventoryModel | null>(null);
+  const [rebuildingInventory, setRebuildingInventory] = useState(false);
+  const inventoryRebuildTargetRef = useRef(0);
+  const inventoryRebuildRunRef = useRef(0);
   useEffect(() => {
-    if (token === null || !inventoryMixedActive || inventoryRebuildRef.current)
+    if (token === null || inventoryPages.length === 0) return;
+    if (!inventoryPagesConsistent) {
+      inventoryRebuildTargetRef.current = Math.max(
+        inventoryRebuildTargetRef.current,
+        inventoryPages.length,
+      );
+      const run = ++inventoryRebuildRunRef.current;
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- A changed Active starts the visible rebuild handoff.
+      setRebuildingInventory(true);
+      const queryKey = [STORAGE_INVENTORY_QUERY_KEY, token];
+      void (async () => {
+        await queryClient.resetQueries({ queryKey, exact: true });
+        for (
+          let read = 1;
+          read < inventoryRebuildTargetRef.current;
+          read += 1
+        ) {
+          if (inventoryRebuildRunRef.current !== run) return;
+          const result = await inventoryFetchNextRef.current();
+          if (result.hasNextPage !== true) break;
+        }
+      })().finally(() => {
+        if (inventoryRebuildRunRef.current === run) {
+          inventoryRebuildRunRef.current = 0;
+        }
+      });
       return;
-    inventoryRebuildRef.current = true;
-    const target = inventoryPages.length;
-    const queryKey = [STORAGE_INVENTORY_QUERY_KEY, token];
-    void (async () => {
-      await queryClient.resetQueries({ queryKey, exact: true });
-      for (let read = 1; read < target; read += 1) {
-        const result = await inventoryFetchNextRef.current();
-        if (result.hasNextPage !== true) break;
+    }
+    if (rebuildingInventory) {
+      if (
+        inventoryPages.length >= inventoryRebuildTargetRef.current ||
+        inventory?.hasMore !== true
+      ) {
+        setSettledInventory(inventory);
+        setRebuildingInventory(false);
+        inventoryRebuildTargetRef.current = 0;
       }
-    })().finally(() => {
-      inventoryRebuildRef.current = false;
-    });
-  }, [inventoryMixedActive, inventoryPages.length, queryClient, token]);
+      return;
+    }
+    setSettledInventory(inventory);
+  }, [
+    inventory,
+    inventoryPages.length,
+    inventoryPagesConsistent,
+    queryClient,
+    rebuildingInventory,
+    token,
+  ]);
   useEffect(() => {
     if (token === null || formLoginRecovery === null) return;
     const recovery = formLoginRecovery;
@@ -1977,18 +2035,33 @@ export function StorageManagementPage() {
     retainedLifecyclePage?.principalId === token ? retainedLifecyclePage : null;
   const saveExitPage = savePresentation?.retainedPage;
   const heldSavePage =
-    saveExitPage?.principalId === token ? saveExitPage : null;
+    (saveExitPage ?? saveHoldPage)?.principalId === token
+      ? (saveExitPage ?? saveHoldPage)
+      : null;
   const heldInventory =
     heldLifecyclePage?.inventory ?? heldSavePage?.inventory ?? null;
-  const shownInventory = heldInventory ?? inventory;
+  const liveInventory = inventoryPagesConsistent ? inventory : null;
+  const retainedInventory =
+    rebuildingInventory || liveInventory === null
+      ? settledInventory
+      : liveInventory;
+  const shownInventory = heldInventory ?? retainedInventory;
   const rows = useMemo(
     () => (shownInventory === null ? [] : toRowItem(shownInventory)),
     [shownInventory],
   );
+  const retainedInventoryError =
+    inventory !== null &&
+    inventoryQuery.isError &&
+    inventoryQuery.error instanceof StorageManagementApiError &&
+    (inventoryQuery.error.category === "unavailable" ||
+      inventoryQuery.error.category === "malformed");
   const captureInventoryPage = useCallback(
     (principalId: string) =>
-      inventory === null ? null : { principalId, inventory },
-    [inventory],
+      retainedInventory === null
+        ? null
+        : { principalId, inventory: retainedInventory },
+    [retainedInventory],
   );
   useLayoutEffect(() => {
     const motion = removalMotionRef.current;
@@ -2011,12 +2084,16 @@ export function StorageManagementPage() {
     inventoryQuery.isError,
     token,
   ]);
+  // The exit gate keeps the readback highlight tied to the displayed list,
+  // never to a receipt that arrived before the card finished leaving.
+  const [commandExitPending, setCommandExitPending] = useState(false);
   // A mark is bound to the exact successor Active, so it never carries onto a
   // later list or a different snapshot. It is spent on the read result that
   // actually contains the confirmed successor, never on the write receipt: a
   // reread landing after the short success message still highlights that row
   // once, and a readback without the row is never marked.
   const readBackSuccessor =
+    !commandExitPending &&
     heldSavePage === null &&
     savedRowRevision !== null &&
     inventory !== null &&
@@ -2041,29 +2118,35 @@ export function StorageManagementPage() {
   const showNextPageWait = useReadReveal(
     inventoryQuery.isFetchingNextPage && rows.length > 0,
   );
-  // One confirmed command's success is shown only after its exit finished and
-  // the read that incorporates the publication displayed the real list. The
-  // read starts on the receipt; a failed read gets one bounded background
-  // retry, and a read that cannot be verified becomes the corner timeout.
+  // One confirmed command starts its real list read on the receipt. The
+  // success or "was applied, current changed" message waits for the exit and
+  // the displayed readback. A read that fails or cannot verify a newer Active
+  // settles immediately as the corner timeout; one silent list refresh is
+  // separate and can never retroactively add success or a highlight.
   const [commandFeedback, setCommandFeedback] = useState<{
     readonly id: number;
     readonly message: string;
     readonly changedMessage: string;
-    readonly expectedRevisionId: string;
+    readonly expectedRevisionId: string | null;
     readonly previousRevisionId: string | null;
     readonly storageId: string | null;
     readonly corner: boolean;
-    readonly status: "reading" | "done" | "failed" | "timeout";
+    readonly status: "reading" | "done" | "timeout";
   } | null>(null);
   const commandFeedbackSequenceRef = useRef(0);
   const commandFeedbackDeadlineRef = useRef<number | null>(null);
-  const commandFeedbackRetryRef = useRef<number | null>(null);
-  const readCommandFeedbackRef = useRef<
-    (id: number, previousRevisionId: string | null, retried: boolean) => void
-  >(() => {});
+  const silentRefreshScheduledRef = useRef(false);
+
+  const scheduleSilentInventoryRefresh = useCallback(() => {
+    if (silentRefreshScheduledRef.current) return;
+    silentRefreshScheduledRef.current = true;
+    // The silent refresh is separate from the settled result and starts now;
+    // it may update rows but never adds success or a highlight.
+    void refetchInventory();
+  }, [refetchInventory]);
 
   const readCommandFeedback = useCallback(
-    async (id: number, previousRevisionId: string | null, retried: boolean) => {
+    async (id: number, previousRevisionId: string | null) => {
       let pages: readonly StorageInventoryModel[] | undefined;
       let readFailed: boolean;
       try {
@@ -2076,30 +2159,29 @@ export function StorageManagementPage() {
       const merged =
         pages === undefined ? null : mergeStorageInventoryPages(pages);
       const revision = merged?.active?.revisionId ?? null;
-      const confirmed =
+      const verified =
         !readFailed && merged !== null && revision !== previousRevisionId;
-      setCommandFeedback((current) => {
-        if (current?.id !== id || current.status !== "reading") return current;
-        return {
-          ...current,
-          status: confirmed ? "done" : retried ? "failed" : "reading",
-        };
-      });
-      if (!confirmed && !retried && commandFeedbackRetryRef.current === null) {
-        commandFeedbackRetryRef.current = window.setTimeout(() => {
-          commandFeedbackRetryRef.current = null;
-          readCommandFeedbackRef.current(id, previousRevisionId, true);
-        }, 600);
+      if (!verified) {
+        // The correction's contract: a definite failed or unverifiable
+        // readback settles now; it is not retried into a later success.
+        setSavedRowRevision(null);
+        setUpdatedRow(null);
+        scheduleSilentInventoryRefresh();
       }
+      setCommandFeedback((current) =>
+        current?.id === id && current.status === "reading"
+          ? { ...current, status: verified ? "done" : "timeout" }
+          : current,
+      );
     },
-    [],
+    [scheduleSilentInventoryRefresh],
   );
 
   const beginCommandFeedback = useCallback(
     (options: {
       readonly message: string;
       readonly changedMessage: string;
-      readonly expectedRevisionId: string;
+      readonly expectedRevisionId: string | null;
       readonly previousRevisionId: string | null;
       readonly storageId: string | null;
       readonly corner: boolean;
@@ -2110,39 +2192,30 @@ export function StorageManagementPage() {
       if (commandFeedbackDeadlineRef.current !== null) {
         window.clearTimeout(commandFeedbackDeadlineRef.current);
       }
-      if (commandFeedbackRetryRef.current !== null) {
-        window.clearTimeout(commandFeedbackRetryRef.current);
-        commandFeedbackRetryRef.current = null;
-      }
+      silentRefreshScheduledRef.current = false;
+      setCommandExitPending(true);
       setCommandFeedback({ id, ...options, status: "reading" });
       commandFeedbackDeadlineRef.current = window.setTimeout(
         () => {
           commandFeedbackDeadlineRef.current = null;
           setCommandFeedback((current) =>
-            current?.id === id && current.status === "reading"
+            current?.id === id && current.status !== "timeout"
               ? { ...current, status: "timeout" }
               : current,
           );
+          setSavedRowRevision(null);
+          setUpdatedRow(null);
         },
         Math.max(0, options.deadlineAt - Date.now()),
       );
-      void readCommandFeedback(id, options.previousRevisionId, false);
+      void readCommandFeedback(id, options.previousRevisionId);
     },
     [readCommandFeedback],
   );
-  useEffect(() => {
-    readCommandFeedbackRef.current = (id, previousRevisionId, retried) => {
-      void readCommandFeedback(id, previousRevisionId, retried);
-    };
-  }, [readCommandFeedback]);
-
   useEffect(
     () => () => {
       if (commandFeedbackDeadlineRef.current !== null) {
         window.clearTimeout(commandFeedbackDeadlineRef.current);
-      }
-      if (commandFeedbackRetryRef.current !== null) {
-        window.clearTimeout(commandFeedbackRetryRef.current);
       }
     },
     [],
@@ -2150,44 +2223,42 @@ export function StorageManagementPage() {
 
   useEffect(() => {
     const feedback = commandFeedback;
-    if (feedback === null) return;
-    if (feedback.status === "reading") return;
-    if (heldInventory !== null) return;
+    if (feedback === null || feedback.status === "reading") return;
+    if (commandExitPending || heldInventory !== null) return;
     if (commandFeedbackDeadlineRef.current !== null) {
       window.clearTimeout(commandFeedbackDeadlineRef.current);
       commandFeedbackDeadlineRef.current = null;
     }
-    if (commandFeedbackRetryRef.current !== null) {
-      window.clearTimeout(commandFeedbackRetryRef.current);
-      commandFeedbackRetryRef.current = null;
-    }
     const revision = inventory?.active?.revisionId ?? null;
     let message: string | null = null;
     let timedOut = false;
-    if (feedback.status === "done") {
-      if (revision === feedback.expectedRevisionId) {
-        const rowPresent =
-          feedback.storageId === null ||
-          inventory?.items.some((item) => item.id === feedback.storageId) ===
-            true;
-        if (!rowPresent && inventory?.hasMore === true) {
-          // Continue until the confirmed row is anchored, so a later-batch
-          // publication is still shown and highlighted in place.
+    if (feedback.status === "timeout") {
+      timedOut = true;
+    } else if (revision === feedback.expectedRevisionId) {
+      const rowPresent =
+        feedback.storageId === null ||
+        inventory?.items.some((item) => item.id === feedback.storageId) ===
+          true;
+      if (!rowPresent && inventory?.hasMore === true) {
+        if (inventoryQuery.isFetchNextPageError) {
+          timedOut = true;
+        } else {
+          // Continue within the original deadline until the confirmed row is
+          // anchored, so a later-batch publication is shown in place.
           if (!inventoryQuery.isFetchingNextPage) {
             void inventoryFetchNextRef.current();
           }
           return;
         }
-        message = feedback.message;
-      } else if (
-        inventory !== null &&
-        inventory.available &&
-        revision !== feedback.previousRevisionId
-      ) {
-        message = feedback.changedMessage;
       } else {
-        timedOut = true;
+        message = feedback.message;
       }
+    } else if (
+      inventory !== null &&
+      inventory.available &&
+      revision !== feedback.previousRevisionId
+    ) {
+      message = feedback.changedMessage;
     } else {
       timedOut = true;
     }
@@ -2205,9 +2276,11 @@ export function StorageManagementPage() {
       showStorageToast(message, false, false, feedback.corner);
     }
   }, [
+    commandExitPending,
     commandFeedback,
     heldInventory,
     inventory,
+    inventoryQuery.isFetchNextPageError,
     inventoryQuery.isFetchingNextPage,
     showStorageToast,
   ]);
@@ -2816,6 +2889,7 @@ export function StorageManagementPage() {
 
     const { action, authority, detail, item, target } = lifecycle;
     const clickedAt = Date.now();
+    const previousRevisionId = inventory?.active?.revisionId ?? null;
     const requestId = lifecycleRequestRef.current;
     const generation = authStore.getGeneration();
     const current = () =>
@@ -2829,13 +2903,7 @@ export function StorageManagementPage() {
 
     const present = (
       message: string,
-      outcome:
-        | "success"
-        | "changed"
-        | "refused"
-        | "not-submitted"
-        | "timeout"
-        | "login",
+      outcome: "success" | "refused" | "not-submitted" | "timeout" | "login",
       refresh = false,
       removing = false,
     ) => {
@@ -2844,6 +2912,7 @@ export function StorageManagementPage() {
       if (motion !== null) {
         removalMotionRef.current = { principalId: token, apply: motion };
       }
+      setCommandExitPending(false);
       setLifecyclePresentation({
         retainedPage,
         complete: () => {
@@ -2860,11 +2929,9 @@ export function StorageManagementPage() {
           } else if (outcome !== "success") {
             showStorageToast(
               message,
-              outcome === "timeout" || outcome === "refused"
-                ? true
-                : outcome === "not-submitted"
-                  ? true
-                  : false,
+              outcome === "timeout" ||
+                outcome === "refused" ||
+                outcome === "not-submitted",
               outcome === "timeout",
               true,
             );
@@ -2872,6 +2939,36 @@ export function StorageManagementPage() {
         },
       });
       if (refresh) void refetchInventory();
+    };
+
+    const beginPublishedLifecycle = (
+      result:
+        | Exclude<StorageSubmissionReceipt, { state: "UNRESOLVED" }>
+        | "timeout"
+        | "unavailable"
+        | "stale"
+        | "login"
+        | "forbidden",
+      reconciled: boolean,
+    ) => {
+      if (typeof result === "string" || result.state !== "COMMITTED") return;
+      if (!current()) return;
+      const message = result.currentChanged
+        ? "已核对：本次提交曾生效，当前配置已变更。"
+        : reconciled
+          ? "已核对：本次提交已生效。"
+          : action === "remove"
+            ? `已移除「${detail.storage.name}」的配置。`
+            : `已${label}「${detail.storage.name}」。`;
+      beginCommandFeedback({
+        message,
+        changedMessage: "已核对：本次提交曾生效，当前配置已变更。",
+        expectedRevisionId: result.currentChanged ? null : result.revisionId,
+        previousRevisionId,
+        storageId: action === "remove" ? null : item.id,
+        corner: true,
+        deadlineAt: clickedAt + 8000,
+      });
     };
 
     const submissionId = newRequestId();
@@ -2947,20 +3044,7 @@ export function StorageManagementPage() {
               : action === "remove"
                 ? `已移除「${detail.storage.name}」的配置。`
                 : `已${label}「${detail.storage.name}」。`;
-          if (result.currentChanged) {
-            present(message, "changed", true);
-          } else {
-            beginCommandFeedback({
-              message,
-              changedMessage: "已核对：本次提交曾生效，当前配置已变更。",
-              expectedRevisionId: result.revisionId,
-              previousRevisionId: inventory?.active?.revisionId ?? null,
-              storageId: action === "remove" ? null : item.id,
-              corner: true,
-              deadlineAt: clickedAt + 8000,
-            });
-            present(message, "success", false, action === "remove");
-          }
+          present(message, "success", false, action === "remove");
         } else {
           const code =
             result.state === "NOT_COMMITTED"
@@ -2969,6 +3053,7 @@ export function StorageManagementPage() {
           present(lifecycleFailureMessage(target, code), "refused", true);
         }
       },
+      beginPublishedLifecycle,
     );
     const unsubscribe = authStore.subscribe(() => {
       if (!current()) {
@@ -3011,6 +3096,8 @@ export function StorageManagementPage() {
       restoredValues: undefined,
     }));
     setDrawerOpening(null);
+    saveHoldPageRef.current = null;
+    setSaveHoldPage(null);
     setSavingDrawer(false);
     setSaveProgress(false);
     setSaveError(null);
@@ -3133,10 +3220,40 @@ export function StorageManagementPage() {
       return;
     }
     const clickedAt = Date.now();
+    const previousRevisionId = inventory?.active?.revisionId ?? null;
     const generation = authStore.getGeneration();
     const current = () =>
       drawerRequestRef.current === requestId &&
       authStore.getGeneration() === generation;
+    const beginPublished = (
+      result:
+        Exclude<StorageSubmissionReceipt, { state: "UNRESOLVED" }> | "timeout",
+      reconciled: boolean,
+    ) => {
+      if (typeof result === "string") return;
+      if (!current() || result.state !== "COMMITTED") return;
+      const retained = captureInventoryPage(token);
+      saveHoldPageRef.current = retained;
+      setSaveHoldPage(retained);
+      const label = copying ? "复制" : editing ? "保存" : "添加";
+      const message = result.currentChanged
+        ? "已核对：本次提交曾生效，当前配置已变更。"
+        : reconciled
+          ? "已核对：本次提交已生效。"
+          : `已${label}存储「${candidate.name}」${copying || candidate.enabled ? "。" : "；保存为停用。"}`;
+      beginCommandFeedback({
+        message,
+        changedMessage: "已核对：本次提交曾生效，当前配置已变更。",
+        expectedRevisionId: result.currentChanged ? null : result.revisionId,
+        previousRevisionId,
+        storageId: candidate.storageId,
+        corner: false,
+        deadlineAt: clickedAt + 8000,
+      });
+      if (!result.currentChanged) {
+        markUpdatedRow(candidate.storageId, result.revisionId);
+      }
+    };
     lastCandidateRef.current = candidate;
     setSaveError(null);
     setSavingDrawer(true);
@@ -3153,7 +3270,7 @@ export function StorageManagementPage() {
       () => {
         if (current()) setSaveProgress(true);
       },
-      (result, reconciled) => {
+      (result) => {
         unsubscribe();
         if (!current()) return;
         saveWaiting.current = null;
@@ -3222,33 +3339,17 @@ export function StorageManagementPage() {
           setAuthorityRefreshRequired(failure.refreshAuthoritativeState);
           return;
         }
-        const label = copying ? "复制" : editing ? "保存" : "添加";
-        const message = result.currentChanged
-          ? "已核对：本次提交曾生效，当前配置已变更。"
-          : reconciled
-            ? "已核对：本次提交已生效。"
-            : `已${label}存储「${candidate.name}」${copying || candidate.enabled ? "。" : "；保存为停用。"}`;
-        if (result.currentChanged) {
-          present(message);
-          void refetchInventory();
-          return;
-        }
-        beginCommandFeedback({
-          message,
-          changedMessage: "已核对：本次提交曾生效，当前配置已变更。",
-          expectedRevisionId: result.revisionId,
-          previousRevisionId: inventory?.active?.revisionId ?? null,
-          storageId: candidate.storageId,
-          corner: false,
-          deadlineAt: clickedAt + 8000,
-        });
         saveExitNotice.current = null;
+        setCommandExitPending(false);
+        const retained = saveHoldPageRef.current;
+        saveHoldPageRef.current = null;
+        setSaveHoldPage(null);
         setSavePresentation({
-          retainedPage: captureInventoryPage(token),
+          retainedPage: retained ?? captureInventoryPage(token),
           subjectRemoved: false,
         });
-        markUpdatedRow(candidate.storageId, result.revisionId);
       },
+      beginPublished,
     );
     const unsubscribe = authStore.subscribe(() => {
       if (!current()) {
@@ -3266,18 +3367,18 @@ export function StorageManagementPage() {
   return (
     <div className="mf-files-page mf-storage-page">
       <AuthorizedReadBoundary
-        // A failed reread of an already read list keeps those rows in place;
-        // every other read failure keeps the shared authoritative boundary.
+        // A retained list hides only an ordinary reread fault. Authentication
+        // and permission failures still reach the shared authority boundary.
         query={
-          inventoryQuery.isError && inventory !== null
+          retainedInventoryError
             ? { ...inventoryQuery, isError: false }
             : inventoryQuery
         }
         unavailableTitle="存储管理不可用"
       >
-        {({ isPending, isFetching, refresh }) => {
-          const data = heldInventory ?? inventory;
-          if (isPending || data === null) {
+        {({ isFetching, refresh }) => {
+          const data = heldInventory ?? retainedInventory;
+          if (data === null) {
             return showInventoryWait ? (
               <LoadingPanel
                 variant="rows"
@@ -3344,8 +3445,9 @@ export function StorageManagementPage() {
                   continuation={
                     <InventoryContinuation
                       data={data}
-                      failed={inventoryQuery.isError && inventory !== null}
+                      failed={inventoryQuery.isFetchNextPageError}
                       waiting={showNextPageWait}
+                      rebuilding={rebuildingInventory}
                       onContinue={() => {
                         if (inventoryQuery.isFetchingNextPage) return;
                         void inventoryFetchNextRef.current();

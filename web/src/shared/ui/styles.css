@@ -4290,6 +4290,7 @@ button.mf-grid-button {
 
 .mf-dialog-overlay.mf-form-exiting {
   pointer-events: none;
+  animation: mf-automation-create-fade-out 80ms ease-in 80ms both;
 }
 
 .mf-dialog-overlay.mf-form-exiting .mf-dialog {
@@ -4297,6 +4298,7 @@ button.mf-grid-button {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .mf-dialog-overlay.mf-form-exiting,
   .mf-dialog-overlay.mf-form-exiting .mf-dialog {
     animation: none;
   }
@@ -10698,9 +10700,8 @@ html:has(.mf-modal-layer-exiting, .mf-automation-create-layer-exiting)
 /* Save feedback floats over the top of the step area instead of entering the
    scrolling body, so the confirmation, the step rail and the fixed footer keep
    their positions while a failure, an unconfirmed receipt or a changed copy
-   source is read. The mark, the text/actions and the close control keep their
-   three explicit columns at every width, so the reread action never pushes the
-   close control below the floating layer. */
+   source is read. The reread text/actions and the close control keep their two
+   explicit columns at every width; no separate icon column is added. */
 /* The continuation edge is a real 1px line after the last read row, so a
    zero-height target can never sit exactly on the viewport boundary without
    intersecting it while the operator reaches the end of the list. */
@@ -10724,7 +10725,7 @@ html:has(.mf-modal-layer-exiting, .mf-automation-create-layer-exiting)
   top: 8px;
   z-index: 5;
   display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: start;
   gap: 8px;
   width: min(432px, 100% - 18px);
@@ -10753,6 +10754,13 @@ html:has(.mf-modal-layer-exiting, .mf-automation-create-layer-exiting)
   overflow-wrap: anywhere;
 }
 
+.mf-storage-save-titled {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+}
+
 .mf-storage-save-mark {
   display: grid;
   place-items: center;
@@ -10765,10 +10773,6 @@ html:has(.mf-modal-layer-exiting, .mf-automation-create-layer-exiting)
   font-size: 12px;
   font-weight: 700;
   line-height: 1;
-}
-
-.mf-storage-save-layer.is-warning .mf-storage-save-mark {
-  color: var(--theme-warn);
 }
 
 .mf-storage-save-text {

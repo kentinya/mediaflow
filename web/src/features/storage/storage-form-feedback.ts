@@ -27,6 +27,10 @@ export function waitForStorageSubmission<T>(
     result: TerminalReceipt | T | "timeout",
     reconciled: boolean,
   ) => void,
+  onSettled?: (
+    result: TerminalReceipt | T | "timeout",
+    reconciled: boolean,
+  ) => void,
 ) {
   const reconciliation = new AbortController();
   let pollTimer: ReturnType<typeof setTimeout>;
@@ -77,6 +81,15 @@ export function waitForStorageSubmission<T>(
       stopPoll();
       onResult(result.kind === "ready" ? result.value : "timeout", reconciled);
     },
+    // A confirmed receipt starts the real readback at once; the progress
+    // minimum only controls what the button shows before the exit.
+    {
+      onSettled: (outcome) =>
+        onSettled?.(
+          outcome.kind === "ready" ? outcome.value : "timeout",
+          reconciled,
+        ),
+    },
   );
   return () => {
     stopPoll();
@@ -89,6 +102,10 @@ export function waitForStorageForm(
   command: StorageFormSubmission,
   onSlow: () => void,
   onResult: (result: TerminalReceipt | "timeout", reconciled: boolean) => void,
+  onSettled?: (
+    result: TerminalReceipt | "timeout",
+    reconciled: boolean,
+  ) => void,
 ) {
   return waitForStorageSubmission<never>(
     principal,
@@ -96,5 +113,6 @@ export function waitForStorageForm(
     (_signal, submit) => submit(() => submitStorageForm(principal, command)),
     onSlow,
     onResult,
+    onSettled,
   );
 }

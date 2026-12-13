@@ -810,8 +810,9 @@ read/check.
   is displayed. Add/Edit/Copy can highlight a row when the exact published revision is read back.
   Enable and Disable reveal the new state; on removal the remaining rows settle once. Reduced
   motion skips the transition. A readback that cannot be verified is not a success: one bounded
-  background list refresh follows, the read rows stay in place and only the corner timeout is
-  shown; there is no stale-list label or manual retry.
+  background list refresh follows (its later result never adds a success message or highlight),
+  the read rows stay in place and only the corner timeout is shown; there is no stale-list label
+  or manual retry. Only a failed continuation batch offers its own `重新加载`.
 - **Confirmed refusal:** a form keeps input and explains the field, conflicting state or
   failure and next action. A confirmed write failure directs the deployment administrator to
   [database permissions and disk space](deployment.md#failure-and-recovery); save explicitly in

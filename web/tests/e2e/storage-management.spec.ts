@@ -1605,20 +1605,24 @@ test.describe("Storage management", () => {
             row.getByText(decision.before, { exact: true }),
           ).toBeVisible();
           readback.release();
-          // The failed read gets one bounded retry. It recovers the real list,
-          // so the confirmed success appears once, with no stale label or
-          // manual retry.
-          await expect(toast).toBeVisible();
-          await expectWithinViewport(page, toast);
-          await expect(
-            page.getByText("操作超时，请以实际页面为准"),
-          ).toHaveCount(0);
-          await expect(page.getByText(/清单未更新，显示上次结果/)).toHaveCount(
-            0,
-          );
-          await expect(
-            page.getByRole("button", { name: "重新读取" }),
-          ).toHaveCount(0);
+          if (decision.menu === "停用") {
+            // A failed confirmed readback settles as the corner timeout. The
+            // separate silent refresh may update the row but never adds the
+            // success message, a stale label or a manual retry.
+            await expect(
+              page.getByText("操作超时，请以实际页面为准"),
+            ).toBeVisible();
+            await expect(toast).toHaveCount(0);
+            await expect(
+              page.getByText(/清单未更新，显示上次结果/),
+            ).toHaveCount(0);
+            await expect(
+              page.getByRole("button", { name: "重新读取" }),
+            ).toHaveCount(0);
+          } else {
+            await expect(toast).toBeVisible();
+            await expectWithinViewport(page, toast);
+          }
           if (decision.after === null) {
             await expect(row).toHaveCount(0);
           } else {
