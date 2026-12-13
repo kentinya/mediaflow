@@ -404,7 +404,7 @@ test("[Task66.4] list feedback distinguishes a proved refusal from an unknown su
   const toast = page
     .locator(".mf-automation-success-toast")
     .getByRole("status");
-  await expect(toast).toHaveText("保存的任务或配置已更新，本次提交未受理。");
+  await expect(toast).toHaveText("未运行：配置已更新。请从任务列表重新确认。");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.screenshot({
     path: testInfo.outputPath("list-run-once-refused.png"),
@@ -711,7 +711,7 @@ test("[Task66.4] a stale Run once card reads the updated inventory on conflict",
     ]),
   ).toBe(true);
   await expect(
-    page.getByText("保存的任务或配置已更新，本次提交未受理。"),
+    page.getByText("未运行：配置已更新。请从任务列表重新确认。"),
   ).toBeVisible();
   await expect(dialog).toHaveCount(0);
   await expect(row.getByRole("cell", { name: "9", exact: true })).toBeVisible();

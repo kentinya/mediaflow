@@ -220,7 +220,7 @@ function runOnceRefusalReadsCurrent(status: number, code: string): boolean {
 
 function rejectedRunOnceMessage(status: number, code: string) {
   if (code === "definition_changed")
-    return "保存的任务或配置已更新，本次提交未受理。";
+    return "未运行：配置已更新。请从任务列表重新确认。";
   if (code === "queue_full") return "当前整理任务已满，本次提交未受理。";
   if (code === "scope_root_invalid" || code === "resource_library_unavailable")
     return "保存的来源范围或资源库当前不可用，本次提交未受理。";
