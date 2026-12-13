@@ -59,6 +59,16 @@ export type RemovalOutcomeMeta = {
 };
 
 /** The exact service refusal this removal's own answer or evidence proved. */
+function objectAlreadyRemoved(
+  result: AutomationMutationResult<unknown>,
+): boolean {
+  return (
+    !result.ok &&
+    result.status === 404 &&
+    result.code === "automation_definition_not_found"
+  );
+}
+
 function removalRefusal(
   result: AutomationMutationResult<unknown>,
 ): { readonly message: string; readonly sessionExpired: boolean } | null {
@@ -121,6 +131,7 @@ export function AutomationRemovalDialog({
   sourceName,
   onClose,
   onRemoved,
+  onRemovedElsewhere,
   onConfirmed,
   onFeedback,
 }: {
@@ -129,6 +140,8 @@ export function AutomationRemovalDialog({
   readonly onClose: () => void;
   /** This removal is settled successfully; start the current-list read now. */
   readonly onConfirmed?: () => void;
+  /** The target is already gone; finish the handoff on the current list. */
+  readonly onRemovedElsewhere?: () => void;
   readonly onFeedback?: (message: string, tone?: "error" | "warning") => void;
   readonly onRemoved: (
     definitionId: string,
@@ -289,8 +302,13 @@ export function AutomationRemovalDialog({
       returnToSignIn();
       return;
     }
+    const alreadyRemoved = objectAlreadyRemoved(result);
     onFeedback?.(refusal.message, "error");
-    finishAfterExit(onClose);
+    if (alreadyRemoved) onConfirmed?.();
+    finishAfterExit(() => {
+      if (alreadyRemoved) onRemovedElsewhere?.();
+      else onClose();
+    });
   }
 
   async function confirmRemoval() {

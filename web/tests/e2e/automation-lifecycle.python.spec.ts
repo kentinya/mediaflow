@@ -2458,9 +2458,13 @@ test("[Task66.4] a rejected tab never claims another removal and settles its own
     new URL(request.url()).pathname.startsWith(
       "/api/operations/automation/definitions/",
     );
+  let firstDeletes = 0;
+  let secondDeletes = 0;
+  page.on("request", (request) => {
+    if (isDelete(request)) firstDeletes += 1;
+  });
   let requestB: Record<string, unknown> | undefined;
   let secondDeleteStatus = 0;
-  let secondDeletes = 0;
   await other.route(
     "**/api/operations/automation/definitions/*",
     async (route) => {
@@ -2500,16 +2504,14 @@ test("[Task66.4] a rejected tab never claims another removal and settles its own
   ).toBeVisible();
   await expect(otherDialog).toHaveCount(0);
   await expect(other.getByText(/已移除「/)).toHaveCount(0);
-  let intentReads = 0;
-  other.on("request", (request) => {
-    if (request.url().includes("/removal-intent?")) intentReads += 1;
-  });
-  await other.reload();
-  await expect(other.getByText("还没有自动化任务")).toBeVisible();
-  await other.waitForTimeout(300);
-  expect(intentReads).toBe(0);
-  await expect(other.locator(".mf-automation-success-toast")).toHaveCount(0);
+  await expect(otherRow).toHaveCount(0);
+  await expect(
+    other.getByRole("link", { name: "新建自动化任务" }),
+  ).toBeFocused();
+  expect(firstDeletes).toBe(1);
   expect(secondDeletes).toBe(1);
+  const after = await harnessState(page);
+  expect(after.definitions).toHaveLength(0);
 });
 
 test("reopening Copy after a conflict reads the current source and authority", async ({
@@ -3712,6 +3714,19 @@ test("[Task66.4] a second tab's direct removal reply reports the object already 
     .getByRole("row")
     .filter({ has: peer.getByText("Harness automation", { exact: true }) });
   const before = await harnessState(page);
+  const isDelete = (request: { method(): string; url(): string }) =>
+    request.method() === "DELETE" &&
+    new URL(request.url()).pathname.startsWith(
+      "/api/operations/automation/definitions/",
+    );
+  let firstDeletes = 0;
+  let peerDeletes = 0;
+  page.on("request", (request) => {
+    if (isDelete(request)) firstDeletes += 1;
+  });
+  peer.on("request", (request) => {
+    if (isDelete(request)) peerDeletes += 1;
+  });
 
   await row.getByRole("button", { name: "移除", exact: true }).click();
   const dialog = page.getByRole("alertdialog", { name: "移除自动化任务" });
@@ -3736,9 +3751,12 @@ test("[Task66.4] a second tab's direct removal reply reports the object already 
     peer.getByText("未移除：对象已被其他操作移除。请刷新清单后重新选择。"),
   ).toBeVisible();
   await expect(peerDialog).toHaveCount(0);
-
-  await peer.reload();
-  await expect(peer.getByText("还没有自动化任务")).toBeVisible();
+  await expect(peerRow).toHaveCount(0);
+  await expect(
+    peer.getByRole("link", { name: "新建自动化任务" }),
+  ).toBeFocused();
+  expect(firstDeletes).toBe(1);
+  expect(peerDeletes).toBe(1);
   const after = await harnessState(page);
   expect(after.definitions).toHaveLength(0);
   expect(after.activeRevisionId).not.toBe(before.activeRevisionId);

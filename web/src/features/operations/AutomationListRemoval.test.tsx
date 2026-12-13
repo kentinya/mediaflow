@@ -788,6 +788,50 @@ describe("Automation list removal", () => {
     );
   });
 
+  it("[Task66.4] reads the current list when the exact refusal proves the object removed", async () => {
+    const user = userEvent.setup();
+    let peerRemoved = false;
+    const read = responder({
+      items: () => (peerRemoved ? [] : [definition()]),
+    });
+    const calls = recordingFetch((call) => {
+      if (isRemoval(call)) return lostReply();
+      if (isReceiptRead(call)) {
+        peerRemoved = true;
+        return jsonResponse(
+          removalIntent({
+            committed: false,
+            observedCommands: 1,
+            rejection: {
+              status: 404,
+              code: "automation_definition_not_found",
+              details: { reason: "definition_removed" },
+            },
+          }),
+        );
+      }
+      return read(call);
+    });
+    await confirm(user, await openRemoval(user, await renderConnected()));
+    expect(
+      await screen.findByText(
+        "未移除：对象已被其他操作移除。请刷新清单后重新选择。",
+      ),
+    ).toBeVisible();
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("alertdialog", { name: removalTitle }),
+      ).toBeNull(),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("row", { name: /Nightly automation/ }),
+      ).toBeNull(),
+    );
+    expect(screen.getByRole("link", { name: "新建自动化任务" })).toHaveFocus();
+    expect(calls.filter(isRemoval)).toHaveLength(1);
+  });
+
   it("[Task66.4] does not credit a timed-out tab with another request's removal", async () => {
     const user = userEvent.setup();
     let peerRemoved = false;

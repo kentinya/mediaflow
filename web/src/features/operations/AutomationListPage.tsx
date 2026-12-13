@@ -1316,6 +1316,13 @@ export function AutomationListPage({
     );
   }
 
+  function handleRemovedElsewhere() {
+    handleRemoved("", null, {
+      reconciled: true,
+      currentDefinitionState: "absent",
+    });
+  }
+
   function handleRemoved(
     removedId: string,
     _name: string | null,
@@ -1809,6 +1816,7 @@ export function AutomationListPage({
           }}
           onConfirmed={handleRemovalConfirmed}
           onRemoved={handleRemoved}
+          onRemovedElsewhere={handleRemovedElsewhere}
         />
       )}
       {runOnceSource !== null && (
