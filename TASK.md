@@ -60,7 +60,9 @@ Planner / Reviewer: B
 
 ## 测试与交付
 
-**Developer：** 后端运行 `.venv/bin/python -m unittest tests.test_v2_automation_lifecycle tests.test_v2_automation_run_once`，
+### Developer — affected tests
+
+后端运行 `.venv/bin/python -m unittest tests.test_v2_automation_lifecycle tests.test_v2_automation_run_once`，
 核对移除发布和审计、请求归属、允许和拒绝的受理、固定版本、范围与队列边界。
 在 `web/` 运行
 `npm run test -- run AutomationListRemoval.test.tsx AutomationListRunOnce.test.tsx automation-run-once-session.test.ts automation-receipt.test.ts AutomationSuccessToast.test.tsx`，
@@ -70,7 +72,9 @@ Planner / Reviewer: B
 `npm run test:e2e -- --config=playwright.python.automation.config.ts --grep 'Task66[.]4'`。
 只控制真实已发出的请求或回包；交接提交 SHA、命令、实测耗时和结果。
 
-**B：** 独立审查完整 Task Base..候选。用生产资产和隔离 Python／SQLite，从正式管理员登录和侧栏进入；
+### B — acceptance and full regression
+
+独立审查完整 Task Base..候选。用生产资产和隔离 Python／SQLite，从正式管理员登录和侧栏进入；
 同浏览器、数据及状态对照固定稿：明暗主题、桌面、390×520、1482×460、键盘和减动效，保存逐态截图、逐字对照和连续帧。
 核对原请求、Active／审计、实际 Scheduler／Worker 与 Local 夹具、Task 和执行记录。
 跑两份原生自动化 spec 及 [T4 门禁](docs/development-workflow.md#shared-full-regression-commands)，复用同一次全量里的定向结果。
@@ -710,4 +714,65 @@ Outcome 4／5 的提示时长留在 Task 66.4 修正。Slice 66 保持 ACTIVE，
   100 tests OK。Ruff 334 文件、`compileall`、治理和 `git diff --check` 通过。
   本轮修正约 15 分钟，测试命令墙钟约 3 分钟，低于 30%。
 - **剩余风险。** 完整 T4、明暗主题逐态截图与连续帧、打包和安全门禁仍由 B 在候选上执行；
+  产品旅程文档待 A 最终同步。
+
+## B 复核 · 结果提示通过，完整验收未通过 · 2026-12-13
+
+**FIX REQUIRED（B 验收尚未通过，未确认新的产品缺陷）。** 独立复核 `d2bb87c8..bce8671b`，生产源码 `f8ceb141`。
+管理员登录后从侧栏进入「自动化」，从清单确认移除或运行一次。真实生产页面与固定稿的 14 组成功反馈取样覆盖
+明暗主题、桌面、390×520、矮窗及减动效；两类提示均约 4 秒退场。上轮提示时长问题通过。
+
+**验收阻塞（AC-01／04）。** 原生五份 spec 合跑为 113 通过、16 失败。例：管理员登录并发布停用任务，
+从清单点「运行一次 → 确认运行」，页面显示「已受理」，合跑时 Worker 报告失败；同一用例换全新 SQLite
+和 Local 夹具后通过，Worker 完成，定时计划仍停用。合跑共享会随发布变化的 Active，尚不能把合跑失败判为产品回归。
+另一条旅程中，第一页保存变更，第二页在已打开的旧确认卡点击「确认运行」，真实服务明确拒绝了旧请求；
+固定稿的拒绝反馈对照未完成，不能据此确认逐态 1:1。
+
+**开发指导。** 本轮不改产品，不改 Worker，不削弱断言。B 先按既有配置分开发布、运行和记录夹具，复验
+「停用 → 单次受理 → Worker 执行 → 记录和文件结果对账」，并完成同状态拒绝反馈对照。若在隔离夹具仍复现，
+Developer 只修首次偏离合同的环节，保留单次受理、不改定时计划和原请求证据断言，跑相应受影响用例。
+
+**门禁。** Python 全量 2416 项，1 失败、7 跳过，唯一失败是本 Task 的测试分工标题；B 已按模板修正并单独复验通过。
+Vitest 2072 通过、1 失败；默认 Web E2E 347 通过、1 失败。Webhook 退场和表单继续编辑回焦各单独复验通过，
+保留原全量失败。生产构建、Python/Web 静态检查、配置示例、依赖审计、wheel 和 Docker 发布烟测通过。
+原生合跑约 10 分钟，本轮测试墙钟超过 50% 上限，停止继续跑全量。原始日志与截图见
+`.git/validation-evidence/bce8671bb31cfc3c71c7a9cdb40bcabea95359ba/b-task66.4/`。
+
+**Slice 复评。** Outcome 1 的执行记录仍待隔离验收；Outcome 2 的迟到开卡和回焦、Outcome 3 的保存沿用已通过证据。
+Outcome 4 的隔离单次执行通过，完整原生和拒绝对照待补；Outcome 5 的成功提示通过，拒绝视觉与全量门禁待补。
+Slice 66 保持 ACTIVE，不交 A、不另开 Task。
+
+## B 续审 · 换版拒绝后如何继续 · 2026-12-13
+
+**FIX REQUIRED（Outcome 4，AC-01）。** 候选仍为 `d2bb87c8..bce8671b`，生产源码 `f8ceb141`。
+管理员从正式登录和侧栏进入「自动化」。第二页打开「电影每日归档」的「运行一次」，确认卡显示 100 项；
+第一页将上限改成 9 并保存。第二页点击「确认运行」，真实服务返回 409，页面收卡，提示「保存的任务或配置已更新，
+本次提交未受理。」。固定稿在同一拒绝状态给出「未运行：配置已更新。请刷新清单后重新确认。」。
+产品实际已经自动读回，但提示没告诉管理员应从任务列表重开。手动重开实测显示 9 项，取消未再提交；全程只有一次 POST。
+
+**开发指导。** 在 `AutomationListPage` 的 `definition_changed` 拒绝反馈中保留稿件的原因和明确下一步，
+按产品已自动读回的行为把下一步写成「请从任务列表重新确认」，不要要求再次刷新。沿用现有回执读回、收卡和回焦，
+不改后端、超时时长或其他反馈。扩展已有双页换版用例：校对提示；确认显示读回后的 9 项；从原行重开并取消，
+仍为一次提交、零受理。Developer 只跑这条原生旅程和受影响的运行一次组件用例，B 对照真实页面与固定稿。
+
+**独立回归。** `automation-run-once.python.spec.ts` 换全新 SQLite 和 Local 夹具后 17 条全通过，
+含原合跑失败的五条；停用任务完成执行，保持停用。`automation-workspace.python.spec.ts` 单独运行 11 条全通过，
+含原合跑失败的执行记录、筛选和统计用例，Outcome 1 的原生回归补齐。
+`automation-settings.python.spec.ts` 单独运行仍为 12 通过、3 失败；
+其中诊断标识选择器匹配多处，Files 的运行链接已出现在 `/resourcelib/files`，旧断言期待 `/operations`。
+保留原始失败，由 B 核对，不纳入本 Task 的产品返工。证据见上述目录中的 `refusal-recheck.log`、`*-short-run-stale-result.png`
+与 `fresh-automation-*.log`。其余门禁沿用前节实际记录。Slice 66 保持 ACTIVE，不另开 Task。
+
+## Developer 修正 — READY FOR B REVIEW（换版拒绝的下一步）
+
+- 源码候选 `56cbd54da32a0fd0e493fbdd4f9e0c87a3f93964`，修正区间 `bce8671b..56cbd54d`，Task Base 不变。
+  仅本地提交，未推送、未发布；既有 `AGENTS.md` 改动仍未暂存，B 的 Task 文档改动原样保留。
+- **提示。** `definition_changed` 拒绝改为固定稿的原因加可执行下一步：
+  「未运行：配置已更新。请从任务列表重新确认。」；自动读回、收卡、回焦和一次 POST 不变。
+- **验证。** 已更新两条含该拒绝文案的原生用例；双页换版用例继续断言读回后的 9 项、焦点回原行
+  「运行一次」，并新增从原行重开显示 9 项后取消，仍为一次 POST、零受理。
+  `AutomationListRunOnce.test.tsx`：11 passed。两条原生定向：2 passed，16.9s。
+  `typecheck`、`lint`、`format:check`、`build` 通过。本轮未改后端，沿用 100 tests OK 和 B 的隔离全量记录。
+  本轮修正约 10 分钟，测试命令墙钟约 2 分钟，低于 30%。
+- **剩余风险。** B 记录的完整原生合跑、拒绝视觉对照及门禁剩余项仍待 B 在候选上验收；
   产品旅程文档待 A 最终同步。
