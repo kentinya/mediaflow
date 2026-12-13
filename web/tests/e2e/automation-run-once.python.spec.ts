@@ -646,6 +646,73 @@ test("[Task66.4] a Run once card for a removed task reads the current list", asy
   await peerContext.close();
 });
 
+test("[Task66.4] a removed Run once target focuses the neighboring row", async ({
+  browser,
+  page,
+}) => {
+  await publishRunOnceDefinition(page, {
+    sourceScope: "电影",
+    name: "Harness target",
+  });
+  await publishRunOnceDefinition(page, {
+    sourceScope: "电影",
+    name: "Harness neighbor",
+  });
+  await openAutomationList(page);
+  const targetRow = definitionRow(page, "Harness target");
+  const neighborRow = definitionRow(page, "Harness neighbor");
+  const runOnceEntry = targetRow.getByRole("button", { name: "运行一次" });
+  await runOnceEntry.focus();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "确认运行一次" });
+  await expect(
+    dialog.getByRole("button", { name: "取消", exact: true }),
+  ).toBeFocused();
+
+  const peerContext = await browser.newContext();
+  const peer = await peerContext.newPage();
+  await openAutomationList(peer);
+  const peerRow = definitionRow(peer, "Harness target");
+  await peerRow.getByRole("button", { name: "移除", exact: true }).click();
+  const peerDialog = peer.getByRole("alertdialog", {
+    name: "移除自动化任务",
+  });
+  await peerDialog.getByRole("button", { name: "确认移除" }).click();
+  await expect(peer.getByText(/已移除/)).toBeVisible();
+
+  const listRead = page.waitForRequest(
+    (request) =>
+      request.method() === "GET" &&
+      request.url().includes("/task-definitions?") &&
+      request.url().includes("sort=published"),
+  );
+  const refused = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      response.url().endsWith("/run-once"),
+  );
+  const confirm = dialog.getByRole("button", { name: "确认运行" });
+  await confirm.focus();
+  await page.keyboard.press("Enter");
+  expect((await refused).status()).toBe(404);
+  expect(
+    await Promise.race([
+      listRead.then(() => true),
+      page.waitForTimeout(1_000).then(() => false),
+    ]),
+  ).toBe(true);
+  await expect(
+    page.getByText("这项任务已不存在，本次提交未受理。"),
+  ).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  await expect(targetRow).toHaveCount(0);
+  await expect(neighborRow).toBeVisible();
+  await expect(
+    neighborRow.getByRole("button", { name: "运行一次" }),
+  ).toBeFocused();
+  await peerContext.close();
+});
+
 test("[Task66.4] a held Run once paints only its button, then admits exactly one Task", async ({
   page,
 }, testInfo) => {

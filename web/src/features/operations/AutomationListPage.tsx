@@ -986,7 +986,7 @@ export function AutomationListPage({
     ];
     for (const row of order) {
       const entry = row.querySelector<HTMLElement>(
-        "[data-automation-run-once-entry]",
+        'button[id^="automation-run-once-entry-"]',
       );
       if (entry !== null) return entry;
     }
