@@ -40,10 +40,27 @@ describe("AutomationSuccessToast", () => {
     };
   }
 
-  it("auto-closes after six seconds when neither hover nor focus is active", () => {
+  it("auto-closes an ordinary result after four seconds", () => {
     const { onClose } = renderToast();
 
-    act(() => vi.advanceTimersByTime(6_000));
+    act(() => vi.advanceTimersByTime(3_999));
+    expect(onClose).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(1));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps an error result for six seconds", () => {
+    vi.useFakeTimers();
+    const onClose = vi.fn();
+    render(
+      <AutomationSuccessToast
+        toast={{ sequence: 1, message: "未受理", tone: "error" }}
+        onClose={onClose}
+      />,
+    );
+    act(() => vi.advanceTimersByTime(5_999));
+    expect(onClose).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(1));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
@@ -59,7 +76,7 @@ describe("AutomationSuccessToast", () => {
     expect(onClose).not.toHaveBeenCalled();
 
     act(() => outside.focus());
-    act(() => vi.advanceTimersByTime(4_999));
+    act(() => vi.advanceTimersByTime(2_999));
     expect(onClose).not.toHaveBeenCalled();
     act(() => vi.advanceTimersByTime(1));
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -77,7 +94,7 @@ describe("AutomationSuccessToast", () => {
     expect(onClose).not.toHaveBeenCalled();
 
     fireEvent.mouseLeave(toast);
-    act(() => vi.advanceTimersByTime(4_999));
+    act(() => vi.advanceTimersByTime(2_999));
     expect(onClose).not.toHaveBeenCalled();
     act(() => vi.advanceTimersByTime(1));
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -100,7 +117,7 @@ describe("AutomationSuccessToast", () => {
       "is-lifecycle",
     );
     expect(screen.queryByRole("button", { name: "关闭提示" })).toBeNull();
-    act(() => vi.advanceTimersByTime(6_000));
+    act(() => vi.advanceTimersByTime(4_000));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 

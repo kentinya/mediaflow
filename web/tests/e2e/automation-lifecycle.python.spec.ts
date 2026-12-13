@@ -1583,6 +1583,11 @@ test("[Task66.4] a run-once receipt keeps the compact delayed toast entrance", a
   );
   expect(opacity).toBeGreaterThan(0.1);
   await expect(toast.getByRole("button", { name: "关闭提示" })).toHaveCount(0);
+  const shownAt = Date.now();
+  await expect(toast).toHaveCount(0, { timeout: 6_000 });
+  const visibleFor = Date.now() - shownAt;
+  expect(visibleFor).toBeGreaterThan(3_000);
+  expect(visibleFor).toBeLessThan(5_500);
 });
 
 test("[Task66.3] a narrow save result uses the fixed toast placement and text width", async ({

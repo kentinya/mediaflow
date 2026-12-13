@@ -8,7 +8,8 @@ export interface AutomationSuccessToastModel {
   readonly variant?: "save" | "lifecycle";
 }
 
-const TOAST_DURATION_MS = 6_000;
+const ERROR_TOAST_DURATION_MS = 6_000;
+const RESULT_TOAST_DURATION_MS = 4_000;
 
 export function AutomationSuccessToast({
   toast,
@@ -19,7 +20,9 @@ export function AutomationSuccessToast({
 }) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const onCloseRef = useRef(onClose);
-  const remainingRef = useRef(TOAST_DURATION_MS);
+  const duration =
+    toast.tone === "error" ? ERROR_TOAST_DURATION_MS : RESULT_TOAST_DURATION_MS;
+  const remainingRef = useRef(duration);
   const deadlineRef = useRef(0);
   const pointerInsideRef = useRef(false);
   const focusInsideRef = useRef(false);
@@ -29,6 +32,12 @@ export function AutomationSuccessToast({
   useEffect(() => {
     onCloseRef.current = onClose;
   }, [onClose]);
+
+  // Every new result gets its own full display window; a tone change between
+  // an error and an ordinary result also changes that window.
+  useEffect(() => {
+    remainingRef.current = duration;
+  }, [duration, toast.sequence]);
 
   useEffect(() => {
     if (paused) return undefined;
