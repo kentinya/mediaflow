@@ -40,6 +40,31 @@ scope does not authorize work outside the Task's Slice or independent bug bounda
 expand or close a parent or previously accepted Slice.
 Current documents retain current rules and decisions; detailed development history belongs in Git.
 
+## Global AI development principles
+
+1. **User experience first.** Every UI element, interaction step, and piece of feedback must serve
+   a clear user need. Keep internal technical complexity out of the user's workflow.
+2. **Simplest sufficient implementation.** Choose the simplest solution that fully meets the
+   current requirements. Avoid speculative requirements, overengineering, excessive defensive
+   logic, and premature abstraction.
+3. **Separate responsibilities and states.** Keep technical, business, and visual states distinct.
+   The backend owns business correctness and security. The frontend presents accurate state and
+   keeps interactions simple.
+4. **Reuse first.** Prefer existing components, styles, state models, and shared mechanisms. A
+   duplicate implementation requires a concrete justification for why reuse cannot meet the need.
+5. **Visual stability.** Keep fast requests free of flicker, preserve the reading experience during
+   routine refreshes, avoid unnecessary layout shifts, and surface business results as soon as they
+   are available. Follow [Visual feedback stability](#visual-feedback-stability).
+6. **Truthful feedback.** Show success only when confirmed, report failures, and never replay an
+   operation whose outcome is unknown. Run routine safety checks unobtrusively and give users only
+   the feedback they need to understand or recover from an exception.
+7. **Controlled scope.** Stay within the authorized requirements and avoid unrelated refactors.
+   Remove compatibility code with no remaining consumers when it falls within the authorized scope.
+   Fix root causes directly and avoid layering patches over them.
+8. **Verify the real experience.** In addition to code checks and passing tests, verify UI changes on
+   the real page through the complete affected user journey. Keep test and acceptance requirements
+   intact regardless of the implementation.
+
 ## Product and experience invariants
 
 - Every operator-facing feature must complete goal → entry → visible state → action → success →
@@ -61,6 +86,19 @@ Current documents retain current rules and decisions; detailed development histo
 - Preserve RBAC, backend-authoritative permissions, explicit mutation intent, bounded scope, audit,
   redaction, Storage confinement, immutable pins, concurrency fencing and uncertain-effect non-replay.
   These invariants do not justify avoidable operator friction.
+
+### Visual feedback stability
+
+- Keep business state separate from visual feedback state.
+- Skip transient loading indicators for requests that finish quickly.
+- Let visible feedback exit smoothly without flicker in text, icons, colors, or animations.
+- Keep layout and dimensions stable across feedback state changes to avoid unnecessary shifts,
+  resizing, and content jitter.
+- During background reads, keep currently valid content visible and avoid replaying loading animations.
+- Never delay requests, actual results, or normal interactions to accommodate feedback or animation.
+- Apply concurrency guards immediately and display feedback according to the shared timing policy.
+- Every page must reuse the shared feedback timing mechanism. That mechanism owns feedback timers
+  and animation logic. Feature code must not duplicate them.
 
 ## Architecture and domain contracts
 
