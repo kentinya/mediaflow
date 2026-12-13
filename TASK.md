@@ -4,7 +4,7 @@
 Task ID: 66.4
 Task Type: SLICE
 Parent Slice: 66
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: d2bb87c8ce811877feadded56f090abd462392a6
 Difficulty: High
 Test Level: T4
@@ -309,3 +309,19 @@ Slice 保持 ACTIVE，T4 和最终视觉验收由 B 在修正候选上继续。
 `.git/validation-evidence/dcaa4fc2bc84a2ff13e7d3107222840c66c5d597/b-task66.4/`。
 Outcome 1 至 3 和 Outcome 5 的保存部分沿用既有验收。Slice 保持 ACTIVE，修正留在 Task 66.4。
 T4 及余下视觉验收由 B 在修正候选上继续。
+
+## Developer 修正 — READY FOR B REVIEW（390 宽运行一次按钮几何）
+
+- 源码候选 `2d35d2c90ec54bb0c7b8a73bdae14c2c2f7f70b9`，修正区间 `df102834..2d35d2c9`，Task Base 不变。
+  仅本地提交，未推送、未发布；`AGENTS.md` 的既有改动仍未暂存。
+- **窄窗按钮。** 在 420px 以下，运行一次页脚主按钮固定为固定稿的 83×39；空闲与提交态共用同一
+  外框，进度标签和转圈改为在按钮内居中覆层，不再把共享按钮的固有宽度撑到 102px，取消按钮位置
+  保持不动。水平内距归零，使「正在提交」和转圈完整落在 83px 内。宽窗继续使用 114px 主按钮。
+- **验证。** 几何用例在 390×520 增加空闲 83×39、提交中 83×39、取消按钮 offsetLeft 不变、
+  进度标签可读与无横向溢出断言；真实 202 受理后成功提示正常退场。1536×1024、1482×460 的
+  宽窗 114px 主按钮保持。原生 10 条定向全部通过，56.5s。Web 定向 6 个文件：74 tests passed。
+  `typecheck`、`lint`、`format:check`、`build` 通过；本轮未改后端，沿用 100 tests OK。
+  Ruff 334 文件、`compileall`、治理和 `git diff --check` 通过。
+  本轮修正约 10 分钟，测试命令墙钟约 2 分钟，低于 30%。
+- **剩余风险。** 完整 T4、明暗主题逐态截图与连续帧、打包和安全门禁仍由 B 在候选上执行；
+  产品旅程文档待 A 最终同步。
