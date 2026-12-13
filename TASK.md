@@ -20,47 +20,24 @@ Implementation Authorization: USER AUTHORIZED
 
 ### B 审核与修正
 
-已审候选 `932babdb6e601204b47498da80cc71b29013c0ff`。工作树干净时完成治理检查及
-Base..候选空白检查。构建通过，候选真实 Python／SQLite 存储浏览器用例 53 项通过，Node 夹具的
-Task 专项 4 项通过。B 在独立夹具中从正式入口补做的 8 项复验保留在候选证据中。
-保留的独立滚动续载可在等待慢保存时追加同版本批次，按用户确认验收。
+已审候选 `1217a516006fb8b25eb1405c275038493ee0c31d`。治理检查、Base..候选空白检查和构建通过。
+受影响 Web 单测 166 项、真实 Python／SQLite 浏览器用例 18 项、Node 夹具浏览器用例 11 项通过。
+B 对该候选另跑 8 项原生复验，6 项通过，2 项复现阻塞。已通过项包含停用的收卡与慢读回、移除的清单超时、
+换版重建成功、真实 401、重复 ID 提示和文件命令遮罩。独立滚动续载可在等待慢保存时追加同版本批次。
 
-1. **04a 收卡时读回，收卡后通知。** 六类操作拿到已发布回执便同时开始退场和清单读取，即使保存进度仍在显示。
-   收卡完成时发一次右上角成功通知。回执已验证该存储后来换版时，同一时点提示「曾生效，当前配置已变更」。
-   B 复验慢编辑在回执送达后约 1.8 秒才开始 GET。复审需验证确证后收卡和 GET 同时启动，收卡后通知，
-   清单读回且收卡完成后更新列表。
-   [提交等待](web/src/features/storage/storage-form-feedback.ts#L38) ·
-   [表单](web/src/features/storage/StorageManagementPage.tsx#L3226) ·
-   [启停和移除](web/src/features/storage/StorageManagementPage.tsx#L2942)
-2. **04b 读回失败或超时。** 清单读取明确失败时，立即在右上角提示「读取清单失败」；
-   从发起读回起满 8 秒时仍未读回，立即提示「读取清单超时」。保持旧列表和滚动位置，按原约定允许一次静默清单刷新。
-   后续清单变化不补发成功或高亮。只有实际续载失败才显示该批的「重新加载」。B 复验首次 GET 503 后未立即提示读取异常，
-   还出现了页底重试。两次 GET 均失败时页底重试仍可操作。
-   [读回结算](web/src/features/storage/StorageManagementPage.tsx#L2065) ·
-   [续载状态](web/src/features/storage/StorageManagementPage.tsx#L3345)
-3. **跨版本续载。** 先验证每个批次的 Active 与当前浏览版本一致。发现变化时保留当前整份清单和滚动锚点，
-   从首游标重建已浏览范围，验齐后整份替换。B 复验 220 条临时存储的真实清单时，第二批读到同伴刚发布的版本，
-   重建首批尚未返回期间旧表消失。补覆盖重建期间再次换版。
-   [批次合并](web/src/features/storage/storage-management-query.ts#L37) ·
-   [重建](web/src/features/storage/StorageManagementPage.tsx#L1928)
-4. **读回权限。** 缓存保留仅适用于普通读取故障，401／403 继续进入共享权限边界。B 撤销真实会话后触底，
-   后端回复 401，旧编辑入口和续载重试仍可操作。复验会话恢复、403 分流及零写。
-   [权限边界调用](web/src/features/storage/StorageManagementPage.tsx#L3268)
-5. **重读浮层。** 将版式作用域收回 09a／09b／10c／12／14／15 对应的重读阶段。按固定稿逐项校对文字、
-   文字区与右侧「×」的布局、宽度、字号和留白，恢复普通保存拒绝样式。固定稿采用两列，未加独立感叹号列。
-   B 使用真实重复 ID 拒绝复验，普通拒绝也显示了新增图标。
-   [浮层](web/src/features/storage/StorageEditDrawer.tsx#L620)
-6. **共享文件命令退场。** 补齐文件命令卡遮罩第 80–160 ms 的独立淡出，保留已有关闭和确认交接。
-   B 从文件页取消已输入名称的「新建文件夹」实测，卡片已淡出，遮罩直到交接前保持原色和原透明度。
-   [文件命令遮罩](web/src/shared/ui/styles.css#L4277)
+1. **读回失败发生在退场中时保留已确认的操作结果。** B 用真实移除回执和退场期间的首个清单 GET 503 复现。
+   右上角立即显示「读取清单失败」，旧行保留，但收卡完成后始终没有「已移除」。读回失败分支清除了仍待发布的写入结果。
+   保持两个结果的触发点：读取失败即提示，确认的操作在收卡完成时仍通知一次。保持旧列表和一次静默刷新。
+   [失败结算与成功通知](web/src/features/storage/StorageManagementPage.tsx#L2218)
+2. **换版重建遇到读失败时恢复续载。** B 用 220 条临时存储在真实 API 复验。第二批已确认来自另一会话的新 Active，
+   重建首批返回 503 后旧表保留，但再次触底既没有续载，也没有「重新加载」。重建只在批次成功后推进，
+   失败时结束等待并提供重读该阶段的入口，首批恢复后继续重建已浏览范围。全部批次验证同一 Active 后再整体替换。
+   [重建循环](web/src/features/storage/StorageManagementPage.tsx#L1958) ·
+   [续载恢复](web/src/features/storage/StorageManagementPage.tsx#L330)
 
-修复后同步 [V2 当前要求](docs/v2-requirements.md#current--storage-management-workspace-slice-64-pass--closed)
-里的手动分页、原页重读与通知时序描述。保全既有 Slice 验收记录。
-
-日志、失败断言、截图、trace 和复验脚本均在 Git common dir 的
-`validation-evidence/932babdb6e601204b47498da80cc71b29013c0ff/b-storage-review/`。
-以 `independent-confirmed.log` 和 `supplemental-verified.log` 为额外验收的执行结果。候选已存在确定阻塞，
-其余 T4 门禁待修正候选复审，包括生产空库启动和六个浮层的完整设计稿对照。
+本轮日志、失败断言、截图、trace 和复验脚本均在 Git common dir 的
+`validation-evidence/1217a516006fb8b25eb1405c275038493ee0c31d/b-storage-review/`。
+独立复验以 `independent-final.log` 为准。其他 T4 门禁待修正候选复审，包括生产空库启动和六个浮层的完整设计稿对照。
 
 ### 目标与基线
 
