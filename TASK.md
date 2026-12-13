@@ -4,7 +4,7 @@
 Task ID: 66.4
 Task Type: SLICE
 Parent Slice: 66
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: d2bb87c8ce811877feadded56f090abd462392a6
 Difficulty: High
 Test Level: T4
@@ -534,3 +534,19 @@ Outcome 1、3 和 Outcome 5 的保存部分沿用既有验收。Slice 66 保持 
 
 证据位于 `.git/validation-evidence/0af9579216e7bfc50c0a926a4a9a74ce18664ea0/b-task66.4/`。
 Outcome 1、3 和 Outcome 5 的保存部分沿用既有验收。Slice 66 保持 ACTIVE，完整 T4 待修正候选。
+
+## Developer 修正 — READY FOR B REVIEW（开卡前换版刷新清单）
+
+- 源码候选 `e0f3e061ee85b23711b99076d4d32d470ec06e73`，修正区间 `233ce69b..e0f3e061`，Task Base 不变。
+  仅本地提交，未推送、未发布；`AGENTS.md` 的既有改动仍未暂存。
+- **开卡前换版。** `AutomationRunOnceConfirmDialog` 发现所见行版本或资源库与正式配置不一致时，
+  一次性通知 `AutomationListPage` 读取当前清单；卡片仍显示「读取失败／任务或配置已更新」。
+  关闭后重开使用清单读回的任务及新上限，仍由用户确认才提交，整个开卡过程零 POST。
+- **验证。** 新增双页旅程：第一页保存上限 5→9，第二页再打开运行一次；断言冲突卡与关闭重开提示、
+  冲突后 1 秒内发出一次清单读取、零 POST；关闭重开后显示 9 项、取消仍零 POST。
+  原有开卡后换版、任务缺失、相邻回焦和成功受理用例保留。原生 15 条定向全部通过，1.2m。
+  Web 定向 6 个文件：75 tests passed。`typecheck`、`lint`、`format:check`、`build` 通过；
+  本轮未改后端，沿用 100 tests OK。Ruff 334 文件、`compileall`、治理和 `git diff --check` 通过。
+  本轮修正约 10 分钟，测试命令墙钟约 2.5 分钟，低于 30%。
+- **剩余风险。** 完整 T4、明暗主题逐态截图与连续帧、打包和安全门禁仍由 B 在候选上执行；
+  产品旅程文档待 A 最终同步。
