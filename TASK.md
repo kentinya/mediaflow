@@ -1,6 +1,6 @@
 # Task PATCH-20261214-1 — 通知页反馈与投递清单续载
 
-Next Action: B 复核修正候选并继续 T4 验收。
+Next Action: Developer 修正投递恢复读回的已浏览范围、焦点与真实空态，再提交候选。
 
 用户已授权激活，按[独立修复流程](docs/development-workflow.md#31-independent-minor-bugs)执行。
 激活前 `main` 为 `554ea51ecbfc2575cb9330c612c30d1af43b3cc0`，相对 Task Base 仅增加规划文档。
@@ -10,7 +10,7 @@ Next Action: B 复核修正候选并继续 T4 验收。
 Task ID: PATCH-20261214-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: 2c89f39b7a207bd72fe6f7f5d5cb6dc37d517713
 Difficulty: High
 Test Level: T4
@@ -159,3 +159,34 @@ npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/operations-in
 复核日志 `reproduction.log`、`draft-reproduction.log`、`native.log`、`python-notifications.log` 和截图位于 Git common dir 下的
 `validation-evidence/dbc0a2c0cc804b797b1a94c535f2287adbe79329/b-notifications-review/`。
 候选 GIF 与索引未交付。修正后按本 Task 验收场景复录至下载文件夹，目录按修正候选 SHA 命名，记录故障注入点和离线稿散列。
+
+### B 第二轮复核 · FIX REQUIRED
+
+审查范围 `2c89f39b7a207bd72fe6f7f5d5cb6dc37d517713..f67792b0ed6447cd4125a42c8d20014d70eed2cb`。
+生产构建、79 项通知相关 Python 测试、5 项 Task 原生浏览器用例通过。实页复验确认尾批慢读保留已读行与滚动、
+单批恢复后可以继续触底续载、未知恢复与清单失败文案独立、
+已确认保存提示在清单读回前显示。新建和编辑签名测试未知后同版重开无额外横幅，换版可核对。
+深色 1280×800 下完整新建卡与离线稿均为 666×552，保存按钮同位。
+
+投递恢复读回仍有两项阻塞。两次复验均通过真实单条重新入队。
+
+1. **从原筛选读足已浏览范围再定位。** 「全部状态」读到 40 条后恢复首批内记录，目标仍在当前筛选中，读回只发出
+   首批 GET，页面剩 20 条。「死信」读到 40 条后恢复第二批第 27 条，读回同样只发出首批 GET，页面剩 20 条，
+   滚动从 4276 px 归零并回焦首批行。等待当前游标响应并入清单后，再用已合并批数与新游标决定是否结算。
+   按恢复前已浏览批数重建，或在服务器确认末尾时结算。以恢复前原行及相邻行定位，筛选迁出时把邻近可用行滚入视口并回焦，
+   再从新游标续载。用已浏览至少两批的用例覆盖原项仍在、原项迁出和下一批只读续载。
+   [结算条件](web/src/features/operations/DeliveryListPage.tsx#L250) ·
+   [滚动定位](web/src/features/operations/DeliveryListPage.tsx#L476)
+2. **从成功读回判断真实空态。** 挂起恢复后的首批 GET 时，等待提示揭示前实测出现「暂无投递记录」。从读回开始就为
+   尚未取得的清单保留区域，用共享延迟机制决定何时显示慢读提示。成功读回并确认无记录时才显示真实空态。用挂起 GET
+   断言提示揭示前后均无误报，并覆盖快读和 503 后只读重试。
+   [空态渲染](web/src/features/operations/DeliveryListPage.tsx#L648)
+
+下载目录 `MediaFlow 通知 - main f67792b0 操作录屏` 有 17 个 GIF 与索引，其中 2 个为单帧证据。
+修正候选需复录投递恢复到原位置及续载。按原验收补齐 12l 清单发送测试超时、14j 编辑签名测试超时和 14k 编辑签名测试
+未知后重开。13k 应连续录完重开，06m／06r 需覆盖从真实候选拒绝、回执或核对到修正后明确重提的操作。
+
+完整 T4 在上述阻塞确认后暂停。浏览器用例以原端口独立重跑的 `native-focused-clean.log` 为准。首次并行聚焦运行更改了
+浏览器端口，测试内部分请求仍发往原端口，两个用例的首批种子数据检查因此失败。
+复核探针、截图、GIF 盘点与测试日志位于 Git common dir 下的
+`validation-evidence/f67792b0ed6447cd4125a42c8d20014d70eed2cb/b-notifications-review/`。
