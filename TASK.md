@@ -20,25 +20,28 @@ Implementation Authorization: USER AUTHORIZED
 
 ### B 审核与修正
 
-已审候选 `539c17ce1b706b37e08f7fa84a4ea289a77aba7a`。治理检查、Base..候选空白检查、构建、Web 类型检查、
-168 项 Web 单测、85 项相关 Python 用例、12 项真实存储浏览器用例和 14 项 Node 夹具用例通过。
-B 跑了 5 项独立复验，其中首次主清单 504 后只读重试、已确认移除后读回挂起超过 8 秒、移除成功通知与主清单 504
-页内反馈并存，以及换版重建首批失败后恢复均通过。
+已审候选 `a93da6de6766bb5fea7aa0da5a5d296b71385068`。6 项清单独立原生复验通过：普通续载 503 保留已读行，
+重试使用原游标，真实 401 进入登录恢复；主清单 504、提交后慢读回和换版重建恢复也通过。
+全量 Python 运行 2,416 项，7 项跳过、无失败。2,076 项 Web 单测、354 项 Web 浏览器回归、53 项原生存储和
+11 项原生自动化用例通过。
+51 项原生规则用例均已验证通过，其中两项仅在使用其固定端口 4183 后通过，原始端口失败记录保留。
+候选镜像的空库和发布安全检查通过，03d 在生产启动的空库上直接看到「没有存储」和可用添加入口，无额外配置发布或工作。
+构建、Web 类型、ESLint、Prettier、wheel 验证通过。
 
-1. **普通续载失败时保留表格并重读同一批。** B 在真实 API 的 220 条存储夹具中滚到底部，第二批返回 503 后，
-   已读表格消失，页面显示「存储管理不可用」，批次的「重新加载」也随表格消失。相同用例在上一版通过，
-   点页尾「重新加载」只用原游标读取下一批。修正普通续载错误经过共享边界的分流，让原列表和批次恢复继续显示。
-   主清单读取失败继续用表格位置的「重新读取」，401／403 继续经过共享权限边界。
-   [读取错误分流](web/src/features/storage/StorageManagementPage.tsx#L2006) ·
-   [续载恢复](web/src/features/storage/StorageManagementPage.tsx#L3483)
+1. **09a 重读浮层的标题与版式按正式预览对齐。** B 从原稿 `#preview` 触发编辑换版场景，并以候选的双会话真实
+   409 回执复验。桌面及 390×520 的「×」均在右侧。稿中可见独立的提示图标、粗体「保存失败」标题及下面的正文，
+   候选将标题并入正文，且窄屏浮层宽 380 px，稿中为 362 px。按正式预览还原指定六个重读浮层的文案层级和尺寸，
+   分别保存同视口同主题对照并验证原有重读路径。普通保存拒绝沿用原样，15 沿用真实同管理员重新登录路径。
+   [保存结果浮层](web/src/features/storage/StorageEditDrawer.tsx#L620) ·
+   [配置版本拒绝](web/src/features/storage/StorageManagementPage.tsx#L1618)
 
 本轮日志、失败断言、截图、trace 和复验脚本均在 Git common dir 的
-`validation-evidence/539c17ce1b706b37e08f7fa84a4ea289a77aba7a/b-storage-review/`。
-独立复验见 `independent.log`，上一版对照见 `continuation-baseline.log`。
+`validation-evidence/a93da6de6766bb5fea7aa0da5a5d296b71385068/b-storage-review/`。
+清单复验见 `independent.log`，09a 的桌面和窄屏对照见 `design-09a-visual.log`、`design-09a-narrow.log` 及同目录 PNG。
 主清单失败态参考 `validation-evidence/e808852ea0a12e03fdf270b064755c4c11e32b53/b-storage-review/reference-recognition-inventory-failure.png`，
 SHA-256
 `77bccba721687553b2b8f820bc5d93ce3527e4d69a6eba7c08812f7213478d2c`。
-其他 T4 门禁待修正候选复审，包括生产空库启动和六个浮层的完整设计稿对照。
+T4 验收待修正候选复审，重点核对六个浮层的完整设计稿对照。
 
 ### 目标与基线
 
