@@ -704,8 +704,9 @@ test("[Task64.2] verifies the original Add, Edit and Copy when HTTP replies are 
   const adding = card(page, "添加存储");
   await adding.getByRole("button", { name: "保存", exact: true }).click();
   await expect(
-    page.getByRole("row").filter({ hasText: "存储回执测试" }),
+    page.getByText(`已添加存储「${name}」。`, { exact: true }),
   ).toBeVisible();
+  await expect(page.getByRole("row").filter({ hasText: name })).toBeVisible();
   await expect(adding).toHaveCount(0);
 
   await page.getByRole("button", { name: `编辑 ${name}` }).click();
@@ -721,6 +722,9 @@ test("[Task64.2] verifies the original Add, Edit and Copy when HTTP replies are 
   );
   try {
     await editing.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(
+      page.getByText(`已保存存储「${edited}」。`, { exact: true }),
+    ).toBeVisible();
     await expect(
       page.getByRole("row").filter({ hasText: edited }),
     ).toBeVisible();
@@ -739,6 +743,9 @@ test("[Task64.2] verifies the original Add, Edit and Copy when HTTP replies are 
     await copying.getByRole("button", { name: "下一步" }).click();
   }
   await copying.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(
+    page.getByText(`已复制存储「${copyName}」。`, { exact: true }),
+  ).toBeVisible();
   await expect(
     page.getByRole("row").filter({ hasText: copyName }),
   ).toBeVisible();
@@ -793,6 +800,9 @@ for (const slow of [false, true]) {
       await row.getByRole("menuitem", { name: action }).click();
       const confirmation = card(page, `${action}存储 ${name}`);
       await confirmation.getByRole("button", { name: `确认${action}` }).click();
+      await expect(
+        page.getByText(`已${action}「${name}」。`, { exact: true }),
+      ).toBeVisible();
       await page.unroute(transitionPath);
       await expect(confirmation).toHaveCount(0);
       await expect(row.getByText(state, { exact: true })).toBeVisible();
@@ -810,6 +820,9 @@ for (const slow of [false, true]) {
       name: `移除存储配置 ${name}`,
     });
     const confirm = remove.getByRole("button", { name: "确认移除" });
+    const toast = page.getByText(`已移除「${name}」的配置。`, {
+      exact: true,
+    });
     await expect(confirm).toBeEnabled();
     const table = page.getByRole("table");
     const tableTop = (await table.boundingBox())!.y;
@@ -856,6 +869,7 @@ for (const slow of [false, true]) {
     }
     await expect(remove).toHaveCount(0);
     await expect(row).toHaveCount(0);
+    await expect(toast).toBeVisible();
     await expect(
       page.getByRole("button", { name: "核对移除结果" }),
     ).toHaveCount(0);
