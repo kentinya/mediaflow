@@ -8635,6 +8635,34 @@ test("[PATCH-20261210-1] a slow opening keeps its mark and wrapped failure reaso
   await page.unroute(`**${detailPath}`);
 });
 
+test("[PATCH-20261214-1] the complete create form keeps the design's 666x552 box and footer", async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openWebhooks(page);
+  await page.getByRole("link", { name: "新建 Webhook" }).click();
+  const card = page.getByRole("dialog", { name: "新建 Webhook" });
+  await expect(card.getByLabel("标识符")).toBeVisible();
+  await page.waitForTimeout(550);
+  const box = await card.boundingBox();
+  expect(box).not.toBeNull();
+  expect(Math.round(box!.width)).toBe(666);
+  expect(Math.round(box!.height)).toBe(552);
+  const footer = await card
+    .getByRole("button", { name: "保存", exact: true })
+    .boundingBox();
+  expect(footer).not.toBeNull();
+  // The design's footer action sits on the same lower band of that box.
+  expect(Math.round(footer!.y - box!.y)).toBe(498);
+  expect(Math.round(box!.y + box!.height - (footer!.y + footer!.height))).toBe(
+    15,
+  );
+  await page.screenshot({
+    path: testInfo.outputPath("notification-form-666x552.png"),
+    animations: "disabled",
+  });
+});
+
 test("[Task65.1] a slow edit grows the same card into its form and keeps focus inside", async ({
   page,
 }, testInfo) => {
@@ -9100,6 +9128,8 @@ test("[Task65.5] a lost recovery receipt keeps the timeout unknown while the old
       }),
     ).toBeVisible();
     await expect(row).toHaveCount(0);
+    // The failed list never claims a confirmed recovery result.
+    await expect(page.getByText(/本次恢复结果已确认/)).toHaveCount(0);
     await page.screenshot({
       path: testInfo.outputPath("notification-timeout-list-failed.png"),
     });
@@ -10043,6 +10073,145 @@ test("[Task65.1] a delivery list appends each forward batch and keeps one detail
         call.method !== "GET" && call.path.startsWith("/api/notifications"),
     ),
   ).toEqual([]);
+});
+
+test("[PATCH-20261214-1] a held forward batch keeps the read rows and their scroll", async ({
+  page,
+  request,
+}) => {
+  const headers = { Authorization: `Bearer ${ADMIN_TOKEN}` };
+  const existing = await readAllDeliveries(request, "dead-letter");
+  for (const item of existing) {
+    const cleared = await request.post(
+      `${BASE}/api/notifications/${item.deliveryId}/requeue`,
+      {
+        headers,
+        data: {
+          expectedStatus: item.status,
+          expectedUpdatedAt: item.updatedAt,
+        },
+      },
+    );
+    expect(cleared.ok()).toBeTruthy();
+  }
+  for (let index = 0; index < 41; index += 1) {
+    const seeded = await page.request.post(
+      `${BASE}/__harness__/seed-dead-letter-delivery`,
+    );
+    expect(seeded.ok()).toBeTruthy();
+  }
+  await connect(page, ADMIN_TOKEN);
+  await page.goto("/operations/notifications/deliveries?status=dead-letter");
+  const list = page.getByRole("region", { name: "投递记录", exact: true });
+  const cards = list.getByRole("listitem");
+  await expect(cards).toHaveCount(20);
+
+  let releaseTail!: () => void;
+  const tailGate = new Promise<void>((resolve) => {
+    releaseTail = resolve;
+  });
+  let tailStarted!: () => void;
+  const tailReached = new Promise<void>((resolve) => {
+    tailStarted = resolve;
+  });
+  let held = true;
+  await page.route("**/api/notifications?*", async (route) => {
+    const cursor = new URL(route.request().url()).searchParams.get("cursor");
+    if (cursor !== null && held) {
+      held = false;
+      tailStarted();
+      await tailGate;
+    }
+    await route.continue().catch(() => undefined);
+  });
+  const bottom = () =>
+    page.evaluate(() => {
+      const scroller = document.scrollingElement ?? document.documentElement;
+      scroller.scrollTop = scroller.scrollHeight;
+      return scroller.scrollTop;
+    });
+  await bottom();
+  await tailReached;
+  await expect(page.getByText("正在读取更多投递…")).toBeVisible();
+  // The first 20 rows and the reading position survive the pending batch.
+  await expect(cards).toHaveCount(20);
+  expect(await bottom()).toBeGreaterThan(0);
+  releaseTail();
+  await expect(cards).toHaveCount(40);
+  // The third batch still appends from the new tail cursor.
+  await bottom();
+  await expect(cards).toHaveCount(41);
+  await page.unroute("**/api/notifications?*");
+});
+
+test("[PATCH-20261214-1] a recovered delivery leaves the read range open for the forward tail", async ({
+  page,
+  request,
+}) => {
+  const headers = { Authorization: `Bearer ${ADMIN_TOKEN}` };
+  const existing = await readAllDeliveries(request, "dead-letter");
+  for (const item of existing) {
+    const cleared = await request.post(
+      `${BASE}/api/notifications/${item.deliveryId}/requeue`,
+      {
+        headers,
+        data: {
+          expectedStatus: item.status,
+          expectedUpdatedAt: item.updatedAt,
+        },
+      },
+    );
+    expect(cleared.ok()).toBeTruthy();
+  }
+  for (let index = 0; index < 41; index += 1) {
+    const seeded = await page.request.post(
+      `${BASE}/__harness__/seed-dead-letter-delivery`,
+    );
+    expect(seeded.ok()).toBeTruthy();
+  }
+  await connect(page, ADMIN_TOKEN);
+  await page.goto("/operations/notifications/deliveries?status=dead-letter");
+  const list = page.getByRole("region", { name: "投递记录", exact: true });
+  const cards = list.getByRole("listitem");
+  await expect(cards).toHaveCount(20);
+  const first = cards.first();
+  const deliveryId = (await first.getAttribute("id"))!.replace(
+    "notification-delivery-",
+    "",
+  );
+  await first.getByRole("link", { name: "查看投递", exact: true }).click();
+  const detail = page.getByRole("dialog", { name: `投递 ${deliveryId}` });
+  await detail.getByRole("button", { name: "重新入队" }).click();
+  const confirmation = page.getByRole("dialog", {
+    name: `重新入队 ${deliveryId}`,
+  });
+  await confirmation.getByRole("button", { name: "确认重新入队" }).click();
+  await expect(
+    page.getByText("已将投递重新入队。", { exact: true }),
+  ).toBeVisible();
+  // The rebuilt first batch is the browsed range; the recovered row left the
+  // filter, so its nearest neighbour keeps the focus.
+  await expect(cards).toHaveCount(20);
+  await expect(
+    cards.first().getByRole("link", { name: "查看投递", exact: true }),
+  ).toBeFocused();
+
+  let tailReads = 0;
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (
+      url.pathname === "/api/notifications" &&
+      url.searchParams.has("cursor")
+    ) {
+      tailReads += 1;
+    }
+  });
+  await page.evaluate(() => {
+    const scroller = document.scrollingElement ?? document.documentElement;
+    scroller.scrollTop = scroller.scrollHeight;
+  });
+  await expect(cards).toHaveCount(40);
+  expect(tailReads).toBeGreaterThanOrEqual(1);
 });
 
 test("[Task65.1] the two read-only cards keep the design's identity row, fact column and collapsed diagnostics at 390x520 and in a short window", async ({
@@ -12001,6 +12170,62 @@ for (const { mode, change } of [
     ).toEqual([expect.objectContaining({ method, path: writePath(checked) })]);
   });
 }
+
+test("[PATCH-20261214-1] a confirmed save states its result while the list read is still pending", async ({
+  page,
+}) => {
+  const id = "held-readback-webhook";
+  let saved = false;
+  let releaseList!: () => void;
+  const listGate = new Promise<void>((resolve) => {
+    releaseList = resolve;
+  });
+  let listStarted!: () => void;
+  const listReached = new Promise<void>((resolve) => {
+    listStarted = resolve;
+  });
+  page.on("response", (response) => {
+    if (
+      response.request().method() === "POST" &&
+      new URL(response.url()).pathname.endsWith("/objects/webhooks") &&
+      response.status() === 200
+    ) {
+      saved = true;
+    }
+  });
+  await page.route(
+    "**/api/operations/notifications/webhooks",
+    async (route) => {
+      if (route.request().method() !== "GET" || !saved) {
+        await route.continue();
+        return;
+      }
+      const response = await route.fetch();
+      listStarted();
+      await listGate;
+      await route.fulfill({ response }).catch(() => undefined);
+    },
+  );
+  await openWebhooks(page);
+  const card = await openNewWebhook(page, id);
+  await card
+    .getByLabel("HTTPS 接收地址")
+    .fill("https://example.invalid/hooks/held");
+  await card.getByLabel("密钥环境变量").fill("MEDIAFLOW_WEBHOOK_SECRET");
+  await card.getByRole("checkbox").first().check();
+  await card.getByRole("button", { name: "保存", exact: true }).click();
+  await listReached;
+  // The request's own result is already stated; the pending list read only
+  // owns its own region and never withholds that result.
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(
+    page.getByText(`已新建 Webhook「${id}」。`, { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText("正在读回清单", { exact: true })).toBeVisible();
+  releaseList();
+  await expect(webhookRow(page, id)).toBeVisible({ timeout: 8_000 });
+  await page.unroute("**/api/operations/notifications/webhooks");
+});
 
 test("[Task65.2] failed readback keeps known success and the last inventory; retry is read-only", async ({
   page,

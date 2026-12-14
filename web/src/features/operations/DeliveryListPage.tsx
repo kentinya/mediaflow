@@ -68,9 +68,11 @@ interface DeliveryReadback {
   readonly subject: string;
   readonly outcome: DeliveryRecoveryOutcome;
   readonly anchorId: string;
+  /** The recovered row's rendered position before the recovery was sent. */
+  readonly anchorIndex: number;
   /** At least the batches that were browsed before the recovery. */
   readonly rebuildBatches: number;
-  readonly phase: "reading" | "confirmed" | "failed";
+  readonly phase: "reading" | "failed";
 }
 
 /** The one bounded statement of this recovery in the list's own read region. */
@@ -170,11 +172,6 @@ export function DeliveryListPage() {
   const tailRevealed = useReadReveal(query.isFetching && batchCursor !== null);
   const collectionReady =
     collection.subject === subject && collection.batches > 0;
-  const batchMerged =
-    mergedIdentity !== null &&
-    mergedIdentity.subject === subject &&
-    mergedIdentity.cursor === batchCursor &&
-    mergedIdentity.dataUpdatedAt === query.dataUpdatedAt;
   const initialPending =
     !collectionReady && query.data === undefined && readback === null;
   const initialRevealed = useReadReveal(initialPending);
@@ -281,14 +278,23 @@ export function DeliveryListPage() {
         return;
       }
     }
-    setReadback({ ...readback, phase: "confirmed" });
+    // This read placed the browsed range. Release the read-back region so the
+    // tail observer and the new cursor can continue the ordinary read, and
+    // focus the recovered row or its nearest neighbour in the same range.
+    setReadback(null);
+    const foundIndex = collection.items.findIndex(
+      (item) => item.deliveryId === readback.anchorId,
+    );
     setFocusAfterRead({
       subject,
       deliveryId: readback.anchorId,
-      index: Math.max(
-        0,
-        boundedAnchorIndex(collection.items, readback.anchorId),
-      ),
+      index:
+        foundIndex >= 0
+          ? foundIndex
+          : Math.max(
+              0,
+              Math.min(readback.anchorIndex, collection.items.length - 1),
+            ),
     });
   }, [
     batchCursor,
@@ -428,6 +434,16 @@ export function DeliveryListPage() {
     presentedState.current = location.state;
     const browsed =
       collection.subject === subject ? Math.max(1, collection.batches) : 1;
+    const rendered = Array.from(
+      document.querySelectorAll<HTMLElement>(
+        ".mf-notification-list-section .mf-notification-list-card",
+      ),
+    );
+    const anchorRow = document.getElementById(
+      `notification-delivery-${outcome.deliveryId}`,
+    );
+    const anchorIndex =
+      anchorRow === null ? 0 : Math.max(0, rendered.indexOf(anchorRow));
     setMergedIdentity(null);
     anchorScrolled.current = null;
     // Only a fresh read may place this recovery: continue from the same
@@ -444,6 +460,7 @@ export function DeliveryListPage() {
       subject,
       outcome,
       anchorId: outcome.deliveryId,
+      anchorIndex,
       rebuildBatches: browsed,
       phase: "reading",
     });
@@ -483,11 +500,6 @@ export function DeliveryListPage() {
     setTailFailure(null);
     setBatchCursor(null);
     setReadEpoch((value) => value + 1);
-  };
-
-  const cancelReadback = () => {
-    setReadback(null);
-    setRecoveryOutcome(null);
   };
 
   const readbackBlocking = readbackPending || readback?.phase === "failed";
@@ -537,10 +549,10 @@ export function DeliveryListPage() {
                 </StatusBanner>
               );
             }
-            // The answered batch is appended in its own effect: one empty
-            // frame is never painted before that range exists.
+            // The first answered batch is appended in its own effect: one
+            // empty frame is never painted before that range exists. A later
+            // tail batch keeps the read rows mounted while it is in flight.
             if (!collectionReady) return null;
-            if (!batchMerged) return null;
           }
           const rows = collection.subject === subject ? collection.items : [];
           // The switch is the only way into another condition. It belongs to
@@ -566,7 +578,7 @@ export function DeliveryListPage() {
                   <p>{readbackStatement(readback.outcome)}</p>
                   <p>
                     {readback.phase === "failed"
-                      ? "本次恢复结果已确认；当前投递清单没有读回，下面的旧记录不再展示。"
+                      ? "当前投递清单没有读回，下面的旧记录不再展示。"
                       : "正在读取恢复后的投递记录。"}
                   </p>
                   {readback.phase !== "reading" && (
@@ -578,13 +590,6 @@ export function DeliveryListPage() {
                         onClick={retryReadback}
                       >
                         {isFetching ? "正在重试…" : "重试读取"}
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        onClick={cancelReadback}
-                      >
-                        保留已读记录
                       </Button>
                     </div>
                   )}
@@ -781,13 +786,4 @@ export function DeliveryListPage() {
       </AuthorizedReadBoundary>
     </>
   );
-}
-
-/** The nearest available row position for a recovered delivery. */
-function boundedAnchorIndex(
-  items: readonly NotificationDeliveryModel[],
-  deliveryId: string,
-): number {
-  const index = items.findIndex((item) => item.deliveryId === deliveryId);
-  return index < 0 ? 0 : index;
 }

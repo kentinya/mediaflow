@@ -400,16 +400,11 @@ export function NotificationEditorPage() {
       activeConfiguration !== null &&
       activeConfiguration.revisionId === draft.revisionId &&
       activeConfiguration.version === draft.version;
-    if (matches && !draft.checkAfterSignIn) {
-      setDraftNotice("已恢复上次未保存的输入。核对后可明确保存。");
-      return;
-    }
+    if (matches && !draft.checkAfterSignIn) return;
     checkedSource.current = retainedBaseline;
     setCheckRequired(true);
     if (draft.checkAfterSignIn) {
       setSaveReview(notificationSaveSignInFeedback);
-    } else {
-      setDraftNotice("已恢复未保存的输入。请先核对当前配置。");
     }
   }, [activeConfiguration, applyScope, baseline, principalId, serverValues]);
   /* eslint-enable react-hooks/set-state-in-effect */
@@ -995,7 +990,7 @@ export function NotificationEditorPage() {
         if (notificationPublicationCandidateRejected(result)) {
           setSaveFailure({
             title:
-              outcome.kind === "evidence" ? "已确认：本次未保存" : "本次未保存",
+              outcome.kind === "evidence" ? "已确认：本次未保存" : "未保存",
             message: NOTIFICATION_CANDIDATE_REJECTED_MESSAGE,
           });
           return;

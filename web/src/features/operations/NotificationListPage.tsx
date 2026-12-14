@@ -81,8 +81,6 @@ type ReadbackPhase = "reading" | "confirmed" | "behind" | "failed";
  * only after the short reveal window, so a fast read never flashes.
  */
 interface InventoryReadback {
-  readonly statement: string;
-  readonly tone: "status" | "warning" | "error";
   readonly phase: ReadbackPhase;
   /** The Active revision the command published, when its own reply carried it. */
   readonly published: {
@@ -93,8 +91,6 @@ interface InventoryReadback {
   readonly changesList: boolean;
   /** The settled form outcome this read has to place; list actions carry none. */
   readonly outcome: SavedOutcome | null;
-  /** This read owns the operator statement; it is painted after confirmation. */
-  readonly notifyOnConfirm: boolean;
 }
 
 /** The row one in-list confirmation was opened from. */
@@ -175,20 +171,11 @@ export function NotificationListPage() {
     const model =
       next !== undefined && next.data?.ok === true ? next.data.model : null;
     if (model === null) {
+      // The request's own confirmed/unknown answer was already stated; this
+      // region only reports its own read-back condition.
       setReadback((previous) =>
         previous === current ? { ...current, phase: "failed" } : previous,
       );
-      // The command's own result stays confirmed; the read that places it did
-      // not answer, so the same statement remains and one read-only retry
-      // replaces the old rows.
-      if (current.notifyOnConfirm) {
-        setToast({
-          message: current.statement,
-          tone: "warning",
-          mark: null,
-          after: null,
-        });
-      }
       return;
     }
     const active = model.activeConfiguration;
@@ -202,16 +189,8 @@ export function NotificationListPage() {
         ? { ...current, phase: behind ? "behind" : "confirmed" }
         : previous,
     );
-    if (!behind) {
-      if (current.outcome !== null) setSaved(current.outcome);
-      if (current.notifyOnConfirm) {
-        setToast({
-          message: current.statement,
-          tone: current.tone,
-          mark: null,
-          after: null,
-        });
-      }
+    if (!behind && current.outcome !== null) {
+      setSaved(current.outcome);
     }
   };
 
@@ -242,21 +221,16 @@ export function NotificationListPage() {
     if (outcome === null || presentedOutcome.current === location.state) return;
     presentedOutcome.current = location.state;
     const notice = notificationFormNotice(outcome);
-    // An outcome that changed the list is painted only after this list really
-    // read the Active the command published. A timeout or an unknown test
-    // changed nothing provable, so its statement keeps the rows in place.
+    // The request's own answer is stated once as soon as the card closes. The
+    // list read that places the row is independent: its slow, stale or failed
+    // condition is shown in the list region and never withholds this result.
+    setToast(notice);
     if ("webhookId" in outcome || outcome.kind === "removed") {
-      setToast(null);
       beginReadback({
-        statement: notice.message,
-        tone: notice.tone,
         published: "published" in outcome ? (outcome.published ?? null) : null,
         changesList: true,
         outcome: "webhookId" in outcome ? outcome : null,
-        notifyOnConfirm: true,
       });
-    } else {
-      setToast(notice);
     }
     void navigate({
       to: "/operations/notifications",
@@ -517,8 +491,10 @@ export function NotificationListPage() {
         : result.action === "enable"
           ? "启用"
           : "停用";
-    const statement = `「${result.webhookId}」已${verb}`;
-    setActionNotice({ message: statement, tone: "status" });
+    setActionNotice({
+      message: `「${result.webhookId}」已${verb}`,
+      tone: "status",
+    });
     setFocusAfterRead({
       action:
         result.action === "delete"
@@ -532,12 +508,9 @@ export function NotificationListPage() {
     });
     // The command is confirmed; this read only places it on the current list.
     beginReadback({
-      statement,
-      tone: "status",
       published: result.published ?? null,
       changesList: true,
       outcome: null,
-      notifyOnConfirm: false,
     });
   };
 

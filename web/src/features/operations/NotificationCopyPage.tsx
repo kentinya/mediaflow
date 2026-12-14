@@ -601,7 +601,7 @@ export function NotificationCopyPage() {
         if (notificationPublicationCandidateRejected(result)) {
           setSaveFailure({
             title:
-              outcome.kind === "evidence" ? "已确认：本次未保存" : "本次未保存",
+              outcome.kind === "evidence" ? "已确认：本次未保存" : "未保存",
             message: NOTIFICATION_CANDIDATE_REJECTED_MESSAGE,
           });
           return;

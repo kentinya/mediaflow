@@ -1677,7 +1677,7 @@ describe("[Task65.2] Webhook form recovery and real-inventory handoff", () => {
     // review overlay; the typed values, the opened block and the scroll area
     // are untouched.
     const feedback = within(await view.findByRole("alert"));
-    expect(feedback.getByText("本次未保存")).toBeVisible();
+    expect(feedback.getByText("未保存", { exact: true })).toBeVisible();
     expect(
       feedback.getByText("完整配置校验未通过。请修正配置后再保存。"),
     ).toBeVisible();
@@ -4770,8 +4770,8 @@ describe("[Task65.4] Webhook signed test in the create and edit forms", () => {
     expect(await reopened.findByLabelText("HTTPS 接收地址")).toHaveValue(
       "https://example.invalid/hooks/kept",
     );
-    expect(reopened.getByText(/已恢复上次未保存的输入/)).toBeVisible();
-    // The advanced block the operator reviewed with is restored open.
+    // The retained input is visible by itself; the same baseline needs no
+    // extra restore banner, and the reviewed advanced block is still open.
     expect(
       reopened
         .getByText("超时与重试", { selector: "summary span" })

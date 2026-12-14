@@ -334,12 +334,6 @@ export function NotificationNewPage() {
     setCheckRequired(!matches || draft.checkAfterSignIn === true);
     if (draft.checkAfterSignIn) {
       setSaveReview(notificationSaveSignInFeedback);
-    } else {
-      setDraftNotice(
-        matches
-          ? "已恢复未保存的输入。"
-          : "已恢复未保存的输入。请先核对当前配置。",
-      );
     }
   }, [activeConfiguration, filledDraft, principalId]);
   /* eslint-enable react-hooks/set-state-in-effect */
@@ -833,7 +827,7 @@ export function NotificationNewPage() {
           // states that exact refusal; a receipt-confirmed rejection says so.
           setSaveFailure({
             title:
-              outcome.kind === "evidence" ? "已确认：本次未保存" : "本次未保存",
+              outcome.kind === "evidence" ? "已确认：本次未保存" : "未保存",
             message: NOTIFICATION_CANDIDATE_REJECTED_MESSAGE,
           });
           return;

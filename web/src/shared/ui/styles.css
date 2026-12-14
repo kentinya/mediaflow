@@ -22187,6 +22187,10 @@ html[data-appearance-scheme]
 
 .mf-notification-form-card {
   width: min(666px, 100%);
+  /* The complete form is as tall as its reviewed fields and footer need, up
+     to the shared viewport cap; it never reserves an empty lower body. */
+  height: auto;
+  max-height: min(88dvh, 820px);
 }
 
 /* The Notification cards exit on their owner's 160ms handoff, not on the
