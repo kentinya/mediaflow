@@ -1,6 +1,6 @@
 # Task PATCH-20261214-1 — 通知页反馈与投递清单续载
 
-Next Action: B 独立审查 Task Base..候选并执行 T4 验收。
+Next Action: Developer 修正 B 复核列出的阻塞项，复跑直接受影响的用例后提交新候选。
 
 用户已授权激活，按[独立修复流程](docs/development-workflow.md#31-independent-minor-bugs)执行。
 激活前 `main` 为 `554ea51ecbfc2575cb9330c612c30d1af43b3cc0`，相对 Task Base 仅增加规划文档。
@@ -10,7 +10,7 @@ Next Action: B 独立审查 Task Base..候选并执行 T4 验收。
 Task ID: PATCH-20261214-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: 2c89f39b7a207bd72fe6f7f5d5cb6dc37d517713
 Difficulty: High
 Test Level: T4
@@ -129,3 +129,33 @@ npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/operations-in
 范围限通知页及支撑明确反馈所需的兼容回执字段。保留现有通知路由、Webhook 100 条清单边界、投递游标 API、原子发布、
 审计、签名发送、单条投递恢复和媒体结果边界。范围排除其他工作区布局、通知渠道或事件扩充、批量恢复、自动重发、
 数据库迁移和部署。Slice 65 与 Slice 66 的接受记录保留在仓库中。
+
+### B 复核 · FIX REQUIRED
+
+审查范围 `2c89f39b7a207bd72fe6f7f5d5cb6dc37d517713..dbc0a2c0cc804b797b1a94c535f2287adbe79329`。
+候选生产构建及 79 项通知相关 Python 测试通过。独立 Python／SQLite 实例的三项浏览器用例通过，覆盖桌面及窄屏紧凑卡三态、
+关闭详情后回原位置和焦点、切换筛选后隔离迟到的恢复读回。独立浏览器复验触发以下阻塞，T4 全量验收待修正候选。
+
+1. **续载期间保留清单，恢复后继续续载。** 第二批请求挂起时首批 20 行消失，滚动归零。放行后显示 40 行，
+   页面仍停在顶部。单条重新入队成功后，接口仍返回后续游标，滚到底没有续载请求。
+   让已读同筛选清单在尾批等待、失败、重试期间持续挂载，等待或错误提示限于尾部。恢复读回重建清单时读足
+   已浏览范围或到真实末尾，捕获原行索引，原项迁出时回到同范围的近邻。读回完成后重新启用尾部观察和新游标。
+   用至少三批覆盖上述流程，并核对单批错误只重读该游标。
+   [投递合并与尾部状态](web/src/features/operations/DeliveryListPage.tsx#L253)
+2. **原操作回执和清单读回独立呈现。** 恢复请求超时后返回清单 GET 503，同一提示同时显示「本次恢复未确认」和
+   「本次恢复结果已确认」。新建 Webhook 返回 200 后，清单 GET 被挂起，表单已关闭，保存成功提示一直等到 GET 完成。
+   让确认、未知回执各自按已取得的证据显示，已确认结果在收卡后即提示一次。清单慢读、落后与失败由清单区域独立呈现，
+   当前数据尚未读回时保持占位，真实空只由成功 GET 确定。整体失败的恢复入口只重读清单，保留仍有效的原位数据，
+   确证落后的旧行保持隐藏。验证挂起、失败、只读重试及迟到清单响应。
+   [投递读回提示](web/src/features/operations/DeliveryListPage.tsx#L557) ·
+   [Webhook 回执和清单读回](web/src/features/operations/NotificationListPage.tsx#L163)
+3. **对齐离线稿的表单回执和尺寸。** 新建与编辑的签名测试超时后，同版本重开已恢复输入和「超时与重试」开合，
+   仍显示「保留的表单输入」横幅。移除这一流程的额外横幅，保留换版核对。深色 1280×800 视口下完整新建表单外框
+   实测 666×704，离线稿为 666×552，按稿调整完整表单高度、间距和页脚位置。新建、编辑、复制收到直接整套校验拒绝时，
+   卡内浮层标题应为「未保存」，从原请求核对确证拒绝时为「已确认：本次未保存」。核对输入、滚动和关闭后焦点。
+   [新建重开和反馈](web/src/features/operations/NotificationNewPage.tsx#L323) ·
+   [编辑重开和反馈](web/src/features/operations/NotificationEditorPage.tsx#L391)
+
+复核日志 `reproduction.log`、`draft-reproduction.log`、`native.log`、`python-notifications.log` 和截图位于 Git common dir 下的
+`validation-evidence/dbc0a2c0cc804b797b1a94c535f2287adbe79329/b-notifications-review/`。
+候选 GIF 与索引未交付。修正后按本 Task 验收场景复录至下载文件夹，目录按修正候选 SHA 命名，记录故障注入点和离线稿散列。
