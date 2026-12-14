@@ -20,22 +20,23 @@ Implementation Authorization: USER AUTHORIZED
 
 ### B 审核与修正
 
-已审候选 `e808852ea0a12e03fdf270b064755c4c11e32b53`。治理检查、Base..候选空白检查、构建和 Web 类型检查通过。
-受影响 Web 单测 167 项、真实 Python／SQLite 的存储浏览器用例 53 项、Node 夹具浏览器用例 12 项通过。
-上轮的 8 项原生复验通过，清单先在退场中读失败时，失败提示也已能保留到「已移除」出现后。
+已审候选 `539c17ce1b706b37e08f7fa84a4ea289a77aba7a`。治理检查、Base..候选空白检查、构建、Web 类型检查、
+168 项 Web 单测、85 项相关 Python 用例、12 项真实存储浏览器用例和 14 项 Node 夹具用例通过。
+B 跑了 5 项独立复验，其中首次主清单 504 后只读重试、已确认移除后读回挂起超过 8 秒、移除成功通知与主清单 504
+页内反馈并存，以及换版重建首批失败后恢复均通过。
 
-1. **主清单等待读取结果，失败时显示页内重读。** 用户确认将存储主清单的等待和失败处理对齐整理规则页「识别配置」。
-   移除提交后清单读回的独立 8 秒计时与「读取清单超时」通知。请求在途时首次进入走正常加载，有已读列表时保持原位。
-   请求返回失败时，存储页保留页头，表格位置显示「暂时无法读取存储清单。」和「重新读取」。提交成功仍在收卡完成时通知。
-   下一次成功读回恢复真实列表或空态，按钮只发清单 GET。复验挂起超过 8 秒后成功读取、收卡前后的 503、请求返回 504，
-   以及一笔失败恢复后接续下一笔成功。
-   [识别配置失败态](web/src/features/rules/RecognitionConfigurationRead.tsx#L235) ·
-   [存储页当前读回计时](web/src/features/storage/StorageManagementPage.tsx#L2275)
+1. **普通续载失败时保留表格并重读同一批。** B 在真实 API 的 220 条存储夹具中滚到底部，第二批返回 503 后，
+   已读表格消失，页面显示「存储管理不可用」，批次的「重新加载」也随表格消失。相同用例在上一版通过，
+   点页尾「重新加载」只用原游标读取下一批。修正普通续载错误经过共享边界的分流，让原列表和批次恢复继续显示。
+   主清单读取失败继续用表格位置的「重新读取」，401／403 继续经过共享权限边界。
+   [读取错误分流](web/src/features/storage/StorageManagementPage.tsx#L2006) ·
+   [续载恢复](web/src/features/storage/StorageManagementPage.tsx#L3483)
 
 本轮日志、失败断言、截图、trace 和复验脚本均在 Git common dir 的
-`validation-evidence/e808852ea0a12e03fdf270b064755c4c11e32b53/b-storage-review/`。
-旧方案的逐帧结果见 `independent.log` 和 `notice-scope.log`。新方案的列表失败态参考同目录
-`reference-recognition-inventory-failure.png`，SHA-256
+`validation-evidence/539c17ce1b706b37e08f7fa84a4ea289a77aba7a/b-storage-review/`。
+独立复验见 `independent.log`，上一版对照见 `continuation-baseline.log`。
+主清单失败态参考 `validation-evidence/e808852ea0a12e03fdf270b064755c4c11e32b53/b-storage-review/reference-recognition-inventory-failure.png`，
+SHA-256
 `77bccba721687553b2b8f820bc5d93ce3527e4d69a6eba7c08812f7213478d2c`。
 其他 T4 门禁待修正候选复审，包括生产空库启动和六个浮层的完整设计稿对照。
 
