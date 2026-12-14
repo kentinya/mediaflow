@@ -3127,15 +3127,30 @@ describe("Storage lifecycle actions", () => {
     await fillLocalAdd(form, "notice-closed");
     await userEvent.click(form.getByRole("button", { name: "保存" }));
 
+    // The reread stage follows the design's hierarchy: the independent icon,
+    // one bold title, the reason as body text, and the reread action below.
     const notice = await form.findByLabelText("保存结果");
     expect(notice).toBeVisible();
-    await userEvent.click(
-      within(notice).getByRole("button", { name: "关闭提示" }),
+    expect(notice).toHaveClass("mf-offline-feedback");
+    expect(notice).toHaveClass("mf-storage-form-feedback");
+    expect(within(notice).getByText("保存失败", { exact: true }).tagName).toBe(
+      "STRONG",
     );
-    // Closing the ordinary notice removes its text but never unlocks a second
+    expect(
+      within(notice).getByText(/Active 配置在打开表单后已变化/),
+    ).toBeVisible();
+    expect(within(notice).getByText("!", { exact: true })).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
+    await userEvent.click(
+      within(notice).getByRole("button", { name: "关闭保存提示" }),
+    );
+    // Closing the notice removes its reason but never unlocks a second
     // submission: the read-only verification entry stays reachable and the
     // retained input is untouched.
     expect(form.queryByText(/Active 配置在打开表单后已变化/)).toBeNull();
+    expect(form.getByText("保存结果", { exact: true })).toBeVisible();
     expect(form.getByRole("button", { name: "保存" })).toBeDisabled();
     expect(form.getByRole("button", { name: "重新读取" })).toBeVisible();
     await userEvent.click(form.getByRole("button", { name: /1\s*基本信息/ }));

@@ -1570,7 +1570,8 @@ body {
 }
 
 /* Storage View and lifecycle footers use the shared modal button styles. */
-.mf-files-page .mf-button:not(:where(.mf-storage-card-actions > *)) {
+.mf-files-page
+  .mf-button:not(:where(.mf-storage-card-actions > *, .mf-offline-feedback *)) {
   border: 1px solid var(--files-line);
   border-radius: 6px;
   background: var(--files-surface);
@@ -1580,9 +1581,9 @@ body {
 }
 
 .mf-files-page
-  .mf-button:not(:where(.mf-storage-card-actions > *)).mf-button-secondary:not(
-    :disabled
-  ):is(:focus-visible, :active) {
+  .mf-button:not(
+    :where(.mf-storage-card-actions > *, .mf-offline-feedback *)
+  ).mf-button-secondary:not(:disabled):is(:focus-visible, :active) {
   border-color: var(--files-accent);
   background: var(--files-accent-soft);
   color: var(--files-accent-strong);
@@ -1591,7 +1592,7 @@ body {
 @media (hover: hover) {
   .mf-files-page
     .mf-button:not(
-      :where(.mf-storage-card-actions > *)
+      :where(.mf-storage-card-actions > *, .mf-offline-feedback *)
     ).mf-button-secondary:not(:disabled):hover {
     border-color: var(--files-accent);
     background: var(--files-accent-soft);
@@ -1600,9 +1601,9 @@ body {
 }
 
 .mf-files-page
-  .mf-button-primary:not(:where(.mf-storage-card-actions > *)):not(
-    :disabled
-  ):is(:focus-visible, :active) {
+  .mf-button-primary:not(
+    :where(.mf-storage-card-actions > *, .mf-offline-feedback *)
+  ):not(:disabled):is(:focus-visible, :active) {
   border-color: var(--files-button-fill-strong);
   background: var(--files-button-fill-strong);
   color: #ffffff;
@@ -1610,16 +1611,19 @@ body {
 
 @media (hover: hover) {
   .mf-files-page
-    .mf-button-primary:not(:where(.mf-storage-card-actions > *)):not(
-      :disabled
-    ):hover {
+    .mf-button-primary:not(
+      :where(.mf-storage-card-actions > *, .mf-offline-feedback *)
+    ):not(:disabled):hover {
     border-color: var(--files-button-fill-strong);
     background: var(--files-button-fill-strong);
     color: #ffffff;
   }
 }
 
-.mf-files-page .mf-button:not(:where(.mf-storage-card-actions > *)):disabled {
+.mf-files-page
+  .mf-button:not(
+    :where(.mf-storage-card-actions > *, .mf-offline-feedback *)
+  ):disabled {
   border-color: var(--files-disabled-line);
   background: var(--files-disabled-surface);
   color: var(--files-disabled-ink);
@@ -1627,13 +1631,19 @@ body {
   cursor: default;
 }
 
-.mf-files-page .mf-button-primary:not(:where(.mf-storage-card-actions > *)) {
+.mf-files-page
+  .mf-button-primary:not(
+    :where(.mf-storage-card-actions > *, .mf-offline-feedback *)
+  ) {
   background: var(--files-button-fill);
   border-color: var(--files-button-fill);
   color: #ffffff;
 }
 
-.mf-files-page .mf-button-secondary:not(:where(.mf-storage-card-actions > *)) {
+.mf-files-page
+  .mf-button-secondary:not(
+    :where(.mf-storage-card-actions > *, .mf-offline-feedback *)
+  ) {
   background: var(--files-surface);
 }
 
@@ -2817,7 +2827,8 @@ button.mf-grid-button {
   padding-top: 11px;
 }
 
-.mf-files-page .mf-button:not(:where(.mf-storage-card-actions > *)) {
+.mf-files-page
+  .mf-button:not(:where(.mf-storage-card-actions > *, .mf-offline-feedback *)) {
   min-height: 40px;
   border-color: var(--theme-edge);
   border-radius: 5px;
@@ -2830,21 +2841,29 @@ button.mf-grid-button {
 /* The later geometry block above paints every Files action white, so the
    unavailable and primary palettes are restated here at the same specificity
    to keep a disabled label legible and the primary fill white-on-blue. */
-.mf-files-page .mf-button:not(:where(.mf-storage-card-actions > *)):disabled {
+.mf-files-page
+  .mf-button:not(
+    :where(.mf-storage-card-actions > *, .mf-offline-feedback *)
+  ):disabled {
   border-color: var(--files-disabled-line);
   background: var(--files-disabled-surface);
   color: var(--files-disabled-ink);
   opacity: 1;
 }
 
-.mf-files-page .mf-button-primary:not(:where(.mf-storage-card-actions > *)) {
+.mf-files-page
+  .mf-button-primary:not(
+    :where(.mf-storage-card-actions > *, .mf-offline-feedback *)
+  ) {
   border-color: var(--files-button-fill);
   background: var(--files-button-fill);
   color: #ffffff;
 }
 
 .mf-files-page
-  .mf-button-primary:not(:where(.mf-storage-card-actions > *)):disabled {
+  .mf-button-primary:not(
+    :where(.mf-storage-card-actions > *, .mf-offline-feedback *)
+  ):disabled {
   border-color: var(--files-disabled-line);
   background: var(--files-disabled-surface);
   color: var(--files-disabled-ink);
@@ -10819,8 +10838,92 @@ html:has(.mf-modal-layer-exiting, .mf-automation-create-layer-exiting)
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .mf-storage-save-layer {
+  :is(.mf-storage-save-layer, .mf-offline-feedback) {
     animation: none;
+  }
+}
+
+/* The six reread feedback stages follow the accepted design's own panel: an
+   icon column, a bold title, the message body, the reread action and the close
+   control in three explicit columns. The panel keeps the design's widths
+   (432px desktop, 362px inside a 390px narrow card), so it insets itself
+   evenly instead of filling the grid column. Ordinary save refusals keep the
+   .mf-storage-save-layer presentation above. */
+.mf-offline-feedback {
+  position: absolute;
+  inset-inline: 0;
+  top: 8px;
+  z-index: 5;
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px;
+  width: min(432px, 100% - 18px);
+  max-height: calc(100% - 16px);
+  margin-inline: auto;
+  padding: 10px 12px;
+  overflow: auto;
+  border: 1px solid color-mix(in srgb, var(--theme-bad) 55%, var(--theme-edge));
+  border-radius: 10px;
+  background:
+    linear-gradient(var(--theme-panel), var(--theme-panel)), var(--theme-field);
+  color: var(--theme-ink);
+  line-height: normal;
+  box-shadow: 0 12px 32px #0e142859;
+  animation: mf-storage-save-notice-in 170ms ease-out both;
+}
+
+.mf-offline-feedback-icon {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  color: var(--theme-bad);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.mf-offline-feedback strong {
+  font-size: 14px;
+}
+
+.mf-offline-feedback p {
+  margin: 2px 0 0;
+  color: var(--theme-muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.mf-modal-card .mf-offline-feedback .mf-modal-close {
+  font-size: 19px;
+  line-height: 1.1;
+}
+
+.mf-offline-feedback-warning {
+  border-color: color-mix(in srgb, var(--theme-warn) 55%, var(--theme-edge));
+}
+
+.mf-offline-feedback-warning .mf-offline-feedback-icon {
+  color: var(--theme-warn);
+}
+
+.mf-offline-feedback .mf-storage-save-next {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+
+.mf-storage-form-feedback {
+  grid-area: 1 / 2;
+}
+
+@media (max-width: 1080px) {
+  .mf-storage-form-feedback {
+    grid-area: 2 / 1;
   }
 }
 

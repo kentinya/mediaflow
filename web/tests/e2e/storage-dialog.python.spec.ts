@@ -2213,23 +2213,36 @@ test("[PATCH-20261213-1] rejection and reread overlays keep the message, actions
       await route.continue();
     });
     await rereadForm.getByRole("button", { name: "保存" }).click();
-    const rereadLayer = rereadForm.locator(".mf-storage-save-layer");
+    const rereadLayer = rereadForm.locator(".mf-storage-form-feedback");
     await expect(
       rereadLayer.getByRole("button", { name: "重新读取" }),
     ).toBeEnabled();
+    // The reread stage keeps the design's hierarchy: the independent icon,
+    // one bold title and the reason below it.
+    await expect(rereadLayer.getByText("!", { exact: true })).toBeVisible();
+    const rereadTitle = rereadLayer.getByText("保存失败", { exact: true });
+    await expect(rereadTitle).toHaveJSProperty("tagName", "STRONG");
     await expect(
-      rereadLayer.getByRole("button", { name: "关闭提示" }),
+      rereadLayer.getByText(/Active 配置在打开表单后已变化/),
+    ).toBeVisible();
+    await expect(
+      rereadLayer.getByRole("button", { name: "关闭保存提示" }),
     ).toBeVisible();
     const layerBox = await rereadLayer.boundingBox();
     const actionBox = await rereadLayer
       .getByRole("button", { name: "重新读取" })
       .boundingBox();
     const closeBox = await rereadLayer
-      .getByRole("button", { name: "关闭提示" })
+      .getByRole("button", { name: "关闭保存提示" })
       .boundingBox();
     expect(layerBox).not.toBeNull();
     expect(actionBox).not.toBeNull();
     expect(closeBox).not.toBeNull();
+    // The design widths: 432px on the desktop card and 362px inside the
+    // narrow card, inset evenly instead of filling the column.
+    expect(Math.round(layerBox!.width)).toBe(
+      viewport.width === 390 ? 362 : 432,
+    );
     expect(actionBox!.y).toBeGreaterThan(layerBox!.y);
     expect(closeBox!.x).toBeGreaterThan(actionBox!.x + actionBox!.width - 1);
     expect(closeBox!.x + closeBox!.width).toBeLessThanOrEqual(
@@ -2241,7 +2254,7 @@ test("[PATCH-20261213-1] rejection and reread overlays keep the message, actions
       ),
     ).toBe(true);
 
-    await rereadLayer.getByRole("button", { name: "关闭提示" }).click();
+    await rereadLayer.getByRole("button", { name: "关闭保存提示" }).click();
     await page.unroute("**/api/storages");
     await rereadForm.getByRole("button", { name: "取消" }).click();
     const discard = page.getByRole("button", { name: "放弃并关闭" });
@@ -4157,7 +4170,7 @@ test("[Task64.2] a Copy reread refills the other session's OpenList settings wit
     );
     await reread.click();
     await expect(
-      copy.getByText("无法读取当前存储，请重新读取。"),
+      copy.getByText("无法读取当前存储，请重新读取", { exact: true }),
     ).toBeVisible();
     await expect(save).toBeDisabled();
     await expect(copy.getByText(copyName, { exact: true })).toBeVisible();

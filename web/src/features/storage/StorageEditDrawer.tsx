@@ -69,6 +69,26 @@ export interface StorageSaveNotice {
   readonly title?: string;
 }
 
+/**
+ * The design's save-feedback hierarchy: one short bold title and the remaining
+ * message as body text. An explicit notice title wins; otherwise the fixed
+ * prefix or the message's first sentence becomes the title, and a message
+ * without a body stays a title-only notice.
+ */
+function saveFeedbackText(notice: StorageSaveNotice | null): {
+  readonly title: string;
+  readonly body: string | null;
+} {
+  if (notice === null) return { title: "保存结果", body: null };
+  if (notice.title !== undefined) {
+    return { title: notice.title, body: notice.message };
+  }
+  const split = notice.message.match(/^(保存失败)[:：]|^([^。]+)。/);
+  const title = split?.[1] ?? split?.[2] ?? notice.message;
+  const body = split ? notice.message.slice(split[0].length) : "";
+  return { title, body: body === "" ? null : body };
+}
+
 /** Build the open-time form content for one explicit Add or Edit intent. */
 export function addStorageContent(
   type: StorageProviderType,
@@ -486,6 +506,7 @@ function StorageEditCardBody({
   const saveNotice =
     typeof saveError === "string" ? { message: saveError } : saveError;
   const saveTitle = saveNotice?.title;
+  const saveFeedback = saveFeedbackText(saveNotice);
 
   return withConfirmation(
     <ModalCardShell
@@ -617,31 +638,23 @@ function StorageEditCardBody({
              * scrolling step body: a rejected save must not shift the
              * confirmation or resize the footer.
              */}
-            {(saveError !== null || authorityRefreshRequired) && (
-              <section
-                className={`mf-storage-save-layer${saveError === null ? " is-warning" : " is-error"}`}
-                role={saveError === null ? "status" : "alert"}
-                aria-label="保存结果"
-              >
-                <div className="mf-storage-save-text">
-                  {saveNotice !== null &&
-                    (saveTitle ? (
-                      <div className="mf-storage-save-titled">
-                        <span
-                          className="mf-storage-save-mark"
-                          aria-hidden="true"
-                        >
-                          !
-                        </span>
-                        <div>
-                          <strong>{saveTitle}</strong>
-                          <p>{saveNotice.message}</p>
-                        </div>
-                      </div>
-                    ) : (
-                      <p>{saveNotice.message}</p>
-                    ))}
-                  {authorityRefreshRequired && (
+            {(saveError !== null || authorityRefreshRequired) &&
+              (authorityRefreshRequired ? (
+                // The six reread stages follow the accepted design's panel:
+                // an icon column, the bold title, the message body and the
+                // reread action, with the close control in the right column
+                // at every width.
+                <section
+                  className={`mf-offline-feedback mf-storage-form-feedback${saveError === null ? " mf-offline-feedback-warning" : ""}`}
+                  role={saveError === null ? "status" : "alert"}
+                  aria-label="保存结果"
+                >
+                  <span className="mf-offline-feedback-icon" aria-hidden="true">
+                    !
+                  </span>
+                  <div>
+                    <strong>{saveFeedback.title}</strong>
+                    {saveFeedback.body !== null && <p>{saveFeedback.body}</p>}
                     <div className="mf-storage-save-next">
                       <p>
                         {copying
@@ -656,20 +669,55 @@ function StorageEditCardBody({
                         重新读取
                       </button>
                     </div>
+                  </div>
+                  {saveError !== null && (
+                    <button
+                      type="button"
+                      className="mf-modal-close"
+                      aria-label="关闭保存提示"
+                      onClick={onDismissSaveError}
+                    >
+                      ×
+                    </button>
                   )}
-                </div>
-                {saveError !== null && (
-                  <button
-                    type="button"
-                    className="mf-modal-close"
-                    aria-label={saveTitle ? "关闭保存提示" : "关闭提示"}
-                    onClick={onDismissSaveError}
-                  >
-                    ×
-                  </button>
-                )}
-              </section>
-            )}
+                </section>
+              ) : (
+                <section
+                  className={`mf-storage-save-layer${saveError === null ? " is-warning" : " is-error"}`}
+                  role={saveError === null ? "status" : "alert"}
+                  aria-label="保存结果"
+                >
+                  <div className="mf-storage-save-text">
+                    {saveNotice !== null &&
+                      (saveTitle ? (
+                        <div className="mf-storage-save-titled">
+                          <span
+                            className="mf-storage-save-mark"
+                            aria-hidden="true"
+                          >
+                            !
+                          </span>
+                          <div>
+                            <strong>{saveTitle}</strong>
+                            <p>{saveNotice.message}</p>
+                          </div>
+                        </div>
+                      ) : (
+                        <p>{saveNotice.message}</p>
+                      ))}
+                  </div>
+                  {saveError !== null && (
+                    <button
+                      type="button"
+                      className="mf-modal-close"
+                      aria-label={saveTitle ? "关闭保存提示" : "关闭提示"}
+                      onClick={onDismissSaveError}
+                    >
+                      ×
+                    </button>
+                  )}
+                </section>
+              ))}
             <ol className="mf-files-drawer-steps" aria-label="存储配置步骤">
               {STORAGE_DRAWER_STEPS.map((label, index) => {
                 const number = index + 1;
