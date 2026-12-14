@@ -775,8 +775,9 @@ read/check.
 - **Entry and inventory:** open `存储管理` (`/storage`) from the sidebar. The inventory
   shows name, type, location, state, references and row actions from the current Active.
   Near the bottom it appends the next bounded batch from the stable ID cursor, keeps every
-  read row in place and ends after the last batch; there are no paging controls. A healthy
-  empty Active shows `没有存储` with the Add entry. An unavailable or unreadable Active shows
+  read row in place and ends after the last batch. If a continuation fails, the read rows stay
+  visible and `重新加载` retries the same batch. A healthy empty Active shows `没有存储` with
+  the Add entry. An unavailable or unreadable Active shows
   the configuration-unavailable state with the configuration troubleshooting entry; the
   API publishes the default empty configuration before it serves. An explicit main-list read
   failure keeps the page header and shows `暂时无法读取存储清单。` with `重新读取` in the list

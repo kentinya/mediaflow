@@ -1047,10 +1047,9 @@ own timeout, retry and streaming rules. Read-only checks use a guarded adapter v
 never inferred from capability metadata and no production adapter is assumed to support every
 operation.
 
-Storage Management uses a bounded card opening over the existing inventory. Required reads share
-one eight-second deadline; the Web reveals loading after 0.5 seconds and hands the same card to
-ready or failed content. Closing or changing the intent fences out late reads. A failed View
-opening does not trigger diagnostics.
+The reads that open a Storage Management card share one eight-second deadline. The Web reveals
+loading after 0.5 seconds and hands the same card to ready or failed content. Closing or changing
+the intent fences out late reads. A failed View opening does not trigger diagnostics.
 
 Storage Management detail requires `read`; the diagnostic POST separately requires
 `manage_configuration` and binds the Storage ID to the expected Active revision and version.
@@ -1064,8 +1063,13 @@ Storage configuration uses checked local publication. It binds commands to the e
 revision, sequence and digest and retains server-side permission and reference checks.
 `POST /api/storages/{id}/copy` accepts a full `candidate` (saved disabled) or the compatible
 `newStorageId` and `name` body (retains the source enabled state). These configuration commands
-do not move or delete media or change an existing task pin. The inventory API keeps `q` and `family`
-for existing callers; normal Web browsing sends neither.
+do not move or delete media or change an existing task pin.
+
+The Web reads the inventory in stable Storage ID order. It uses `after` to continue on scroll and
+combines only batches from the same Active revision. A failed continuation retains the rows already
+read and retries that batch from its original cursor. If Active changes between batches, the Web
+rebuilds the browsed range from the first cursor before showing the new revision. The inventory
+API retains `q` and `family` for direct callers.
 
 Web writes carry a submission UUID. The audit records the actual principal and a digest of the
 exact command. The activation audit and successor Active publish together; a known refusal
@@ -1078,8 +1082,12 @@ Active can explain later changes but cannot prove the original outcome by itself
 
 The browser only reconciles the original write within the eight-second submit window.
 Expiry does not cancel the server write; page refresh or a new card never resumes the old
-receipt poll or retries the write. The inventory reread uses true Active and does not create
-a successor. The View diagnostic's evidence reconciliation is separate.
+receipt poll or retries the write. A confirmed receipt starts card exit and inventory readback
+together. The Web reports success when exit completes and shows the verified Active after both
+exit and readback complete. A pending inventory read continues past the submit window. An explicit
+main inventory read failure appears in the list, with recovery via a read-only inventory request.
+See the [Storage Management journey](product-experience.md#storage-management-and-root-recovery)
+for operator-facing feedback and recovery.
 
 OpenList metadata and content access have separate HTTP paths. `HttpOpenListClient.stat()`
 locates the exact basename in paged `/api/fs/list` responses; `exists()` uses that metadata path.
