@@ -8,7 +8,8 @@ workflow authority. Closure rules live only in
 
 ## Current development pointer
 
-[Slice 67](../SLICE.md) is **ACTIVE**. [The current Task](../TASK.md) records the implementation pointer.
+[Slice 66](../SLICE.md) is **PASS / CLOSED**. No implementation Task is active.
+Next action: A selects the next large Slice.
 
 ## Latest accepted closure — Slice 66
 

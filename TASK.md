@@ -1,16 +1,18 @@
-# Task 67.1 — 存储管理与通知的弹卡反馈和恢复
+# Task PATCH-20261214-2 — 存储管理与通知的弹卡反馈和恢复
 
 Next Action: Developer 按本 Task 实施，完成受影响验证后交 B 独立验收。
 
-用户已授权激活。以已提交的 [Slice 67](SLICE.md) 为范围，承接此前独立修复规划稿和用户补充要求。
-激活时在 `main`，暂存区干净，工作区只有本轮 Task 文档。原独立修复 `PATCH-20261214-1` 的验收记录保存在 `62555ef8:TASK.md`。
+用户已授权激活独立修复。两页的收卡、正式登录接续和通知表单签名测试退役按
+[已授权的目标修订](docs/v2-requirements.md#target--storage-and-notification-command-feedback-patch-20261214-2) 验收。
+范围决定覆盖既有 Web 操作的交互修正，清单行签名测试、API 和业务能力继续适用。
+激活在 `main`，规划前工作区和暂存区干净。原独立修复 `PATCH-20261214-1` 的验收记录保存在 `62555ef8:TASK.md`。
 
 ```text
-Task ID: 67.1
-Task Type: SLICE
-Parent Slice: 67
+Task ID: PATCH-20261214-2
+Task Type: STANDALONE MINOR BUG
+Parent Slice: NONE
 Status: PLANNED
-Task Base: 4a575a54a4667d2b26cd303b481fba9e692c3c25
+Task Base: 9cd7db45339d8c9b3301cd21c18140c98d44e23d
 Difficulty: High
 Test Level: T4
 Planner / Reviewer: B
@@ -33,8 +35,8 @@ Implementation Authorization: USER AUTHORIZED
 
 1. **统一成功时序。** 复用共享反馈定时机制，显式点击立即下发一次请求，0.5 秒后才可出现等待进度。
    从直接回执或合法回执核对第一次确证业务成功起，立即读回当前清单并锁定提交，至少 0.5 秒后开始退场。
-   快回执维持原按钮，已显示进度维持到退场。适用入口按 [Slice 67 结果 1](SLICE.md#必须交付的结果)，
-   包括清单签名测试和两种投递恢复。明确拒绝按原入口处理；8 秒未确证进入未知。
+   快回执维持原按钮，已显示进度维持到退场。覆盖存储的添加、编辑、复制、启用、停用、移除，以及通知的
+   新建、编辑、复制、启用、停用、删除、清单签名测试和两种投递恢复。明确拒绝按原入口处理；8 秒未确证进入未知。
    期限内已确证的成功可跨过 8 秒完成退场。等待和退场期间持有旧列表；退场完成只提示一次，真实读回后再换行并回焦。
    回执确认发布与日后读到的 Active 各自建模；列表读取滞后或失败用清单区已有等待／只读重试。
    为同一操作、账号和页面代次隔离晚回执、晚读回及退出回调。
@@ -74,9 +76,9 @@ Implementation Authorization: USER AUTHORIZED
 - 仓库根目录运行 `python3 scripts/check_governance.py`、`git diff --check`。
 - 在 `web/` 运行 `npm run typecheck` 和以下受影响单测，覆盖进度、回执、退场、身份与草稿。
   `npm run test -- run src/shared/ui/card-opening.test.ts src/shared/ui/form-exit.test.tsx src/shared/api/auth-store.test.ts src/features/storage/StorageManagementPage.test.tsx src/features/operations/NotificationRouter.test.tsx src/features/operations/notification-form-result.test.ts src/features/operations/notification-submission.test.ts`。
-- 在 `web/` 运行 `npm run build`，再运行两组受影响的原生用例。新增场景以 `[Task67.1]` 标记。
-  - `npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/storage-dialog.python.spec.ts --grep 'Task67\.1|a rejected lifecycle write returns|real signed-out Save restores|a missing duplicate reply'`
-  - `npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/operations-inventory.python.spec.ts --grep 'Task67\.1|associates a rejected timeout|a real 401 returns|a confirmed save states|failed readback keeps known success|the row sends one version-bound signed test'`
+- 在 `web/` 运行 `npm run build`，再运行两组受影响的原生用例。新增场景以 `[PATCH-20261214-2]` 标记。
+  - `npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/storage-dialog.python.spec.ts --grep 'PATCH-20261214-2|a rejected lifecycle write returns|real signed-out Save restores|a missing duplicate reply'`
+  - `npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/operations-inventory.python.spec.ts --grep 'PATCH-20261214-2|associates a rejected timeout|a real 401 returns|a confirmed save states|failed readback keeps known success|the row sends one version-bound signed test'`
 - 交实际操作结果、时点、请求次数和受影响检查，供 B 在同一候选上核验。
 
 ### B — acceptance and full regression
@@ -84,12 +86,12 @@ Implementation Authorization: USER AUTHORIZED
 - 在精确候选上复走验收矩阵。于 `web/` 运行
   `npm run test:e2e -- tests/e2e/notifications.spec.ts tests/e2e/storage-management.spec.ts`、
   `npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/storage-dialog.python.spec.ts`、
-  `npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/operations-inventory.python.spec.ts --grep 'Task6[57]\.|PATCH-20261214-[12]'`。
+  `npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/operations-inventory.python.spec.ts --grep 'Task65\.|PATCH-20261214-[12]'`。
   两个原生 Playwright 作业串行执行，分别保留产物。用实际 Python／SQLite 核对发布次数、主体、接收结果与投递状态。
 - 执行 [T4 全量、安全与打包门禁](docs/development-workflow.md#shared-full-regression-commands)。补录受影响的时序、
   换版、查重、放弃及 401，索引标明替代场景和退役的 66、67。按同一候选登记证据和 PASS／FIX REQUIRED。
 
 ## 范围边界
 
-仅覆盖 [Slice 67](SLICE.md) 指定的 Web 操作和相应测试、证据。保留已有 API、发布权限、审计、精确版本、接收端与投递恢复规则，
-以及其他工作区的反馈节奏。当前旅程与架构在 Slice 最终验收时按实际结果同步。
+仅覆盖本 Task 指定的 Web 操作和相应测试、证据。已有 API、发布权限、审计、精确版本、接收端和投递恢复规则继续适用。
+独立验收后按实际结果同步现行操作旅程，保留 Slice 64、65、66 的原 Base、Head 和验收记录。
