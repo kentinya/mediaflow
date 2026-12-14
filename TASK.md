@@ -1,6 +1,6 @@
 # Task PATCH-20261214-1 — 通知页反馈与投递清单续载
 
-Next Action: Developer 修正 B 复核列出的阻塞项，复跑直接受影响的用例后提交新候选。
+Next Action: B 复核修正候选并继续 T4 验收。
 
 用户已授权激活，按[独立修复流程](docs/development-workflow.md#31-independent-minor-bugs)执行。
 激活前 `main` 为 `554ea51ecbfc2575cb9330c612c30d1af43b3cc0`，相对 Task Base 仅增加规划文档。
@@ -10,7 +10,7 @@ Next Action: Developer 修正 B 复核列出的阻塞项，复跑直接受影响
 Task ID: PATCH-20261214-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 2c89f39b7a207bd72fe6f7f5d5cb6dc37d517713
 Difficulty: High
 Test Level: T4
