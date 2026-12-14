@@ -656,11 +656,7 @@ function StorageEditCardBody({
                     <strong>{saveFeedback.title}</strong>
                     {saveFeedback.body !== null && <p>{saveFeedback.body}</p>}
                     <div className="mf-storage-save-next">
-                      <p>
-                        {copying
-                          ? "复制源若有变化，将载入最新源设置，保留副本名称和 ID。"
-                          : "请先重新读取当前配置。"}
-                      </p>
+                      <p>请先重新读取当前配置。</p>
                       <button
                         type="button"
                         className="mf-button mf-button-secondary"

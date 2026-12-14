@@ -335,7 +335,14 @@ test("[Task63.2][Task64.2] editing a referenced Storage cannot disable it", asyn
   );
   await edit.getByRole("button", { name: "保存并激活" }).click();
   expect((await refused).status()).toBe(409);
-  await expect(edit.getByText(/请先改绑或停用资源库「source」/)).toBeVisible();
+  await expect(
+    edit.getByText("未保存：仍有启用的库使用此存储，当前配置没有变化", {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(
+    edit.getByText("请恢复启用，或先改绑／停用对应的库。", { exact: true }),
+  ).toBeVisible();
   const current = await page.request.get("/api/storages/source-storage/edit", {
     headers: { Authorization: `Bearer ${ADMIN_TOKEN}` },
   });
@@ -4159,7 +4166,7 @@ test("[Task64.2] a Copy reread refills the other session's OpenList settings wit
     });
     await expect(save).toBeDisabled();
     await expect(
-      copy.getByText("复制源若有变化，将载入最新源设置，保留副本名称和 ID。"),
+      copy.getByText("请先重新读取当前配置。", { exact: true }),
     ).toBeVisible();
 
     const reread = copy.getByRole("button", { name: "重新读取" });

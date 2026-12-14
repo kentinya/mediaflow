@@ -1544,8 +1544,7 @@ export function storageSaveFailure(
       };
     }
     return {
-      message:
-        "保存失败:当前 Active 配置不可用,候选存储未保存;请先修复或替换有效配置后重试。",
+      message: "保存失败：生效配置不可用，本次未保存。请在系统设置中修复配置。",
       refreshAuthoritativeState: true,
     };
   }
@@ -1570,7 +1569,8 @@ export function storageSaveFailure(
       };
     case "storage_disable_referenced":
       return {
-        message: `未保存：仍有已启用的库使用此存储，当前配置没有变化。${details?.nextAction ?? "请先改绑或停用对应库，再保存。"}`,
+        message:
+          "未保存：仍有启用的库使用此存储，当前配置没有变化。请恢复启用，或先改绑／停用对应的库。",
         refreshAuthoritativeState: true,
       };
     case "storage_referenced":
@@ -1634,7 +1634,7 @@ export function storageSaveFailure(
     case "storage_runtime_failed":
       return {
         message:
-          "保存失败:候选配置无法绑定运行时,未发布;旧 Active 仍在使用,请刷新状态后重试。",
+          "保存失败：新配置无法切换生效，原配置仍在使用。请重新读取当前配置后再决定是否保存。",
         refreshAuthoritativeState: true,
       };
     default:

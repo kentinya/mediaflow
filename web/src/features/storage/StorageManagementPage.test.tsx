@@ -4918,6 +4918,69 @@ describe("Storage Add/Edit drawer", () => {
     },
   );
 
+  it.each([
+    {
+      id: "disable-referenced",
+      status: 409,
+      code: "storage_disable_referenced",
+      nextAction: "请先改绑或停用资源库「source」，再保存。",
+      title: "未保存：仍有启用的库使用此存储，当前配置没有变化",
+      body: "请恢复启用，或先改绑／停用对应的库。",
+    },
+    {
+      id: "active-unavailable",
+      status: 503,
+      code: "configuration_unavailable",
+      title: "保存失败",
+      body: "生效配置不可用，本次未保存。请在系统设置中修复配置。",
+    },
+    {
+      id: "runtime-failed",
+      status: 503,
+      code: "storage_runtime_failed",
+      title: "保存失败",
+      body: "新配置无法切换生效，原配置仍在使用。请重新读取当前配置后再决定是否保存。",
+    },
+  ])(
+    "keeps the design's fixed reread copy for $id",
+    async ({ id, status, code, nextAction, title, body }) => {
+      const fetchMock = stubWorkspace({
+        onSave: (_method, requestBody) => [
+          status,
+          code === "storage_runtime_failed"
+            ? {
+                state: "NOT_COMMITTED",
+                submissionId: String(requestBody.submissionId),
+                failure: { status, code, reason: "active_preserved" },
+              }
+            : errorPayload(
+                code,
+                nextAction === undefined ? {} : { nextAction },
+              ),
+        ],
+      });
+      authStore.setToken(TOKEN);
+      renderApp("/storage");
+      const form = within(await openAddDrawer());
+      await fillLocalAdd(form, `fixed-copy-${id}`);
+      await userEvent.click(form.getByRole("button", { name: "保存" }));
+
+      const notice = await form.findByLabelText("保存结果");
+      expect(within(notice).getByText(title, { exact: true }).tagName).toBe(
+        "STRONG",
+      );
+      expect(within(notice).getByText(body, { exact: true })).toBeVisible();
+      expect(
+        within(notice).getByText("请先重新读取当前配置。", { exact: true }),
+      ).toBeVisible();
+      expect(
+        within(notice).getByRole("button", { name: "重新读取" }),
+      ).toBeEnabled();
+      expect(form.getByRole("button", { name: "保存" })).toBeDisabled();
+      expect(commandCalls(fetchMock, "POST")).toHaveLength(1);
+    },
+  );
+
   it("reports a failed Edit read without opening a form", async () => {
     const fetchMock = stubWorkspace({ editProjection: null });
     authStore.setToken(TOKEN);
