@@ -356,6 +356,17 @@ Slice 65 细化 `REQ-NOTIFY-001/002` 的 V2 通知旅程，沿用 `V2-CONFIG-005
 [操作旅程](product-experience.md#notification-definitions-and-deliveries) ·
 [通知架构](architecture.md#notifications-and-operational-logging) · [验收](progress.md#latest-accepted-closure--slice-65)
 
+## TARGET — Storage and Notification Command Feedback (Slice 67)
+
+用户授权调整两页成功后收卡、存储管理认证接续及通知表单入口。按 [Slice 67](../SLICE.md) 验收。
+
+- 两页已有的成功后自动收卡操作，从首次确证业务成功起至少等待 0.5 秒。清单可立即只读核对，
+  退场结束后展示真实读回；8 秒窗、失败和未知结果仍按各自证据处理。
+- 存储管理提交明确 401 直接走正式登录。原管理员可恢复未放弃的表单，核对后明确保存；
+  行内命令回清单重新选择。
+- 通知表单核对保持背景稳定，重复标识符采用统一卡内浮层。明确放弃后清理输入。
+  Web 新建和编辑卡退役签名测试，清单行签名测试和现有 API 继续适用。
+
 ## Automation forms and direct Run once — CURRENT (Slice49 PASS / CLOSED)
 
 [Slice49](https://github.com/kentinya/mediaflow/blob/6cd881f0311c9e53bfc6b0ab754bfbe9acefbfd0/SLICE.md) passed independent A Final Review on 2026-11-05, from original Base
