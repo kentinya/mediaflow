@@ -10,7 +10,9 @@
 
 登录后可在「系统设置 → 外观设置」选择主题、本机背景或内置场景。[外观设置操作](product-experience.md#web-entry-and-local-appearance)
 
-共享顶栏只提供账户入口。通过侧栏「通知」新建 Webhook 或打开投递记录。[通知与投递恢复](product-experience.md#notification-definitions-and-deliveries)
+共享顶栏只提供账户入口。通过侧栏「通知」新建 Webhook 或打开「投递记录」。投递记录接近底部时自动追加，
+尾批读取失败时可在清单底部重试。恢复单条投递后，页面按原筛选读回已浏览范围，再定位原记录或相邻记录。
+[通知与投递恢复](product-experience.md#notification-definitions-and-deliveries)
 
 在「存储管理」向下继续读取并浏览全部存储。「查看」展示配置和库引用，满足条件时自动只读检查连接和根目录。
 从「更多」可复制、启用或停用、移除配置，副本以停用状态保存。主清单读取失败时，可在列表区点「重新读取」。
@@ -41,7 +43,7 @@
 | [路线图](roadmap.md) · [验收账本](progress.md) | 大版本优先级、已接受范围及固定验收记录。 |
 | [当前 Slice](../SLICE.md) · [当前 Task](../TASK.md) · [Task 模板](../Task/TEMPLATE.md) | 开发范围和当前状态。 |
 
-存储清单、收卡反馈和重读浮层的独立修复已验收。[PATCH-20261213-1 验收](https://github.com/kentinya/mediaflow/blob/5d1bd1d210aa3f63d4f42c05cffd313671d03e65/TASK.md)
+近期工作区修复的验收记录可通过固定提交查阅。[通知页反馈与投递续载（PATCH-20261214-1）](https://github.com/kentinya/mediaflow/blob/62555ef89c96303e6945941240934a1c3a6c2008/TASK.md) · [存储清单与操作反馈（PATCH-20261213-1）](https://github.com/kentinya/mediaflow/blob/5d1bd1d210aa3f63d4f42c05cffd313671d03e65/TASK.md)
 
 探索页筛选与续载的独立验收记录见固定提交。[PATCH-20261129-1 验收](https://github.com/kentinya/mediaflow/blob/cebdc76dda73bebe068fe94a32a74b824c13b107/TASK.md)
 
