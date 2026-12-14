@@ -1,6 +1,6 @@
 # Task PATCH-20261213-1 — 存储管理反馈与清单体验修复
 
-Next Action: Developer 修正 B 复审项，运行失败用例及受影响验证，提交新候选供 B 复审。
+Next Action: Developer 按固定稿修正 09b、10c、12、14 的重读浮层文案，并提交逐项对照和受影响测试结果。
 
 用户已授权激活，按[独立修复流程](docs/development-workflow.md#31-independent-minor-bugs)执行。
 激活前 `main` 为 `9cbac35f46081cda91d6eb9d616e787b205fe0ca`，相对 Task Base 仅增加规划文档。
@@ -20,28 +20,23 @@ Implementation Authorization: USER AUTHORIZED
 
 ### B 审核与修正
 
-已审候选 `a93da6de6766bb5fea7aa0da5a5d296b71385068`。6 项清单独立原生复验通过：普通续载 503 保留已读行，
-重试使用原游标，真实 401 进入登录恢复；主清单 504、提交后慢读回和换版重建恢复也通过。
-全量 Python 运行 2,416 项，7 项跳过、无失败。2,076 项 Web 单测、354 项 Web 浏览器回归、53 项原生存储和
-11 项原生自动化用例通过。
-51 项原生规则用例均已验证通过，其中两项仅在使用其固定端口 4183 后通过，原始端口失败记录保留。
-候选镜像的空库和发布安全检查通过，03d 在生产启动的空库上直接看到「没有存储」和可用添加入口，无额外配置发布或工作。
-构建、Web 类型、ESLint、Prettier、wheel 验证通过。
+已审候选 `113eb6e1237d833ee9514add2bdca1151d871b18`。09a 的双会话真实 409 与 `#preview` 在桌面和 390×520
+的文字层级、关闭按钮和浮层尺寸对齐。候选已恢复通用浮层的版式，仍沿用以下场景旧文案。
 
-1. **09a 重读浮层的标题与版式按正式预览对齐。** B 从原稿 `#preview` 触发编辑换版场景，并以候选的双会话真实
-   409 回执复验。桌面及 390×520 的「×」均在右侧。稿中可见独立的提示图标、粗体「保存失败」标题及下面的正文，
-   候选将标题并入正文，且窄屏浮层宽 380 px，稿中为 362 px。按正式预览还原指定六个重读浮层的文案层级和尺寸，
-   分别保存同视口同主题对照并验证原有重读路径。普通保存拒绝沿用原样，15 沿用真实同管理员重新登录路径。
-   [保存结果浮层](web/src/features/storage/StorageEditDrawer.tsx#L620) ·
-   [配置版本拒绝](web/src/features/storage/StorageManagementPage.tsx#L1618)
+1. **09b 重读按钮前的提示。** 双会话修改复制源得到真实 `storage_copy_stale`。稿中为「请先重新读取当前配置。」。
+   当前较长的说明使桌面和窄屏按钮均低 18 px，窄屏浮层从稿中 165 px 增至 183 px。用稿中短句，继续保留读取最新源设置、
+   保留副本名称和 ID 的行为。[复制重读提示](web/src/features/storage/StorageEditDrawer.tsx#L659)
+2. **10c、12、14 的固定文案。** 10c 的真实引用阻断只提示改绑或停用库，稿中还提示可恢复存储的启用状态。
+   12、14 按各自拒绝回执复现，仍显示「当前 Active 配置不可用」和「候选配置无法绑定运行时」等旧文案。跟随 `#preview`
+   的固定文字和层级，实际库名等可变数据继续由正式回执提供。[保存拒绝文案](web/src/features/storage/StorageManagementPage.tsx#L1535)
 
-本轮日志、失败断言、截图、trace 和复验脚本均在 Git common dir 的
-`validation-evidence/a93da6de6766bb5fea7aa0da5a5d296b71385068/b-storage-review/`。
-清单复验见 `independent.log`，09a 的桌面和窄屏对照见 `design-09a-visual.log`、`design-09a-narrow.log` 及同目录 PNG。
-主清单失败态参考 `validation-evidence/e808852ea0a12e03fdf270b064755c4c11e32b53/b-storage-review/reference-recognition-inventory-failure.png`，
-SHA-256
-`77bccba721687553b2b8f820bc5d93ce3527e4d69a6eba7c08812f7213478d2c`。
-T4 验收待修正候选复审，重点核对六个浮层的完整设计稿对照。
+09b、10c、12、14、15 在桌面和 390×520 均验证重读零写及再次显式保存。12 和 14 在浏览器边界注入对应 503 拒绝，
+解除注入后用真实 API 重读并保存。15 用真实 401、同一管理员登录并恢复原卡。离线稿在演示登录后没有独立重读浮层，
+产品沿用同一管理员恢复及重读锁，已核对其右侧关闭、操作可达和继续保存。
+
+本轮构建、类型、ESLint、Prettier、治理和四项定向原生浏览器测试通过，完整 T4 门禁待修正后的候选。
+逐态截图、测试记录及脚本位于 `validation-evidence/113eb6e1237d833ee9514add2bdca1151d871b18/b-storage-review/`。
+上一轮清单、空库启动和全量门禁结果见 `944deb5e:TASK.md`。
 
 ### 目标与基线
 
