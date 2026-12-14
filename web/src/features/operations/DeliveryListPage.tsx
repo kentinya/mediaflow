@@ -72,7 +72,11 @@ interface DeliveryReadback {
   readonly anchorIndex: number;
   /** At least the batches that were browsed before the recovery. */
   readonly rebuildBatches: number;
-  readonly phase: "reading" | "failed";
+  /**
+   * `waiting` holds the read-back until the reset collection is the one on
+   * screen; otherwise it could settle against the previous 40 rows.
+   */
+  readonly phase: "waiting" | "reading" | "failed";
 }
 
 /** The one bounded statement of this recovery in the list's own read region. */
@@ -167,7 +171,9 @@ export function DeliveryListPage() {
       readEpoch,
     ),
   );
-  const readbackPending = readback !== null && readback.phase === "reading";
+  const readbackPending =
+    readback !== null &&
+    (readback.phase === "reading" || readback.phase === "waiting");
   const readbackRevealed = useReadReveal(readbackPending);
   const tailRevealed = useReadReveal(query.isFetching && batchCursor !== null);
   const collectionReady =
@@ -248,35 +254,37 @@ export function DeliveryListPage() {
   // presented as current.
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
+    if (
+      readback === null ||
+      readback.phase !== "waiting" ||
+      collection.subject !== subject ||
+      collection.batches !== 0
+    ) {
+      return;
+    }
+    setReadback({ ...readback, phase: "reading" });
+  }, [collection.batches, collection.subject, readback, subject]);
+
+  useEffect(() => {
     if (readback === null || readback.phase !== "reading") return;
     if (collection.subject !== subject) return;
     if (collection.batches === 0) {
-      // The first read of this rebuild has not settled successfully: nothing
-      // here is the current list yet, not even an empty one.
-      if (
-        query.isFetching ||
-        query.data === undefined ||
-        query.data.ok !== true
-      ) {
-        return;
-      }
+      // The first successful page has not been merged into this render yet:
+      // an empty collection is not evidence of an empty current list.
+      return;
     }
-    const found = collection.items.some(
-      (item) => item.deliveryId === readback.anchorId,
-    );
-    if (!found) {
-      // Rebuild exactly the range this filter had already browsed, then stop:
-      // a row that left the filter is recovered by its neighbour, and the
-      // ordinary forward read resumes from the new boundary.
-      if (
-        collection.batches < readback.rebuildBatches &&
-        collection.nextCursor !== null
-      ) {
-        if (batchCursor !== collection.nextCursor) {
-          setBatchCursor(collection.nextCursor);
-        }
-        return;
+    // Rebuild the whole range this filter had already browsed, or stop when
+    // the server confirms the real end. An anchor that is already in the
+    // first batch does not end the rebuild: the operator's remaining range is
+    // still being read, and only this merged range may settle the read-back.
+    if (
+      collection.batches < readback.rebuildBatches &&
+      collection.nextCursor !== null
+    ) {
+      if (batchCursor !== collection.nextCursor) {
+        setBatchCursor(collection.nextCursor);
       }
+      return;
     }
     // This read placed the browsed range. Release the read-back region so the
     // tail observer and the new cursor can continue the ordinary read, and
@@ -412,6 +420,9 @@ export function DeliveryListPage() {
       row.querySelector("[id^='notification-delivery-view-']"),
     );
     if (target !== undefined) {
+      // The recovered row or its neighbour is brought back into the same
+      // reading position instead of leaving the rebuilt range at the top.
+      target.scrollIntoView?.({ block: "nearest" });
       target
         .querySelector<HTMLElement>("[id^='notification-delivery-view-']")
         ?.focus({ preventScroll: true });
@@ -462,7 +473,7 @@ export function DeliveryListPage() {
       anchorId: outcome.deliveryId,
       anchorIndex,
       rebuildBatches: browsed,
-      phase: "reading",
+      phase: "waiting",
     });
     void navigate({
       to: "/operations/notifications/deliveries",
@@ -502,7 +513,7 @@ export function DeliveryListPage() {
     setReadEpoch((value) => value + 1);
   };
 
-  const readbackBlocking = readbackPending || readback?.phase === "failed";
+  const readbackBlocking = readback !== null;
   const readbackVisible =
     readbackBlocking && (readbackPending ? readbackRevealed : true);
 
@@ -649,7 +660,14 @@ export function DeliveryListPage() {
                 className="mf-notification-list-section"
                 aria-label="投递记录"
               >
-                {readbackVisible ? null : rows.length === 0 ? (
+                {readback !== null ? (
+                  readbackVisible ? null : (
+                    <div
+                      className="mf-notification-list-reserved"
+                      aria-hidden="true"
+                    />
+                  )
+                ) : rows.length === 0 ? (
                   <div className="mf-notification-empty">
                     <p>暂无投递记录。</p>
                   </div>

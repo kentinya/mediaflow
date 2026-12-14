@@ -10214,6 +10214,178 @@ test("[PATCH-20261214-1] a recovered delivery leaves the read range open for the
   expect(tailReads).toBeGreaterThanOrEqual(1);
 });
 
+async function resetDeadLetters(page: Page): Promise<void> {
+  const list = await readAllDeliveries(page.request, "dead-letter");
+  for (const item of list) {
+    const cleared = await page.request.post(
+      `${BASE}/api/notifications/${item.deliveryId}/requeue`,
+      {
+        headers: WEBHOOK_ADMIN,
+        data: {
+          expectedStatus: item.status,
+          expectedUpdatedAt: item.updatedAt,
+        },
+      },
+    );
+    expect(cleared.ok()).toBeTruthy();
+  }
+}
+async function seedDeadLetterCount(page: Page, count: number): Promise<void> {
+  await resetDeadLetters(page);
+  for (let index = 0; index < count; index += 1) {
+    const seeded = await page.request.post(
+      `${BASE}/__harness__/seed-dead-letter-delivery`,
+    );
+    expect(seeded.ok()).toBeTruthy();
+  }
+}
+async function scrollToBottom(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const scroller = document.scrollingElement ?? document.documentElement;
+    scroller.scrollTop = scroller.scrollHeight;
+  });
+}
+async function recoverRow(page: Page, row: Locator): Promise<string> {
+  const id = (await row.getAttribute("id"))!.replace(
+    "notification-delivery-",
+    "",
+  );
+  await row.getByRole("link", { name: "查看投递", exact: true }).click();
+  const detail = page.getByRole("dialog", { name: `投递 ${id}` });
+  await detail.getByRole("button", { name: "重新入队" }).click();
+  await page
+    .getByRole("dialog", { name: `重新入队 ${id}` })
+    .getByRole("button", { name: "确认重新入队" })
+    .click();
+  await expect(
+    page.getByText("已将投递重新入队。", { exact: true }),
+  ).toBeVisible();
+  return id;
+}
+
+test("[PATCH-20261214-1] a recovery keeps the two browsed batches and the retained row", async ({
+  page,
+}, testInfo) => {
+  await seedDeadLetterCount(page, 41);
+  await connect(page, ADMIN_TOKEN);
+  await page.goto("/operations/notifications/deliveries");
+  const list = page.getByRole("region", { name: "投递记录", exact: true });
+  const cards = list.getByRole("listitem");
+  await expect(cards).toHaveCount(20);
+  await scrollToBottom(page);
+  await expect(cards).toHaveCount(40);
+  const firstId = (await cards.first().getAttribute("id"))!.replace(
+    "notification-delivery-",
+    "",
+  );
+  const beforeScroll = await page.evaluate(
+    () => (document.scrollingElement ?? document.documentElement).scrollTop,
+  );
+  expect(beforeScroll).toBeGreaterThan(0);
+  await recoverRow(page, cards.first());
+  // Both browsed batches are read back before the result is located; the
+  // retained row itself keeps the focus and the reading position.
+  await expect(cards).toHaveCount(40);
+  await expect(
+    page.locator(`#notification-delivery-${firstId}`).getByRole("link", {
+      name: "查看投递",
+      exact: true,
+    }),
+  ).toBeFocused();
+  await page.screenshot({
+    path: testInfo.outputPath("delivery-recovery-retained-row.png"),
+  });
+});
+
+test("[PATCH-20261214-1] a moved recovery row focuses and reveals its neighbour in the rebuilt range", async ({
+  page,
+}, testInfo) => {
+  await seedDeadLetterCount(page, 41);
+  await connect(page, ADMIN_TOKEN);
+  await page.goto("/operations/notifications/deliveries?status=dead-letter");
+  const list = page.getByRole("region", { name: "投递记录", exact: true });
+  const cards = list.getByRole("listitem");
+  await expect(cards).toHaveCount(20);
+  await scrollToBottom(page);
+  await expect(cards).toHaveCount(40);
+  const target = cards.nth(26);
+  await recoverRow(page, target);
+  // The recovered row left the filter; the rebuilt browsed range stays and
+  // the same-range neighbour is scrolled into view and focused.
+  await expect(cards).toHaveCount(40);
+  const neighbour = cards.nth(26);
+  const neighbourLink = neighbour.getByRole("link", {
+    name: "查看投递",
+    exact: true,
+  });
+  await expect(neighbourLink).toBeFocused();
+  await expect(neighbourLink).toBeInViewport({ ratio: 1 });
+  await page.screenshot({
+    path: testInfo.outputPath("delivery-recovery-moved-row-neighbour.png"),
+  });
+});
+
+test("[PATCH-20261214-1] a held first read-back draws no false empty list", async ({
+  page,
+}, testInfo) => {
+  await seedDeadLetterCount(page, 21);
+  await connect(page, ADMIN_TOKEN);
+  await page.goto("/operations/notifications/deliveries?status=dead-letter");
+  const list = page.getByRole("region", { name: "投递记录", exact: true });
+  const cards = list.getByRole("listitem");
+  await expect(cards).toHaveCount(20);
+  await scrollToBottom(page);
+  await expect(cards).toHaveCount(21);
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let held = true;
+  await page.route("**/api/notifications?*", async (route) => {
+    if (held) {
+      held = false;
+      await gate;
+    }
+    await route.continue().catch(() => undefined);
+  });
+  await page.evaluate(() => {
+    const target = window as unknown as { emptySeen?: boolean };
+    target.emptySeen = false;
+    const observer = new MutationObserver(() => {
+      if (document.querySelector(".mf-notification-empty")) {
+        target.emptySeen = true;
+      }
+    });
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+  });
+  await recoverRow(page, cards.first());
+  // Before the shared reveal this region is reserved, not "no deliveries".
+  await expect(
+    page.getByText("正在读回投递清单", { exact: true }),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { emptySeen?: boolean }).emptySeen,
+    ),
+  ).toBe(false);
+  release();
+  await expect(cards).toHaveCount(20);
+  await expect(page.getByText("暂无投递记录。")).toHaveCount(0);
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { emptySeen?: boolean }).emptySeen,
+    ),
+  ).toBe(false);
+  await page.unroute("**/api/notifications?*");
+  await page.screenshot({
+    path: testInfo.outputPath("delivery-readback-reserved-region.png"),
+  });
+});
+
 test("[Task65.1] the two read-only cards keep the design's identity row, fact column and collapsed diagnostics at 390x520 and in a short window", async ({
   page,
 }, testInfo) => {
@@ -14065,7 +14237,7 @@ test("[Task65.6] a late recovery read leaves a switched delivery filter and focu
   }
 });
 
-test("[Task65.6] an emptied last delivery page keeps its recovery focus on the first page", async ({
+test("[Task65.6] a recovered last-page row keeps its recovery focus in the rebuilt range", async ({
   page,
   request,
 }) => {
@@ -14122,15 +14294,15 @@ test("[Task65.6] an emptied last delivery page keeps its recovery focus on the f
     page.getByText("已将投递重新入队。", { exact: true }),
   ).toBeVisible();
 
-  // The emptied last page falls back to this condition's first page; the
-  // recovery's focus continues there instead of landing on the page body.
+  // The browsed range is rebuilt and the row that left the filter is replaced
+  // by its nearest neighbour in that range, not by a jump to the first row.
   await expect(cards).toHaveCount(20);
   await expect(page).toHaveURL(/\/deliveries\?status=dead-letter$/);
   await expect(page.getByRole("combobox", { name: "投递状态" })).toHaveValue(
     "dead-letter",
   );
   await expect(
-    cards.first().getByRole("link", { name: "查看投递", exact: true }),
+    cards.last().getByRole("link", { name: "查看投递", exact: true }),
   ).toBeFocused();
 
   const recovered = await request.get(

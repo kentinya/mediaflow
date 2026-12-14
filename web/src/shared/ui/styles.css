@@ -22185,6 +22185,13 @@ html[data-appearance-scheme]
   }
 }
 
+/* A recovery read-back reserves the list area from its first frame, before
+   the shared delay reveals the slow-read hint. No empty inventory is painted
+   while the current list has not been read. */
+.mf-notification-list-reserved {
+  min-height: 120px;
+}
+
 .mf-notification-form-card {
   width: min(666px, 100%);
   /* The complete form is as tall as its reviewed fields and footer need, up
