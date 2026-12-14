@@ -20,20 +20,22 @@ Implementation Authorization: USER AUTHORIZED
 
 ### B 审核与修正
 
-已审候选 `1c7c8218c4158e88bcae354a2899058031c25f07`。治理检查、Base..候选空白检查、构建和 Web 类型检查通过。
+已审候选 `e808852ea0a12e03fdf270b064755c4c11e32b53`。治理检查、Base..候选空白检查、构建和 Web 类型检查通过。
 受影响 Web 单测 167 项、真实 Python／SQLite 的存储浏览器用例 53 项、Node 夹具浏览器用例 12 项通过。
-上轮的 8 项原生复验全部通过。收卡后能发出已确认的移除通知，换版重建首批失败可从页内「重新加载」恢复。
+上轮的 8 项原生复验通过，清单先在退场中读失败时，失败提示也已能保留到「已移除」出现后。
 
-1. **清单失败提示需要可读停留。** B 用真实移除回执、退场期间的首个清单 GET 503 和挂起的后台刷新复现。
-   「读取清单失败」出现约 171 ms，入场动画尚未完成就被「已移除」替换。此时旧行仍显示，用户容易错过失败原因。
-   读回异常即提示，收卡完成时通知已确认的操作结果。两条结果在同一操作中紧邻时都要有正常的可读停留，
-   沿用右上角反馈区域、旧列表及一次静默刷新。复演普通动效下的同一 503 场景，验证画面而非只检查提示先后进入 DOM。
-   [通知状态](web/src/features/storage/StorageManagementPage.tsx#L1912) ·
-   [确认和读回通知](web/src/features/storage/StorageManagementPage.tsx#L2276)
+1. **两种到达顺序都保留反馈，并按原提交关联。** B 用真实移除回执，在收卡并发出「已移除」后放行在途清单 GET 的 503。
+   「已移除」约 14 ms 就被「读取清单失败」替换，连入场都未完成。清单失败分支仍会替换已发的操作通知。
+   另一组真实操作中，前一次清单失败后的后台刷新已恢复，下一次停用及其读回都成功，但新的「已停用」与旧失败提示合并，
+   并把上一笔通知保留到了原通知起约 4.4 秒之后。
+   读回失败时立即提示，收卡后通知操作成功。按同一笔提交保留这两条结果各自的正常可读停留，两种到达顺序都覆盖；
+   下一笔操作的通知按其自己的读回结果显示，上一笔通知按原时序退场。沿用现有右上角反馈、旧列表及一次静默刷新。
+   [通知合并](web/src/features/storage/StorageManagementPage.tsx#L1941) ·
+   [读回失败与操作通知](web/src/features/storage/StorageManagementPage.tsx#L2310)
 
 本轮日志、失败断言、截图、trace 和复验脚本均在 Git common dir 的
-`validation-evidence/1c7c8218c4158e88bcae354a2899058031c25f07/b-storage-review/`。
-原有独立复验见 `independent.log`，提示停留的逐帧结果见 `visibility-confirmed.log`。
+`validation-evidence/e808852ea0a12e03fdf270b064755c4c11e32b53/b-storage-review/`。
+双向到达的逐帧结果见 `independent.log`，连续两笔提交的结果见 `notice-scope.log`。
 其他 T4 门禁待修正候选复审，包括生产空库启动和六个浮层的完整设计稿对照。
 
 ### 目标与基线
