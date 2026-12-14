@@ -639,6 +639,62 @@ test.describe("Storage management", () => {
     ).toBeVisible();
   });
 
+  test("[PATCH-20261213-1] a failed next batch keeps the read rows and rereads the same cursor", async ({
+    page,
+  }) => {
+    await resetStorage(page, "?overLimit=1");
+    const isContinuation = (url: URL) =>
+      url.pathname.endsWith("/api/operations/storage-management/inventory") &&
+      url.searchParams.has("after");
+    const cursors: (string | null)[] = [];
+    let failedOnce = false;
+    await page.route(isContinuation, async (route) => {
+      cursors.push(new URL(route.request().url()).searchParams.get("after"));
+      if (!failedOnce) {
+        failedOnce = true;
+        await route.fulfill({
+          status: 503,
+          contentType: "application/json",
+          body: JSON.stringify({ error: { code: "service_unavailable" } }),
+        });
+        return;
+      }
+      await route.continue();
+    });
+    await connect(page);
+    await openStorageManagement(page);
+    await expect(page.getByRole("table")).toBeVisible();
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+
+    // The failed batch keeps every read row and its own retry; the page never
+    // falls back to the shared unavailable boundary.
+    await expect(
+      page.getByText("后续存储读取失败，已读取的存储仍可查看。"),
+    ).toBeVisible();
+    await expect(page.getByText("存储管理不可用")).toHaveCount(0);
+    await expect(page.getByRole("table")).toBeVisible();
+    await expect(
+      page.getByRole("row").filter({ hasText: "本地存储 000" }),
+    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "重新读取" })).toHaveCount(0);
+
+    // The batch retry continues from the original cursor and appends its rows.
+    await page.getByRole("button", { name: "重新加载" }).click();
+    await expect(
+      page.getByRole("row").filter({ hasText: "OpenList 后续页" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("row").filter({ hasText: "本地存储 000" }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("后续存储读取失败，已读取的存储仍可查看。"),
+    ).toHaveCount(0);
+    expect(cursors).toHaveLength(2);
+    expect(cursors[0]).toBe(cursors[1]);
+    expect(cursors[0]).not.toBeNull();
+    await page.unroute(isContinuation);
+  });
+
   test("shared topbar is account-only and inventory requests omit the keyword", async ({
     page,
   }) => {

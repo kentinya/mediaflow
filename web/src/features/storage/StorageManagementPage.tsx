@@ -1998,21 +1998,23 @@ export function StorageManagementPage() {
   const showInventoryWait = useReadReveal(
     inventoryQuery.data === undefined && !inventoryQuery.isError,
   );
-  // The main list read is the page's authority read. Its explicit failure
-  // stays in the list area instead of taking over the page, and one retry that
-  // starts without retained data keeps that state and its button until the
-  // read settles. Authentication and permission failures still go to the
-  // shared authority boundary.
-  const inventoryReadError =
-    inventoryQuery.isError && !inventoryQuery.isFetchNextPageError
-      ? inventoryQuery.error
-      : null;
+  // The main list read is the page's authority read; a batch this page is
+  // already appending has its own continuation recovery. Both stay in the
+  // list area instead of taking over the page, and one main-read retry that
+  // starts without retained data keeps its failure and button until the read
+  // settles. Authentication and permission failures still go to the shared
+  // authority boundary.
+  const inventoryQueryError = inventoryQuery.isError
+    ? inventoryQuery.error
+    : null;
   const inventoryAuthorityError =
-    inventoryReadError instanceof ApiReadError &&
-    (inventoryReadError.category === "unauthorized" ||
-      inventoryReadError.category === "forbidden");
+    inventoryQueryError instanceof ApiReadError &&
+    (inventoryQueryError.category === "unauthorized" ||
+      inventoryQueryError.category === "forbidden");
   const liveInventoryReadFailure =
-    inventoryReadError !== null && !inventoryAuthorityError;
+    inventoryQueryError !== null &&
+    !inventoryQuery.isFetchNextPageError &&
+    !inventoryAuthorityError;
   const [heldInventoryReadFailure, setHeldInventoryReadFailure] = useState<
     string | null
   >(null);
@@ -2022,9 +2024,10 @@ export function StorageManagementPage() {
     else if (liveInventoryReadFailure) setHeldInventoryReadFailure(token);
     else if (inventoryQuery.isSuccess) setHeldInventoryReadFailure(null);
   }, [inventoryQuery.isSuccess, liveInventoryReadFailure, token]);
-  const boundaryQuery = liveInventoryReadFailure
-    ? { ...inventoryQuery, isError: false }
-    : inventoryQuery;
+  const boundaryQuery =
+    inventoryQueryError !== null && !inventoryAuthorityError
+      ? { ...inventoryQuery, isError: false }
+      : inventoryQuery;
   // A publish between two batch reads changes the immutable Active identity.
   // Those rows must never be stitched into one list: keep the last settled
   // list visible while restarting from the first cursor and rebuilding the

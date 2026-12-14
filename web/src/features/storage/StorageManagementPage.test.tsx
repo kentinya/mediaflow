@@ -700,6 +700,58 @@ describe("Storage management journey", () => {
     expect(screen.queryByRole("button", { name: "继续显示更多" })).toBeNull();
   });
 
+  it("keeps the read rows when one continuation batch fails and rereads its cursor", async () => {
+    const triggerContinuation = observeStorageListEnd();
+    const cursors: (string | null)[] = [];
+    let continuationReads = 0;
+    const fetchMock = vi.fn(async (input: string) => {
+      const url = String(input);
+      if (!url.startsWith(INVENTORY_PATH)) {
+        return jsonResponse({ error: { code: "not_found" } }, 404);
+      }
+      const after = new URL(url, "http://test").searchParams.get("after");
+      cursors.push(after);
+      if (after === null) {
+        return jsonResponse(overLimitInventoryPayload());
+      }
+      continuationReads += 1;
+      if (continuationReads === 1) {
+        return jsonResponse(errorPayload("service_unavailable"), 503);
+      }
+      return jsonResponse({
+        ...(inventoryPayload([STORAGE_BEYOND_PAGE]) as Record<string, unknown>),
+        total: 105,
+        matched: 1,
+        returned: 1,
+        nextAfter: null,
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    authStore.setToken(TOKEN);
+    renderApp("/storage");
+
+    await screen.findByRole("table");
+    await triggerContinuation();
+    // A failed batch keeps every read row and offers that batch's own retry;
+    // the page never falls back to the shared unavailable boundary.
+    expect(
+      await screen.findByText("后续存储读取失败，已读取的存储仍可查看。"),
+    ).toBeVisible();
+    expect(screen.queryByText("存储管理不可用")).toBeNull();
+    expect(screen.getByText("Local 0")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "重新读取" })).toBeNull();
+
+    // The retry reads the next batch from the original cursor and appends it.
+    await userEvent.click(screen.getByRole("button", { name: "重新加载" }));
+    expect(await screen.findByText(STORAGE_BEYOND_PAGE.name)).toBeVisible();
+    expect(screen.getByText("Local 0")).toBeVisible();
+    expect(
+      screen.queryByText("后续存储读取失败，已读取的存储仍可查看。"),
+    ).toBeNull();
+    expect(continuationReads).toBe(2);
+    expect(cursors.filter((cursor) => cursor === "local-3")).toHaveLength(2);
+  });
+
   it("offers Add guidance only when the whole configuration has no Storage", async () => {
     stubInventory([]);
     authStore.setToken(TOKEN);
