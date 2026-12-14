@@ -2230,7 +2230,11 @@ start, supervise or register a Worker subprocess implicitly.
 
 The notification layer contains a signed HTTPS Webhook transport, durable delivery Outbox, bounded
 retry, delivery leases and dead-letter state. Definition and delivery lists retain context through
-their nested cards and existing deep links. Both Web and API use the same application authority.
+their nested cards and existing deep links. The delivery list appends batches of 20 over the existing
+status and cursor API. A recovery rebuilds the browsed range in the current condition before restoring
+focus to the recovered row or a visible neighbor and resuming from the new cursor. A failed forward
+batch keeps the previously read range and retries that cursor. Both Web and API use the same
+application authority.
 
 Webhook object commands use the existing checked publication path. Create, edit, copy, enable,
 disable and delete bind the selected definition and candidate to the exact Active revision and
@@ -2241,8 +2245,11 @@ sent requests intact. Existing API request forms remain supported.
 
 Web publication receipts use the existing Settings reconciliation boundary, scoped by actor,
 request ID, action, target, baseline and copy source when applicable. Exact receipts can establish
-the original outcome during the Web submit window. A separate read establishes the current Active.
-When that read fails, the Web preserves known command outcomes and marks the previous list stale.
+the original outcome during the Web submit window. A whole-candidate validation refusal carries the
+bounded `candidate_validation_failed` reason in the direct response and the matching refusal receipt.
+A separate read establishes the current Active. Lists preserve valid rows during background reads,
+reserve the list region when the displayed data is known to lag, and provide a read-only retry when
+the read fails. Confirmed operation feedback is independent of list placement.
 
 Webhook signatures use HMAC-SHA256 over `timestamp + "." + exact UTF-8 body`. An explicit test uses
 the exact published definition or the current form checked against its observed Active. It makes
