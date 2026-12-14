@@ -2631,8 +2631,10 @@ describe("Storage lifecycle actions", () => {
     },
   );
 
-  it("reports the read failure and still announces the confirmed save at exit", async () => {
+  it("replaces the list with its own failure state when the readback fails", async () => {
     let saveApplied = false;
+    let failInventory = true;
+    let inventoryReads = 0;
     const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
       const url = String(input);
       const method = (init?.method ?? "GET").toUpperCase();
@@ -2654,10 +2656,20 @@ describe("Storage lifecycle actions", () => {
         );
       }
       if (url.startsWith(INVENTORY_PATH)) {
-        if (saveApplied) {
+        inventoryReads += 1;
+        if (!saveApplied) {
+          return jsonResponse(commandInventoryPayload([STORAGE_SMB]));
+        }
+        if (failInventory) {
           return jsonResponse(errorPayload("service_unavailable"), 503);
         }
-        return jsonResponse(commandInventoryPayload([STORAGE_SMB]));
+        return jsonResponse(
+          commandInventoryPayload(
+            [{ ...STORAGE_SMB, name: "保存后读回失败" }],
+            true,
+            "rev-2",
+          ),
+        );
       }
       return jsonResponse(detailPayload(STORAGE_SMB));
     });
@@ -2690,14 +2702,18 @@ describe("Storage lifecycle actions", () => {
       within(drawer).getByRole("button", { name: "保存并激活" }),
     );
 
-    // The already confirmed write is still announced once when the card
-    // finishes leaving, even though its list read failed.
+    // The confirmed write is still announced once when the card finishes
+    // leaving; the failed list read replaces only the table with the in-page
+    // failure and its list-only retry.
     expect(
       await screen.findByText("已保存存储「保存后读回失败」。"),
     ).toBeVisible();
+    expect(await screen.findByText("暂时无法读取存储清单。")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "存储管理" })).toBeVisible();
+    expect(screen.queryByText("NAS 媒体")).toBeNull();
+    expect(screen.queryByText(/读取清单失败/)).toBeNull();
+    expect(screen.queryByText(/读取清单超时/)).toBeNull();
     expect(screen.queryByText(/清单未更新，显示上次结果/)).toBeNull();
-    expect(screen.queryByRole("button", { name: "重新读取" })).toBeNull();
-    expect(await screen.findByText("NAS 媒体")).toBeVisible();
     expect(
       fetchMock.mock.calls.filter(
         ([url, init]) =>
@@ -2705,6 +2721,68 @@ describe("Storage lifecycle actions", () => {
           (init as RequestInit | undefined)?.method === "PUT",
       ),
     ).toHaveLength(1);
+
+    // The explicit retry reads only the list; the next successful read
+    // restores the real rows.
+    failInventory = false;
+    const readsBefore = inventoryReads;
+    await userEvent.click(screen.getByRole("button", { name: "重新读取" }));
+    expect(await screen.findByText("保存后读回失败")).toBeVisible();
+    expect(screen.queryByText("暂时无法读取存储清单。")).toBeNull();
+    expect(inventoryReads).toBe(readsBefore + 1);
+    expect(
+      fetchMock.mock.calls.filter(
+        ([url, init]) =>
+          String(url) === "/api/storages/nas-media" &&
+          (init as RequestInit | undefined)?.method === "PUT",
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("keeps one list-only retry for an explicit first read failure", async () => {
+    let releaseRetry: () => void = () => {};
+    const retryGate = new Promise<void>((resolve) => {
+      releaseRetry = resolve;
+    });
+    let inventoryReads = 0;
+    const fetchMock = vi.fn(async (input: string) => {
+      const url = String(input);
+      if (!url.startsWith(INVENTORY_PATH)) {
+        return jsonResponse({ error: { code: "not_found" } }, 404);
+      }
+      inventoryReads += 1;
+      if (inventoryReads === 1) {
+        return jsonResponse(errorPayload("service_unavailable"), 504);
+      }
+      await retryGate;
+      return jsonResponse(inventoryPayload([STORAGE_LOCAL]));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    authStore.setToken(TOKEN);
+    renderApp("/storage");
+
+    // The explicit read failure keeps the page header and replaces only the
+    // list with the failure and its list-only retry.
+    expect(await screen.findByText("暂时无法读取存储清单。")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "存储管理" })).toBeVisible();
+    expect(screen.queryByText("正在加载存储管理")).toBeNull();
+    const add = screen.getByRole("button", { name: "+ 添加存储" });
+    expect(add).toBeDisabled();
+    expect(add).toHaveAttribute(
+      "title",
+      "暂时无法读取存储清单，暂不能添加存储。",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "重新读取" }));
+    await waitFor(() => expect(inventoryReads).toBe(2));
+    // The retry holds the same failure state and its disabled button while
+    // exactly that list read is in flight.
+    expect(screen.getByText("暂时无法读取存储清单。")).toBeVisible();
+    expect(screen.getByRole("button", { name: "重新读取" })).toBeDisabled();
+    releaseRetry();
+    expect(await screen.findByText("Local source")).toBeVisible();
+    expect(screen.queryByText("暂时无法读取存储清单。")).toBeNull();
+    expect(screen.getByRole("button", { name: "+ 添加存储" })).toBeEnabled();
+    expect(inventoryReads).toBe(2);
   });
 
   it("rebuilds again when the Active changes during the previous rebuild", async () => {
@@ -3623,11 +3701,12 @@ describe("Storage lifecycle actions", () => {
     ).toBeVisible();
     expect(loading).not.toBeInTheDocument();
     expect(screen.queryByRole("alertdialog")).toBeNull();
-    // The failed one-shot list refresh neither labels the retained rows as
-    // stale nor offers another manual read.
+    // The failed one-shot list refresh replaces the table with the list
+    // failure and its one list-only retry; the page header keeps focus.
+    expect(await screen.findByText("暂时无法读取存储清单。")).toBeVisible();
+    expect(screen.queryByText("R2 media")).toBeNull();
+    expect(screen.getByRole("button", { name: "重新读取" })).toBeVisible();
     expect(screen.queryByText(/清单未更新，显示上次结果/)).toBeNull();
-    expect(screen.queryByRole("button", { name: "重新读取" })).toBeNull();
-    expect(more).toBeVisible();
     expect(screen.getByRole("button", { name: "+ 添加存储" })).toHaveFocus();
     await waitFor(() =>
       expect(

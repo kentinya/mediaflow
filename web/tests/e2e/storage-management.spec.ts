@@ -302,7 +302,7 @@ test.describe("Storage management", () => {
     await page.unroute(/\/api\/operations\/storage-management\/inventory.*$/);
   });
 
-  test("[PATCH-20261213-1] keeps the confirmed result when the list read fails during the exit", async ({
+  test("[PATCH-20261213-1] moves a read failure during the exit into the list area with one list-only retry", async ({
     page,
   }) => {
     await resetStorage(page);
@@ -312,62 +312,210 @@ test.describe("Storage management", () => {
       content:
         ".mf-modal-layer-exiting > .mf-modal-backdrop { animation-play-state: paused; }",
     });
-    let releaseRead: () => void = () => {};
-    const readGate = new Promise<void>((resolve) => {
-      releaseRead = resolve;
-    });
+    const gate = () => {
+      let release: () => void = () => {};
+      const promise = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return { promise, release };
+    };
+    const read = gate();
+    const silentRefresh = gate();
     let saveReturned = false;
-    let heldRead = false;
     let failedReads = 0;
+    let heldRead = false;
+    let writes = 0;
     await page.route(
       /\/api\/operations\/storage-management\/inventory.*$/,
       async (route) => {
-        if (saveReturned && !heldRead) {
+        if (!saveReturned) return route.continue();
+        failedReads += 1;
+        if (failedReads === 1) {
           heldRead = true;
-          await readGate;
-          failedReads += 1;
-          await route.fulfill({
-            status: 503,
-            contentType: "application/json",
-            body: JSON.stringify({ error: { code: "service_unavailable" } }),
-          });
-          return;
+          await read.promise;
+        } else if (failedReads === 2) {
+          await silentRefresh.promise;
         }
-        await route.continue();
+        await route.fulfill({
+          status: 503,
+          contentType: "application/json",
+          body: JSON.stringify({ error: { code: "service_unavailable" } }),
+        });
       },
     );
+    page.on("request", (request) => {
+      if (
+        request.method() === "PUT" &&
+        new URL(request.url()).pathname === "/api/storages/local-media"
+      ) {
+        writes += 1;
+        saveReturned = true;
+      }
+    });
     await editRow(page, "本地媒体").click();
     const drawer = storageDrawer(page, "local-media");
     await drawer.getByLabel("名称 *").fill("失败读回仍通知");
     await drawer.getByRole("button", { name: "下一步" }).click();
     await drawer.getByRole("button", { name: "下一步" }).click();
     await drawer.getByRole("button", { name: "下一步" }).click();
-    page.on("response", (response) => {
-      if (
-        response.request().method() === "PUT" &&
-        new URL(response.url()).pathname === "/api/storages/local-media"
-      ) {
-        saveReturned = true;
-      }
-    });
     await drawer.getByRole("button", { name: "保存并激活" }).click();
     await expect.poll(() => heldRead).toBe(true);
 
-    // The read fails while the card is still exiting: the read notice is
-    // immediate, and the confirmed write is still announced when the exit
-    // finishes.
-    releaseRead();
-    await expect(page.getByText("读取清单失败")).toBeVisible();
+    // The read fails while the card is still leaving: the list it started
+    // from stays, and no separate read notice appears.
+    read.release();
+    await expect.poll(() => failedReads).toBe(1);
+    await expect(
+      page.getByRole("row").filter({ hasText: "本地媒体" }),
+    ).toBeVisible();
+    await expect(page.getByText("暂时无法读取存储清单。")).toHaveCount(0);
+    await expect(page.getByText("读取清单失败")).toHaveCount(0);
+    await expect(page.getByText("读取清单超时")).toHaveCount(0);
+
+    // The exit completion announces the confirmed write once and hands the
+    // list area the failure; its one retry appears when the silent refresh
+    // has settled.
     await paused.evaluate((style) => (style as HTMLStyleElement).remove());
     await expect(storageDrawer(page, "local-media")).toHaveCount(0);
     await expect(
       page.getByText("已保存存储「失败读回仍通知」。"),
     ).toBeVisible();
-    // The read notice keeps its readable dwell beside the confirmed result
-    // instead of being replaced during its entrance.
-    await expect(page.getByText("读取清单失败")).toBeVisible();
-    expect(failedReads).toBe(1);
+    await expect(page.getByText("暂时无法读取存储清单。")).toBeVisible();
+    await expect(
+      page.getByRole("row").filter({ hasText: "本地媒体" }),
+    ).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "存储管理" })).toBeVisible();
+    silentRefresh.release();
+    await expect.poll(() => failedReads).toBe(2);
+    const retry = page.getByRole("button", { name: "重新读取" });
+    await expect(retry).toBeEnabled();
+    await expect(page.getByText("读取清单失败")).toHaveCount(0);
+    await expect(page.getByText("读取清单超时")).toHaveCount(0);
+
+    // Only the list is read again; the confirmed write is never replayed.
     await page.unroute(/\/api\/operations\/storage-management\/inventory.*$/);
+    await retry.click();
+    await expect(
+      page.getByRole("row").filter({ hasText: "失败读回仍通知" }),
+    ).toBeVisible();
+    await expect(page.getByText("暂时无法读取存储清单。")).toHaveCount(0);
+    expect(writes).toBe(1);
+  });
+
+  test("[PATCH-20261213-1] shows the list failure and one list-only retry after a first 504", async ({
+    page,
+  }) => {
+    await resetStorage(page);
+    let reads = 0;
+    await page.route(
+      /\/api\/operations\/storage-management\/inventory.*$/,
+      async (route) => {
+        reads += 1;
+        if (reads === 1) {
+          await route.fulfill({
+            status: 504,
+            contentType: "application/json",
+            body: JSON.stringify({ error: { code: "gateway_timeout" } }),
+          });
+          return;
+        }
+        await route.continue();
+      },
+    );
+    await connect(page);
+    await openStorageManagement(page);
+    const requests: string[] = [];
+    page.on("request", (request) => {
+      if (request.isNavigationRequest() || request.method() !== "GET") {
+        requests.push(`${request.method()} ${new URL(request.url()).pathname}`);
+      }
+    });
+
+    // The first read fails: the page header stays, the table position shows
+    // the failure, and the retry repeats only the list read.
+    await expect(page.getByText("暂时无法读取存储清单。")).toBeVisible();
+    await expect(page.getByRole("table")).toHaveCount(0);
+    const add = page.getByRole("button", { name: "+ 添加存储" });
+    await expect(add).toBeDisabled();
+    await expect(add).toHaveAttribute(
+      "title",
+      "暂时无法读取存储清单，暂不能添加存储。",
+    );
+    await expect(page.getByText("存储管理不可用")).toHaveCount(0);
+    await page.getByRole("button", { name: "重新读取" }).click();
+
+    await expect(
+      page.getByRole("row").filter({ hasText: "本地媒体" }),
+    ).toBeVisible();
+    await expect(page.getByText("暂时无法读取存储清单。")).toHaveCount(0);
+    await expect(add).toBeEnabled();
+    expect(reads).toBe(2);
+    expect(requests).toEqual([]);
+    await page.unroute(/\/api\/operations\/storage-management\/inventory.*$/);
+  });
+
+  test("[PATCH-20261213-1] waits past eight seconds for the readback and updates on its success", async ({
+    page,
+  }) => {
+    await resetStorage(page);
+    await connect(page);
+    await openStorageManagement(page);
+    let releaseRead: () => void = () => {};
+    const readGate = new Promise<void>((resolve) => {
+      releaseRead = resolve;
+    });
+    let saveReturned = false;
+    let heldRead = false;
+    let writes = 0;
+    await page.route(
+      /\/api\/operations\/storage-management\/inventory.*$/,
+      async (route) => {
+        if (!saveReturned) return route.continue();
+        heldRead = true;
+        await readGate;
+        await route.continue();
+      },
+    );
+    page.on("request", (request) => {
+      if (
+        request.method() === "PUT" &&
+        new URL(request.url()).pathname === "/api/storages/local-media"
+      ) {
+        writes += 1;
+        saveReturned = true;
+      }
+    });
+    await editRow(page, "本地媒体").click();
+    const drawer = storageDrawer(page, "local-media");
+    await drawer.getByLabel("名称 *").fill("挂起八秒读回");
+    await drawer.getByRole("button", { name: "下一步" }).click();
+    await drawer.getByRole("button", { name: "下一步" }).click();
+    await drawer.getByRole("button", { name: "下一步" }).click();
+    await page.clock.install();
+    await drawer.getByRole("button", { name: "保存并激活" }).click();
+    await expect(storageDrawer(page, "local-media")).toHaveCount(0);
+    await expect.poll(() => heldRead).toBe(true);
+
+    // The exit announces the confirmed write and the list keeps its rows
+    // while the real read is still in flight.
+    await expect(page.getByText("已保存存储「挂起八秒读回」。")).toBeVisible();
+    await expect(
+      page.getByRole("row").filter({ hasText: "本地媒体" }),
+    ).toBeVisible();
+    await page.clock.fastForward(8_100);
+    await expect(page.getByText("读取清单超时")).toHaveCount(0);
+    await expect(page.getByText("操作超时，请以实际页面为准")).toHaveCount(0);
+    await expect(page.getByText("暂时无法读取存储清单。")).toHaveCount(0);
+    await expect(
+      page.getByRole("row").filter({ hasText: "本地媒体" }),
+    ).toBeVisible();
+
+    // The late read still updates the list, without replaying the write.
+    releaseRead();
+    const updated = page.getByRole("row").filter({ hasText: "挂起八秒读回" });
+    await expect(updated).toHaveCount(1);
+    await expect(updated).toHaveAttribute("data-updated", "true");
+    expect(writes).toBe(1);
   });
 
   test("[PATCH-20261213-1] keeps the shared exit at 160 ms with a 100 ms card and the backdrop fading in its last 80 ms", async ({
@@ -1599,9 +1747,11 @@ test.describe("Storage management", () => {
         const detail = holdResponse();
         const write = holdResponse();
         const readback = holdResponse();
+        const silentRefresh = holdResponse();
         let readingDetail = false;
         let writes = 0;
         let readingList = false;
+        let listReads = 0;
         let failRead = decision.menu === "停用";
         await page.route(detailPath, async (route) => {
           readingDetail = true;
@@ -1617,6 +1767,7 @@ test.describe("Storage management", () => {
         await page.route(listPath, async (route) => {
           readingList = true;
           await readback.promise;
+          listReads += 1;
           if (failRead) {
             failRead = false;
             await route.fulfill({
@@ -1624,6 +1775,9 @@ test.describe("Storage management", () => {
               json: { error: { code: "service_unavailable" } },
             });
             return;
+          }
+          if (decision.menu === "停用" && listReads === 2) {
+            await silentRefresh.promise;
           }
           await route.continue();
         });
@@ -1671,16 +1825,30 @@ test.describe("Storage management", () => {
           ).toBeVisible();
           readback.release();
           if (decision.menu === "停用") {
-            // A failed confirmed readback settles as the corner timeout. The
-            // separate silent refresh may update the row but never adds the
-            // success message, a stale label or a manual retry.
-            await expect(page.getByText("读取清单失败")).toBeVisible();
+            // The exit still announces the confirmed write; the failed list
+            // read replaces the table with the in-page failure and its
+            // list-only retry, even while the silent refresh is still held.
+            await expect(toast).toBeVisible();
+            await expectWithinViewport(page, toast);
             await expect(
-              page.getByText(/清单未更新，显示上次结果/),
-            ).toHaveCount(0);
+              page.getByText("暂时无法读取存储清单。"),
+            ).toBeVisible();
+            await expect(row).toHaveCount(0);
             await expect(
               page.getByRole("button", { name: "重新读取" }),
-            ).toHaveCount(0);
+            ).toBeVisible();
+            await expect(page.getByText("读取清单失败")).toHaveCount(0);
+            await expect(page.getByText("读取清单超时")).toHaveCount(0);
+            // One silent refresh recovers the real row for the next decision
+            // and adds no second notice.
+            silentRefresh.release();
+            await expect(
+              row.getByText(decision.after, { exact: true }),
+            ).toBeVisible();
+            await expect(page.getByText("暂时无法读取存储清单。")).toHaveCount(
+              0,
+            );
+            await expect(page.getByText("读取清单失败")).toHaveCount(0);
           } else {
             await expect(toast).toBeVisible();
             await expectWithinViewport(page, toast);
@@ -1697,6 +1865,7 @@ test.describe("Storage management", () => {
           detail.release();
           write.release();
           readback.release();
+          silentRefresh.release();
           await page.unroute(detailPath);
           await page.unroute(decision.command);
           await page.unroute(listPath);
@@ -3097,7 +3266,7 @@ test.describe("Storage management", () => {
     await page.unroute(/\/api\/operations\/storage-management\/inventory.*$/);
   });
 
-  test("[PATCH-20261213-1] a failed post-save readback reports the list failure and keeps the read batches", async ({
+  test("[PATCH-20261213-1] a failed post-save readback shows the list failure and one list-only retry", async ({
     page,
   }) => {
     await resetStorage(page, "?overLimit=1");
@@ -3203,30 +3372,34 @@ test.describe("Storage management", () => {
     expect(waiting).toEqual(before);
 
     releaseRead();
-    // The failed read reports the list failure; the read batches stay
-    // readable and operable.
-    await expect(page.getByText("读取清单失败")).toBeVisible({
+    // The explicit failure replaces only the table with the list area's own
+    // failure and its list-only retry; the page header stays.
+    await expect(page.getByText("暂时无法读取存储清单。")).toBeVisible({
       timeout: 5_000,
     });
-    await expect(page.getByText(/清单未更新，显示上次结果/)).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "重新读取" })).toHaveCount(0);
-    const failed = await geometry();
-    expect(failed).toEqual(before);
+    await expect(page.getByText("读取清单失败")).toHaveCount(0);
+    await expect(page.getByText("读取清单超时")).toHaveCount(0);
     await expect(
-      page.getByRole("button", { name: "编辑 本地存储 101" }),
-    ).toBeEnabled();
-    await expect(
-      page.getByRole("row").filter({ hasText: "本地存储 000" }),
-    ).toBeVisible();
+      page.getByRole("row").filter({ hasText: "本地存储 101" }),
+    ).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "存储管理" })).toBeVisible();
 
     // Only the list read was repeated; the confirmed write was never resent.
     expect(failedReads).toBe(2);
+    await page.unroute(/\/api\/operations\/storage-management\/inventory.*$/);
+    await page.getByRole("button", { name: "重新读取" }).click();
+    await expect(
+      page.getByRole("row").filter({ hasText: "末页读回名称" }),
+    ).toBeVisible();
+    await expect(page.getByText("暂时无法读取存储清单。")).toHaveCount(0);
+    await expect(
+      page.getByRole("row").filter({ hasText: "本地存储 000" }),
+    ).toBeVisible();
     expect(reads.some((url) => url.searchParams.has("after"))).toBe(true);
     for (const read of reads) {
       expect(read.searchParams.has("family")).toBe(false);
     }
     expect(writes).toEqual(["PUT /api/storages/local-101"]);
-    await page.unroute(/\/api\/operations\/storage-management\/inventory.*$/);
   });
 
   test("[Task64.2] a stale Active rejection asks for a refresh instead of overwriting", async ({

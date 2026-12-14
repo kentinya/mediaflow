@@ -778,8 +778,10 @@ read/check.
   read row in place and ends after the last batch; there are no paging controls. A healthy
   empty Active shows `没有存储` with the Add entry. An unavailable or unreadable Active shows
   the configuration-unavailable state with the configuration troubleshooting entry; the
-  API publishes the default empty configuration before it serves. There is no keyword search,
-  type filter or provider count.
+  API publishes the default empty configuration before it serves. An explicit main-list read
+  failure keeps the page header and shows `暂时无法读取存储清单。` with `重新读取` in the list
+  area instead; a rejected session or missing permission still uses the shared authority and
+  forbidden states. There is no keyword search, type filter or provider count.
 - **Open a card:** View, Add, Edit, Copy, Enable, Disable and Remove wait silently for the first
   0.5 seconds. A fast read opens the complete card; a slow read shows the compact `加载中`
   card for at least 2 seconds before handing over in place. Reads share one 8-second deadline
@@ -806,17 +808,18 @@ read/check.
 - **Wait and read back:** the final click sends at most one write. Nothing changes for the
   first 0.5 seconds; a slow command shows its progress on the primary button, and a confirmed
   receipt starts the exit and the real Active read together. One upper-right success message
-  lasting about four seconds appears when the exit finishes. Add/Edit/Copy can highlight a row
-  when the exact published revision is read back, and the visible list incorporates that Active
-  only after the exit and a successful readback. Enable and Disable reveal the new state; on
-  removal the remaining rows settle once. Reduced motion skips the transition. An explicit
-  readback failure shows `读取清单失败`; a readback still missing eight seconds after it started
-  shows `读取清单超时`. These are separate from the confirmed write result, which still gets its
-  one exit notification. When both results belong to the same operation and arrive close together,
-  they stay together in the corner region with their normal readable dwell instead of replacing
-  the read notice during its entrance. Both keep the old list and scroll position and allow one silent list
-  refresh whose later result never adds a success message or highlight; there is no stale-list
-  label or manual retry. A changed-Active rebuild advances only successful batches; a failed
+  lasting about four seconds appears when the exit finishes, whatever the list read does.
+  Add/Edit/Copy can highlight a row when the exact published revision is read back, and the
+  visible list incorporates that Active only after the exit and a successful readback.
+  Enable and Disable reveal the new state; on removal the remaining rows settle once.
+  Reduced motion skips the transition. An explicit list-read failure — including a readback —
+  replaces only the table with `暂时无法读取存储清单。` and one `重新读取` that repeats only the
+  inventory read; the failure and its disabled button stay while that read is in flight, and
+  the next successful read restores the real rows or the empty state. A card that is still
+  exiting keeps the list it started from. A read that is still missing eight seconds after it
+  started keeps waiting instead of reporting a timeout. A failed readback also arranges one
+  silent list refresh whose later result never adds a success message or highlight; there is
+  no stale-list label. A changed-Active rebuild advances only successful batches; a failed
   rebuilt batch keeps the retained list and offers `重新加载` for that stage, and the list is
   replaced only after every rebuilt batch belongs to one Active.
 - **Confirmed refusal:** a form keeps input and explains the field, conflicting state or

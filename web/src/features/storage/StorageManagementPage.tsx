@@ -73,16 +73,13 @@ import {
   fetchStorageInventory,
   submitStorageLifecycle,
 } from "../../shared/api/api-client";
-import {
-  StorageManagementApiError,
-  type StorageSaveAuthority,
-  type StorageSubmissionReceipt,
+import type {
+  StorageSaveAuthority,
+  StorageSubmissionReceipt,
 } from "../../shared/api/api-client";
 import { useConfirmedStorageExit } from "./confirmed-storage-exit";
 import {
   STORAGE_FORM_TIMEOUT,
-  STORAGE_INVENTORY_FAILED,
-  STORAGE_INVENTORY_TIMEOUT,
   waitForStorageForm,
   waitForStorageSubmission,
 } from "./storage-form-feedback";
@@ -268,10 +265,13 @@ function toRowItem(
 function InventoryHeader({
   canManage,
   available,
+  addDisabledReason,
   onAdd,
 }: {
   readonly canManage: boolean;
   readonly available: boolean;
+  /** Why Add cannot start while the list itself could not be read. */
+  readonly addDisabledReason?: string;
   readonly onAdd: () => void;
 }) {
   const disabled = !canManage || !available;
@@ -289,11 +289,12 @@ function InventoryHeader({
           type="button"
           disabled={disabled}
           title={
-            !canManage
+            addDisabledReason ??
+            (!canManage
               ? "当前账号没有管理存储的权限"
               : !available
                 ? "需要先有已激活的托管配置才能添加存储"
-                : undefined
+                : undefined)
           }
           onClick={onAdd}
         >
@@ -301,6 +302,36 @@ function InventoryHeader({
         </button>
       }
     />
+  );
+}
+
+/**
+ * The list area's own state when the main inventory read fails.
+ *
+ * The page header and every other surface stay where they are; only the list
+ * is replaced. One retry repeats exactly the same inventory GET and keeps this
+ * state with its disabled button while that read is in flight. The next
+ * successful read restores the real rows or the real empty state.
+ */
+function StorageInventoryReadFailure({
+  isFetching,
+  onRetry,
+}: {
+  readonly isFetching: boolean;
+  readonly onRetry: () => void;
+}) {
+  return (
+    <div className="mf-rules-state" role="alert">
+      <p>暂时无法读取存储清单。</p>
+      <button
+        type="button"
+        className="mf-button mf-button-secondary"
+        disabled={isFetching}
+        onClick={onRetry}
+      >
+        重新读取
+      </button>
+    </div>
   );
 }
 
@@ -1931,37 +1962,6 @@ export function StorageManagementPage() {
     [],
   );
 
-  /**
-   * Add the confirmed operation result beside a still-visible read notice.
-   *
-   * The two results belong to the same operation but answer different stages:
-   * replacing the read notice inside its entrance animation hides why the list
-   * is old. Both therefore share the corner region and its readable dwell.
-   */
-  const appendConfirmedStorageToast = useCallback((message: string) => {
-    setStorageToast((current) => {
-      const readNotice = current?.messages.some(
-        (entry) =>
-          entry.text === STORAGE_INVENTORY_FAILED ||
-          entry.text === STORAGE_INVENTORY_TIMEOUT,
-      );
-      storageToastSequenceRef.current += 1;
-      const confirmed = { text: message, warning: false, timeout: false };
-      if (current !== null && readNotice === true) {
-        return {
-          sequence: storageToastSequenceRef.current,
-          messages: [...current.messages, confirmed],
-          corner: current.corner,
-        };
-      }
-      return {
-        sequence: storageToastSequenceRef.current,
-        messages: [confirmed],
-        corner: false,
-      };
-    });
-  }, []);
-
   useEffect(() => {
     if (storageToast === null) return undefined;
     const timer = window.setTimeout(() => {
@@ -1998,6 +1998,33 @@ export function StorageManagementPage() {
   const showInventoryWait = useReadReveal(
     inventoryQuery.data === undefined && !inventoryQuery.isError,
   );
+  // The main list read is the page's authority read. Its explicit failure
+  // stays in the list area instead of taking over the page, and one retry that
+  // starts without retained data keeps that state and its button until the
+  // read settles. Authentication and permission failures still go to the
+  // shared authority boundary.
+  const inventoryReadError =
+    inventoryQuery.isError && !inventoryQuery.isFetchNextPageError
+      ? inventoryQuery.error
+      : null;
+  const inventoryAuthorityError =
+    inventoryReadError instanceof ApiReadError &&
+    (inventoryReadError.category === "unauthorized" ||
+      inventoryReadError.category === "forbidden");
+  const liveInventoryReadFailure =
+    inventoryReadError !== null && !inventoryAuthorityError;
+  const [heldInventoryReadFailure, setHeldInventoryReadFailure] = useState<
+    string | null
+  >(null);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- The read result is the external transition that keeps or clears the list failure state.
+    if (token === null) setHeldInventoryReadFailure(null);
+    else if (liveInventoryReadFailure) setHeldInventoryReadFailure(token);
+    else if (inventoryQuery.isSuccess) setHeldInventoryReadFailure(null);
+  }, [inventoryQuery.isSuccess, liveInventoryReadFailure, token]);
+  const boundaryQuery = liveInventoryReadFailure
+    ? { ...inventoryQuery, isError: false }
+    : inventoryQuery;
   // A publish between two batch reads changes the immutable Active identity.
   // Those rows must never be stitched into one list: keep the last settled
   // list visible while restarting from the first cursor and rebuilding the
@@ -2128,12 +2155,13 @@ export function StorageManagementPage() {
     () => (shownInventory === null ? [] : toRowItem(shownInventory)),
     [shownInventory],
   );
-  const retainedInventoryError =
-    (inventory !== null || settledInventory !== null) &&
-    inventoryQuery.isError &&
-    inventoryQuery.error instanceof StorageManagementApiError &&
-    (inventoryQuery.error.category === "unavailable" ||
-      inventoryQuery.error.category === "malformed");
+  // A card that is still leaving keeps the list it started from; the read
+  // failure reaches the list area only when that exit has completed.
+  const showInventoryReadFailure =
+    (liveInventoryReadFailure ||
+      (token !== null && heldInventoryReadFailure === token)) &&
+    heldInventory === null &&
+    !rebuildingInventory;
   const captureInventoryPage = useCallback(
     (principalId: string) =>
       retainedInventory === null
@@ -2197,22 +2225,18 @@ export function StorageManagementPage() {
     inventoryQuery.isFetchingNextPage && rows.length > 0,
   );
   // A confirmed command starts its exit and its real list read together on
-  // the receipt. The exit completion announces the write result; the visible
-  // list is updated only by a successful readback. A failed or timed-out read
-  // reports its own corner notice immediately and keeps the old list in place.
+  // the receipt. The exit completion announces the write result once; the
+  // visible list is updated only by a successful readback. An explicit read
+  // failure belongs to the list area's own state, never to a second notice.
   const [commandFeedback, setCommandFeedback] = useState<{
     readonly id: number;
     readonly message: string;
     readonly previousRevisionId: string | null;
-    readonly corner: boolean;
     /** The confirmed write result has been announced at the exit. */
     readonly notified: boolean;
-    /** The read failure/timeout notice has been shown. */
-    readonly readNotified: boolean;
-    readonly status: "reading" | "done" | "failed" | "timeout";
+    readonly status: "reading" | "done" | "failed";
   } | null>(null);
   const commandFeedbackSequenceRef = useRef(0);
-  const commandFeedbackDeadlineRef = useRef<number | null>(null);
   const silentRefreshScheduledRef = useRef(false);
 
   const scheduleSilentInventoryRefresh = useCallback(() => {
@@ -2257,98 +2281,43 @@ export function StorageManagementPage() {
     (options: {
       readonly message: string;
       readonly previousRevisionId: string | null;
-      readonly corner: boolean;
     }) => {
       const id = ++commandFeedbackSequenceRef.current;
-      if (commandFeedbackDeadlineRef.current !== null) {
-        window.clearTimeout(commandFeedbackDeadlineRef.current);
-      }
       silentRefreshScheduledRef.current = false;
       setCommandExitPending(true);
       setCommandFeedback({
         id,
         ...options,
         notified: false,
-        readNotified: false,
         status: "reading",
       });
-      commandFeedbackDeadlineRef.current = window.setTimeout(() => {
-        commandFeedbackDeadlineRef.current = null;
-        setSavedRowRevision(null);
-        setUpdatedRow(null);
-        setCommandFeedback((current) =>
-          current?.id === id && current.status === "reading"
-            ? { ...current, status: "timeout" }
-            : current,
-        );
-      }, 8000);
       void readCommandFeedback(id, options.previousRevisionId);
     },
     [readCommandFeedback],
-  );
-  useEffect(
-    () => () => {
-      if (commandFeedbackDeadlineRef.current !== null) {
-        window.clearTimeout(commandFeedbackDeadlineRef.current);
-      }
-    },
-    [],
   );
 
   useEffect(() => {
     const feedback = commandFeedback;
     if (feedback === null) return;
     const clear = () => {
-      if (commandFeedbackDeadlineRef.current !== null) {
-        window.clearTimeout(commandFeedbackDeadlineRef.current);
-        commandFeedbackDeadlineRef.current = null;
-      }
       setCommandFeedback((current) =>
         current?.id === feedback.id ? null : current,
       );
     };
-    const readNotice =
-      (feedback.status === "failed" || feedback.status === "timeout") &&
-      !feedback.readNotified;
-    if (readNotice) {
-      // The read result is immediate and independent of the confirmed write
-      // result, which still belongs at the exit completion.
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- The read failure is the one external transition for its own notice.
-      setCommandFeedback((current) =>
-        current?.id === feedback.id
-          ? { ...current, readNotified: true }
-          : current,
-      );
-      showStorageToast(
-        feedback.status === "failed"
-          ? STORAGE_INVENTORY_FAILED
-          : STORAGE_INVENTORY_TIMEOUT,
-        true,
-        true,
-        true,
-      );
-      if (feedback.notified) clear();
-      return;
-    }
     if (commandExitPending || heldInventory !== null) return;
     if (!feedback.notified) {
       // The write is confirmed and the card has left; announce it once, even
-      // if the read failed earlier or is still in flight.
+      // if the list read failed earlier or is still in flight.
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- The completed exit is the external transition that announces the confirmed write once.
       setCommandFeedback((current) =>
         current?.id === feedback.id ? { ...current, notified: true } : current,
       );
-      appendConfirmedStorageToast(feedback.message);
-      if (feedback.status === "done" || feedback.readNotified) clear();
+      showStorageToast(feedback.message);
+      if (feedback.status !== "reading") clear();
       return;
     }
-    if (feedback.status === "done" || feedback.readNotified) clear();
-  }, [
-    appendConfirmedStorageToast,
-    commandExitPending,
-    commandFeedback,
-    heldInventory,
-    showStorageToast,
-  ]);
+    if (feedback.status !== "reading") clear();
+  }, [commandExitPending, commandFeedback, heldInventory, showStorageToast]);
 
   // The highlight is one bounded beat; the timer is an external subscription,
   // so a later render never replays it.
@@ -3027,7 +2996,6 @@ export function StorageManagementPage() {
       beginCommandFeedback({
         message,
         previousRevisionId,
-        corner: true,
       });
     };
 
@@ -3303,7 +3271,6 @@ export function StorageManagementPage() {
       beginCommandFeedback({
         message,
         previousRevisionId,
-        corner: false,
       });
       if (!result.currentChanged) {
         markUpdatedRow(candidate.storageId, result.revisionId);
@@ -3422,25 +3389,37 @@ export function StorageManagementPage() {
   return (
     <div className="mf-files-page mf-storage-page">
       <AuthorizedReadBoundary
-        // A retained list hides only an ordinary reread fault. Authentication
+        // An explicit list-read fault stays in the list area. Authentication
         // and permission failures still reach the shared authority boundary.
-        query={
-          retainedInventoryError
-            ? { ...inventoryQuery, isError: false }
-            : inventoryQuery
-        }
+        query={boundaryQuery}
         unavailableTitle="存储管理不可用"
       >
         {({ isFetching, refresh }) => {
           const data = heldInventory ?? retainedInventory;
           if (data === null) {
-            return showInventoryWait ? (
-              <LoadingPanel
-                variant="rows"
-                title="正在加载存储管理"
-                detail="正在读取 Active 配置中的存储清单..."
-              />
-            ) : null;
+            if (!showInventoryReadFailure) {
+              return showInventoryWait ? (
+                <LoadingPanel
+                  variant="rows"
+                  title="正在加载存储管理"
+                  detail="正在读取 Active 配置中的存储清单..."
+                />
+              ) : null;
+            }
+            return (
+              <div className="mf-content-settle">
+                <InventoryHeader
+                  canManage={false}
+                  available={false}
+                  addDisabledReason="暂时无法读取存储清单，暂不能添加存储。"
+                  onAdd={() => void openDrawer({ kind: "add" })}
+                />
+                <StorageInventoryReadFailure
+                  isFetching={inventoryQuery.isFetching}
+                  onRetry={() => void refetchInventory()}
+                />
+              </div>
+            );
           }
           if (!data.available) {
             return (
@@ -3493,7 +3472,12 @@ export function StorageManagementPage() {
                   onClose={closeLifecycle}
                 />
               )}
-              {rows.length > 0 ? (
+              {showInventoryReadFailure ? (
+                <StorageInventoryReadFailure
+                  isFetching={inventoryQuery.isFetching}
+                  onRetry={() => void refetchInventory()}
+                />
+              ) : rows.length > 0 ? (
                 <InventoryTable
                   items={rows}
                   canManage={data.canManage}

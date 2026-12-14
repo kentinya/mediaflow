@@ -979,13 +979,14 @@ for (const recovery of [
         page.getByRole("button", { name: "+ 添加存储" }),
       ).toBeFocused();
       if (failReadback) {
-        // The failed one-shot list refresh keeps the retained row without a
-        // stale label or another manual read entry.
-        await expect(row).toBeVisible();
-        await expect(page.getByText(/清单未更新，显示上次结果/)).toHaveCount(0);
+        // The failed one-shot list refresh replaces the table with the list
+        // area's own failure and its list-only retry.
+        await expect(page.getByText("暂时无法读取存储清单。")).toBeVisible();
+        await expect(row).toHaveCount(0);
         await expect(
           page.getByRole("button", { name: "重新读取" }),
-        ).toHaveCount(0);
+        ).toBeVisible();
+        await expect(page.getByText(/清单未更新，显示上次结果/)).toHaveCount(0);
       } else {
         await expect(row).toHaveCount(0);
       }
@@ -1001,10 +1002,11 @@ for (const recovery of [
       ).toBeVisible();
     }
     // The missing subject starts exactly one list read. When that read fails,
-    // the last read rows stay in place without another manual attempt.
+    // the list area shows its failure instead of the last read rows.
     expect(inventoryReads).toBe(1);
     if (recovery === "reopen-readback-failed") {
-      await expect(row).toBeVisible();
+      await expect(row).toHaveCount(0);
+      await expect(page.getByText("暂时无法读取存储清单。")).toBeVisible();
     } else {
       await expect(row).toHaveCount(0);
     }
@@ -3999,13 +4001,14 @@ for (const operation of ["edit", "copy"] as const) {
       if (copying) {
         await expect(row).toHaveCount(0);
       } else {
-        // The aborted list refresh leaves the last read row in place and does
-        // not present a stale label or a second manual read.
-        await expect(row).toBeVisible();
-        await expect(page.getByText(/清单未更新，显示上次结果/)).toHaveCount(0);
+        // The aborted list refresh replaces the table with the list failure
+        // and its one list-only retry.
+        await expect(page.getByText("暂时无法读取存储清单。")).toBeVisible();
+        await expect(row).toHaveCount(0);
         await expect(
           page.getByRole("button", { name: "重新读取" }),
-        ).toHaveCount(0);
+        ).toBeVisible();
+        await expect(page.getByText(/清单未更新，显示上次结果/)).toHaveCount(0);
       }
       await expect(page.getByText(input, { exact: true })).toHaveCount(0);
       await expect(page.locator("tr[data-updated='true']")).toHaveCount(0);
