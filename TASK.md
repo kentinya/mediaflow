@@ -1,20 +1,10 @@
-# NO ACTIVE IMPLEMENTATION TASK
+# Task PATCH-20261214-1 — 通知页反馈与投递清单续载
 
-独立 Task PATCH-20261213-1「存储管理反馈与清单体验修复」已由 B 验收 PASS。
-验收对象为 `eb310bbf04bd5b491aef48d180baf35477ee745a`，完整范围和原验收条目见该提交的 `TASK.md`。
+Next Action: Developer 按本 Task 实施，完成受影响验证后交 B 独立验收。
 
-重读浮层已按正式预览核对，真实 API 已验证配置恢复及六类提交的收卡、清单读回和成功通知。生产空库启动、清单失败与续载恢复、退场和减动效通过。
-Python 2,416 项（7 项跳过），Web 单测 2,079 项，Web 浏览器 354 项，原生存储、规则和自动化 115 项。Web 单测首轮有一项在文件页等待表格超时，同一候选的整文件 79 项隔离复验通过。
-构建、静态检查、wheel 和 Docker 门禁通过。日志、截图及逐帧证据见
-`validation-evidence/eb310bbf04bd5b491aef48d180baf35477ee745a/b-storage-review/review-index.md`（Git common dir）。
-
-既有 Slice 66 已由 [A 终审关闭](SLICE.md#a-final-review--pass--closed)。
-
-Next Action: PATCH-20261214-1 已规划，等待实施授权。
-
-## 规划草案 — PATCH-20261214-1 — 通知页反馈与投递清单续载
-
-依据用户确认的通知页优化范围及[独立修复流程](docs/development-workflow.md#31-independent-minor-bugs)。
+用户已授权激活，按[独立修复流程](docs/development-workflow.md#31-independent-minor-bugs)执行。
+激活前 `main` 为 `554ea51ecbfc2575cb9330c612c30d1af43b3cc0`，相对 Task Base 仅增加规划文档。
+工作区和暂存区干净，治理预检通过，固定稿散列吻合。
 
 ```text
 Task ID: PATCH-20261214-1
@@ -25,7 +15,7 @@ Task Base: 2c89f39b7a207bd72fe6f7f5d5cb6dc37d517713
 Difficulty: High
 Test Level: T4
 Planner / Reviewer: B
-Implementation Authorization: PLANNING ONLY
+Implementation Authorization: USER AUTHORIZED
 ```
 
 ### 目标与基线
