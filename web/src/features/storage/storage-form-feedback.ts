@@ -5,6 +5,7 @@ import {
   type StorageSubmissionReceipt,
 } from "../../shared/api/api-client";
 import { startCardOpening } from "../../shared/ui/card-opening";
+import { COMMAND_SUCCESS_HOLD_MS } from "../../shared/ui/command-submission";
 
 export const STORAGE_FORM_TIMEOUT = "操作超时，请以实际页面为准";
 
@@ -34,11 +35,18 @@ export function waitForStorageSubmission<T>(
 ) {
   const reconciliation = new AbortController();
   let pollTimer: ReturnType<typeof setTimeout>;
+  let exitTimer: ReturnType<typeof setTimeout> | null = null;
   const stopPoll = () => {
     clearTimeout(pollTimer);
     reconciliation.abort();
   };
+  const stopExit = () => {
+    if (exitTimer === null) return;
+    clearTimeout(exitTimer);
+    exitTimer = null;
+  };
   let reconciled = false;
+  let progressShown = false;
   const wait = startCardOpening(
     (signal) =>
       attempt(
@@ -76,10 +84,25 @@ export function waitForStorageSubmission<T>(
             void send().then(accept);
           }),
       ),
-    onSlow,
+    () => {
+      progressShown = true;
+      onSlow();
+    },
     (result) => {
       stopPoll();
-      onResult(result.kind === "ready" ? result.value : "timeout", reconciled);
+      const settled =
+        result.kind === "ready" ? result.value : ("timeout" as const);
+      // A slow confirmed outcome keeps its painted progress for half a
+      // second after the confirmation, then the card's own handoff takes over.
+      // A fast command never painted progress and leaves immediately.
+      if (progressShown && settled !== "timeout") {
+        exitTimer = setTimeout(() => {
+          exitTimer = null;
+          onResult(settled, reconciled);
+        }, COMMAND_SUCCESS_HOLD_MS);
+        return;
+      }
+      onResult(settled, reconciled);
     },
     // A confirmed receipt starts the real readback at once; the progress
     // minimum only controls what the button shows before the exit.
@@ -94,6 +117,7 @@ export function waitForStorageSubmission<T>(
   );
   return () => {
     stopPoll();
+    stopExit();
     wait.cancel();
   };
 }

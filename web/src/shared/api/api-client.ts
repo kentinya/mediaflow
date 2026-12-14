@@ -5740,16 +5740,37 @@ export type NotificationDefinitionsRead =
   | { readonly ok: true; readonly model: NotificationDefinitionsPage }
   | { readonly ok: false; readonly failure: OperationsFailure };
 
+export interface NotificationDefinitionsQuery {
+  readonly after?: string | null;
+  readonly limit?: number;
+}
+
 export async function fetchNotificationDefinitions(
   token: string | null,
+  options: NotificationDefinitionsQuery = {},
   fetchImpl: FetchLike = fetch,
 ): Promise<NotificationDefinitionsRead> {
+  const params = new URLSearchParams();
+  if (
+    options.after !== undefined &&
+    options.after !== null &&
+    options.after !== ""
+  ) {
+    params.set("after", options.after);
+  }
+  if (options.limit !== undefined) {
+    params.set("limit", String(Math.max(1, Math.min(100, options.limit))));
+  }
+  const encoded = params.toString();
   let response: Response;
   try {
-    response = await fetchImpl("/api/operations/notifications/webhooks", {
-      method: "GET",
-      headers: operationsHeaders(token),
-    });
+    response = await fetchImpl(
+      `/api/operations/notifications/webhooks${encoded === "" ? "" : `?${encoded}`}`,
+      {
+        method: "GET",
+        headers: operationsHeaders(token),
+      },
+    );
   } catch {
     return { ok: false, failure: operationsFailure("unavailable") };
   }
@@ -6951,6 +6972,7 @@ export type StorageSubmissionReceipt =
   | {
       readonly state: "COMMITTED";
       readonly revisionId: string;
+      readonly revisionSequence: number | null;
       readonly currentChanged: boolean;
     }
   | {
@@ -6974,9 +6996,16 @@ function storageSubmissionReceipt(
       typeof value.revisionId === "string" &&
       isSafeIdentifier(value.revisionId)
     ) {
+      const revisionSequence =
+        typeof value.revisionSequence === "number" &&
+        Number.isSafeInteger(value.revisionSequence) &&
+        value.revisionSequence >= 0
+          ? value.revisionSequence
+          : null;
       return {
         state: "COMMITTED",
         revisionId: value.revisionId,
+        revisionSequence,
         currentChanged: value.currentChanged === true,
       };
     }

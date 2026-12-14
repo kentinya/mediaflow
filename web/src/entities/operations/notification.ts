@@ -573,7 +573,10 @@ export interface NotificationDefinitionsPage {
   readonly activeConfiguration: NotificationActiveConfigurationModel | null;
   readonly items: readonly WebhookDefinitionModel[];
   readonly total: number;
+  readonly returned: number;
   readonly truncated: boolean;
+  readonly hasMore: boolean;
+  readonly nextAfter: string | null;
   readonly supportedEvents: readonly NotificationEventType[];
   readonly actions: {
     readonly create: NotificationActionModel;
@@ -592,11 +595,21 @@ export function normalizeNotificationDefinitionsPage(
   const activeConfiguration = normalizeNotificationActiveConfiguration(
     source["activeConfiguration"],
   );
+  const nextAfter =
+    source["nextAfter"] === null || source["nextAfter"] === undefined
+      ? null
+      : uriSafeSegment(source, "nextAfter", 64);
   return {
     activeConfiguration,
     items: rawItems.map((item) => normalizeWebhookDefinition(item, "items[]")),
     total: count(source, "total"),
+    returned:
+      source["returned"] === undefined
+        ? rawItems.length
+        : count(source, "returned"),
     truncated: flag(source, "truncated"),
+    hasMore: source["hasMore"] === undefined ? false : flag(source, "hasMore"),
+    nextAfter,
     supportedEvents: eventList(source, "supportedEvents", 16),
     actions: {
       create: normalizeNotificationAction(

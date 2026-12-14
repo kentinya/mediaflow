@@ -14,10 +14,9 @@
  * never sent.
  */
 
-import { principalIdStorageSegment } from "../../shared/auth/principal-identity";
 import { registerPrincipalSessionDataCleaner } from "../../shared/auth/principal-session-data";
 
-const INTENT_PREFIX = "mediaflow.notification.action-intent:v1:";
+const retainedIntents = new Map<string, NotificationActionIntent>();
 
 export type NotificationListAction = "enable" | "disable" | "delete";
 
@@ -30,19 +29,6 @@ export interface NotificationActionIntent {
   readonly baselineVersion: number;
 }
 
-function storage(): Storage | null {
-  if (typeof window === "undefined") return null;
-  try {
-    return window.sessionStorage;
-  } catch {
-    return null;
-  }
-}
-
-function intentKey(principalSegment: string, webhookId: string): string {
-  return `${INTENT_PREFIX}${principalSegment}:${encodeURIComponent(webhookId)}`;
-}
-
 /**
  * Retain this command's request identity, and report whether the browser
  * really kept it.
@@ -51,54 +37,19 @@ export function retainNotificationAction(
   principalId: string | null,
   intent: NotificationActionIntent,
 ): boolean {
-  const session = storage();
-  if (session === null || principalId === null) return false;
-  let segment: string;
-  try {
-    segment = principalIdStorageSegment(principalId);
-  } catch {
-    return false;
-  }
-  try {
-    session.setItem(
-      intentKey(segment, intent.webhookId),
-      JSON.stringify(intent),
-    );
-    return session.getItem(intentKey(segment, intent.webhookId)) !== null;
-  } catch {
-    return false;
-  }
+  if (principalId === null) return false;
+  retainedIntents.set(`${principalId}:${intent.webhookId}`, intent);
+  return retainedIntents.get(`${principalId}:${intent.webhookId}`) === intent;
 }
 
 export function clearNotificationAction(
   principalId: string | null,
   webhookId: string,
 ): void {
-  const session = storage();
-  if (session === null || principalId === null) return;
-  try {
-    session.removeItem(
-      intentKey(principalIdStorageSegment(principalId), webhookId),
-    );
-  } catch {
-    // A confirmed command stays true even if this cleanup is blocked.
-  }
+  if (principalId === null) return;
+  retainedIntents.delete(`${principalId}:${webhookId}`);
 }
 
 registerPrincipalSessionDataCleaner(() => {
-  if (typeof window === "undefined") return;
-  const session = storage();
-  if (session === null) return;
-  const keys: string[] = [];
-  for (let index = 0; index < session.length; index += 1) {
-    const key = session.key(index);
-    if (key?.startsWith(INTENT_PREFIX)) keys.push(key);
-  }
-  for (const key of keys) {
-    try {
-      session.removeItem(key);
-    } catch {
-      // Continue clearing the remaining principal-scoped entries.
-    }
-  }
+  retainedIntents.clear();
 });

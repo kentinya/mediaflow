@@ -411,6 +411,77 @@ class WebhookDefinitionsPageTests(unittest.TestCase):
             finally:
                 harness.close()
 
+    def test_definition_list_continues_by_one_stable_cursor(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            harness = NotificationHarness(directory)
+            try:
+                document = json.loads(json.dumps(harness.configuration.active().document))
+                document["webhooks"] = [
+                    _webhook_document(id=f"webhook-{index:03d}") for index in range(105)
+                ]
+                draft = harness.configuration.import_draft(document, actor="test")
+                validated = harness.configuration.validate(draft.revision_id, actor="test")
+                harness.configuration.activate(
+                    validated.revision_id,
+                    expected_version=validated.version,
+                    actor="test",
+                )
+
+                status, first = _request(harness.api, OPERATIONS_ROUTE)
+                self.assertEqual(status, 200, first)
+                self.assertEqual(first["total"], 105)
+                self.assertEqual(len(first["items"]), 100)
+                self.assertTrue(first["truncated"])
+                self.assertTrue(first["hasMore"])
+                self.assertEqual(first["returned"], 100)
+                self.assertEqual(first["nextAfter"], "webhook-099")
+                first_ids = [item["id"] for item in first["items"]]
+                self.assertEqual(first_ids[0], "webhook-000")
+                self.assertEqual(len(set(first_ids)), 100)
+                _assert_operator_document_clean(first)
+
+                status, second = _request(
+                    harness.api,
+                    OPERATIONS_ROUTE,
+                    query=f"after={first['nextAfter']}",
+                )
+                self.assertEqual(status, 200, second)
+                self.assertEqual(second["total"], 105)
+                self.assertEqual(
+                    [item["id"] for item in second["items"]],
+                    [f"webhook-{index:03d}" for index in range(100, 105)],
+                )
+                self.assertFalse(second["truncated"])
+                self.assertFalse(second["hasMore"])
+                self.assertIsNone(second["nextAfter"])
+                self.assertEqual(second["returned"], 5)
+                self.assertTrue(set(first_ids).isdisjoint(item["id"] for item in second["items"]))
+
+                status, viewer = _request(
+                    harness.api,
+                    OPERATIONS_ROUTE,
+                    token=VIEWER_TOKEN,
+                    query="limit=10&after=webhook-099",
+                )
+                self.assertEqual(status, 200, viewer)
+                self.assertEqual(len(viewer["items"]), 5)
+                self.assertFalse(viewer["actions"]["create"]["available"])
+
+                status, invalid = _request(
+                    harness.api,
+                    OPERATIONS_ROUTE,
+                    query="after=not-in-this-active",
+                )
+                self.assertEqual(status, 400, invalid)
+                status, oversized = _request(
+                    harness.api,
+                    OPERATIONS_ROUTE,
+                    query="limit=101",
+                )
+                self.assertEqual(status, 400, oversized)
+            finally:
+                harness.close()
+
     def test_created_definition_is_listed_as_published_active(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             harness = NotificationHarness(directory)

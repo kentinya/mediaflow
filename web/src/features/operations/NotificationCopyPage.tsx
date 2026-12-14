@@ -23,16 +23,20 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { useAuthGeneration, useAuthToken } from "../../shared/api/auth-context";
 import { authStore } from "../../shared/api/auth-store";
 import {
   copyWebhookDefinition,
   fetchAuthenticatedPrincipal,
+  fetchNotificationDefinition,
   fetchNotificationDefinitionDetail,
+  type NotificationDefinitionsRead,
 } from "../../shared/api/api-client";
+import type { NotificationDefinitionsPage } from "../../entities/operations/notification";
 import {
+  mergeNotificationDefinitionReads,
   notificationDefinitionDetailQueryKey,
   notificationListQueryOptions,
   readNotificationIdentifierTaken,
@@ -69,6 +73,7 @@ import {
   useLastSuccessfulRead,
   useNotificationCardGuard,
   useNotificationSaveFailure,
+  useNotificationListCardAddress,
 } from "./notification-card";
 import { useNotificationQueryOpening } from "./notification-opening";
 import {
@@ -114,18 +119,33 @@ interface SourceBaseline {
   readonly sourceValues: WebhookFormValues;
 }
 
-export function NotificationCopyPage() {
-  const { webhookId } = useParams({
-    from: "/operations/notifications/copy/$webhookId",
-  });
+export function NotificationCopyPage({
+  webhookId: openedWebhookId,
+  onClose,
+  onOutcome,
+}: {
+  readonly webhookId?: string;
+  readonly onClose?: () => void;
+  readonly onOutcome?: (outcome: NotificationFormOutcome) => void;
+} = {}) {
+  const params = useParams({ strict: false }) as { webhookId?: string };
+  const webhookId = openedWebhookId ?? params.webhookId ?? "";
+  useNotificationListCardAddress();
   const token = useAuthToken();
-  const returnToSignIn = useNotificationFormSignIn();
+  const returnToSignIn = useNotificationFormSignIn({
+    path: "/operations/notifications",
+    search: `?card=copy&id=${encodeURIComponent(webhookId)}`,
+  });
   const navigate = useNavigate();
   const authGeneration = useAuthGeneration();
 
   const [form, setForm] = useState<WebhookFormValues | null>(null);
   const [copyId, setCopyId] = useState("");
+  const copyIdRef = useRef("");
   const [filledFor, setFilledFor] = useState<string | null>(null);
+  useEffect(() => {
+    copyIdRef.current = copyId;
+  }, [copyId]);
   const [baseline, setBaseline] = useState<SourceBaseline | null>(null);
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -147,14 +167,15 @@ export function NotificationCopyPage() {
     changeFields: changeSaveFields,
   } = useNotificationSaveFailure();
   const [saveChecked, setSaveChecked] = useState(false);
-  const [checkAfterSignIn, setCheckAfterSignIn] = useState(false);
   const [checking, setChecking] = useState(false);
+  const checkRunRef = useRef(0);
   const [refusedIdentifier, setRefusedIdentifier] = useState<string | null>(
     null,
   );
   const [draftNotice, setDraftNotice] = useState<string | null>(null);
 
   const submissionRef = useRef<NotificationSubmission | null>(null);
+  const formScrollRef = useRef<HTMLDivElement | null>(null);
   /** The source values this card compared when a check became required. */
   const checkedSource = useRef<WebhookFormValues | null>(null);
   const filledDraft = useRef(false);
@@ -197,17 +218,30 @@ export function NotificationCopyPage() {
     staleTime: 0,
   });
   useAuthorizedReadAuthorityRecovery(definitionQuery);
-  const inventoryQuery = useQuery(notificationListQueryOptions(token));
-  const inventory =
-    inventoryQuery.data?.ok === true ? inventoryQuery.data.model : null;
+  const inventoryQuery = useInfiniteQuery(notificationListQueryOptions(token));
+  const inventoryPages: readonly NotificationDefinitionsRead[] =
+    inventoryQuery.data?.pages ?? [];
+  const inventory: NotificationDefinitionsPage | null =
+    mergeNotificationDefinitionReads(inventoryPages);
 
   const settled = definitionQuery.isFetchedAfterMount;
+  const [copyIdCheck, setCopyIdCheck] = useState<{
+    readonly subject: string;
+    readonly error: string | null;
+    readonly resolved: boolean;
+  }>({ subject: webhookId, error: null, resolved: false });
+  const copyCheck =
+    copyIdCheck.subject === webhookId
+      ? copyIdCheck
+      : { subject: webhookId, error: null, resolved: false };
   const readFailed =
-    definitionQuery.isError || definitionQuery.data?.ok === false;
+    definitionQuery.isError ||
+    definitionQuery.data?.ok === false ||
+    copyCheck.error !== null;
   const opening = useNotificationQueryOpening({
     subject: `${token === null ? "anonymous" : webhookId}`,
-    pending: !settled,
-    failed: settled && readFailed,
+    pending: !settled || !copyCheck.resolved,
+    failed: settled && (readFailed || copyCheck.error !== null),
   });
 
   const liveDetail =
@@ -237,18 +271,73 @@ export function NotificationCopyPage() {
         ...webhookFormIssues(prefilled).map(({ field }) => field),
       ]),
     );
-    setCopyId(
-      webhookCopyCandidateId(
-        definition.document.id,
-        (inventory?.items ?? []).map((item) => item.document.id),
-      ),
-    );
     setBaseline({
       revisionId: active.revisionId,
       version: active.version,
       sourceValues,
     });
-  }, [active, definition, filledFor, inventory, settled, sourceValues]);
+    const sourceId = definition.document.id;
+    const known = new Set(
+      (inventory?.items ?? []).map((item) => item.document.id),
+    );
+    const cancelled = false;
+    setCopyIdCheck({ subject: webhookId, error: null, resolved: false });
+    const findCandidate = async () => {
+      for (let count = 1; count < 100; count += 1) {
+        const suffix = count === 1 ? "-copy" : `-copy-${count}`;
+        const candidate = `${sourceId.slice(0, 64 - suffix.length)}${suffix}`;
+        if (known.has(candidate)) continue;
+        const read = await fetchNotificationDefinition(
+          token,
+          candidate,
+          (url, init) => fetch(url, { ...init, signal: init?.signal }),
+        );
+        if (cancelled) return;
+        if (read.ok) {
+          if (
+            read.model.activeConfiguration?.revisionId !== active.revisionId
+          ) {
+            throw new Error("active_changed");
+          }
+          continue;
+        }
+        if (read.failure.kind === "not_found") {
+          // A restored 401 continuation or an operator edit owns the field;
+          // the opening suggestion never replaces it.
+          if (copyIdRef.current.trim() === "") setCopyId(candidate);
+          setCopyIdCheck({
+            subject: webhookId,
+            error: null,
+            resolved: true,
+          });
+          return;
+        }
+        throw new Error("unavailable");
+      }
+      throw new Error("exhausted");
+    };
+    void findCandidate().catch(() => {
+      if (cancelled) return;
+      setCopyIdCheck({
+        subject: webhookId,
+        error: "无法确认可用的副本标识符。",
+        resolved: true,
+      });
+    });
+    // The candidate read intentionally outlives this effect's own re-render:
+    // the card's opening waits for it, and only a real close replaces the
+    // component. Its own subject guard still ignores a stale card.
+    void cancelled;
+  }, [
+    active,
+    definition,
+    filledFor,
+    inventory,
+    settled,
+    sourceValues,
+    token,
+    webhookId,
+  ]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
   // A retained copy draft returns the reviewed form with the source baseline it
@@ -281,7 +370,6 @@ export function NotificationCopyPage() {
         ...webhookFormIssues(draft.form).map(({ field }) => field),
       ]),
     );
-    setCheckAfterSignIn(draft.checkAfterSignIn === true);
     setAdvancedOpen(draft.advancedOpen === true);
     const retainedSource = draft.sourceValues ?? baseline.sourceValues;
     if (draft.checkAfterSignIn) {
@@ -309,42 +397,6 @@ export function NotificationCopyPage() {
     }
   }, [active, applyScope, baseline, principalId, sourceValues]);
   /* eslint-enable react-hooks/set-state-in-effect */
-
-  // Keep the reviewed copy form available to this exact card across a reload or
-  // a formal sign-in continuation. A submitted form is never retained, so no
-  // copy request can be replayed from browser storage.
-  useEffect(() => {
-    if (sealed.current) return;
-    if (principalId === null || baseline === null || form === null) return;
-    if (locked) return;
-    const reviewed =
-      !sameAsSource(form, baseline.sourceValues) || copyId.trim().length > 0;
-    if (!reviewed) {
-      clearNotificationFormDraft(principalId, applyScope);
-      return;
-    }
-    writeNotificationFormDraft(principalId, applyScope, {
-      kind: "copy",
-      subject: webhookId,
-      revisionId: baseline.revisionId,
-      version: baseline.version,
-      form,
-      copyId,
-      sourceValues: baseline.sourceValues,
-      checkAfterSignIn,
-      advancedOpen,
-    });
-  }, [
-    advancedOpen,
-    applyScope,
-    baseline,
-    checkAfterSignIn,
-    copyId,
-    form,
-    locked,
-    principalId,
-    webhookId,
-  ]);
 
   const issues = form === null ? [] : webhookFormIssues(form);
   const copyIdentifier = copyId.trim();
@@ -415,6 +467,10 @@ export function NotificationCopyPage() {
   const closeCard = () => {
     submissionRef.current?.stop();
     submissionRef.current = null;
+    if (onClose !== undefined) {
+      onClose();
+      return;
+    }
     void navigate({ to: "/operations/notifications" });
   };
   const dirty =
@@ -443,6 +499,10 @@ export function NotificationCopyPage() {
     // This card is settled: nothing of it may be retained or restored again.
     sealed.current = true;
     guard.closeAfterCommand(() => {
+      if (onOutcome !== undefined) {
+        onOutcome(outcome);
+        return;
+      }
       void navigate({
         to: "/operations/notifications",
         state: notificationFormOutcomeState(outcome) as never,
@@ -608,6 +668,7 @@ export function NotificationCopyPage() {
         }
         const failure = notificationPublicationFailure(result.code);
         if (failure !== null) {
+          setCheckRequired(true);
           setSaveFailure({ title: "本次未保存", message: failure });
           return;
         }
@@ -626,7 +687,9 @@ export function NotificationCopyPage() {
    * input must be closed and reopened from the inventory.
    */
   const checkCurrent = async () => {
-    if (checking || busy || baseline === null) return;
+    if (busy || baseline === null) return;
+    const run = ++checkRunRef.current;
+    const held = checkRequired;
     const report = (feedback: NonNullable<typeof notice>) => {
       if (saveReview === null) setNotice(feedback);
       else setSaveReview(feedback);
@@ -634,6 +697,7 @@ export function NotificationCopyPage() {
     setChecking(true);
     try {
       const refreshed = await definitionQuery.refetch();
+      if (run !== checkRunRef.current) return;
       const latest =
         refreshed.isSuccess && refreshed.data?.ok === true
           ? refreshed.data.model.webhook
@@ -658,16 +722,38 @@ export function NotificationCopyPage() {
       const latestValues = webhookFormFromDocument(latest.document);
       const compared = checkedSource.current ?? baseline.sourceValues;
       if (!sameWebhookForm(latestValues, compared)) {
-        report({
-          tone: "warning",
-          title: "当前配置已被修改",
-          message:
-            "复制源已变化，本次输入不会覆盖新配置。请关闭后从清单重新打开。",
+        // The source still exists; refill its latest settings in this same
+        // card, keep the copy identity, and return the form to the top so the
+        // operator can review and save explicitly. The copy stays disabled.
+        setForm(webhookCopyForm(latestValues));
+        setTouched(
+          new Set([
+            "id",
+            ...webhookFormIssues(webhookCopyForm(latestValues)).map(
+              ({ field }) => field,
+            ),
+          ]),
+        );
+        setBaseline({
+          revisionId: latest.activeConfiguration.revisionId,
+          version: latest.activeConfiguration.version,
+          sourceValues: latestValues,
         });
-        setCheckRequired(true);
+        checkedSource.current = null;
+        setCheckRequired(false);
+        setSaveReview(null);
+        setSaveChecked(false);
+        setDraftNotice(null);
+        setNotice({
+          tone: "success",
+          title: "已核对当前配置",
+          message:
+            "复制源已更新，表单已回填最新设置；副本标识符保留，副本仍为停用。请核对后明确保存。",
+        });
+        formScrollRef.current?.scrollTo({ top: 0 });
         return;
       }
-      if (saveReview !== null) {
+      if (held) {
         const taken =
           webhookIdentifierIssue(copyIdentifier) === null &&
           (await readNotificationIdentifierTaken(token, copyIdentifier));
@@ -686,10 +772,10 @@ export function NotificationCopyPage() {
         sourceValues: latestValues,
       });
       checkedSource.current = null;
-      setCheckAfterSignIn(false);
       setCheckRequired(false);
       setSaveReview(null);
     } catch {
+      if (run !== checkRunRef.current) return;
       report({
         tone: "error",
         title: "暂无法核对",
@@ -697,7 +783,7 @@ export function NotificationCopyPage() {
           "读取当前配置失败，输入已保留。请恢复读取后再核对，不会重发原请求。",
       });
     } finally {
-      setChecking(false);
+      if (run === checkRunRef.current) setChecking(false);
     }
   };
 
@@ -738,17 +824,19 @@ export function NotificationCopyPage() {
                 >
                   取消
                 </Button>
-                {checkRequired && (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    id={NOTIFICATION_SAVE_REVIEW_CHECK_ID}
-                    disabled={checking || busy}
-                    onClick={() => void checkCurrent()}
-                  >
-                    {checking ? "核对中…" : "核对当前配置"}
-                  </Button>
-                )}
+                {checkRequired &&
+                  (saveReview === null || saveReview === "dismissed") && (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      id={NOTIFICATION_SAVE_REVIEW_CHECK_ID}
+                      disabled={busy}
+                      aria-busy={checking || undefined}
+                      onClick={() => void checkCurrent()}
+                    >
+                      重新读取
+                    </Button>
+                  )}
                 <Button
                   type="button"
                   id="notification-copy-save"
@@ -831,6 +919,7 @@ export function NotificationCopyPage() {
             <ScrollRegion
               className="mf-notification-card-scroll mf-notification-form-scroll"
               axis="y"
+              viewportRef={formScrollRef}
             >
               <div className="mf-notification-seamless-form mf-notification-copy-form">
                 {draftNotice !== null && notice === null && (
@@ -886,15 +975,18 @@ export function NotificationCopyPage() {
           <NotificationSaveReview
             feedback={saveReview ?? saveFailure}
             checking={checking}
+            onRecheck={checkRequired ? () => void checkCurrent() : undefined}
             returnFocusId={
-              saveReview !== null
-                ? undefined
-                : saveFieldIssue !== null
-                  ? webhookFormFieldId(
-                      "notification-copy",
-                      saveFieldIssue.field,
-                    )
-                  : "notification-copy-save"
+              checkRequired
+                ? NOTIFICATION_SAVE_REVIEW_CHECK_ID
+                : saveReview !== null
+                  ? undefined
+                  : saveFieldIssue !== null
+                    ? webhookFormFieldId(
+                        "notification-copy",
+                        saveFieldIssue.field,
+                      )
+                    : "notification-copy-save"
             }
             revealReturnFocus={saveReview === null && saveFieldIssue !== null}
             onDismiss={() => {

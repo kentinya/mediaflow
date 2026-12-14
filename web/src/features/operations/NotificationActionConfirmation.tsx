@@ -25,6 +25,7 @@ import { useAuthToken } from "../../shared/api/auth-context";
 import { authStore } from "../../shared/api/auth-store";
 import {
   deleteWebhookDefinition,
+  fetchNotificationDefinition,
   setWebhookDefinitionEnabled,
   testWebhookDefinition,
   type AutomationMutationResult,
@@ -53,6 +54,7 @@ import {
   retainNotificationAction,
 } from "./notification-action-session";
 import {
+  NOTIFICATION_CARD_EXIT_MS,
   NotificationSaveReview,
   type NotificationSaveReviewFeedback,
 } from "./notification-card";
@@ -247,8 +249,15 @@ export function NotificationActionConfirmation({
   const [saving, setSaving] = useState(false);
   const [preflight, setPreflight] =
     useState<NotificationSaveReviewFeedback | null>(null);
+  const [openingCheck, setOpeningCheck] = useState<{
+    readonly status: "reading" | "ready" | "failed";
+    readonly message: string | null;
+  }>(() => ({
+    status: action === "test" ? "ready" : "reading",
+    message: null,
+  }));
   const submissionRef = useRef<NotificationSubmission | null>(null);
-  const exit = useModalCardExit();
+  const exit = useModalCardExit(NOTIFICATION_CARD_EXIT_MS);
   const busy = saving || exit.closing;
   const layer = useModalLayer({
     onEscape: () => {
@@ -275,14 +284,77 @@ export function NotificationActionConfirmation({
     withResolver: false,
   });
   useEffect(() => {
-    if (action === "delete") {
-      // A destructive confirmation starts on its non-destructive close entry;
-      // the confirm action stays reachable with Tab and is never preselected.
-      document.getElementById(CONFIRM_CLOSE_ID)?.focus({ preventScroll: true });
+    if (action === "test") {
+      confirmRef.current?.focus({ preventScroll: true });
       return;
     }
-    confirmRef.current?.focus({ preventScroll: true });
+    // Enable, disable and delete start on their non-destructive close entry;
+    // the confirm action stays reachable with Tab and is never preselected.
+    document.getElementById(CONFIRM_CLOSE_ID)?.focus({ preventScroll: true });
   }, [action]);
+
+  // Opening the card reads the current published definition and the selected
+  // action's own eligibility. Only those exact facts may enable Confirm; the
+  // final write uses the card's checked version directly and lets the backend
+  // reject a later change.
+  useEffect(() => {
+    if (action === "test") return undefined;
+    let cancelled = false;
+    const read = async () => {
+      await Promise.resolve();
+      if (cancelled) return;
+      const result = await fetchNotificationDefinition(
+        token,
+        target.webhookId,
+        (url, init) => fetch(url, { ...init, signal: init?.signal }),
+      );
+      if (cancelled) return;
+      if (!result.ok) {
+        setOpeningCheck({
+          status: "failed",
+          message:
+            result.failure.kind === "not_found"
+              ? "这个 Webhook 已不在当前配置中。请关闭后从清单重新选择。"
+              : result.failure.nextAction,
+        });
+        return;
+      }
+      const current = result.model;
+      const active = current.activeConfiguration;
+      if (
+        active === null ||
+        active.revisionId !== target.revisionId ||
+        active.version !== target.version
+      ) {
+        setOpeningCheck({
+          status: "failed",
+          message: "当前配置已更新，本次未提交。请关闭后从清单重新选择。",
+        });
+        return;
+      }
+      const eligible = current.actions[action];
+      if (!eligible.available) {
+        setOpeningCheck({
+          status: "failed",
+          message:
+            eligible.reason ??
+            "当前账号不能执行这个操作。请关闭后从清单重新选择。",
+        });
+        return;
+      }
+      setOpeningCheck({ status: "ready", message: null });
+    };
+    void read().catch(() => {
+      if (cancelled) return;
+      setOpeningCheck({
+        status: "failed",
+        message: "无法读取当前配置，本次不会提交。请关闭后重新选择。",
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [action, target, token]);
   useEffect(() => () => submissionRef.current?.stop(), []);
 
   const mutation = useMutation({
@@ -331,6 +403,7 @@ export function NotificationActionConfirmation({
 
   const confirm = () => {
     if (busy) return;
+    if (action !== "test" && openingCheck.status !== "ready") return;
     const generation = authStore.getGeneration();
     setPreflight(null);
     setSaving(false);
@@ -544,8 +617,11 @@ export function NotificationActionConfirmation({
             }
             disabled={
               action === "test"
-                ? undefined
-                : saving || submission || unconfirmed
+                ? saving || submission
+                : saving ||
+                  submission ||
+                  unconfirmed ||
+                  openingCheck.status !== "ready"
             }
             aria-disabled={
               action === "test" && (saving || submission) ? true : undefined
@@ -569,6 +645,13 @@ export function NotificationActionConfirmation({
         <strong>{target.webhookId}</strong>
         <p className="mf-notification-endpoint">{target.url}</p>
       </div>
+      {openingCheck.status !== "ready" && (
+        <p className="mf-notification-confirm-statement" role="status">
+          {openingCheck.status === "reading"
+            ? "正在核对当前配置和操作资格；核对通过前不会提交。"
+            : openingCheck.message}
+        </p>
+      )}
       {action === "delete" && (
         <p className="mf-notification-confirm-statement">
           {actionStatement(action)}

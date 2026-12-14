@@ -889,6 +889,7 @@ describe("[Task64.2] Storage form submission receipts", () => {
     ).resolves.toEqual({
       state: "COMMITTED",
       revisionId: "rev-2",
+      revisionSequence: null,
       currentChanged: true,
     });
     expect(fetchImpl).toHaveBeenCalledWith(

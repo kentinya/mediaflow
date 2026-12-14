@@ -120,7 +120,9 @@ export interface ModalCardExit {
  * The pending timer never outlives the owner: unmounting clears it, so a
  * navigation away mid-exit cannot fire the completion into a dead component.
  */
-export function useModalCardExit(): ModalCardExit {
+export function useModalCardExit(
+  durationMs: number = MODAL_CARD_EXIT_MS,
+): ModalCardExit {
   const [closing, setClosing] = useState(false);
   const closingRef = useRef(false);
   const timerRef = useRef<number | null>(null);
@@ -138,22 +140,25 @@ export function useModalCardExit(): ModalCardExit {
     closingRef.current = false;
     setClosing(false);
   }, []);
-  const beginClose = useCallback((close: () => void) => {
-    if (closingRef.current) return;
-    closingRef.current = true;
-    setClosing(true);
-    const finish = () => {
-      timerRef.current = null;
-      closingRef.current = false;
-      setClosing(false);
-      close();
-    };
-    if (prefersReducedMotion()) {
-      finish();
-      return;
-    }
-    timerRef.current = window.setTimeout(finish, MODAL_CARD_EXIT_MS);
-  }, []);
+  const beginClose = useCallback(
+    (close: () => void) => {
+      if (closingRef.current) return;
+      closingRef.current = true;
+      setClosing(true);
+      const finish = () => {
+        timerRef.current = null;
+        closingRef.current = false;
+        setClosing(false);
+        close();
+      };
+      if (prefersReducedMotion()) {
+        finish();
+        return;
+      }
+      timerRef.current = window.setTimeout(finish, durationMs);
+    },
+    [durationMs],
+  );
   return { closing, beginClose, reset };
 }
 

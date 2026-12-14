@@ -13,8 +13,13 @@
  * whose card already shows the read-back.
  */
 
-import { useEffect, useRef, useState } from "react";
-import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  skipToken,
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import {
   Link,
   useLocation,
@@ -25,9 +30,12 @@ import {
   fetchNotificationDefinition,
   type NotificationDefinitionsRead,
 } from "../../shared/api/api-client";
+import type { NotificationDefinitionsPage } from "../../entities/operations/notification";
 import { ApiReadError } from "../../shared/api/api-errors";
 import { useAuthToken } from "../../shared/api/auth-context";
 import {
+  mergeNotificationDefinitionReads,
+  notificationDefinitionPagesShareActive,
   notificationListQueryKey,
   notificationListQueryOptions,
 } from "./notification-query";
@@ -66,6 +74,10 @@ import { useNotificationFormSignIn } from "../../shared/auth/form-sign-in";
 import { authStore } from "../../shared/api/auth-store";
 
 import { useLastSuccessfulRead } from "./notification-card";
+import { NotificationNewPage } from "./NotificationNewPage";
+import { NotificationEditorPage } from "./NotificationEditorPage";
+import { NotificationCopyPage } from "./NotificationCopyPage";
+import { NotificationDetailPage } from "./NotificationDetailPage";
 
 type SavedOutcome = Extract<NotificationFormOutcome, { webhookId: string }>;
 
@@ -103,6 +115,101 @@ interface ActionTarget {
   readonly version: number;
 }
 
+/** Capture the rows below one removed card so the settled list can close the gap once. */
+function captureNotificationRemoval(webhookId: string): (() => void) | null {
+  const removed = document
+    .getElementById(`notification-definition-${webhookId}`)
+    ?.closest("li");
+  if (!removed) return null;
+  const parent = removed.parentElement;
+  if (parent === null) return null;
+  const following = Array.from(parent.children)
+    .slice(Array.from(parent.children).indexOf(removed) + 1)
+    .filter((node): node is HTMLElement => node instanceof HTMLElement)
+    .map((row) => ({ row, top: row.offsetTop }));
+  return () => {
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      return;
+    }
+    const shifts = following
+      .filter(({ row }) => row.isConnected)
+      .map(({ row, top }) => ({ row, delta: top - row.offsetTop }));
+    for (const { row, delta } of shifts) {
+      if (delta !== 0) {
+        row.animate?.(
+          [{ transform: `translateY(${delta}px)` }, { transform: "none" }],
+          { duration: 180, easing: "ease-out" },
+        );
+      }
+    }
+  };
+}
+
+/**
+ * The list continues itself as the operator approaches the bottom. Read rows
+ * and scroll stay in place; a failed tail batch keeps the read range and
+ * retries only that batch with its own cursor.
+ */
+function NotificationListContinuation({
+  hasMore,
+  nextAfter,
+  failed,
+  waiting,
+  onContinue,
+}: {
+  readonly hasMore: boolean;
+  readonly nextAfter: string | null;
+  readonly failed: boolean;
+  readonly waiting: boolean;
+  readonly onContinue: () => void;
+}) {
+  const edge = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (
+      !hasMore ||
+      failed ||
+      waiting ||
+      typeof IntersectionObserver !== "function"
+    ) {
+      return undefined;
+    }
+    const node = edge.current;
+    if (node === null) return undefined;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) onContinue();
+      },
+      { rootMargin: "0px 0px 600px 0px" },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [failed, hasMore, nextAfter, onContinue, waiting]);
+  if (!hasMore) return null;
+  return (
+    <div
+      className="mf-notification-continuation"
+      role="status"
+      aria-live="polite"
+    >
+      {failed ? (
+        <>
+          <p>后续定义读取失败，已读取的定义仍可查看。</p>
+          <Button type="button" variant="secondary" onClick={onContinue}>
+            重新加载
+          </Button>
+        </>
+      ) : waiting ? (
+        <p className="mf-wait-reveal">正在加载更多定义。</p>
+      ) : null}
+      <div
+        ref={edge}
+        className="mf-notification-continuation-edge"
+        aria-hidden="true"
+      />
+    </div>
+  );
+}
+
 export function NotificationListPage() {
   const token = useAuthToken();
   const navigate = useNavigate();
@@ -110,6 +217,12 @@ export function NotificationListPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [saved, setSaved] = useState<SavedOutcome | null>(null);
+  const [openedCard, setOpenedCard] = useState<{
+    readonly kind: "view" | "new" | "edit" | "copy";
+    readonly webhookId?: string;
+    readonly returnFocusId: string;
+  } | null>(null);
+  const openedCardTrigger = useRef<HTMLElement | null>(null);
   const [expiredMark, setExpiredMark] = useState<SavedOutcome | null>(null);
   const [toast, setToast] = useState<ReturnType<
     typeof notificationFormNotice
@@ -117,11 +230,13 @@ export function NotificationListPage() {
   const [readback, setReadback] = useState<InventoryReadback | null>(null);
   const readbackRevealed = useReadReveal(readback?.phase === "reading");
   const readbackSeq = useRef(0);
+  const silentReadbackRetried = useRef(0);
   const presentedOutcome = useRef<unknown>(null);
   const [actionTarget, setActionTarget] = useState<ActionTarget | null>(null);
   // The row position this command started from, so the settled list can
   // continue from the row that really rendered in its place.
   const actionRowIndex = useRef(0);
+  const removalMotion = useRef<(() => void) | null>(null);
   const [actionNotice, setActionNotice] = useState<{
     readonly message: string;
     readonly tone: "status" | "error" | "warning";
@@ -143,10 +258,87 @@ export function NotificationListPage() {
   } | null>(null);
   const returnToSignIn = useNotificationFormSignIn();
 
-  const query = useQuery(notificationListQueryOptions(token));
-  const livePage =
-    !query.isError && query.data?.ok === true ? query.data.model : null;
-  const page = useLastSuccessfulRead(livePage);
+  const query = useInfiniteQuery(notificationListQueryOptions(token));
+  const readPages: readonly NotificationDefinitionsRead[] = useMemo(
+    () => query.data?.pages ?? [],
+    [query.data],
+  );
+  const firstRead = readPages[0];
+  const pageModels = useMemo(
+    () => readPages.flatMap((read) => (read.ok ? [read.model] : [])),
+    [readPages],
+  );
+  const pagesConsistent = useMemo(
+    () => notificationDefinitionPagesShareActive(pageModels),
+    [pageModels],
+  );
+  const livePage: NotificationDefinitionsPage | null = useMemo(
+    () =>
+      !query.isError && pagesConsistent
+        ? mergeNotificationDefinitionReads(readPages)
+        : null,
+    [pagesConsistent, query.isError, readPages],
+  );
+  const retainedPage = useLastSuccessfulRead(livePage);
+  const [settledPage, setSettledPage] =
+    useState<NotificationDefinitionsPage | null>(null);
+  const [rebuildingPages, setRebuildingPages] = useState(false);
+  const rebuildTarget = useRef(0);
+  const rebuildRun = useRef(0);
+  const rebuildInventory = useCallback(async () => {
+    const target = rebuildTarget.current;
+    const run = ++rebuildRun.current;
+    setRebuildingPages(true);
+    const queryKey = [notificationListQueryKey, token];
+    await queryClient.resetQueries({ queryKey, exact: true });
+    if (rebuildRun.current !== run) return;
+    let pages =
+      queryClient.getQueryData<{
+        readonly pages?: readonly NotificationDefinitionsRead[];
+      }>(queryKey)?.pages ?? [];
+    while (pages.length < target) {
+      if (rebuildRun.current !== run) return;
+      const result = await query.fetchNextPage();
+      if (rebuildRun.current !== run) return;
+      if (result.isError === true) break;
+      const next = result.data?.pages ?? [];
+      if (next.length <= pages.length) break;
+      pages = next;
+      if (result.hasNextPage !== true) break;
+    }
+    if (rebuildRun.current === run) setRebuildingPages(false);
+  }, [query, queryClient, token]);
+  useEffect(() => {
+    if (readPages.length === 0 || query.isError) return;
+    if (!pagesConsistent) {
+      rebuildTarget.current = Math.max(rebuildTarget.current, readPages.length);
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- The changed Active starts the bounded rebuild handoff.
+      if (!rebuildingPages) void rebuildInventory();
+      return;
+    }
+    if (rebuildingPages) {
+      if (
+        readPages.length >= rebuildTarget.current ||
+        livePage?.hasMore !== true
+      ) {
+        setSettledPage(livePage);
+        setRebuildingPages(false);
+        rebuildTarget.current = 0;
+      }
+      return;
+    }
+    if (livePage !== null) {
+      setSettledPage(livePage);
+    }
+  }, [
+    livePage,
+    pagesConsistent,
+    query.isError,
+    readPages.length,
+    rebuildingPages,
+    rebuildInventory,
+  ]);
+  const page = retainedPage ?? settledPage;
   const authorityError =
     query.error instanceof ApiReadError &&
     (query.error.category === "unauthorized" ||
@@ -166,16 +358,36 @@ export function NotificationListPage() {
    */
   const settleReadback = (
     current: InventoryReadback,
-    next: { data?: NotificationDefinitionsRead; isError?: boolean } | undefined,
+    next:
+      | {
+          data?: { readonly pages: readonly NotificationDefinitionsRead[] };
+          isError?: boolean;
+        }
+      | undefined,
   ) => {
     const model =
-      next !== undefined && next.data?.ok === true ? next.data.model : null;
+      next !== undefined && next.isError !== true && next.data !== undefined
+        ? mergeNotificationDefinitionReads(next.data.pages)
+        : null;
     if (model === null) {
       // The request's own confirmed/unknown answer was already stated; this
-      // region only reports its own read-back condition.
+      // region only reports its own read-back condition. A confirmed success
+      // gets one silent read-only retry, and a later result may still restore
+      // the real list without replaying the command.
       setReadback((previous) =>
         previous === current ? { ...current, phase: "failed" } : previous,
       );
+      const sequence = readbackSeq.current;
+      if (silentReadbackRetried.current !== sequence) {
+        silentReadbackRetried.current = sequence;
+        window.setTimeout(() => {
+          if (readbackSeq.current !== sequence) return;
+          void query.refetch().then((refreshed) => {
+            if (readbackSeq.current !== sequence) return;
+            settleReadback(current, refreshed);
+          });
+        }, 1_000);
+      }
       return;
     }
     const active = model.activeConfiguration;
@@ -215,11 +427,7 @@ export function NotificationListPage() {
     });
   };
 
-  /* eslint-disable react-hooks/set-state-in-effect */
-  useEffect(() => {
-    const outcome = readNotificationFormOutcome(location.state);
-    if (outcome === null || presentedOutcome.current === location.state) return;
-    presentedOutcome.current = location.state;
+  const presentFormOutcome = (outcome: NotificationFormOutcome) => {
     const notice = notificationFormNotice(outcome);
     // The request's own answer is stated once as soon as the card closes. The
     // list read that places the row is independent: its slow, stale or failed
@@ -232,6 +440,13 @@ export function NotificationListPage() {
         outcome: "webhookId" in outcome ? outcome : null,
       });
     }
+  };
+
+  useEffect(() => {
+    const outcome = readNotificationFormOutcome(location.state);
+    if (outcome === null || presentedOutcome.current === location.state) return;
+    presentedOutcome.current = location.state;
+    presentFormOutcome(outcome);
     void navigate({
       to: "/operations/notifications",
       search: {},
@@ -240,14 +455,105 @@ export function NotificationListPage() {
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.state, navigate]);
-  /* eslint-enable react-hooks/set-state-in-effect */
+
+  const openCard = (
+    kind: "view" | "new" | "edit" | "copy",
+    webhookId: string | undefined,
+    trigger: HTMLElement | null,
+  ) => {
+    dismissNotice();
+    openedCardTrigger.current = trigger;
+    setOpenedCard({
+      kind,
+      ...(webhookId === undefined ? {} : { webhookId }),
+      returnFocusId:
+        kind === "new"
+          ? "notification-create-entry"
+          : kind === "view"
+            ? `notification-view-${webhookId ?? ""}`
+            : kind === "edit"
+              ? `notification-edit-${webhookId ?? ""}`
+              : `notification-copy-${webhookId ?? ""}`,
+    });
+  };
+
+  const closeOpenedCard = () => {
+    setOpenedCard(null);
+    const trigger = openedCardTrigger.current;
+    openedCardTrigger.current = null;
+    window.requestAnimationFrame(() => {
+      if (trigger?.isConnected === true) {
+        trigger.focus({ preventScroll: true });
+        return;
+      }
+      document
+        .getElementById("notification-definitions-background")
+        ?.focus({ preventScroll: true });
+    });
+  };
+
+  const consumedCardSearch = useRef(false);
+  /* eslint-disable react-hooks/set-state-in-effect */
+  useEffect(() => {
+    if (consumedCardSearch.current) return;
+    const params = new URLSearchParams(location.searchStr ?? "");
+    const card = params.get("card");
+    const id = params.get("id");
+    if (card === "new") {
+      consumedCardSearch.current = true;
+      setOpenedCard({
+        kind: "new",
+        returnFocusId: "notification-create-entry",
+      });
+      void navigate({
+        to: "/operations/notifications",
+        search: {},
+        replace: true,
+      });
+      return;
+    }
+    if (
+      (card === "view" || card === "edit" || card === "copy") &&
+      id !== null &&
+      /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(id) &&
+      id.length <= 64
+    ) {
+      consumedCardSearch.current = true;
+      setOpenedCard({
+        kind: card,
+        webhookId: id,
+        returnFocusId: `notification-${card === "view" ? "view" : card}-${id}`,
+      });
+      void navigate({
+        to: "/operations/notifications",
+        search: {},
+        replace: true,
+      });
+    }
+  }, [location.searchStr, navigate]);
+  const finishOpenedForm = (outcome: NotificationFormOutcome) => {
+    const trigger = openedCardTrigger.current;
+    openedCardTrigger.current = null;
+    setOpenedCard(null);
+    presentFormOutcome(outcome);
+    // A published row is located by the list read and receives focus there.
+    // An outcome without a row returns to the entry that opened the card.
+    if ("webhookId" in outcome) return;
+    window.requestAnimationFrame(() => {
+      if (trigger?.isConnected === true) {
+        trigger.focus({ preventScroll: true });
+      }
+    });
+  };
 
   const targetId = saved?.webhookId ?? null;
   const inPage =
     targetId !== null &&
     livePage?.items.some((item) => item.document.id === targetId);
   const needsDetail =
-    targetId !== null && !inPage && livePage?.truncated === true;
+    targetId !== null &&
+    !inPage &&
+    (livePage?.truncated === true || livePage?.hasMore === true);
   const detail = useQuery({
     queryKey: [
       "operations.notification-readback",
@@ -297,7 +603,7 @@ export function NotificationListPage() {
         .getElementById(`notification-view-${verified}`)
         ?.focus({ preventScroll: true });
     }
-    const timer = window.setTimeout(() => setExpiredMark(saved), 6_000);
+    const timer = window.setTimeout(() => setExpiredMark(saved), 560);
     return () => window.clearTimeout(timer);
   }, [position, saved, verified]);
 
@@ -351,6 +657,12 @@ export function NotificationListPage() {
   useEffect(() => {
     if (focusAfterRead === null) return;
     if (query.isFetching) return;
+    if (readback !== null && readback.phase !== "confirmed") return;
+    if (focusAfterRead.action === "view") {
+      const motion = removalMotion.current;
+      removalMotion.current = null;
+      motion?.();
+    }
     setFocusAfterRead(null);
     if (focusAfterRead.action === "entry") {
       const entry = document.getElementById(focusAfterRead.entryId ?? "");
@@ -366,9 +678,10 @@ export function NotificationListPage() {
         ),
       );
       if (rows.length === 0) {
-        document
-          .getElementById("notification-definitions-background")
-          ?.focus({ preventScroll: true });
+        (
+          document.getElementById("notification-create-entry") ??
+          document.getElementById("notification-definitions-background")
+        )?.focus({ preventScroll: true });
         return;
       }
       const order = [
@@ -388,11 +701,12 @@ export function NotificationListPage() {
         `notification-${focusAfterRead.action}-${focusAfterRead.webhookId}`,
       )
       ?.focus({ preventScroll: true });
-  }, [focusAfterRead, livePage, query.isFetching]);
+  }, [focusAfterRead, livePage, query.isFetching, readback]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
   /** Opening the next card dismisses the list's short notice. */
   const dismissNotice = () => {
+    setToast(null);
     setActionNotice(null);
     setTestFailure(null);
   };
@@ -453,9 +767,11 @@ export function NotificationListPage() {
               : `notification-test-${settledTarget.webhookId}`,
         });
       }
-      void queryClient.invalidateQueries({
-        queryKey: [notificationListQueryKey],
-      });
+      if (result.action === "test") {
+        void queryClient.invalidateQueries({
+          queryKey: [notificationListQueryKey],
+        });
+      }
       return;
     }
     if (result.kind === "rejected") {
@@ -495,6 +811,9 @@ export function NotificationListPage() {
       message: `「${result.webhookId}」已${verb}`,
       tone: "status",
     });
+    if (result.action === "delete") {
+      removalMotion.current = captureNotificationRemoval(result.webhookId);
+    }
     setFocusAfterRead({
       action:
         result.action === "delete"
@@ -519,8 +838,8 @@ export function NotificationListPage() {
       query={stale ? { ...query, isError: false } : query}
       unavailableTitle="通知定义暂时不可用"
     >
-      {({ data, isFetching, refresh }) => {
-        if (page === null && data === undefined) {
+      {({ isFetching, refresh }) => {
+        if (page === null && readPages.length === 0) {
           if (!showLoadingWait) return null;
           return (
             <StatusBanner variant="info" title="正在读取通知定义">
@@ -528,11 +847,11 @@ export function NotificationListPage() {
             </StatusBanner>
           );
         }
-        if (page === null && data?.ok === false) {
+        if (page === null && firstRead !== undefined && !firstRead.ok) {
           return (
             <>
-              <StatusBanner variant="error" title={data.failure.title}>
-                <p>{data.failure.nextAction}</p>
+              <StatusBanner variant="error" title={firstRead.failure.title}>
+                <p>{firstRead.failure.nextAction}</p>
                 <div className="mf-actions">
                   <Link
                     className="mf-button mf-button-secondary"
@@ -549,6 +868,22 @@ export function NotificationListPage() {
                 </div>
               </StatusBanner>
             </>
+          );
+        }
+        if (stale && readback === null) {
+          return (
+            <div className="mf-notifications-page">
+              <NotificationWorkspaceHeader section="webhooks" />
+              <StatusBanner variant="error" title="清单读取失败">
+                <p>当前清单没有读回，下面不再展示上次读到的卡片。</p>
+                <RefreshControl
+                  onRefresh={refresh}
+                  refreshing={isFetching}
+                  label="重新读取"
+                  refreshingLabel="正在重试…"
+                />
+              </StatusBanner>
+            </div>
           );
         }
         if (page === null) return null;
@@ -590,23 +925,21 @@ export function NotificationListPage() {
           >
             <NotificationWorkspaceHeader section="webhooks">
               {!stale && !readbackBlocking && create.available && (
-                <Link
+                <a
                   className="mf-button mf-button-primary mf-card-opening-invoker"
                   id="notification-create-entry"
-                  to="/operations/notifications/webhooks/new"
-                  onClick={dismissNotice}
+                  href="/operations/notifications"
+                  onClick={(event) => {
+                    event.preventDefault();
+                    openCard("new", undefined, event.currentTarget);
+                  }}
                 >
                   新建 Webhook
-                </Link>
+                </a>
               )}
             </NotificationWorkspaceHeader>
-            {!readbackVisible && (stale || detailFailed) && (
-              <StatusBanner
-                variant="warning"
-                title={
-                  stale ? "清单读取失败 · 上次读取" : "未能核对保存后的定义"
-                }
-              >
+            {!readbackVisible && detailFailed && (
+              <StatusBanner variant="warning" title="未能核对保存后的定义">
                 <RefreshControl
                   onRefresh={refresh}
                   refreshing={isFetching}
@@ -763,33 +1096,45 @@ export function NotificationListPage() {
                             role="group"
                             aria-label={`${document.id} 的操作`}
                           >
-                            <Link
+                            <a
                               className="mf-button mf-button-secondary mf-card-opening-invoker"
                               id={`notification-view-${document.id}`}
-                              to="/operations/notifications/webhooks/$webhookId"
-                              params={{ webhookId: document.id }}
-                              onClick={dismissNotice}
+                              href="/operations/notifications"
+                              onClick={(event) => {
+                                event.preventDefault();
+                                openCard(
+                                  "view",
+                                  document.id,
+                                  event.currentTarget,
+                                );
+                              }}
                             >
                               <Icon
                                 className="mf-notification-action-icon"
                                 name="view"
                               />
                               查看定义
-                            </Link>
+                            </a>
                             {item.actions.edit.available ? (
-                              <Link
+                              <a
                                 className="mf-button mf-button-secondary mf-card-opening-invoker"
                                 id={`notification-edit-${document.id}`}
-                                to="/operations/notifications/editor/$webhookId"
-                                params={{ webhookId: document.id }}
-                                onClick={dismissNotice}
+                                href="/operations/notifications"
+                                onClick={(event) => {
+                                  event.preventDefault();
+                                  openCard(
+                                    "edit",
+                                    document.id,
+                                    event.currentTarget,
+                                  );
+                                }}
                               >
                                 <Icon
                                   className="mf-notification-action-icon"
                                   name="edit"
                                 />
                                 编辑定义
-                              </Link>
+                              </a>
                             ) : (
                               <button
                                 type="button"
@@ -842,19 +1187,25 @@ export function NotificationListPage() {
                               </button>
                             )}
                             {item.actions.copy.available ? (
-                              <Link
+                              <a
                                 className="mf-button mf-button-secondary mf-card-opening-invoker"
                                 id={`notification-copy-${document.id}`}
-                                to="/operations/notifications/copy/$webhookId"
-                                params={{ webhookId: document.id }}
-                                onClick={dismissNotice}
+                                href="/operations/notifications"
+                                onClick={(event) => {
+                                  event.preventDefault();
+                                  openCard(
+                                    "copy",
+                                    document.id,
+                                    event.currentTarget,
+                                  );
+                                }}
                               >
                                 <Icon
                                   className="mf-notification-action-icon"
                                   name="copy"
                                 />
                                 复制
-                              </Link>
+                              </a>
                             ) : (
                               <button
                                 type="button"
@@ -981,12 +1332,19 @@ export function NotificationListPage() {
                   })}
                 </ul>
               )}
+              {!readbackVisible && !stale && (
+                <NotificationListContinuation
+                  hasMore={page.hasMore}
+                  nextAfter={page.nextAfter}
+                  failed={query.isFetchNextPageError}
+                  waiting={query.isFetchingNextPage}
+                  onContinue={() => {
+                    if (query.isFetchingNextPage) return;
+                    void query.fetchNextPage();
+                  }}
+                />
+              )}
             </section>
-            {page.truncated && (
-              <p className="mf-dashboard-meta">
-                仅显示 {page.items.length} 条 Webhook。
-              </p>
-            )}
           </div>
         );
       }}
@@ -1015,6 +1373,32 @@ export function NotificationListPage() {
         />
       )}
       {inventory}
+      {openedCard?.kind === "view" && (
+        <NotificationDetailPage
+          webhookId={openedCard.webhookId ?? ""}
+          onClose={closeOpenedCard}
+        />
+      )}
+      {openedCard?.kind === "new" && (
+        <NotificationNewPage
+          onClose={closeOpenedCard}
+          onOutcome={finishOpenedForm}
+        />
+      )}
+      {openedCard?.kind === "edit" && (
+        <NotificationEditorPage
+          webhookId={openedCard.webhookId ?? ""}
+          onClose={closeOpenedCard}
+          onOutcome={finishOpenedForm}
+        />
+      )}
+      {openedCard?.kind === "copy" && (
+        <NotificationCopyPage
+          webhookId={openedCard.webhookId ?? ""}
+          onClose={closeOpenedCard}
+          onOutcome={finishOpenedForm}
+        />
+      )}
       {actionTarget !== null && (
         <NotificationActionConfirmation
           action={actionTarget.action}

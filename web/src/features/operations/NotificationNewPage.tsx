@@ -26,15 +26,17 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useAuthGeneration, useAuthToken } from "../../shared/api/auth-context";
 import {
   createWebhookDefinition,
   fetchAuthenticatedPrincipal,
-  testWebhookDefinitionForm,
+  type NotificationDefinitionsRead,
 } from "../../shared/api/api-client";
+import type { NotificationDefinitionsPage } from "../../entities/operations/notification";
 import {
+  mergeNotificationDefinitionReads,
   notificationListQueryOptions,
   readNotificationIdentifierTaken,
 } from "./notification-query";
@@ -67,6 +69,7 @@ import {
   useLastSuccessfulRead,
   useNotificationCardGuard,
   useNotificationSaveFailure,
+  useNotificationListCardAddress,
 } from "./notification-card";
 import { useNotificationQueryOpening } from "./notification-opening";
 import {
@@ -99,13 +102,6 @@ import {
   type NotificationFormOutcome,
 } from "./notification-form-result";
 import { authStore } from "../../shared/api/auth-store";
-import {
-  NOTIFICATION_FORM_TEST_SUCCESS_MESSAGE,
-  webhookTestFeedback,
-  webhookTestReplyFailure,
-  type NotificationTestFeedback,
-} from "./notification-test-result";
-import { NotificationShortNotice } from "./NotificationShortNotice";
 
 const INITIAL_FORM: WebhookFormValues = {
   url: "",
@@ -125,9 +121,19 @@ const NUMBER_FIELDS: ReadonlySet<string> = new Set([
   "maxRetrySeconds",
 ]);
 
-export function NotificationNewPage() {
+export function NotificationNewPage({
+  onClose,
+  onOutcome,
+}: {
+  readonly onClose?: () => void;
+  readonly onOutcome?: (outcome: NotificationFormOutcome) => void;
+} = {}) {
+  useNotificationListCardAddress();
   const token = useAuthToken();
-  const returnToSignIn = useNotificationFormSignIn();
+  const returnToSignIn = useNotificationFormSignIn({
+    path: "/operations/notifications",
+    search: "?card=new",
+  });
   const navigate = useNavigate();
   const [webhookId, setWebhookId] = useState("");
   const [idRefusal, setIdRefusal] = useState<{
@@ -137,19 +143,6 @@ export function NotificationNewPage() {
   const [form, setForm] = useState<WebhookFormValues>(INITIAL_FORM);
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
-  const [testFeedback, setTestFeedback] = useState<{
-    readonly context: string;
-    readonly feedback: NotificationTestFeedback;
-  } | null>(null);
-  const [testReadRequired, setTestReadRequired] = useState(false);
-  const [testNotice, setTestNotice] = useState<string | null>(null);
-  const [testing, setTesting] = useState(false);
-  const [testProgress, setTestProgress] = useState(false);
-  const [testToast, setTestToast] = useState<{
-    readonly sequence: number;
-    readonly message: string;
-    readonly context: string;
-  } | null>(null);
   const [checkRequired, setCheckRequired] = useState(false);
   const [saveReview, setSaveReview] =
     useState<NotificationSaveReviewState>(null);
@@ -161,10 +154,8 @@ export function NotificationNewPage() {
     changeFields: changeSaveFields,
   } = useNotificationSaveFailure();
   const [saveChecked, setSaveChecked] = useState(false);
-  const [checkAfterSignIn, setCheckAfterSignIn] = useState(false);
   const [checking, setChecking] = useState(false);
-  /** The read-only latest-configuration entry settled; focus its test control. */
-  const returnFocusToTest = useRef(false);
+  const checkRunRef = useRef(0);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [locked, setLocked] = useState(false);
@@ -174,8 +165,6 @@ export function NotificationNewPage() {
   const sealed = useRef(false);
 
   const submissionRef = useRef<NotificationSubmission | null>(null);
-  const testSubmissionRef = useRef<NotificationSubmission | null>(null);
-  const testReadRef = useRef<HTMLButtonElement | null>(null);
   const authGeneration = useAuthGeneration();
   const generationRef = useRef(authGeneration);
   useEffect(() => {
@@ -185,22 +174,9 @@ export function NotificationNewPage() {
     () => () => {
       submissionRef.current?.stop();
       submissionRef.current = null;
-      testSubmissionRef.current?.stop();
-      testSubmissionRef.current = null;
     },
     [],
   );
-  useEffect(() => {
-    if (testReadRequired) testReadRef.current?.focus({ preventScroll: true });
-  }, [testReadRequired]);
-  useEffect(() => {
-    if (!returnFocusToTest.current) return;
-    returnFocusToTest.current = false;
-    document
-      .getElementById("notification-new-test")
-      ?.focus({ preventScroll: true });
-  }, [checking, testReadRequired]);
-
   const principalQuery = useQuery({
     queryKey: ["authenticated-principal", authGeneration],
     queryFn: () => fetchAuthenticatedPrincipal(token),
@@ -211,21 +187,28 @@ export function NotificationNewPage() {
   });
   const principalId = principalQuery.data?.principalId ?? null;
 
-  const query = useQuery(notificationListQueryOptions(token));
+  const query = useInfiniteQuery(notificationListQueryOptions(token));
   useAuthorizedReadAuthorityRecovery(query);
+  const readPages: readonly NotificationDefinitionsRead[] =
+    query.data?.pages ?? [];
+  const firstRead = readPages[0];
   // The create card opens with the same half second / two seconds / eight
   // seconds rules as every other read card; a settled re-read never replays it.
   // Both a thrown read and the bounded failure document the API publishes for
   // an unavailable service are one settled failure of this opening; only a real
   // inventory opens the create form.
-  const inventoryReadFailed = query.isError || query.data?.ok === false;
+  const inventoryReadFailed =
+    query.isError ||
+    (firstRead !== undefined && !firstRead.ok) ||
+    readPages.some((read) => !read.ok);
   const opening = useNotificationQueryOpening({
     subject: token === null ? "anonymous" : "create",
     pending: query.data === undefined && !query.isError,
     failed: inventoryReadFailed,
   });
 
-  const livePage = query.data?.ok === true ? query.data.model : null;
+  const livePage: NotificationDefinitionsPage | null =
+    mergeNotificationDefinitionReads(readPages);
   const page = useLastSuccessfulRead(livePage);
   const readDegraded = livePage === null && page !== null;
   const create = page?.actions.create ?? null;
@@ -261,13 +244,15 @@ export function NotificationNewPage() {
   const closeCard = () => {
     submissionRef.current?.stop();
     submissionRef.current = null;
-    testSubmissionRef.current?.stop();
-    testSubmissionRef.current = null;
+    if (onClose !== undefined) {
+      onClose();
+      return;
+    }
     void navigate({ to: "/operations/notifications" });
   };
   const dirty =
     webhookId.trim().length > 0 || !sameWebhookForm(form, INITIAL_FORM);
-  const busy = locked || testing;
+  const busy = locked;
   const guard = useNotificationCardGuard({
     busy,
     dirty,
@@ -282,9 +267,6 @@ export function NotificationNewPage() {
       setForm(INITIAL_FORM);
       setTouched(new Set());
       setError(null);
-      setTestFeedback(null);
-      setTestNotice(null);
-      setTestReadRequired(false);
       setCheckRequired(false);
       setDraftNotice(null);
     },
@@ -317,7 +299,6 @@ export function NotificationNewPage() {
         : { revisionId: draft.revisionId, version: draft.version },
     );
     if (draft === null) return;
-    setCheckAfterSignIn(draft.checkAfterSignIn === true);
     setWebhookId(draft.subject);
     setForm(draft.form);
     setAdvancedOpen(draft.advancedOpen === true);
@@ -337,45 +318,6 @@ export function NotificationNewPage() {
     }
   }, [activeConfiguration, filledDraft, principalId]);
   /* eslint-enable react-hooks/set-state-in-effect */
-
-  // Every reviewed change is retained as input for this exact card, so a
-  // reload or a formal sign-in continuation returns the operator's own form.
-  useEffect(() => {
-    if (sealed.current) return;
-    if (
-      principalId === null ||
-      revisionId === null ||
-      revisionVersion === null ||
-      locked
-    ) {
-      return;
-    }
-    if (webhookId.trim().length === 0 && sameWebhookForm(form, INITIAL_FORM)) {
-      return;
-    }
-    writeNotificationFormDraft(
-      principalId,
-      notificationApplyScope("create", ""),
-      {
-        kind: "create",
-        subject: webhookId.trim(),
-        revisionId,
-        version: revisionVersion,
-        form,
-        checkAfterSignIn,
-        advancedOpen,
-      },
-    );
-  }, [
-    advancedOpen,
-    checkAfterSignIn,
-    form,
-    locked,
-    principalId,
-    revisionId,
-    revisionVersion,
-    webhookId,
-  ]);
 
   const issues = webhookFormIssues(form);
   const fieldIssue = (field: WebhookFormField): string | null =>
@@ -401,25 +343,14 @@ export function NotificationNewPage() {
     busy ||
     readDegraded ||
     checkRequired ||
-    testReadRequired ||
     saveFieldIssue !== null ||
     issues.length > 0 ||
     invalidIdentifier ||
     identifierInUse;
-  const testContext = JSON.stringify([
-    revisionId,
-    revisionVersion,
-    webhookId.trim(),
-    form.url,
-    form.secretEnv,
-  ]);
-  const activeTestFeedback =
-    testFeedback !== null && testFeedback.context === testContext
-      ? testFeedback.feedback
-      : null;
-
   const checkCurrent = async () => {
-    if (checking || busy) return;
+    if (busy) return;
+    const run = ++checkRunRef.current;
+    const held = checkRequired;
     const report = (title: string, message: string) => {
       if (saveReview === null) setError(message);
       else setSaveReview({ title, message });
@@ -427,9 +358,11 @@ export function NotificationNewPage() {
     setChecking(true);
     try {
       const refreshed = await query.refetch();
-      const latest =
-        refreshed.status === "success" && refreshed.data?.ok === true
-          ? refreshed.data.model
+      if (run !== checkRunRef.current) return;
+      const refreshedPages = refreshed.data?.pages ?? [];
+      const latest: NotificationDefinitionsPage | null =
+        refreshed.status === "success"
+          ? mergeNotificationDefinitionReads(refreshedPages)
           : null;
       if (latest === null) {
         report(
@@ -448,7 +381,7 @@ export function NotificationNewPage() {
         );
         return;
       }
-      if (saveReview !== null) {
+      if (held) {
         const taken =
           latest.items.some((item) => item.document.id === identifier) ||
           (latest.truncated &&
@@ -469,19 +402,17 @@ export function NotificationNewPage() {
         );
       }
       setReviewed(latest.activeConfiguration);
-      setCheckAfterSignIn(false);
       setCheckRequired(false);
-      setTestReadRequired(false);
-      setTestToast(null);
       setSaveReview(null);
       setError(null);
     } catch {
+      if (run !== checkRunRef.current) return;
       report(
         "暂无法核对",
         "核对没有完成：读取当前配置失败，输入仍保留。恢复读取后再核对。",
       );
     } finally {
-      setChecking(false);
+      if (run === checkRunRef.current) setChecking(false);
     }
   };
 
@@ -489,202 +420,14 @@ export function NotificationNewPage() {
     // This card is settled: nothing of it may be retained or restored again.
     sealed.current = true;
     guard.closeAfterCommand(() => {
+      if (onOutcome !== undefined) {
+        onOutcome(outcome);
+        return;
+      }
       void navigate({
         to: "/operations/notifications",
         state: notificationFormOutcomeState(outcome) as never,
       });
-    });
-  };
-
-  /** Read the current inventory once for a refused signed test. GET only. */
-  const readLatestForTest = async () => {
-    if (!testReadRequired || checking || busy) return;
-    setChecking(true);
-    setTestNotice(null);
-    try {
-      const refreshed = await query.refetch();
-      const latest =
-        refreshed.status === "success" && refreshed.data?.ok === true
-          ? refreshed.data.model
-          : null;
-      if (
-        latest === null ||
-        latest.actions.create.available !== true ||
-        latest.activeConfiguration === null
-      ) {
-        setTestNotice(
-          "读取最新配置失败。输入已保留，可再次读取；不会重发测试或保存。",
-        );
-        return;
-      }
-      setReviewed(latest.activeConfiguration);
-      setTestReadRequired(false);
-      setCheckRequired(false);
-      setTestToast(null);
-      setTestNotice(
-        `已读取最新配置（版本 ${latest.activeConfiguration.version}）。输入已保留，请核对后再决定是否测试或保存。`,
-      );
-      returnFocusToTest.current = true;
-    } catch {
-      setTestNotice(
-        "读取最新配置失败。输入已保留，可再次读取；不会重发测试或保存。",
-      );
-    } finally {
-      setChecking(false);
-    }
-  };
-
-  /**
-   * Send the one signed test for the current legal form and seen baseline.
-   *
-   * Nothing changes for the first half second, then only the test button shows
-   * "发送中" for at least two seconds. A reply stays in place with the input; a
-   * refused baseline asks for one explicit read. Eight seconds without a
-   * confirmed answer closes the card as unknown and retains the input.
-   */
-  useEffect(() => {
-    if (testToast === null) return;
-    const timer = window.setTimeout(() => setTestToast(null), 4_000);
-    return () => window.clearTimeout(timer);
-  }, [testToast]);
-
-  const submitTest = () => {
-    if (
-      busy ||
-      !createReady ||
-      revisionId === null ||
-      revisionVersion === null ||
-      testReadRequired ||
-      checkRequired
-    ) {
-      return;
-    }
-    const identifier = webhookId.trim();
-    if (
-      identifier.length === 0 ||
-      invalidIdentifier ||
-      identifierInUse ||
-      webhookFormIssues(form).length > 0 ||
-      saveFieldIssue !== null
-    ) {
-      return;
-    }
-    setTestFeedback(null);
-    setTestNotice(null);
-    setTestToast(null);
-    setError(null);
-    const submittedRevisionId = revisionId;
-    const submittedVersion = revisionVersion;
-    const context = testContext;
-    const generation = authStore.getGeneration();
-    setTesting(true);
-    setTestProgress(false);
-    testSubmissionRef.current = startNotificationSubmission({
-      send: () =>
-        testWebhookDefinitionForm(token, {
-          webhookId: identifier,
-          webhook: buildWebhookObject(identifier, form),
-          expectedRevisionId: submittedRevisionId,
-          expectedVersion: submittedVersion,
-        }),
-      answered: (result) =>
-        result.ok ||
-        webhookTestReplyFailure(result.status, result.code) !== null,
-      isCurrent: () => generationRef.current === generation,
-      onProgress: () => setTestProgress(true),
-      onOutcome: (outcome) => {
-        testSubmissionRef.current = null;
-        if (outcome.kind === "abandoned") {
-          setTesting(false);
-          setTestProgress(false);
-          return;
-        }
-        if (outcome.kind === "timeout") {
-          if (principalId !== null && dirty) {
-            writeNotificationFormDraft(
-              principalId,
-              notificationApplyScope("create", ""),
-              {
-                kind: "create",
-                subject: identifier,
-                revisionId: submittedRevisionId,
-                version: submittedVersion,
-                form,
-                checkAfterSignIn,
-                advancedOpen,
-              },
-            );
-          }
-          finish({ kind: "test-unknown" });
-          return;
-        }
-        const result = (outcome as Extract<typeof outcome, { kind: "reply" }>)
-          .value;
-        setTesting(false);
-        setTestProgress(false);
-        if (result.ok) {
-          const feedback = webhookTestFeedback(result.model);
-          setTestFeedback({ context, feedback });
-          setTestReadRequired(false);
-          if (feedback.passed) {
-            setTestToast({
-              sequence: Date.now(),
-              message: NOTIFICATION_FORM_TEST_SUCCESS_MESSAGE,
-              context,
-            });
-          } else {
-            setTestToast(null);
-          }
-          return;
-        }
-        const refusal = webhookTestReplyFailure(result.status, result.code);
-        if (refusal === null) {
-          finish({ kind: "test-unknown" });
-          return;
-        }
-        setTestFeedback({
-          context,
-          feedback: {
-            tone: refusal.signIn ? "warning" : "error",
-            passed: false,
-            mark: result.status !== 409,
-            message: refusal.message,
-          },
-        });
-        if (refusal.signIn) {
-          if (principalId !== null) {
-            writeNotificationFormDraft(
-              principalId,
-              notificationApplyScope("create", ""),
-              {
-                kind: "create",
-                subject: identifier,
-                revisionId: submittedRevisionId,
-                version: submittedVersion,
-                form,
-                checkAfterSignIn: true,
-                advancedOpen,
-              },
-            );
-          }
-          sealed.current = true;
-          authStore.setEntryNotice({
-            kind: "warning",
-            title: "登录已过期",
-            message: "本次签名测试未发送。",
-            nextAction: "请重新登录后回到本卡核对已保留的输入，再明确操作。",
-          });
-          returnToSignIn();
-          return;
-        }
-        if (result.status === 409) {
-          setTestReadRequired(true);
-          return;
-        }
-        if (result.status === 404) {
-          void query.refetch();
-        }
-      },
     });
   };
 
@@ -809,9 +552,6 @@ export function NotificationNewPage() {
           return;
         }
         if (result.status === 409) {
-          setTestFeedback(null);
-          setTestNotice(null);
-          setTestToast(null);
           setCheckRequired(true);
           setSaveReview(notificationSaveConflictFeedback);
           return;
@@ -834,6 +574,7 @@ export function NotificationNewPage() {
         }
         const failure = notificationPublicationFailure(result.code);
         if (failure !== null) {
+          setCheckRequired(true);
           setSaveFailure({ title: "本次未保存", message: failure });
           return;
         }
@@ -846,8 +587,8 @@ export function NotificationNewPage() {
   const titleId = "notification-new-title";
   const failureDetail =
     opening.phase === "failed"
-      ? query.data !== undefined && query.data.ok === false
-        ? query.data.failure.title
+      ? firstRead !== undefined && !firstRead.ok
+        ? firstRead.failure.title
         : "本次读取没有完成"
       : null;
 
@@ -859,7 +600,7 @@ export function NotificationNewPage() {
         hidden={guard.formHidden}
         inert={guard.formInert}
         busy={busy}
-        savePending={locked || testing}
+        savePending={locked}
         title={title}
         titleId={titleId}
         closeDisabled={busy}
@@ -869,49 +610,6 @@ export function NotificationNewPage() {
         size="form"
         footer={
           <>
-            {createReady && (
-              <div className="mf-notification-form-test">
-                <Button
-                  type="button"
-                  id="notification-new-test"
-                  variant="secondary"
-                  disabled={
-                    !testing &&
-                    (busy ||
-                      testReadRequired ||
-                      checkRequired ||
-                      saveFieldIssue !== null ||
-                      issues.length > 0 ||
-                      identifier.length === 0 ||
-                      invalidIdentifier ||
-                      identifierInUse ||
-                      revisionId === null ||
-                      revisionVersion === null)
-                  }
-                  aria-disabled={testing || undefined}
-                  onClick={submitTest}
-                  progress={{
-                    shown: testProgress,
-                    label: "发送中",
-                    idleLabel: "发送签名测试",
-                  }}
-                >
-                  发送签名测试
-                </Button>
-                {activeTestFeedback !== null &&
-                  activeTestFeedback.mark !== false && (
-                    <span
-                      className="mf-notification-form-test-result"
-                      role="status"
-                      data-error={
-                        activeTestFeedback.passed ? undefined : "true"
-                      }
-                    >
-                      {activeTestFeedback.passed ? "✓ 已通过" : "签名测试失败"}
-                    </span>
-                  )}
-              </div>
-            )}
             <div className="mf-notification-form-actions">
               <Button
                 type="button"
@@ -921,29 +619,20 @@ export function NotificationNewPage() {
               >
                 {createReady ? "取消" : "关闭"}
               </Button>
-              {createReady && checkRequired && (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  id={NOTIFICATION_SAVE_REVIEW_CHECK_ID}
-                  disabled={checking || busy}
-                  onClick={() => void checkCurrent()}
-                >
-                  {checking ? "核对中…" : "核对当前配置"}
-                </Button>
-              )}
-              {createReady && testReadRequired && (
-                <Button
-                  ref={testReadRef}
-                  type="button"
-                  variant="secondary"
-                  id="notification-test-read-latest"
-                  disabled={checking || busy}
-                  onClick={() => void readLatestForTest()}
-                >
-                  {checking ? "读取中…" : "读取最新配置"}
-                </Button>
-              )}
+              {createReady &&
+                checkRequired &&
+                (saveReview === null || saveReview === "dismissed") && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    id={NOTIFICATION_SAVE_REVIEW_CHECK_ID}
+                    disabled={busy}
+                    aria-busy={checking || undefined}
+                    onClick={() => void checkCurrent()}
+                  >
+                    重新读取
+                  </Button>
+                )}
               {createReady && (
                 <Button
                   type="button"
@@ -984,26 +673,24 @@ export function NotificationNewPage() {
             <p>读取当前生效的 Webhook 定义与配置身份。</p>
           </NotificationCardStatus>
         )}
-        {query.data !== undefined &&
-          query.data.ok === false &&
-          page === null && (
-            <NotificationCardStatus
-              variant="error"
-              title={query.data.failure.title}
-            >
-              <p>{query.data.failure.nextAction}</p>
-              <div className="mf-actions">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  onClick={() => void query.refetch()}
-                  disabled={query.isFetching}
-                >
-                  {query.isFetching ? "正在重试…" : "重试读取"}
-                </Button>
-              </div>
-            </NotificationCardStatus>
-          )}
+        {firstRead !== undefined && !firstRead.ok && page === null && (
+          <NotificationCardStatus
+            variant="error"
+            title={firstRead.failure.title}
+          >
+            <p>{firstRead.failure.nextAction}</p>
+            <div className="mf-actions">
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => void query.refetch()}
+                disabled={query.isFetching}
+              >
+                {query.isFetching ? "正在重试…" : "重试读取"}
+              </Button>
+            </div>
+          </NotificationCardStatus>
+        )}
         {page !== null && !createReady && (
           <ScrollRegion className="mf-notification-card-scroll" axis="y">
             <StatusBanner variant="info" title="当前不能新建 Webhook">
@@ -1043,16 +730,6 @@ export function NotificationNewPage() {
             axis="y"
           >
             <div className="mf-notification-seamless-form">
-              {activeTestFeedback !== null &&
-                activeTestFeedback.tone !== "success" && (
-                  <p
-                    className="mf-notification-form-test-reason"
-                    data-tone={activeTestFeedback.tone}
-                    role="alert"
-                  >
-                    {activeTestFeedback.message}
-                  </p>
-                )}
               {readDegraded && (
                 <StatusBanner variant="warning" title="最新读取失败">
                   <p>
@@ -1086,11 +763,6 @@ export function NotificationNewPage() {
                 </div>
               )}
 
-              {testNotice !== null && (
-                <StatusBanner variant="info" title="最新配置读取">
-                  <p>{testNotice}</p>
-                </StatusBanner>
-              )}
               <NotificationWebhookFormFields
                 idPrefix="notification-new"
                 form={form}
@@ -1105,21 +777,10 @@ export function NotificationNewPage() {
                 onChange={(patch) => {
                   changeSaveFields(patch);
                   setForm({ ...form, ...patch });
-                  if (
-                    patch.url !== undefined ||
-                    patch.secretEnv !== undefined
-                  ) {
-                    setTestFeedback(null);
-                    setTestNotice(null);
-                    setTestToast(null);
-                  }
                 }}
                 onIdentifier={(value) => {
                   setWebhookId(value);
                   setIdRefusal(null);
-                  setTestFeedback(null);
-                  setTestNotice(null);
-                  setTestToast(null);
                   setError(null);
                 }}
                 onTouched={(field) => markTouched(field)}
@@ -1133,12 +794,18 @@ export function NotificationNewPage() {
           <NotificationSaveReview
             feedback={saveReview ?? saveFailure}
             checking={checking}
+            onRecheck={checkRequired ? () => void checkCurrent() : undefined}
             returnFocusId={
-              saveReview !== null
-                ? undefined
-                : saveFieldIssue !== null
-                  ? webhookFormFieldId("notification-new", saveFieldIssue.field)
-                  : "notification-new-save"
+              checkRequired
+                ? NOTIFICATION_SAVE_REVIEW_CHECK_ID
+                : saveReview !== null
+                  ? undefined
+                  : saveFieldIssue !== null
+                    ? webhookFormFieldId(
+                        "notification-new",
+                        saveFieldIssue.field,
+                      )
+                    : "notification-new-save"
             }
             revealReturnFocus={saveReview === null && saveFieldIssue !== null}
             onDismiss={() => {
@@ -1155,9 +822,6 @@ export function NotificationNewPage() {
         )}
       </NotificationCard>
       <NotificationDiscardConfirmation guard={guard} />
-      {testToast !== null && testToast.context === testContext && (
-        <NotificationShortNotice message={testToast.message} tone="status" />
-      )}
     </>
   );
 }

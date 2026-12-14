@@ -15,6 +15,8 @@
 export const COMMAND_SUBMISSION_REVEAL_MS = 500;
 export const COMMAND_SUBMISSION_MINIMUM_MS = 2_000;
 export const COMMAND_SUBMISSION_DEADLINE_MS = 8_000;
+/** A slow confirmed success keeps its painted progress this long before exit. */
+export const COMMAND_SUCCESS_HOLD_MS = 500;
 export const COMMAND_TIMEOUT_MESSAGE = "操作超时，请以实际页面为准";
 
 /** What one submission established about the exact request it sent. */
@@ -46,6 +48,12 @@ export interface CommandSubmissionOptions<T, E = never> {
   readonly reconcile?: (signal: AbortSignal) => Promise<E | null>;
   /** Whether the reply really answers this request rather than being unknown. */
   readonly answered?: (value: T) => boolean;
+  /**
+   * A confirmed outcome keeps the already painted progress for this long after
+   * confirmation. Fast commands that never painted progress exit immediately,
+   * and an unconfirmed result is not held.
+   */
+  readonly successHoldMs?: number;
   /** Still the same authenticated operator and page that submitted. */
   readonly isCurrent?: () => boolean;
   /**
@@ -107,6 +115,7 @@ export function startCommandSubmission<T, E = never>(
   const timing = (): CommandSubmissionTiming => ({
     progressShown: progressShownAt !== null,
   });
+  let confirmedAt: number | null = null;
   const stop = () => {
     if (stopped) return;
     stopped = true;
@@ -127,6 +136,7 @@ export function startCommandSubmission<T, E = never>(
     if (settled) return;
     if (!confirmed) {
       confirmed = true;
+      confirmedAt = performance.now();
       // The first clear reply or trusted evidence fixes this request's
       // outcome: stop every receipt read and its deadline immediately. The
       // already painted progress still completes its own minimum below.
@@ -137,8 +147,13 @@ export function startCommandSubmission<T, E = never>(
       deliver(outcome);
       return;
     }
-    const remaining =
+    const minimum =
       progressShownAt + COMMAND_SUBMISSION_MINIMUM_MS - performance.now();
+    const successHold =
+      confirmedAt !== null
+        ? confirmedAt + (options.successHoldMs ?? 0) - performance.now()
+        : 0;
+    const remaining = Math.max(minimum, successHold);
     if (remaining <= 0) {
       deliver(outcome);
       return;

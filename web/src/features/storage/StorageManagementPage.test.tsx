@@ -2329,9 +2329,7 @@ describe("Storage lifecycle actions", () => {
     await userEvent.click(screen.getByRole("menuitem", { name: "复制" }));
     const copy = await screen.findByRole("dialog", { name: "复制存储" });
     await finishCopySteps(copy, "nas-copy", "NAS Copy");
-    await userEvent.click(
-      within(copy).getByRole("button", { name: "保存副本" }),
-    );
+    await userEvent.click(within(copy).getByRole("button", { name: "保存" }));
 
     await waitFor(() => expect(submitted).not.toBeNull());
     expect(submitted).toMatchObject({
@@ -2477,11 +2475,12 @@ describe("Storage lifecycle actions", () => {
     const copy = await screen.findByRole("dialog", { name: "复制存储" });
     await finishCopySteps(copy, "nas-copy-unknown", "NAS Copy Unknown");
     vi.useFakeTimers();
-    fireEvent.click(within(copy).getByRole("button", { name: "保存副本" }));
+    fireEvent.click(within(copy).getByRole("button", { name: "保存" }));
 
-    expect(
-      within(copy).getByRole("button", { name: "保存副本" }),
-    ).toHaveAttribute("aria-disabled", "true");
+    expect(within(copy).getByRole("button", { name: "保存" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
     expect(within(copy).queryByLabelText("保存结果")).toBeNull();
     expect(screen.queryByText("结果暂未确认，请刷新页面核对。")).toBeNull();
     await act(async () => {
@@ -2552,9 +2551,7 @@ describe("Storage lifecycle actions", () => {
     await userEvent.click(
       within(drawer).getByRole("button", { name: "下一步" }),
     );
-    await userEvent.click(
-      within(drawer).getByRole("button", { name: "保存并激活" }),
-    );
+    await userEvent.click(within(drawer).getByRole("button", { name: "保存" }));
 
     // Only after the reread returns the successor is the one changed row
     // marked; no optimistic row was inserted and no other row carries a mark.
@@ -2645,7 +2642,7 @@ describe("Storage lifecycle actions", () => {
         within(drawer).getByRole("button", { name: "下一步" }),
       );
       await userEvent.click(
-        within(drawer).getByRole("button", { name: "保存并激活" }),
+        within(drawer).getByRole("button", { name: "保存" }),
       );
 
       // The exit announces the confirmed write; the old list stays until the
@@ -2750,9 +2747,7 @@ describe("Storage lifecycle actions", () => {
     await userEvent.click(
       within(drawer).getByRole("button", { name: "下一步" }),
     );
-    await userEvent.click(
-      within(drawer).getByRole("button", { name: "保存并激活" }),
-    );
+    await userEvent.click(within(drawer).getByRole("button", { name: "保存" }));
 
     // The confirmed write is still announced once when the card finishes
     // leaving; the failed list read replaces only the table with the in-page
@@ -2760,7 +2755,7 @@ describe("Storage lifecycle actions", () => {
     expect(
       await screen.findByText("已保存存储「保存后读回失败」。"),
     ).toBeVisible();
-    expect(await screen.findByText("暂时无法读取存储清单。")).toBeVisible();
+    expect(await screen.findByText("清单读取失败")).toBeVisible();
     expect(screen.getByRole("heading", { name: "存储管理" })).toBeVisible();
     expect(screen.queryByText("NAS 媒体")).toBeNull();
     expect(screen.queryByText(/读取清单失败/)).toBeNull();
@@ -2780,7 +2775,7 @@ describe("Storage lifecycle actions", () => {
     const readsBefore = inventoryReads;
     await userEvent.click(screen.getByRole("button", { name: "重新读取" }));
     expect(await screen.findByText("保存后读回失败")).toBeVisible();
-    expect(screen.queryByText("暂时无法读取存储清单。")).toBeNull();
+    expect(screen.queryByText("清单读取失败")).toBeNull();
     expect(inventoryReads).toBe(readsBefore + 1);
     expect(
       fetchMock.mock.calls.filter(
@@ -3050,9 +3045,7 @@ describe("Storage lifecycle actions", () => {
     await userEvent.click(
       within(drawer).getByRole("button", { name: "下一步" }),
     );
-    await userEvent.click(
-      within(drawer).getByRole("button", { name: "保存并激活" }),
-    );
+    await userEvent.click(within(drawer).getByRole("button", { name: "保存" }));
 
     // The exit announces the confirmed write; the real row still waits for
     // its readback, so no optimistic row or highlight appears.
@@ -3104,9 +3097,7 @@ describe("Storage lifecycle actions", () => {
     await userEvent.click(
       within(drawer).getByRole("button", { name: "下一步" }),
     );
-    await userEvent.click(
-      within(drawer).getByRole("button", { name: "保存并激活" }),
-    );
+    await userEvent.click(within(drawer).getByRole("button", { name: "保存" }));
 
     expect(
       await screen.findByText("已保存存储「快速读取后已保存」。"),
@@ -3240,12 +3231,10 @@ describe("Storage lifecycle actions", () => {
     await userEvent.click(screen.getByRole("menuitem", { name: "复制" }));
     const copy = await screen.findByRole("dialog", { name: "复制存储" });
     await finishCopySteps(copy, "nas-copy-unknown", "NAS Copy Unknown");
-    await userEvent.click(
-      within(copy).getByRole("button", { name: "保存副本" }),
-    );
+    await userEvent.click(within(copy).getByRole("button", { name: "保存" }));
     expect(
       await screen.findByText(
-        "已核对：本次提交已生效。",
+        "已复制存储「NAS Copy Unknown」。",
         {},
         { timeout: 3500 },
       ),
@@ -3369,12 +3358,10 @@ describe("Storage lifecycle actions", () => {
     await userEvent.click(
       within(copy).getByRole("button", { name: /4\s*确认/ }),
     );
-    await userEvent.click(
-      within(copy).getByRole("button", { name: "保存副本" }),
-    );
+    await userEvent.click(within(copy).getByRole("button", { name: "保存" }));
     expect(
       await screen.findByText(
-        "已核对：本次提交已生效。",
+        "已复制存储「OpenList copy」。",
         {},
         { timeout: 3500 },
       ),
@@ -4163,7 +4150,7 @@ describe("Storage lifecycle actions", () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(2_600);
       });
-      expect(screen.getByText("已核对：本次提交已生效。")).toBeVisible();
+      expect(screen.getByText("已移除「R2 media」的配置。")).toBeVisible();
     } finally {
       vi.useRealTimers();
     }
@@ -4428,8 +4415,10 @@ describe("Storage Add/Edit drawer", () => {
       "mf-storage-id",
     ]);
     expect(form.getByLabelText("存储类型 *")).toBeInTheDocument();
-    // Keyboard focus moved into the drawer.
-    expect(document.activeElement?.getAttribute("id")).toBe("mf-storage-name");
+    // Keyboard focus enters the visible card on its close control.
+    expect(document.activeElement).toBe(
+      form.getByRole("button", { name: "关闭添加存储" }),
+    );
     // Storage has no notes input.
     expect(form.queryByLabelText(/备注/)).toBeNull();
     expect(form.queryByText("备注")).toBeNull();
@@ -4525,7 +4514,7 @@ describe("Storage Add/Edit drawer", () => {
     await userEvent.click(form.getByRole("button", { name: "下一步" }));
     await userEvent.click(form.getByRole("button", { name: "下一步" }));
     await userEvent.click(form.getByRole("button", { name: "下一步" }));
-    await userEvent.click(form.getByRole("button", { name: "保存并激活" }));
+    await userEvent.click(form.getByRole("button", { name: "保存" }));
 
     const card = screen.getByRole("dialog", {
       name: "编辑存储 nas-media",
@@ -4551,7 +4540,9 @@ describe("Storage Add/Edit drawer", () => {
         durableState: "active_preserved",
       }),
     ]);
-    expect(await form.findByText(/该存储 ID 已存在/)).toBeVisible();
+    expect((await form.findAllByText(/此标识符已存在/)).length).toBeGreaterThan(
+      0,
+    );
     // The rejected card remains with the retained input and no automatic PUT.
     await userEvent.click(form.getByRole("button", { name: /基本信息/ }));
     expect(form.getByLabelText("名称 *")).toHaveValue("NAS 媒体 保存中");
@@ -4651,7 +4642,7 @@ describe("Storage Add/Edit drawer", () => {
       "保存只校验配置，不检查凭据或连接。保存后可用「查看」检查连接和读取。",
     );
 
-    await userEvent.click(form.getByRole("button", { name: "保存并激活" }));
+    await userEvent.click(form.getByRole("button", { name: "保存" }));
     await waitFor(() =>
       expect(
         screen.queryByRole("dialog", { name: "编辑存储 nas-media" }),
@@ -4727,14 +4718,18 @@ describe("Storage Add/Edit drawer", () => {
       });
       await advanceEditToReview(drawer, name);
       await userEvent.click(
-        within(drawer).getByRole("button", { name: "保存并激活" }),
+        within(drawer).getByRole("button", { name: "保存" }),
       );
 
       const toast = await screen.findByText(message);
       expect(toast.closest(".mf-storage-success-toast")).not.toBeNull();
       expect(screen.queryByRole("button", { name: "知道了" })).toBeNull();
       expect(commandCalls(fetchMock, "PUT")).toHaveLength(1);
-      await waitFor(() => expect(editTrigger).toHaveFocus());
+      await waitFor(() =>
+        expect(
+          document.getElementById("mf-view-storage-nas-media"),
+        ).toHaveFocus(),
+      );
       if (expires) {
         await waitFor(() => expect(screen.queryByText(message)).toBeNull(), {
           timeout: 5_000,
@@ -4758,7 +4753,7 @@ describe("Storage Add/Edit drawer", () => {
     });
     await advanceEditToReview(drawer, "未知编辑结果");
     vi.useFakeTimers();
-    fireEvent.click(within(drawer).getByRole("button", { name: "保存并激活" }));
+    fireEvent.click(within(drawer).getByRole("button", { name: "保存" }));
     await act(async () => {
       await vi.advanceTimersByTimeAsync(8100);
     });
@@ -4824,9 +4819,7 @@ describe("Storage Add/Edit drawer", () => {
       name: "编辑存储 nas-media",
     });
     await advanceEditToReview(drawer, "刷新失败后已保存");
-    await userEvent.click(
-      within(drawer).getByRole("button", { name: "保存并激活" }),
-    );
+    await userEvent.click(within(drawer).getByRole("button", { name: "保存" }));
 
     // The confirmed write still gets its one exit announcement; the silent
     // refresh updates rows without a highlight.
@@ -4855,7 +4848,9 @@ describe("Storage Add/Edit drawer", () => {
     await fillLocalAdd(form, "taken-id");
     await userEvent.click(form.getByRole("button", { name: "保存" }));
 
-    expect(await form.findByText(/该存储 ID 已存在/)).toBeVisible();
+    expect((await form.findAllByText(/此标识符已存在/)).length).toBeGreaterThan(
+      0,
+    );
     // The rejected candidate stays correctable and the drawer stays open; the
     // operator walks back to step 1 and fixes the named field.
     await userEvent.click(form.getByRole("button", { name: /基本信息/ }));
@@ -5030,7 +5025,9 @@ describe("Storage Add/Edit drawer", () => {
       name: "编辑存储 nas-media",
     });
     const form = within(drawer);
-    expect(document.activeElement?.getAttribute("id")).toBe("mf-storage-name");
+    expect(document.activeElement).toBe(
+      form.getByRole("button", { name: "关闭编辑存储" }),
+    );
     // Back/Next/Save stay reachable from the keyboard while the form scrolls.
     await userEvent.tab();
     await userEvent.tab();

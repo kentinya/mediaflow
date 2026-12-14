@@ -24,6 +24,7 @@ import {
   COMMAND_SUBMISSION_DEADLINE_MS,
   COMMAND_SUBMISSION_MINIMUM_MS,
   COMMAND_SUBMISSION_REVEAL_MS,
+  COMMAND_SUCCESS_HOLD_MS,
   COMMAND_TIMEOUT_MESSAGE,
   startCommandSubmission,
   type CommandSubmission,
@@ -49,5 +50,10 @@ export type NotificationSubmissionOptions<
 export function startNotificationSubmission<T, E = never>(
   options: NotificationSubmissionOptions<T, E>,
 ): NotificationSubmission {
-  return startCommandSubmission(options);
+  return startCommandSubmission({
+    ...options,
+    // A slow confirmed outcome keeps the painted progress for half a second
+    // after the confirmation, then the card's own exit takes over.
+    successHoldMs: COMMAND_SUCCESS_HOLD_MS,
+  });
 }

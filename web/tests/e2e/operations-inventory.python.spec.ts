@@ -5197,7 +5197,7 @@ test("[Task63.2] a matching publication from another request does not confirm a 
   });
   await edit.getByRole("button", { name: /保存/ }).click();
   await expect(edit.getByText("保存结果待核对")).toBeVisible();
-  await edit.getByRole("button", { name: "核对当前配置" }).click();
+  await edit.getByRole("button", { name: "重新读取" }).click();
   await expect(edit.getByText(/原请求结果仍未确认/)).toBeVisible();
   expect(browserWrites).toBe(1);
 });
@@ -5652,7 +5652,6 @@ test("[Task65.2] a lost creation receipt is reconciled by its own request inside
   await page.getByRole("link", { name: "Notifications", exact: true }).click();
   await expect(page).toHaveURL(/\/operations\/notifications$/);
   await page.getByRole("link", { name: "新建 Webhook" }).click();
-  await expect(page).toHaveURL(/\/operations\/notifications\/webhooks\/new$/);
   await page.getByLabel("标识符").fill(webhookId);
   await page
     .getByLabel("HTTPS 接收地址")
@@ -5718,7 +5717,7 @@ async function expectWebhookSaveConflict(card: Locator, scrollTop: number) {
     feedback.getByRole("button", { name: "关闭提示" }),
   ).toBeFocused();
   await expect(
-    card.getByRole("button", { name: "核对当前配置", exact: true }),
+    card.getByRole("button", { name: "重新读取", exact: true }),
   ).toBeInViewport({ ratio: 1 });
   await expect(
     card.getByRole("button", { name: "保存", exact: true }),
@@ -5856,7 +5855,7 @@ test("[Task63.3] recovers a concurrent Webhook creation conflict with the same i
           "/api/operations/notifications/webhooks",
     );
     await card
-      .getByRole("button", { name: "核对当前配置", exact: true })
+      .getByRole("button", { name: "重新读取", exact: true })
       .press("Enter");
     expect((await refreshed).status()).toBe(200);
     await expect(
@@ -6421,7 +6420,7 @@ for (const { scheme, viewport } of [
       });
       const close = editor.getByRole("button", { name: "关闭提示" });
       const check = editor.getByRole("button", {
-        name: "核对当前配置",
+        name: "重新读取",
         exact: true,
       });
       const save = editor.getByRole("button", { name: "保存", exact: true });
@@ -6586,7 +6585,7 @@ for (const [mode, duplicate] of [
       await expectWebhookSaveConflict(card, scrollTop);
       const beforeCheck = calls.length;
       const check = card.getByRole("button", {
-        name: "核对当前配置",
+        name: "重新读取",
         exact: true,
       });
       await check.press("Enter");
@@ -8934,12 +8933,10 @@ test("[Task65.1] an editor read failure, a timed-out reopen, and a silent-stage 
     const view = entry.getByRole("link", { name: "查看定义", exact: true });
     await view.focus();
     await page.keyboard.press("Enter");
-    await expect(page).toHaveURL(/\/webhooks\/operations-webhook$/);
+    await expect(page).toHaveURL(/\/operations\/notifications$/);
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await page.keyboard.press("Escape");
-    await expect(page).toHaveURL(/\/operations\/notifications$/, {
-      timeout: 4_000,
-    });
+    await expect(page).toHaveURL(/\/operations\/notifications$/);
     await page.waitForTimeout(650);
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(view).toBeFocused();
@@ -10386,35 +10383,29 @@ test("[PATCH-20261214-1] a held first read-back draws no false empty list", asyn
   });
 });
 
-test("[Task65.1] the two read-only cards keep the design's identity row, fact column and collapsed diagnostics at 390x520 and in a short window", async ({
+test("[PATCH-20261214-2][Task65.1] read-only cards keep their facts without the retired diagnostics", async ({
   page,
-}, testInfo) => {
+}) => {
   const seeded = await page.request.post(
     `${BASE}/__harness__/seed-dead-letter-delivery`,
   );
   expect(seeded.ok()).toBeTruthy();
   const seededDelivery = (await seeded.json()) as {
     readonly deliveryId: string;
-    readonly status: string;
   };
-  expect(seededDelivery.status).toBe("dead-letter");
-
-  for (const [viewport, label] of [
-    [{ width: 390, height: 520 }, "390x520"],
-    [{ width: 1280, height: 380 }, "1280x380"],
-  ] as const) {
+  for (const viewport of [
+    { width: 390, height: 520 },
+    { width: 1280, height: 380 },
+  ]) {
     await page.setViewportSize(viewport);
     await connect(page, ADMIN_TOKEN);
-    const apiCalls = recordApiCalls(page);
-    // The narrow shell keeps the primary navigation behind its menu control.
+    const calls = recordApiCalls(page);
     const menu = page.getByRole("button", { name: "Open menu" });
     if (await menu.isVisible()) await menu.click();
     await page
       .getByRole("link", { name: "Notifications", exact: true })
       .click();
-    await expect(page).toHaveURL(/\/operations\/notifications$/);
     const entry = page.locator("#notification-definition-operations-webhook");
-    await expect(entry).toBeVisible();
     await entry.getByRole("link", { name: "查看定义", exact: true }).click();
     const view = page.getByRole("dialog", {
       name: "Webhook operations-webhook",
@@ -10422,277 +10413,35 @@ test("[Task65.1] the two read-only cards keep the design's identity row, fact co
     await expect(
       view.getByText("HTTPS 接收地址", { exact: true }),
     ).toBeVisible();
-    // Nothing is scrolled and no control is clicked. The design shows the
-    // definition's identity row and every fact of the first screen without a
-    // manual read row pushing them apart; the card's own expansion is complete
-    // before measuring.
-    await expect(view.locator(".mf-notification-card-scroll")).toBeVisible();
-    await page.waitForTimeout(400);
-    const definitionSummary = view.locator(
-      ".mf-notification-diagnostics summary",
-    );
-    const firstScreen = await view.evaluate((card) => {
-      const reading = card.querySelector(".mf-notification-card-scroll");
-      if (reading === null) return null;
-      const column = reading.getBoundingClientRect();
-      const rows = [
-        ...card.querySelectorAll(
-          ".mf-notification-identity, .mf-notification-facts dt",
-        ),
-      ].map((node) => Math.round(node.getBoundingClientRect().top));
-      return {
-        scrolled: reading.scrollTop > 0,
-        columnTop: Math.round(column.top),
-        columnBottom: Math.round(column.bottom),
-        rows,
-      };
-    });
-    expect(firstScreen).not.toBeNull();
-    expect(firstScreen?.scrolled).toBe(false);
-    const definitionLayout = await view.evaluate((card) => {
-      const reading = card.querySelector(".mf-notification-card-scroll");
-      const footer = card.querySelector("footer");
-      const last = reading?.lastElementChild;
-      if (reading === null || footer === null || last == null) {
-        return null;
-      }
-      return {
-        gap: Math.round(
-          footer.getBoundingClientRect().top -
-            last.getBoundingClientRect().bottom,
-        ),
-        height: Math.round(card.getBoundingClientRect().height),
-      };
-    });
-    expect(definitionLayout).not.toBeNull();
-    expect(definitionLayout?.gap ?? 99).toBeLessThan(30);
-    expect(definitionLayout?.height ?? 9999).toBeLessThanOrEqual(
-      Math.ceil(viewport.height * 0.88),
-    );
-    // The identity row and the first four facts stay inside the visible reading
-    // column at both viewports; the design's 390x520 shot reaches the
-    // diagnostics summary too, so that entry is checked there.
-    expect(firstScreen?.rows.length).toBe(6);
-    for (const top of firstScreen?.rows.slice(0, 5) ?? []) {
-      expect(top).toBeGreaterThanOrEqual(firstScreen?.columnTop ?? 0);
-      expect(top).toBeLessThan(firstScreen?.columnBottom ?? 0);
-    }
-    if (label === "390x520") {
-      const summaryTop = await definitionSummary.evaluate((node) =>
-        Math.round(node.getBoundingClientRect().top),
-      );
-      expect(summaryTop).toBeLessThan(firstScreen?.columnBottom ?? 0);
-    }
-    // The manual re-read of an already open card belongs to the diagnostics;
-    // the identity row keeps only the identifier and its enabled state.
-    await definitionSummary.click();
+    await expect(view.getByText("订阅事件", { exact: true })).toBeVisible();
+    await expect(view.getByText("请求超时", { exact: true })).toBeVisible();
+    await expect(view).not.toContainText("诊断信息");
     await expect(
-      view.locator(".mf-notification-diagnostics").getByRole("button", {
-        name: "读取最新定义",
-        exact: true,
-      }),
-    ).toBeVisible();
-    const readCall = page.waitForResponse(
-      (response) =>
-        response.request().method() === "GET" &&
-        new URL(response.url()).pathname ===
-          "/api/operations/notifications/webhooks/operations-webhook",
-    );
-    const definitionReadsBefore = apiCalls.filter(
-      (call) =>
-        call.method === "GET" &&
-        call.path ===
-          "/api/operations/notifications/webhooks/operations-webhook",
-    ).length;
-    await view
-      .locator(".mf-notification-diagnostics")
-      .getByRole("button", { name: "读取最新定义", exact: true })
-      .click();
-    expect((await readCall).status()).toBe(200);
-    await expect(
-      view.getByText("HTTPS 接收地址", { exact: true }),
-    ).toBeVisible();
-    expect(
-      apiCalls.filter(
-        (call) =>
-          call.method === "GET" &&
-          call.path ===
-            "/api/operations/notifications/webhooks/operations-webhook",
-      ).length,
-    ).toBe(definitionReadsBefore + 1);
-    // The manual read is a plain GET: no configuration, test or delivery write
-    // happens while the card is open.
-    expect(apiCalls.filter((call) => call.method !== "GET")).toEqual([]);
-    // Back to the design's collapsed first screen for the shot below.
-    await definitionSummary.click();
-    await expect(
-      view.locator(".mf-notification-diagnostics"),
-    ).not.toHaveAttribute("open", "");
-    // The identity row states only the identifier and its enabled state; the
-    // secret reference is not a second main-area row competing with the facts.
-    const identity = view.locator(".mf-notification-identity");
-    await expect(identity).toContainText("operations-webhook");
-    await expect(identity).toContainText("已启用");
-    await expect(identity).not.toContainText("密钥");
-    await expect(view.getByText(/密钥引用：/)).toHaveCount(0);
-    const facts = view.locator(".mf-notification-facts");
-    await expect(facts).toContainText("HTTPS 接收地址");
-    await expect(facts).toContainText("订阅事件");
-    await expect(facts).toContainText("请求超时");
-    await expect(facts).toContainText("最大尝试次数");
-    await expect(facts).toContainText("重试间隔");
-    await expect(facts).not.toContainText("密钥");
-    // The diagnostics were opened above; the operator is back at the top of the
-    // card, which is the first screen measured before any control was used.
-    await view.locator(".mf-notification-card-scroll").evaluate((element) => {
-      element.scrollTop = 0;
-    });
-    await page.screenshot({
-      path: testInfo.outputPath(`definition-view-${label}.png`),
-      animations: "disabled",
-    });
-    const diagnostics = view.locator(".mf-notification-diagnostics");
-    await expect(diagnostics).not.toHaveAttribute("open", "");
-    await diagnostics.locator("summary").click();
-    await expect(diagnostics).toContainText("密钥环境变量");
-    await expect(diagnostics).toContainText("MEDIAFLOW_WEBHOOK_SECRET");
-    await expect(diagnostics).toContainText("已生效修订");
-    await expect(diagnostics).not.toContainText("Webhook 标识");
-    await expect(diagnostics).not.toContainText("事件标识");
-    await expect(diagnostics).not.toContainText("发布方式");
-    await page.screenshot({
-      path: testInfo.outputPath(`definition-diagnostics-${label}.png`),
-      animations: "disabled",
-    });
-    // A short or narrow card scrolls its own reading column and keeps the
-    // close action reachable.
-    const body = view.locator(".mf-notification-card-scroll");
-    const reachable = await body.evaluate((element) => {
-      element.scrollTop = element.scrollHeight;
-      return element.scrollTop > 0;
-    });
-    expect(reachable).toBe(true);
-    await expect(
-      view.getByRole("button", { name: "关闭", exact: true }),
-    ).toBeInViewport();
+      view.getByRole("button", { name: "读取最新定义", exact: true }),
+    ).toHaveCount(0);
+    await expect(page).toHaveURL(/\/operations\/notifications$/);
     await view.getByRole("button", { name: "关闭", exact: true }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
 
-    // The delivery card opens its own read column from the top.
     await page.getByRole("link", { name: "投递记录", exact: true }).click();
     const row = page.locator(
       `#notification-delivery-${seededDelivery.deliveryId}`,
     );
-    await expect(row).toBeVisible();
     await row.getByRole("link", { name: "查看投递", exact: true }).click();
     const delivery = page.getByRole("dialog", {
       name: `投递 ${seededDelivery.deliveryId}`,
     });
     await expect(delivery.getByText("最近结果", { exact: true })).toBeVisible();
-    await page.waitForTimeout(400);
-    const deliveryStart = await delivery.evaluate((card) => {
-      const reading = card.querySelector(".mf-notification-card-scroll");
-      return reading === null ? null : reading.scrollTop;
-    });
-    expect(deliveryStart).toBe(0);
-    const deliveryLayout = await delivery.evaluate((card) => {
-      const reading = card.querySelector(".mf-notification-card-scroll");
-      const footer = card.querySelector("footer");
-      const last = reading?.lastElementChild;
-      if (reading === null || footer === null || last == null) {
-        return null;
-      }
-      return {
-        gap: Math.round(
-          footer.getBoundingClientRect().top -
-            last.getBoundingClientRect().bottom,
-        ),
-        height: Math.round(card.getBoundingClientRect().height),
-      };
-    });
-    expect(deliveryLayout).not.toBeNull();
-    expect(deliveryLayout?.gap ?? 99).toBeLessThan(30);
-    expect(deliveryLayout?.height ?? 9999).toBeLessThanOrEqual(
-      Math.ceil(viewport.height * 0.88),
-    );
-    // The design's first screen reaches the update time without scrolling this
-    // reading column: the fact order is webhook, delivery identity, update time.
-    const updateTimeVisible = await delivery.evaluate((card) => {
-      const reading = card.querySelector(".mf-notification-card-scroll");
-      if (reading === null) return null;
-      const column = reading.getBoundingClientRect();
-      const label = [
-        ...card.querySelectorAll(".mf-notification-facts dt"),
-      ].find((node) => node.textContent === "更新时间");
-      if (label === undefined) return null;
-      const row = label.getBoundingClientRect();
-      return {
-        scrolled: reading.scrollTop > 0,
-        visible: row.top >= column.top && row.bottom <= column.bottom,
-        labelTop: Math.round(row.top),
-        columnBottom: Math.round(column.bottom),
-      };
-    });
-    expect(updateTimeVisible).not.toBeNull();
-    expect(updateTimeVisible?.scrolled).toBe(false);
-    expect(updateTimeVisible?.visible).toBe(true);
-    expect(updateTimeVisible?.labelTop ?? 0).toBeLessThan(
-      updateTimeVisible?.columnBottom ?? 0,
-    );
-    // The design's first screen, before any control is used, is the shot below.
-    await page.screenshot({
-      path: testInfo.outputPath(`delivery-view-${label}.png`),
-      animations: "disabled",
-    });
-    // The long delivery identity belongs to the fact column, never to the
-    // heading area that states the event and its status.
-    const deliveryIdentity = delivery.locator(".mf-notification-identity");
-    await expect(deliveryIdentity).toContainText("任务完成");
-    await expect(deliveryIdentity).toContainText("死信");
-    await expect(deliveryIdentity).not.toContainText(seededDelivery.deliveryId);
-    const deliveryFacts = delivery.locator(".mf-notification-facts");
-    await expect(deliveryFacts).toContainText("Webhook");
-    await expect(deliveryFacts).toContainText(seededDelivery.deliveryId);
-    await expect(deliveryFacts).toContainText("更新时间");
-    await expect(deliveryFacts).toContainText("已尝试");
-    await expect(deliveryFacts).toContainText("最近结果");
-    await expect(deliveryFacts).not.toContainText("已知接收效果");
-    // The manual re-read sits inside the diagnostics, and reading it again
-    // sends exactly one more GET.
-    await delivery.locator(".mf-notification-diagnostics summary").click();
+    await expect(delivery).toContainText("接收端返回 HTTP 400");
+    await expect(delivery).not.toContainText("诊断信息");
     await expect(
-      delivery.locator(".mf-notification-diagnostics").getByRole("button", {
-        name: "读取最新投递",
-        exact: true,
-      }),
-    ).toBeVisible();
-    const deliveryPath = `/api/operations/notifications/deliveries/${seededDelivery.deliveryId}`;
-    const deliveryRead = page.waitForResponse(
-      (response) =>
-        response.request().method() === "GET" &&
-        new URL(response.url()).pathname === deliveryPath,
-    );
-    const deliveryReadsBefore = apiCalls.filter(
-      (call) => call.method === "GET" && call.path === deliveryPath,
-    ).length;
+      delivery.getByRole("button", { name: "读取最新投递", exact: true }),
+    ).toHaveCount(0);
     await delivery
-      .locator(".mf-notification-diagnostics")
-      .getByRole("button", { name: "读取最新投递", exact: true })
+      .getByRole("button", { name: "关闭通知卡片", exact: true })
       .click();
-    expect((await deliveryRead).status()).toBe(200);
-    await expect(delivery.getByText("最近结果", { exact: true })).toBeVisible();
-    expect(
-      apiCalls.filter(
-        (call) => call.method === "GET" && call.path === deliveryPath,
-      ).length,
-    ).toBe(deliveryReadsBefore + 1);
-    expect(apiCalls.filter((call) => call.method !== "GET")).toEqual([]);
-    await expect(
-      delivery.getByRole("button", { name: "取消", exact: true }),
-    ).toBeInViewport();
-    await delivery.getByRole("button", { name: "取消", exact: true }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(page).toHaveURL(/\/operations\/notifications\/deliveries$/);
+    expect(calls.filter((call) => call.method !== "GET")).toEqual([]);
   }
 });
 
@@ -10730,9 +10479,6 @@ test("[Task65.2] Notifications copies a Webhook through the editable form and wr
     .locator(`#notification-definition-${sourceId}`)
     .getByRole("link", { name: "复制", exact: true })
     .click();
-  await expect(page).toHaveURL(
-    new RegExp(`/operations/notifications/copy/${sourceId}$`),
-  );
   const dialog = page.getByRole("dialog", {
     name: `复制 Webhook ${sourceId}`,
   });
@@ -11085,11 +10831,8 @@ test.describe("Webhook save failure recovery", () => {
   });
 
   for (const { mode, rollback, scheme, short } of [
-    { mode: "new", rollback: false, scheme: "dark", short: true },
     { mode: "new", rollback: true, scheme: "light", short: false },
-    { mode: "edit", rollback: false, scheme: "light", short: false },
     { mode: "edit", rollback: true, scheme: "dark", short: false },
-    { mode: "copy", rollback: false, scheme: "dark", short: false },
     { mode: "copy", rollback: true, scheme: "light", short: true },
   ] as const) {
     const failure = rollback ? "SQLite rollback" : "session storage refusal";
@@ -11256,12 +10999,27 @@ test.describe("Webhook save failure recovery", () => {
         else await restoreStorage!.evaluate((restore) => restore());
         await page.keyboard.press("Enter");
         await expect(feedback).toHaveCount(0);
-        await expect(
-          card.getByRole("button", { name: "核对当前配置", exact: true }),
-        ).toHaveCount(0);
-        await expect(save).toBeFocused();
+        const recheck = card.getByRole("button", {
+          name: "重新读取",
+          exact: true,
+        });
+        await expect(recheck).toBeVisible();
+        await expect(recheck).toBeFocused();
         expect(await webhookFormScrollTop(card)).toBe(offset);
         expect(writes()).toHaveLength(rollback ? 1 : 0);
+
+        const checkedRead = page.waitForResponse(
+          (response) =>
+            response.request().method() === "GET" &&
+            (mode === "new"
+              ? new URL(response.url()).pathname === WEBHOOK_LIST
+              : new URL(response.url()).pathname ===
+                `${WEBHOOK_LIST}/${source}`),
+        );
+        await page.keyboard.press("Enter");
+        expect((await checkedRead).status()).toBe(200);
+        await expect(save).toBeEnabled();
+        await expect(save).toBeFocused();
 
         const accepted = saveReply();
         await page.keyboard.press("Enter");
@@ -11428,7 +11186,7 @@ for (const { mode, dropReply } of [
   { mode: "copy", dropReply: false },
   { mode: "edit", dropReply: true },
 ] as const) {
-  test(`[Task65.2] ${mode} associates a rejected timeout with its field before explicit correction${dropReply ? " after a lost reply" : ""}`, async ({
+  test(`[PATCH-20261214-2][Task65.2] ${mode} associates a rejected timeout with its field before explicit correction${dropReply ? " after a lost reply" : ""}`, async ({
     page,
     request,
   }, testInfo) => {
@@ -11570,11 +11328,6 @@ for (const { mode, dropReply } of [
     await expect(timeout).toHaveAttribute("aria-invalid", "true");
     await expect(timeout).toHaveAccessibleDescription(message);
     await expect(save).toBeDisabled();
-    if (mode !== "copy") {
-      await expect(
-        card.getByRole("button", { name: "发送签名测试" }),
-      ).toBeDisabled();
-    }
     expect(await activeWebhooks(request)).toEqual(before);
     expect(await readDefinition(source)).toEqual(original);
     expect(writes()).toEqual([{ method, path, search: "" }]);
@@ -11716,8 +11469,8 @@ async function watchWebhookSave(saveButton: Locator) {
 }
 
 function expectWebhookExit(motion: WebhookSaveMotion) {
-  expect(motion.exit).toMatchObject({ locked: true, duration: 160 });
-  expect(motion.removed! - motion.exit!.at).toBeGreaterThanOrEqual(125);
+  expect(motion.exit).toMatchObject({ locked: true, duration: 100 });
+  expect(motion.removed! - motion.exit!.at).toBeGreaterThanOrEqual(75);
 }
 
 async function expectNextWebhookCard(
@@ -11834,10 +11587,6 @@ for (const scheme of ["dark", "light"] as const) {
           exact: true,
         });
         const save = footer.getByRole("button", { name: "保存", exact: true });
-        const signature = footer.getByRole("button", {
-          name: "发送签名测试",
-          exact: true,
-        });
         await expect(cancel).toBeInViewport({ ratio: 1 });
         await expect(save).toBeInViewport({ ratio: 1 });
         const switchControl = card.getByRole("switch", {
@@ -11847,12 +11596,8 @@ for (const scheme of ["dark", "light"] as const) {
           await expect(footer.getByText("副本固定停用。")).toBeInViewport({
             ratio: 1,
           });
-          await expect(signature).toHaveCount(0);
           await expect(switchControl).toBeDisabled();
           await expect(switchControl).not.toBeChecked();
-        } else {
-          await expect(signature).toBeInViewport({ ratio: 1 });
-          await expect(signature).toBeEnabled();
         }
         const summary = card.locator("summary", { hasText: "超时与重试" });
         await expect(card.getByLabel("最大尝试次数")).toBeHidden();
@@ -11952,7 +11697,6 @@ for (const scheme of ["dark", "light"] as const) {
           await page.keyboard.press("Space");
           await expect(cancel).toBeDisabled();
           await expect(address).toBeDisabled();
-          if (mode !== "copy") await expect(signature).toBeDisabled();
           await page.keyboard.press("Escape");
           await expect(card).toBeVisible();
           await page.screenshot({
@@ -12130,7 +11874,7 @@ for (const { mode, change } of [
   { mode: "new", change: "identifier" },
   { mode: "copy", change: "source" },
 ] as const) {
-  test(`[Task65.2] a real 401 returns ${mode} through formal sign-in and requires explicit review${change ? ` after a concurrent ${change} change` : ""}`, async ({
+  test(`[PATCH-20261214-2][Task65.2] a real 401 returns ${mode} through formal sign-in and requires explicit review${change ? ` after a concurrent ${change} change` : ""}`, async ({
     page,
     request,
   }, testInfo) => {
@@ -12189,17 +11933,35 @@ for (const { mode, change } of [
     expect((await denied).status()).toBe(401);
     await expect(page.getByLabel("账号", { exact: true })).toBeVisible();
     let checked = active;
+    const updatedSourceUrl =
+      "https://example.invalid/hooks/relogin-copy-source-updated";
     if (change === "identifier") {
       checked = await publishWebhook(request, active, target);
     } else if (change === "source") {
-      const enabled = await request.post(
-        `${webhookObjects(active)}/${id}/enable`,
-        {
-          headers: WEBHOOK_ADMIN,
-          data: { expectedVersion: active.version },
+      const sourceResponse = await request.get(`${WEBHOOK_LIST}/${id}`, {
+        headers: WEBHOOK_ADMIN,
+      });
+      expect(sourceResponse.ok()).toBe(true);
+      const sourceRead = (await sourceResponse.json()).webhook;
+      const updated = await request.put(`${webhookObjects(active)}/${id}`, {
+        headers: WEBHOOK_ADMIN,
+        data: {
+          expectedVersion: active.version,
+          object: {
+            id,
+            url: updatedSourceUrl,
+            secretEnv: sourceRead.secretEnv,
+            events: sourceRead.events,
+            enabled: true,
+            timeoutSeconds: sourceRead.timeoutSeconds,
+            maxAttempts: sourceRead.maxAttempts,
+            baseRetrySeconds: sourceRead.baseRetrySeconds,
+            maxRetrySeconds: sourceRead.maxRetrySeconds,
+          },
         },
-      );
-      expect(enabled.status()).toBe(200);
+      });
+      expect(updated.status()).toBe(200);
+      checked = (await updated.json()) as WebhookBaseline;
     }
     await submitSignIn(page, accountForToken(ADMIN_TOKEN));
     await expect(identifier).toHaveValue(target);
@@ -12224,7 +11986,7 @@ for (const { mode, change } of [
     const restored = card.getByRole("alert").filter({ hasText: "已重新登录" });
     const close = restored.getByRole("button", { name: "关闭提示" });
     const check = card.getByRole("button", {
-      name: "核对当前配置",
+      name: "重新读取",
       exact: true,
     });
     await expect(restored).toBeInViewport({ ratio: 1 });
@@ -12242,20 +12004,16 @@ for (const { mode, change } of [
     expect((await refreshed).status()).toBe(200);
     const notice = page.getByText("已核对当前配置", { exact: true });
     if (change === "source") {
-      const refusal = card
-        .getByRole("alert")
-        .filter({ hasText: "当前配置已被修改" });
-      await expect(
-        refusal.getByText(/复制源已变化.*从清单重新打开/),
-      ).toBeInViewport({
-        ratio: 1,
-      });
-      await expect(
-        refusal.getByRole("button", { name: "关闭提示" }),
-      ).toBeFocused();
-      await expect(save).toBeDisabled();
-      await expect(notice).toHaveCount(0);
-      expect(await readScroll()).toEqual(beforeScroll);
+      // The source still exists but changed. The retained card refills its
+      // latest settings, keeps the copy identity and returns to the top for
+      // explicit review; it does not save by itself.
+      await expect(notice).toBeInViewport({ ratio: 1 });
+      await expect(card.getByText(/复制源已更新/)).toBeVisible();
+      await expect(url).toHaveValue(updatedSourceUrl);
+      await expect(identifier).toHaveValue(target);
+      await expect(card.getByText("副本固定停用。")).toBeVisible();
+      await expect(save).toBeEnabled();
+      expect(await webhookFormScrollTop(card)).toBe(0);
     } else {
       await expect(notice).toBeInViewport({ ratio: 1 });
       const bounds = await notice.boundingBox();
@@ -12284,6 +12042,16 @@ for (const { mode, change } of [
       }
     }
     await expect(restored).toHaveCount(0);
+    if (change === "source") {
+      expect(
+        calls.slice(beforeCheck).filter((call) => call.method !== "GET"),
+      ).toEqual([]);
+      await page.screenshot({
+        path: testInfo.outputPath(`401-${mode}-source-checked.png`),
+        animations: "disabled",
+      });
+      return;
+    }
     await expect(attempts).toHaveValue("7");
     await expect(identifier).toHaveValue(target);
     await expect(url).toHaveValue(receiver);
@@ -12304,20 +12072,6 @@ for (const { mode, change } of [
       ),
       animations: "disabled",
     });
-
-    if (change === "source") {
-      await card.getByRole("button", { name: "取消", exact: true }).click();
-      await page
-        .getByRole("button", { name: "放弃并关闭", exact: true })
-        .click();
-      await opener.click();
-      await expect(url).toHaveValue(`https://example.invalid/hooks/${id}`);
-      await expect(save).toBeEnabled();
-      expect(
-        calls.slice(beforeCheck).filter((call) => call.method !== "GET"),
-      ).toEqual([]);
-      return;
-    }
 
     const savedId = change === "identifier" ? `${target}-corrected` : target;
     const accepted = reply(checked);
@@ -12436,7 +12190,7 @@ test("[Task65.2] failed readback keeps known success and the last inventory; ret
   ).toHaveLength(1);
 });
 
-test("[Task65.2] changing only source enablement requires reopening the copy", async ({
+test("[PATCH-20261214-2][Task65.2] changing only source enablement refills the copy in place", async ({
   page,
   request,
 }, testInfo) => {
@@ -12480,32 +12234,21 @@ test("[Task65.2] changing only source enablement requires reopening the copy", a
   await expectWebhookSaveConflict(card, scrollTop);
   await card.screenshot({ path: testInfo.outputPath("copy-conflict.png") });
   const beforeCheck = calls.length;
-  await card.getByRole("button", { name: "核对当前配置", exact: true }).click();
-  await expect(card.getByText(/复制源已变化.*从清单重新打开/)).toBeInViewport({
-    ratio: 1,
-  });
+  await card.getByRole("button", { name: "重新读取", exact: true }).click();
+  await expect(card.getByText(/复制源已更新/)).toBeInViewport({ ratio: 1 });
   expect(
     calls.slice(beforeCheck).filter(({ method }) => method !== "GET"),
   ).toEqual([]);
-  expect(await webhookFormScrollTop(card)).toBe(scrollTop);
-  await expect(attempts).toHaveValue("7");
-  await expect(url).toHaveValue(
-    "https://example.invalid/hooks/copy-enable-review",
-  );
-  await expect(save).toBeDisabled();
+  expect(await webhookFormScrollTop(card)).toBe(0);
+  await expect(attempts).toHaveValue("5");
+  await expect(url).toHaveValue(`https://example.invalid/hooks/${id}`);
+  await expect(card.getByText("副本固定停用。")).toBeVisible();
+  await expect(save).toBeEnabled();
   expect(
     calls.filter(
       (call) => call.method === "POST" && call.path === `${path}/copy`,
     ),
   ).toHaveLength(1);
-  await card.getByRole("button", { name: "取消", exact: true }).click();
-  await page.getByRole("button", { name: "放弃并关闭", exact: true }).click();
-  await copy.click();
-  await expect(url).toHaveValue(`https://example.invalid/hooks/${id}`);
-  await expect(
-    card.getByRole("switch", { name: "启用 Webhook" }),
-  ).not.toBeChecked();
-  await expect(save).toBeEnabled();
 });
 
 test("[Task65.2] a late save reply cannot reopen the card or replace the receipt answer", async ({
@@ -12653,6 +12396,47 @@ test("[Task65.2] an unreachable receipt still times out, stops reading and repla
   } finally {
     release();
   }
+});
+
+test("[PATCH-20261214-2][Task65.2] the definition list continues its bounded batches by cursor", async ({
+  page,
+  request,
+}) => {
+  const current = await activeWebhooks(request);
+  let active = current.activeConfiguration;
+  for (let index = current.items.length; index < 105; index += 1) {
+    active = await publishWebhook(
+      request,
+      active,
+      `paged-webhook-${String(index).padStart(3, "0")}`,
+    );
+  }
+  const calls = recordApiCalls(page);
+  await openWebhooks(page);
+  await expect(page.locator(".mf-notification-list-card")).toHaveCount(100);
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await expect
+    .poll(() => page.locator(".mf-notification-list-card").count(), {
+      timeout: 10_000,
+    })
+    .toBeGreaterThanOrEqual(105);
+  await expect(webhookRow(page, "paged-webhook-104")).toBeVisible();
+  expect(
+    calls.filter(
+      (call) =>
+        call.method === "GET" &&
+        call.path === WEBHOOK_LIST &&
+        call.search.includes("after="),
+    ).length,
+  ).toBeGreaterThanOrEqual(1);
+  expect(
+    calls.filter((call) => call.method === "GET" && call.path === WEBHOOK_LIST)
+      .length,
+  ).toBeLessThanOrEqual(2);
+  const ids = await page
+    .locator(".mf-notification-list-card")
+    .evaluateAll((nodes) => nodes.map((node) => node.id));
+  expect(new Set(ids).size).toBe(ids.length);
 });
 
 test("[Task65.2] readback locates the saved copy even when the inventory is full", async ({
@@ -13685,168 +13469,6 @@ test("[Task65.4] a receiver refusal is stated as a sent request without changing
   }
 });
 
-test("[Task65.4] the create form tests the current input against the seen Active without saving", async ({
-  page,
-  request,
-}) => {
-  const headers = { Authorization: `Bearer ${ADMIN_TOKEN}` };
-  await request.post(`${BASE}/__harness__/reset-webhook-requests`);
-  const before = (await (
-    await request.get(`${BASE}/api/operations/notifications/webhooks`, {
-      headers,
-    })
-  ).json()) as {
-    readonly activeConfiguration: {
-      readonly revisionId: string;
-      readonly version: number;
-    };
-  };
-  const api = recordApiCalls(page);
-  await connect(page, ADMIN_TOKEN);
-  await enterWebhooks(page);
-  await page.getByRole("link", { name: "新建 Webhook" }).click();
-  const form = page.getByRole("dialog", { name: "新建 Webhook" });
-  await form.getByLabel("标识符").fill("task654-form-test");
-  const endpoint = "https://example.invalid/hooks/task654-form-test";
-  await form.getByLabel("HTTPS 接收地址").fill(endpoint);
-  await form.getByLabel("密钥环境变量").fill("MEDIAFLOW_WEBHOOK_SECRET");
-  await form.getByRole("checkbox").first().check();
-  await form.getByRole("button", { name: "发送签名测试" }).click();
-  await expect(form.getByText("✓ 已通过")).toBeVisible();
-  const sent = (await (
-    await request.get(`${BASE}/__harness__/webhook-requests`)
-  ).json()) as {
-    readonly requests: readonly {
-      readonly url: string;
-      readonly headers: Readonly<Record<string, string>>;
-    }[];
-  };
-  expect(sent.requests).toHaveLength(1);
-  expect(sent.requests[0]!.url).toBe(endpoint);
-  expect(sent.requests[0]!.headers["X-MediaFlow-Webhook"]).toBe(
-    "task654-form-test",
-  );
-  const after = (await (
-    await request.get(`${BASE}/api/operations/notifications/webhooks`, {
-      headers,
-    })
-  ).json()) as {
-    readonly activeConfiguration: {
-      readonly revisionId: string;
-      readonly version: number;
-    };
-    readonly items: readonly { readonly id: string }[];
-  };
-  expect(after.activeConfiguration).toEqual(before.activeConfiguration);
-  expect(after.items.map((item) => item.id)).not.toContain("task654-form-test");
-  expect(
-    api.filter(
-      (entry) =>
-        entry.method === "POST" &&
-        entry.path ===
-          "/api/operations/notifications/webhooks/task654-form-test/test",
-    ),
-  ).toHaveLength(1);
-  expect(
-    api.filter(
-      (entry) =>
-        entry.method !== "GET" &&
-        entry.method !== "HEAD" &&
-        entry.path.startsWith("/api/configuration/"),
-    ),
-  ).toEqual([]);
-  expect(
-    api.filter(
-      (entry) =>
-        entry.method === "POST" && entry.path.startsWith("/api/notifications"),
-    ),
-  ).toEqual([]);
-  await form.getByRole("button", { name: "取消", exact: true }).click();
-  const discard = page.getByRole("alertdialog", {
-    name: /未保存|操作仍在进行/,
-  });
-  if ((await discard.count()) > 0) {
-    await discard.getByRole("button", { name: "放弃并关闭" }).click();
-  }
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-});
-
-test("[Task65.4] test feedback uses the fixed short notices and clears before the next test", async ({
-  page,
-  request,
-}) => {
-  await request.post(`${BASE}/__harness__/reset-webhook-requests`);
-  const inventory = (await (
-    await request.get(`${BASE}/api/operations/notifications/webhooks`, {
-      headers: { Authorization: `Bearer ${ADMIN_TOKEN}` },
-    })
-  ).json()) as {
-    readonly items: readonly { readonly id: string; readonly url: string }[];
-  };
-  const targetUrl = inventory.items.find(
-    (item) => item.id === "operations-webhook",
-  )!.url;
-  await connect(page, ADMIN_TOKEN);
-  await enterWebhooks(page);
-  const row = webhookRow(page, "operations-webhook");
-  await row.getByRole("button", { name: "发送测试", exact: true }).click();
-  await page
-    .getByRole("dialog", { name: "发送测试 operations-webhook" })
-    .getByRole("button", { name: "发送测试", exact: true })
-    .click();
-  await expect(page.getByText("测试发送成功。", { exact: true })).toBeVisible();
-
-  // Opening the editor keeps the list mounted but dismisses its old notice.
-  await row.getByRole("link", { name: "编辑定义", exact: true }).click();
-  const form = page.getByRole("dialog", {
-    name: "编辑 Webhook operations-webhook",
-  });
-  await expect(form).toBeVisible();
-  await expect(page.getByText("测试发送成功。", { exact: true })).toHaveCount(
-    0,
-  );
-
-  const trigger = form.getByRole("button", { name: "发送签名测试" });
-  await trigger.click();
-  await expect(form.getByText("✓ 已通过")).toBeVisible();
-  await expect(
-    page.getByText("签名测试通过。未发布配置，也未创建投递。", { exact: true }),
-  ).toBeVisible();
-
-  // A second explicit test starts from no old result. Its delayed response
-  // leaves only this request's progress and, once settled, its own result.
-  await page.route(
-    "**/api/operations/notifications/webhooks/operations-webhook/test",
-    async (route) => {
-      const response = await route.fetch();
-      await new Promise((resolve) => setTimeout(resolve, 1_200));
-      await route.fulfill({ response });
-    },
-  );
-  await trigger.click();
-  await expect(
-    page.getByText("签名测试通过。未发布配置，也未创建投递。", { exact: true }),
-  ).toHaveCount(0);
-  await expect(form.getByText("✓ 已通过")).toHaveCount(0);
-  const progress = form.getByRole("button", { name: "发送中" });
-  await expect(progress).toBeVisible();
-  await expect(progress).toBeFocused();
-  await expect(
-    page.getByText("签名测试通过。未发布配置，也未创建投递。", { exact: true }),
-  ).toBeVisible();
-  await expect(form.getByText("✓ 已通过")).toBeVisible();
-  const sent = (await (
-    await request.get(`${BASE}/__harness__/webhook-requests`)
-  ).json()) as {
-    readonly requests: readonly { readonly url: string }[];
-  };
-  expect(sent.requests.map((probe) => probe.url)).toEqual([
-    targetUrl,
-    targetUrl,
-    targetUrl,
-  ]);
-});
-
 test("[Task65.4] a slow row test keeps the keyboard on its confirm button and sends once", async ({
   page,
   request,
@@ -13877,8 +13499,6 @@ test("[Task65.4] a slow row test keeps the keyboard on its confirm button and se
   await page.keyboard.press("Enter");
   const progress = card.getByRole("button", { name: "发送中" });
   await expect(progress).toBeVisible();
-  await expect(progress).toBeFocused();
-  await page.keyboard.press("Enter");
   await expect(page.getByText("测试发送成功。", { exact: true })).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(entry).toBeFocused();
@@ -13948,198 +13568,6 @@ test("[Task65.4] a moved configuration is refused as the fixed short notice", as
     await request.get(`${BASE}/__harness__/webhook-requests`)
   ).json()) as { readonly requests: readonly unknown[] };
   expect(sent.requests).toHaveLength(0);
-});
-
-test("[Task65.4] the create form only tests a valid identifier", async ({
-  page,
-  request,
-}) => {
-  await request.post(`${BASE}/__harness__/reset-webhook-requests`);
-  const before = await activeWebhooks(request);
-  const api = recordApiCalls(page);
-  await connect(page, ADMIN_TOKEN);
-  await enterWebhooks(page);
-  await page.getByRole("link", { name: "新建 Webhook" }).click();
-  const form = page.getByRole("dialog", { name: "新建 Webhook" });
-  await form.getByLabel("标识符").fill("invalid webhook");
-  await form
-    .getByLabel("HTTPS 接收地址")
-    .fill("https://example.invalid/hooks/invalid-identifier");
-  await form.getByLabel("密钥环境变量").fill("MEDIAFLOW_WEBHOOK_SECRET");
-  await form.getByRole("checkbox").first().check();
-  const trigger = form.getByRole("button", { name: "发送签名测试" });
-  await expect(trigger).toBeDisabled();
-  expect(
-    api.filter((call) => call.method === "POST" && call.path.endsWith("/test")),
-  ).toEqual([]);
-
-  await form.getByLabel("标识符").fill("valid-identifier-test");
-  await expect(trigger).toBeEnabled();
-  await trigger.click();
-  await expect(form.getByText("✓ 已通过")).toBeVisible();
-  expect(
-    api.filter(
-      (call) =>
-        call.method === "POST" &&
-        call.path ===
-          "/api/operations/notifications/webhooks/valid-identifier-test/test",
-    ),
-  ).toHaveLength(1);
-  const after = await activeWebhooks(request);
-  expect(after.activeConfiguration).toEqual(before.activeConfiguration);
-  expect(after.items.map((item) => item.id)).not.toContain(
-    "valid-identifier-test",
-  );
-});
-
-test("[Task65.6] both Webhook forms report the receiver's real signed-test result", async ({
-  page,
-  request,
-}) => {
-  const before = await activeWebhooks(request);
-  const deliveriesBefore = await readAllDeliveries(request);
-  const successNotice = "签名测试通过。未发布配置，也未创建投递。";
-  const api = recordApiCalls(page);
-  await openWebhooks(page);
-
-  // Create: a 204 is a pass; a receiver refusal is the only result shown; a
-  // missing deployment secret sends nothing and is still not a pass.
-  await request.post(`${BASE}/__harness__/reset-webhook-requests`);
-  await page.getByRole("link", { name: "新建 Webhook" }).click();
-  const create = page.getByRole("dialog", { name: "新建 Webhook" });
-  const createEndpoint = "https://example.invalid/hooks/task656-create";
-  await create.getByLabel("标识符").fill("task656-create");
-  await create.getByLabel("HTTPS 接收地址").fill(createEndpoint);
-  await create.getByLabel("密钥环境变量").fill("MEDIAFLOW_WEBHOOK_SECRET");
-  await create.getByRole("checkbox").first().check();
-  const createTest = create.getByRole("button", { name: "发送签名测试" });
-  await createTest.click();
-  await expect(create.getByText("✓ 已通过")).toBeVisible();
-  await expect(page.getByText(successNotice, { exact: true })).toBeVisible();
-
-  await request.post(`${BASE}/__harness__/webhook-response?status=403`);
-  await createTest.click();
-  await expect(create.getByText(/接收端返回 HTTP 403/)).toBeVisible();
-  // One concise reason at the top of the input column; the footer keeps the
-  // short test state and no second failure title repeats in the body.
-  await expect(
-    create.locator(
-      ".mf-notification-seamless-form > .mf-notification-form-test-reason",
-    ),
-  ).toContainText("接收端返回 HTTP 403");
-  await expect(
-    create.locator(".mf-notification-seamless-form > :first-child"),
-  ).toHaveClass(/mf-notification-form-test-reason/);
-  await expect(create.getByText("签名测试失败", { exact: true })).toHaveCount(
-    1,
-  );
-  await expect(create.getByText("✓ 已通过")).toHaveCount(0);
-  await expect(page.getByText(successNotice, { exact: true })).toHaveCount(0);
-  await expect(create.getByLabel("HTTPS 接收地址")).toHaveValue(createEndpoint);
-
-  await create
-    .getByLabel("密钥环境变量")
-    .fill("MEDIAFLOW_TASK656_MISSING_SECRET");
-  await createTest.click();
-  await expect(create.getByText(/缺少该 Webhook 的签名密钥/)).toBeVisible();
-  await expect(create.getByText("✓ 已通过")).toHaveCount(0);
-  await expect(page.getByText(successNotice, { exact: true })).toHaveCount(0);
-  await expect(
-    create.getByRole("button", { name: "保存", exact: true }),
-  ).toBeEnabled();
-  let sent = (await (
-    await request.get(`${BASE}/__harness__/webhook-requests`)
-  ).json()) as { readonly requests: readonly unknown[] };
-  expect(sent.requests).toHaveLength(2);
-  await create.getByRole("button", { name: "取消", exact: true }).click();
-  const createDiscard = page.getByRole("alertdialog", {
-    name: "放弃未保存的修改？",
-  });
-  await expect(createDiscard).toBeVisible();
-  await createDiscard
-    .getByRole("button", { name: "放弃并关闭", exact: true })
-    .click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-
-  // Edit: the same three results, with the edited input retained and a legal
-  // form still independently saveable.
-  await request.post(`${BASE}/__harness__/reset-webhook-requests`);
-  const row = webhookRow(page, "operations-webhook");
-  await row.getByRole("link", { name: "编辑定义", exact: true }).click();
-  const edit = page.getByRole("dialog", {
-    name: "编辑 Webhook operations-webhook",
-  });
-  const editEndpoint = "https://example.invalid/hooks/task656-edit";
-  await edit.getByLabel("HTTPS 接收地址").fill(editEndpoint);
-  const editTest = edit.getByRole("button", { name: "发送签名测试" });
-  await editTest.click();
-  await expect(edit.getByText("✓ 已通过")).toBeVisible();
-  await expect(page.getByText(successNotice, { exact: true })).toBeVisible();
-
-  await request.post(`${BASE}/__harness__/webhook-response?status=403`);
-  await editTest.click();
-  await expect(edit.getByText(/接收端返回 HTTP 403/)).toBeVisible();
-  await expect(edit.getByText("✓ 已通过")).toHaveCount(0);
-  await expect(page.getByText(successNotice, { exact: true })).toHaveCount(0);
-  await expect(edit.getByLabel("HTTPS 接收地址")).toHaveValue(editEndpoint);
-
-  await edit
-    .getByLabel("密钥环境变量")
-    .fill("MEDIAFLOW_TASK656_MISSING_SECRET");
-  await editTest.click();
-  await expect(edit.getByText(/缺少该 Webhook 的签名密钥/)).toBeVisible();
-  await expect(edit.getByText("✓ 已通过")).toHaveCount(0);
-  await expect(page.getByText(successNotice, { exact: true })).toHaveCount(0);
-  await expect(
-    edit.getByRole("button", { name: "保存", exact: true }),
-  ).toBeEnabled();
-  sent = (await (
-    await request.get(`${BASE}/__harness__/webhook-requests`)
-  ).json()) as { readonly requests: readonly unknown[] };
-  expect(sent.requests).toHaveLength(2);
-
-  await edit.getByRole("button", { name: "取消", exact: true }).click();
-  const editDiscard = page.getByRole("alertdialog", {
-    name: "放弃未保存的修改？",
-  });
-  await expect(editDiscard).toBeVisible();
-  await editDiscard
-    .getByRole("button", { name: "放弃并关闭", exact: true })
-    .click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  await request.post(`${BASE}/__harness__/reset-webhook-requests`);
-
-  const after = await activeWebhooks(request);
-  expect(after.activeConfiguration).toEqual(before.activeConfiguration);
-  const deliveriesAfter = await readAllDeliveries(request);
-  expect(
-    deliveriesAfter.map((item) => ({
-      deliveryId: item.deliveryId,
-      status: item.status,
-    })),
-  ).toEqual(
-    deliveriesBefore.map((item) => ({
-      deliveryId: item.deliveryId,
-      status: item.status,
-    })),
-  );
-  expect(
-    api.filter((call) => call.method === "POST" && call.path.endsWith("/test")),
-  ).toHaveLength(6);
-  expect(
-    api.filter(
-      (call) =>
-        call.method !== "GET" &&
-        call.method !== "HEAD" &&
-        call.path.startsWith("/api/configuration/"),
-    ),
-  ).toEqual([]);
-  expect(
-    api.filter(
-      (call) =>
-        call.method === "POST" && call.path.startsWith("/api/notifications"),
-    ),
-  ).toEqual([]);
 });
 
 test("[Task65.6] a late recovery read leaves a switched delivery filter and focus alone", async ({

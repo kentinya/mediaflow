@@ -16,22 +16,16 @@ import {
   type NotificationDefinitionRead,
 } from "../../shared/api/api-client";
 import type { WebhookDefinitionModel } from "../../entities/operations/notification";
-import {
-  useNotificationOpening,
-  useNotificationReadback,
-} from "./notification-opening";
+import { useNotificationOpening } from "./notification-opening";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { Button } from "../../shared/ui/Button";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
-import {
-  activeConfigurationSummary,
-  notificationEventLabel,
-  secretReadinessDetail,
-} from "./notification-presentation";
+import { notificationEventLabel } from "./notification-presentation";
 import {
   NotificationCard,
   NotificationDiscardConfirmation,
   useNotificationCardGuard,
+  useNotificationListCardAddress,
 } from "./notification-card";
 
 const READ_FAILURE_TITLES: Readonly<Record<string, string>> = {
@@ -147,10 +141,16 @@ function useRetainedDefinition(
   return value ?? current;
 }
 
-export function NotificationDetailPage() {
-  const { webhookId } = useParams({
-    from: "/operations/notifications/webhooks/$webhookId",
-  });
+export function NotificationDetailPage({
+  webhookId: openedWebhookId,
+  onClose,
+}: {
+  readonly webhookId?: string;
+  readonly onClose?: () => void;
+} = {}) {
+  const params = useParams({ strict: false }) as { webhookId?: string };
+  const webhookId = openedWebhookId ?? params.webhookId ?? "";
+  useNotificationListCardAddress();
   const token = useAuthToken();
   const navigate = useNavigate();
   const location = useLocation();
@@ -165,22 +165,7 @@ export function NotificationDetailPage() {
       fetchNotificationDefinition(token, webhookId, fetchImpl),
     isFailure: (read) => !read.ok,
   });
-  // The already open card re-reads its own subject in place: no entrance is
-  // replayed and a known command result survives a failed refresh.
-  const readback = useNotificationReadback<NotificationDefinitionRead>({
-    subject,
-    read: (fetchImpl) =>
-      fetchNotificationDefinition(token, webhookId, fetchImpl),
-  });
-  // Once this opening re-read its subject, only that read decides what the card
-  // shows: the opening answer is history, not the current durable definition.
-  const currentRead: NotificationDefinitionRead | null = readback.attempted
-    ? readback.value
-    : opening.value;
-  // A re-read that is still in flight has not made the retained document
-  // current truth: no command is offered until its own answer arrives.
-  const refreshing = readback.attempted && readback.fetching;
-
+  const currentRead: NotificationDefinitionRead | null = opening.value;
   const liveDefinition =
     currentRead !== null && currentRead.ok ? currentRead.model : null;
   const readFailure =
@@ -189,11 +174,13 @@ export function NotificationDetailPage() {
   // The retained document is labelled as not current only once this opening's
   // own re-read has actually failed or timed out; while it is still in flight
   // the card says that instead.
-  const readDegraded =
-    liveDefinition === null && definition !== null && !refreshing;
   const document = definition?.document ?? null;
   const busy = false;
   const closeCard = () => {
+    if (onClose !== undefined) {
+      onClose();
+      return;
+    }
     void navigate({ to: "/operations/notifications" });
   };
   const guard = useNotificationCardGuard({
@@ -282,35 +269,6 @@ export function NotificationDetailPage() {
         )}
         {definition !== null && document !== null && (
           <ScrollRegion className="mf-notification-card-scroll" axis="y">
-            {readDegraded && (
-              <StatusBanner variant="warning" title="最新读取失败">
-                <p>
-                  显示的是上次成功读取的定义，不是当前状态。已知测试或命令结果仍然有效；
-                  恢复读取后再执行新的测试或修改。
-                </p>
-                <p>
-                  就地重新读取只会发出一次
-                  GET，不会写入任何配置；也可以关闭卡片后从原入口重新打开。
-                </p>
-                <div className="mf-notification-read-actions">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    disabled={busy || readback.fetching}
-                    onClick={readback.read}
-                  >
-                    {readback.fetching ? "正在读取…" : "重新读取定义"}
-                  </Button>
-                </div>
-              </StatusBanner>
-            )}
-            {refreshing && (
-              <StatusBanner variant="info" title="正在读取最新定义">
-                <p>
-                  读取返回前，下面显示的是上次读取的定义；在这段时间内不会执行测试或修改。
-                </p>
-              </StatusBanner>
-            )}
             <div className="mf-notification-identity">
               <div className="mf-notification-identity-head">
                 <strong>{document.id}</strong>
@@ -359,30 +317,6 @@ export function NotificationDetailPage() {
                 {document.baseRetrySeconds}–{document.maxRetrySeconds} 秒
               </dd>
             </dl>
-
-            <details className="mf-notification-diagnostics">
-              <summary>诊断信息</summary>
-              <dl>
-                <dt>密钥环境变量</dt>
-                <dd>{document.secretEnv}</dd>
-                <dt>密钥引用状态</dt>
-                <dd>{secretReadinessDetail(document.secretReadiness)}</dd>
-                <dt>已生效修订</dt>
-                <dd>
-                  {activeConfigurationSummary(definition.activeConfiguration)}
-                </dd>
-              </dl>
-              <div className="mf-notification-diagnostics-actions">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  disabled={busy || readback.fetching}
-                  onClick={readback.read}
-                >
-                  {readback.fetching ? "正在读取…" : "读取最新定义"}
-                </Button>
-              </div>
-            </details>
           </ScrollRegion>
         )}
       </NotificationCard>

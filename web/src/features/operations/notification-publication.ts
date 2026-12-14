@@ -24,7 +24,7 @@ import {
 export type NotificationPublicationAction =
   "create" | "edit" | "copy" | "enable" | "disable" | "delete";
 
-const PENDING_APPLY_PREFIX = "mediaflow.notification.apply-pending:v1:";
+const retainedApplies = new Map<string, PendingNotificationApply>();
 
 export interface PendingNotificationApply {
   readonly submissionId: string;
@@ -60,26 +60,20 @@ export function newNotificationSubmissionId(): string | null {
 }
 
 /**
- * Retain one request identity before it is sent, and report whether the
- * browser really kept it.
+ * Retain one request identity in this page session only.
  *
- * The write request is only allowed after this answered `true`: a request
- * whose receipt could never be reconciled would become an unrecoverable
- * unknown outcome, so the card keeps its input and sends nothing instead.
+ * The identity follows the exact authenticated principal, card and action, and
+ * disappears with the page. No browser storage is required, so a browser that
+ * blocks session storage still sends its one explicitly confirmed command.
  */
 export function retainNotificationApply(
   principalId: string | null,
   scope: string,
   pending: PendingNotificationApply,
 ): boolean {
-  if (principalId === null || typeof window === "undefined") return false;
-  try {
-    const key = `${PENDING_APPLY_PREFIX}${encodeURIComponent(principalId).slice(0, 160)}:${encodeURIComponent(scope).slice(0, 160)}`;
-    window.sessionStorage.setItem(key, JSON.stringify(pending));
-    return window.sessionStorage.getItem(key) !== null;
-  } catch {
-    return false;
-  }
+  if (principalId === null) return false;
+  retainedApplies.set(`${principalId}:${scope}`, pending);
+  return retainedApplies.get(`${principalId}:${scope}`) === pending;
 }
 
 /**

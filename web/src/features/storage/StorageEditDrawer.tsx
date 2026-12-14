@@ -22,6 +22,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useBlocker } from "@tanstack/react-router";
 import { Icon } from "../../shared/ui/Icons";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
 import { ModalCardShell, useModalLayer } from "../../shared/ui/modal-card";
@@ -67,6 +68,10 @@ export interface StorageDrawerContent {
 export interface StorageSaveNotice {
   readonly message: string;
   readonly title?: string;
+  /** The card controls which field this refusal points at. */
+  readonly field?: string;
+  /** A duplicate identifier returns the card to its first step. */
+  readonly firstStep?: boolean;
 }
 
 /**
@@ -179,6 +184,7 @@ function OptionInput({
   kind,
   disabled,
   onChange,
+  onBlur,
 }: {
   readonly fieldKey: string;
   readonly label: string;
@@ -188,6 +194,7 @@ function OptionInput({
   readonly kind: string;
   readonly disabled: boolean;
   readonly onChange: (value: StorageFieldValue) => void;
+  readonly onBlur?: () => void;
 }) {
   const id = `mf-storage-field-${fieldKey}`;
   return (
@@ -198,6 +205,7 @@ function OptionInput({
           id={id}
           value={value === null ? "" : value ? "true" : "false"}
           disabled={disabled}
+          onBlur={onBlur}
           onChange={(event) => {
             const next = event.target.value;
             onChange(next === "" ? null : next === "true");
@@ -225,6 +233,7 @@ function OptionInput({
           aria-invalid={error !== undefined}
           autoComplete="off"
           spellCheck={false}
+          onBlur={onBlur}
           onChange={(event) => onChange(event.target.value)}
         />
       )}
@@ -280,7 +289,7 @@ function StorageEditCardBody({
   const [fieldErrors, setFieldErrors] = useState<
     Readonly<Record<string, string>>
   >({});
-  const firstFieldRef = useRef<HTMLInputElement | null>(null);
+  const saveFeedbackCloseRef = useRef<HTMLButtonElement | null>(null);
   const formLayerRef = useRef<HTMLDivElement | null>(null);
   const attemptCloseRef = useRef<() => void>(() => {});
   const handoff = useFormExitHandoff({
@@ -300,6 +309,13 @@ function StorageEditCardBody({
       // The form already played the shared exit before the confirmation.
       onClosed();
     },
+  });
+  // An in-flight Save holds the in-app Back until its own result is handed
+  // back. An idle form lets the browser leave directly and drops its input.
+  useBlocker({
+    shouldBlockFn: () => saving,
+    enableBeforeUnload: false,
+    withResolver: false,
   });
   const card = useModalLayer({
     onEscape: () => attemptCloseRef.current(),
@@ -345,24 +361,32 @@ function StorageEditCardBody({
     setFieldErrors({});
   }
 
-  // Focus enters the visible card: the compact stage from its close control,
-  // the settled form from its first field. A card that is not painted yet owns
-  // no focus and leaves the invoking entry where the operator left it.
+  // Every painted stage of this card starts on its own close control. The
+  // compact reading state, a failure/timeout and the settled form share that
+  // one entry, so a slow opening never moves focus into a field first.
   useEffect(() => {
     card.layerRef.current
       ?.querySelector<HTMLElement>(".mf-modal-close")
       ?.focus({ preventScroll: true });
-  }, [card.layerRef]);
+  }, [card.layerRef, opening.phase]);
 
+  // While the one save is locked, focus stays on the control that started it.
+  // The shared modal's Tab loop resumes once the request settles.
   useEffect(() => {
-    if (!open) return undefined;
-    const active = document.activeElement;
-    const insideField =
-      active instanceof HTMLElement &&
-      active.closest(".mf-files-drawer-panel") !== null;
-    if (!insideField) firstFieldRef.current?.focus({ preventScroll: true });
-    return undefined;
-  }, [open, content]);
+    if (!saving) return undefined;
+    const holdTab = (event: KeyboardEvent) => {
+      if (
+        event.key === "Tab" &&
+        event.target instanceof Node &&
+        card.layerRef.current?.contains(event.target)
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    window.addEventListener("keydown", holdTab, true);
+    return () => window.removeEventListener("keydown", holdTab, true);
+  }, [card.layerRef, saving]);
 
   const summary = useMemo(
     () => storageSummary(values, editing),
@@ -386,15 +410,58 @@ function StorageEditCardBody({
         ? "关闭复制存储"
         : "关闭添加存储";
   const actionsLocked = saving || closing || !handoff.formActive;
-  const saveLabel = editing ? "保存并激活" : copying ? "保存副本" : "保存";
+  const saveLabel = "保存";
+
+  const clearFieldError = (key: string) => {
+    setFieldErrors((current) => {
+      if (current[key] === undefined) return current;
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
+  };
+
+  const validateField = (key: string) => {
+    const errors = validateStep(step, values, editing);
+    setFieldErrors((current) => {
+      const next = { ...current };
+      if (errors[key] === undefined) delete next[key];
+      else next[key] = errors[key];
+      return next;
+    });
+  };
 
   const setOption = (key: string, value: StorageFieldValue) => {
-    setFieldErrors({});
+    clearFieldError(key);
     setValues((current) => ({
       ...current,
       options: { ...current.options, [key]: value },
     }));
   };
+
+  // A duplicate identifier returns the one card to its first step with the
+  // field marked. Every other save refusal stays where the operator was.
+  useEffect(() => {
+    if (saveError === null || typeof saveError === "string") return;
+    if (saveError.firstStep === true) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- The settled refusal returns the same card to its first step.
+      setStep(1);
+      setFieldErrors((current) => ({
+        ...current,
+        id: saveError.message,
+      }));
+    }
+  }, [saveError]);
+
+  // A save refusal is stated in the floating layer, so its close control takes
+  // focus first; closing it returns to the field or the save action.
+  useEffect(() => {
+    if (saveError === null) return;
+    const frame = window.requestAnimationFrame(() => {
+      saveFeedbackCloseRef.current?.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [saveError]);
 
   const changeType = (next: StorageProviderType) => {
     setFieldErrors({});
@@ -459,6 +526,30 @@ function StorageEditCardBody({
       ),
       values,
     );
+  };
+
+  const dismissSaveFeedback = () => {
+    const notice = typeof saveError === "string" ? null : saveError;
+    const field = notice?.field ?? null;
+    onDismissSaveError();
+    window.requestAnimationFrame(() => {
+      if (field === "id") {
+        setStep(1);
+        document
+          .getElementById("mf-storage-id")
+          ?.focus({ preventScroll: true });
+        return;
+      }
+      if (field !== null) {
+        document
+          .getElementById(`mf-storage-field-${field}`)
+          ?.focus({ preventScroll: true });
+        return;
+      }
+      document
+        .querySelector<HTMLElement>(".mf-storage-form-submit")
+        ?.focus({ preventScroll: true });
+    });
   };
 
   const sameProvider = values.type === content.values.type;
@@ -597,6 +688,7 @@ function StorageEditCardBody({
             ) : (
               <button
                 type="button"
+                id="mf-storage-save"
                 className="mf-button mf-button-primary mf-storage-form-submit"
                 onClick={save}
                 disabled={authorityRefreshRequired}
@@ -660,7 +752,9 @@ function StorageEditCardBody({
                       <button
                         type="button"
                         className="mf-button mf-button-secondary"
-                        onClick={onRefreshAuthority}
+                        onClick={() => {
+                          onRefreshAuthority();
+                        }}
                       >
                         重新读取
                       </button>
@@ -671,7 +765,8 @@ function StorageEditCardBody({
                       type="button"
                       className="mf-modal-close"
                       aria-label="关闭保存提示"
-                      onClick={onDismissSaveError}
+                      ref={saveFeedbackCloseRef}
+                      onClick={dismissSaveFeedback}
                     >
                       ×
                     </button>
@@ -707,7 +802,8 @@ function StorageEditCardBody({
                       type="button"
                       className="mf-modal-close"
                       aria-label={saveTitle ? "关闭保存提示" : "关闭提示"}
-                      onClick={onDismissSaveError}
+                      ref={saveFeedbackCloseRef}
+                      onClick={dismissSaveFeedback}
                     >
                       ×
                     </button>
@@ -744,13 +840,13 @@ function StorageEditCardBody({
                   <label htmlFor="mf-storage-name">名称 *</label>
                   <input
                     id="mf-storage-name"
-                    ref={firstFieldRef}
                     maxLength={120}
                     value={values.name}
                     disabled={saving}
                     aria-invalid={fieldErrors.name !== undefined}
+                    onBlur={() => validateField("name")}
                     onChange={(event) => {
-                      setFieldErrors({});
+                      clearFieldError("name");
                       setValues((current) => ({
                         ...current,
                         name: event.target.value,
@@ -770,8 +866,9 @@ function StorageEditCardBody({
                     value={values.id}
                     disabled={editing || saving}
                     aria-invalid={fieldErrors.id !== undefined}
+                    onBlur={() => validateField("id")}
                     onChange={(event) => {
-                      setFieldErrors({});
+                      clearFieldError("id");
                       setValues((current) => ({
                         ...current,
                         id: event.target.value,
@@ -844,8 +941,9 @@ function StorageEditCardBody({
                     value={values.rootPath}
                     disabled={saving}
                     aria-invalid={fieldErrors.rootPath !== undefined}
+                    onBlur={() => validateField("rootPath")}
                     onChange={(event) => {
-                      setFieldErrors({});
+                      clearFieldError("rootPath");
                       setValues((current) => ({
                         ...current,
                         rootPath: event.target.value,
@@ -877,6 +975,7 @@ function StorageEditCardBody({
                         value={values.options[field.key] ?? null}
                         error={fieldErrors[field.key]}
                         disabled={saving}
+                        onBlur={() => validateField(field.key)}
                         onChange={(value) => setOption(field.key, value)}
                       />
                     ))
@@ -950,6 +1049,7 @@ function StorageEditCardBody({
                         value={values.options[field.key] ?? null}
                         error={fieldErrors[field.key]}
                         disabled={saving}
+                        onBlur={() => validateField(field.key)}
                         onChange={(value) => setOption(field.key, value)}
                       />
                     ))

@@ -7,8 +7,9 @@
  * operator reads the current durable state and decides.
  */
 
-import { queryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import type { FetchLike } from "../../shared/api/api-client";
+import type { NotificationDefinitionsRead } from "../../shared/api/api-client";
 import {
   fetchNotificationDefinition,
   fetchNotificationDefinitionDetail,
@@ -16,6 +17,7 @@ import {
   fetchNotificationDeliveries,
   fetchNotificationDeliveryDetail,
 } from "../../shared/api/api-client";
+import type { NotificationDefinitionsPage } from "../../entities/operations/notification";
 import { OperationsApiError } from "../../shared/api/api-errors";
 
 export const notificationListQueryKey = "operations.notification-list" as const;
@@ -33,9 +35,15 @@ export function notificationListQueryOptions(
   token: string | null,
   enabled = true,
 ) {
-  return queryOptions({
-    queryKey: [notificationListQueryKey],
-    queryFn: () => fetchNotificationDefinitions(token),
+  return infiniteQueryOptions({
+    queryKey: [notificationListQueryKey, token],
+    queryFn: ({ pageParam }) =>
+      fetchNotificationDefinitions(token, { after: pageParam }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) =>
+      last.ok && last.model.hasMore && last.model.nextAfter !== null
+        ? last.model.nextAfter
+        : null,
     enabled: token !== null && enabled,
     retry: false,
     refetchOnWindowFocus: false,
@@ -43,6 +51,60 @@ export function notificationListQueryOptions(
     refetchOnMount: "always",
     staleTime: 5_000,
   });
+}
+
+/** Merge one settled read of every loaded batch, or nothing on failure. */
+export function mergeNotificationDefinitionReads(
+  pages: readonly NotificationDefinitionsRead[],
+): NotificationDefinitionsPage | null {
+  if (pages.length === 0) return null;
+  if (pages.some((page) => !page.ok)) return null;
+  return mergeNotificationDefinitionPages(
+    pages.map((page) => (page.ok ? page.model : (undefined as never))),
+  );
+}
+
+/**
+ * Merge the batches already read into one definition view for the exact same
+ * Active. Rows keep the server order and an ID appears once, even when a
+ * concurrent publish made a boundary overlap. The first batch owns the
+ * inventory authority and action facts; the last owns continuation.
+ */
+export function mergeNotificationDefinitionPages(
+  pages: readonly NotificationDefinitionsPage[],
+): NotificationDefinitionsPage | null {
+  const first = pages[0];
+  if (first === undefined) return null;
+  const seen = new Set<string>();
+  const items = pages
+    .flatMap((page) => page.items)
+    .filter((item) => {
+      if (seen.has(item.document.id)) return false;
+      seen.add(item.document.id);
+      return true;
+    });
+  const last = pages[pages.length - 1] ?? first;
+  return {
+    ...first,
+    items,
+    returned: items.length,
+    truncated: false,
+    hasMore: last.hasMore,
+    nextAfter: last.nextAfter,
+  };
+}
+
+/** Every read batch still belongs to the same immutable Active. */
+export function notificationDefinitionPagesShareActive(
+  pages: readonly NotificationDefinitionsPage[],
+): boolean {
+  const first = pages[0];
+  if (first === undefined) return true;
+  return pages.every(
+    (page) =>
+      page.activeConfiguration?.revisionId ===
+      first.activeConfiguration?.revisionId,
+  );
 }
 
 export const notificationDefinitionQueryKey =

@@ -39,6 +39,8 @@ import type {
   WebhookFormValues,
 } from "./notification-presentation";
 
+export const NOTIFICATION_CARD_EXIT_MS = 100;
+
 export const NOTIFICATION_DISCARD_CONTINUE_ID =
   "notification-card-discard-continue";
 export const NOTIFICATION_SAVE_REVIEW_CHECK_ID =
@@ -105,12 +107,14 @@ export function NotificationSaveReview({
   checking,
   returnFocusId = NOTIFICATION_SAVE_REVIEW_CHECK_ID,
   revealReturnFocus = false,
+  onRecheck,
   onDismiss,
 }: {
   readonly feedback: NotificationSaveReviewState;
   readonly checking: boolean;
   readonly returnFocusId?: string;
   readonly revealReturnFocus?: boolean;
+  readonly onRecheck?: () => void;
   readonly onDismiss: () => void;
 }) {
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -127,6 +131,16 @@ export function NotificationSaveReview({
       <div>
         <strong>{feedback.title}</strong>
         <p>{feedback.message}</p>
+        {onRecheck !== undefined && (
+          <button
+            type="button"
+            className="mf-button mf-button-secondary mf-notification-save-review-recheck"
+            aria-busy={checking || undefined}
+            onClick={onRecheck}
+          >
+            重新读取
+          </button>
+        )}
       </div>
       <button
         ref={closeRef}
@@ -136,9 +150,11 @@ export function NotificationSaveReview({
         disabled={checking}
         onClick={() => {
           onDismiss();
-          document
-            .getElementById(returnFocusId)
-            ?.focus({ preventScroll: !revealReturnFocus });
+          window.setTimeout(() => {
+            document
+              .getElementById(returnFocusId)
+              ?.focus({ preventScroll: !revealReturnFocus });
+          }, 0);
         }}
       >
         ×
@@ -233,12 +249,15 @@ export function useNotificationCardGuard(
     stateRef.current = { busy, dirty };
   }, [busy, dirty]);
   const bypassRef = useRef(false);
-  const exit = useModalCardExit();
+  const exit = useModalCardExit(NOTIFICATION_CARD_EXIT_MS);
   const formLayerRef = useRef<HTMLDivElement | null>(null);
 
   const navigation = useRetainedFormNavigation({
-    shouldBlock: () =>
-      !bypassRef.current && (stateRef.current.busy || stateRef.current.dirty),
+    // An idle form lets the browser leave directly: the unsaved input is
+    // dropped with the card and nothing is replayed. Only the one command in
+    // flight holds the in-app Back until its own result is shown.
+    shouldBlock: () => !bypassRef.current && stateRef.current.busy,
+    enableBeforeUnload: () => false,
     isBusy: () => stateRef.current.busy,
   });
 
@@ -246,6 +265,7 @@ export function useNotificationCardGuard(
     isDirty: () => stateRef.current.dirty,
     isBusy: () => stateRef.current.busy,
     formRef: formLayerRef,
+    exitDurationMs: NOTIFICATION_CARD_EXIT_MS,
     onDiscard: () => {
       bypassRef.current = true;
       onDiscard();
@@ -306,16 +326,6 @@ export function useNotificationCardGuard(
     : dirty
       ? "discard"
       : "clean";
-
-  useEffect(() => {
-    if (!busy && !dirty) return;
-    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = "";
-    };
-    window.addEventListener("beforeunload", handleBeforeUnload);
-    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
-  }, [busy, dirty]);
 
   return {
     layerRef,
@@ -431,8 +441,8 @@ function useNotificationOpeningFocus(
     if (layer === null) return;
     if (layer.contains(document.activeElement)) return;
     const target =
-      layer.querySelector<HTMLElement>(".mf-card-opening-dismiss") ??
       layer.querySelector<HTMLElement>(".mf-modal-close") ??
+      layer.querySelector<HTMLElement>(".mf-card-opening-dismiss") ??
       layer.querySelector<HTMLElement>("button:not(:disabled)");
     target?.focus({ preventScroll: true });
   }, [layerRef, phase]);
@@ -527,7 +537,7 @@ export function NotificationCard({
       titleId={titleId}
       accessibleName={accessibleName}
       description={compact ? null : description}
-      closeLabel={compact ? null : "关闭通知卡片"}
+      closeLabel="关闭通知卡片"
       closeDisabled={closeDisabled}
       onRequestClose={onRequestClose}
       hidden={hidden}
@@ -594,6 +604,24 @@ export function NotificationCardStatus({
       </StatusBanner>
     </div>
   );
+}
+
+/**
+ * A previously addressable Webhook card now lives over the Webhook list.
+ *
+ * The old card address still resolves through its existing permission checks,
+ * but the browser address becomes the Webhook list immediately. Closing the
+ * card then stays on that list instead of leaving a stale card address.
+ */
+export function useNotificationListCardAddress(): void {
+  useEffect(() => {
+    if (window.location.pathname === "/operations/notifications") return;
+    window.history.replaceState(
+      window.history.state,
+      "",
+      "/operations/notifications",
+    );
+  }, []);
 }
 
 /**

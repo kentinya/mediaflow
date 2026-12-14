@@ -355,7 +355,7 @@ describe("V2 Notification direct publication", () => {
     expect(calls.some((call) => call.url.endsWith("/test"))).toBe(false);
   });
 
-  it("keeps the first attempted leave when another navigation arrives during confirmation", async () => {
+  it("drops an idle form's input and leaves directly on browser navigation", async () => {
     const { calls } = recordingFetch();
     authStore.setToken(TOKEN);
     const { router } = renderApp("/operations/notifications/webhooks/new");
@@ -363,365 +363,14 @@ describe("V2 Notification direct publication", () => {
     await userEvent.clear(await view.findByLabelText("标识符"));
     await userEvent.type(view.getByLabelText("标识符"), "draft-webhook");
 
-    void router.navigate({ to: "/operations/notifications" });
-    const confirmation = await screen.findByRole("alertdialog", {
-      name: "放弃未保存的修改？",
-    });
-    expect(router.state.location.pathname).toBe(
-      "/operations/notifications/webhooks/new",
-    );
-
-    // A later leave while the decision is open is cancelled at the form
-    // address; it never replaces the first destination.
-    void router.navigate({ to: "/storage" });
-    await new Promise((resolve) => window.setTimeout(resolve, 20));
-    expect(router.state.location.pathname).toBe(
-      "/operations/notifications/webhooks/new",
-    );
-
-    await userEvent.click(
-      within(confirmation).getByRole("button", { name: "放弃并离开" }),
-    );
+    await router.navigate({ to: "/operations/notifications" });
     await waitFor(() =>
       expect(router.state.location.pathname).toBe("/operations/notifications"),
     );
+    expect(
+      screen.queryByRole("alertdialog", { name: "放弃未保存的修改？" }),
+    ).toBeNull();
     expect(calls.some((call) => call.method !== "GET")).toBe(false);
-  });
-
-  it("saves after a failed diagnostic without draft or activation routes", async () => {
-    const { calls } = recordingFetch((call) => {
-      if (
-        call.method === "POST" &&
-        call.url === `/api/operations/notifications/webhooks/${WEBHOOK_ID}/test`
-      ) {
-        return jsonResponse({
-          testId: "test-edit",
-          testEvidenceId: null,
-          webhook: webhookDocument({
-            url: "https://example.invalid/hooks/updated",
-          }),
-          revision: {
-            revisionId: ACTIVE_REVISION,
-            version: 3,
-            status: "active",
-          },
-          outcome: "failure",
-          category: "timeout",
-          responseStatus: null,
-          message: "receiver timed out",
-          durableState: "no_delivery_created_no_configuration_change",
-          sideEffects: "none",
-          retrySafe: true,
-          nextAction: "check the receiver",
-        });
-      }
-      if (
-        call.method === "PUT" &&
-        call.url ===
-          `/api/configuration/revisions/${ACTIVE_REVISION}/objects/webhooks/${WEBHOOK_ID}`
-      ) {
-        return jsonResponse({
-          revisionId: "revision-active-2",
-          version: 1,
-          publishedFromRevisionId: ACTIVE_REVISION,
-          publishedFromVersion: 3,
-          webhook: webhookDocument(),
-        });
-      }
-      return undefined;
-    });
-    authStore.setToken(TOKEN);
-    renderApp(`/operations/notifications/editor/${WEBHOOK_ID}`);
-    const view = within(await dialog());
-    const url = await view.findByLabelText("HTTPS 接收地址");
-    await userEvent.clear(url);
-    await userEvent.type(url, "https://example.invalid/hooks/updated");
-    await userEvent.click(view.getByRole("button", { name: "发送签名测试" }));
-    expect((await view.findAllByText("签名测试失败")).length).toBeGreaterThan(
-      0,
-    );
-    await userEvent.click(view.getByRole("button", { name: "保存" }));
-    await waitFor(() => {
-      const write = calls.find(
-        (call) =>
-          call.method === "PUT" &&
-          call.url ===
-            `/api/configuration/revisions/${ACTIVE_REVISION}/objects/webhooks/${WEBHOOK_ID}`,
-      );
-      expect(write).toBeDefined();
-      expect(write?.body).not.toHaveProperty("testEvidenceId");
-      expect(write?.body).toMatchObject({
-        expectedVersion: 3,
-        object: {
-          url: "https://example.invalid/hooks/updated",
-        },
-      });
-    });
-    expect(
-      calls.some((call) =>
-        /\/successor|\/validate|\/activate|\/draft/.test(call.url),
-      ),
-    ).toBe(false);
-  });
-
-  it("recovers in place when the signed test meets a newer Active revision", async () => {
-    const NEW_REVISION = "revision-active-2";
-    let advanced = false;
-    const { calls } = recordingFetch((call) => {
-      if (
-        call.method === "GET" &&
-        call.url === "/api/operations/notifications/webhooks"
-      ) {
-        if (!advanced) return undefined;
-        return jsonResponse(
-          listPayload({
-            activeConfiguration: {
-              revisionId: NEW_REVISION,
-              version: 4,
-              revisionSequence: 3,
-              status: "active",
-            },
-            actions: {
-              create: {
-                available: true,
-                reason: null,
-                method: "POST",
-                path: `/api/configuration/revisions/${NEW_REVISION}/objects/webhooks`,
-                sideEffects: "none",
-                durableOutcome: "the definition is published directly",
-                nextAction: "apply the definition",
-              },
-            },
-          }),
-        );
-      }
-      if (
-        call.method === "POST" &&
-        call.url === "/api/operations/notifications/webhooks/new-webhook/test"
-      ) {
-        if (!advanced) {
-          // The Active moved after this form and its baseline were read. The
-          // real server refuses before it contacts the receiver.
-          advanced = true;
-          return jsonResponse(
-            {
-              error: {
-                code: "configuration_version_conflict",
-                message:
-                  "the selected Webhook revision is stale; reload before testing",
-                details: {
-                  durableState: "no test request was sent",
-                  sideEffects: "none",
-                  retrySafe: true,
-                },
-              },
-            },
-            409,
-          );
-        }
-        throw new Error("unexpected repeat of the diagnostic");
-      }
-      if (
-        call.method === "POST" &&
-        call.url ===
-          `/api/configuration/revisions/${NEW_REVISION}/objects/webhooks`
-      ) {
-        return jsonResponse({
-          revisionId: "revision-active-3",
-          version: 2,
-          publishedFromRevisionId: NEW_REVISION,
-          publishedFromVersion: 4,
-          webhook: webhookDocument({ id: "new-webhook" }),
-        });
-      }
-      return undefined;
-    });
-    authStore.setToken(TOKEN);
-    renderApp("/operations/notifications/webhooks/new");
-    const view = within(await dialog());
-    await userEvent.clear(await view.findByLabelText("标识符"));
-    await userEvent.type(view.getByLabelText("标识符"), "new-webhook");
-    await userEvent.type(
-      view.getByLabelText("HTTPS 接收地址"),
-      "https://example.invalid/hooks/new",
-    );
-    await userEvent.type(
-      view.getByLabelText("密钥环境变量"),
-      "MEDIAFLOW_WEBHOOK_SECRET",
-    );
-    await userEvent.click(view.getAllByRole("checkbox")[0]);
-    await userEvent.click(view.getByRole("button", { name: "发送签名测试" }));
-    expect(
-      (await view.findAllByText(/配置已更新，本次测试未发送/)).length,
-    ).toBeGreaterThan(0);
-    expect(view.getByLabelText("最大尝试次数")).toHaveValue("5");
-    expect(view.getByRole("button", { name: "发送签名测试" })).toBeDisabled();
-    expect(view.getByRole("button", { name: "保存" })).toBeDisabled();
-    const testWrites = calls.filter((call) => call.method !== "GET");
-    expect(testWrites.map((call) => `${call.method} ${call.url}`)).toEqual([
-      "POST /api/operations/notifications/webhooks/new-webhook/test",
-    ]);
-
-    await userEvent.click(view.getByRole("button", { name: "读取最新配置" }));
-    expect(await view.findByText(/已读取最新配置（版本 4）/)).toBeVisible();
-    expect(calls.filter((call) => call.method !== "GET")).toHaveLength(1);
-    expect(view.getByRole("button", { name: "发送签名测试" })).toBeEnabled();
-    expect(view.getByRole("button", { name: "保存" })).toBeEnabled();
-    await userEvent.click(view.getByRole("button", { name: "保存" }));
-    await waitFor(() => {
-      const write = calls.find(
-        (call) =>
-          call.method === "POST" &&
-          call.url ===
-            `/api/configuration/revisions/${NEW_REVISION}/objects/webhooks`,
-      );
-      expect(write).toBeDefined();
-      expect(write?.body).toMatchObject({
-        expectedVersion: 4,
-      });
-    });
-    expect(calls.filter((call) => call.url.endsWith("/test"))).toHaveLength(1);
-    expect(
-      calls.filter(
-        (call) =>
-          call.method === "POST" && call.url.endsWith("/objects/webhooks"),
-      ),
-    ).toHaveLength(1);
-  });
-
-  it("keeps the signed test locked when reading the latest configuration fails", async () => {
-    const NEW_REVISION = "revision-active-2";
-    let refusedTest = false;
-    let readAttempts = 0;
-    const { calls } = recordingFetch((call) => {
-      if (
-        call.method === "GET" &&
-        call.url === "/api/operations/notifications/webhooks" &&
-        refusedTest
-      ) {
-        readAttempts += 1;
-        if (readAttempts === 1) {
-          return jsonResponse({ error: { code: "forbidden" } }, 403);
-        }
-        return jsonResponse(
-          listPayload({
-            activeConfiguration: {
-              revisionId: NEW_REVISION,
-              version: 4,
-              revisionSequence: 3,
-              status: "active",
-            },
-            actions: {
-              create: {
-                available: true,
-                reason: null,
-                method: "POST",
-                path: `/api/configuration/revisions/${NEW_REVISION}/objects/webhooks`,
-                sideEffects: "none",
-                durableOutcome: "the definition is published directly",
-                nextAction: "apply the definition",
-              },
-            },
-          }),
-        );
-      }
-      if (
-        call.method === "POST" &&
-        call.url === "/api/operations/notifications/webhooks/new-webhook/test"
-      ) {
-        refusedTest = true;
-        return jsonResponse(
-          { error: { code: "configuration_version_conflict" } },
-          409,
-        );
-      }
-      return undefined;
-    });
-    authStore.setToken(TOKEN);
-    renderApp("/operations/notifications/webhooks/new");
-    const view = within(await dialog());
-    await userEvent.clear(await view.findByLabelText("标识符"));
-    await userEvent.type(view.getByLabelText("标识符"), "new-webhook");
-    await userEvent.type(
-      view.getByLabelText("HTTPS 接收地址"),
-      "https://example.invalid/hooks/new",
-    );
-    await userEvent.type(
-      view.getByLabelText("密钥环境变量"),
-      "MEDIAFLOW_WEBHOOK_SECRET",
-    );
-    await userEvent.click(view.getAllByRole("checkbox")[0]);
-    await userEvent.click(view.getByRole("button", { name: "发送签名测试" }));
-    expect(
-      (await view.findAllByText(/配置已更新，本次测试未发送/)).length,
-    ).toBeGreaterThan(0);
-
-    await userEvent.click(view.getByRole("button", { name: "读取最新配置" }));
-    expect(
-      await view.findByText(/读取最新配置失败。输入已保留，可再次读取/),
-    ).toBeVisible();
-    expect(view.getByRole("button", { name: "读取最新配置" })).toBeEnabled();
-    expect(view.getByRole("button", { name: "发送签名测试" })).toBeDisabled();
-    expect(view.getByRole("button", { name: "保存" })).toBeDisabled();
-    expect(view.getByLabelText("HTTPS 接收地址")).toHaveValue(
-      "https://example.invalid/hooks/new",
-    );
-    expect(calls.filter((call) => call.method !== "GET")).toHaveLength(1);
-
-    // The same action stays available and completes the recovery read once the
-    // read authority is back; only then does the explicit retest unlock.
-    await userEvent.click(view.getByRole("button", { name: "读取最新配置" }));
-    expect(await view.findByText(/已读取最新配置（版本 4）/)).toBeVisible();
-    expect(view.getByRole("button", { name: "发送签名测试" })).toBeEnabled();
-    expect(view.getByRole("button", { name: "保存" })).toBeEnabled();
-    expect(readAttempts).toBe(2);
-    expect(calls.filter((call) => call.method !== "GET")).toHaveLength(1);
-  });
-
-  it("sends exactly one signed test when explicitly requested", async () => {
-    const { calls } = recordingFetch((call) => {
-      if (
-        call.method === "POST" &&
-        call.url === `/api/operations/notifications/webhooks/${WEBHOOK_ID}/test`
-      ) {
-        return jsonResponse({
-          testId: "test-1",
-          testEvidenceId: "evidence-test-1",
-          webhookId: WEBHOOK_ID,
-          revision: {
-            revisionId: ACTIVE_REVISION,
-            version: 3,
-            status: "active",
-          },
-          webhook: webhookDocument(),
-          outcome: "success",
-          category: "http_204",
-          responseStatus: 204,
-          message: "delivered",
-          durableState: "no durable change",
-          retrySafe: true,
-          nextAction: "review the outcome",
-        });
-      }
-      return undefined;
-    });
-    authStore.setToken(TOKEN);
-    renderApp(`/operations/notifications/editor/${WEBHOOK_ID}`);
-    const view = within(await dialog());
-    await userEvent.click(
-      await view.findByRole("button", { name: "发送签名测试" }),
-    );
-    await waitFor(() =>
-      expect(
-        calls.filter(
-          (call) =>
-            call.method === "POST" &&
-            call.url ===
-              `/api/operations/notifications/webhooks/${WEBHOOK_ID}/test`,
-        ),
-      ).toHaveLength(1),
-    );
-    expect(await view.findByText("✓ 已通过")).toBeVisible();
   });
 
   it("reconciles a lost apply response without publishing again", async () => {
@@ -820,8 +469,6 @@ describe("V2 Notification direct publication", () => {
     const attempts = await view.findByLabelText("最大尝试次数");
     await userEvent.clear(attempts);
     await userEvent.type(attempts, "7");
-    await userEvent.click(view.getByRole("button", { name: "发送签名测试" }));
-    expect(await view.findByText("✓ 已通过")).toBeVisible();
     await userEvent.click(view.getByRole("button", { name: "保存" }));
 
     // The reply was lost. Only this request's own durable evidence settles it,
@@ -943,8 +590,6 @@ describe("V2 Notification direct publication", () => {
       "MEDIAFLOW_WEBHOOK_SECRET",
     );
     await userEvent.click(view.getAllByRole("checkbox")[0]);
-    await userEvent.click(view.getByRole("button", { name: "发送签名测试" }));
-    expect(await view.findByText("✓ 已通过")).toBeVisible();
     const save = view.getByRole("button", { name: "保存" });
     await userEvent.click(save);
 
@@ -1195,9 +840,7 @@ describe("[Task65.2] Webhook form publication", () => {
     await waitFor(() =>
       expect(view.getByRole("button", { name: "保存" })).toBeDisabled(),
     );
-    expect(
-      view.getAllByRole("button", { name: "核对当前配置" })[0],
-    ).toBeEnabled();
+    expect(view.getAllByRole("button", { name: "重新读取" })[0]).toBeEnabled();
     expect(publishes).toBe(1);
     expect(calls.filter((call) => call.method === "POST")).toHaveLength(1);
   });
@@ -1414,15 +1057,11 @@ describe("[Task65.2] Webhook form recovery and real-inventory handoff", () => {
     await waitFor(() =>
       expect(view.getByRole("button", { name: "保存" })).toBeDisabled(),
     );
-    expect(
-      view.getAllByRole("button", { name: "核对当前配置" })[0],
-    ).toBeEnabled();
+    expect(view.getAllByRole("button", { name: "重新读取" })[0]).toBeEnabled();
 
     // The explicit check reads the current definition once. Because this
     // definition is unchanged, that read becomes the checked baseline.
-    await userEvent.click(
-      view.getAllByRole("button", { name: "核对当前配置" })[0],
-    );
+    await userEvent.click(view.getAllByRole("button", { name: "重新读取" })[0]);
     expect(
       await screen.findByText("已核对当前配置", { exact: true }),
     ).toBeVisible();
@@ -1503,9 +1142,7 @@ describe("[Task65.2] Webhook form recovery and real-inventory handoff", () => {
     await userEvent.type(attempts, "7");
     await userEvent.click(view.getByRole("button", { name: "保存" }));
     expect(await view.findByText("配置已更新，未保存")).toBeVisible();
-    await userEvent.click(
-      view.getAllByRole("button", { name: "核对当前配置" })[0],
-    );
+    await userEvent.click(view.getAllByRole("button", { name: "重新读取" })[0]);
     expect(
       await view.findByText(/当前定义已被修改，本次输入不会覆盖新配置/),
     ).toBeVisible();
@@ -1557,7 +1194,7 @@ describe("[Task65.2] Webhook form recovery and real-inventory handoff", () => {
     expect(publishes).toBe(1);
   });
 
-  it("does not send a write whose request identity could not be retained", async () => {
+  it("still sends one write when browser session storage is blocked", async () => {
     const { calls } = recordingFetch();
     const setItem = vi
       .spyOn(Storage.prototype, "setItem")
@@ -1579,12 +1216,10 @@ describe("[Task65.2] Webhook form recovery and real-inventory handoff", () => {
       );
       await userEvent.click(view.getAllByRole("checkbox")[0]);
       await userEvent.click(view.getByRole("button", { name: "保存" }));
-      const feedback = within(await view.findByRole("alert"));
-      expect(feedback.getByText("本次未提交，没有写入")).toBeVisible();
-      expect(
-        feedback.getByText(/恢复此站点的会话存储后，再保存/),
-      ).toBeVisible();
-      expect(calls.filter((call) => call.method !== "GET")).toHaveLength(0);
+      await waitFor(() =>
+        expect(calls.filter((call) => call.method !== "GET")).toHaveLength(1),
+      );
+      expect(screen.queryByText("本次未提交，没有写入")).toBeNull();
     } finally {
       setItem.mockRestore();
     }
@@ -1632,7 +1267,7 @@ describe("[Task65.2] Webhook form recovery and real-inventory handoff", () => {
     expect(close).toHaveFocus();
     await userEvent.keyboard("{Enter}");
     expect(view.queryByRole("alert")).not.toBeInTheDocument();
-    expect(save).toHaveFocus();
+    expect(view.getByRole("button", { name: "重新读取" })).toHaveFocus();
     expect(calls.filter((call) => call.method !== "GET")).toHaveLength(1);
     expect(
       calls.filter((call) => call.url.includes("/reconcile")),
@@ -2888,23 +2523,9 @@ describe("[Task65.1] Notification card opening", () => {
     expect(
       view.getByText("接收端返回 HTTP 400", { exact: true }),
     ).toBeVisible();
-    // The manual read of an already open card lives in the collapsed
-    // diagnostics; the ordinary first screen is the identity row and facts.
-    const deliveryDiagnostics = card.querySelector(
-      ".mf-notification-diagnostics",
-    );
-    if (deliveryDiagnostics === null) throw new Error("no diagnostics block");
-    // The diagnostics are collapsed, so the read control is present but not
-    // painted until the operator opens them.
-    expect(deliveryDiagnostics.hasAttribute("open")).toBe(false);
-    expect(
-      within(deliveryDiagnostics as HTMLElement).getByRole("button", {
-        hidden: true,
-      }).textContent,
-    ).toBe("读取最新投递");
-    expect(
-      card.querySelector(".mf-notification-identity")?.textContent,
-    ).not.toContain("读取最新投递");
+    // The delivery card no longer carries a diagnostics block or its manual
+    // reread; the identity row and facts are the whole first screen.
+    expect(card.querySelector(".mf-notification-diagnostics")).toBeNull();
     const identity = card.querySelector(".mf-notification-identity");
     if (identity === null) throw new Error("no identity row");
     expect(identity.textContent).not.toContain(DELIVERY_ID);
@@ -2917,9 +2538,6 @@ describe("[Task65.1] Notification card opening", () => {
         .map((node) => node.textContent),
     ).toEqual(["Webhook", "投递标识", "更新时间", "已尝试", "最近结果"]);
     expect(within(facts as HTMLElement).queryByText("已知接收效果")).toBeNull();
-    expect(
-      card.querySelector(".mf-notification-diagnostics")?.textContent,
-    ).toContain("task.failed（task:task-1:failed）");
   });
 
   it("states the expired lease beside the result instead of waiting for a next attempt", async () => {
@@ -3258,32 +2876,11 @@ describe("[Task65.1] Notification inventory read states", () => {
     expect(view.getByText("请求超时", { selector: "dt" })).toBeVisible();
     expect(view.getByText("最大尝试次数")).toBeVisible();
     expect(view.getByText("重试间隔")).toBeVisible();
-    const diagnostics = card.querySelector(".mf-notification-diagnostics");
-    if (diagnostics === null) throw new Error("no diagnostics block");
-    expect(diagnostics.hasAttribute("open")).toBe(false);
-    expect(diagnostics.querySelector("dt")?.textContent).toBe("密钥环境变量");
-    expect(within(diagnostics as HTMLElement).getByText("密钥环境变量"));
-    expect(
-      within(diagnostics as HTMLElement).queryByText("Webhook 标识"),
-    ).toBeNull();
-    expect(
-      within(diagnostics as HTMLElement).queryByText("事件标识"),
-    ).toBeNull();
-    expect(
-      within(diagnostics as HTMLElement).queryByText("发布方式"),
-    ).toBeNull();
-    // The manual re-read of an already open card sits with the diagnostics, so
-    // the first screen keeps the facts the design shows without scrolling.
-    expect(
-      within(diagnostics as HTMLElement).getByRole("button", { hidden: true })
-        .textContent,
-    ).toBe("读取最新定义");
-    expect(
-      card.querySelector(".mf-notification-identity")?.textContent,
-    ).not.toContain("读取最新定义");
-    // The facts above the diagnostics do not repeat the secret reference.
-    expect(view.queryByText("密钥引用", { selector: "dt" })).toBeNull();
-    expect(view.queryByText(/密钥引用：/)).toBeNull();
+    // The diagnostics block and its manual reread are retired; only the
+    // definition facts remain.
+    expect(card.querySelector(".mf-notification-diagnostics")).toBeNull();
+    expect(view.queryByText("读取最新定义", { exact: true })).toBeNull();
+    expect(view.queryByText("密钥环境变量", { exact: true })).toBeNull();
   });
 });
 
@@ -3600,7 +3197,9 @@ describe("[Task65.3] Webhook in-list removal and its recovery", () => {
           object: { id: WEBHOOK_ID, enabled: false },
         }),
       );
-      await vi.advanceTimersByTimeAsync(NOTIFICATION_SUBMISSION_MINIMUM_MS);
+      await vi.advanceTimersByTimeAsync(
+        NOTIFICATION_SUBMISSION_MINIMUM_MS - 100,
+      );
     });
     // The shared exit has begun; the button still names the command it sent.
     expect(document.querySelector(".mf-modal-layer-exiting")).not.toBeNull();
@@ -4120,7 +3719,7 @@ describe("[Task65.3] confirmation submission rhythm and receipt", () => {
     ).toHaveLength(1);
   });
 
-  it("sends nothing when the browser cannot retain the request identity", async () => {
+  it("still sends one in-list command when browser session storage is blocked", async () => {
     const { calls } = recordingFetch((call) =>
       call.url === "/api/auth/principal"
         ? jsonResponse({ principal_id: "notification-admin" })
@@ -4138,20 +3737,14 @@ describe("[Task65.3] confirmation submission rhythm and receipt", () => {
       await userEvent.click(
         within(card).getByRole("button", { name: "确认停用" }),
       );
-      const notice = await within(card).findByRole("alert");
-      expect(
-        within(notice).getByText(/无法保存这次的核对信息，本次未提交/),
-      ).toBeVisible();
-      // The notice is the existing closeable in-card overlay: it does not
-      // change the card body, and its close returns to the confirm action.
-      await userEvent.click(
-        within(notice).getByRole("button", { name: "关闭提示" }),
+      await waitFor(() =>
+        expect(
+          calls.filter((call) =>
+            call.url.endsWith(`/webhooks/${WEBHOOK_ID}/disable`),
+          ),
+        ).toHaveLength(1),
       );
-      expect(
-        within(card).getByRole("button", { name: "确认停用" }),
-      ).toHaveFocus();
-      expect(within(card).queryByRole("alert")).toBeNull();
-      expect(calls.filter((call) => call.method !== "GET")).toEqual([]);
+      expect(screen.queryByText(/无法保存这次的核对信息/)).toBeNull();
     } finally {
       setItem.mockRestore();
     }
@@ -4449,518 +4042,5 @@ describe("[Task65.4] Webhook signed test from the inventory", () => {
       ),
     ).toBeVisible();
     expect(testWrites).toBe(1);
-  });
-});
-
-describe("[Task65.4] Webhook signed test in the create and edit forms", () => {
-  function successfulTest(webhookId: string = WEBHOOK_ID) {
-    return jsonResponse({
-      testId: "test-form-1",
-      testEvidenceId: "evidence-form-1",
-      webhookId,
-      revision: {
-        revisionId: ACTIVE_REVISION,
-        version: 3,
-        status: "active",
-      },
-      webhook: webhookDocument({ id: webhookId }),
-      outcome: "success",
-      category: "http_204",
-      responseStatus: 204,
-      message: "the Webhook endpoint returned HTTP 204",
-      durableState: "no_delivery_created_no_configuration_change",
-      sideEffects: "none",
-      retrySafe: true,
-      nextAction: "no further action required",
-    });
-  }
-
-  function failedTest(
-    category: string,
-    responseStatus: number | null,
-    webhookId: string = WEBHOOK_ID,
-  ) {
-    return jsonResponse({
-      testId: "test-form-failed",
-      testEvidenceId: null,
-      webhookId,
-      revision: {
-        revisionId: ACTIVE_REVISION,
-        version: 3,
-        status: "active",
-      },
-      webhook: webhookDocument({ id: webhookId }),
-      outcome: "failure",
-      category,
-      responseStatus,
-      message: "the signed test did not pass",
-      durableState: "no_delivery_created_no_configuration_change",
-      sideEffects: "none",
-      retrySafe: true,
-      nextAction: "act on the stated cause",
-    });
-  }
-
-  it("keeps an edit form receiver refusal and missing secret as the only result", async () => {
-    let nextResult: () => Response = () => successfulTest();
-    let testWrites = 0;
-    const { calls } = recordingFetch((call) => {
-      if (call.url === "/api/auth/principal") {
-        return jsonResponse({ principal_id: "notification-admin" });
-      }
-      if (
-        call.method === "POST" &&
-        call.url === `/api/operations/notifications/webhooks/${WEBHOOK_ID}/test`
-      ) {
-        testWrites += 1;
-        return nextResult();
-      }
-      return undefined;
-    });
-    authStore.setToken(TOKEN);
-    renderApp(`/operations/notifications/editor/${WEBHOOK_ID}`);
-    const view = within(await dialog());
-    const address = await view.findByLabelText("HTTPS 接收地址");
-    await userEvent.clear(address);
-    await userEvent.type(address, "https://example.invalid/hooks/task656-edit");
-    const testButton = view.getByRole("button", { name: "发送签名测试" });
-
-    await userEvent.click(testButton);
-    expect(await view.findByText("✓ 已通过")).toBeVisible();
-    expect(
-      await screen.findByText("签名测试通过。未发布配置，也未创建投递。"),
-    ).toBeVisible();
-
-    nextResult = () => failedTest("http_403", 403);
-    await userEvent.click(testButton);
-    const refusal = await view.findByRole("alert");
-    expect(refusal).toHaveTextContent(/接收端返回 HTTP 403/);
-    expect(refusal.className).toContain("mf-notification-form-test-reason");
-    // One concise reason at the top of the form and one short state in the
-    // footer; the body does not repeat the test title.
-    expect(view.getAllByText("签名测试失败")).toHaveLength(1);
-    expect(
-      refusal.closest(".mf-notification-seamless-form")?.firstElementChild,
-    ).toBe(refusal);
-    expect(view.queryByText("✓ 已通过")).toBeNull();
-    expect(
-      screen.queryByText("签名测试通过。未发布配置，也未创建投递。"),
-    ).toBeNull();
-    expect(address).toHaveValue("https://example.invalid/hooks/task656-edit");
-
-    nextResult = () => failedTest("missing_secret", null);
-    await userEvent.click(testButton);
-    expect(await view.findByText(/缺少该 Webhook 的签名密钥/)).toBeVisible();
-    expect(view.queryByText("✓ 已通过")).toBeNull();
-    expect(
-      screen.queryByText("签名测试通过。未发布配置，也未创建投递。"),
-    ).toBeNull();
-    expect(view.getByRole("button", { name: "保存" })).toBeEnabled();
-
-    expect(testWrites).toBe(3);
-    expect(
-      calls.filter(
-        (call) =>
-          call.method === "POST" &&
-          call.url ===
-            `/api/operations/notifications/webhooks/${WEBHOOK_ID}/test`,
-      ),
-    ).toHaveLength(3);
-    expect(
-      calls.filter(
-        (call) =>
-          call.method !== "GET" &&
-          call.url.includes("/configuration/revisions/"),
-      ),
-    ).toEqual([]);
-  });
-
-  it("keeps a create form receiver refusal and missing secret as the only result", async () => {
-    let nextResult: () => Response = () => successfulTest("task656-form-test");
-    let testWrites = 0;
-    const { calls } = recordingFetch((call) => {
-      if (call.url === "/api/auth/principal") {
-        return jsonResponse({ principal_id: "notification-admin" });
-      }
-      if (
-        call.method === "POST" &&
-        call.url ===
-          "/api/operations/notifications/webhooks/task656-form-test/test"
-      ) {
-        testWrites += 1;
-        return nextResult();
-      }
-      return undefined;
-    });
-    authStore.setToken(TOKEN);
-    renderApp("/operations/notifications/webhooks/new");
-    const view = within(await dialog());
-    await userEvent.type(
-      await view.findByLabelText("标识符"),
-      "task656-form-test",
-    );
-    await userEvent.type(
-      view.getByLabelText("HTTPS 接收地址"),
-      "https://example.invalid/hooks/task656-form-test",
-    );
-    await userEvent.type(
-      view.getByLabelText("密钥环境变量"),
-      "MEDIAFLOW_WEBHOOK_SECRET",
-    );
-    await userEvent.click(view.getAllByRole("checkbox")[0]);
-    const testButton = view.getByRole("button", { name: "发送签名测试" });
-
-    await userEvent.click(testButton);
-    expect(await view.findByText("✓ 已通过")).toBeVisible();
-    expect(
-      await screen.findByText("签名测试通过。未发布配置，也未创建投递。"),
-    ).toBeVisible();
-
-    nextResult = () => failedTest("http_403", 403, "task656-form-test");
-    await userEvent.click(testButton);
-    expect(await view.findByText(/接收端返回 HTTP 403/)).toBeVisible();
-    expect(view.queryByText("✓ 已通过")).toBeNull();
-    expect(
-      screen.queryByText("签名测试通过。未发布配置，也未创建投递。"),
-    ).toBeNull();
-    expect(view.getByLabelText("HTTPS 接收地址")).toHaveValue(
-      "https://example.invalid/hooks/task656-form-test",
-    );
-
-    nextResult = () => failedTest("missing_secret", null, "task656-form-test");
-    await userEvent.click(testButton);
-    expect(await view.findByText(/缺少该 Webhook 的签名密钥/)).toBeVisible();
-    expect(view.queryByText("✓ 已通过")).toBeNull();
-    expect(
-      screen.queryByText("签名测试通过。未发布配置，也未创建投递。"),
-    ).toBeNull();
-    expect(view.getByRole("button", { name: "保存" })).toBeEnabled();
-
-    expect(testWrites).toBe(3);
-    expect(
-      calls.filter(
-        (call) =>
-          call.method === "POST" &&
-          call.url.endsWith("/task656-form-test/test"),
-      ),
-    ).toHaveLength(3);
-    expect(
-      calls.filter(
-        (call) =>
-          call.method !== "GET" && call.url.endsWith("/objects/webhooks"),
-      ),
-    ).toEqual([]);
-  });
-
-  it("reads the latest configuration once after a refused test and keeps the input", async () => {
-    let definitionReads = 0;
-    const { calls } = recordingFetch((call) => {
-      if (call.url === "/api/auth/principal") {
-        return jsonResponse({ principal_id: "notification-admin" });
-      }
-      if (
-        call.method === "GET" &&
-        call.url === `/api/operations/notifications/webhooks/${WEBHOOK_ID}`
-      ) {
-        definitionReads += 1;
-        return undefined;
-      }
-      if (
-        call.method === "POST" &&
-        call.url === `/api/operations/notifications/webhooks/${WEBHOOK_ID}/test`
-      ) {
-        return jsonResponse(
-          {
-            error: {
-              code: "configuration_version_conflict",
-              message: "the selected Webhook revision is stale",
-              details: { durableState: "no test request was sent" },
-            },
-          },
-          409,
-        );
-      }
-      return undefined;
-    });
-    authStore.setToken(TOKEN);
-    renderApp(`/operations/notifications/editor/${WEBHOOK_ID}`);
-    const view = within(await dialog());
-    const address = await view.findByLabelText("HTTPS 接收地址");
-    await userEvent.clear(address);
-    await userEvent.type(address, "https://example.invalid/hooks/kept");
-    await userEvent.click(view.getByRole("button", { name: "发送签名测试" }));
-    expect(
-      (await view.findAllByText(/配置已更新，本次测试未发送/)).length,
-    ).toBeGreaterThan(0);
-    // A moved revision sent no request at all: there is no failed signed test
-    // to mark, only this refusal and the read that resolves it.
-    expect(view.queryByText("签名测试失败")).toBeNull();
-    expect(view.getByRole("button", { name: "发送签名测试" })).toBeDisabled();
-    expect(view.getByRole("button", { name: "保存" })).toBeDisabled();
-    const testWrites = calls.filter(
-      (call) =>
-        call.method === "POST" &&
-        call.url.endsWith(`/webhooks/${WEBHOOK_ID}/test`),
-    );
-    expect(testWrites).toHaveLength(1);
-    expect(testWrites[0]?.body).toMatchObject({
-      expectedRevisionId: ACTIVE_REVISION,
-      expectedVersion: 3,
-      webhook: {
-        id: WEBHOOK_ID,
-        url: "https://example.invalid/hooks/kept",
-      },
-    });
-
-    await userEvent.click(view.getByRole("button", { name: "读取最新配置" }));
-    expect(await view.findByText(/已读取最新配置（版本 3）/)).toBeVisible();
-    expect(address).toHaveValue("https://example.invalid/hooks/kept");
-    expect(definitionReads).toBeGreaterThan(1);
-    expect(view.getByRole("button", { name: "发送签名测试" })).toBeEnabled();
-    expect(view.getByRole("button", { name: "保存" })).toBeEnabled();
-    // The read-only entry leaves the card owning the keyboard again.
-    expect(view.getByRole("button", { name: "发送签名测试" })).toHaveFocus();
-    expect(calls.filter((call) => call.method !== "GET")).toHaveLength(1);
-  });
-
-  it("closes an unanswered form test as unknown and reopens the unsaved input", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const held = heldResponse();
-    let testWrites = 0;
-    recordingFetch(async (call) => {
-      if (call.url === "/api/auth/principal") {
-        return jsonResponse({ principal_id: "notification-admin" });
-      }
-      if (
-        call.method === "POST" &&
-        call.url === `/api/operations/notifications/webhooks/${WEBHOOK_ID}/test`
-      ) {
-        testWrites += 1;
-        await held.gate;
-        return jsonResponse({});
-      }
-      return undefined;
-    });
-    authStore.setToken(TOKEN);
-    const { router } = renderApp(
-      `/operations/notifications/editor/${WEBHOOK_ID}`,
-    );
-    const view = within(await dialog());
-    await userEvent.click(
-      await view.findByText("超时与重试", { selector: "summary span" }),
-    );
-    const address = await view.findByLabelText("HTTPS 接收地址");
-    await userEvent.clear(address);
-    await userEvent.type(address, "https://example.invalid/hooks/kept");
-    await userEvent.click(view.getByRole("button", { name: "发送签名测试" }));
-    await act(() => vi.advanceTimersByTimeAsync(9_000));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(
-      await screen.findByText(
-        "测试结果未知。签名请求可能已发送，请先核对接收端，再决定是否重测。不会自动重发。",
-      ),
-    ).toBeVisible();
-    expect(testWrites).toBe(1);
-
-    await router.navigate({
-      to: "/operations/notifications/editor/$webhookId",
-      params: { webhookId: WEBHOOK_ID },
-    });
-    const reopened = within(await dialog());
-    expect(await reopened.findByLabelText("HTTPS 接收地址")).toHaveValue(
-      "https://example.invalid/hooks/kept",
-    );
-    // The retained input is visible by itself; the same baseline needs no
-    // extra restore banner, and the reviewed advanced block is still open.
-    expect(
-      reopened
-        .getByText("超时与重试", { selector: "summary span" })
-        .closest("details"),
-    ).toHaveAttribute("open");
-    expect(testWrites).toBe(1);
-  });
-
-  it("clears the passing result and its corner notice when the receiver changes", async () => {
-    recordingFetch((call) => {
-      if (call.url === "/api/auth/principal") {
-        return jsonResponse({ principal_id: "notification-admin" });
-      }
-      if (
-        call.method === "POST" &&
-        call.url === `/api/operations/notifications/webhooks/${WEBHOOK_ID}/test`
-      ) {
-        return successfulTest();
-      }
-      return undefined;
-    });
-    authStore.setToken(TOKEN);
-    renderApp(`/operations/notifications/editor/${WEBHOOK_ID}`);
-    const view = within(await dialog());
-    await userEvent.click(view.getByRole("button", { name: "发送签名测试" }));
-    expect(await view.findByText("✓ 已通过")).toBeVisible();
-    expect(
-      await screen.findByText("签名测试通过。未发布配置，也未创建投递。"),
-    ).toBeVisible();
-
-    const address = view.getByLabelText("HTTPS 接收地址");
-    await userEvent.clear(address);
-    await userEvent.type(address, "https://example.invalid/hooks/new-target");
-    expect(view.queryByText("✓ 已通过")).toBeNull();
-    expect(
-      screen.queryByText("签名测试通过。未发布配置，也未创建投递。"),
-    ).toBeNull();
-    expect(address).toHaveFocus();
-  });
-
-  it("keeps the keyboard focus on a slow test button and sends once", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const held = heldResponse();
-    let testWrites = 0;
-    recordingFetch(async (call) => {
-      if (call.url === "/api/auth/principal") {
-        return jsonResponse({ principal_id: "notification-admin" });
-      }
-      if (
-        call.method === "POST" &&
-        call.url === `/api/operations/notifications/webhooks/${WEBHOOK_ID}/test`
-      ) {
-        testWrites += 1;
-        await held.gate;
-        return successfulTest();
-      }
-      return undefined;
-    });
-    authStore.setToken(TOKEN);
-    renderApp(`/operations/notifications/editor/${WEBHOOK_ID}`);
-    const view = within(await dialog());
-    const testButton = await view.findByRole("button", {
-      name: "发送签名测试",
-    });
-    testButton.focus();
-    await userEvent.keyboard("{Enter}");
-    // The in-flight command must not disable its own trigger: the keyboard
-    // stays on it through the silent half second and the painted progress.
-    expect(testButton).toHaveFocus();
-    expect(testButton).toHaveAttribute("aria-disabled", "true");
-    await act(() => vi.advanceTimersByTimeAsync(500));
-    const progress = await view.findByRole("button", { name: "发送中" });
-    expect(progress).toHaveFocus();
-    await userEvent.keyboard("{Enter}");
-    expect(testWrites).toBe(1);
-    held.release();
-    await act(() => vi.advanceTimersByTimeAsync(2_100));
-    expect(await view.findByText("✓ 已通过")).toBeVisible();
-    expect(testButton).toHaveFocus();
-    expect(testWrites).toBe(1);
-  });
-
-  it("clears the previous success before a second delayed test", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const held = heldResponse();
-    let testWrites = 0;
-    recordingFetch(async (call) => {
-      if (call.url === "/api/auth/principal") {
-        return jsonResponse({ principal_id: "notification-admin" });
-      }
-      if (
-        call.method === "POST" &&
-        call.url === `/api/operations/notifications/webhooks/${WEBHOOK_ID}/test`
-      ) {
-        testWrites += 1;
-        if (testWrites === 1) return successfulTest();
-        await held.gate;
-        return successfulTest();
-      }
-      return undefined;
-    });
-    authStore.setToken(TOKEN);
-    renderApp(`/operations/notifications/editor/${WEBHOOK_ID}`);
-    const view = within(await dialog());
-    await userEvent.click(view.getByRole("button", { name: "发送签名测试" }));
-    expect(await view.findByText("✓ 已通过")).toBeVisible();
-    expect(
-      await screen.findByText("签名测试通过。未发布配置，也未创建投递。"),
-    ).toBeVisible();
-
-    const second = view.getByRole("button", { name: "发送签名测试" });
-    await userEvent.click(second);
-    // The new request starts with no old result or old corner notice.
-    expect(view.queryByText("✓ 已通过")).toBeNull();
-    expect(
-      screen.queryByText("签名测试通过。未发布配置，也未创建投递。"),
-    ).toBeNull();
-    expect(second).toHaveFocus();
-    await act(() => vi.advanceTimersByTimeAsync(500));
-    expect(view.getByRole("button", { name: "发送中" })).toHaveFocus();
-    held.release();
-    await act(() => vi.advanceTimersByTimeAsync(2_100));
-    expect(await view.findByText("✓ 已通过")).toBeVisible();
-    expect(
-      screen.getByText("签名测试通过。未发布配置，也未创建投递。"),
-    ).toBeVisible();
-    expect(testWrites).toBe(2);
-  });
-
-  it("disables the create-form test until the identifier is valid", async () => {
-    const { calls } = recordingFetch((call) => {
-      if (call.url === "/api/auth/principal") {
-        return jsonResponse({ principal_id: "notification-admin" });
-      }
-      if (
-        call.method === "POST" &&
-        call.url === "/api/operations/notifications/webhooks/valid-webhook/test"
-      ) {
-        return successfulTest("valid-webhook");
-      }
-      return undefined;
-    });
-    authStore.setToken(TOKEN);
-    renderApp("/operations/notifications/webhooks/new");
-    const view = within(await dialog());
-    await userEvent.type(await view.findByLabelText("标识符"), "my webhook");
-    await userEvent.type(
-      view.getByLabelText("HTTPS 接收地址"),
-      "https://example.invalid/hooks/new",
-    );
-    await userEvent.type(
-      view.getByLabelText("密钥环境变量"),
-      "MEDIAFLOW_WEBHOOK_SECRET",
-    );
-    await userEvent.click(view.getAllByRole("checkbox")[0]);
-    const testButton = view.getByRole("button", { name: "发送签名测试" });
-    expect(testButton).toBeDisabled();
-    await userEvent.click(testButton);
-    expect(
-      calls.filter(
-        (call) => call.method === "POST" && call.url.endsWith("/test"),
-      ),
-    ).toEqual([]);
-
-    await userEvent.clear(view.getByLabelText("标识符"));
-    await userEvent.type(view.getByLabelText("标识符"), "valid-webhook");
-    await waitFor(() => expect(testButton).toBeEnabled());
-    await userEvent.click(testButton);
-    await waitFor(() =>
-      expect(
-        calls.some((call) => call.url.endsWith("/valid-webhook/test")),
-      ).toBe(true),
-    );
-    expect(
-      await view.findByText("✓ 已通过", {}, { timeout: 3_000 }),
-    ).toBeVisible();
-    expect(
-      calls.filter(
-        (call) =>
-          call.method === "POST" &&
-          call.url ===
-            "/api/operations/notifications/webhooks/valid-webhook/test",
-      ),
-    ).toHaveLength(1);
-    expect(
-      calls.filter(
-        (call) =>
-          call.method === "POST" && call.url.endsWith("/objects/webhooks"),
-      ),
-    ).toEqual([]);
   });
 });

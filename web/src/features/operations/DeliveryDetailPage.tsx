@@ -25,10 +25,7 @@ import {
   NOTIFICATION_DELIVERY_STATUSES,
   type NotificationDeliveryDetailModel,
 } from "../../entities/operations/notification";
-import {
-  useNotificationOpening,
-  useNotificationReadback,
-} from "./notification-opening";
+import { useNotificationOpening } from "./notification-opening";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { Button } from "../../shared/ui/Button";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
@@ -43,7 +40,6 @@ import {
   deliveryStatusLabel,
   deliveryTargetBlockedEvidence,
   formatNotificationTime,
-  leaseStateLabel,
   notificationEventLabel,
 } from "./notification-presentation";
 import {
@@ -315,17 +311,7 @@ function DeliveryDetailCard({
       fetchNotificationDeliveryDetail(token, deliveryId, fetchImpl),
     isFailure: (read) => !read.ok,
   });
-  const readback = useNotificationReadback<NotificationDeliveryDetailRead>({
-    subject,
-    read: (fetchImpl) =>
-      fetchNotificationDeliveryDetail(token, deliveryId, fetchImpl),
-  });
-  // Once this opening re-read its own delivery, only that read decides what the
-  // card shows: the opening answer is history, not the current durable row.
-  const currentRead: NotificationDeliveryDetailRead | null = readback.attempted
-    ? readback.value
-    : opening.value;
-  const refreshing = readback.attempted && readback.fetching;
+  const currentRead: NotificationDeliveryDetailRead | null = opening.value;
 
   const closeCard = () => {
     void navigate({
@@ -351,8 +337,7 @@ function DeliveryDetailCard({
   // The retained row is labelled as not current only once this opening's own
   // re-read has actually failed or timed out; while it is still in flight the
   // card says that instead.
-  const readDegraded = liveModel === null && model !== null && !refreshing;
-  const readUnavailable = readDegraded || refreshing;
+  const readUnavailable = false;
   const delivery = model?.delivery ?? null;
   const action = model === null ? null : recoveryAction(model);
   const latestResult =
@@ -460,36 +445,6 @@ function DeliveryDetailCard({
         )}
         {model !== null && delivery !== null && (
           <ScrollRegion className="mf-notification-card-scroll" axis="y">
-            {readDegraded && (
-              <StatusBanner variant="warning" title="最新读取失败">
-                <p>
-                  显示的是上次成功读取的投递状态，不是当前状态。已完成的恢复命令结果仍然有效；
-                  恢复读取后再决定新的恢复动作。
-                </p>
-                <p>
-                  就地重新读取只会发出一次
-                  GET，不会重放任何恢复命令；也可以关闭卡片后从原入口重新打开。
-                </p>
-                <div className="mf-notification-read-actions">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    disabled={readback.fetching}
-                    onClick={readback.read}
-                  >
-                    {readback.fetching ? "正在读取…" : "重新读取投递"}
-                  </Button>
-                </div>
-              </StatusBanner>
-            )}
-            {refreshing && (
-              <StatusBanner variant="info" title="正在读取最新投递">
-                <p>
-                  读取返回前，下面显示的是上次读取的投递；这段时间内不会执行新的恢复。
-                </p>
-              </StatusBanner>
-            )}
-
             <div className="mf-notification-identity">
               <div className="mf-notification-identity-head">
                 <strong>{notificationEventLabel(delivery.eventType)}</strong>
@@ -530,55 +485,6 @@ function DeliveryDetailCard({
                 )}
               </dd>
             </dl>
-
-            <details className="mf-notification-diagnostics">
-              <summary>诊断信息</summary>
-              <dl>
-                <dt>事件标识</dt>
-                <dd>
-                  {delivery.eventType}（{delivery.eventId}）
-                </dd>
-                <dt>状态</dt>
-                <dd>{delivery.status}</dd>
-                <dt>失败类别</dt>
-                <dd>{delivery.failureCategory ?? "无"}</dd>
-                <dt>租约</dt>
-                <dd>
-                  {leaseStateLabel(model.lease.state)}
-                  {model.lease.expiresAt !== null
-                    ? ` · ${formatNotificationTime(model.lease.expiresAt)} 到期`
-                    : ""}
-                </dd>
-                <dt>下次自动尝试</dt>
-                <dd>
-                  <time dateTime={delivery.nextAttemptAt}>
-                    {formatNotificationTime(delivery.nextAttemptAt)}
-                  </time>
-                </dd>
-                <dt>创建时间</dt>
-                <dd>{delivery.createdAt}</dd>
-                <dt>送达时间</dt>
-                <dd>{delivery.deliveredAt ?? "未送达"}</dd>
-                <dt>重试安全性</dt>
-                <dd>{model.retrySafe ? "可安全重试" : "不可安全重试"}</dd>
-                <dt>服务端影响证据</dt>
-                <dd>{model.knownEffects}</dd>
-                <dt>服务端下一步</dt>
-                <dd>{targetBlocked?.nextAction ?? model.nextAction}</dd>
-                <dt>展示边界</dt>
-                <dd>投递正文、签名请求头和密钥值不会显示。</dd>
-              </dl>
-              <div className="mf-notification-diagnostics-actions">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  disabled={readback.fetching}
-                  onClick={readback.read}
-                >
-                  {readback.fetching ? "正在读取…" : "读取最新投递"}
-                </Button>
-              </div>
-            </details>
           </ScrollRegion>
         )}
       </NotificationCard>

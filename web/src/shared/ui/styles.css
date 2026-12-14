@@ -9691,6 +9691,31 @@ tr[aria-selected="true"] {
   animation: mf-automation-created-pulse 2.4s ease-out 1;
 }
 
+/* One Notification definition located by its read-back uses the same single
+   560 ms row tint as Storage, not the Automation creation pulse. */
+.mf-notification-list-card.mf-automation-row-created {
+  animation: mf-row-located 560ms ease-out both;
+}
+
+@keyframes mf-row-located {
+  from {
+    background: color-mix(
+      in srgb,
+      var(--theme-accent, #8065eb) 18%,
+      transparent
+    );
+  }
+  to {
+    background: transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mf-notification-list-card.mf-automation-row-created {
+    animation: none;
+  }
+}
+
 .mf-automation-success-feedback {
   position: fixed;
   z-index: 150;
@@ -21771,6 +21796,16 @@ html[data-appearance-scheme="dark"]
   max-height: calc(100dvh - 24px);
 }
 
+/* The Storage compact opening keeps the same 194 px box in loading, failure
+   and timeout; a short viewport only caps it, and its reason scrolls inside. */
+.mf-modal-card.mf-unified-card.mf-card-opening-compact.mf-card-opening-answered.mf-storage-drawer,
+.mf-modal-card.mf-unified-card.mf-card-opening-compact.mf-card-opening-answered.mf-storage-detail-card {
+  height: min(194px, calc(100dvh - 24px));
+  min-height: min(194px, calc(100dvh - 24px));
+  max-height: min(194px, calc(100dvh - 24px));
+  overflow: auto;
+}
+
 .mf-card-opening-answered .mf-card-opening-surface,
 .mf-card-opening-answered .mf-card-opening-content {
   flex: 0 0 auto;
@@ -22192,19 +22227,27 @@ html[data-appearance-scheme]
   min-height: 120px;
 }
 
+.mf-notification-continuation {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 0 18px;
+  color: var(--theme-muted);
+  font-size: 13px;
+}
+
+.mf-notification-continuation-edge {
+  width: 100%;
+  height: 1px;
+}
+
 .mf-notification-form-card {
   width: min(666px, 100%);
   /* The complete form is as tall as its reviewed fields and footer need, up
      to the shared viewport cap; it never reserves an empty lower body. */
   height: auto;
   max-height: min(88dvh, 820px);
-}
-
-/* The Notification cards exit on their owner's 160ms handoff, not on the
-   storage drawer's shorter 100ms dismissal. */
-.mf-modal-layer-exiting .mf-modal-card.mf-notification-form-card,
-.mf-modal-layer-exiting .mf-modal-card.mf-notification-detail-card {
-  animation-duration: 160ms;
 }
 
 /* The compact read card is one 424x194 shell; the settled card grows from that

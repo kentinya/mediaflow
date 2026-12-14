@@ -23,21 +23,18 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { Link } from "@tanstack/react-router";
+import { Link, useBlocker } from "@tanstack/react-router";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuthToken } from "../../shared/api/auth-context";
 import type { FetchLike } from "../../shared/api/api-client";
 import { authStore } from "../../shared/api/auth-store";
 import { ApiReadError } from "../../shared/api/api-errors";
-import {
-  AuthorizedReadBoundary,
-  useRejectedAuthorityEntry,
-} from "../../shared/auth/AuthorizedReadBoundary";
+import { AuthorizedReadBoundary } from "../../shared/auth/AuthorizedReadBoundary";
 import { registerPrincipalSessionDataCleaner } from "../../shared/auth/principal-session-data";
+import { useNotificationFormSignIn } from "../../shared/auth/form-sign-in";
 import { newRequestId } from "../../shared/api/request-id";
 import { Icon } from "../../shared/ui/Icons";
 import { PageHeader } from "../../shared/ui/PageHeader";
-import { LoadingPanel } from "../../shared/ui/LoadingPanel";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { useReadReveal } from "../../shared/ui/read-reveal";
 import {
@@ -266,12 +263,15 @@ function InventoryHeader({
   canManage,
   available,
   addDisabledReason,
+  hideAdd = false,
   onAdd,
 }: {
   readonly canManage: boolean;
   readonly available: boolean;
   /** Why Add cannot start while the list itself could not be read. */
   readonly addDisabledReason?: string;
+  /** The list is being read back after a command; Add waits for that read. */
+  readonly hideAdd?: boolean;
   readonly onAdd: () => void;
 }) {
   const disabled = !canManage || !available;
@@ -283,23 +283,25 @@ function InventoryHeader({
       description="管理系统中的存储位置,用于访问本地文件或者各类云存储服务。"
       actionsClassName="mf-files-header-actions"
       actions={
-        <button
-          id="mf-add-storage-button"
-          className="mf-button mf-button-primary mf-card-opening-invoker"
-          type="button"
-          disabled={disabled}
-          title={
-            addDisabledReason ??
-            (!canManage
-              ? "当前账号没有管理存储的权限"
-              : !available
-                ? "需要先有已激活的托管配置才能添加存储"
-                : undefined)
-          }
-          onClick={onAdd}
-        >
-          + 添加存储
-        </button>
+        hideAdd ? undefined : (
+          <button
+            id="mf-add-storage-button"
+            className="mf-button mf-button-primary mf-card-opening-invoker"
+            type="button"
+            disabled={disabled}
+            title={
+              addDisabledReason ??
+              (!canManage
+                ? "当前账号没有管理存储的权限"
+                : !available
+                  ? "需要先有已激活的托管配置才能添加存储"
+                  : undefined)
+            }
+            onClick={onAdd}
+          >
+            + 添加存储
+          </button>
+        )
       }
     />
   );
@@ -982,6 +984,13 @@ function StorageLifecycleConfirmCard({
     escapeDisabled: () => busy || closing,
     invokerId: entryId,
     fallbackFocusId: entryId,
+  });
+  // The one sent lifecycle command keeps the card and its address until its
+  // own result is handed back; after that the normal Back behavior resumes.
+  useBlocker({
+    shouldBlockFn: () => busy,
+    enableBeforeUnload: false,
+    withResolver: false,
   });
   useStorageOpeningFocus(layer.layerRef, opening.phase);
   useConfirmedStorageExit(layer.layerRef, onExitFinished);
@@ -1846,7 +1855,7 @@ export function StorageManagementPage() {
     afterExit?: () => void;
   } | null>(null);
   const authorityReadRef = useRef(0);
-  const authRejected = useRejectedAuthorityEntry();
+  const returnToSignIn = useNotificationFormSignIn();
   useLayoutEffect(
     () => () => {
       saveWaiting.current?.();
@@ -1921,6 +1930,7 @@ export function StorageManagementPage() {
   const [updatedRow, setUpdatedRow] = useState<{
     readonly storageId: string;
     readonly revisionId: string;
+    readonly revisionSequence: number | null;
     readonly principalId: string | null;
   } | null>(null);
   // A confirmed write is remembered until the reread of that exact successor
@@ -1928,16 +1938,36 @@ export function StorageManagementPage() {
   const [savedRowRevision, setSavedRowRevision] = useState<{
     readonly storageId: string;
     readonly revisionId: string;
+    readonly revisionSequence: number | null;
     readonly principalId: string | null;
   } | null>(null);
   // The exact confirmed successor whose mark has already been spent, so one
   // published write produces one bounded beat and a later refetch of the same
   // page never replays it.
   const [spentRowMark, setSpentRowMark] = useState<string | null>(null);
+  // The list position this save produced: a new Storage is first, a copy sits
+  // directly under its visible source, and an edit stays where it was.
+  const [savedPlacement, setSavedPlacement] = useState<{
+    readonly storageId: string;
+    readonly operation: "add" | "edit" | "copy";
+    readonly sourceId: string | null;
+    readonly revisionId: string;
+    readonly revisionSequence: number | null;
+    readonly principalId: string | null;
+  } | null>(null);
 
   const markUpdatedRow = useCallback(
-    (storageId: string, revisionId: string) => {
-      setSavedRowRevision({ storageId, revisionId, principalId: token });
+    (
+      storageId: string,
+      revisionId: string,
+      revisionSequence: number | null,
+    ) => {
+      setSavedRowRevision({
+        storageId,
+        revisionId,
+        revisionSequence,
+        principalId: token,
+      });
     },
     [token],
   );
@@ -2154,10 +2184,35 @@ export function StorageManagementPage() {
       ? settledInventory
       : liveInventory;
   const shownInventory = heldInventory ?? retainedInventory;
-  const rows = useMemo(
-    () => (shownInventory === null ? [] : toRowItem(shownInventory)),
-    [shownInventory],
-  );
+  const rows = useMemo(() => {
+    if (shownInventory === null) return [];
+    const base = toRowItem(shownInventory);
+    const placement =
+      savedPlacement !== null &&
+      savedPlacement.principalId === token &&
+      shownInventory.active !== null &&
+      (savedPlacement.revisionSequence !== null &&
+      shownInventory.active.revisionSequence !== null
+        ? shownInventory.active.revisionSequence >=
+          savedPlacement.revisionSequence
+        : shownInventory.active.revisionId === savedPlacement.revisionId)
+        ? savedPlacement
+        : null;
+    if (placement === null || placement.operation === "edit") return base;
+    const target = base.find((item) => item.id === placement.storageId);
+    if (target === undefined) return base;
+    const rest = base.filter((item) => item !== target);
+    if (placement.operation === "add") return [target, ...rest];
+    const sourceIndex = rest.findIndex(
+      (item) => item.id === placement.sourceId,
+    );
+    if (sourceIndex < 0) return [...rest, target];
+    return [
+      ...rest.slice(0, sourceIndex + 1),
+      target,
+      ...rest.slice(sourceIndex + 1),
+    ];
+  }, [savedPlacement, shownInventory, token]);
   // A card that is still leaving keeps the list it started from; the read
   // failure reaches the list area only when that exit has completed.
   const showInventoryReadFailure =
@@ -2201,27 +2256,41 @@ export function StorageManagementPage() {
   // actually contains the confirmed successor, never on the write receipt: a
   // reread landing after the short success message still highlights that row
   // once, and a readback without the row is never marked.
+  const activeReachedSaved = (saved: {
+    readonly revisionId: string;
+    readonly revisionSequence: number | null;
+  }) =>
+    inventory?.active !== null &&
+    inventory?.active !== undefined &&
+    (saved.revisionSequence !== null &&
+    inventory.active.revisionSequence !== null
+      ? inventory.active.revisionSequence >= saved.revisionSequence
+      : inventory.active.revisionId === saved.revisionId);
   const readBackSuccessor =
     !commandExitPending &&
     heldSavePage === null &&
     savedRowRevision !== null &&
     inventory !== null &&
     savedRowRevision.principalId === token &&
-    inventory.active?.revisionId === savedRowRevision.revisionId &&
+    activeReachedSaved(savedRowRevision) &&
     inventory.items.some((item) => item.id === savedRowRevision.storageId);
   if (
     readBackSuccessor &&
     savedRowRevision !== null &&
-    spentRowMark !== savedRowRevision.revisionId
+    spentRowMark !==
+      `${savedRowRevision.storageId}:${savedRowRevision.revisionId}`
   ) {
     // Start the beat on the settled read, after any confirmed Edit/Copy exit.
-    setSpentRowMark(savedRowRevision.revisionId);
+    setSpentRowMark(
+      `${savedRowRevision.storageId}:${savedRowRevision.revisionId}`,
+    );
     setUpdatedRow({ ...savedRowRevision });
   }
   const revealedRowId =
     updatedRow !== null &&
     updatedRow.principalId === token &&
-    updatedRow.revisionId === inventory?.active?.revisionId
+    activeReachedSaved(updatedRow) &&
+    inventory?.items.some((item) => item.id === updatedRow.storageId)
       ? updatedRow.storageId
       : null;
   const showNextPageWait = useReadReveal(
@@ -2240,18 +2309,30 @@ export function StorageManagementPage() {
     readonly status: "reading" | "done" | "failed";
   } | null>(null);
   const commandFeedbackSequenceRef = useRef(0);
-  const silentRefreshScheduledRef = useRef(false);
+  const silentCommandRetryRef = useRef(0);
+  const readCommandFeedbackRef = useRef<
+    (id: number, previousRevisionId: string | null, silent?: boolean) => void
+  >(() => {});
 
-  const scheduleSilentInventoryRefresh = useCallback(() => {
-    if (silentRefreshScheduledRef.current) return;
-    silentRefreshScheduledRef.current = true;
-    // Separate from the settled result: it may update rows but never adds
-    // success or a highlight.
-    void refetchInventory();
-  }, [refetchInventory]);
+  // After the card leaves, one confirmed save reads the list again. The Add
+  // entry waits for that read; the old table stays for the first 400 ms and
+  // only then becomes the bounded read-back state. A failed read keeps that
+  // region with one read-only retry.
+  const storageReadback =
+    !commandExitPending && heldInventory === null ? commandFeedback : null;
+  const storageReadbackPending =
+    storageReadback !== null && storageReadback.status !== "done";
+  const storageReadbackRevealed = useReadReveal(storageReadbackPending);
 
   const readCommandFeedback = useCallback(
-    async (id: number, previousRevisionId: string | null) => {
+    async (id: number, previousRevisionId: string | null, silent = false) => {
+      if (!silent) {
+        setCommandFeedback((current) =>
+          current?.id === id && current.status === "failed"
+            ? { ...current, status: "reading" }
+            : current,
+        );
+      }
       let pages: readonly StorageInventoryModel[] | undefined;
       let readFailed: boolean;
       try {
@@ -2269,16 +2350,31 @@ export function StorageManagementPage() {
       if (!verified) {
         setSavedRowRevision(null);
         setUpdatedRow(null);
-        scheduleSilentInventoryRefresh();
+        if (!silent && silentCommandRetryRef.current !== id) {
+          // One silent read-only retry follows a confirmed success whose list
+          // read failed. The manual retry entry stays available meanwhile; the
+          // silent read only restores the real list and replays no highlight.
+          silentCommandRetryRef.current = id;
+          window.setTimeout(() => {
+            readCommandFeedbackRef.current(id, previousRevisionId, true);
+          }, 1_000);
+        }
       }
       setCommandFeedback((current) =>
-        current?.id === id && current.status === "reading"
+        current?.id === id &&
+        (silent ? current.status === "failed" : current.status === "reading")
           ? { ...current, status: verified ? "done" : "failed" }
           : current,
       );
     },
-    [scheduleSilentInventoryRefresh],
+    [],
   );
+
+  useEffect(() => {
+    readCommandFeedbackRef.current = (id, previousRevisionId, silent) => {
+      void readCommandFeedback(id, previousRevisionId, silent);
+    };
+  }, [readCommandFeedback]);
 
   const beginCommandFeedback = useCallback(
     (options: {
@@ -2286,7 +2382,6 @@ export function StorageManagementPage() {
       readonly previousRevisionId: string | null;
     }) => {
       const id = ++commandFeedbackSequenceRef.current;
-      silentRefreshScheduledRef.current = false;
       setCommandExitPending(true);
       setCommandFeedback({
         id,
@@ -2316,17 +2411,51 @@ export function StorageManagementPage() {
         current?.id === feedback.id ? { ...current, notified: true } : current,
       );
       showStorageToast(feedback.message);
-      if (feedback.status !== "reading") clear();
+      if (feedback.status === "done") clear();
       return;
     }
-    if (feedback.status !== "reading") clear();
+    if (feedback.status === "done") clear();
   }, [commandExitPending, commandFeedback, heldInventory, showStorageToast]);
+
+  // Locate the object this save confirmed in the list that was really read
+  // back. Another session may already have published a newer Active; the row
+  // is still located by its ID. A removed row returns focus to the current
+  // list instead of leaving it on a vanished control.
+  useEffect(() => {
+    if (commandExitPending || heldInventory !== null) return;
+    if (savedRowRevision === null || savedRowRevision.principalId !== token) {
+      return;
+    }
+    if (commandFeedback?.status !== "done") return;
+    const target = document.getElementById(
+      `mf-view-storage-${savedRowRevision.storageId}`,
+    );
+    if (target !== null) {
+      target.scrollIntoView?.({ block: "nearest" });
+      target.focus({ preventScroll: true });
+    } else {
+      const first = document.querySelector<HTMLElement>(
+        "[id^='mf-view-storage-']",
+      );
+      (first ?? document.getElementById("mf-add-storage-button"))?.focus({
+        preventScroll: true,
+      });
+    }
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- The settled readback is the external transition that retires its one-shot target.
+    if (commandFeedback?.status === "done") setSavedRowRevision(null);
+  }, [
+    commandExitPending,
+    commandFeedback,
+    heldInventory,
+    savedRowRevision,
+    token,
+  ]);
 
   // The highlight is one bounded beat; the timer is an external subscription,
   // so a later render never replays it.
   useEffect(() => {
     if (updatedRow === null) return undefined;
-    const timer = window.setTimeout(() => setUpdatedRow(null), 2400);
+    const timer = window.setTimeout(() => setUpdatedRow(null), 560);
     return () => window.clearTimeout(timer);
   }, [updatedRow]);
   const refreshInventoryAuthority = useCallback(
@@ -2654,6 +2783,7 @@ export function StorageManagementPage() {
       drawerOpeningCancelRef.current?.();
       abandonLifecyclePreflight();
       discardDetailIntent();
+      setStorageToast(null);
       const sequence = ++drawerOpeningSequenceRef.current;
       const requestId = ++drawerRequestRef.current;
       setDrawerOpening({
@@ -2961,7 +3091,7 @@ export function StorageManagementPage() {
               message: "本次未执行。",
               nextAction: "请重新登录后，从存储清单重新选择操作。",
             });
-            authRejected();
+            returnToSignIn();
           } else if (outcome !== "success") {
             showStorageToast(
               message,
@@ -2985,17 +3115,13 @@ export function StorageManagementPage() {
         | "stale"
         | "login"
         | "forbidden",
-      reconciled: boolean,
     ) => {
       if (typeof result === "string" || result.state !== "COMMITTED") return;
       if (!current()) return;
-      const message = result.currentChanged
-        ? "已核对：本次提交曾生效，当前配置已变更。"
-        : reconciled
-          ? "已核对：本次提交已生效。"
-          : action === "remove"
-            ? `已移除「${detail.storage.name}」的配置。`
-            : `已${label}「${detail.storage.name}」。`;
+      const message =
+        action === "remove"
+          ? `已移除「${detail.storage.name}」的配置。`
+          : `已${label}「${detail.storage.name}」。`;
       beginCommandFeedback({
         message,
         previousRevisionId,
@@ -3038,7 +3164,7 @@ export function StorageManagementPage() {
       () => {
         if (current()) setLifecycleProgress(true);
       },
-      (result, reconciled) => {
+      (result) => {
         unsubscribe();
         lifecycleWaiting.current = null;
         if (!current()) return;
@@ -3068,13 +3194,10 @@ export function StorageManagementPage() {
             "not-submitted",
           );
         } else if (result.state === "COMMITTED") {
-          const message = result.currentChanged
-            ? "已核对：本次提交曾生效，当前配置已变更。"
-            : reconciled
-              ? "已核对：本次提交已生效。"
-              : action === "remove"
-                ? `已移除「${detail.storage.name}」的配置。`
-                : `已${label}「${detail.storage.name}」。`;
+          const message =
+            action === "remove"
+              ? `已移除「${detail.storage.name}」的配置。`
+              : `已${label}「${detail.storage.name}」。`;
           present(message, "success", false, action === "remove");
         } else {
           const code =
@@ -3223,10 +3346,23 @@ export function StorageManagementPage() {
       setDrawer((previous) => ({ ...previous, expected: authority.model }));
     }
     setAuthorityRefreshRequired(false);
-    setSaveError(
-      target?.ok ? "上次填写的存储 ID 已存在，请换用其他 ID 后保存。" : null,
-    );
-  }, [token, drawer]);
+    if (target?.ok) {
+      setSaveError("上次填写的存储 ID 已存在，请换用其他 ID 后保存。");
+      return;
+    }
+    setSaveError(null);
+    showStorageToast("已核对当前配置");
+    window.requestAnimationFrame(() => {
+      const saveButton = document.getElementById("mf-storage-save");
+      if (saveButton instanceof HTMLButtonElement && !saveButton.disabled) {
+        saveButton.focus({ preventScroll: true });
+        return;
+      }
+      document
+        .getElementById("mf-storage-name")
+        ?.focus({ preventScroll: true });
+    });
+  }, [token, drawer, showStorageToast]);
 
   const dismissSaveError = useCallback(() => {
     setSaveError(null);
@@ -3258,7 +3394,6 @@ export function StorageManagementPage() {
     const beginPublished = (
       result:
         Exclude<StorageSubmissionReceipt, { state: "UNRESOLVED" }> | "timeout",
-      reconciled: boolean,
     ) => {
       if (typeof result === "string") return;
       if (!current() || result.state !== "COMMITTED") return;
@@ -3266,18 +3401,24 @@ export function StorageManagementPage() {
       saveHoldPageRef.current = retained;
       setSaveHoldPage(retained);
       const label = copying ? "复制" : editing ? "保存" : "添加";
-      const message = result.currentChanged
-        ? "已核对：本次提交曾生效，当前配置已变更。"
-        : reconciled
-          ? "已核对：本次提交已生效。"
-          : `已${label}存储「${candidate.name}」${copying || candidate.enabled ? "。" : "；保存为停用。"}`;
+      const message = `已${label}存储「${candidate.name}」${copying || candidate.enabled ? "。" : "；保存为停用。"}`;
       beginCommandFeedback({
         message,
         previousRevisionId,
       });
-      if (!result.currentChanged) {
-        markUpdatedRow(candidate.storageId, result.revisionId);
-      }
+      markUpdatedRow(
+        candidate.storageId,
+        result.revisionId,
+        result.revisionSequence,
+      );
+      setSavedPlacement({
+        storageId: candidate.storageId,
+        operation: copying ? "copy" : editing ? "edit" : "add",
+        sourceId: copying ? storageId : null,
+        revisionId: result.revisionId,
+        revisionSequence: result.revisionSequence,
+        principalId: token,
+      });
     };
     lastCandidateRef.current = candidate;
     setSaveError(null);
@@ -3334,6 +3475,18 @@ export function StorageManagementPage() {
             );
             return;
           }
+          if (code === "storage_duplicate") {
+            setSavingDrawer(false);
+            setSaveProgress(false);
+            setAuthorityRefreshRequired(false);
+            setSaveError({
+              title: "本次未保存",
+              message: "此标识符已存在，请换一个。",
+              field: "id",
+              firstStep: true,
+            });
+            return;
+          }
           if (code === "unauthorized") {
             formLoginRecovery = { principal: token, drawer, values, candidate };
             authStore.setEntryNotice({
@@ -3343,7 +3496,7 @@ export function StorageManagementPage() {
               nextAction: "请重新登录后核对当前配置。",
             });
             closeDrawer();
-            authRejected();
+            returnToSignIn();
             return;
           }
           setSavingDrawer(false);
@@ -3402,11 +3555,9 @@ export function StorageManagementPage() {
           if (data === null) {
             if (!showInventoryReadFailure) {
               return showInventoryWait ? (
-                <LoadingPanel
-                  variant="rows"
-                  title="正在加载存储管理"
-                  detail="正在读取 Active 配置中的存储清单..."
-                />
+                <StatusBanner variant="info" title="正在读取存储清单">
+                  <p>读取当前 Active 配置中的存储。</p>
+                </StatusBanner>
               ) : null;
             }
             return (
@@ -3445,6 +3596,7 @@ export function StorageManagementPage() {
               <InventoryHeader
                 canManage={data.canManage}
                 available={data.available}
+                hideAdd={storageReadbackPending}
                 onAdd={() => void openDrawer({ kind: "add" })}
               />
               {lifecycleVisible && lifecycle !== null && (
@@ -3475,7 +3627,60 @@ export function StorageManagementPage() {
                   onClose={closeLifecycle}
                 />
               )}
-              {showInventoryReadFailure ? (
+              {storageReadbackPending ? (
+                storageReadbackRevealed ? (
+                  <div className="mf-rules-state" role="status">
+                    <StatusBanner
+                      variant={
+                        storageReadback?.status === "failed" ? "error" : "info"
+                      }
+                      title={
+                        storageReadback?.status === "failed"
+                          ? "清单读取失败"
+                          : "正在读回清单"
+                      }
+                    >
+                      <p>
+                        {storageReadback?.status === "failed"
+                          ? "本次操作结果已确认；当前清单没有读回。"
+                          : "正在读取本次操作后的当前存储清单。"}
+                      </p>
+                      {storageReadback?.status === "failed" && (
+                        <div className="mf-actions">
+                          <button
+                            type="button"
+                            className="mf-button mf-button-secondary"
+                            disabled={
+                              storageReadback === null ||
+                              commandFeedback === null
+                            }
+                            onClick={() => {
+                              if (storageReadback === null) return;
+                              void readCommandFeedback(
+                                storageReadback.id,
+                                storageReadback.previousRevisionId,
+                              );
+                            }}
+                          >
+                            重新读取
+                          </button>
+                        </div>
+                      )}
+                    </StatusBanner>
+                  </div>
+                ) : (
+                  <InventoryTable
+                    items={rows}
+                    canManage={data.canManage}
+                    continuation={null}
+                    onOpenMore={() => true}
+                    updatedStorageId={null}
+                    onView={() => {}}
+                    onEdit={() => {}}
+                    onAction={() => {}}
+                  />
+                )
+              ) : showInventoryReadFailure ? (
                 <StorageInventoryReadFailure
                   isFetching={inventoryQuery.isFetching}
                   onRetry={() => void refetchInventory()}
@@ -3519,6 +3724,7 @@ export function StorageManagementPage() {
                   onView={(id) => {
                     if (data.active === null || token === null) return;
                     if (activeDetailIntent?.storageId === id) return;
+                    setStorageToast(null);
                     abandonDrawerPreflight();
                     abandonLifecyclePreflight();
                     withdrawDetail();

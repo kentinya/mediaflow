@@ -230,6 +230,8 @@ export interface FormExitHandoffOptions {
   readonly isBusy?: () => boolean;
   /** The form layer used to capture and restore field, selection and scroll. */
   readonly formRef?: RefObject<HTMLElement | null>;
+  /** This form's coordinated exit duration; defaults to the shared card exit. */
+  readonly exitDurationMs?: number;
   /** Clear form-owned input after the explicit discard decision. */
   readonly onDiscard: () => void;
   /** Restore form-owned navigation/prompt state after continuing. */
@@ -360,7 +362,7 @@ export function useFormExitHandoff(
     timerRef.current = window.setTimeout(() => {
       timerRef.current = null;
       run();
-    }, FORM_EXIT_HANDOFF_MS);
+    }, optionsRef.current.exitDurationMs ?? FORM_EXIT_HANDOFF_MS);
   };
 
   useEffect(

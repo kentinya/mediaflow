@@ -17863,8 +17863,10 @@ class MediaFlowApi:
                 "managed configuration service is unavailable",
             )
         if len(parts) == 4:
-            self._require_empty_query(environ, "operations notification definitions")
-            return self._notification_webhooks_operator_page(environ, start_response, principal)
+            bounds = self._notification_webhooks_inventory_query(environ)
+            return self._notification_webhooks_operator_page(
+                environ, start_response, principal, bounds
+            )
         if len(parts) == 5:
             self._require_empty_query(environ, "operations notification definition")
             return self._notification_webhook_operator_detail(parts[4], start_response, principal)
@@ -18081,8 +18083,35 @@ class MediaFlowApi:
         )
         return operator
 
+    @classmethod
+    def _notification_webhooks_inventory_query(cls, environ: dict) -> dict[str, object]:
+        """Parse the optional bounded continuation of the definitions list.
+
+        No query keeps the complete first-page contract. The only accepted
+        fields are one bounded ``limit`` and one ``after`` cursor naming an
+        already-read definition; anything else is refused instead of ignored.
+        """
+
+        query = parse_qs(str(environ.get("QUERY_STRING", "")), keep_blank_values=True)
+        if set(query).difference({"after", "limit"}) or any(
+            len(value) != 1 for value in query.values()
+        ):
+            raise ValueError("operations notification definitions accepts after and limit once")
+        limit = cls._parse_bounded_limit(
+            query.get("limit", [str(cls.NOTIFICATION_DEFINITIONS_PAGE_LIMIT)])[0],
+            "operations notification definitions",
+        )
+        after = query.get("after", [None])[0]
+        if after is not None and (not after or len(after) > 64 or "\0" in after):
+            raise ValueError("operations notification definitions cursor is invalid")
+        return {"limit": limit, "after": after}
+
     def _notification_webhooks_operator_page(
-        self, environ: dict, start_response: Callable, principal: ResolvedApiPrincipal
+        self,
+        environ: dict,
+        start_response: Callable,
+        principal: ResolvedApiPrincipal,
+        bounds: dict[str, object] | None = None,
     ) -> None:
         active = self._configuration_service.active()
         manage = ApiPermission.MANAGE_CONFIGURATION in principal.permissions
@@ -18112,7 +18141,10 @@ class MediaFlowApi:
                     "activeConfiguration": None,
                     "items": [],
                     "total": 0,
+                    "returned": 0,
                     "truncated": False,
+                    "hasMore": False,
+                    "nextAfter": None,
                     "supportedEvents": list(webhook_events_supported()),
                     "actions": {
                         "create": {
@@ -18131,8 +18163,26 @@ class MediaFlowApi:
                 },
             )
         detail = self._configuration_objects.revision_detail(active.revision_id)
-        all_items = detail["objects"].get("webhooks", [])
-        active_page = all_items[: self.NOTIFICATION_DEFINITIONS_PAGE_LIMIT]
+        all_items = [
+            value for value in detail["objects"].get("webhooks", []) if isinstance(value, dict)
+        ]
+        selection = bounds or {
+            "limit": self.NOTIFICATION_DEFINITIONS_PAGE_LIMIT,
+            "after": None,
+        }
+        limit = int(selection.get("limit") or self.NOTIFICATION_DEFINITIONS_PAGE_LIMIT)
+        after = selection.get("after")
+        start = 0
+        if after is not None:
+            start = next(
+                (index + 1 for index, value in enumerate(all_items) if value.get("id") == after),
+                -1,
+            )
+            if start < 0:
+                raise ValueError("operations notification definitions cursor is not in the Active")
+        active_page = all_items[start : start + limit]
+        has_more = start + len(active_page) < len(all_items)
+        next_after = str(active_page[-1].get("id")) if has_more and active_page else None
         items = [
             self._notification_webhook_operator_document(
                 value,
@@ -18163,7 +18213,10 @@ class MediaFlowApi:
                 "activeConfiguration": self._automation_active_configuration(active),
                 "items": items,
                 "total": len(all_items),
-                "truncated": len(all_items) > len(active_page),
+                "returned": len(items),
+                "truncated": has_more,
+                "hasMore": has_more,
+                "nextAfter": next_after,
                 "supportedEvents": list(webhook_events_supported()),
                 "actions": {
                     "create": {
