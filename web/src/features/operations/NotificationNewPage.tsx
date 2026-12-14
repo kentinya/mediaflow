@@ -81,8 +81,10 @@ import {
   newNotificationSubmissionId,
   notificationApplyScope,
   notificationPublicationAnswered,
+  notificationPublicationCandidateRejected,
   notificationPublicationFailure,
   notificationPublicationFieldIssue,
+  NOTIFICATION_CANDIDATE_REJECTED_MESSAGE,
   readNotificationApply,
   retainNotificationApply,
   type PendingNotificationApply,
@@ -161,6 +163,8 @@ export function NotificationNewPage() {
   const [saveChecked, setSaveChecked] = useState(false);
   const [checkAfterSignIn, setCheckAfterSignIn] = useState(false);
   const [checking, setChecking] = useState(false);
+  /** The read-only latest-configuration entry settled; focus its test control. */
+  const returnFocusToTest = useRef(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [locked, setLocked] = useState(false);
@@ -189,6 +193,13 @@ export function NotificationNewPage() {
   useEffect(() => {
     if (testReadRequired) testReadRef.current?.focus({ preventScroll: true });
   }, [testReadRequired]);
+  useEffect(() => {
+    if (!returnFocusToTest.current) return;
+    returnFocusToTest.current = false;
+    document
+      .getElementById("notification-new-test")
+      ?.focus({ preventScroll: true });
+  }, [checking, testReadRequired]);
 
   const principalQuery = useQuery({
     queryKey: ["authenticated-principal", authGeneration],
@@ -309,6 +320,7 @@ export function NotificationNewPage() {
     setCheckAfterSignIn(draft.checkAfterSignIn === true);
     setWebhookId(draft.subject);
     setForm(draft.form);
+    setAdvancedOpen(draft.advancedOpen === true);
     setTouched(
       new Set([
         "id",
@@ -357,9 +369,11 @@ export function NotificationNewPage() {
         version: revisionVersion,
         form,
         checkAfterSignIn,
+        advancedOpen,
       },
     );
   }, [
+    advancedOpen,
     checkAfterSignIn,
     form,
     locked,
@@ -516,6 +530,7 @@ export function NotificationNewPage() {
       setTestNotice(
         `已读取最新配置（版本 ${latest.activeConfiguration.version}）。输入已保留，请核对后再决定是否测试或保存。`,
       );
+      returnFocusToTest.current = true;
     } catch {
       setTestNotice(
         "读取最新配置失败。输入已保留，可再次读取；不会重发测试或保存。",
@@ -602,6 +617,7 @@ export function NotificationNewPage() {
                 version: submittedVersion,
                 form,
                 checkAfterSignIn,
+                advancedOpen,
               },
             );
           }
@@ -637,6 +653,7 @@ export function NotificationNewPage() {
           feedback: {
             tone: refusal.signIn ? "warning" : "error",
             passed: false,
+            mark: result.status !== 409,
             message: refusal.message,
           },
         });
@@ -652,6 +669,7 @@ export function NotificationNewPage() {
                 version: submittedVersion,
                 form,
                 checkAfterSignIn: true,
+                advancedOpen,
               },
             );
           }
@@ -749,7 +767,18 @@ export function NotificationNewPage() {
         const result = outcome.value;
         if (result.ok) {
           clearNotificationFormDraft(principalId, scope);
-          finish({ kind: "created", webhookId: identifier });
+          finish({
+            kind: "created",
+            webhookId: identifier,
+            ...(outcome.kind === "reply" && result.model !== null
+              ? {
+                  published: {
+                    revisionId: result.model.revisionId,
+                    version: result.model.version,
+                  },
+                }
+              : {}),
+          });
           return;
         }
         setSaving(false);
@@ -763,6 +792,7 @@ export function NotificationNewPage() {
             version: revisionVersion,
             form,
             checkAfterSignIn: true,
+            advancedOpen,
           });
           authStore.setEntryNotice({
             kind: "warning",
@@ -796,6 +826,16 @@ export function NotificationNewPage() {
         if (refusedField !== null) {
           if (NUMBER_FIELDS.has(refusedField.field)) setAdvancedOpen(true);
           refuseSaveField(refusedField);
+          return;
+        }
+        if (notificationPublicationCandidateRejected(result)) {
+          // The whole candidate was rejected as one unit. The in-card review
+          // states that exact refusal; a receipt-confirmed rejection says so.
+          setSaveFailure({
+            title:
+              outcome.kind === "evidence" ? "已确认：本次未保存" : "本次未保存",
+            message: NOTIFICATION_CANDIDATE_REJECTED_MESSAGE,
+          });
           return;
         }
         const failure = notificationPublicationFailure(result.code);
@@ -839,6 +879,7 @@ export function NotificationNewPage() {
               <div className="mf-notification-form-test">
                 <Button
                   type="button"
+                  id="notification-new-test"
                   variant="secondary"
                   disabled={
                     !testing &&
@@ -863,15 +904,18 @@ export function NotificationNewPage() {
                 >
                   发送签名测试
                 </Button>
-                {activeTestFeedback !== null && (
-                  <span
-                    className="mf-notification-form-test-result"
-                    role="status"
-                    data-error={activeTestFeedback.passed ? undefined : "true"}
-                  >
-                    {activeTestFeedback.passed ? "✓ 已通过" : "签名测试失败"}
-                  </span>
-                )}
+                {activeTestFeedback !== null &&
+                  activeTestFeedback.mark !== false && (
+                    <span
+                      className="mf-notification-form-test-result"
+                      role="status"
+                      data-error={
+                        activeTestFeedback.passed ? undefined : "true"
+                      }
+                    >
+                      {activeTestFeedback.passed ? "✓ 已通过" : "签名测试失败"}
+                    </span>
+                  )}
               </div>
             )}
             <div className="mf-notification-form-actions">

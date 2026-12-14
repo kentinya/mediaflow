@@ -186,6 +186,15 @@ def __getattr__(name: str) -> object:
 _V2_SETTINGS_PATH = "/configuration"
 
 
+class CandidateValidationFailed(ValueError):
+    """A composed configuration candidate failed managed validation.
+
+    The message and validation detail stay server-side: the operator answer and
+    the retained receipt carry only this bounded classification, never the raw
+    field values a validator rejected.
+    """
+
+
 class WebhookIdentifierInUse(ValueError):
     """The current publication baseline already contains the requested Webhook ID."""
 
@@ -840,8 +849,7 @@ class ConfigurationObjectService:
             )
             validated = self._managed.validate(edited.revision_id, actor=actor)
             if validated.status is not ManagedConfigurationStatus.VALIDATED:
-                detail = "; ".join(validated.validation_errors) or "validation failed"
-                raise ValueError(f"configuration candidate failed validation: {detail}")
+                raise CandidateValidationFailed("configuration candidate failed managed validation")
             source_audit_context = self._managed.transient_audit_context(validated.revision_id)
             if kind in self.LOCAL_PUBLICATION_KINDS:
                 published = self._managed.publish_validated_successor(

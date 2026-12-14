@@ -550,6 +550,7 @@ class SystemSettingsService:
                         )
                     }
                     | ({"field": change["field"]} if "field" in change else {})
+                    | ({"reason": change["reason"]} if "reason" in change else {})
                 }
                 if change.get("kind") == "webhook_definition"
                 else {}

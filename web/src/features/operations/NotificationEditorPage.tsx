@@ -79,8 +79,10 @@ import {
   newNotificationSubmissionId,
   notificationApplyScope,
   notificationPublicationAnswered,
+  notificationPublicationCandidateRejected,
   notificationPublicationFailure,
   notificationPublicationFieldIssue,
+  NOTIFICATION_CANDIDATE_REJECTED_MESSAGE,
   readNotificationApply,
   retainNotificationApply,
   type PendingNotificationApply,
@@ -171,6 +173,8 @@ export function NotificationEditorPage() {
   const [saveChecked, setSaveChecked] = useState(false);
   const [checkAfterSignIn, setCheckAfterSignIn] = useState(false);
   const [checking, setChecking] = useState(false);
+  /** The read-only latest-configuration entry settled; focus its test control. */
+  const returnFocusToTest = useRef(false);
   const [saving, setSaving] = useState(false);
   const [locked, setLocked] = useState(false);
   const [draftNotice, setDraftNotice] = useState<string | null>(null);
@@ -208,6 +212,13 @@ export function NotificationEditorPage() {
   useEffect(() => {
     if (testReadRequired) testReadRef.current?.focus({ preventScroll: true });
   }, [testReadRequired]);
+  useEffect(() => {
+    if (!returnFocusToTest.current) return;
+    returnFocusToTest.current = false;
+    document
+      .getElementById("notification-edit-test")
+      ?.focus({ preventScroll: true });
+  }, [checking, testReadRequired]);
 
   const principalQuery = useQuery({
     queryKey: ["authenticated-principal", authGeneration],
@@ -377,6 +388,7 @@ export function NotificationEditorPage() {
     }
     setForm(draft.form);
     setCheckAfterSignIn(draft.checkAfterSignIn === true);
+    setAdvancedOpen(draft.advancedOpen === true);
     const retainedBaseline = {
       ...baseline,
       revisionId: draft.revisionId,
@@ -423,8 +435,10 @@ export function NotificationEditorPage() {
       form: currentForm,
       sourceValues: baseline.values,
       checkAfterSignIn,
+      advancedOpen,
     });
   }, [
+    advancedOpen,
     applyScope,
     baseline,
     checkAfterSignIn,
@@ -677,6 +691,9 @@ export function NotificationEditorPage() {
       setTestNotice(
         `已读取最新配置（版本 ${checked.revisionVersion}）。输入已保留，请核对后再决定是否测试或保存。`,
       );
+      // The read-only entry leaves with its result: the card keeps the focus
+      // on its own test control instead of dropping it to the page body.
+      returnFocusToTest.current = true;
       if (
         previous !== null &&
         !sameWebhookForm(latestValues, previous.values)
@@ -749,6 +766,7 @@ export function NotificationEditorPage() {
               form: currentForm,
               sourceValues: submittedBaseline.values,
               checkAfterSignIn,
+              advancedOpen,
             });
           }
           finish({ kind: "test-unknown" });
@@ -783,6 +801,7 @@ export function NotificationEditorPage() {
           feedback: {
             tone: refusal.signIn ? "warning" : "error",
             passed: false,
+            mark: result.status !== 409,
             message: refusal.message,
           },
         });
@@ -796,6 +815,7 @@ export function NotificationEditorPage() {
               form: currentForm,
               sourceValues: submittedBaseline.values,
               checkAfterSignIn: true,
+              advancedOpen,
             });
           }
           sealed.current = true;
@@ -905,7 +925,18 @@ export function NotificationEditorPage() {
         const result = outcome.value;
         if (result.ok) {
           clearNotificationFormDraft(principalId, applyScope);
-          finish({ kind: "saved", webhookId });
+          finish({
+            kind: "saved",
+            webhookId,
+            ...(outcome.kind === "reply" && result.model !== null
+              ? {
+                  published: {
+                    revisionId: result.model.revisionId,
+                    version: result.model.version,
+                  },
+                }
+              : {}),
+          });
           return;
         }
         if (result.code === "webhook_definition_not_found") {
@@ -928,6 +959,7 @@ export function NotificationEditorPage() {
             form: currentForm,
             sourceValues: submittedBaseline.values,
             checkAfterSignIn: true,
+            advancedOpen,
           });
           authStore.setEntryNotice({
             kind: "warning",
@@ -958,6 +990,14 @@ export function NotificationEditorPage() {
         if (refusedField !== null) {
           if (NUMBER_FIELDS.has(refusedField.field)) setAdvancedOpen(true);
           refuseSaveField(refusedField);
+          return;
+        }
+        if (notificationPublicationCandidateRejected(result)) {
+          setSaveFailure({
+            title:
+              outcome.kind === "evidence" ? "已确认：本次未保存" : "本次未保存",
+            message: NOTIFICATION_CANDIDATE_REJECTED_MESSAGE,
+          });
           return;
         }
         const failure = notificationPublicationFailure(result.code);
@@ -1000,6 +1040,7 @@ export function NotificationEditorPage() {
               <div className="mf-notification-form-test">
                 <Button
                   type="button"
+                  id="notification-edit-test"
                   variant="secondary"
                   disabled={!testing && (!canTest || busy)}
                   aria-disabled={testing || undefined}
@@ -1016,15 +1057,18 @@ export function NotificationEditorPage() {
                 >
                   发送签名测试
                 </Button>
-                {activeTestFeedback !== null && (
-                  <span
-                    className="mf-notification-form-test-result"
-                    role="status"
-                    data-error={activeTestFeedback.passed ? undefined : "true"}
-                  >
-                    {activeTestFeedback.passed ? "✓ 已通过" : "签名测试失败"}
-                  </span>
-                )}
+                {activeTestFeedback !== null &&
+                  activeTestFeedback.mark !== false && (
+                    <span
+                      className="mf-notification-form-test-result"
+                      role="status"
+                      data-error={
+                        activeTestFeedback.passed ? undefined : "true"
+                      }
+                    >
+                      {activeTestFeedback.passed ? "✓ 已通过" : "签名测试失败"}
+                    </span>
+                  )}
               </div>
             )}
             <div className="mf-notification-form-actions">

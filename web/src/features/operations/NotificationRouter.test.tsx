@@ -1344,6 +1344,28 @@ describe("[Task65.2] Webhook form recovery and real-inventory handoff", () => {
       }
       if (
         call.method === "GET" &&
+        call.url === "/api/operations/notifications/webhooks" &&
+        publishes > 0
+      ) {
+        return jsonResponse(
+          listPayload({
+            activeConfiguration: {
+              revisionId: ACTIVE_REVISION,
+              version: activeVersion + 1,
+              revisionSequence: activeVersion + 1,
+              status: "active",
+            },
+            items: [
+              {
+                ...definitionPayload({ maxAttempts: 7 }),
+                actions: definitionActions(),
+              },
+            ],
+          }),
+        );
+      }
+      if (
+        call.method === "GET" &&
         call.url === `/api/operations/notifications/webhooks/${WEBHOOK_ID}`
       ) {
         // A sibling publication moved the Active; this definition and its
@@ -1617,6 +1639,117 @@ describe("[Task65.2] Webhook form recovery and real-inventory handoff", () => {
     ).toHaveLength(0);
   });
 
+  it("states one whole-candidate validation refusal inside the card", async () => {
+    const { calls } = recordingFetch((call) => {
+      if (
+        call.method === "PUT" &&
+        call.url ===
+          `/api/configuration/revisions/${ACTIVE_REVISION}/objects/webhooks/${WEBHOOK_ID}`
+      ) {
+        return jsonResponse(
+          {
+            error: {
+              code: "invalid_request",
+              details: {
+                objectKind: "Webhook",
+                reason: "candidate_validation_failed",
+              },
+            },
+          },
+          400,
+        );
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    renderApp(`/operations/notifications/editor/${WEBHOOK_ID}`);
+    const view = within(await dialog());
+    await userEvent.click(
+      await view.findByText("超时与重试", { selector: "summary span" }),
+    );
+    const attempts = await view.findByLabelText("最大尝试次数");
+    await userEvent.clear(attempts);
+    await userEvent.type(attempts, "7");
+    const save = view.getByRole("button", { name: "保存" });
+    await userEvent.click(save);
+
+    // A whole-candidate refusal names no field and stays in the card's own
+    // review overlay; the typed values, the opened block and the scroll area
+    // are untouched.
+    const feedback = within(await view.findByRole("alert"));
+    expect(feedback.getByText("本次未保存")).toBeVisible();
+    expect(
+      feedback.getByText("完整配置校验未通过。请修正配置后再保存。"),
+    ).toBeVisible();
+    expect(attempts).toHaveValue("7");
+    expect(await view.findByText("超时与重试")).toBeVisible();
+    const close = feedback.getByRole("button", { name: "关闭提示" });
+    expect(close).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    expect(view.queryByRole("alert")).not.toBeInTheDocument();
+    expect(save).toHaveFocus();
+    expect(calls.filter((call) => call.method !== "GET")).toHaveLength(1);
+  });
+
+  it("says 已确认 only when the original request receipt confirms the refusal", async () => {
+    let submissionId: string | null = null;
+    const { calls } = recordingFetch((call) => {
+      if (
+        call.method === "PUT" &&
+        call.url ===
+          `/api/configuration/revisions/${ACTIVE_REVISION}/objects/webhooks/${WEBHOOK_ID}`
+      ) {
+        submissionId = (call.body as { submissionId: string }).submissionId;
+        throw new TypeError("network lost after the refusal");
+      }
+      if (
+        call.method === "GET" &&
+        call.url.startsWith("/api/system/settings/reconcile")
+      ) {
+        return jsonResponse({
+          state: "NOT_COMMITTED",
+          committed: false,
+          submissionId,
+          webhookReceipt: {
+            action: "guided_update",
+            objectId: WEBHOOK_ID,
+            sourceId: null,
+            baselineRevisionId: ACTIVE_REVISION,
+            baselineVersion: 3,
+            code: "invalid_request",
+            reason: "candidate_validation_failed",
+          },
+          sideEffects: "none",
+        });
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    renderApp(`/operations/notifications/editor/${WEBHOOK_ID}`);
+    const view = within(await dialog());
+    await userEvent.click(
+      await view.findByText("超时与重试", { selector: "summary span" }),
+    );
+    const attempts = await view.findByLabelText("最大尝试次数");
+    await userEvent.clear(attempts);
+    await userEvent.type(attempts, "6");
+    await userEvent.click(view.getByRole("button", { name: "保存" }));
+
+    const feedback = within(await view.findByRole("alert"));
+    expect(feedback.getByText("已确认：本次未保存")).toBeVisible();
+    expect(
+      feedback.getByText("完整配置校验未通过。请修正配置后再保存。"),
+    ).toBeVisible();
+    expect(attempts).toHaveValue("6");
+    expect(
+      calls.filter(
+        (call) =>
+          call.method === "PUT" &&
+          call.url.endsWith(`/objects/webhooks/${WEBHOOK_ID}`),
+      ),
+    ).toHaveLength(1);
+  });
+
   it("times out a lost creation receipt without a jump or a second write", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     let publishes = 0;
@@ -1736,6 +1869,21 @@ describe("[Task65.2] Notification outcome handoff", () => {
           publishedFromVersion: 3,
           object: webhookDocument({ id: "beyond-the-page", enabled: false }),
         });
+      }
+      if (
+        call.method === "GET" &&
+        call.url === "/api/operations/notifications/webhooks"
+      ) {
+        return jsonResponse(
+          listPayload({
+            activeConfiguration: {
+              revisionId: ACTIVE_REVISION,
+              version: 4,
+              revisionSequence: 3,
+              status: "active",
+            },
+          }),
+        );
       }
       return undefined;
     });
@@ -2877,30 +3025,47 @@ describe("[Task65.1] Notification inventory read states", () => {
     expect(screen.getByText("暂无投递记录。")).toBeVisible();
   });
 
-  it("offers only the needed switch and page controls on a filtered continuation page", async () => {
+  it("appends each forward batch in order and keeps the status condition's own switch", async () => {
+    const requested: string[] = [];
+    const delivery = (
+      deliveryId: string,
+      status: "dead-letter" | "pending" = "dead-letter",
+    ) => ({
+      deliveryId,
+      webhookId: WEBHOOK_ID,
+      eventType: "task.failed",
+      eventId: `task:${deliveryId}:failed`,
+      status,
+      attempts: 2,
+      failureCategory: "http_400",
+      responseStatus: 400,
+      nextAttemptAt: "2026-12-04T00:24:00Z",
+      createdAt: "2026-12-04T00:20:00Z",
+      updatedAt: "2026-12-04T00:24:00Z",
+      deliveredAt: null,
+    });
     recordingFetch((call) => {
       if (call.method === "GET" && call.url.startsWith("/api/notifications?")) {
+        const cursor = new URL(call.url, "http://localhost").searchParams.get(
+          "cursor",
+        );
+        requested.push(cursor ?? "first");
+        if (cursor === null) {
+          return jsonResponse({
+            limit: 20,
+            status: "dead-letter",
+            items: [delivery("delivery-page-1"), delivery("delivery-page-2")],
+            previous_cursor: null,
+            next_cursor: "cursor-page-2",
+          });
+        }
+        // The same delivery id is not listed twice when a batch overlaps.
         return jsonResponse({
           limit: 20,
           status: "dead-letter",
-          items: [
-            {
-              deliveryId: "delivery-page-1",
-              webhookId: WEBHOOK_ID,
-              eventType: "task.failed",
-              eventId: "task:task-1:failed",
-              status: "dead-letter",
-              attempts: 2,
-              failureCategory: "http_400",
-              responseStatus: 400,
-              nextAttemptAt: "2026-12-04T00:24:00Z",
-              createdAt: "2026-12-04T00:20:00Z",
-              updatedAt: "2026-12-04T00:24:00Z",
-              deliveredAt: null,
-            },
-          ],
-          previous_cursor: null,
-          next_cursor: "cursor-next-page",
+          items: [delivery("delivery-page-2"), delivery("delivery-page-3")],
+          previous_cursor: "cursor-page-1",
+          next_cursor: null,
         });
       }
       return undefined;
@@ -2910,12 +3075,23 @@ describe("[Task65.1] Notification inventory read states", () => {
       "/operations/notifications/deliveries?status=dead-letter",
     );
     await screen.findByRole("region", { name: "投递记录" });
-    // A filtered page keeps only the control that switches its own condition
-    // and the bounded continuation control.
+    // The next batch is appended forward; the old page controls are gone.
+    await waitFor(() => expect(requested).toEqual(["first", "cursor-page-2"]));
+    const rows = Array.from(
+      document.querySelectorAll(
+        ".mf-notification-list-section .mf-notification-list-card",
+      ),
+    ).map((row) => row.id);
+    expect(rows).toEqual([
+      "notification-delivery-delivery-page-1",
+      "notification-delivery-delivery-page-2",
+      "notification-delivery-delivery-page-3",
+    ]);
+    expect(screen.queryByRole("button", { name: "下一页" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "上一页" })).toBeNull();
     expect(screen.getByRole("combobox", { name: "投递状态" })).toHaveValue(
       "dead-letter",
     );
-    expect(screen.getByRole("button", { name: "下一页" })).toBeEnabled();
     await userEvent.click(screen.getByRole("button", { name: "清除筛选" }));
     await waitFor(() =>
       expect(router.state.location.pathname).toBe(
@@ -2923,6 +3099,11 @@ describe("[Task65.1] Notification inventory read states", () => {
       ),
     );
     expect(router.state.location.search).toEqual({});
+    expect(
+      requested.filter(
+        (cursor) => cursor !== "first" && cursor !== "cursor-page-2",
+      ),
+    ).toEqual([]);
   });
 
   it("distinguishes a real empty list from an unusable Active", async () => {
@@ -2978,9 +3159,41 @@ describe("[Task65.1] Notification inventory read states", () => {
     expect(screen.queryByText("还没有 Webhook 定义。")).toBeNull();
   });
 
-  it("offers the status switch on a bounded continuation page without a status condition", async () => {
+  it("keeps the read rows and retries only a failed trailing batch", async () => {
+    let failed = false;
     recordingFetch((call) => {
       if (call.method === "GET" && call.url.startsWith("/api/notifications?")) {
+        const cursor = new URL(call.url, "http://localhost").searchParams.get(
+          "cursor",
+        );
+        if (cursor === "cursor-page-2") {
+          if (!failed) {
+            failed = true;
+            return jsonResponse({ error: { code: "unavailable" } }, 503);
+          }
+          return jsonResponse({
+            limit: 20,
+            status: null,
+            items: [
+              {
+                deliveryId: "delivery-page-2",
+                webhookId: WEBHOOK_ID,
+                eventType: "task.failed",
+                eventId: "task:task-2:failed",
+                status: "dead-letter",
+                attempts: 2,
+                failureCategory: "http_400",
+                responseStatus: 400,
+                nextAttemptAt: "2026-12-04T00:24:00Z",
+                createdAt: "2026-12-04T00:20:00Z",
+                updatedAt: "2026-12-04T00:24:00Z",
+                deliveredAt: null,
+              },
+            ],
+            previous_cursor: "cursor-page-1",
+            next_cursor: null,
+          });
+        }
         return jsonResponse({
           limit: 20,
           status: null,
@@ -3001,24 +3214,32 @@ describe("[Task65.1] Notification inventory read states", () => {
             },
           ],
           previous_cursor: null,
-          next_cursor: "cursor-next-page",
+          next_cursor: "cursor-page-2",
         });
       }
       return undefined;
     });
     authStore.setToken(TOKEN);
-    const { router } = renderApp("/operations/notifications/deliveries");
+    renderApp("/operations/notifications/deliveries");
     await screen.findByRole("region", { name: "投递记录" });
-    // A continuation page has no status condition of its own, so it keeps the
-    // switch that reaches another condition but adds no clear action.
-    const switcher = screen.getByRole("combobox", { name: "投递状态" });
-    expect(switcher).toHaveValue("all");
-    expect(screen.queryByRole("button", { name: "清除筛选" })).toBeNull();
-    expect(screen.getByRole("button", { name: "下一页" })).toBeEnabled();
-    await userEvent.selectOptions(switcher, "dead-letter");
+    expect(await screen.findByText("未能读取更多投递")).toBeVisible();
+    // The batch above the failure stays readable and is not replayed.
+    expect(
+      document.getElementById("notification-delivery-delivery-page-1"),
+    ).not.toBeNull();
+    expect(
+      document.getElementById("notification-delivery-delivery-page-2"),
+    ).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "重试读取" }));
     await waitFor(() =>
-      expect(router.state.location.search).toEqual({ status: "dead-letter" }),
+      expect(
+        document.getElementById("notification-delivery-delivery-page-2"),
+      ).not.toBeNull(),
     );
+    expect(screen.queryByText("未能读取更多投递")).toBeNull();
+    expect(
+      document.getElementById("notification-delivery-delivery-page-1"),
+    ).not.toBeNull();
   });
 
   it("states the definition facts above a diagnostics block and keeps readiness inside it", async () => {
@@ -3168,6 +3389,12 @@ describe("[Task65.3] Webhook in-list removal and its recovery", () => {
   /** The next inventory read answers without the removed definition. */
   function inventoryWithoutRemoved() {
     return listPayload({
+      activeConfiguration: {
+        revisionId: ACTIVE_REVISION,
+        version: 4,
+        revisionSequence: 3,
+        status: "active",
+      },
       items: [],
       total: 0,
     });
@@ -3230,7 +3457,7 @@ describe("[Task65.3] Webhook in-list removal and its recovery", () => {
     );
     expect(writes[0]?.body).toMatchObject({ expectedVersion: 3 });
     // The known result is stated once and the list is read again.
-    expect(await screen.findByText(`已删除「${WEBHOOK_ID}」`)).toBeVisible();
+    expect(await screen.findByText(`「${WEBHOOK_ID}」已删除`)).toBeVisible();
     expect(inventoryRead).toBeGreaterThan(1);
     // A removal is not a notification: no test, delivery or media command.
     expect(
@@ -3505,7 +3732,7 @@ describe("[Task65.3] Webhook in-list removal and its recovery", () => {
     expect(await screen.findByText("还没有 Webhook 定义。")).toBeVisible();
     // The competing removal is not reported as this request's success and the
     // original request is not sent again.
-    expect(screen.queryByText(`已删除「${WEBHOOK_ID}」`)).toBeNull();
+    expect(screen.queryByText(`「${WEBHOOK_ID}」已删除`)).toBeNull();
     expect(
       calls.filter(
         (call) =>
@@ -3558,10 +3785,9 @@ describe("[Task65.3] Webhook in-list removal and its recovery", () => {
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(
-      await screen.findByText(
-        "配置校验未通过，本次未停用。请先修正配置，再从最新清单重新选择。",
-        { exact: true },
-      ),
+      await screen.findByText("配置校验未通过，本次未停用。请先修正配置。", {
+        exact: true,
+      }),
     ).toBeVisible();
     await waitFor(() => expect(inventoryRead).toBe(readsBefore + 1));
     expect(
@@ -4466,6 +4692,9 @@ describe("[Task65.4] Webhook signed test in the create and edit forms", () => {
     expect(
       (await view.findAllByText(/配置已更新，本次测试未发送/)).length,
     ).toBeGreaterThan(0);
+    // A moved revision sent no request at all: there is no failed signed test
+    // to mark, only this refusal and the read that resolves it.
+    expect(view.queryByText("签名测试失败")).toBeNull();
     expect(view.getByRole("button", { name: "发送签名测试" })).toBeDisabled();
     expect(view.getByRole("button", { name: "保存" })).toBeDisabled();
     const testWrites = calls.filter(
@@ -4489,6 +4718,8 @@ describe("[Task65.4] Webhook signed test in the create and edit forms", () => {
     expect(definitionReads).toBeGreaterThan(1);
     expect(view.getByRole("button", { name: "发送签名测试" })).toBeEnabled();
     expect(view.getByRole("button", { name: "保存" })).toBeEnabled();
+    // The read-only entry leaves the card owning the keyboard again.
+    expect(view.getByRole("button", { name: "发送签名测试" })).toHaveFocus();
     expect(calls.filter((call) => call.method !== "GET")).toHaveLength(1);
   });
 
@@ -4515,6 +4746,9 @@ describe("[Task65.4] Webhook signed test in the create and edit forms", () => {
       `/operations/notifications/editor/${WEBHOOK_ID}`,
     );
     const view = within(await dialog());
+    await userEvent.click(
+      await view.findByText("超时与重试", { selector: "summary span" }),
+    );
     const address = await view.findByLabelText("HTTPS 接收地址");
     await userEvent.clear(address);
     await userEvent.type(address, "https://example.invalid/hooks/kept");
@@ -4537,6 +4771,12 @@ describe("[Task65.4] Webhook signed test in the create and edit forms", () => {
       "https://example.invalid/hooks/kept",
     );
     expect(reopened.getByText(/已恢复上次未保存的输入/)).toBeVisible();
+    // The advanced block the operator reviewed with is restored open.
+    expect(
+      reopened
+        .getByText("超时与重试", { selector: "summary span" })
+        .closest("details"),
+    ).toHaveAttribute("open");
     expect(testWrites).toBe(1);
   });
 

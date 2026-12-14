@@ -373,12 +373,39 @@ test("[Task63.3] the editor can save a changed endpoint after an explicit test",
       });
     },
   );
+  let saved = false;
+  // The list is read back against the Active the save published; the local
+  // fake owns the inventory, so this test raises that version explicitly.
+  await page.route(
+    "**/api/operations/notifications/webhooks",
+    async (route) => {
+      const response = await route.fetch();
+      const payload = (await response.json()) as {
+        activeConfiguration: Record<string, unknown>;
+        items: Array<Record<string, unknown>>;
+      };
+      if (saved) {
+        payload.activeConfiguration = {
+          ...payload.activeConfiguration,
+          version: 5,
+          revisionSequence: 4,
+        };
+        payload.items = payload.items.map((item) =>
+          item.id === WEBHOOK_ID
+            ? { ...item, url: "https://example.invalid/hooks/saved" }
+            : item,
+        );
+      }
+      await route.fulfill({ response, json: payload });
+    },
+  );
   await page.route(
     `**/api/configuration/revisions/*/objects/webhooks/${WEBHOOK_ID}`,
     async (route) => {
       const submitted = route.request().postDataJSON();
       expect(submitted).not.toHaveProperty("testEvidenceId");
       expect(submitted.object.url).toBe("https://example.invalid/hooks/saved");
+      saved = true;
       await route.fulfill({
         status: 200,
         contentType: "application/json",
@@ -442,12 +469,31 @@ test("[Task63.3] the create form saves once without a signature test", async ({
       mutations.push(`${request.method()} ${new URL(request.url()).pathname}`);
     }
   });
+  let saved = false;
+  await page.route(
+    "**/api/operations/notifications/webhooks",
+    async (route) => {
+      const response = await route.fetch();
+      const payload = (await response.json()) as {
+        activeConfiguration: Record<string, unknown>;
+      };
+      if (saved) {
+        payload.activeConfiguration = {
+          ...payload.activeConfiguration,
+          version: 5,
+          revisionSequence: 4,
+        };
+      }
+      await route.fulfill({ response, json: payload });
+    },
+  );
   await page.route(
     "**/api/configuration/revisions/*/objects/webhooks",
     async (route) => {
       expect(route.request().postDataJSON()).not.toHaveProperty(
         "testEvidenceId",
       );
+      saved = true;
       await route.fulfill({
         status: 200,
         contentType: "application/json",

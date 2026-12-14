@@ -152,15 +152,26 @@ export async function readNotificationApply(
         : code === "invalid_request"
           ? 400
           : 409;
+    const details: Record<string, string> = {};
+    if (
+      code === "invalid_request" &&
+      "field" in receipt &&
+      typeof receipt.field === "string"
+    ) {
+      details.field = receipt.field;
+    }
+    if (
+      code === "invalid_request" &&
+      "reason" in receipt &&
+      receipt.reason === "candidate_validation_failed"
+    ) {
+      details.reason = receipt.reason;
+    }
     return {
       ok: false,
       status,
       code,
-      ...(code === "invalid_request" &&
-      "field" in receipt &&
-      typeof receipt.field === "string"
-        ? { details: { field: receipt.field } }
-        : {}),
+      ...(Object.keys(details).length === 0 ? {} : { details }),
     };
   }
   return null;
@@ -184,6 +195,27 @@ const publicationFieldIssues: readonly WebhookFormIssue[] = [
     message: "最大重试间隔必须在 0.1 至 86400 秒之间，且不能小于基础重试间隔。",
   },
 ];
+
+/** The one bounded statement of a whole-candidate validation refusal. */
+export const NOTIFICATION_CANDIDATE_REJECTED_MESSAGE =
+  "完整配置校验未通过。请修正配置后再保存。";
+
+/**
+ * The whole candidate failed canonical validation.
+ *
+ * This is the one 400 refusal that names no field: the complete Webhook was
+ * rejected as a unit, so the card states one bounded reason without moving any
+ * single input or pretending the operator's own fields are individually wrong.
+ */
+export function notificationPublicationCandidateRejected(
+  result: Extract<AutomationMutationResult<unknown>, { ok: false }>,
+): boolean {
+  return (
+    result.status === 400 &&
+    result.code === "invalid_request" &&
+    result.details?.reason === "candidate_validation_failed"
+  );
+}
 
 export function notificationPublicationFieldIssue(
   result: Extract<AutomationMutationResult<unknown>, { ok: false }>,

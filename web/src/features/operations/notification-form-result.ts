@@ -9,19 +9,34 @@
  * the row shown on the list is still the row the server read back.
  */
 
+/**
+ * The exact Active revision a settled form published.
+ *
+ * The inventory judges its own read-back against this identity: a read of the
+ * same or a later revision may place the row, an earlier Active is a known
+ * stale list and never the confirmation of this request.
+ */
+export interface NotificationFormRevision {
+  readonly revisionId: string;
+  readonly version: number;
+}
+
 export type NotificationFormOutcome =
   | {
       readonly kind: "created";
       readonly webhookId: string;
+      readonly published?: NotificationFormRevision;
     }
   | {
       readonly kind: "saved";
       readonly webhookId: string;
+      readonly published?: NotificationFormRevision;
     }
   | {
       readonly kind: "copied";
       readonly webhookId: string;
       readonly sourceWebhookId: string;
+      readonly published?: NotificationFormRevision;
     }
   | { readonly kind: "timeout" }
   | { readonly kind: "test-unknown" }
@@ -40,6 +55,21 @@ function boundedId(value: unknown): string | null {
     /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(value)
     ? value
     : null;
+}
+
+function boundedRevision(value: unknown): NotificationFormRevision | undefined {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+  const record = value as Record<string, unknown>;
+  const revisionId = boundedId(record["revisionId"]);
+  const version = record["version"];
+  return revisionId === null ||
+    typeof version !== "number" ||
+    !Number.isSafeInteger(version) ||
+    version < 0
+    ? undefined
+    : { revisionId, version };
 }
 
 /** Read the one outcome this navigation entry carries, or nothing. */
@@ -61,14 +91,22 @@ export function readNotificationFormOutcome(
     return { kind: "removed", action, subject };
   }
   const webhookId = boundedId(record["webhookId"]);
+  const published = boundedRevision(record["published"]);
   if (kind === "created" || kind === "saved") {
-    return webhookId === null ? null : { kind, webhookId };
+    return webhookId === null
+      ? null
+      : { kind, webhookId, ...(published === undefined ? {} : { published }) };
   }
   if (kind === "copied") {
     const sourceWebhookId = boundedId(record["sourceWebhookId"]);
     return webhookId === null || sourceWebhookId === null
       ? null
-      : { kind: "copied", webhookId, sourceWebhookId };
+      : {
+          kind: "copied",
+          webhookId,
+          sourceWebhookId,
+          ...(published === undefined ? {} : { published }),
+        };
   }
   return null;
 }

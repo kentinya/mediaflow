@@ -40,6 +40,7 @@ from mediaflow.application.automation_workspace_commands import (
     AutomationWorkspaceCommandService,
 )
 from mediaflow.application.configuration_objects import (
+    CandidateValidationFailed,
     ConfigurationObjectService,
     WebhookDefinitionRemoved,
     WebhookIdentifierInUse,
@@ -1736,6 +1737,11 @@ class MediaFlowApi:
                     if isinstance(error, InvalidWebhookSecretReference)
                     else {"field": error.field}
                     if isinstance(error, WebhookFieldError)
+                    else {
+                        "objectKind": "Webhook",
+                        "reason": "candidate_validation_failed",
+                    }
+                    if isinstance(error, CandidateValidationFailed) and "/objects/webhooks" in path
                     else None
                 ),
             )
@@ -18441,6 +18447,11 @@ class MediaFlowApi:
                         **(
                             {"field": error.field}
                             if code == "invalid_request" and isinstance(error, WebhookFieldError)
+                            else {}
+                        ),
+                        **(
+                            {"reason": "candidate_validation_failed"}
+                            if isinstance(error, CandidateValidationFailed)
                             else {}
                         ),
                     },

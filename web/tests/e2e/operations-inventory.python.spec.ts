@@ -6309,10 +6309,10 @@ test("[Task65.3] a confirmed toggle keeps its known success when the inventory r
     await expect(
       page.getByText(`「${target}」已启用`, { exact: true }),
     ).toBeVisible();
-    await expect(
-      page.getByText("清单读取失败 · 上次读取", { exact: true }),
-    ).toBeVisible();
-    await expect(webhookRow(page, target)).toContainText("已停用");
+    await expect(page.getByText("清单读取失败", { exact: true })).toBeVisible();
+    // The list this command changed cannot be placed by a failed read: its
+    // previous rows are not presented as the current inventory.
+    await expect(webhookRow(page, target)).toHaveCount(0);
     expect(
       api.filter(
         ({ method, path }) =>
@@ -6323,9 +6323,9 @@ test("[Task65.3] a confirmed toggle keeps its known success when the inventory r
     await page.unroute(readPattern);
     await page.getByRole("button", { name: "重试读取", exact: true }).click();
     await expect(webhookRow(page, target)).toContainText("已启用");
-    await expect(
-      page.getByText("清单读取失败 · 上次读取", { exact: true }),
-    ).toHaveCount(0);
+    await expect(page.getByText("清单读取失败", { exact: true })).toHaveCount(
+      0,
+    );
     expect(
       api.filter(
         ({ method, path }) =>
@@ -8224,6 +8224,106 @@ test("[Task65.1] a slow and a failed definition read show the same close-only ca
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
+test("[PATCH-20261214-1] loading, failure and timeout keep one 424x194 Notification card", async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 390, height: 520 });
+  const detailPath =
+    "/api/operations/notifications/webhooks/operations-webhook";
+  let mode: "loading" | "failed" | "timeout" = "loading";
+  await page.route(`**${detailPath}`, async (route) => {
+    if (mode === "failed") {
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      await route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({ error: { code: "service_unavailable" } }),
+      });
+      return;
+    }
+    if (mode === "loading") {
+      await new Promise((resolve) => setTimeout(resolve, 1_200));
+    } else {
+      await new Promise((resolve) => setTimeout(resolve, 8_600));
+    }
+    await route.continue().catch(() => undefined);
+  });
+  await openWebhooks(page);
+  const entry = page.locator("#notification-definition-operations-webhook");
+  const view = entry.getByRole("link", { name: "查看定义", exact: true });
+  await expect(view).toBeVisible();
+
+  const boxes: Record<string, unknown> = {};
+  for (const current of ["loading", "failed", "timeout"] as const) {
+    mode = current;
+    await view.click();
+    const card = page.getByRole("dialog", {
+      name: "Webhook operations-webhook",
+    });
+    await expect(card.getByRole("status")).toHaveText("加载中", {
+      timeout: 4_000,
+    });
+    const mark = current === "loading" ? "status" : "alert";
+    if (current !== "loading") {
+      await expect(card.getByRole(mark)).toHaveText(
+        current === "failed" ? "加载失败" : "加载超时",
+        { timeout: 10_000 },
+      );
+    }
+    await page.waitForTimeout(300);
+    const box = await card.evaluate((node) => {
+      const frame = node.getBoundingClientRect();
+      const heading = node
+        .querySelector<HTMLElement>(".mf-modal-header h2")
+        ?.getBoundingClientRect();
+      const close = node
+        .querySelector<HTMLElement>(".mf-modal-footer .mf-button")
+        ?.getBoundingClientRect();
+      const body = node
+        .querySelector<HTMLElement>(".mf-card-opening-body")
+        ?.getBoundingClientRect();
+      const detail = node
+        .querySelector<HTMLElement>(".mf-card-opening-detail")
+        ?.getBoundingClientRect();
+      return {
+        width: Math.round(frame.width),
+        height: Math.round(frame.height),
+        headingTop: Math.round((heading?.top ?? 0) - frame.top),
+        closeBottom: Math.round(frame.bottom - (close?.bottom ?? frame.bottom)),
+        detailInside:
+          detail === undefined ||
+          body === undefined ||
+          (detail.top >= body.top && detail.bottom <= body.bottom),
+      };
+    });
+    boxes[current] = box;
+    if (current === "failed") {
+      // The one bounded reason stays readable inside the fixed box.
+      await expect(
+        card.getByText("通知服务暂时不可用", { exact: true }),
+      ).toBeVisible();
+    }
+    expect(box.detailInside).toBe(true);
+    await card.getByRole("button", { name: "关闭", exact: true }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(view).toBeFocused();
+  }
+  await page.unroute(`**${detailPath}`);
+  for (const current of ["loading", "failed", "timeout"]) {
+    expect(boxes[current]).toMatchObject({
+      width: 358,
+      height: 194,
+      headingTop:
+        boxes.loading && (boxes.loading as { headingTop: number }).headingTop,
+      closeBottom:
+        boxes.loading && (boxes.loading as { closeBottom: number }).closeBottom,
+    });
+  }
+  await page.screenshot({
+    path: testInfo.outputPath("notification-compact-three-states.png"),
+  });
+});
+
 test("[PATCH-20261210-1] a slow opening keeps its mark and wrapped failure reason inside the card", async ({
   page,
 }, testInfo) => {
@@ -8381,8 +8481,8 @@ test("[PATCH-20261210-1] a slow opening keeps its mark and wrapped failure reaso
   await card.getByRole("button", { name: "关闭", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
-  // A real read failure keeps the same compact width but takes the height its
-  // wrapped reason needs, so neither the mark nor the reason is clipped.
+  // A real read failure keeps the same 424x194 compact shell and fits its one
+  // reason inside that box; the title and the close control never move.
   holdNext = true;
   failNext = true;
   gate = new Promise<void>((resolve) => {
@@ -8523,7 +8623,7 @@ test("[PATCH-20261210-1] a slow opening keeps its mark and wrapped failure reaso
     };
   });
   expect(failureBox).not.toBeNull();
-  expect(failureBox?.cardHeight ?? 0).toBeGreaterThan(194);
+  expect(failureBox?.cardHeight ?? 0).toBe(194);
   expect(failureBox?.markTop ?? -1).toBeGreaterThanOrEqual(0);
   expect(failureBox?.markBottom ?? -1).toBeGreaterThanOrEqual(0);
   expect(failureBox?.detailBottom ?? -1).toBeGreaterThanOrEqual(0);
@@ -8970,32 +9070,36 @@ test("[Task65.5] a lost recovery receipt keeps the timeout unknown while the old
     // The receipt never settles the request; the card closes at eight seconds
     // with the fixed timeout statement.
     await expect(
-      page.getByText("操作超时，请以实际页面为准", { exact: true }),
+      page.getByText("本次恢复未确认：操作超时，请以实际页面为准", {
+        exact: true,
+      }),
     ).toBeVisible({ timeout: 12_000 });
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    // The list GET is still in flight: the old dead letter is explicitly
-    // marked as the previous read, and this request's outcome stays unknown.
-    await expect(page.getByText("正在读回清单", { exact: true })).toBeVisible();
+    // The list GET is still in flight: no old row is presented while this
+    // filter is rebuilt, and this request's outcome stays unknown.
+    await expect(
+      page.getByText("正在读回投递清单", { exact: true }),
+    ).toBeVisible();
     await expect(
       page.getByText("本次恢复未确认：操作超时，请以实际页面为准", {
         exact: true,
       }),
     ).toBeVisible();
-    await expect(row.getByText("死信", { exact: true })).toBeVisible();
+    await expect(row).toHaveCount(0);
     await page.screenshot({
       path: testInfo.outputPath("notification-timeout-list-pending.png"),
     });
 
     // The failed read keeps the same unknown statement in the retry region.
     await expect(
-      page.getByText("清单读取失败 · 上次读取", { exact: true }),
+      page.getByText("投递清单读取失败", { exact: true }),
     ).toBeVisible({ timeout: 5_000 });
     await expect(
       page.getByText("本次恢复未确认：操作超时，请以实际页面为准", {
         exact: true,
       }),
     ).toBeVisible();
-    await expect(row.getByText("死信", { exact: true })).toBeVisible();
+    await expect(row).toHaveCount(0);
     await page.screenshot({
       path: testInfo.outputPath("notification-timeout-list-failed.png"),
     });
@@ -9718,14 +9822,16 @@ test("[Task65.5] a confirmed recovery keeps its known success when the list read
   const api = recordApiCalls(page);
   try {
     await confirmation.getByRole("button", { name: "确认重新入队" }).click();
-    await expect(page.getByText("正在读回清单", { exact: true })).toBeVisible();
+    await expect(
+      page.getByText("正在读回投递清单", { exact: true }),
+    ).toBeVisible();
     await expect(
       page.getByText("本次恢复已确认：已将投递重新入队。", { exact: true }),
     ).toBeVisible();
-    // The retained list is the old dead-letter page, not current truth.
-    await expect(row.getByText("死信", { exact: true })).toBeVisible();
+    // The list this recovery changed is rebuilt before it is presented.
+    await expect(row).toHaveCount(0);
     await expect(
-      page.getByText("清单读取失败 · 上次读取", { exact: true }),
+      page.getByText("投递清单读取失败", { exact: true }),
     ).toBeVisible({ timeout: 8_000 });
     // The four second short notice is gone; the failed read region still
     // carries this request's confirmed recovery result.
@@ -9735,7 +9841,7 @@ test("[Task65.5] a confirmed recovery keeps its known success when the list read
     await expect(
       page.getByText("本次恢复已确认：已将投递重新入队。", { exact: true }),
     ).toBeVisible();
-    await expect(row.getByText("死信", { exact: true })).toBeVisible();
+    await expect(row).toHaveCount(0);
     await page.screenshot({
       path: testInfo.outputPath(
         "notification-delivery-stale-after-requeue.png",
@@ -9743,7 +9849,7 @@ test("[Task65.5] a confirmed recovery keeps its known success when the list read
     });
     await page.getByRole("button", { name: "重试读取" }).click();
     await expect(
-      page.getByText("清单读取失败 · 上次读取", { exact: true }),
+      page.getByText("投递清单读取失败", { exact: true }),
     ).toHaveCount(0);
     // The same durable row is now pending; the retained dead-letter page is
     // replaced by this read, not by the command's own statement.
@@ -9863,11 +9969,11 @@ test("[Task65.1] a filtered delivery page opens one delivery and returns to the 
     .toBe(scrolledTop);
 });
 
-test("[Task65.1] a paged delivery list offers the status switch, keeps the page through one detail and clears to the first page", async ({
+test("[Task65.1] a delivery list appends each forward batch and keeps one detail on the current range", async ({
   page,
 }, testInfo) => {
-  // One bounded page holds 20 deliveries; 21 real dead letters make the
-  // second page reachable through the ordinary next-page control.
+  // One batch holds 20 deliveries; 21 real dead letters make the second batch
+  // reachable by reading toward the bottom of the same list.
   for (let index = 0; index < 21; index += 1) {
     const seeded = await page.request.post(
       `${BASE}/__harness__/seed-dead-letter-delivery`,
@@ -9882,28 +9988,28 @@ test("[Task65.1] a paged delivery list offers the status switch, keeps the page 
   await expect(list).toBeVisible();
   const cards = list.getByRole("listitem");
   await expect(cards).toHaveCount(20);
-
-  // A continuation page carries no status condition of its own, so it shows
-  // the switch that reaches another condition but no clear action.
-  const switcher = page.getByRole("combobox", { name: "投递状态" });
-  await expect(switcher).toBeVisible();
-  await expect(switcher).toHaveValue("all");
-  await expect(page.getByRole("button", { name: "清除筛选" })).toHaveCount(0);
-  await page.screenshot({
-    path: testInfo.outputPath("paged-first-page.png"),
-    animations: "disabled",
-  });
-
   const firstId = await cards.first().getAttribute("id");
-  const next = page.getByRole("button", { name: "下一页", exact: true });
-  await next.click();
-  await expect(page.getByRole("button", { name: "上一页" })).toBeEnabled();
-  const secondId = await cards.first().getAttribute("id");
-  expect(secondId).not.toBe(firstId);
+  // The shared database may already hold earlier deliveries; this journey
+  // only requires more than one 20-row batch and forward order.
 
-  // Opening one delivery from the second page and closing it returns to the
-  // same page and the same entry.
-  const open = cards.first().getByRole("link", {
+  // Reading toward the bottom appends the next batch in server order; there is
+  // no page control and the status switch is the only toolbar.
+  const switcher = page.getByRole("combobox", { name: "投递状态" });
+  await expect(switcher).toHaveValue("all");
+  expect(await page.getByRole("button", { name: "下一页" }).count()).toBe(0);
+  expect(await page.getByRole("button", { name: "上一页" }).count()).toBe(0);
+  await page.evaluate(() => {
+    const scroller = document.scrollingElement ?? document.documentElement;
+    scroller.scrollTop = scroller.scrollHeight;
+  });
+  await expect.poll(() => cards.count()).toBeGreaterThan(20);
+  const appendedCount = await cards.count();
+  expect(appendedCount).toBeLessThanOrEqual(40);
+
+  // One delivery opened from the appended range returns to the same row.
+  const lastRow = cards.nth(appendedCount - 1);
+  const lastId = await lastRow.getAttribute("id");
+  const open = lastRow.getByRole("link", {
     name: "查看投递",
     exact: true,
   });
@@ -9912,18 +10018,16 @@ test("[Task65.1] a paged delivery list offers the status switch, keeps the page 
   await expect(dialog.getByText("最近结果", { exact: true })).toBeVisible();
   await expect(dialog.getByText("更新时间", { exact: true })).toBeVisible();
   await page.screenshot({
-    path: testInfo.outputPath("paged-delivery-detail.png"),
+    path: testInfo.outputPath("appended-delivery-detail.png"),
     animations: "disabled",
   });
-  await dialog.getByRole("button", { name: "取消", exact: true }).click();
+  await dialog.getByRole("button", { name: /^(取消|关闭)$/ }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(open).toBeFocused();
-  await expect(cards.first()).toHaveAttribute("id", secondId!);
+  await expect(cards).toHaveCount(appendedCount);
+  await expect(lastRow).toHaveAttribute("id", lastId!);
 
-  // Clearing returns to the first unfiltered page and the ordinary short
-  // toolbar state is not invented: only the switch remains.
-  await page.getByRole("button", { name: "上一页" }).click();
-  await expect(cards.first()).toHaveAttribute("id", firstId!);
+  // Choosing another condition starts that condition's own forward read.
   await switcher.selectOption("dead-letter");
   await expect(page).toHaveURL(/status=dead-letter/);
   await expect(
@@ -9932,7 +10036,7 @@ test("[Task65.1] a paged delivery list offers the status switch, keeps the page 
   await page.getByRole("button", { name: "清除筛选", exact: true }).click();
   await expect(page).not.toHaveURL(/status=/);
   await expect(cards.first()).toHaveAttribute("id", firstId!);
-  // Paging, switching and clearing only ever read.
+  // Appending, opening, switching and clearing only ever read.
   expect(
     api.filter(
       (call) =>
@@ -10530,13 +10634,17 @@ async function keepWebhookVisible(
   request: APIRequestContext,
   keep: readonly string[],
 ): Promise<void> {
+  // The shared sequence may already hold almost the whole 100-row page. This
+  // journey only needs its own rows plus the standing fixture, so prune well
+  // below the bound and never remove the fixture later tests read.
+  const retained = [...keep, "operations-webhook"];
   for (let attempt = 0; attempt < 12; attempt += 1) {
     const page = await activeWebhooks(request);
-    if (page.items.length <= 99) return;
+    if (page.items.length <= 96) return;
     const victims = page.items
       .map((item) => item.id)
-      .filter((id) => !keep.includes(id))
-      .slice(0, Math.max(1, page.items.length - 99));
+      .filter((id) => !retained.includes(id))
+      .slice(0, Math.max(1, page.items.length - 96));
     if (victims.length === 0) return;
     for (const id of victims) {
       const current = (await activeWebhooks(request)).activeConfiguration;
@@ -11755,7 +11863,11 @@ for (const { mode, change } of [
     await submitSignIn(page, accountForToken(ADMIN_TOKEN));
     await expect(identifier).toHaveValue(target);
     await expect(url).toHaveValue(receiver);
-    await advanced.click();
+    // The retained input restores the advanced block exactly as it was left
+    // open, so this continuation must not toggle it shut.
+    await expect(
+      card.locator("details.mf-notification-advanced"),
+    ).toHaveAttribute("open", "");
     await expect(attempts).toHaveValue("7");
     await lastRetryField.scrollIntoViewIfNeeded();
     const viewport = card.locator(".mf-notification-form-scroll");
@@ -11908,10 +12020,9 @@ test("[Task65.2] failed readback keeps known success and the last inventory; ret
   const rect = await toast.boundingBox();
   expect(rect?.y).toBeLessThan(48);
   expect(rect?.x).toBeGreaterThan(page.viewportSize()!.width / 2);
-  await expect(
-    page.getByText("清单读取失败 · 上次读取", { exact: true }),
-  ).toBeVisible();
-  await expect(webhookRow(page, source)).toBeVisible();
+  await expect(page.getByText("清单读取失败", { exact: true })).toBeVisible();
+  // A list this save changed is not presented from its previous rows.
+  await expect(webhookRow(page, source)).toHaveCount(0);
   await expect(webhookRow(page, id)).toHaveCount(0);
   await page.unroute(readPattern);
   await page.getByRole("button", { name: "重试读取", exact: true }).click();
@@ -11919,9 +12030,7 @@ test("[Task65.2] failed readback keeps known success and the last inventory; ret
   await expect(page.locator(".mf-notification-list-card").first()).toHaveId(
     `notification-definition-${id}`,
   );
-  await expect(
-    page.getByText("清单读取失败 · 上次读取", { exact: true }),
-  ).toHaveCount(0);
+  await expect(page.getByText("清单读取失败", { exact: true })).toHaveCount(0);
   expect(
     calls.filter(
       (call) =>
@@ -12379,7 +12488,7 @@ test("[Task65.3] Notifications enables, disables and deletes one Webhook from it
   expect((await deleted).status()).toBe(200);
   await expect(deleteCard).toHaveCount(0);
   await expect(
-    page.getByText(`已删除「${target}」`, { exact: true }),
+    page.getByText(`「${target}」已删除`, { exact: true }),
   ).toBeVisible();
   await expect(webhookRow(page, target)).toHaveCount(0);
   expect(writes()).toHaveLength(3);
@@ -12575,7 +12684,7 @@ test("[Task65.3] a competing removal is not reported as this request's success",
       .click();
     expect((await removed).status()).toBe(200);
     await expect(
-      secondPage.getByText(`已删除「${target}」`, { exact: true }),
+      secondPage.getByText(`「${target}」已删除`, { exact: true }),
     ).toBeVisible();
     await expect(webhookRow(secondPage, target)).toHaveCount(0);
   } finally {
@@ -12599,7 +12708,7 @@ test("[Task65.3] a competing removal is not reported as this request's success",
   // The other administrator's removal is not presented as this request's
   // success, and the first request is never replayed.
   await expect(
-    page.getByText(`已删除「${target}」`, { exact: true }),
+    page.getByText(`「${target}」已删除`, { exact: true }),
   ).toHaveCount(0);
   await expect(webhookRow(page, target)).toHaveCount(0);
   await expect(webhookRow(page, sibling)).toBeVisible();
@@ -13766,9 +13875,13 @@ test("[Task65.6] an emptied last delivery page keeps its recovery focus on the f
   const list = page.getByRole("region", { name: "投递记录", exact: true });
   const cards = list.getByRole("listitem");
   await expect(cards).toHaveCount(20);
-  await page.getByRole("button", { name: "下一页", exact: true }).click();
-  await expect(cards).toHaveCount(1);
-  const lastRow = cards.first();
+  // Read forward to the second batch instead of using a page control.
+  await page.evaluate(() => {
+    const scroller = document.scrollingElement ?? document.documentElement;
+    scroller.scrollTop = scroller.scrollHeight;
+  });
+  await expect(cards).toHaveCount(21);
+  const lastRow = cards.nth(20);
   const lastDeliveryId = (await lastRow.getAttribute("id"))!.replace(
     "notification-delivery-",
     "",

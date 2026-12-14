@@ -22189,8 +22189,16 @@ html[data-appearance-scheme]
   width: min(666px, 100%);
 }
 
+/* The Notification cards exit on their owner's 160ms handoff, not on the
+   storage drawer's shorter 100ms dismissal. */
+.mf-modal-layer-exiting .mf-modal-card.mf-notification-form-card,
+.mf-modal-layer-exiting .mf-modal-card.mf-notification-detail-card {
+  animation-duration: 160ms;
+}
+
 /* The compact read card is one 424x194 shell; the settled card grows from that
-   same box. */
+   same box. Loading, failure and timeout share it exactly, so the title and the
+   close control never move between the three compact states. */
 .mf-modal-card.mf-notification-detail-card.mf-card-opening-compact,
 .mf-modal-card.mf-notification-form-card.mf-card-opening-compact {
   width: min(424px, 100vw - 32px);
@@ -22198,11 +22206,66 @@ html[data-appearance-scheme]
   max-height: min(194px, calc(100dvh - 24px));
 }
 
-.mf-modal-card.mf-notification-detail-card.mf-card-opening-compact.mf-card-opening-answered,
-.mf-modal-card.mf-notification-form-card.mf-card-opening-compact.mf-card-opening-answered {
-  height: auto;
-  min-height: min(194px, calc(100dvh - 24px));
-  max-height: calc(100dvh - 24px);
+/* The bounded reason sits inside that same fixed box instead of stretching it:
+   the mark keeps the loading stage's centred band and a short reason stays
+   readable under it. */
+.mf-modal-card.mf-notification-detail-card.mf-card-opening-compact.mf-card-opening-answered
+  .mf-card-opening-surface,
+.mf-modal-card.mf-notification-form-card.mf-card-opening-compact.mf-card-opening-answered
+  .mf-card-opening-surface,
+.mf-modal-card.mf-notification-detail-card.mf-card-opening-compact.mf-card-opening-answered
+  .mf-card-opening-content,
+.mf-modal-card.mf-notification-form-card.mf-card-opening-compact.mf-card-opening-answered
+  .mf-card-opening-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+}
+
+.mf-modal-card.mf-notification-detail-card.mf-card-opening-compact.mf-card-opening-answered
+  .mf-card-opening-content
+  .mf-card-opening-status,
+.mf-modal-card.mf-notification-form-card.mf-card-opening-compact.mf-card-opening-answered
+  .mf-card-opening-content
+  .mf-card-opening-status {
+  position: absolute;
+  inset: 0;
+  padding: 0 14px;
+  place-content: center;
+  gap: 0;
+}
+
+.mf-notification-detail-card.mf-card-opening-answered .mf-card-opening-mark,
+.mf-notification-form-card.mf-card-opening-answered .mf-card-opening-mark {
+  gap: 2px;
+}
+
+.mf-notification-detail-card.mf-card-opening-answered
+  .mf-card-opening-mark
+  .mf-card-opening-error,
+.mf-notification-form-card.mf-card-opening-answered
+  .mf-card-opening-mark
+  .mf-card-opening-error {
+  width: 24px;
+  height: 24px;
+}
+
+.mf-notification-detail-card.mf-card-opening-answered
+  .mf-card-opening-mark
+  .mf-card-opening-label,
+.mf-notification-form-card.mf-card-opening-answered
+  .mf-card-opening-mark
+  .mf-card-opening-label {
+  font-size: 11.5px;
+  line-height: 1.25;
+}
+
+.mf-notification-detail-card.mf-card-opening-answered .mf-card-opening-detail,
+.mf-notification-form-card.mf-card-opening-answered .mf-card-opening-detail {
+  max-width: 40ch;
+  margin-top: 0;
+  font-size: 11px;
+  line-height: 1.25;
 }
 
 /* The settled definition/delivery card reads as one column of facts. */

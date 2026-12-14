@@ -83,8 +83,10 @@ import {
   newNotificationSubmissionId,
   notificationApplyScope,
   notificationPublicationAnswered,
+  notificationPublicationCandidateRejected,
   notificationPublicationFailure,
   notificationPublicationFieldIssue,
+  NOTIFICATION_CANDIDATE_REJECTED_MESSAGE,
   readNotificationApply,
   retainNotificationApply,
   type PendingNotificationApply,
@@ -280,6 +282,7 @@ export function NotificationCopyPage() {
       ]),
     );
     setCheckAfterSignIn(draft.checkAfterSignIn === true);
+    setAdvancedOpen(draft.advancedOpen === true);
     const retainedSource = draft.sourceValues ?? baseline.sourceValues;
     if (draft.checkAfterSignIn) {
       setBaseline({
@@ -329,8 +332,10 @@ export function NotificationCopyPage() {
       copyId,
       sourceValues: baseline.sourceValues,
       checkAfterSignIn,
+      advancedOpen,
     });
   }, [
+    advancedOpen,
     applyScope,
     baseline,
     checkAfterSignIn,
@@ -518,6 +523,14 @@ export function NotificationCopyPage() {
             kind: "copied",
             webhookId: copyIdentifier,
             sourceWebhookId: sourceId,
+            ...(outcome.kind === "reply" && result.model !== null
+              ? {
+                  published: {
+                    revisionId: result.model.revisionId,
+                    version: result.model.version,
+                  },
+                }
+              : {}),
           });
           return;
         }
@@ -541,6 +554,7 @@ export function NotificationCopyPage() {
             copyId,
             sourceValues: submittedBaseline.sourceValues,
             checkAfterSignIn: true,
+            advancedOpen,
           });
           authStore.setEntryNotice({
             kind: "warning",
@@ -582,6 +596,14 @@ export function NotificationCopyPage() {
         if (refusedField !== null) {
           if (NUMBER_FIELDS.includes(refusedField.field)) setAdvancedOpen(true);
           refuseSaveField(refusedField);
+          return;
+        }
+        if (notificationPublicationCandidateRejected(result)) {
+          setSaveFailure({
+            title:
+              outcome.kind === "evidence" ? "已确认：本次未保存" : "本次未保存",
+            message: NOTIFICATION_CANDIDATE_REJECTED_MESSAGE,
+          });
           return;
         }
         const failure = notificationPublicationFailure(result.code);

@@ -106,9 +106,11 @@ export function notificationDeliveriesQueryOptions(
   status: string | null,
   cursor: string | null,
   enabled = true,
+  /** A fresh read identity for the same condition and cursor. */
+  epoch = 0,
 ) {
   return queryOptions({
-    queryKey: [notificationDeliveriesQueryKey, status ?? "all", cursor],
+    queryKey: [notificationDeliveriesQueryKey, status ?? "all", cursor, epoch],
     queryFn: () =>
       fetchNotificationDeliveries(token, {
         limit: 20,

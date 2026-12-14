@@ -28,6 +28,8 @@ export interface NotificationFormDraft {
   readonly version: number;
   readonly form: WebhookFormValues;
   readonly checkAfterSignIn?: boolean;
+  /** The "超时与重试" block this input was reviewed with, still open or closed. */
+  readonly advancedOpen?: boolean;
   /** The copy identity the operator chose; only a copy draft carries one. */
   readonly copyId?: string;
   /**
@@ -140,6 +142,9 @@ export function readNotificationFormDraft(
       form,
       ...(record["checkAfterSignIn"] === true
         ? { checkAfterSignIn: true }
+        : {}),
+      ...(typeof record["advancedOpen"] === "boolean"
+        ? { advancedOpen: record["advancedOpen"] }
         : {}),
       ...(typeof copyId === "string" ? { copyId } : {}),
       ...(sourceValues === null || sourceValues === undefined

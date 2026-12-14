@@ -27,6 +27,11 @@ export interface NotificationTestFeedback {
   readonly tone: NotificationTestTone;
   /** The short mark beside the form's test button. */
   readonly passed: boolean;
+  /**
+   * Show the short mark. A configuration-version refusal sent no test at all,
+   * so it keeps its own reason without claiming a failed signed test.
+   */
+  readonly mark?: boolean;
   /** The actionable statement the operator reads in place. */
   readonly message: string;
 }

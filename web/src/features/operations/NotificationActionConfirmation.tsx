@@ -118,6 +118,11 @@ export type NotificationListActionResult =
       readonly kind: "applied";
       readonly action: NotificationListActionKind;
       readonly webhookId: string;
+      /** The Active revision this command published, when its reply carried it. */
+      readonly published?: {
+        readonly revisionId: string;
+        readonly version: number;
+      };
     }
   | {
       readonly kind: "rejected";
@@ -188,7 +193,7 @@ function rejectionForFailure(
   }
   if (status === 400 || code === "invalid_request") {
     return {
-      message: `配置校验未通过，本次未${verb}。请先修正配置，再从最新清单重新选择。`,
+      message: `配置校验未通过，本次未${verb}。请先修正配置。`,
       signIn: false,
     };
   }
@@ -465,6 +470,14 @@ export function NotificationActionConfirmation({
             kind: "applied",
             action,
             webhookId: target.webhookId,
+            ...(outcome.kind === "reply" && result.model !== null
+              ? {
+                  published: {
+                    revisionId: result.model.revisionId,
+                    version: result.model.version,
+                  },
+                }
+              : {}),
           });
           return;
         }

@@ -30,6 +30,7 @@ from unittest.mock import patch
 from mediaflow.application.configuration_objects import ConfigurationObjectService
 from mediaflow.application.configuration_snapshot import ManagedConfigurationService
 from mediaflow.application.notification import NotificationPublisher, NotificationWorker
+from mediaflow.domain.configuration_management import ManagedConfigurationStatus
 from mediaflow.domain.notification import (
     NotificationDeliveryStatus,
     NotificationEvent,
@@ -1259,6 +1260,59 @@ class WebhookDirectPublicationTests(unittest.TestCase):
                 self.assertEqual(not_committed["state"], "NOT_COMMITTED")
                 self.assertFalse(not_committed["committed"])
                 self.assertEqual(harness.configuration.active().revision_id, later["revisionId"])
+            finally:
+                harness.close()
+
+    def test_whole_candidate_validation_refusal_carries_one_bounded_reason(self) -> None:
+        from types import SimpleNamespace
+
+        with tempfile.TemporaryDirectory() as directory:
+            harness = NotificationHarness(directory)
+            try:
+                before = harness.configuration.active()
+                submission_id = "webhook-candidate-rejected-submission"
+                invalid = SimpleNamespace(
+                    status=ManagedConfigurationStatus.DRAFT,
+                    validation_errors=["reference.candidate.invalid"],
+                )
+                with patch.object(ManagedConfigurationService, "validate", return_value=invalid):
+                    status, refused = _request(
+                        harness.api,
+                        f"/api/configuration/revisions/{before.revision_id}/objects/webhooks/{WEBHOOK_ID}",
+                        method="PUT",
+                        body={
+                            "object": _webhook_document(maxAttempts=6),
+                            "expectedVersion": before.version,
+                            "submissionId": submission_id,
+                        },
+                    )
+                self.assertEqual(status, 400, refused)
+                self.assertEqual(refused["error"]["code"], "invalid_request")
+                self.assertEqual(
+                    refused["error"]["details"],
+                    {
+                        "objectKind": "Webhook",
+                        "reason": "candidate_validation_failed",
+                    },
+                )
+                # The raw validator detail and every submitted value stay out of
+                # the browser answer.
+                self.assertNotIn("reference.candidate.invalid", json.dumps(refused))
+                # The same request's durable receipt carries the same bounded
+                # classification, so a lost reply is reconciled, not replayed.
+                status, receipt = _request(
+                    harness.api,
+                    "/api/system/settings/reconcile",
+                    query=f"submissionId={submission_id}",
+                )
+                self.assertEqual(status, 200, receipt)
+                self.assertEqual(receipt["state"], "NOT_COMMITTED")
+                self.assertEqual(
+                    receipt["webhookReceipt"]["reason"],
+                    "candidate_validation_failed",
+                )
+                self.assertEqual(receipt["webhookReceipt"]["code"], "invalid_request")
+                self.assertEqual(harness.configuration.active().revision_id, before.revision_id)
             finally:
                 harness.close()
 

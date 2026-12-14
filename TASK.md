@@ -1,6 +1,6 @@
 # Task PATCH-20261214-1 — 通知页反馈与投递清单续载
 
-Next Action: Developer 按本 Task 实施，完成受影响验证后交 B 独立验收。
+Next Action: B 独立审查 Task Base..候选并执行 T4 验收。
 
 用户已授权激活，按[独立修复流程](docs/development-workflow.md#31-independent-minor-bugs)执行。
 激活前 `main` 为 `554ea51ecbfc2575cb9330c612c30d1af43b3cc0`，相对 Task Base 仅增加规划文档。
@@ -10,7 +10,7 @@ Next Action: Developer 按本 Task 实施，完成受影响验证后交 B 独立
 Task ID: PATCH-20261214-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: PLANNED
+Status: READY FOR B REVIEW
 Task Base: 2c89f39b7a207bd72fe6f7f5d5cb6dc37d517713
 Difficulty: High
 Test Level: T4

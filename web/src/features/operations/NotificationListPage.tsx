@@ -21,7 +21,10 @@ import {
   useNavigate,
   useRouter,
 } from "@tanstack/react-router";
-import { fetchNotificationDefinition } from "../../shared/api/api-client";
+import {
+  fetchNotificationDefinition,
+  type NotificationDefinitionsRead,
+} from "../../shared/api/api-client";
 import { ApiReadError } from "../../shared/api/api-errors";
 import { useAuthToken } from "../../shared/api/auth-context";
 import {
@@ -33,6 +36,7 @@ import {
   useAuthorizedReadAuthorityRecovery,
 } from "../../shared/auth/AuthorizedReadBoundary";
 import { RefreshControl } from "../../shared/ui/RefreshControl";
+import { Button } from "../../shared/ui/Button";
 import { NotificationWorkspaceHeader } from "./NotificationWorkspaceHeader";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { useReadReveal } from "../../shared/ui/read-reveal";
@@ -65,6 +69,34 @@ import { useLastSuccessfulRead } from "./notification-card";
 
 type SavedOutcome = Extract<NotificationFormOutcome, { webhookId: string }>;
 
+type ReadbackPhase = "reading" | "confirmed" | "behind" | "failed";
+
+/**
+ * One confirmed command and the inventory read that has to place it.
+ *
+ * The operator statement is only painted after this list has really read the
+ * Active the command published. An earlier Active is a known stale list, never
+ * this request's confirmation; a failed read keeps the confirmed statement in
+ * the same region and offers one read-only retry. Old rows disappear at once
+ * only after the short reveal window, so a fast read never flashes.
+ */
+interface InventoryReadback {
+  readonly statement: string;
+  readonly tone: "status" | "warning" | "error";
+  readonly phase: ReadbackPhase;
+  /** The Active revision the command published, when its own reply carried it. */
+  readonly published: {
+    readonly revisionId: string;
+    readonly version: number;
+  } | null;
+  /** This command changed the list, so its previous rows are known stale. */
+  readonly changesList: boolean;
+  /** The settled form outcome this read has to place; list actions carry none. */
+  readonly outcome: SavedOutcome | null;
+  /** This read owns the operator statement; it is painted after confirmation. */
+  readonly notifyOnConfirm: boolean;
+}
+
 /** The row one in-list confirmation was opened from. */
 interface ActionTarget {
   readonly action: NotificationListActionKind;
@@ -86,6 +118,9 @@ export function NotificationListPage() {
   const [toast, setToast] = useState<ReturnType<
     typeof notificationFormNotice
   > | null>(null);
+  const [readback, setReadback] = useState<InventoryReadback | null>(null);
+  const readbackRevealed = useReadReveal(readback?.phase === "reading");
+  const readbackSeq = useRef(0);
   const presentedOutcome = useRef<unknown>(null);
   const [actionTarget, setActionTarget] = useState<ActionTarget | null>(null);
   // The row position this command started from, so the settled list can
@@ -125,27 +160,113 @@ export function NotificationListPage() {
     query.data === undefined && !query.isError,
   );
 
+  /**
+   * Read the list once and decide what the confirmed command may claim.
+   *
+   * The command's own navigation outcome is its confirmation; this read only
+   * places that result. A successful read of an earlier Active is a known
+   * stale list, not this request's row, so it keeps the same-region
+   * placeholder and asks for one explicit read.
+   */
+  const settleReadback = (
+    current: InventoryReadback,
+    next: { data?: NotificationDefinitionsRead; isError?: boolean } | undefined,
+  ) => {
+    const model =
+      next !== undefined && next.data?.ok === true ? next.data.model : null;
+    if (model === null) {
+      setReadback((previous) =>
+        previous === current ? { ...current, phase: "failed" } : previous,
+      );
+      // The command's own result stays confirmed; the read that places it did
+      // not answer, so the same statement remains and one read-only retry
+      // replaces the old rows.
+      if (current.notifyOnConfirm) {
+        setToast({
+          message: current.statement,
+          tone: "warning",
+          mark: null,
+          after: null,
+        });
+      }
+      return;
+    }
+    const active = model.activeConfiguration;
+    const behind =
+      current.published !== null &&
+      (active === null ||
+        (active.revisionId !== current.published.revisionId &&
+          active.version < current.published.version));
+    setReadback((previous) =>
+      previous === current
+        ? { ...current, phase: behind ? "behind" : "confirmed" }
+        : previous,
+    );
+    if (!behind) {
+      if (current.outcome !== null) setSaved(current.outcome);
+      if (current.notifyOnConfirm) {
+        setToast({
+          message: current.statement,
+          tone: current.tone,
+          mark: null,
+          after: null,
+        });
+      }
+    }
+  };
+
+  const beginReadback = (next: Omit<InventoryReadback, "phase">) => {
+    const current: InventoryReadback = { ...next, phase: "reading" };
+    const sequence = ++readbackSeq.current;
+    setReadback(current);
+    void query.refetch().then((refreshed) => {
+      if (readbackSeq.current !== sequence) return;
+      settleReadback(current, refreshed);
+    });
+  };
+
+  const retryReadback = () => {
+    if (readback === null) return;
+    const current: InventoryReadback = { ...readback, phase: "reading" };
+    const sequence = ++readbackSeq.current;
+    setReadback(current);
+    void query.refetch().then((refreshed) => {
+      if (readbackSeq.current !== sequence) return;
+      settleReadback(current, refreshed);
+    });
+  };
+
+  /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     const outcome = readNotificationFormOutcome(location.state);
     if (outcome === null || presentedOutcome.current === location.state) return;
     presentedOutcome.current = location.state;
-    setToast(notificationFormNotice(outcome));
-    void queryClient
-      .invalidateQueries({
-        queryKey: [notificationListQueryKey],
-      })
-      .then(() => {
-        if (presentedOutcome.current === location.state) {
-          setSaved("webhookId" in outcome ? outcome : null);
-        }
+    const notice = notificationFormNotice(outcome);
+    // An outcome that changed the list is painted only after this list really
+    // read the Active the command published. A timeout or an unknown test
+    // changed nothing provable, so its statement keeps the rows in place.
+    if ("webhookId" in outcome || outcome.kind === "removed") {
+      setToast(null);
+      beginReadback({
+        statement: notice.message,
+        tone: notice.tone,
+        published: "published" in outcome ? (outcome.published ?? null) : null,
+        changesList: true,
+        outcome: "webhookId" in outcome ? outcome : null,
+        notifyOnConfirm: true,
       });
+    } else {
+      setToast(notice);
+    }
     void navigate({
       to: "/operations/notifications",
       search: {},
       state: {} as never,
       replace: true,
     });
-  }, [location.state, navigate, queryClient]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.state, navigate]);
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   const targetId = saved?.webhookId ?? null;
   const inPage =
@@ -396,13 +517,8 @@ export function NotificationListPage() {
         : result.action === "enable"
           ? "启用"
           : "停用";
-    setActionNotice({
-      message:
-        result.action === "delete"
-          ? `已删除「${result.webhookId}」`
-          : `「${result.webhookId}」已${verb}`,
-      tone: "status",
-    });
+    const statement = `「${result.webhookId}」已${verb}`;
+    setActionNotice({ message: statement, tone: "status" });
     setFocusAfterRead({
       action:
         result.action === "delete"
@@ -414,8 +530,14 @@ export function NotificationListPage() {
       ordinal: result.action === "enable" ? 0 : 1,
       index: actionRowIndex.current,
     });
-    void queryClient.invalidateQueries({
-      queryKey: [notificationListQueryKey],
+    // The command is confirmed; this read only places it on the current list.
+    beginReadback({
+      statement,
+      tone: "status",
+      published: result.published ?? null,
+      changesList: true,
+      outcome: null,
+      notifyOnConfirm: false,
     });
   };
 
@@ -476,6 +598,17 @@ export function NotificationListPage() {
           copySource,
           (item) => item.document.id,
         );
+        // A list-changing command makes the rows above known stale. Until this
+        // list reads the Active it published, the same region carries its own
+        // bounded read-back state instead of those rows. A fast read settles
+        // inside the shared reveal window and never flashes a placeholder.
+        const readbackBlocking =
+          readback !== null &&
+          readback.changesList &&
+          readback.phase !== "confirmed";
+        const readbackVisible =
+          readbackBlocking &&
+          (readback?.phase !== "reading" || readbackRevealed);
         return (
           <div
             className="mf-notifications-page"
@@ -483,7 +616,7 @@ export function NotificationListPage() {
             tabIndex={-1}
           >
             <NotificationWorkspaceHeader section="webhooks">
-              {!stale && create.available && (
+              {!stale && !readbackBlocking && create.available && (
                 <Link
                   className="mf-button mf-button-primary mf-card-opening-invoker"
                   id="notification-create-entry"
@@ -494,7 +627,7 @@ export function NotificationListPage() {
                 </Link>
               )}
             </NotificationWorkspaceHeader>
-            {(stale || detailFailed) && (
+            {!readbackVisible && (stale || detailFailed) && (
               <StatusBanner
                 variant="warning"
                 title={
@@ -522,7 +655,46 @@ export function NotificationListPage() {
               className="mf-notification-list-section"
               aria-label="Webhook"
             >
-              {page.items.length === 0 ? (
+              {readbackVisible && readback !== null ? (
+                <div className="mf-notification-readback" role="status">
+                  <StatusBanner
+                    variant={
+                      readback.phase === "failed"
+                        ? "error"
+                        : readback.phase === "behind"
+                          ? "warning"
+                          : "info"
+                    }
+                    title={
+                      readback.phase === "failed"
+                        ? "清单读取失败"
+                        : readback.phase === "behind"
+                          ? "清单尚未更新"
+                          : "正在读回清单"
+                    }
+                  >
+                    <p>
+                      {readback.phase === "failed"
+                        ? "本次操作结果已确认；当前清单没有读回，下面的旧清单不再展示。"
+                        : readback.phase === "behind"
+                          ? "读取到的仍是较早的生效配置，不能定位本次结果。"
+                          : "正在读取本次操作后的当前定义。"}
+                    </p>
+                    {readback.phase !== "reading" && (
+                      <div className="mf-actions">
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          disabled={isFetching}
+                          onClick={retryReadback}
+                        >
+                          {isFetching ? "正在重试…" : "重试读取"}
+                        </Button>
+                      </div>
+                    )}
+                  </StatusBanner>
+                </div>
+              ) : page.items.length === 0 ? (
                 <div className="mf-notification-empty">
                   <p>还没有 Webhook 定义。</p>
                 </div>
