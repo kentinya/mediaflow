@@ -52,7 +52,8 @@ Implementation Authorization: PLANNING ONLY
 规则的五个页签、表单布局和字段、单项测试、完整流程检查、分类子卡、查看和启停入口、行按钮的数量与位置，以及引用阻断条件
 沿用当前业务规则。复制保留现有默认名称、默认状态和状态能否编辑。在现有规则清单接口上补充兼容的有界续载，供五个页签使用。
 整理规则、存储管理和通知的启用、停用、移除／删除确认统一处理两个时点。开卡发现对象已移除按存储管理，最终确认按通知。
-本 Task 涉及存储管理的最终确认，以及通知的这三个配置操作在开卡时发现对象缺失的处理。
+三页的查看小卡和已有按钮进度采用 0.5 秒最短显示时间，从各自出现时起算。本 Task 涉及存储管理的查看、按钮反馈和最终确认，
+以及通知的查看、按钮反馈和三个配置操作在开卡时发现对象缺失的处理。
 
 规划前分支为 `main`，HEAD 为 Task Base，工作区与暂存区干净，治理检查通过。当前代码和隔离浏览器复现显示，两类规则卡共用
 开卡计时处理提交，因此进度至少显示 2 秒，清单重读到退场完成才启动。规则清单每约 5 秒自动读，策略草稿写入
@@ -64,17 +65,17 @@ Implementation Authorization: PLANNING ONLY
 ### 实施顺序
 
 1. **提交与收卡。** 将开卡读和提交反馈分开，使用共享开卡、提交等待和 `ModalCardShell` 退场机制。最终点击立即锁定本次提交和
-   站内后退，按现有校验和原请求契约执行，最多一次写入。快操作在确证结果后直接交接。前 0.5 秒静默，慢时主按钮
-   显示「正在保存／启用／停用／移除」。已显示进度时，从确定成功或明确拒绝起保持原进度 0.5 秒，再开始退场或显示原卡失败。
-   确认卡就绪后遇到并发移除或换版的明确拒绝，按下文的进度最短显示时间退场。
+   站内后退，按现有校验和原请求契约执行，最多一次写入。**三个页面的按钮进度统一从开始显示时算，至少显示 0.5 秒。**
+   保存、启用、停用、移除／删除沿用前 0.5 秒静默。三页其余已有按钮进度的操作沿用各自的显示入口与业务结果，包括通知行签名测试、
+   投递恢复以及已有按钮进度的规则测试。结果在进度出现前到达就直接交接。已显示进度时，成功、明确拒绝或其他已知结果只补足从进度
+   出现起的 0.5 秒。已显示满 0.5 秒的操作在结果就绪时立即开始退场，或直接显示相应的原卡结果。未知结果沿用原有截止和交接。
    成功确证时同时发起清单读回，动画结束后提示一次成功。成功短提示复用存储管理的位置和样式，桌面显示在右上方工具栏下方，
    窄屏随存储管理的间距。超时和行内明确拒绝沿用存储管理的角落提示。
    **三页的最终确认按通知页。** 启用、停用、移除／删除都在开卡时读取当前配置、对象和操作资格。一般读取失败或超时时，显示对应
    的读取反馈，确认入口不可用，实际写入为零。就绪后点击「确认」，直接用卡内已核对的对象和精确版本发一次写请求，去掉写入前
    额外的配置 GET。后端核验版本、目标、权限和引用。确认卡已就绪后，若另一处移除了对象或发布了新版，仍按这条路径提交一次。
-   收到这类明确拒绝时，若按钮已显示进度，从进度出现时算，显示满 0.5 秒即开始退场。拒绝返回时进度已显示满 0.5 秒，或尚未显示
-   进度，立即开始退场。退场结束后，右上角按真实原因提示本次未删除／未移除等结果，并自动读回清单。已发出的明确拒绝与开卡发现
-   缺失时的零写入各按实际阶段反馈。
+   收到这类明确拒绝时，按同一按钮进度规则退场。退场结束后，右上角按真实原因提示本次未删除／未移除等结果，并自动读回清单。
+   已发出的明确拒绝与开卡发现缺失时的零写入各按实际阶段反馈。
    整理规则开启停确认卡时使用刚读到的对象状态。对象已经是所选的启用或停用状态时，显示当前状态及「当前状态已达到本次操作意图」
    提示，禁用确认按钮，实际写入为零。若当前引用阻断停用或移除，显示引用和处理指引，卡片只保留关闭入口。用户处理完引用后，
    回清单从原操作重新打开确认卡，按新读到的引用判断操作资格。
@@ -87,6 +88,7 @@ Implementation Authorization: PLANNING ONLY
    [通知最终确认基准](web/src/features/operations/NotificationActionConfirmation.tsx#L518) ·
    [存储目标状态与引用阻断](web/src/features/storage/StorageManagementPage.tsx#L1010) ·
    [存储回执核对](web/src/features/storage/storage-form-feedback.ts#L70) ·
+   [共享按钮进度](web/src/shared/ui/command-submission.ts#L58) ·
    [存储成功提示样式](web/src/shared/ui/styles.css#L11154)
 2. **清单读取与呈现。** 撤下规则页及识别配置清单的 5 秒轮询与窗口回焦重读。按当前页签和观察到的生效版本完成必要的清单读回，
    核对当前配置和卡片退场期间保持背景列表。卡片关完后，读回已完成就交接，仍在等时先保留旧清单 400 毫秒再显示等待。
@@ -105,12 +107,16 @@ Implementation Authorization: PLANNING ONLY
    行内命令回清单重新选择。换账号清掉前账号的草稿和待处理结果。
    [策略草稿现状](web/src/features/rules/rules-policy-session.ts#L45) ·
    [存储退出与提交锁](web/src/features/storage/StorageEditDrawer.tsx#L296)
-4. **开卡焦点与保存失败浮层。** 共用现有 0.5 秒揭示、慢读至少 2 秒、8 秒截止的开卡节奏，确认卡的对象缺失分支按第 6 项交接。
+4. **查看开卡、焦点与保存失败浮层。** 整理规则的「查看识别配置」、存储管理的「查看存储」、通知的「查看定义」和「查看投递」
+   沿用现有 0.5 秒揭示和 8 秒截止。加载小卡出现后，**从出现起至少显示 0.5 秒**，读到就绪或明确读失败后按这一最短时间切换内容。
+   小卡未出现便读完，直接显示结果。小卡已经显示满 0.5 秒时，读完立即切换。存储查看就绪后独立发起的只读诊断沿用现有节奏。
+   其他开卡沿用现有 0.5 秒揭示、慢读至少 2 秒、8 秒截止的节奏，确认卡的对象缺失分支按第 6 项交接。
    就绪卡及加载中、失败、超时小卡初始聚焦右上角「×」。小卡保留底部「关闭」，普通视口高 194 px，矮窗随可用空间收缩。
    普通保存失败和重复 ID 使用原卡上方的
    浮层。浮层先聚焦自己的「×」，关闭后回到明确出错的字段或可用的「保存」，重复 ID 回到 ID 输入框并保留其他输入。
    字段失焦按现有规则校验，提交时仍校验完整配置，服务端拒绝显示具体原因和下一步。提交中保留发起控件的键盘焦点。
    [规则表单当前提示](web/src/features/rules/RulesObjectCard.tsx#L751) ·
+   [共享开卡时序](web/src/shared/ui/card-opening.ts#L18) ·
    [存储浮层回焦](web/src/features/storage/StorageEditDrawer.tsx#L457)
 5. **核对当前配置。** 换版、配置不可用或新配置明确无法切换生效时，保留输入，在原卡浮层提供「重新读取」。切换生效失败后，
    原配置继续生效，成功核对之前锁定「保存」，关闭提示仍保留该约束。只读核对当前配置和所涉对象，每次只采用当前卡最新一轮
@@ -146,14 +152,18 @@ Implementation Authorization: PLANNING ONLY
    [规则清单接口](mediaflow/interfaces/service_api.py#L17025) ·
    [存储续载合同](web/src/features/storage/storage-management-query.ts#L14)
 
-复用共享机制和既有配置写入 API、原子发布、引用检查、权限、审计、版本栅栏及已受理任务的快照合同。存储与通知的其他操作、
-通知行签名测试和投递记录作为回归对象。随实施同步三页受影响的现行旅程与要求。已验收的 Slice、Roadmap 和 Progress 沿用原记录。
+复用共享机制和既有配置写入 API、原子发布、引用检查、权限、审计、版本栅栏及已受理任务的快照合同。通知签名测试、投递恢复及
+规则测试保留各自的入口、业务和结果规则，应用该按钮时序。共享机制的其他页面消费者沿用各自时序。
+随实施同步三页受影响的现行旅程与要求。已验收的 Slice、Roadmap 和 Progress 沿用原记录。
 
 ### 验收
 
-- [ ] 在五个页签覆盖实际提供的入口。用受控成功回执实测约 0.7 秒和 3.2 秒两种慢返回，均从确证起保持进度 0.5 秒再退场。
-  验证快成功、慢失败、8 秒未知、只读核对确证及迟到结果。对账一次写入、确证即发 GET、关卡后交接和一次成功提示，桌面与窄屏提示
-  落在存储管理相同位置。
+- [ ] 三页实际提供的按钮进度入口覆盖快、慢和更晚的成功及明确失败。以点击后约 0.3、0.7、3.2 秒返回的保存为例，验证依次为
+  直接交接、补足按钮从出现起的 0.5 秒、结果到达立即交接。覆盖通知行签名测试、投递恢复及规则测试的现有按钮进度，核对 8 秒
+  未知、只读回执核对和迟到结果。配置写入仍只发一次，成功确证立即发起清单读回，关卡后交接和提示一次。桌面和窄屏的提示位置
+  按存储管理对照验收。
+- [ ] 三页共四类查看入口覆盖快读、慢读成功、明确读失败、超时和迟到结果。在加载小卡显示未满或已满 0.5 秒时返回，验证恰当交接
+  时点、同卡切换、背景稳定、键盘回焦及独立诊断。对照非查看入口既有的开卡时序和确认卡缺失分支。
 - [ ] 三页均从正式启用、停用、移除／删除入口验证一般开卡读取失败时零写。开卡后由另一会话发布新版或移除对象，再点确认，记录
   无额外配置 GET、仅一次带旧基线的写请求、后端明确拒绝和未生效。分别验证拒绝在按钮进度出现前、进度显示未满 0.5 秒、进度已
   显示满 0.5 秒时返回。未满时补足从进度出现起的 0.5 秒，另外两种立即退场。核对退场完成后的右上角提示和清单读回。正常确认同样
@@ -194,11 +204,11 @@ git diff --check
 **`web/` 目录**
 
 ```sh
-npm run test -- run src/features/rules src/features/storage/StorageManagementPage.test.tsx src/features/operations/NotificationRouter.test.tsx src/shared/ui/card-opening.test.ts src/shared/ui/form-exit.test.tsx src/shared/ui/modal-card.test.tsx src/shared/ui/read-reveal.test.tsx
+npm run test -- run src/features/rules src/features/storage/StorageManagementPage.test.tsx src/features/operations/NotificationRouter.test.tsx src/features/operations/notification-opening.test.ts src/features/operations/notification-submission.test.ts src/shared/ui/card-opening.test.ts src/shared/ui/form-exit.test.tsx src/shared/ui/modal-card.test.tsx src/shared/ui/read-reveal.test.tsx
 npm run typecheck
 npm run build
 npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/rules-workspace.python.spec.ts tests/e2e/storage-dialog.python.spec.ts
-npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/operations-inventory.python.spec.ts --grep 'Webhook configuration confirmation|Notifications enables, disables and deletes'
+npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/operations-inventory.python.spec.ts --grep 'Webhook configuration confirmation|Notifications enables, disables and deletes|three Webhook forms|the row sends one version-bound signed test|a filtered delivery page opens|the dead-letter delivery the browser requeues|查看定义|查看投递'
 ```
 
 B 对精确候选独立验收上述场景，运行 [T4 全量门禁](docs/development-workflow.md#shared-full-regression-commands)。
@@ -206,7 +216,7 @@ B 对精确候选独立验收上述场景，运行 [T4 全量门禁](docs/develo
 
 ```sh
 npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/rules-workspace.python.spec.ts tests/e2e/storage-dialog.python.spec.ts
-npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/operations-inventory.python.spec.ts --grep 'Webhook configuration confirmation|Notifications enables, disables and deletes'
+npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/operations-inventory.python.spec.ts --grep 'Webhook configuration confirmation|Notifications enables, disables and deletes|three Webhook forms|the row sends one version-bound signed test|a filtered delivery page opens|the dead-letter delivery the browser requeues|查看定义|查看投递'
 npm run test:e2e -- tests/e2e/deep-link.spec.ts tests/e2e/rules-readiness.spec.ts tests/e2e/storage-management.spec.ts tests/e2e/notifications.spec.ts
 ```
 
