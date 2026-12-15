@@ -279,6 +279,27 @@ function listPayloadAtRevision(
   };
 }
 
+function listPayloadWithWebhook(
+  webhookId: string,
+  revisionId = "revision-active-3",
+  version = 4,
+): Record<string, unknown> {
+  const payload = JSON.parse(
+    JSON.stringify(listPayload())
+      .replaceAll(ACTIVE_REVISION, revisionId)
+      .replaceAll(WEBHOOK_ID, webhookId),
+  ) as Record<string, unknown>;
+  return {
+    ...payload,
+    activeConfiguration: {
+      revisionId,
+      version,
+      revisionSequence: 3,
+      status: "active",
+    },
+  };
+}
+
 async function dialog(): Promise<HTMLElement> {
   return screen.findByRole("dialog");
 }
@@ -823,6 +844,139 @@ describe("[Task65.2] Webhook form publication", () => {
     expect(view.getByLabelText("标识符")).toHaveValue("taken-copy");
     expect(publishes).toBe(1);
   });
+
+  it.each([
+    ["new", "success"],
+    ["new", "failure"],
+    ["copy", "success"],
+    ["copy", "failure"],
+  ] as const)(
+    "[PATCH-20261214-2] %s save keeps its card feedback while the list readback is %s",
+    async (mode, readback) => {
+      let releaseSave!: () => void;
+      const saveGate = new Promise<void>((resolve) => {
+        releaseSave = resolve;
+      });
+      let saved = false;
+      let readbackReads = 0;
+      let writes = 0;
+      const targetId =
+        mode === "new" ? "created-readback-webhook" : `${WEBHOOK_ID}-copy`;
+      const createUrl = `/api/configuration/revisions/${ACTIVE_REVISION}/objects/webhooks`;
+      const copyUrl = `/api/configuration/revisions/${ACTIVE_REVISION}/objects/webhooks/${WEBHOOK_ID}/copy`;
+      recordingFetch(async (call) => {
+        if (
+          mode === "new" &&
+          call.method === "POST" &&
+          call.url === createUrl
+        ) {
+          writes += 1;
+          await saveGate;
+          saved = true;
+          return jsonResponse({
+            revisionId: "revision-active-3",
+            version: 4,
+            publishedFromRevisionId: ACTIVE_REVISION,
+            publishedFromVersion: 3,
+            webhook: webhookDocument({ id: targetId, enabled: true }),
+          });
+        }
+        if (mode === "copy" && call.method === "POST" && call.url === copyUrl) {
+          writes += 1;
+          await saveGate;
+          saved = true;
+          return jsonResponse({
+            revisionId: "revision-active-3",
+            version: 4,
+            publishedFromRevisionId: ACTIVE_REVISION,
+            publishedFromVersion: 3,
+            object: webhookDocument({ id: targetId, enabled: false }),
+          });
+        }
+        if (
+          call.method === "GET" &&
+          call.url === "/api/operations/notifications/webhooks" &&
+          saved
+        ) {
+          readbackReads += 1;
+          if (readback === "failure") {
+            return jsonResponse(
+              { error: { code: "service_unavailable" } },
+              503,
+            );
+          }
+          return jsonResponse(listPayloadWithWebhook(targetId));
+        }
+        return undefined;
+      });
+      authStore.setToken(TOKEN);
+      if (mode === "new") {
+        renderApp("/operations/notifications/webhooks/new");
+      } else {
+        renderApp(`/operations/notifications/copy/${WEBHOOK_ID}`);
+      }
+      const view = within(await dialog());
+      if (mode === "new") {
+        await userEvent.clear(await view.findByLabelText("标识符"));
+        await userEvent.type(view.getByLabelText("标识符"), targetId);
+        await userEvent.type(
+          view.getByLabelText("HTTPS 接收地址"),
+          "https://example.invalid/hooks/created-readback",
+        );
+        await userEvent.type(
+          view.getByLabelText("密钥环境变量"),
+          "MEDIAFLOW_WEBHOOK_SECRET",
+        );
+        await userEvent.click(view.getAllByRole("checkbox")[0]);
+      } else {
+        await waitFor(() =>
+          expect(view.getByLabelText("标识符")).toHaveValue(targetId),
+        );
+      }
+      const save = view.getByRole("button", { name: "保存" });
+      await waitFor(() => expect(save).toBeEnabled());
+      await userEvent.click(save);
+      await screen.findByRole(
+        "button",
+        { name: "正在保存" },
+        { timeout: 2_000 },
+      );
+      releaseSave();
+      await waitFor(() => expect(readbackReads).toBe(1));
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 60));
+      });
+
+      // The readback landed while the confirmed save card still holds the
+      // submitted form; it must not rewrite that form's feedback.
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+      expect(
+        view.queryByText("标识符已被占用。请更换标识符，再保存。"),
+      ).toBeNull();
+      expect(view.queryByText("此标识符已存在，请换一个。")).toBeNull();
+      expect(view.queryByText("最新读取失败")).toBeNull();
+
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), {
+        timeout: 3_000,
+      });
+      const notice =
+        mode === "new"
+          ? `已新建 Webhook「${targetId}」。`
+          : `已保存停用副本「${targetId}」。`;
+      expect(await screen.findByText(notice, { exact: true })).toBeVisible();
+      expect(screen.getAllByText(notice, { exact: true })).toHaveLength(1);
+      if (readback === "failure") {
+        expect(await screen.findByText("清单读取失败")).toBeVisible();
+      } else {
+        await waitFor(() =>
+          expect(
+            document.getElementById(`notification-definition-${targetId}`),
+          ).not.toBeNull(),
+        );
+      }
+      expect(writes).toBe(1);
+    },
+  );
 
   it("holds the copy until the operator checks a changed Active", async () => {
     let publishes = 0;

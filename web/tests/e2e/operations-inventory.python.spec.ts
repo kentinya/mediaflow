@@ -14114,6 +14114,128 @@ test("[PATCH-20261214-2] a failed manual readback retry schedules no further aut
   ).toHaveLength(1);
 });
 
+for (const mode of ["new", "copy"] as const) {
+  for (const readback of ["success", "failure"] as const) {
+    test(`[PATCH-20261214-2] ${mode} save keeps its form feedback during a slow ${readback} list readback`, async ({
+      page,
+      request,
+    }) => {
+      const source = `feedback-source-${readback}`;
+      const target =
+        mode === "new" ? `feedback-new-${readback}` : `${source}-copy`;
+      await keepWebhookVisible(request, [source]);
+      if (
+        mode === "copy" &&
+        !(await activeWebhooks(request)).items.some(
+          (item) => item.id === source,
+        )
+      ) {
+        await publishWebhook(
+          request,
+          (await activeWebhooks(request)).activeConfiguration,
+          source,
+        );
+      }
+      const calls = recordApiCalls(page);
+      await openWebhooks(page);
+      let card: Locator;
+      if (mode === "new") {
+        card = await openNewWebhook(page, target);
+      } else {
+        await webhookRow(page, source)
+          .getByRole("link", { name: "复制", exact: true })
+          .click();
+        card = page.getByRole("dialog", { name: `复制 Webhook ${source}` });
+        await expect(card.getByLabel("标识符")).toHaveValue(target);
+      }
+      const writePattern = (url: URL) =>
+        mode === "new"
+          ? url.pathname.endsWith("/objects/webhooks")
+          : url.pathname.endsWith(`/objects/webhooks/${source}/copy`);
+      await page.route(writePattern, async (route) => {
+        if (route.request().method() !== "POST") {
+          await route.continue();
+          return;
+        }
+        const response = await route.fetch();
+        await new Promise((resolve) => setTimeout(resolve, 650));
+        await route.fulfill({ response }).catch(() => undefined);
+      });
+      let armed = false;
+      let readbackReads = 0;
+      let readbackSettled = false;
+      await page.route(
+        (url) => url.pathname === WEBHOOK_LIST,
+        async (route) => {
+          if (route.request().method() !== "GET" || !armed) {
+            await route.continue();
+            return;
+          }
+          readbackReads += 1;
+          if (readback === "failure") {
+            readbackSettled = true;
+            await route.fulfill({
+              status: 503,
+              json: { error: { code: "service_unavailable" } },
+            });
+            return;
+          }
+          const response = await route.fetch();
+          readbackSettled = true;
+          await route.fulfill({ response });
+        },
+      );
+      armed = true;
+      await card.getByRole("button", { name: "保存", exact: true }).click();
+      await expect(
+        card.getByRole("button", { name: "正在保存", exact: true }),
+      ).toBeVisible();
+      await expect.poll(() => readbackReads).toBe(1);
+      await expect.poll(() => readbackSettled).toBe(true);
+      await page.waitForTimeout(80);
+
+      await expect(card).toBeVisible();
+      await expect(
+        card.getByText("标识符已被占用。请更换标识符，再保存。", {
+          exact: true,
+        }),
+      ).toHaveCount(0);
+      await expect(
+        card.getByText("此标识符已存在，请换一个。", { exact: true }),
+      ).toHaveCount(0);
+      await expect(card.getByText("最新读取失败", { exact: true })).toHaveCount(
+        0,
+      );
+      await expect(card.getByLabel("标识符")).toHaveAttribute(
+        "aria-invalid",
+        "false",
+      );
+
+      await expect(card).toHaveCount(0);
+      const notice =
+        mode === "new"
+          ? `已新建 Webhook「${target}」。`
+          : `已保存停用副本「${target}」。`;
+      const toast = page.getByText(notice, { exact: true });
+      await expect(toast).toBeVisible();
+      await expect(toast).toHaveCount(1);
+      if (readback === "failure") {
+        await expect(
+          page.getByText("清单读取失败", { exact: true }),
+        ).toBeVisible();
+      } else {
+        await expect(webhookRow(page, target)).toBeVisible();
+      }
+      expect(
+        calls.filter(
+          (call) =>
+            call.method === "POST" && call.path.includes("/objects/webhooks"),
+        ),
+      ).toHaveLength(1);
+    });
+  }
+}
+
 for (const timing of ["before", "after"] as const) {
   test(`[PATCH-20261214-2] a missing readback failure ${timing} the card exits is shown after an earlier save`, async ({
     page,

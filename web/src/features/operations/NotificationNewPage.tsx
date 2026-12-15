@@ -211,7 +211,9 @@ export function NotificationNewPage({
   const livePage: NotificationDefinitionsPage | null =
     mergeNotificationDefinitionReads(readPages);
   const page = useLastSuccessfulRead(livePage);
-  const readDegraded = livePage === null && page !== null;
+  // A confirmed save starts the list readback while this card holds the
+  // submitted form; its inventory change belongs to the list after exit.
+  const readDegraded = !locked && livePage === null && page !== null;
   const create = page?.actions.create ?? null;
   const activeConfiguration = page?.activeConfiguration ?? null;
   const createReady =
@@ -334,7 +336,8 @@ export function NotificationNewPage({
   const invalidIdentifier = webhookIdentifierIssue(identifier) !== null;
   const identifierInUse =
     (idRefusal?.id === identifier && idRefusal.revisionId === revisionId) ||
-    livePage?.items.some((item) => item.document.id === identifier) === true;
+    (!locked &&
+      livePage?.items.some((item) => item.document.id === identifier) === true);
   const identifierIssue = identifierInUse
     ? "标识符已被占用。请更换标识符，再保存。"
     : touched.has("id") && invalidIdentifier

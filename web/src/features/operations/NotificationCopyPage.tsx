@@ -448,9 +448,10 @@ export function NotificationCopyPage({
   const invalidIdentifier = webhookIdentifierIssue(copyIdentifier);
   const identifierTaken =
     (refusedIdentifier !== null && refusedIdentifier === copyIdentifier) ||
-    (inventory?.items ?? []).some(
-      (item) => item.document.id === copyIdentifier,
-    );
+    (!locked &&
+      (inventory?.items ?? []).some(
+        (item) => item.document.id === copyIdentifier,
+      ));
   const identifierIssue = identifierTaken
     ? "此标识符已存在，请换一个。"
     : touched.has("id")
