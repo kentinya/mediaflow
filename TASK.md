@@ -51,7 +51,8 @@ Implementation Authorization: PLANNING ONLY
 启用、停用和移除入口。共同操作的开关卡、提交结果、错误恢复和清单交接采用 `Task Base` 上存储管理的实际体验。
 规则的五个页签、表单布局和字段、单项测试、完整流程检查、分类子卡、查看和启停入口、行按钮的数量与位置，以及引用阻断条件
 沿用当前业务规则。复制保留现有默认名称、默认状态和状态能否编辑。在现有规则清单接口上补充兼容的有界续载，供五个页签使用。
-整理规则与存储管理的启用、停用、移除最终确认统一采用通知页的提交方式。本 Task 对存储管理的实施范围为这三个操作的最终确认。
+整理规则、存储管理和通知的启用、停用、移除／删除确认统一处理两个时点。开卡发现对象已移除按存储管理，最终确认按通知。
+本 Task 涉及存储管理的最终确认，以及通知的这三个配置操作在开卡时发现对象缺失的处理。
 
 规划前分支为 `main`，HEAD 为 Task Base，工作区与暂存区干净，治理检查通过。当前代码和隔离浏览器复现显示，两类规则卡共用
 开卡计时处理提交，因此进度至少显示 2 秒，清单重读到退场完成才启动。规则清单每约 5 秒自动读，策略草稿写入
@@ -67,10 +68,11 @@ Implementation Authorization: PLANNING ONLY
    显示「正在保存／启用／停用／移除」。已显示进度时，从确定成功或明确拒绝起保持原进度 0.5 秒，再开始退场或显示原卡失败。
    成功确证时同时发起清单读回，动画结束后提示一次成功。成功短提示复用存储管理的位置和样式，桌面显示在右上方工具栏下方，
    窄屏随存储管理的间距。超时和行内明确拒绝沿用存储管理的角落提示。
-   **启用、停用、移除的最终确认按通知页。** 整理规则与存储管理都在开卡时读取当前配置、对象和操作资格。开卡读取失败或超时时，
-   显示相应的小卡，确认入口不可用，实际写入为零。就绪后点击「确认」，直接用卡内已核对的对象和精确版本发一次写请求，去掉
-   写入前额外的配置 GET。后端核验版本、目标、权限和引用。开卡后发生换版时，后端拒绝原请求，收卡提示本次未生效，读回清单，
-   用户从清单重新选择。已经发送的明确拒绝与真正未发出写请求的提示各按实际阶段处理。
+   **三页的最终确认按通知页。** 启用、停用、移除／删除都在开卡时读取当前配置、对象和操作资格。一般读取失败或超时时，显示对应
+   的读取反馈，确认入口不可用，实际写入为零。就绪后点击「确认」，直接用卡内已核对的对象和精确版本发一次写请求，去掉写入前
+   额外的配置 GET。后端核验版本、目标、权限和引用。确认卡已就绪后，若另一处移除了对象或发布了新版，仍按这条路径提交一次。
+   后端拒绝后自动收卡，右上角按真实原因提示本次未删除／未移除等结果并自动读回清单。已发出的明确拒绝与开卡发现缺失时的零写入
+   各按实际阶段反馈。
    整理规则开启停确认卡时使用刚读到的对象状态。对象已经是所选的启用或停用状态时，显示当前状态及「当前状态已达到本次操作意图」
    提示，禁用确认按钮，实际写入为零。若当前引用阻断停用或移除，显示引用和处理指引，卡片只保留关闭入口。用户处理完引用后，
    回清单从原操作重新打开确认卡，按新读到的引用判断操作资格。
@@ -118,11 +120,14 @@ Implementation Authorization: PLANNING ONLY
    [存储核对](web/src/features/storage/StorageManagementPage.tsx#L3385)
 6. **对象已移除。** 从清单开查看、编辑或复制卡，读到对象或复制源已移除时，用失败小卡说明缺失原因。小卡显示时开始重读清单，
    小卡显示和退场期间保留旧清单，关卡完成再交接。编辑或复制提交明确因对象缺失被拒绝时，按相同的失败节奏收卡，提示本次未保存，
-   收卡后读回。从旧清单打开启用、停用或移除确认卡，若开卡时对象已经被移除，按存储管理退出开卡流程。加载小卡已显示时，先播放
-   退场。随后在右上角提示对象已不在当前配置中并自动重读所属页签，实际写入为零，回焦到当前页签的添加入口或标题。
+   收卡后读回。**三页开确认卡时发现对象已移除，统一按存储管理。** 点击旧行上的启用、停用或移除／删除，开卡读取明确对象已缺失时，
+   结束开卡。快读直接交接，加载小卡已显示时先退场，再在右上角提示对象已不在当前配置中并自动重读所属清单，实际写入为零。
+   通知配置确认复用共享开卡反馈，确保快读缺失时直接交接。清单更新后回焦到本页可用的添加入口或清单标题。
    继续区分对象缺失、一般读失败和权限拒绝。
    [规则缺失路径](web/src/features/rules/RecognitionConfigurationRead.tsx#L957) ·
    [存储确认卡对象缺失](web/src/features/storage/StorageManagementPage.tsx#L2701) ·
+   [通知现有开卡核对](web/src/features/operations/NotificationActionConfirmation.tsx#L302) ·
+   [通知提交拒绝后读回](web/src/features/operations/NotificationListPage.tsx#L977) ·
    [存储缺失读回](web/src/features/storage/StorageManagementPage.tsx#L2533)
 7. **列表位置与回焦。** 读回真实的生效配置后，新建置顶、复制紧跟可见源项、编辑留在原位。按对象 ID 定位和回焦，只高亮一次，
    560 毫秒淡出。移除后按存储管理的方式补位，回焦下一项、上一项或空清单添加入口。减动效直接交接。配置回执确认本次结果，
@@ -137,19 +142,20 @@ Implementation Authorization: PLANNING ONLY
    [规则清单接口](mediaflow/interfaces/service_api.py#L17025) ·
    [存储续载合同](web/src/features/storage/storage-management-query.ts#L14)
 
-复用共享机制和既有配置写入 API、原子发布、引用检查、权限、审计、版本栅栏及已受理任务的快照合同。存储管理的其余操作和通知
-作为回归对象。随实施同步整理规则和存储管理受影响的现行旅程与要求。已验收的 Slice、Roadmap 和 Progress 沿用原记录。
+复用共享机制和既有配置写入 API、原子发布、引用检查、权限、审计、版本栅栏及已受理任务的快照合同。存储与通知的其他操作、
+通知行签名测试和投递记录作为回归对象。随实施同步三页受影响的现行旅程与要求。已验收的 Slice、Roadmap 和 Progress 沿用原记录。
 
 ### 验收
 
 - [ ] 在五个页签覆盖实际提供的入口。用受控回执实测约 0.7 秒和 3.2 秒两种慢返回，均从确证起保持进度 0.5 秒再退场。
   验证快成功、慢失败、8 秒未知、只读核对确证及迟到结果。对账一次写入、确证即发 GET、关卡后交接和一次成功提示，桌面与窄屏提示
   落在存储管理相同位置。
-- [ ] 整理规则和存储管理均从正式启用、停用、移除入口验证开卡读取失败或超时零写。开卡后由另一会话发布新版，再点确认，记录
-  无额外配置 GET、仅一次带旧基线的写请求、后端明确拒绝、未生效、收卡与清单读回。正常确认同样只有一次写请求。覆盖对象缺失、
-  引用变化、重复点击、权限和登录过期，按读写实际阶段反馈。
-- [ ] 另一会话先完成启用或停用，再从旧清单开确认卡，显示已经达到的状态，确认不可用，写请求和新发布均为零。另一会话先移除对象，
-  再从旧清单点启用、停用或移除，验证快速开卡和已显示加载小卡两种路径，右上角提示后自动读回，移除旧行并回焦。
+- [ ] 三页均从正式启用、停用、移除／删除入口验证一般开卡读取失败时零写。开卡后由另一会话发布新版或移除对象，再点确认，记录
+  无额外配置 GET、仅一次带旧基线的写请求、后端明确拒绝、未生效、自动收卡、右上角提示和清单读回。正常确认同样只有一次写请求。
+  另覆盖引用变化、重复点击、权限和登录过期，按读写实际阶段反馈。
+- [ ] 三页均在另一会话先移除对象后，从旧清单点启用、停用或移除／删除，覆盖快速读到缺失和已经显示加载小卡两种路径。
+  核对零写请求、卡片按当前阶段自动结束、右上角提示、自动读回、旧行消失及回焦。整理规则另测另一会话先完成启停，开卡显示已经
+  达到的状态，确认不可用，写请求和新发布均为零。
 - [ ] 确认卡读到引用阻断时仅提供关闭，展示具体引用与处理方式。解除引用后从清单明确重新打开，按最新读取结果继续。
   打开阻断卡及重开确认卡均为只读。
 - [ ] 实测真实启用、停用、移除已执行但直接回执丢失，只读核对本次身份，成功只提示一次。原请求无确证时走超时，刷新、重开或
@@ -169,7 +175,7 @@ Implementation Authorization: PLANNING ONLY
 
 ### 测试分工
 
-Developer 运行受影响的单测、规则配置 API 用例和两个页面的原生浏览器场景。更新依赖最终确认时额外配置 GET 的原生用例，
+Developer 运行受影响的单测、规则配置 API 用例和三页相关的原生浏览器场景。更新依赖最终确认时额外配置 GET 的原生用例，
 按请求顺序区分开卡读取、最终确认和结果读回。涉及共享反馈或退出时，补跑对应消费者的直接回归。
 
 **仓库根目录**
@@ -183,10 +189,11 @@ git diff --check
 **`web/` 目录**
 
 ```sh
-npm run test -- run src/features/rules src/features/storage/StorageManagementPage.test.tsx src/shared/ui/card-opening.test.ts src/shared/ui/form-exit.test.tsx src/shared/ui/modal-card.test.tsx src/shared/ui/read-reveal.test.tsx
+npm run test -- run src/features/rules src/features/storage/StorageManagementPage.test.tsx src/features/operations/NotificationRouter.test.tsx src/shared/ui/card-opening.test.ts src/shared/ui/form-exit.test.tsx src/shared/ui/modal-card.test.tsx src/shared/ui/read-reveal.test.tsx
 npm run typecheck
 npm run build
 npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/rules-workspace.python.spec.ts tests/e2e/storage-dialog.python.spec.ts
+npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/operations-inventory.python.spec.ts --grep 'Webhook configuration confirmation|Notifications enables, disables and deletes'
 ```
 
 B 对精确候选独立验收上述场景，运行 [T4 全量门禁](docs/development-workflow.md#shared-full-regression-commands)。
@@ -194,6 +201,7 @@ B 对精确候选独立验收上述场景，运行 [T4 全量门禁](docs/develo
 
 ```sh
 npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/rules-workspace.python.spec.ts tests/e2e/storage-dialog.python.spec.ts
+npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/operations-inventory.python.spec.ts --grep 'Webhook configuration confirmation|Notifications enables, disables and deletes'
 npm run test:e2e -- tests/e2e/deep-link.spec.ts tests/e2e/rules-readiness.spec.ts tests/e2e/storage-management.spec.ts tests/e2e/notifications.spec.ts
 ```
 
