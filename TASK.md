@@ -81,7 +81,8 @@ Implementation Authorization: PLANNING ONLY
 3. 按下文补齐规则的两条读路径和表单投影、自动化列表的 ID 排序，同步 [API 客户端](web/src/shared/api/api-client.ts)、类型校验和测试夹具。
    先接入识别配置和策略两类卡，再接入存储、通知、自动化。清单、弹卡和已提交请求各自保留所属账号、页面、对象与版本。
 4. 同步[路由](web/src/routes/router.tsx)、[导航与认证回跳](web/src/shared/navigation/destination-model.ts)和[登录接续](web/src/shared/auth/form-sign-in.ts)。
-   接入清单定位与读回。用同一组操作从正式入口复验四页，再核对各页独有行为。
+   四页开卡读取共用下文的登录过期处理，回跳只保留所属清单和允许的浏览条件。接入清单定位与读回。
+   用同一组操作从正式入口复验四页，再核对各页独有行为。
 5. 实施时同步 [V2 要求](docs/v2-requirements.md#current--storage-and-notification-command-feedback-patch-20261214-2)、
    上表旅程和[架构](docs/architecture.md#current--unified-recognition-configuration-slice-61-pass--closed)中受影响的现行约定，
    包括开卡和提交时长、地址、草稿、配置核对、清单分页和读回。同步 `V2-AUTO-001/014`、自动化旅程及
@@ -159,7 +160,7 @@ Implementation Authorization: PLANNING ONLY
   以及自动化表单和确认卡之间切换。卡片已显示时 Esc 正常退场。关闭、离页、换对象或账号后，迟到结果不弹卡、不提示、不写入。
   重开重新读取。保留列表位置，回焦原按钮，菜单入口回焦「更多」。
 - [ ] 上表所有开卡入口均验证读取成功和明确失败。点击后约 300 ms 读完直接显示结果，700 ms 读完在约 1000 ms 切换，
-  1200 ms 读完立即切换。明确失败显示「加载失败」，8 秒仍未读完显示「加载超时」，关闭后可重开，迟到结果无效。
+  1200 ms 读完立即切换。普通读取失败显示「加载失败」，8 秒仍未读完显示「加载超时」，关闭后可重开，迟到结果无效。
   加载、失败和超时小卡普通高度 194 px，矮窗收缩，底部有「关闭」。初始聚焦右上角「×」，就绪卡同样处理，
   运行一次确认先聚焦「取消」。
   查看加载中已用键盘聚焦底部「关闭」时，详情仍有该按钮就保留焦点。底部变成投递恢复操作时回到「×」。
@@ -193,11 +194,12 @@ Implementation Authorization: PLANNING ONLY
 
 | 明确的 MediaFlow 401 发生阶段 | 验收 |
 |---|---|
-| 新建、复制开卡，含读取源或核对建议 ID | 立即结束开卡并跳正式登录，提示「登录已过期」。覆盖小卡出现前后，零写入，登录回原清单明确重开 |
-| 查看、编辑、确认开卡 | 收起小卡，显示共享的会话失效和重新登录入口。登录回原页签与筛选，不自动读详情或继续命令 |
+| 查看、新建、编辑、复制、确认开卡，含读取复制源或核对建议 ID | 立即结束开卡，直接跳到正式登录页并提示「登录已过期」。登录后回原清单，保留页签和筛选，由用户重新打开 |
 | 有输入的表单核对 | 原卡保留输入，错误浮层显示「登录已过期」和「重新登录」，保存锁定。点该入口才进入正式登录 |
 | 明确拒绝本次提交 | 走正式登录。仅同一管理员可在本次页面会话恢复表单，先核对再明确保存。行内命令、移除和运行一次回清单重选 |
 
+- [ ] 四页逐项验证上述开卡入口，确认卡覆盖启停、移除／删除和运行一次。在加载小卡出现前、刚出现和已满 500 ms 时分别返回 401，
+  均立即跳转一次，无需等满 500 ms 或再点「重新登录」。开卡零写入，登录后不自动读取详情、重开卡片或继续命令。
 - [ ] 换主体清除旧输入、结果及在途交接。403 保持当前身份并提示权限拒绝。核对原请求时未取得证据，不能据此认定原写被拒绝。
   外部接收端拒绝与本系统登录状态分开。
 
@@ -355,7 +357,7 @@ B 审查 Task Base 到 Developer 提交的精确候选，跑[完整 T4 门禁](d
 
 ```sh
 # Developer
-cases='PATCH-20261215-1|丢.*回执|六个按钮|确认前只读|慢读同卡|同一行查看|重复 ID'
+cases='PATCH-20261215-1|丢.*回执|六个按钮|确认前只读|慢读同卡|同一行查看|重复 ID|真实 401|查看、刷新和重新登录'
 cases="$cases|lifecycle feedback|a second session|detail card fast|slow copy|rejection and reread|missing duplicate reply|real signed-out Save"
 cases="$cases|Task66\.[1345]|confined directory|failed records reread|retired filters|retired Web filters|newest-first task list"
 cases="$cases|creates one disabled definition|confirmed Copy|reduced-motion Copy|removes the last row|removal return"
