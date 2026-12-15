@@ -78,6 +78,8 @@ Implementation Authorization: PLANNING ONLY
    额外的配置 GET。后端核验版本、目标、权限和引用。确认卡已就绪后，若另一处移除了对象或发布了新版，仍按这条路径提交一次。
    收到这类明确拒绝时，按同一按钮进度规则退场。退场结束后，右上角按真实原因提示本次未删除／未移除等结果，并自动读回清单。
    已发出的明确拒绝与开卡发现缺失时的零写入各按实际阶段反馈。
+   **三页确认提交后的焦点按存储管理。** 启用、停用、移除／删除的确认按钮在提交后立即锁定重复触发。等待结果时，进度出现前后均保留
+   确认按钮已有的键盘焦点。
    **从旧清单开确认卡按整理规则页。** 清单版本在开卡前已落后时，三页以刚读到的对象、资格和配置版本为准。对象仍在且操作可用，
    用新版信息显示确认卡，用户可明确确认。开卡得到的精确版本用于之后的写入。
    **确认卡开卡读取途中换版按存储管理。** 本次开卡读到不同的生效版本时，留在确认卡，提示「读取时当前配置已变化，本次没有提交」，
@@ -93,6 +95,7 @@ Implementation Authorization: PLANNING ONLY
    [规则提交](web/src/features/rules/recognition-command-feedback.ts#L73) ·
    [规则确认卡读取](web/src/features/rules/RulesObjectCard.tsx#L88) ·
    [存储现有最终确认](web/src/features/storage/StorageManagementPage.tsx#L3250) ·
+   [存储确认提交焦点](web/src/features/storage/StorageManagementPage.tsx#L1130) ·
    [通知最终确认基准](web/src/features/operations/NotificationActionConfirmation.tsx#L518) ·
    [存储目标状态与引用阻断](web/src/features/storage/StorageManagementPage.tsx#L1010) ·
    [存储确认开卡换版](web/src/features/storage/StorageManagementPage.tsx#L2780) ·
@@ -264,6 +267,8 @@ Implementation Authorization: PLANNING ONLY
   无额外配置 GET、仅一次带旧基线的写请求、后端明确拒绝和未生效。分别验证拒绝在按钮进度出现前、进度显示未满 0.5 秒、进度已
   显示满 0.5 秒时返回。未满时补足从进度出现起的 0.5 秒，另外两种立即退场。核对退场完成后的右上角提示和清单读回。正常确认同样
   只有一次写请求。另覆盖引用变化、重复点击、权限和登录过期，按读写实际阶段反馈。
+- [ ] 三页分别用键盘确认启用、停用和移除／删除，暂缓真实写请求的回执。核对按钮进度出现前后，焦点均留在同一确认按钮，
+  再按 Enter 或空格时写请求总数仍为一次。
 - [ ] 另一会话在开卡前更新无关对象。三页均从仍显示旧版本的清单点启用、停用、移除／删除，开卡采用新读到的对象和资格，操作可用
   时允许明确确认，并用新读到的版本发一次写请求。编辑及各确认入口开卡读取明确 401 时零写并显示重新登录入口，403 显示权限拒绝。
 - [ ] 三页点停用后，在本次开卡读取已取得原生效版本、确认卡尚未就绪时，由另一会话发布无关更新。核对原卡提示配置已变、确认锁定且
