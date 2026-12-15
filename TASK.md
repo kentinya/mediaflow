@@ -1,6 +1,6 @@
 # NO ACTIVE IMPLEMENTATION TASK
 
-Next Action: 无待实施 Task。
+Next Action: `PATCH-20261215-1` 已规划，等待实施授权。
 
 独立修复 `PATCH-20261214-2` 存储管理与通知的弹卡反馈和恢复已通过 B 验收。
 
@@ -28,3 +28,128 @@ Test Level: T4
 
 本地证据位于 `.git/validation-evidence/23e4b077e79514744effca2dad9d65feeee83931/b-patch-20261214-2/`，
 体验索引为 `experience-index.md`。
+
+## 规划草案 — PATCH-20261215-1 — 整理规则操作对齐存储管理
+
+依据用户要求和[独立修复流程](docs/development-workflow.md#31-independent-minor-bugs)。
+
+```text
+Task ID: PATCH-20261215-1
+Task Type: STANDALONE MINOR BUG
+Parent Slice: NONE
+Status: PLANNED
+Task Base: 56d2b10547027051d8552d746b439ce11f9b2a4d
+Difficulty: High
+Test Level: T4
+Planner / Reviewer: B
+Implementation Authorization: PLANNING ONLY
+```
+
+### 目标与范围
+
+管理员从侧栏打开「整理规则」，在识别配置、元数据策略、命名规则、分类规则及整理策略中，使用现有的查看、添加、编辑、复制、
+启用、停用和移除入口。共同操作的开关卡、提交结果、错误恢复和清单交接采用 `Task Base` 上存储管理的实际体验。
+规则的五个页签、表单布局和字段、单项测试、完整流程检查、分类子卡、现有查看和启停入口以及引用阻断条件沿用当前业务规则。
+清单沿用整理规则的现有读取接口和范围，本 Task 调整其读回时机、失败恢复和行位置。
+
+规划前分支为 `main`，HEAD 为 Task Base，工作区与暂存区干净，治理检查通过。当前代码和隔离浏览器复现显示，两类规则卡共用
+开卡计时处理提交，因此进度至少显示 2 秒，清单重读到退场完成才启动。规则清单每约 5 秒自动读，策略草稿写入
+浏览器会话存储，普通错误显示在卡片内容区。适用现行要求 `V2-RULES-013`、`V2-CONFIG-005` 和反馈基准 `V2-UX-007/008`。
+[规则旅程](docs/product-experience.md#recognition-and-rules) ·
+[规则发布合同](docs/architecture.md#current--unified-recognition-configuration-slice-61-pass--closed) ·
+[现行反馈基准](docs/v2-requirements.md#current--storage-and-notification-command-feedback-patch-20261214-2)
+
+### 实施顺序
+
+1. **提交与收卡。** 将开卡读和提交反馈分开，使用共享开卡、提交等待和 `ModalCardShell` 退场机制。最终点击立即锁定本次提交和
+   站内后退，按现有校验、确认前只读检查和原请求契约执行，最多一次写入。快操作在确证结果后直接交接。前 0.5 秒静默，慢时主按钮
+   显示「正在保存／启用／停用／移除」。已显示进度时，从确定成功或明确拒绝起保持原进度 0.5 秒，再开始退场或显示原卡失败。
+   成功确证时同时发起清单读回，动画结束后提示一次成功。未知结果沿用 8 秒确认窗和当前原请求核对范围，超时提示一次
+   「操作超时，请以实际页面为准」，交还清单并结束本次回执核对。刷新只读当前清单，新写入由用户明确发起。保留正式登录接续、
+   权限分流和迟到结果隔离。
+   [规则提交](web/src/features/rules/recognition-command-feedback.ts#L73) ·
+   [存储提交](web/src/features/storage/storage-form-feedback.ts#L87)
+2. **清单读取与呈现。** 撤下规则页及识别配置清单的 5 秒轮询与窗口回焦重读。按当前页签和观察到的生效版本完成必要的清单读回，
+   核对当前配置和卡片退场期间保持背景列表。卡片关完后，读回已完成就交接，仍在等时先保留旧清单 400 毫秒再显示等待。
+   普通清单读取失败保留页面框架，在对应清单区提供「重新读取」。已确认成功后的失败额外安排一次静默清单读取。手动重试只读，
+   成功提示只发一次。首次慢读沿用存储的延迟文字等待，快读直接出清单，健康空配置显示当前页签的添加入口。
+   已打开的识别详情对已观测到的新版继续遵守当前版本校验。切换页签、退出或换账号后隔离前一次读回。
+   [规则清单](web/src/features/rules/RulesWorkspacePage.tsx#L445) ·
+   [存储读回](web/src/features/storage/StorageManagementPage.tsx#L2353)
+3. **关卡与草稿。** 点击卡片的关闭入口时，未保存修改仍提示「放弃未保存的修改？」。继续编辑保留原输入，确认放弃清理整份草稿。
+   空闲时站内后退直接丢弃并返回，刷新直接回清单。清单打开的卡片使用当前页面会话。保留现有编辑和查看链接作为显式入口，
+   从原链接进入可打开对应对象。刷新已打开的表单后回到所属页签，重开新建用默认值、编辑读已保存值、复制读当前源和副本默认值。
+   取消策略草稿跨刷新恢复。同一管理员收到明确 401 后在当前页面会话内经正式登录恢复待核对输入，用户再次明确保存。
+   行内命令回清单重新选择。换账号清掉前账号的草稿和待处理结果。
+   [策略草稿现状](web/src/features/rules/rules-policy-session.ts#L45) ·
+   [存储退出与提交锁](web/src/features/storage/StorageEditDrawer.tsx#L296)
+4. **开卡焦点与保存失败浮层。** 共用现有 0.5 秒揭示、慢读至少 2 秒、8 秒截止的开卡节奏。就绪卡及加载中、失败、超时小卡
+   初始聚焦右上角「×」，小卡保留底部「关闭」，普通视口高 194 px，矮窗随可用空间收缩。普通保存失败和重复 ID 使用原卡上方的
+   浮层。浮层先聚焦自己的「×」，关闭后回到明确出错的字段或可用的「保存」，重复 ID 回到 ID 输入框并保留其他输入。
+   字段失焦按现有规则校验，提交时仍校验完整配置，服务端拒绝显示具体原因和下一步。提交中保留发起控件的键盘焦点。
+   [规则表单当前提示](web/src/features/rules/RulesObjectCard.tsx#L751) ·
+   [存储浮层回焦](web/src/features/storage/StorageEditDrawer.tsx#L457)
+5. **核对当前配置。** 换版或配置不可用时，在原卡浮层提供「重新读取」。只读核对当前配置和所涉对象，每次只采用当前卡最新一轮
+   的结果。若只是其他对象换版，在同一卡保留输入并绑定核对后的基线，提示「已核对当前配置」，可保存时回焦「保存」。被编辑的
+   对象已变则提示关卡重开。复制源已变则在原卡回填最新源设置，保留副本名称和 ID。目标 ID 已被占用，走同一 ID 纠正流程。
+   用户再次明确点保存，后端继续核验所见版本、引用和权限。
+   [识别核对](web/src/features/rules/RecognitionConfigurationCard.tsx#L354) ·
+   [策略核对](web/src/features/rules/RulesObjectCard.tsx#L398) ·
+   [存储核对](web/src/features/storage/StorageManagementPage.tsx#L3385)
+6. **对象已移除。** 从清单开查看、编辑或复制卡，读到对象或复制源已移除时，用失败小卡说明缺失原因。小卡显示时开始重读清单，
+   小卡显示和退场期间保留旧清单，关卡完成再交接。编辑或复制提交明确因对象缺失被拒绝时，按相同的失败节奏收卡，提示本次未保存，
+   收卡后读回。继续区分对象缺失、一般读失败和权限拒绝。
+   [规则缺失路径](web/src/features/rules/RecognitionConfigurationRead.tsx#L957) ·
+   [存储缺失读回](web/src/features/storage/StorageManagementPage.tsx#L2533)
+7. **列表位置与回焦。** 读回真实的生效配置后，新建置顶、复制紧跟可见源项、编辑留在原位。按对象 ID 定位和回焦，只高亮一次，
+   560 毫秒淡出。移除后按存储管理的方式补位，回焦下一项、上一项或空清单添加入口。减动效直接交接。配置回执确认本次结果，
+   清单反映之后实际读到的版本。确认后已被另一操作移除的行使用现有页签上的可用回焦点。开下一张查看或表单卡时收起上条成功短提示。
+   [存储行位置](web/src/features/storage/StorageManagementPage.tsx#L2222) ·
+   [存储移除回焦](web/src/features/storage/StorageManagementPage.tsx#L3085)
+
+复用共享机制和既有规则配置 API、原子发布、引用检查、权限、审计、版本栅栏及已受理任务的快照合同。存储管理和通知是回归对象，
+保留各自的交互与配置行为。随实施同步规则的现行旅程和要求中本次修正的条目，已验收的 Slice、Roadmap 和 Progress 沿用原记录。
+
+### 验收
+
+- [ ] 在五个页签覆盖实际提供的入口。用受控回执实测约 0.7 秒和 3.2 秒两种慢返回，均从确证起保持进度 0.5 秒再退场。
+  验证快成功、慢失败、8 秒未知、只读核对确证及迟到结果。对账一次写入、确证即发 GET、关卡后交接和一次成功提示。
+- [ ] 两个会话在表单打开、核对、失败小卡和退场期间交错发布，验证背景稳定。覆盖首次慢读、读回在关卡前完成或仍在途、
+  读回失败后手动恢复及静默恢复、页签切换、同页重开，并核对每个请求的读写方向、目标和版本。
+- [ ] 在同一表单验证主动关闭的继续编辑和放弃、空闲后退、刷新、直达编辑、提交期间后退、明确 401 同管理员接续、换账号及 403。
+  重开核对字段值与实际配置，认证后的再次保存来自明确点击。覆盖重复 ID、失焦校验、保存失败浮层、回焦及完整设置与测试标签页。
+- [ ] 真实并发验证无关更新、编辑对象更新、复制源更新、保存目标 ID 被占用、核对失败、开卡时对象已移除和提交时对象已移除。
+  每次核对只读取，写入前置检查失败时实际写请求数为零。保留规则对引用和完整配置的校验。
+- [ ] 核对新增、复制、编辑、启停和移除后的清单位置、高亮、补位和回焦。用两种主题、桌面、390×520、矮窗和减动效检查
+  开卡、失败浮层和退场连续帧。验证存储、通知代表入口，以及整理规则现有单项测试、完整流程检查和引用阻断的回归。
+
+### 测试分工
+
+Developer 运行受影响的单测、规则配置 API 用例和原生浏览器场景。涉及共享反馈或退出时，补跑对应消费者的直接回归。
+
+**仓库根目录**
+
+```sh
+python3 scripts/check_governance.py
+git diff --check
+.venv/bin/python -m unittest tests.test_v2_rules_workspace tests.test_v2_rules_workspace_commands
+```
+
+**`web/` 目录**
+
+```sh
+npm run test -- run src/features/rules src/features/storage/StorageManagementPage.test.tsx src/shared/ui/card-opening.test.ts src/shared/ui/form-exit.test.tsx src/shared/ui/modal-card.test.tsx src/shared/ui/read-reveal.test.tsx
+npm run typecheck
+npm run build
+npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/rules-workspace.python.spec.ts
+```
+
+B 对精确候选独立验收上述场景，运行 [T4 全量门禁](docs/development-workflow.md#shared-full-regression-commands)。
+在 `web/` 使用生产构建和隔离 Python／SQLite，顺序运行原生对照，再运行导航与通知回归，两组测试使用各自的端口配置。
+
+```sh
+npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/rules-workspace.python.spec.ts tests/e2e/storage-dialog.python.spec.ts
+npm run test:e2e -- tests/e2e/deep-link.spec.ts tests/e2e/rules-readiness.spec.ts tests/e2e/storage-management.spec.ts tests/e2e/notifications.spec.ts
+```
+
+B 复核 Base..候选范围，记录原始时序、请求数、真实版本、视觉及门禁证据，并按独立 Task 流程给出验收结论。
