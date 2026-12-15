@@ -151,6 +151,7 @@ Implementation Authorization: PLANNING ONLY
    三页编辑开卡按存储管理。用同一生效版本的只读结果提供编辑对象、字段和所需选项。规则策略编辑优先复用既有投影，通过兼容的
    只读响应提供同版本所需信息。读取途中若另一会话发布新版，仍用已读取的完整版本打开可用的表单。保存携带该版本，后端按现有
    规则拒绝已过期的版本，再引导核对。对象和表单所需数据须来自同一版本。
+   三页编辑表单按存储管理显示原 ID 并禁用该字段，键盘导航时跳过该字段。
    **三页复制开卡遇到换版按存储管理。** 复制源与建议副本 ID 的可用性须在同一生效版本上核对。若读取过程中确认换版，无法在
    同一版本核对两者，显示「加载失败」小卡，说明「无法确认可用的副本标识符」。本次开卡零写入，关闭后从清单重新点「复制」，
    读取当前复制源并核对副本 ID。读到复制源已移除时按第 6 项处理。
@@ -168,6 +169,7 @@ Implementation Authorization: PLANNING ONLY
    [存储浮层回焦](web/src/features/storage/StorageEditDrawer.tsx#L457) ·
    [存储重复 ID 拒绝](web/src/features/storage/StorageManagementPage.tsx#L3593) ·
    [存储编辑开卡](web/src/features/storage/StorageManagementPage.tsx#L2940) ·
+   [存储编辑 ID](web/src/features/storage/StorageEditDrawer.tsx#L864) ·
    [存储复制标识符核对](web/src/features/storage/StorageManagementPage.tsx#L834) ·
    [通知新建开卡](web/src/features/operations/NotificationNewPage.tsx#L191) ·
    [正式登录接续](web/src/shared/auth/form-sign-in.ts#L20) ·
@@ -204,8 +206,10 @@ Implementation Authorization: PLANNING ONLY
 7. **列表位置与回焦。** 读回真实的生效配置后，新建置顶、复制紧跟可见源项、编辑留在原位。按对象 ID 定位和回焦，只高亮一次，
    560 毫秒淡出。移除后按存储管理的方式补位，回焦下一项、上一项或空清单添加入口。减动效直接交接。配置回执确认本次结果，
    清单反映之后实际读到的版本。确认后已被另一操作移除的行使用现有页签上的可用回焦点。
+   三页清单按存储管理处理键盘导航，Tab 和 Shift+Tab 跳过行容器，按页面顺序访问各行可操作控件。
    三页按整理规则和通知页处理。点击查看、表单或启用、停用、移除／删除确认入口时，立即收起上条成功短提示。
    [存储行位置](web/src/features/storage/StorageManagementPage.tsx#L2222) ·
+   [存储清单行](web/src/features/storage/StorageManagementPage.tsx#L507) ·
    [存储移除回焦](web/src/features/storage/StorageManagementPage.tsx#L3085) ·
    [通知确认入口收起提示](web/src/features/operations/NotificationListPage.tsx#L1235)
 8. **长清单续载。** 五个页签首批最多 100 项，接近清单尾部时按稳定 ID 追加后一批，保留已读行和滚动位置，读到末批即停止。
@@ -228,6 +232,8 @@ Implementation Authorization: PLANNING ONLY
   按存储管理对照验收。
 - [ ] 从三页清单打开合法的编辑表单，保留全部原值并明确点「保存」。核对一次带精确版本和原值的写入、确证后的清单读回、
   收卡和一次成功提示。整理规则覆盖识别配置和策略表单。
+- [ ] 从三页清单用 Tab 和 Shift+Tab 跨行访问操作控件，验证焦点跳过行容器。打开编辑表单，验证原 ID 可见且禁用，点击无法聚焦，
+  Tab 和 Shift+Tab 跳过该字段。整理规则覆盖识别配置和策略。
 - [ ] 三页共四类查看入口覆盖快读、慢读成功、明确读失败、超时和迟到结果。在加载小卡显示未满或已满 0.5 秒时返回，验证恰当交接
   时点、同卡切换、背景稳定、键盘回焦及独立诊断。验证从列表开关卡、刷新时的地址、页签及投递筛选。旧详情路径走未找到页面，清单
   的旧查看参数不会开卡，各自的编辑直达地址仍能打开正确对象。对照非查看入口既有的开卡时序和确认卡缺失分支。
