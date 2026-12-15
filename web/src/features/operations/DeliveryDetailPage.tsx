@@ -15,16 +15,12 @@
  */
 
 import { useCallback, useLayoutEffect, useState } from "react";
-import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { useAuthGeneration, useAuthToken } from "../../shared/api/auth-context";
 import {
   fetchNotificationDeliveryDetail,
   type NotificationDeliveryDetailRead,
 } from "../../shared/api/api-client";
-import {
-  NOTIFICATION_DELIVERY_STATUSES,
-  type NotificationDeliveryDetailModel,
-} from "../../entities/operations/notification";
+import type { NotificationDeliveryDetailModel } from "../../entities/operations/notification";
 import { useNotificationOpening } from "./notification-opening";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { Button } from "../../shared/ui/Button";
@@ -50,7 +46,6 @@ import {
 import { DeliveryRecoveryConfirmation } from "./DeliveryRecoveryConfirmation";
 import {
   deliveryRecoveryActionLabel,
-  deliveryRecoveryState,
   type DeliveryRecoveryAction,
   type DeliveryRecoveryOutcome,
 } from "./delivery-recovery";
@@ -286,11 +281,11 @@ function RecoveryContentExit({
 
 function DeliveryDetailCard({
   deliveryId,
-  returnSearch,
+  onClose,
   onBeginRecovery,
 }: {
   readonly deliveryId: string;
-  readonly returnSearch: { readonly status?: string };
+  readonly onClose: () => void;
   readonly onBeginRecovery: (
     action: DeliveryRecoveryAction,
     model: NotificationDeliveryDetailModel,
@@ -299,7 +294,6 @@ function DeliveryDetailCard({
   ) => void;
 }) {
   const token = useAuthToken();
-  const navigate = useNavigate();
 
   // The delivery card opens with one bounded read of this exact delivery,
   // from a list click as well as from the authenticated deep link.
@@ -314,10 +308,7 @@ function DeliveryDetailCard({
   const currentRead: NotificationDeliveryDetailRead | null = opening.value;
 
   const closeCard = () => {
-    void navigate({
-      to: "/operations/notifications/deliveries",
-      search: returnSearch,
-    });
+    onClose();
   };
   const guard = useNotificationCardGuard({
     busy: false,
@@ -493,20 +484,17 @@ function DeliveryDetailCard({
   );
 }
 
-export function DeliveryDetailPage() {
-  const { deliveryId } = useParams({
-    from: "/operations/notifications/deliveries/$deliveryId",
-  });
-  const navigate = useNavigate();
-  const searchParams = useSearch({ strict: false }) as Record<string, unknown>;
-  const rawStatus = searchParams["status"];
-  const returnStatus =
-    typeof rawStatus === "string" &&
-    (NOTIFICATION_DELIVERY_STATUSES as readonly string[]).includes(rawStatus)
-      ? rawStatus
-      : null;
-  const returnSearch: { readonly status?: string } =
-    returnStatus === null ? {} : { status: returnStatus };
+export function DeliveryDetailWorkspace({
+  deliveryId,
+  returnStatus,
+  onClose,
+  onSettled,
+}: {
+  readonly deliveryId: string;
+  readonly returnStatus: string | null;
+  readonly onClose: () => void;
+  readonly onSettled: (outcome: DeliveryRecoveryOutcome) => void;
+}) {
   const returnSearchString =
     returnStatus === null ? "" : `?status=${encodeURIComponent(returnStatus)}`;
   const [pending, setPending] = useState<{
@@ -521,16 +509,6 @@ export function DeliveryDetailPage() {
     );
   }, []);
 
-  const backToList = (outcome: DeliveryRecoveryOutcome | null) => {
-    void navigate({
-      to: "/operations/notifications/deliveries",
-      search: returnSearch,
-      ...(outcome === null
-        ? {}
-        : { state: deliveryRecoveryState(outcome) as never }),
-    });
-  };
-
   if (pending !== null) {
     return (
       <>
@@ -540,8 +518,8 @@ export function DeliveryDetailPage() {
           returnSearch={returnSearchString}
           handoffFrom={pending.fromBox}
           returnFocusId={`notification-delivery-view-${deliveryId}`}
-          onCancel={() => backToList(null)}
-          onSettled={(outcome) => backToList(outcome)}
+          onCancel={onClose}
+          onSettled={onSettled}
         />
         {pending.visual !== null && (
           <RecoveryContentExit card={pending.visual} onDone={visualDone} />
@@ -553,7 +531,7 @@ export function DeliveryDetailPage() {
   return (
     <DeliveryDetailCard
       deliveryId={deliveryId}
-      returnSearch={returnSearch}
+      onClose={onClose}
       onBeginRecovery={(action, model, fromBox, visual) =>
         setPending({
           action,

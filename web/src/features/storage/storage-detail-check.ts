@@ -11,6 +11,7 @@ import {
   fetchStorageDetail,
 } from "../../shared/api/api-client";
 import { authStore } from "../../shared/api/auth-store";
+import { useExpiredSignIn } from "../../shared/auth/form-sign-in";
 import { principalIdStorageSegment } from "../../shared/auth/principal-identity";
 import { registerPrincipalSessionDataCleaner } from "../../shared/auth/principal-session-data";
 
@@ -515,6 +516,7 @@ export function useStorageDetailCheck(
     setStateIntentId(intentId);
     setState(INITIAL_STATE);
   }
+  const expiredSignIn = useExpiredSignIn();
   const intentRef = useRef(intent);
   const activeChangeRef = useRef(onActiveChange);
   // Set by the owner the moment a close gesture begins: this intent can no
@@ -898,7 +900,9 @@ export function useStorageDetailCheck(
             outcome.error instanceof ApiReadError &&
             outcome.error.category === "unauthorized"
           ) {
-            authStore.clearRejectedAuthority();
+            expiredSignIn({
+              nextAction: "请重新登录后从存储清单重新打开。",
+            });
             return;
           }
           const missing =
@@ -924,7 +928,7 @@ export function useStorageDetailCheck(
       opening?.cancel();
       unsubscribe();
     };
-  }, [intent]);
+  }, [expiredSignIn, intent]);
 
   return {
     ...state,

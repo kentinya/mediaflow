@@ -1,8 +1,8 @@
-import { useEffect } from "react";
-import { useLocation, useNavigate } from "@tanstack/react-router";
+import { useCallback, useContext, useEffect } from "react";
+import { useRouter } from "@tanstack/react-router";
+import { QueryClientContext } from "@tanstack/react-query";
 import { useRejected } from "../../shared/api/auth-context";
 import { authStore } from "../../shared/api/auth-store";
-import { useRejectedAuthorityEntry } from "../../shared/auth/AuthorizedReadBoundary";
 import type { DestinationPath } from "../../shared/navigation/destination-model";
 
 export interface NotificationSignInDestination {
@@ -11,32 +11,67 @@ export interface NotificationSignInDestination {
 }
 
 /**
- * Leave a Notification command's 401 for the one formal sign-in flow.
+ * Leave a command's 401 for the one formal sign-in flow.
  *
  * A form returns to its own current route. A list command names the plain
  * list it must re-enter, so the administrator re-selects the exact delivery
- * instead of resuming a command that already answered 401.
+ * instead of resuming a command that already answered 401. The hook reads the
+ * optional router context without requiring one, so bounded card reads remain
+ * independently testable.
  */
 export function useNotificationFormSignIn(
   destination?: NotificationSignInDestination,
 ) {
-  const location = useLocation();
-  const navigate = useNavigate();
-  const reject = useRejectedAuthorityEntry();
+  const router = useRouter({ warn: false });
+  const queryClient = useContext(QueryClientContext);
   const rejected = useRejected();
-  // A read rejection handled by the route boundary must stay on its page. Only
-  // the explicit command continuation recorded below may jump to formal sign-in.
+  const reject = useCallback(() => {
+    authStore.clearRejectedAuthority();
+    if (authStore.getToken() === null) queryClient?.clear();
+  }, [queryClient]);
   useEffect(() => {
-    if (rejected && authStore.hasExplicitIntendedContinuation()) {
-      void navigate({ to: "/", replace: true, ignoreBlocker: true });
+    if (
+      rejected &&
+      authStore.hasExplicitIntendedContinuation() &&
+      router !== undefined &&
+      router.state.location.pathname !== "/"
+    ) {
+      void router.navigate({ to: "/", replace: true, ignoreBlocker: true });
     }
-  }, [navigate, rejected]);
+  }, [rejected, router]);
 
-  return () => {
+  return useCallback(() => {
+    const current = router?.state.location;
     authStore.setExplicitIntendedContinuation(
-      destination?.path ?? (location.pathname as DestinationPath),
-      destination?.search ?? location.searchStr ?? "",
+      destination?.path ??
+        ((current?.pathname ?? window.location.pathname) as DestinationPath),
+      destination?.search ?? current?.searchStr ?? window.location.search ?? "",
     );
     reject();
-  };
+  }, [destination?.path, destination?.search, reject, router]);
+}
+
+/**
+ * Shared expired-session exit for card openings and explicit commands.
+ * Records the one formal-login notice, keeps only the current list's safe
+ * continuation and leaves through the root sign-in page.
+ */
+export function useExpiredSignIn(destination?: NotificationSignInDestination) {
+  const leave = useNotificationFormSignIn(destination);
+  return useCallback(
+    (options?: {
+      readonly title?: string;
+      readonly message?: string;
+      readonly nextAction?: string;
+    }) => {
+      authStore.setEntryNotice({
+        kind: "warning",
+        title: options?.title ?? "登录已过期",
+        message: options?.message ?? "本次未执行。",
+        nextAction: options?.nextAction ?? "请重新登录后从所属清单重新选择。",
+      });
+      leave();
+    },
+    [leave],
+  );
 }

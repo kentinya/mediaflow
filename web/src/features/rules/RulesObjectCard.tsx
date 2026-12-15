@@ -24,10 +24,8 @@ import {
   reconcileRulePolicyCommand,
   submitRulePolicyCommand,
 } from "../../shared/api/api-client";
-import { ApiReadError } from "../../shared/api/api-errors";
-import { authStore } from "../../shared/api/auth-store";
 import { newRequestId } from "../../shared/api/request-id";
-import { useRejectedAuthorityEntry } from "../../shared/auth/AuthorizedReadBoundary";
+import { useExpiredSignIn } from "../../shared/auth/form-sign-in";
 import {
   FormDiscardConfirmation,
   useFormExitHandoff,
@@ -48,7 +46,7 @@ import {
   RECOGNITION_RETURN_TIMEOUT,
   waitForRulesCommand,
 } from "./recognition-command-feedback";
-import { startRecognitionOpening } from "./recognition-view-opening";
+import { startCardOpening } from "../../shared/ui/card-opening";
 import {
   clearPolicyDraft,
   isPolicyForm,
@@ -57,6 +55,11 @@ import {
   type PolicyDraftRead,
   type RulePolicyAction,
 } from "./rules-policy-session";
+import {
+  rememberRulesDirectCard,
+  type RulesConfirmedCallback,
+} from "./rules-card-session";
+import { useSilentOpeningEscape } from "../../shared/ui/opening-escape";
 
 const VERB = {
   create: "添加",
@@ -106,36 +109,52 @@ async function readPolicyCard(
       name: String(model.value.name ?? entry.rowName),
       subjectDigest: model.subjectDigest,
       references: mode === "enable" ? undefined : model.references,
+      values: { ...model.value },
     };
   }
 
-  const [read, objectRead] = await Promise.all([
-    fetchRuleFormAuthority(token),
-    entry.mode === "create"
-      ? null
-      : entry.mode === "edit"
-        ? fetchRuleEdit(token, family, entry.objectId)
-        : fetchRuleCopy(token, family, entry.sourceId),
-  ]);
-  if (!read.ok) throw read.status;
-  if (objectRead !== null && !objectRead.ok) throw objectRead.status;
-  const authority = read.model;
-  const baseline = authorityIdentity(authority.active);
-  const projection: RuleObjectProjection | undefined = objectRead?.model;
+  if (entry.mode === "create") {
+    const read = await fetchRuleFormAuthority(token);
+    if (!read.ok) throw read.status;
+    const authority = read.model;
+    const values = authority.families[family].values;
+    return {
+      authority,
+      baseline: authorityIdentity(authority.active),
+      values: { ...values },
+      name: String(values.name ?? values.id ?? ""),
+      subjectDigest: null,
+    };
+  }
+
+  const objectRead =
+    entry.mode === "edit"
+      ? await fetchRuleEdit(token, family, entry.objectId)
+      : await fetchRuleCopy(token, family, entry.sourceId);
+  if (!objectRead.ok) throw objectRead.status;
+  const projection: RuleObjectProjection = objectRead.model;
   if (
-    projection &&
-    (projection.family !== family ||
-      (entry.mode === "copy" && projection.sourceId !== entry.sourceId) ||
-      !authorityMatches(baseline, authorityIdentity(projection.active)))
-  )
+    projection.family !== family ||
+    (entry.mode === "copy" && projection.sourceId !== entry.sourceId)
+  ) {
+    throw 404;
+  }
+  let authority = projection.formAuthority;
+  if (authority === undefined) {
+    const read = await fetchRuleFormAuthority(token);
+    if (!read.ok) throw read.status;
+    authority = read.model;
+  }
+  const baseline = authorityIdentity(authority.active);
+  if (!authorityMatches(baseline, authorityIdentity(projection.active)))
     throw 409;
-  const values = projection?.value ?? authority.families[family].values;
+  const values = projection.value;
   return {
     authority,
     baseline,
     values: { ...values },
-    name: String(projection?.sourceName ?? values.name ?? values.id ?? ""),
-    subjectDigest: projection?.subjectDigest ?? null,
+    name: String(projection.sourceName ?? values.name ?? values.id ?? ""),
+    subjectDigest: projection.subjectDigest ?? null,
   };
 }
 
@@ -144,7 +163,7 @@ function policyFailure(code: string, family: RulePolicyAction["family"]) {
     case "configuration_version_conflict":
       return "配置已更新。请核对当前配置后再操作。";
     case "rules_duplicate":
-      return "ID 已存在。请更换 ID，或回清单编辑已有配置。";
+      return "本次未保存：ID 已存在，请更换 ID。";
     case "rules_object_referenced":
       return "仍有引用。请重新打开查看引用并先处理依赖。";
     case "rules_object_not_found":
@@ -187,6 +206,8 @@ export function RulesObjectCard({
   observedActive,
   onClose,
   onOutcome,
+  onConfirmed,
+  onOpeningMissing,
   onDraftRuleAdded,
 }: {
   session: RulePolicyAction;
@@ -196,6 +217,12 @@ export function RulesObjectCard({
   observedActive: RulesWorkspaceModel["active"];
   onClose: () => void;
   onDraftRuleAdded: (name: string) => void;
+  onConfirmed?: RulesConfirmedCallback;
+  onOpeningMissing?: (target: {
+    readonly id: string;
+    readonly action: "edit" | "copy" | "remove" | "enable" | "disable";
+    readonly sourceId?: string | null;
+  }) => void;
   onOutcome: (
     notice: RecognitionNotice,
     reread: boolean,
@@ -208,16 +235,17 @@ export function RulesObjectCard({
   const verb = VERB[mode];
   const form = isPolicyForm(session);
   const titleId = useId();
-  const authRejected = useRejectedAuthorityEntry();
+  const expiredSignIn = useExpiredSignIn();
   const { closing, beginClose } = useModalCardExit();
   const [restored] = useState(() =>
-    canManage && isPolicyForm(session)
-      ? readPolicyDraft(principal, session)
-      : null,
+    isPolicyForm(session) ? readPolicyDraft(principal, session) : null,
   );
   const pairedRead = useRef<PolicyDraftRead | null>(restored?.read ?? null);
   const retainedRefusal = useRef(restored?.refusal);
   const [opening, setOpening] = useState<Opening>({ kind: "reading" });
+  const [openingMissingDetail, setOpeningMissingDetail] = useState<
+    string | null
+  >(null);
   const [override, setOverride] = useState<PolicyOpeningData | null>(null);
   const model = override ?? (opening.kind === "ready" ? opening.model : null);
   const [draft, setDraft] = useState<FormValues | null>(
@@ -241,6 +269,8 @@ export function RulesObjectCard({
   const [progress, setProgress] = useState(false);
   const [leavingMark, setLeavingMark] = useState(false);
   const lockedRef = useRef(false);
+  const rereadRunRef = useRef(0);
+  const saveButtonRef = useRef<HTMLButtonElement | null>(null);
   const ended = useRef(false);
   const openingCancel = useRef<(() => void) | null>(null);
   const submissionCancel = useRef<(() => void) | null>(null);
@@ -252,13 +282,42 @@ export function RulesObjectCard({
 
   useEffect(() => {
     ended.current = false;
-    const started = startRecognitionOpening(
+    const started = startCardOpening(
       () => readPolicyCard(token, openingEntry.current),
       () => setOpening({ kind: "loading" }),
       (result) => {
         if (result.kind === "failed" && result.error === 401) {
-          authRejected();
+          expiredSignIn({
+            nextAction: "请重新登录后从清单重新打开。",
+          });
           return;
+        }
+        if (result.kind === "failed" && result.error === 404) {
+          const missingEntry = openingEntry.current;
+          const missingDetail =
+            missingEntry.mode === "copy"
+              ? "复制源已不在当前配置中"
+              : missingEntry.mode === "edit"
+                ? "要编辑的对象已不在当前配置中"
+                : "对象已不在当前配置中";
+          setOpeningMissingDetail(missingDetail);
+          if (
+            missingEntry.mode === "copy" ||
+            missingEntry.mode === "edit" ||
+            missingEntry.mode === "enable" ||
+            missingEntry.mode === "disable" ||
+            missingEntry.mode === "remove"
+          ) {
+            onOpeningMissing?.({
+              id:
+                missingEntry.mode === "copy"
+                  ? missingEntry.sourceId
+                  : missingEntry.objectId,
+              action: missingEntry.mode,
+              sourceId:
+                missingEntry.mode === "copy" ? missingEntry.sourceId : null,
+            });
+          }
         }
         if (result.kind === "ready" && restored) {
           const code = authorityMatches(
@@ -295,7 +354,7 @@ export function RulesObjectCard({
       started.cancel();
       submissionCancel.current?.();
     };
-  }, [authRejected, family, restored, token]);
+  }, [expiredSignIn, family, onOpeningMissing, restored, token]);
 
   useEffect(() => {
     if (!leavingMark) return;
@@ -313,6 +372,13 @@ export function RulesObjectCard({
     if (isPolicyForm(session)) clearPolicyDraft(principal, session);
     setDraft(null);
   };
+  const setPaired = (next: PolicyOpeningData) => {
+    const read: PolicyDraftRead = {
+      baseline: next.baseline,
+      subjectDigest: next.subjectDigest,
+    };
+    pairedRead.current = read;
+  };
   const retainDraft = (
     candidate: FormValues,
     read: PolicyDraftRead,
@@ -326,7 +392,7 @@ export function RulesObjectCard({
   };
   const formRef = useRef<HTMLDivElement | null>(null);
   const navigation = useRetainedFormNavigation({
-    shouldBlock: () => !ended.current && (lockedRef.current || dirty),
+    shouldBlock: () => !ended.current && lockedRef.current,
     isBusy: () => lockedRef.current,
     enableBeforeUnload: () => !ended.current && lockedRef.current,
   });
@@ -359,6 +425,14 @@ export function RulesObjectCard({
     if (lockedRef.current || ended.current || subdialogOpen) return;
     handoff.requestExit(onClose);
   };
+  useSilentOpeningEscape(
+    opening.kind === "reading" ? "reading" : "ready",
+    () => {
+      ended.current = true;
+      openingCancel.current?.();
+      onClose();
+    },
+  );
   const { layerRef } = useModalLayer({
     active: visible && handoff.formActive,
     scrollLock: visible,
@@ -383,52 +457,111 @@ export function RulesObjectCard({
   const signInAgain = () => {
     const basis = pairedRead.current ?? model;
     if (values && basis) retainDraft(values, basis, "unauthorized");
-    authStore.setEntryNotice({
-      kind: "warning",
-      title: "登录已过期",
-      message: "本次未执行。",
+    if (isPolicyForm(session)) {
+      rememberRulesDirectCard({ kind: "policy", session });
+    }
+    ended.current = true;
+    expiredSignIn({
       nextAction: form
         ? "请重新登录后核对当前配置。"
         : "请重新登录后从清单重新选择。",
     });
-    ended.current = true;
-    authRejected();
   };
 
   const reread = async () => {
     const basis = pairedRead.current ?? model;
+    const run = ++rereadRunRef.current;
     setRereading(true);
     try {
       const latest = await readPolicyCard(token, session);
-      if (ended.current) return;
+      if (ended.current || run !== rereadRunRef.current) return;
       if (!form) {
         setOverride(latest);
         setFeedback(null);
-      } else if (
-        values &&
-        basis &&
-        (mode === "create" ||
-          authorityMatches(latest.baseline, basis.baseline) ||
-          (latest.subjectDigest !== null &&
-            latest.subjectDigest === basis.subjectDigest))
-      ) {
+        return;
+      }
+      if (!values || !basis) return;
+      const unchangedSource =
+        mode === "create" ||
+        authorityMatches(latest.baseline, basis.baseline) ||
+        (latest.subjectDigest !== null &&
+          latest.subjectDigest === basis.subjectDigest);
+      if (mode === "copy" && !unchangedSource && latest.values) {
+        const refilled: FormValues = {
+          ...latest.values,
+          id: values.id,
+          ...(latest.values.name !== undefined || values.name !== undefined
+            ? { name: values.name ?? latest.values.name }
+            : {}),
+        };
+        retainDraft(refilled, latest);
+        setOverride(latest);
+        setCheck("none");
+        setFeedback(
+          "已核对当前配置。已更新复制源设置，副本名称与 ID 已保留，请确认后保存。",
+        );
+        window.requestAnimationFrame(() =>
+          saveButtonRef.current?.focus({ preventScroll: true }),
+        );
+        return;
+      }
+      if (unchangedSource) {
+        const editableId = String(values.id ?? "");
+        if (
+          (mode === "create" || mode === "copy") &&
+          editableId.trim() !== ""
+        ) {
+          const exact = await fetchRulesInventory(token, {
+            family,
+            id: editableId,
+          });
+          if (ended.current || run !== rereadRunRef.current) return;
+          if (exact.active === null) {
+            setCheck("needed");
+            setFeedback("未能核对当前配置，请稍后重试。");
+            return;
+          }
+          if (exact.active.sequence !== latest.baseline.expectedVersion) {
+            setCheck("needed");
+            setFeedback("读取期间配置再次变化，请重新读取。");
+            return;
+          }
+          if (exact.sections[family].length > 0) {
+            setOverride(latest);
+            setPaired(latest);
+            setCheck("needed");
+            setFeedback("本次未保存：ID 已存在，请更换 ID 后重新读取。");
+            return;
+          }
+        }
         retainDraft(values, latest);
         setOverride(latest);
         setCheck("none");
         setFeedback("已核对当前配置。输入已保留，请确认后保存。");
-      } else {
-        setComparison(latest);
-        setCheck("changed");
-        setFeedback("对象已修改。请先查看当前值，再重新处理改动。");
+        window.requestAnimationFrame(() =>
+          saveButtonRef.current?.focus({ preventScroll: true }),
+        );
+        return;
       }
+      setComparison(latest);
+      setCheck("changed");
+      setFeedback(
+        mode === "edit"
+          ? "对象已修改。请关闭卡片后重新打开，核对当前值再继续。"
+          : "对象已修改。请先查看当前值，再重新处理改动。",
+      );
     } catch (error) {
-      if (ended.current) return;
+      if (ended.current || run !== rereadRunRef.current) return;
       if (error === 401) {
         setSignInNeeded(true);
         setFeedback(policyFailure("unauthorized", family));
       } else if (error === 404) {
         if (form) setCheck("missing");
-        setFeedback(policyFailure("rules_object_not_found", family));
+        setFeedback(
+          mode === "copy"
+            ? "复制源已不在当前配置中。请关闭卡片后从清单重新选择。"
+            : "对象已不在当前配置中。请关闭卡片后从清单重新选择。",
+        );
         if (!form) {
           setOverride(null);
           setOpening({ kind: "failed", shown: false });
@@ -441,14 +574,56 @@ export function RulesObjectCard({
         );
       }
     } finally {
-      if (!ended.current) setRereading(false);
+      if (!ended.current && run === rereadRunRef.current) setRereading(false);
     }
   };
 
+  const validateBlurredField = (event: React.FocusEvent<HTMLDivElement>) => {
+    if (!form || !values || !model?.authority) return;
+    const target = event.target as HTMLElement;
+    const prefix = `mf-rules-form-${family}-`;
+    if (!target.id.startsWith(prefix)) return;
+    const field = target.id.slice(prefix.length);
+    const all = validateRuleCandidate(
+      family,
+      ruleCandidateFields(family, values),
+      model.authority,
+    );
+    setIssues((previous) => {
+      const next = new Map(previous);
+      for (const key of [...next.keys()]) {
+        if (
+          key === field ||
+          key.startsWith(`${field}.`) ||
+          key.startsWith(`${field}[`) ||
+          field.startsWith(`${key}.`)
+        ) {
+          next.delete(key);
+        }
+      }
+      for (const issue of all) {
+        if (
+          issue.field === field ||
+          issue.field.startsWith(`${field}.`) ||
+          issue.field.startsWith(`${field}[`) ||
+          field.startsWith(`${issue.field}.`)
+        ) {
+          next.set(issue.field, issue.message);
+        }
+      }
+      return next;
+    });
+  };
+
+  const targetReached =
+    !form &&
+    ((mode === "enable" && model?.values?.enabled === true) ||
+      (mode === "disable" && model?.values?.enabled === false));
   const canSubmit =
     ready &&
     canManage &&
     !blocked &&
+    !targetReached &&
     check === "none" &&
     !rereading &&
     !signInNeeded &&
@@ -465,7 +640,16 @@ export function RulesObjectCard({
       if (problems.length) {
         setPanel("settings");
         setFeedback(problems[0].message);
-        setFocusFeedback((count) => count + 1);
+        const first = problems[0]!;
+        window.requestAnimationFrame(() => {
+          const field =
+            document.getElementById(`mf-rules-form-${family}-${first.field}`) ??
+            document.querySelector<HTMLElement>(
+              ".mf-recognition-opening-content [aria-invalid='true']",
+            );
+          field?.scrollIntoView?.({ block: "nearest" });
+          field?.focus({ preventScroll: true });
+        });
         return;
       }
     }
@@ -504,27 +688,19 @@ export function RulesObjectCard({
     lockedRef.current = true;
     setLocked(true);
     setFeedback(null);
+    const confirmedId = form
+      ? String(object?.id ?? values?.id ?? "")
+      : session.objectId;
     submissionCancel.current = waitForRulesCommand({
       send: () => submitRulePolicyCommand(token, submissionId, command),
-      read: form
-        ? (signal) => reconcileRulePolicyCommand(token, submissionId, signal)
-        : undefined,
-      preflight: form
-        ? undefined
-        : async () => {
-            try {
-              const latest = await fetchRulesInventory(token, { family });
-              if (!latest.available) return "preflight_unavailable";
-              return latest.canManage ? null : "forbidden";
-            } catch (error) {
-              if (error instanceof ApiReadError) {
-                if (error.category === "unauthorized") return "unauthorized";
-                if (error.category === "forbidden") return "forbidden";
-              }
-              return "preflight_unavailable";
-            }
-          },
+      read: (signal) => reconcileRulePolicyCommand(token, submissionId, signal),
       onSlow: () => setProgress(true),
+      onConfirmed: (result) =>
+        onConfirmed?.(result, {
+          id: confirmedId,
+          action: mode,
+          sourceId: mode === "copy" ? session.sourceId : null,
+        }),
       onOutcome: (result, dispatched) => {
         if (result !== "timeout" && result.state === "NOT_COMMITTED") {
           const { code } = result;
@@ -532,9 +708,13 @@ export function RulesObjectCard({
             signInAgain();
             return;
           }
+          const formMissingClose =
+            form && dispatched && code === "rules_object_not_found";
           if (
-            form ||
-            (!dispatched && (code === "unauthorized" || code === "forbidden"))
+            !formMissingClose &&
+            (form ||
+              (!dispatched &&
+                (code === "unauthorized" || code === "forbidden")))
           ) {
             if (form && values) retainDraft(values, model, code);
             lockedRef.current = false;
@@ -567,10 +747,17 @@ export function RulesObjectCard({
               ? {
                   message: `「${name}」${mode === "edit" ? "已保存" : form ? `${verb}成功` : `已${verb}`}`,
                 }
-              : {
-                  message: `未${verb}：${policyFailure(result.code, family)}`,
-                  tone: "error",
-                };
+              : result.state === "NOT_COMMITTED" &&
+                  form &&
+                  result.code === "rules_object_not_found"
+                ? {
+                    message: `本次未保存：${policyFailure(result.code, family)}`,
+                    tone: "warning",
+                  }
+                : {
+                    message: `未${verb}：${policyFailure(result.code, family)}`,
+                    tone: "error",
+                  };
         ended.current = true;
         if (form) clearPolicyDraft(principal, session);
         beginClose(() => {
@@ -639,23 +826,14 @@ export function RulesObjectCard({
             >
               {dismissLabel}
             </button>
-            {signInNeeded && (
+            {check === "needed" && !signInNeeded && !feedback && (
               <button
                 type="button"
                 className="mf-button mf-button-secondary"
-                onClick={signInAgain}
-              >
-                重新登录
-              </button>
-            )}
-            {check === "needed" && !signInNeeded && (
-              <button
-                type="button"
-                className="mf-button mf-button-secondary"
-                disabled={rereading}
+                aria-busy={rereading || undefined}
                 onClick={() => void reread()}
               >
-                {rereading ? "正在核对" : "核对当前配置"}
+                重新读取
               </button>
             )}
             {check === "changed" && (
@@ -682,6 +860,7 @@ export function RulesObjectCard({
             )}
             {ready && !blocked && (canManage || !form) && (
               <button
+                ref={saveButtonRef}
                 type="button"
                 className={`mf-button ${mode === "remove" ? "mf-button-danger" : "mf-button-primary"} mf-recognition-submit`}
                 disabled={!canSubmit}
@@ -713,7 +892,10 @@ export function RulesObjectCard({
             <div
               className={`mf-recognition-opening-content${shown ? " is-entering" : ""}`}
             >
-              <OpeningState kind={opening.kind} />
+              <OpeningState
+                kind={opening.kind}
+                detail={opening.kind === "failed" ? openingMissingDetail : null}
+              />
             </div>
           )}
           {ready && (
@@ -760,7 +942,28 @@ export function RulesObjectCard({
                       }
                     >
                       <span aria-hidden="true">!</span>
-                      <p>{feedback ?? "当前账号只能查看。"}</p>
+                      <div>
+                        <p>{feedback ?? "当前账号只能查看。"}</p>
+                        {check === "needed" && !signInNeeded && (
+                          <button
+                            type="button"
+                            className="mf-button mf-button-secondary"
+                            aria-busy={rereading || undefined}
+                            onClick={() => void reread()}
+                          >
+                            重新读取
+                          </button>
+                        )}
+                        {signInNeeded && (
+                          <button
+                            type="button"
+                            className="mf-button mf-button-secondary"
+                            onClick={signInAgain}
+                          >
+                            重新登录
+                          </button>
+                        )}
+                      </div>
                     </div>
                   )}
                   <ScrollRegion
@@ -775,6 +978,7 @@ export function RulesObjectCard({
                         hasTestPanel ? `${titleId}-settings-tab` : undefined
                       }
                       hidden={panel !== "settings"}
+                      onBlurCapture={validateBlurredField}
                     >
                       <RulesObjectForm
                         family={family}
@@ -802,20 +1006,22 @@ export function RulesObjectCard({
                               retainedRefusal.current,
                             );
                           if (issues.size) {
-                            const remaining = validateRuleCandidate(
-                              family,
-                              ruleCandidateFields(family, next),
-                              authority,
-                            );
-                            setIssues(
-                              new Map(
-                                remaining.map((item) => [
-                                  item.field,
-                                  item.message,
-                                ]),
-                              ),
-                            );
-                            setFeedback(remaining[0]?.message ?? null);
+                            setIssues((previous) => {
+                              if (previous.size === 0) return previous;
+                              const nextIssues = new Map(previous);
+                              for (const key of [...nextIssues.keys()]) {
+                                if (
+                                  key === field ||
+                                  key.startsWith(`${field}.`) ||
+                                  key.startsWith(`${field}[`) ||
+                                  field.startsWith(`${key}.`)
+                                ) {
+                                  nextIssues.delete(key);
+                                }
+                              }
+                              return nextIssues;
+                            });
+                            setFeedback(null);
                           }
                         }}
                       />
@@ -864,6 +1070,14 @@ export function RulesObjectCard({
                   </ul>
                   {model?.references?.truncated && <p>仅显示部分引用。</p>}
                   {feedback && <p role="alert">{feedback}</p>}
+                </div>
+              ) : targetReached ? (
+                <div className="mf-recognition-confirm-body">
+                  <p>
+                    「{model?.name}」 · <code>{id}</code>
+                  </p>
+                  <p>{mode === "enable" ? "已启用" : "已停用"}</p>
+                  <p>当前状态已达到本次操作意图。</p>
                 </div>
               ) : (
                 <p

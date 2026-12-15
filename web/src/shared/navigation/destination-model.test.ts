@@ -9,9 +9,6 @@ import {
   isDestinationPath,
   shellPageForPath,
 } from "./destination-model";
-import { readRulesDialogSession } from "../../features/rules/rules-card-session";
-import { exactSearchStringToken } from "./exact-search-value";
-import { readRecognitionViewId } from "../../entities/rules/recognition-configuration";
 
 describe("destination model", () => {
   it("defines one operator-oriented route contract", () => {
@@ -39,11 +36,9 @@ describe("destination model", () => {
       "Automation Run once",
       "Notifications",
       "Create Webhook definition",
-      "Webhook definition",
       "Webhook Draft editor",
       "Copy Webhook definition",
       "Notification deliveries",
-      "Notification delivery detail",
     ]);
   });
 
@@ -291,10 +286,7 @@ describe("destination model", () => {
       }
     });
 
-    it("keeps only an exact recognition view ID through reconnect", () => {
-      // The published Active identity is what reconnect preserves: any
-      // non-blank ID up to 64 characters without a path separator or NUL, so
-      // a non-ASCII or punctuation-only row address survives re-entry.
+    it("keeps only the Rules list section through reconnect", () => {
       for (const value of [
         "show.A+1",
         "proof @ type",
@@ -303,116 +295,55 @@ describe("destination model", () => {
         "特别篇",
         "..",
       ]) {
-        // The address is written by this app's own navigation: the reconnect
-        // allowlist must hand back the same token the router writes, so a
-        // JSON-quoted identity (`"2026"`) comes back as that ID, not as a
-        // stripped approximation.
-        const written = new URLSearchParams({
-          view: exactSearchStringToken(value),
-        }).toString();
-        const allowed = allowlistedDestinationSearch(
-          "/rules",
-          `${written}&token=private`,
-        );
-        expect(allowed).toBe(written);
-        expect(readRecognitionViewId(new URLSearchParams(allowed ?? ""))).toBe(
-          value,
-        );
-        expect(new URLSearchParams(allowed ?? "").has("token")).toBe(false);
-      }
-      for (const search of [
-        "view=../x",
-        "view=A&view=B",
-        `view=${"a".repeat(65)}`,
-        "section=typeBindings&dialog=create",
-      ]) {
-        expect(allowlistedDestinationSearch("/rules", search)).toBeNull();
+        expect(
+          allowlistedDestinationSearch(
+            "/rules",
+            `view=${encodeURIComponent(value)}`,
+          ),
+        ).toBeNull();
       }
       expect(
-        allowlistedDestinationSearch("/rules", "section=namingPolicies&view=C"),
+        allowlistedDestinationSearch(
+          "/rules",
+          "section=namingPolicies&view=C&token=private",
+        ),
       ).toBe("section=namingPolicies");
+      expect(
+        allowlistedDestinationSearch("/rules", "view=A&view=B"),
+      ).toBeNull();
+      expect(
+        allowlistedDestinationSearch("/rules", `view=${"a".repeat(65)}`),
+      ).toBeNull();
+      expect(
+        allowlistedDestinationSearch(
+          "/rules",
+          "section=typeBindings&dialog=create",
+        ),
+      ).toBeNull();
     });
 
-    it("carries the bounded Rules open-card intent through reconnect", () => {
-      // Create and Copy ride the inventory search: a refresh or auth return
-      // must rebuild the same card instead of dropping the entry point.
+    it("drops retired Rules dialog and card params on reconnect", () => {
       expect(
         allowlistedDestinationSearch(
           "/rules",
           "section=namingPolicies&dialog=create&token=secret",
         ),
-      ).toBe("section=namingPolicies&dialog=create");
+      ).toBe("section=namingPolicies");
       expect(
         allowlistedDestinationSearch(
           "/rules",
           "section=namingPolicies&dialog=copy&source=C&revision=sha256:abc",
         ),
-      ).toBe("section=namingPolicies&dialog=copy&source=C");
+      ).toBe("section=namingPolicies");
       expect(
         allowlistedDestinationSearch(
           "/rules",
-          "section=namingPolicies&dialog=copy&source=%22123%22",
+          "section=namingPolicies&recognitionEdit=A",
         ),
-      ).toBe("section=namingPolicies&dialog=copy&source=%22123%22");
-      // The source keeps exactly the backend rules identifier contract,
-      // including `+`, internal space, `@` and dots.
-      for (const source of [
-        "proof+type",
-        "proof type",
-        "proof@type",
-        "proof.type",
-      ]) {
-        const allowed = allowlistedDestinationSearch(
-          "/rules",
-          `section=namingPolicies&dialog=copy&source=${encodeURIComponent(source)}`,
-        );
-        expect(new URLSearchParams(allowed ?? "").get("source"), source).toBe(
-          source,
-        );
-      }
-      // A dialog without its family, a foreign mode, a missing or out-of-
-      // contract source never survives: only the plain section does.
+      ).toBe("section=namingPolicies");
       expect(
         allowlistedDestinationSearch("/rules", "dialog=create"),
       ).toBeNull();
-      expect(
-        allowlistedDestinationSearch(
-          "/rules",
-          "section=namingPolicies&dialog=teleport",
-        ),
-      ).toBe("section=namingPolicies");
-      expect(
-        allowlistedDestinationSearch(
-          "/rules",
-          "section=namingPolicies&dialog=copy",
-        ),
-      ).toBe("section=namingPolicies");
-      expect(
-        allowlistedDestinationSearch(
-          "/rules",
-          "section=namingPolicies&dialog=copy&source=..%2f..%2fetc",
-        ),
-      ).toBe("section=namingPolicies");
-      expect(
-        allowlistedDestinationSearch(
-          "/rules",
-          "section=not-a-family&dialog=create",
-        ),
-      ).toBeNull();
-      // Whatever survives stays resolvable by the open-card reader itself.
-      const kept = allowlistedDestinationSearch(
-        "/rules",
-        `section=namingPolicies&dialog=copy&source=${encodeURIComponent("proof+type")}`,
-      );
-      const parsed: Record<string, unknown> = {};
-      for (const [key, value] of new URLSearchParams(kept ?? "")) {
-        parsed[key] = value;
-      }
-      expect(readRulesDialogSession(parsed, "namingPolicies")).toEqual({
-        mode: "copy",
-        family: "namingPolicies",
-        sourceId: "proof+type",
-      });
     });
 
     it("keeps only the bounded Explore detail token through reconnect", () => {

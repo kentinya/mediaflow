@@ -9,14 +9,8 @@
  */
 
 import { isRulesPolicyFamily } from "../../entities/rules/rules-workspace";
-import {
-  isRulesObjectId,
-  readRecognitionViewId,
-} from "../../entities/rules/recognition-configuration";
-import {
-  exactSearchStringToken,
-  readExactSearchString,
-} from "./exact-search-value";
+import { isRulesObjectId } from "../../entities/rules/recognition-configuration";
+
 import {
   isSafeOperationsSourceScope,
   parseOperationsReturnContext,
@@ -208,16 +202,6 @@ const childDestinationData = [
     description: "Bounded successor-Draft form for one Webhook definition.",
   },
   {
-    id: "operations-notification-definition",
-    label: "Webhook definition",
-    path: "/operations/notifications/webhooks/$webhookId",
-    title: "Webhook 定义 | MediaFlow",
-    availability: "implemented" as const,
-    description:
-      "Active and Draft identity, secret readiness, signed test and actions.",
-    dynamicPrefix: "/operations/notifications/webhooks/" as const,
-  },
-  {
     id: "operations-notification-editor",
     label: "Webhook Draft editor",
     path: "/operations/notifications/editor/$webhookId",
@@ -244,16 +228,6 @@ const childDestinationData = [
     title: "通知投递记录 | MediaFlow",
     availability: "implemented" as const,
     description: "Bounded delivery list with status filter and paging.",
-  },
-  {
-    id: "operations-notification-delivery-detail",
-    label: "Notification delivery detail",
-    path: "/operations/notifications/deliveries/$deliveryId",
-    title: "投递详情 | MediaFlow",
-    availability: "implemented" as const,
-    description:
-      "Exact delivery state, lease evidence and eligible recovery actions.",
-    dynamicPrefix: "/operations/notifications/deliveries/" as const,
   },
 ] as const;
 
@@ -945,27 +919,6 @@ export function allowlistedDestinationSearch(
     const section = current.get("section");
     if (isRulesPolicyFamily(section)) {
       allowed.set("section", section);
-    } else {
-      // The exact published identity is replayed in its canonical token form,
-      // so a value such as `"2026"` or `123` returns to the address this app
-      // writes for it instead of being re-quoted or dropped.
-      const view = readRecognitionViewId(current);
-      if (view !== null) allowed.set("view", exactSearchStringToken(view));
-      else {
-        const edit = readRecognitionViewId(current, "recognitionEdit");
-        if (edit !== null)
-          allowed.set("recognitionEdit", exactSearchStringToken(edit));
-      }
-    }
-    const dialog = current.get("dialog");
-    if (allowed.has("section") && dialog === "create") {
-      allowed.set("dialog", "create");
-    } else if (allowed.has("section") && dialog === "copy") {
-      const source = readExactSearchString(current.get("source") ?? "");
-      if (source !== null && isRulesObjectId(source)) {
-        allowed.set("dialog", "copy");
-        allowed.set("source", exactSearchStringToken(source));
-      }
     }
     return allowed.toString().length > 0 ? allowed.toString() : null;
   }
@@ -1004,10 +957,8 @@ export function allowlistedDestinationSearch(
     path === "/operations/automation/lifecycle/$definitionId" ||
     path === "/operations/automation/occurrences/$definitionId" ||
     path === "/operations/notifications/webhooks/new" ||
-    path === "/operations/notifications/webhooks/$webhookId" ||
     path === "/operations/notifications/editor/$webhookId" ||
-    path === "/operations/notifications/copy/$webhookId" ||
-    path === "/operations/notifications/deliveries/$deliveryId"
+    path === "/operations/notifications/copy/$webhookId"
   ) {
     // The Automation lifecycle/occurrence pages carry exactly the bounded
     // workspace list state they must return to, and nothing else: a tampered

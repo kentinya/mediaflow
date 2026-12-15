@@ -433,6 +433,55 @@ class AutomationOperatorJourneyTests(unittest.TestCase):
             after = value.runtime._connection.execute("SELECT COUNT(*) FROM tasks").fetchone()[0]
             self.assertEqual(after, before)
 
+    def test_definition_list_sorts_by_raw_id_before_paging(self) -> None:
+        with self._journey() as value:
+            for identifier, name in (
+                ("z-task", "Alpha first"),
+                ("a-task", "Zulu last"),
+                ("m-task", "Middle name"),
+            ):
+                status, body = self._create(
+                    value,
+                    {**_DEFINITION, "id": identifier, "name": name},
+                )
+                self.assertEqual(status, 200, body)
+                value.active = value.managed.active()
+            status, first = _request(
+                value.api,
+                OPERATIONS_ROUTE,
+                query="sort=id&limit=2",
+            )
+            self.assertEqual(status, 200, first)
+            self.assertEqual(
+                [item["id"] for item in first["items"]],
+                ["a-task", "auto-task"],
+            )
+            self.assertEqual(first["query"]["sort"], "id")
+            self.assertEqual(first["query"]["direction"], "asc")
+            cursor = first["next_cursor"]
+            self.assertIsNotNone(cursor)
+            status, second = _request(
+                value.api,
+                OPERATIONS_ROUTE,
+                query=f"sort=id&limit=2&cursor={cursor}",
+            )
+            self.assertEqual(status, 200, second)
+            self.assertEqual(
+                [item["id"] for item in second["items"]],
+                ["m-task", "z-task"],
+            )
+            status, default_order = _request(value.api, OPERATIONS_ROUTE)
+            self.assertEqual(status, 200, default_order)
+            self.assertEqual(default_order["query"]["sort"], "name")
+            self.assertEqual(
+                _request(
+                    value.api,
+                    OPERATIONS_ROUTE,
+                    query=f"sort=name&limit=2&cursor={cursor}",
+                )[0],
+                400,
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -4,7 +4,7 @@
  * Saving a Webhook form sends one explicit write against the exact Active the
  * card read. From the final click the form locks its input and submission
  * intent, shows no progress for the first half second, and after that shows
- * progress only on the main button for at least two seconds. A write whose
+ * progress only on the main button for at least half a second. A write whose
  * own reply has not settled yet is checked by its retained request identity:
  * at once after an unknown or failed transport answer, otherwise from the
  * visible rhythm onwards. Either the direct reply or this exact evidence
@@ -24,7 +24,6 @@ import {
   COMMAND_SUBMISSION_DEADLINE_MS,
   COMMAND_SUBMISSION_MINIMUM_MS,
   COMMAND_SUBMISSION_REVEAL_MS,
-  COMMAND_SUCCESS_HOLD_MS,
   COMMAND_TIMEOUT_MESSAGE,
   startCommandSubmission,
   type CommandSubmission,
@@ -50,12 +49,5 @@ export type NotificationSubmissionOptions<
 export function startNotificationSubmission<T, E = never>(
   options: NotificationSubmissionOptions<T, E>,
 ): NotificationSubmission {
-  return startCommandSubmission({
-    ...options,
-    // A slow confirmed outcome keeps the painted progress for half a second
-    // after the confirmation, then the card's own exit takes over. The old
-    // two second minimum is retired for these confirmed handoffs.
-    minimumProgressMs: 0,
-    successHoldMs: COMMAND_SUCCESS_HOLD_MS,
-  });
+  return startCommandSubmission(options);
 }

@@ -64,7 +64,7 @@ function stubFetch(object: unknown, saves: Record<string, unknown>[]): void {
         return new Response(
           JSON.stringify({ principal_id: "rules-principal-a" }),
         );
-      if (url.endsWith("/inventory"))
+      if (url.split("?")[0].endsWith("/inventory"))
         return new Response(JSON.stringify(rulesPayload));
       if (url.endsWith("/form-authority"))
         return new Response(JSON.stringify(formAuthorityPayload));

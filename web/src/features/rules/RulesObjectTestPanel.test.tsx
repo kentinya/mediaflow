@@ -378,7 +378,7 @@ describe("Rules object-scoped local test", () => {
     expect(screen.getByText(/已找到并确认/)).toBeVisible();
   });
 
-  it("marks both metadata results stale when the inventory observes a newer Active and recovers without replaying a diagnostic", async () => {
+  it("keeps both metadata diagnostic results bound to the submitted version", async () => {
     const inventory = structuredClone(rulesPayload);
     const authority = structuredClone(formAuthorityPayload);
     const bodies: Record<string, unknown>[] = [];
@@ -433,7 +433,7 @@ describe("Rules object-scoped local test", () => {
       }),
     );
     authStore.setToken("rules-token");
-    const { queryClient } = renderApp("/rules/edit/metadataPolicies/C");
+    renderApp("/rules/edit/metadataPolicies/C");
     await userEvent.click(await screen.findByRole("tab", { name: "单项测试" }));
     await screen.findByRole("heading", { name: "元数据诊断" });
     const user = userEvent.setup();
@@ -445,73 +445,11 @@ describe("Rules object-scoped local test", () => {
     await screen.findByText(/连通性测试通过/);
     expect(bodies).toHaveLength(2);
     expect(bodies.map((body) => body.expectedVersion)).toEqual([1, 1]);
-
-    inventory.active.version = 2;
-    inventory.active.sequence = 2;
-    await queryClient.invalidateQueries({ queryKey: ["rules-workspace"] });
-    expect(
-      await screen.findByText(
-        /已发布配置变化：清单已观察到更新的 Active.*Active 版本 1/,
-      ),
-    ).toBeVisible();
-    expect(screen.getByRole("button", { name: "测试连通性" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "查询指定媒体" })).toBeDisabled();
-    expect(screen.getAllByText(/按提交时的 Active 版本 1/)).toHaveLength(2);
     expect(screen.getByText(/查询条件：One（2001）/)).toBeVisible();
     expect(screen.getByText(/连通性测试通过/)).toBeVisible();
-
-    authority.active = {
-      ...authority.active,
-      revisionId: "22222222-2222-4222-8222-222222222222",
-      version: 2,
-      revisionSequence: 2,
-      digest: "c".repeat(64),
-    };
-    const submittedBeforeReread = bodies.length;
-    await user.click(
-      screen.getByRole("button", { name: "重新读取当前 Active" }),
-    );
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("button", { name: "重新读取当前 Active" }),
-      ).toBeNull(),
-    );
-    expect(bodies).toHaveLength(submittedBeforeReread);
-    expect(screen.getByLabelText("媒体名称")).toHaveValue("One");
-    expect(screen.getByLabelText("年份（可选）")).toHaveValue(2001);
-    expect(screen.getAllByText(/按提交时的 Active 版本 1/)).toHaveLength(2);
-    // The one reread moved the card to Active 2. The old results remain
-    // explicitly stale and now point each diagnostic's own button, not a
-    // reread control that is already gone.
-    expect(
-      screen.getAllByText(
-        /当前已读取 Active 版本 2；请点击本项诊断按钮重新运行/,
-      ),
-    ).toHaveLength(2);
-    expect(screen.queryByText(/请重新读取当前 Active 后重新测试/)).toBeNull();
-
-    await user.click(screen.getByRole("button", { name: "测试连通性" }));
-    await waitFor(() => expect(bodies).toHaveLength(submittedBeforeReread + 1));
-    expect(bodies.at(-1)).toMatchObject({
-      expectedRevisionId: authority.active.revisionId,
-      expectedVersion: 2,
-      expectedDigest: authority.active.digest,
-      diagnostic: "connectivity",
-      sample: null,
-    });
-    await user.click(screen.getByRole("button", { name: "查询指定媒体" }));
-    await waitFor(() => expect(bodies).toHaveLength(submittedBeforeReread + 2));
-    expect(bodies.at(-1)).toMatchObject({
-      expectedRevisionId: authority.active.revisionId,
-      expectedVersion: 2,
-      expectedDigest: authority.active.digest,
-      diagnostic: "query",
-      sample: { title: "One", year: 2001 },
-    });
-    expect(screen.queryByText(/按提交时的 Active 版本 1/)).toBeNull();
   });
 
-  it("shows a late old-version metadata result only as stale evidence after the inventory observes a newer Active", async () => {
+  it("shows a late completion for the same submitted Active", async () => {
     const inventory = structuredClone(rulesPayload);
     const authority = structuredClone(formAuthorityPayload);
     let resolveAnalysis: ((response: Response) => void) | undefined;
@@ -560,22 +498,13 @@ describe("Rules object-scoped local test", () => {
       }),
     );
     authStore.setToken("rules-token");
-    const { queryClient } = renderApp("/rules/edit/metadataPolicies/C");
+    renderApp("/rules/edit/metadataPolicies/C");
     await userEvent.click(await screen.findByRole("tab", { name: "单项测试" }));
     await screen.findByRole("heading", { name: "元数据诊断" });
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "测试连通性" }));
     await waitFor(() => expect(resolveAnalysis).toBeTypeOf("function"));
     expect(analysisCalls).toBe(1);
-
-    inventory.active.version = 2;
-    inventory.active.sequence = 2;
-    await queryClient.invalidateQueries({ queryKey: ["rules-workspace"] });
-    expect(
-      await screen.findByText(
-        /已发布配置变化：清单已观察到更新的 Active.*Active 版本 1/,
-      ),
-    ).toBeVisible();
     resolveAnalysis?.(
       new Response(
         JSON.stringify(
@@ -590,12 +519,6 @@ describe("Rules object-scoped local test", () => {
       ),
     );
     expect(await screen.findByText(/连通性测试通过/)).toBeVisible();
-    expect(screen.getByText(/按提交时的 Active 版本 1/)).toBeVisible();
-    expect(screen.getByRole("button", { name: "测试连通性" })).toBeDisabled();
-    expect(
-      screen.getByRole("button", { name: "重新读取当前 Active" }),
-    ).toBeVisible();
-    expect(analysisCalls).toBe(1);
   });
 
   it("recovers a server-rejected metadata baseline after a failed reread and one explicit submission per diagnostic", async () => {

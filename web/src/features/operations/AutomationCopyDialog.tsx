@@ -10,6 +10,8 @@
  */
 
 import { readOpeningCard } from "../../shared/ui/card-opening-read";
+import { rememberDirectCard } from "../../shared/navigation/direct-card";
+import { useSilentOpeningEscape } from "../../shared/ui/opening-escape";
 import {
   automationOpeningFailureDetail,
   automationOpeningUnauthorized,
@@ -318,6 +320,10 @@ export function AutomationCopyDialog({
     ready: form !== null && authority !== null,
     failed: openError,
   });
+  useSilentOpeningEscape(opening.phase, () => {
+    opening.cancel();
+    onClose();
+  });
   const queryErrors = [authorityQuery.error, candidateQuery.error];
   const unauthorized = automationOpeningUnauthorized(queryErrors);
   useAutomationUnauthorizedRecovery(queryErrors);
@@ -325,8 +331,7 @@ export function AutomationCopyDialog({
   const card = useAutomationCardExit({
     onClose,
     ready: opening.phase !== "reading",
-    shouldBlockLeave: () =>
-      submittingRef.current || (dirty && pending === null),
+    shouldBlockLeave: () => submittingRef.current,
     isSubmitting: () => submittingRef.current,
     hasUnsavedInput: () => dirty && pending === null,
     onDiscardCommitted: () => {
@@ -495,7 +500,15 @@ export function AutomationCopyDialog({
       return;
     }
     setShowIssues(true);
-    if (issues.length > 0) return;
+    if (issues.length > 0) {
+      const first = issues[0];
+      if (first !== undefined) {
+        window.requestAnimationFrame(() => {
+          document.getElementById(first.fieldId)?.focus();
+        });
+      }
+      return;
+    }
     const object = buildCreateCandidate({ ...form, enabled: false });
     if (object === null) return;
     if (principalId === null || token === null) {
@@ -574,7 +587,9 @@ export function AutomationCopyDialog({
             proof.rejection !== null
               ? automationRejectionResult(proof.rejection)
               : null,
-          onConfirmed: onSaveConfirmed,
+          onConfirmed: (confirmed) => {
+            if (confirmed.success) onSaveConfirmed?.();
+          },
           onProgress: () => setSavingProgress(true),
           onOutcome: resolve,
         });
@@ -644,6 +659,11 @@ export function AutomationCopyDialog({
               form: submitted,
               baseline: baselineRef.current ?? submitted,
             });
+          rememberDirectCard("automation", {
+            kind: "copy",
+            sourceId,
+            owner: token,
+          });
           returnToSignIn();
           return;
         }

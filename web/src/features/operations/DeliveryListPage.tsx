@@ -14,7 +14,7 @@
  * list keeps the empty state.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Link,
@@ -45,6 +45,7 @@ import { Button } from "../../shared/ui/Button";
 import { NotificationWorkspaceHeader } from "./NotificationWorkspaceHeader";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { NotificationShortNotice } from "./NotificationShortNotice";
+import { DeliveryDetailWorkspace } from "./DeliveryDetailPage";
 import { useReadReveal } from "../../shared/ui/read-reveal";
 import {
   deliveryLatestResultLabel,
@@ -163,6 +164,9 @@ export function DeliveryListPage() {
   const [readback, setReadback] = useState<DeliveryReadback | null>(null);
   const [recoveryOutcome, setRecoveryOutcome] =
     useState<DeliveryRecoveryOutcome | null>(null);
+  const [selectedDeliveryId, setSelectedDeliveryId] = useState<string | null>(
+    null,
+  );
   const [focusAfterRead, setFocusAfterRead] = useState<{
     readonly subject: string;
     readonly deliveryId: string;
@@ -484,78 +488,104 @@ export function DeliveryListPage() {
       ?.focus({ preventScroll: true });
   }, [focusAfterRead, query.isFetching, subject]);
 
-  /**
-   * Rebuild this same filter from its first cursor after a confirmed recovery.
-   *
-   * The browsed range is retained as the minimum depth; the read continues
-   * past it until the recovered row is found or the current list really ends.
-   */
+  const beginRecoveryOutcome = useCallback(
+    (outcome: DeliveryRecoveryOutcome, clearSelected: boolean) => {
+      const browsed =
+        collection.subject === subject ? Math.max(1, collection.batches) : 1;
+      const rendered = Array.from(
+        document.querySelectorAll<HTMLElement>(
+          ".mf-notification-list-section .mf-notification-list-card",
+        ),
+      );
+      const anchorRow = document.getElementById(
+        `notification-delivery-${outcome.deliveryId}`,
+      );
+      const anchorIndex =
+        anchorRow === null ? 0 : Math.max(0, rendered.indexOf(anchorRow));
+      const sequence = ++deliveryReadbackSeq.current;
+      setMergedIdentity(null);
+      anchorScrolled.current = null;
+      setCollection({ ...EMPTY_COLLECTION, subject });
+      setBatchCursor(null);
+      setTailFailure(null);
+      setFocusAfterRead(null);
+      setRecoveryOutcome(outcome);
+      setReadback({
+        subject,
+        outcome,
+        anchorId: outcome.deliveryId,
+        anchorIndex,
+        rebuildBatches: browsed,
+        phase: "waiting",
+      });
+      if (clearSelected) {
+        const closingId = selectedDeliveryId;
+        setSelectedDeliveryId(null);
+        if (closingId !== null) {
+          window.requestAnimationFrame(() => {
+            (
+              document.getElementById(
+                `notification-delivery-view-${closingId}`,
+              ) ?? document.getElementById("notification-deliveries-background")
+            )?.focus({ preventScroll: true });
+          });
+        }
+      }
+      const handle = takeDeliveryReadback(token, subject, outcome.readbackId);
+      if (handle === null) {
+        setExternalRead("idle");
+        setReadEpoch((value) => value + 1);
+      } else {
+        setExternalRead("pending");
+        void handle.promise.then((model) => {
+          if (deliveryReadbackSeq.current !== sequence) return;
+          if (model === null) {
+            setExternalRead("failed");
+            setReadback((previous) =>
+              previous !== null && previous.subject === subject
+                ? { ...previous, phase: "failed" }
+                : previous,
+            );
+            return;
+          }
+          const nextEpoch = readEpochRef.current + 1;
+          readEpochRef.current = nextEpoch;
+          queryClient.setQueryData(
+            [notificationDeliveriesQueryKey, subject, null, nextEpoch],
+            { ok: true, model },
+          );
+          setReadEpoch(nextEpoch);
+          setBatchCursor(null);
+          setMergedIdentity(null);
+          setExternalRead("idle");
+        });
+      }
+    },
+    [
+      collection.batches,
+      collection.subject,
+      queryClient,
+      selectedDeliveryId,
+      setBatchCursor,
+      setCollection,
+      setExternalRead,
+      setFocusAfterRead,
+      setMergedIdentity,
+      setReadback,
+      setReadEpoch,
+      setRecoveryOutcome,
+      setSelectedDeliveryId,
+      setTailFailure,
+      subject,
+      token,
+    ],
+  );
+
   useEffect(() => {
     const outcome = readDeliveryRecoveryOutcome(location.state);
     if (outcome === null || presentedState.current === location.state) return;
     presentedState.current = location.state;
-    const browsed =
-      collection.subject === subject ? Math.max(1, collection.batches) : 1;
-    const rendered = Array.from(
-      document.querySelectorAll<HTMLElement>(
-        ".mf-notification-list-section .mf-notification-list-card",
-      ),
-    );
-    const anchorRow = document.getElementById(
-      `notification-delivery-${outcome.deliveryId}`,
-    );
-    const anchorIndex =
-      anchorRow === null ? 0 : Math.max(0, rendered.indexOf(anchorRow));
-    const sequence = ++deliveryReadbackSeq.current;
-    setMergedIdentity(null);
-    anchorScrolled.current = null;
-    // Only a fresh read may place this recovery: continue from the same
-    // filter's first cursor instead of a cached page of an earlier browse.
-    setCollection({ ...EMPTY_COLLECTION, subject });
-    setBatchCursor(null);
-    setTailFailure(null);
-    setFocusAfterRead(null);
-    // A confirmed recovery states its own result once. An unconfirmed one is
-    // stated in the read-back region until this list really settles it.
-    setRecoveryOutcome(outcome);
-    setReadback({
-      subject,
-      outcome,
-      anchorId: outcome.deliveryId,
-      anchorIndex,
-      rebuildBatches: browsed,
-      phase: "waiting",
-    });
-    const handle = takeDeliveryReadback(token, subject, outcome.readbackId);
-    if (handle === null) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- The fallback read starts when no coordinated read exists.
-      setExternalRead("idle");
-      setReadEpoch((value) => value + 1);
-    } else {
-      setExternalRead("pending");
-      void handle.promise.then((model) => {
-        if (deliveryReadbackSeq.current !== sequence) return;
-        if (model === null) {
-          setExternalRead("failed");
-          setReadback((previous) =>
-            previous !== null && previous.subject === subject
-              ? { ...previous, phase: "failed" }
-              : previous,
-          );
-          return;
-        }
-        const nextEpoch = readEpochRef.current + 1;
-        readEpochRef.current = nextEpoch;
-        queryClient.setQueryData(
-          [notificationDeliveriesQueryKey, subject, null, nextEpoch],
-          { ok: true, model },
-        );
-        setReadEpoch(nextEpoch);
-        setBatchCursor(null);
-        setMergedIdentity(null);
-        setExternalRead("idle");
-      });
-    }
+    beginRecoveryOutcome(outcome, false);
     void navigate({
       to: "/operations/notifications/deliveries",
       search: effectiveStatus === null ? {} : { status: effectiveStatus },
@@ -606,6 +636,7 @@ export function DeliveryListPage() {
         <NotificationShortNotice
           message={recoveryOutcome.message}
           tone={recoveryOutcome.tone}
+          corner={recoveryOutcome.tone !== "status"}
         />
       )}
       <AuthorizedReadBoundary
@@ -636,8 +667,8 @@ export function DeliveryListPage() {
                     <RefreshControl
                       onRefresh={refresh}
                       refreshing={isFetching}
-                      label="重试读取"
-                      refreshingLabel="正在重试…"
+                      label="重新读取"
+                      refreshingLabel="正在重新读取…"
                     />
                   </div>
                 </StatusBanner>
@@ -810,20 +841,16 @@ export function DeliveryListPage() {
                             )}
                           </div>
                           <div className="mf-notification-actions">
-                            <Link
+                            <button
+                              type="button"
                               className="mf-button mf-button-secondary mf-card-opening-invoker"
                               id={`notification-delivery-view-${item.deliveryId}`}
-                              to="/operations/notifications/deliveries/$deliveryId"
-                              params={{ deliveryId: item.deliveryId }}
-                              search={(previous) => ({
-                                ...previous,
-                                ...(statusFilter === "all"
-                                  ? {}
-                                  : { status: statusFilter }),
-                              })}
+                              onClick={() =>
+                                setSelectedDeliveryId(item.deliveryId)
+                              }
                             >
                               查看投递
-                            </Link>
+                            </button>
                           </div>
                           <details className="mf-notification-diagnostics">
                             <summary>诊断信息</summary>
@@ -885,6 +912,26 @@ export function DeliveryListPage() {
           );
         }}
       </AuthorizedReadBoundary>
+      {selectedDeliveryId !== null && (
+        <DeliveryDetailWorkspace
+          key={selectedDeliveryId}
+          deliveryId={selectedDeliveryId}
+          returnStatus={effectiveStatus}
+          onClose={() => {
+            const closingId = selectedDeliveryId;
+            setSelectedDeliveryId(null);
+            window.requestAnimationFrame(() => {
+              (
+                document.getElementById(
+                  `notification-delivery-view-${closingId}`,
+                ) ??
+                document.getElementById("notification-deliveries-background")
+              )?.focus({ preventScroll: true });
+            });
+          }}
+          onSettled={(outcome) => beginRecoveryOutcome(outcome, true)}
+        />
+      )}
     </>
   );
 }

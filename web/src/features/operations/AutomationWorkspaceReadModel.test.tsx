@@ -425,8 +425,7 @@ function recordsDocument(overrides: Json = {}): Json {
   };
 }
 
-const LIST_URL =
-  "/api/operations/automation/task-definitions?sort=published&limit=20";
+const LIST_URL = "/api/operations/automation/task-definitions?sort=id&limit=20";
 
 // Every fixture below is proven to satisfy the real normalizers: a malformed
 // document must fail closed in the client, so the journeys assert behaviour and
@@ -1091,7 +1090,9 @@ describe("V2 Automation workspace read model", () => {
     renderApp("/operations/automation?tab=records");
 
     expect(await screen.findByText("27")).toBeVisible();
-    expect(screen.getByRole("link", { name: "新建自动化任务" })).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "新建自动化任务" }),
+    ).toBeVisible();
     expect(
       await screen.findByRole("region", { name: "自动化执行记录" }),
     ).toBeVisible();
@@ -1132,7 +1133,7 @@ describe("V2 Automation workspace read model", () => {
     expect(
       screen.getByRole("region", { name: "自动化执行记录" }),
     ).toBeVisible();
-    expect(screen.queryByRole("link", { name: "新建自动化任务" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "新建自动化任务" })).toBeNull();
   });
 
   it("no longer offers the paused result filter and clears its retired link", async () => {

@@ -75,6 +75,9 @@ type ActiveRead = NonNullable<RulesWorkspaceModel["active"]>;
 export interface RecognitionConfigurationIndex {
   readonly active: ActiveRead;
   readonly items: readonly RecognitionConfigurationRow[];
+  readonly canManage?: boolean;
+  readonly hasMore?: boolean;
+  readonly nextAfter?: string | null;
 }
 
 type Operand = string | number | boolean | null;
@@ -187,9 +190,34 @@ export function normalizeRecognitionConfigurationIndex(
   payload: unknown,
 ): RecognitionConfigurationIndex {
   const source = readRecord(payload, "recognition.index");
+  const hasMore =
+    source.hasMore === undefined
+      ? undefined
+      : normalizeBoolean(source.hasMore, "recognition.index.hasMore");
+  let nextAfter: string | null | undefined;
+  if (source.nextAfter !== undefined) {
+    nextAfter =
+      source.nextAfter === null
+        ? null
+        : normalizeIdentityText(
+            source.nextAfter,
+            "recognition.index.nextAfter",
+            64,
+          );
+  }
   return {
     active: activeRead(source.active),
     items: normalizeRecognitionConfigurationRows(source.items),
+    ...(source.canManage === undefined
+      ? {}
+      : {
+          canManage: normalizeBoolean(
+            source.canManage,
+            "recognition.index.canManage",
+          ),
+        }),
+    ...(hasMore === undefined ? {} : { hasMore }),
+    ...(nextAfter === undefined ? {} : { nextAfter }),
   };
 }
 

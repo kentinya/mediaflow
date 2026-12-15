@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import {
   RECOGNITION_ACTION_LABELS,
   RECOGNITION_REFERENCES,
+  type RecognitionCandidate,
   type RecognitionEditorModel,
   type RecognitionEntry,
   type RecognitionReceipt,
@@ -10,12 +11,16 @@ import { isRecognitionObjectId } from "../../entities/rules/recognition-configur
 import { CONDITION_FIELD_LABELS } from "../../entities/rules/recognition-condition-labels";
 import type { RulesWorkspaceModel } from "../../entities/rules/rules-workspace";
 import {
-  fetchRecognitionConfigurations,
+  rememberRulesDirectCard,
+  type RulesConfirmedCallback,
+} from "./rules-card-session";
+import { useSilentOpeningEscape } from "../../shared/ui/opening-escape";
+import {
+  fetchRecognitionConfiguration,
   fetchRecognitionEditor,
 } from "../../shared/api/api-client";
-import { authStore } from "../../shared/api/auth-store";
 import { newRequestId } from "../../shared/api/request-id";
-import { useRejectedAuthorityEntry } from "../../shared/auth/AuthorizedReadBoundary";
+import { useExpiredSignIn } from "../../shared/auth/form-sign-in";
 import {
   FormDiscardConfirmation,
   useFormExitHandoff,
@@ -36,7 +41,7 @@ import {
   type RecognitionLoginRecovery,
   waitForRecognitionCommand,
 } from "./recognition-command-feedback";
-import { startRecognitionOpening } from "./recognition-view-opening";
+import { startCardOpening } from "../../shared/ui/card-opening";
 
 type Failure = Extract<RecognitionReceipt, { state: "NOT_COMMITTED" }>;
 
@@ -45,7 +50,7 @@ function rejection({ code, field }: Failure): string {
     case "configuration_version_conflict":
       return "配置已更新。请刷新清单后重新确认。";
     case "rules_duplicate":
-      return "ID 已存在。请更换 ID，或回清单编辑已有配置。";
+      return "本次未保存：ID 已存在，请更换 ID。";
     case "rules_reference_unavailable": {
       const label = RECOGNITION_REFERENCES.find(([key]) => key === field)?.[1];
       return label
@@ -125,6 +130,11 @@ function saveRejection(failure: Failure): CardFeedback {
         title: "配置已更新，未保存",
         message: "输入已保留。请先核对当前配置。",
       };
+    case "rules_duplicate":
+      return {
+        title: "本次未保存",
+        message: "ID 已存在，请更换 ID 后重新保存。",
+      };
     case "rules_object_not_found":
       return {
         title: "对象已不在清单",
@@ -169,6 +179,8 @@ export function RecognitionConfigurationCard({
   recovery,
   onClose,
   onOutcome,
+  onConfirmed,
+  onOpeningMissing,
 }: {
   entry: RecognitionEntry;
   token: string | null;
@@ -177,6 +189,13 @@ export function RecognitionConfigurationCard({
   observedActive: RulesWorkspaceModel["active"];
   recovery: RecognitionLoginRecovery | null;
   onClose: () => void;
+  onConfirmed?: RulesConfirmedCallback;
+  onOpeningMissing?: (target: {
+    readonly id: string;
+    readonly action:
+      "create" | "edit" | "copy" | "enable" | "disable" | "remove";
+    readonly sourceId?: string | null;
+  }) => void;
   onOutcome: (
     notice: RecognitionNotice,
     reread: boolean,
@@ -185,14 +204,27 @@ export function RecognitionConfigurationCard({
 }) {
   const titleId = useId();
   const { closing, beginClose } = useModalCardExit();
-  const authRejected = useRejectedAuthorityEntry();
+  const expiredSignIn = useExpiredSignIn();
   const [opening, setOpening] = useState<Opening>({ state: "reading" });
+  const [openingMissingDetail, setOpeningMissingDetail] = useState<
+    string | null
+  >(null);
   const [modelOverride, setModelOverride] =
     useState<RecognitionEditorModel | null>(null);
   const [draft, setDraft] = useState<RecognitionEditorModel["object"] | null>(
     recovery?.draft ?? null,
   );
   const [tab, setTab] = useState<"settings" | "flow">("settings");
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const validateCandidateFields = (value: RecognitionCandidate) => {
+    const errors: Record<string, string> = {};
+    if (value.name.trim().length === 0) errors.name = "名称为必填项。";
+    else if (value.name.length > 1024) errors.name = "名称最长 1024 个字符。";
+    if (value.id.trim().length === 0) errors.id = "ID 为必填项。";
+    else if (!isRecognitionObjectId(value.id))
+      errors.id = "ID 只能使用非空且不含 /、\\ 的文本，最长 64 个字符。";
+    return errors;
+  };
   const [feedback, setFeedback] = useState<CardFeedback | null>(
     recovery === null
       ? null
@@ -211,6 +243,8 @@ export function RecognitionConfigurationCard({
   const [leavingMark, setLeavingMark] = useState(false);
   const closingCard = useRef(false);
   const lockedRef = useRef(false);
+  const checkRunRef = useRef(0);
+  const saveButtonRef = useRef<HTMLButtonElement | null>(null);
   const readRef = useRef<(() => void) | null>(null);
   const submitRef = useRef<(() => void) | null>(null);
   const openedEntry = useRef(entry);
@@ -225,7 +259,7 @@ export function RecognitionConfigurationCard({
   const subjectDigest = recovery?.subjectDigest ?? model?.subjectDigest ?? null;
 
   useEffect(() => {
-    const started = startRecognitionOpening(
+    const started = startCardOpening(
       async () => {
         const response = await fetchRecognitionEditor(
           token,
@@ -237,8 +271,29 @@ export function RecognitionConfigurationCard({
       () => setOpening({ state: "loading" }),
       (result) => {
         if (result.kind === "failed" && result.error === 401) {
-          authRejected();
+          expiredSignIn({
+            nextAction: "请重新登录后从清单重新打开。",
+          });
           return;
+        }
+        if (result.kind === "failed" && result.error === 404) {
+          const missingEntry = openedEntry.current;
+          const detail =
+            missingEntry.action === "copy"
+              ? "复制源已不在当前配置中"
+              : missingEntry.action === "edit"
+                ? "要编辑的配置已不在当前配置中"
+                : "对象已不在当前配置中";
+          setOpeningMissingDetail(detail);
+          onOpeningMissing?.({
+            id:
+              missingEntry.action === "copy"
+                ? (missingEntry.id ?? "")
+                : (missingEntry.id ?? ""),
+            action: missingEntry.action,
+            sourceId:
+              missingEntry.action === "copy" ? (missingEntry.id ?? null) : null,
+          });
         }
         if (result.kind === "ready")
           setOpening({
@@ -260,7 +315,7 @@ export function RecognitionConfigurationCard({
       closingCard.current = true;
       submitRef.current?.();
     };
-  }, [token, authRejected]);
+  }, [token, expiredSignIn, onOpeningMissing]);
 
   useEffect(() => {
     closingCard.current = false;
@@ -276,7 +331,7 @@ export function RecognitionConfigurationCard({
   const dirty =
     draft !== null && JSON.stringify(draft) !== JSON.stringify(model?.object);
   const navigation = useRetainedFormNavigation({
-    shouldBlock: () => !closingCard.current && (lockedRef.current || dirty),
+    shouldBlock: () => !closingCard.current && lockedRef.current,
     isBusy: () => lockedRef.current,
   });
   const handoff = useFormExitHandoff({
@@ -305,6 +360,14 @@ export function RecognitionConfigurationCard({
     readRef.current?.();
     handoff.requestExit(onClose);
   };
+  useSilentOpeningEscape(
+    opening.state === "reading" ? "reading" : "ready",
+    () => {
+      closingCard.current = true;
+      readRef.current?.();
+      onClose();
+    },
+  );
   const { layerRef } = useModalLayer({
     active: visible && handoff.formActive,
     scrollLock: visible,
@@ -339,32 +402,50 @@ export function RecognitionConfigurationCard({
         subjectDigest,
       });
     }
-    authStore.setEntryNotice({
-      kind: "warning",
-      title: "登录已过期",
-      message: "本次未执行。",
+    if (form) {
+      rememberRulesDirectCard({ kind: "recognition", entry });
+    }
+    closingCard.current = true;
+    expiredSignIn({
       nextAction: form
         ? "请重新登录后核对当前配置。"
         : "请重新登录后从清单重新选择。",
     });
-    closingCard.current = true;
-    authRejected();
   };
 
   const checkCurrent = async () => {
-    if (!candidate || rereading) return;
+    if (!candidate || closingCard.current) return;
+    const run = ++checkRunRef.current;
     setRereading(true);
-    const response = await fetchRecognitionEditor(token, entry);
-    if (closingCard.current) return;
-    setRereading(false);
+    await Promise.resolve();
+    let response: Awaited<ReturnType<typeof fetchRecognitionEditor>>;
+    try {
+      response = await fetchRecognitionEditor(token, entry);
+    } catch {
+      if (closingCard.current || run !== checkRunRef.current) return;
+      setRereading(false);
+      setFeedback({
+        title: "无法读取最新配置",
+        message: "输入已保留，请稍后重新核对。",
+        tone: "warning",
+      });
+      return;
+    }
+    if (closingCard.current || run !== checkRunRef.current) return;
     if (!response.ok) {
+      setRereading(false);
       if (response.status === 404) {
         setCheck("changed");
         setFeedback(
-          saveRejection({
-            state: "NOT_COMMITTED",
-            code: "rules_object_not_found",
-          }),
+          form && action === "copy"
+            ? {
+                title: "复制源已不在清单",
+                message: "本次未保存。请关闭卡片后从清单重新选择。",
+              }
+            : saveRejection({
+                state: "NOT_COMMITTED",
+                code: "rules_object_not_found",
+              }),
         );
       } else if (response.status === 401) {
         setFeedback({
@@ -381,23 +462,93 @@ export function RecognitionConfigurationCard({
       }
       return;
     }
-    if (response.model.subjectDigest !== subjectDigest) {
+    const latestModel = response.model;
+    const changedSource =
+      subjectDigest !== null && latestModel.subjectDigest !== subjectDigest;
+    if (action === "copy" && changedSource) {
+      const refilled = {
+        ...latestModel.object,
+        id: candidate.id,
+        name: candidate.name,
+      };
+      setDraft(refilled);
+      setModelOverride(latestModel);
+      setCheck("none");
+      setFeedback({
+        title: "已核对当前配置",
+        message: "已更新复制源设置，副本名称与 ID 已保留。请确认后保存。",
+        tone: "success",
+      });
+      setRereading(false);
+      window.requestAnimationFrame(() =>
+        saveButtonRef.current?.focus({ preventScroll: true }),
+      );
+      return;
+    }
+    if (changedSource) {
+      setRereading(false);
       setCheck("changed");
       setFeedback({
-        title: action === "copy" ? "复制源已更新" : "当前对象已更新",
+        title: "当前对象已更新",
         message: "输入已保留。请关闭卡片后重新打开，核对对方修改再继续。",
         tone: "warning",
       });
       return;
     }
+    if (form && (action === "create" || action === "copy")) {
+      const responseId = await fetchRecognitionConfiguration(
+        token,
+        candidate.id,
+      );
+      if (closingCard.current || run !== checkRunRef.current) return;
+      if (responseId.ok) {
+        if (
+          responseId.model.active.version !==
+            latestModel.active.expectedVersion ||
+          responseId.model.active.sequence !==
+            latestModel.active.expectedVersion
+        ) {
+          setRereading(false);
+          setCheck("needed");
+          setFeedback({
+            title: "配置已更新",
+            message: "读取期间配置再次变化，请重新读取。",
+            tone: "warning",
+          });
+          return;
+        }
+        setModelOverride(latestModel);
+        setCheck("needed");
+        setFeedback({
+          title: "本次未保存",
+          message: "ID 已存在，请更换 ID 后重新读取。",
+          tone: "warning",
+        });
+        setRereading(false);
+        return;
+      }
+      if (responseId.status !== 404) {
+        setRereading(false);
+        setFeedback({
+          title: "无法核对最新配置",
+          message: "未能核对当前配置，请稍后重新读取。",
+          tone: "warning",
+        });
+        return;
+      }
+    }
     setDraft((input) => input ?? candidate);
-    setModelOverride(response.model);
+    setModelOverride(latestModel);
     setCheck("none");
     setFeedback({
       title: "已核对当前配置",
       message: "输入已保留。请确认后保存。",
       tone: "success",
     });
+    setRereading(false);
+    window.requestAnimationFrame(() =>
+      saveButtonRef.current?.focus({ preventScroll: true }),
+    );
   };
 
   const submit = () => {
@@ -412,12 +563,23 @@ export function RecognitionConfigurationCard({
       closingCard.current
     )
       return;
-    if (
-      form &&
-      (!isRecognitionObjectId(candidate.id) || !candidate.name.trim())
-    ) {
-      setFeedback({ message: "请填写名称和有效的 ID。" });
-      return;
+    if (form) {
+      const errors = validateCandidateFields(candidate);
+      setFieldErrors(errors);
+      if (Object.keys(errors).length > 0) {
+        setFeedback({
+          message: errors.name ?? errors.id ?? "请修正基本信息后再保存。",
+        });
+        const fieldId = errors.name
+          ? "recognition-configuration-name"
+          : "recognition-configuration-id";
+        window.requestAnimationFrame(() => {
+          const element = document.getElementById(fieldId);
+          element?.scrollIntoView?.({ block: "nearest" });
+          element?.focus({ preventScroll: true });
+        });
+        return;
+      }
     }
     const submissionId = newRequestId();
     if (submissionId === null) {
@@ -447,17 +609,13 @@ export function RecognitionConfigurationCard({
       token,
       submissionId,
       command,
-      reconcile: form,
-      preflight: form
-        ? undefined
-        : async () => {
-            const latest = await fetchRecognitionConfigurations(token);
-            if (latest.ok) return null;
-            if (latest.status === 401) return "unauthorized";
-            if (latest.status === 403) return "forbidden";
-            return "preflight_unavailable";
-          },
       onSlow: () => setShowProgress(true),
+      onConfirmed: (result) =>
+        onConfirmed?.(result, {
+          id: form ? candidate.id : (entry.id ?? candidate.id),
+          action,
+          sourceId: action === "copy" ? (entry.id ?? null) : null,
+        }),
       onOutcome: (result, dispatched) => {
         if (result !== "timeout" && result.state === "NOT_COMMITTED") {
           const { code } = result;
@@ -465,9 +623,13 @@ export function RecognitionConfigurationCard({
             signInAgain();
             return;
           }
+          const formMissingClose =
+            form && dispatched && code === "rules_object_not_found";
           if (
-            form ||
-            (!dispatched && (code === "unauthorized" || code === "forbidden"))
+            !formMissingClose &&
+            (form ||
+              (!dispatched &&
+                (code === "unauthorized" || code === "forbidden")))
           ) {
             setShowProgress(false);
             setLocked(false);
@@ -491,7 +653,12 @@ export function RecognitionConfigurationCard({
             ? { message: RECOGNITION_RETURN_TIMEOUT, tone: "warning" }
             : result.state === "COMMITTED"
               ? { message: successMessage }
-              : { message: `未${verb}：${rejection(result)}`, tone: "error" };
+              : form && result.code === "rules_object_not_found"
+                ? {
+                    message: `本次未保存：${rejection(result)}`,
+                    tone: "warning",
+                  }
+                : { message: `未${verb}：${rejection(result)}`, tone: "error" };
         const removed =
           action === "remove" &&
           result !== "timeout" &&
@@ -513,8 +680,17 @@ export function RecognitionConfigurationCard({
     ? `${model?.object.name ?? entry.rowName} · ${entry.id}`
     : null;
   const title = `${verb}识别配置`;
+  const targetReached =
+    !form &&
+    ((action === "enable" && model?.object.enabled === true) ||
+      (action === "disable" && model?.object.enabled === false));
   const canSubmit =
-    ready && !blocked && canManage && check === "none" && !rereading;
+    ready &&
+    !blocked &&
+    !targetReached &&
+    canManage &&
+    check === "none" &&
+    !rereading;
   const primaryLabel = form ? "保存" : `确认${verb}`;
   const workingLabel = form ? "正在保存" : `正在${verb}`;
   const dismissLabel = ready && !blocked ? "取消" : "关闭";
@@ -564,27 +740,23 @@ export function RecognitionConfigurationCard({
             >
               {dismissLabel}
             </button>
-            {ready && feedback?.signIn && (
-              <button
-                type="button"
-                className="mf-button mf-button-secondary"
-                onClick={signInAgain}
-              >
-                重新登录
-              </button>
-            )}
-            {ready && form && check === "needed" && !feedback?.signIn && (
-              <button
-                type="button"
-                className="mf-button mf-button-secondary"
-                disabled={rereading}
-                onClick={() => void checkCurrent()}
-              >
-                {rereading ? "正在核对" : "核对当前配置"}
-              </button>
-            )}
+            {ready &&
+              form &&
+              check === "needed" &&
+              !feedback?.signIn &&
+              feedback === null && (
+                <button
+                  type="button"
+                  className="mf-button mf-button-secondary"
+                  aria-busy={rereading || undefined}
+                  onClick={() => void checkCurrent()}
+                >
+                  重新读取
+                </button>
+              )}
             {ready && !blocked && (
               <button
+                ref={saveButtonRef}
                 type="button"
                 className={`mf-button ${action === "remove" ? "mf-button-danger" : "mf-button-primary"} mf-recognition-submit`}
                 disabled={!canSubmit}
@@ -616,7 +788,12 @@ export function RecognitionConfigurationCard({
             <div
               className={`mf-recognition-opening-content${shown ? " is-entering" : ""}`}
             >
-              <OpeningState kind={opening.state} />
+              <OpeningState
+                kind={opening.state}
+                detail={
+                  opening.state === "failed" ? openingMissingDetail : null
+                }
+              />
             </div>
           )}
           {ready && model && candidate && (
@@ -675,6 +852,25 @@ export function RecognitionConfigurationCard({
                       >
                         ×
                       </button>
+                      {check === "needed" && !feedback?.signIn && (
+                        <button
+                          type="button"
+                          className="mf-button mf-button-secondary"
+                          aria-busy={rereading || undefined}
+                          onClick={() => void checkCurrent()}
+                        >
+                          重新读取
+                        </button>
+                      )}
+                      {feedback?.signIn && (
+                        <button
+                          type="button"
+                          className="mf-button mf-button-secondary"
+                          onClick={signInAgain}
+                        >
+                          重新登录
+                        </button>
+                      )}
                     </div>
                   )}
                   <ScrollRegion
@@ -699,7 +895,32 @@ export function RecognitionConfigurationCard({
                         model={model}
                         editing={action === "edit"}
                         disabled={locked || !canManage}
-                        onChange={setDraft}
+                        fieldErrors={fieldErrors}
+                        onFieldBlur={(field) => {
+                          const candidateValue = draft ?? model.object;
+                          const errors =
+                            validateCandidateFields(candidateValue);
+                          setFieldErrors((previous) => {
+                            const next = { ...previous };
+                            delete next[field];
+                            if (errors[field] !== undefined) {
+                              next[field] = errors[field]!;
+                            }
+                            return next;
+                          });
+                        }}
+                        onChange={(next, field) => {
+                          setDraft(next);
+                          if (field !== undefined) {
+                            setFieldErrors((previous) => {
+                              if (previous[field] === undefined)
+                                return previous;
+                              const nextErrors = { ...previous };
+                              delete nextErrors[field];
+                              return nextErrors;
+                            });
+                          }
+                        }}
                       />
                     </div>
                     {action === "edit" && (
@@ -717,6 +938,14 @@ export function RecognitionConfigurationCard({
                       </div>
                     )}
                   </ScrollRegion>
+                </div>
+              ) : targetReached ? (
+                <div className="mf-recognition-confirm-body">
+                  <p>
+                    「{candidate.name}」 · <code>{candidate.id}</code>
+                  </p>
+                  <p>{action === "enable" ? "已启用" : "已停用"}</p>
+                  <p>当前状态已达到本次操作意图。</p>
                 </div>
               ) : compact ? (
                 <p

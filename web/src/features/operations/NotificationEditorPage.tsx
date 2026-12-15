@@ -25,6 +25,7 @@
  * late response never replaces a newer context.
  */
 
+import { ApiReadError } from "../../shared/api/api-errors";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
@@ -224,6 +225,9 @@ export function NotificationEditorPage({
     subject: `${token === null ? "anonymous" : webhookId}`,
     pending: !definitionSettled,
     failed: definitionSettled && definitionReadFailed,
+    unauthorized:
+      definitionQuery.error instanceof ApiReadError &&
+      definitionQuery.error.category === "unauthorized",
   });
   const definitionMissing =
     definitionQuery.data?.ok === false &&
@@ -449,7 +453,6 @@ export function NotificationEditorPage({
         : `编辑 Webhook ${definition.document.id}`;
   const titleId = "notification-edit-title";
   const saveDisabled =
-    saveFieldIssue !== null ||
     busy ||
     readDegraded ||
     checkRequired ||
@@ -457,8 +460,7 @@ export function NotificationEditorPage({
     baseline === null ||
     currentForm === null ||
     readOnlyDefinition ||
-    !saveAvailable ||
-    issues.length > 0;
+    !saveAvailable;
 
   const definitionFailureDetail = !definitionReadFailed
     ? null
@@ -553,7 +555,6 @@ export function NotificationEditorPage({
 
   const submit = () => {
     if (
-      saveFieldIssue !== null ||
       busy ||
       readDegraded ||
       definition === null ||
@@ -577,6 +578,14 @@ export function NotificationEditorPage({
     if (issues.length > 0) {
       setAdvancedOpen(issues.some((issue) => NUMBER_FIELDS.has(issue.field)));
       setError("请修正标有说明的字段后再保存。");
+      const first = issues[0]!;
+      window.requestAnimationFrame(() => {
+        const field = document.getElementById(
+          webhookFormFieldId("notification-edit", first.field),
+        );
+        field?.scrollIntoView?.({ block: "nearest" });
+        field?.focus({ preventScroll: true });
+      });
       return;
     }
     setError(null);
@@ -880,17 +889,6 @@ export function NotificationEditorPage({
                 你仍可查看下列持久当前定义内容。要修改、检查或发布，请联系具备配置管理权限的管理员；此页面不会写入当前定义、发送测试或发布配置。
               </p>
               <div className="mf-notification-actions">
-                <Button
-                  type="button"
-                  onClick={() =>
-                    void navigate({
-                      to: "/operations/notifications/webhooks/$webhookId",
-                      params: { webhookId },
-                    })
-                  }
-                >
-                  查看定义
-                </Button>
                 <Button
                   type="button"
                   variant="secondary"

@@ -314,10 +314,10 @@ Slice 64 细化 `V2-UX-007/008`，以固定离线稿的正式预览为视觉与�
   六类存储保留四步表单，编辑 ID 不变，复制可改建议 ID 并保存为停用。
   OpenList 空根及 `/` 都按 `V2-STO-001` 原值往返。
 - 七个入口的读取共用从触发起 8 秒的上限。前 0.5 秒静默，快读直接打开完整卡；慢读的「加载中」至少可见
-  2 秒，再在同一卡切换。读取失败显示「加载失败」，超时显示「加载超时」；关闭后从原入口重开，迟到不换卡。
+  0.5 秒，再在同一卡切换。读取失败显示「加载失败」，超时显示「加载超时」；关闭后从原入口重开，迟到不换卡。
   查看先显示详情与引用，符合条件才只读检查；丢回执或不可安全重试时，重开仅核对同对象、同 Active 的更新证据。
-- 六类配置提交最多发一次写请求。前 0.5 秒静默，慢时只由主按钮显示进度。拿到已发布回执即同时开始退场
-  与真实 Active 读取；收卡完成时提示一次成功或「曾生效，当前配置已变更」，与清单读取结果无关。
+- 六类配置提交最多发一次写请求。前 0.5 秒静默，慢时只由主按钮显示进度，已显示进度至少可见 0.5 秒。
+  拿到已发布回执即同时开始退场与真实 Active 读取；收卡完成时提示一次成功或「曾生效，当前配置已变更」，与清单读取结果无关。
   清单仅在收卡完成且读回成功后更新为已验证的 Active。退场中的卡片保留其起始列表；
   提交后的明确读回失败按主清单失败接入列表区，并另安排一次静默清单刷新，后续变化不补成功或高亮。
   已挂起的读取不设独立超时，按在途等待。换版重建只在批次成功后推进，失败时保留旧表并
@@ -344,7 +344,7 @@ Slice 65 细化 `REQ-NOTIFY-001/002` 的 V2 通知旅程，沿用 `V2-CONFIG-005
   加载、失败和 8 秒超时共用 194 px 高的紧凑卡和同一视口上限。失败或超时后可从原入口重开。
 - 六类配置提交以明确意图锁定所见版本、动作和对象。编辑标识符固定，复制可编辑并固定停用。明确成功后提示结果并读回当前 Active。
   可修正的发布拒绝保留输入，整套校验拒绝在卡内说明原因。换版先核对，已变对象需重开。最终点击后 0.5 秒才显示主按钮进度，
-  已显示的进度保留至确证结果后 0.5 秒。
+  已显示的进度至少可见 0.5 秒后按结果交接。
   缺回执只在 8 秒窗内核对原请求，超时提示以实际页面为准。刷新和重开只读当前清单。缺少请求核对信息时不提交。
 - 清单行签名测试绑定所见的已发布定义和版本。一次明确操作最多发送一个有界签名请求。
   结果区分未发送、接收结果和未获接收确认。回执未知时先核对接收端再决定是否重测。
@@ -403,6 +403,40 @@ Slice 65 细化 `REQ-NOTIFY-001/002` 的 V2 通知旅程，沿用 `V2-CONFIG-005
   行内配置操作超时未知时，收卡后保留清单，
   由用户明确刷新或重开。Webhook 的查看、新建、编辑、复制均在清单网址开关，旧卡片网址进入清单，保留同账号认证恢复。
 - 通知配置命令的请求身份只由当前页面的提交状态持有，会话存储不可写时仍可提交。原请求的确证继续受 8 秒窗约束。
+
+
+## CURRENT — Unified four-workspace card, readback and list feedback (PATCH-20261215-1)
+
+独立草案 `PATCH-20261215-1` 统一下表的规则、存储、通知和自动化交互；历史 Slice 64/65/66 的验收事实保留。
+现行共同约定如下：
+
+- 查看、新建、编辑、复制、配置确认、运行一次确认和目录选择共用开卡：前 0.5 秒静默，慢读的紧凑「加载中」
+  从出现起至少 0.5 秒再原地切换；普通读取失败「加载失败」，8 秒超时「加载超时」，底部有「关闭」。
+  小卡出现前 Esc 取消并保留原清单，已显示时 Esc 正常退场。所有只读入口保留原清单地址，切换或关闭不改地址；
+  `/rules/edit/...`、`/operations/automation/lifecycle[...]`、通知 `webhooks/new`、`editor/...`、`copy/...`
+  直达后以替换历史保留所属清单地址，刷新回到清单。通知 `card=view` 参数与 `webhooks/$id`、`deliveries/$id`
+  查看路径退役为普通未找到；投递详情和恢复在同一清单页内打开，关闭回原位置。规则 `view` 参数不再开卡。
+- 最终提交共用 `startCommandSubmission` 的 0.5 秒显示延迟和 0.5 秒最短可见时间，取消回执确认后另等 0.5 秒；
+  成功和明确拒绝均按可见时长交接。规则 `recognition-configurations/submission` 与 `objects/submission` 覆盖保存、
+  启停和移除的原请求核对；规则、策略、存储最终确认不再追加配置 GET，按已核对精确版本直接交给后端裁决。
+  8 秒窗内只核对本次请求，同值、对象消失、另一标签同版本操作或未查到记录均不能确证；到期提示
+  「操作超时，请以实际页面为准」，不取消已发出的写。401 在开卡读取时立即进入正式登录并提示「登录已过期」；
+  有输入的表单核对保留输入并提供「重新登录」；切换主体清除旧输入与结果。
+- 表单只有必填／格式错误时「保存／下一步」仍可点；失焦显示字段错误，修改立即清除，再次失焦或提交时重验，
+  未通过留卡定位字段且零写入。可编辑 ID 的重复检查由后端裁决，输入保留，未改 ID 再次点击每次只发一个新请求。
+  策略和自动化草稿只保留本次页面会话的同账号正式登录恢复，刷新不恢复；空闲后退／刷新直接丢弃。
+- 四页共享清单读回：首次确证成功立即开始一次只读读回，退场期间背景清单不变；收卡时读回已到立即显示，
+  否则保留旧清单，满 400 ms 仍在途才在清单区显示「正在读回清单」，期间旧清单交互直接丢弃。
+  读回失败显示「清单读取失败」和「重新读取」，首次失败 1 秒后静默补读一次，手动重试立即切为读回并隔离旧回调，
+  再失败只保留手动重试。读回和重试只读。按原始 ID 升序显示，新建置顶、复制紧跟可见源项、编辑原位；
+  源项移除在读回确认后按刷新顺序排列，未加载到源项不视为已移除。按 ID 定位滚动并回焦，首次匹配行按存储管理
+  底色高亮 560 ms，移除后下方实际移动行以 180 ms 补位一次，减动效直接完成。
+- 规则五个页签按原始 ID 升序游标续载（`limit` 1–100，默认 100，`after` 精确 ID，严格大于游标；非法或组合
+  不相容返回 400），跨版从首批重建已浏览范围，保存读回补充已读范围外的同版精确行，续载去重。识别配置分页
+  GET 返回当批 `items`、`active`、`canManage` 与续载；策略分页 GET 指定 `family`，保留全局统计／就绪／权限。
+  策略编辑与复制投影携带同版表单依据。自动化任务列表首读、续载、读回和重试统一用
+  `sort=id&limit=20`，支持按原始 ID 先排序完整授权范围再分页，跨批补行按 ID 去重；换版或游标失效从首批重建。
+  执行记录保留各自排序、筛选和分页。Webhook 定义清单按原始 ID 升序续载。
 
 ## Automation forms and direct Run once — CURRENT (Slice49 PASS / CLOSED)
 
@@ -760,7 +794,7 @@ The stable rows incorporate these amendments; historical43 delivery/closure is u
 
 | ID | Requirement | Acceptance meaning |
 |---|---|---|
-| V2-AUTO-001 | One native Automation workspace provides definition inventory and execution records in the shared shell; runtime settings move to System Settings under the accepted Slice47 amendment. | One Chinese content title and two tabs retain consistent controls, content boundaries and focus styling. Old settings links reach System Settings. Preserve authoritative metrics, unavailable/empty/denied/error guidance and responsive/keyboard/deep-link reachability. The Web task list adds new definitions at the top and reads more bounded batches on scroll, without a count footer, visible pagination, filters, sort control or intermediate loading notice. At the 10,000-definition cap, the Web disallows New and Copy and the backend refuses new focused publications. Old task-list links ignore retired controls. The definition API keeps its previous orderings; execution-record filters and paging remain. V2-AUTO-016 retires the old definition/editor Web journey; names are plain text and current create/edit cards remain. Neither correction rewrites historical43 delivery. |
+| V2-AUTO-001 | One native Automation workspace provides definition inventory and execution records in the shared shell; runtime settings move to System Settings under the accepted Slice47 amendment. | One Chinese content title and two tabs retain consistent controls, content boundaries and focus styling. Old settings links reach System Settings. Preserve authoritative metrics, unavailable/empty/denied/error guidance and responsive/keyboard/deep-link reachability. The Web task list reads the authorized population in raw ID ascending order (`sort=id&limit=20`) and appends bounded batches on scroll, without a count footer, visible pagination, filters, sort control or intermediate loading notice. New definitions appear at the top temporarily, copies directly after their visible source, edits stay in place; refresh clears the temporary position. A confirmed save outside the loaded range supplements the same-version row by exact ID and continuation deduplicates by ID; version change or stale cursor rebuilds from the first batch. At the 10,000-definition cap, the Web disallows New and Copy and the backend refuses new focused publications. Old task-list links ignore retired controls. The definition API keeps its previous orderings; execution-record filters and paging remain. V2-AUTO-016 retires the old definition/editor Web journey; names are plain text and current create/edit cards remain. Neither correction rewrites historical43 delivery. |
 | V2-AUTO-002 | Definition lifecycle uses typed forms and one focused checked Save to publish the intended automatic-organization successor. | There is no mode selector or conversion action. Create/copy/edit/enable/disable/reference-safe remove retain local whole-document validation, RBAC, audit and optimistic concurrency with publication limited to the submitted definition. Web Copy opens an editable prefilled card and its compatible Copy command binds the actual submitted candidate, source and observed Active; the new identity is fresh, disabled and authority-free, and the source is unchanged. Legacy authority-only Copy calls remain compatible. Removal starts from its own list confirmation and binds each submitted DELETE to a request identity in the checked audit; reconciliation of an unknown outcome matches that identity when present, so a rejected same-object/same-baseline request or a legacy pending record without identity cannot claim another submitted removal. Legacy DELETE calls remain compatible. Published, enabled, authorized and running states remain distinct; removal preserves history. |
 | V2-AUTO-003 | Native V2 combines exact zero-mutation planning with explicit scoped scheduled execution intent. | V2-AUTO-010 supplies intent through checked Enabled/enabled-successor publication and withdraws it through disable/removal; no independent grant or mandatory pre-analysis. Analysis never grants permission. Due execution retains pinned scope, full per-item plans and current permission/capability/conflict/effect checks before mutation. |
 | V2-AUTO-004 | Run once directly organizes one published definition’s bounded saved scope without changing its schedule. | Under V2-AUTO-011, one explicit command supplies current-principal one-run intent and admits the Task before readiness, with no file picker, prior grant/analysis or post-admission second gate. The Web list uses the V2-AUTO-015 confirmation before issuing that command. Complete enumeration within min(itemLimit,100), real stability and backend plans/checks precede effects; incomplete/overflow never executes first N. Empty alone is no-work. Four business blockers use explicit safe recovery; source ownership, exact request reconciliation, independent outcomes and successful/uncertain non-replay remain. Disabled definitions can run once without enabling. Old scan/plan definitions and analysis-only records acquire no execution authority. |

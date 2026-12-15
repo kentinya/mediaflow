@@ -941,7 +941,7 @@ describe("Storage management journey", () => {
     expect(screen.queryByRole("link", { name: "去完成设置" })).toBeNull();
     expect(
       screen.getByRole("link", { name: "打开配置页面排查" }),
-    ).toHaveAttribute("href", "/configuration?returnTo=storage");
+    ).toHaveAttribute("href", "/configuration");
   });
 
   it("gives a read-only administrator the same configuration troubleshooting entry", async () => {
@@ -961,7 +961,7 @@ describe("Storage management journey", () => {
     expect(await screen.findByText("存储配置暂不可用")).toBeVisible();
     expect(
       screen.getByRole("link", { name: "打开配置页面排查" }),
-    ).toHaveAttribute("href", "/configuration?returnTo=storage");
+    ).toHaveAttribute("href", "/configuration");
     // No mutation surface is offered to a viewer.
     expect(screen.getByRole("button", { name: "+ 添加存储" })).toBeDisabled();
   });
@@ -1030,10 +1030,7 @@ describe("Storage management journey", () => {
     const setupLink = await screen.findByRole("link", {
       name: "打开配置页面排查",
     });
-    expect(setupLink).toHaveAttribute(
-      "href",
-      "/configuration?returnTo=storage",
-    );
+    expect(setupLink).toHaveAttribute("href", "/configuration");
     // Re-rendering the recovery state only re-reads the inventory; it never
     // issues a Draft, validation, activation or Storage command.
     await userEvent.click(screen.getByRole("button", { name: "刷新" }));
@@ -1129,7 +1126,7 @@ describe("Storage management journey", () => {
     expect(await screen.findByText("存储配置暂不可用")).toBeVisible();
     expect(
       screen.getByRole("link", { name: "打开配置页面排查" }),
-    ).toHaveAttribute("href", "/configuration?returnTo=storage");
+    ).toHaveAttribute("href", "/configuration");
   });
 
   it("distinguishes a healthy empty inventory from an unavailable configuration", async () => {
@@ -4237,96 +4234,52 @@ describe("Storage lifecycle actions", () => {
     expect(commandCalls(fetchMock, "DELETE")).toHaveLength(1);
   });
 
-  it.each(["stale", "unavailable", "timeout"] as const)(
-    "sends no write or receipt read when confirmation authority is %s",
-    async (failure) => {
-      let authorityReads = 0;
-      let releaseRead: (response: Response) => void = () => {};
-      const heldRead = new Promise<Response>((resolve) => {
-        releaseRead = resolve;
-      });
-      const projection = {
-        ...SMB_EDIT_PROJECTION,
-        storage: {
-          ...SMB_EDIT_PROJECTION.storage,
-          id: STORAGE_R2.id,
-          name: STORAGE_R2.name,
-        },
-      };
-      const fetchMock = stubWorkspace({
-        items: [STORAGE_R2],
-        detail: detailPayload(STORAGE_R2),
-        editProjection: projection,
-      });
-      const fetchWorkspace = fetchMock.getMockImplementation() as (
-        input: string,
-        init?: RequestInit,
-      ) => Promise<Response>;
-      fetchMock.mockImplementation(
-        async (input: string, init?: RequestInit) => {
-          if (
-            input === "/api/storages" &&
-            init?.method === "GET" &&
-            ++authorityReads === 2
-          ) {
-            expect(init.cache).toBe("no-store");
-            if (failure === "timeout") return heldRead;
-            if (failure === "unavailable")
-              return jsonResponse(
-                errorPayload("configuration_unavailable"),
-                503,
-              );
-            return jsonResponse({
-              sideEffects: "none",
-              active: {
-                ...projection.active,
-                revisionId: "rev-2",
-                revisionSequence: 3,
-                digest: "digest-2",
-              },
-            });
-          }
-          return fetchWorkspace(input, init);
-        },
-      );
-      authStore.setToken(TOKEN);
-      renderApp("/storage");
-      const more = await screen.findByLabelText("更多操作 R2 media");
-      await userEvent.click(more);
-      await userEvent.click(screen.getByRole("menuitem", { name: "移除配置" }));
-      const remove = await screen.findByRole("alertdialog", {
-        name: "移除存储配置 R2 media",
-      });
-      const confirm = within(remove).getByRole("button", { name: "确认移除" });
-      vi.useFakeTimers();
-      try {
-        fireEvent.click(confirm);
-        await act(async () => {
-          await vi.advanceTimersByTimeAsync(
-            failure === "timeout" ? 8_100 : 100,
-          );
-        });
-        expect(screen.getByText(/本次未提交/)).toBeVisible();
-        expect(remove).not.toBeInTheDocument();
-        await act(async () => {
-          releaseRead(
-            jsonResponse({ active: projection.active, sideEffects: "none" }),
-          );
-          await vi.advanceTimersByTimeAsync(1);
-        });
-      } finally {
-        vi.useRealTimers();
+  it("submits a confirmed lifecycle command directly without an extra authority read", async () => {
+    let authorityReads = 0;
+    const projection = {
+      ...SMB_EDIT_PROJECTION,
+      storage: {
+        ...SMB_EDIT_PROJECTION.storage,
+        id: STORAGE_R2.id,
+        name: STORAGE_R2.name,
+      },
+    };
+    const fetchMock = stubWorkspace({
+      items: [STORAGE_R2],
+      detail: detailPayload(STORAGE_R2),
+      editProjection: projection,
+    });
+    const fetchWorkspace = fetchMock.getMockImplementation() as (
+      input: string,
+      init?: RequestInit,
+    ) => Promise<Response>;
+    fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
+      if (input === "/api/storages" && init?.method === "GET") {
+        authorityReads += 1;
       }
-      expect(authorityReads).toBe(2);
-      expect(commandCalls(fetchMock, "DELETE")).toHaveLength(0);
-      expect(
-        fetchMock.mock.calls.some(([url]) =>
-          String(url).includes("/submission?"),
-        ),
-      ).toBe(false);
-      expect(more).toHaveFocus();
-    },
-  );
+      return fetchWorkspace(input, init);
+    });
+    authStore.setToken(TOKEN);
+    renderApp("/storage");
+    const more = await screen.findByLabelText("更多操作 R2 media");
+    await userEvent.click(more);
+    await userEvent.click(screen.getByRole("menuitem", { name: "移除配置" }));
+    const remove = await screen.findByRole("alertdialog", {
+      name: "移除存储配置 R2 media",
+    });
+    expect(authorityReads).toBe(1);
+    const confirm = within(remove).getByRole("button", { name: "确认移除" });
+    await userEvent.click(confirm);
+    await waitFor(() =>
+      expect(commandCalls(fetchMock, "DELETE")).toHaveLength(1),
+    );
+    expect(commandCalls(fetchMock, "DELETE")[0]).toMatchObject({
+      expectedRevisionId: projection.active.revisionId,
+      expectedVersion: projection.active.revisionSequence,
+      expectedDigest: projection.active.digest,
+    });
+    expect(authorityReads).toBe(1);
+  });
 });
 
 function commandCalls(
@@ -6060,10 +6013,9 @@ describe("Storage opening feedback", () => {
             sideEffects: "none",
           }),
         );
-        await vi.advanceTimersByTimeAsync(1_800);
+        await vi.advanceTimersByTimeAsync(300);
       });
-      // The compact card has been up for almost its two seconds, and the
-      // answer is waiting for that minimum.
+      // The compact card is still inside its minimum when the answer waits.
       expect(screen.queryByLabelText("名称 *")).toBeNull();
       fireEvent.click(within(compact).getByRole("button", { name: "关闭" }));
       // The waiting answer reaches its handoff while the card is still fading
@@ -6117,7 +6069,7 @@ describe("Storage opening feedback", () => {
       expect(within(compact).getByRole("status")).toHaveTextContent("加载中");
       await act(async () => {
         resolveDetail(jsonResponse(detailPayload(UNREFERENCED)));
-        await vi.advanceTimersByTimeAsync(1_800);
+        await vi.advanceTimersByTimeAsync(300);
       });
       expect(screen.queryByText("基本信息")).toBeNull();
       fireEvent.click(within(compact).getByRole("button", { name: "关闭" }));

@@ -17,6 +17,8 @@
  */
 
 import { readOpeningCard } from "../../shared/ui/card-opening-read";
+import { rememberDirectCard } from "../../shared/navigation/direct-card";
+import { useSilentOpeningEscape } from "../../shared/ui/opening-escape";
 import { useNotificationFormSignIn } from "../../shared/auth/form-sign-in";
 import {
   automationOpeningFailureDetail,
@@ -299,14 +301,17 @@ export function AutomationCreateDialog({
     ready: form !== null,
     failed: openError,
   });
+  useSilentOpeningEscape(opening.phase, () => {
+    opening.cancel();
+    onClose();
+  });
   const unauthorized = automationOpeningUnauthorized([authorityQuery.error]);
   useAutomationUnauthorizedRecovery([authorityQuery.error]);
   const openingDetail = automationOpeningFailureDetail([authorityQuery.error]);
   const card = useAutomationCardExit({
     onClose,
     ready: opening.phase !== "reading",
-    shouldBlockLeave: () =>
-      submittingRef.current || (dirty && pendingPublication === null),
+    shouldBlockLeave: () => submittingRef.current,
     isSubmitting: () => submittingRef.current,
     hasUnsavedInput: () => dirty && pendingPublication === null,
     onDiscardCommitted: () => {
@@ -566,7 +571,9 @@ export function AutomationCreateDialog({
         proof.state === "rejected" && proof.rejection !== null
           ? automationRejectionResult(proof.rejection)
           : null,
-      onConfirmed: onSaveConfirmed,
+      onConfirmed: (confirmed) => {
+        if (confirmed.success) onSaveConfirmed?.();
+      },
       onProgress: () => setSavingProgress(true),
       onOutcome: (outcome) => {
         if (!mountedRef.current || outcome.kind === "abandoned") return;
@@ -623,6 +630,7 @@ export function AutomationCreateDialog({
           // confirmed principal only; the next save is another explicit click
           // after the formal sign-in returns here.
           setPendingPublication(null);
+          rememberDirectCard("automation", { kind: "new", owner: token });
           if (principalId !== null)
             writeAutomationFormDraft(principalId, "create", "", {
               form,

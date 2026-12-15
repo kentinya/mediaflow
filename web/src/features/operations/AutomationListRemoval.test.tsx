@@ -614,7 +614,7 @@ describe("Automation list removal", () => {
     await waitFor(() => {
       expect(screen.queryByText("Nightly automation")).toBeNull();
       expect(
-        screen.getByRole("link", { name: "新建自动化任务" }),
+        screen.getByRole("button", { name: "新建自动化任务" }),
       ).toHaveFocus();
     });
   });
@@ -828,7 +828,9 @@ describe("Automation list removal", () => {
         screen.queryByRole("row", { name: /Nightly automation/ }),
       ).toBeNull(),
     );
-    expect(screen.getByRole("link", { name: "新建自动化任务" })).toHaveFocus();
+    expect(
+      screen.getByRole("button", { name: "新建自动化任务" }),
+    ).toHaveFocus();
     expect(calls.filter(isRemoval)).toHaveLength(1);
   });
 
@@ -1041,7 +1043,7 @@ describe("Automation list removal", () => {
       calls
         .filter((call) => listQuery(call) !== null)
         .map((call) => Object.fromEntries(listQuery(call)!)),
-    ).toEqual([{ sort: "published", limit: "20" }]);
+    ).toEqual([{ sort: "id", limit: "20" }]);
     expect(calls.filter(isRemoval)).toHaveLength(0);
   });
 
@@ -1215,10 +1217,7 @@ describe("Automation list removal", () => {
         screen.queryByRole("row", { name: /Nightly automation/ }),
       ).toBeNull();
       expect(
-        within(screen.getByRole("row", { name: /A Fixture 19/ })).getByRole(
-          "button",
-          { name: "移除" },
-        ),
+        document.getElementById("automation-remove-entry-fixture-9"),
       ).toHaveFocus();
     });
     expect(calls.filter(isRemoval)).toHaveLength(1);

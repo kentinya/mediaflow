@@ -4,6 +4,8 @@ import {
   startAutomationSaveSubmission,
   type AutomationSaveOutcome,
 } from "./automation-receipt";
+import { useSilentOpeningEscape } from "../../shared/ui/opening-escape";
+import { rememberDirectCard } from "../../shared/navigation/direct-card";
 /**
  * The Automation saved-definition edit dialog.
  *
@@ -449,7 +451,9 @@ export function AutomationEditDialog({
             proof.state === "rejected" && proof.rejection !== null
               ? automationRejectionResult(proof.rejection)
               : null,
-          onConfirmed: onSaveConfirmed,
+          onConfirmed: (confirmed) => {
+            if (confirmed.success) onSaveConfirmed?.();
+          },
           onProgress: () => setSavingProgress(true),
           onOutcome: resolve,
         });
@@ -533,6 +537,11 @@ export function AutomationEditDialog({
             form: { ...submitted, id: definitionId },
             baseline: baseline ?? submitted,
           });
+        rememberDirectCard("automation", {
+          kind: "edit",
+          definitionId,
+          owner: token,
+        });
         returnToSignIn();
         return;
       }
@@ -600,6 +609,10 @@ export function AutomationEditDialog({
     ready: opened,
     failed: openError,
   });
+  useSilentOpeningEscape(opening.phase, () => {
+    opening.cancel();
+    onClose();
+  });
   const queryErrors = [authorityQuery.error, editQuery.error];
   const unauthorized = automationOpeningUnauthorized(queryErrors);
   useAutomationUnauthorizedRecovery(queryErrors);
@@ -607,8 +620,7 @@ export function AutomationEditDialog({
   const card = useAutomationCardExit({
     onClose,
     ready: opening.phase !== "reading",
-    shouldBlockLeave: () =>
-      (dirty && pendingPublication === null) || submittingRef.current,
+    shouldBlockLeave: () => submittingRef.current,
     isSubmitting: () => submittingRef.current,
     hasUnsavedInput: () => dirty && pendingPublication === null,
     onDiscardCommitted: () => {
@@ -1096,8 +1108,7 @@ export function AutomationEditDialog({
                   disabled={
                     !busy &&
                     !card.closing &&
-                    (!valid ||
-                      candidate === null ||
+                    (candidate === null ||
                       !canManage ||
                       needsReview ||
                       restoredChange ||

@@ -376,7 +376,7 @@ describe("V2 Automation journey", () => {
     recordingFetch((call) => {
       if (
         call.url ===
-        "/api/operations/automation/task-definitions?sort=published&limit=20"
+        "/api/operations/automation/task-definitions?sort=id&limit=20"
       ) {
         return jsonResponse(listDocument());
       }
@@ -410,7 +410,9 @@ describe("V2 Automation journey", () => {
     // never as a fabricated zero.
     expect(screen.getAllByText("暂无可比数据").length).toBeGreaterThan(0);
     // The backend advertises creation for this principal.
-    expect(screen.getByRole("link", { name: "新建自动化任务" })).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "新建自动化任务" }),
+    ).toBeVisible();
     // The two sibling tabs are real navigation; runtime settings live in the
     // existing System Settings page instead of a third Automation tab.
     expect(screen.getByRole("button", { name: "任务列表" })).toBeVisible();
@@ -424,7 +426,7 @@ describe("V2 Automation journey", () => {
     recordingFetch((call) => {
       if (
         call.url ===
-        "/api/operations/automation/task-definitions?sort=published&limit=20"
+        "/api/operations/automation/task-definitions?sort=id&limit=20"
       ) {
         return jsonResponse(
           listDocument({
@@ -456,7 +458,7 @@ describe("V2 Automation journey", () => {
       "/configuration",
     );
     expect(
-      screen.queryByRole("link", { name: "新建自动化任务" }),
+      screen.queryByRole("button", { name: "新建自动化任务" }),
     ).not.toBeInTheDocument();
   });
 
@@ -464,7 +466,7 @@ describe("V2 Automation journey", () => {
     recordingFetch((call) => {
       if (
         call.url ===
-        "/api/operations/automation/task-definitions?sort=published&limit=20"
+        "/api/operations/automation/task-definitions?sort=id&limit=20"
       ) {
         return jsonResponse(
           listDocument({
@@ -509,7 +511,7 @@ describe("V2 Automation journey", () => {
       // one the backend minted its cursor for.
       if (
         call.url ===
-        "/api/operations/automation/task-definitions?sort=published&limit=20"
+        "/api/operations/automation/task-definitions?sort=id&limit=20"
       ) {
         return jsonResponse(
           listDocument({
@@ -528,7 +530,7 @@ describe("V2 Automation journey", () => {
       }
       if (
         call.url ===
-        "/api/operations/automation/task-definitions?sort=published&limit=20&cursor=page-2"
+        "/api/operations/automation/task-definitions?sort=id&limit=20&cursor=page-2"
       ) {
         return jsonResponse(
           listDocument({
@@ -580,7 +582,7 @@ describe("V2 Automation journey", () => {
     recordingFetch((call) => {
       if (
         call.url ===
-        "/api/operations/automation/task-definitions?sort=published&limit=20"
+        "/api/operations/automation/task-definitions?sort=id&limit=20"
       ) {
         return jsonResponse(page);
       }
@@ -591,14 +593,14 @@ describe("V2 Automation journey", () => {
 
     await screen.findByRole("heading", { name: "自动化" });
     await screen.findByText("自动化任务数");
-    expect(screen.queryByRole("link", { name: "新建自动化任务" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "新建自动化任务" })).toBeNull();
   });
 
   it("renders the definition name as plain text and keeps the supported row actions", async () => {
     recordingFetch((call) => {
       if (
         call.url ===
-        "/api/operations/automation/task-definitions?sort=published&limit=20"
+        "/api/operations/automation/task-definitions?sort=id&limit=20"
       ) {
         return jsonResponse(listDocument());
       }
@@ -793,7 +795,7 @@ describe("V2 Automation journey", () => {
       }
       if (
         call.url ===
-          "/api/operations/automation/task-definitions?sort=published&limit=20" &&
+          "/api/operations/automation/task-definitions?sort=id&limit=20" &&
         call.method === "GET"
       ) {
         return jsonResponse(listDocument());
@@ -817,7 +819,7 @@ describe("V2 Automation journey", () => {
       within(main).queryByRole("button", { name: /^(刷新|刷新中…)$/ }),
     ).toBeNull();
 
-    await user.click(screen.getByRole("link", { name: "新建自动化任务" }));
+    await user.click(screen.getByRole("button", { name: "新建自动化任务" }));
     await screen.findByRole("heading", { name: "新建自动化任务" });
     // Opening the create card cannot add, disable or relabel a refresh entry
     // that no longer exists.
@@ -830,7 +832,7 @@ describe("V2 Automation journey", () => {
         (call) =>
           call.method === "GET" &&
           call.url ===
-            "/api/operations/automation/task-definitions?sort=published&limit=20",
+            "/api/operations/automation/task-definitions?sort=id&limit=20",
       ),
     ).toBe(true);
     expect(
@@ -915,7 +917,7 @@ describe("V2 Automation journey", () => {
       if (call.url.startsWith("/api/operations/automation/task-definitions?")) {
         listReads += 1;
         expect(call.url).toBe(
-          "/api/operations/automation/task-definitions?sort=published&limit=20",
+          "/api/operations/automation/task-definitions?sort=id&limit=20",
         );
         return jsonResponse(
           createdPublished
@@ -959,7 +961,7 @@ describe("V2 Automation journey", () => {
     await screen.findByRole("heading", { name: "自动化" });
     await screen.findByText(/Nightly automation/);
     const table = screen.getByRole("table", { name: "自动化任务" });
-    await user.click(screen.getByRole("link", { name: "新建自动化任务" }));
+    await user.click(screen.getByRole("button", { name: "新建自动化任务" }));
     await screen.findByRole("heading", { name: "新建自动化任务" });
     await user.type(screen.getByLabelText(/任务名称/), "Unfiltered create");
     await user.selectOptions(screen.getByLabelText(/资源库/), "source");

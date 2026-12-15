@@ -1,6 +1,7 @@
 import {
+  useCallback,
   useEffect,
-  useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -9,10 +10,8 @@ import {
   Link,
   useLocation,
   useNavigate,
-  useRouter,
   useSearch,
 } from "@tanstack/react-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { authStore } from "../../shared/api/auth-store";
 import {
   useAuthGeneration,
@@ -20,7 +19,6 @@ import {
   useRejected,
   useSessionStatus,
 } from "../../shared/api/auth-context";
-import { fetchRulesInventory } from "../../shared/api/api-client";
 import { ApiReadError } from "../../shared/api/api-errors";
 import { AuthorizedReadBoundary } from "../../shared/auth/AuthorizedReadBoundary";
 import { AuthStateBanner } from "../../shared/auth/AuthStateBanner";
@@ -33,17 +31,13 @@ import {
   RULE_FAMILY_LABELS as LABELS,
   RULES_WORKSPACE_TITLE,
   type RuleInventoryItem,
-  type RulesWorkspaceModel,
   type RulesPolicyFamily,
+  type RulesWorkspaceModel,
 } from "../../entities/rules/rules-workspace";
 import type { RuleFormFamily } from "../../entities/rules/rules-form";
-import {
-  RecognitionConfigurationInventory,
-  RecognitionConfigurationView,
-  useRecognitionInventory,
-} from "./RecognitionConfigurationRead";
-import { readRecognitionViewId } from "../../entities/rules/recognition-configuration";
+import type { RecognitionConfigurationRow } from "../../entities/rules/recognition-configuration";
 import type { RecognitionEntry } from "../../entities/rules/recognition-editor";
+import { RecognitionConfigurationView } from "./RecognitionConfigurationRead";
 import {
   RecognitionConfigurationCard,
   type RecognitionNotice,
@@ -57,13 +51,14 @@ import { RulesObjectCard } from "./RulesObjectCard";
 import { RulesInventoryEmpty } from "./RulesInventoryEmpty";
 import { usePrincipalIdentity } from "../operations/principal-identity-query";
 import {
+  clearRulesDirectCard,
   clearRulesList,
-  peekRulesList,
   readRulesDialogSession,
-  rememberRulesList,
-  rulesDialogSearch,
-  rulesCardSubject,
+  rememberRulesDirectCard,
+  takeRulesDirectCard,
   type RulesCardSession,
+  type RulesConfirmedCallback,
+  type RulesDirectCard,
 } from "./rules-card-session";
 import {
   discardOtherPrincipalPolicyDraft,
@@ -73,15 +68,19 @@ import {
 } from "./rules-policy-session";
 import { Icon } from "../../shared/ui/Icons";
 import { PageHeader } from "../../shared/ui/PageHeader";
+import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { useReadReveal } from "../../shared/ui/read-reveal";
+import { rowHighlightClass } from "../../shared/ui/inventory-row-feedback";
+import {
+  orderRulesRows,
+  useRulesCatalog,
+  type RulesReadbackTarget,
+  type RulesSection,
+  type RulesTabView,
+} from "./rules-inventory-data";
+import { readRecognitionViewId } from "../../entities/rules/recognition-configuration";
 
-declare module "@tanstack/history" {
-  interface HistoryState {
-    rulesViewOpenedFromList?: boolean;
-  }
-}
-
-type Section = "recognition" | RulesPolicyFamily;
+type Section = RulesSection;
 
 export function readRulesSection(
   search: Record<string, unknown> | null | undefined,
@@ -108,24 +107,22 @@ const SECTION_ICONS: Readonly<
   organizePolicies: "action",
 };
 
+function sectionLabel(section: Section): string {
+  return section === "recognition" ? RECOGNITION_LABEL : LABELS[section];
+}
+
 function FamilyNavigation({
   section,
   onSelect,
-  pending,
 }: {
   readonly section: Section;
   readonly onSelect: (next: Section) => void;
-  readonly pending: boolean;
 }) {
   return (
-    <nav
-      className="mf-rules-nav mf-rules-five-sections"
-      aria-label="规则分类"
-      aria-hidden={pending || undefined}
-    >
+    <nav className="mf-rules-nav mf-rules-five-sections" aria-label="规则分类">
       {SECTIONS.map((family) => {
         const recognition = family === "recognition";
-        const label = recognition ? RECOGNITION_LABEL : LABELS[family];
+        const label = sectionLabel(family);
         return (
           <button
             key={family}
@@ -134,7 +131,6 @@ function FamilyNavigation({
             aria-label={label}
             aria-describedby={`mf-rules-card-${family}-desc`}
             aria-current={section === family ? "page" : undefined}
-            disabled={pending}
             onClick={() => onSelect(family)}
           >
             <Icon name={SECTION_ICONS[family]} />
@@ -154,17 +150,15 @@ function FamilyNavigation({
 function FamilyHeading({
   section,
   children,
-  pending,
 }: {
   readonly section: Section;
   readonly children?: ReactNode;
-  readonly pending?: boolean;
 }) {
   const recognition = section === "recognition";
   return (
-    <div className="mf-rules-family-head" aria-hidden={pending || undefined}>
+    <div className="mf-rules-family-head">
       <h2 id="rules-family-title" tabIndex={-1}>
-        {recognition ? RECOGNITION_LABEL : LABELS[section]}
+        {sectionLabel(section)}
       </h2>
       <p>
         {recognition
@@ -176,15 +170,22 @@ function FamilyHeading({
   );
 }
 
-function Availability({ model }: { readonly model: RulesWorkspaceModel }) {
-  if (model.available) return null;
-  const noActive = model.reason === "no_active";
+function Availability({
+  reason,
+  onRefresh,
+  refreshing,
+}: {
+  readonly reason: "no_active" | "unavailable" | "malformed";
+  readonly onRefresh: () => void;
+  readonly refreshing: boolean;
+}) {
+  const noActive = reason === "no_active";
   return (
     <section className="mf-rules-state" aria-live="polite">
       <h2>
         {noActive
           ? "尚无 Active 配置"
-          : model.reason === "malformed"
+          : reason === "malformed"
             ? "Active 配置无法读取"
             : "规则清单暂不可用"}
       </h2>
@@ -193,7 +194,19 @@ function Availability({ model }: { readonly model: RulesWorkspaceModel }) {
           ? "默认配置尚未发布，请查看配置状态。"
           : "未更改配置。请在系统设置中查看状态。"}
       </p>
-      <Link to="/configuration">前往系统设置查看配置状态</Link>
+      <div className="mf-actions">
+        <button
+          type="button"
+          className="mf-button mf-button-secondary"
+          disabled={refreshing}
+          onClick={onRefresh}
+        >
+          刷新
+        </button>
+        <Link className="mf-button mf-button-secondary" to="/configuration">
+          打开配置页面排查
+        </Link>
+      </div>
     </section>
   );
 }
@@ -203,6 +216,7 @@ function Inventory({
   items,
   model,
   canManage,
+  highlightedId,
   onAdd,
   onCopy,
   onEdit,
@@ -212,6 +226,7 @@ function Inventory({
   readonly items: readonly RuleInventoryItem[];
   readonly model: RulesWorkspaceModel;
   readonly canManage: boolean;
+  readonly highlightedId: string | null;
   readonly onAdd: (family: RuleFormFamily, focusEntry?: string) => void;
   readonly onCopy: (family: RuleFormFamily, objectId: string) => void;
   readonly onEdit: (family: RuleFormFamily, objectId: string) => void;
@@ -232,131 +247,313 @@ function Inventory({
     );
   }
   return (
-    <>
-      <ScrollRegion
-        className="mf-rules-table-wrap"
-        scrollMemoryKey={`rules-inventory:${family}`}
-        label="规则表格，可横向滚动"
-        focusable
+    <ScrollRegion
+      className="mf-rules-table-wrap"
+      scrollMemoryKey={`rules-inventory:${family}`}
+      label="规则表格，可横向滚动"
+      focusable
+    >
+      <table
+        className={
+          showState
+            ? "mf-rules-table"
+            : "mf-rules-table mf-rules-table-organize"
+        }
       >
-        <table
-          className={
-            showState
-              ? "mf-rules-table"
-              : "mf-rules-table mf-rules-table-organize"
-          }
-        >
-          <colgroup>
-            <col className="name-col" />
-            <col className="summary-col" />
-            {showState ? <col className="state-col" /> : null}
-            <col className="reference-col" />
-            <col className="actions-col" />
-          </colgroup>
-          <thead>
-            <tr>
-              <th>名称 / ID</th>
-              <th>摘要</th>
-              {showState ? <th>状态</th> : null}
-              <th>引用影响</th>
-              <th>操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((item) => (
-              <tr key={item.id} tabIndex={0}>
+        <colgroup>
+          <col className="name-col" />
+          <col className="summary-col" />
+          {showState ? <col className="state-col" /> : null}
+          <col className="reference-col" />
+          <col className="actions-col" />
+        </colgroup>
+        <thead>
+          <tr>
+            <th>名称 / ID</th>
+            <th>摘要</th>
+            {showState ? <th>状态</th> : null}
+            <th>引用影响</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((item) => (
+            <tr
+              key={item.id}
+              data-rule-row={item.id}
+              className={rowHighlightClass(
+                undefined,
+                item.id === highlightedId,
+              )}
+              data-updated={item.id === highlightedId ? "true" : undefined}
+            >
+              <td>
+                <span className="mf-rules-identity">
+                  <strong>{item.name}</strong>
+                  <span
+                    className="mf-rules-identity-separator"
+                    aria-hidden="true"
+                  >
+                    {" / "}
+                  </span>
+                  <code title={`ID ${item.id}`}>{item.id}</code>
+                </span>
+              </td>
+              <td>{item.summary}</td>
+              {showState ? (
                 <td>
-                  <span className="mf-rules-identity">
-                    <strong>{item.name}</strong>
-                    <span
-                      className="mf-rules-identity-separator"
-                      aria-hidden="true"
-                    >
-                      {" / "}
-                    </span>
-                    <code title={`ID ${item.id}`}>{item.id}</code>
+                  <span
+                    className={
+                      item.enabled ? "mf-rule-enabled" : "mf-rule-disabled"
+                    }
+                  >
+                    {item.enabled ? "已启用" : "已停用"}
                   </span>
                 </td>
-                <td>{item.summary}</td>
-                {showState ? (
-                  <td>
-                    <span
-                      className={
-                        item.enabled ? "mf-rule-enabled" : "mf-rule-disabled"
+              ) : null}
+              <td>
+                {item.references.incoming > 0
+                  ? `${item.references.incoming} 个引用`
+                  : "暂无引用"}
+              </td>
+              <td>
+                <div className="mf-rules-actions">
+                  {canManage && authored ? (
+                    <button
+                      type="button"
+                      data-edit-entry={item.id}
+                      data-rules-list-entry={`edit:${item.id}`}
+                      onClick={() => onEdit(family, item.id)}
+                    >
+                      编辑
+                    </button>
+                  ) : null}
+                  {canManage && actions.copy ? (
+                    <button
+                      type="button"
+                      data-rules-list-entry={`copy:${item.id}`}
+                      onClick={() => onCopy(family, item.id)}
+                    >
+                      复制
+                    </button>
+                  ) : null}
+                  {canManage && actions.toggle ? (
+                    <button
+                      type="button"
+                      id={`rules-toggle:${item.id}`}
+                      data-rules-list-entry={`toggle:${item.id}`}
+                      onClick={() =>
+                        onLifecycle({
+                          mode: item.enabled ? "disable" : "enable",
+                          family,
+                          objectId: item.id,
+                          rowName: item.name,
+                        })
                       }
                     >
-                      {item.enabled ? "已启用" : "已停用"}
-                    </span>
-                  </td>
-                ) : null}
-                <td>
-                  {item.references.incoming > 0
-                    ? `${item.references.incoming} 个引用`
-                    : "暂无引用"}
-                </td>
-                <td>
-                  <div className="mf-rules-actions">
-                    {canManage && authored ? (
-                      <button
-                        type="button"
-                        data-edit-entry={item.id}
-                        data-rules-list-entry={`edit:${item.id}`}
-                        onClick={() => onEdit(family, item.id)}
-                      >
-                        编辑
-                      </button>
-                    ) : null}
-                    {canManage && actions.copy ? (
-                      <button
-                        type="button"
-                        data-rules-list-entry={`copy:${item.id}`}
-                        onClick={() => onCopy(family, item.id)}
-                      >
-                        复制
-                      </button>
-                    ) : null}
-                    {canManage && actions.toggle ? (
-                      <button
-                        type="button"
-                        id={`rules-toggle:${item.id}`}
-                        data-rules-list-entry={`toggle:${item.id}`}
-                        onClick={() =>
-                          onLifecycle({
-                            mode: item.enabled ? "disable" : "enable",
-                            family,
-                            objectId: item.id,
-                            rowName: item.name,
-                          })
-                        }
-                      >
-                        {item.enabled ? "停用" : "启用"}
-                      </button>
-                    ) : null}
-                    {canManage && actions.remove ? (
-                      <button
-                        type="button"
-                        data-rules-list-entry={`remove:${item.id}`}
-                        onClick={() =>
-                          onLifecycle({
-                            mode: "remove",
-                            family,
-                            objectId: item.id,
-                            rowName: item.name,
-                          })
-                        }
-                      >
-                        移除
-                      </button>
-                    ) : null}
-                    {!canManage ? <small>只读</small> : null}
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </ScrollRegion>
-    </>
+                      {item.enabled ? "停用" : "启用"}
+                    </button>
+                  ) : null}
+                  {canManage && actions.remove ? (
+                    <button
+                      type="button"
+                      data-rules-list-entry={`remove:${item.id}`}
+                      onClick={() =>
+                        onLifecycle({
+                          mode: "remove",
+                          family,
+                          objectId: item.id,
+                          rowName: item.name,
+                        })
+                      }
+                    >
+                      移除
+                    </button>
+                  ) : null}
+                  {!canManage ? <small>只读</small> : null}
+                </div>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </ScrollRegion>
+  );
+}
+
+function RecognitionInventory({
+  rows,
+  canManage,
+  highlightedId,
+  onView,
+  onAction,
+}: {
+  readonly rows: readonly RecognitionConfigurationRow[];
+  readonly canManage: boolean;
+  readonly highlightedId: string | null;
+  readonly onView: (id: string) => void;
+  readonly onAction?: (entry: RecognitionEntry) => void;
+}) {
+  if (rows.length === 0) {
+    return (
+      <RulesInventoryEmpty
+        label="识别配置"
+        listEntry="add:empty"
+        onAdd={onAction ? () => onAction({ action: "create" }) : undefined}
+      />
+    );
+  }
+  return (
+    <ul className="mf-recognition-inventory" aria-label="识别配置清单">
+      {rows.map((item) => (
+        <li
+          className={rowHighlightClass(
+            "mf-recognition-row",
+            item.id === highlightedId,
+          )}
+          key={item.id}
+          data-rule-row={item.id}
+          data-updated={item.id === highlightedId ? "true" : undefined}
+        >
+          <div className="mf-recognition-row-identity">
+            <h3 title={item.name}>{item.name}</h3>
+            <code title={item.id}>{item.id}</code>
+          </div>
+          <span
+            className={item.enabled ? "mf-rule-enabled" : "mf-rule-disabled"}
+          >
+            {item.enabled ? "已启用" : "已停用"}
+          </span>
+          <div className="mf-rules-actions">
+            <button
+              type="button"
+              aria-label={`查看 ${item.name} · ${item.id}`}
+              data-rules-list-entry={`view:${item.id}`}
+              onClick={() => onView(item.id)}
+            >
+              查看
+            </button>
+            {canManage &&
+              onAction &&
+              (
+                [
+                  ["edit", "编辑"],
+                  ["copy", "复制"],
+                  [
+                    item.enabled ? "disable" : "enable",
+                    item.enabled ? "停用" : "启用",
+                  ],
+                  ["remove", "移除"],
+                ] as const
+              ).map(([action, label]) => (
+                <button
+                  key={
+                    action === "disable" || action === "enable"
+                      ? "toggle"
+                      : action
+                  }
+                  type="button"
+                  data-rules-list-entry={`${action === "disable" || action === "enable" ? "toggle" : action}:${item.id}`}
+                  aria-label={`${label} ${item.name} · ${item.id}`}
+                  onClick={() =>
+                    onAction(
+                      action === "edit" || action === "copy"
+                        ? { action, id: item.id }
+                        : { action, id: item.id, rowName: item.name },
+                    )
+                  }
+                >
+                  {label}
+                </button>
+              ))}
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function RulesContinuation({
+  tab,
+  onContinue,
+  onRetryTail,
+  onRetryRebuild,
+}: {
+  readonly tab: RulesTabView;
+  readonly onContinue: () => void;
+  readonly onRetryTail: () => void;
+  readonly onRetryRebuild: () => void;
+}) {
+  const edge = useRef<HTMLDivElement | null>(null);
+  const waiting = useReadReveal(tab.loadingMore);
+  useEffect(() => {
+    if (
+      !tab.hasMore ||
+      tab.tailError ||
+      tab.loadingMore ||
+      tab.rebuilding ||
+      tab.rebuildError ||
+      typeof IntersectionObserver !== "function"
+    ) {
+      return undefined;
+    }
+    const node = edge.current;
+    if (node === null) return undefined;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) onContinue();
+      },
+      { rootMargin: "0px 0px 600px 0px" },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [
+    onContinue,
+    tab.hasMore,
+    tab.loadingMore,
+    tab.nextAfter,
+    tab.rebuildError,
+    tab.rebuilding,
+    tab.tailError,
+  ]);
+  if (!tab.hasMore && !tab.tailError && !tab.rebuildError && !tab.rebuilding) {
+    return null;
+  }
+  return (
+    <div className="mf-storage-continuation" role="status" aria-live="polite">
+      {tab.rebuildError ? (
+        <>
+          <p>清单重建失败，已读取的内容仍可查看。</p>
+          <button
+            type="button"
+            className="mf-button mf-button-secondary"
+            onClick={onRetryRebuild}
+          >
+            重新加载
+          </button>
+        </>
+      ) : tab.rebuilding ? (
+        <p>正在重新读取清单。</p>
+      ) : tab.tailError ? (
+        <>
+          <p>后续内容读取失败，已读取的内容仍可查看。</p>
+          <button
+            type="button"
+            className="mf-button mf-button-secondary"
+            onClick={onRetryTail}
+          >
+            重新加载
+          </button>
+        </>
+      ) : waiting ? (
+        <p className="mf-wait-reveal">正在加载更多…</p>
+      ) : null}
+      <div
+        ref={edge}
+        className="mf-storage-continuation-edge"
+        aria-hidden="true"
+      />
+    </div>
   );
 }
 
@@ -366,11 +563,6 @@ let policyReturnNotice: (RecognitionNotice & { generation: number }) | null =
 export function RulesWorkspacePage({
   editSession = null,
 }: {
-  /**
-   * The pre-existing edit address renders this same inventory as the card
-   * background and the default close destination (Slice54 RO-1); there is no
-   * second full-page editor surface.
-   */
   readonly editSession?: RulesCardSession | null;
 } = {}) {
   const token = useAuthToken();
@@ -378,290 +570,169 @@ export function RulesWorkspacePage({
   const rejected = useRejected();
   const restoring = useSessionStatus() === "restoring";
   const navigate = useNavigate();
-  const router = useRouter();
-  const queryClient = useQueryClient();
   const principal = usePrincipalIdentity();
   const searchParams = useSearch({ strict: false }) as Record<string, unknown>;
   const rawSearch = useLocation({ select: (location) => location.searchStr });
-  const viewOpenedFromList = useLocation({
-    select: ({ state }) => state.rulesViewOpenedFromList === true,
-  });
-  const section: Section = isRulesPolicyFamily(editSession?.family)
+  const initialSection: Section = isRulesPolicyFamily(editSession?.family)
     ? editSession.family
     : readRulesSection(searchParams);
-  // Read the raw parameter to preserve IDs such as "123" or "true", which
-  // the router's generic JSON search parser would treat as another type.
-  const viewId =
-    section === "recognition"
-      ? readRecognitionViewId(new URLSearchParams(rawSearch))
-      : null;
-  const recognitionEditId =
-    section === "recognition" && viewId === null
-      ? readRecognitionViewId(new URLSearchParams(rawSearch), "recognitionEdit")
-      : null;
+  const [section, setSection] = useState<Section>(initialSection);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Route family changes synchronize the active tab.
+    setSection(initialSection);
+  }, [initialSection]);
+  const principalId = principal.resolved ? principal.principalId : null;
+  const catalog = useRulesCatalog(token, section, authGeneration);
+  const activeTab = catalog.tabs[section];
+  const [initialDirect] = useState<RulesDirectCard | null>(() => {
+    if (editSession !== null) {
+      rememberRulesDirectCard({ kind: "policy", session: editSession });
+      return null;
+    }
+    return takeRulesDirectCard();
+  });
   const [recognitionCard, setRecognitionCard] = useState<{
     entry: RecognitionEntry;
     generation: number;
-  } | null>(null);
-  const [recognitionFeedback, setRecognitionNotice] = useState<
-    (RecognitionNotice & { generation: number; draftRule?: boolean }) | null
+  } | null>(() => {
+    if (editSession !== null) return null;
+    if (initialDirect?.kind === "recognition") {
+      return {
+        entry: initialDirect.entry,
+        generation: authGeneration,
+      };
+    }
+    const editId =
+      initialSection === "recognition"
+        ? readRecognitionViewId(
+            new URLSearchParams(rawSearch),
+            "recognitionEdit",
+          )
+        : null;
+    return editId === null
+      ? null
+      : {
+          entry: { action: "edit", id: editId },
+          generation: authGeneration,
+        };
+  });
+  const [recognitionNotice, setRecognitionNotice] = useState<
+    (RecognitionNotice & { generation: number; corner?: boolean }) | null
   >(() => {
     const message = policyReturnNotice;
     policyReturnNotice = null;
     return message;
   });
-  const recognitionNotice =
-    recognitionFeedback?.generation === authGeneration
-      ? recognitionFeedback
-      : null;
-  const principalId = principal.resolved ? principal.principalId : null;
-  const recovery = recognitionLoginRecovery(principalId);
-  const addressedEdit: RecognitionEntry | null =
-    recognitionEditId === null
-      ? null
-      : { action: "edit", id: recognitionEditId };
-  const recognitionEntry =
-    section === "recognition" && viewId === null
-      ? (addressedEdit ??
-        (recognitionCard?.generation === authGeneration
-          ? recognitionCard.entry
-          : (recovery?.entry ?? null)))
-      : null;
-
-  useEffect(() => {
-    if (recognitionNotice === null) return;
-    const timer = setTimeout(() => setRecognitionNotice(null), 4000);
-    return () => clearTimeout(timer);
-  }, [recognitionNotice]);
-
   const [policyCard, setPolicyCard] = useState<{
     entry: RulePolicyAction;
     generation: number;
-  } | null>(null);
-  // Same-key reads cannot overlap in TanStack Query, but an older response
-  // may still settle after a newer one if a transport ignores cancellation.
-  // The generation guard keeps that late snapshot from replacing the current
-  // Active read.
-  const inventoryReadGeneration = useRef(0);
-  const query = useQuery({
-    queryKey: ["rules-workspace", token],
-    queryFn: async () => {
-      const generation = inventoryReadGeneration.current + 1;
-      inventoryReadGeneration.current = generation;
-      const next = await fetchRulesInventory(token);
-      if (generation !== inventoryReadGeneration.current) {
-        return (
-          queryClient.getQueryData<RulesWorkspaceModel>([
-            "rules-workspace",
-            token,
-          ]) ?? next
-        );
-      }
-      return next;
-    },
-    enabled: token !== null,
-    retry: false,
-    // Another session can publish a new Active at any time. While this page is
-    // visible it rereads the inventory; the form and scroll position
-    // survive because the read updates the same query data in place.
-    refetchOnWindowFocus: true,
-    refetchInterval: () =>
-      typeof document !== "undefined" && document.visibilityState === "visible"
-        ? 5000
-        : false,
-  });
-  // Becoming visible again is a real automatic-entry signal, not a one-off
-  // mount read: the operator returns to find the actual current Active.
-  const refetchInventory = query.refetch;
-  useEffect(() => {
-    if (token === null || typeof document === "undefined") return;
-    const onVisibility = () => {
-      if (document.visibilityState === "visible") void refetchInventory();
-    };
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => document.removeEventListener("visibilitychange", onVisibility);
-  }, [token, refetchInventory]);
-  // A background reread can fail while an earlier exact Active is still in
-  // hand. That old snapshot is never presented as the current Active: it is
-  // labelled with a retry entry and the latest successful read, while the
-  // inventory itself stays readable.
-  const hasCurrentReadAccess = !(
-    query.error instanceof ApiReadError &&
-    (query.error.category === "unauthorized" ||
-      query.error.category === "forbidden")
-  );
-  const staleRead =
-    query.isError && query.data !== undefined && hasCurrentReadAccess;
-  const boundaryQuery = staleRead ? { ...query, isError: false } : query;
-  const recognitionInventory = useRecognitionInventory(
-    section === "recognition",
-    hasCurrentReadAccess && query.data?.available ? query.data.active : null,
-  );
-  const recognitionReturnFocus = useRef<{
-    generation: number;
-    entry: string | null;
-  } | null>(null);
-  useEffect(() => {
-    const pending = recognitionReturnFocus.current;
-    if (pending === null) return;
-    if (
-      pending.generation !== authGeneration ||
-      section !== "recognition" ||
-      recognitionInventory.error
-    ) {
-      recognitionReturnFocus.current = null;
-      return;
+  } | null>(() => {
+    if (editSession !== null) return null;
+    if (initialDirect?.kind === "policy") {
+      return { entry: initialDirect.session, generation: authGeneration };
     }
-    if (
-      recognitionEntry !== null ||
-      viewId !== null ||
-      recognitionInventory.rows === undefined ||
-      recognitionInventory.isFetching
-    )
-      return;
-    // When a publication replaces the list during close, the modal's
-    // immediate return falls back to the heading. Only hand it back from
-    // there (or the body), not from a control the operator moved to.
-    const frame = window.requestAnimationFrame(() => {
-      if (recognitionReturnFocus.current !== pending) return;
-      recognitionReturnFocus.current = null;
-      const focused = document.activeElement;
-      if (focused !== document.body && focused?.id !== "rules-family-title")
-        return;
-      const entry = Array.from(
-        document.querySelectorAll<HTMLElement>(
-          ".mf-recognition-inventory [data-rules-list-entry]",
-        ),
-      ).find((entry) => entry.dataset.rulesListEntry === pending.entry);
-      (entry ?? document.getElementById("rules-family-title"))?.focus({
-        preventScroll: true,
-      });
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [
-    authGeneration,
-    section,
-    recognitionEntry,
-    viewId,
-    recognitionInventory.rows,
-    recognitionInventory.isFetching,
-    recognitionInventory.error,
-  ]);
-  const showFrame = restoring || (token !== null && !boundaryQuery.isError);
-  const opening = showFrame && (restoring || query.data === undefined);
-  const showInventoryWait = useReadReveal(opening);
+    if (initialSection !== "recognition") {
+      const dialog = readRulesDialogSession(searchParams, initialSection);
+      if (dialog !== null) return { entry: dialog, generation: authGeneration };
+    }
+    return null;
+  });
+  const [recognitionViewId, setRecognitionViewId] = useState<string | null>(
+    null,
+  );
+  const directConsumed = useRef(false);
+  const recognitionRecovery = recognitionLoginRecovery(principalId);
 
-  // The one open card subject, strictly bounded by mode + family + ID.
-  const addressedPolicy =
-    editSession ??
-    (section === "recognition"
-      ? null
-      : readRulesDialogSession(searchParams, section));
-  const otherPolicySubject =
-    principalId === null ? null : otherPrincipalPolicySubject(principalId);
-  const foreignCard =
-    addressedPolicy !== null &&
-    rulesCardSubject(addressedPolicy) === otherPolicySubject;
-  const policyEntry = foreignCard
-    ? null
-    : (addressedPolicy ??
-      (policyCard?.generation === authGeneration &&
-      policyCard.entry.family === section
-        ? policyCard.entry
-        : null));
   useEffect(() => {
-    if (principalId === null || otherPolicySubject === null) return;
-    discardOtherPrincipalPolicyDraft(principalId);
-    if (foreignCard)
+    if (directConsumed.current) return;
+    directConsumed.current = true;
+    if (editSession !== null) {
+      rememberRulesDirectCard({ kind: "policy", session: editSession });
       void navigate({
         to: "/rules",
-        search: rulesSectionSearch(section),
+        search: rulesSectionSearch(editSession.family),
         replace: true,
         resetScroll: false,
       });
-  }, [principalId, otherPolicySubject, foreignCard, navigate, section]);
-
-  // Restore the remembered scroll before the first paint of this inventory
-  // instance, and — only when a plain list return consumes the memory — hand
-  // focus back to the exact row entry that opened the card.
-  useLayoutEffect(() => {
-    const snapshot = peekRulesList();
-    if (snapshot === null) return;
-    if (snapshot.scrollY > 0) {
-      try {
-        window.scrollTo({ top: snapshot.scrollY, left: 0 });
-      } catch {
-        // A DOM-only test environment may not implement scrolling.
-      }
+      return;
     }
-    if (editSession !== null || policyEntry !== null) return;
-    clearRulesList();
-    const focusEntry = snapshot.focusEntry ?? null;
-    const focusObjectId = snapshot.focusObjectId;
-    if (focusEntry === null && focusObjectId === null) return;
-    const timer = window.setTimeout(() => {
-      if (focusEntry !== null) {
-        const entries = document.querySelectorAll<HTMLElement>(
-          "[data-rules-list-entry]",
-        );
-        for (const entry of Array.from(entries)) {
-          if (entry.getAttribute("data-rules-list-entry") === focusEntry) {
-            entry.focus({ preventScroll: true });
-            return;
-          }
-        }
-      }
-      if (focusObjectId !== null) {
-        const entries =
-          document.querySelectorAll<HTMLElement>("[data-edit-entry]");
-        for (const entry of Array.from(entries)) {
-          if (entry.getAttribute("data-edit-entry") === focusObjectId) {
-            entry.focus({ preventScroll: true });
-            return;
-          }
-        }
-      }
-      document
-        .getElementById("rules-family-title")
-        ?.focus({ preventScroll: true });
-    }, 0);
-    return () => window.clearTimeout(timer);
+    if (initialDirect !== null) {
+      const nextSection =
+        initialDirect.kind === "recognition"
+          ? "recognition"
+          : initialDirect.session.family;
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- A direct entry selects its own family list.
+      setSection(nextSection);
+      return;
+    }
+    const params = new URLSearchParams(rawSearch);
+    const recognitionEditId = readRecognitionViewId(params, "recognitionEdit");
+    const dialog =
+      initialSection === "recognition"
+        ? null
+        : readRulesDialogSession(searchParams, initialSection);
+    const hasView = params.has("view");
+    if (recognitionEditId !== null) {
+      setRecognitionCard({
+        entry: { action: "edit", id: recognitionEditId },
+        generation: authGeneration,
+      });
+      setSection("recognition");
+      void navigate({
+        to: "/rules",
+        search: {},
+        replace: true,
+        resetScroll: false,
+      });
+    } else if (dialog !== null) {
+      setPolicyCard({ entry: dialog, generation: authGeneration });
+      void navigate({
+        to: "/rules",
+        search: rulesSectionSearch(initialSection),
+        replace: true,
+        resetScroll: false,
+      });
+    } else if (hasView) {
+      params.delete("view");
+      const search = Object.fromEntries(params.entries());
+      void navigate({
+        to: "/rules",
+        search,
+        replace: true,
+        resetScroll: false,
+      });
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Add/Copy close within the same list instance, so the mount-only restore
-  // above never runs for them. The remembered exact entry still gets focus
-  // back once the card is gone; a return from the Edit route consumed it in
-  // the layout effect above.
   useEffect(() => {
-    if (policyEntry !== null) return;
-    const snapshot = peekRulesList();
-    const focusEntry = snapshot?.focusEntry ?? null;
-    if (snapshot === null || focusEntry === null) return;
-    clearRulesList();
-    const timer = window.setTimeout(() => {
-      const entries = document.querySelectorAll<HTMLElement>(
-        "[data-rules-list-entry]",
-      );
-      for (const entry of Array.from(entries)) {
-        if (entry.getAttribute("data-rules-list-entry") === focusEntry) {
-          entry.focus({ preventScroll: true });
-          return;
-        }
-      }
-      document
-        .getElementById("rules-family-title")
-        ?.focus({ preventScroll: true });
-    }, 0);
+    if (recognitionNotice === null) return;
+    const timer = window.setTimeout(() => setRecognitionNotice(null), 4000);
     return () => window.clearTimeout(timer);
-  }, [policyEntry]);
+  }, [recognitionNotice]);
+
+  useEffect(() => {
+    if (principalId === null) return;
+    const other = otherPrincipalPolicySubject(principalId);
+    if (other === null) return;
+    discardOtherPrincipalPolicyDraft(principalId);
+    if (policyCard !== null && policySubject(policyCard.entry) === other) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- A foreign principal's retained card is discarded.
+      setPolicyCard(null);
+    }
+  }, [principalId, policyCard]);
+
+  const dismissNotice = useCallback(() => setRecognitionNotice(null), []);
 
   const goToSection = (next: Section) => {
-    recognitionReturnFocus.current = null;
+    clearRulesList();
+    clearRulesDirectCard();
     setPolicyCard(null);
     setRecognitionCard(null);
+    setRecognitionViewId(null);
     setRecognitionNotice(null);
-    clearRulesList();
+    catalog.resetReadback();
+    setSection(next);
     void navigate({
       to: "/rules",
       search: rulesSectionSearch(next),
@@ -669,142 +740,62 @@ export function RulesWorkspacePage({
     });
   };
 
-  const rememberListPosition = (
-    focusEntry: string,
-    focusObjectId: string | null,
-  ) => {
-    rememberRulesList({ scrollY: window.scrollY, focusEntry, focusObjectId });
-  };
-
   const openPolicy = (entry: RulePolicyAction) => {
-    setRecognitionNotice(null);
+    dismissNotice();
+    setRecognitionCard(null);
+    setRecognitionViewId(null);
     setPolicyCard({ entry, generation: authGeneration });
   };
 
-  const openCreate = (family: RuleFormFamily, focusEntry = "add") => {
-    setRecognitionNotice(null);
-    rememberListPosition(focusEntry, null);
-    void navigate({
-      to: "/rules",
-      search: rulesDialogSearch({ mode: "create", family }),
-      resetScroll: false,
-    });
+  const openCreate = (family: RuleFormFamily) => {
+    openPolicy({ mode: "create", family });
   };
 
   const openCopy = (family: RuleFormFamily, sourceId: string) => {
-    setRecognitionNotice(null);
-    rememberListPosition(`copy:${sourceId}`, null);
-    void navigate({
-      to: "/rules",
-      search: rulesDialogSearch({ mode: "copy", family, sourceId }),
-      resetScroll: false,
-    });
+    openPolicy({ mode: "copy", family, sourceId });
   };
 
   const openEdit = (family: RuleFormFamily, objectId: string) => {
-    setRecognitionNotice(null);
-    rememberListPosition(`edit:${objectId}`, objectId);
-    void navigate({
-      to: "/rules/edit/$family/$objectId",
-      params: { family, objectId },
-      resetScroll: false,
-    });
-  };
-
-  /** Every close route returns to the exact list the card came from. */
-  const closeCard = () => {
-    void navigate({
-      to: "/rules",
-      search: rulesSectionSearch(section),
-      replace: true,
-      resetScroll: false,
-    });
+    openPolicy({ mode: "edit", family, objectId });
   };
 
   const openRecognition = (entry: RecognitionEntry) => {
     if (principalId === null) return;
-    recognitionReturnFocus.current = null;
-    setRecognitionNotice(null);
-    if (entry.action === "edit") {
-      void navigate({
-        to: "/rules",
-        search: { recognitionEdit: entry.id },
-        resetScroll: false,
-      });
-    } else {
-      setRecognitionCard({ entry, generation: authGeneration });
-    }
+    dismissNotice();
+    setPolicyCard(null);
+    setRecognitionViewId(null);
+    setRecognitionCard({ entry, generation: authGeneration });
+  };
+
+  const openView = (id: string) => {
+    dismissNotice();
+    setPolicyCard(null);
+    setRecognitionCard(null);
+    setRecognitionViewId(id);
   };
 
   const closeRecognition = () => {
     clearRecognitionLoginRecovery(principalId);
     setRecognitionCard(null);
-    if (recognitionEditId !== null) closeCard();
-  };
-
-  const onRecognitionOutcome = (
-    message: RecognitionNotice,
-    reread: boolean,
-    removed?: boolean,
-  ) => {
-    setRecognitionNotice({ ...message, generation: authGeneration });
-    if (reread) {
-      void queryClient.invalidateQueries({
-        queryKey: ["rules-workspace", token],
-      });
-      void queryClient.invalidateQueries({
-        queryKey: ["rules-recognition-configurations", token],
-      });
-    }
-    if (removed)
-      requestAnimationFrame(() =>
-        document
-          .getElementById("rules-family-title")
-          ?.focus({ preventScroll: true }),
-      );
-  };
-
-  const onRecognitionCardOutcome = (
-    message: RecognitionNotice,
-    reread: boolean,
-    removed?: boolean,
-  ) => {
-    if (reread && recognitionEntry?.id !== undefined) {
-      const { action, id } = recognitionEntry;
-      recognitionReturnFocus.current = {
-        generation: authGeneration,
-        entry: removed
-          ? null
-          : `${action === "enable" || action === "disable" ? "toggle" : action}:${id}`,
-      };
-    }
-    onRecognitionOutcome(message, reread, removed);
-  };
-
-  const openView = (id: string) => {
-    recognitionReturnFocus.current = null;
-    void navigate({
-      to: "/rules",
-      search: { view: id },
-      state: {
-        rulesViewOpenedFromList: viewId === null || viewOpenedFromList,
-      },
-      replace: viewId !== null,
-      resetScroll: false,
-    });
-  };
-
-  const closeView = () => {
-    if (viewOpenedFromList && router.history.canGoBack()) {
-      router.history.back();
-      return;
-    }
-    closeCard();
+    catalog.exitCompleteReadback();
   };
 
   const closePolicy = () => {
     setPolicyCard(null);
-    if (addressedPolicy !== null) closeCard();
+    catalog.exitCompleteReadback();
+  };
+
+  const closeView = () => {
+    setRecognitionViewId(null);
+    catalog.exitCompleteReadback();
+  };
+
+  const onRecognitionOutcome = (message: RecognitionNotice) => {
+    setRecognitionNotice({
+      ...message,
+      generation: authGeneration,
+      corner: message.tone !== undefined,
+    });
   };
 
   const onPolicyOutcome = (
@@ -814,9 +805,203 @@ export function RulesWorkspacePage({
   ) => {
     if (editSession !== null)
       policyReturnNotice = { ...message, generation: authGeneration };
-    onRecognitionOutcome(message, reread, removed);
+    void reread;
+    void removed;
+    onRecognitionOutcome(message);
   };
 
+  const beginRulesReadback = useCallback(
+    (
+      resultSection: Section,
+      target: {
+        readonly id: string;
+        readonly action:
+          "create" | "edit" | "copy" | "enable" | "disable" | "remove";
+        readonly sourceId?: string | null;
+      },
+      result: Parameters<RulesConfirmedCallback>[0],
+      allowRefusalReadback: boolean,
+    ) => {
+      const success = result.state === "COMMITTED";
+      const refusalReadback =
+        allowRefusalReadback &&
+        result.state === "NOT_COMMITTED" &&
+        (result.code === "configuration_version_conflict" ||
+          result.code === "configuration_unavailable" ||
+          result.code === "rules_object_not_found");
+      if (!success && !refusalReadback) return;
+      const readbackTarget: RulesReadbackTarget = {
+        section: resultSection,
+        id: target.id,
+        action: target.action,
+        sourceId: target.sourceId ?? null,
+      };
+      catalog.beginReadback(readbackTarget);
+    },
+    [catalog],
+  );
+
+  const recognitionConfirmed: RulesConfirmedCallback = (result, target) => {
+    const form =
+      target.action === "create" ||
+      target.action === "copy" ||
+      target.action === "edit";
+    beginRulesReadback(
+      section,
+      target,
+      result,
+      !form ||
+        (result.state === "NOT_COMMITTED" &&
+          result.code === "rules_object_not_found"),
+    );
+  };
+  const policyConfirmed: RulesConfirmedCallback = (result, target) => {
+    const form =
+      target.action === "create" ||
+      target.action === "copy" ||
+      target.action === "edit";
+    beginRulesReadback(
+      section,
+      target,
+      result,
+      !form ||
+        (result.state === "NOT_COMMITTED" &&
+          result.code === "rules_object_not_found"),
+    );
+  };
+  const beginCatalogReadback = catalog.beginReadback;
+  const beginMissingReadback = useCallback(
+    (id: string) => {
+      beginCatalogReadback({
+        section,
+        id,
+        action: "refresh",
+      });
+    },
+    [beginCatalogReadback, section],
+  );
+  const beginRecognitionMissing = useCallback(
+    (target: { readonly id: string }) => beginMissingReadback(target.id),
+    [beginMissingReadback],
+  );
+  const beginPolicyMissing = useCallback(
+    (target: { readonly id: string }) => beginMissingReadback(target.id),
+    [beginMissingReadback],
+  );
+
+  const authorityError =
+    activeTab.phase === "error" &&
+    activeTab.error instanceof ApiReadError &&
+    (activeTab.error.category === "unauthorized" ||
+      activeTab.error.category === "forbidden");
+  const boundaryQuery = {
+    data:
+      activeTab.phase === "ready" || activeTab.phase === "error"
+        ? activeTab
+        : undefined,
+    isPending:
+      activeTab.phase === "idle" || activeTab.phase === "loading" || restoring,
+    isError: authorityError,
+    error: activeTab.error,
+    isFetching:
+      activeTab.phase === "loading" ||
+      activeTab.retrying ||
+      activeTab.loadingMore ||
+      activeTab.rebuilding,
+    refetch: async () => {
+      catalog.retryMain(section);
+    },
+  };
+  const initialPending =
+    activeTab.phase === "idle" || activeTab.phase === "loading";
+  const showInitialWait = useReadReveal(initialPending);
+
+  const readbackActive =
+    catalog.readback.exitComplete && catalog.readback.phase !== "idle";
+  const readbackWaiting =
+    readbackActive &&
+    catalog.readback.phase === "reading" &&
+    catalog.readback.showWaiting;
+  const readbackFailed = readbackActive && catalog.readback.phase === "failed";
+
+  const displayRows = useMemo(() => {
+    if (activeTab.kind === "policy") {
+      return orderRulesRows(activeTab.rows, activeTab.placement);
+    }
+    return orderRulesRows(activeTab.rows, activeTab.placement);
+  }, [activeTab]);
+
+  const highlightedId =
+    activeTab.phase === "ready" ? activeTab.highlightedId : null;
+
+  const label = sectionLabel(section);
+  const canManage =
+    activeTab.kind === "recognition"
+      ? activeTab.canManage === true && principalId !== null
+      : (activeTab.model?.canManage ?? false);
+
+  const blockActivation = catalog.readback.blockInteractions;
+  const captureGuard = {
+    onClickCapture: blockActivation
+      ? (event: React.MouseEvent) => {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      : undefined,
+    onKeyDownCapture: blockActivation
+      ? (event: React.KeyboardEvent) => {
+          if (
+            event.key === "Enter" ||
+            event.key === " " ||
+            event.key === "Spacebar"
+          ) {
+            event.preventDefault();
+            event.stopPropagation();
+          }
+        }
+      : undefined,
+  };
+
+  const listReadbackRegion = readbackFailed ? (
+    <div className="mf-rules-state" role="status">
+      <StatusBanner variant="error" title="清单读取失败">
+        <p>本次操作结果已确认；当前清单没有读回。</p>
+        <div className="mf-actions">
+          <button
+            type="button"
+            className="mf-button mf-button-secondary"
+            onClick={catalog.retryReadback}
+          >
+            重新读取
+          </button>
+        </div>
+      </StatusBanner>
+    </div>
+  ) : readbackWaiting ? (
+    <div className="mf-rules-state" role="status">
+      <StatusBanner variant="info" title="正在读回清单">
+        <p>正在读取本次操作后的当前规则清单。</p>
+      </StatusBanner>
+    </div>
+  ) : null;
+
+  const unavailableReason =
+    activeTab.kind === "policy" &&
+    activeTab.phase === "ready" &&
+    activeTab.model !== null &&
+    !activeTab.model.available
+      ? (activeTab.model.reason ?? "unavailable")
+      : activeTab.phase === "error" &&
+          activeTab.error instanceof ApiReadError &&
+          (activeTab.error as { code?: string }).code ===
+            "configuration_unavailable"
+        ? "unavailable"
+        : null;
+
+  const mainFailure =
+    activeTab.phase === "error" &&
+    !authorityError &&
+    unavailableReason === null;
   const entryNotice = rejected ? authStore.getEntryNotice() : null;
   if (entryNotice?.title === "登录已过期") {
     return (
@@ -829,209 +1014,238 @@ export function RulesWorkspacePage({
   }
 
   return (
-    <section className="mf-rules-page mf-rules-workspace">
+    <section className="mf-rules-page mf-rules-workspace" {...captureGuard}>
       {recognitionNotice &&
-        (!recognitionNotice.draftRule || policyEntry !== null) &&
         createPortal(
           <div
-            className={
-              recognitionNotice.draftRule
-                ? "mf-storage-success-feedback"
-                : "mf-recognition-toast-position"
-            }
+            className={`mf-storage-success-feedback${recognitionNotice.corner ? " is-corner" : ""}`}
           >
             <div
-              className={
-                recognitionNotice.draftRule
-                  ? "mf-storage-success-toast"
-                  : `mf-recognition-toast ${recognitionNotice.tone ?? ""}`
-              }
+              className={`mf-storage-success-toast${recognitionNotice.tone ? " is-warning" : ""}`}
               role={recognitionNotice.tone === "error" ? "alert" : "status"}
             >
-              {recognitionNotice.tone !== "warning" && (
-                <span aria-hidden="true">
-                  {recognitionNotice.tone === "error" ? "×" : "✓"}
-                </span>
+              {recognitionNotice.tone === "warning" ||
+              recognitionNotice.tone === "error" ? null : (
+                <span aria-hidden="true">✓</span>
               )}
-              {recognitionNotice.draftRule ? (
-                <span>{recognitionNotice.message}</span>
-              ) : (
-                recognitionNotice.message
-              )}
+              <span>{recognitionNotice.message}</span>
             </div>
           </div>,
           document.body,
         )}
-      {staleRead && (
-        <div className="mf-rules-save-unknown" role="alert">
-          <p>
-            最近一次自动读取失败，当前显示的是上次成功读取的规则快照，它不是当前
-            Active，不能作为生效依据。
-          </p>
-          <p className="mf-rules-durable">
-            读取失败不会改变配置，也不会重放任何保存。确认服务可用后重新读取即可回到
-            当前 Active。
-          </p>
-          <div className="mf-actions">
-            <button
-              type="button"
-              className="mf-button mf-button-primary"
-              onClick={() => void query.refetch()}
-              disabled={query.isFetching}
-            >
-              {query.isFetching ? "重新读取中..." : "重新读取当前 Active"}
-            </button>
-          </div>
-        </div>
-      )}
-      {showFrame && (
-        <>
-          <PageHeader
-            className="mf-rules-header"
-            title={RULES_WORKSPACE_TITLE}
-            headingLevel={1}
-            description="配置媒体识别与整理策略。"
-          />
-          <FamilyNavigation
-            section={section}
-            onSelect={goToSection}
-            pending={opening}
-          />
-        </>
-      )}
-      {opening && (
-        <div className="mf-rules-family">
-          <FamilyHeading section={section} pending />
-          <div className="mf-rules-entry-wait">
-            {showInventoryWait && (
-              <p className="mf-wait-reveal" role="status">
-                正在读取 Active 规则...
-              </p>
-            )}
-          </div>
-        </div>
-      )}
-      {!restoring && (
-        <AuthorizedReadBoundary
-          query={boundaryQuery}
-          unavailableTitle="整理规则暂不可用"
-        >
-          {({ data, isPending }) => {
-            if (isPending || data === undefined) return null;
-            if (!data.available) return <Availability model={data} />;
-            const recognition = section === "recognition";
-            const label = recognition ? RECOGNITION_LABEL : LABELS[section];
+      <PageHeader
+        className="mf-rules-header"
+        title={RULES_WORKSPACE_TITLE}
+        headingLevel={1}
+        description="配置媒体识别与整理策略。"
+      />
+      <FamilyNavigation section={section} onSelect={goToSection} />
+      <AuthorizedReadBoundary
+        query={boundaryQuery}
+        unavailableTitle="整理规则暂不可用"
+      >
+        {() => {
+          if (initialPending) {
             return (
-              <>
-                <section
-                  className="mf-rules-family"
-                  aria-labelledby="rules-family-title"
-                >
-                  <FamilyHeading section={section}>
-                    {data.canManage &&
-                      (recognition || data.actions[section].create) && (
-                        <button
-                          type="button"
-                          className="mf-button mf-button-primary mf-rules-add"
-                          data-rules-list-entry={
-                            recognition ? undefined : "add"
-                          }
-                          disabled={recognition && principalId === null}
-                          onClick={() =>
-                            recognition
-                              ? openRecognition({ action: "create" })
-                              : openCreate(section)
-                          }
-                        >
-                          <span aria-hidden="true">+</span> 添加{label}
-                        </button>
-                      )}
-                  </FamilyHeading>
-                  {recognition ? (
-                    <RecognitionConfigurationInventory
-                      query={recognitionInventory}
-                      expectedRows={
-                        data.sections.recognitionConfigurations.length
-                      }
-                      onView={openView}
-                      onAction={
-                        data.canManage && principalId !== null
-                          ? openRecognition
-                          : undefined
-                      }
-                    />
-                  ) : (
-                    <Inventory
-                      family={section}
-                      items={data.sections[section]}
-                      model={data}
-                      canManage={data.canManage}
-                      onAdd={openCreate}
-                      onCopy={openCopy}
-                      onEdit={openEdit}
-                      onLifecycle={openPolicy}
-                    />
+              <section className="mf-rules-family">
+                <FamilyHeading section={section} />
+                <div className="mf-rules-entry-wait">
+                  {showInitialWait && (
+                    <p className="mf-wait-reveal" role="status">
+                      正在读取 Active 规则...
+                    </p>
                   )}
-                </section>
-                {viewId !== null && (
-                  <RecognitionConfigurationView
-                    key={viewId}
-                    objectId={viewId}
-                    observedActive={data?.active ?? null}
-                    onClose={closeView}
-                  />
-                )}
-                {recognitionEntry !== null &&
-                  principalId !== null &&
-                  data?.canManage && (
-                    <RecognitionConfigurationCard
-                      key={JSON.stringify([
-                        authGeneration,
-                        recognitionEntry.action,
-                        recognitionEntry.id,
-                      ])}
-                      entry={recognitionEntry}
-                      token={token}
-                      principal={principalId}
-                      canManage={data.canManage}
-                      observedActive={data.active}
-                      recovery={
-                        recovery?.entry.action === recognitionEntry.action &&
-                        recovery.entry.id === recognitionEntry.id
-                          ? recovery
-                          : null
-                      }
-                      onClose={closeRecognition}
-                      onOutcome={onRecognitionCardOutcome}
-                    />
-                  )}
-              </>
+                </div>
+              </section>
             );
-          }}
-        </AuthorizedReadBoundary>
+          }
+          if (unavailableReason !== null) {
+            return (
+              <section className="mf-rules-family">
+                <FamilyHeading section={section} />
+                <Availability
+                  reason={unavailableReason}
+                  onRefresh={() => catalog.retryMain(section)}
+                  refreshing={activeTab.retrying}
+                />
+              </section>
+            );
+          }
+          if (mainFailure) {
+            return (
+              <section className="mf-rules-family">
+                <FamilyHeading section={section} />
+                <div className="mf-rules-state" role="alert">
+                  <p>暂时无法读取{label}清单。</p>
+                  <button
+                    type="button"
+                    className="mf-button mf-button-secondary"
+                    disabled={activeTab.retrying}
+                    onClick={() => catalog.retryMain(section)}
+                  >
+                    重新读取
+                  </button>
+                </div>
+              </section>
+            );
+          }
+          const canAdd = canManage;
+          return (
+            <section
+              className="mf-rules-family"
+              aria-labelledby="rules-family-title"
+            >
+              <FamilyHeading section={section}>
+                {canAdd && (
+                  <button
+                    type="button"
+                    className="mf-button mf-button-primary mf-rules-add"
+                    data-rules-list-entry={
+                      section === "recognition" ? "add" : "add"
+                    }
+                    onClick={() =>
+                      section === "recognition"
+                        ? openRecognition({ action: "create" })
+                        : openPolicy({ mode: "create", family: section })
+                    }
+                  >
+                    <span aria-hidden="true">+</span> 添加{label}
+                  </button>
+                )}
+              </FamilyHeading>
+              {listReadbackRegion ? (
+                listReadbackRegion
+              ) : activeTab.kind === "recognition" ? (
+                <>
+                  <RecognitionInventory
+                    rows={displayRows as readonly RecognitionConfigurationRow[]}
+                    canManage={canManage}
+                    highlightedId={highlightedId}
+                    onView={openView}
+                    onAction={
+                      canManage && principalId !== null
+                        ? openRecognition
+                        : undefined
+                    }
+                  />
+                  <RulesContinuation
+                    tab={activeTab}
+                    onContinue={() => catalog.continueSection(section)}
+                    onRetryTail={() => catalog.retryTail(section)}
+                    onRetryRebuild={() => catalog.retryRebuild(section)}
+                  />
+                </>
+              ) : (
+                <>
+                  <Inventory
+                    family={section as RulesPolicyFamily}
+                    items={
+                      displayRows as unknown as readonly RuleInventoryItem[]
+                    }
+                    model={
+                      activeTab.model ??
+                      ({
+                        actions: {},
+                      } as unknown as RulesWorkspaceModel)
+                    }
+                    canManage={canManage}
+                    highlightedId={highlightedId}
+                    onAdd={openCreate}
+                    onCopy={openCopy}
+                    onEdit={openEdit}
+                    onLifecycle={openPolicy}
+                  />
+                  <RulesContinuation
+                    tab={activeTab}
+                    onContinue={() => catalog.continueSection(section)}
+                    onRetryTail={() => catalog.retryTail(section)}
+                    onRetryRebuild={() => catalog.retryRebuild(section)}
+                  />
+                </>
+              )}
+            </section>
+          );
+        }}
+      </AuthorizedReadBoundary>
+      {recognitionViewId !== null && (
+        <RecognitionConfigurationView
+          key={recognitionViewId}
+          objectId={recognitionViewId}
+          observedActive={
+            activeTab.active === null
+              ? null
+              : {
+                  version: activeTab.active.version,
+                  sequence: activeTab.active.sequence,
+                }
+          }
+          onClose={closeView}
+          onMissingOpen={beginMissingReadback}
+        />
       )}
-      {policyEntry !== null &&
-        principalId !== null &&
-        hasCurrentReadAccess &&
-        query.data !== undefined && (
-          <RulesObjectCard
-            key={`${authGeneration}|${principalId}|${policySubject(policyEntry)}`}
-            session={policyEntry}
+      {recognitionCard !== null &&
+        recognitionCard.generation === authGeneration &&
+        principalId !== null && (
+          <RecognitionConfigurationCard
+            key={JSON.stringify([
+              authGeneration,
+              recognitionCard.entry.action,
+              recognitionCard.entry.id,
+            ])}
+            entry={recognitionCard.entry}
             token={token}
             principal={principalId}
-            canManage={query.data.canManage}
-            onClose={closePolicy}
-            onOutcome={onPolicyOutcome}
-            onDraftRuleAdded={(name) =>
-              setRecognitionNotice({
-                message: `已添加「${name}」到草稿`,
-                generation: authGeneration,
-                draftRule: true,
-              })
+            canManage={canManage}
+            observedActive={
+              activeTab.active === null
+                ? null
+                : {
+                    status: "ACTIVE",
+                    version: activeTab.active.version,
+                    sequence: activeTab.active.sequence,
+                  }
             }
-            observedActive={query.data.active}
+            recovery={
+              recognitionRecovery?.entry.action ===
+                recognitionCard.entry.action &&
+              recognitionRecovery.entry.id === recognitionCard.entry.id
+                ? recognitionRecovery
+                : null
+            }
+            onClose={closeRecognition}
+            onConfirmed={recognitionConfirmed}
+            onOpeningMissing={beginRecognitionMissing}
+            onOutcome={onRecognitionOutcome}
           />
         )}
+      {policyCard !== null && policyCard.generation === authGeneration && (
+        <RulesObjectCard
+          key={`${authGeneration}|${principalId ?? ""}|${policySubject(policyCard.entry)}`}
+          session={policyCard.entry}
+          token={token}
+          principal={principalId ?? ""}
+          canManage={canManage}
+          onClose={closePolicy}
+          onConfirmed={policyConfirmed}
+          onOpeningMissing={beginPolicyMissing}
+          onOutcome={onPolicyOutcome}
+          onDraftRuleAdded={(name) =>
+            setRecognitionNotice({
+              message: `已添加「${name}」到草稿`,
+              generation: authGeneration,
+            })
+          }
+          observedActive={
+            activeTab.active === null
+              ? null
+              : {
+                  status: "ACTIVE",
+                  version: activeTab.active.version,
+                  sequence: activeTab.active.sequence,
+                }
+          }
+        />
+      )}
     </section>
   );
 }

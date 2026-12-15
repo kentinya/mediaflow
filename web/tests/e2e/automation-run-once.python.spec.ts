@@ -830,7 +830,7 @@ test("[Task66.4] a stale Run once card reads the updated inventory on conflict",
     (request) =>
       request.method() === "GET" &&
       request.url().includes("/task-definitions?") &&
-      request.url().includes("sort=published"),
+      request.url().includes("sort=id"),
   );
   const refused = page.waitForResponse(
     (response) =>
@@ -854,7 +854,7 @@ test("[Task66.4] a stale Run once card reads the updated inventory on conflict",
   ).toBeVisible();
   const refusalAt = Date.now();
   await expect(dialog).toHaveCount(0);
-  const createEntry = page.getByRole("link", { name: "新建自动化任务" });
+  const createEntry = page.getByRole("button", { name: "新建自动化任务" });
   for (const viewport of [
     { width: 1482, height: 460 },
     { width: 390, height: 520 },
@@ -1046,7 +1046,7 @@ test("[Task66.5] a removed Run once target shows the closable notice and returns
     (request) =>
       request.method() === "GET" &&
       request.url().includes("/task-definitions?") &&
-      request.url().includes("sort=published"),
+      request.url().includes("sort=id"),
   );
   const refused = page.waitForResponse(
     (response) =>
@@ -1096,7 +1096,7 @@ test("[Task66.5] a removed Run once target shows the closable notice and returns
   await expect(dialog).toHaveCount(0);
   await expect(row).toHaveCount(0);
   await expect(
-    page.getByRole("link", { name: "新建自动化任务" }),
+    page.getByRole("button", { name: "新建自动化任务" }),
   ).toBeFocused();
   expect(
     api.filter(
@@ -1282,7 +1282,7 @@ test("[Task66.5] a removed Run once target focuses the neighboring row", async (
     (request) =>
       request.method() === "GET" &&
       request.url().includes("/task-definitions?") &&
-      request.url().includes("sort=published"),
+      request.url().includes("sort=id"),
   );
   const refused = page.waitForResponse(
     (response) =>
@@ -1370,7 +1370,7 @@ test("[Task66.4] a held Run once paints only its button, then admits exactly one
     (request) =>
       request.method() === "GET" &&
       request.url().includes("/task-definitions?") &&
-      request.url().includes("sort=published"),
+      request.url().includes("sort=id"),
   );
   releasePost();
   const body = (await (await admission).json()) as { taskId?: string };

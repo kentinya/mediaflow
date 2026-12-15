@@ -360,7 +360,7 @@ confirmations, and execution records expand in place. Existing command authority
   definition's editable `复制` card, or open `运行一次` confirmation. Available row actions appear
   as `编辑 / 复制 / 运行一次 / 移除` under backend
   authority. Names are plain text; the old Open/definition/editor journey is retired under Slice52.
-  The task list puts newly published tasks first and appends bounded server batches as the operator
+  The task list reads the authorized population in raw ID ascending order and appends bounded server batches as the operator
   scrolls; editing does not reorder rows. It has no refresh button, count footer, paging buttons,
   search, filter or sort row. Old task-list links
   ignore those retired controls. New and Copy are unavailable at the safety limit. Execution-record
@@ -810,15 +810,16 @@ read/check.
   that command. Confirm sends one request for the version shown. The server checks the version,
   permissions and references. Browser Back is held while that request is pending.
 - **Wait and read back:** the final click sends at most one write. A slow command reveals progress
-  after 0.5 seconds. Confirmed success starts the inventory read immediately. If progress is visible,
-  it stays for 0.5 seconds from confirmation before exit. A quick success starts exit immediately.
+  after 0.5 seconds. Confirmed success starts the inventory read immediately. Painted progress stays visible for at least
+  0.5 seconds from its first paint and exits immediately when that minimum is already met.
   One upper-right success message appears after exit. The old list stays behind the card through exit.
   A pending post-close read keeps the old table for 400 ms, then shows the readback state.
   A successful read of the published or a newer Active places a new row at the top, a copy below
   its visible source, and an edit in place. The matching row is highlighted once for 560 ms. Enable
   and Disable reveal the new state, and removal moves the remaining rows into place. Reduced motion
-  completes placement directly. A list-read failure offers `重新读取` to repeat just the inventory GET.
-  Each failed readback of a confirmed save also gets one automatic read. A successful refresh
+  completes placement directly. A list-read failure shows `清单读取失败` and offers `重新读取` to repeat just the inventory GET.
+  Each failed readback of a confirmed save also gets one automatic read after one second; a manual
+  retry supersedes the silent read, and its failure leaves only manual retry. A successful refresh
   restores the current list. Rebuilding after an Active change keeps the last list until the
   browsed range is available from the same revision. A failed continuation retries its cursor.
 - **Confirmed refusal:** a form keeps input and explains the field, conflicting state or
@@ -904,6 +905,8 @@ conditions and relative path without choosing a library. Organize describes its 
 and has no single-object test. Results belong to their own input and become stale after relevant edits.
 
 Open 「完整流程检查」 in the recognition form to verify the exact published graph, not unsaved input.
+整理规则五个页签按原始 ID 升序游标续载并保留本次访问内页签位置和读取状态；保存后读回同版数据，已读范围外
+的新建或副本按精确 ID 补齐，五类查看均留在清单地址。
 The check shows recognition competition, resolved policies, names and target path, or the first
 missing prerequisites. Offline identity is labelled synthetic; online Metadata is explicit.
 No Storage access or execution permission is involved. A passing check does not establish
@@ -1494,11 +1497,11 @@ Actions share RBAC/audit/validation and preserve prior Active/correctable input 
 
 从侧栏「通知」进入 Webhook 清单或切到「投递记录」。清单显示已发布定义的启停、HTTPS 地址和事件，
 密钥引用就绪情况放在可展开的诊断里。每行依次提供查看、编辑、发送测试、复制、启用或停用、删除。
-Webhook 的查看、新建、编辑和复制在清单网址内开关，旧卡片网址进入清单。投递详情保留深链、状态筛选和返回位置。
+Webhook 的查看、新建、编辑和复制在清单网址内开关，旧查看路径 `/webhooks/$id`、`/deliveries/$id` 与 `card=view` 参数退役为普通未找到或不自动开卡；投递详情与恢复确认在投递清单原页打开并保留状态筛选和返回位置。
 两类清单接近底部时追加下一批。尾批慢读或失败时保留已读行和滚动位置，失败在尾部重试原游标。
 Webhook 配置换版时重建已浏览范围，完整读到同版清单后再切换。
 
-需要读取的弹卡在 0.5 秒内有结果时直接打开完整内容。慢读先显示紧凑的「加载中」至少 2 秒，再就地切换。
+需要读取的弹卡在 0.5 秒内有结果时直接打开完整内容。慢读先显示紧凑的「加载中」至少 0.5 秒，再就地切换。
 加载、读取失败和 8 秒超时共用紧凑卡，桌面外框为 424×194 px，窄屏和矮窗按可用视口收缩。
 从旧清单打开已移除的定义或复制源时，失败小卡说明缺失并开始重读清单。背景在关卡前保持原样，收卡后交接读回，
 读取失败提供只读重试。主动关闭未保存表单会询问是否放弃。空闲时站内后退、刷新和关闭标签页直接丢弃本次输入。
@@ -1528,7 +1531,7 @@ Webhook 配置换版时重建已浏览范围，完整读到同版清单后再切
   回执丢失时保留未知，按当前耐久状态提供可用动作。用户换筛选或离开投递页后，迟到的读回与新清单隔离。
   等待自动重试、正常租约及已投递项维持各自状态。
 
-最终确认后前 0.5 秒保持原按钮。已显示的进度从确证结果起再保持 0.5 秒，随后按结果退场或显示失败。
+最终确认后前 0.5 秒保持原按钮。已显示的进度至少可见 0.5 秒，满时立即按结果退场或显示失败，不再从回执起另等。
 明确的 MediaFlow 401 走正式登录，同一管理员可回到表单核对输入，行内命令回清单重选。MediaFlow 403 保持当前会话。
 测试、发布和投递恢复都不改变媒体工作及结果。[通知架构](architecture.md#notifications-and-operational-logging)
 

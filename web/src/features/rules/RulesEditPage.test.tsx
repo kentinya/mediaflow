@@ -65,7 +65,7 @@ describe("RulesEditPage edit card", () => {
           );
         if (url.endsWith("/form-authority"))
           return new Response(JSON.stringify(formAuthorityPayload));
-        if (url.endsWith("/inventory"))
+        if (url.split("?")[0].endsWith("/inventory"))
           return new Response(JSON.stringify(rulesPayload));
         if (url.includes("/objects/namingPolicies/A"))
           return new Response(JSON.stringify(namingEditProjectionPayload));
@@ -107,7 +107,7 @@ describe("RulesEditPage edit card", () => {
           );
         if (url.endsWith("/form-authority"))
           return new Response(JSON.stringify(formAuthorityPayload));
-        if (url.endsWith("/inventory"))
+        if (url.split("?")[0].endsWith("/inventory"))
           return new Response(JSON.stringify(rulesPayload));
         if (url.includes("/objects/classificationPolicies/")) {
           const objectUrl = decodeURIComponent(
@@ -255,7 +255,7 @@ describe("RulesEditPage classification save recovery", () => {
           );
         if (url.endsWith("/form-authority"))
           return new Response(JSON.stringify(classificationAuthority));
-        if (url.endsWith("/inventory"))
+        if (url.split("?")[0].endsWith("/inventory"))
           return new Response(JSON.stringify(rulesPayload));
         if (url.includes("/objects/classificationPolicies/"))
           return new Response(
@@ -342,7 +342,7 @@ describe("RulesEditPage object identity", () => {
           );
         if (url.endsWith("/form-authority"))
           return new Response(JSON.stringify(formAuthorityPayload));
-        if (url.endsWith("/inventory"))
+        if (url.split("?")[0].endsWith("/inventory"))
           return new Response(JSON.stringify(rulesPayload));
         if (url.includes("/objects/namingPolicies/"))
           return new Response(
@@ -434,6 +434,7 @@ describe("RulesEditPage single-item test after a second administrator publishes 
     version: 2,
     digest: "3".repeat(64),
   };
+  const v2Authority = { ...formAuthorityPayload, active: v2Active };
   const v2Projection = {
     ...namingEditProjectionPayload,
     subjectDigest: "2".repeat(64),
@@ -442,8 +443,8 @@ describe("RulesEditPage single-item test after a second administrator publishes 
       description: "乙的新说明",
     },
     active: v2Active,
+    formAuthority: v2Authority,
   };
-  const v2Authority = { ...formAuthorityPayload, active: v2Active };
 
   interface ConflictHarness {
     readonly puts: Record<string, unknown>[];
@@ -537,7 +538,7 @@ describe("RulesEditPage single-item test after a second administrator publishes 
           if (harness.divergingReads) return json(v2Authority);
           return json(harness.state.authority);
         }
-        if (url.endsWith("/inventory")) return json(rulesPayload);
+        if (url.split("?")[0].endsWith("/inventory")) return json(rulesPayload);
         if (url.includes("/objects/namingPolicies/A")) {
           if (harness.divergingReads) return json(namingEditProjectionPayload);
           return json(harness.state.projection);
@@ -566,7 +567,7 @@ describe("RulesEditPage single-item test after a second administrator publishes 
     const { dialog, user } = await openAtV1(harness);
     const form = within(dialog);
     await user.click(form.getByRole("button", { name: "保存" }));
-    await user.click(await form.findByRole("button", { name: "核对当前配置" }));
+    await user.click(await form.findByRole("button", { name: "重新读取" }));
     await user.click(await form.findByRole("button", { name: "查看当前值" }));
     expect(form.getByLabelText(/^说明/)).toHaveValue("乙的新说明");
     expect(form.getByRole("button", { name: "保存" })).toBeDisabled();
@@ -582,12 +583,13 @@ describe("RulesEditPage single-item test after a second administrator publishes 
     harness.state.projection = {
       ...namingEditProjectionPayload,
       active: v2Active,
+      formAuthority: v2Authority,
     };
     const form = within(dialog);
     await user.clear(form.getByLabelText(/^名称/));
     await user.type(form.getByLabelText(/^名称/), "retained");
     await user.click(form.getByRole("button", { name: "保存" }));
-    await user.click(await form.findByRole("button", { name: "核对当前配置" }));
+    await user.click(await form.findByRole("button", { name: "重新读取" }));
     expect(await form.findByText(/已核对当前配置/)).toBeVisible();
     expect(form.getByLabelText(/^名称/)).toHaveValue("retained");
     expect(harness.puts).toHaveLength(1);
@@ -613,13 +615,16 @@ describe("RulesEditPage single-item test after a second administrator publishes 
     const { dialog, user } = await openAtV1(harness);
     const form = within(dialog);
     await user.click(form.getByRole("button", { name: "保存" }));
-    harness.divergingReads = true;
-    await user.click(await form.findByRole("button", { name: "核对当前配置" }));
+    harness.state.projection = {
+      ...namingEditProjectionPayload,
+      active: v2Active,
+    };
+    await user.click(await form.findByRole("button", { name: "重新读取" }));
     expect(await form.findByText(/未能核对当前配置/)).toBeVisible();
     expect(form.getByRole("button", { name: "保存" })).toBeDisabled();
     expect(harness.puts).toHaveLength(1);
-    harness.divergingReads = false;
-    await user.click(form.getByRole("button", { name: "核对当前配置" }));
+    harness.state.projection = v2Projection;
+    await user.click(form.getByRole("button", { name: "重新读取" }));
     await user.click(await form.findByRole("button", { name: "查看当前值" }));
     await user.click(form.getByRole("button", { name: "采用当前值" }));
     expect(form.getByLabelText(/^说明/)).toHaveValue("乙的新说明");

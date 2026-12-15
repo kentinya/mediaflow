@@ -210,7 +210,7 @@ test("the inventory ignores retired Web filters and reads real metrics and rows"
           call.path === "/api/operations/automation/task-definitions",
       )
       .map((call) => new URL(call.url, page.url()).search),
-  ).toEqual(["?sort=published&limit=20"]);
+  ).toEqual(["?sort=id&limit=20"]);
   const inventoryResponse = await page.request.get(
     "/api/operations/automation/task-definitions",
     { headers: { Authorization: `Bearer ${ADMIN_TOKEN}` } },
@@ -454,7 +454,7 @@ test("[Task66.1] a direct records link reads the header statistics and action be
   ).toBeVisible();
   await expect(page.getByRole("region", { name: "自动化统计" })).toBeVisible();
   await expect(
-    page.getByRole("link", { name: "新建自动化任务" }),
+    page.getByRole("button", { name: "新建自动化任务" }),
   ).toBeVisible();
   expect(
     api.filter(

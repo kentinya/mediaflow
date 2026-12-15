@@ -541,8 +541,8 @@ describe("Automation list Copy", () => {
     ).toBeVisible();
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
     const rows = table.getAllByRole("row");
-    expect(within(rows[1]!).getByText("Edited copy")).toBeVisible();
-    expect(within(rows[2]!).getByText("Nightly automation")).toBeVisible();
+    expect(within(rows[1]!).getByText("Nightly automation")).toBeVisible();
+    expect(within(rows[2]!).getByText("Edited copy")).toBeVisible();
     expect(screen.queryByRole("button", { name: "下一页" })).toBeNull();
     expect(screen.queryByRole("button", { name: "编辑副本" })).toBeNull();
   });
@@ -686,11 +686,7 @@ describe("Automation list Copy", () => {
       "已保存停用副本「Frozen tab copy」；设置随后有变，当前为「Enabled renamed copy」，上限 12，已启用。",
     ],
     ["absent", null, "已保存停用副本「Frozen tab copy」；当前不在任务列表。"],
-    [
-      "unreadable",
-      null,
-      "已保存停用副本「Frozen tab copy」；当前清单读取失败，请使用“重新读取清单”核对。",
-    ],
+    ["unreadable", null, "已保存停用副本「Frozen tab copy」。"],
   ] as const)(
     "distinguishes the committed copy from the %s current state without an extra action",
     async (currentDefinitionState, currentDefinition, feedback) => {
@@ -925,9 +921,8 @@ describe("Automation list Copy", () => {
     expect(await within(dialog).findByText("配置已更新，未保存")).toBeVisible();
     // The refused card keeps the values the operator submitted.
     expect(within(dialog).getByLabelText(/处理上限/)).toHaveValue("12");
-    // The first confirmed refusal starts the required list read immediately,
-    // without waiting for the card's visual minimum.
-    expect(listReads).toBe(2);
+    // A refusal keeps the card and input; no list read is required yet.
+    expect(listReads).toBe(1);
     expect(copyWrites(calls)).toHaveLength(1);
     expect(copyWrites(calls)[0]?.body?.expectedRevisionId).toBe(
       ACTIVE_REVISION,
@@ -1034,18 +1029,15 @@ describe("Automation list Copy", () => {
     const dialog = await openCopyCard(user, table);
     failListReads = true;
     await user.click(within(dialog).getByRole("button", { name: "保存" }));
-    await expect(
-      await screen.findByText(
-        "已保存停用副本「Readback copy」；当前清单读取失败，请使用“重新读取清单”核对。",
-      ),
+    expect(
+      await screen.findByText("已保存停用副本「Readback copy」。"),
     ).toBeVisible();
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
-    expect(await screen.findByText("清单读回待核对")).toBeVisible();
-    expect(screen.getByText(/当前显示上次同条件成功读取/)).toBeVisible();
+    expect(await screen.findByText("清单读取失败")).toBeVisible();
     failListReads = false;
-    await user.click(screen.getByRole("button", { name: "重新读取清单" }));
+    await user.click(screen.getByRole("button", { name: "重新读取" }));
     expect(
-      await table.findByRole("row", { name: /Readback copy/ }),
+      await screen.findByRole("row", { name: /Readback copy/ }),
     ).toBeVisible();
     expect(writes).toBe(1);
   });

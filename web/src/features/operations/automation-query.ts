@@ -33,21 +33,26 @@ export function automationListQueryOptions(
   options: AutomationInventoryQueryOptions = {},
   enabled = true,
 ) {
+  const submitted = {
+    ...options,
+    sort: options.sort ?? "id",
+    limit: options.limit ?? 20,
+  };
   return queryOptions({
     // The key names each submitted value explicitly: an object identity would
     // mint a new key on every render and turn the page into an endless
     // refetch loop.
     queryKey: [
       automationListQueryKey,
-      options.q ?? null,
-      options.enabled ?? null,
-      options.library ?? null,
-      options.sort ?? null,
-      options.direction ?? null,
-      options.limit ?? null,
-      options.cursor ?? null,
+      submitted.q ?? null,
+      submitted.enabled ?? null,
+      submitted.library ?? null,
+      submitted.sort ?? null,
+      submitted.direction ?? null,
+      submitted.limit ?? null,
+      submitted.cursor ?? null,
     ],
-    queryFn: () => fetchAutomationDefinitions(token, options),
+    queryFn: () => fetchAutomationDefinitions(token, submitted),
     enabled: token !== null && enabled,
     retry: false,
     refetchOnWindowFocus: false,

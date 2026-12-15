@@ -5,6 +5,10 @@ import {
   RULE_FORM_FAMILIES,
   type RuleFormFamily,
 } from "../../entities/rules/rules-form";
+import type {
+  RecognitionEntry,
+  RecognitionReceipt,
+} from "../../entities/rules/recognition-editor";
 
 export type RulesCardSession =
   | { readonly mode: "create"; readonly family: RuleFormFamily }
@@ -95,3 +99,42 @@ export function peekRulesList(): RulesListMemory | null {
 export function clearRulesList(): void {
   rulesListMemory = null;
 }
+
+/**
+ * One explicit direct-entry card opened through the retained edit/dialog URL.
+ * The URL is replaced with its list address at once; the new list instance
+ * consumes this memory once. A refresh starts a new runtime and shows the list.
+ */
+export type RulesDirectCard =
+  | {
+      readonly kind: "recognition";
+      readonly entry: RecognitionEntry;
+    }
+  | { readonly kind: "policy"; readonly session: RulesCardSession };
+
+let directCard: RulesDirectCard | null = null;
+
+export function rememberRulesDirectCard(card: RulesDirectCard): void {
+  directCard = card;
+}
+
+export function takeRulesDirectCard(): RulesDirectCard | null {
+  const card = directCard;
+  directCard = null;
+  return card;
+}
+
+export function clearRulesDirectCard(): void {
+  directCard = null;
+}
+
+export interface RulesConfirmedTarget {
+  readonly id: string;
+  readonly action: "create" | "edit" | "copy" | "enable" | "disable" | "remove";
+  readonly sourceId?: string | null;
+}
+
+export type RulesConfirmedCallback = (
+  result: Exclude<RecognitionReceipt, { state: "UNRESOLVED" }>,
+  target: RulesConfirmedTarget,
+) => void;

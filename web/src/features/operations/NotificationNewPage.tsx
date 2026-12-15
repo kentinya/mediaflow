@@ -25,6 +25,7 @@
  * submission.
  */
 
+import { ApiReadError } from "../../shared/api/api-errors";
 import { useEffect, useRef, useState } from "react";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -206,6 +207,9 @@ export function NotificationNewPage({
     subject: token === null ? "anonymous" : "create",
     pending: query.data === undefined && !query.isError,
     failed: inventoryReadFailed,
+    unauthorized:
+      query.error instanceof ApiReadError &&
+      query.error.category === "unauthorized",
   });
 
   const livePage: NotificationDefinitionsPage | null =
@@ -343,14 +347,7 @@ export function NotificationNewPage({
     : touched.has("id") && invalidIdentifier
       ? webhookIdentifierIssue(identifier)
       : null;
-  const saveDisabled =
-    busy ||
-    readDegraded ||
-    checkRequired ||
-    saveFieldIssue !== null ||
-    issues.length > 0 ||
-    invalidIdentifier ||
-    identifierInUse;
+  const saveDisabled = busy || readDegraded || checkRequired;
   const checkCurrent = async () => {
     if (busy) return;
     const run = ++checkRunRef.current;
@@ -385,12 +382,14 @@ export function NotificationNewPage({
         );
         return;
       }
+      let takenIdentifier = false;
       if (held) {
         const taken =
           latest.items.some((item) => item.document.id === identifier) ||
           (latest.truncated &&
             !invalidIdentifier &&
             (await readNotificationIdentifierTaken(token, identifier)));
+        takenIdentifier = taken;
         setIdRefusal(
           taken
             ? {
@@ -409,6 +408,13 @@ export function NotificationNewPage({
       setCheckRequired(false);
       setSaveReview(null);
       setError(null);
+      if (takenIdentifier) {
+        window.requestAnimationFrame(() => {
+          const field = document.getElementById("notification-new-id");
+          field?.scrollIntoView?.({ block: "nearest" });
+          field?.focus({ preventScroll: true });
+        });
+      }
     } catch {
       if (run !== checkRunRef.current) return;
       report(
@@ -437,12 +443,52 @@ export function NotificationNewPage({
 
   const submit = () => {
     if (
-      saveDisabled ||
+      busy ||
+      readDegraded ||
+      checkRequired ||
       !createReady ||
       revisionId === null ||
       revisionVersion === null ||
       principalId === null
     ) {
+      return;
+    }
+    setTouched(
+      new Set([
+        "id",
+        "url",
+        "secretEnv",
+        "events",
+        "timeoutSeconds",
+        "maxAttempts",
+        "baseRetrySeconds",
+        "maxRetrySeconds",
+      ]),
+    );
+    const identifierProblem = webhookIdentifierIssue(identifier);
+    if (identifierProblem !== null) {
+      setError(identifierProblem);
+      window.requestAnimationFrame(() => {
+        const field = document.getElementById("notification-new-id");
+        field?.scrollIntoView?.({ block: "nearest" });
+        field?.focus({ preventScroll: true });
+      });
+      return;
+    }
+    const currentIssues = webhookFormIssues(form);
+    if (currentIssues.length > 0) {
+      setAdvancedOpen(
+        currentIssues.some((issue) => NUMBER_FIELDS.has(issue.field)),
+      );
+      setError("请修正标有说明的字段后再保存。");
+      const first = currentIssues[0]!;
+      window.requestAnimationFrame(() => {
+        const field = document.getElementById(
+          webhookFormFieldId("notification-new", first.field),
+        );
+        field?.scrollIntoView?.({ block: "nearest" });
+        field?.focus({ preventScroll: true });
+      });
       return;
     }
     setSaveChecked(false);
@@ -558,7 +604,14 @@ export function NotificationNewPage({
         }
         if (result.code === "webhook_id_already_exists") {
           setIdRefusal({ id: identifier, revisionId });
-          setError("此标识符已存在，请换一个后保存。输入已保留。");
+          setError(
+            "本次未保存：标识符已存在，请更换标识符后重新保存。输入已保留。",
+          );
+          window.requestAnimationFrame(() =>
+            document
+              .getElementById("notification-new-id")
+              ?.focus({ preventScroll: true }),
+          );
           return;
         }
         if (result.status === 409) {

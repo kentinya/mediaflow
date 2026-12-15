@@ -111,6 +111,39 @@ export function AutomationDefinitionFormFields({
   const sourceLibrary = authority.resourceLibraries.find(
     (entry) => entry.enabled && entry.id === form.resourceLibraryId,
   );
+  const [touchedFields, setTouchedFields] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const shownIssues = showIssues
+    ? issues
+    : issues.filter((issue) => touchedFields.has(issue.fieldId));
+  const trackBlur = (event: React.FocusEvent<HTMLElement>) => {
+    const target = event.target as HTMLElement;
+    const raw = target.id;
+    if (!raw) return;
+    const fieldId =
+      raw === "automation-create-scope-mode" ? "automation-create-scope" : raw;
+    if (!fieldId.startsWith("automation-create-")) return;
+    setTouchedFields((previous) => {
+      if (previous.has(fieldId)) return previous;
+      const next = new Set(previous);
+      next.add(fieldId);
+      return next;
+    });
+  };
+  const trackChange = (event: React.ChangeEvent<HTMLElement>) => {
+    const target = event.target as HTMLElement;
+    const raw = target.id;
+    if (!raw) return;
+    const fieldId =
+      raw === "automation-create-scope-mode" ? "automation-create-scope" : raw;
+    setTouchedFields((previous) => {
+      if (!previous.has(fieldId)) return previous;
+      const next = new Set(previous);
+      next.delete(fieldId);
+      return next;
+    });
+  };
   const [previewState, setPreviewState] = useState<{
     readonly key: string | null;
     readonly value: PreviewState;
@@ -302,13 +335,15 @@ export function AutomationDefinitionFormFields({
   }
 
   const issueFor = (fieldId: string) =>
-    showIssues && issues.some((issue) => issue.fieldId === fieldId);
+    shownIssues.some((issue) => issue.fieldId === fieldId);
 
   return (
     <>
       <section
         className="mf-automation-create-section"
         aria-label="基本信息与来源"
+        onBlurCapture={trackBlur}
+        onChangeCapture={trackChange}
       >
         <div className="mf-automation-create-grid">
           <div className="mf-automation-create-field mf-automation-create-field-full">
@@ -334,18 +369,17 @@ export function AutomationDefinitionFormFields({
             <p className="mf-automation-create-hint">
               用于在任务列表中识别这次自动整理。
             </p>
-            {showIssues &&
-              issues
-                .filter((issue) => issue.fieldId === "automation-create-name")
-                .map((issue) => (
-                  <p
-                    className="mf-automation-create-field-error"
-                    id="automation-create-name-error"
-                    key={issue.message}
-                  >
-                    {issue.message}
-                  </p>
-                ))}
+            {shownIssues
+              .filter((issue) => issue.fieldId === "automation-create-name")
+              .map((issue) => (
+                <p
+                  className="mf-automation-create-field-error"
+                  id="automation-create-name-error"
+                  key={issue.message}
+                >
+                  {issue.message}
+                </p>
+              ))}
           </div>
 
           <div className="mf-automation-create-field">
@@ -372,19 +406,16 @@ export function AutomationDefinitionFormFields({
                 </option>
               ))}
             </select>
-            {showIssues &&
-              issues
-                .filter(
-                  (issue) => issue.fieldId === "automation-create-library",
-                )
-                .map((issue) => (
-                  <p
-                    className="mf-automation-create-field-error"
-                    key={issue.message}
-                  >
-                    {issue.message}
-                  </p>
-                ))}
+            {shownIssues
+              .filter((issue) => issue.fieldId === "automation-create-library")
+              .map((issue) => (
+                <p
+                  className="mf-automation-create-field-error"
+                  key={issue.message}
+                >
+                  {issue.message}
+                </p>
+              ))}
           </div>
 
           <div className="mf-automation-create-field">
@@ -453,19 +484,16 @@ export function AutomationDefinitionFormFields({
               <p className="mf-automation-create-hint">
                 也可以直接输入资源库内的相对路径；不能以斜杠开头或包含 ..。
               </p>
-              {showIssues &&
-                issues
-                  .filter(
-                    (issue) => issue.fieldId === "automation-create-scope",
-                  )
-                  .map((issue) => (
-                    <p
-                      className="mf-automation-create-field-error"
-                      key={issue.message}
-                    >
-                      {issue.message}
-                    </p>
-                  ))}
+              {shownIssues
+                .filter((issue) => issue.fieldId === "automation-create-scope")
+                .map((issue) => (
+                  <p
+                    className="mf-automation-create-field-error"
+                    key={issue.message}
+                  >
+                    {issue.message}
+                  </p>
+                ))}
             </div>
           </div>
         </div>
@@ -559,19 +587,18 @@ export function AutomationDefinitionFormFields({
                   ? "支持小数，例如 1.5 秒；保存的值按秒提交，原值不会被打散或改写。"
                   : "默认每隔 1 小时；支持小数，例如 1.5 小时会转换为 5400 秒。"}
               </p>
-              {showIssues &&
-                issues
-                  .filter(
-                    (issue) => issue.fieldId === "automation-create-interval",
-                  )
-                  .map((issue) => (
-                    <p
-                      className="mf-automation-create-field-error"
-                      key={issue.message}
-                    >
-                      {issue.message}
-                    </p>
-                  ))}
+              {shownIssues
+                .filter(
+                  (issue) => issue.fieldId === "automation-create-interval",
+                )
+                .map((issue) => (
+                  <p
+                    className="mf-automation-create-field-error"
+                    key={issue.message}
+                  >
+                    {issue.message}
+                  </p>
+                ))}
             </div>
           )}
 
@@ -588,19 +615,18 @@ export function AutomationDefinitionFormFields({
                   updateFields({ dailyTime: event.target.value })
                 }
               />
-              {showIssues &&
-                issues
-                  .filter(
-                    (issue) => issue.fieldId === "automation-create-daily-time",
-                  )
-                  .map((issue) => (
-                    <p
-                      className="mf-automation-create-field-error"
-                      key={issue.message}
-                    >
-                      {issue.message}
-                    </p>
-                  ))}
+              {shownIssues
+                .filter(
+                  (issue) => issue.fieldId === "automation-create-daily-time",
+                )
+                .map((issue) => (
+                  <p
+                    className="mf-automation-create-field-error"
+                    key={issue.message}
+                  >
+                    {issue.message}
+                  </p>
+                ))}
             </div>
           )}
 
@@ -634,20 +660,19 @@ export function AutomationDefinitionFormFields({
                     updateFields({ weeklyTime: event.target.value })
                   }
                 />
-                {showIssues &&
-                  issues
-                    .filter(
-                      (issue) =>
-                        issue.fieldId === "automation-create-weekly-time",
-                    )
-                    .map((issue) => (
-                      <p
-                        className="mf-automation-create-field-error"
-                        key={issue.message}
-                      >
-                        {issue.message}
-                      </p>
-                    ))}
+                {shownIssues
+                  .filter(
+                    (issue) =>
+                      issue.fieldId === "automation-create-weekly-time",
+                  )
+                  .map((issue) => (
+                    <p
+                      className="mf-automation-create-field-error"
+                      key={issue.message}
+                    >
+                      {issue.message}
+                    </p>
+                  ))}
               </div>
             </>
           )}
@@ -672,18 +697,17 @@ export function AutomationDefinitionFormFields({
                 使用后端支持的五段
                 Cron；这里只检查格式与取值范围，不会自行改写或计算实际触发时间。
               </p>
-              {showIssues &&
-                issues
-                  .filter((issue) => issue.fieldId === "automation-create-cron")
-                  .map((issue) => (
-                    <p
-                      className="mf-automation-create-field-error"
-                      id="automation-create-cron-error"
-                      key={issue.message}
-                    >
-                      {issue.message}
-                    </p>
-                  ))}
+              {shownIssues
+                .filter((issue) => issue.fieldId === "automation-create-cron")
+                .map((issue) => (
+                  <p
+                    className="mf-automation-create-field-error"
+                    id="automation-create-cron-error"
+                    key={issue.message}
+                  >
+                    {issue.message}
+                  </p>
+                ))}
             </div>
           )}
 
@@ -706,19 +730,18 @@ export function AutomationDefinitionFormFields({
                   ? `已预填本机时区；可改为其他 IANA 时区。`
                   : "无法识别本机时区，已明确使用 UTC；可填写其他 IANA 时区。"}
               </p>
-              {showIssues &&
-                issues
-                  .filter(
-                    (issue) => issue.fieldId === "automation-create-timezone",
-                  )
-                  .map((issue) => (
-                    <p
-                      className="mf-automation-create-field-error"
-                      key={issue.message}
-                    >
-                      {issue.message}
-                    </p>
-                  ))}
+              {shownIssues
+                .filter(
+                  (issue) => issue.fieldId === "automation-create-timezone",
+                )
+                .map((issue) => (
+                  <p
+                    className="mf-automation-create-field-error"
+                    key={issue.message}
+                  >
+                    {issue.message}
+                  </p>
+                ))}
             </div>
           )}
         </div>
@@ -784,17 +807,16 @@ export function AutomationDefinitionFormFields({
               ）。超过上限时需要缩小来源范围；系统不会自动分批，也不会只处理前 N
               个。
             </p>
-            {showIssues &&
-              issues
-                .filter((issue) => issue.fieldId === "automation-create-limit")
-                .map((issue) => (
-                  <p
-                    className="mf-automation-create-field-error"
-                    key={issue.message}
-                  >
-                    {issue.message}
-                  </p>
-                ))}
+            {shownIssues
+              .filter((issue) => issue.fieldId === "automation-create-limit")
+              .map((issue) => (
+                <p
+                  className="mf-automation-create-field-error"
+                  key={issue.message}
+                >
+                  {issue.message}
+                </p>
+              ))}
           </div>
           <div className="mf-automation-create-field">
             <span className="mf-automation-create-label">启用自动化任务</span>

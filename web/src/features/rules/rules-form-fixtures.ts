@@ -333,6 +333,7 @@ export const editProjectionPayload = {
     removalBlocked: true,
   },
   active: formAuthorityPayload.active,
+  formAuthority: formAuthorityPayload,
   sideEffects: "none",
 };
 
@@ -346,6 +347,7 @@ export const copyProjectionPayload = {
   },
   source: { id: "C", name: "Special" },
   active: formAuthorityPayload.active,
+  formAuthority: formAuthorityPayload,
   sideEffects: "none",
   nextAction:
     "review the copied RecognitionType fields and save to publish it as Active",
@@ -391,6 +393,7 @@ export const namingEditProjectionPayload = {
     removalBlocked: true,
   },
   active: formAuthorityPayload.active,
+  formAuthority: formAuthorityPayload,
   sideEffects: "none",
 };
 

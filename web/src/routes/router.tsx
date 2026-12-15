@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from "react";
+import { Fragment, useEffect, type ReactNode } from "react";
 import {
   createBrowserHistory,
   createRootRoute,
@@ -6,9 +6,11 @@ import {
   createRouter,
   Link,
   Outlet,
-  useMatch,
+  useNavigate,
+  useParams,
   type RouterHistory,
 } from "@tanstack/react-router";
+import { rememberDirectCard } from "../shared/navigation/direct-card";
 import { EntryPage } from "../features/entry/EntryPage";
 import { ChangePasswordPage } from "../features/entry/ChangePasswordPage";
 import { ExplorePage } from "../features/explore/ExplorePage";
@@ -26,16 +28,11 @@ import { AutomationListPage } from "../features/operations/AutomationListPage";
 import { AutomationOccurrencesPage } from "../features/operations/AutomationOccurrencesPage";
 import { AutomationRunOncePage } from "../features/operations/AutomationRunOncePage";
 import { NotificationListPage } from "../features/operations/NotificationListPage";
-import { NotificationNewPage } from "../features/operations/NotificationNewPage";
-import { NotificationDetailPage } from "../features/operations/NotificationDetailPage";
-import { NotificationEditorPage } from "../features/operations/NotificationEditorPage";
-import { NotificationCopyPage } from "../features/operations/NotificationCopyPage";
 import { DeliveryListPage } from "../features/operations/DeliveryListPage";
-import { DeliveryDetailPage } from "../features/operations/DeliveryDetailPage";
 import { readOperationsDialog } from "../shared/navigation/operations-organize";
 import { AppShell } from "../shared/ui/AppShell";
 import { AuthBoundary } from "../shared/auth/AuthBoundary";
-import { useSessionEpoch } from "../shared/api/auth-context";
+import { useAuthToken, useSessionEpoch } from "../shared/api/auth-context";
 import { StatusBanner } from "../shared/ui/StatusBanner";
 
 /**
@@ -154,27 +151,48 @@ const organizeDiscoveryRoute = createRoute({
   component: OrganizeDiscoveryPage,
 });
 
-// The lifecycle URLs select a card inside the same mounted workspace.
+// The list is the persistent workspace; explicit lifecycle URLs hand their
+// card to this page session and replace the address with the list.
 function AutomationWorkspaceRoute() {
-  const editDefinitionId = useMatch({
-    from: automationLifecycleRoute.id,
-    shouldThrow: false,
-    select: (match) => match.params.definitionId,
-  });
-  const createDialogOpen = useMatch({
-    from: automationLifecycleNewRoute.id,
-    shouldThrow: false,
-    select: () => true,
-  });
   return (
     <>
-      <AutomationListPage
-        createDialogOpen={createDialogOpen}
-        editDefinitionId={editDefinitionId}
-      />
+      <AutomationListPage />
       <Outlet />
     </>
   );
+}
+
+function AutomationDirectLifecycleNew() {
+  const token = useAuthToken();
+  const navigate = useNavigate();
+  useEffect(() => {
+    if (token === null) return;
+    rememberDirectCard("automation", { kind: "new" });
+    void navigate({
+      to: "/operations/automation",
+      search: {},
+      replace: true,
+    });
+  }, [navigate, token]);
+  return null;
+}
+
+function AutomationDirectLifecycleEdit() {
+  const token = useAuthToken();
+  const navigate = useNavigate();
+  const { definitionId = "" } = useParams({ strict: false }) as {
+    definitionId?: string;
+  };
+  useEffect(() => {
+    if (token === null) return;
+    rememberDirectCard("automation", { kind: "edit", definitionId });
+    void navigate({
+      to: "/operations/automation",
+      search: {},
+      replace: true,
+    });
+  }, [definitionId, navigate, token]);
+  return null;
 }
 
 const automationListRoute = createRoute({
@@ -186,11 +204,13 @@ const automationListRoute = createRoute({
 const automationLifecycleRoute = createRoute({
   getParentRoute: () => automationListRoute,
   path: "lifecycle/$definitionId",
+  component: AutomationDirectLifecycleEdit,
 });
 
 const automationLifecycleNewRoute = createRoute({
   getParentRoute: () => automationListRoute,
   path: "lifecycle",
+  component: AutomationDirectLifecycleNew,
 });
 
 const automationOccurrencesRoute = createRoute({
@@ -222,15 +242,37 @@ function NotificationDefinitionsWorkspace() {
   );
 }
 
-function NotificationDeliveriesWorkspace() {
-  return (
-    <div className="mf-notifications-workspace">
-      <div className="mf-notifications-background">
-        <DeliveryListPage />
-      </div>
-      <Outlet />
-    </div>
-  );
+function NotificationDirectNew() {
+  const token = useAuthToken();
+  const navigate = useNavigate();
+  useEffect(() => {
+    if (token === null) return;
+    rememberDirectCard("notification", { kind: "new" });
+    void navigate({
+      to: "/operations/notifications",
+      search: {},
+      replace: true,
+    });
+  }, [navigate, token]);
+  return null;
+}
+
+function NotificationDirectNamed({ kind }: { readonly kind: "edit" | "copy" }) {
+  const token = useAuthToken();
+  const navigate = useNavigate();
+  const { webhookId = "" } = useParams({ strict: false }) as {
+    webhookId?: string;
+  };
+  useEffect(() => {
+    if (token === null) return;
+    rememberDirectCard("notification", { kind, webhookId });
+    void navigate({
+      to: "/operations/notifications",
+      search: {},
+      replace: true,
+    });
+  }, [kind, navigate, token, webhookId]);
+  return null;
 }
 
 const notificationListRoute = createRoute({
@@ -242,19 +284,13 @@ const notificationListRoute = createRoute({
 const notificationNewRoute = createRoute({
   getParentRoute: () => notificationListRoute,
   path: "webhooks/new",
-  component: NotificationNewPage,
-});
-
-const notificationDefinitionRoute = createRoute({
-  getParentRoute: () => notificationListRoute,
-  path: "webhooks/$webhookId",
-  component: NotificationDetailPage,
+  component: NotificationDirectNew,
 });
 
 const notificationEditorRoute = createRoute({
   getParentRoute: () => notificationListRoute,
   path: "editor/$webhookId",
-  component: NotificationEditorPage,
+  component: () => <NotificationDirectNamed kind="edit" />,
 });
 
 /**
@@ -265,19 +301,13 @@ const notificationEditorRoute = createRoute({
 const notificationCopyRoute = createRoute({
   getParentRoute: () => notificationListRoute,
   path: "copy/$webhookId",
-  component: NotificationCopyPage,
+  component: () => <NotificationDirectNamed kind="copy" />,
 });
 
 const deliveryListRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "operations/notifications/deliveries",
-  component: NotificationDeliveriesWorkspace,
-});
-
-const deliveryDetailRoute = createRoute({
-  getParentRoute: () => deliveryListRoute,
-  path: "$deliveryId",
-  component: DeliveryDetailPage,
+  component: DeliveryListPage,
 });
 
 const configurationRoute = createRoute({
@@ -321,11 +351,10 @@ const routeTree = rootRoute.addChildren([
   automationRunOnceRoute,
   notificationListRoute.addChildren([
     notificationNewRoute,
-    notificationDefinitionRoute,
     notificationEditorRoute,
     notificationCopyRoute,
   ]),
-  deliveryListRoute.addChildren([deliveryDetailRoute]),
+  deliveryListRoute,
   configurationRoute,
   storageManagementRoute,
   rulesRoute,

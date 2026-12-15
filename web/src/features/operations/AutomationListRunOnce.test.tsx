@@ -530,7 +530,7 @@ describe("Automation list Run once", () => {
     expect(close).not.toHaveFocus();
     await waitFor(() =>
       expect(
-        screen.getByRole("link", { name: "新建自动化任务" }),
+        screen.getByRole("button", { name: "新建自动化任务" }),
       ).toHaveFocus(),
     );
     await user.click(close);

@@ -4,7 +4,7 @@
  * The opening follows the approved Rules design: the first half second shows
  * nothing at all, a read that is ready inside that window opens the complete
  * card directly, a slow read opens one compact 424×194 loading card that stays
- * at least two seconds and then grows into the real details on that same card,
+ * at least half a second and then grows into the real details on that same card,
  * and a read still outstanding after eight seconds reports 加载超时. One
  * opening produces exactly one outcome; closing cancels it, and any answer
  * that arrives afterwards is dropped instead of opening a stale card.
@@ -31,10 +31,8 @@ import {
 } from "../../shared/api/api-client";
 import { useAuthGeneration, useAuthToken } from "../../shared/api/auth-context";
 import { ApiReadError } from "../../shared/api/api-errors";
-import {
-  useAuthorizedReadAuthorityRecovery,
-  useRejectedAuthorityEntry,
-} from "../../shared/auth/AuthorizedReadBoundary";
+import { useAuthorizedReadAuthorityRecovery } from "../../shared/auth/AuthorizedReadBoundary";
+import { useExpiredSignIn } from "../../shared/auth/form-sign-in";
 import { Icon } from "../../shared/ui/Icons";
 import {
   ModalCardShell,
@@ -43,6 +41,7 @@ import {
 } from "../../shared/ui/modal-card";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
 import { useReadReveal } from "../../shared/ui/read-reveal";
+import { useSilentOpeningEscape } from "../../shared/ui/opening-escape";
 import {
   RECOGNITION_POLICY_FIELDS,
   type RecognitionCondition,
@@ -61,9 +60,9 @@ import {
   OPERATOR_LABELS,
 } from "../../entities/rules/recognition-condition-labels";
 import {
-  startRecognitionOpening,
-  type RecognitionOpeningOutcome,
-} from "./recognition-view-opening";
+  startCardOpening,
+  type CardOpeningOutcome,
+} from "../../shared/ui/card-opening";
 import { RulesInventoryEmpty } from "./RulesInventoryEmpty";
 import "./recognition-configuration.css";
 
@@ -681,9 +680,11 @@ function RecognitionViewSections({
 export function OpeningState({
   kind,
   leaving = false,
+  detail = null,
 }: {
   readonly kind: "loading" | "failed" | "timeout";
   readonly leaving?: boolean;
+  readonly detail?: ReactNode;
 }) {
   const loading = kind === "loading";
   return (
@@ -712,6 +713,9 @@ export function OpeningState({
       <span className="mf-recognition-opening-label">
         {loading ? "加载中" : kind === "timeout" ? "加载超时" : "加载失败"}
       </span>
+      {!loading && detail !== null && detail !== undefined && (
+        <span className="mf-card-opening-detail">{detail}</span>
+      )}
     </div>
   );
 }
@@ -758,6 +762,7 @@ export function RecognitionConfigurationView({
   objectId,
   observedActive,
   onClose,
+  onMissingOpen,
 }: {
   readonly objectId: string;
   /** The latest exact Active observed by the surrounding inventory. */
@@ -766,11 +771,12 @@ export function RecognitionConfigurationView({
     readonly sequence: number;
   } | null;
   readonly onClose: () => void;
+  readonly onMissingOpen?: (id: string) => void;
 }) {
   const token = useAuthToken();
   const titleId = useId();
   const { closing, beginClose } = useModalCardExit();
-  const enterRejectedAuthority = useRejectedAuthorityEntry();
+  const expiredSignIn = useExpiredSignIn();
 
   const subject = openingSubject(token, objectId);
   // The opening belongs to one exact principal + ID. A different subject
@@ -814,7 +820,7 @@ export function RecognitionConfigurationView({
     const currentSubject = openingSubject(token, objectId);
     if (openingRef.current?.subject === currentSubject) return undefined;
     openingRef.current?.cancel();
-    const started = startRecognitionOpening(
+    const started = startCardOpening(
       async () =>
         readModel(await fetchRecognitionConfiguration(token, objectId)),
       () =>
@@ -822,7 +828,7 @@ export function RecognitionConfigurationView({
           subject: currentSubject,
           opening: { kind: "loading" },
         }),
-      (outcome: RecognitionOpeningOutcome<RecognitionConfigurationRead>) => {
+      (outcome: CardOpeningOutcome<RecognitionConfigurationRead>) => {
         if (outcome.kind === "ready") {
           setPainted({ subject: currentSubject, shown: outcome.shown });
           setOpeningFor({
@@ -845,8 +851,16 @@ export function RecognitionConfigurationView({
         ) {
           // The rejected principal keeps its recovery: signing in again
           // continues from the preserved `view` address.
-          enterRejectedAuthority();
+          expiredSignIn({
+            nextAction: "请重新登录后从清单重新打开。",
+          });
           return;
+        }
+        if (
+          outcome.error instanceof RecognitionReadError &&
+          outcome.error.status === 404
+        ) {
+          onMissingOpen?.(objectId);
         }
         setPainted({ subject: currentSubject, shown: outcome.shown });
         setOpeningFor({
@@ -857,7 +871,7 @@ export function RecognitionConfigurationView({
     );
     openingRef.current = { subject: currentSubject, cancel: started.cancel };
     return () => started.cancel();
-  }, [objectId, token, enterRejectedAuthority]);
+  }, [objectId, token, expiredSignIn, onMissingOpen]);
 
   const readyBody = opening?.kind === "ready" ? opening.body : null;
   const current = reread.data ?? readyBody;
@@ -877,8 +891,7 @@ export function RecognitionConfigurationView({
     reread.error,
   ].find(
     (error): error is RecognitionReadError =>
-      error instanceof RecognitionReadError &&
-      (error.status === 404 || error.status === 403),
+      error instanceof RecognitionReadError && error.status === 403,
   );
   const provenance: Provenance | null =
     current === null
@@ -908,7 +921,14 @@ export function RecognitionConfigurationView({
   };
   const presented = exitPicture ?? picture;
   const readFailure = exitPicture === null ? terminalReadFailure : undefined;
-  const cardVisible = mounted && readFailure === undefined;
+  const cardVisible = mounted;
+  useSilentOpeningEscape(
+    opening?.kind === "reading" || opening === null ? "reading" : "ready",
+    () => {
+      openingRef.current?.cancel();
+      onClose();
+    },
+  );
   const { layerRef } = useModalLayer({
     active: cardVisible,
     scrollLock: cardVisible,
@@ -1034,6 +1054,13 @@ export function RecognitionConfigurationView({
           >
             <OpeningState
               kind={presented.opening.kind === "timeout" ? "timeout" : "failed"}
+              detail={
+                presented.opening.kind === "failed" &&
+                presented.opening.error instanceof RecognitionReadError &&
+                presented.opening.error.status === 404
+                  ? "当前清单中没有这条识别配置"
+                  : null
+              }
             />
           </div>
         ) : null}

@@ -7,7 +7,7 @@
  * subject or another account replaces it, and an answer that arrives afterwards
  * can neither paint an old card nor hand its content to the current one.
  *
- * The reveal (500ms), minimum painted time (2s) and deadline (8s) come from the
+ * The reveal (500ms), minimum painted time (500 ms) and deadline (8s) come from the
  * shared `startCardOpening`. This module adds only the abort-aware transport,
  * the intent ownership, the timeout/failure phases the Notification cards
  * render, and the settled re-read that updates an already open card in place.
@@ -26,6 +26,7 @@ import { createCardReadDeadline } from "../../shared/ui/card-opening-read";
 import type { FetchLike } from "../../shared/api/api-client";
 import { ApiReadError } from "../../shared/api/api-errors";
 import { authStore } from "../../shared/api/auth-store";
+import { useExpiredSignIn } from "../../shared/auth/form-sign-in";
 
 /** The transport of one card read: the exact request the card displays. */
 export type NotificationCardRead<T> = (fetchImpl: FetchLike) => Promise<T>;
@@ -81,6 +82,7 @@ export function useNotificationOpening<T>(
   input: NotificationOpeningInput<T>,
 ): NotificationOpening<T> {
   const { subject, read, isFailure } = input;
+  const expiredSignIn = useExpiredSignIn();
   const [state, setState] = useState<OpeningState<T>>(() =>
     initialOpening<T>(subject),
   );
@@ -123,9 +125,9 @@ export function useNotificationOpening<T>(
           outcome.error instanceof ApiReadError &&
           outcome.error.category === "unauthorized"
         ) {
-          // A rejected authority leaves through the shared sign-in recovery and
-          // never settles this card with a value.
-          authStore.clearRejectedAuthority();
+          expiredSignIn({
+            nextAction: "请重新登录后从所属清单重新打开。",
+          });
           return;
         }
         if (outcome.kind === "ready") {
@@ -154,7 +156,7 @@ export function useNotificationOpening<T>(
       cancelled = true;
       opening.cancel();
     };
-  }, [subject]);
+  }, [expiredSignIn, subject]);
 
   return {
     phase: state.phase,
@@ -314,8 +316,18 @@ export function useNotificationQueryOpening(input: {
   readonly pending: boolean;
   /** The query itself failed (authentication, permission, malformed, 5xx). */
   readonly failed: boolean;
+  /** The opening read itself answered 401 and must leave for formal sign-in. */
+  readonly unauthorized?: boolean;
 }): NotificationQueryOpening {
-  const { subject, pending, failed } = input;
+  const { subject, pending, failed, unauthorized = false } = input;
+  const expiredSignIn = useExpiredSignIn();
+  useEffect(() => {
+    if (unauthorized) {
+      expiredSignIn({
+        nextAction: "请重新登录后从所属清单重新打开。",
+      });
+    }
+  }, [expiredSignIn, unauthorized]);
   const [state, setState] = useState<QueryOpeningState>(() => ({
     subject,
     phase: "reading",

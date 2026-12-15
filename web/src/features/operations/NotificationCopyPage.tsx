@@ -22,6 +22,7 @@
  *   and marks the copy the server really read back.
  */
 
+import { ApiReadError } from "../../shared/api/api-errors";
 import { useEffect, useRef, useState } from "react";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
@@ -271,6 +272,9 @@ export function NotificationCopyPage({
     failed:
       settled &&
       (sourceReadFailed || (copyCheckRequired && copyCheck.error !== null)),
+    unauthorized:
+      definitionQuery.error instanceof ApiReadError &&
+      definitionQuery.error.category === "unauthorized",
   });
   useMissingObjectReadback(
     opening.phase === "failed" && sourceMissing,
@@ -475,11 +479,7 @@ export function NotificationCopyPage({
     definition === null ||
     !canCopy ||
     checkRequired ||
-    readDegraded ||
-    saveFieldIssue !== null ||
-    issues.length > 0 ||
-    invalidIdentifier !== null ||
-    identifierTaken;
+    readDegraded;
 
   const copyMutation = useMutation({
     mutationFn: (input: {
@@ -559,12 +559,62 @@ export function NotificationCopyPage({
 
   const submit = () => {
     if (
-      saveDisabled ||
+      busy ||
       form === null ||
       baseline === null ||
       definition === null ||
+      !canCopy ||
+      checkRequired ||
+      readDegraded ||
       principalId === null
     ) {
+      return;
+    }
+    setTouched(
+      new Set([
+        "id",
+        "url",
+        "secretEnv",
+        "events",
+        "timeoutSeconds",
+        "maxAttempts",
+        "baseRetrySeconds",
+        "maxRetrySeconds",
+      ]),
+    );
+    const identifierProblem =
+      copyIdentifier.length === 0 ? "请输入标识符。" : invalidIdentifier;
+    if (identifierProblem !== null) {
+      setNotice({
+        tone: "error",
+        title: "本次未保存",
+        message: identifierProblem,
+      });
+      window.requestAnimationFrame(() => {
+        const field = document.getElementById("notification-copy-id");
+        field?.scrollIntoView?.({ block: "nearest" });
+        field?.focus({ preventScroll: true });
+      });
+      return;
+    }
+    const currentIssues = webhookFormIssues(form);
+    if (currentIssues.length > 0) {
+      setAdvancedOpen(
+        currentIssues.some((issue) => NUMBER_FIELDS.includes(issue.field)),
+      );
+      setNotice({
+        tone: "error",
+        title: "本次未保存",
+        message: "请修正标有说明的字段后再保存。",
+      });
+      const first = currentIssues[0]!;
+      window.requestAnimationFrame(() => {
+        const field = document.getElementById(
+          webhookFormFieldId("notification-copy", first.field),
+        );
+        field?.scrollIntoView?.({ block: "nearest" });
+        field?.focus({ preventScroll: true });
+      });
       return;
     }
     setSaveChecked(false);
@@ -695,8 +745,13 @@ export function NotificationCopyPage({
           setNotice({
             tone: "error",
             title: "本次未保存",
-            message: "此标识符已存在，请换一个后保存。输入已保留。",
+            message: "标识符已存在，请更换标识符后重新保存。输入已保留。",
           });
+          window.requestAnimationFrame(() =>
+            document
+              .getElementById("notification-copy-id")
+              ?.focus({ preventScroll: true }),
+          );
           return;
         }
         if (result.status === 409) {
@@ -806,10 +861,12 @@ export function NotificationCopyPage({
         formScrollRef.current?.scrollTo({ top: 0 });
         return;
       }
+      let takenIdentifier = false;
       if (held) {
         const taken =
           webhookIdentifierIssue(copyIdentifier) === null &&
           (await readNotificationIdentifierTaken(token, copyIdentifier));
+        takenIdentifier = taken;
         setRefusedIdentifier(taken ? copyIdentifier : null);
         setSaveChecked(true);
       } else {
@@ -827,6 +884,14 @@ export function NotificationCopyPage({
       checkedSource.current = null;
       setCheckRequired(false);
       setSaveReview(null);
+      if (takenIdentifier) {
+        setTouched((previous) => new Set(previous).add("id"));
+        window.requestAnimationFrame(() => {
+          const field = document.getElementById("notification-copy-id");
+          field?.scrollIntoView?.({ block: "nearest" });
+          field?.focus({ preventScroll: true });
+        });
+      }
     } catch {
       if (run !== checkRunRef.current) return;
       report({

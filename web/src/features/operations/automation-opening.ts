@@ -3,7 +3,7 @@
  *
  * The timing comes from the shared `startCardOpening`: the first half second
  * paints nothing, a fast read opens the complete card directly, a slower one
- * paints one compact loading card for at least two seconds and hands the same
+ * paints one compact loading card for at least half a second and hands the same
  * card over, and eight seconds without a result is the timeout. Every opening
  * is bound to one subject: changing the subject, leaving the page or a new
  * signed-in identity drops the previous answer instead of opening its card.
@@ -17,6 +17,7 @@ import {
 import type { FetchLike } from "../../shared/api/api-client";
 import { ApiReadError } from "../../shared/api/api-errors";
 import { authStore } from "../../shared/api/auth-store";
+import { useExpiredSignIn } from "../../shared/auth/form-sign-in";
 
 export type AutomationOpeningPhase =
   "reading" | "loading" | "ready" | "failed" | "timeout";
@@ -86,11 +87,14 @@ export function useAutomationUnauthorizedRecovery(
   errors: readonly unknown[],
 ): void {
   const unauthorized = automationOpeningUnauthorized(errors);
+  const expiredSignIn = useExpiredSignIn();
   useEffect(() => {
     if (unauthorized && authStore.getToken() !== null) {
-      authStore.clearRejectedAuthority();
+      expiredSignIn({
+        nextAction: "请重新登录后从所属清单重新打开。",
+      });
     }
-  }, [unauthorized]);
+  }, [expiredSignIn, unauthorized]);
 }
 
 /**
@@ -193,6 +197,7 @@ export function useAutomationOpening<T>(input: {
   readonly isFailure?: (value: T) => boolean;
 }): AutomationOpening<T> {
   const { subject, read } = input;
+  const expiredSignIn = useExpiredSignIn();
   const [state, setState] = useState<OpeningState<T>>(() =>
     initialOpening<T>(subject),
   );
@@ -234,7 +239,9 @@ export function useAutomationOpening<T>(input: {
           outcome.error instanceof ApiReadError &&
           outcome.error.category === "unauthorized"
         ) {
-          authStore.clearRejectedAuthority();
+          expiredSignIn({
+            nextAction: "请重新登录后从所属清单重新打开。",
+          });
           return;
         }
         if (outcome.kind === "ready") {
@@ -271,7 +278,7 @@ export function useAutomationOpening<T>(input: {
       cancelled = true;
       opening.cancel();
     };
-  }, [subject]);
+  }, [expiredSignIn, subject]);
 
   return {
     phase: state.phase,

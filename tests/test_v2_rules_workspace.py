@@ -493,6 +493,99 @@ class RulesWorkspaceJourneyTests(unittest.TestCase):
         self.assertTrue(all(values == [] for values in body["sections"].values()))
         self.assertEqual(body["overview"]["counts"]["recognitionConfigurations"], 0)
 
+    def test_paginated_recognition_and_inventory_queries_keep_one_active_contract(self) -> None:
+        status, first = request(
+            self.api,
+            route=RECOGNITION_CONFIGURATIONS,
+            query="limit=2",
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual([row["id"] for row in first["items"]], ["A", "B"])
+        self.assertTrue(first["hasMore"])
+        self.assertEqual(first["nextAfter"], "B")
+        self.assertIs(first["canManage"], False)
+        status, second = request(
+            self.api,
+            route=RECOGNITION_CONFIGURATIONS,
+            query="limit=2&after=B",
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual([row["id"] for row in second["items"]], ["C"])
+        self.assertFalse(second["hasMore"])
+        self.assertIsNone(second["nextAfter"])
+        self.assertEqual(first["active"], second["active"])
+
+        for malformed in (
+            "limit=0",
+            "limit=101",
+            "limit=",
+            "after=",
+            "limit=1&limit=2",
+            "after=A&after=B",
+            "id=A&limit=1",
+            "id=A&after=B",
+            "unknown=1",
+        ):
+            self.assertEqual(
+                request(
+                    self.api,
+                    route=RECOGNITION_CONFIGURATIONS,
+                    query=malformed,
+                )[0],
+                400,
+                malformed,
+            )
+
+        _, full = request(self.api)
+        status, page = request(
+            self.api,
+            query="family=namingPolicies&limit=1",
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual([row["id"] for row in page["sections"]["namingPolicies"]], ["A"])
+        self.assertEqual(page["sections"]["metadataPolicies"], [])
+        self.assertEqual(
+            page["overview"]["counts"],
+            full["overview"]["counts"],
+        )
+        self.assertTrue(page["hasMore"])
+        self.assertEqual(page["nextAfter"], "A")
+        self.assertIn("canManage", page)
+        self.assertNotIn("revisionId", json.dumps(page))
+
+        status, exact = request(
+            self.api,
+            query="family=namingPolicies&id=A",
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual([row["id"] for row in exact["sections"]["namingPolicies"]], ["A"])
+        self.assertEqual(exact["sections"]["metadataPolicies"], [])
+        status, missing = request(
+            self.api,
+            query="family=namingPolicies&id=missing",
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(missing["sections"]["namingPolicies"], [])
+
+        for malformed in (
+            "limit=1",
+            "after=A",
+            "family=namingPolicies&limit=0",
+            "family=namingPolicies&after=",
+            "family=namingPolicies&limit=1&limit=2",
+            "family=namingPolicies&id=A&q=A",
+            "family=namingPolicies&id=A&enabled=true",
+            "family=namingPolicies&id=A&limit=1",
+            "family=namingPolicies&id=A&after=A",
+            "family=namingPolicies&id=",
+            "unknown=1",
+        ):
+            self.assertEqual(
+                request(self.api, query=malformed)[0],
+                400,
+                malformed,
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

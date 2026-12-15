@@ -373,10 +373,9 @@ describe("AutomationLifecyclePage", () => {
       jsonResponse(publication("save", definition({ name: "Submitted" }))),
     );
     expect(
-      await screen.findByText(
-        "已保存「Submitted」，保存时停用；当前清单读取失败，请使用“重新读取清单”核对。",
-      ),
+      await screen.findByText("已保存「Submitted」，当前停用。"),
     ).toBeVisible();
+    expect(await screen.findByText("清单读取失败")).toBeVisible();
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
   });
 
@@ -421,12 +420,13 @@ describe("AutomationLifecyclePage", () => {
     );
     expect(
       await screen.findByText(
-        "已保存「Slow」，保存时停用；当前清单读取失败，请使用“重新读取清单”核对。",
+        "已保存「Slow」，当前停用。",
         {},
         { timeout: 3_000 },
       ),
     ).toBeVisible();
-    expect(Date.now() - progressShownAt).toBeGreaterThanOrEqual(1_900);
+    expect(await screen.findByText("清单读取失败")).toBeVisible();
+    expect(Date.now() - progressShownAt).toBeGreaterThanOrEqual(400);
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
   });
 
@@ -468,10 +468,9 @@ describe("AutomationLifecyclePage", () => {
     await userEvent.type(name, "Submitted once");
     await userEvent.click(form.getByRole("button", { name: "保存" }));
     expect(
-      await screen.findByText(
-        "已保存「Submitted once」，保存时停用；当前清单读取失败，请使用“重新读取清单”核对。",
-      ),
+      await screen.findByText("已保存「Submitted once」，当前停用。"),
     ).toBeVisible();
+    expect(await screen.findByText("清单读取失败")).toBeVisible();
     expect(form.queryByRole("button", { name: "核对本次发布" })).toBeNull();
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
     const read = calls.find((call) =>
@@ -801,13 +800,13 @@ describe("AutomationLifecyclePage", () => {
     await screen.findByRole("heading", { name: "编辑自动化任务" });
     // Change the origin's name without saving.
     await userEvent.type(screen.getByLabelText(/任务名称/), " retained");
-    // Follow the saved copy's edit address and confirm discarding the origin.
+    // Follow the saved copy's edit address; an idle route change discards the
+    // previous local input and opens the copy's own read.
     void router.navigate({
       to: "/operations/automation/lifecycle/$definitionId",
       params: { definitionId: "nightly-copy" },
     });
-    await screen.findByRole("alertdialog");
-    await userEvent.click(screen.getByRole("button", { name: "放弃并离开" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
     await waitFor(() =>
       expect(
         calls.some(

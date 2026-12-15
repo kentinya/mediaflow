@@ -724,6 +724,11 @@ class RulesWorkspaceCommandService:
         """
 
         active = self._require_active_read("form authority")
+        return self._form_authority_from_active(active)
+
+    def _form_authority_from_active(self, active) -> dict[str, object]:
+        """Derive the typed form basis from one already-read Active revision."""
+
         media_libraries = [
             {
                 "id": _bounded(item.get("id"), MAX_RULES_OBJECT_ID_LENGTH),
@@ -835,7 +840,13 @@ class RulesWorkspaceCommandService:
             },
         }
 
-    def recognition_configurations(self, object_id: str | None = None) -> dict[str, object]:
+    def recognition_configurations(
+        self,
+        object_id: str | None = None,
+        *,
+        limit: int | None = None,
+        after: str | None = None,
+    ) -> dict[str, object]:
         """Read the unified Rules view; no publication authority or secrets cross this boundary.
 
         The requested identity is the published Active identity: any ID the
@@ -853,11 +864,23 @@ class RulesWorkspaceCommandService:
             "version": active.version,
             "sequence": active.revision_sequence or active.version,
         }
-        if object_id is None:
-            return {"active": identity, "items": recognition_configuration_rows(active.document)}
+        if object_id is not None:
+            return {
+                "active": identity,
+                "object": recognition_configuration_detail(active.document, object_id),
+            }
+        rows = recognition_configuration_rows(active.document)
+        if limit is None:
+            return {"active": identity, "items": rows}
+        ordered = sorted(rows, key=lambda row: str(row["id"]))
+        remaining = ordered if after is None else [row for row in ordered if str(row["id"]) > after]
+        page = remaining[:limit]
+        has_more = len(remaining) > len(page)
         return {
             "active": identity,
-            "object": recognition_configuration_detail(active.document, object_id),
+            "items": page,
+            "hasMore": has_more,
+            "nextAfter": (str(page[-1]["id"]) if has_more and page else None),
         }
 
     def recognition_editor(self, action: str, object_id: str | None) -> dict[str, object]:
@@ -1004,6 +1027,7 @@ class RulesWorkspaceCommandService:
             "subjectDigest": canonical_document_digest(stored),
             "references": self._impact(spec, stored, active),
             "active": active.summary(),
+            "formAuthority": self._form_authority_from_active(active),
             "sideEffects": "none",
         }
 
@@ -1034,6 +1058,7 @@ class RulesWorkspaceCommandService:
             "source": {"id": str(stored["id"]), "name": source_name},
             "subjectDigest": canonical_document_digest(stored),
             "active": active.summary(),
+            "formAuthority": self._form_authority_from_active(active),
             "sideEffects": "none",
             "nextAction": (
                 f"review the copied {spec.label} fields and save to publish it as Active"
@@ -1046,9 +1071,12 @@ class RulesWorkspaceCommandService:
         """Bounded reference impact that decides whether a removal is safe."""
 
         active, spec, stored = self._active_object(family, object_id, "removal impact")
+        impact = {"id": str(stored["id"]), "name": _bounded(stored.get("name"), 120)}
+        if spec.supports_enabled:
+            impact["enabled"] = stored.get("enabled", True) is not False
         return {
             "family": family,
-            "object": {"id": str(stored["id"]), "name": _bounded(stored.get("name"), 120)},
+            "object": impact,
             "references": self._impact(spec, stored, active, disabling=disabling),
             "active": active.summary(),
             "sideEffects": "none",

@@ -44,6 +44,13 @@ import {
   useAuthorizedReadAuthorityRecovery,
 } from "../../shared/auth/AuthorizedReadBoundary";
 import { RefreshControl } from "../../shared/ui/RefreshControl";
+import {
+  INVENTORY_HIGHLIGHT_MS,
+  captureRowRemoval,
+  focusAvailableEntry,
+  locateInventoryRow,
+  rowHighlightClass,
+} from "../../shared/ui/inventory-row-feedback";
 import { Button } from "../../shared/ui/Button";
 import { NotificationWorkspaceHeader } from "./NotificationWorkspaceHeader";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
@@ -84,6 +91,7 @@ import { NotificationNewPage } from "./NotificationNewPage";
 import { NotificationEditorPage } from "./NotificationEditorPage";
 import { NotificationCopyPage } from "./NotificationCopyPage";
 import { NotificationDetailPage } from "./NotificationDetailPage";
+import { takeDirectCard } from "../../shared/navigation/direct-card";
 
 type SavedOutcome = Extract<NotificationFormOutcome, { webhookId: string }>;
 
@@ -115,6 +123,8 @@ interface InventoryReadback {
   readonly outcome: SavedOutcome | null;
   /** The confirmed save result still owns its one silent read-only retry. */
   readonly silentRetry: boolean;
+  /** A manual retry presents its in-place waiting state immediately. */
+  readonly immediate?: boolean;
 }
 
 /** The row one in-list confirmation was opened from. */
@@ -132,29 +142,7 @@ function captureNotificationRemoval(webhookId: string): (() => void) | null {
   const removed = document
     .getElementById(`notification-definition-${webhookId}`)
     ?.closest("li");
-  if (!removed) return null;
-  const parent = removed.parentElement;
-  if (parent === null) return null;
-  const following = Array.from(parent.children)
-    .slice(Array.from(parent.children).indexOf(removed) + 1)
-    .filter((node): node is HTMLElement => node instanceof HTMLElement)
-    .map((row) => ({ row, top: row.offsetTop }));
-  return () => {
-    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
-      return;
-    }
-    const shifts = following
-      .filter(({ row }) => row.isConnected)
-      .map(({ row, top }) => ({ row, delta: top - row.offsetTop }));
-    for (const { row, delta } of shifts) {
-      if (delta !== 0) {
-        row.animate?.(
-          [{ transform: `translateY(${delta}px)` }, { transform: "none" }],
-          { duration: 180, easing: "ease-out" },
-        );
-      }
-    }
-  };
+  return captureRowRemoval(removed);
 }
 
 /**
@@ -269,6 +257,12 @@ export function NotificationListPage() {
     readonly message: string;
   } | null>(null);
   const testFailureFocusId = useRef<string | null>(null);
+  const dismissNotice = useCallback(() => {
+    setToast(null);
+    setActionNotice(null);
+    setTestFailure(null);
+  }, []);
+
   const [focusAfterRead, setFocusAfterRead] = useState<{
     readonly action: "view" | "enable" | "disable" | "entry";
     readonly webhookId: string;
@@ -557,6 +551,7 @@ export function NotificationListPage() {
       ownerGeneration: authStore.getGeneration(),
       silentRetry: next.silentRetry ?? true,
       phase: "reading",
+      immediate: false,
     };
     setReadback(current);
     setHeldCommandPage((held) =>
@@ -599,6 +594,7 @@ export function NotificationListPage() {
       ownerToken: token,
       ownerGeneration: authStore.getGeneration(),
       silentRetry: false,
+      immediate: true,
     };
     setReadback(current);
     void readInventoryRef.current().then((model) => {
@@ -707,7 +703,7 @@ export function NotificationListPage() {
       return;
     }
     if (
-      (card === "view" || card === "edit" || card === "copy") &&
+      (card === "edit" || card === "copy") &&
       id !== null &&
       /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(id) &&
       id.length <= 64
@@ -716,7 +712,7 @@ export function NotificationListPage() {
       setOpenedCard({
         kind: card,
         webhookId: id,
-        returnFocusId: `notification-${card === "view" ? "view" : card}-${id}`,
+        returnFocusId: `notification-${card}-${id}`,
       });
       void navigate({
         to: "/operations/notifications",
@@ -725,6 +721,42 @@ export function NotificationListPage() {
       });
     }
   }, [location.searchStr, navigate]);
+
+  useEffect(() => {
+    if (location.pathname !== "/operations/notifications") return;
+    const payload = takeDirectCard("notification");
+    if (payload === null || typeof payload !== "object") return;
+    const value = payload as {
+      readonly kind?: string;
+      readonly webhookId?: string;
+    };
+    if (
+      value.kind !== "new" &&
+      value.kind !== "edit" &&
+      value.kind !== "copy"
+    ) {
+      return;
+    }
+    const webhookId = value.webhookId;
+    if (
+      (value.kind === "edit" || value.kind === "copy") &&
+      (typeof webhookId !== "string" ||
+        !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(webhookId) ||
+        webhookId.length > 64)
+    ) {
+      return;
+    }
+    dismissNotice();
+    openedCardTrigger.current = null;
+    setOpenedCard({
+      kind: value.kind,
+      ...(webhookId === undefined ? {} : { webhookId }),
+      returnFocusId:
+        value.kind === "new"
+          ? "notification-create-entry"
+          : `notification-${value.kind}-${webhookId ?? ""}`,
+    });
+  }, [dismissNotice, location.pathname]);
   const finishOpenedForm = (outcome: NotificationFormOutcome) => {
     const trigger = openedCardTrigger.current;
     openedCardTrigger.current = null;
@@ -791,13 +823,18 @@ export function NotificationListPage() {
     const element = document.getElementById(
       `notification-definition-${verified}`,
     );
-    element?.scrollIntoView?.({ block: "nearest" });
     if (position !== null) {
-      document
-        .getElementById(`notification-view-${verified}`)
-        ?.focus({ preventScroll: true });
+      locateInventoryRow(
+        element,
+        document.getElementById(`notification-view-${verified}`),
+      );
+    } else {
+      element?.scrollIntoView?.({ block: "nearest" });
     }
-    const timer = window.setTimeout(() => setExpiredMark(saved), 560);
+    const timer = window.setTimeout(
+      () => setExpiredMark(saved),
+      INVENTORY_HIGHLIGHT_MS,
+    );
     return () => window.clearTimeout(timer);
   }, [position, saved, verified]);
 
@@ -827,9 +864,14 @@ export function NotificationListPage() {
       <NotificationShortNotice
         message={actionNotice.message}
         tone={actionNotice.tone}
+        corner={actionNotice.tone !== "status"}
       />
     ) : toast !== null ? (
-      <NotificationShortNotice message={toast.message} tone={toast.tone} />
+      <NotificationShortNotice
+        message={toast.message}
+        tone={toast.tone}
+        corner={toast.tone !== "status"}
+      />
     ) : null;
 
   useEffect(() => {
@@ -859,11 +901,7 @@ export function NotificationListPage() {
     }
     setFocusAfterRead(null);
     if (focusAfterRead.action === "entry") {
-      const entry = document.getElementById(focusAfterRead.entryId ?? "");
-      if (entry !== null) {
-        entry.focus({ preventScroll: true });
-        return;
-      }
+      if (focusAvailableEntry([focusAfterRead.entryId]) !== null) return;
     }
     if (focusAfterRead.action === "view" || focusAfterRead.action === "entry") {
       const rows = Array.from(
@@ -872,38 +910,30 @@ export function NotificationListPage() {
         ),
       );
       if (rows.length === 0) {
-        (
-          document.getElementById("notification-create-entry") ??
-          document.getElementById("notification-definitions-background")
-        )?.focus({ preventScroll: true });
+        focusAvailableEntry([
+          "notification-create-entry",
+          "notification-definitions-background",
+        ]);
         return;
       }
       const order = [
         ...rows.slice(focusAfterRead.index),
         ...rows.slice(0, focusAfterRead.index).reverse(),
       ];
-      const target = order.find((row) =>
-        row.querySelector("[id^='notification-view-']"),
+      focusAvailableEntry(
+        order.map(
+          (row) =>
+            row.querySelector<HTMLElement>("[id^='notification-view-']")?.id ??
+            null,
+        ),
       );
-      target?.querySelector<HTMLElement>("[id^='notification-view-']")?.focus({
-        preventScroll: true,
-      });
       return;
     }
-    document
-      .getElementById(
-        `notification-${focusAfterRead.action}-${focusAfterRead.webhookId}`,
-      )
-      ?.focus({ preventScroll: true });
+    focusAvailableEntry([
+      `notification-${focusAfterRead.action}-${focusAfterRead.webhookId}`,
+    ]);
   }, [focusAfterRead, livePage, query.isFetching, readback]);
   /* eslint-enable react-hooks/set-state-in-effect */
-
-  /** Opening the next card dismisses the list's short notice. */
-  const dismissNotice = () => {
-    setToast(null);
-    setActionNotice(null);
-    setTestFailure(null);
-  };
 
   const settleAction = (result: NotificationListActionResult) => {
     const settledTarget = actionTarget;
@@ -1072,8 +1102,8 @@ export function NotificationListPage() {
                   <RefreshControl
                     onRefresh={refresh}
                     refreshing={isFetching}
-                    label="重试读取"
-                    refreshingLabel="正在重试…"
+                    label="重新读取"
+                    refreshingLabel="正在重新读取…"
                   />
                 </div>
               </StatusBanner>
@@ -1090,7 +1120,7 @@ export function NotificationListPage() {
                   onRefresh={refresh}
                   refreshing={isFetching}
                   label="重新读取"
-                  refreshingLabel="正在重试…"
+                  refreshingLabel="正在重新读取…"
                 />
               </StatusBanner>
             </div>
@@ -1115,6 +1145,10 @@ export function NotificationListPage() {
           position,
           copySource,
           (item) => item.document.id,
+          saved?.kind === "copied" &&
+            copySource !== null &&
+            page.hasMore === false &&
+            !items.some((item) => item.document.id === copySource),
         );
         // A list-changing command makes the rows above known stale. Until this
         // list reads the Active it published, the same region carries its own
@@ -1124,17 +1158,45 @@ export function NotificationListPage() {
           readback !== null &&
           readback.changesList &&
           readback.phase !== "confirmed";
+        const blockRetainedRows =
+          readback !== null &&
+          readback.changesList &&
+          readback.phase === "reading";
         const readbackVisible =
           readbackBlocking &&
-          (readback?.phase !== "reading" || readbackRevealed);
+          (readback?.phase !== "reading" ||
+            readbackRevealed ||
+            readback?.immediate === true);
         return (
           <div
             className="mf-notifications-page"
             id="notification-definitions-background"
             tabIndex={-1}
+            onClickCapture={
+              blockRetainedRows
+                ? (event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                  }
+                : undefined
+            }
+            onKeyDownCapture={
+              blockRetainedRows
+                ? (event) => {
+                    if (
+                      event.key === "Enter" ||
+                      event.key === " " ||
+                      event.key === "Spacebar"
+                    ) {
+                      event.preventDefault();
+                      event.stopPropagation();
+                    }
+                  }
+                : undefined
+            }
           >
             <NotificationWorkspaceHeader section="webhooks">
-              {!stale && !readbackBlocking && create.available && (
+              {!stale && create.available && (
                 <a
                   className="mf-button mf-button-primary mf-card-opening-invoker"
                   id="notification-create-entry"
@@ -1153,8 +1215,8 @@ export function NotificationListPage() {
                 <RefreshControl
                   onRefresh={refresh}
                   refreshing={isFetching}
-                  label="重试读取"
-                  refreshingLabel="正在重试…"
+                  label="重新读取"
+                  refreshingLabel="正在重新读取…"
                 />
               </StatusBanner>
             )}
@@ -1204,7 +1266,7 @@ export function NotificationListPage() {
                           disabled={isFetching}
                           onClick={retryReadback}
                         >
-                          {isFetching ? "正在重试…" : "重试读取"}
+                          重新读取
                         </Button>
                       </div>
                     )}
@@ -1247,11 +1309,10 @@ export function NotificationListPage() {
                     };
                     return (
                       <li
-                        className={
-                          saved !== expiredMark && verified === document.id
-                            ? "mf-notification-list-card mf-automation-row-created"
-                            : "mf-notification-list-card"
-                        }
+                        className={rowHighlightClass(
+                          "mf-notification-list-card",
+                          saved !== expiredMark && verified === document.id,
+                        )}
                         key={document.id}
                         tabIndex={-1}
                         id={entryId}

@@ -35,11 +35,10 @@ import type {
   WebhookTestResultModel,
 } from "../../entities/operations/notification";
 import { Button } from "../../shared/ui/Button";
-import {
-  ModalCardShell,
-  useModalCardExit,
-  useModalLayer,
-} from "../../shared/ui/modal-card";
+import { useModalCardExit, useModalLayer } from "../../shared/ui/modal-card";
+import { startCardOpening } from "../../shared/ui/card-opening";
+import { ApiReadError } from "../../shared/api/api-errors";
+import { useExpiredSignIn } from "../../shared/auth/form-sign-in";
 import {
   startNotificationSubmission,
   type NotificationSubmission,
@@ -55,6 +54,7 @@ import {
 } from "./notification-action-session";
 import {
   NOTIFICATION_CARD_EXIT_MS,
+  NotificationCard,
   NotificationSaveReview,
   type NotificationSaveReviewFeedback,
 } from "./notification-card";
@@ -255,19 +255,29 @@ export function NotificationActionConfirmation({
   const [saving, setSaving] = useState(false);
   const [preflight, setPreflight] =
     useState<NotificationSaveReviewFeedback | null>(null);
-  const [openingCheck, setOpeningCheck] = useState<{
-    readonly status: "reading" | "ready" | "failed";
+  const expiredSignIn = useExpiredSignIn();
+  const [actionOpening, setActionOpening] = useState<{
+    readonly phase: "reading" | "loading" | "ready" | "failed" | "timeout";
+    readonly shown: boolean;
+    readonly target: NotificationListActionTarget | null;
+    readonly alreadyReached: boolean;
     readonly message: string | null;
   }>(() => ({
-    status: action === "test" ? "ready" : "reading",
+    phase: action === "test" ? "ready" : "reading",
+    shown: false,
+    target: action === "test" ? target : null,
+    alreadyReached: false,
     message: null,
   }));
   const submissionRef = useRef<NotificationSubmission | null>(null);
   const exit = useModalCardExit(NOTIFICATION_CARD_EXIT_MS);
   const busy = saving || exit.closing;
+  const openingVisible = action === "test" || actionOpening.phase !== "reading";
   const layer = useModalLayer({
+    active: openingVisible,
+    scrollLock: openingVisible,
     onEscape: () => {
-      if (busy) return;
+      if (!openingVisible || busy) return;
       exit.beginClose(onClose);
     },
     escapeDisabled: () => busy,
@@ -289,78 +299,124 @@ export function NotificationActionConfirmation({
     enableBeforeUnload: false,
     withResolver: false,
   });
-  useEffect(() => {
-    if (action === "test") {
-      confirmRef.current?.focus({ preventScroll: true });
-      return;
-    }
-    // Enable, disable and delete start on their non-destructive close entry;
-    // the confirm action stays reachable with Tab and is never preselected.
-    document.getElementById(CONFIRM_CLOSE_ID)?.focus({ preventScroll: true });
-  }, [action]);
-
   // Opening the card reads the current published definition and the selected
   // action's own eligibility. Only those exact facts may enable Confirm; the
   // final write uses the card's checked version directly and lets the backend
-  // reject a later change.
+  // reject a later change. A stale list row never blocks this fresh check.
   useEffect(() => {
     if (action === "test") return undefined;
-    let cancelled = false;
-    const read = async () => {
-      await Promise.resolve();
-      if (cancelled) return;
-      const result = await fetchNotificationDefinition(
-        token,
-        target.webhookId,
-        (url, init) => fetch(url, { ...init, signal: init?.signal }),
-      );
-      if (cancelled) return;
-      if (!result.ok) {
-        setOpeningCheck({
-          status: "failed",
-          message:
+    const started = startCardOpening<{
+      readonly target: NotificationListActionTarget;
+      readonly alreadyReached: boolean;
+    }>(
+      async (signal) => {
+        let result: Awaited<ReturnType<typeof fetchNotificationDefinition>>;
+        try {
+          result = await fetchNotificationDefinition(
+            token,
+            target.webhookId,
+            (url, init) => fetch(url, { ...init, signal }),
+          );
+        } catch (error) {
+          if (error instanceof ApiReadError) throw error;
+          throw new ApiReadError("unavailable");
+        }
+        if (!result.ok) {
+          throw new ApiReadError(
+            result.failure.kind === "not_found"
+              ? "rejected"
+              : result.failure.kind === "unauthorized"
+                ? "unauthorized"
+                : result.failure.kind === "forbidden"
+                  ? "forbidden"
+                  : "unavailable",
             result.failure.kind === "not_found"
               ? "这个 Webhook 已不在当前配置中。请关闭后从清单重新选择。"
               : result.failure.nextAction,
-        });
-        return;
-      }
-      const current = result.model;
-      const active = current.activeConfiguration;
-      if (
-        active === null ||
-        active.revisionId !== target.revisionId ||
-        active.version !== target.version
-      ) {
-        setOpeningCheck({
-          status: "failed",
-          message: "当前配置已更新，本次未提交。请关闭后从清单重新选择。",
-        });
-        return;
-      }
-      const eligible = current.actions[action];
-      if (!eligible.available) {
-        setOpeningCheck({
-          status: "failed",
+          );
+        }
+        const current = result.model;
+        const active = current.activeConfiguration;
+        if (active === null) {
+          throw new ApiReadError(
+            "unavailable",
+            "当前配置不可用，本次未提交。请关闭后重新选择。",
+          );
+        }
+        const fresh: NotificationListActionTarget = {
+          webhookId: current.document.id,
+          url: current.document.url,
+          enabled: current.document.enabled,
+          revisionId: active.revisionId,
+          version: active.version,
+        };
+        const alreadyReached =
+          action === "enable"
+            ? current.document.enabled === true
+            : action === "disable"
+              ? current.document.enabled === false
+              : false;
+        if (!alreadyReached) {
+          const eligible = current.actions[action];
+          if (!eligible.available) {
+            throw new ApiReadError(
+              "rejected",
+              eligible.reason ??
+                "当前账号不能执行这个操作。请关闭后从清单重新选择。",
+            );
+          }
+        }
+        return { target: fresh, alreadyReached };
+      },
+      () =>
+        setActionOpening((previous) => ({
+          ...previous,
+          phase: "loading",
+          shown: true,
+        })),
+      (outcome) => {
+        if (outcome.kind === "ready") {
+          setActionOpening({
+            phase: "ready",
+            shown: outcome.shown,
+            target: outcome.value.target,
+            alreadyReached: outcome.value.alreadyReached,
+            message: null,
+          });
+          return;
+        }
+        if (outcome.kind === "timeout") {
+          setActionOpening((previous) => ({
+            ...previous,
+            phase: "timeout",
+            shown: true,
+            message: null,
+          }));
+          return;
+        }
+        if (
+          outcome.error instanceof ApiReadError &&
+          outcome.error.category === "unauthorized"
+        ) {
+          expiredSignIn({
+            nextAction: "请重新登录后从通知清单重新选择。",
+          });
+          return;
+        }
+        setActionOpening((previous) => ({
+          ...previous,
+          phase: "failed",
+          shown: outcome.shown,
           message:
-            eligible.reason ??
-            "当前账号不能执行这个操作。请关闭后从清单重新选择。",
-        });
-        return;
-      }
-      setOpeningCheck({ status: "ready", message: null });
-    };
-    void read().catch(() => {
-      if (cancelled) return;
-      setOpeningCheck({
-        status: "failed",
-        message: "无法读取当前配置，本次不会提交。请关闭后重新选择。",
-      });
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [action, target, token]);
+            outcome.error instanceof ApiReadError
+              ? outcome.error.message
+              : "无法读取当前配置，本次不会提交。请关闭后重新选择。",
+        }));
+      },
+    );
+    return () => started.cancel();
+  }, [action, expiredSignIn, target, target.webhookId, token]);
+
   useEffect(() => () => submissionRef.current?.stop(), []);
 
   const mutation = useMutation({
@@ -374,7 +430,7 @@ export function NotificationActionConfirmation({
     > => {
       if (action === "test") {
         return testWebhookDefinition(token, {
-          webhookId: target.webhookId,
+          webhookId: activeTarget.webhookId,
           expectedRevisionId: input.revisionId,
           expectedVersion: input.expectedVersion,
         });
@@ -387,14 +443,14 @@ export function NotificationActionConfirmation({
       if (action === "delete") {
         return deleteWebhookDefinition(token, {
           revisionId: input.revisionId,
-          webhookId: target.webhookId,
+          webhookId: activeTarget.webhookId,
           expectedVersion: input.expectedVersion,
           submissionId: input.submissionId,
         });
       }
       return setWebhookDefinitionEnabled(token, {
         revisionId: input.revisionId,
-        webhookId: target.webhookId,
+        webhookId: activeTarget.webhookId,
         expectedVersion: input.expectedVersion,
         enabled: action === "enable",
         submissionId: input.submissionId,
@@ -403,13 +459,16 @@ export function NotificationActionConfirmation({
     retry: false,
   });
 
+  const activeTarget =
+    action === "test" ? target : (actionOpening.target ?? target);
   const closeAfterSettled = (result: NotificationListActionResult) => {
     exit.beginClose(() => onSettled(result));
   };
 
   const confirm = () => {
     if (busy) return;
-    if (action !== "test" && openingCheck.status !== "ready") return;
+    if (action !== "test" && actionOpening.phase !== "ready") return;
+    if (action !== "test" && actionOpening.alreadyReached) return;
     const generation = authStore.getGeneration();
     setPreflight(null);
     setSaving(false);
@@ -422,8 +481,8 @@ export function NotificationActionConfirmation({
       submissionRef.current = startNotificationSubmission({
         send: () =>
           mutation.mutateAsync({
-            revisionId: target.revisionId,
-            expectedVersion: target.version,
+            revisionId: activeTarget.revisionId,
+            expectedVersion: activeTarget.version,
           }),
         answered: (result) =>
           result.ok ||
@@ -457,7 +516,7 @@ export function NotificationActionConfirmation({
             const feedback = webhookTestFeedback(result.model);
             closeAfterSettled({
               kind: "tested",
-              webhookId: target.webhookId,
+              webhookId: activeTarget.webhookId,
               readbackId,
               tone: feedback.tone === "success" ? "success" : "error",
               message:
@@ -476,7 +535,7 @@ export function NotificationActionConfirmation({
             result.code === "configuration_version_conflict";
           closeAfterSettled({
             kind: "tested",
-            webhookId: target.webhookId,
+            webhookId: activeTarget.webhookId,
             readbackId,
             tone: "error",
             message: stale
@@ -500,10 +559,10 @@ export function NotificationActionConfirmation({
     }
     const intent = {
       submissionId,
-      webhookId: target.webhookId,
+      webhookId: activeTarget.webhookId,
       action,
-      baselineRevisionId: target.revisionId,
-      baselineVersion: target.version,
+      baselineRevisionId: activeTarget.revisionId,
+      baselineVersion: activeTarget.version,
     };
     if (!retainNotificationAction(principalId, intent)) {
       setPreflight({
@@ -518,8 +577,8 @@ export function NotificationActionConfirmation({
     submissionRef.current = startNotificationSubmission({
       send: () =>
         mutation.mutateAsync({
-          revisionId: target.revisionId,
-          expectedVersion: target.version,
+          revisionId: activeTarget.revisionId,
+          expectedVersion: activeTarget.version,
           submissionId,
         }),
       reconcile: (signal) =>
@@ -527,9 +586,9 @@ export function NotificationActionConfirmation({
           token,
           {
             submissionId,
-            webhookId: target.webhookId,
-            baselineRevisionId: target.revisionId,
-            baselineVersion: target.version,
+            webhookId: activeTarget.webhookId,
+            baselineRevisionId: activeTarget.revisionId,
+            baselineVersion: activeTarget.version,
             action: receiptAction,
             sourceWebhookId: null,
           },
@@ -556,7 +615,7 @@ export function NotificationActionConfirmation({
           setSaving(false);
         }
         if (outcome.kind === "abandoned") return;
-        clearNotificationAction(principalId, target.webhookId);
+        clearNotificationAction(principalId, activeTarget.webhookId);
         if (outcome.kind === "timeout") {
           closeAfterSettled({ kind: "timeout", action });
           return;
@@ -567,7 +626,7 @@ export function NotificationActionConfirmation({
           closeAfterSettled({
             kind: "applied",
             action,
-            webhookId: target.webhookId,
+            webhookId: activeTarget.webhookId,
             readbackId,
             ...(outcome.kind === "reply" && result.model !== null
               ? {
@@ -588,7 +647,7 @@ export function NotificationActionConfirmation({
         closeAfterSettled({
           kind: "rejected",
           action,
-          webhookId: target.webhookId,
+          webhookId: activeTarget.webhookId,
           message: rejection.message,
           signIn: rejection.signIn,
         });
@@ -600,24 +659,48 @@ export function NotificationActionConfirmation({
   const submission = mutation.isPending;
   const unconfirmed = action !== "test" && !principalIdentity.resolved;
 
+  const opening =
+    action === "test"
+      ? undefined
+      : {
+          phase: actionOpening.phase as
+            "reading" | "loading" | "ready" | "failed" | "timeout",
+          shown: actionOpening.shown,
+        };
+  const confirmDisabled =
+    action === "test"
+      ? saving || submission
+      : saving ||
+        submission ||
+        unconfirmed ||
+        actionOpening.phase !== "ready" ||
+        actionOpening.alreadyReached;
+
   return (
-    <ModalCardShell
+    <NotificationCard
       layerRef={layer.layerRef}
       closing={exit.closing}
-      busy={busy}
+      busy={
+        busy || (opening !== undefined && actionOpening.phase === "loading")
+      }
       title={ACTION_TITLES[action]}
       titleId={titleId}
-      accessibleName={`${ACTION_TITLES[action]} ${target.webhookId}`}
+      accessibleName={`${ACTION_TITLES[action]} ${activeTarget.webhookId}`}
       description={null}
-      closeLabel="关闭确认卡片"
       closeButtonId={CONFIRM_CLOSE_ID}
+      closeLabel="关闭确认卡片"
       closeDisabled={busy}
       onRequestClose={() => {
         if (busy) return;
         exit.beginClose(onClose);
       }}
+      opening={opening}
       role={action === "delete" ? "alertdialog" : "dialog"}
-      size="detail"
+      openingDetail={
+        actionOpening.phase === "failed"
+          ? (actionOpening.message ?? "无法读取当前配置，本次不会提交。")
+          : null
+      }
       cardClassName="mf-notification-confirm-card"
       bodyClassName="mf-notification-confirm-body"
       footer={
@@ -641,14 +724,7 @@ export function NotificationActionConfirmation({
             className={
               action === "delete" ? "mf-notification-danger-action" : undefined
             }
-            disabled={
-              action === "test"
-                ? saving || submission
-                : saving ||
-                  submission ||
-                  unconfirmed ||
-                  openingCheck.status !== "ready"
-            }
+            disabled={confirmDisabled}
             aria-disabled={
               action === "test" && (saving || submission) ? true : undefined
             }
@@ -668,14 +744,13 @@ export function NotificationActionConfirmation({
       }
     >
       <div className="mf-notification-identity">
-        <strong>{target.webhookId}</strong>
-        <p className="mf-notification-endpoint">{target.url}</p>
+        <strong>{activeTarget.webhookId}</strong>
+        <p className="mf-notification-endpoint">{activeTarget.url}</p>
       </div>
-      {openingCheck.status !== "ready" && (
+      {actionOpening.alreadyReached && (
         <p className="mf-notification-confirm-statement" role="status">
-          {openingCheck.status === "reading"
-            ? "正在核对当前配置和操作资格；核对通过前不会提交。"
-            : openingCheck.message}
+          {action === "enable" ? "已启用" : "已停用"}
+          ，当前状态已达到本次操作意图。
         </p>
       )}
       {action === "delete" && (
@@ -696,7 +771,7 @@ export function NotificationActionConfirmation({
         returnFocusId={CONFIRM_PRIMARY_ID}
         onDismiss={() => setPreflight(null)}
       />
-    </ModalCardShell>
+    </NotificationCard>
   );
 }
 

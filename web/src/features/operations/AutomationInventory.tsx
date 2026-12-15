@@ -16,6 +16,7 @@ import type {
   AutomationMetricsModel,
   AutomationRecordModel,
 } from "../../entities/operations/automation";
+import { rowHighlightClass } from "../../shared/ui/inventory-row-feedback";
 
 /** The two sibling Automation tabs.  Runtime settings live in System Settings. */
 export const AUTOMATION_TABS = ["definitions", "records"] as const;
@@ -236,7 +237,10 @@ export function AutomationDefinitionRow({
   const latest = latestRunCell(latestRun);
   return (
     <tr
-      className={highlighted ? "mf-automation-row-created" : undefined}
+      className={rowHighlightClass(
+        highlighted ? "mf-automation-row-created" : undefined,
+        highlighted,
+      )}
       data-created={highlighted ? "true" : undefined}
       data-automation-definition-row={definition.document.id}
     >

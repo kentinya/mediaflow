@@ -1,9 +1,9 @@
 /**
  * Retained Webhook form drafts for the three Notification form cards.
  *
- * A form card keeps its unsaved input across an explicit re-entry, a reload
- * that ended the session, or the formal sign-in continuation, so the operator
- * never retypes a reviewed form. The draft is bound to one principal, one
+ * A form card keeps its unsaved input in this page session for an explicit
+ * re-entry and the formal sign-in continuation. A page reload discards it. The
+ * draft is bound to one principal, one
  * exact card (create, editor or copy of one source) and the exact Active
  * baseline the input was reviewed against.
  *
@@ -16,7 +16,11 @@
 
 import type { WebhookFormValues } from "./notification-presentation";
 
-const DRAFT_PREFIX = "mediaflow.notification.form-draft:v1:";
+import { registerPrincipalSessionDataCleaner } from "../../shared/auth/principal-session-data";
+
+const drafts = new Map<string, NotificationFormDraft>();
+
+registerPrincipalSessionDataCleaner(() => drafts.clear());
 
 export type NotificationFormDraftKind = "create" | "edit" | "copy";
 
@@ -50,143 +54,50 @@ export function notificationFormDraftScope(
 }
 
 function draftKey(principalId: string, scope: string): string {
-  return `${DRAFT_PREFIX}${encodeURIComponent(principalId).slice(0, 160)}:${encodeURIComponent(scope).slice(0, 160)}`;
-}
-
-function text(value: unknown): string | null {
-  return typeof value === "string" ? value : null;
-}
-
-function formValues(value: unknown): WebhookFormValues | null {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    return null;
-  }
-  const record = value as Record<string, unknown>;
-  const url = text(record["url"]);
-  const secretEnv = text(record["secretEnv"]);
-  const events = record["events"];
-  const enabled = record["enabled"];
-  const timeoutSeconds = text(record["timeoutSeconds"]);
-  const maxAttempts = text(record["maxAttempts"]);
-  const baseRetrySeconds = text(record["baseRetrySeconds"]);
-  const maxRetrySeconds = text(record["maxRetrySeconds"]);
-  if (
-    url === null ||
-    secretEnv === null ||
-    !Array.isArray(events) ||
-    !events.every((event) => typeof event === "string") ||
-    typeof enabled !== "boolean" ||
-    timeoutSeconds === null ||
-    maxAttempts === null ||
-    baseRetrySeconds === null ||
-    maxRetrySeconds === null
-  ) {
-    return null;
-  }
-  return {
-    url,
-    secretEnv,
-    events: [...(events as string[])],
-    enabled,
-    timeoutSeconds,
-    maxAttempts,
-    baseRetrySeconds,
-    maxRetrySeconds,
-  };
+  return `${encodeURIComponent(principalId).slice(0, 160)}:${encodeURIComponent(scope).slice(0, 160)}`;
 }
 
 export function readNotificationFormDraft(
   principalId: string | null,
   scope: string,
 ): NotificationFormDraft | null {
-  if (principalId === null || typeof window === "undefined") return null;
-  try {
-    const raw = window.sessionStorage.getItem(draftKey(principalId, scope));
-    if (raw === null) return null;
-    const value: unknown = JSON.parse(raw);
-    if (value === null || typeof value !== "object" || Array.isArray(value)) {
-      return null;
-    }
-    const record = value as Record<string, unknown>;
-    const kind = record["kind"];
-    const subject = record["subject"];
-    const revisionId = record["revisionId"];
-    const version = record["version"];
-    const form = formValues(record["form"]);
-    const copyId = record["copyId"];
-    const sourceValues =
-      record["sourceValues"] === undefined
-        ? undefined
-        : formValues(record["sourceValues"]);
-    if (record["sourceValues"] !== undefined && sourceValues === null) {
-      return null;
-    }
-    if (
-      (kind !== "create" && kind !== "edit" && kind !== "copy") ||
-      typeof subject !== "string" ||
-      typeof revisionId !== "string" ||
-      revisionId === "" ||
-      typeof version !== "number" ||
-      !Number.isSafeInteger(version) ||
-      version < 0 ||
-      form === null ||
-      (copyId !== undefined && typeof copyId !== "string")
-    ) {
-      return null;
-    }
-    return {
-      kind,
-      subject,
-      revisionId,
-      version,
-      form,
-      ...(record["checkAfterSignIn"] === true
-        ? { checkAfterSignIn: true }
-        : {}),
-      ...(typeof record["advancedOpen"] === "boolean"
-        ? { advancedOpen: record["advancedOpen"] }
-        : {}),
-      ...(typeof copyId === "string" ? { copyId } : {}),
-      ...(sourceValues === null || sourceValues === undefined
-        ? {}
-        : { sourceValues }),
-    };
-  } catch {
-    return null;
-  }
+  if (principalId === null) return null;
+  const draft = drafts.get(draftKey(principalId, scope));
+  if (draft === undefined) return null;
+  return {
+    ...draft,
+    form: { ...draft.form, events: [...draft.form.events] },
+    ...(draft.sourceValues === undefined
+      ? {}
+      : {
+          sourceValues: {
+            ...draft.sourceValues,
+            events: [...draft.sourceValues.events],
+          },
+        }),
+  };
 }
 
 /**
- * Retain this exact draft. A browser that cannot keep it reports `false`; the
- * card then says the input could not be retained instead of pretending it is
- * safe across a re-entry.
+ * Retain this exact draft in this page session only. A reload discards it;
+ * the same authenticated principal may still recover it through formal login.
  */
 export function writeNotificationFormDraft(
   principalId: string | null,
   scope: string,
   draft: NotificationFormDraft,
 ): boolean {
-  if (principalId === null || typeof window === "undefined") return false;
-  try {
-    const key = draftKey(principalId, scope);
-    window.sessionStorage.setItem(key, JSON.stringify(draft));
-    return window.sessionStorage.getItem(key) !== null;
-  } catch {
-    return false;
-  }
+  if (principalId === null) return false;
+  drafts.set(draftKey(principalId, scope), draft);
+  return true;
 }
 
 export function clearNotificationFormDraft(
   principalId: string | null,
   scope: string,
 ): void {
-  if (principalId === null || typeof window === "undefined") return;
-  try {
-    window.sessionStorage.removeItem(draftKey(principalId, scope));
-  } catch {
-    // The durable Active remains authoritative; an unavailable browser store
-    // cannot change what was published.
-  }
+  if (principalId === null) return;
+  drafts.delete(draftKey(principalId, scope));
 }
 
 /**

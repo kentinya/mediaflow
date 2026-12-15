@@ -206,7 +206,7 @@ test("PATCH-20261107-1 removes the header refresh entry without skipping the cre
     header.getByRole("button", { name: /^(刷新|刷新中…)$/ }),
   ).toHaveCount(0);
 
-  await page.getByRole("link", { name: "新建自动化任务" }).click();
+  await page.getByRole("button", { name: "新建自动化任务" }).click();
   await expect(
     page.getByRole("heading", { name: "新建自动化任务", exact: true }),
   ).toBeVisible();
@@ -253,7 +253,7 @@ test("PATCH-20261129-4 放弃未保存 keeps focus and the background isolated t
   });
   await page.goto("/operations/automation");
   await submitSignIn(page, accountForToken("e2e-viewer-token"));
-  const entry = page.getByRole("link", { name: "新建自动化任务" });
+  const entry = page.getByRole("button", { name: "新建自动化任务" });
   await entry.click();
   const form = page.getByRole("dialog");
   const name = form.getByLabel(/任务名称/);
@@ -391,7 +391,7 @@ for (const scheme of ["light", "dark"] as const) {
       scheme,
     );
 
-    const entry = page.getByRole("link", { name: "新建自动化任务" });
+    const entry = page.getByRole("button", { name: "新建自动化任务" });
     await entry.click();
     const form = page.getByRole("dialog");
     const name = form.getByLabel(/任务名称/);
@@ -454,7 +454,7 @@ async function openCreateFromStorage(page: Page) {
       (window.history.state as { __TSR_index?: number } | null)?.__TSR_index ??
       null,
   );
-  await page.getByRole("link", { name: "新建自动化任务" }).click();
+  await page.getByRole("button", { name: "新建自动化任务" }).click();
   const form = page.getByRole("dialog");
   await expect(
     form.getByRole("heading", { name: "新建自动化任务", exact: true }),

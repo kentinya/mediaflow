@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   NOTIFICATION_SUBMISSION_DEADLINE_MS,
+  NOTIFICATION_SUBMISSION_MINIMUM_MS,
   NOTIFICATION_SUBMISSION_REVEAL_MS,
   startNotificationSubmission,
   type NotificationSubmissionOutcome,
   type NotificationSubmissionTiming,
 } from "./notification-submission";
-import { COMMAND_SUCCESS_HOLD_MS } from "../../shared/ui/command-submission";
 
 /**
  * The one submission rhythm shared by every Notification form card: a silent
@@ -82,7 +82,7 @@ describe("Notification submission rhythm", () => {
     resolve("late");
     await vi.advanceTimersByTimeAsync(0);
     expect(spy.outcomes).toHaveLength(0);
-    await vi.advanceTimersByTimeAsync(COMMAND_SUCCESS_HOLD_MS - 2);
+    await vi.advanceTimersByTimeAsync(NOTIFICATION_SUBMISSION_MINIMUM_MS - 2);
     expect(spy.outcomes).toHaveLength(0);
     await vi.advanceTimersByTimeAsync(4);
     expect(spy.outcomes).toHaveLength(1);
@@ -105,7 +105,9 @@ describe("Notification submission rhythm", () => {
     expect(spy.outcomes).toHaveLength(0);
     // The progress mark was painted at 500ms and confirmed at 1000ms, so its
     // half second hold still applies to the reconciled answer.
-    await vi.advanceTimersByTimeAsync(1_000 + COMMAND_SUCCESS_HOLD_MS);
+    await vi.advanceTimersByTimeAsync(
+      1_000 + NOTIFICATION_SUBMISSION_MINIMUM_MS,
+    );
     expect(spy.outcomes).toHaveLength(1);
     expect(spy.outcomes[0].outcome).toEqual({
       kind: "evidence",
@@ -130,7 +132,9 @@ describe("Notification submission rhythm", () => {
     await vi.advanceTimersByTimeAsync(NOTIFICATION_SUBMISSION_REVEAL_MS + 1);
     expect(reads).toBe(1);
     expect(spy.outcomes).toHaveLength(0);
-    await vi.advanceTimersByTimeAsync(1_000 + COMMAND_SUCCESS_HOLD_MS);
+    await vi.advanceTimersByTimeAsync(
+      1_000 + NOTIFICATION_SUBMISSION_MINIMUM_MS,
+    );
     expect(spy.outcomes).toHaveLength(1);
     expect(spy.outcomes[0].outcome).toEqual({
       kind: "evidence",

@@ -1720,12 +1720,16 @@ import {
   type OrganizeDiscoveryScope,
 } from "../../entities/operations/discovery";
 import {
+  normalizeAutomationActiveConfiguration,
+  normalizeAutomationDefinition,
   normalizeAutomationDefinitionsPage,
   normalizeAutomationMetrics,
   normalizeAutomationOccurrencesPage,
   normalizeAutomationPreview,
   normalizeAutomationRecordsPage,
   normalizeAutomationPreviewItemsPage,
+  type AutomationActiveConfigurationModel,
+  type AutomationDefinitionModel,
   type AutomationDefinitionsPage,
   type AutomationMetricsModel,
   type AutomationOccurrencesPage,
@@ -5357,6 +5361,72 @@ export async function fetchAutomationDefinitions(
   }
 }
 
+/** One same-version operator row read by exact definition ID. */
+export type AutomationTaskDefinitionRowRead =
+  | {
+      readonly ok: true;
+      readonly model: {
+        readonly definition: AutomationDefinitionModel;
+        readonly activeConfiguration: AutomationActiveConfigurationModel | null;
+      };
+    }
+  | { readonly ok: false; readonly failure: OperationsFailure };
+
+export async function fetchAutomationTaskDefinitionRow(
+  token: string | null,
+  definitionId: string,
+  fetchImpl: FetchLike = fetch,
+): Promise<AutomationTaskDefinitionRowRead> {
+  if (!isSafeIdentifier(definitionId)) {
+    return { ok: false, failure: operationsFailure("not_found") };
+  }
+  let response: Response;
+  try {
+    response = await fetchImpl(
+      `/api/operations/automation/task-definitions/${encodeURIComponent(definitionId)}`,
+      { method: "GET", headers: operationsHeaders(token) },
+    );
+  } catch {
+    return { ok: false, failure: operationsFailure("unavailable") };
+  }
+  if (response.status === 401) {
+    throw new OperationsApiError("unauthorized");
+  }
+  if (response.status === 403) {
+    throw new OperationsApiError("forbidden");
+  }
+  if (response.status === 404) {
+    return { ok: false, failure: operationsFailure("not_found") };
+  }
+  if (!response.ok) {
+    return { ok: false, failure: operationsFailure("unavailable") };
+  }
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new OperationsApiError("malformed");
+  }
+  try {
+    const source = payload as Record<string, unknown>;
+    return {
+      ok: true,
+      model: {
+        definition: normalizeAutomationDefinition(
+          source["definition"],
+          "definition",
+          { withReadiness: false },
+        ),
+        activeConfiguration: normalizeAutomationActiveConfiguration(
+          source["activeConfiguration"],
+        ),
+      },
+    };
+  } catch {
+    throw new OperationsApiError("malformed");
+  }
+}
+
 export type AutomationMetricsRead =
   | { readonly ok: true; readonly model: AutomationMetricsModel }
   | { readonly ok: false; readonly failure: OperationsFailure };
@@ -6438,6 +6508,9 @@ export interface RulesInventoryQuery {
   readonly family?: RuleFamily | null;
   readonly query?: string;
   readonly enabled?: boolean | null;
+  readonly limit?: number;
+  readonly after?: string | null;
+  readonly id?: string | null;
 }
 
 export function rulesInventoryPath(options: RulesInventoryQuery = {}): string {
@@ -6447,6 +6520,11 @@ export function rulesInventoryPath(options: RulesInventoryQuery = {}): string {
   if (query) params.set("q", query.slice(0, 256));
   if (typeof options.enabled === "boolean")
     params.set("enabled", String(options.enabled));
+  if (options.limit !== undefined) params.set("limit", String(options.limit));
+  if (options.after !== undefined && options.after !== null)
+    params.set("after", options.after);
+  if (options.id !== undefined && options.id !== null)
+    params.set("id", options.id);
   const encoded = params.toString();
   return `/api/operations/rules/inventory${encoded ? `?${encoded}` : ""}`;
 }
@@ -7623,12 +7701,26 @@ async function readRulesDocument<T>(
   }
 }
 
+export interface RecognitionConfigurationsQuery {
+  readonly limit?: number;
+  readonly after?: string | null;
+}
+
 export function fetchRecognitionConfigurations(
   token: string | null,
-  fetchImpl: FetchLike = fetch,
+  optionsOrFetch: RecognitionConfigurationsQuery | FetchLike = {},
+  maybeFetch: FetchLike = fetch,
 ): Promise<RulesRead<RecognitionConfigurationIndex>> {
+  const options = typeof optionsOrFetch === "function" ? {} : optionsOrFetch;
+  const fetchImpl =
+    typeof optionsOrFetch === "function" ? optionsOrFetch : maybeFetch;
+  const params = new URLSearchParams();
+  if (options.limit !== undefined) params.set("limit", String(options.limit));
+  if (options.after !== undefined && options.after !== null)
+    params.set("after", options.after);
+  const query = params.toString();
   return readRulesDocument(
-    `${RULES_BASE}/recognition-configurations`,
+    `${RULES_BASE}/recognition-configurations${query ? `?${query}` : ""}`,
     token,
     normalizeRecognitionConfigurationIndex,
     fetchImpl,

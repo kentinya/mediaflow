@@ -2101,6 +2101,23 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
                 # object; the application guard is the second fence.
                 self.assert_active_unchanged(before)
 
+    def test_edit_and_copy_projections_carry_same_active_form_basis(self) -> None:
+        status, projection = self.request("GET", f"{BASE}/objects/namingPolicies/A")
+        self.assertEqual(status, 200)
+        self.assertIn("formAuthority", projection)
+        self.assertEqual(projection["active"], projection["formAuthority"]["active"])
+        self.assertTrue(
+            next(
+                item
+                for item in projection["formAuthority"]["families"]
+                if item["family"] == "namingPolicies"
+            )["fields"]
+        )
+        status, copy = self.request("GET", f"{BASE}/objects/namingPolicies/A/copy")
+        self.assertEqual(status, 200)
+        self.assertIn("formAuthority", copy)
+        self.assertEqual(copy["active"], copy["formAuthority"]["active"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -7563,21 +7563,30 @@ class ConfigurationObjectService:
         family: str | None = None,
         query: str = "",
         enabled: bool | None = None,
+        limit: int | None = None,
+        after: str | None = None,
+        exact_id: str | None = None,
     ) -> dict[str, object]:
         """Return one complete, secret-free read model from the exact Active revision."""
 
+        paginated = limit is not None
         try:
             active = self._managed.active()
         except Exception:
-            return self._rules_unavailable(family=family, query=query, enabled=enabled)
-        if active is None:
-            return self._rules_no_active(family=family, query=query, enabled=enabled)
-        document = self._rules_workspace_from_active(
-            active,
-            family=family,
-            query=query,
-            enabled=enabled,
-        )
+            document = self._rules_unavailable(family=family, query=query, enabled=enabled)
+        else:
+            if active is None:
+                document = self._rules_no_active(family=family, query=query, enabled=enabled)
+            else:
+                document = self._rules_workspace_from_active(
+                    active,
+                    family=family,
+                    query=query,
+                    enabled=enabled,
+                    limit=limit,
+                    after=after,
+                    exact_id=exact_id,
+                )
         document_active = document.get("active")
         # The public inventory keeps its Task 41.1 contract: no revisionId
         # crosses this HTTP boundary. The exact identity is published only by
@@ -7590,6 +7599,8 @@ class ConfigurationObjectService:
                     key: value for key, value in document_active.items() if key != "identity"
                 },
             }
+        if paginated and "hasMore" not in document:
+            document = {**document, "hasMore": False, "nextAfter": None}
         return document
 
     def active_rule_readiness(self) -> dict[str, object]:
@@ -7701,6 +7712,9 @@ class ConfigurationObjectService:
         query: str = "",
         enabled: bool | None = None,
         include_sections: bool = True,
+        limit: int | None = None,
+        after: str | None = None,
+        exact_id: str | None = None,
     ) -> dict[str, object]:
         """Derive the workspace read model from one in-memory Active revision.
 
@@ -7752,8 +7766,8 @@ class ConfigurationObjectService:
         gap_actions: dict[str, str] = {}
         for family_name, values in raw.items():
             ordered = sorted(values, key=lambda value: str(value.get("id", "")))
-            limit = self._RULES_INVENTORY_LIMITS[family_name]
-            if len(ordered) > limit:
+            family_limit = self._RULES_INVENTORY_LIMITS[family_name]
+            if len(ordered) > family_limit:
                 return {
                     **unavailable,
                     "reason": "malformed",
@@ -7804,6 +7818,21 @@ class ConfigurationObjectService:
                 }
                 projected.append(item)
             sections[family_name] = projected
+
+        has_more = False
+        next_after: str | None = None
+        if family is not None and exact_id is not None:
+            selected = [item for item in sections[family] if item["id"] == exact_id]
+            sections = {name: (selected if name == family else []) for name in self._RULE_FAMILIES}
+        elif family is not None and limit is not None:
+            target = sections[family]
+            remaining = (
+                target if after is None else [item for item in target if str(item["id"]) > after]
+            )
+            page = remaining[:limit]
+            has_more = len(remaining) > len(page)
+            next_after = str(page[-1]["id"]) if has_more and page else None
+            sections = {name: (page if name == family else []) for name in self._RULE_FAMILIES}
 
         configurations = raw["recognitionConfigurations"]
         if configurations and not any(
@@ -7861,6 +7890,11 @@ class ConfigurationObjectService:
             "sections": sections if include_sections else {key: [] for key in self._RULE_FAMILIES},
             "actions": self._rules_actions(available=True),
             "filters": {"family": family, "query": query, "enabled": enabled},
+            **(
+                {"hasMore": has_more, "nextAfter": next_after}
+                if family is not None and limit is not None
+                else {}
+            ),
         }
 
     def active_storage_management(

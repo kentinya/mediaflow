@@ -201,12 +201,14 @@ export function orderNotificationRows<T>(
   mark: string | null,
   sourceId: string | null,
   idOf: (row: T) => string,
+  sourceRemoved = false,
 ): T[] {
   if (mark === null) return [...rows];
   const target = rows.find((row) => idOf(row) === mark);
   if (target === undefined) return [...rows];
   const rest = rows.filter((row) => row !== target);
   if (sourceId === null) return [target, ...rest];
+  if (sourceRemoved) return [...rows];
   const sourceIndex = rest.findIndex((row) => idOf(row) === sourceId);
   if (sourceIndex < 0) return [...rest, target];
   return [

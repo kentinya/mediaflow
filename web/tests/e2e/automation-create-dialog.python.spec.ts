@@ -111,7 +111,7 @@ async function connectToScrolledList(
   path: string,
 ): Promise<ReturnType<Page["getByRole"]>> {
   await connectOn(page, path);
-  const entry = page.getByRole("link", { name: "新建自动化任务" });
+  const entry = page.getByRole("button", { name: "新建自动化任务" });
   await expect(entry).toBeVisible();
   // Scroll only as far as a real operator would while the entry is still in
   // the viewport; this is the position the return must preserve.
@@ -134,7 +134,7 @@ async function expectListPositionRestored(
   page: Page,
   expectedPath: string,
 ): Promise<void> {
-  const entry = page.getByRole("link", { name: "新建自动化任务" });
+  const entry = page.getByRole("button", { name: "新建自动化任务" });
   await expect(entry).toBeFocused();
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(100);
   await expect(entry).toBeInViewport();
@@ -254,7 +254,7 @@ test("creates one disabled definition from the list card and keeps the list cont
   const authorityHeld = new Promise<void>((resolve) => {
     releaseAuthority = resolve;
   });
-  const listEntry = page.getByRole("link", { name: "新建自动化任务" });
+  const listEntry = page.getByRole("button", { name: "新建自动化任务" });
   await expect(listEntry).toBeVisible();
   await page.route(
     "**/api/operations/automation/definitions",
@@ -264,7 +264,7 @@ test("creates one disabled definition from the list card and keeps the list cont
     },
   );
   await listEntry.click();
-  await expect(page).toHaveURL(/\/lifecycle$/);
+  await expect(page).toHaveURL(/\/operations\/automation\?sort=name$/);
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(
     page.locator(".mf-automation-create-background"),
@@ -446,7 +446,7 @@ test("ignores retired filters and a stale cursor when creating from an old link"
       listReads.push(url.search);
     }
   });
-  await page.getByRole("link", { name: "新建自动化任务" }).click();
+  await page.getByRole("button", { name: "新建自动化任务" }).click();
   await openCreateCard(page);
   // The card's own entry reads are not this command's read-back.
   await page.waitForLoadState("networkidle");
@@ -464,7 +464,7 @@ test("ignores retired filters and a stale cursor when creating from an old link"
   ).toBeVisible();
   await expect(toast).not.toContainText("本页未显示");
   await expect(page).toHaveURL(/\/operations\/automation$/);
-  expect(listReads.slice(readsBefore)).toEqual(["?sort=published&limit=20"]);
+  expect(listReads.slice(readsBefore)).toEqual(["?sort=id&limit=20"]);
   const state = await harnessState(page);
   expect(state.definitions.map((item) => item.name)).toContain(
     "旧链接真实创建",
@@ -1193,7 +1193,7 @@ test("fits narrow screens, reduced motion and keyboard focus", async ({
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await connectOn(page, "/operations/automation?sort=name");
-  await page.getByRole("link", { name: "新建自动化任务" }).click();
+  await page.getByRole("button", { name: "新建自动化任务" }).click();
   await openCreateCard(page);
 
   const dialog = page.getByRole("dialog");
@@ -1224,7 +1224,7 @@ test("fits narrow screens, reduced motion and keyboard focus", async ({
     page.getByRole("heading", { name: "新建自动化任务" }),
   ).toHaveCount(0);
   await expect(
-    page.getByRole("link", { name: "新建自动化任务" }),
+    page.getByRole("button", { name: "新建自动化任务" }),
   ).toBeFocused();
 
   // The unsaved-close choice still fits the narrow viewport and is operable
@@ -1249,7 +1249,7 @@ test("fits narrow screens, reduced motion and keyboard focus", async ({
     page.getByRole("heading", { name: "新建自动化任务" }),
   ).toHaveCount(0);
   await expect(
-    page.getByRole("link", { name: "新建自动化任务" }),
+    page.getByRole("button", { name: "新建自动化任务" }),
   ).toBeFocused();
 });
 
@@ -1260,7 +1260,7 @@ test("keeps the close choice reachable from every close entry", async ({
   const before = await harnessState(page);
   await connectOn(page, "/operations/automation?sort=name");
   const api = recordApiCalls(page);
-  await page.getByRole("link", { name: "新建自动化任务" }).click();
+  await page.getByRole("button", { name: "新建自动化任务" }).click();
   await openCreateCard(page);
   await page.getByLabel(/任务名称/).fill("未保存的关闭实验");
 
@@ -1328,7 +1328,7 @@ test("keeps the close choice reachable from every close entry", async ({
   ).toHaveCount(0);
   await expect(page).toHaveURL(/\/operations\/automation$/);
   await expect(
-    page.getByRole("link", { name: "新建自动化任务" }),
+    page.getByRole("button", { name: "新建自动化任务" }),
   ).toBeFocused();
 
   const after = await harnessState(page);
@@ -1685,6 +1685,7 @@ test("[Task66.3] a proved create reconciliation reports the current saved state 
   await peer.getByLabel("启用定时计划").uncheck();
   await peer.getByRole("button", { name: "保存", exact: true }).click();
   await expect(peer).toHaveURL(/\/operations\/automation(\?.*)?$/);
+  await expect(peer.getByRole("dialog")).toHaveCount(0);
   const durable = await harnessState(page);
   expect(durable.definitions[0]?.enabled).toBe(false);
   await peerContext.close();
@@ -1731,7 +1732,7 @@ test("opens create and edit cards from a scrolled list without moving or resizin
 
   // Use real rows so the background can scroll before either card opens.
   for (const name of ["滚动夹具一", "滚动夹具二", "滚动夹具三", "滚动背景"]) {
-    await page.getByRole("link", { name: "新建自动化任务" }).click();
+    await page.getByRole("button", { name: "新建自动化任务" }).click();
     await openCreateCard(page);
     await page.getByLabel(/任务名称/).fill(name);
     await page.getByLabel(/资源库/).selectOption({ index: 1 });
@@ -1751,7 +1752,7 @@ test("opens create and edit cards from a scrolled list without moving or resizin
     );
     if (available >= 60) break;
   }
-  await page.getByRole("link", { name: "新建自动化任务" }).focus();
+  await page.getByRole("button", { name: "新建自动化任务" }).focus();
   const targetY = Math.min(
     90,
     await page.evaluate(
@@ -1772,7 +1773,7 @@ test("opens create and edit cards from a scrolled list without moving or resizin
     return Math.max(htmlGutter, bodyGutter);
   });
   expect(gutter).toBe(0);
-  const entry = page.getByRole("link", { name: "新建自动化任务" });
+  const entry = page.getByRole("button", { name: "新建自动化任务" });
   // Keyboard activation keeps the operator's scroll: the entry received focus
   // before scrolling and activating it does not auto-scroll the background.
   await expect(entry).toBeFocused();
@@ -1899,7 +1900,7 @@ test("changes execution frequency without jumping the form", async ({
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await connectOn(page, "/operations/automation");
-  await page.getByRole("link", { name: "新建自动化任务" }).click();
+  await page.getByRole("button", { name: "新建自动化任务" }).click();
   const schedule = page.getByRole("region", { name: "运行时间" });
   const frequency = schedule.getByLabel("执行频率");
   const fields = schedule.locator(".mf-automation-create-grid");

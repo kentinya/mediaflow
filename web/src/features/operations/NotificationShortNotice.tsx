@@ -13,12 +13,16 @@ export type NotificationNoticeTone = "status" | "error" | "warning";
 export function NotificationShortNotice({
   message,
   tone,
+  corner = false,
 }: {
   readonly message: string;
   readonly tone: NotificationNoticeTone;
+  readonly corner?: boolean;
 }) {
   return createPortal(
-    <div className="mf-storage-success-feedback mf-notification-outcome">
+    <div
+      className={`mf-storage-success-feedback mf-notification-outcome${corner ? " is-corner" : ""}`}
+    >
       <div
         className={`mf-storage-success-toast mf-notification-outcome-${tone}`}
         role={tone === "error" ? "alert" : "status"}

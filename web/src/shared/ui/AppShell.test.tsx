@@ -29,8 +29,14 @@ function stubShellReads(): void {
           ? exploreBrowsePayload
           : url.includes("/api/explore/")
             ? exploreDetailPayload
-            : url.endsWith("/recognition-configurations")
-              ? { active: rulesPayload.active, items: [] }
+            : url.split("?")[0].endsWith("/recognition-configurations")
+              ? {
+                  active: rulesPayload.active,
+                  canManage: true,
+                  hasMore: false,
+                  nextAfter: null,
+                  items: [],
+                }
               : rulesPayload;
       return new Response(JSON.stringify(payload), {
         status: 200,

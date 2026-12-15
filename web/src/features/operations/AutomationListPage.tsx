@@ -32,21 +32,27 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useSearch,
+} from "@tanstack/react-router";
 import {
   AUTOMATION_RETURN_KEY,
   automationReturnSearch,
   readAutomationReturnContext,
 } from "../../shared/navigation/automation-return";
 import { useAuthGeneration, useAuthToken } from "../../shared/api/auth-context";
+import { authStore } from "../../shared/api/auth-store";
 import { useNotificationFormSignIn } from "../../shared/auth/form-sign-in";
 import type { CommandSubmission } from "../../shared/ui/command-submission";
 import { ApiReadError } from "../../shared/api/api-errors";
 import {
   admitAutomationRunOnce,
   fetchAutomationDefinitions,
-  fetchAutomationEditProjection,
   fetchAutomationFormAuthority,
+  fetchAutomationTaskDefinitionRow,
   reconcileAutomationRunOnce,
   type AutomationDefinitionsRead,
 } from "../../shared/api/api-client";
@@ -59,7 +65,6 @@ import {
   readPendingAutomationPublication,
   writePendingAutomationPublication,
 } from "./automation-publication-session";
-import { prefersReducedMotion } from "../../shared/ui/modal-card";
 import { usePrincipalIdentity } from "./principal-identity-query";
 import {
   beginRunOnceSubmission,
@@ -86,6 +91,13 @@ import { PageHeader } from "../../shared/ui/PageHeader";
 import { RefreshControl } from "../../shared/ui/RefreshControl";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { useReadReveal } from "../../shared/ui/read-reveal";
+import {
+  INVENTORY_HIGHLIGHT_MS,
+  captureRowRemoval,
+  focusAvailableEntry,
+  locateInventoryRow,
+} from "../../shared/ui/inventory-row-feedback";
+import { takeDirectCard } from "../../shared/navigation/direct-card";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
 import { AutomationCreateDialog } from "./AutomationCreateDialog";
 import { AutomationEditDialog } from "./AutomationEditDialog";
@@ -101,8 +113,10 @@ import {
   type AutomationSuccessToastModel,
 } from "./AutomationSuccessToast";
 import type {
+  AutomationActiveConfigurationModel,
   AutomationDefinitionDocumentModel,
   AutomationDefinitionModel,
+  AutomationDefinitionsPage,
   AutomationLatestRunModel,
   AutomationRecordModel,
 } from "../../entities/operations/automation";
@@ -188,7 +202,7 @@ const LIST_SEARCH_KEYS = [
  */
 const DEFAULT_LIST_SEARCH: Readonly<Record<string, string>> = {
   tab: "definitions",
-  sort: "name",
+  sort: "id",
   dir: "next",
 };
 
@@ -259,6 +273,7 @@ interface PendingSaveHandoff {
   readonly afterUpdate: number;
   /** The fixed-copy success line when this exact readback value matches. */
   readonly matchedMessage?: string;
+  readonly sourceId?: string | null;
   readonly sequence: number;
 }
 
@@ -304,10 +319,10 @@ export function AutomationListPage({
   /** The saved definition whose shared edit card is open over this list. */
   readonly editDefinitionId?: string;
 }) {
-  const editDialogOpen =
-    typeof editDefinitionId === "string" && editDefinitionId !== "";
   const token = useAuthToken();
+  const authGeneration = useAuthGeneration();
   const navigate = useNavigate();
+  const location = useLocation();
   // The route search is the single source of truth for the submitted tab,
   // record filters and server page cursor, so a deep entry, a
   // reload and a reconnect always read the same population.
@@ -322,6 +337,12 @@ export function AutomationListPage({
   const [successToast, setSuccessToast] =
     useState<AutomationSuccessToastModel | null>(null);
   const [copySourceId, setCopySourceId] = useState<string | null>(null);
+  const copySourceReadbackRef = useRef<string | null>(null);
+  const [localCreateOpen, setLocalCreateOpen] = useState(false);
+  const [localEditId, setLocalEditId] = useState<string | undefined>(undefined);
+  const createOpen = createDialogOpen || localCreateOpen;
+  const editOpenId = editDefinitionId ?? localEditId;
+  const editDialogOpen = typeof editOpenId === "string" && editOpenId !== "";
   const [removalSource, setRemovalSource] = useState<{
     readonly id: string;
     readonly name: string;
@@ -352,6 +373,78 @@ export function AutomationListPage({
   const [highlightedDefinitionId, setHighlightedDefinitionId] = useState<
     string | null
   >(null);
+  const savedRowFocusRef = useRef<string | null>(null);
+  const [supplementedDefinitions, setSupplementedDefinitions] = useState<
+    Readonly<
+      Record<
+        string,
+        {
+          readonly item: AutomationDefinitionModel;
+          readonly activeConfiguration: AutomationActiveConfigurationModel | null;
+        }
+      >
+    >
+  >({});
+  const [savedPlacement, setSavedPlacement] = useState<{
+    readonly id: string;
+    readonly action: SaveReadbackAction;
+    readonly sourceId: string | null;
+    readonly sourceVisible: boolean;
+    readonly sourceRemoved: boolean;
+    readonly activeConfiguration: AutomationActiveConfigurationModel | null;
+  } | null>(null);
+  const [definitionRebuilding, setDefinitionRebuilding] = useState(false);
+  const [definitionRebuildFailed, setDefinitionRebuildFailed] = useState(false);
+  const definitionRebuildRunRef = useRef(0);
+  const [listReadbackManual, setListReadbackManual] = useState(false);
+  const [confirmedReadbackSince, setConfirmedReadbackSince] = useState<
+    number | null
+  >(null);
+  const silentListRetryAttempted = useRef(false);
+  const silentListRetryTimerRef = useRef<number | null>(null);
+  /* eslint-disable react-hooks/set-state-in-effect -- A one-shot direct URL handoff opens the requested session card once after navigation. */
+  useEffect(() => {
+    if (location.pathname !== "/operations/automation" || token === null)
+      return;
+    const payload = takeDirectCard("automation");
+    if (payload === null || typeof payload !== "object") return;
+    const value = payload as {
+      readonly kind?: string;
+      readonly definitionId?: string;
+      readonly sourceId?: string;
+      readonly owner?: string;
+    };
+    if (value.owner !== undefined && value.owner !== token) return;
+    if (value.kind === "new") {
+      abandonOpening();
+      setLocalCreateOpen(true);
+      return;
+    }
+    if (
+      value.kind === "edit" &&
+      typeof value.definitionId === "string" &&
+      value.definitionId.length > 0
+    ) {
+      abandonOpening();
+      setLocalEditId(value.definitionId);
+      return;
+    }
+    if (
+      value.kind === "copy" &&
+      typeof value.sourceId === "string" &&
+      value.sourceId.length > 0
+    ) {
+      copySourceReadbackRef.current = value.sourceId;
+      abandonOpening();
+      setCopySourceId(value.sourceId);
+    }
+  }, [location.pathname, token]);
+  /* eslint-enable react-hooks/set-state-in-effect */
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- A new authenticated principal starts without previous save placement.
+    setSupplementedDefinitions({});
+    setSavedPlacement(null);
+  }, [token, authGeneration]);
   // The one current-list read started by the first confirmed save reply. The
   // card handoff waits for this same read instead of issuing another.
   const saveReadbackAfterRef = useRef<number | null>(null);
@@ -363,11 +456,12 @@ export function AutomationListPage({
     readonly definition: ReadBackDefinition;
     readonly action: SaveReadbackAction;
     readonly matchedMessage?: string;
+    readonly sourceId?: string | null;
     readonly sequence: number;
   } | null>(null);
   const [pagedSaveReadbackChecking, setPagedSaveReadbackChecking] =
     useState(false);
-  const rowMotion = useRef<Map<string, number> | null>(null);
+  const rowMotion = useRef<(() => void) | null>(null);
   // A Task Center record round trip returns here with the exact `执行记录` list
   // state it left. The marker is consumed once and dropped, so the URL stays
   // the single source of truth and a later reconnect restores the same view.
@@ -423,25 +517,27 @@ export function AutomationListPage({
   }
 
   const definitionsQuery = useInfiniteQuery({
-    queryKey: [automationListQueryKey, "published", token],
+    queryKey: [automationListQueryKey, "id", token],
     initialPageParam: null as string | null,
     queryFn: async ({ pageParam }) => {
       const page = await fetchAutomationDefinitions(token, {
-        sort: "published",
+        sort: "id",
         limit: 20,
         cursor: pageParam,
       });
       if (!page.ok) {
         const previous = queryClient.getQueryData<{
           readonly pages?: readonly AutomationDefinitionsRead[];
-        }>([automationListQueryKey, "published", token]);
+        }>([automationListQueryKey, "id", token]);
         const hasSnapshot = previous?.pages?.some((value) => value.ok) === true;
         // A later same-condition read keeps the last readable snapshot:
         // throwing lets TanStack Query retain its data while the page shows
         // the readback notice. The first read still publishes its bounded
         // failure document.
         if (pageParam !== null || hasSnapshot) {
-          throw new Error(page.failure.title);
+          const failure = new Error(page.failure.title);
+          failure.name = page.failure.code ?? page.failure.kind;
+          throw failure;
         }
       }
       return page;
@@ -457,14 +553,159 @@ export function AutomationListPage({
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });
+  const applyDefinitionPages = useCallback(
+    (pages: readonly AutomationDefinitionsRead[]) => {
+      queryClient.setQueryData([automationListQueryKey, "id", token], {
+        pages,
+        pageParams: pages.map((_, index) => {
+          if (index === 0) return null;
+          const previous = pages[index - 1];
+          return previous !== undefined && previous.ok
+            ? previous.model.nextCursor
+            : null;
+        }),
+      });
+    },
+    [queryClient, token],
+  );
+
+  const rebuildDefinitionRange = useCallback(
+    async (targetPages: number) => {
+      if (token === null) return;
+      const run = ++definitionRebuildRunRef.current;
+      const ownerToken = token;
+      const ownerGeneration = authStore.getGeneration();
+      setDefinitionRebuilding(true);
+      setDefinitionRebuildFailed(false);
+      try {
+        let required = Math.max(1, targetPages);
+        for (let attempt = 0; attempt < 6; attempt += 1) {
+          const pages: AutomationDefinitionsRead[] = [];
+          let cursor: string | null = null;
+          let active: AutomationActiveConfigurationModel | null = null;
+          let restart = false;
+          while (pages.length < required) {
+            const page = await fetchAutomationDefinitions(ownerToken, {
+              sort: "id",
+              limit: 20,
+              cursor,
+            });
+            if (definitionRebuildRunRef.current !== run) return;
+            if (
+              authStore.getToken() !== ownerToken ||
+              authStore.getGeneration() !== ownerGeneration
+            ) {
+              return;
+            }
+            if (!page.ok) {
+              if (cursor !== null || page.failure.code === "stale_page") {
+                restart = true;
+                break;
+              }
+              throw new Error(page.failure.title);
+            }
+            const config = page.model.activeConfiguration;
+            if (active === null) {
+              active = config;
+            } else if (!sameActiveConfiguration(config, active)) {
+              required = Math.max(required, pages.length + 1);
+              restart = true;
+              break;
+            }
+            pages.push(page);
+            cursor = page.model.nextCursor;
+            if (cursor === null) break;
+          }
+          if (restart) continue;
+          applyDefinitionPages(pages);
+          return;
+        }
+        throw new Error("automation definitions rebuild did not settle");
+      } catch {
+        if (definitionRebuildRunRef.current !== run) return;
+        setDefinitionRebuildFailed(true);
+      } finally {
+        if (definitionRebuildRunRef.current === run) {
+          setDefinitionRebuilding(false);
+        }
+      }
+    },
+    [applyDefinitionPages, token],
+  );
+
+  const definitionPages = definitionsQuery.data?.pages ?? [];
+  const firstDefinitionPage = definitionPages[0];
+  const definitionPagesBaseActive =
+    firstDefinitionPage?.ok === true
+      ? firstDefinitionPage.model.activeConfiguration
+      : null;
+  const definitionPagesMismatch =
+    definitionPages.length > 1 &&
+    definitionPages.some(
+      (page) =>
+        !page.ok ||
+        !sameActiveConfiguration(
+          page.model.activeConfiguration,
+          definitionPagesBaseActive,
+        ),
+    );
+
+  useEffect(() => {
+    if (!definitionPagesMismatch || definitionRebuilding || token === null) {
+      return;
+    }
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- A cross-version page rebuild starts from the first batch.
+    void rebuildDefinitionRange(definitionPages.length);
+  }, [
+    definitionPages.length,
+    definitionPagesMismatch,
+    definitionRebuilding,
+    rebuildDefinitionRange,
+    token,
+  ]);
+
+  useEffect(() => {
+    if (
+      !definitionsQuery.isFetchNextPageError ||
+      definitionRebuilding ||
+      token === null
+    ) {
+      return;
+    }
+    const error = definitionsQuery.error;
+    if (
+      error instanceof Error &&
+      (error.name === "stale_page" || error.name === "rejected")
+    ) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- A stale cursor starts a bounded rebuild from the first batch.
+      void rebuildDefinitionRange(
+        Math.max(1, definitionsQuery.data?.pages?.length ?? 1),
+      );
+    }
+  }, [
+    definitionRebuilding,
+    definitionsQuery.data?.pages?.length,
+    definitionsQuery.error,
+    definitionsQuery.isFetchNextPageError,
+    rebuildDefinitionRange,
+    token,
+  ]);
+
   const listQuery = useMemo((): Omit<typeof definitionsQuery, "data"> & {
     data: AutomationDefinitionsRead | undefined;
   } => {
     const first = definitionsQuery.data?.pages[0];
     if (!first?.ok) return { ...definitionsQuery, data: first };
-    const pages = definitionsQuery.data!.pages.flatMap((page) =>
-      page.ok ? [page.model] : [],
+    const rawPages = definitionsQuery.data!.pages;
+    const baseActive =
+      rawPages[0]?.ok === true ? rawPages[0].model.activeConfiguration : null;
+    const consistentPages = rawPages.filter(
+      (page): page is Extract<AutomationDefinitionsRead, { ok: true }> =>
+        page.ok &&
+        (page === rawPages[0] ||
+          sameActiveConfiguration(page.model.activeConfiguration, baseActive)),
     );
+    const pages = consistentPages.map((page) => page.model);
     const items = new Map(
       pages.flatMap((page) =>
         page.items.map((item) => [item.document.id, item] as const),
@@ -497,6 +738,11 @@ export function AutomationListPage({
       listQuery.error.category === "forbidden");
   const listReadbackPending =
     listQuery.isError && listQuery.data?.ok === true && !authorityRejected;
+  const confirmedReadbackFailure =
+    confirmedReadbackSince !== null &&
+    !listQuery.isFetching &&
+    (listQuery.isError || listQuery.data?.ok === false);
+  const readbackFailure = listReadbackPending || confirmedReadbackFailure;
   const displayedListQuery = listReadbackPending
     ? { ...listQuery, isError: false, error: null }
     : listQuery;
@@ -547,24 +793,9 @@ export function AutomationListPage({
       rowMotion.current === null
     )
       return;
-    const before = rowMotion.current;
+    const animate = rowMotion.current;
     rowMotion.current = null;
-    if (prefersReducedMotion()) return;
-    for (const row of document.querySelectorAll<HTMLTableRowElement>(
-      "[data-automation-definition-row]",
-    )) {
-      const top = before.get(row.dataset.automationDefinitionRow!);
-      if (top === undefined) continue;
-      const delta = top - row.getBoundingClientRect().top;
-      if (delta !== 0 && typeof row.animate === "function")
-        row.animate(
-          [
-            { transform: `translateY(${delta}px)` },
-            { transform: "translateY(0)" },
-          ],
-          { duration: 180, easing: "ease-out" },
-        );
-    }
+    animate();
   }, [
     listQuery.data,
     listQuery.dataUpdatedAt,
@@ -581,11 +812,12 @@ export function AutomationListPage({
     )
       return;
     setSaveHandoff(null);
-    completeSaveHandoff(
+    void completeSaveHandoff(
       saveHandoff.definition,
       saveHandoff.action,
       saveHandoff.matchedMessage,
       saveHandoff.sequence,
+      saveHandoff.sourceId ?? null,
     );
     // The helper reads this render's current list/query state and is not state.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -638,14 +870,15 @@ export function AutomationListPage({
     if (!released && !(pending && (restoredFallback || restoredSame))) return;
     // A changed object returns to its own available operation; a removed row
     // continues from the neighbour that really rendered in its place.
-    const continuation =
-      (target === "same" ? sameTarget : null) ??
-      removalContinuationEntry(removedRowIndexRef.current) ??
-      document.querySelector<HTMLElement>(
-        '[aria-label="自动化任务"] [data-automation-edit-entry]',
-      ) ??
-      document.getElementById("automation-create-entry");
-    continuation?.focus({ preventScroll: true });
+    const firstEdit = document.querySelector<HTMLElement>(
+      '[aria-label="自动化任务"] [data-automation-edit-entry]',
+    );
+    focusAvailableEntry([
+      sameTarget?.id,
+      removalContinuationEntry(removedRowIndexRef.current)?.id,
+      firstEdit?.id,
+      "automation-create-entry",
+    ]);
   }, [listQuery.dataUpdatedAt, listQuery.isFetching, removalReadAfter, tab]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
@@ -653,7 +886,6 @@ export function AutomationListPage({
   // definition/Active snapshot this row was read from, retains the caller's
   // request identity before POST, and after admission leaves all run status to
   // the existing Task Center/records reads.
-  const authGeneration = useAuthGeneration();
   const principalIdentity = usePrincipalIdentity();
   const principalId = principalIdentity.resolved
     ? principalIdentity.principalId
@@ -842,9 +1074,63 @@ export function AutomationListPage({
     copyAuthority !== null && copyAuthority.actions.copy;
 
   const refreshDefinitionRead = useCallback(() => {
+    setSavedPlacement(null);
+    setHighlightedDefinitionId(null);
+    setSupplementedDefinitions({});
     void queryClient.invalidateQueries({ queryKey: [automationListQueryKey] });
   }, [queryClient]);
 
+  // A failed confirmed readback gets one silent read-only retry after one
+  // second. Manual retry cancels the pending silent read and owns the current
+  // generation; its failure leaves only manual retry.
+  useEffect(() => {
+    if (listQuery.isFetching) return undefined;
+    if (!readbackFailure || token === null) {
+      silentListRetryAttempted.current = false;
+      return undefined;
+    }
+    if (listReadbackManual || silentListRetryAttempted.current) {
+      return undefined;
+    }
+    const timer = window.setTimeout(() => {
+      silentListRetryTimerRef.current = null;
+      if (silentListRetryAttempted.current) return;
+      silentListRetryAttempted.current = true;
+      refreshDefinitionRead();
+    }, 1_000);
+    silentListRetryTimerRef.current = timer;
+    return () => {
+      window.clearTimeout(timer);
+      if (silentListRetryTimerRef.current === timer) {
+        silentListRetryTimerRef.current = null;
+      }
+    };
+  }, [
+    readbackFailure,
+    listQuery.isFetching,
+    listReadbackManual,
+    refreshDefinitionRead,
+    token,
+  ]);
+  useEffect(() => {
+    if (listQuery.isFetching) return;
+    if (listReadbackPending) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- The settled list read ends its manual waiting state.
+    setListReadbackManual(false);
+  }, [listQuery.isFetching, listReadbackPending]);
+  useEffect(() => {
+    if (confirmedReadbackSince === null || listQuery.isFetching) return;
+    if (listQuery.isError || listQuery.data?.ok === false) return;
+    if (listQuery.dataUpdatedAt <= confirmedReadbackSince) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- The successful read settles the confirmed operation readback.
+    setConfirmedReadbackSince(null);
+  }, [
+    confirmedReadbackSince,
+    listQuery.dataUpdatedAt,
+    listQuery.data?.ok,
+    listQuery.isError,
+    listQuery.isFetching,
+  ]);
   // At eight seconds the current inventory is read at once. The timeout
   // statement waits for the card's exit callback, so it is never painted over
   // the still-visible form.
@@ -917,7 +1203,7 @@ export function AutomationListPage({
     if (highlightedDefinitionId === null) return;
     const timer = window.setTimeout(() => {
       setHighlightedDefinitionId(null);
-    }, 6_000);
+    }, INVENTORY_HIGHLIGHT_MS);
     return () => window.clearTimeout(timer);
   }, [highlightedDefinitionId]);
 
@@ -974,6 +1260,8 @@ export function AutomationListPage({
   }
 
   function abandonOpening() {
+    setLocalCreateOpen(false);
+    setLocalEditId(undefined);
     runOnceOpening.current = null;
     runOnceWaitingId.current = null;
     runOnceConflictId.current = null;
@@ -995,14 +1283,6 @@ export function AutomationListPage({
     } else {
       submitSearch({ tab: next });
     }
-  }
-
-  /** The exact return context the edit card carries back to this list. */
-  function listReturnState(): Record<string, string> {
-    if (tab === "records") {
-      return recordState({ cursor: cursor ?? "", dir: direction });
-    }
-    return listSearch;
   }
 
   function rememberListReturn() {
@@ -1028,7 +1308,7 @@ export function AutomationListPage({
   }
 
   function openEditDialog(definitionId: string) {
-    if (editDefinitionId === definitionId) return;
+    if (editOpenId === definitionId) return;
     abandonOpening();
     if (readPendingAutomationPublication(principalId, "definition") !== null) {
       onReceiptPending();
@@ -1038,7 +1318,7 @@ export function AutomationListPage({
     void navigate({
       to: "/operations/automation/lifecycle/$definitionId",
       params: { definitionId },
-      search: listReturnState(),
+      search: {},
       resetScroll: false,
     });
   }
@@ -1099,7 +1379,7 @@ export function AutomationListPage({
     const id = definition.document.id;
     if (runOnceOpening.current?.id === id) return;
     abandonOpening();
-    if (createDialogOpen || editDialogOpen) void navigateBackToList();
+    if (createOpen || editDialogOpen) void navigateBackToList();
     const pending = runOncePendingRefresh.current;
     if (pending?.id === id) {
       runOnceWaitingId.current = id;
@@ -1224,14 +1504,18 @@ export function AutomationListPage({
             return;
           }
           if (outcome.kind === "verified") {
-            showLifecycleFeedback("已受理");
-            resolve(() => release(false));
+            resolve(() => {
+              release(false);
+              showLifecycleFeedback("已受理");
+            });
             return;
           }
           const result = outcome.result;
           if (result.ok) {
-            showLifecycleFeedback("已受理");
-            resolve(() => release(false));
+            resolve(() => {
+              release(false);
+              showLifecycleFeedback("已受理");
+            });
             return;
           }
           if (result.status === 401) {
@@ -1241,14 +1525,14 @@ export function AutomationListPage({
             return;
           }
           const refusal = rejectedRunOnceMessage(result.status, result.code);
-          if (runOnceRefusalUsesResultNotice(result.status, result.code))
-            showFeedback(refusal, "error", true);
-          else showLifecycleFeedback(refusal, "error");
           // A conflict or missing target already started its current-list
           // read at the accepted reply; do not issue a second one on exit.
           const focusAfterRead =
             result.status === 404 || result.code === "definition_changed";
           resolve(() => {
+            if (runOnceRefusalUsesResultNotice(result.status, result.code))
+              showFeedback(refusal, "error", true);
+            else showLifecycleFeedback(refusal, "error");
             release(!runOnceReadStarted.current);
             if (!focusAfterRead) return;
             runOnceFocusPending.current = true;
@@ -1299,44 +1583,132 @@ export function AutomationListPage({
    * the first confirmed reply. A peer change, removal or failed read is never
    * presented as the save's present value.
    */
-  function completeSaveHandoff(
+  function sameActiveConfiguration(
+    left: AutomationActiveConfigurationModel | null,
+    right: AutomationActiveConfigurationModel | null,
+  ) {
+    return (
+      left !== null &&
+      right !== null &&
+      left.revisionId === right.revisionId &&
+      left.version === right.version &&
+      left.revisionSequence === right.revisionSequence
+    );
+  }
+
+  async function applyMatchedSave(
+    definition: ReadBackDefinition,
+    action: SaveReadbackAction,
+    current: AutomationDefinitionDocumentModel,
+    matchedMessage: string | undefined,
+    model: AutomationDefinitionsPage,
+    sourceId: string | null,
+    sequence: number,
+  ) {
+    if (sequence !== saveHandoffSequenceRef.current) return;
+    const active = model.activeConfiguration;
+    const rows = model.items.map((item) => item.document);
+    let sourceVisible = false;
+    let sourceRemoved = false;
+    if (action === "copy" && sourceId !== null) {
+      if (rows.some((row) => row.id === sourceId)) {
+        sourceVisible = true;
+      } else {
+        try {
+          const source = await fetchAutomationTaskDefinitionRow(
+            token,
+            sourceId,
+          );
+          if (sequence !== saveHandoffSequenceRef.current) return;
+          if (
+            source.ok &&
+            source.model.definition.definitionState === "active" &&
+            sameActiveConfiguration(source.model.activeConfiguration, active)
+          ) {
+            sourceVisible = false;
+            sourceRemoved = false;
+          } else if (!source.ok && source.failure.kind === "not_found") {
+            sourceRemoved = true;
+          } else if (
+            source.ok &&
+            source.model.definition.definitionState === "historical"
+          ) {
+            sourceRemoved = true;
+          }
+        } catch {
+          sourceVisible = false;
+          sourceRemoved = false;
+        }
+      }
+    }
+    setSavedPlacement({
+      id: current.id,
+      action,
+      sourceId,
+      sourceVisible,
+      sourceRemoved,
+      activeConfiguration: active,
+    });
+    setHighlightedDefinitionId(current.id);
+    savedRowFocusRef.current = current.id;
+    showSaveFeedback(matchedMessage ?? savedSuccessMessage(action, definition));
+  }
+
+  /**
+   * Finish the save handoff from the one current readback already requested by
+   * the first confirmed reply. A peer change, removal or failed read is never
+   * presented as the save's present value.
+   */
+  async function completeSaveHandoff(
     definition: ReadBackDefinition,
     action: SaveReadbackAction,
     matchedMessage?: string,
     sequence?: number,
+    sourceId: string | null = null,
   ) {
     if (sequence !== undefined && sequence !== saveHandoffSequenceRef.current)
       return;
     setPagedSaveReadback(null);
     const model = listQuery.data?.ok === true ? listQuery.data.model : null;
-    const current =
+    const baseCurrent =
       model?.items.find((row) => row.document.id === definition.id)?.document ??
       null;
+    const supplement = supplementedDefinitions[definition.id];
+    const current =
+      baseCurrent ??
+      (supplement !== undefined &&
+      model !== null &&
+      sameActiveConfiguration(
+        supplement.activeConfiguration,
+        model.activeConfiguration,
+      )
+        ? supplement.item.document
+        : null);
     if (listQuery.isError || listQuery.data?.ok !== true) {
       setHighlightedDefinitionId(null);
+      setSavedPlacement(null);
       showSaveFeedback(
-        `${savedResultLabel(action, definition)}；当前清单读取失败，请使用“重新读取清单”核对。`,
-        "warning",
+        matchedMessage ?? savedSuccessMessage(action, definition),
       );
       return;
     }
     if (current === null) {
-      // The bounded page may not contain this row yet. Keep the append-only
-      // list and verify the saved identity with one read-only projection.
       if (
         sequence !== undefined &&
         model?.nextCursor !== null &&
         model?.nextCursor !== undefined
       ) {
-        void verifyUnloadedSaveHandoff(
+        await verifyUnloadedSaveHandoff(
           definition,
           action,
           matchedMessage,
           sequence,
+          sourceId,
         );
         return;
       }
       setHighlightedDefinitionId(null);
+      setSavedPlacement(null);
       showSaveFeedback(
         `${savedResultLabel(action, definition)}；当前不在任务列表。`,
         "warning",
@@ -1344,14 +1716,20 @@ export function AutomationListPage({
       return;
     }
     if (matchesReadBack(current, definition)) {
-      setHighlightedDefinitionId(current.id);
-      showSaveFeedback(
-        matchedMessage ?? savedSuccessMessage(action, definition),
+      if (sequence === undefined || model === null) return;
+      await applyMatchedSave(
+        definition,
+        action,
+        current,
+        matchedMessage,
+        model,
+        sourceId,
+        sequence,
       );
       return;
     }
-    // A later value is explained, never highlighted as this save's row.
     setHighlightedDefinitionId(null);
+    setSavedPlacement(null);
     showSaveFeedback(
       action === "copy"
         ? `${savedResultLabel(action, definition)}；设置随后有变，当前为「${current.name}」，上限 ${current.itemLimit}，已${current.enabled ? "启用" : "停用"}。`
@@ -1362,32 +1740,56 @@ export function AutomationListPage({
     );
   }
 
-  /** Verify a saved row that the bounded list read has not loaded yet. */
+  /** Verify and supplement a saved row the bounded list read has not loaded yet. */
   async function verifyUnloadedSaveHandoff(
     definition: ReadBackDefinition,
     action: SaveReadbackAction,
     matchedMessage?: string,
     sequence?: number,
+    sourceId: string | null = null,
   ) {
-    const result = await fetchAutomationEditProjection(token, definition.id);
-    // A newer save result owns the feedback now; this older read must not
-    // replace its conclusion, highlight or recovery entry.
+    const result = await fetchAutomationTaskDefinitionRow(token, definition.id);
     if (sequence !== undefined && sequence !== saveHandoffSequenceRef.current)
       return;
-    if (result.ok && result.model.definitionState === "active") {
-      const current = result.model.definition;
+    const model = listQuery.data?.ok === true ? listQuery.data.model : null;
+    if (
+      result.ok &&
+      result.model.definition.definitionState === "active" &&
+      (model === null ||
+        sameActiveConfiguration(
+          result.model.activeConfiguration,
+          model.activeConfiguration,
+        ))
+    ) {
+      const current = result.model.definition.document;
       if (matchesReadBack(current, definition)) {
-        // The row is not rendered, so there is nothing to mark; the confirmed
-        // value is reported from the same read-only projection.
         setPagedSaveReadback(null);
-        setHighlightedDefinitionId(null);
-        showSaveFeedback(
-          matchedMessage ?? savedSuccessMessage(action, definition),
-        );
+        setSupplementedDefinitions((previous) => ({
+          ...previous,
+          [current.id]: {
+            item: result.model.definition,
+            activeConfiguration: result.model.activeConfiguration,
+          },
+        }));
+        if (model !== null) {
+          await applyMatchedSave(
+            definition,
+            action,
+            current,
+            matchedMessage,
+            {
+              ...model,
+              items: [...model.items, result.model.definition],
+            },
+            sourceId,
+            sequence ?? saveHandoffSequenceRef.current,
+          );
+        }
         return;
       }
       setPagedSaveReadback(null);
       setHighlightedDefinitionId(null);
+      setSavedPlacement(null);
       showSaveFeedback(
         action === "copy"
           ? `${savedResultLabel(action, definition)}；设置随后有变，当前为「${current.name}」，上限 ${current.itemLimit}，已${current.enabled ? "启用" : "停用"}。`
@@ -1400,26 +1802,39 @@ export function AutomationListPage({
     }
     setHighlightedDefinitionId(null);
     if (result.ok) {
+      if (
+        result.model.definition.definitionState === "active" &&
+        model !== null &&
+        !sameActiveConfiguration(
+          result.model.activeConfiguration,
+          model.activeConfiguration,
+        )
+      ) {
+        setPagedSaveReadback(null);
+        showSaveFeedback(
+          `${savedResultLabel(action, definition)}；任务列表已更新，请重新读取清单核对。`,
+          "warning",
+        );
+        refreshDefinitionRead();
+        return;
+      }
       setPagedSaveReadback(null);
+      setSavedPlacement(null);
       showSaveFeedback(
         `${savedResultLabel(action, definition)}；当前不在任务列表。`,
         "warning",
       );
       return;
     }
-    // The saved identity is still confirmed, but this single current read did
-    // not finish. Keep the conclusion and offer the existing list recovery.
     if (sequence === undefined) return;
     setPagedSaveReadback({
       definition,
       action,
       matchedMessage,
+      sourceId,
       sequence,
     });
-    showSaveFeedback(
-      `${savedResultLabel(action, definition)}；当前清单读取失败，请使用“重新读取清单”核对。`,
-      "warning",
-    );
+    showSaveFeedback(matchedMessage ?? savedSuccessMessage(action, definition));
   }
 
   async function retryPagedSaveReadback() {
@@ -1427,10 +1842,8 @@ export function AutomationListPage({
     if (pending === null || pagedSaveReadbackChecking) return;
     setPagedSaveReadbackChecking(true);
     try {
-      // Repeat only the existing bounded list read. When the target is still
-      // beyond the loaded rows, the same identity projection is read again.
       await queryClient.refetchQueries({
-        queryKey: [automationListQueryKey, "published", token],
+        queryKey: [automationListQueryKey, "id", token],
         exact: true,
         type: "active",
       });
@@ -1439,6 +1852,7 @@ export function AutomationListPage({
         pending.action,
         pending.matchedMessage,
         pending.sequence,
+        copySourceReadbackRef.current,
       );
     } finally {
       setPagedSaveReadbackChecking(false);
@@ -1449,6 +1863,7 @@ export function AutomationListPage({
     definition: ReadBackDefinition,
     action: SaveReadbackAction,
     matchedMessage?: string,
+    sourceId: string | null = null,
   ) {
     // This save result takes ownership of all feedback from every older
     // handoff and paged recovery read.
@@ -1463,6 +1878,7 @@ export function AutomationListPage({
         action,
         afterUpdate: listQuery.dataUpdatedAt,
         matchedMessage,
+        sourceId,
         sequence,
       });
       refreshDefinitionRead();
@@ -1479,6 +1895,7 @@ export function AutomationListPage({
         action,
         afterUpdate: readAfter,
         matchedMessage,
+        sourceId,
         sequence,
       });
       showSaveFeedback(
@@ -1486,17 +1903,27 @@ export function AutomationListPage({
       );
       return;
     }
-    completeSaveHandoff(definition, action, matchedMessage, sequence);
+    void completeSaveHandoff(
+      definition,
+      action,
+      matchedMessage,
+      sequence,
+      sourceId,
+    );
   }
 
   const handleSaveConfirmed = useCallback(() => {
     saveReadbackAfterRef.current = listQuery.dataUpdatedAt;
+    setConfirmedReadbackSince(listQuery.dataUpdatedAt);
     refreshDefinitionRead();
   }, [listQuery.dataUpdatedAt, refreshDefinitionRead]);
   function openCopyDialog(sourceId: string) {
     if (copySourceId === sourceId) return;
     abandonOpening();
-    if (createDialogOpen || editDialogOpen) void navigateBackToList();
+    if (createOpen || editDialogOpen) {
+      setLocalCreateOpen(false);
+      setLocalEditId(undefined);
+    }
     if (
       readCopySession(principalId).pending.some(
         (item) => item.sourceId === sourceId,
@@ -1505,11 +1932,17 @@ export function AutomationListPage({
       onReceiptPending();
       return;
     }
+    copySourceReadbackRef.current = sourceId;
     setCopySourceId(sourceId);
   }
   function handleCopied(definition: ReadBackDefinition | null) {
+    const sourceId = copySourceReadbackRef.current;
     setCopySourceId(null);
-    if (definition === null) refreshDefinitionRead();
+    if (definition === null) {
+      refreshDefinitionRead();
+    } else {
+      markDefinitionReadBack(definition, "copy", undefined, sourceId);
+    }
   }
   /** The first settled removal result; start its one current-list read. */
   function handleRemovalConfirmed(target: "same" | "continuation") {
@@ -1518,6 +1951,7 @@ export function AutomationListPage({
     removalFocusTarget.current = target;
     removalFocusId.current = removalSource?.id ?? "";
     removalReadBaseline.current = listQuery.dataUpdatedAt;
+    setConfirmedReadbackSince(listQuery.dataUpdatedAt);
     captureRemovalMotion(removalSource?.id ?? "");
     if (displayedListQuery.data !== undefined) {
       setRemovalHold(displayedListQuery.data);
@@ -1526,22 +1960,14 @@ export function AutomationListPage({
   }
 
   function captureRemovalMotion(removedId: string) {
-    rowMotion.current = new Map(
+    const removed =
       Array.from(
-        Array.from(
-          document.querySelectorAll<HTMLTableRowElement>(
-            "[data-automation-definition-row]",
-          ),
-        )
-          .slice(removedRowIndexRef.current + 1)
-          .filter((row) => row.dataset.automationDefinitionRow !== removedId),
-        (row) =>
-          [
-            row.dataset.automationDefinitionRow!,
-            row.getBoundingClientRect().top,
-          ] as const,
-      ),
-    );
+        document.querySelectorAll<HTMLTableRowElement>(
+          "[data-automation-definition-row]",
+        ),
+      ).find((row) => row.dataset.automationDefinitionRow === removedId) ??
+      null;
+    rowMotion.current = captureRowRemoval(removed);
   }
 
   function handleRemovedElsewhere() {
@@ -1581,29 +2007,166 @@ export function AutomationListPage({
     removalReadStarted.current = false;
     removalReadBaseline.current = 0;
   }
-  // The confirmed result is announced as the card starts its exit; routing and
-  // focus complete after the exit, so the toast and the button progress begin
-  // together instead of appearing only after the card is gone.
-  function handleCreatedResult(definition: AutomationDefinitionDocumentModel) {
-    markDefinitionReadBack(definition, "create");
+  // Confirmed save results are announced only after the shared card exit.
+  function handleCreatedResult() {}
+  function handleSavedResult() {}
+  function handleCopiedResult() {}
+  function closeCreateOrEdit() {
+    setLocalCreateOpen(false);
+    setLocalEditId(undefined);
+    returnToList.current = null;
+    if (createOpen || typeof editOpenId === "string") {
+      void navigateBackToList();
+    }
   }
-  function handleSavedResult(
+  async function handleCreated(
+    definition: AutomationDefinitionDocumentModel | null,
+  ) {
+    closeCreateOrEdit();
+    if (definition === null) refreshDefinitionRead();
+    else markDefinitionReadBack(definition, "create");
+  }
+  async function handleSaved(
     definition: AutomationDefinitionDocumentModel,
     meta?: SaveHandoffMeta,
   ) {
+    closeCreateOrEdit();
     markDefinitionReadBack(definition, "edit", meta?.matchedMessage);
-  }
-  function handleCopiedResult(definition: ReadBackDefinition | null) {
-    if (definition !== null) markDefinitionReadBack(definition, "copy");
-  }
-  async function handleCreated() {
-    await navigateBackToList();
-  }
-  async function handleSaved() {
-    await navigateBackToList();
   }
   const definitionsPage =
     viewListQuery.data?.ok === true ? viewListQuery.data.model : null;
+  const listReadbackWaiting =
+    (saveHandoff !== null || removalReadAfter !== null || listReadbackManual) &&
+    listQuery.isFetching &&
+    !listReadbackPending;
+  const listReadbackWaitingRevealed = useReadReveal(listReadbackWaiting);
+  const blockRetainedDefinitions =
+    listQuery.isFetching &&
+    (saveHandoff !== null || removalReadAfter !== null || listReadbackManual);
+  const confirmedReadbackWaitingRevealed = useReadReveal(
+    confirmedReadbackSince !== null &&
+      listQuery.isFetching &&
+      (listQuery.data?.ok !== true || listReadbackManual),
+  );
+  const readbackReading =
+    (listReadbackManual && listQuery.isFetching) ||
+    listReadbackWaitingRevealed ||
+    confirmedReadbackWaitingRevealed;
+  const readbackRegion = readbackReading ? (
+    <div className="mf-count-section" aria-label="自动化任务列表">
+      <div className="mf-rules-state" role="status">
+        <StatusBanner variant="info" title="正在读回清单">
+          <p>正在读取本次操作后的当前自动化任务清单。</p>
+        </StatusBanner>
+      </div>
+    </div>
+  ) : readbackFailure ? (
+    <div className="mf-count-section" aria-label="自动化任务列表">
+      <div className="mf-rules-state" role="status">
+        <StatusBanner variant="error" title="清单读取失败">
+          <p>本次操作结果已确认；当前清单没有读回。</p>
+          <div className="mf-actions">
+            <button
+              type="button"
+              className="mf-button mf-button-secondary"
+              onClick={() => {
+                if (silentListRetryTimerRef.current !== null) {
+                  window.clearTimeout(silentListRetryTimerRef.current);
+                  silentListRetryTimerRef.current = null;
+                }
+                silentListRetryAttempted.current = true;
+                setListReadbackManual(true);
+                listReadbackFocusRef.current = true;
+                refreshDefinitionRead();
+              }}
+            >
+              重新读取
+            </button>
+          </div>
+        </StatusBanner>
+      </div>
+    </div>
+  ) : null;
+  const displayedDefinitionItems = useMemo(() => {
+    if (definitionsPage === null) return [];
+    const map = new Map<string, AutomationDefinitionModel>();
+    for (const item of definitionsPage.items) {
+      map.set(item.document.id, item);
+    }
+    for (const [id, extra] of Object.entries(supplementedDefinitions)) {
+      if (
+        !map.has(id) &&
+        sameActiveConfiguration(
+          extra.activeConfiguration,
+          definitionsPage.activeConfiguration,
+        )
+      ) {
+        map.set(id, extra.item);
+      }
+    }
+    const items = Array.from(map.values()).sort((left, right) =>
+      left.document.id < right.document.id
+        ? -1
+        : left.document.id > right.document.id
+          ? 1
+          : 0,
+    );
+    const placement =
+      savedPlacement !== null &&
+      sameActiveConfiguration(
+        savedPlacement.activeConfiguration,
+        definitionsPage.activeConfiguration,
+      )
+        ? savedPlacement
+        : null;
+    if (placement === null) return items;
+    const target = items.find((item) => item.document.id === placement.id);
+    if (target === undefined) return items;
+    const rest = items.filter((item) => item !== target);
+    if (placement.action === "create") return [target, ...rest];
+    if (
+      placement.action === "copy" &&
+      placement.sourceVisible &&
+      placement.sourceId !== null
+    ) {
+      const sourceIndex = rest.findIndex(
+        (item) => item.document.id === placement.sourceId,
+      );
+      if (sourceIndex >= 0) {
+        return [
+          ...rest.slice(0, sourceIndex + 1),
+          target,
+          ...rest.slice(sourceIndex + 1),
+        ];
+      }
+      return [...rest, target];
+    }
+    if (
+      placement.action === "copy" &&
+      !placement.sourceRemoved &&
+      placement.sourceId !== null
+    ) {
+      return [...rest, target];
+    }
+    return items;
+  }, [definitionsPage, savedPlacement, supplementedDefinitions]);
+  useEffect(() => {
+    const id = highlightedDefinitionId;
+    if (id === null || savedRowFocusRef.current !== id) return;
+    const row =
+      Array.from(
+        document.querySelectorAll<HTMLTableRowElement>(
+          "[data-automation-definition-row]",
+        ),
+      ).find((candidate) => candidate.dataset.automationDefinitionRow === id) ??
+      null;
+    if (row === null) return;
+    savedRowFocusRef.current = null;
+    const entry =
+      document.getElementById(`automation-edit-entry-${id}`) ??
+      row.querySelector<HTMLElement>("[data-automation-edit-entry]");
+    window.requestAnimationFrame(() => locateInventoryRow(row, entry));
+  }, [displayedDefinitionItems, highlightedDefinitionId]);
   useEffect(() => {
     if (
       !listReadbackFocusRef.current ||
@@ -1618,10 +2181,17 @@ export function AutomationListPage({
         id === null
           ? null
           : document.getElementById(`automation-edit-entry-${id}`);
-      (
-        named ??
-        document.querySelector<HTMLElement>("[data-automation-edit-entry]")
-      )?.focus({ preventScroll: true });
+      if (named !== null) {
+        locateInventoryRow(
+          document.querySelector(`[data-automation-definition-row="${id}"]`),
+          named,
+        );
+      } else {
+        const first = document.querySelector<HTMLElement>(
+          "[data-automation-edit-entry]",
+        );
+        focusAvailableEntry([first?.id]);
+      }
     });
   }, [
     highlightedDefinitionId,
@@ -1706,31 +2276,27 @@ export function AutomationListPage({
           actionsClassName="mf-actions"
           actions={
             createAvailable ? (
-              <Link
+              <button
                 id="automation-create-entry"
+                type="button"
                 className="mf-button mf-button-primary mf-card-opening-invoker"
-                to="/operations/automation/lifecycle"
-                search={listReturnState()}
-                resetScroll={false}
-                onClick={(event) => {
-                  if (createDialogOpen) {
-                    event.preventDefault();
-                    return;
-                  }
+                onClick={() => {
+                  if (createOpen) return;
                   abandonOpening();
                   if (
                     readPendingAutomationPublication(principalId, "create") !==
                     null
                   ) {
-                    event.preventDefault();
                     onReceiptPending();
                     return;
                   }
                   rememberListReturn();
+                  setLocalEditId(undefined);
+                  setLocalCreateOpen(true);
                 }}
               >
                 新建自动化任务
-              </Link>
+              </button>
             ) : undefined
           }
         />
@@ -1798,98 +2364,144 @@ export function AutomationListPage({
           ))}
         </ScrollRegion>
 
-        {tab === "definitions" && (
-          <AuthorizedReadBoundary<AutomationDefinitionsRead>
-            query={viewListQuery}
-            unavailableTitle="自动化不可用"
-          >
-            {({ data, isFetching, refresh }) => {
-              if (data === undefined) return null;
-              if (!data.ok) {
-                return (
-                  <StatusBanner variant="error" title={data.failure.title}>
-                    <p>{data.failure.nextAction}</p>
-                    <div className="mf-actions">
-                      {data.failure.code === "stale_page" && (
-                        // Retrying the same cursor would be refused again, so
-                        // the recovery the operator is offered is the one the
-                        // backend named: the first readable page.
-                        <button
-                          type="button"
-                          className="mf-button mf-button-secondary"
-                          onClick={() => submitSearch(definitionState(), true)}
-                        >
-                          读取当前可读页
-                        </button>
-                      )}
-                      <RefreshControl
-                        label="刷新"
-                        refreshingLabel="刷新中…"
-                        onRefresh={refresh}
-                        refreshing={isFetching}
+        {tab === "definitions" &&
+        confirmedReadbackSince !== null &&
+        readbackRegion !== null
+          ? readbackRegion
+          : tab === "definitions" && (
+              <AuthorizedReadBoundary<AutomationDefinitionsRead>
+                query={viewListQuery}
+                unavailableTitle="自动化不可用"
+              >
+                {({ data, isFetching, refresh }) => {
+                  if (data === undefined) return null;
+                  if (readbackRegion !== null) {
+                    return readbackRegion;
+                  }
+                  if (!data.ok) {
+                    return (
+                      <StatusBanner variant="error" title={data.failure.title}>
+                        <p>{data.failure.nextAction}</p>
+                        <div className="mf-actions">
+                          {data.failure.code === "stale_page" && (
+                            // Retrying the same cursor would be refused again, so
+                            // the recovery the operator is offered is the one the
+                            // backend named: the first readable page.
+                            <button
+                              type="button"
+                              className="mf-button mf-button-secondary"
+                              onClick={() =>
+                                submitSearch(definitionState(), true)
+                              }
+                            >
+                              读取当前可读页
+                            </button>
+                          )}
+                          <RefreshControl
+                            label="刷新"
+                            refreshingLabel="刷新中…"
+                            onRefresh={refresh}
+                            refreshing={isFetching}
+                          />
+                        </div>
+                      </StatusBanner>
+                    );
+                  }
+                  return (
+                    <div
+                      onClickCapture={
+                        blockRetainedDefinitions
+                          ? (event) => {
+                              event.preventDefault();
+                              event.stopPropagation();
+                            }
+                          : undefined
+                      }
+                      onKeyDownCapture={
+                        blockRetainedDefinitions
+                          ? (event) => {
+                              if (
+                                event.key === "Enter" ||
+                                event.key === " " ||
+                                event.key === "Spacebar"
+                              ) {
+                                event.preventDefault();
+                                event.stopPropagation();
+                              }
+                            }
+                          : undefined
+                      }
+                    >
+                      <DefinitionsTab
+                        page={{
+                          ...data.model,
+                          items: displayedDefinitionItems,
+                        }}
+                        scrollMemoryKey={listKey}
+                        initialized={data.model.activeConfiguration !== null}
+                        latestRuns={latestRuns}
+                        highlightedDefinitionId={highlightedDefinitionId}
+                        onEdit={openEditDialog}
+                        copyAllowed={
+                          copyActionAvailable && !data.model.capacityReached
+                        }
+                        copyUnavailableReason={
+                          data.model.capacityReached
+                            ? "已达到自动化任务上限，请先移除不用的任务。"
+                            : copyAuthorityFailed || copyAuthorityQuery.isError
+                              ? "复制暂不可用：无法读取当前配置授权；请刷新后重试。"
+                              : copyAuthority !== null &&
+                                  !copyAuthority.actions.copy
+                                ? "复制暂不可用：当前身份没有配置管理或配置激活权限。"
+                                : null
+                        }
+                        onCopy={(definition) =>
+                          openCopyDialog(definition.document.id)
+                        }
+                        onRemove={(definition, entry) => {
+                          if (removalSource?.id === definition.document.id)
+                            return;
+                          abandonOpening();
+                          if (createOpen || editDialogOpen)
+                            void navigateBackToList();
+                          const row = entry.closest("tr");
+                          removedRowIndexRef.current =
+                            row === null
+                              ? 0
+                              : Array.from(
+                                  row.parentElement?.children ?? [],
+                                ).indexOf(row);
+                          removalReadStarted.current = false;
+                          removalReadBaseline.current = 0;
+                          removalFocusPending.current = false;
+                          removalFocusTarget.current = "continuation";
+                          removalFocusId.current = definition.document.id;
+                          setRemovalHold(null);
+                          setRemovalSource({
+                            id: definition.document.id,
+                            name: definition.document.name,
+                          });
+                        }}
+                        onRunOnce={requestRunOnce}
+                        loadMoreRef={loadMoreRef}
+                        retryLoadMore={
+                          isFetchNextPageError
+                            ? () => {
+                                void rebuildDefinitionRange(
+                                  Math.max(
+                                    1,
+                                    definitionsQuery.data?.pages?.length ?? 1,
+                                  ) + 1,
+                                );
+                              }
+                            : undefined
+                        }
                       />
                     </div>
-                  </StatusBanner>
-                );
-              }
-              return (
-                <DefinitionsTab
-                  page={data.model}
-                  scrollMemoryKey={listKey}
-                  initialized={data.model.activeConfiguration !== null}
-                  latestRuns={latestRuns}
-                  highlightedDefinitionId={highlightedDefinitionId}
-                  onEdit={openEditDialog}
-                  copyAllowed={
-                    copyActionAvailable && !data.model.capacityReached
-                  }
-                  copyUnavailableReason={
-                    data.model.capacityReached
-                      ? "已达到自动化任务上限，请先移除不用的任务。"
-                      : copyAuthorityFailed || copyAuthorityQuery.isError
-                        ? "复制暂不可用：无法读取当前配置授权；请刷新后重试。"
-                        : copyAuthority !== null && !copyAuthority.actions.copy
-                          ? "复制暂不可用：当前身份没有配置管理或配置激活权限。"
-                          : null
-                  }
-                  onCopy={(definition) =>
-                    openCopyDialog(definition.document.id)
-                  }
-                  onRemove={(definition, entry) => {
-                    if (removalSource?.id === definition.document.id) return;
-                    abandonOpening();
-                    if (createDialogOpen || editDialogOpen)
-                      void navigateBackToList();
-                    const row = entry.closest("tr");
-                    removedRowIndexRef.current =
-                      row === null
-                        ? 0
-                        : Array.from(row.parentElement?.children ?? []).indexOf(
-                            row,
-                          );
-                    removalReadStarted.current = false;
-                    removalReadBaseline.current = 0;
-                    removalFocusPending.current = false;
-                    removalFocusTarget.current = "continuation";
-                    removalFocusId.current = definition.document.id;
-                    setRemovalHold(null);
-                    setRemovalSource({
-                      id: definition.document.id,
-                      name: definition.document.name,
-                    });
-                  }}
-                  onRunOnce={requestRunOnce}
-                  loadMoreRef={loadMoreRef}
-                  retryLoadMore={
-                    isFetchNextPageError
-                      ? () => void fetchNextPage()
-                      : undefined
-                  }
-                />
-              );
-            }}
-          </AuthorizedReadBoundary>
-        )}
+                  );
+                }}
+              </AuthorizedReadBoundary>
+            )}
 
         {tab === "records" && (
           <AuthorizedReadBoundary
@@ -2003,7 +2615,7 @@ export function AutomationListPage({
         )}
       </div>
 
-      {createDialogOpen && (
+      {createOpen && (
         <AutomationCreateDialog
           key={token ?? "no-session"}
           onReceiptPending={onReceiptPending}
@@ -2012,14 +2624,14 @@ export function AutomationListPage({
           onFeedback={showFeedback}
           onSaveConfirmed={handleSaveConfirmed}
           onSaveResult={handleCreatedResult}
-          onClose={() => void navigateBackToList()}
+          onClose={closeCreateOrEdit}
           onCreated={handleCreated}
         />
       )}
-      {editDialogOpen && editDefinitionId !== undefined && (
+      {editDialogOpen && editOpenId !== undefined && (
         <AutomationEditDialog
-          key={`${token ?? "no-session"}:${editDefinitionId}`}
-          definitionId={editDefinitionId}
+          key={`${token ?? "no-session"}:${editOpenId}`}
+          definitionId={editOpenId}
           onReceiptPending={onReceiptPending}
           onTimeoutRead={onSaveTimeoutRead}
           onTimeout={onSaveTimedOut}
@@ -2033,7 +2645,7 @@ export function AutomationListPage({
           }
           onSaveConfirmed={handleSaveConfirmed}
           onSaveResult={handleSavedResult}
-          onClose={() => void navigateBackToList()}
+          onClose={closeCreateOrEdit}
           onSaved={handleSaved}
         />
       )}
@@ -2084,25 +2696,26 @@ export function AutomationListPage({
           onConfirm={confirmRunOnce}
         />
       )}
-      {pagedSaveReadback !== null && (
+      {definitionRebuildFailed && (
         <AutomationReadbackNotice
-          title="任务读回待核对"
-          message="已确认的保存结果仍然有效；当前任务尚未核对。"
-          retryLabel="重新读取清单"
-          refreshing={pagedSaveReadbackChecking}
-          onRetry={() => void retryPagedSaveReadback()}
+          title="清单读取失败"
+          message="当前任务清单重建失败，已读内容仍保留；请重新读取当前清单。"
+          retryLabel="重新读取"
+          refreshing={definitionRebuilding}
+          onRetry={() => {
+            void rebuildDefinitionRange(
+              Math.max(1, definitionsQuery.data?.pages?.length ?? 1),
+            );
+          }}
         />
       )}
-      {listReadbackPending && (
+      {pagedSaveReadback !== null && (
         <AutomationReadbackNotice
-          title="清单读回待核对"
-          message="当前显示上次同条件成功读取的任务与统计；保存结果仍需核对。"
-          retryLabel="重新读取清单"
-          refreshing={listQuery.isFetching}
-          onRetry={() => {
-            listReadbackFocusRef.current = true;
-            refreshDefinitionRead();
-          }}
+          title="清单读取失败"
+          message="本次保存结果已确认；当前任务清单没有读回。"
+          retryLabel="重新读取"
+          refreshing={pagedSaveReadbackChecking}
+          onRetry={() => void retryPagedSaveReadback()}
         />
       )}
       {recordsReadbackPending && (

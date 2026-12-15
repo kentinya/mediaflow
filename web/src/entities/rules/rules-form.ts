@@ -861,6 +861,8 @@ export interface RuleObjectProjection {
   readonly sourceName: string | null;
   readonly sourceId: string | null;
   readonly subjectDigest: string | null;
+  /** The same-Active form basis paired with this projection when provided. */
+  readonly formAuthority?: RuleFormAuthority;
 }
 
 function normalizeImpact(value: unknown): RuleReferenceImpact {
@@ -984,6 +986,11 @@ export function normalizeRuleObjectProjection(
       "rulesObject.subjectDigest",
       128,
     ),
+    ...(source.formAuthority === undefined || source.formAuthority === null
+      ? {}
+      : {
+          formAuthority: normalizeRuleFormAuthority(source.formAuthority),
+        }),
   };
 }
 

@@ -70,8 +70,8 @@ export function startAutomationSaveSubmission<T, P>(options: {
   readonly accept: (model: T) => boolean;
   /** This exact request's reconciled explicit refusal, if its proof carries one. */
   readonly rejection?: (proof: P) => AutomationMutationResult<T> | null;
-  /** The first confirmed result is known; start the required readback now. */
-  readonly onConfirmed?: () => void;
+  /** The first confirmed result is known; start the required readback only on success. */
+  readonly onConfirmed?: (outcome: { readonly success: boolean }) => void;
   readonly onProgress: () => void;
   readonly onOutcome: (outcome: AutomationSaveOutcome<T, P>) => void;
 }): CommandSubmission {
@@ -85,7 +85,13 @@ export function startAutomationSaveSubmission<T, P>(options: {
       automationSaveAnswered(result) &&
       (!result.ok || options.accept(result.model)),
     isCurrent: () => generation === authStore.getGeneration(),
-    onConfirmed: options.onConfirmed,
+    onConfirmed: (settlement) => {
+      const success =
+        settlement.kind === "reply"
+          ? settlement.value.ok
+          : options.rejection?.(settlement.value) === null;
+      options.onConfirmed?.({ success });
+    },
     onProgress: options.onProgress,
     onOutcome: (outcome, timing) => {
       const progressShown = timing.progressShown;

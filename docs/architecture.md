@@ -522,18 +522,22 @@ not cancel a dispatched write or imply any durable outcome.
 
 Create/edit use one compact enable switch; only Create/Save publishes its choice. Removal opens
 from the list with exact impact and authority. Five entries and the picker use shared opening
-feedback over the existing list or form: 0.5-second reveal, two-second minimum when visible and one
+feedback over the existing list or form: 0.5-second reveal, 0.5-second minimum when visible and one
 eight-second read deadline. Ready data replaces loading in the same card. Definite failure and
 timeout use distinct close-only states; abandoned reads cannot open stale cards. Directory browsing
 still uses the confined ResourceLibrary Files read. These Web deadlines do not change provider timeouts.
 
-The Web reads bounded batches with the definition API's `published` ordering:
-focused publication appends new identities and updates existing identities in place, so reverse
-document order puts new entries first without moving edits. The backend rejects new Create/Copy
-publications at the 10,000-definition limit. Old definition cursors are ignored by the Web;
-the API's prior orderings and execution-record paging remain available. On confirmed success, the
-card and backdrop exit before the matching readback row highlights. Copy passes the confirmed
-definition to the inventory readback; only a matching returned row highlights, once.
+The Web reads bounded batches with the definition API's raw ID ordering (`sort=id&limit=20`):
+the complete authorized population is sorted before paging. New definitions appear at the top
+temporarily, copies immediately after their visible source, and edits stay in place; refresh
+clears temporary placement. A confirmed save outside the loaded range supplements the same-version
+row by exact ID and continuation deduplicates by ID; version change or stale cursor rebuilds the
+browsed range from the first batch. The backend rejects new Create/Copy publications at the
+10,000-definition limit. Old definition cursors are ignored by the Web; the API's prior orderings
+and execution-record paging remain available. On confirmed success, the card and backdrop exit
+before the matching readback row highlights; failed readbacks show `清单读取失败` with manual
+retry and one silent retry, and row feedback uses the shared 560 ms highlight / 180 ms removal
+motion.
 Historical Copy evidence can describe a prior publication in the toast but does not
 highlight an absent, changed, or unreadable current row.
 
@@ -2230,8 +2234,10 @@ start, supervise or register a Worker subprocess implicitly.
 
 The notification layer contains a signed HTTPS Webhook transport, durable delivery Outbox, bounded
 retry, delivery leases and dead-letter state. Definition cards open in the list, and legacy card
-addresses route into that list. Delivery detail retains its deep link and filter. Definitions
-append over a stable ID cursor and combine batches from one immutable Active. The delivery list
+addresses route into that list. Retired view paths `/webhooks/$id` and `/deliveries/$id` are ordinary
+not found; delivery detail and recovery open inside the delivery list and close back to the same
+filter and position. Definitions append over a stable ID cursor in raw ID ascending order and
+combine batches from one immutable Active. The delivery list
 appends batches of 20 over the existing status and cursor API. A recovery rebuilds the browsed
 range in its current condition before restoring focus to the recovered row or a visible neighbor.
 A failed continuation keeps the read range and retries its cursor. Web and API use the same
@@ -2246,7 +2252,13 @@ sent requests intact. Existing API request forms remain supported.
 
 Web publication receipts use the existing Settings reconciliation boundary, scoped by actor,
 request ID, action, target, baseline and copy source when applicable. The current browser page
-owns the request identity. Exact receipts can establish the original outcome during the Web
+owns the request identity. Rules inventory and recognition list reads use bounded raw-ID
+pagination (`limit` 1–100, strict `after` cursor; invalid combinations are 400), and policy
+edit/copy projections carry the same-Active form basis. All four configuration workspaces share
+opening/submission timing, one inventory readback state, row location, 560 ms highlight and
+180 ms removal motion; final confirmations submit the checked version directly without an extra
+configuration GET. Unsaved policy and automation drafts survive only this page session for
+formal sign-in recovery, not refresh. Exact receipts can establish the original outcome during the Web
 submit window. A whole-candidate validation refusal carries the bounded
 `candidate_validation_failed` reason in the direct response and the matching refusal receipt.
 Confirmation starts a separate read of current Active. The list stays in place through card exit,

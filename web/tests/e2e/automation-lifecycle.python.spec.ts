@@ -425,7 +425,7 @@ test("a Rules save preserves the inventory New Automation entry", async ({
   await connect(page);
   const api = recordApiCalls(page);
   await page.goto("/operations/automation");
-  await page.getByRole("link", { name: "新建自动化任务" }).click();
+  await page.getByRole("button", { name: "新建自动化任务" }).click();
   await expect(
     page.getByRole("heading", { name: "新建自动化任务" }),
   ).toBeVisible();
@@ -1194,7 +1194,7 @@ test("[Task66.5] a peer removal closes the stale edit with the compact unsaved n
   await expect(notice).toHaveCount(0, { timeout: 6_000 });
   await expectNoticeWindow(page);
   // Keyboard continues from the current list entry.
-  await page.getByRole("link", { name: "新建自动化任务" }).focus();
+  await page.getByRole("button", { name: "新建自动化任务" }).focus();
   await page.keyboard.press("Enter");
   await expect(
     page.getByRole("heading", { name: "新建自动化任务" }),
@@ -1264,7 +1264,7 @@ test("[Task66.5] a peer removal closes the stale copy with the compact unsaved n
     api.filter((call) => call.method === "POST" && call.path.endsWith("/copy")),
   ).toHaveLength(1);
   // Keyboard continues from the current list entry.
-  await page.getByRole("link", { name: "新建自动化任务" }).focus();
+  await page.getByRole("button", { name: "新建自动化任务" }).focus();
   await page.keyboard.press("Enter");
   await expect(
     page.getByRole("heading", { name: "新建自动化任务" }),
@@ -1777,7 +1777,7 @@ test("[Task66.3] a narrow save result uses the fixed toast placement and text wi
   await connectOn(page, "/operations/automation");
   await page.setViewportSize({ width: 390, height: 520 });
   const name = "周末电影整理和节假日期间的原盘电影归档任务";
-  await page.getByRole("link", { name: "新建自动化任务" }).click();
+  await page.getByRole("button", { name: "新建自动化任务" }).click();
   const dialog = page.getByRole("dialog", { name: "新建自动化任务" });
   await dialog.getByLabel(/任务名称/).fill(name);
   await dialog.getByLabel(/资源库/).selectOption({ index: 1 });
@@ -2669,7 +2669,7 @@ test("[Task66.4] a rejected tab never claims another removal and settles its own
     (request) =>
       request.method() === "GET" &&
       request.url().includes("/task-definitions?") &&
-      request.url().includes("sort=published"),
+      request.url().includes("sort=id"),
   );
   const lostB = other.waitForEvent("requestfailed", {
     predicate: isDelete,
@@ -2704,7 +2704,7 @@ test("[Task66.4] a rejected tab never claims another removal and settles its own
   await expect(other.getByText(/已移除「/)).toHaveCount(0);
   await expect(otherRow).toHaveCount(0);
   await expect(
-    other.getByRole("link", { name: "新建自动化任务" }),
+    other.getByRole("button", { name: "新建自动化任务" }),
   ).toBeFocused();
   expect(firstDeletes).toBe(1);
   expect(secondDeletes).toBe(1);
@@ -3871,7 +3871,7 @@ test("[Task66.4] removal cancels without a DELETE and paints only its button on 
     (request) =>
       request.method() === "GET" &&
       request.url().includes("/task-definitions?") &&
-      request.url().includes("sort=published"),
+      request.url().includes("sort=id"),
   );
   releaseDelete();
   expect((await removed).status()).toBe(200);
@@ -3947,7 +3947,7 @@ test("[Task66.4] a second tab's direct removal reply reports the object already 
     (request) =>
       request.method() === "GET" &&
       request.url().includes("/task-definitions?") &&
-      request.url().includes("sort=published"),
+      request.url().includes("sort=id"),
   );
   await peerDialog.getByRole("button", { name: "确认移除" }).click();
   expect((await refused).status()).toBe(404);
@@ -3963,7 +3963,7 @@ test("[Task66.4] a second tab's direct removal reply reports the object already 
   await expect(peerDialog).toHaveCount(0);
   await expect(peerRow).toHaveCount(0);
   await expect(
-    peer.getByRole("link", { name: "新建自动化任务" }),
+    peer.getByRole("button", { name: "新建自动化任务" }),
   ).toBeFocused();
   expect(firstDeletes).toBe(1);
   expect(peerDeletes).toBe(1);
@@ -4001,7 +4001,7 @@ test("[Task66.4] a stale removal card reads the updated inventory on conflict", 
     (request) =>
       request.method() === "GET" &&
       request.url().includes("/task-definitions?") &&
-      request.url().includes("sort=published"),
+      request.url().includes("sort=id"),
   );
   await peerDialog.getByRole("button", { name: "确认移除" }).click();
   expect((await refused).status()).toBe(409);
@@ -4238,7 +4238,7 @@ test("[Task66.1] a failed list re-read keeps the saved edit visible and verifies
   const rowBox = await row.boundingBox();
   let failList = true;
   const listPath =
-    "**/api/operations/automation/task-definitions?sort=published&limit=20";
+    "**/api/operations/automation/task-definitions?sort=id&limit=20";
   const writes: string[] = [];
   page.on("request", (request) => {
     if (request.method() === "PUT") writes.push(request.url());
@@ -4307,7 +4307,7 @@ test("[Task66.1] automation entries keep one compact card and only reopen after 
   page.on("pageerror", (error) => pageErrors.push(error.message));
   for (const { entry, title, path, role } of [
     {
-      entry: page.getByRole("link", { name: "新建自动化任务" }),
+      entry: page.getByRole("button", { name: "新建自动化任务" }),
       title: "新建自动化任务",
       path: "**/api/operations/automation/definitions",
       role: "dialog",
@@ -4472,7 +4472,7 @@ test("[Task66.1] slow create, edit and copy hand the settled card to the task na
     .filter({ has: page.getByText("Harness automation", { exact: true }) });
   const routes = [
     {
-      entry: page.getByRole("link", { name: "新建自动化任务" }),
+      entry: page.getByRole("button", { name: "新建自动化任务" }),
       title: "新建自动化任务",
       path: "**/api/operations/automation/definitions",
     },
@@ -4901,7 +4901,7 @@ test("[Task63.5] creates and enables an automation for SMB without deployment cr
 
   await connectOn(page, "/operations/automation");
   const api = recordApiCalls(page);
-  await page.getByRole("link", { name: "新建自动化任务" }).click();
+  await page.getByRole("button", { name: "新建自动化任务" }).click();
   await page.getByLabel(/任务名称/).fill("Offline SMB automation");
   await page.getByLabel(/资源库/).selectOption(resourceLibraryId);
   await page.getByLabel("处理上限").fill("5");

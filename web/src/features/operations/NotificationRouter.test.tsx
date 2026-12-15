@@ -16,8 +16,10 @@ import {
   CARD_OPENING_REVEAL_MS,
 } from "../../shared/ui/card-opening";
 import { renderApp } from "../../../tests/utils";
-import { NOTIFICATION_SUBMISSION_REVEAL_MS } from "./notification-submission";
-import { COMMAND_SUCCESS_HOLD_MS } from "../../shared/ui/command-submission";
+import {
+  NOTIFICATION_SUBMISSION_MINIMUM_MS,
+  NOTIFICATION_SUBMISSION_REVEAL_MS,
+} from "./notification-submission";
 
 const TOKEN = "notification-token";
 const ACTIVE_REVISION = "revision-active-1";
@@ -302,6 +304,24 @@ function listPayloadWithWebhook(
 
 async function dialog(): Promise<HTMLElement> {
   return screen.findByRole("dialog");
+}
+
+async function openDefinitionView() {
+  const rendered = renderApp("/operations/notifications");
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("link", { name: "查看定义" }));
+  return rendered;
+}
+
+async function openDeliveryView(status?: string) {
+  const rendered = renderApp(
+    status === undefined
+      ? "/operations/notifications/deliveries"
+      : `/operations/notifications/deliveries?status=${status}`,
+  );
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "查看投递" }));
+  return rendered;
 }
 
 describe("V2 Notification direct publication", () => {
@@ -837,7 +857,7 @@ describe("[Task65.2] Webhook form publication", () => {
     await userEvent.click(save);
     await waitFor(() =>
       expect(
-        view.getByText("此标识符已存在，请换一个后保存。输入已保留。"),
+        view.getByText("标识符已存在，请更换标识符后重新保存。输入已保留。"),
       ).toBeInTheDocument(),
     );
     expect(view.getAllByText("本次未保存").length).toBeGreaterThan(0);
@@ -1661,7 +1681,7 @@ describe("[Task65.2] Notification outcome handoff", () => {
     ).resolves.toBeVisible();
     // The list states its own bounded read failure beside the known result.
     await expect(
-      screen.findByRole("button", { name: "重试读取" }),
+      screen.findByRole("button", { name: "重新读取" }),
     ).resolves.toBeEnabled();
   });
 
@@ -1783,11 +1803,11 @@ describe("[Task65.2] Notification outcome handoff", () => {
     await userEvent.click(view.getByRole("button", { name: "保存" }));
 
     await screen.findByText("清单读取失败");
-    const retry = screen.getByRole("button", { name: "重试读取" });
+    const retry = screen.getByRole("button", { name: "重新读取" });
     await userEvent.click(retry);
     expect(await screen.findByText("清单尚未更新")).toBeVisible();
     await userEvent.click(
-      await screen.findByRole("button", { name: "重试读取" }),
+      await screen.findByRole("button", { name: "重新读取" }),
     );
     await waitFor(() => expect(screen.queryByText("清单尚未更新")).toBeNull());
     expect(listReads).toBe(4);
@@ -1846,17 +1866,17 @@ describe("[Task65.2] Notification outcome handoff", () => {
     // First readback (2) fails, then its one automatic readback (3) fails.
     await screen.findByText("清单读取失败");
     await waitFor(() => expect(listReads).toBe(3), { timeout: 3_000 });
-    await userEvent.click(screen.getByRole("button", { name: "重试读取" }));
+    await userEvent.click(screen.getByRole("button", { name: "重新读取" }));
     await waitFor(() => expect(listReads).toBe(4));
     expect(await screen.findByText("清单读取失败")).toBeVisible();
-    expect(screen.getByRole("button", { name: "重试读取" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "重新读取" })).toBeEnabled();
     // The manual read's failure schedules no second automatic readback.
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 1_150));
     });
     expect(listReads).toBe(4);
     expect(screen.getByText("清单读取失败")).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "重试读取" }));
+    await userEvent.click(screen.getByRole("button", { name: "重新读取" }));
     await waitFor(() => expect(screen.queryByText("清单读取失败")).toBeNull());
     expect(listReads).toBe(5);
     expect(writes).toBe(1);
@@ -1957,7 +1977,7 @@ describe("[Task65.2] Notification outcome handoff", () => {
       expect(
         document.getElementById(`notification-definition-${WEBHOOK_ID}`),
       ).toBeNull();
-      await userEvent.click(screen.getByRole("button", { name: "重试读取" }));
+      await userEvent.click(screen.getByRole("button", { name: "重新读取" }));
       expect(await screen.findByText("还没有 Webhook 定义。")).toBeVisible();
       await waitFor(() =>
         expect(screen.queryByText("清单读取失败")).toBeNull(),
@@ -2111,7 +2131,7 @@ describe("[Task65.1] Notification card opening", () => {
   it("opens a fast definition read directly without painting a compact card", async () => {
     const { calls } = recordingFetch();
     authStore.setToken(TOKEN);
-    renderApp(`/operations/notifications/webhooks/${WEBHOOK_ID}`);
+    await openDefinitionView();
     const view = within(await dialog());
     expect(
       await view.findByRole("heading", { name: "查看定义" }),
@@ -2139,7 +2159,7 @@ describe("[Task65.1] Notification card opening", () => {
       return undefined;
     });
     authStore.setToken(TOKEN);
-    renderApp(`/operations/notifications/webhooks/${WEBHOOK_ID}`);
+    await openDefinitionView();
     await act(() => vi.advanceTimersByTimeAsync(CARD_OPENING_REVEAL_MS + 20));
     const compact = await screen.findByRole("dialog");
     expect(within(compact).getByRole("status")).toHaveTextContent("加载中");
@@ -2169,9 +2189,7 @@ describe("[Task65.1] Notification card opening", () => {
       return undefined;
     });
     authStore.setToken(TOKEN);
-    const { router } = renderApp(
-      `/operations/notifications/webhooks/${WEBHOOK_ID}`,
-    );
+    const { router } = await openDefinitionView();
     await act(() => vi.advanceTimersByTimeAsync(CARD_OPENING_DEADLINE_MS + 40));
     const timedOut = await screen.findByRole("dialog");
     expect(within(timedOut).getByRole("alert")).toHaveTextContent("加载超时");
@@ -2208,9 +2226,7 @@ describe("[Task65.1] Notification card opening", () => {
       return undefined;
     });
     authStore.setToken(TOKEN);
-    const { router } = renderApp(
-      `/operations/notifications/webhooks/${WEBHOOK_ID}`,
-    );
+    const { router } = await openDefinitionView();
     // A read that fails inside the silent window shows its failure mark
     // directly: there is no content to hand over, so nothing flashes.
     const failed = within(await dialog());
@@ -2220,10 +2236,9 @@ describe("[Task65.1] Notification card opening", () => {
     await waitFor(() =>
       expect(router.state.location.pathname).toBe("/operations/notifications"),
     );
-    await router.navigate({
-      to: "/operations/notifications/webhooks/$webhookId",
-      params: { webhookId: WEBHOOK_ID },
-    });
+    await userEvent.click(
+      await screen.findByRole("link", { name: "查看定义" }),
+    );
     const reopened = within(await dialog());
     expect(
       await reopened.findByRole("heading", { name: "查看定义" }),
@@ -2295,10 +2310,14 @@ describe("[Task65.1] Notification card opening", () => {
     await waitFor(() =>
       expect(router.state.location.pathname).toBe("/operations/notifications"),
     );
-    await router.navigate({
-      to: "/operations/notifications/editor/$webhookId",
-      params: { webhookId: WEBHOOK_ID },
+    const editLink = await waitFor(() => {
+      const element = document.getElementById(
+        `notification-edit-${WEBHOOK_ID}`,
+      );
+      if (element === null) throw new Error("edit link not rendered");
+      return element;
     });
+    await userEvent.click(editLink);
     await act(() => vi.advanceTimersByTimeAsync(CARD_OPENING_REVEAL_MS + 40));
     const reopened = within(await dialog());
     expect(await reopened.findByLabelText("HTTPS 接收地址")).toBeVisible();
@@ -2325,10 +2344,7 @@ describe("[Task65.1] Notification card opening", () => {
     const { router } = renderApp("/operations/notifications");
     const view = await screen.findByRole("link", { name: "查看定义" });
     view.focus();
-    await router.navigate({
-      to: "/operations/notifications/webhooks/$webhookId",
-      params: { webhookId: WEBHOOK_ID },
-    });
+    await router.navigate({ to: "/operations/notifications" });
     // The first half second owns no layer at all: the list keeps its focus.
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).toBe(view);
@@ -2363,9 +2379,7 @@ describe("[Task65.1] Notification card opening", () => {
       return undefined;
     });
     authStore.setToken(TOKEN);
-    const { router } = renderApp(
-      `/operations/notifications/deliveries/${DELIVERY_ID}?status=dead-letter`,
-    );
+    const { router } = await openDeliveryView("dead-letter");
     const detail = within(await dialog());
     // The eligible detail follows the fixed design: one cancel and one
     // recovery action, with no duplicate list link.
@@ -2429,9 +2443,7 @@ describe("[Task65.1] Notification card opening", () => {
       return undefined;
     });
     authStore.setToken(TOKEN);
-    const { router } = renderApp(
-      `/operations/notifications/deliveries/${DELIVERY_ID}?status=dead-letter`,
-    );
+    const { router } = await openDeliveryView("dead-letter");
     const detail = within(await dialog());
     await userEvent.click(detail.getByRole("button", { name: "重新入队" }));
     const confirmation = within(
@@ -2510,9 +2522,7 @@ describe("[Task65.1] Notification card opening", () => {
       return undefined;
     });
     authStore.setToken(TOKEN);
-    const { router } = renderApp(
-      `/operations/notifications/deliveries/${DELIVERY_ID}?status=dead-letter`,
-    );
+    const { router } = await openDeliveryView("dead-letter");
     const detail = within(await dialog());
     await userEvent.click(detail.getByRole("button", { name: "重新入队" }));
     const confirmation = within(
@@ -2595,9 +2605,7 @@ describe("[Task65.1] Notification card opening", () => {
       return undefined;
     });
     authStore.setToken(TOKEN);
-    renderApp(
-      `/operations/notifications/deliveries/${DELIVERY_ID}?status=dead-letter`,
-    );
+    await openDeliveryView("dead-letter");
     const detail = within(await dialog());
     await userEvent.click(detail.getByRole("button", { name: "重新入队" }));
     const confirmation = within(
@@ -2688,9 +2696,7 @@ describe("[Task65.1] Notification card opening", () => {
       return undefined;
     });
     authStore.setToken(TOKEN);
-    renderApp(
-      `/operations/notifications/deliveries/${DELIVERY_ID}?status=dead-letter`,
-    );
+    await openDeliveryView("dead-letter");
     const detail = within(await dialog());
     await userEvent.click(detail.getByRole("button", { name: "重新入队" }));
     const confirmation = within(
@@ -2743,9 +2749,7 @@ describe("[Task65.1] Notification card opening", () => {
       return undefined;
     });
     authStore.setToken(TOKEN);
-    const { router } = renderApp(
-      `/operations/notifications/deliveries/${DELIVERY_ID}?status=dead-letter`,
-    );
+    const { router } = await openDeliveryView("dead-letter");
     const detail = within(await dialog());
     await userEvent.click(detail.getByRole("button", { name: "重新入队" }));
     const confirmation = within(
@@ -2797,9 +2801,7 @@ describe("[Task65.1] Notification card opening", () => {
       return undefined;
     });
     authStore.setToken(TOKEN);
-    renderApp(
-      `/operations/notifications/deliveries/${DELIVERY_ID}?status=dead-letter`,
-    );
+    await openDeliveryView("dead-letter");
     const detail = within(await dialog());
     await userEvent.click(detail.getByRole("button", { name: "重新入队" }));
     const confirmation = within(
@@ -2863,9 +2865,7 @@ describe("[Task65.1] Notification card opening", () => {
       return undefined;
     });
     authStore.setToken(TOKEN);
-    renderApp(
-      `/operations/notifications/deliveries/${DELIVERY_ID}?status=dead-letter`,
-    );
+    await openDeliveryView("dead-letter");
     await act(() => vi.advanceTimersByTimeAsync(CARD_OPENING_REVEAL_MS + 20));
     const compact = await screen.findByRole("dialog");
     expect(within(compact).getByRole("status")).toHaveTextContent("加载中");
@@ -2905,9 +2905,7 @@ describe("[Task65.1] Notification card opening", () => {
         return undefined;
       });
       authStore.setToken(TOKEN);
-      const { router } = renderApp(
-        `/operations/notifications/deliveries/${DELIVERY_ID}?status=dead-letter`,
-      );
+      const { router } = await openDeliveryView("dead-letter");
       const detail = within(await dialog());
       await userEvent.click(detail.getByRole("button", { name: "重新入队" }));
       const confirmation = within(
@@ -2972,18 +2970,12 @@ describe("[Task65.1] Notification card opening", () => {
         return jsonResponse(deliveryDetailPayload());
       }
       if (call.method === "GET" && call.url.startsWith("/api/notifications?")) {
-        return jsonResponse({
-          limit: 20,
-          status: null,
-          items: [],
-          previous_cursor: null,
-          next_cursor: null,
-        });
+        return jsonResponse(deliveryListPayload("dead-letter"));
       }
       return undefined;
     });
     authStore.setToken(TOKEN);
-    renderApp(`/operations/notifications/deliveries/${DELIVERY_ID}`);
+    await openDeliveryView();
     const card = await dialog();
     const view = within(card);
     // The event name and the status sit in the identity row; the webhook, the
@@ -3068,18 +3060,12 @@ describe("[Task65.1] Notification card opening", () => {
         );
       }
       if (call.method === "GET" && call.url.startsWith("/api/notifications?")) {
-        return jsonResponse({
-          limit: 20,
-          status: null,
-          items: [],
-          previous_cursor: null,
-          next_cursor: null,
-        });
+        return jsonResponse(deliveryListPayload("delivering"));
       }
       return undefined;
     });
     authStore.setToken(TOKEN);
-    renderApp(`/operations/notifications/deliveries/${DELIVERY_ID}`);
+    await openDeliveryView();
     const card = await dialog();
     const view = within(card);
     expect(view.getByText("没有已记录的接收结果")).toBeVisible();
@@ -3249,7 +3235,7 @@ describe("[Task65.1] Notification inventory read states", () => {
     // A failed read is never presented as an empty inventory: the card list is
     // absent and the bounded failure names the same read-only retry.
     expect(await screen.findByText("Operations unavailable")).toBeVisible();
-    expect(screen.getByRole("button", { name: "重试读取" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "重新读取" })).toBeEnabled();
     expect(screen.queryByText("还没有 Webhook 定义。")).toBeNull();
   });
 
@@ -3339,7 +3325,7 @@ describe("[Task65.1] Notification inventory read states", () => {
   it("states the definition facts above a diagnostics block and keeps readiness inside it", async () => {
     recordingFetch();
     authStore.setToken(TOKEN);
-    renderApp(`/operations/notifications/webhooks/${WEBHOOK_ID}`);
+    await openDefinitionView();
     const card = await dialog();
     const view = within(card);
     // The design gives the identity and its enabled state first, then the
@@ -3673,7 +3659,15 @@ describe("[Task65.3] Webhook in-list removal and its recovery", () => {
           object: { id: WEBHOOK_ID, enabled: false },
         }),
       );
-      await vi.advanceTimersByTimeAsync(COMMAND_SUCCESS_HOLD_MS);
+      await vi.advanceTimersByTimeAsync(
+        NOTIFICATION_SUBMISSION_MINIMUM_MS - 130,
+      );
+    });
+    expect(
+      within(card).getByRole("button", { name: "正在停用" }),
+    ).toBeVisible();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(40);
     });
     // The shared exit has begun; the button still names the command it sent.
     expect(document.querySelector(".mf-modal-layer-exiting")).not.toBeNull();
@@ -3980,7 +3974,7 @@ describe("[Task65.3] Webhook in-list removal and its recovery", () => {
         : undefined,
     );
     authStore.setToken(TOKEN);
-    renderApp(`/operations/notifications/webhooks/${WEBHOOK_ID}`);
+    await openDefinitionView();
     const card = await dialog();
     expect(within(card).queryByRole("button", { name: "启用定义" })).toBeNull();
     expect(within(card).queryByRole("button", { name: "停用定义" })).toBeNull();

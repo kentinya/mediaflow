@@ -54,27 +54,25 @@ describe("[Task66.3] Automation form drafts", () => {
     expect(restored.form.itemLimit).toBe("9");
   });
 
-  it("reports a readable legacy draft and a failed write truthfully", () => {
+  it("keeps drafts in this page session only and ignores refresh storage", () => {
+    const subject = "refresh-only";
     window.sessionStorage.setItem(
-      "mediaflow.operations.automation-form-draft:draft-owner:edit:nightly",
+      `mediaflow.operations.automation-form-draft:draft-owner:edit:${subject}`,
       JSON.stringify(form()),
     );
+    expect(readAutomationFormDraft(PRINCIPAL, "edit", subject)).toBeNull();
     expect(
-      readAutomationFormDraft(PRINCIPAL, "edit", "nightly")?.form.name,
-    ).toBe("Nightly");
-    const original = Storage.prototype.setItem;
-    Storage.prototype.setItem = () => {
-      throw new Error("QuotaExceededError");
-    };
-    try {
-      expect(
-        writeAutomationFormDraft(PRINCIPAL, "edit", "nightly", {
-          form: form(),
-          baseline: form(),
-        }),
-      ).toBe(false);
-    } finally {
-      Storage.prototype.setItem = original;
-    }
+      writeAutomationFormDraft(PRINCIPAL, "edit", subject, {
+        form: form({ name: "Session" }),
+        baseline: form(),
+      }),
+    ).toBe(true);
+    expect(readAutomationFormDraft(PRINCIPAL, "edit", subject)?.form.name).toBe(
+      "Session",
+    );
+    expect(writeAutomationFormDraft(PRINCIPAL, "edit", subject, null)).toBe(
+      true,
+    );
+    expect(readAutomationFormDraft(PRINCIPAL, "edit", subject)).toBeNull();
   });
 });

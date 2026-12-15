@@ -42,23 +42,14 @@ interface PolicyDraft {
   refusal?: string;
 }
 
-const DRAFT_KEY = "mediaflow.rules.policy-draft";
+let draft: PolicyDraft | null = null;
 
 function readDraft(): PolicyDraft | null {
-  try {
-    const raw = sessionStorage.getItem(DRAFT_KEY);
-    return raw === null ? null : (JSON.parse(raw) as PolicyDraft);
-  } catch {
-    return null;
-  }
+  return draft;
 }
 
 function removeDraft() {
-  try {
-    sessionStorage.removeItem(DRAFT_KEY);
-  } catch {
-    // The form remains editable when browser storage is unavailable.
-  }
+  draft = null;
 }
 
 registerPrincipalSessionDataCleaner(removeDraft);
@@ -78,18 +69,13 @@ export function storePolicyDraft(
   { baseline, subjectDigest }: PolicyDraftRead,
   refusal?: string,
 ) {
-  const draft: PolicyDraft = {
+  draft = {
     principal,
     subject: rulesCardSubject(entry),
     values,
     read: { baseline, subjectDigest },
     refusal,
   };
-  try {
-    sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
-  } catch {
-    // The form keeps its current input in memory.
-  }
 }
 
 export function clearPolicyDraft(principal: string, entry: RulesCardSession) {

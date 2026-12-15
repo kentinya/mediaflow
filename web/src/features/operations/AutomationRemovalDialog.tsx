@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { useSilentOpeningEscape } from "../../shared/ui/opening-escape";
 import { useQuery } from "@tanstack/react-query";
 import { AutomationFormMessage } from "./automation-form-message";
 import { useAuthToken } from "../../shared/api/auth-context";
@@ -258,6 +259,10 @@ export function AutomationRemovalDialog({
     ready: opened,
     failed: openError,
   });
+  useSilentOpeningEscape(opening.phase, () => {
+    opening.cancel();
+    onClose();
+  });
   const queryErrors = [impactQuery.error, authorityQuery.error];
   const unauthorized = automationOpeningUnauthorized(queryErrors);
   useAutomationUnauthorizedRecovery(queryErrors);
@@ -323,8 +328,8 @@ export function AutomationRemovalDialog({
       result.status === 409 &&
       (result.code === "configuration_version_conflict" ||
         result.code === "active_changed");
-    onFeedback?.(refusal.message, "error");
     finishAfterExit(() => {
+      onFeedback?.(refusal.message, "error");
       if (alreadyRemoved) onRemovedElsewhere?.();
       else if (configurationUpdated) onRemovedPresent?.();
       else onClose();
@@ -433,12 +438,12 @@ export function AutomationRemovalDialog({
             );
             return;
           }
-          onFeedback?.(
-            proof.currentDefinitionState === "absent"
-              ? `已核对：已移除「${name}」。`
-              : "已核对：任务曾移除，当前状态已变化，请刷新查看。",
-          );
           finishAfterExit(() => {
+            onFeedback?.(
+              proof.currentDefinitionState === "absent"
+                ? `已核对：已移除「${name}」。`
+                : "已核对：任务曾移除，当前状态已变化，请刷新查看。",
+            );
             onRemoved(impact.definitionId, impact.definitionName, {
               reconciled: true,
               currentDefinitionState: proof.currentDefinitionState,
@@ -451,8 +456,8 @@ export function AutomationRemovalDialog({
           settleRefusal(result, finishAfterExit);
           return;
         }
-        onFeedback?.(`已移除「${name}」。`);
         finishAfterExit(() => {
+          onFeedback?.(`已移除「${name}」。`);
           onRemoved(impact.definitionId, impact.definitionName, {
             reconciled: false,
             currentDefinitionState: "absent",

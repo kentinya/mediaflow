@@ -31,12 +31,23 @@ import { authStore } from "../../shared/api/auth-store";
 import { ApiReadError } from "../../shared/api/api-errors";
 import { AuthorizedReadBoundary } from "../../shared/auth/AuthorizedReadBoundary";
 import { registerPrincipalSessionDataCleaner } from "../../shared/auth/principal-session-data";
-import { useNotificationFormSignIn } from "../../shared/auth/form-sign-in";
+import {
+  useExpiredSignIn,
+  useNotificationFormSignIn,
+} from "../../shared/auth/form-sign-in";
 import { newRequestId } from "../../shared/api/request-id";
 import { Icon } from "../../shared/ui/Icons";
 import { PageHeader } from "../../shared/ui/PageHeader";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { useReadReveal } from "../../shared/ui/read-reveal";
+import {
+  INVENTORY_HIGHLIGHT_MS,
+  captureRowRemoval,
+  focusAvailableEntry,
+  locateInventoryRow,
+  neighboringRowEntryIds,
+  rowHighlightClass,
+} from "../../shared/ui/inventory-row-feedback";
 import {
   CardOpeningSurface,
   type CardOpeningViewPhase,
@@ -46,7 +57,6 @@ import { startCardOpening } from "../../shared/ui/card-opening";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
 import {
   ModalCardShell,
-  prefersReducedMotion,
   useModalCardExit,
   useModalLayer,
 } from "../../shared/ui/modal-card";
@@ -508,11 +518,10 @@ function InventoryTable({
           {items.map((item) => (
             <tr
               key={item.id}
-              className={
-                item.id === updatedStorageId
-                  ? "mf-storage-row-updated"
-                  : undefined
-              }
+              className={rowHighlightClass(
+                undefined,
+                item.id === updatedStorageId,
+              )}
               data-updated={item.id === updatedStorageId ? "true" : undefined}
             >
               <td>
@@ -582,29 +591,12 @@ function captureRemovalMotion(storageId: string): (() => boolean) | null {
   const removed = document
     .getElementById(`mf-view-storage-${storageId}`)
     ?.closest("tr");
-  if (!removed || prefersReducedMotion()) return null;
-  const following = Array.from(
-    (removed.parentElement as HTMLTableSectionElement).rows,
-  )
-    .slice(removed.sectionRowIndex + 1)
-    .map((row) => ({ row, top: row.offsetTop }));
+  if (removed === null || removed === undefined) return null;
+  const animate = captureRowRemoval(removed);
+  if (animate === null) return null;
   return () => {
     if (removed.isConnected) return false;
-    if (!prefersReducedMotion()) {
-      // Read positions before starting any row animations. They are relative
-      // to the table, so scrolling while a read is pending is not a movement.
-      const shifts = following
-        .filter(({ row }) => row.isConnected)
-        .map(({ row, top }) => ({ row, delta: top - row.offsetTop }));
-      for (const { row, delta } of shifts) {
-        if (delta !== 0) {
-          row.animate?.(
-            [{ transform: `translateY(${delta}px)` }, { transform: "none" }],
-            { duration: 180, easing: "ease-out" },
-          );
-        }
-      }
-    }
+    animate();
     return true;
   };
 }
@@ -856,7 +848,13 @@ async function availableCopyIdentity(
             read,
           ),
         );
-      } catch {
+      } catch (error) {
+        if (
+          error instanceof ApiReadError &&
+          (error.category === "unauthorized" || error.category === "forbidden")
+        ) {
+          throw error;
+        }
         return { readFailed: true };
       }
       if (
@@ -1721,11 +1719,7 @@ function StorageConfigurationUnavailable({
       </p>
       <div className="mf-actions">
         {refreshButton}
-        <Link
-          className="mf-button mf-button-secondary"
-          to="/configuration"
-          search={{ returnTo: "storage" }}
-        >
+        <Link className="mf-button mf-button-secondary" to="/configuration">
           打开配置页面排查
         </Link>
       </div>
@@ -1847,7 +1841,7 @@ export function StorageManagementPage() {
     setDrawerOpening((current) => {
       // Only an opening that has not presented its form can still be
       // abandoned here. A settled form owns its own dirty/close lifecycle.
-      if (current === null || current.phase === "ready") return current;
+      if (current === null || current.phase !== "reading") return current;
       drawerRequestRef.current += 1;
       return null;
     });
@@ -1884,6 +1878,7 @@ export function StorageManagementPage() {
   } | null>(null);
   const authorityReadRef = useRef(0);
   const returnToSignIn = useNotificationFormSignIn();
+  const expiredSignIn = useExpiredSignIn();
   useLayoutEffect(
     () => () => {
       saveWaiting.current?.();
@@ -1982,7 +1977,12 @@ export function StorageManagementPage() {
     readonly revisionId: string;
     readonly revisionSequence: number | null;
     readonly principalId: string | null;
+    readonly sourceRemoved?: boolean;
   } | null>(null);
+  const savedPlacementRef = useRef<typeof savedPlacement>(null);
+  useEffect(() => {
+    savedPlacementRef.current = savedPlacement;
+  }, [savedPlacement]);
 
   const markUpdatedRow = useCallback(
     (
@@ -2241,7 +2241,10 @@ export function StorageManagementPage() {
     const sourceIndex = rest.findIndex(
       (item) => item.id === placement.sourceId,
     );
-    if (sourceIndex < 0) return [...rest, target];
+    if (sourceIndex < 0) {
+      if (placement.sourceRemoved === true) return base;
+      return [...rest, target];
+    }
     return [
       ...rest.slice(0, sourceIndex + 1),
       target,
@@ -2342,9 +2345,12 @@ export function StorageManagementPage() {
     /** The confirmed write result has been announced at the exit. */
     readonly notified: boolean;
     readonly status: "reading" | "done" | "failed";
+    readonly immediate?: boolean;
   } | null>(null);
   const commandFeedbackSequenceRef = useRef(0);
+  const commandReadRunRef = useRef(0);
   const silentCommandRetryRef = useRef(0);
+  const silentCommandTimerRef = useRef<number | null>(null);
   const readCommandFeedbackRef = useRef<
     (id: number, previousRevisionId: string | null, silent?: boolean) => void
   >(() => {});
@@ -2359,12 +2365,28 @@ export function StorageManagementPage() {
     storageReadback !== null && storageReadback.status !== "done";
   const storageReadbackRevealed = useReadReveal(storageReadbackPending);
 
+  useEffect(
+    () => () => {
+      if (silentCommandTimerRef.current !== null) {
+        window.clearTimeout(silentCommandTimerRef.current);
+        silentCommandTimerRef.current = null;
+      }
+      commandReadRunRef.current += 1;
+    },
+    [token],
+  );
+
   const readCommandFeedback = useCallback(
     async (id: number, previousRevisionId: string | null, silent = false) => {
+      const run = ++commandReadRunRef.current;
       if (!silent) {
+        if (silentCommandTimerRef.current !== null) {
+          window.clearTimeout(silentCommandTimerRef.current);
+          silentCommandTimerRef.current = null;
+        }
         setCommandFeedback((current) =>
           current?.id === id && current.status === "failed"
-            ? { ...current, status: "reading" }
+            ? { ...current, status: "reading", immediate: true }
             : current,
         );
       }
@@ -2377,20 +2399,50 @@ export function StorageManagementPage() {
       } catch {
         readFailed = true;
       }
+      if (run !== commandReadRunRef.current) return;
       const merged =
         pages === undefined ? null : mergeStorageInventoryPages(pages);
       const revision = merged?.active?.revisionId ?? null;
       const verified =
         !readFailed && merged !== null && revision !== previousRevisionId;
+      if (verified && merged !== null) {
+        const placement = savedPlacementRef.current;
+        if (
+          placement?.operation === "copy" &&
+          placement.sourceId !== null &&
+          !merged.items.some((item) => item.id === placement.sourceId)
+        ) {
+          let sourceRemoved = !merged.hasMore;
+          if (!sourceRemoved && token !== null) {
+            try {
+              const source = await fetchStorageEdit(token, placement.sourceId);
+              if (
+                !source.ok &&
+                (source.status === 404 ||
+                  source.code === "storage_not_found" ||
+                  source.code === "not_found")
+              ) {
+                sourceRemoved = true;
+              }
+            } catch {
+              sourceRemoved = false;
+            }
+          }
+          if (run !== commandReadRunRef.current) return;
+          setSavedPlacement((previous) =>
+            previous !== null && previous.operation === "copy"
+              ? { ...previous, sourceRemoved }
+              : previous,
+          );
+        }
+      }
       if (!verified) {
         setSavedRowRevision(null);
         setUpdatedRow(null);
         if (!silent && silentCommandRetryRef.current !== id) {
-          // One silent read-only retry follows a confirmed success whose list
-          // read failed. The manual retry entry stays available meanwhile; the
-          // silent read only restores the real list and replays no highlight.
           silentCommandRetryRef.current = id;
-          window.setTimeout(() => {
+          silentCommandTimerRef.current = window.setTimeout(() => {
+            silentCommandTimerRef.current = null;
             readCommandFeedbackRef.current(id, previousRevisionId, true);
           }, 1_000);
         }
@@ -2398,11 +2450,15 @@ export function StorageManagementPage() {
       setCommandFeedback((current) =>
         current?.id === id &&
         (silent ? current.status === "failed" : current.status === "reading")
-          ? { ...current, status: verified ? "done" : "failed" }
+          ? {
+              ...current,
+              status: verified ? "done" : "failed",
+              immediate: false,
+            }
           : current,
       );
     },
-    [],
+    [token],
   );
 
   useEffect(() => {
@@ -2417,6 +2473,10 @@ export function StorageManagementPage() {
       readonly previousRevisionId: string | null;
     }) => {
       const id = ++commandFeedbackSequenceRef.current;
+      if (silentCommandTimerRef.current !== null) {
+        window.clearTimeout(silentCommandTimerRef.current);
+        silentCommandTimerRef.current = null;
+      }
       setCommandExitPending(true);
       setCommandFeedback({
         id,
@@ -2466,15 +2526,12 @@ export function StorageManagementPage() {
       `mf-view-storage-${savedRowRevision.storageId}`,
     );
     if (target !== null) {
-      target.scrollIntoView?.({ block: "nearest" });
-      target.focus({ preventScroll: true });
+      locateInventoryRow(target.closest("tr"), target);
     } else {
       const first = document.querySelector<HTMLElement>(
         "[id^='mf-view-storage-']",
       );
-      (first ?? document.getElementById("mf-add-storage-button"))?.focus({
-        preventScroll: true,
-      });
+      focusAvailableEntry([first?.id, "mf-add-storage-button"]);
     }
     // eslint-disable-next-line react-hooks/set-state-in-effect -- The settled readback is the external transition that retires its one-shot target.
     if (commandFeedback?.status === "done") setSavedRowRevision(null);
@@ -2490,7 +2547,10 @@ export function StorageManagementPage() {
   // so a later render never replays it.
   useEffect(() => {
     if (updatedRow === null) return undefined;
-    const timer = window.setTimeout(() => setUpdatedRow(null), 560);
+    const timer = window.setTimeout(
+      () => setUpdatedRow(null),
+      INVENTORY_HIGHLIGHT_MS,
+    );
     return () => window.clearTimeout(timer);
   }, [updatedRow]);
   const refreshInventoryAuthority = useCallback(
@@ -2770,9 +2830,16 @@ export function StorageManagementPage() {
         if (
           !projection.ok &&
           projection.status === 404 &&
-          projection.code === "storage_not_found"
+          (projection.code === "storage_not_found" ||
+            projection.code === "not_found")
         ) {
           return "missing";
+        }
+        if (authority?.status === 401 || projection?.status === 401) {
+          throw new ApiReadError("unauthorized");
+        }
+        if (authority?.status === 403 || projection?.status === 403) {
+          throw new ApiReadError("forbidden");
         }
         if (!authority?.ok || !projection?.ok) {
           return { reading: false, readFailed: true } satisfies LifecyclePatch;
@@ -2835,7 +2902,9 @@ export function StorageManagementPage() {
               outcome.error instanceof ApiReadError &&
               outcome.error.category === "unauthorized"
             ) {
-              authStore.clearRejectedAuthority();
+              expiredSignIn({
+                nextAction: "请重新登录后从存储清单重新打开。",
+              });
               return;
             }
             apply({ reading: false, readFailed: true });
@@ -2850,6 +2919,7 @@ export function StorageManagementPage() {
       inventory,
       token,
       completeLifecycleExit,
+      expiredSignIn,
       refetchInventory,
       showStorageToast,
     ],
@@ -2930,7 +3000,12 @@ export function StorageManagementPage() {
           fetch(url, { ...init, signal });
         if (storageId === null) {
           const authority = await fetchStorageAuthority(token, fetchWithSignal);
-          if (!authority.ok) throw new Error("authority read failed");
+          if (!authority.ok) {
+            if (authority.status === 401)
+              throw new ApiReadError("unauthorized");
+            if (authority.status === 403) throw new ApiReadError("forbidden");
+            throw new Error("authority read failed");
+          }
           return {
             content: addStorageContent("local"),
             expected: authority.model,
@@ -2955,6 +3030,8 @@ export function StorageManagementPage() {
               true,
             );
           }
+          if (projection.status === 401) throw new ApiReadError("unauthorized");
+          if (projection.status === 403) throw new ApiReadError("forbidden");
           throw new Error("projection read failed");
         }
         const source = projection.model;
@@ -3013,6 +3090,16 @@ export function StorageManagementPage() {
             showForm(value.content, value.expected, value.source);
             return;
           }
+          if (
+            outcome.kind === "failed" &&
+            outcome.error instanceof ApiReadError &&
+            outcome.error.category === "unauthorized"
+          ) {
+            expiredSignIn({
+              nextAction: "请重新登录后从存储清单重新打开。",
+            });
+            return;
+          }
           const failure =
             outcome.kind === "failed" &&
             outcome.error instanceof StorageOpeningFailure
@@ -3042,7 +3129,13 @@ export function StorageManagementPage() {
       );
       drawerOpeningCancelRef.current = opening.cancel;
     },
-    [abandonLifecyclePreflight, discardDetailIntent, drawerOpening, token],
+    [
+      abandonLifecyclePreflight,
+      discardDetailIntent,
+      drawerOpening,
+      expiredSignIn,
+      token,
+    ],
   );
 
   const openLifecycleConfirmation = useCallback(
@@ -3058,6 +3151,7 @@ export function StorageManagementPage() {
       const key = lifecycleIntentKey(token, action, item);
       const target = lifecycleTarget(action, item);
       discardDetailIntent();
+      setStorageToast(null);
       setLifecycle({
         key,
         principalId: token,
@@ -3091,30 +3185,13 @@ export function StorageManagementPage() {
       const row = document
         .getElementById(`mf-view-storage-${item.id}`)
         ?.closest("tr");
-      const neighbors = [
-        row?.nextElementSibling,
-        row?.previousElementSibling,
-      ].flatMap((neighbor) => {
-        const view = neighbor?.querySelector<HTMLElement>(
-          "[id^='mf-view-storage-']",
-        );
-        return view ? [view.id] : [];
-      });
+      const neighbors = neighboringRowEntryIds(row, "[id^='mf-view-storage-']");
       const entries =
         action === "remove" && removing
           ? neighbors
           : [`mf-more-storage-${item.id}`, ...neighbors];
       return () => {
-        const entry = entries
-          .map((id) => document.getElementById(id))
-          .find(
-            (element) =>
-              element !== null &&
-              !element.matches(":disabled, [aria-disabled='true']"),
-          );
-        (entry ?? document.getElementById("mf-add-storage-button"))?.focus({
-          preventScroll: true,
-        });
+        focusAvailableEntry([...entries, "mf-add-storage-button"]);
       };
     },
     [],
@@ -3251,17 +3328,7 @@ export function StorageManagementPage() {
     const cancel = waitForStorageSubmission(
       token,
       submissionId,
-      async (signal, submit) => {
-        const authorityRead: FetchLike = (url, init) =>
-          fetch(url, { ...init, signal, cache: "no-store" });
-        const latest = await fetchStorageAuthority(token, authorityRead);
-        if (signal.aborted || !current()) return "unavailable" as const;
-        if (!latest.ok) {
-          if (latest.status === 401) return "login" as const;
-          if (latest.status === 403) return "forbidden" as const;
-          return "unavailable" as const;
-        }
-        if (!sameFormValue(latest.model, authority)) return "stale" as const;
+      async (_signal, submit) => {
         return submit(() => {
           sent = true;
           return submitStorageLifecycle(token, {
@@ -3653,8 +3720,34 @@ export function StorageManagementPage() {
     };
   };
 
+  const storageReadbackBlocking =
+    storageReadback?.status === "reading" && !commandExitPending;
   return (
-    <div className="mf-files-page mf-storage-page">
+    <div
+      className="mf-files-page mf-storage-page"
+      onClickCapture={
+        storageReadbackBlocking
+          ? (event) => {
+              event.preventDefault();
+              event.stopPropagation();
+            }
+          : undefined
+      }
+      onKeyDownCapture={
+        storageReadbackBlocking
+          ? (event) => {
+              if (
+                event.key === "Enter" ||
+                event.key === " " ||
+                event.key === "Spacebar"
+              ) {
+                event.preventDefault();
+                event.stopPropagation();
+              }
+            }
+          : undefined
+      }
+    >
       <AuthorizedReadBoundary
         // An explicit list-read fault stays in the list area. Authentication
         // and permission failures still reach the shared authority boundary.
@@ -3707,7 +3800,6 @@ export function StorageManagementPage() {
               <InventoryHeader
                 canManage={data.canManage}
                 available={data.available}
-                hideAdd={storageReadbackPending}
                 onAdd={() => void openDrawer({ kind: "add" })}
               />
               {lifecycleVisible && lifecycle !== null && (
@@ -3739,6 +3831,8 @@ export function StorageManagementPage() {
                 />
               )}
               {storageReadbackPending ? (
+                storageReadback?.status === "failed" ||
+                storageReadback?.immediate === true ||
                 storageReadbackRevealed ? (
                   <div className="mf-rules-state" role="status">
                     <StatusBanner

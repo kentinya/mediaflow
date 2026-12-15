@@ -4697,7 +4697,8 @@ button.mf-grid-button {
 
 /* One bounded highlight for the row this surface just published. It marks the
    row only after the successor Active is the one being read. */
-.mf-storage-row-updated > td {
+.mf-storage-row-updated > td,
+.mf-storage-row-updated.mf-inventory-row-updated {
   animation: mf-storage-row-updated 560ms ease-out both;
 }
 
@@ -4711,7 +4712,8 @@ button.mf-grid-button {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .mf-storage-row-updated > td {
+  .mf-storage-row-updated > td,
+  .mf-storage-row-updated.mf-inventory-row-updated {
     animation: none;
     background: transparent;
   }
@@ -9688,7 +9690,7 @@ tr[aria-selected="true"] {
 }
 
 .mf-automation-row-created {
-  animation: mf-automation-created-pulse 2.4s ease-out 1;
+  animation: mf-storage-row-updated 560ms ease-out both;
 }
 
 /* One Notification definition located by its read-back uses the same single
@@ -15089,8 +15091,6 @@ input.mf-notification-switch:disabled {
 }
 
 .mf-storage-success-feedback.mf-notification-outcome {
-  top: calc(env(safe-area-inset-top, 0px) + 12px);
-  right: calc(env(safe-area-inset-right, 0px) + 12px);
   max-width: min(380px, calc(100vw - 24px));
 }
 
@@ -22149,6 +22149,15 @@ html[data-appearance-scheme="dark"]
 /* A pre-submit refusal or recovery conflict stays inside the compact card as
    the same closeable overlay the form cards use. It never changes the card's
    height or moves the footer. */
+.mf-notification-confirm-body > .mf-card-opening-surface,
+.mf-notification-confirm-body
+  > .mf-card-opening-surface
+  > .mf-card-opening-content {
+  display: grid;
+  align-content: start;
+  gap: 11px;
+}
+
 .mf-notification-confirm-body .mf-notification-save-review {
   inset: 4px 12px auto;
   width: auto;

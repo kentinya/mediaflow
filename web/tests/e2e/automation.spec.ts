@@ -130,7 +130,7 @@ test("the Operations landing links the Automation workspace with cards, tabs and
 
   // Opening and cancelling Create returns to the same list without writing.
   const listUrl = page.url();
-  await page.getByRole("link", { name: "新建自动化任务" }).click();
+  await page.getByRole("button", { name: "新建自动化任务" }).click();
   const form = page.getByRole("dialog");
   await expect(
     form.getByRole("heading", { name: "新建自动化任务", exact: true }),

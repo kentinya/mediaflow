@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef } from "react";
+import { useSilentOpeningEscape } from "../../shared/ui/opening-escape";
 import type { AutomationDefinitionModel } from "../../entities/operations/automation";
 import { fetchAutomationFormAuthority } from "../../shared/api/api-client";
 import { useAuthToken } from "../../shared/api/auth-context";
@@ -70,6 +71,9 @@ export function AutomationRunOnceConfirmDialog({
     subject: `automation:run-once:${definition.document.id}`,
     read,
     isFailure: (value) => !value.authority.ok,
+  });
+  useSilentOpeningEscape(opening.phase, () => {
+    onCancel();
   });
   const authority =
     opening.value !== null && opening.value.authority.ok

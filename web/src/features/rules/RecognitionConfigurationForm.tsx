@@ -288,12 +288,16 @@ export function RecognitionConfigurationForm({
   editing,
   disabled,
   onChange,
+  fieldErrors = {},
+  onFieldBlur,
 }: {
   value: RecognitionCandidate;
   model: RecognitionEditorModel;
   editing: boolean;
   disabled: boolean;
-  onChange: (value: RecognitionCandidate) => void;
+  onChange: (value: RecognitionCandidate, field?: string) => void;
+  fieldErrors?: Readonly<Record<string, string>>;
+  onFieldBlur?: (field: string) => void;
 }) {
   const [expanded, setExpanded] = useState<string | null>(null);
   const patch = (fields: Partial<RecognitionCandidate>) =>
@@ -378,24 +382,44 @@ export function RecognitionConfigurationForm({
           <label>
             名称
             <input
+              id="recognition-configuration-name"
               value={value.name}
               placeholder="例如：季集识别"
               aria-required="true"
+              aria-invalid={fieldErrors.name ? true : undefined}
               maxLength={1024}
-              onChange={(event) => patch({ name: event.target.value })}
+              onBlur={() => onFieldBlur?.("name")}
+              onChange={(event) =>
+                onChange({ ...value, name: event.target.value }, "name")
+              }
             />
+            {fieldErrors.name && (
+              <p className="mf-rules-field-error" role="alert">
+                {fieldErrors.name}
+              </p>
+            )}
           </label>
           <label>
             ID
             <input
+              id="recognition-configuration-id"
               value={value.id}
               placeholder="例如：season-probe"
               aria-required="true"
-              readOnly={editing}
+              aria-invalid={fieldErrors.id ? true : undefined}
+              disabled={editing}
               className="mf-unified-object-id"
               maxLength={128}
-              onChange={(event) => patch({ id: event.target.value })}
+              onBlur={() => onFieldBlur?.("id")}
+              onChange={(event) =>
+                onChange({ ...value, id: event.target.value }, "id")
+              }
             />
+            {fieldErrors.id && (
+              <p className="mf-rules-field-error" role="alert">
+                {fieldErrors.id}
+              </p>
+            )}
           </label>
         </fieldset>
         <details className="mf-unified-description">

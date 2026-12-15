@@ -13278,7 +13278,7 @@ class MediaFlowApi:
     )
     #: Bounded Automation inventory orderings; each has one deterministic tie.
     _AUTOMATION_DEFINITION_SORTS = frozenset(
-        {"name", "enabled", "nextRun", "latest", "limit", "published"}
+        {"id", "name", "enabled", "nextRun", "latest", "limit", "published"}
     )
 
     def _automation_now(self) -> datetime:
@@ -15421,6 +15421,8 @@ class MediaFlowApi:
 
         body = document
         occurrence = document.get("occurrenceState") or {}
+        if sort == "id":
+            return str(body.get("id", ""))
         if sort == "enabled":
             return (1 if body.get("enabled") is True else 0, str(body.get("id", "")))
         if sort == "nextRun":
@@ -16471,10 +16473,27 @@ class MediaFlowApi:
             return self._error(start_response, 404, "not_found", "route was not found")
         if method == "GET":
             self._require(principal, ApiPermission.READ)
-            object_id = self._recognition_configuration_query(environ)
-            return self._rules_document(
-                start_response, lambda: self._rules_workspace.recognition_configurations(object_id)
-            )
+            object_id, pagination = self._recognition_configuration_query(environ)
+            if pagination is None:
+                return self._rules_document(
+                    start_response,
+                    lambda: self._rules_workspace.recognition_configurations(object_id),
+                )
+
+            def produce():
+                document = self._rules_workspace.recognition_configurations(
+                    limit=pagination["limit"],
+                    after=pagination["after"],
+                )
+                return {
+                    **document,
+                    "canManage": {
+                        ApiPermission.MANAGE_CONFIGURATION,
+                        ApiPermission.ACTIVATE_CONFIGURATION,
+                    }.issubset(principal.permissions),
+                }
+
+            return self._rules_document(start_response, produce)
         if method != "POST":
             return self._error(start_response, 405, "method_not_allowed", "GET or POST required")
         self._require_empty_query(environ, "recognition configuration command")
@@ -16717,22 +16736,39 @@ class MediaFlowApi:
             start_response, status, {**result, "submissionId": submission.submission_id}
         )
 
-    @staticmethod
-    def _recognition_configuration_query(environ: dict) -> str | None:
-        """The one exact recognition identity this read addresses.
+    @classmethod
+    def _recognition_configuration_query(
+        cls, environ: dict
+    ) -> tuple[str | None, dict[str, object] | None]:
+        """The exact recognition identity or bounded continuation this read addresses.
 
         The inventory read carries no query; a detail read carries exactly one
-        ``id``. An unknown key, a repeated value or a blank value never reaches
-        the projection, so a malformed address cannot be read as another
-        object.
+        ``id``; a paged read carries bounded ``limit``/``after`` continuation
+        fields. An unknown key, a repeated value, a blank value or an
+        incompatible combination never reaches the projection, so a malformed
+        address cannot be read as another object or another page.
         """
 
         values = parse_qs(str(environ.get("QUERY_STRING", "")), keep_blank_values=True)
         if not values:
-            return None
-        if set(values) != {"id"} or len(values["id"]) != 1:
-            raise ValueError("recognition configurations accept exactly one id")
-        return values["id"][0]
+            return None, None
+        if any(len(items) != 1 for items in values.values()):
+            raise ValueError("recognition configurations accept each query field once")
+        if set(values).difference({"id", "limit", "after"}):
+            raise ValueError("recognition configurations accept id, limit and after")
+        if "id" in values:
+            if set(values) != {"id"}:
+                raise ValueError("recognition configuration detail cannot be paged")
+            return values["id"][0], None
+        limit = cls._parse_bounded_limit(
+            values.get("limit", ["100"])[0], "recognition configurations"
+        )
+        after = values.get("after", [None])[0]
+        if "after" in values and (
+            after is None or not ConfigurationObjectService.is_canonical_object_id(after)
+        ):
+            raise ValueError("recognition configuration cursor is invalid")
+        return None, {"limit": limit, "after": after}
 
     def _rules_document(self, start_response: Callable, produce: Callable[[], dict]):
         try:
@@ -17026,10 +17062,12 @@ class MediaFlowApi:
         self, environ: dict, start_response: Callable, principal: ResolvedApiPrincipal
     ):
         query = parse_qs(str(environ.get("QUERY_STRING", "")), keep_blank_values=True)
-        if set(query).difference({"family", "q", "enabled"}) or any(
+        if set(query).difference({"family", "q", "enabled", "limit", "after", "id"}) or any(
             len(values) != 1 for values in query.values()
         ):
-            raise ValueError("Rules inventory query accepts family, q and enabled once")
+            raise ValueError(
+                "Rules inventory query accepts family, q, enabled, limit, after and id once"
+            )
         family = query.get("family", [None])[0] or None
         if family is not None and family not in self._RULE_INVENTORY_FAMILIES:
             raise ValueError("Rules inventory family is unsupported")
@@ -17040,6 +17078,28 @@ class MediaFlowApi:
         if enabled_value not in {None, "", "true", "false"}:
             raise ValueError("Rules inventory enabled filter must be true or false")
         enabled = None if enabled_value in {None, ""} else enabled_value == "true"
+        exact_id: str | None = None
+        limit: int | None = None
+        after: str | None = None
+        if "id" in query:
+            if set(query).intersection({"q", "enabled", "limit", "after"}):
+                raise ValueError("Rules inventory exact read cannot mix q, enabled or pagination")
+            if family is None:
+                raise ValueError("Rules inventory exact read requires one family")
+            exact_id = query["id"][0]
+            if not ConfigurationObjectService.is_canonical_object_id(exact_id):
+                raise ValueError("Rules inventory object id is invalid")
+        elif "limit" in query or "after" in query:
+            if family is None:
+                raise ValueError("Rules inventory pagination requires one family")
+            limit = self._parse_bounded_limit(query.get("limit", ["100"])[0], "Rules inventory")
+            after_value = query.get("after", [None])[0]
+            if "after" in query and (
+                after_value is None
+                or not ConfigurationObjectService.is_canonical_object_id(after_value)
+            ):
+                raise ValueError("Rules inventory cursor is invalid")
+            after = after_value
         if self._configuration_objects is None:
             return self._error(
                 start_response,
@@ -17052,6 +17112,9 @@ class MediaFlowApi:
                 family=family,
                 query=search,
                 enabled=enabled,
+                limit=limit,
+                after=after,
+                exact_id=exact_id,
             )
         except Exception:
             return self._error(
@@ -18163,9 +18226,10 @@ class MediaFlowApi:
                 },
             )
         detail = self._configuration_objects.revision_detail(active.revision_id)
-        all_items = [
-            value for value in detail["objects"].get("webhooks", []) if isinstance(value, dict)
-        ]
+        all_items = sorted(
+            (value for value in detail["objects"].get("webhooks", []) if isinstance(value, dict)),
+            key=lambda value: str(value.get("id", "")),
+        )
         selection = bounds or {
             "limit": self.NOTIFICATION_DEFINITIONS_PAGE_LIMIT,
             "after": None,

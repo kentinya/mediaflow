@@ -419,7 +419,10 @@ export interface NotificationCardProps {
   readonly accessibleName?: string;
   readonly description?: ReactNode;
   readonly closeDisabled: boolean;
+  readonly closeButtonId?: string;
+  readonly closeLabel?: string;
   readonly onRequestClose: () => void;
+  readonly role?: "dialog" | "alertdialog";
   readonly hidden?: boolean;
   readonly inert?: boolean;
   readonly size?: "form" | "detail";
@@ -431,6 +434,8 @@ export interface NotificationCardProps {
   readonly openingDetail?: ReactNode;
   /** Extra classes for a card whose settled shell differs from the baseline. */
   readonly cardClassName?: string;
+  /** Extra classes for the settled card body. */
+  readonly bodyClassName?: string;
 }
 
 /** The one compact read card's only action: close and return to the entry. */
@@ -512,7 +517,10 @@ export function NotificationCard({
   accessibleName,
   description,
   closeDisabled,
+  closeButtonId,
+  closeLabel = "关闭通知卡片",
   onRequestClose,
+  role,
   hidden = false,
   inert = false,
   size = "detail",
@@ -521,6 +529,7 @@ export function NotificationCard({
   opening,
   openingDetail,
   cardClassName,
+  bodyClassName,
 }: NotificationCardProps) {
   const phase = opening?.phase ?? "ready";
   useNotificationOpeningFocus(layerRef, phase);
@@ -563,15 +572,19 @@ export function NotificationCard({
       titleId={titleId}
       accessibleName={accessibleName}
       description={compact ? null : description}
-      closeLabel="关闭通知卡片"
+      closeLabel={closeLabel}
+      closeButtonId={closeButtonId}
       closeDisabled={closeDisabled}
       onRequestClose={onRequestClose}
+      role={role}
       hidden={hidden}
       inert={inert}
       size={size}
       cardClassName={classes}
       bodyClassName={
-        compact ? "mf-card-opening-body" : "mf-notification-card-body"
+        compact
+          ? "mf-card-opening-body"
+          : (bodyClassName ?? "mf-notification-card-body")
       }
       footerClassName={
         opening !== undefined && opening.shown && phase === "ready"

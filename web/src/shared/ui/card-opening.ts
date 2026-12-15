@@ -4,7 +4,7 @@
  * From the moment the operator asks for the card, the first half second shows
  * no process at all: a read that finishes inside that window opens the
  * complete card directly. A slower read shows one compact loading card, which
- * stays on screen for at least two seconds, and only then hands the same card
+ * stays on screen for at least half a second, and only then hands the same card
  * over to the real content. A read that has not finished within eight seconds
  * is reported as a timeout, and one that fails is reported as a failure.
  *
@@ -16,7 +16,7 @@
  */
 
 export const CARD_OPENING_REVEAL_MS = 500;
-export const CARD_OPENING_MINIMUM_MS = 2_000;
+export const CARD_OPENING_MINIMUM_MS = 500;
 export const CARD_OPENING_DEADLINE_MS = 8_000;
 /** One frame of allowance keeps the painted indicator visible for its minimum. */
 export const CARD_OPENING_PAINT_ALLOWANCE_MS = 20;

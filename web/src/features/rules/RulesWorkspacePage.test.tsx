@@ -53,11 +53,31 @@ function stubRules(
         options.inventory ?? rulesPayload,
         options.inventoryStatus ?? 200,
       );
-    if (url.endsWith("/operations/rules/recognition-configurations")) {
+    if (
+      url.split("?")[0].endsWith("/operations/rules/recognition-configurations")
+    ) {
       const inventory = (options.inventory ??
         rulesPayload) as typeof rulesPayload;
+      if (
+        options.inventoryStatus !== undefined &&
+        options.inventoryStatus !== 200
+      ) {
+        return json(inventory, options.inventoryStatus);
+      }
+      if (!inventory.available) {
+        return json({ error: { code: "configuration_unavailable" } }, 503);
+      }
+      if (
+        !inventory.sections ||
+        !Array.isArray(inventory.sections.recognitionConfigurations)
+      ) {
+        return json({ error: { code: "invalid_request" } }, 400);
+      }
       return json({
         active: inventory.active,
+        canManage: inventory.canManage,
+        hasMore: false,
+        nextAfter: null,
         items: inventory.sections.recognitionConfigurations.map(
           ({ id, name, enabled }) => ({ id, name, enabled }),
         ),
@@ -123,67 +143,41 @@ describe("RulesWorkspacePage", () => {
       });
       authStore.setToken("rules-token");
       renderApp("/rules");
-      await screen.findByRole("heading", {
-        name:
-          status === 401
-            ? "Not authorized"
-            : status === 403
-              ? "Forbidden"
-              : "整理规则暂不可用",
-      });
+      if (status === 401 || status === 403) {
+        await screen.findByRole("heading", {
+          name: status === 401 ? "Not authorized" : "Forbidden",
+        });
+      } else {
+        await screen.findByRole("heading", { name: "整理规则" });
+        expect(
+          await screen.findByText("暂时无法读取识别配置清单。"),
+        ).toBeVisible();
+        expect(
+          screen.getByRole("button", { name: "重新读取" }),
+        ).toBeInTheDocument();
+      }
       expect(screen.queryByRole("table")).toBeNull();
-      expect(screen.queryByRole("button", { name: "添加识别类型" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "添加识别配置" })).toBeNull();
       expect(calls.every((call) => call.method === "GET")).toBe(true);
     },
   );
 
-  it("keeps content while an automatic reread is delayed", async () => {
+  it("reads on entry without automatic focus or visibility rereads", async () => {
     const { mock, calls } = stubRules();
-    let release: ((response: Response) => void) | undefined;
-    const base = mock.getMockImplementation()!;
-    const holdInventory = () => {
-      mock.mockImplementation(
-        async (input: RequestInfo | URL, init?: RequestInit) => {
-          if (String(input).endsWith("/operations/rules/inventory")) {
-            return new Promise<Response>((resolve) => {
-              release = resolve;
-            });
-          }
-          return base(input, init);
-        },
-      );
-    };
-    holdInventory();
     authStore.setToken("rules-token");
     renderApp("/rules?section=namingPolicies");
-    await screen.findByText("正在读取 Active 规则...");
-    expect(screen.getAllByRole("heading", { name: "整理规则" })).toHaveLength(
-      1,
-    );
-    // There is no routine manual refresh control: entry, publication and
-    // becoming visible reread the same inventory.
-    expect(screen.queryByRole("button", { name: /刷新/ })).toBeNull();
-    release?.(new Response(JSON.stringify(rulesPayload)));
-    mock.mockImplementation(base);
-    await screen.findByRole("heading", { name: "命名规则" });
-    // A background reread starts when the page becomes visible again.
-    release = undefined;
-    holdInventory();
+    await screen.findByRole("row", { name: /Movie naming/ });
+    const before = mock.mock.calls.filter(([input]) =>
+      String(input).split("?")[0].endsWith("/operations/rules/inventory"),
+    ).length;
     document.dispatchEvent(new Event("visibilitychange"));
-    await waitFor(() => expect(release).toBeDefined());
+    window.dispatchEvent(new Event("focus"));
+    await new Promise((resolve) => window.setTimeout(resolve, 50));
+    const after = mock.mock.calls.filter(([input]) =>
+      String(input).split("?")[0].endsWith("/operations/rules/inventory"),
+    ).length;
+    expect(after).toBe(before);
     expect(screen.getByRole("row", { name: /Movie naming/ })).toBeVisible();
-    (release as ((response: Response) => void) | undefined)?.(
-      new Response(JSON.stringify(rulesPayload)),
-    );
-    mock.mockImplementation(base);
-    await waitFor(() =>
-      expect(
-        mock.mock.calls.filter(([input]) =>
-          String(input).includes(inventoryPath),
-        ),
-      ).toHaveLength(2),
-    );
-    expect(screen.queryByRole("searchbox")).toBeNull();
     expect(calls.every((call) => call.method === "GET")).toBe(true);
   });
 
@@ -206,13 +200,15 @@ describe("RulesWorkspacePage", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(calls.every((call) => call.method === "GET")).toBe(true);
     expect(
-      calls.filter((call) => call.url.includes(inventoryPath)),
+      calls.filter((call) =>
+        call.url.includes("/operations/rules/recognition-configurations"),
+      ),
     ).toHaveLength(1);
   });
 
-  it("labels a failed background read as an old snapshot and recovers without presenting it as current", async () => {
-    let fail = false;
-    let inventoryReads = 0;
+  it("shows list failure on a whole-read failure and retries exactly once per click", async () => {
+    let fail = true;
+    let reads = 0;
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
@@ -221,8 +217,8 @@ describe("RulesWorkspacePage", () => {
           return new Response(
             JSON.stringify({ principal_id: "rules-principal-a" }),
           );
-        if (url.includes(inventoryPath)) {
-          inventoryReads += 1;
+        if (url.split("?")[0].endsWith("/operations/rules/inventory")) {
+          reads += 1;
           if (fail)
             return new Response(
               JSON.stringify({
@@ -239,25 +235,14 @@ describe("RulesWorkspacePage", () => {
     );
     authStore.setToken("rules-token");
     renderApp("/rules?section=namingPolicies");
-    await screen.findByRole("row", { name: /Movie naming/ });
-    const user = userEvent.setup();
-    fail = true;
-    document.dispatchEvent(new Event("visibilitychange"));
-    await screen.findByText(/当前显示的是上次成功读取的规则快照/);
-    expect(screen.getByText(/它不是当前/)).toBeVisible();
-    // The old rows remain available for reading but carry the stale label.
-    expect(screen.getByRole("row", { name: /Movie naming/ })).toBeVisible();
-    expect(inventoryReads).toBeGreaterThanOrEqual(2);
-
+    expect(await screen.findByText("暂时无法读取命名规则清单。")).toBeVisible();
+    expect(screen.queryByRole("row", { name: /Movie naming/ })).toBeNull();
     fail = false;
-    await user.click(
-      screen.getByRole("button", { name: "重新读取当前 Active" }),
-    );
-    await waitFor(() =>
-      expect(
-        screen.queryByText(/当前显示的是上次成功读取的规则快照/),
-      ).toBeNull(),
-    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "重新读取" }));
+    await screen.findByRole("row", { name: /Movie naming/ });
+    expect(reads).toBe(2);
+    // A successful manual read restores the current list, not a stale label.
     expect(screen.getByRole("row", { name: /Movie naming/ })).toBeVisible();
   });
 
@@ -273,12 +258,8 @@ describe("RulesWorkspacePage", () => {
     expect(screen.queryByRole("searchbox")).toBeNull();
     expect(screen.queryByRole("combobox", { name: "筛选状态" })).toBeNull();
     document.dispatchEvent(new Event("visibilitychange"));
-    await waitFor(() =>
-      expect(
-        calls.filter((call) => call.url.includes(inventoryPath)),
-      ).toHaveLength(2),
-    );
-    // Nothing but GET reads happened through the whole read journey.
+    await new Promise((resolve) => window.setTimeout(resolve, 20));
+    // Nothing but one GET read happened through the whole read journey.
     expect(calls.every((call) => call.method === "GET")).toBe(true);
     expect(screen.queryByRole("dialog")).toBeNull();
   });
@@ -372,7 +353,7 @@ describe("RulesWorkspacePage", () => {
               headers: { "Content-Type": "application/json" },
             },
           );
-        if (url.endsWith("/operations/rules/inventory"))
+        if (url.split("?")[0].endsWith("/operations/rules/inventory"))
           return new Response(JSON.stringify(rulesPayload), {
             status: 200,
             headers: { "Content-Type": "application/json" },
@@ -403,7 +384,7 @@ describe("RulesWorkspacePage", () => {
     await user.type(name, "Duplicate");
     await user.click(within(dialog).getByRole("button", { name: "保存" }));
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("ID 已存在。请更换 ID");
+    expect(alert.textContent).toContain("本次未保存：ID 已存在，请更换 ID");
     // The typed input survives the failure inside the still-open drawer.
     expect(within(dialog).getByLabelText(/^ID/)).toHaveValue("A");
     expect(within(dialog).getByLabelText(/^名称/)).toHaveValue("Duplicate");
@@ -440,9 +421,6 @@ describe("RulesWorkspacePage", () => {
     await user.type(within(dialog).getByLabelText(/^ID/), "receipt");
     await user.type(within(dialog).getByLabelText(/^名称/), "Receipt");
     await user.click(within(dialog).getByRole("button", { name: "保存" }));
-    expect(
-      await screen.findByRole("button", { name: "正在保存" }),
-    ).toHaveAttribute("aria-disabled", "true");
     await waitFor(
       () => expect(screen.getByText("「Receipt」添加成功")).toBeVisible(),
       { timeout: 3500 },
@@ -592,10 +570,10 @@ describe("RulesWorkspacePage", () => {
     expect(document.querySelector(".mf-shell-topbar input")).toBeNull();
     expect(document.querySelector(".mf-page-context")).toBeNull();
     expect(screen.queryByRole("searchbox")).toBeNull();
-    expect(router.state.location.pathname).toBe("/rules/edit/namingPolicies/A");
+    expect(router.state.location.pathname).toBe("/rules");
     const idField = within(dialog).getByLabelText(/^ID/) as HTMLInputElement;
     expect(idField.value).toBe("A");
-    expect(idField.readOnly).toBe(true);
+    expect(idField).toBeDisabled();
     expect(calls.some((call) => call.method === "GET")).toBe(true);
     expect(
       calls.some((call) => call.url.includes("/objects/namingPolicies/A")),
@@ -614,10 +592,11 @@ describe("RulesWorkspacePage", () => {
     expect(screen.queryByRole("searchbox")).toBeNull();
   });
 
-  it("blocks confirmed lifecycle dispatch when the latest inventory cannot be read", async () => {
+  it("submits a confirmed lifecycle command directly and reads the list back", async () => {
     const { mock, calls } = stubRules({
       editProjection: {
         ...namingEditProjectionPayload,
+        object: { ...namingEditProjectionPayload.object, enabled: true },
         references: {
           total: 0,
           items: [],
@@ -627,12 +606,38 @@ describe("RulesWorkspacePage", () => {
       },
     });
     const fallback = mock.getMockImplementation()!;
-    mock.mockImplementation((input, init) =>
-      new URL(String(input), "http://test").searchParams.get("family") ===
-      "namingPolicies"
-        ? Promise.resolve(new Response("{}", { status: 503 }))
-        : fallback(input, init),
-    );
+    let failReadback = true;
+    let postSeen = false;
+    mock.mockImplementation((input, init) => {
+      const url = String(input);
+      if ((init?.method ?? "GET").toUpperCase() === "POST") postSeen = true;
+      if (
+        failReadback &&
+        postSeen &&
+        url.includes("/operations/rules/inventory?") &&
+        new URL(url, "http://test").searchParams.get("family") ===
+          "namingPolicies"
+      ) {
+        return Promise.resolve(new Response("{}", { status: 503 }));
+      }
+      if (url.endsWith("/objects/namingPolicies/A/disable-impact")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              ...namingEditProjectionPayload,
+              object: { ...namingEditProjectionPayload.object, enabled: true },
+              references: {
+                total: 0,
+                items: [],
+                truncated: false,
+                removalBlocked: false,
+              },
+            }),
+          ),
+        );
+      }
+      return fallback(input, init);
+    });
     authStore.setToken("rules-token");
     renderApp("/rules?section=namingPolicies");
     const user = userEvent.setup();
@@ -642,11 +647,15 @@ describe("RulesWorkspacePage", () => {
     await user.click(
       await within(dialog).findByRole("button", { name: "确认停用" }),
     );
+    await waitFor(() =>
+      expect(calls.filter((call) => call.method === "POST")).toHaveLength(1),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    failReadback = false;
+    expect(await screen.findByText("清单读取失败")).toBeVisible();
     expect(
-      await screen.findByText(/无法读取最新配置，本次未提交/),
-    ).toBeVisible();
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(calls.filter((call) => call.method !== "GET")).toHaveLength(0);
+      screen.getByRole("button", { name: "重新读取" }),
+    ).toBeInTheDocument();
   });
 
   it("renders read failure on the original action and allows a fresh impact read", async () => {
@@ -821,14 +830,14 @@ describe("RulesWorkspacePage", () => {
       },
     });
     authStore.setToken("rules-token");
-    renderApp("/rules");
+    renderApp("/rules?section=namingPolicies");
     expect(
       await screen.findByRole("heading", { name: "尚无 Active 配置" }),
     ).toBeVisible();
-    // The handoff is the ordinary Settings path: Rules carries no
-    // rules-specific return parameter, path, identity, revision or token.
+    expect(screen.getByRole("button", { name: "刷新" })).toBeVisible();
+    // The handoff is the ordinary Settings path without a rules return param.
     const settingsLink = screen.getByRole("link", {
-      name: "前往系统设置查看配置状态",
+      name: "打开配置页面排查",
     });
     expect(settingsLink).toHaveAttribute("href", "/configuration");
     expect(settingsLink.getAttribute("href")).not.toContain("returnTo=rules");
@@ -879,7 +888,7 @@ describe("RulesWorkspacePage", () => {
       await screen.findByRole("heading", { name: "尚无 Active 配置" }),
     ).toBeVisible();
     expect(
-      screen.getByRole("link", { name: "前往系统设置查看配置状态" }),
+      screen.getByRole("link", { name: "打开配置页面排查" }),
     ).toHaveAttribute("href", "/configuration");
     // The family route never opens the editor even without an Active.
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -890,7 +899,7 @@ describe("RulesWorkspacePage", () => {
     const familyAddress = router.history.location.href;
     await userEvent
       .setup()
-      .click(screen.getByRole("link", { name: "前往系统设置查看配置状态" }));
+      .click(screen.getByRole("link", { name: "打开配置页面排查" }));
     await waitFor(() =>
       expect(router.history.location.pathname).toBe("/configuration"),
     );
@@ -953,7 +962,7 @@ describe("RulesWorkspacePage", () => {
       await screen.findByRole("heading", { name: "尚无 Active 配置" }),
     ).toBeVisible();
     expect(
-      screen.getByRole("link", { name: "前往系统设置查看配置状态" }),
+      screen.getByRole("link", { name: "打开配置页面排查" }),
     ).toHaveAttribute("href", "/configuration");
     // The family route never opens the editor even without an Active.
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -965,11 +974,9 @@ describe("RulesWorkspacePage", () => {
       inventory: { ...rulesPayload, sections: {} },
     });
     authStore.setToken("rules-token");
-    renderApp("/rules");
-    expect(
-      await screen.findByRole("heading", { name: "整理规则暂不可用" }),
-    ).toBeVisible();
-    const retry = screen.getByRole("button", { name: "Refresh" });
+    renderApp("/rules?section=namingPolicies");
+    expect(await screen.findByText("暂时无法读取命名规则清单。")).toBeVisible();
+    const retry = screen.getByRole("button", { name: "重新读取" });
     const user = userEvent.setup();
     for (
       let index = 0;
@@ -1803,7 +1810,7 @@ describe("RulesWorkspacePage purpose-built family forms", () => {
 });
 
 describe("RulesWorkspacePage form navigation", () => {
-  it("Continuing a blocked browser Back cancels the leave and keeps the exact card address", async () => {
+  it("keeps the list address when opening a card and discards idle navigation", async () => {
     stubRules();
     authStore.setToken("rules-token");
     const { router } = renderApp("/rules?section=namingPolicies");
@@ -1817,64 +1824,15 @@ describe("RulesWorkspacePage form navigation", () => {
     const name = within(dialog).getByLabelText(/^名称/) as HTMLInputElement;
     await user.type(name, " + Back");
     expect(name.value).toBe("Movie naming + Back");
-
-    // Leaving the open card is held by the same resolver a browser Back
-    // drives in a real history (the native browser journey lives in
-    // web/tests/e2e/rules-identity.spec.ts): the address is not
-    // committed while the choice is open.
-    void router.navigate({
-      to: "/rules",
-      search: { section: "namingPolicies" },
-    });
-    const backPrompt = await screen.findByRole("alertdialog", {
-      name: "放弃未保存的修改？",
-    });
-    expect(router.state.location.pathname).toBe("/rules/edit/namingPolicies/A");
-
-    // 继续编辑 cancels the held navigation itself: the prompt withdraws, the
-    // card, the address, the read pairing and the input all stay put.
-    await user.click(
-      within(backPrompt).getByRole("button", { name: "继续编辑" }),
-    );
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-    expect(
-      screen.getByRole("dialog", { name: "编辑命名规则 · Movie naming" }),
-    ).toBeVisible();
-    expect(
-      (within(dialog).getByLabelText(/^名称/) as HTMLInputElement).value,
-    ).toBe("Movie naming + Back");
-    expect(router.state.location.pathname).toBe("/rules/edit/namingPolicies/A");
-
-    // The blocker stays armed: the next leave reaches the same choice again…
-    void router.navigate({
-      to: "/rules",
-      search: { section: "namingPolicies" },
-    });
-    const leavePrompt = await screen.findByRole("alertdialog", {
-      name: "放弃未保存的修改？",
-    });
-    // A second attempted leave while this confirmation is already open is
-    // dropped at the form address; it must not replace the first destination.
-    void router.navigate({ to: "/storage" });
-    await new Promise((resolve) => window.setTimeout(resolve, 20));
-    expect(router.state.location.pathname).toBe("/rules/edit/namingPolicies/A");
-    expect(
-      within(
-        screen.getByRole("alertdialog", { name: "放弃未保存的修改？" }),
-      ).getByRole("button", { name: "放弃并离开" }),
-    ).toBeVisible();
-    // …and only an explicit discard honours the first leave, returning to the
-    // originating family list rather than the later attempt.
-    await user.click(
-      within(leavePrompt).getByRole("button", { name: "放弃并离开" }),
-    );
-    await waitFor(() => {
-      expect(screen.queryByRole("dialog")).toBeNull();
-      expect(screen.queryByRole("alertdialog")).toBeNull();
-    });
-    await waitFor(() => expect(router.state.location.pathname).toBe("/rules"));
+    expect(router.state.location.pathname).toBe("/rules");
     expect(router.state.location.search).toEqual({
       section: "namingPolicies",
     });
+    // An idle browser navigation discards the local draft without a prompt.
+    await router.navigate({ to: "/storage" });
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/storage"),
+    );
+    expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 });

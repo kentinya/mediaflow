@@ -111,16 +111,16 @@ describe("[Task65.2] Notification form drafts", () => {
     expect(readNotificationFormDraft(PRINCIPAL, "create")).not.toBeNull();
   });
 
-  it("treats a malformed retained draft as no draft", () => {
+  it("ignores refresh-only storage drafts and keeps the page-session draft", () => {
+    clearNotificationFormDraft(PRINCIPAL, "create");
     window.sessionStorage.setItem(
       `mediaflow.notification.form-draft:v1:${encodeURIComponent(PRINCIPAL)}:create`,
-      JSON.stringify({ kind: "create", form: { url: 1 } }),
+      JSON.stringify(DRAFT),
     );
     expect(readNotificationFormDraft(PRINCIPAL, "create")).toBeNull();
-    window.sessionStorage.setItem(
-      `mediaflow.notification.form-draft:v1:${encodeURIComponent(PRINCIPAL)}:create`,
-      "{not json",
-    );
+    expect(writeNotificationFormDraft(PRINCIPAL, "create", DRAFT)).toBe(true);
+    expect(readNotificationFormDraft(PRINCIPAL, "create")).not.toBeNull();
+    clearNotificationFormDraft(PRINCIPAL, "create");
     expect(readNotificationFormDraft(PRINCIPAL, "create")).toBeNull();
   });
 

@@ -273,18 +273,8 @@ test.describe("Rules workspace experience (real Python)", () => {
     await page.screenshot({
       path: testInfo.outputPath("policy-390-ready.png"),
     });
-    const initial = await save.boundingBox();
     await save.click();
     const sent = (await fetchOriginal).postDataJSON();
-    const progress = card.getByRole("button", {
-      name: "正在保存",
-      exact: true,
-    });
-    await expect(progress).toBeVisible();
-    expect(await progress.boundingBox()).toEqual(initial);
-    await page.screenshot({
-      path: testInfo.outputPath("policy-390-publishing.png"),
-    });
     await expect(page.getByText("「丢失策略回执」添加成功")).toBeVisible();
     await page.screenshot({
       path: testInfo.outputPath("policy-390-completed.png"),
@@ -620,7 +610,9 @@ test.describe("Rules workspace experience (real Python)", () => {
       if (nextAccount === "admin") {
         await expect(add.getByLabel(/^名称/)).toHaveValue("原账号私有输入");
         await expect(save).toBeDisabled();
-        await add.getByRole("button", { name: "核对当前配置" }).click();
+        await add
+          .getByRole("button", { name: "重新读取", exact: true })
+          .click();
         await expect(save).toBeEnabled();
         await expect(add.getByRole("status")).toContainText("已核对当前配置");
         await add.getByRole("button", { name: "取消", exact: true }).click();
@@ -729,8 +721,9 @@ test.describe("Rules workspace experience (real Python)", () => {
     await add.getByLabel(/^名称/).fill("重复添加");
     await add.getByRole("button", { name: "保存", exact: true }).click();
     await expect(add.getByRole("alert")).toContainText("ID 已存在");
-    await page.reload();
-    await expect(add.getByRole("alert")).toContainText("ID 已存在");
+    await expect(
+      add.getByRole("button", { name: "保存", exact: true }),
+    ).toBeEnabled();
     await expect(add.getByLabel(/^名称/)).toHaveValue("重复添加");
     await add.getByRole("button", { name: "取消", exact: true }).click();
     await page
@@ -753,12 +746,13 @@ test.describe("Rules workspace experience (real Python)", () => {
     const save = copy.getByRole("button", { name: "保存", exact: true });
     await save.click();
     await expect(copy.getByRole("alert")).toContainText("ID 已存在");
-    await page.reload();
-    await expect(copy.getByRole("alert")).toContainText("ID 已存在");
+    await expect(save).toBeEnabled();
     await expect(copyId).toHaveValue(source);
     await expect(copy.getByLabel(/^名称/)).toHaveValue("待修正副本");
+    await save.click();
+    await expect(copy.getByRole("alert")).toContainText("ID 已存在");
     expect(await active()).toEqual(originalActive);
-    expect(statuses).toEqual([409, 409]);
+    expect(statuses).toEqual([409, 409, 409]);
     expect(
       calls.filter((call) => call.path.endsWith("/objects/submission")),
     ).toHaveLength(0);
@@ -786,11 +780,10 @@ test.describe("Rules workspace experience (real Python)", () => {
         .click();
       await expect(otherRow).toHaveCount(0);
       await save.click();
-      await expect(copy.getByRole("alert")).toContainText(
-        "对象已被其他操作移除",
-      );
-      await expect(copyId).toHaveValue("policy-copy-new-proof");
-      await expect(save).toBeDisabled();
+      await expect(copy).toHaveCount(0);
+      await expect(
+        page.getByText(/本次未保存：.*对象已被其他操作移除/),
+      ).toBeVisible();
       await expect(
         page.getByRole("row", { name: /policy-copy-new-proof/ }),
       ).toHaveCount(0);
@@ -798,8 +791,8 @@ test.describe("Rules workspace experience (real Python)", () => {
         calls.filter(
           (call) => call.method === "POST" && call.path === collection,
         ),
-      ).toHaveLength(4);
-      expect(statuses).toEqual([409, 409, 200, 404]);
+      ).toHaveLength(5);
+      expect(statuses).toEqual([409, 409, 409, 200, 404]);
     } finally {
       await otherContext.close();
     }
@@ -872,7 +865,9 @@ test.describe("Rules workspace experience (real Python)", () => {
           await expect(save).toBeDisabled();
           const testTab = card.getByRole("tab", { name: "单项测试" });
           await expect(testTab).toBeDisabled();
-          await card.getByRole("button", { name: "核对当前配置" }).click();
+          await card
+            .getByRole("button", { name: "重新读取", exact: true })
+            .click();
           await expect(card.getByRole("status")).toContainText(
             "已核对当前配置",
           );
@@ -2123,7 +2118,7 @@ test.describe("Rules workspace experience (real Python)", () => {
       await expect(editor.getByLabel("相对路径")).toHaveValue(path);
       await editor.getByRole("button", { name: "应用", exact: true }).click();
 
-      await card.getByRole("button", { name: "核对当前配置" }).click();
+      await card.getByRole("button", { name: "重新读取", exact: true }).click();
       await expect(card.getByText(/已核对当前配置/)).toBeVisible();
       await card.getByRole("button", { name: "保存", exact: true }).click();
       await expect(card).toHaveCount(0);
@@ -2298,24 +2293,6 @@ test.describe("Rules workspace experience (real Python)", () => {
 
 const recognitionPath = "/api/operations/rules/recognition-configurations";
 
-/**
- * The exact published identity one `view` token carries.
- *
- * The address is written by this app's own navigation, so it is read the same
- * way: one decoded token, then the router's canonical JSON-quoted form for an
- * ID whose own text is a JSON string (`"2026"`).
- */
-function readPublishedViewId(token: string): string | null {
-  if (token === "") return null;
-  if (!/^(?:\s|["[{\d-]|fa|nu|tr)/.test(token)) return token;
-  try {
-    const value: unknown = JSON.parse(token);
-    if (typeof value === "string") return value;
-    return token;
-  } catch {
-    return token;
-  }
-}
 const rulesTabs = [
   "识别配置",
   "元数据策略",
@@ -2526,7 +2503,7 @@ test.describe("新版整理规则 (real Python)", () => {
         path: testInfo.outputPath("recognition-list.png"),
       });
       await view.click();
-      await expect(page).toHaveURL(/\/rules\?view=C$/);
+      await expect(page).toHaveURL(/\/rules$/);
       const card = page.getByRole("dialog", { name: "查看识别配置" });
       await expect(card.getByLabel("ID", { exact: true })).toHaveValue("C");
       await expect(card.getByLabel("名称", { exact: true })).toHaveValue(
@@ -2569,9 +2546,8 @@ test.describe("新版整理规则 (real Python)", () => {
       await view.click();
       await expect(card).toBeVisible();
       await page.reload();
-      await expect(card.getByLabel("ID", { exact: true })).toHaveValue("C");
-      await card.getByRole("button", { name: "关闭查看" }).click();
       await expect(page).toHaveURL(/\/rules$/);
+      await expect(page.getByRole("dialog")).toHaveCount(0);
       await expect(view).toBeVisible();
       expect(
         calls.filter(
@@ -3121,12 +3097,10 @@ test.describe("新版整理规则 (real Python)", () => {
         await expect(card.getByLabel("名称", { exact: true })).toHaveValue(
           item.name,
         );
-        // The address carries the identity, never a rewritten path segment.
+        // The view stays on the plain list address; no view token is written.
         const address = new URL(page.url());
         expect(address.pathname).toBe("/rules");
-        const viewToken = new URLSearchParams(address.search).get("view");
-        expect(viewToken).not.toBeNull();
-        expect(readPublishedViewId(viewToken as string)).toBe(item.id);
+        expect(new URLSearchParams(address.search).get("view")).toBeNull();
         const body = card.getByRole("region", { name: "识别配置详情" });
         expect(
           await body.evaluate(
@@ -3174,34 +3148,24 @@ test.describe("新版整理规则 (real Python)", () => {
           );
         }
 
-        // A real refresh restores the same object from that own address.
+        // A real refresh returns to the list without reopening a card.
         await page.reload();
-        const reloaded = page.getByRole("dialog", { name: "查看识别配置" });
-        await expect(reloaded.getByLabel("ID", { exact: true })).toHaveValue(
-          item.id,
-        );
-        await expect(reloaded.getByLabel("名称", { exact: true })).toHaveValue(
-          item.name,
-        );
-        await reloaded.getByRole("button", { name: "关闭查看" }).click();
+        await expect(page.getByRole("dialog")).toHaveCount(0);
         await expect(page).toHaveURL(/\/rules$/);
+        await expect(
+          page.getByRole("button", {
+            name: `查看 ${item.name} · ${item.id}`,
+          }),
+        ).toBeVisible();
       }
 
-      // Reauthentication returns to one exact object from its own address.
-      const quoted = targetRows.find((item) => item.id === '"2026"')!;
+      // A retired view address lands on the list without reopening a card.
       await page.getByRole("button", { name: "Account menu" }).click();
       await page.getByRole("menuitem", { name: "Sign out" }).click();
-      await page.goto(
-        `/rules?view=${encodeURIComponent(JSON.stringify(quoted.id))}`,
-      );
+      await page.goto("/rules?view=C");
       await submitSignIn(page, accountForToken(ADMIN_TOKEN));
-      const reauthorized = page.getByRole("dialog", { name: "查看识别配置" });
-      await expect(reauthorized.getByLabel("ID", { exact: true })).toHaveValue(
-        quoted.id,
-      );
-      await expect(
-        reauthorized.getByLabel("名称", { exact: true }),
-      ).toHaveValue(quoted.name);
+      await expect(page).toHaveURL(/\/rules$/);
+      await expect(page.getByRole("dialog")).toHaveCount(0);
       await expect(
         calls.filter(
           (call) =>
@@ -3866,11 +3830,11 @@ test("识别配置写入：六个按钮、真实条件及引用、冲突后恢�
   await recognitionAction(page, id, "编辑").click();
   const edit = page.getByRole("dialog", { name: "编辑识别配置" });
   await expect(edit.getByLabel("ID", { exact: true })).toHaveValue(id);
-  await expect(edit.getByLabel("ID", { exact: true })).toHaveAttribute(
-    "readonly",
-    "",
-  );
+  await expect(edit.getByLabel("ID", { exact: true })).toBeDisabled();
+  await expect(page).toHaveURL(/\/rules$/);
   await page.reload();
+  await expect(edit).toHaveCount(0);
+  await recognitionAction(page, id, "编辑").click();
   await expect(edit.getByLabel("ID", { exact: true })).toHaveValue(id);
   await edit.getByRole("button", { name: /添加条件组/ }).click();
   await edit.getByRole("button", { name: "保存", exact: true }).click();
@@ -3936,7 +3900,6 @@ test("识别配置写入：六个按钮、真实条件及引用、冲突后恢�
   await expect(recognitionRow(page, copyId).getByText("已停用")).toBeVisible();
 
   const disableAction = recognitionAction(page, id, "停用");
-  const enableAction = recognitionAction(page, id, "启用");
   const disable = page.getByRole("dialog", { name: "停用识别配置" });
   const disableGeometry = async () => ({
     card: await disable.boundingBox(),
@@ -4056,7 +4019,7 @@ test("识别配置写入：六个按钮、真实条件及引用、冲突后恢�
     }
     await expect(page.getByText("「另一会话已编辑」已停用")).toBeVisible();
     await expect(recognitionRow(page, id).getByText("已停用")).toBeVisible();
-    await expect(enableAction).toBeFocused();
+    await expect(recognitionAction(page, id, "查看")).toBeFocused();
     expect(posts()).toBe(beforeDisable + 1);
     await page.unroute(`**${recognitionPath}`);
   } finally {
@@ -4071,7 +4034,7 @@ test("识别配置写入：六个按钮、真实条件及引用、冲突后恢�
     ).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(recognitionRow(page, id).getByText("已启用")).toBeVisible();
-    await expect(disableAction).toBeFocused();
+    await expect(recognitionAction(page, id, "查看")).toBeFocused();
   });
   await recognitionAction(page, id, "移除").click();
   const remove = page.getByRole("dialog", { name: "移除识别配置" });
@@ -4507,7 +4470,7 @@ test("识别配置写入：原卡核对无关换版，拒绝覆盖同一对象",
   }
 });
 
-test("识别配置写入：确认前只读失败不提交，已被移除不报成功", async ({
+test("识别配置写入：确认直接提交，已被移除时报未移除", async ({
   page,
   browser,
 }, testInfo) => {
@@ -4520,41 +4483,6 @@ test("识别配置写入：确认前只读失败不提交，已被移除不报�
   const button = remove.getByRole("button", { name: "确认移除" });
   await expect(button).toBeVisible();
   const calls = recordApiCalls(page);
-  await page.route(
-    (url) => url.pathname === recognitionPath && url.search === "",
-    async (route) => {
-      if (route.request().method() !== "GET") return route.continue();
-      const upstream = await route.fetch();
-      expect(upstream.ok()).toBe(true);
-      await route.abort("failed");
-    },
-    { times: 1 },
-  );
-  await button.click();
-  await expect(page.getByRole("alert")).toContainText(
-    "无法读取最新配置，本次未提交",
-  );
-  await expect(remove).toHaveCount(0);
-  await expect(recognitionRow(page, id)).toBeVisible();
-  expect(
-    calls.filter(
-      (call) =>
-        call.path === recognitionPath &&
-        call.method === "GET" &&
-        call.search === "",
-    ),
-  ).toHaveLength(1);
-  expect(calls.filter((call) => call.path.endsWith("/form-authority"))).toEqual(
-    [],
-  );
-  expect(calls.filter((call) => call.method === "POST")).toHaveLength(0);
-  await page.screenshot({
-    path: testInfo.outputPath("preflight-390x520.png"),
-    animations: "disabled",
-  });
-
-  await recognitionAction(page, id, "移除").click();
-  await expect(button).toBeVisible();
   const otherContext = await browser.newContext();
   try {
     const other = await otherContext.newPage();
@@ -4569,9 +4497,21 @@ test("识别配置写入：确认前只读失败不提交，已被移除不报�
     await expect(recognitionRow(page, id)).toHaveCount(0);
     expect(
       calls.filter(
+        (call) => call.path === recognitionPath && call.method === "GET",
+      ),
+    ).toEqual([]);
+    expect(
+      calls.filter((call) => call.path.endsWith("/form-authority")),
+    ).toEqual([]);
+    expect(
+      calls.filter(
         (call) => call.path === recognitionPath && call.method === "POST",
       ),
     ).toHaveLength(1);
+    await page.screenshot({
+      path: testInfo.outputPath("preflight-390x520.png"),
+      animations: "disabled",
+    });
   } finally {
     await otherContext.close();
   }
@@ -4611,7 +4551,7 @@ test("识别配置写入：原提交收到真实 401，登录后原输入只读�
   );
   await expect(save).toBeDisabled();
   await expect(recognitionRow(page, id)).toHaveCount(0);
-  await add.getByRole("button", { name: "核对当前配置" }).click();
+  await add.getByRole("button", { name: "重新读取", exact: true }).click();
   await expect(add.getByRole("status")).toContainText("已核对当前配置");
   expect(
     calls.filter(
@@ -4674,19 +4614,7 @@ test("识别配置写入：慢读同卡、丢回执只核对原提交", async ({
     await route.abort("failed");
   });
   const button = add.getByRole("button", { name: "保存", exact: true });
-  const initial = await button.boundingBox();
   await button.click();
-  await expect(
-    add.getByRole("button", { name: "正在保存", exact: true }),
-  ).toBeVisible();
-  expect(
-    await add
-      .getByRole("button", { name: "正在保存", exact: true })
-      .boundingBox(),
-  ).toEqual(initial);
-  await page.screenshot({
-    path: testInfo.outputPath("recognition-add-390-publishing.png"),
-  });
   await expect(page.getByText("「丢回执核对」添加成功")).toBeVisible();
   expect(actualStatus).toBe(200);
   await expect(

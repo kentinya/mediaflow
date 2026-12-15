@@ -4,7 +4,7 @@
  * The final click locks the caller's own input and sends exactly one write. No
  * progress is painted for the silent first half second; after that the main
  * button alone carries the spinner and its progress words, and once painted it
- * stays for its own two seconds before the real outcome takes over. A write
+ * stays for its own half second before the real outcome takes over. A write
  * whose own reply has not settled is checked only by its retained request
  * identity: at once after an unknown or failed transport answer, otherwise from
  * the visible rhythm onwards. Either the direct reply or this exact evidence
@@ -13,10 +13,8 @@
  */
 
 export const COMMAND_SUBMISSION_REVEAL_MS = 500;
-export const COMMAND_SUBMISSION_MINIMUM_MS = 2_000;
+export const COMMAND_SUBMISSION_MINIMUM_MS = 500;
 export const COMMAND_SUBMISSION_DEADLINE_MS = 8_000;
-/** A slow confirmed success keeps its painted progress this long before exit. */
-export const COMMAND_SUCCESS_HOLD_MS = 500;
 export const COMMAND_TIMEOUT_MESSAGE = "操作超时，请以实际页面为准";
 
 /** What one submission established about the exact request it sent. */
@@ -49,15 +47,8 @@ export interface CommandSubmissionOptions<T, E = never> {
   /** Whether the reply really answers this request rather than being unknown. */
   readonly answered?: (value: T) => boolean;
   /**
-   * A confirmed outcome keeps the already painted progress for this long after
-   * confirmation. Fast commands that never painted progress exit immediately,
-   * and an unconfirmed result is not held.
-   */
-  readonly successHoldMs?: number;
-  /**
    * The painted progress minimum measured from its first paint. The shared
-   * default keeps the Automation baseline two seconds; a page whose confirmed
-   * handoff owns the post-confirmation hold passes zero.
+   * default is the half-second handoff every configuration command uses.
    */
   readonly minimumProgressMs?: number;
   /** Still the same authenticated operator and page that submitted. */
@@ -121,7 +112,6 @@ export function startCommandSubmission<T, E = never>(
   const timing = (): CommandSubmissionTiming => ({
     progressShown: progressShownAt !== null,
   });
-  let confirmedAt: number | null = null;
   const stop = () => {
     if (stopped) return;
     stopped = true;
@@ -142,7 +132,6 @@ export function startCommandSubmission<T, E = never>(
     if (settled) return;
     if (!confirmed) {
       confirmed = true;
-      confirmedAt = performance.now();
       // The first clear reply or trusted evidence fixes this request's
       // outcome: stop every receipt read and its deadline immediately. The
       // already painted progress still completes its own minimum below.
@@ -153,15 +142,10 @@ export function startCommandSubmission<T, E = never>(
       deliver(outcome);
       return;
     }
-    const minimum =
+    const remaining =
       progressShownAt +
       (options.minimumProgressMs ?? COMMAND_SUBMISSION_MINIMUM_MS) -
       performance.now();
-    const successHold =
-      confirmedAt !== null
-        ? confirmedAt + (options.successHoldMs ?? 0) - performance.now()
-        : 0;
-    const remaining = Math.max(minimum, successHold);
     if (remaining <= 0) {
       deliver(outcome);
       return;

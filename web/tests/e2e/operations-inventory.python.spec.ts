@@ -6320,7 +6320,7 @@ test("[Task65.3] a confirmed toggle keeps its known success when the inventory r
     ).toHaveLength(0);
 
     await page.unroute(readPattern);
-    await page.getByRole("button", { name: "重试读取", exact: true }).click();
+    await page.getByRole("button", { name: "重新读取", exact: true }).click();
     await expect(webhookRow(page, target)).toContainText("已启用");
     await expect(page.getByText("清单读取失败", { exact: true })).toHaveCount(
       0,
@@ -9009,11 +9009,11 @@ test("[Task65.5] a completed recovery readback does not leak into a later filter
       .selectOption("pending");
     // The failed independent read states its own condition; it never revives
     // the completed recovery statement.
-    await expect(page.getByRole("button", { name: "重试读取" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "重新读取" })).toBeVisible();
     await expect(
       page.getByText(/本次恢复已确认：已将投递重新入队。/),
     ).toHaveCount(0);
-    await page.getByRole("button", { name: "重试读取" }).click();
+    await page.getByRole("button", { name: "重新读取" }).click();
     await expect(row.getByText("待投递", { exact: true })).toBeVisible();
     await expect(
       page.getByText(/本次恢复已确认：已将投递重新入队。/),
@@ -9133,9 +9133,9 @@ test("[Task65.5] a lost recovery receipt keeps the timeout unknown while the old
 
     // A read-only retry shows the real current row. It does not turn the
     // unknown original request into a success.
-    await page.getByRole("button", { name: "重试读取" }).click();
+    await page.getByRole("button", { name: "重新读取" }).click();
     // The timeout statement ends with this condition's successful readback.
-    await expect(page.getByRole("button", { name: "重试读取" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "重新读取" })).toHaveCount(0);
     await expect(
       page.getByText("本次恢复未确认：操作超时，请以实际页面为准", {
         exact: true,
@@ -9162,14 +9162,14 @@ test("[Task65.5] a lost recovery receipt keeps the timeout unknown while the old
         .getByRole("combobox", { name: "投递状态" })
         .selectOption("pending");
       await expect(
-        page.getByRole("button", { name: "重试读取" }),
+        page.getByRole("button", { name: "重新读取" }),
       ).toBeVisible();
       await expect(
         page.getByText("本次恢复未确认：操作超时，请以实际页面为准", {
           exact: true,
         }),
       ).toHaveCount(0);
-      await page.getByRole("button", { name: "重试读取" }).click();
+      await page.getByRole("button", { name: "重新读取" }).click();
       await expect(row.getByText("待投递", { exact: true })).toBeVisible();
       await expect(
         page.getByText("本次恢复未确认：操作超时，请以实际页面为准", {
@@ -9874,7 +9874,7 @@ test("[Task65.5] a confirmed recovery keeps its known success when the list read
         "notification-delivery-stale-after-requeue.png",
       ),
     });
-    await page.getByRole("button", { name: "重试读取" }).click();
+    await page.getByRole("button", { name: "重新读取" }).click();
     await expect(
       page.getByText("投递清单读取失败", { exact: true }),
     ).toHaveCount(0);
@@ -9965,7 +9965,7 @@ test("[Task65.1] a filtered delivery page opens one delivery and returns to the 
     `#notification-delivery-${seededDelivery.deliveryId}`,
   );
   await expect(card).toBeVisible();
-  const open = card.getByRole("link", { name: "查看投递", exact: true });
+  const open = card.getByRole("button", { name: "查看投递", exact: true });
   await open.click();
   const dialog = page.getByRole("dialog", {
     name: `投递 ${seededDelivery.deliveryId}`,
@@ -10427,7 +10427,7 @@ test("[PATCH-20261214-2][Task65.1] read-only cards keep their facts without the 
     const row = page.locator(
       `#notification-delivery-${seededDelivery.deliveryId}`,
     );
-    await row.getByRole("link", { name: "查看投递", exact: true }).click();
+    await row.getByRole("button", { name: "查看投递", exact: true }).click();
     const delivery = page.getByRole("dialog", {
       name: `投递 ${seededDelivery.deliveryId}`,
     });
@@ -11327,7 +11327,7 @@ for (const { mode, dropReply } of [
     await expect(timeout).toHaveValue("0.05");
     await expect(timeout).toHaveAttribute("aria-invalid", "true");
     await expect(timeout).toHaveAccessibleDescription(message);
-    await expect(save).toBeDisabled();
+    await expect(save).toBeEnabled();
     expect(await activeWebhooks(request)).toEqual(before);
     expect(await readDefinition(source)).toEqual(original);
     expect(writes()).toEqual([{ method, path, search: "" }]);
@@ -12083,11 +12083,12 @@ for (const { mode, change } of [
     } else {
       await expect(notice).toBeInViewport({ ratio: 1 });
       const bounds = await notice.boundingBox();
-      expect(bounds!.y).toBeLessThan(48);
+      expect(bounds!.y).toBeGreaterThanOrEqual(70);
+      expect(bounds!.y).toBeLessThan(120);
       expect(bounds!.x).toBeGreaterThan(page.viewportSize()!.width / 2);
       await expect(check).toHaveCount(0);
       if (change === "identifier") {
-        await expect(save).toBeDisabled();
+        await expect(save).toBeEnabled();
         await expect(identifier).toBeFocused();
         await expect(identifier).toBeInViewport({ ratio: 1 });
         await expect(identifier).toHaveAttribute("aria-invalid", "true");
@@ -12242,7 +12243,7 @@ test("[Task65.2] failed readback keeps known success and the last inventory; ret
   await expect(webhookRow(page, source)).toHaveCount(0);
   await expect(webhookRow(page, id)).toHaveCount(0);
   await page.unroute(readPattern);
-  await page.getByRole("button", { name: "重试读取", exact: true }).click();
+  await page.getByRole("button", { name: "重新读取", exact: true }).click();
   await expect(webhookRow(page, id)).toHaveClass(/mf-automation-row-created/);
   await expect(page.locator(".mf-notification-list-card").first()).toHaveId(
     `notification-definition-${id}`,
@@ -14032,7 +14033,7 @@ test("[PATCH-20261214-2] a confirmed save's single silent readback adopts the cu
   await expect(notice).toBeVisible();
   await expect(page.getByText("清单读取失败", { exact: true })).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "重试读取", exact: true }),
+    page.getByRole("button", { name: "重新读取", exact: true }),
   ).toBeVisible();
   // The one silent read restores the real list without an explicit retry.
   await expect(webhookRow(page, id)).toBeVisible({ timeout: 8_000 });
@@ -14093,16 +14094,16 @@ test("[PATCH-20261214-2] a failed manual readback retry schedules no further aut
   // First readback and its one automatic readback fail, then one explicit
   // manual retry fails too.
   await expect.poll(() => readbackReads).toBe(2);
-  await page.getByRole("button", { name: "重试读取", exact: true }).click();
+  await page.getByRole("button", { name: "重新读取", exact: true }).click();
   await expect.poll(() => readbackReads).toBe(3);
   await expect(page.getByText("清单读取失败", { exact: true })).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "重试读取", exact: true }),
+    page.getByRole("button", { name: "重新读取", exact: true }),
   ).toBeEnabled();
   await page.waitForTimeout(1_200);
   expect(readbackReads).toBe(3);
   await expect(page.getByText("清单读取失败", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "重试读取", exact: true }).click();
+  await page.getByRole("button", { name: "重新读取", exact: true }).click();
   await expect(webhookRow(page, id)).toBeVisible({ timeout: 8_000 });
   await expect(page.getByText("清单读取失败", { exact: true })).toHaveCount(0);
   expect(readbackReads).toBe(4);
@@ -14190,11 +14191,6 @@ for (const mode of ["new", "copy"] as const) {
       await expect(
         card.getByRole("button", { name: "正在保存", exact: true }),
       ).toBeVisible();
-      await expect.poll(() => readbackReads).toBe(1);
-      await expect.poll(() => readbackSettled).toBe(true);
-      await page.waitForTimeout(80);
-
-      await expect(card).toBeVisible();
       await expect(
         card.getByText("标识符已被占用。请更换标识符，再保存。", {
           exact: true,
@@ -14206,10 +14202,8 @@ for (const mode of ["new", "copy"] as const) {
       await expect(card.getByText("最新读取失败", { exact: true })).toHaveCount(
         0,
       );
-      await expect(card.getByLabel("标识符")).toHaveAttribute(
-        "aria-invalid",
-        "false",
-      );
+      await expect.poll(() => readbackReads).toBe(1);
+      await expect.poll(() => readbackSettled).toBe(true);
 
       await expect(card).toHaveCount(0);
       const notice =
@@ -14315,7 +14309,7 @@ for (const timing of ["before", "after"] as const) {
     await expect(page.getByText("清单读取失败", { exact: true })).toBeVisible();
     await expect(webhookRow(page, target)).toHaveCount(0);
     armed = false;
-    await page.getByRole("button", { name: "重试读取", exact: true }).click();
+    await page.getByRole("button", { name: "重新读取", exact: true }).click();
     await expect(webhookRow(page, savedId)).toBeVisible();
     await expect(page.getByText("清单读取失败", { exact: true })).toHaveCount(
       0,

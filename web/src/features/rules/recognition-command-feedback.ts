@@ -9,7 +9,8 @@ import {
   submitRecognitionCommand,
 } from "../../shared/api/api-client";
 import { registerPrincipalSessionDataCleaner } from "../../shared/auth/principal-session-data";
-import { startRecognitionOpening } from "./recognition-view-opening";
+import { authStore } from "../../shared/api/auth-store";
+import { startCommandSubmission } from "../../shared/ui/command-submission";
 
 type ResolvedReceipt = Exclude<RecognitionReceipt, { state: "UNRESOLVED" }>;
 export const RECOGNITION_RETURN_TIMEOUT = "操作超时，请以实际页面为准";
@@ -42,20 +43,21 @@ export function waitForRecognitionCommand({
   token,
   submissionId,
   command,
-  reconcile,
-  ...callbacks
+  onSlow,
+  onConfirmed,
+  onOutcome,
 }: {
   token: string | null;
   submissionId: string;
   command: Readonly<Record<string, unknown>>;
-  reconcile: boolean;
-} & Pick<RulesCommandFeedback, "preflight" | "onSlow" | "onOutcome">) {
+  reconcile?: boolean;
+} & Pick<RulesCommandFeedback, "onSlow" | "onConfirmed" | "onOutcome">) {
   return waitForRulesCommand({
-    ...callbacks,
+    onSlow,
+    onConfirmed,
+    onOutcome,
     send: () => submitRecognitionCommand(token, submissionId, command),
-    read: reconcile
-      ? (signal) => reconcileRecognitionCommand(token, submissionId, signal)
-      : undefined,
+    read: (signal) => reconcileRecognitionCommand(token, submissionId, signal),
   });
 }
 
@@ -66,6 +68,7 @@ type RulesCommandFeedback = {
     "unauthorized" | "forbidden" | "preflight_unavailable" | null
   >;
   onSlow: () => void;
+  onConfirmed?: (result: ResolvedReceipt, dispatched: boolean) => void;
   onOutcome: (result: ResolvedReceipt | "timeout", dispatched: boolean) => void;
 };
 
@@ -75,54 +78,64 @@ export function waitForRulesCommand({
   read,
   preflight,
   onSlow,
+  onConfirmed,
   onOutcome,
 }: RulesCommandFeedback) {
-  const controller = new AbortController();
+  const generation = authStore.getGeneration();
+  const ownerToken = authStore.getToken();
   let dispatched = false;
-  let nextRead: ReturnType<typeof setTimeout> | undefined;
-  const stopReads = () => {
-    clearTimeout(nextRead);
-    controller.abort();
-  };
-  const waiting = startRecognitionOpening(
-    () =>
-      new Promise<ResolvedReceipt>((resolve) => {
-        const accept = (result: RecognitionReceipt) => {
-          if (controller.signal.aborted || result.state === "UNRESOLVED")
-            return;
-          stopReads();
-          resolve(result);
-        };
-        const poll = async () => {
-          if (controller.signal.aborted || !read) return;
-          accept(await read(controller.signal));
-          if (!controller.signal.aborted)
-            nextRead = setTimeout(() => void poll(), 1000);
-        };
-        const dispatch = async () => {
-          const code = await preflight?.();
-          if (controller.signal.aborted) return;
-          if (code) {
-            accept({ state: "NOT_COMMITTED", code });
-            return;
-          }
-          dispatched = true;
-          if (read) nextRead = setTimeout(() => void poll(), 850);
-          accept(await send());
-        };
-        void dispatch();
-      }),
-    onSlow,
-    (outcome) => {
-      stopReads();
-      onOutcome(
-        outcome.kind === "ready" ? outcome.value : "timeout",
-        dispatched,
-      );
+  const waiting = startCommandSubmission<
+    RecognitionReceipt,
+    RecognitionReceipt
+  >({
+    send: async () => {
+      if (preflight !== undefined) {
+        let code: "unauthorized" | "forbidden" | "preflight_unavailable" | null;
+        try {
+          code = await preflight();
+        } catch {
+          code = "preflight_unavailable";
+        }
+        if (code !== null) {
+          return {
+            state: "NOT_COMMITTED",
+            code,
+          } as RecognitionReceipt;
+        }
+      }
+      dispatched = true;
+      return send();
     },
-  );
-  return () => {
-    waiting.cancel();
-    stopReads();
-  };
+    reconcile:
+      read === undefined
+        ? undefined
+        : async (signal) => {
+            const result = await read(signal);
+            return result.state === "UNRESOLVED" ? null : result;
+          },
+    answered: (result) => result.state !== "UNRESOLVED",
+    isCurrent: () =>
+      authStore.getGeneration() === generation &&
+      authStore.getToken() === ownerToken,
+    onConfirmed: (outcome) => {
+      const result = outcome.kind === "reply" ? outcome.value : outcome.value;
+      if (result.state === "UNRESOLVED") return;
+      onConfirmed?.(result as ResolvedReceipt, dispatched);
+    },
+    onProgress: onSlow,
+    onOutcome: (outcome) => {
+      if (outcome.kind === "abandoned") return;
+      if (outcome.kind === "timeout") {
+        onOutcome("timeout", dispatched);
+        return;
+      }
+      const result = outcome.value;
+      if (result.state === "UNRESOLVED") {
+        onOutcome("timeout", dispatched);
+        return;
+      }
+      onOutcome(result as ResolvedReceipt, dispatched);
+    },
+  });
+  return () => waiting.stop();
 }

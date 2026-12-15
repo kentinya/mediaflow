@@ -193,6 +193,9 @@ export interface RulesWorkspaceModel {
     readonly enabledCounts: Readonly<Record<RuleFamily, number>>;
   };
   readonly sections: Readonly<Record<RuleFamily, readonly RuleInventoryItem[]>>;
+  /** Bounded continuation for a paginated family read. */
+  readonly hasMore?: boolean;
+  readonly nextAfter?: string | null;
 }
 
 function normalizeCounts(
@@ -301,9 +304,19 @@ export function normalizeRulesWorkspace(value: unknown): RulesWorkspaceModel {
   const relationship = overview.relationship;
   if (!Array.isArray(relationship) || relationship.length > 16)
     throw new Error("invalid field: overview.relationship");
+  const hasMore =
+    source.hasMore === undefined
+      ? false
+      : normalizeBoolean(source.hasMore, "rules.hasMore");
+  let nextAfter: string | null = null;
+  if (source.nextAfter !== undefined && source.nextAfter !== null) {
+    nextAfter = normalizeBoundedText(source.nextAfter, "rules.nextAfter", 64);
+  }
   return {
     available,
     reason,
+    hasMore,
+    nextAfter,
     canManage: normalizeBoolean(source.canManage, "rules.canManage"),
     actions: normalizeActionAuthority(source.actions),
     active:
