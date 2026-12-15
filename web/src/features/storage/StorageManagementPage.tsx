@@ -283,7 +283,17 @@ function InventoryHeader({
       description="管理系统中的存储位置,用于访问本地文件或者各类云存储服务。"
       actionsClassName="mf-files-header-actions"
       actions={
-        hideAdd ? undefined : (
+        hideAdd ? (
+          <button
+            className="mf-button mf-button-primary mf-card-opening-invoker"
+            type="button"
+            aria-hidden="true"
+            tabIndex={-1}
+            style={{ visibility: "hidden" }}
+          >
+            + 添加存储
+          </button>
+        ) : (
           <button
             id="mf-add-storage-button"
             className="mf-button mf-button-primary mf-card-opening-invoker"
@@ -799,6 +809,15 @@ function lifecycleIntentKey(
   return `${principalId}:${lifecycleTarget(action, item)}:${item.id}`;
 }
 
+class StorageOpeningFailure extends Error {
+  constructor(
+    readonly detail: string | null,
+    readonly missing = false,
+  ) {
+    super(detail ?? "storage opening failed");
+  }
+}
+
 function copyIdentityForSuffix(sourceId: string, suffix: string): string {
   const prefixLength = Math.max(1, 64 - suffix.length);
   return `${sourceId.slice(0, prefixLength)}${suffix}`;
@@ -846,10 +865,7 @@ async function availableCopyIdentity(
         (inventory.active.revisionSequence ?? inventory.active.version) !==
           source.activeRevisionSequence
       ) {
-        return {
-          error:
-            "当前 Active 已在读取复制源后发生变化，没有创建副本；请刷新清单后重新发起复制。",
-        };
+        return { error: "无法确认可用的副本标识符" };
       }
       if (inventory.items.some((item) => item.id === candidateId)) {
         occupied = true;
@@ -872,10 +888,7 @@ async function availableCopyIdentity(
     }
     if (!occupied) return { id: candidateId };
   }
-  return {
-    error:
-      "连续 100 个复制 ID 均已占用，没有创建副本；请修改源 ID 或释放一个副本 ID。",
-  };
+  return { error: "连续 100 个复制 ID 均已占用，无法确认可用的副本标识符" };
 }
 
 function lifecycleBlockingReferences(
@@ -1246,6 +1259,7 @@ function StorageDetailCard({
   entryId,
   notice,
   opening,
+  openingDetail,
   closing,
   onClose,
 }: {
@@ -1259,6 +1273,7 @@ function StorageDetailCard({
     /** The compact stage has already been painted for this read. */
     readonly painted?: boolean;
   };
+  readonly openingDetail?: string | null;
   readonly closing: boolean;
   readonly onClose: () => void;
 }) {
@@ -1313,7 +1328,11 @@ function StorageDetailCard({
         </button>
       }
     >
-      <CardOpeningSurface phase={opening.phase} shown={opening.shown}>
+      <CardOpeningSurface
+        phase={opening.phase}
+        shown={opening.shown}
+        detail={opening.phase === "failed" ? (openingDetail ?? null) : null}
+      >
         {ready ? (
           <>
             {notice !== null && (
@@ -1817,6 +1836,8 @@ export function StorageManagementPage() {
     readonly phase: "reading" | "loading" | "ready" | "failed" | "timeout";
     readonly shown: boolean;
     readonly timeout: boolean;
+    readonly failureDetail: string | null;
+    readonly missing: boolean;
   } | null>(null);
   const drawerOpeningSequenceRef = useRef(0);
   const drawerOpeningCancelRef = useRef<(() => void) | null>(null);
@@ -1841,6 +1862,13 @@ export function StorageManagementPage() {
   const [saveHoldPage, setSaveHoldPage] = useState<RetainedStoragePage | null>(
     null,
   );
+  const [missingOpeningHold, setMissingOpeningHold] = useState<{
+    readonly principalId: string;
+    readonly key: string;
+    readonly inventory: StorageInventoryModel;
+  } | null>(null);
+  const missingOpeningStartedRef = useRef<string | null>(null);
+  const shownInventoryRef = useRef<StorageInventoryModel | null>(null);
   const saveHoldPageRef = useRef<RetainedStoragePage | null>(null);
   const confirmedSaveExit = savePresentation !== null;
   const lastCandidateRef = useRef<StorageSaveCandidate | null>(null);
@@ -2166,6 +2194,8 @@ export function StorageManagementPage() {
       phase: "ready",
       shown: false,
       timeout: false,
+      failureDetail: null,
+      missing: false,
     });
   }, [token, inventory]);
   const retainedLifecyclePage = lifecyclePresentation?.retainedPage;
@@ -2176,8 +2206,13 @@ export function StorageManagementPage() {
     (saveExitPage ?? saveHoldPage)?.principalId === token
       ? (saveExitPage ?? saveHoldPage)
       : null;
+  const heldMissingOpeningPage =
+    missingOpeningHold?.principalId === token ? missingOpeningHold : null;
   const heldInventory =
-    heldLifecyclePage?.inventory ?? heldSavePage?.inventory ?? null;
+    heldLifecyclePage?.inventory ??
+    heldSavePage?.inventory ??
+    heldMissingOpeningPage?.inventory ??
+    null;
   const liveInventory = inventoryPagesConsistent ? inventory : null;
   const retainedInventory =
     rebuildingInventory || liveInventory === null
@@ -2478,6 +2513,70 @@ export function StorageManagementPage() {
     withdrawDetail();
     setDetailIntent(null);
   }, [withdrawDetail]);
+
+  useEffect(() => {
+    shownInventoryRef.current = shownInventory;
+  }, [shownInventory]);
+  // The missing View/Edit/Copy failure mark starts one list reread at its
+  // appearance; the old list stays held until that card finishes leaving.
+  useEffect(() => {
+    const viewKey =
+      activeDetailIntent !== null &&
+      detailRead.phase === "failed" &&
+      detailRead.missing
+        ? `view:${activeDetailIntent.intentId}`
+        : null;
+    const drawerKey =
+      drawerOpening?.principalId === token &&
+      drawerOpening.phase === "failed" &&
+      drawerOpening.missing
+        ? `drawer:${drawerOpening.sequence}`
+        : null;
+    const key = viewKey ?? drawerKey;
+    if (
+      token === null ||
+      key === null ||
+      missingOpeningStartedRef.current === key
+    )
+      return;
+    missingOpeningStartedRef.current = key;
+    const snapshot = shownInventoryRef.current;
+    if (snapshot !== null) {
+      setMissingOpeningHold({
+        principalId: token,
+        key,
+        inventory: snapshot,
+      });
+    }
+    void refetchInventory();
+  }, [
+    activeDetailIntent,
+    detailRead.missing,
+    detailRead.phase,
+    drawerOpening,
+    refetchInventory,
+    token,
+  ]);
+  // Release the held list only after the failed card has finished exiting.
+  useEffect(() => {
+    if (missingOpeningHold === null) return;
+    if (missingOpeningHold.key.startsWith("view:")) {
+      if (
+        activeDetailIntent === null ||
+        `view:${activeDetailIntent.intentId}` !== missingOpeningHold.key
+      ) {
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- The View exit completion releases its held list.
+        setMissingOpeningHold(null);
+      }
+      return;
+    }
+    if (
+      drawerOpening === null ||
+      `drawer:${drawerOpening.sequence}` !== missingOpeningHold.key
+    ) {
+      setMissingOpeningHold(null);
+    }
+  }, [activeDetailIntent, drawerOpening, missingOpeningHold]);
   useEffect(() => {
     if (activeDetailIntent === null) return undefined;
     if (detailRead.phase !== "reading" && detailRead.phase !== "loading") {
@@ -2793,6 +2892,8 @@ export function StorageManagementPage() {
         phase: "reading",
         shown: false,
         timeout: false,
+        failureDetail: null,
+        missing: false,
       });
       const current = () => drawerRequestRef.current === requestId;
 
@@ -2824,14 +2925,6 @@ export function StorageManagementPage() {
           expected,
         });
       };
-      const cancelOpening = () => {
-        drawerOpeningCancelRef.current?.();
-        drawerOpeningCancelRef.current = null;
-        setDrawerOpening((opening) =>
-          opening === null || opening.sequence !== sequence ? opening : null,
-        );
-      };
-
       const read = async (signal: AbortSignal) => {
         const fetchWithSignal = (url: string, init?: RequestInit) =>
           fetch(url, { ...init, signal });
@@ -2849,7 +2942,21 @@ export function StorageManagementPage() {
           storageId,
           fetchWithSignal,
         );
-        if (!projection.ok) throw new Error("projection read failed");
+        if (!projection.ok) {
+          if (
+            projection.status === 404 ||
+            projection.code === "storage_not_found" ||
+            projection.code === "not_found"
+          ) {
+            throw new StorageOpeningFailure(
+              editing
+                ? "要编辑的存储已不在当前配置中"
+                : "复制源已不在当前配置中",
+              true,
+            );
+          }
+          throw new Error("projection read failed");
+        }
         const source = projection.model;
         const expected = {
           expectedRevisionId: source.activeRevisionId,
@@ -2873,7 +2980,7 @@ export function StorageManagementPage() {
         );
         if ("readFailed" in available) throw new Error("copy lookup failed");
         if ("error" in available) {
-          return { warning: available.error, refresh: false };
+          throw new StorageOpeningFailure(available.error);
         }
         const content = copyStorageContent(source);
         return {
@@ -2903,35 +3010,39 @@ export function StorageManagementPage() {
           if (!current()) return;
           if (outcome.kind === "ready") {
             const value = outcome.value;
-            if ("warning" in value && value.warning !== undefined) {
-              const warning = value.warning;
-              cancelOpening();
-              showStorageToast(warning, true);
-              if (value.refresh === true) void refreshInventoryAuthority();
-              return;
-            }
             showForm(value.content, value.expected, value.source);
             return;
           }
+          const failure =
+            outcome.kind === "failed" &&
+            outcome.error instanceof StorageOpeningFailure
+              ? outcome.error
+              : null;
           setDrawerOpening((state) =>
             state === null || state.sequence !== sequence
               ? state
               : outcome.kind === "timeout"
-                ? { ...state, phase: "timeout", shown: true, timeout: true }
-                : { ...state, phase: "failed", shown: outcome.shown },
+                ? {
+                    ...state,
+                    phase: "timeout",
+                    shown: true,
+                    timeout: true,
+                    failureDetail: null,
+                    missing: false,
+                  }
+                : {
+                    ...state,
+                    phase: "failed",
+                    shown: outcome.shown,
+                    failureDetail: failure?.detail ?? null,
+                    missing: failure?.missing === true,
+                  },
           );
         },
       );
       drawerOpeningCancelRef.current = opening.cancel;
     },
-    [
-      abandonLifecyclePreflight,
-      discardDetailIntent,
-      drawerOpening,
-      refreshInventoryAuthority,
-      showStorageToast,
-      token,
-    ],
+    [abandonLifecyclePreflight, discardDetailIntent, drawerOpening, token],
   );
 
   const openLifecycleConfirmation = useCallback(
@@ -3763,6 +3874,9 @@ export function StorageManagementPage() {
                     `mf-view-storage-${activeDetailIntent.storageId}`
                   }
                   notice={detailRead.notice}
+                  openingDetail={
+                    detailRead.missing ? "存储已不在当前配置中" : null
+                  }
                   opening={{
                     phase: detailOpeningPhase,
                     shown: detailRead.shown,
@@ -3780,6 +3894,7 @@ export function StorageManagementPage() {
                       phase: drawerOpeningPhase,
                       shown: drawerOpening?.shown ?? false,
                       kind: drawerOpeningKind,
+                      detail: drawerOpening?.failureDetail ?? null,
                     }}
                     editing={drawer.editing}
                     copying={drawer.copying}

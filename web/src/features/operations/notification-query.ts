@@ -37,8 +37,18 @@ export function notificationListQueryOptions(
 ) {
   return infiniteQueryOptions({
     queryKey: [notificationListQueryKey, token],
-    queryFn: ({ pageParam }) =>
-      fetchNotificationDefinitions(token, { after: pageParam }),
+    queryFn: async ({ pageParam }) => {
+      const read = await fetchNotificationDefinitions(token, {
+        after: pageParam,
+      });
+      // A failed continuation stays out of the stored pages so the already
+      // read rows remain intact and retrying repeats this exact cursor. A
+      // failed first page still returns its bounded failure document.
+      if (pageParam !== null && !read.ok) {
+        throw new Error(read.failure.kind);
+      }
+      return read;
+    },
     initialPageParam: null as string | null,
     getNextPageParam: (last) =>
       last.ok && last.model.hasMore && last.model.nextAfter !== null
@@ -109,6 +119,22 @@ export function notificationDefinitionPagesShareActive(
 
 export const notificationDefinitionQueryKey =
   "operations.notification-definition" as const;
+
+/** Whether a bounded read of the current list proves the same Active remains. */
+export async function readNotificationSameActive(
+  token: string | null,
+  expected: {
+    readonly revisionId: string;
+  },
+): Promise<boolean | null> {
+  try {
+    const read = await fetchNotificationDefinitions(token);
+    if (!read.ok || read.model.activeConfiguration === null) return null;
+    return read.model.activeConfiguration.revisionId === expected.revisionId;
+  } catch {
+    return null;
+  }
+}
 
 export async function readNotificationIdentifierTaken(
   token: string | null,

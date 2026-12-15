@@ -54,6 +54,12 @@ export interface CommandSubmissionOptions<T, E = never> {
    * and an unconfirmed result is not held.
    */
   readonly successHoldMs?: number;
+  /**
+   * The painted progress minimum measured from its first paint. The shared
+   * default keeps the Automation baseline two seconds; a page whose confirmed
+   * handoff owns the post-confirmation hold passes zero.
+   */
+  readonly minimumProgressMs?: number;
   /** Still the same authenticated operator and page that submitted. */
   readonly isCurrent?: () => boolean;
   /**
@@ -148,7 +154,9 @@ export function startCommandSubmission<T, E = never>(
       return;
     }
     const minimum =
-      progressShownAt + COMMAND_SUBMISSION_MINIMUM_MS - performance.now();
+      progressShownAt +
+      (options.minimumProgressMs ?? COMMAND_SUBMISSION_MINIMUM_MS) -
+      performance.now();
     const successHold =
       confirmedAt !== null
         ? confirmedAt + (options.successHoldMs ?? 0) - performance.now()

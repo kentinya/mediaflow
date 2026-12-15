@@ -72,6 +72,12 @@ import { NotificationShortNotice } from "./NotificationShortNotice";
 import { Icon } from "../../shared/ui/Icons";
 import { useNotificationFormSignIn } from "../../shared/auth/form-sign-in";
 import { authStore } from "../../shared/api/auth-store";
+import {
+  createInventoryReadHandle,
+  registerDefinitionReadbackStarter,
+  registerMissingReadbackStarter,
+  takeDefinitionReadback,
+} from "./notification-inventory-readback";
 
 import { useLastSuccessfulRead } from "./notification-card";
 import { NotificationNewPage } from "./NotificationNewPage";
@@ -94,6 +100,8 @@ type ReadbackPhase = "reading" | "confirmed" | "behind" | "failed";
  */
 interface InventoryReadback {
   readonly phase: ReadbackPhase;
+  readonly ownerToken: string | null;
+  readonly ownerGeneration: number;
   /** The Active revision the command published, when its own reply carried it. */
   readonly published: {
     readonly revisionId: string;
@@ -103,6 +111,8 @@ interface InventoryReadback {
   readonly changesList: boolean;
   /** The settled form outcome this read has to place; list actions carry none. */
   readonly outcome: SavedOutcome | null;
+  /** A confirmed success gets one silent read-only retry after a failed read. */
+  readonly silentRetry: boolean;
 }
 
 /** The row one in-list confirmation was opened from. */
@@ -229,6 +239,14 @@ export function NotificationListPage() {
   > | null>(null);
   const [readback, setReadback] = useState<InventoryReadback | null>(null);
   const readbackRevealed = useReadReveal(readback?.phase === "reading");
+  const [heldCommandPage, setHeldCommandPage] = useState<{
+    readonly id: string;
+    readonly page: NotificationDefinitionsPage;
+  } | null>(null);
+  const displayedPageRef = useRef<NotificationDefinitionsPage | null>(null);
+  const readInventoryRef = useRef<
+    () => Promise<NotificationDefinitionsPage | null>
+  >(() => Promise.resolve(null));
   const readbackSeq = useRef(0);
   const silentReadbackRetried = useRef(0);
   const presentedOutcome = useRef<unknown>(null);
@@ -272,23 +290,26 @@ export function NotificationListPage() {
     () => notificationDefinitionPagesShareActive(pageModels),
     [pageModels],
   );
+  const queryReadFailed = query.isError && !query.isFetchNextPageError;
   const livePage: NotificationDefinitionsPage | null = useMemo(
     () =>
-      !query.isError && pagesConsistent
+      !queryReadFailed && pagesConsistent
         ? mergeNotificationDefinitionReads(readPages)
         : null,
-    [pagesConsistent, query.isError, readPages],
+    [pagesConsistent, queryReadFailed, readPages],
   );
   const retainedPage = useLastSuccessfulRead(livePage);
   const [settledPage, setSettledPage] =
     useState<NotificationDefinitionsPage | null>(null);
   const [rebuildingPages, setRebuildingPages] = useState(false);
+  const [rebuildFailed, setRebuildFailed] = useState(false);
   const rebuildTarget = useRef(0);
   const rebuildRun = useRef(0);
   const rebuildInventory = useCallback(async () => {
-    const target = rebuildTarget.current;
+    const target = Math.max(1, rebuildTarget.current);
     const run = ++rebuildRun.current;
     setRebuildingPages(true);
+    setRebuildFailed(false);
     const queryKey = [notificationListQueryKey, token];
     await queryClient.resetQueries({ queryKey, exact: true });
     if (rebuildRun.current !== run) return;
@@ -296,27 +317,40 @@ export function NotificationListPage() {
       queryClient.getQueryData<{
         readonly pages?: readonly NotificationDefinitionsRead[];
       }>(queryKey)?.pages ?? [];
+    if (pages.length === 0) {
+      setRebuildFailed(true);
+      return;
+    }
     while (pages.length < target) {
       if (rebuildRun.current !== run) return;
       const result = await query.fetchNextPage();
       if (rebuildRun.current !== run) return;
-      if (result.isError === true) break;
+      if (result.isError === true) {
+        setRebuildFailed(true);
+        return;
+      }
       const next = result.data?.pages ?? [];
-      if (next.length <= pages.length) break;
+      if (next.length <= pages.length) {
+        setRebuildFailed(true);
+        return;
+      }
       pages = next;
       if (result.hasNextPage !== true) break;
     }
-    if (rebuildRun.current === run) setRebuildingPages(false);
   }, [query, queryClient, token]);
   useEffect(() => {
-    if (readPages.length === 0 || query.isError) return;
+    if (readPages.length === 0 || queryReadFailed) return;
     if (!pagesConsistent) {
-      rebuildTarget.current = Math.max(rebuildTarget.current, readPages.length);
+      rebuildTarget.current = Math.max(
+        rebuildTarget.current,
+        Math.max(1, readPages.length),
+      );
       // eslint-disable-next-line react-hooks/set-state-in-effect -- The changed Active starts the bounded rebuild handoff.
       if (!rebuildingPages) void rebuildInventory();
       return;
     }
     if (rebuildingPages) {
+      if (rebuildFailed) return;
       if (
         readPages.length >= rebuildTarget.current ||
         livePage?.hasMore !== true
@@ -333,20 +367,92 @@ export function NotificationListPage() {
   }, [
     livePage,
     pagesConsistent,
-    query.isError,
+    queryReadFailed,
     readPages.length,
     rebuildingPages,
+    rebuildFailed,
     rebuildInventory,
   ]);
-  const page = retainedPage ?? settledPage;
+  const rebuildingActive =
+    rebuildingPages || (readPages.length > 0 && !pagesConsistent);
+  const page = heldCommandPage?.page ?? retainedPage ?? settledPage;
   const authorityError =
     query.error instanceof ApiReadError &&
     (query.error.category === "unauthorized" ||
       query.error.category === "forbidden");
-  const stale = page !== null && livePage === null && !authorityError;
+  const stale =
+    heldCommandPage === null &&
+    page !== null &&
+    livePage === null &&
+    !authorityError &&
+    !rebuildingActive &&
+    !rebuildFailed;
   const showLoadingWait = useReadReveal(
     query.data === undefined && !query.isError,
   );
+
+  useEffect(() => {
+    readInventoryRef.current = async () => {
+      try {
+        const refreshed = await query.refetch();
+        if (refreshed.isError === true) return null;
+        return mergeNotificationDefinitionReads(refreshed.data?.pages ?? []);
+      } catch {
+        return null;
+      }
+    };
+  }, [query]);
+
+  useEffect(() => {
+    displayedPageRef.current = page;
+  }, [page]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- A new authenticated principal starts without the previous card/readback state.
+    setHeldCommandPage(null);
+    setReadback(null);
+  }, [token]);
+
+  useEffect(() => {
+    const unregister = registerDefinitionReadbackStarter(token, (id) => {
+      const shown = displayedPageRef.current;
+      if (shown !== null) setHeldCommandPage({ id, page: shown });
+      return createInventoryReadHandle(readInventoryRef.current());
+    });
+    return unregister;
+  }, [token]);
+
+  useEffect(() => {
+    const unregister = registerMissingReadbackStarter(token, (id) => {
+      const shown = displayedPageRef.current;
+      if (shown !== null) setHeldCommandPage({ id, page: shown });
+      const handle = createInventoryReadHandle(readInventoryRef.current());
+      return {
+        release: () => {
+          setHeldCommandPage((current) =>
+            current?.id === id ? null : current,
+          );
+          void handle.promise.then((model) => {
+            if (model !== null) return;
+            setReadback((current) =>
+              current === null
+                ? {
+                    phase: "failed",
+                    ownerToken: token,
+                    ownerGeneration: authStore.getGeneration(),
+                    published: null,
+                    changesList: true,
+                    outcome: null,
+                    silentRetry: false,
+                  }
+                : current,
+            );
+          });
+        },
+      };
+    });
+    return unregister;
+  }, [token]);
 
   /**
    * Read the list once and decide what the confirmed command may claim.
@@ -358,17 +464,14 @@ export function NotificationListPage() {
    */
   const settleReadback = (
     current: InventoryReadback,
-    next:
-      | {
-          data?: { readonly pages: readonly NotificationDefinitionsRead[] };
-          isError?: boolean;
-        }
-      | undefined,
+    model: NotificationDefinitionsPage | null,
   ) => {
-    const model =
-      next !== undefined && next.isError !== true && next.data !== undefined
-        ? mergeNotificationDefinitionReads(next.data.pages)
-        : null;
+    if (
+      authStore.getToken() !== current.ownerToken ||
+      authStore.getGeneration() !== current.ownerGeneration
+    ) {
+      return;
+    }
     if (model === null) {
       // The request's own confirmed/unknown answer was already stated; this
       // region only reports its own read-back condition. A confirmed success
@@ -378,11 +481,11 @@ export function NotificationListPage() {
         previous === current ? { ...current, phase: "failed" } : previous,
       );
       const sequence = readbackSeq.current;
-      if (silentReadbackRetried.current !== sequence) {
+      if (current.silentRetry && silentReadbackRetried.current !== sequence) {
         silentReadbackRetried.current = sequence;
         window.setTimeout(() => {
           if (readbackSeq.current !== sequence) return;
-          void query.refetch().then((refreshed) => {
+          void readInventoryRef.current().then((refreshed) => {
             if (readbackSeq.current !== sequence) return;
             settleReadback(current, refreshed);
           });
@@ -406,13 +509,51 @@ export function NotificationListPage() {
     }
   };
 
-  const beginReadback = (next: Omit<InventoryReadback, "phase">) => {
-    const current: InventoryReadback = { ...next, phase: "reading" };
+  const beginReadback = (
+    next: Omit<
+      InventoryReadback,
+      "phase" | "silentRetry" | "ownerToken" | "ownerGeneration"
+    > & {
+      readonly silentRetry?: boolean;
+    },
+    readbackId?: string,
+  ) => {
+    const current: InventoryReadback = {
+      ...next,
+      ownerToken: token,
+      ownerGeneration: authStore.getGeneration(),
+      silentRetry: next.silentRetry ?? true,
+      phase: "reading",
+    };
     const sequence = ++readbackSeq.current;
     setReadback(current);
-    void query.refetch().then((refreshed) => {
-      if (readbackSeq.current !== sequence) return;
-      settleReadback(current, refreshed);
+    setHeldCommandPage((held) =>
+      held !== null && held.id === readbackId ? null : held,
+    );
+    const owns = () =>
+      ownedByCurrent(current.ownerToken, current.ownerGeneration);
+    const handle = takeDefinitionReadback(token, readbackId);
+    if (handle !== null) {
+      const already = handle.settled();
+      if (already !== null) {
+        settleReadback(current, already.value);
+        return;
+      }
+      void handle.promise.then(
+        (model) => {
+          if (readbackSeq.current !== sequence || !owns()) return;
+          settleReadback(current, model);
+        },
+        () => {
+          if (readbackSeq.current !== sequence || !owns()) return;
+          settleReadback(current, null);
+        },
+      );
+      return;
+    }
+    void readInventoryRef.current().then((model) => {
+      if (readbackSeq.current !== sequence || !owns()) return;
+      settleReadback(current, model);
     });
   };
 
@@ -421,11 +562,15 @@ export function NotificationListPage() {
     const current: InventoryReadback = { ...readback, phase: "reading" };
     const sequence = ++readbackSeq.current;
     setReadback(current);
-    void query.refetch().then((refreshed) => {
+    void readInventoryRef.current().then((model) => {
       if (readbackSeq.current !== sequence) return;
-      settleReadback(current, refreshed);
+      settleReadback(current, model);
     });
   };
+
+  const ownedByCurrent = (ownerToken: string | null, ownerGeneration: number) =>
+    authStore.getToken() === ownerToken &&
+    authStore.getGeneration() === ownerGeneration;
 
   const presentFormOutcome = (outcome: NotificationFormOutcome) => {
     const notice = notificationFormNotice(outcome);
@@ -434,11 +579,15 @@ export function NotificationListPage() {
     // condition is shown in the list region and never withholds this result.
     setToast(notice);
     if ("webhookId" in outcome || outcome.kind === "removed") {
-      beginReadback({
-        published: "published" in outcome ? (outcome.published ?? null) : null,
-        changesList: true,
-        outcome: "webhookId" in outcome ? outcome : null,
-      });
+      beginReadback(
+        {
+          published:
+            "published" in outcome ? (outcome.published ?? null) : null,
+          changesList: true,
+          outcome: "webhookId" in outcome ? outcome : null,
+        },
+        "readbackId" in outcome ? outcome.readbackId : undefined,
+      );
     }
   };
 
@@ -742,9 +891,15 @@ export function NotificationListPage() {
         index: actionRowIndex.current,
         entryId: `notification-test-${result.webhookId}`,
       });
-      void queryClient.invalidateQueries({
-        queryKey: [notificationListQueryKey],
-      });
+      setHeldCommandPage((held) =>
+        held !== null && held.id === result.readbackId ? null : held,
+      );
+      const handle = takeDefinitionReadback(token, result.readbackId);
+      if (handle === null) {
+        void queryClient.invalidateQueries({
+          queryKey: [notificationListQueryKey],
+        });
+      }
       return;
     }
     if (result.kind === "timeout") {
@@ -826,16 +981,26 @@ export function NotificationListPage() {
       index: actionRowIndex.current,
     });
     // The command is confirmed; this read only places it on the current list.
-    beginReadback({
-      published: result.published ?? null,
-      changesList: true,
-      outcome: null,
-    });
+    beginReadback(
+      {
+        published: result.published ?? null,
+        changesList: true,
+        outcome: null,
+      },
+      result.readbackId,
+    );
   };
 
   const inventory = (
     <AuthorizedReadBoundary
-      query={stale ? { ...query, isError: false } : query}
+      query={
+        (stale ||
+          (query.isFetchNextPageError && !authorityError) ||
+          rebuildingActive) &&
+        !authorityError
+          ? { ...query, isError: false }
+          : query
+      }
       unavailableTitle="通知定义暂时不可用"
     >
       {({ isFetching, refresh }) => {
@@ -1334,11 +1499,18 @@ export function NotificationListPage() {
               )}
               {!readbackVisible && !stale && (
                 <NotificationListContinuation
-                  hasMore={page.hasMore}
+                  hasMore={page.hasMore || rebuildingActive || rebuildFailed}
                   nextAfter={page.nextAfter}
-                  failed={query.isFetchNextPageError}
-                  waiting={query.isFetchingNextPage}
+                  failed={query.isFetchNextPageError || rebuildFailed}
+                  waiting={
+                    query.isFetchingNextPage ||
+                    (rebuildingActive && !rebuildFailed)
+                  }
                   onContinue={() => {
+                    if (rebuildFailed) {
+                      void rebuildInventory();
+                      return;
+                    }
                     if (query.isFetchingNextPage) return;
                     void query.fetchNextPage();
                   }}

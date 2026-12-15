@@ -53,7 +53,9 @@ export function startNotificationSubmission<T, E = never>(
   return startCommandSubmission({
     ...options,
     // A slow confirmed outcome keeps the painted progress for half a second
-    // after the confirmation, then the card's own exit takes over.
+    // after the confirmation, then the card's own exit takes over. The old
+    // two second minimum is retired for these confirmed handoffs.
+    minimumProgressMs: 0,
     successHoldMs: COMMAND_SUCCESS_HOLD_MS,
   });
 }

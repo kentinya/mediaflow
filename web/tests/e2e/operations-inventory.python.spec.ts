@@ -13751,3 +13751,222 @@ test("[Task65.6] a recovered last-page row keeps its recovery focus in the rebui
     ),
   ).toHaveLength(1);
 });
+
+test("[PATCH-20261214-2] a failed definition continuation keeps read rows and retries its exact cursor", async ({
+  page,
+  request,
+}) => {
+  await keepWebhookVisible(request, []);
+  let active = (await activeWebhooks(request)).activeConfiguration;
+  let count = (await activeWebhooks(request)).items.length;
+  while (count < 102) {
+    active = await publishWebhook(
+      request,
+      active,
+      `patch-tail-${String(count).padStart(3, "0")}`,
+    );
+    count += 1;
+  }
+  const calls = recordApiCalls(page);
+  await openWebhooks(page);
+  await expect(page.locator(".mf-notification-list-card")).toHaveCount(100);
+  let failed = false;
+  const cursors: string[] = [];
+  await page.route(
+    (url) => url.pathname === WEBHOOK_LIST && url.searchParams.has("after"),
+    async (route) => {
+      cursors.push(new URL(route.request().url()).searchParams.get("after")!);
+      if (!failed) {
+        failed = true;
+        await route.fulfill({
+          status: 503,
+          json: { error: { code: "service_unavailable" } },
+        });
+        return;
+      }
+      await route.continue();
+    },
+  );
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await expect(
+    page.getByRole("button", { name: "重新加载", exact: true }),
+  ).toBeVisible();
+  await expect(page.locator(".mf-notification-list-card")).toHaveCount(100);
+  await page.getByRole("button", { name: "重新加载", exact: true }).click();
+  await expect(page.locator(".mf-notification-list-card")).toHaveCount(102);
+  expect(cursors.length).toBeGreaterThanOrEqual(2);
+  expect(cursors[1]).toBe(cursors[0]);
+  const ids = await page
+    .locator(".mf-notification-list-card")
+    .evaluateAll((rows) => rows.map((row) => row.id));
+  expect(new Set(ids).size).toBe(102);
+  expect(
+    calls.filter(
+      (call) =>
+        call.method === "GET" &&
+        call.path === WEBHOOK_LIST &&
+        call.search === "" &&
+        call.path === WEBHOOK_LIST,
+    ).length,
+  ).toBeLessThanOrEqual(1);
+  await page.unroute(
+    (url) => url.pathname === WEBHOOK_LIST && url.searchParams.has("after"),
+  );
+});
+
+test("[PATCH-20261214-2] missing Webhook edit and copy entries hold the old list until their failure card exits", async ({
+  page,
+  request,
+}) => {
+  await keepWebhookVisible(request, [
+    "missing-edit-check",
+    "missing-copy-check",
+  ]);
+  let active = (await activeWebhooks(request)).activeConfiguration;
+  const existing = new Set(
+    (await activeWebhooks(request)).items.map((item) => item.id),
+  );
+  if (!existing.has("missing-edit-check")) {
+    active = await publishWebhook(request, active, "missing-edit-check");
+  }
+  if (!existing.has("missing-copy-check")) {
+    await publishWebhook(request, active, "missing-copy-check");
+  }
+  const open = async () => {
+    const context = await page
+      .context()
+      .browser()!
+      .newContext({
+        baseURL: BASE,
+        viewport: { width: 1280, height: 800 },
+      });
+    const second = await context.newPage();
+    await openWebhooks(second);
+    await expect(webhookRow(second, "missing-edit-check")).toBeVisible();
+    await expect(webhookRow(second, "missing-copy-check")).toBeVisible();
+    return { context, second };
+  };
+  const editPage = await open();
+  await openWebhooks(page);
+  await expect(webhookRow(page, "missing-edit-check")).toBeVisible();
+  await expect(webhookRow(page, "missing-copy-check")).toBeVisible();
+
+  let current = (await activeWebhooks(request)).activeConfiguration;
+  for (const id of ["missing-edit-check", "missing-copy-check"]) {
+    const removed = await request.delete(`${webhookObjects(current)}/${id}`, {
+      headers: WEBHOOK_ADMIN,
+      data: { expectedVersion: current.version },
+    });
+    expect(removed.status()).toBe(200);
+    current = (await activeWebhooks(request)).activeConfiguration;
+  }
+
+  const editReads = recordApiCalls(page);
+  await webhookRow(page, "missing-edit-check")
+    .getByRole("link", { name: "编辑定义", exact: true })
+    .click();
+  const editDialog = page.getByRole("dialog");
+  await expect(editDialog.getByText("加载失败", { exact: true })).toBeVisible();
+  await expect(
+    editDialog.getByText("这个 Webhook 定义已不在当前配置中"),
+  ).toBeVisible();
+  await expect(webhookRow(page, "missing-edit-check")).toHaveCount(1);
+  await expect
+    .poll(
+      () =>
+        editReads.filter(
+          (call) =>
+            call.method === "GET" &&
+            call.path === WEBHOOK_LIST &&
+            call.search === "",
+        ).length,
+    )
+    .toBe(1);
+  await editDialog.getByRole("button", { name: "关闭", exact: true }).click();
+  await expect(editDialog).toHaveCount(0);
+  await expect(webhookRow(page, "missing-edit-check")).toHaveCount(0);
+  expect(
+    editReads.filter(
+      (call) =>
+        call.method === "GET" &&
+        call.path === WEBHOOK_LIST &&
+        call.search === "",
+    ).length,
+  ).toBe(1);
+
+  const copyReads = recordApiCalls(editPage.second);
+  await webhookRow(editPage.second, "missing-copy-check")
+    .getByRole("link", { name: "复制", exact: true })
+    .click();
+  const copyDialog = editPage.second.getByRole("dialog");
+  await expect(copyDialog.getByText("加载失败", { exact: true })).toBeVisible();
+  await expect(copyDialog.getByText("复制源已不在当前配置中")).toBeVisible();
+  await expect(webhookRow(editPage.second, "missing-copy-check")).toHaveCount(
+    1,
+  );
+  await expect
+    .poll(
+      () =>
+        copyReads.filter(
+          (call) =>
+            call.method === "GET" &&
+            call.path === WEBHOOK_LIST &&
+            call.search === "",
+        ).length,
+    )
+    .toBe(1);
+  await copyDialog.getByRole("button", { name: "关闭", exact: true }).click();
+  await expect(copyDialog).toHaveCount(0);
+  await expect(webhookRow(editPage.second, "missing-copy-check")).toHaveCount(
+    0,
+  );
+  await editPage.context.close();
+});
+
+test("[PATCH-20261214-2] a copy opening fails when the source Active changed before its suggestion lookup", async ({
+  page,
+  request,
+}) => {
+  const source = "copy-active-source";
+  await keepWebhookVisible(request, [source]);
+  if (
+    !(await activeWebhooks(request)).items.some((item) => item.id === source)
+  ) {
+    await publishWebhook(
+      request,
+      (await activeWebhooks(request)).activeConfiguration,
+      source,
+    );
+  }
+  await openWebhooks(page);
+  await expect(webhookRow(page, source)).toBeVisible();
+  const sourcePath = `${WEBHOOK_LIST}/${source}`;
+  await page.route(
+    (url) => url.pathname === sourcePath,
+    async (route) => {
+      const response = await route.fetch();
+      expect(response.status()).toBe(200);
+      await publishWebhook(
+        request,
+        (await activeWebhooks(request)).activeConfiguration,
+        "copy-active-newer",
+      );
+      await route.fulfill({ response });
+    },
+    { times: 1 },
+  );
+  const copy = webhookRow(page, source).getByRole("link", {
+    name: "复制",
+    exact: true,
+  });
+  await copy.click();
+  const failed = page.getByRole("dialog");
+  await expect(failed.getByText("加载失败", { exact: true })).toBeVisible();
+  await expect(failed.getByText("无法确认可用的副本标识符")).toBeVisible();
+  await expect(failed.getByLabel("标识符")).toHaveCount(0);
+  await failed.getByRole("button", { name: "关闭", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await copy.click();
+  const reopened = page.getByRole("dialog", { name: `复制 Webhook ${source}` });
+  await expect(reopened.getByLabel("标识符")).toHaveValue(`${source}-copy`);
+});

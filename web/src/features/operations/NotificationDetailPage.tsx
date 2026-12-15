@@ -24,6 +24,7 @@ import { notificationEventLabel } from "./notification-presentation";
 import {
   NotificationCard,
   NotificationDiscardConfirmation,
+  useMissingObjectReadback,
   useNotificationCardGuard,
   useNotificationListCardAddress,
 } from "./notification-card";
@@ -175,6 +176,9 @@ export function NotificationDetailPage({
   // own re-read has actually failed or timed out; while it is still in flight
   // the card says that instead.
   const document = definition?.document ?? null;
+  const missing =
+    opening.phase === "failed" && readFailure?.kind === "not_found";
+  useMissingObjectReadback(missing, `view:${webhookId}`);
   const busy = false;
   const closeCard = () => {
     if (onClose !== undefined) {

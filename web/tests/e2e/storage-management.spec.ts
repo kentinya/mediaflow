@@ -276,7 +276,7 @@ test.describe("Storage management", () => {
         response.request().method() === "PUT" &&
         new URL(response.url()).pathname === "/api/storages/local-media",
     );
-    await drawer.getByRole("button", { name: "保存并激活" }).click();
+    await drawer.getByRole("button", { name: "保存", exact: true }).click();
     await saved;
     saveReturned = true;
     await expect(drawer).toHaveCount(0);
@@ -358,7 +358,7 @@ test.describe("Storage management", () => {
     await drawer.getByRole("button", { name: "下一步" }).click();
     await drawer.getByRole("button", { name: "下一步" }).click();
     await drawer.getByRole("button", { name: "下一步" }).click();
-    await drawer.getByRole("button", { name: "保存并激活" }).click();
+    await drawer.getByRole("button", { name: "保存", exact: true }).click();
     await expect.poll(() => heldRead).toBe(true);
 
     // The read fails while the card is still leaving: the list it started
@@ -380,7 +380,7 @@ test.describe("Storage management", () => {
     await expect(
       page.getByText("已保存存储「失败读回仍通知」。"),
     ).toBeVisible();
-    await expect(page.getByText("暂时无法读取存储清单。")).toBeVisible();
+    await expect(page.getByText("清单读取失败", { exact: true })).toBeVisible();
     await expect(
       page.getByRole("row").filter({ hasText: "本地媒体" }),
     ).toHaveCount(0);
@@ -492,7 +492,7 @@ test.describe("Storage management", () => {
     await drawer.getByRole("button", { name: "下一步" }).click();
     await drawer.getByRole("button", { name: "下一步" }).click();
     await page.clock.install();
-    await drawer.getByRole("button", { name: "保存并激活" }).click();
+    await drawer.getByRole("button", { name: "保存", exact: true }).click();
     await expect(storageDrawer(page, "local-media")).toHaveCount(0);
     await expect.poll(() => heldRead).toBe(true);
 
@@ -503,18 +503,22 @@ test.describe("Storage management", () => {
       page.getByRole("row").filter({ hasText: "本地媒体" }),
     ).toBeVisible();
     await page.clock.fastForward(8_100);
+    await expect(page.getByText("正在读回清单", { exact: true })).toBeVisible();
     await expect(page.getByText("读取清单超时")).toHaveCount(0);
     await expect(page.getByText("操作超时，请以实际页面为准")).toHaveCount(0);
-    await expect(page.getByText("暂时无法读取存储清单。")).toHaveCount(0);
+    await expect(page.getByText("清单读取失败")).toHaveCount(0);
     await expect(
       page.getByRole("row").filter({ hasText: "本地媒体" }),
-    ).toBeVisible();
+    ).toHaveCount(0);
 
     // The late read still updates the list, without replaying the write.
     releaseRead();
     const updated = page.getByRole("row").filter({ hasText: "挂起八秒读回" });
     await expect(updated).toHaveCount(1);
     await expect(updated).toHaveAttribute("data-updated", "true");
+    await expect(page.getByText("正在读回清单", { exact: true })).toHaveCount(
+      0,
+    );
     expect(writes).toBe(1);
   });
 
@@ -1517,8 +1521,12 @@ test.describe("Storage management", () => {
     await row.getByRole("menuitem", { name: "复制" }).click();
     const copy = page.getByRole("dialog", { name: "复制存储" });
     await fillCopy(copy, "local-media", "Retained Stale Copy");
-    await copy.getByRole("button", { name: "保存副本" }).click();
-    await expect(copy.getByText(/该存储 ID 已存在/)).toBeVisible();
+    await copy.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(
+      copy
+        .getByRole("alert", { name: "保存结果" })
+        .getByText("此标识符已存在，请换一个。"),
+    ).toBeVisible();
     await copy.getByRole("button", { name: /基本信息/ }).click();
     await fillCopy(copy, "retained-copy-recheck", "Retained Stale Copy");
 
@@ -1545,9 +1553,11 @@ test.describe("Storage management", () => {
       return response.status;
     });
     expect(advanced).toBe(200);
-    await copy.getByRole("button", { name: "保存副本" }).click();
+    await copy.getByRole("button", { name: "保存", exact: true }).click();
     await expect(copy.getByText(/复制源或当前 Active 已变化/)).toBeVisible();
-    await expect(copy.getByRole("button", { name: "保存副本" })).toBeDisabled();
+    await expect(
+      copy.getByRole("button", { name: "保存", exact: true }),
+    ).toBeDisabled();
 
     const writes: string[] = [];
     page.on("request", (request) => {
@@ -1566,7 +1576,9 @@ test.describe("Storage management", () => {
     );
     await copy.getByRole("button", { name: "重新读取" }).click();
     expect((await sourceRead).status()).toBe(200);
-    await expect(copy.getByRole("button", { name: "保存副本" })).toBeEnabled();
+    await expect(
+      copy.getByRole("button", { name: "保存", exact: true }),
+    ).toBeEnabled();
     await expect(copy.getByText(/复制源或当前 Active 已变化/)).toHaveCount(0);
     await expect(
       copy.getByText("Retained Stale Copy", { exact: true }),
@@ -1587,7 +1599,7 @@ test.describe("Storage management", () => {
     await smbRow.getByRole("menuitem", { name: "复制" }).click();
     const copy = page.getByRole("dialog", { name: "复制存储" });
     await fillCopy(copy, "nas-disabled-copy", "NAS 停用副本");
-    await copy.getByRole("button", { name: "保存副本" }).click();
+    await copy.getByRole("button", { name: "保存", exact: true }).click();
     const copyToast = page.getByText("已复制存储「NAS 停用副本」。");
     await expect(copyToast).toBeVisible();
     await page.setViewportSize({ width: 320, height: 700 });
@@ -1887,7 +1899,7 @@ test.describe("Storage management", () => {
             await expect(toast).toBeVisible();
             await expectWithinViewport(page, toast);
             await expect(
-              page.getByText("暂时无法读取存储清单。"),
+              page.getByText("清单读取失败", { exact: true }),
             ).toBeVisible();
             await expect(row).toHaveCount(0);
             await expect(
@@ -2373,10 +2385,12 @@ test.describe("Storage management", () => {
     await page.evaluate(async () => {
       await fetch("/__test__/advance-storage-active", { method: "POST" });
     });
-    await copy.getByRole("button", { name: "保存副本" }).click();
+    await copy.getByRole("button", { name: "保存", exact: true }).click();
     await expect(copy.getByText(/复制源或当前 Active 已变化/)).toBeVisible();
     await copy.getByRole("button", { name: "重新读取" }).click();
-    await expect(copy.getByRole("button", { name: "保存副本" })).toBeEnabled();
+    await expect(
+      copy.getByRole("button", { name: "保存", exact: true }),
+    ).toBeEnabled();
     await expect(copy.getByText("bounded-copy")).toBeVisible();
   });
 
@@ -2655,7 +2669,7 @@ test.describe("Storage management", () => {
     await expect(drawer.getByText("/media/added")).toBeVisible();
     await expect(drawer.getByText(/本地存储/)).toBeVisible();
 
-    await drawer.getByRole("button", { name: "保存" }).click();
+    await drawer.getByRole("button", { name: "保存", exact: true }).click();
     await expect(storageDrawer(page)).toHaveCount(0);
 
     // The refreshed list shows the object from the published successor Active.
@@ -2785,7 +2799,7 @@ test.describe("Storage management", () => {
     // No credential value ever appears in the page.
     await expect(page.getByText(/MF_NAS_PASSWORD=(?!)/)).toHaveCount(0);
 
-    await drawer.getByRole("button", { name: "保存并激活" }).click();
+    await drawer.getByRole("button", { name: "保存", exact: true }).click();
     await expect(storageDrawer(page, "nas-media")).toHaveCount(0);
     await expect(
       page.getByRole("row").filter({ hasText: "nas-renamed.example" }),
@@ -2826,7 +2840,7 @@ test.describe("Storage management", () => {
     await page.getByRole("button", { name: "+ 添加存储" }).click();
     const drawer = storageDrawer(page);
     await fillLocalAdd(drawer, "local-fail", "/media/fail", "失败重试");
-    await drawer.getByRole("button", { name: "保存" }).click();
+    await drawer.getByRole("button", { name: "保存", exact: true }).click();
 
     const saveLayer = drawer.getByRole("alert", { name: "保存结果" });
     await expect(saveLayer).toBeVisible();
@@ -2877,7 +2891,7 @@ test.describe("Storage management", () => {
     {
       name: "edit",
       action: "编辑存储 local-media",
-      primary: "保存并激活",
+      primary: "保存",
       width: 390,
       height: 520,
     },
@@ -3042,7 +3056,7 @@ test.describe("Storage management", () => {
     await drawer.getByRole("button", { name: "下一步" }).click();
     await drawer.getByRole("button", { name: "下一步" }).click();
     await drawer.getByRole("button", { name: "下一步" }).click();
-    await drawer.getByRole("button", { name: "保存并激活" }).click();
+    await drawer.getByRole("button", { name: "保存", exact: true }).click();
     await expect(storageDrawer(page, "nas-media")).toHaveCount(0);
 
     // One short upper-right confirmation, independent of the list reread.
@@ -3165,7 +3179,7 @@ test.describe("Storage management", () => {
           new URL(response.url()).pathname ===
           "/api/operations/storage-management/inventory",
       );
-      const saveLabel = adding ? "保存" : copying ? "保存副本" : "保存并激活";
+      const saveLabel = "保存";
       const primary = drawer.getByRole("button", {
         name: saveLabel,
         exact: true,
@@ -3286,7 +3300,7 @@ test.describe("Storage management", () => {
     await drawer.getByRole("button", { name: "下一步" }).click();
     await drawer.getByRole("button", { name: "下一步" }).click();
     await drawer.getByRole("button", { name: "下一步" }).click();
-    await drawer.getByRole("button", { name: "保存并激活" }).click();
+    await drawer.getByRole("button", { name: "保存", exact: true }).click();
     await expect(storageDrawer(page, "nas-media")).toHaveCount(0);
 
     // The exit announces the confirmed write; the previous row stays in place
@@ -3415,7 +3429,7 @@ test.describe("Storage management", () => {
         saveReturned = true;
       }
     });
-    await drawer.getByRole("button", { name: "保存并激活" }).click();
+    await drawer.getByRole("button", { name: "保存", exact: true }).click();
     await expect(storageDrawer(page, "local-101")).toHaveCount(0);
 
     // The exit announces the confirmed write; every row read stays in place
@@ -3430,7 +3444,7 @@ test.describe("Storage management", () => {
     releaseRead();
     // The explicit failure replaces only the table with the list area's own
     // failure and its list-only retry; the page header stays.
-    await expect(page.getByText("暂时无法读取存储清单。")).toBeVisible({
+    await expect(page.getByText("清单读取失败", { exact: true })).toBeVisible({
       timeout: 5_000,
     });
     await expect(page.getByText("读取清单失败")).toHaveCount(0);
@@ -3441,7 +3455,7 @@ test.describe("Storage management", () => {
     await expect(page.getByRole("heading", { name: "存储管理" })).toBeVisible();
 
     // Only the list read was repeated; the confirmed write was never resent.
-    expect(failedReads).toBe(2);
+    await expect.poll(() => failedReads).toBe(2);
     await page.unroute(/\/api\/operations\/storage-management\/inventory.*$/);
     await page.getByRole("button", { name: "重新读取" }).click();
     await expect(
@@ -3498,18 +3512,18 @@ test.describe("Storage management", () => {
       return response.status;
     });
     expect(advanced).toBe(200);
-    await drawer.getByRole("button", { name: "保存并激活" }).click();
+    await drawer.getByRole("button", { name: "保存", exact: true }).click();
 
     await expect(
       drawer.getByText(/Active 配置在打开表单后已变化,本次候选未保存/),
     ).toBeVisible();
     // Verify the new Active before resubmitting retained input; never silently rebase.
     await expect(
-      drawer.getByRole("button", { name: "保存并激活" }),
+      drawer.getByRole("button", { name: "保存", exact: true }),
     ).toBeDisabled();
     await drawer.getByRole("button", { name: "重新读取" }).click();
     await expect(
-      drawer.getByRole("button", { name: "保存并激活" }),
+      drawer.getByRole("button", { name: "保存", exact: true }),
     ).toBeEnabled();
     await drawer.getByRole("button", { name: /基本信息/ }).click();
     await expect(drawer.getByLabel("名称 *")).toHaveValue("过期编辑");
@@ -3527,7 +3541,7 @@ test.describe("Storage management", () => {
     await refreshed.getByRole("button", { name: "下一步" }).click();
     await refreshed.getByRole("button", { name: "下一步" }).click();
     await refreshed.getByRole("button", { name: "下一步" }).click();
-    await refreshed.getByRole("button", { name: "保存并激活" }).click();
+    await refreshed.getByRole("button", { name: "保存", exact: true }).click();
     await expect(storageDrawer(page, "nas-media")).toHaveCount(0);
     await expect(
       page.getByRole("row").filter({ hasText: "刷新后编辑" }),
@@ -3553,7 +3567,7 @@ test.describe("Storage management", () => {
     const drawer = storageDrawer(page);
     await fillLocalAdd(drawer, "local-unknown", "/media/unknown", "未知结果");
     await page.clock.install();
-    await drawer.getByRole("button", { name: "保存" }).click();
+    await drawer.getByRole("button", { name: "保存", exact: true }).click();
     await page.clock.fastForward(8100);
 
     await expect(page.getByText("操作超时，请以实际页面为准")).toBeVisible();
@@ -3775,8 +3789,12 @@ test.describe("Storage management", () => {
     const drawer = storageDrawer(page);
     await expect(drawer).toBeVisible();
     await expect
-      .poll(() => page.evaluate(() => document.activeElement?.id ?? ""))
-      .toBe("mf-storage-name");
+      .poll(() =>
+        page.evaluate(() =>
+          document.activeElement?.classList.contains("mf-modal-close"),
+        ),
+      )
+      .toBe(true);
 
     await drawer.getByLabel("名称 *").fill("键盘新增");
     await drawer.getByLabel("存储 ID *").fill("keyboard-add");

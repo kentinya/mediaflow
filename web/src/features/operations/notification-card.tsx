@@ -34,6 +34,8 @@ import {
   useRetainedFormNavigation,
 } from "../../shared/ui/form-exit";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
+import { useAuthToken } from "../../shared/api/auth-context";
+import { beginMissingDefinitionReadback } from "./notification-inventory-readback";
 import type {
   WebhookFormIssue,
   WebhookFormValues,
@@ -193,6 +195,30 @@ export function NotificationSaveChecked({
     </div>,
     document.body,
   );
+}
+
+/**
+ * Start the one list reread when an explicit missing-object failure card
+ * appears. The card's unmount after its exit releases the held list and
+ * presents the read result.
+ */
+export function useMissingObjectReadback(
+  missing: boolean,
+  scope: string,
+): void {
+  const token = useAuthToken();
+  const cleanupRef = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    if (!missing || token === null) return undefined;
+    if (cleanupRef.current === null) {
+      cleanupRef.current = beginMissingDefinitionReadback(token, scope);
+    }
+    return () => {
+      const current = cleanupRef.current;
+      cleanupRef.current = null;
+      current?.();
+    };
+  }, [missing, scope, token]);
 }
 
 export interface NotificationCardGuardOptions {

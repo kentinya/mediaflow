@@ -15,7 +15,7 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Link,
   useLocation,
@@ -23,7 +23,16 @@ import {
   useSearch,
 } from "@tanstack/react-router";
 import { useAuthToken } from "../../shared/api/auth-context";
-import { notificationDeliveriesQueryOptions } from "./notification-query";
+import { fetchNotificationDeliveries } from "../../shared/api/api-client";
+import {
+  notificationDeliveriesQueryKey,
+  notificationDeliveriesQueryOptions,
+} from "./notification-query";
+import {
+  createInventoryReadHandle,
+  registerDeliveryReadbackStarter,
+  takeDeliveryReadback,
+} from "./notification-inventory-readback";
 import {
   NOTIFICATION_DELIVERY_STATUSES,
   type NotificationDeliveryModel,
@@ -121,6 +130,7 @@ function nearDocumentBottom(): boolean {
 
 export function DeliveryListPage() {
   const token = useAuthToken();
+  const queryClient = useQueryClient();
   const navigate = useNavigate();
   const location = useLocation();
   const searchParams = useSearch({ strict: false }) as Record<string, unknown>;
@@ -139,6 +149,11 @@ export function DeliveryListPage() {
   // Every rebuild is a fresh read of this condition, never a cached answer of
   // a read that already failed or belongs to a previous browse.
   const [readEpoch, setReadEpoch] = useState(0);
+  const readEpochRef = useRef(0);
+  const [externalRead, setExternalRead] = useState<
+    "idle" | "pending" | "failed"
+  >("idle");
+  const deliveryReadbackSeq = useRef(0);
   const [collection, setCollection] =
     useState<DeliveryCollection>(EMPTY_COLLECTION);
   const [tailFailure, setTailFailure] = useState<{
@@ -162,12 +177,16 @@ export function DeliveryListPage() {
   const anchorScrolled = useRef<string | null>(null);
   const tailRef = useRef<HTMLDivElement | null>(null);
 
+  useEffect(() => {
+    readEpochRef.current = readEpoch;
+  }, [readEpoch]);
+
   const query = useQuery(
     notificationDeliveriesQueryOptions(
       token,
       effectiveStatus,
       batchCursor,
-      true,
+      externalRead === "idle",
       readEpoch,
     ),
   );
@@ -182,10 +201,38 @@ export function DeliveryListPage() {
     !collectionReady && query.data === undefined && readback === null;
   const initialRevealed = useReadReveal(initialPending);
 
+  useEffect(() => {
+    const unregister = registerDeliveryReadbackStarter(token, subject, () =>
+      createInventoryReadHandle(
+        (async () => {
+          try {
+            const read = await fetchNotificationDeliveries(token, {
+              limit: 20,
+              status: effectiveStatus,
+              cursor: null,
+            });
+            return read.ok ? read.model : null;
+          } catch {
+            return null;
+          }
+        })(),
+      ),
+    );
+    return unregister;
+  }, [effectiveStatus, subject, token]);
+
   // A different status condition is a different list: its rows, cursor,
   // failure and every pending recovery belong to the previous one.
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
+    deliveryReadbackSeq.current += 1;
+    setReadback(null);
+    setRecoveryOutcome(null);
+    setExternalRead("idle");
+  }, [token]);
+
+  useEffect(() => {
+    deliveryReadbackSeq.current += 1;
     setMergedIdentity(null);
     setCollection({ ...EMPTY_COLLECTION, subject });
     setBatchCursor(null);
@@ -193,6 +240,7 @@ export function DeliveryListPage() {
     setReadback(null);
     setRecoveryOutcome(null);
     setFocusAfterRead(null);
+    setExternalRead("idle");
   }, [subject]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
@@ -204,6 +252,7 @@ export function DeliveryListPage() {
    */
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
+    if (externalRead !== "idle") return;
     if (query.data === undefined) return;
     const identity = {
       subject,
@@ -242,6 +291,7 @@ export function DeliveryListPage() {
   }, [
     batchCursor,
     collection.subject,
+    externalRead,
     mergedIdentity,
     query.data,
     query.dataUpdatedAt,
@@ -324,6 +374,7 @@ export function DeliveryListPage() {
   // batches above it, stop the append and retry only that batch.
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
+    if (externalRead !== "idle") return;
     if (!query.isError) return;
     setTailFailure({ subject, cursor: batchCursor });
     setReadback((previous) =>
@@ -333,7 +384,7 @@ export function DeliveryListPage() {
         ? { ...previous, phase: "failed" }
         : previous,
     );
-  }, [batchCursor, query.isError, subject]);
+  }, [batchCursor, externalRead, query.isError, subject]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
   // Approaching the bottom appends the next batch. The tail marker is the
@@ -455,13 +506,13 @@ export function DeliveryListPage() {
     );
     const anchorIndex =
       anchorRow === null ? 0 : Math.max(0, rendered.indexOf(anchorRow));
+    const sequence = ++deliveryReadbackSeq.current;
     setMergedIdentity(null);
     anchorScrolled.current = null;
     // Only a fresh read may place this recovery: continue from the same
     // filter's first cursor instead of a cached page of an earlier browse.
     setCollection({ ...EMPTY_COLLECTION, subject });
     setBatchCursor(null);
-    setReadEpoch((value) => value + 1);
     setTailFailure(null);
     setFocusAfterRead(null);
     // A confirmed recovery states its own result once. An unconfirmed one is
@@ -475,6 +526,36 @@ export function DeliveryListPage() {
       rebuildBatches: browsed,
       phase: "waiting",
     });
+    const handle = takeDeliveryReadback(token, subject, outcome.readbackId);
+    if (handle === null) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- The fallback read starts when no coordinated read exists.
+      setExternalRead("idle");
+      setReadEpoch((value) => value + 1);
+    } else {
+      setExternalRead("pending");
+      void handle.promise.then((model) => {
+        if (deliveryReadbackSeq.current !== sequence) return;
+        if (model === null) {
+          setExternalRead("failed");
+          setReadback((previous) =>
+            previous !== null && previous.subject === subject
+              ? { ...previous, phase: "failed" }
+              : previous,
+          );
+          return;
+        }
+        const nextEpoch = readEpochRef.current + 1;
+        readEpochRef.current = nextEpoch;
+        queryClient.setQueryData(
+          [notificationDeliveriesQueryKey, subject, null, nextEpoch],
+          { ok: true, model },
+        );
+        setReadEpoch(nextEpoch);
+        setBatchCursor(null);
+        setMergedIdentity(null);
+        setExternalRead("idle");
+      });
+    }
     void navigate({
       to: "/operations/notifications/deliveries",
       search: effectiveStatus === null ? {} : { status: effectiveStatus },
@@ -505,11 +586,13 @@ export function DeliveryListPage() {
 
   const retryReadback = () => {
     if (readback === null) return;
+    deliveryReadbackSeq.current += 1;
     setReadback({ ...readback, phase: "reading" });
     setMergedIdentity(null);
     setCollection({ ...EMPTY_COLLECTION, subject });
     setTailFailure(null);
     setBatchCursor(null);
+    setExternalRead("idle");
     setReadEpoch((value) => value + 1);
   };
 

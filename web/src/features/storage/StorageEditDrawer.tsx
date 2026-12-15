@@ -142,6 +142,7 @@ interface Props {
     readonly shown: boolean;
     /** What this opening will become, before its content is ready. */
     readonly kind: "add" | "edit" | "copy";
+    readonly detail?: string | null;
   };
   readonly editing: boolean;
   readonly copying: boolean;
@@ -722,6 +723,7 @@ function StorageEditCardBody({
         phase={openingPhase}
         shown={opening.shown}
         grow="styles"
+        detail={openingPhase === "failed" ? (opening.detail ?? null) : null}
       >
         {openingPhase === "ready" ? (
           <div className="mf-storage-card-grid">

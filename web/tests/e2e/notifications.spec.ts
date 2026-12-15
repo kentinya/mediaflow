@@ -106,9 +106,9 @@ async function expectNotificationScrollRail(
   await expect(advanced).toBeVisible();
   await expect(lastSetting).toBeHidden();
   const footer = dialog.locator(".mf-modal-footer");
-  const signature = footer.getByRole("button", { name: "发送签名测试" });
-  await expect(signature).toBeInViewport({ ratio: 1 });
-  await expect(signature).toBeDisabled();
+  await expect(
+    footer.getByRole("button", { name: "发送签名测试" }),
+  ).toHaveCount(0);
   await expect(footer.getByRole("button", { name: "保存" })).toBeDisabled();
 
   await advanced.press("Enter");
@@ -189,9 +189,7 @@ test("the Operations landing links the Notification workspace with the exact Act
   // The definition card links the exact durable detail route and opens the
   // coordinated card over the still-visible list.
   await page.getByRole("link", { name: "查看定义" }).click();
-  await expect(page).toHaveURL(
-    new RegExp(`/operations/notifications/webhooks/${WEBHOOK_ID}$`),
-  );
+  await expect(page).toHaveURL(/\/operations\/notifications$/);
   await expect(page.getByRole("dialog")).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "通知", exact: true }),
@@ -278,9 +276,7 @@ test("the row sends exactly one bound test and never touches deliveries", async 
   await openNotifications(page);
   // The definition deep link stays read-only: the signed test is a row entry.
   await page.getByRole("link", { name: "查看定义" }).click();
-  await expect(page).toHaveURL(
-    new RegExp(`/operations/notifications/webhooks/${WEBHOOK_ID}$`),
-  );
+  await expect(page).toHaveURL(/\/operations\/notifications$/);
   const detail = page.getByRole("dialog", { name: `Webhook ${WEBHOOK_ID}` });
   await expect(
     detail.getByText("HTTPS 接收地址", { exact: true }),
@@ -432,26 +428,24 @@ test("[Task63.3] the editor can save a changed endpoint after an explicit test",
   await connect(page);
   await openNotifications(page);
   await page.getByRole("link", { name: "编辑定义" }).first().click();
-  await expect(page).toHaveURL(
-    new RegExp(`/operations/notifications/editor/${WEBHOOK_ID}$`),
-  );
-  await page
-    .getByLabel("HTTPS 接收地址")
-    .fill("https://example.invalid/hooks/edited");
-  await page.getByRole("button", { name: "发送签名测试" }).click();
-  await expect(page.getByText("✓ 已通过")).toBeVisible();
-  await page
+  await expect(page).toHaveURL(/\/operations\/notifications$/);
+  const editor = page.getByRole("dialog", {
+    name: `编辑 Webhook ${WEBHOOK_ID}`,
+  });
+  await expect(
+    editor.getByRole("button", { name: "发送签名测试" }),
+  ).toHaveCount(0);
+  await editor
     .getByLabel("HTTPS 接收地址")
     .fill("https://example.invalid/hooks/saved");
-  await expect(page.getByText("✓ 已通过")).toHaveCount(0);
-  await page.getByRole("button", { name: "保存" }).click();
+  await editor.getByRole("button", { name: "保存" }).click();
   // The settled save closes the card onto the same list with one short notice.
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(
     page.getByText(`已保存 Webhook「${WEBHOOK_ID}」。`, { exact: true }),
   ).toBeVisible();
 
-  expect(mutations.filter((item) => item.includes("/test"))).toHaveLength(1);
+  expect(mutations.filter((item) => item.includes("/test"))).toHaveLength(0);
   expect(
     mutations.filter((item) =>
       /\/validate|\/activate|successor|\/draft/.test(item),
@@ -520,7 +514,10 @@ test("[Task63.3] the create form saves once without a signature test", async ({
   await connect(page);
   await openNotifications(page);
   await page.getByRole("link", { name: "新建 Webhook" }).click();
-  await expect(page).toHaveURL(/\/operations\/notifications\/webhooks\/new$/);
+  await expect(page).toHaveURL(/\/operations\/notifications$/);
+  await expect(
+    page.getByRole("dialog", { name: "新建 Webhook" }),
+  ).toBeVisible();
   await page.getByLabel("标识符").fill("new-webhook");
   await page
     .getByLabel("HTTPS 接收地址")

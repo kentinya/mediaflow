@@ -16,10 +16,8 @@ import {
   CARD_OPENING_REVEAL_MS,
 } from "../../shared/ui/card-opening";
 import { renderApp } from "../../../tests/utils";
-import {
-  NOTIFICATION_SUBMISSION_MINIMUM_MS,
-  NOTIFICATION_SUBMISSION_REVEAL_MS,
-} from "./notification-submission";
+import { NOTIFICATION_SUBMISSION_REVEAL_MS } from "./notification-submission";
+import { COMMAND_SUCCESS_HOLD_MS } from "../../shared/ui/command-submission";
 
 const TOKEN = "notification-token";
 const ACTIVE_REVISION = "revision-active-1";
@@ -3197,9 +3195,7 @@ describe("[Task65.3] Webhook in-list removal and its recovery", () => {
           object: { id: WEBHOOK_ID, enabled: false },
         }),
       );
-      await vi.advanceTimersByTimeAsync(
-        NOTIFICATION_SUBMISSION_MINIMUM_MS - 100,
-      );
+      await vi.advanceTimersByTimeAsync(COMMAND_SUCCESS_HOLD_MS);
     });
     // The shared exit has begun; the button still names the command it sent.
     expect(document.querySelector(".mf-modal-layer-exiting")).not.toBeNull();

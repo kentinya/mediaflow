@@ -101,6 +101,7 @@ import {
   notificationFormOutcomeState,
   type NotificationFormOutcome,
 } from "./notification-form-result";
+import { startConfirmedDefinitionReadback } from "./notification-inventory-readback";
 import { authStore } from "../../shared/api/auth-store";
 
 const INITIAL_FORM: WebhookFormValues = {
@@ -484,6 +485,11 @@ export function NotificationNewPage({
         result.ok ||
         notificationPublicationAnswered(result.status, result.code),
       isCurrent: () => generationRef.current === generation,
+      onConfirmed: (settlement) => {
+        if (settlement.value.ok) {
+          startConfirmedDefinitionReadback(token, submissionId);
+        }
+      },
       onProgress: () => setSaving(true),
       onOutcome: (outcome) => {
         submissionRef.current = null;
@@ -507,6 +513,7 @@ export function NotificationNewPage({
           finish({
             kind: "created",
             webhookId: identifier,
+            readbackId: submissionId,
             ...(outcome.kind === "reply" && result.model !== null
               ? {
                   published: {

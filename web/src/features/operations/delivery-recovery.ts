@@ -14,6 +14,7 @@ export interface DeliveryRecoveryOutcome {
   readonly action: DeliveryRecoveryAction | "timeout";
   readonly message: string;
   readonly tone: "status" | "warning";
+  readonly readbackId?: string;
 }
 
 const OUTCOME_KEY = "deliveryRecoveryOutcome";
@@ -35,17 +36,26 @@ export function readDeliveryRecoveryOutcome(
   const action = source["action"];
   const message = source["message"];
   const tone = source["tone"];
+  const readbackId = source["readbackId"];
   if (
     typeof deliveryId !== "string" ||
     (action !== "requeue" &&
       action !== "resolveStale" &&
       action !== "timeout") ||
     typeof message !== "string" ||
-    (tone !== "status" && tone !== "warning")
+    (tone !== "status" && tone !== "warning") ||
+    (readbackId !== undefined &&
+      (typeof readbackId !== "string" || readbackId.length > 64))
   ) {
     return null;
   }
-  return { deliveryId, action, message, tone };
+  return {
+    deliveryId,
+    action,
+    message,
+    tone,
+    ...(readbackId === undefined ? {} : { readbackId }),
+  };
 }
 
 export function deliveryRecoverySuccessMessage(

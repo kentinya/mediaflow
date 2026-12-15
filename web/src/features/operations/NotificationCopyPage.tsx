@@ -40,6 +40,7 @@ import {
   notificationDefinitionDetailQueryKey,
   notificationListQueryOptions,
   readNotificationIdentifierTaken,
+  readNotificationSameActive,
 } from "./notification-query";
 import { useAuthorizedReadAuthorityRecovery } from "../../shared/auth/AuthorizedReadBoundary";
 import { useNotificationFormSignIn } from "../../shared/auth/form-sign-in";
@@ -71,6 +72,7 @@ import {
   notificationSaveSignInFeedback,
   type NotificationSaveReviewState,
   useLastSuccessfulRead,
+  useMissingObjectReadback,
   useNotificationCardGuard,
   useNotificationSaveFailure,
   useNotificationListCardAddress,
@@ -105,6 +107,7 @@ import {
   notificationFormOutcomeState,
   type NotificationFormOutcome,
 } from "./notification-form-result";
+import { startConfirmedDefinitionReadback } from "./notification-inventory-readback";
 
 const NUMBER_FIELDS: readonly WebhookFormField[] = [
   "timeoutSeconds",
@@ -182,6 +185,8 @@ export function NotificationCopyPage({
   /** This request settled the card: its input is never retained after it. */
   const sealed = useRef(false);
   const generationRef = useRef(authGeneration);
+  const copyCheckRunRef = useRef(0);
+  const copyCheckAbortRef = useRef<AbortController | null>(null);
   useEffect(() => {
     generationRef.current = authGeneration;
   }, [authGeneration]);
@@ -189,6 +194,8 @@ export function NotificationCopyPage({
     () => () => {
       submissionRef.current?.stop();
       submissionRef.current = null;
+      copyCheckAbortRef.current?.abort();
+      copyCheckRunRef.current += 1;
     },
     [],
   );
@@ -218,7 +225,13 @@ export function NotificationCopyPage({
     staleTime: 0,
   });
   useAuthorizedReadAuthorityRecovery(definitionQuery);
-  const inventoryQuery = useInfiniteQuery(notificationListQueryOptions(token));
+  const inventoryQuery = useInfiniteQuery({
+    ...notificationListQueryOptions(token),
+    // The mounted Webhook list owns the inventory read; this observer only
+    // reads its current snapshot and never starts a second mount-time read.
+    refetchOnMount: false,
+    staleTime: Infinity,
+  });
   const inventoryPages: readonly NotificationDefinitionsRead[] =
     inventoryQuery.data?.pages ?? [];
   const inventory: NotificationDefinitionsPage | null =
@@ -234,16 +247,12 @@ export function NotificationCopyPage({
     copyIdCheck.subject === webhookId
       ? copyIdCheck
       : { subject: webhookId, error: null, resolved: false };
-  const readFailed =
-    definitionQuery.isError ||
-    definitionQuery.data?.ok === false ||
-    copyCheck.error !== null;
-  const opening = useNotificationQueryOpening({
-    subject: `${token === null ? "anonymous" : webhookId}`,
-    pending: !settled || !copyCheck.resolved,
-    failed: settled && (readFailed || copyCheck.error !== null),
-  });
-
+  const sourceReadFailed =
+    definitionQuery.isError || definitionQuery.data?.ok === false;
+  const sourceMissing =
+    definitionQuery.data?.ok === false &&
+    definitionQuery.data.failure.kind === "not_found";
+  const readFailed = sourceReadFailed || copyCheck.error !== null;
   const liveDetail =
     definitionQuery.data?.ok === true ? definitionQuery.data.model : null;
   const detail = useLastSuccessfulRead(liveDetail);
@@ -253,6 +262,20 @@ export function NotificationCopyPage({
   const sourceValues =
     definition === null ? null : webhookFormFromDocument(definition.document);
   const readDegraded = liveDetail === null && detail !== null;
+  const sourceLoaded =
+    settled && definitionQuery.data?.ok === true && definition !== null;
+  const copyCheckRequired = sourceLoaded && active !== null && canCopy;
+  const opening = useNotificationQueryOpening({
+    subject: `${token === null ? "anonymous" : webhookId}`,
+    pending: !settled || (copyCheckRequired && !copyCheck.resolved),
+    failed:
+      settled &&
+      (sourceReadFailed || (copyCheckRequired && copyCheck.error !== null)),
+  });
+  useMissingObjectReadback(
+    opening.phase === "failed" && sourceMissing,
+    `copy:${webhookId}`,
+  );
 
   /* eslint-disable react-hooks/set-state-in-effect */
   // The card fills once from the exact read it opened with. A later re-read
@@ -277,31 +300,57 @@ export function NotificationCopyPage({
       sourceValues,
     });
     const sourceId = definition.document.id;
+    const sourceActive = {
+      revisionId: active.revisionId,
+      version: active.version,
+    };
     const known = new Set(
-      (inventory?.items ?? []).map((item) => item.document.id),
+      inventory !== null &&
+        inventory.activeConfiguration?.revisionId === sourceActive.revisionId
+        ? inventory.items.map((item) => item.document.id)
+        : [],
     );
-    const cancelled = false;
+    copyCheckAbortRef.current?.abort();
+    const controller = new AbortController();
+    copyCheckAbortRef.current = controller;
+    const run = ++copyCheckRunRef.current;
+    const stillCurrent = () =>
+      run === copyCheckRunRef.current && !controller.signal.aborted;
     setCopyIdCheck({ subject: webhookId, error: null, resolved: false });
     const findCandidate = async () => {
       for (let count = 1; count < 100; count += 1) {
+        if (!stillCurrent()) return;
         const suffix = count === 1 ? "-copy" : `-copy-${count}`;
         const candidate = `${sourceId.slice(0, 64 - suffix.length)}${suffix}`;
         if (known.has(candidate)) continue;
         const read = await fetchNotificationDefinition(
           token,
           candidate,
-          (url, init) => fetch(url, { ...init, signal: init?.signal }),
+          (url, init) =>
+            fetch(url, {
+              ...init,
+              signal: init?.signal ?? controller.signal,
+            }),
         );
-        if (cancelled) return;
+        if (!stillCurrent()) return;
         if (read.ok) {
           if (
-            read.model.activeConfiguration?.revisionId !== active.revisionId
+            read.model.activeConfiguration?.revisionId !==
+            sourceActive.revisionId
           ) {
             throw new Error("active_changed");
           }
           continue;
         }
         if (read.failure.kind === "not_found") {
+          // A missing candidate proves availability only when the same Active
+          // is still active after that exact check.
+          const sameActive = await readNotificationSameActive(
+            token,
+            sourceActive,
+          );
+          if (!stillCurrent()) return;
+          if (sameActive !== true) throw new Error("active_changed");
           // A restored 401 continuation or an operator edit owns the field;
           // the opening suggestion never replaces it.
           if (copyIdRef.current.trim() === "") setCopyId(candidate);
@@ -317,17 +366,13 @@ export function NotificationCopyPage({
       throw new Error("exhausted");
     };
     void findCandidate().catch(() => {
-      if (cancelled) return;
+      if (!stillCurrent()) return;
       setCopyIdCheck({
         subject: webhookId,
         error: "无法确认可用的副本标识符。",
         resolved: true,
       });
     });
-    // The candidate read intentionally outlives this effect's own re-render:
-    // the card's opening waits for it, and only a real close replaces the
-    // component. Its own subject guard still ignores a stale card.
-    void cancelled;
   }, [
     active,
     definition,
@@ -474,6 +519,7 @@ export function NotificationCopyPage({
     void navigate({ to: "/operations/notifications" });
   };
   const dirty =
+    opening.phase === "ready" &&
     form !== null &&
     baseline !== null &&
     (!sameAsSource(form, baseline.sourceValues) ||
@@ -560,6 +606,11 @@ export function NotificationCopyPage({
         result.ok ||
         notificationPublicationAnswered(result.status, result.code),
       isCurrent: () => generationRef.current === generation,
+      onConfirmed: (settlement) => {
+        if (settlement.value.ok) {
+          startConfirmedDefinitionReadback(token, submissionId);
+        }
+      },
       onProgress: () => setSaving(true),
       onOutcome: (outcome) => {
         submissionRef.current = null;
@@ -583,6 +634,7 @@ export function NotificationCopyPage({
             kind: "copied",
             webhookId: copyIdentifier,
             sourceWebhookId: sourceId,
+            readbackId: submissionId,
             ...(outcome.kind === "reply" && result.model !== null
               ? {
                   published: {
@@ -804,7 +856,15 @@ export function NotificationCopyPage({
         closeDisabled={busy}
         onRequestClose={guard.attemptClose}
         opening={opening}
-        openingDetail={opening.phase === "failed" ? "本次读取没有完成" : null}
+        openingDetail={
+          opening.phase === "failed"
+            ? sourceMissing
+              ? "复制源已不在当前配置中"
+              : copyCheck.error !== null
+                ? "无法确认可用的副本标识符"
+                : "本次读取没有完成"
+            : null
+        }
         size="form"
         footer={
           form !== null && baseline !== null ? (

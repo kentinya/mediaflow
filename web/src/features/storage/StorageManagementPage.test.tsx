@@ -4996,6 +4996,74 @@ describe("Storage Add/Edit drawer", () => {
     expect(commandCalls(fetchMock, "PUT")).toHaveLength(0);
   });
 
+  it("holds the old inventory for a missing edit or copy opening until its failure card exits", async () => {
+    let inventoryReads = 0;
+    let remove: string | null = null;
+    const fetchMock = vi.fn(async (input: string) => {
+      const url = String(input);
+      if (url.startsWith(INVENTORY_PATH)) {
+        inventoryReads += 1;
+        const items = [STORAGE_LOCAL, STORAGE_R2].filter(
+          (item) => item.id !== remove,
+        );
+        return jsonResponse(inventoryPayload(items));
+      }
+      if (url.endsWith("/api/storages/local-source/edit")) {
+        return jsonResponse(errorPayload("storage_not_found"), 404);
+      }
+      if (url.endsWith("/api/storages/r2-media/edit")) {
+        return jsonResponse(errorPayload("storage_not_found"), 404);
+      }
+      return jsonResponse({ error: { code: "not_found" } }, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    authStore.setToken(TOKEN);
+    renderApp("/storage");
+
+    await screen.findByRole("button", { name: "编辑 Local source" });
+    expect(inventoryReads).toBe(1);
+    remove = "local-source";
+    await userEvent.click(
+      screen.getByRole("button", { name: "编辑 Local source" }),
+    );
+    const failed = await screen.findByRole("dialog", { name: "编辑存储" });
+    expect(
+      within(failed).getByText("要编辑的存储已不在当前配置中"),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "编辑 Local source" }),
+    ).toBeVisible();
+    await waitFor(() => expect(inventoryReads).toBe(2));
+    await userEvent.click(within(failed).getByRole("button", { name: "关闭" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "编辑 Local source" }),
+      ).toBeNull(),
+    );
+    expect(inventoryReads).toBe(2);
+
+    remove = "r2-media";
+    await userEvent.click(screen.getByLabelText("更多操作 R2 media"));
+    await userEvent.click(screen.getByRole("menuitem", { name: "复制" }));
+    const copyFailed = await screen.findByRole("dialog", { name: "复制存储" });
+    expect(
+      within(copyFailed).getByText("复制源已不在当前配置中"),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "编辑 R2 media" })).toBeVisible();
+    await waitFor(() => expect(inventoryReads).toBe(3));
+    await userEvent.click(
+      within(copyFailed).getByRole("button", { name: "关闭" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "编辑 R2 media" }),
+      ).toBeNull(),
+    );
+    expect(inventoryReads).toBe(3);
+  });
+
   it("hides mutation intent behind a truthful disabled state for a viewer", async () => {
     stubWorkspace({ canManage: false });
     authStore.setToken(TOKEN);

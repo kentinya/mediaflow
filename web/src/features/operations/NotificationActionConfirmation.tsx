@@ -65,6 +65,10 @@ import {
   webhookTestFeedback,
   webhookTestReplyFailure,
 } from "./notification-test-result";
+import {
+  newNotificationReadbackId,
+  startConfirmedDefinitionReadback,
+} from "./notification-inventory-readback";
 
 export type NotificationListActionKind =
   "enable" | "disable" | "delete" | "test";
@@ -120,6 +124,7 @@ export type NotificationListActionResult =
       readonly kind: "applied";
       readonly action: NotificationListActionKind;
       readonly webhookId: string;
+      readonly readbackId?: string;
       /** The Active revision this command published, when its reply carried it. */
       readonly published?: {
         readonly revisionId: string;
@@ -136,6 +141,7 @@ export type NotificationListActionResult =
   | {
       readonly kind: "tested";
       readonly webhookId: string;
+      readonly readbackId?: string;
       readonly tone: "success" | "error";
       readonly message: string;
       readonly signIn: boolean;
@@ -412,6 +418,7 @@ export function NotificationActionConfirmation({
       // A signed test has no retained request receipt: the service answers
       // this exact probe once. A missing reply stays unknown and is never
       // read back as a delivery or replayed.
+      const readbackId = newNotificationReadbackId();
       submissionRef.current = startNotificationSubmission({
         send: () =>
           mutation.mutateAsync({
@@ -422,6 +429,16 @@ export function NotificationActionConfirmation({
           result.ok ||
           webhookTestReplyFailure(result.status, result.code) !== null,
         isCurrent: () => authStore.getGeneration() === generation,
+        onConfirmed: (settlement) => {
+          const result =
+            settlement.value as AutomationMutationResult<WebhookTestResultModel>;
+          if (
+            result.ok ||
+            webhookTestReplyFailure(result.status, result.code) !== null
+          ) {
+            startConfirmedDefinitionReadback(token, readbackId);
+          }
+        },
         onProgress: () => setProgress(true),
         onOutcome: (outcome, timing) => {
           submissionRef.current = null;
@@ -441,6 +458,7 @@ export function NotificationActionConfirmation({
             closeAfterSettled({
               kind: "tested",
               webhookId: target.webhookId,
+              readbackId,
               tone: feedback.tone === "success" ? "success" : "error",
               message:
                 feedback.tone === "success"
@@ -459,6 +477,7 @@ export function NotificationActionConfirmation({
           closeAfterSettled({
             kind: "tested",
             webhookId: target.webhookId,
+            readbackId,
             tone: "error",
             message: stale
               ? "未发送测试：配置已更新。请刷新清单后重新确认。"
@@ -495,6 +514,7 @@ export function NotificationActionConfirmation({
       return;
     }
     const receiptAction = RECEIPT_ACTIONS[action];
+    const readbackId = newNotificationReadbackId();
     submissionRef.current = startNotificationSubmission({
       send: () =>
         mutation.mutateAsync({
@@ -519,6 +539,11 @@ export function NotificationActionConfirmation({
         result.ok ||
         notificationPublicationAnswered(result.status, result.code),
       isCurrent: () => authStore.getGeneration() === generation,
+      onConfirmed: (settlement) => {
+        const result =
+          settlement.value as AutomationMutationResult<WebhookDefinitionMutationModel>;
+        if (result.ok) startConfirmedDefinitionReadback(token, readbackId);
+      },
       onProgress: () => setProgress(true),
       onOutcome: (outcome, timing) => {
         submissionRef.current = null;
@@ -543,6 +568,7 @@ export function NotificationActionConfirmation({
             kind: "applied",
             action,
             webhookId: target.webhookId,
+            readbackId,
             ...(outcome.kind === "reply" && result.model !== null
               ? {
                   published: {

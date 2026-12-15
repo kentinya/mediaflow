@@ -25,17 +25,20 @@ export type NotificationFormOutcome =
   | {
       readonly kind: "created";
       readonly webhookId: string;
+      readonly readbackId?: string;
       readonly published?: NotificationFormRevision;
     }
   | {
       readonly kind: "saved";
       readonly webhookId: string;
+      readonly readbackId?: string;
       readonly published?: NotificationFormRevision;
     }
   | {
       readonly kind: "copied";
       readonly webhookId: string;
       readonly sourceWebhookId: string;
+      readonly readbackId?: string;
       readonly published?: NotificationFormRevision;
     }
   | { readonly kind: "timeout" }
@@ -91,11 +94,17 @@ export function readNotificationFormOutcome(
     return { kind: "removed", action, subject };
   }
   const webhookId = boundedId(record["webhookId"]);
+  const readbackId = boundedId(record["readbackId"]) ?? undefined;
   const published = boundedRevision(record["published"]);
   if (kind === "created" || kind === "saved") {
     return webhookId === null
       ? null
-      : { kind, webhookId, ...(published === undefined ? {} : { published }) };
+      : {
+          kind,
+          webhookId,
+          ...(readbackId === undefined ? {} : { readbackId }),
+          ...(published === undefined ? {} : { published }),
+        };
   }
   if (kind === "copied") {
     const sourceWebhookId = boundedId(record["sourceWebhookId"]);
@@ -105,6 +114,7 @@ export function readNotificationFormOutcome(
           kind: "copied",
           webhookId,
           sourceWebhookId,
+          ...(readbackId === undefined ? {} : { readbackId }),
           ...(published === undefined ? {} : { published }),
         };
   }

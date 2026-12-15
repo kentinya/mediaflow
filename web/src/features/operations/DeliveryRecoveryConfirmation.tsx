@@ -30,7 +30,10 @@ import {
   useModalLayer,
   type ModalCardBox,
 } from "../../shared/ui/modal-card";
-import { NotificationSaveReview } from "./notification-card";
+import {
+  NOTIFICATION_CARD_EXIT_MS,
+  NotificationSaveReview,
+} from "./notification-card";
 import { NotificationShortNotice } from "./NotificationShortNotice";
 import { createCardReadDeadline } from "../../shared/ui/card-opening-read";
 import {
@@ -47,6 +50,10 @@ import {
 import { notificationReasonLabel } from "./notification-presentation";
 import { NOTIFICATION_TIMEOUT_MESSAGE } from "./notification-submission";
 import { useNotificationFormSignIn } from "../../shared/auth/form-sign-in";
+import {
+  newNotificationReadbackId,
+  startConfirmedDeliveryReadback,
+} from "./notification-inventory-readback";
 
 const CONFIRM_CLOSE_ID = "notification-delivery-confirm-close";
 const CONFIRM_PRIMARY_ID = "notification-delivery-confirm-primary";
@@ -101,7 +108,7 @@ export function DeliveryRecoveryConfirmation({
   const checkRef = useRef<AbortController | null>(null);
   const confirmRef = useRef<HTMLButtonElement | null>(null);
   const restoreConfirmFocus = useRef(false);
-  const exit = useModalCardExit();
+  const exit = useModalCardExit(NOTIFICATION_CARD_EXIT_MS);
   const busy = saving || exit.closing;
   const returnToSignIn = useNotificationFormSignIn({
     path: "/operations/notifications/deliveries",
@@ -210,6 +217,11 @@ export function DeliveryRecoveryConfirmation({
     const generation = authStore.getGeneration();
     setFeedback(null);
     setProgress(false);
+    const readbackId = newNotificationReadbackId();
+    const returnStatus = new URLSearchParams(
+      returnSearch.startsWith("?") ? returnSearch.slice(1) : returnSearch,
+    ).get("status");
+    const listSubject = returnStatus ?? "all";
     submissionRef.current = startNotificationSubmission({
       send: () =>
         mutation.mutateAsync({
@@ -219,6 +231,11 @@ export function DeliveryRecoveryConfirmation({
       answered: (result) =>
         result.ok || (result.status >= 400 && result.status < 500),
       isCurrent: () => authStore.getGeneration() === generation,
+      onConfirmed: (settlement) => {
+        if (settlement.value.ok) {
+          startConfirmedDeliveryReadback(token, listSubject, readbackId);
+        }
+      },
       onProgress: () => setProgress(true),
       onOutcome: (outcome, timing) => {
         submissionRef.current = null;
@@ -254,6 +271,7 @@ export function DeliveryRecoveryConfirmation({
           closeAfterSettled({
             deliveryId: model.delivery.deliveryId,
             action,
+            readbackId,
             message: deliveryRecoverySuccessMessage(action),
             tone: "status",
           });

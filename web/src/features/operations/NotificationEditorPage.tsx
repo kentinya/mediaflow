@@ -62,6 +62,7 @@ import {
   notificationSaveSignInFeedback,
   type NotificationSaveReviewState,
   useLastSuccessfulRead,
+  useMissingObjectReadback,
   useNotificationCardGuard,
   useNotificationSaveFailure,
   useNotificationListCardAddress,
@@ -97,6 +98,7 @@ import {
   type NotificationFormOutcome,
 } from "./notification-form-result";
 import { authStore } from "../../shared/api/auth-store";
+import { startConfirmedDefinitionReadback } from "./notification-inventory-readback";
 
 interface SavedDefinition {
   readonly revisionId: string;
@@ -223,6 +225,13 @@ export function NotificationEditorPage({
     pending: !definitionSettled,
     failed: definitionSettled && definitionReadFailed,
   });
+  const definitionMissing =
+    definitionQuery.data?.ok === false &&
+    definitionQuery.data.failure.kind === "not_found";
+  useMissingObjectReadback(
+    opening.phase === "failed" && definitionMissing,
+    `edit:${webhookId}`,
+  );
 
   const liveDefinitionModel =
     definitionQuery.data?.ok === true ? definitionQuery.data.model : null;
@@ -453,8 +462,8 @@ export function NotificationEditorPage({
 
   const definitionFailureDetail = !definitionReadFailed
     ? null
-    : definitionQuery.data !== undefined && definitionQuery.data.ok === false
-      ? definitionQuery.data.failure.title
+    : definitionMissing
+      ? "这个 Webhook 定义已不在当前配置中"
       : "本次读取没有完成";
 
   const finish = (outcome: NotificationFormOutcome) => {
@@ -608,6 +617,11 @@ export function NotificationEditorPage({
         result.ok ||
         notificationPublicationAnswered(result.status, result.code),
       isCurrent: () => generationRef.current === generation,
+      onConfirmed: (settlement) => {
+        if (settlement.value.ok) {
+          startConfirmedDefinitionReadback(token, submissionId);
+        }
+      },
       onProgress: () => setSaving(true),
       onOutcome: (outcome) => {
         submissionRef.current = null;
@@ -627,6 +641,7 @@ export function NotificationEditorPage({
           finish({
             kind: "saved",
             webhookId,
+            readbackId: submissionId,
             ...(outcome.kind === "reply" && result.model !== null
               ? {
                   published: {

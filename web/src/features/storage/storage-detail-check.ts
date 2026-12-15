@@ -40,6 +40,8 @@ export type StorageDetailOpeningPhase =
 export interface StorageDetailReadState {
   readonly detail: StorageDetailModel | null;
   readonly failed: boolean;
+  /** The opening explicitly answered that this Storage is no longer present. */
+  readonly missing: boolean;
   readonly notice: StorageDetailNotice | null;
   /** From the request onward: no card, compact card, or the full detail. */
   readonly phase: StorageDetailOpeningPhase;
@@ -486,6 +488,7 @@ function evidenceIsNewer(
 const INITIAL_STATE: StorageDetailReadState = {
   detail: null,
   failed: false,
+  missing: false,
   notice: null,
   phase: "reading",
   shown: false,
@@ -883,6 +886,7 @@ export function useStorageDetailCheck(
             detail: null,
             entryId: intent.entryId,
             failed: true,
+            missing: false,
             notice: null,
             phase: "timeout",
             shown: true,
@@ -897,16 +901,14 @@ export function useStorageDetailCheck(
             authStore.clearRejectedAuthority();
             return;
           }
-          if (
+          const missing =
             outcome.error instanceof ApiReadError &&
-            outcome.error.category === "rejected"
-          ) {
-            activeChangeRef.current();
-          }
+            outcome.error.category === "rejected";
           setState({
             detail: null,
             entryId: intent.entryId,
             failed: true,
+            missing,
             notice: null,
             phase: "failed",
             shown: outcome.shown,
