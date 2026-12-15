@@ -234,13 +234,15 @@ Implementation Authorization: PLANNING ONLY
    [通知现有开卡核对](web/src/features/operations/NotificationActionConfirmation.tsx#L302) ·
    [通知提交拒绝后读回](web/src/features/operations/NotificationListPage.tsx#L977) ·
    [存储缺失读回](web/src/features/storage/StorageManagementPage.tsx#L2533)
-7. **列表位置与回焦。** 读回真实的生效配置后，新建置顶、复制紧跟可见源项、编辑留在原位。按对象 ID 定位和回焦，只高亮一次，
-   560 毫秒淡出。移除后按存储管理的方式补位，回焦下一项、上一项或空清单添加入口。减动效直接交接。配置回执确认本次结果，
+7. **列表位置与回焦。** 读回真实的生效配置后，新建置顶、复制紧跟可见源项、编辑留在原位。按对象 ID 定位和回焦。首次读回成功时，
+   结果行高亮一次，560 毫秒淡出。保存成功但首次读回失败时，通过手动或静默重读恢复的清单使用普通行样式。
+   移除后按存储管理的方式补位，回焦下一项、上一项或空清单添加入口。减动效直接交接。配置回执确认本次结果，
    清单反映之后实际读到的版本。确认后已被另一操作移除的行使用现有页签上的可用回焦点。
    三页清单按存储管理处理键盘导航，Tab 和 Shift+Tab 跳过行容器，按页面顺序访问各行可操作控件。
    三页点击查看、表单或启用、停用、移除／删除确认入口时，立即收起上条成功或操作超时短提示。
    [存储行位置](web/src/features/storage/StorageManagementPage.tsx#L2222) ·
    [存储清单行](web/src/features/storage/StorageManagementPage.tsx#L507) ·
+   [存储读回失败时的行高亮处理](web/src/features/storage/StorageManagementPage.tsx#L2385) ·
    [存储移除回焦](web/src/features/storage/StorageManagementPage.tsx#L3085) ·
    [存储查看入口收起提示](web/src/features/storage/StorageManagementPage.tsx#L3835) ·
    [通知确认入口收起提示](web/src/features/operations/NotificationListPage.tsx#L1235)
@@ -354,6 +356,8 @@ Implementation Authorization: PLANNING ONLY
   模拟生效配置不可用并恢复，验证原页「刷新」只读当前清单，恢复当前页签，并核对配置排查入口。
 - [ ] 核对新增、复制、编辑、启停和移除后的清单位置、高亮、补位和回焦。用两种主题、桌面、390×520、矮窗和减动效检查
   开卡、失败浮层和退场连续帧。验证存储、通知代表入口，以及整理规则现有单项测试、完整流程检查和引用阻断的回归。
+- [ ] 三页编辑保存成功后，分别验证首次读回成功、首次读回失败后手动重读成功、首次读回失败后静默重读成功。核对首次读回成功时，
+  结果行高亮一次并在 560 毫秒内淡出。两种重读恢复均直接显示普通样式的当前行。
 - [ ] 三页成功保存后趁短提示仍在，点启用、停用或移除／删除。核对点击时旧提示立即收起，包括确认卡读取仍在途时。
 - [ ] 真实规则清单超过两批时验证触底追加、同一游标请求合并、尾批重试、末批停读及换版时整体重建。覆盖页签切换、已续载位置的
   编辑和移除、新建及复制对象在已读范围外、非法游标和原有无分页参数 API。核对行按钮和复制默认值沿用各家族的现行行为。
