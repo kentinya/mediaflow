@@ -11391,81 +11391,136 @@ interface WebhookSaveMotion {
   silentFrame?: WebhookSaveFrame;
   progressFrame?: WebhookSaveFrame;
   progress?: number;
+  confirmed?: number;
+  readback?: number;
   exit?: { at: number; locked: boolean; duration: number | undefined };
   removed?: number;
 }
 
-async function watchWebhookSave(saveButton: Locator) {
+async function watchWebhookSave(saveButton: Locator, observeHandoff = false) {
   const page = saveButton.page();
-  await saveButton.evaluate((save: HTMLButtonElement) => {
-    const body = document.body as HTMLElement & {
-      webhookSaveMotion: WebhookSaveMotion;
-    };
-    const element = save.closest(".mf-modal-card")!;
-    const layer = save.closest(".mf-modal-layer")!;
-    const motion = (body.webhookSaveMotion = {} as WebhookSaveMotion);
-    const readFrame = (): WebhookSaveFrame => {
-      const style = getComputedStyle(save);
-      return {
-        label: save.getAttribute("aria-label"),
-        fill: style.backgroundColor,
-        color: style.color,
-        focused: document.activeElement === save,
+  await saveButton.evaluate(
+    (save: HTMLButtonElement, observeNetwork: boolean) => {
+      const body = document.body as HTMLElement & {
+        webhookSaveMotion: WebhookSaveMotion;
       };
-    };
-    let start = 0;
-    save.addEventListener("click", () => (start = performance.now()), {
-      capture: true,
-      once: true,
-    });
-    const observer = new MutationObserver(() => {
-      if (!start) return;
-      const at = performance.now() - start;
-      const unavailable =
-        save.getAttribute("aria-disabled") === "true" || save.disabled;
-      if (save.getAttribute("aria-busy") === "true") {
-        motion.progress ??= at;
-        motion.progressFrame ??= readFrame();
-      } else if (unavailable) {
-        motion.silentFrame ??= readFrame();
-      }
-      if (layer.classList.contains("mf-modal-layer-exiting") && !motion.exit) {
-        motion.exit = {
-          at,
-          locked:
-            unavailable &&
-            [...element.querySelectorAll("input, button")].every(
-              (control) => control === save || control.matches(":disabled"),
-            ),
-          duration: element
-            .getAnimations()
-            .find(
-              (animation) =>
-                animation instanceof CSSAnimation &&
-                animation.animationName === "mf-automation-create-exit",
-            )
-            ?.effect?.getTiming().duration as number | undefined,
+      const element = save.closest(".mf-modal-card")!;
+      const layer = save.closest(".mf-modal-layer")!;
+      const motion = (body.webhookSaveMotion = {} as WebhookSaveMotion);
+      const readFrame = (): WebhookSaveFrame => {
+        const style = getComputedStyle(save);
+        return {
+          label: save.getAttribute("aria-label"),
+          fill: style.backgroundColor,
+          color: style.color,
+          focused: document.activeElement === save,
+        };
+      };
+      let start = 0;
+      save.addEventListener(
+        "click",
+        () => {
+          start = performance.now();
+        },
+        {
+          capture: true,
+          once: true,
+        },
+      );
+      if (observeNetwork) {
+        const previousFetch = window.fetch;
+        window.fetch = async (input, init) => {
+          const requestUrl =
+            typeof input === "string"
+              ? input
+              : input instanceof URL
+                ? input.href
+                : input.url;
+          const method =
+            init?.method ?? (input instanceof Request ? input.method : "GET");
+          const url = new URL(requestUrl, window.location.href);
+          const requestStart = performance.now();
+          const response = await previousFetch(input, init);
+          const requestEnd = performance.now();
+          if (start > 0 && requestStart >= start) {
+            if (
+              response.ok &&
+              ((method !== "GET" &&
+                url.pathname.includes("/objects/webhooks")) ||
+                (method === "GET" &&
+                  url.pathname === "/api/system/settings/reconcile"))
+            ) {
+              motion.confirmed ??= requestEnd - start;
+            } else if (
+              method === "GET" &&
+              url.pathname === "/api/operations/notifications/webhooks"
+            ) {
+              motion.readback ??= requestStart - start;
+            }
+          }
+          return response;
+        };
+        (
+          window as unknown as { __restoreWebhookFetch?: () => void }
+        ).__restoreWebhookFetch = () => {
+          window.fetch = previousFetch;
         };
       }
-      if (!layer.isConnected) {
-        motion.removed = at;
-        observer.disconnect();
-      }
-    });
-    observer.observe(body, {
-      attributes: true,
-      childList: true,
-      subtree: true,
-    });
-  });
+      const observer = new MutationObserver(() => {
+        if (!start) return;
+        const at = performance.now() - start;
+        const unavailable =
+          save.getAttribute("aria-disabled") === "true" || save.disabled;
+        if (save.getAttribute("aria-busy") === "true") {
+          motion.progress ??= at;
+          motion.progressFrame ??= readFrame();
+        } else if (unavailable) {
+          motion.silentFrame ??= readFrame();
+        }
+        if (
+          layer.classList.contains("mf-modal-layer-exiting") &&
+          !motion.exit
+        ) {
+          motion.exit = {
+            at,
+            locked:
+              unavailable &&
+              [...element.querySelectorAll("input, button")].every(
+                (control) => control === save || control.matches(":disabled"),
+              ),
+            duration: element
+              .getAnimations()
+              .find(
+                (animation) =>
+                  animation instanceof CSSAnimation &&
+                  animation.animationName === "mf-automation-create-exit",
+              )
+              ?.effect?.getTiming().duration as number | undefined,
+          };
+        }
+        if (!layer.isConnected) {
+          motion.removed = at;
+          observer.disconnect();
+        }
+      });
+      observer.observe(body, {
+        attributes: true,
+        childList: true,
+        subtree: true,
+      });
+    },
+    observeHandoff,
+  );
   return () =>
-    page
-      .locator("body")
-      .evaluate(
-        (body) =>
-          (body as HTMLElement & { webhookSaveMotion: WebhookSaveMotion })
-            .webhookSaveMotion,
-      );
+    page.locator("body").evaluate((body) => {
+      const restrained = window as unknown as {
+        __restoreWebhookFetch?: () => void;
+      };
+      restrained.__restoreWebhookFetch?.();
+      delete restrained.__restoreWebhookFetch;
+      return (body as HTMLElement & { webhookSaveMotion: WebhookSaveMotion })
+        .webhookSaveMotion;
+    });
 }
 
 function expectWebhookExit(motion: WebhookSaveMotion) {
@@ -11655,7 +11710,7 @@ for (const scheme of ["dark", "light"] as const) {
           await expect(cancel).toBeInViewport({ ratio: 1 });
           await summary.press("Space");
         }
-        const readMotion = await watchWebhookSave(save);
+        const readMotion = await watchWebhookSave(save, slow);
         const writesBefore = writes().length;
         if (slow) {
           const before = await activeWebhooks(request);
@@ -11706,6 +11761,11 @@ for (const scheme of ["dark", "light"] as const) {
           await save.press("Enter");
         }
         await expect(card).toHaveCount(0);
+        if (slow) {
+          await expect(
+            webhookRow(page, targetId).getByText(url, { exact: true }),
+          ).toBeVisible();
+        }
         const motion = await readMotion();
         await testInfo.attach(`${mode}-save-motion`, {
           body: JSON.stringify(motion),
@@ -11732,9 +11792,15 @@ for (const scheme of ["dark", "light"] as const) {
             label: "正在保存",
           });
           expect(motion.progress).toBeGreaterThanOrEqual(480);
-          expect(motion.exit!.at - motion.progress!).toBeGreaterThanOrEqual(
-            1_980,
+          expect(motion.confirmed).toBeDefined();
+          expect(motion.readback).toBeDefined();
+          // From the first confirmed save result, the receipt wait lasts
+          // 500 ms before the exit starts; the current list read starts first.
+          expect(motion.exit!.at - motion.confirmed!).toBeGreaterThanOrEqual(
+            480,
           );
+          expect(motion.readback!).toBeGreaterThanOrEqual(motion.confirmed!);
+          expect(motion.readback!).toBeLessThan(motion.exit!.at);
         }
         const saved = webhookRow(page, targetId);
         await expect(saved.getByText(url, { exact: true })).toBeVisible();
@@ -13973,6 +14039,73 @@ test("[PATCH-20261214-2] a confirmed save's single silent readback adopts the cu
   await expect(page.getByText("清单读取失败", { exact: true })).toHaveCount(0);
   await expect(notice).toHaveCount(1);
   expect(readbackReads).toBe(2);
+  expect(
+    calls.filter(
+      (call) =>
+        call.method === "POST" && call.path.endsWith("/objects/webhooks"),
+    ),
+  ).toHaveLength(1);
+});
+
+test("[PATCH-20261214-2] a failed manual readback retry schedules no further automatic read", async ({
+  page,
+  request,
+}) => {
+  await keepWebhookVisible(request, []);
+  const id = "manual-retry-readback-webhook";
+  const calls = recordApiCalls(page);
+  let saved = false;
+  let readbackReads = 0;
+  page.on("response", (response) => {
+    if (
+      response.request().method() === "POST" &&
+      new URL(response.url()).pathname.endsWith("/objects/webhooks") &&
+      response.status() === 200
+    ) {
+      saved = true;
+    }
+  });
+  await page.route(
+    (url) => url.pathname === WEBHOOK_LIST,
+    async (route) => {
+      if (route.request().method() !== "GET" || !saved) {
+        await route.continue();
+        return;
+      }
+      readbackReads += 1;
+      if (readbackReads <= 3) {
+        await route.fulfill({
+          status: 503,
+          json: { error: { code: "service_unavailable" } },
+        });
+        return;
+      }
+      await route.continue();
+    },
+  );
+  await openWebhooks(page);
+  const card = await openNewWebhook(page, id);
+  await card.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(
+    page.getByText(`已新建 Webhook「${id}」。`, { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText("清单读取失败", { exact: true })).toBeVisible();
+  // First readback and its one automatic readback fail, then one explicit
+  // manual retry fails too.
+  await expect.poll(() => readbackReads).toBe(2);
+  await page.getByRole("button", { name: "重试读取", exact: true }).click();
+  await expect.poll(() => readbackReads).toBe(3);
+  await expect(page.getByText("清单读取失败", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "重试读取", exact: true }),
+  ).toBeEnabled();
+  await page.waitForTimeout(1_200);
+  expect(readbackReads).toBe(3);
+  await expect(page.getByText("清单读取失败", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "重试读取", exact: true }).click();
+  await expect(webhookRow(page, id)).toBeVisible({ timeout: 8_000 });
+  await expect(page.getByText("清单读取失败", { exact: true })).toHaveCount(0);
+  expect(readbackReads).toBe(4);
   expect(
     calls.filter(
       (call) =>

@@ -1645,6 +1645,72 @@ describe("[Task65.2] Notification outcome handoff", () => {
     expect(screen.queryByText("清单读取失败")).toBeNull();
   });
 
+  it("[PATCH-20261214-2] a failed manual readback retry schedules no further automatic read", async () => {
+    let listReads = 0;
+    let writes = 0;
+    const updatedList = () => listPayloadAtRevision("revision-active-3", 4);
+    recordingFetch((call) => {
+      if (
+        call.method === "PUT" &&
+        call.url.endsWith(`/objects/webhooks/${WEBHOOK_ID}`)
+      ) {
+        writes += 1;
+        return jsonResponse({
+          revisionId: "revision-active-3",
+          version: 4,
+          publishedFromRevisionId: ACTIVE_REVISION,
+          publishedFromVersion: 3,
+          webhook: webhookDocument({ maxAttempts: 7 }),
+        });
+      }
+      if (
+        call.method === "GET" &&
+        call.url === "/api/operations/notifications/webhooks"
+      ) {
+        listReads += 1;
+        if (listReads >= 2 && listReads <= 4) {
+          return jsonResponse({ error: { code: "service_unavailable" } }, 503);
+        }
+        return jsonResponse(updatedList());
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    renderApp(`/operations/notifications/editor/${WEBHOOK_ID}`);
+    const view = within(await dialog());
+    await userEvent.click(
+      await view.findByText("超时与重试", { selector: "summary span" }),
+    );
+    const attempts = await view.findByLabelText("最大尝试次数");
+    await userEvent.clear(attempts);
+    await userEvent.type(attempts, "7");
+    await userEvent.click(view.getByRole("button", { name: "保存" }));
+
+    await screen.findByText(`已保存 Webhook「${WEBHOOK_ID}」。`, {
+      exact: true,
+    });
+    // First readback (2) fails, then its one automatic readback (3) fails.
+    await screen.findByText("清单读取失败");
+    await waitFor(() => expect(listReads).toBe(3), { timeout: 3_000 });
+    await userEvent.click(screen.getByRole("button", { name: "重试读取" }));
+    await waitFor(() => expect(listReads).toBe(4));
+    expect(await screen.findByText("清单读取失败")).toBeVisible();
+    expect(screen.getByRole("button", { name: "重试读取" })).toBeEnabled();
+    // The manual read's failure schedules no second automatic readback.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1_150));
+    });
+    expect(listReads).toBe(4);
+    expect(screen.getByText("清单读取失败")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "重试读取" }));
+    await waitFor(() => expect(screen.queryByText("清单读取失败")).toBeNull());
+    expect(listReads).toBe(5);
+    expect(writes).toBe(1);
+    expect(
+      screen.getByText(`已保存 Webhook「${WEBHOOK_ID}」。`, { exact: true }),
+    ).toBeVisible();
+  });
+
   it.each([
     ["before", false],
     ["after", true],

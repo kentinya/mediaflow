@@ -40,7 +40,7 @@ interface NavigationFrame {
  * Failure banners and honest empty states are deliberately not listed.
  */
 const WAITING_READ_MARKERS =
-  /正在读取(作品列表|筛选选项|语言|资源库信息|媒体库信息|文件|Active 规则|自动化任务|执行记录|配置状态|整理记录|引擎设置|通知定义)|正在加载(运行清单|存储管理)|读取运行清单/;
+  /正在读取(作品列表|筛选选项|语言|资源库信息|媒体库信息|文件|Active 规则|自动化任务|执行记录|配置状态|整理记录|引擎设置|通知定义|存储清单)|正在加载(运行清单)|读取运行清单/;
 
 async function connect(page: Page): Promise<void> {
   await page.goto("/");
@@ -473,7 +473,7 @@ test("PATCH-20261107-1 holds the loading placeholder and settles the real conten
   // The content-shaped placeholder is visible while the read is pending; the
   // page does not wait for it to start its own entry.
   await expect(
-    page.getByRole("status", { name: "正在加载存储管理" }),
+    page.getByText("正在读取存储清单", { exact: true }),
   ).toBeVisible();
   const surface = page.locator('[data-main-page="storage"]');
   await expect(surface).toHaveCount(1);
@@ -491,9 +491,9 @@ test("PATCH-20261107-1 holds the loading placeholder and settles the real conten
     content.getByRole("heading", { name: "存储管理", exact: true }),
   ).toBeVisible();
   // The waiting panel is gone for good.
-  await expect(
-    page.getByRole("status", { name: "正在加载存储管理" }),
-  ).toHaveCount(0);
+  await expect(page.getByText("正在读取存储清单", { exact: true })).toHaveCount(
+    0,
+  );
   // The page-level entry is not replayed for the content handoff.
   await expect
     .poll(() =>
@@ -876,7 +876,7 @@ test("sidebar handoff keeps the storage and both library bodies steady through f
     await expect.poll(() => currentPath(page)).toBe(destination.path);
     // Until the delayed read lands, this page presents its own stable
     // waiting state while the shell entry already completes.
-    await expect(page.getByRole("status", { name: waitingName })).toBeVisible();
+    await expect(page.getByText(waitingName, { exact: true })).toBeVisible();
     await expectSurfaceSettled(page, pageId);
     await expectDestinationReady(page, destination);
     await waitForSamplerWindowEnd(page);
@@ -889,12 +889,10 @@ test("sidebar handoff keeps the storage and both library bodies steady through f
     const firstBodyFrame = bodyFrames.at(0);
     expect(firstBodyFrame).toBeDefined();
     expect(firstBodyFrame?.at ?? 0).toBeGreaterThan(700);
-    await expect(page.getByRole("status", { name: waitingName })).toHaveCount(
-      0,
-    );
+    await expect(page.getByText(waitingName, { exact: true })).toHaveCount(0);
   };
 
-  await sampleSlowHandoff("storage", "正在加载存储管理");
+  await sampleSlowHandoff("storage", "正在读取存储清单");
   await sampleSlowHandoff("files", "正在读取文件");
   await sampleSlowHandoff("library", "正在读取文件");
 });

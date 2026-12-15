@@ -113,7 +113,7 @@ interface InventoryReadback {
   readonly changesList: boolean;
   /** The settled form outcome this read has to place; list actions carry none. */
   readonly outcome: SavedOutcome | null;
-  /** A confirmed success gets one silent read-only retry after a failed read. */
+  /** The confirmed save result still owns its one silent read-only retry. */
   readonly silentRetry: boolean;
 }
 
@@ -598,6 +598,7 @@ export function NotificationListPage() {
       phase: "reading",
       ownerToken: token,
       ownerGeneration: authStore.getGeneration(),
+      silentRetry: false,
     };
     setReadback(current);
     void readInventoryRef.current().then((model) => {
