@@ -13923,6 +13923,160 @@ test("[PATCH-20261214-2] missing Webhook edit and copy entries hold the old list
   await editPage.context.close();
 });
 
+test("[PATCH-20261214-2] a confirmed save's single silent readback adopts the current list", async ({
+  page,
+  request,
+}) => {
+  await keepWebhookVisible(request, []);
+  const id = "silent-readback-webhook";
+  const calls = recordApiCalls(page);
+  let saved = false;
+  let readbackReads = 0;
+  page.on("response", (response) => {
+    if (
+      response.request().method() === "POST" &&
+      new URL(response.url()).pathname.endsWith("/objects/webhooks") &&
+      response.status() === 200
+    ) {
+      saved = true;
+    }
+  });
+  await page.route(
+    (url) => url.pathname === WEBHOOK_LIST,
+    async (route) => {
+      if (route.request().method() !== "GET" || !saved) {
+        await route.continue();
+        return;
+      }
+      readbackReads += 1;
+      if (readbackReads === 1) {
+        await route.fulfill({
+          status: 503,
+          json: { error: { code: "service_unavailable" } },
+        });
+        return;
+      }
+      await route.continue();
+    },
+  );
+  await openWebhooks(page);
+  const card = await openNewWebhook(page, id);
+  await card.getByRole("button", { name: "保存", exact: true }).click();
+  const notice = page.getByText(`已新建 Webhook「${id}」。`, { exact: true });
+  await expect(notice).toBeVisible();
+  await expect(page.getByText("清单读取失败", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "重试读取", exact: true }),
+  ).toBeVisible();
+  // The one silent read restores the real list without an explicit retry.
+  await expect(webhookRow(page, id)).toBeVisible({ timeout: 8_000 });
+  await expect(page.getByText("清单读取失败", { exact: true })).toHaveCount(0);
+  await expect(notice).toHaveCount(1);
+  expect(readbackReads).toBe(2);
+  expect(
+    calls.filter(
+      (call) =>
+        call.method === "POST" && call.path.endsWith("/objects/webhooks"),
+    ),
+  ).toHaveLength(1);
+});
+
+for (const timing of ["before", "after"] as const) {
+  test(`[PATCH-20261214-2] a missing readback failure ${timing} the card exits is shown after an earlier save`, async ({
+    page,
+    request,
+  }) => {
+    const target = `missing-failure-${timing}`;
+    const savedId = `missing-prior-save-${timing}`;
+    await keepWebhookVisible(request, [target, savedId]);
+    if (
+      !(await activeWebhooks(request)).items.some((item) => item.id === target)
+    ) {
+      await publishWebhook(
+        request,
+        (await activeWebhooks(request)).activeConfiguration,
+        target,
+      );
+    }
+    const calls = recordApiCalls(page);
+    await openWebhooks(page);
+    await expect(webhookRow(page, target)).toBeVisible();
+    const card = await openNewWebhook(page, savedId);
+    await card.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(
+      page.getByText(`已新建 Webhook「${savedId}」。`, { exact: true }),
+    ).toBeVisible();
+    await expect(webhookRow(page, savedId)).toBeVisible({ timeout: 8_000 });
+
+    const current = (await activeWebhooks(request)).activeConfiguration;
+    const removed = await request.delete(
+      `${webhookObjects(current)}/${target}`,
+      {
+        headers: WEBHOOK_ADMIN,
+        data: { expectedVersion: current.version },
+      },
+    );
+    expect(removed.status()).toBe(200);
+
+    let armed = false;
+    let missingReads = 0;
+    let releaseFailure!: () => void;
+    const failureGate = new Promise<void>((resolve) => {
+      releaseFailure = resolve;
+    });
+    const readbackRoute = async (
+      route: Parameters<Parameters<typeof page.route>[1]>[0],
+    ) => {
+      if (route.request().method() !== "GET" || !armed) {
+        await route.continue();
+        return;
+      }
+      missingReads += 1;
+      if (timing === "after") await failureGate;
+      await route.fulfill({
+        status: 503,
+        json: { error: { code: "service_unavailable" } },
+      });
+    };
+    const matchReadback = (url: URL) => url.pathname === WEBHOOK_LIST;
+    await page.route(matchReadback, readbackRoute);
+    armed = true;
+    await webhookRow(page, target)
+      .getByRole("link", { name: "查看定义", exact: true })
+      .click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByText("加载失败", { exact: true })).toBeVisible();
+    await expect(
+      dialog.getByText("这个 Webhook 定义已不在当前配置中"),
+    ).toBeVisible();
+    await expect(webhookRow(page, target)).toHaveCount(1);
+    await expect.poll(() => missingReads).toBe(1);
+    await dialog.getByRole("button", { name: "关闭", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    if (timing === "after") {
+      await expect(webhookRow(page, target)).toHaveCount(1);
+      releaseFailure();
+    }
+    await expect(page.getByText("清单读取失败", { exact: true })).toBeVisible();
+    await expect(webhookRow(page, target)).toHaveCount(0);
+    armed = false;
+    await page.getByRole("button", { name: "重试读取", exact: true }).click();
+    await expect(webhookRow(page, savedId)).toBeVisible();
+    await expect(page.getByText("清单读取失败", { exact: true })).toHaveCount(
+      0,
+    );
+    await expect(webhookRow(page, target)).toHaveCount(0);
+    expect(missingReads).toBe(1);
+    expect(
+      calls.filter(
+        (call) =>
+          call.method === "POST" && call.path.endsWith("/objects/webhooks"),
+      ),
+    ).toHaveLength(1);
+    await page.unroute(matchReadback, readbackRoute);
+  });
+}
+
 test("[PATCH-20261214-2] a copy opening fails when the source Active changed before its suggestion lookup", async ({
   page,
   request,

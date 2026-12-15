@@ -257,6 +257,28 @@ function listPayload(
   };
 }
 
+function listPayloadAtRevision(
+  revisionId: string,
+  version: number,
+  overrides: Record<string, unknown> = {},
+): Record<string, unknown> {
+  const payload = JSON.parse(
+    JSON.stringify(listPayload(overrides)).replaceAll(
+      ACTIVE_REVISION,
+      revisionId,
+    ),
+  ) as Record<string, unknown>;
+  return {
+    ...payload,
+    activeConfiguration: {
+      revisionId,
+      version,
+      revisionSequence: 3,
+      status: "active",
+    },
+  };
+}
+
 async function dialog(): Promise<HTMLElement> {
   return screen.findByRole("dialog");
 }
@@ -1488,6 +1510,242 @@ describe("[Task65.2] Notification outcome handoff", () => {
       screen.findByRole("button", { name: "重试读取" }),
     ).resolves.toBeEnabled();
   });
+
+  it("[PATCH-20261214-2] adopts the silent read-only retry after a failed saved readback", async () => {
+    let listReads = 0;
+    let writes = 0;
+    const updatedList = () => listPayloadAtRevision("revision-active-3", 4);
+    const { calls } = recordingFetch((call) => {
+      if (
+        call.method === "PUT" &&
+        call.url.endsWith(`/objects/webhooks/${WEBHOOK_ID}`)
+      ) {
+        writes += 1;
+        return jsonResponse({
+          revisionId: "revision-active-3",
+          version: 4,
+          publishedFromRevisionId: ACTIVE_REVISION,
+          publishedFromVersion: 3,
+          webhook: webhookDocument({ maxAttempts: 7 }),
+        });
+      }
+      if (
+        call.method === "GET" &&
+        call.url === "/api/operations/notifications/webhooks"
+      ) {
+        listReads += 1;
+        if (listReads === 2) {
+          return jsonResponse({ error: { code: "service_unavailable" } }, 503);
+        }
+        if (listReads >= 3) return jsonResponse(updatedList());
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    renderApp(`/operations/notifications/editor/${WEBHOOK_ID}`);
+    const view = within(await dialog());
+    await userEvent.click(
+      await view.findByText("超时与重试", { selector: "summary span" }),
+    );
+    const attempts = await view.findByLabelText("最大尝试次数");
+    await userEvent.clear(attempts);
+    await userEvent.type(attempts, "7");
+    await userEvent.click(view.getByRole("button", { name: "保存" }));
+
+    const notice = await screen.findByText(
+      `已保存 Webhook「${WEBHOOK_ID}」。`,
+      { exact: true },
+    );
+    expect(notice).toBeVisible();
+    expect(await screen.findByText("清单读取失败")).toBeVisible();
+    await waitFor(() => expect(listReads).toBe(2));
+    // The same request's one silent read restores the real list without a
+    // manual retry and without replaying the write or the notice.
+    await waitFor(() => expect(screen.queryByText("清单读取失败")).toBeNull(), {
+      timeout: 3_000,
+    });
+    expect(listReads).toBe(3);
+    expect(screen.getByText(`已保存 Webhook「${WEBHOOK_ID}」。`)).toBeVisible();
+    expect(writes).toBe(1);
+    expect(
+      calls.filter(
+        (call) =>
+          call.method === "PUT" &&
+          call.url.endsWith(`/objects/webhooks/${WEBHOOK_ID}`),
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("[PATCH-20261214-2] manual readback retries keep old-version results and expire older callbacks", async () => {
+    let listReads = 0;
+    const newerList = () => listPayloadAtRevision("revision-active-3", 4);
+    const behindActive = {
+      revisionId: ACTIVE_REVISION,
+      version: 3,
+      revisionSequence: 2,
+      status: "active",
+    };
+    recordingFetch((call) => {
+      if (
+        call.method === "PUT" &&
+        call.url.endsWith(`/objects/webhooks/${WEBHOOK_ID}`)
+      ) {
+        return jsonResponse({
+          revisionId: "revision-active-3",
+          version: 4,
+          publishedFromRevisionId: ACTIVE_REVISION,
+          publishedFromVersion: 3,
+          webhook: webhookDocument({ maxAttempts: 7 }),
+        });
+      }
+      if (
+        call.method === "GET" &&
+        call.url === "/api/operations/notifications/webhooks"
+      ) {
+        listReads += 1;
+        if (listReads === 2) {
+          return jsonResponse({ error: { code: "service_unavailable" } }, 503);
+        }
+        if (listReads === 3) {
+          return jsonResponse(
+            listPayload({ activeConfiguration: behindActive }),
+          );
+        }
+        if (listReads >= 4) {
+          return jsonResponse(newerList());
+        }
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    renderApp(`/operations/notifications/editor/${WEBHOOK_ID}`);
+    const view = within(await dialog());
+    await userEvent.click(
+      await view.findByText("超时与重试", { selector: "summary span" }),
+    );
+    const attempts = await view.findByLabelText("最大尝试次数");
+    await userEvent.clear(attempts);
+    await userEvent.type(attempts, "7");
+    await userEvent.click(view.getByRole("button", { name: "保存" }));
+
+    await screen.findByText("清单读取失败");
+    const retry = screen.getByRole("button", { name: "重试读取" });
+    await userEvent.click(retry);
+    expect(await screen.findByText("清单尚未更新")).toBeVisible();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "重试读取" }),
+    );
+    await waitFor(() => expect(screen.queryByText("清单尚未更新")).toBeNull());
+    expect(listReads).toBe(4);
+    // The earlier failure's silent callback is expired by the manual retries.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1_150));
+    });
+    expect(listReads).toBe(4);
+    expect(screen.queryByText("清单读取失败")).toBeNull();
+  });
+
+  it.each([
+    ["before", false],
+    ["after", true],
+  ])(
+    "[PATCH-20261214-2] presents a missing-object readback failure %s the card exits",
+    async (_timing, afterClose) => {
+      let listReads = 0;
+      let writes = 0;
+      let missing = false;
+      const held = heldResponse();
+      const updatedList = () => listPayloadAtRevision("revision-active-3", 4);
+      recordingFetch(async (call) => {
+        if (
+          call.method === "PUT" &&
+          call.url.endsWith(`/objects/webhooks/${WEBHOOK_ID}`)
+        ) {
+          writes += 1;
+          return jsonResponse({
+            revisionId: "revision-active-3",
+            version: 4,
+            publishedFromRevisionId: ACTIVE_REVISION,
+            publishedFromVersion: 3,
+            webhook: webhookDocument({ maxAttempts: 7 }),
+          });
+        }
+        if (
+          missing &&
+          call.method === "GET" &&
+          call.url === `/api/operations/notifications/webhooks/${WEBHOOK_ID}`
+        ) {
+          return jsonResponse({ error: { code: "not_found" } }, 404);
+        }
+        if (
+          call.method === "GET" &&
+          call.url === "/api/operations/notifications/webhooks"
+        ) {
+          listReads += 1;
+          if (listReads === 2) return jsonResponse(updatedList());
+          if (listReads === 3) {
+            if (afterClose) await held.gate;
+            return jsonResponse(
+              { error: { code: "service_unavailable" } },
+              503,
+            );
+          }
+          if (listReads >= 4) {
+            return jsonResponse(
+              listPayloadAtRevision("revision-active-3", 4, {
+                items: [],
+                total: 0,
+              }),
+            );
+          }
+        }
+        return undefined;
+      });
+      authStore.setToken(TOKEN);
+      renderApp("/operations/notifications");
+      await screen.findByText(/https:\/\/example\.invalid\/hooks\/mediaflow/);
+      await userEvent.click(screen.getByRole("link", { name: "编辑定义" }));
+      const editView = within(await dialog());
+      const address = await editView.findByLabelText("HTTPS 接收地址");
+      await userEvent.clear(address);
+      await userEvent.type(
+        address,
+        "https://example.invalid/hooks/edited-for-missing",
+      );
+      await userEvent.click(editView.getByRole("button", { name: "保存" }));
+      await screen.findByText(`已保存 Webhook「${WEBHOOK_ID}」。`, {
+        exact: true,
+      });
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      await waitFor(() => expect(listReads).toBe(2));
+      missing = true;
+
+      await userEvent.click(screen.getByRole("link", { name: "查看定义" }));
+      const missingCard = within(await dialog());
+      expect(
+        await missingCard.findByText("这个 Webhook 定义已不在当前配置中"),
+      ).toBeVisible();
+      await waitFor(() => expect(listReads).toBe(3));
+      expect(
+        document.getElementById(`notification-definition-${WEBHOOK_ID}`),
+      ).not.toBeNull();
+      await userEvent.click(missingCard.getByRole("button", { name: "关闭" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      if (afterClose) held.release();
+
+      expect(await screen.findByText("清单读取失败")).toBeVisible();
+      expect(
+        document.getElementById(`notification-definition-${WEBHOOK_ID}`),
+      ).toBeNull();
+      await userEvent.click(screen.getByRole("button", { name: "重试读取" }));
+      expect(await screen.findByText("还没有 Webhook 定义。")).toBeVisible();
+      await waitFor(() =>
+        expect(screen.queryByText("清单读取失败")).toBeNull(),
+      );
+      expect(listReads).toBe(4);
+      expect(writes).toBe(1);
+    },
+  );
 
   it("never invents a published row the bounded inventory did not return", async () => {
     recordingFetch((call) => {

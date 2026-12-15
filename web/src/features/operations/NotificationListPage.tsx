@@ -100,6 +100,8 @@ type ReadbackPhase = "reading" | "confirmed" | "behind" | "failed";
  */
 interface InventoryReadback {
   readonly phase: ReadbackPhase;
+  /** One operation/retry generation; late callbacks from older ones stay isolated. */
+  readonly sequence: number;
   readonly ownerToken: string | null;
   readonly ownerGeneration: number;
   /** The Active revision the command published, when its own reply carried it. */
@@ -426,6 +428,9 @@ export function NotificationListPage() {
     const unregister = registerMissingReadbackStarter(token, (id) => {
       const shown = displayedPageRef.current;
       if (shown !== null) setHeldCommandPage({ id, page: shown });
+      const sequence = ++readbackSeq.current;
+      const ownerToken = token;
+      const ownerGeneration = authStore.getGeneration();
       const handle = createInventoryReadHandle(readInventoryRef.current());
       return {
         release: () => {
@@ -433,20 +438,31 @@ export function NotificationListPage() {
             current?.id === id ? null : current,
           );
           void handle.promise.then((model) => {
-            if (model !== null) return;
-            setReadback((current) =>
-              current === null
-                ? {
-                    phase: "failed",
-                    ownerToken: token,
-                    ownerGeneration: authStore.getGeneration(),
-                    published: null,
-                    changesList: true,
-                    outcome: null,
-                    silentRetry: false,
-                  }
-                : current,
-            );
+            if (
+              readbackSeq.current !== sequence ||
+              authStore.getToken() !== ownerToken ||
+              authStore.getGeneration() !== ownerGeneration
+            ) {
+              return;
+            }
+            if (model !== null) {
+              setReadback((current) =>
+                current === null || current.sequence <= sequence
+                  ? null
+                  : current,
+              );
+              return;
+            }
+            setReadback({
+              phase: "failed",
+              sequence,
+              ownerToken,
+              ownerGeneration,
+              published: null,
+              changesList: true,
+              outcome: null,
+              silentRetry: false,
+            });
           });
         },
       };
@@ -467,6 +483,7 @@ export function NotificationListPage() {
     model: NotificationDefinitionsPage | null,
   ) => {
     if (
+      readbackSeq.current !== current.sequence ||
       authStore.getToken() !== current.ownerToken ||
       authStore.getGeneration() !== current.ownerGeneration
     ) {
@@ -478,15 +495,29 @@ export function NotificationListPage() {
       // gets one silent read-only retry, and a later result may still restore
       // the real list without replaying the command.
       setReadback((previous) =>
-        previous === current ? { ...current, phase: "failed" } : previous,
+        previous !== null && previous.sequence === current.sequence
+          ? { ...current, phase: "failed" }
+          : previous,
       );
-      const sequence = readbackSeq.current;
+      const sequence = current.sequence;
       if (current.silentRetry && silentReadbackRetried.current !== sequence) {
         silentReadbackRetried.current = sequence;
         window.setTimeout(() => {
-          if (readbackSeq.current !== sequence) return;
+          if (
+            readbackSeq.current !== sequence ||
+            authStore.getToken() !== current.ownerToken ||
+            authStore.getGeneration() !== current.ownerGeneration
+          ) {
+            return;
+          }
           void readInventoryRef.current().then((refreshed) => {
-            if (readbackSeq.current !== sequence) return;
+            if (
+              readbackSeq.current !== sequence ||
+              authStore.getToken() !== current.ownerToken ||
+              authStore.getGeneration() !== current.ownerGeneration
+            ) {
+              return;
+            }
             settleReadback(current, refreshed);
           });
         }, 1_000);
@@ -500,7 +531,7 @@ export function NotificationListPage() {
         (active.revisionId !== current.published.revisionId &&
           active.version < current.published.version));
     setReadback((previous) =>
-      previous === current
+      previous !== null && previous.sequence === current.sequence
         ? { ...current, phase: behind ? "behind" : "confirmed" }
         : previous,
     );
@@ -512,20 +543,21 @@ export function NotificationListPage() {
   const beginReadback = (
     next: Omit<
       InventoryReadback,
-      "phase" | "silentRetry" | "ownerToken" | "ownerGeneration"
+      "phase" | "sequence" | "silentRetry" | "ownerToken" | "ownerGeneration"
     > & {
       readonly silentRetry?: boolean;
     },
     readbackId?: string,
   ) => {
+    const sequence = ++readbackSeq.current;
     const current: InventoryReadback = {
       ...next,
+      sequence,
       ownerToken: token,
       ownerGeneration: authStore.getGeneration(),
       silentRetry: next.silentRetry ?? true,
       phase: "reading",
     };
-    const sequence = ++readbackSeq.current;
     setReadback(current);
     setHeldCommandPage((held) =>
       held !== null && held.id === readbackId ? null : held,
@@ -559,11 +591,23 @@ export function NotificationListPage() {
 
   const retryReadback = () => {
     if (readback === null) return;
-    const current: InventoryReadback = { ...readback, phase: "reading" };
     const sequence = ++readbackSeq.current;
+    const current: InventoryReadback = {
+      ...readback,
+      sequence,
+      phase: "reading",
+      ownerToken: token,
+      ownerGeneration: authStore.getGeneration(),
+    };
     setReadback(current);
     void readInventoryRef.current().then((model) => {
-      if (readbackSeq.current !== sequence) return;
+      if (
+        readbackSeq.current !== sequence ||
+        authStore.getToken() !== current.ownerToken ||
+        authStore.getGeneration() !== current.ownerGeneration
+      ) {
+        return;
+      }
       settleReadback(current, model);
     });
   };
