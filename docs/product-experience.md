@@ -776,8 +776,8 @@ read/check.
   shows name, type, location, state, references and row actions from the current Active.
   Near the bottom it appends the next bounded batch from the stable ID cursor, keeps every
   read row in place and ends after the last batch. If a continuation fails, the read rows stay
-  visible and `重新加载` retries the same batch. A healthy empty Active shows `没有存储` with
-  the Add entry. An unavailable or unreadable Active shows
+  visible and `重新加载` retries the same batch. A slow first read shows `正在读取存储清单`.
+  A healthy empty Active shows `没有存储` with the Add entry. An unavailable or unreadable Active shows
   the configuration-unavailable state with the configuration troubleshooting entry; the
   API publishes the default empty configuration before it serves. An explicit main-list read
   failure keeps the page header and shows `暂时无法读取存储清单。` with `重新读取` in the list
@@ -786,10 +786,11 @@ read/check.
 - **Open a card:** View, Add, Edit, Copy, Enable, Disable and Remove wait silently for the first
   0.5 seconds. A fast read opens the complete card; a slow read shows the compact `加载中`
   card for at least 2 seconds before handing over in place. Reads share one 8-second deadline
-  from the original click. `加载失败` and `加载超时` are distinct; close and reopen from the
-  original control. Repeated clicks do not restart the clock, and late reads cannot replace
-  a withdrawn card. The list retains its position and focus returns to the invoking control
-  or its fallback when the row is gone.
+  from the original click. Loading, failure and timeout use a 194 px status card on normal
+  desktop viewports. Close and reopen from the original control. If an object or copy source was
+  removed, the failure card explains what happened and starts an inventory read. The old list stays
+  visible through card exit. After exit the list shows the result, continues waiting for that same
+  read, or offers a read-only retry. Focus returns to the invoking control or its fallback.
 - **View and diagnose:** show `基本信息` and `引用情况` before the check result. Only a matching
   enabled Storage on the observed Active, with the required permission, gets a bounded read-only
   check. A successful check silently updates supported evidence. On a root or credential fault,
@@ -797,32 +798,29 @@ read/check.
   and reopen View if safe. Reopening during the check shares it. After a lost or unsafe result,
   reopening only reads newer evidence for the same Storage and Active without a new POST.
   Old, missing or unreadable evidence cannot settle the result.
-- **Form and More actions:** Add, Edit and Copy use four steps for the six provider choices.
+- **Form and More actions:** Add, Edit and Copy use four steps for the six provider choices and
+  use `保存` in the last step.
   Edit keeps its ID; Copy prefills the source and suggests an editable ID, then saves disabled.
   OpenList empty root and `/` both display as `提供商根目录` and keep their exact saved form.
-  Canceling changed input uses the discard confirmation. Disable blocks enabled library
+  Closing a changed form uses the discard confirmation. Browser Back while idle and page
+  refresh discard the draft immediately. Disable blocks enabled library
   references; Remove blocks every library reference. A blocked action opens only the reference
-  card. Long references wrap and the card body scrolls without hiding the action buttons.
-  Enable does not reuse the Disable check. Before sending a lifecycle command the browser
-  rereads current authority; if it cannot read or the baseline changed, no write is sent and
-  the operator is directed to reopen from the current list.
-- **Wait and read back:** the final click sends at most one write. Nothing changes for the
-  first 0.5 seconds; a slow command shows its progress on the primary button, and a confirmed
-  receipt starts the exit and the real Active read together. One upper-right success message
-  lasting about four seconds appears when the exit finishes, whatever the list read does.
-  Add/Edit/Copy can highlight a row when the exact published revision is read back, and the
-  visible list incorporates that Active only after the exit and a successful readback.
-  Enable and Disable reveal the new state; on removal the remaining rows settle once.
-  Reduced motion skips the transition. An explicit list-read failure — including a readback —
-  replaces only the table with `暂时无法读取存储清单。` and one `重新读取` that repeats only the
-  inventory read; the failure and its disabled button stay while that read is in flight, and
-  the next successful read restores the real rows or the empty state. A card that is still
-  exiting keeps the list it started from. A read that is still missing eight seconds after it
-  started keeps waiting instead of reporting a timeout. A failed readback also arranges one
-  silent list refresh whose later result never adds a success message or highlight; there is
-  no stale-list label. A changed-Active rebuild advances only successful batches; a failed
-  rebuilt batch keeps the retained list and offers `重新加载` for that stage, and the list is
-  replaced only after every rebuilt batch belongs to one Active.
+  card. Long references wrap and the card body scrolls with the action buttons within reach.
+  Opening a lifecycle card reads the current configuration and checks action availability for
+  that command. Confirm sends one request for the version shown. The server checks the version,
+  permissions and references. Browser Back is held while that request is pending.
+- **Wait and read back:** the final click sends at most one write. A slow command reveals progress
+  after 0.5 seconds. Confirmed success starts the inventory read immediately. If progress is visible,
+  it stays for 0.5 seconds from confirmation before exit. A quick success starts exit immediately.
+  One upper-right success message appears after exit. The old list stays behind the card through exit.
+  A pending post-close read keeps the old table for 400 ms, then shows the readback state.
+  A successful read of the published or a newer Active places a new row at the top, a copy below
+  its visible source, and an edit in place. The matching row is highlighted once for 560 ms. Enable
+  and Disable reveal the new state, and removal moves the remaining rows into place. Reduced motion
+  completes placement directly. A list-read failure offers `重新读取` to repeat just the inventory GET.
+  Each failed readback of a confirmed save also gets one automatic read. A successful refresh
+  restores the current list. Rebuilding after an Active change keeps the last list until the
+  browsed range is available from the same revision. A failed continuation retries its cursor.
 - **Confirmed refusal:** a form keeps input and explains the field, conflicting state or
   failure and next action. A confirmed write failure directs the deployment administrator to
   [database permissions and disk space](deployment.md#failure-and-recovery); save explicitly in
@@ -830,8 +828,8 @@ read/check.
   source changed, `重新读取` fills the latest source settings while keeping the copy name and ID.
   If the server rejected Save because the edited object or copy source was already removed, the
   card closes, shows why it was not saved and rereads the current inventory page. Lifecycle
-  refusals close and explain the reason and next action. Session expiry requires signing in
-  again; only the same administrator can recover form input for review and explicit Save.
+  refusals close and explain the reason and next action. A definite 401 opens formal sign-in;
+  the same administrator can recover the form input for review and explicit Save.
   Lifecycle commands must be selected again. A permission refusal is not session expiry.
 - **Unconfirmed command:** only the original request's receipt can prove a publication or
   refusal during the wait. A later Active change can be shown separately from a proved
@@ -1496,39 +1494,42 @@ Actions share RBAC/audit/validation and preserve prior Active/correctable input 
 
 从侧栏「通知」进入 Webhook 清单或切到「投递记录」。清单显示已发布定义的启停、HTTPS 地址和事件，
 密钥引用就绪情况放在可展开的诊断里。每行依次提供查看、编辑、发送测试、复制、启用或停用、删除。
-两页签保留详情深链和返回位置。投递清单保留状态筛选，接近底部时自动追加下一批。尾批慢读时保留已读行和滚动位置，
-读取失败在尾部提供该批的重试。读到末尾即停止。
+Webhook 的查看、新建、编辑和复制在清单网址内开关，旧卡片网址进入清单。投递详情保留深链、状态筛选和返回位置。
+两类清单接近底部时追加下一批。尾批慢读或失败时保留已读行和滚动位置，失败在尾部重试原游标。
+Webhook 配置换版时重建已浏览范围，完整读到同版清单后再切换。
 
 需要读取的弹卡在 0.5 秒内有结果时直接打开完整内容。慢读先显示紧凑的「加载中」至少 2 秒，再就地切换。
-加载、读取失败和 8 秒超时共用紧凑卡，桌面外框为 424×194 px，窄屏和矮窗按可用视口收缩。读失败或超时后可关闭，
-再从原入口重开。退出脏表单时可继续编辑或明确放弃。
+加载、读取失败和 8 秒超时共用紧凑卡，桌面外框为 424×194 px，窄屏和矮窗按可用视口收缩。
+从旧清单打开已移除的定义或复制源时，失败小卡说明缺失并开始重读清单。背景在关卡前保持原样，收卡后交接读回，
+读取失败提供只读重试。主动关闭未保存表单会询问是否放弃。空闲时站内后退、刷新和关闭标签页直接丢弃本次输入。
 
 - **保存定义。** 新建、编辑和复制共用标识符、密钥环境变量、HTTPS 地址、启用、订阅事件和折叠的超时与重试字段。
-  编辑的标识符固定。复制预填源设置，副本标识符可改，保存后副本停用。点「保存」将本地校验通过的定义发布到
-  Active。字段或标识符冲突保留输入。整套配置校验拒绝时，卡内提示「未保存」和原因，保留输入与滚动位置。
-  丢失直接回执后，从原请求证据确证拒绝时提示「已确认：本次未保存」。配置换版时点「核对当前配置」，原对象未变可再次明确保存，
-  内容已变则从清单重新打开。服务端明确指出编辑对象或复制源已移除时，收卡提示「本次未保存」并刷新。
-  确认保存后先提示结果，清单读回 Active 后定位新建、编辑或复制的行。
-- **启停和删除。** 在清单行内确认后提交一次。删除只移除定义，历史投递仍可查。成功或明确拒绝后收卡并读回清单，
-  提示本次结果及可采取的动作。明确的发布故障指向部署侧恢复。六类配置提交在无法保留原请求的核对信息时留在原卡，
-  恢复后可明确再提交。丢失提交回执时只在 8 秒窗内核对原请求。到时仍无法确认，收卡提示「操作超时，请以实际页面为准」。
+  编辑的标识符固定，可明确保存合法原值。复制预填源设置和同版核对过的可用标识符，副本标识符可改，保存后副本停用。
+  点「保存」将本地校验通过的定义发布到 Active。字段或标识符冲突保留输入。整套配置校验拒绝时，卡内提示「未保存」和原因，保留输入与滚动位置。
+  丢失直接回执后，从原请求证据确证拒绝时提示「已确认：本次未保存」。配置换版或明确未能生效时，卡上浮层提供「重新读取」，
+  原对象未变可再次明确保存。编辑对象变化时从清单重开；复制源变化时原卡回填新设置，保留副本标识符供再次确认。
+  服务端明确指出编辑对象或复制源已移除时，收卡提示「本次未保存」并更新清单。
+  确证保存时开始读回，卡内维持原有保存反馈。收卡后提示保存结果，清单区呈现当前 Active 或读取失败。新建行置顶，
+  副本紧跟可见源项，编辑行留在原位，定位时高亮 560 ms。
+- **启停和删除。** 在清单行内确认后提交一次。删除只移除定义，历史投递仍可查。成功时开始读回，收卡后显示本次结果。
+  确认删除后，剩余行补位并回焦邻项，清单为空时回焦「新建 Webhook」。明确拒绝说明原因和下一步，发布故障指向部署侧恢复。
+  六类配置提交在无法保留原请求的核对信息时留在原卡，恢复后可明确再提交。丢失提交回执时只在 8 秒窗内核对原请求。
+  到时仍无法确认，收卡提示「操作超时，请以实际页面为准」。
   随后的刷新或重开只读当前状态。清单读回有独立反馈，仍有效的行原位保留，确认落后的列表在原处占位。
-  整体读取失败时显示失败和只读重试，原操作的已确认结果仍有效。
-- **签名测试。** 清单「发送测试」确认所见已发布定义。新建和编辑的「发送签名测试」使用当前输入及所见配置版本。
+  整体读取失败时显示失败和只读重试。已确证成功的清单读回失败时自动再读一次，每次手动重试只读一次。
+- **签名测试。** 清单「发送测试」确认所见已发布定义。
   确认后最多发一个签名请求。成功、未发送、接收端拒绝或限流、服务故障和未收到接收确认各有对应反馈。
-  清单测试确定结果后收卡、读回并提示。表单留卡并保留输入，通过提示只用于通过，失败保留具体原因和下一步。
-  地址、密钥引用或所见基线改变后，原测试结果失效。发生版本冲突时可只读最新配置再决定。
-  8 秒内无确证则收卡，提示先核对接收端再决定是否重测。原账号从同一入口重开可恢复未保存输入及「超时与重试」开合。
-  同版本直接显示表单，换版时可在原卡核对当前配置。
-- **查看和恢复投递。** 详情显示最近结果、尝试次数、时间、已知接收效果和必要的接收方阻断原因。
+  清单测试确定结果后收卡、读回并提示。基线换版时按最新配置重新确认。8 秒内无确证则收卡，
+  提示先核对接收端再决定是否重测。
+- **查看和恢复投递。** 详情显示最近结果、尝试次数、时间、已知接收效果和必要的接收方阻断原因。诊断折叠区保留在清单行。
   可恢复的死信和过期租约分别进入「重新入队」和「恢复过期租约」确认，两种动作均可能重复投递。
   若投递或租约已变，停在确认卡并提供「核对当前投递」。同一证据仍有效时可重新明确确认，状态已变则从原清单重开。
   确认后按原筛选重读已浏览范围，重新定位原行。原项移出筛选时，滚动并回焦相邻可用行，再从新游标续载。
   回执丢失时保留未知，按当前耐久状态提供可用动作。用户换筛选或离开投递页后，迟到的读回与新清单隔离。
   等待自动重试、正常租约及已投递项维持各自状态。
 
-最终确认后前 0.5 秒保持原按钮。等待更久时，主按钮显示至少 2 秒的进度。明确的 MediaFlow 401 走正式登录，
-同一管理员可回到表单核对输入，行内命令回清单重选。MediaFlow 403 保持当前会话。
+最终确认后前 0.5 秒保持原按钮。已显示的进度从确证结果起再保持 0.5 秒，随后按结果退场或显示失败。
+明确的 MediaFlow 401 走正式登录，同一管理员可回到表单核对输入，行内命令回清单重选。MediaFlow 403 保持当前会话。
 测试、发布和投递恢复都不改变媒体工作及结果。[通知架构](architecture.md#notifications-and-operational-logging)
 
 ## Docker self-hosted operation

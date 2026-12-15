@@ -1080,12 +1080,12 @@ with the same mutation permissions, scoped to the authenticated principal and th
 A matched receipt proves the original outcome; comparing a proved published object with current
 Active can explain later changes but cannot prove the original outcome by itself.
 
-The browser only reconciles the original write within the eight-second submit window.
-Expiry does not cancel the server write; page refresh or a new card never resumes the old
-receipt poll or retries the write. A confirmed receipt starts card exit and inventory readback
-together. The Web reports success when exit completes and shows the verified Active after both
-exit and readback complete. A pending inventory read continues past the submit window. An explicit
-main inventory read failure appears in the list, with recovery via a read-only inventory request.
+The browser reconciles the original write within the eight-second submit window.
+An in-flight server write may complete after that window. Page refresh or a new card reads the
+current state. A confirmed receipt starts inventory readback immediately. Visible progress stays
+for 0.5 seconds from confirmation before exit. The Web reports success when exit completes and
+shows the verified Active when the exit and readback are both complete. A pending inventory read
+continues past the submit window. Inventory failure recovery uses read-only requests.
 See the [Storage Management journey](product-experience.md#storage-management-and-root-recovery)
 for operator-facing feedback and recovery.
 
@@ -2229,11 +2229,12 @@ start, supervise or register a Worker subprocess implicitly.
 ## Notifications and operational logging
 
 The notification layer contains a signed HTTPS Webhook transport, durable delivery Outbox, bounded
-retry, delivery leases and dead-letter state. Definition and delivery lists retain context through
-their nested cards and existing deep links. The delivery list appends batches of 20 over the existing
-status and cursor API. A recovery rebuilds the browsed range in the current condition before restoring
-focus to the recovered row or a visible neighbor and resuming from the new cursor. A failed forward
-batch keeps the previously read range and retries that cursor. Both Web and API use the same
+retry, delivery leases and dead-letter state. Definition cards open in the list, and legacy card
+addresses route into that list. Delivery detail retains its deep link and filter. Definitions
+append over a stable ID cursor and combine batches from one immutable Active. The delivery list
+appends batches of 20 over the existing status and cursor API. A recovery rebuilds the browsed
+range in its current condition before restoring focus to the recovered row or a visible neighbor.
+A failed continuation keeps the read range and retries its cursor. Web and API use the same
 application authority.
 
 Webhook object commands use the existing checked publication path. Create, edit, copy, enable,
@@ -2244,17 +2245,18 @@ secret or contacts the receiver. Deleting a definition leaves historical deliver
 sent requests intact. Existing API request forms remain supported.
 
 Web publication receipts use the existing Settings reconciliation boundary, scoped by actor,
-request ID, action, target, baseline and copy source when applicable. Exact receipts can establish
-the original outcome during the Web submit window. A whole-candidate validation refusal carries the
-bounded `candidate_validation_failed` reason in the direct response and the matching refusal receipt.
-A separate read establishes the current Active. Lists preserve valid rows during background reads,
-reserve the list region when the displayed data is known to lag, and provide a read-only retry when
-the read fails. Confirmed operation feedback is independent of list placement.
+request ID, action, target, baseline and copy source when applicable. The current browser page
+owns the request identity. Exact receipts can establish the original outcome during the Web
+submit window. A whole-candidate validation refusal carries the bounded
+`candidate_validation_failed` reason in the direct response and the matching refusal receipt.
+Confirmation starts a separate read of current Active. The list stays in place through card exit,
+then presents the current result or a read-only retry. A failed read after a confirmed save gets
+one automatic read. The operator can explicitly retry a read failure.
 
-Webhook signatures use HMAC-SHA256 over `timestamp + "." + exact UTF-8 body`. An explicit test uses
-the exact published definition or the current form checked against its observed Active. It makes
-at most one signed request and creates no Outbox record. A successful API response may carry a
-failed signature-test outcome. The Web reports the contained outcome for those results. Reads,
+Webhook signatures use HMAC-SHA256 over `timestamp + "." + exact UTF-8 body`. The Web row test
+uses the exact published definition. The existing form-test API checks the supplied inputs
+against its observed Active. A test makes at most one signed request and creates no Outbox record.
+A successful API response may carry a failed signature-test outcome. The Web reports that outcome. Reads,
 audits and diagnostics omit signing secrets, signatures, delivery bodies and raw exception text.
 
 The Worker uses bounded backoff for transport failures, HTTP 429 and HTTP 5xx. Other HTTP 4xx
