@@ -106,8 +106,13 @@ Implementation Authorization: PLANNING ONLY
    等待期间防止重复请求，读取恢复后显示当前页签的清单或空态。三页的配置排查均按整理规则页使用普通系统设置入口。存储管理从此
    入口进设置时省去专用返回地址，三个来源均可用浏览器后退回到原清单与页签或筛选条件。通知在显示生效配置不可用时也提供排查入口，
    普通清单读取失败继续在原页重新读取。其他已有的系统设置来源沿用各自返回方式。
+   **从系统设置按浏览器后退时，三页按识别配置的清单读取节奏。** 返回原清单及页签或筛选后立即开始本次只读请求，保留页头和已有页签，
+   清单区先留空并预留位置。等待满 400 毫秒才显示当前清单的读取文字，使用共享的 180 毫秒淡入并遵循减动效设置。
+   本次结果一到即显示当前清单、真实空态或对应失败反馈，普通读取失败提供「重新读取」。离开前尚在途的结果不接管本次清单。
    已打开的识别详情对已观测到的新版继续遵守当前版本校验。切换页签、退出或换账号后隔离前一次读回。
    [规则清单](web/src/features/rules/RulesWorkspacePage.tsx#L445) ·
+   [识别清单等待](web/src/features/rules/RecognitionConfigurationRead.tsx#L155) ·
+   [共享读取反馈](web/src/shared/ui/read-reveal.ts#L12) ·
    [规则空态添加入口](web/src/features/rules/RulesInventoryEmpty.tsx#L10) ·
    [存储首读失败](web/src/features/storage/StorageManagementPage.tsx#L3674) ·
    [存储配置不可用提示](web/src/features/storage/StorageManagementPage.tsx#L1691) ·
@@ -250,6 +255,9 @@ Implementation Authorization: PLANNING ONLY
   换账号各自的处理。
 - [ ] 三页编辑开卡读取中由另一会话发布新版，核对表单仍按同一个已读取版本打开，随后明确保存从原基线提交，由后端拒绝已过期版本。
   三页从配置排查入口打开系统设置后，浏览器后退回原清单及页签或筛选，系统设置页沿用整理规则入口的返回方式。
+- [ ] 三页清单有数据时，从侧栏进入系统设置再按浏览器后退。整理规则覆盖识别配置和命名规则，通知覆盖 Webhook 和带筛选的投递记录。
+  验证返回即发起只读请求、等待区保留页面框架、快读直接出结果、慢读在 400 毫秒后淡入文字、结果就绪立即交接。
+  覆盖真实空态和读取失败后的「重新读取」，并验证离开前读取的迟到响应不接管返回后的清单。
 - [ ] 通知清单已有数据时，从「新建 Webhook」验证快读、慢读、失败和超时。核对表单只在本次读取确认当前配置和资格后打开，
   慢读期间保留背景清单，开卡读取零写入。
 - [ ] 三页从新建和复制入口用已撤销的管理员会话触发开卡读取 401。覆盖小卡出现前和出现后，以及复制开卡读取复制源和单独核对副本 ID
@@ -277,7 +285,7 @@ Implementation Authorization: PLANNING ONLY
 Developer 运行受影响的单测、规则配置 API 用例和三页相关的原生浏览器场景。更新依赖最终确认时额外配置 GET 的原生用例，
 按请求顺序区分开卡读取、最终确认和结果读回。涉及共享反馈或退出时，补跑对应消费者的直接回归。
 正式 Web 旅程使用实例唯一管理员。权限拒绝和不同主体的数据隔离通过 API 或受控响应验证。
-通知新建和复制开卡场景使用 `New Webhook opening` 和 `Webhook copy opening` 纳入原生测试筛选。
+通知新建、复制开卡和系统设置返回场景使用 `New Webhook opening`、`Webhook copy opening` 和 `return from System Settings` 纳入原生测试筛选。
 
 **仓库根目录**
 
@@ -294,7 +302,7 @@ npm run test -- run src/features/rules src/features/storage/StorageManagementPag
 npm run typecheck
 npm run build
 npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/rules-workspace.python.spec.ts tests/e2e/storage-dialog.python.spec.ts
-npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/operations-inventory.python.spec.ts --grep 'Webhook configuration confirmation|Notifications enables, disables and deletes|three Webhook forms|New Webhook opening|Webhook copy opening|the row sends one version-bound signed test|a filtered delivery page opens|the dead-letter delivery the browser requeues|查看定义|查看投递'
+npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/operations-inventory.python.spec.ts --grep 'Webhook configuration confirmation|Notifications enables, disables and deletes|three Webhook forms|New Webhook opening|Webhook copy opening|return from System Settings|the row sends one version-bound signed test|a filtered delivery page opens|the dead-letter delivery the browser requeues|查看定义|查看投递'
 ```
 
 B 对精确候选独立验收上述场景，运行 [T4 全量门禁](docs/development-workflow.md#shared-full-regression-commands)。
@@ -302,7 +310,7 @@ B 对精确候选独立验收上述场景，运行 [T4 全量门禁](docs/develo
 
 ```sh
 npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/rules-workspace.python.spec.ts tests/e2e/storage-dialog.python.spec.ts
-npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/operations-inventory.python.spec.ts --grep 'Webhook configuration confirmation|Notifications enables, disables and deletes|three Webhook forms|New Webhook opening|Webhook copy opening|the row sends one version-bound signed test|a filtered delivery page opens|the dead-letter delivery the browser requeues|查看定义|查看投递'
+npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/operations-inventory.python.spec.ts --grep 'Webhook configuration confirmation|Notifications enables, disables and deletes|three Webhook forms|New Webhook opening|Webhook copy opening|return from System Settings|the row sends one version-bound signed test|a filtered delivery page opens|the dead-letter delivery the browser requeues|查看定义|查看投递'
 npm run test:e2e -- tests/e2e/deep-link.spec.ts tests/e2e/rules-readiness.spec.ts tests/e2e/storage-management.spec.ts tests/e2e/notifications.spec.ts
 ```
 
