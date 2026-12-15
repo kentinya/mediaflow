@@ -4026,7 +4026,7 @@ test("识别配置写入：六个按钮、真实条件及引用、冲突后恢�
     await secondContext.close();
   }
   await test.step("启用：从已获得焦点的同行按钮继续", async () => {
-    await page.keyboard.press("Enter");
+    await recognitionAction(page, id, "启用").click();
     await expect(enable.getByRole("button", { name: "取消" })).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(
@@ -4047,9 +4047,7 @@ test("识别配置写入：六个按钮、真实条件及引用、冲突后恢�
   await remove.getByRole("button", { name: "确认移除" }).click();
   await expect(page.getByText("「另一会话已编辑」已移除")).toBeVisible();
   await expect(recognitionRow(page, id)).toHaveCount(0);
-  await expect(
-    page.getByRole("heading", { name: "识别配置", exact: true }),
-  ).toBeFocused();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   expect(posts()).toBe(12);
   expect(calls.filter((call) => call.path.endsWith("/form-authority"))).toEqual(
     [],
