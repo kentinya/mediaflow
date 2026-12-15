@@ -131,8 +131,8 @@ Implementation Authorization: PLANNING ONLY
    焦点回到原入口，保留页签、筛选和滚动位置。复用共享开卡机制取消本次等待并隔离迟到结果。再次点击原入口发起新的读取。
    **通知新建开卡对齐整理规则和存储管理。** 点「新建 Webhook」后，等本次只读核对取得当前生效配置和新建资格，再打开可填写表单。
    已显示的清单保留在背景。快读直接开表单，慢读用「加载中」小卡，失败和超时沿用开卡反馈。
-   **三页新建开卡明确返回 401 时直接进入正式登录。** 收到 401 立即结束开卡、收起加载小卡并跳到登录页，提示「登录已过期」。
-   开卡零写入，登录后回到原清单，由管理员重新点新建。
+   **三页新建和复制开卡明确返回 401 时直接进入正式登录。** 新建开卡、读取复制源或核对副本 ID 收到 401 时，立即结束开卡、
+   收起加载小卡并跳到登录页，提示「登录已过期」。开卡零写入，登录后回到原清单，由管理员从原入口重新打开。
    就绪卡及加载中、失败、超时小卡初始聚焦右上角「×」。小卡保留底部「关闭」，普通视口高 194 px，矮窗随可用空间收缩。
    普通保存失败和重复 ID 使用原卡上方的浮层。浮层先聚焦自己的「×」，关闭后回到明确出错的字段或可用的「保存」，重复 ID 回到
    ID 输入框并保留其他输入。
@@ -243,8 +243,8 @@ Implementation Authorization: PLANNING ONLY
   三页从配置排查入口打开系统设置后，浏览器后退回原清单及页签或筛选，系统设置页沿用整理规则入口的返回方式。
 - [ ] 通知清单已有数据时，从「新建 Webhook」验证快读、慢读、失败和超时。核对表单只在本次读取确认当前配置和资格后打开，
   慢读期间保留背景清单，开卡读取零写入。
-- [ ] 三页从新建入口用已撤销的管理员会话触发开卡读取 401。覆盖小卡出现前和出现后，核对收到 401 即跳正式登录，显示「登录已过期」，
-  加载小卡收起。本次零写入，重新登录回原清单，明确点新建后按当前配置开卡。
+- [ ] 三页从新建和复制入口用已撤销的管理员会话触发开卡读取 401。覆盖小卡出现前和出现后，以及复制开卡读取复制源和单独核对副本 ID
+  的入口。核对收到 401 即跳正式登录，显示「登录已过期」，加载小卡收起。开卡零写入，重新登录回原清单，从原入口重开后读取当前配置。
 - [ ] 从三页清单开始复制，在读到复制源后、核对副本 ID 完成前由另一会话发布新版。验证加载失败小卡说明无法确认可用的副本标识符，
   本次开卡零写入。关闭后从原入口重开，核对用当前版本打开表单，建议 ID 未被占用。整理规则覆盖识别配置和策略表单。
 - [ ] 三页清单首读失败时保留页头和已有页签，显示不可用的添加入口及清单区「重新读取」，只读重试可恢复真实列表或空态。健康空
@@ -264,7 +264,7 @@ Implementation Authorization: PLANNING ONLY
 Developer 运行受影响的单测、规则配置 API 用例和三页相关的原生浏览器场景。更新依赖最终确认时额外配置 GET 的原生用例，
 按请求顺序区分开卡读取、最终确认和结果读回。涉及共享反馈或退出时，补跑对应消费者的直接回归。
 正式 Web 旅程使用实例唯一管理员。权限拒绝和不同主体的数据隔离通过 API 或受控响应验证。
-通知新建开卡场景使用 `New Webhook opening` 纳入原生测试筛选。
+通知新建和复制开卡场景使用 `New Webhook opening` 和 `Webhook copy opening` 纳入原生测试筛选。
 
 **仓库根目录**
 
@@ -281,7 +281,7 @@ npm run test -- run src/features/rules src/features/storage/StorageManagementPag
 npm run typecheck
 npm run build
 npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/rules-workspace.python.spec.ts tests/e2e/storage-dialog.python.spec.ts
-npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/operations-inventory.python.spec.ts --grep 'Webhook configuration confirmation|Notifications enables, disables and deletes|three Webhook forms|New Webhook opening|the row sends one version-bound signed test|a filtered delivery page opens|the dead-letter delivery the browser requeues|查看定义|查看投递'
+npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/operations-inventory.python.spec.ts --grep 'Webhook configuration confirmation|Notifications enables, disables and deletes|three Webhook forms|New Webhook opening|Webhook copy opening|the row sends one version-bound signed test|a filtered delivery page opens|the dead-letter delivery the browser requeues|查看定义|查看投递'
 ```
 
 B 对精确候选独立验收上述场景，运行 [T4 全量门禁](docs/development-workflow.md#shared-full-regression-commands)。
@@ -289,7 +289,7 @@ B 对精确候选独立验收上述场景，运行 [T4 全量门禁](docs/develo
 
 ```sh
 npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/rules-workspace.python.spec.ts tests/e2e/storage-dialog.python.spec.ts
-npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/operations-inventory.python.spec.ts --grep 'Webhook configuration confirmation|Notifications enables, disables and deletes|three Webhook forms|New Webhook opening|the row sends one version-bound signed test|a filtered delivery page opens|the dead-letter delivery the browser requeues|查看定义|查看投递'
+npm run test:e2e -- --config=playwright.python.config.ts tests/e2e/operations-inventory.python.spec.ts --grep 'Webhook configuration confirmation|Notifications enables, disables and deletes|three Webhook forms|New Webhook opening|Webhook copy opening|the row sends one version-bound signed test|a filtered delivery page opens|the dead-letter delivery the browser requeues|查看定义|查看投递'
 npm run test:e2e -- tests/e2e/deep-link.spec.ts tests/e2e/rules-readiness.spec.ts tests/e2e/storage-management.spec.ts tests/e2e/notifications.spec.ts
 ```
 
