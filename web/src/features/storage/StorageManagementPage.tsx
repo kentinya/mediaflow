@@ -40,6 +40,7 @@ import { Icon } from "../../shared/ui/Icons";
 import { PageHeader } from "../../shared/ui/PageHeader";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { useReadReveal } from "../../shared/ui/read-reveal";
+import { useInventoryReadback } from "../../shared/ui/inventory-readback";
 import {
   INVENTORY_HIGHLIGHT_MS,
   captureRowRemoval,
@@ -269,6 +270,38 @@ function toRowItem(
     referencesTruncated: item.references.truncated,
   }));
 }
+interface StorageReadbackPlan {
+  readonly id: number;
+  readonly message: string;
+  readonly previousRevisionId: string | null;
+  readonly principalId: string;
+  readonly loadedPages: number;
+  readonly action: "add" | "edit" | "copy" | "lifecycle";
+  readonly storageId: string | null;
+  readonly sourceId: string | null;
+  readonly candidate: StorageSaveCandidate | null;
+}
+
+interface StorageReadbackResult {
+  readonly pages: readonly StorageInventoryModel[];
+  readonly merged: StorageInventoryModel;
+  readonly sourceRemoved: boolean | null;
+}
+
+function storageRowMatchesCandidate(
+  row: StorageRowItem,
+  candidate: StorageSaveCandidate,
+): boolean {
+  return (
+    row.id === candidate.storageId &&
+    row.name.trimEnd() === candidate.name.trim() &&
+    row.type === candidate.type &&
+    row.enabled === candidate.enabled &&
+    row.readOnly === candidate.readOnly &&
+    row.location.rootPath === candidate.rootPath
+  );
+}
+
 function InventoryHeader({
   canManage,
   available,
@@ -1945,29 +1978,11 @@ export function StorageManagementPage() {
     readonly corner: boolean;
   } | null>(null);
   const storageToastSequenceRef = useRef(0);
-  // The one row this page published, bound to the exact successor Active.
-  // It is never inserted optimistically: the mark is consumed once only when
-  // the exact page and account have read that successor back and the row is in
-  // the table, so a slow reread still highlights it after the short success
-  // message has already gone.
+  // The one displayed row this save's matching read-back highlights once.
   const [updatedRow, setUpdatedRow] = useState<{
     readonly storageId: string;
-    readonly revisionId: string;
-    readonly revisionSequence: number | null;
     readonly principalId: string | null;
   } | null>(null);
-  // A confirmed write is remembered until the reread of that exact successor
-  // lands. The mark belongs to that page and never follows a later selection.
-  const [savedRowRevision, setSavedRowRevision] = useState<{
-    readonly storageId: string;
-    readonly revisionId: string;
-    readonly revisionSequence: number | null;
-    readonly principalId: string | null;
-  } | null>(null);
-  // The exact confirmed successor whose mark has already been spent, so one
-  // published write produces one bounded beat and a later refetch of the same
-  // page never replays it.
-  const [spentRowMark, setSpentRowMark] = useState<string | null>(null);
   // The list position this save produced: a new Storage is first, a copy sits
   // directly under its visible source, and an edit stays where it was.
   const [savedPlacement, setSavedPlacement] = useState<{
@@ -1983,22 +1998,6 @@ export function StorageManagementPage() {
   useEffect(() => {
     savedPlacementRef.current = savedPlacement;
   }, [savedPlacement]);
-
-  const markUpdatedRow = useCallback(
-    (
-      storageId: string,
-      revisionId: string,
-      revisionSequence: number | null,
-    ) => {
-      setSavedRowRevision({
-        storageId,
-        revisionId,
-        revisionSequence,
-        principalId: token,
-      });
-    },
-    [token],
-  );
 
   const showStorageToast = useCallback(
     (
@@ -2286,273 +2285,261 @@ export function StorageManagementPage() {
     inventoryQuery.isError,
     token,
   ]);
-  // The exit gate keeps the readback highlight tied to the displayed list,
-  // never to a receipt that arrived before the card finished leaving.
-  const [commandExitPending, setCommandExitPending] = useState(false);
-  // A mark is bound to the exact successor Active, so it never carries onto a
-  // later list or a different snapshot. It is spent on the read result that
-  // actually contains the confirmed successor, never on the write receipt: a
-  // reread landing after the short success message still highlights that row
-  // once, and a readback without the row is never marked.
-  const activeReachedSaved = (saved: {
-    readonly revisionId: string;
-    readonly revisionSequence: number | null;
-  }) =>
-    inventory?.active !== null &&
-    inventory?.active !== undefined &&
-    (saved.revisionSequence !== null &&
-    inventory.active.revisionSequence !== null
-      ? inventory.active.revisionSequence >= saved.revisionSequence
-      : inventory.active.revisionId === saved.revisionId);
-  const readBackSuccessor =
-    !commandExitPending &&
-    heldSavePage === null &&
-    savedRowRevision !== null &&
-    inventory !== null &&
-    savedRowRevision.principalId === token &&
-    activeReachedSaved(savedRowRevision) &&
-    inventory.items.some((item) => item.id === savedRowRevision.storageId);
-  if (
-    readBackSuccessor &&
-    savedRowRevision !== null &&
-    spentRowMark !==
-      `${savedRowRevision.storageId}:${savedRowRevision.revisionId}`
-  ) {
-    // Start the beat on the settled read, after any confirmed Edit/Copy exit.
-    setSpentRowMark(
-      `${savedRowRevision.storageId}:${savedRowRevision.revisionId}`,
-    );
-    setUpdatedRow({ ...savedRowRevision });
-  }
-  const revealedRowId =
-    updatedRow !== null &&
-    updatedRow.principalId === token &&
-    activeReachedSaved(updatedRow) &&
-    inventory?.items.some((item) => item.id === updatedRow.storageId)
-      ? updatedRow.storageId
-      : null;
-  const showNextPageWait = useReadReveal(
-    inventoryQuery.isFetchingNextPage && rows.length > 0,
+  // One confirmed command starts the shared list read at once. The card exit
+  // decides when the retained list hands over; a failed read keeps its result
+  // and offers one silent retry plus manual takeover.
+  const [readbackPlan, setReadbackPlan] = useState<StorageReadbackPlan | null>(
+    null,
   );
-  // A confirmed command starts its exit and its real list read together on
-  // the receipt. The exit completion announces the write result once; the
-  // visible list is updated only by a successful readback. An explicit read
-  // failure belongs to the list area's own state, never to a second notice.
-  const [commandFeedback, setCommandFeedback] = useState<{
-    readonly id: number;
-    readonly message: string;
-    readonly previousRevisionId: string | null;
-    /** The confirmed write result has been announced at the exit. */
-    readonly notified: boolean;
-    readonly status: "reading" | "done" | "failed";
-    readonly immediate?: boolean;
-  } | null>(null);
-  const commandFeedbackSequenceRef = useRef(0);
-  const commandReadRunRef = useRef(0);
-  const silentCommandRetryRef = useRef(0);
-  const silentCommandTimerRef = useRef<number | null>(null);
-  const readCommandFeedbackRef = useRef<
-    (id: number, previousRevisionId: string | null, silent?: boolean) => void
-  >(() => {});
+  const readbackPlanRef = useRef<StorageReadbackPlan | null>(null);
+  const readbackPlanSequenceRef = useRef(0);
+  const announcedReadbackRef = useRef<number | null>(null);
+  const appliedReadbackRef = useRef<StorageReadbackResult | null>(null);
+  const inventoryPagesCountRef = useRef(inventoryPages.length);
+  useEffect(() => {
+    inventoryPagesCountRef.current = inventoryPages.length;
+  }, [inventoryPages.length]);
 
-  // After the card leaves, one confirmed save reads the list again. The Add
-  // entry waits for that read; the old table stays for the first 400 ms and
-  // only then becomes the bounded read-back state. A failed read keeps that
-  // region with one read-only retry.
-  const storageReadback =
-    !commandExitPending && heldInventory === null ? commandFeedback : null;
-  const storageReadbackPending =
-    storageReadback !== null && storageReadback.status !== "done";
-  const storageReadbackRevealed = useReadReveal(storageReadbackPending);
-
-  useEffect(
-    () => () => {
-      if (silentCommandTimerRef.current !== null) {
-        window.clearTimeout(silentCommandTimerRef.current);
-        silentCommandTimerRef.current = null;
+  const readStorageReadback =
+    useCallback(async (): Promise<StorageReadbackResult> => {
+      const plan = readbackPlanRef.current;
+      if (plan === null || plan.principalId !== token) {
+        throw new Error("storage readback unavailable");
       }
-      commandReadRunRef.current += 1;
-    },
-    [token],
-  );
-
-  const readCommandFeedback = useCallback(
-    async (id: number, previousRevisionId: string | null, silent = false) => {
-      const run = ++commandReadRunRef.current;
-      if (!silent) {
-        if (silentCommandTimerRef.current !== null) {
-          window.clearTimeout(silentCommandTimerRef.current);
-          silentCommandTimerRef.current = null;
+      const targetPages = Math.max(1, plan.loadedPages);
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const pages: StorageInventoryModel[] = [];
+        let cursor: string | null = null;
+        let active: StorageInventoryModel["active"] = null;
+        let restart = false;
+        while (pages.length < targetPages) {
+          const page = await fetchStorageInventory(
+            token,
+            cursor === null ? {} : { after: cursor },
+          );
+          if (!page.available || page.active === null) {
+            throw new Error("storage readback unavailable");
+          }
+          if (active === null) active = page.active;
+          else if (
+            page.active.revisionId !== active.revisionId ||
+            page.active.version !== active.version ||
+            page.active.revisionSequence !== active.revisionSequence
+          ) {
+            restart = true;
+            break;
+          }
+          pages.push(page);
+          if (!page.hasMore || page.nextAfter === null) break;
+          cursor = page.nextAfter;
         }
-        setCommandFeedback((current) =>
-          current?.id === id && current.status === "failed"
-            ? { ...current, status: "reading", immediate: true }
-            : current,
-        );
-      }
-      let pages: readonly StorageInventoryModel[] | undefined;
-      let readFailed: boolean;
-      try {
-        const result = await inventoryRefetchRef.current();
-        pages = result.data?.pages;
-        readFailed = result.isError === true;
-      } catch {
-        readFailed = true;
-      }
-      if (run !== commandReadRunRef.current) return;
-      const merged =
-        pages === undefined ? null : mergeStorageInventoryPages(pages);
-      const revision = merged?.active?.revisionId ?? null;
-      const verified =
-        !readFailed && merged !== null && revision !== previousRevisionId;
-      if (verified && merged !== null) {
-        const placement = savedPlacementRef.current;
+        if (restart) continue;
+        const merged = mergeStorageInventoryPages(pages);
+        if (merged === null || merged.active === null) {
+          throw new Error("storage readback unavailable");
+        }
+        let sourceRemoved: boolean | null = null;
         if (
-          placement?.operation === "copy" &&
-          placement.sourceId !== null &&
-          !merged.items.some((item) => item.id === placement.sourceId)
+          plan.action === "copy" &&
+          plan.sourceId !== null &&
+          !merged.items.some((item) => item.id === plan.sourceId) &&
+          token !== null
         ) {
-          let sourceRemoved = !merged.hasMore;
-          if (!sourceRemoved && token !== null) {
+          sourceRemoved = !merged.hasMore;
+          if (!sourceRemoved) {
             try {
-              const source = await fetchStorageEdit(token, placement.sourceId);
-              if (
+              const source = await fetchStorageEdit(token, plan.sourceId);
+              sourceRemoved =
                 !source.ok &&
                 (source.status === 404 ||
                   source.code === "storage_not_found" ||
-                  source.code === "not_found")
-              ) {
-                sourceRemoved = true;
-              }
+                  source.code === "not_found");
             } catch {
               sourceRemoved = false;
             }
           }
-          if (run !== commandReadRunRef.current) return;
-          setSavedPlacement((previous) =>
-            previous !== null && previous.operation === "copy"
-              ? { ...previous, sourceRemoved }
-              : previous,
-          );
         }
+        return { pages, merged, sourceRemoved };
       }
-      if (!verified) {
-        setSavedRowRevision(null);
-        setUpdatedRow(null);
-        if (!silent && silentCommandRetryRef.current !== id) {
-          silentCommandRetryRef.current = id;
-          silentCommandTimerRef.current = window.setTimeout(() => {
-            silentCommandTimerRef.current = null;
-            readCommandFeedbackRef.current(id, previousRevisionId, true);
-          }, 1_000);
-        }
-      }
-      setCommandFeedback((current) =>
-        current?.id === id &&
-        (silent ? current.status === "failed" : current.status === "reading")
-          ? {
-              ...current,
-              status: verified ? "done" : "failed",
-              immediate: false,
-            }
-          : current,
+      throw new Error("storage readback unavailable");
+    }, [token]);
+
+  const inventoryReadback = useInventoryReadback<StorageReadbackResult>({
+    scopeKey: `${token ?? ""}|${authStore.getGeneration()}|storage`,
+    read: readStorageReadback,
+    accept: (result) => {
+      const plan = readbackPlanRef.current;
+      return (
+        plan !== null &&
+        result.merged.active !== null &&
+        (plan.previousRevisionId === null ||
+          result.merged.active.revisionId !== plan.previousRevisionId)
       );
     },
-    [token],
-  );
+  });
+  const readbackStart = inventoryReadback.start;
+  const readbackExitCompleteMark = inventoryReadback.exitCompleteMark;
+  const readbackRetry = inventoryReadback.retry;
+  const readbackReset = inventoryReadback.reset;
 
-  useEffect(() => {
-    readCommandFeedbackRef.current = (id, previousRevisionId, silent) => {
-      void readCommandFeedback(id, previousRevisionId, silent);
-    };
-  }, [readCommandFeedback]);
-
-  const beginCommandFeedback = useCallback(
+  const beginStorageReadback = useCallback(
     (options: {
       readonly message: string;
       readonly previousRevisionId: string | null;
+      readonly action: "add" | "edit" | "copy" | "lifecycle";
+      readonly storageId: string | null;
+      readonly sourceId: string | null;
+      readonly candidate: StorageSaveCandidate | null;
     }) => {
-      const id = ++commandFeedbackSequenceRef.current;
-      if (silentCommandTimerRef.current !== null) {
-        window.clearTimeout(silentCommandTimerRef.current);
-        silentCommandTimerRef.current = null;
-      }
-      setCommandExitPending(true);
-      setCommandFeedback({
-        id,
-        ...options,
-        notified: false,
-        status: "reading",
-      });
-      void readCommandFeedback(id, options.previousRevisionId);
+      if (token === null) return;
+      const plan: StorageReadbackPlan = {
+        id: ++readbackPlanSequenceRef.current,
+        message: options.message,
+        previousRevisionId: options.previousRevisionId,
+        principalId: token,
+        loadedPages: Math.max(1, inventoryPagesCountRef.current),
+        action: options.action,
+        storageId: options.storageId,
+        sourceId: options.sourceId,
+        candidate: options.candidate,
+      };
+      readbackPlanRef.current = plan;
+      appliedReadbackRef.current = null;
+      announcedReadbackRef.current = null;
+      setReadbackPlan(plan);
+      readbackStart();
     },
-    [readCommandFeedback],
+    [readbackStart, token],
   );
 
-  useEffect(() => {
-    const feedback = commandFeedback;
-    if (feedback === null) return;
-    const clear = () => {
-      setCommandFeedback((current) =>
-        current?.id === feedback.id ? null : current,
-      );
-    };
-    if (commandExitPending || heldInventory !== null) return;
-    if (!feedback.notified) {
-      // The write is confirmed and the card has left; announce it once, even
-      // if the list read failed earlier or is still in flight.
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- The completed exit is the external transition that announces the confirmed write once.
-      setCommandFeedback((current) =>
-        current?.id === feedback.id ? { ...current, notified: true } : current,
-      );
-      showStorageToast(feedback.message);
-      if (feedback.status === "done") clear();
-      return;
-    }
-    if (feedback.status === "done") clear();
-  }, [commandExitPending, commandFeedback, heldInventory, showStorageToast]);
+  const markReadbackExitComplete = useCallback(() => {
+    readbackExitCompleteMark();
+  }, [readbackExitCompleteMark]);
 
-  // Locate the object this save confirmed in the list that was really read
-  // back. Another session may already have published a newer Active; the row
-  // is still located by its ID. A removed row returns focus to the current
-  // list instead of leaving it on a vanished control.
+  const resetReadbackState = useCallback(() => {
+    setReadbackPlan(null);
+    readbackPlanRef.current = null;
+    announcedReadbackRef.current = null;
+    appliedReadbackRef.current = null;
+    setSavedPlacement(null);
+    setUpdatedRow(null);
+    readbackReset();
+  }, [readbackReset]);
+  useEffect(() => resetReadbackState, [resetReadbackState, token]);
+
+  const readbackActive =
+    inventoryReadback.exitComplete &&
+    (inventoryReadback.phase === "reading" ||
+      inventoryReadback.phase === "failed") &&
+    readbackPlan !== null;
+  const readbackFailed = readbackActive && inventoryReadback.phase === "failed";
+  const readbackWaiting =
+    readbackActive &&
+    inventoryReadback.phase === "reading" &&
+    inventoryReadback.showWaiting;
+  const revealWaiting =
+    readbackWaiting ||
+    (readbackActive &&
+      inventoryReadback.phase === "reading" &&
+      inventoryReadback.showWaiting);
+
   useEffect(() => {
-    if (commandExitPending || heldInventory !== null) return;
-    if (savedRowRevision === null || savedRowRevision.principalId !== token) {
+    if (!inventoryReadback.exitComplete || readbackPlan === null) return;
+    if (announcedReadbackRef.current === readbackPlan.id) return;
+    announcedReadbackRef.current = readbackPlan.id;
+    showStorageToast(readbackPlan.message);
+  }, [inventoryReadback.exitComplete, readbackPlan, showStorageToast]);
+
+  useLayoutEffect(() => {
+    if (
+      !inventoryReadback.exitComplete ||
+      inventoryReadback.phase !== "done" ||
+      inventoryReadback.result === null ||
+      readbackPlan === null
+    ) {
       return;
     }
-    if (commandFeedback?.status !== "done") return;
-    const target = document.getElementById(
-      `mf-view-storage-${savedRowRevision.storageId}`,
-    );
-    if (target !== null) {
-      locateInventoryRow(target.closest("tr"), target);
-    } else {
-      const first = document.querySelector<HTMLElement>(
-        "[id^='mf-view-storage-']",
-      );
-      focusAvailableEntry([first?.id, "mf-add-storage-button"]);
+    const result = inventoryReadback.result;
+    if (appliedReadbackRef.current === result) return;
+    appliedReadbackRef.current = result;
+    queryClient.setQueryData([STORAGE_INVENTORY_QUERY_KEY, token], {
+      pages: result.pages,
+      pageParams: result.pages.map((_, index) =>
+        index === 0 ? null : (result.pages[index - 1]?.nextAfter ?? null),
+      ),
+    });
+    setSettledInventory(result.merged);
+    const plan = readbackPlan;
+    const placement = savedPlacementRef.current;
+    if (
+      plan.action === "copy" &&
+      result.sourceRemoved === true &&
+      placement?.operation === "copy"
+    ) {
+      setSavedPlacement({ ...placement, sourceRemoved: true });
     }
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- The settled readback is the external transition that retires its one-shot target.
-    if (commandFeedback?.status === "done") setSavedRowRevision(null);
+    const row =
+      plan.storageId === null
+        ? undefined
+        : toRowItem(result.merged).find((item) => item.id === plan.storageId);
+    const matches =
+      row !== undefined &&
+      plan.candidate !== null &&
+      storageRowMatchesCandidate(row, plan.candidate);
+    if (!inventoryReadback.recovered && matches && plan.storageId !== null) {
+      setUpdatedRow({ storageId: plan.storageId, principalId: token });
+    } else {
+      setUpdatedRow(null);
+      if (!matches && plan.storageId !== null) {
+        setSavedPlacement((previous) =>
+          previous?.storageId === plan.storageId ? null : previous,
+        );
+      }
+    }
+    if (plan.storageId !== null && plan.action !== "lifecycle") {
+      const targetId = plan.storageId;
+      window.requestAnimationFrame(() => {
+        const target = document.getElementById(`mf-view-storage-${targetId}`);
+        if (target !== null) {
+          locateInventoryRow(target.closest("tr"), target);
+        } else {
+          const first = document.querySelector<HTMLElement>(
+            "[id^='mf-view-storage-']",
+          );
+          focusAvailableEntry([first?.id, "mf-add-storage-button"]);
+        }
+      });
+    }
   }, [
-    commandExitPending,
-    commandFeedback,
-    heldInventory,
-    savedRowRevision,
+    inventoryReadback.exitComplete,
+    inventoryReadback.phase,
+    inventoryReadback.recovered,
+    inventoryReadback.result,
+    queryClient,
+    readbackPlan,
     token,
   ]);
 
-  // The highlight is one bounded beat; the timer is an external subscription,
-  // so a later render never replays it.
   useEffect(() => {
-    if (updatedRow === null) return undefined;
+    const revealedRowId =
+      updatedRow !== null && updatedRow.principalId === token
+        ? updatedRow.storageId
+        : null;
+    if (revealedRowId === null) return undefined;
     const timer = window.setTimeout(
       () => setUpdatedRow(null),
       INVENTORY_HIGHLIGHT_MS,
     );
     return () => window.clearTimeout(timer);
-  }, [updatedRow]);
+  }, [token, updatedRow]);
+
+  const revealedRowId =
+    updatedRow !== null && updatedRow.principalId === token
+      ? updatedRow.storageId
+      : null;
+  const showNextPageWait = useReadReveal(
+    inventoryQuery.isFetchingNextPage && rows.length > 0,
+  );
   const refreshInventoryAuthority = useCallback(
     () =>
       queryClient.invalidateQueries({
@@ -2725,13 +2712,17 @@ export function StorageManagementPage() {
     return () => document.removeEventListener("keydown", cancelOnEscape);
   }, [abandonDrawerPreflight, abandonLifecyclePreflight]);
 
-  const completeLifecycleExit = useCallback((returnFocus: () => void) => {
-    lifecycleFocusAfterCloseRef.current = returnFocus;
-    setLifecycle(null);
-    setLifecycleProgress(false);
-    setLifecyclePresentation(null);
-    lifecycleInvokerRef.current = null;
-  }, []);
+  const completeLifecycleExit = useCallback(
+    (returnFocus: () => void) => {
+      lifecycleFocusAfterCloseRef.current = returnFocus;
+      setLifecycle(null);
+      setLifecycleProgress(false);
+      setLifecyclePresentation(null);
+      lifecycleInvokerRef.current = null;
+      markReadbackExitComplete();
+    },
+    [markReadbackExitComplete],
+  );
 
   /**
    * One read of the current authority, projection and detail for a lifecycle
@@ -3266,7 +3257,6 @@ export function StorageManagementPage() {
       if (motion !== null) {
         removalMotionRef.current = { principalId: token, apply: motion };
       }
-      setCommandExitPending(false);
       setLifecyclePresentation({
         retainedPage,
         complete: () => {
@@ -3310,9 +3300,13 @@ export function StorageManagementPage() {
         action === "remove"
           ? `已移除「${detail.storage.name}」的配置。`
           : `已${label}「${detail.storage.name}」。`;
-      beginCommandFeedback({
+      beginStorageReadback({
         message,
         previousRevisionId,
+        action: "lifecycle",
+        storageId: item.id,
+        sourceId: null,
+        candidate: null,
       });
     };
 
@@ -3440,7 +3434,8 @@ export function StorageManagementPage() {
       showStorageToast(notice.message, notice.warning, notice.timeout);
       notice.afterExit?.();
     }
-  }, [showStorageToast]);
+    markReadbackExitComplete();
+  }, [markReadbackExitComplete, showStorageToast]);
 
   const beginDrawerExit = useCallback(() => {
     drawerOpeningCancelRef.current?.();
@@ -3580,22 +3575,37 @@ export function StorageManagementPage() {
       setSaveHoldPage(retained);
       const label = copying ? "复制" : editing ? "保存" : "添加";
       const message = `已${label}存储「${candidate.name}」${copying || candidate.enabled ? "。" : "；保存为停用。"}`;
-      beginCommandFeedback({
+      setSavedPlacement((previous) => {
+        const next = {
+          storageId: candidate.storageId,
+          operation: (copying ? "copy" : editing ? "edit" : "add") as
+            "copy" | "edit" | "add",
+          sourceId: copying ? storageId : null,
+          revisionId: result.revisionId,
+          revisionSequence: result.revisionSequence,
+          principalId: token,
+        };
+        if (
+          editing &&
+          previous?.operation === "copy" &&
+          previous.storageId === candidate.storageId &&
+          previous.principalId === token
+        ) {
+          return {
+            ...previous,
+            revisionId: result.revisionId,
+            revisionSequence: result.revisionSequence,
+          };
+        }
+        return next;
+      });
+      beginStorageReadback({
         message,
         previousRevisionId,
-      });
-      markUpdatedRow(
-        candidate.storageId,
-        result.revisionId,
-        result.revisionSequence,
-      );
-      setSavedPlacement({
+        action: copying ? "copy" : editing ? "edit" : "add",
         storageId: candidate.storageId,
-        operation: copying ? "copy" : editing ? "edit" : "add",
         sourceId: copying ? storageId : null,
-        revisionId: result.revisionId,
-        revisionSequence: result.revisionSequence,
-        principalId: token,
+        candidate,
       });
     };
     lastCandidateRef.current = candidate;
@@ -3696,7 +3706,6 @@ export function StorageManagementPage() {
           return;
         }
         saveExitNotice.current = null;
-        setCommandExitPending(false);
         const retained = saveHoldPageRef.current;
         saveHoldPageRef.current = null;
         setSaveHoldPage(null);
@@ -3720,8 +3729,7 @@ export function StorageManagementPage() {
     };
   };
 
-  const storageReadbackBlocking =
-    storageReadback?.status === "reading" && !commandExitPending;
+  const storageReadbackBlocking = inventoryReadback.blockInteractions;
   return (
     <div
       className="mf-files-page mf-storage-page"
@@ -3797,6 +3805,11 @@ export function StorageManagementPage() {
           }
           return (
             <div className="mf-content-settle">
+              {showInventoryWait && (
+                <StatusBanner variant="info" title="正在读取存储清单">
+                  <p>读取当前 Active 配置中的存储。</p>
+                </StatusBanner>
+              )}
               <InventoryHeader
                 canManage={data.canManage}
                 available={data.available}
@@ -3830,42 +3843,24 @@ export function StorageManagementPage() {
                   onClose={closeLifecycle}
                 />
               )}
-              {storageReadbackPending ? (
-                storageReadback?.status === "failed" ||
-                storageReadback?.immediate === true ||
-                storageReadbackRevealed ? (
+              {readbackActive ? (
+                readbackFailed || revealWaiting ? (
                   <div className="mf-rules-state" role="status">
                     <StatusBanner
-                      variant={
-                        storageReadback?.status === "failed" ? "error" : "info"
-                      }
-                      title={
-                        storageReadback?.status === "failed"
-                          ? "清单读取失败"
-                          : "正在读回清单"
-                      }
+                      variant={readbackFailed ? "error" : "info"}
+                      title={readbackFailed ? "清单读取失败" : "正在读回清单"}
                     >
                       <p>
-                        {storageReadback?.status === "failed"
+                        {readbackFailed
                           ? "本次操作结果已确认；当前清单没有读回。"
                           : "正在读取本次操作后的当前存储清单。"}
                       </p>
-                      {storageReadback?.status === "failed" && (
+                      {readbackFailed && (
                         <div className="mf-actions">
                           <button
                             type="button"
                             className="mf-button mf-button-secondary"
-                            disabled={
-                              storageReadback === null ||
-                              commandFeedback === null
-                            }
-                            onClick={() => {
-                              if (storageReadback === null) return;
-                              void readCommandFeedback(
-                                storageReadback.id,
-                                storageReadback.previousRevisionId,
-                              );
-                            }}
+                            onClick={readbackRetry}
                           >
                             重新读取
                           </button>

@@ -1598,7 +1598,7 @@ test("[Task64.3] lifecycle feedback opens only the reference card for real refer
   expect(writes).toEqual([]);
 });
 
-test("[Task64.3] lifecycle feedback finishes the backdrop fade before moving the list after a real removal", async ({
+test("[PATCH-20261215-1] [Task64.3] lifecycle feedback finishes the backdrop fade before moving the list after a real removal", async ({
   page,
 }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -1727,7 +1727,7 @@ for (const race of [
       "移除未完成：生效配置已变化，本次未生效。请核对更新后的清单再操作。",
   },
 ] as const) {
-  test(`[Task64.3] a second session ${race.scenario}`, async ({
+  test(`[PATCH-20261215-1] [Task64.3] a second session ${race.scenario}`, async ({
     page,
     browser,
   }, testInfo) => {
@@ -2503,7 +2503,7 @@ test("a slow copy shares one eight-second opening deadline across its reads", as
   }
 });
 
-test("[Task64.1] opens one detail card fast, slow, failed and timed out", async ({
+test("[PATCH-20261215-1] [Task64.1] opens one detail card fast, slow, failed and timed out", async ({
   page,
 }) => {
   await openStorage(page);
@@ -2748,7 +2748,7 @@ async function escapeToMore(page: Page, more: Locator): Promise<void> {
   await expect(more).toBeFocused();
 }
 
-test("[Task64.1] keeps the keyboard inside the referenced lifecycle card across opening outcomes", async ({
+test("[PATCH-20261215-1] [Task64.1] keeps the keyboard inside the referenced lifecycle card across opening outcomes", async ({
   page,
 }) => {
   await openStorage(page);
@@ -2791,7 +2791,7 @@ test("[Task64.1] keeps the keyboard inside the referenced lifecycle card across 
   await expect(dismiss).toBeFocused();
   release();
   await expect(blocked.getByText(/本次未停用/)).toBeVisible({ timeout: 6_000 });
-  expect(Date.now() - started).toBeGreaterThanOrEqual(2_100);
+  expect(Date.now() - started).toBeGreaterThanOrEqual(900);
   await expect(page.locator("[data-modal-card]")).toHaveCount(1);
   await expect(
     blocked.getByRole("button", { name: "关闭", exact: true }),
@@ -3287,7 +3287,7 @@ test("[Task64.1] shows both OpenList service-root spellings as the provider root
   }
 });
 
-test("[Task64.1] keeps a closed opening card on its loading mark and reopens from the entry", async ({
+test("[PATCH-20261215-1] [Task64.1] keeps a closed opening card on its loading mark and reopens from the entry", async ({
   page,
 }) => {
   await openStorage(page);
@@ -3357,12 +3357,12 @@ test("[Task64.1] keeps a closed opening card on its loading mark and reopens fro
     await expect(compact.getByRole("status")).toHaveText("加载中");
 
     // The answer arrives while the compact card still owes its minimum, which
-    // ends 2.52s after the entry was clicked. Close just before that point, so
-    // the waiting handoff lands inside the card's own exit.
+    // ends about 1.02s after the entry was clicked. Close just before that
+    // point, so the waiting handoff lands inside the card's own exit.
     const answered = page.waitForResponse(attempt.path);
     release();
     await answered;
-    await page.waitForTimeout(Math.max(0, 2_390 - (Date.now() - started)));
+    await page.waitForTimeout(Math.max(0, 880 - (Date.now() - started)));
     await expect(compact.getByRole("status")).toHaveText("加载中");
     await expect(page.locator(attempt.settledPattern)).toHaveCount(0);
 

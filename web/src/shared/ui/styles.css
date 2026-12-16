@@ -9689,35 +9689,6 @@ tr[aria-selected="true"] {
   margin-top: -1px;
 }
 
-.mf-automation-row-created {
-  animation: mf-storage-row-updated 560ms ease-out both;
-}
-
-/* One Notification definition located by its read-back uses the same single
-   560 ms row tint as Storage, not the Automation creation pulse. */
-.mf-notification-list-card.mf-automation-row-created {
-  animation: mf-row-located 560ms ease-out both;
-}
-
-@keyframes mf-row-located {
-  from {
-    background: color-mix(
-      in srgb,
-      var(--theme-accent, #8065eb) 18%,
-      transparent
-    );
-  }
-  to {
-    background: transparent;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .mf-notification-list-card.mf-automation-row-created {
-    animation: none;
-  }
-}
-
 .mf-automation-success-feedback {
   position: fixed;
   z-index: 150;
@@ -10266,10 +10237,6 @@ html:has(.mf-modal-layer-exiting, .mf-automation-create-layer-exiting)
   .mf-automation-create-dialog,
   .mf-automation-create-layer-exiting .mf-automation-create-backdrop,
   .mf-automation-create-layer-exiting .mf-automation-create-dialog {
-    animation: none;
-  }
-
-  .mf-automation-row-created {
     animation: none;
   }
 }
@@ -21742,7 +21709,7 @@ html[data-appearance-scheme="dark"]
    settle, inside the same compact card, and never carries a raw exception. */
 .mf-card-opening-detail {
   max-width: 28ch;
-  margin-top: 6px;
+  margin-top: 4px;
   overflow-wrap: anywhere;
 }
 
@@ -22320,7 +22287,7 @@ html[data-appearance-scheme]
   .mf-card-opening-mark
   .mf-card-opening-label {
   font-size: 11.5px;
-  line-height: 1.25;
+  line-height: 1.2;
 }
 
 .mf-notification-detail-card.mf-card-opening-answered .mf-card-opening-detail,
@@ -22328,7 +22295,7 @@ html[data-appearance-scheme]
   max-width: 40ch;
   margin-top: 0;
   font-size: 11px;
-  line-height: 1.25;
+  line-height: 1.2;
 }
 
 /* The settled definition/delivery card reads as one column of facts. */

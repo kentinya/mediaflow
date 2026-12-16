@@ -24,7 +24,9 @@ import {
   reconcileRulePolicyCommand,
   submitRulePolicyCommand,
 } from "../../shared/api/api-client";
+import { ApiReadError } from "../../shared/api/api-errors";
 import { newRequestId } from "../../shared/api/request-id";
+import { authStore } from "../../shared/api/auth-store";
 import { useExpiredSignIn } from "../../shared/auth/form-sign-in";
 import {
   FormDiscardConfirmation,
@@ -209,6 +211,7 @@ export function RulesObjectCard({
   onConfirmed,
   onOpeningMissing,
   onDraftRuleAdded,
+  onGuardChange,
 }: {
   session: RulePolicyAction;
   token: string | null;
@@ -228,6 +231,10 @@ export function RulesObjectCard({
     reread: boolean,
     removed?: boolean,
   ) => void;
+  onGuardChange?: (state: {
+    readonly busy: boolean;
+    readonly confirming: boolean;
+  }) => void;
 }) {
   const openingEntry = useRef(session);
   const { mode, family } = session;
@@ -271,6 +278,8 @@ export function RulesObjectCard({
   const lockedRef = useRef(false);
   const rereadRunRef = useRef(0);
   const saveButtonRef = useRef<HTMLButtonElement | null>(null);
+  const feedbackCloseRef = useRef<HTMLButtonElement | null>(null);
+  const feedbackReturnRef = useRef<"id" | "save" | null>(null);
   const ended = useRef(false);
   const openingCancel = useRef<(() => void) | null>(null);
   const submissionCancel = useRef<(() => void) | null>(null);
@@ -411,6 +420,26 @@ export function RulesObjectCard({
       } else intent();
     },
   });
+  useEffect(() => {
+    onGuardChange?.({
+      busy: locked,
+      confirming: handoff.confirmVisible,
+    });
+  });
+  useEffect(
+    () => () => {
+      if (isPolicyForm(session) && authStore.getToken() === token) {
+        clearPolicyDraft(principal, session);
+      }
+    },
+    [principal, session, token],
+  );
+  useEffect(
+    () => () => {
+      onGuardChange?.({ busy: false, confirming: false });
+    },
+    [onGuardChange],
+  );
   const pendingNav = useRef({ navigation, handoff });
   useEffect(() => {
     pendingNav.current = { navigation, handoff };
@@ -448,8 +477,11 @@ export function RulesObjectCard({
   const dismiss = useRef<HTMLButtonElement | null>(null);
   const feedbackRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
-    if (visible) dismiss.current?.focus({ preventScroll: true });
-  }, [visible]);
+    if (!visible) return;
+    layerRef.current
+      ?.querySelector<HTMLElement>(".mf-modal-close")
+      ?.focus({ preventScroll: true });
+  }, [layerRef, visible]);
   useEffect(() => {
     if (focusFeedback) feedbackRef.current?.focus();
   }, [focusFeedback]);
@@ -693,13 +725,40 @@ export function RulesObjectCard({
       : session.objectId;
     submissionCancel.current = waitForRulesCommand({
       send: () => submitRulePolicyCommand(token, submissionId, command),
-      read: (signal) => reconcileRulePolicyCommand(token, submissionId, signal),
+      read: form
+        ? (signal) => reconcileRulePolicyCommand(token, submissionId, signal)
+        : undefined,
+      preflight: form
+        ? undefined
+        : async () => {
+            try {
+              const latest = await fetchRulesInventory(token, { family });
+              if (!latest.available) return "preflight_unavailable";
+              return latest.canManage ? null : "forbidden";
+            } catch (error) {
+              if (error instanceof ApiReadError) {
+                if (error.category === "unauthorized") return "unauthorized";
+                if (error.category === "forbidden") return "forbidden";
+              }
+              return "preflight_unavailable";
+            }
+          },
       onSlow: () => setProgress(true),
       onConfirmed: (result) =>
         onConfirmed?.(result, {
           id: confirmedId,
           action: mode,
           sourceId: mode === "copy" ? session.sourceId : null,
+          expected: form
+            ? {
+                name: String(object?.name ?? values?.name ?? "").trimEnd(),
+                ...(typeof values?.enabled === "boolean"
+                  ? { enabled: values.enabled }
+                  : {}),
+              }
+            : mode === "enable" || mode === "disable"
+              ? { enabled: mode === "enable" }
+              : undefined,
         }),
       onOutcome: (result, dispatched) => {
         if (result !== "timeout" && result.state === "NOT_COMMITTED") {
@@ -721,7 +780,15 @@ export function RulesObjectCard({
             setLocked(false);
             setProgress(false);
             setFeedback(policyFailure(code, family));
-            setFocusFeedback((count) => count + 1);
+            if (form) {
+              feedbackReturnRef.current =
+                code === "rules_duplicate" ? "id" : "save";
+              window.requestAnimationFrame(() =>
+                feedbackCloseRef.current?.focus({ preventScroll: true }),
+              );
+            } else {
+              setFocusFeedback((count) => count + 1);
+            }
             if (code === "unauthorized") setSignInNeeded(true);
             if (code === "rules_object_not_found") {
               setCheck("missing");
@@ -964,6 +1031,32 @@ export function RulesObjectCard({
                           </button>
                         )}
                       </div>
+                      {feedback !== null && (
+                        <button
+                          ref={feedbackCloseRef}
+                          type="button"
+                          className="mf-modal-close"
+                          aria-label="关闭保存提示"
+                          onClick={() => {
+                            setFeedback(null);
+                            const target = feedbackReturnRef.current;
+                            feedbackReturnRef.current = null;
+                            window.requestAnimationFrame(() => {
+                              if (target === "id") {
+                                document
+                                  .getElementById(`mf-rules-form-${family}-id`)
+                                  ?.focus({ preventScroll: true });
+                              } else {
+                                saveButtonRef.current?.focus({
+                                  preventScroll: true,
+                                });
+                              }
+                            });
+                          }}
+                        >
+                          ×
+                        </button>
+                      )}
                     </div>
                   )}
                   <ScrollRegion

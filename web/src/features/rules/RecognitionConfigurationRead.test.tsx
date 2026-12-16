@@ -292,9 +292,7 @@ describe("识别配置读取与查看", () => {
       await screen.findByRole("button", { name: "查看 剧集识别 · show.A+1" }),
     );
     await waitFor(() => expect(authStore.getToken()).toBeNull());
-    expect(authStore.getEntryNotice()).toMatchObject({
-      title: "登录已过期",
-    });
+    expect(await screen.findByText("登录已过期")).toBeVisible();
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 

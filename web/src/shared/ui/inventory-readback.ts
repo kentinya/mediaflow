@@ -1,14 +1,15 @@
 /**
  * One shared read-back state machine for post-command configuration lists.
  *
- * A confirmed command starts its read-only inventory read at once. The card
- * exit decides when the retained list may hand over: a read already settled is
- * presented immediately, otherwise the old list stays mounted and unchanged
- * until 400 ms after the card closes. A failed first read keeps its failure
- * mark and schedules one silent read-only retry after one second. A manual
- * retry starts a new generation immediately, cancels the pending silent retry
- * and makes every older in-flight answer stale. Changing the page scope, the
- * account or unmounting discards all of it.
+ * The first confirmed command result starts its read-only inventory read at
+ * once. The card exit decides when the retained list hands over: a read that
+ * already settled is presented immediately; otherwise the old list stays
+ * mounted and unchanged for 400 ms after the card closes, then the list region
+ * shows its bounded waiting mark. A failed read keeps its failure mark and
+ * schedules one silent read-only retry after one second. A manual retry starts
+ * a new generation immediately even while the silent retry is in flight,
+ * cancels the pending silent retry and makes every older answer stale.
+ * Changing the page scope, the account or unmounting discards all of it.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -23,11 +24,11 @@ export type InventoryReadbackPhase = "idle" | "reading" | "done" | "failed";
 interface ReadbackState<T> {
   readonly scope: string;
   readonly phase: InventoryReadbackPhase;
-  readonly sequence: number;
   readonly exitComplete: boolean;
   readonly immediate: boolean;
   readonly result: T | null;
-  readonly silentRetried: boolean;
+  /** An earlier attempt for this same command failed before this result. */
+  readonly recovered: boolean;
 }
 
 export interface InventoryReadback<T> {
@@ -41,6 +42,8 @@ export interface InventoryReadback<T> {
   readonly showWaiting: boolean;
   /** The retained old rows drop activation without changing their look. */
   readonly blockInteractions: boolean;
+  /** A failure happened before the current result, so no highlight replays. */
+  readonly recovered: boolean;
   /** The card exit completed; announce the confirmed result once here. */
   readonly start: () => void;
   readonly exitCompleteMark: () => void;
@@ -54,38 +57,35 @@ export interface InventoryReadbackOptions<T> {
   /** The page's actual list read; throw/reject on an unreadable list. */
   readonly read: () => Promise<T>;
   /** Whether a settled read may present the current list and result. */
-  readonly accept: (value: T) => boolean;
+  readonly accept?: (value: T) => boolean;
+}
+
+function initialState<T>(scope: string): ReadbackState<T> {
+  return {
+    scope,
+    phase: "idle",
+    exitComplete: false,
+    immediate: false,
+    result: null,
+    recovered: false,
+  };
 }
 
 export function useInventoryReadback<T>(
   options: InventoryReadbackOptions<T>,
 ): InventoryReadback<T> {
   const { scopeKey } = options;
-  const [state, setState] = useState<ReadbackState<T>>({
-    scope: scopeKey,
-    phase: "idle",
-    sequence: 0,
-    exitComplete: false,
-    immediate: false,
-    result: null,
-    silentRetried: false,
-  });
+  const [state, setState] = useState<ReadbackState<T>>(() =>
+    initialState<T>(scopeKey),
+  );
   if (state.scope !== scopeKey) {
-    setState({
-      scope: scopeKey,
-      phase: "idle",
-      sequence: 0,
-      exitComplete: false,
-      immediate: false,
-      result: null,
-      silentRetried: false,
-    });
+    setState(initialState<T>(scopeKey));
   }
   const readRef = useRef(options.read);
-  const acceptRef = useRef(options.accept);
+  const acceptRef = useRef(options.accept ?? (() => true));
   useEffect(() => {
     readRef.current = options.read;
-    acceptRef.current = options.accept;
+    acceptRef.current = options.accept ?? (() => true);
   });
   const sequenceRef = useRef(0);
   const timerRef = useRef<number | null>(null);
@@ -124,26 +124,43 @@ export function useInventoryReadback<T>(
     generationRef.current = authStore.getGeneration();
     sequenceRef.current += 1;
     clearTimer();
-    setState({
-      scope: scopeKey,
-      phase: "idle",
-      sequence: 0,
-      exitComplete: false,
-      immediate: false,
-      result: null,
-      silentRetried: false,
-    });
   }, [scopeKey, clearTimer]);
 
-  const startRead = useCallback(
-    (sequence: number, scope: string, origin: "initial" | "silent" | "manual") => {
+  const runRead = useCallback(
+    function runRead(
+      sequence: number,
+      scope: string,
+      origin: "initial" | "silent" | "manual",
+    ): void {
+      const fail = () => {
+        if (!owns(sequence, scope)) return;
+        setState((previous) =>
+          previous.scope === scope
+            ? {
+                ...previous,
+                phase: "failed",
+                result: null,
+                recovered: true,
+                immediate: false,
+              }
+            : previous,
+        );
+        if (origin === "initial") {
+          clearTimer();
+          timerRef.current = window.setTimeout(() => {
+            timerRef.current = null;
+            if (!owns(sequence, scope)) return;
+            runRead(sequence, scope, "silent");
+          }, INVENTORY_READBACK_RETRY_MS);
+        }
+      };
       void Promise.resolve()
         .then(() => readRef.current())
         .then(
           (value) => {
             if (!owns(sequence, scope)) return;
             if (!acceptRef.current(value)) {
-              failed(sequence, scope, origin);
+              fail();
               return;
             }
             clearTimer();
@@ -153,41 +170,13 @@ export function useInventoryReadback<T>(
                     ...previous,
                     phase: "done",
                     result: value,
-                    exitComplete: previous.exitComplete,
                     immediate: false,
                   }
                 : previous,
             );
           },
-          () => {
-            if (!owns(sequence, scope)) return;
-            failed(sequence, scope, origin);
-          },
+          () => fail(),
         );
-      const failed = (
-        failedSequence: number,
-        failedScope: string,
-        failedOrigin: "initial" | "silent" | "manual",
-      ) => {
-        if (!owns(failedSequence, failedScope)) return;
-        setState((previous) =>
-          previous.scope === failedScope
-            ? {
-                ...previous,
-                phase: "failed",
-                result: null,
-              }
-            : previous,
-        );
-        if (failedOrigin === "initial") {
-          clearTimer();
-          timerRef.current = window.setTimeout(() => {
-            timerRef.current = null;
-            if (!owns(failedSequence, failedScope)) return;
-            startRead(failedSequence, failedScope, "silent");
-          }, INVENTORY_READBACK_RETRY_MS);
-        }
-      };
     },
     [clearTimer, owns],
   );
@@ -201,14 +190,13 @@ export function useInventoryReadback<T>(
     setState({
       scope,
       phase: "reading",
-      sequence,
       exitComplete: false,
       immediate: false,
       result: null,
-      silentRetried: false,
+      recovered: false,
     });
-    startRead(sequence, scope, "initial");
-  }, [clearTimer, startRead]);
+    runRead(sequence, scope, "initial");
+  }, [clearTimer, runRead]);
 
   const exitCompleteMark = useCallback(() => {
     const scope = scopeRef.current;
@@ -230,15 +218,15 @@ export function useInventoryReadback<T>(
         ? {
             ...previous,
             phase: "reading",
-            sequence,
+            exitComplete: true,
             immediate: true,
             result: null,
-            silentRetried: true,
+            recovered: true,
           }
         : previous,
     );
-    startRead(sequence, scope, "manual");
-  }, [clearTimer, startRead]);
+    runRead(sequence, scope, "manual");
+  }, [clearTimer, runRead]);
 
   const reset = useCallback(() => {
     sequenceRef.current += 1;
@@ -249,6 +237,7 @@ export function useInventoryReadback<T>(
       exitComplete: false,
       immediate: false,
       result: null,
+      recovered: false,
     }));
   }, [clearTimer]);
 
@@ -256,17 +245,17 @@ export function useInventoryReadback<T>(
     state.phase === "reading" && state.exitComplete && !state.immediate,
     INVENTORY_READBACK_REVEAL_MS,
   );
-  const active = state.phase !== "idle";
   return {
     phase: state.phase,
     result: state.result,
-    active,
+    active: state.phase !== "idle",
     exitComplete: state.exitComplete,
     showWaiting:
       state.phase === "reading" &&
       state.exitComplete &&
       (state.immediate || waitingRevealed),
     blockInteractions: state.phase === "reading" && state.exitComplete,
+    recovered: state.recovered,
     start,
     exitCompleteMark,
     retry,

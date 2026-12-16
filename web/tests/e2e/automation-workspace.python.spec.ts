@@ -156,7 +156,7 @@ test.beforeEach(async ({ page }) => {
   await page.request.post("/__harness__/restore-source-media");
 });
 
-test("the inventory ignores retired Web filters and reads real metrics and rows", async ({
+test("[PATCH-20261215-1] the inventory ignores retired Web filters and reads real metrics and rows", async ({
   page,
 }) => {
   await publishDefinition(page, {
@@ -442,7 +442,7 @@ test("[Task66.1] a failed records reread keeps the same expanded record and entr
   }
 });
 
-test("[Task66.1] a direct records link reads the header statistics and action beside the records", async ({
+test("[PATCH-20261215-1] [Task66.1] a direct records link reads the header statistics and action beside the records", async ({
   page,
 }) => {
   await publishDefinition(page, { name: "Header projection workspace" });
@@ -454,7 +454,7 @@ test("[Task66.1] a direct records link reads the header statistics and action be
   ).toBeVisible();
   await expect(page.getByRole("region", { name: "自动化统计" })).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "新建自动化任务" }),
+    page.getByRole("button", { name: "新建自动化任务", exact: true }),
   ).toBeVisible();
   expect(
     api.filter(

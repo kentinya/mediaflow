@@ -114,7 +114,7 @@ export function NotificationWebhookFormFields({
             <input
               id={fieldId("id")}
               value={identifier.value}
-              disabled={locked}
+              disabled={identifier.kind === "fixed" || locked}
               readOnly={identifier.kind === "fixed"}
               maxLength={64}
               autoCapitalize="off"

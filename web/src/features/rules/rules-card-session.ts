@@ -110,12 +110,17 @@ export type RulesDirectCard =
       readonly kind: "recognition";
       readonly entry: RecognitionEntry;
     }
+  | { readonly kind: "recognition-view"; readonly id: string }
   | { readonly kind: "policy"; readonly session: RulesCardSession };
 
 let directCard: RulesDirectCard | null = null;
 
 export function rememberRulesDirectCard(card: RulesDirectCard): void {
   directCard = card;
+}
+
+export function peekRulesDirectCard(): RulesDirectCard | null {
+  return directCard;
 }
 
 export function takeRulesDirectCard(): RulesDirectCard | null {
@@ -128,10 +133,17 @@ export function clearRulesDirectCard(): void {
   directCard = null;
 }
 
+export interface RulesConfirmedEvidence {
+  readonly name?: string;
+  readonly enabled?: boolean;
+}
+
 export interface RulesConfirmedTarget {
   readonly id: string;
   readonly action: "create" | "edit" | "copy" | "enable" | "disable" | "remove";
   readonly sourceId?: string | null;
+  /** The submitted row values this command's own read-back must still match. */
+  readonly expected?: RulesConfirmedEvidence;
 }
 
 export type RulesConfirmedCallback = (

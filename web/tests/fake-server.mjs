@@ -5566,8 +5566,15 @@ function automationInventoryCounts(items) {
   };
 }
 
-function automationListDocument(state, token) {
+function automationListDocument(
+  state,
+  token,
+  searchParams = new URLSearchParams(),
+) {
   const { manage } = automationPermissions(token);
+  const sort = searchParams.get("sort") ?? "name";
+  const direction = searchParams.get("direction") ?? "asc";
+  const limit = Number(searchParams.get("limit") ?? "20") || 20;
   const items = [automationDefinitionDocument(state, token)];
   const inventoryCounts = automationInventoryCounts(items);
   return {
@@ -5591,12 +5598,12 @@ function automationListDocument(state, token) {
     // latest admitted run map is legitimately empty ("no execution yet").
     latestAdmittedRuns: {},
     query: {
-      q: null,
+      q: searchParams.get("q") ?? null,
       enabled: null,
       library: null,
-      sort: "name",
-      direction: "asc",
-      limit: 20,
+      sort,
+      direction,
+      limit,
       scope: "full_authorized_population",
     },
     itemsTruncatedByCap: false,
@@ -7099,6 +7106,19 @@ function rulesInventoryDocument(state, token, searchParams) {
   const enabled =
     enabledParam === "true" ? true : enabledParam === "false" ? false : null;
   const needle = query.trim().toLowerCase();
+  const exactId = searchParams.get("id");
+  const limitParam = searchParams.get("limit");
+  const after = searchParams.get("after");
+  const paginated =
+    exactId === null &&
+    (family !== null ||
+      limitParam !== null ||
+      searchParams.has("after") ||
+      searchParams.has("limit"));
+  const limit =
+    limitParam === null || !/^\d+$/.test(limitParam)
+      ? 100
+      : Math.max(1, Math.min(100, Number(limitParam)));
   // Lifecycle objects published through the Task 41.6 object routes are part
   // of the same Active: the inventory reflects them alongside the fixture
   // rows, exactly like the backend's one Active document.
@@ -7114,11 +7134,16 @@ function rulesInventoryDocument(state, token, searchParams) {
       references: { incoming: 0, impact: "unreferenced" },
     }));
   };
-  const sections = {};
+  const allSections = {};
   for (const [name, items] of Object.entries(state.sections)) {
-    const merged = [...items, ...lifecycleSummaries(name)];
+    allSections[name] = [...items, ...lifecycleSummaries(name)];
+  }
+  const sections = {};
+  let hasMore = false;
+  let nextAfter = null;
+  for (const [name, merged] of Object.entries(allSections)) {
     const selected = family === null || family === name;
-    sections[name] = selected
+    let matches = selected
       ? merged.filter((item) => {
           const matchesText =
             needle.length === 0 ||
@@ -7129,17 +7154,36 @@ function rulesInventoryDocument(state, token, searchParams) {
           return matchesText && matchesState;
         })
       : [];
+    if (selected && exactId !== null) {
+      matches = matches.filter((item) => item.id === exactId);
+    } else if (selected && paginated) {
+      matches = [...matches].sort((left, right) =>
+        left.id < right.id ? -1 : left.id > right.id ? 1 : 0,
+      );
+      if (after !== null && after !== "") {
+        matches = matches.filter((item) => item.id > after);
+      }
+      if (matches.length > limit) {
+        if (name === family || family === null) {
+          hasMore = true;
+        }
+        matches = matches.slice(0, limit);
+        nextAfter = matches[matches.length - 1]?.id ?? null;
+      }
+    }
+    sections[name] = matches;
   }
   // The status document describes the same Active the inventory read
   // reports; a session with no Active never borrows the shared fixture.
   const active = currentRuleActive(state);
-  const counts = { ...state.counts };
-  const enabledCounts = { ...state.enabledCounts };
-  for (const [name, items] of Object.entries(sections)) {
-    if (!(name in counts)) continue;
-    counts[name] = items.length;
-    enabledCounts[name] = items.filter((item) => item.enabled).length;
+  const globalCounts = { ...state.counts };
+  const globalEnabledCounts = { ...state.enabledCounts };
+  for (const [name, items] of Object.entries(allSections)) {
+    if (!(name in globalCounts)) continue;
+    globalCounts[name] = items.length;
+    globalEnabledCounts[name] = items.filter((item) => item.enabled).length;
   }
+  if (!hasMore) nextAfter = null;
   return {
     ...RULES_FIXTURE.inventory,
     available: state.available,
@@ -7151,10 +7195,12 @@ function rulesInventoryDocument(state, token, searchParams) {
     readiness: { state: state.state, gaps: state.gaps },
     overview: {
       ...RULES_FIXTURE.inventory.overview,
-      counts,
-      enabledCounts,
+      counts: globalCounts,
+      enabledCounts: globalEnabledCounts,
     },
     sections,
+    hasMore,
+    nextAfter,
     filters: { family, query, enabled },
   };
 }
@@ -8781,11 +8827,26 @@ const server = createServer(async (req, res) => {
       sendJson(res, 200, { active: inventory.active, object });
       return;
     }
+    const limitParam = url.searchParams.get("limit");
+    const after = url.searchParams.get("after");
+    const limit =
+      limitParam === null || !/^\d+$/.test(limitParam)
+        ? 100
+        : Math.max(1, Math.min(100, Number(limitParam)));
+    let items = [...inventory.sections.recognitionConfigurations].sort(
+      (left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0),
+    );
+    if (after !== null && after !== "") {
+      items = items.filter((item) => item.id > after);
+    }
+    const hasMore = items.length > limit;
+    const pageItems = items.slice(0, limit);
     sendJson(res, 200, {
       active: inventory.active,
-      items: inventory.sections.recognitionConfigurations.map(
-        ({ id, name, enabled }) => ({ id, name, enabled }),
-      ),
+      canManage: VIEWER_TOKENS.has(token),
+      hasMore,
+      nextAfter: hasMore ? (pageItems[pageItems.length - 1]?.id ?? null) : null,
+      items: pageItems.map(({ id, name, enabled }) => ({ id, name, enabled })),
     });
     return;
   }
@@ -9022,6 +9083,7 @@ const server = createServer(async (req, res) => {
         object: { ...stored, id: `${objectId}-copy-1` },
         source: { id: objectId, name: stored.name ?? objectId },
         active,
+        formAuthority: { ...RULES_FORM_AUTHORITY, active },
         sideEffects: "none",
       });
       return;
@@ -9096,6 +9158,7 @@ const server = createServer(async (req, res) => {
           removalBlocked: false,
         },
         active,
+        formAuthority: { ...RULES_FORM_AUTHORITY, active },
         sideEffects: "none",
       });
       return;
@@ -15408,7 +15471,7 @@ const server = createServer(async (req, res) => {
       path: "/api/automation/task-definitions",
       body: null,
     });
-    sendJson(res, 200, automationListDocument(state, token));
+    sendJson(res, 200, automationListDocument(state, token, url.searchParams));
     return;
   }
   if (

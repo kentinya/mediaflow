@@ -95,7 +95,7 @@ async function seedNamingPolicy(page: Page, objectId: string): Promise<void> {
 }
 
 test.describe("Rules object identity", () => {
-  test("a dotted-ID edit deep link survives refresh and reconnect", async ({
+  test("[PATCH-20261215-1] a dotted-ID edit deep link survives refresh and reconnect", async ({
     page,
   }) => {
     await resetRules(page, "?empty=1");
@@ -113,57 +113,62 @@ test.describe("Rules object identity", () => {
     await connectAs(page);
     // The built artifact served by the same boundary as production delivers
     // the entry document for the dotted route, and the editor opens the exact
-    // object: no ID replacement, no fallback to the inventory.
-    await expect(
-      page.getByRole("heading", { name: "proof.type" }),
-    ).toBeVisible();
-    await expect(page.getByText(/编辑命名规则/)).toBeVisible();
+    // object over its list: no ID replacement, no fallback to the inventory.
+    const editCard = page.getByRole("dialog", {
+      name: /编辑命名规则 · .*proof\.type/,
+    });
+    await expect(editCard).toBeVisible();
+    await expect(editCard.getByLabel(/^ID/)).toHaveValue("proof.type");
+    await expect(page).toHaveURL(/\/rules\?section=namingPolicies$/);
 
-    // A real browser refresh re-enters the same edit route.
+    // The direct entry replaces its history with the family list address: a
+    // browser refresh returns to the list without reopening an old card.
     await page.reload();
     await connectAs(page);
     await expect(
-      page.getByRole("heading", { name: "proof.type" }),
+      page.getByRole("heading", { name: "命名规则", exact: true }),
     ).toBeVisible();
-    expect(page.url()).toContain("/rules/edit/namingPolicies/proof.type");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect(page.url()).toContain("/rules?section=namingPolicies");
 
     // After an explicit disconnect the token is memory-only: re-entering the
-    // same deep link, connecting, and the boundary continuation must return to
-    // the same edit context with the same identity; the object identity never
-    // depends on the browser session. The open edit card makes the background
-    // inert, so the close decision comes first — an untouched card closes
-    // without arming any discard.
-    const openEditCard = page.getByRole("dialog", {
-      name: /编辑命名规则 · .*proof\.type/,
-    });
-    await openEditCard.getByRole("button", { name: "取消" }).click();
-    await expect(page.getByRole("dialog")).toHaveCount(0);
+    // same explicit edit route and connecting opens the same exact identity
+    //; the object identity never depends on the browser session.
     await page.getByRole("button", { name: "Account menu" }).click();
     await page.getByRole("menuitem", { name: "Sign out" }).click();
     await page.goto("/rules/edit/namingPolicies/proof.type");
     await connectAs(page);
-    await expect(
-      page.getByRole("dialog", { name: /编辑命名规则 · .*proof\.type/ }),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("heading", { name: "proof.type" }),
-    ).toBeVisible();
-    expect(page.url()).toContain("/rules/edit/namingPolicies/proof.type");
+    const reopened = page.getByRole("dialog", {
+      name: /编辑命名规则 · .*proof\.type/,
+    });
+    await expect(reopened).toBeVisible();
+    await expect(reopened.getByLabel(/^ID/)).toHaveValue("proof.type");
+    await expect(page).toHaveURL(/\/rules\?section=namingPolicies$/);
+    await reopened.getByRole("button", { name: "关闭规则表单" }).click();
+    await expect(reopened).toHaveCount(0);
+    await page.getByRole("button", { name: "Account menu" }).click();
+    await page.getByRole("menuitem", { name: "Sign out" }).click();
 
-    // Every file-like identity refreshes into the same exact editor. Each
-    // direct entry is a fresh document, so the boundary continuation connects
-    // first and returns to the same identity-bearing route.
+    // Every file-like identity opens the same exact editor from its explicit
+    // edit entry; a refresh returns to the family list.
     for (const objectId of ["proof.js", "proof.env", "proof.type.bak"]) {
       await page.goto(`/rules/edit/namingPolicies/${objectId}`);
       await connectAs(page);
-      await expect(page.getByRole("heading", { name: objectId })).toBeVisible();
+      const card = page.getByRole("dialog", {
+        name: new RegExp(`编辑命名规则 · .*${objectId.replaceAll(".", "\\.")}`),
+      });
+      await expect(card).toBeVisible();
+      await expect(card.getByLabel(/^ID/)).toHaveValue(objectId);
       await page.reload();
       await connectAs(page);
-      await expect(page.getByRole("heading", { name: objectId })).toBeVisible();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await expect(
+        page.getByRole("heading", { name: "命名规则", exact: true }),
+      ).toBeVisible();
     }
   });
 
-  test("plus, at, space and dot IDs open for edit through SPA navigation", async ({
+  test("[PATCH-20261215-1] plus, at, space and dot IDs open for edit through SPA navigation", async ({
     page,
   }) => {
     await resetRules(page, "?empty=1");
@@ -176,12 +181,10 @@ test.describe("Rules object identity", () => {
       // the same identity-bearing edit route.
       await page.goto(`/rules/edit/namingPolicies/${idCase.encoded}`);
       await connectAs(page);
-      await expect(
-        page.getByRole("heading", { name: idCase.raw }),
-      ).toBeVisible();
-      expect(page.url()).toContain(
-        `/rules/edit/namingPolicies/${idCase.encoded}`,
-      );
+      const card = page.getByRole("dialog", { name: /编辑命名规则/ });
+      await expect(card).toBeVisible();
+      await expect(card.getByLabel(/^ID/)).toHaveValue(idCase.raw);
+      await expect(page).toHaveURL(/\/rules\?section=namingPolicies$/);
     }
   });
 
@@ -288,7 +291,7 @@ test.describe("Rules object identity", () => {
     }
   });
 
-  test("a stale row's failed impact read never fabricates reference evidence", async ({
+  test("[PATCH-20261215-1] a stale row's failed impact read never fabricates reference evidence", async ({
     page,
   }) => {
     // B's repro against the real serving boundary: another authorized client
@@ -341,21 +344,17 @@ test.describe("Rules object identity", () => {
     );
     await impact.getByRole("button", { name: "关闭", exact: true }).click();
     await expect(impact).toHaveCount(0);
-    const remove = page
-      .getByRole("row", { name: /proof\.js/ })
-      .getByRole("button", { name: "移除" });
-    await expect(remove).toBeFocused();
-    await remove.click();
-    await expect(impact.getByText("加载失败")).toBeVisible();
-    await expect(impact.getByRole("button", { name: "确认移除" })).toHaveCount(
-      0,
-    );
+    // The failed opening read back the current list: the stale row is gone
+    // and focus continues on the available add entry.
+    await expect(page.getByRole("row", { name: /proof\.js/ })).toHaveCount(0);
+    await expect(page.locator(".mf-rules-add")).toBeFocused();
   });
 
-  test("Add, Edit and Copy return focus to the exact invoking list control", async ({
+  test("[PATCH-20261215-1] Add, Edit and Copy return focus to the exact invoking list control", async ({
     page,
   }) => {
-    await resetRules(page);
+    await resetRules(page, "?empty=1");
+    await seedNamingPolicy(page, "A");
     await page.goto("/rules?section=namingPolicies");
     await connectAs(page);
     await expect(

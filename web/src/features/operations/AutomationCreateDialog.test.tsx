@@ -401,7 +401,7 @@ describe("AutomationCreateDialog", () => {
     await screen.findByText(/配置已更新，未保存/);
     expect(screen.getByLabelText(/任务名称/)).toHaveValue("冲突后的任务");
 
-    await userEvent.click(screen.getByRole("button", { name: "核对当前配置" }));
+    await userEvent.click(screen.getByRole("button", { name: "重新读取" }));
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "创建任务" })).toBeEnabled(),
     );
@@ -1178,7 +1178,7 @@ describe("AutomationCreateDialog", () => {
     await screen.findByText(/配置已更新，未保存/);
     expect(onCreated).not.toHaveBeenCalled();
     expect(screen.getByLabelText(/任务名称/)).toHaveValue("拒绝核对任务");
-    expect(screen.getByRole("button", { name: "核对当前配置" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "重新读取" })).toBeVisible();
     const posts = calls.filter(
       (call) =>
         call.method === "POST" &&
@@ -1298,7 +1298,7 @@ describe("AutomationCreateDialog", () => {
     await screen.findByText(/配置已更新，未保存/);
 
     reviewed = true;
-    await userEvent.click(screen.getByRole("button", { name: "核对当前配置" }));
+    await userEvent.click(screen.getByRole("button", { name: "重新读取" }));
     await waitFor(() =>
       expect(screen.getByRole("option", { name: "Replacement" })).toBeVisible(),
     );

@@ -340,7 +340,7 @@ Slice 65 细化 `REQ-NOTIFY-001/002` 的 V2 通知旅程，沿用 `V2-CONFIG-005
 卡片地址和操作反馈见[双页反馈修订](#current--storage-and-notification-command-feedback-patch-20261214-2)。
 
 - Webhook 和投递记录两页签保留真实清单和详情。投递清单按现有状态筛选和游标向下追加，慢读或续载失败保留已读行。
-  Webhook 行内提供查看、编辑、测试、复制、启停和删除。需要读取的弹卡在前 0.5 秒静默，慢读显示「加载中」至少 2 秒后就地切换。
+  Webhook 行内提供查看、编辑、测试、复制、启停和删除。需要读取的弹卡在前 0.5 秒静默，慢读显示「加载中」至少 0.5 秒后就地切换。
   加载、失败和 8 秒超时共用 194 px 高的紧凑卡和同一视口上限。失败或超时后可从原入口重开。
 - 六类配置提交以明确意图锁定所见版本、动作和对象。编辑标识符固定，复制可编辑并固定停用。明确成功后提示结果并读回当前 Active。
   可修正的发布拒绝保留输入，整套校验拒绝在卡内说明原因。换版先核对，已变对象需重开。最终点击后 0.5 秒才显示主按钮进度，
@@ -362,9 +362,9 @@ Slice 65 细化 `REQ-NOTIFY-001/002` 的 V2 通知旅程，沿用 `V2-CONFIG-005
 独立修复 `PATCH-20261214-2` 已通过 B 验收。当前交互见[存储管理旅程](product-experience.md#storage-management-and-root-recovery)和
 [通知旅程](product-experience.md#notification-definitions-and-deliveries)。Slice 64 和 65 的历史验收记录保留在各自通过的版本中。
 
-- 两页已有的成功后自动收卡操作，已显示等待进度时，从首次确证业务成功起继续保持进度 0.5 秒，
-  再播放退场动画，动画结束后关闭卡片。快操作确证成功后直接开始退场。清单可立即只读核对，
-  卡内反馈维持到退场结束，随后由清单区展示读回结果。已显示进度的明确业务失败也从确证起继续显示进度 0.5 秒，再按原入口显示失败或退场；
+- 两页已有的成功后自动收卡操作，共享提交的进度已显示时从首次显示起至少保留 0.5 秒，
+  再播放退场动画，动画结束后关闭卡片；快操作未显示进度时直接开始退场，不从回执起另等。清单可立即只读核对，
+  卡内反馈维持到退场结束，随后由清单区展示读回结果。已显示进度的明确业务失败也按首次显示起的 0.5 秒最短可见时间交接，再按原入口显示失败或退场；
   快失败直接交接，未知结果沿用 8 秒确认窗。
 - 存储管理提交明确 401 直接走正式登录。原管理员可恢复未放弃的表单，核对后明确保存；
   行内命令回清单重新选择。
@@ -416,8 +416,8 @@ Slice 65 细化 `REQ-NOTIFY-001/002` 的 V2 通知旅程，沿用 `V2-CONFIG-005
   `/rules/edit/...`、`/operations/automation/lifecycle[...]`、通知 `webhooks/new`、`editor/...`、`copy/...`
   直达后以替换历史保留所属清单地址，刷新回到清单。通知 `card=view` 参数与 `webhooks/$id`、`deliveries/$id`
   查看路径退役为普通未找到；投递详情和恢复在同一清单页内打开，关闭回原位置。规则 `view` 参数不再开卡。
-- 最终提交共用 `startCommandSubmission` 的 0.5 秒显示延迟和 0.5 秒最短可见时间，取消回执确认后另等 0.5 秒；
-  成功和明确拒绝均按可见时长交接。规则 `recognition-configurations/submission` 与 `objects/submission` 覆盖保存、
+- 最终提交共用 `startCommandSubmission` 的 0.5 秒显示延迟和 0.5 秒最短可见时间；
+  进度未显示的快速结果直接交接，已显示时从首次显示起至少可见 0.5 秒，成功和明确拒绝均按此时长交接，不再从回执起另等。规则 `recognition-configurations/submission` 与 `objects/submission` 覆盖保存、
   启停和移除的原请求核对；规则、策略、存储最终确认不再追加配置 GET，按已核对精确版本直接交给后端裁决。
   8 秒窗内只核对本次请求，同值、对象消失、另一标签同版本操作或未查到记录均不能确证；到期提示
   「操作超时，请以实际页面为准」，不取消已发出的写。401 在开卡读取时立即进入正式登录并提示「登录已过期」；
@@ -429,12 +429,15 @@ Slice 65 细化 `REQ-NOTIFY-001/002` 的 V2 通知旅程，沿用 `V2-CONFIG-005
   否则保留旧清单，满 400 ms 仍在途才在清单区显示「正在读回清单」，期间旧清单交互直接丢弃。
   读回失败显示「清单读取失败」和「重新读取」，首次失败 1 秒后静默补读一次，手动重试立即切为读回并隔离旧回调，
   再失败只保留手动重试。读回和重试只读。按原始 ID 升序显示，新建置顶、复制紧跟可见源项、编辑原位；
+  本次提交证据与当前行分开核对，另一会话已改动、移除或重建时呈现当前事实且不误亮；读回失败恢复后不重播高亮；
+  复制后不刷新再编辑仍紧跟源项，刷新清除临时位置；
   源项移除在读回确认后按刷新顺序排列，未加载到源项不视为已移除。按 ID 定位滚动并回焦，首次匹配行按存储管理
   底色高亮 560 ms，移除后下方实际移动行以 180 ms 补位一次，减动效直接完成。
 - 规则五个页签按原始 ID 升序游标续载（`limit` 1–100，默认 100，`after` 精确 ID，严格大于游标；非法或组合
   不相容返回 400），跨版从首批重建已浏览范围，保存读回补充已读范围外的同版精确行，续载去重。识别配置分页
   GET 返回当批 `items`、`active`、`canManage` 与续载；策略分页 GET 指定 `family`，保留全局统计／就绪／权限。
-  策略编辑与复制投影携带同版表单依据。自动化任务列表首读、续载、读回和重试统一用
+  策略编辑与复制投影携带同版表单依据；原始 ID 与游标按原值往返，含中文、标点与边界空格。
+  自动化任务列表首读、续载、读回和重试统一用
   `sort=id&limit=20`，支持按原始 ID 先排序完整授权范围再分页，跨批补行按 ID 去重；换版或游标失效从首批重建。
   执行记录保留各自排序、筛选和分页。Webhook 定义清单按原始 ID 升序续载。
 
@@ -460,13 +463,13 @@ Execution authority and completed/uncertain non-replay rules are unchanged.
 | V2-AUTO-015 | The definition list opens one Run once confirmation and admits only from the explicit confirmation, with correct confined scope and transient feedback. | `运行一次` binds the exact observed saved definition/principal/request/pin and shows task name, ResourceLibrary, source scope and min(configured limit, 100); Cancel is the initial focus and no request is sent before `确认运行`. Backend analysis/planning/checks remain unchanged. A changed definition is reread for review, never silently replaced in the submitted command. Accepted feedback is a non-focus-stealing `已受理` toast without a Task link. Definite refusal uses one short reason after closing; the presentation distinguishes queue-full and removed-task refusals from version conflict. The editor has no Run once entry. Disabled definitions remain runnable with manual execution permission without enabling/advancing the schedule. Trusted source composition/consumption agree for whole-library/subdirectory and empty/nonempty nested roots. Unsafe scope/pin mismatch, or directory read failure preventing full enumeration/incomplete/overflow scope cannot become healthy empty or first-N execution. Individual file read/processing failures keep independent outcomes under V2-TASK-012–014. Retain stability, bounds, source ownership, authority, request deduplication, principal-scoped lookup within the submit window, native four-type recovery and completed/uncertain non-replay. Admission is not file success. |
 
 New, Edit, Copy, Remove and Run once, plus the in-form directory picker, reuse shared
-opening feedback: reveal `加载中` after 0.5 seconds if pending, keep it visible at least two
+opening feedback: reveal `加载中` after 0.5 seconds if pending, keep it visible at least 0.5
 seconds, and hand over in place. Definite failure shows `加载失败`; a read still pending at
 eight seconds shows `加载超时`. Close and reopen from the original entry without losing the list or
 picker's form context. Duplicate clicks do not restart the deadline; abandoned reads do not return.
 
 All five submissions send and lock immediately. Slow submissions show primary-button progress
-after 0.5 seconds for at least two seconds once shown, without delaying the command or required reads.
+after 0.5 seconds for at least 0.5 seconds once shown, without delaying the command or required reads.
 Read only the exact original request's evidence within eight seconds. Never infer publication or
 admission from missing evidence or from the list alone. If unresolved at the deadline, close and
 show only `操作超时，请以实际页面为准`. Ignore late responses in the UI; refresh reads only current
@@ -945,7 +948,7 @@ V2-RULES-005/009–012. One recognition
 configuration owns the stable recognition identity, match groups, four policy references and target
 MediaLibrary. Classification rules author only safe relative paths; planning joins the selected library,
 classification path and naming output. Preserve recognition competition and identity under policy reuse.
-The approved card experience delays progress until 0.5 seconds, keeps it visible for at least 2 seconds
+The approved card experience delays progress until 0.5 seconds, keeps it visible for at least 0.5 seconds
 once shown, and distinguishes an 8-second read timeout from an unconfirmed write. Match the approved
 reference for displayed states and animation, with the Slice's updated refresh behavior taking
 precedence. Keep reference preflight and exact read-only receipt checks while waiting for Add,

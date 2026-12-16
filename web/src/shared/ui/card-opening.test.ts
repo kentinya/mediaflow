@@ -61,7 +61,7 @@ describe("shared card opening", () => {
     expect(recorded.outcomes).toHaveLength(1);
   });
 
-  it("keeps the slow loading card at least two seconds before the handoff", async () => {
+  it("keeps the slow loading card at least half a second before the handoff", async () => {
     vi.useFakeTimers();
     let resolveRead!: (value: string) => void;
     const { recorded } = start(

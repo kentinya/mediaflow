@@ -17,6 +17,7 @@ import {
 import { useSilentOpeningEscape } from "../../shared/ui/opening-escape";
 import {
   fetchRecognitionConfiguration,
+  fetchRecognitionConfigurations,
   fetchRecognitionEditor,
 } from "../../shared/api/api-client";
 import { newRequestId } from "../../shared/api/request-id";
@@ -181,6 +182,7 @@ export function RecognitionConfigurationCard({
   onOutcome,
   onConfirmed,
   onOpeningMissing,
+  onGuardChange,
 }: {
   entry: RecognitionEntry;
   token: string | null;
@@ -201,6 +203,10 @@ export function RecognitionConfigurationCard({
     reread: boolean,
     removed?: boolean,
   ) => void;
+  onGuardChange?: (state: {
+    readonly busy: boolean;
+    readonly confirming: boolean;
+  }) => void;
 }) {
   const titleId = useId();
   const { closing, beginClose } = useModalCardExit();
@@ -245,6 +251,8 @@ export function RecognitionConfigurationCard({
   const lockedRef = useRef(false);
   const checkRunRef = useRef(0);
   const saveButtonRef = useRef<HTMLButtonElement | null>(null);
+  const feedbackCloseRef = useRef<HTMLButtonElement | null>(null);
+  const feedbackReturnRef = useRef<"id" | "save" | null>(null);
   const readRef = useRef<(() => void) | null>(null);
   const submitRef = useRef<(() => void) | null>(null);
   const openedEntry = useRef(entry);
@@ -346,6 +354,18 @@ export function RecognitionConfigurationCard({
       else intent();
     },
   });
+  useEffect(() => {
+    onGuardChange?.({
+      busy: locked,
+      confirming: handoff.confirmVisible,
+    });
+  });
+  useEffect(
+    () => () => {
+      onGuardChange?.({ busy: false, confirming: false });
+    },
+    [onGuardChange],
+  );
   const pendingNav = useRef({ navigation, handoff });
   useEffect(() => {
     pendingNav.current = { navigation, handoff };
@@ -380,8 +400,11 @@ export function RecognitionConfigurationCard({
   });
   const dismiss = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
-    if (visible) dismiss.current?.focus({ preventScroll: true });
-  }, [visible]);
+    if (!visible) return;
+    layerRef.current
+      ?.querySelector<HTMLElement>(".mf-modal-close")
+      ?.focus({ preventScroll: true });
+  }, [layerRef, visible]);
 
   const rereadReferences = async () => {
     setRereading(true);
@@ -609,12 +632,27 @@ export function RecognitionConfigurationCard({
       token,
       submissionId,
       command,
+      reconcile: form,
+      preflight: form
+        ? undefined
+        : async () => {
+            const latest = await fetchRecognitionConfigurations(token);
+            if (latest.ok) return null;
+            if (latest.status === 401) return "unauthorized";
+            if (latest.status === 403) return "forbidden";
+            return "preflight_unavailable";
+          },
       onSlow: () => setShowProgress(true),
       onConfirmed: (result) =>
         onConfirmed?.(result, {
           id: form ? candidate.id : (entry.id ?? candidate.id),
           action,
           sourceId: action === "copy" ? (entry.id ?? null) : null,
+          expected: form
+            ? { name: candidate.name.trimEnd(), enabled: candidate.enabled }
+            : action === "enable" || action === "disable"
+              ? { enabled: action === "enable" }
+              : undefined,
         }),
       onOutcome: (result, dispatched) => {
         if (result !== "timeout" && result.state === "NOT_COMMITTED") {
@@ -640,11 +678,18 @@ export function RecognitionConfigurationCard({
             )
               setCheck("needed");
             if (code === "rules_object_not_found") setCheck("changed");
-            setFeedback(
+            const rejectionFeedback =
               code === "unauthorized"
                 ? { message: rejection(result), signIn: true }
-                : saveRejection(result),
-            );
+                : saveRejection(result);
+            setFeedback(rejectionFeedback);
+            if (form) {
+              feedbackReturnRef.current =
+                code === "rules_duplicate" ? "id" : "save";
+              window.requestAnimationFrame(() =>
+                feedbackCloseRef.current?.focus({ preventScroll: true }),
+              );
+            }
             return;
           }
         }
@@ -845,10 +890,26 @@ export function RecognitionConfigurationCard({
                         <p>{feedback.message}</p>
                       </div>
                       <button
+                        ref={feedbackCloseRef}
                         type="button"
                         className="mf-modal-close"
                         aria-label="关闭保存提示"
-                        onClick={() => setFeedback(null)}
+                        onClick={() => {
+                          setFeedback(null);
+                          const target = feedbackReturnRef.current;
+                          feedbackReturnRef.current = null;
+                          window.requestAnimationFrame(() => {
+                            if (target === "id") {
+                              document
+                                .getElementById("recognition-configuration-id")
+                                ?.focus({ preventScroll: true });
+                            } else {
+                              saveButtonRef.current?.focus({
+                                preventScroll: true,
+                              });
+                            }
+                          });
+                        }}
                       >
                         ×
                       </button>
@@ -919,6 +980,11 @@ export function RecognitionConfigurationCard({
                               delete nextErrors[field];
                               return nextErrors;
                             });
+                            setFeedback((previous) =>
+                              previous !== null && previous.title === undefined
+                                ? null
+                                : previous,
+                            );
                           }
                         }}
                       />

@@ -29,6 +29,29 @@ export const CARD_OPENING_HANDOFF_MS = 280;
 /** Shared easing of the card box and of its exiting/entering marks. */
 export const CARD_OPENING_EASING = "cubic-bezier(0.24, 0.65, 0.35, 1)";
 
+/**
+ * Whether a failed opening read is the server's explicit authentication
+ * refusal. Such an opening ends at once for the shared sign-in continuation;
+ * it never waits for the compact card's minimum or paints a failure card.
+ */
+export function isUnauthorizedCardOpeningError(error: unknown): boolean {
+  if (typeof error === "number") return error === 401;
+  if (error === null || typeof error !== "object") return false;
+  const value = error as {
+    readonly category?: unknown;
+    readonly status?: unknown;
+    readonly code?: unknown;
+    readonly failure?: unknown;
+  };
+  if (value.category === "unauthorized") return true;
+  if (value.status === 401 || value.code === "unauthorized") return true;
+  if (value.failure !== null && typeof value.failure === "object") {
+    const failure = value.failure as { readonly kind?: unknown };
+    if (failure.kind === "unauthorized") return true;
+  }
+  return false;
+}
+
 export type CardOpeningOutcome<T> =
   | {
       readonly kind: "ready";
@@ -120,8 +143,16 @@ export function startCardOpening<T>(
 
   const settle = (outcome: CardOpeningOutcome<T>) => {
     if (settled) return;
+    const unauthorized =
+      outcome.kind === "failed" &&
+      isUnauthorizedCardOpeningError(outcome.error);
     options.onSettled?.(outcome);
-    if (options.deliverImmediately === true || !shown || minimumElapsed) {
+    if (
+      unauthorized ||
+      options.deliverImmediately === true ||
+      !shown ||
+      minimumElapsed
+    ) {
       deliver(outcome);
       return;
     }

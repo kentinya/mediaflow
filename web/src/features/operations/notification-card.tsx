@@ -441,13 +441,16 @@ export interface NotificationCardProps {
 /** The one compact read card's only action: close and return to the entry. */
 function NotificationOpeningDismiss({
   onRequestClose,
+  onFocus,
 }: {
   readonly onRequestClose: () => void;
+  readonly onFocus?: () => void;
 }) {
   return (
     <button
       type="button"
       className="mf-button mf-button-primary mf-card-opening-dismiss"
+      onFocus={onFocus}
       onClick={onRequestClose}
     >
       关闭
@@ -466,17 +469,41 @@ function NotificationOpeningDismiss({
 function useNotificationOpeningFocus(
   layerRef: ReturnType<typeof useModalLayer>["layerRef"],
   phase: NotificationOpenPhase,
+  dismissFocusedRef: { current: boolean },
 ) {
+  const previousPhase = useRef<NotificationOpenPhase>("reading");
   useLayoutEffect(() => {
     const layer = layerRef.current;
+    const previous = previousPhase.current;
+    previousPhase.current = phase;
     if (layer === null) return;
+    if (
+      previous === "loading" &&
+      phase === "ready" &&
+      dismissFocusedRef.current
+    ) {
+      dismissFocusedRef.current = false;
+      const footerClose = Array.from(
+        layer.querySelectorAll<HTMLElement>(
+          ".mf-modal-footer button:not(:disabled)",
+        ),
+      ).find((button) => button.textContent?.trim() === "关闭");
+      if (footerClose !== undefined) {
+        footerClose.focus({ preventScroll: true });
+        return;
+      }
+      layer
+        .querySelector<HTMLElement>(".mf-modal-close")
+        ?.focus({ preventScroll: true });
+      return;
+    }
     if (layer.contains(document.activeElement)) return;
     const target =
       layer.querySelector<HTMLElement>(".mf-modal-close") ??
       layer.querySelector<HTMLElement>(".mf-card-opening-dismiss") ??
       layer.querySelector<HTMLElement>("button:not(:disabled)");
     target?.focus({ preventScroll: true });
-  }, [layerRef, phase]);
+  }, [dismissFocusedRef, layerRef, phase]);
 }
 
 /**
@@ -532,7 +559,8 @@ export function NotificationCard({
   bodyClassName,
 }: NotificationCardProps) {
   const phase = opening?.phase ?? "ready";
-  useNotificationOpeningFocus(layerRef, phase);
+  const dismissFocusedRef = useRef(false);
+  useNotificationOpeningFocus(layerRef, phase, dismissFocusedRef);
   useSilentOpeningEscape(phase, onRequestClose);
   useLayoutEffect(() => {
     if (!savePending) return;
@@ -593,7 +621,12 @@ export function NotificationCard({
       }
       footer={
         compact ? (
-          <NotificationOpeningDismiss onRequestClose={onRequestClose} />
+          <NotificationOpeningDismiss
+            onRequestClose={onRequestClose}
+            onFocus={() => {
+              dismissFocusedRef.current = true;
+            }}
+          />
         ) : (
           footer
         )

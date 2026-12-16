@@ -43,6 +43,8 @@ export function waitForRecognitionCommand({
   token,
   submissionId,
   command,
+  reconcile = true,
+  preflight,
   onSlow,
   onConfirmed,
   onOutcome,
@@ -51,13 +53,19 @@ export function waitForRecognitionCommand({
   submissionId: string;
   command: Readonly<Record<string, unknown>>;
   reconcile?: boolean;
+  preflight?: () => Promise<
+    "unauthorized" | "forbidden" | "preflight_unavailable" | null
+  >;
 } & Pick<RulesCommandFeedback, "onSlow" | "onConfirmed" | "onOutcome">) {
   return waitForRulesCommand({
+    preflight,
     onSlow,
     onConfirmed,
     onOutcome,
     send: () => submitRecognitionCommand(token, submissionId, command),
-    read: (signal) => reconcileRecognitionCommand(token, submissionId, signal),
+    read: reconcile
+      ? (signal) => reconcileRecognitionCommand(token, submissionId, signal)
+      : undefined,
   });
 }
 

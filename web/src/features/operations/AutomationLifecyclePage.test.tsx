@@ -1148,7 +1148,10 @@ describe("AutomationLifecyclePage", () => {
       screen.getByRole("button", { name: "查看待处理提示" }),
     );
     await screen.findByRole("group", { name: "提交反馈" });
-    expect(screen.getByRole("button", { name: "核对当前配置" })).toBeVisible();
+    const dialog = screen.getByRole("dialog", { name: "编辑自动化任务" });
+    expect(
+      within(dialog).getByRole("button", { name: "重新读取" }),
+    ).toBeVisible();
     expect(refused).toHaveLength(1);
     expect(refused[0]?.body).toMatchObject({
       expectedRevisionId: ACTIVE_REVISION,
@@ -1160,8 +1163,8 @@ describe("AutomationLifecyclePage", () => {
     // durable values and the current authority, then Save targets the route's
     // definition with the fresh fence.
     await userEvent.click(
-      screen.getByRole("button", {
-        name: "核对当前配置",
+      within(dialog).getByRole("button", {
+        name: "重新读取",
       }),
     );
     await waitFor(() =>
@@ -1268,7 +1271,12 @@ describe("AutomationLifecyclePage", () => {
     // The task itself changed while this card was open: the explicit review
     // keeps the operator's Name, reports the changed target and never writes
     // the older item limit back. A fresh open is the only next step.
-    await userEvent.click(screen.getByRole("button", { name: "核对当前配置" }));
+    await userEvent.click(
+      within(screen.getByRole("dialog", { name: "编辑自动化任务" })).getByRole(
+        "button",
+        { name: "重新读取" },
+      ),
+    );
     expect(await screen.findByText("当前配置已被修改")).toBeVisible();
     expect(screen.getByRole("group", { name: "提交反馈" })).toHaveTextContent(
       "本次输入不会覆盖新配置。请关闭后从清单重新打开。",
@@ -1443,9 +1451,10 @@ describe("AutomationLifecyclePage", () => {
     // they were read with, so the next Save is fenced exactly.
     peerRead = true;
     await userEvent.click(
-      screen.getByRole("button", {
-        name: "\u6838\u5bf9\u5f53\u524d\u914d\u7f6e",
-      }),
+      within(screen.getByRole("dialog", { name: "编辑自动化任务" })).getByRole(
+        "button",
+        { name: "\u91cd\u65b0\u8bfb\u53d6" },
+      ),
     );
     await screen.findByText("当前配置已被修改");
     expect(screen.getByRole("group", { name: "提交反馈" })).toHaveTextContent(

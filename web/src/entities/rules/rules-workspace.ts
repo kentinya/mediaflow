@@ -3,6 +3,8 @@ import {
   normalizeBoundedCount,
   normalizeBoundedText,
   normalizeEnum,
+  normalizeIdentityText,
+  normalizeOptionalIdentityText,
   normalizeOptionalText,
   readRecord,
 } from "../shared/normalize";
@@ -219,7 +221,7 @@ function normalizeItem(value: unknown, family: RuleFamily): RuleInventoryItem {
     "unreferenced",
   ] as const);
   const item: RuleInventoryItem = {
-    id: normalizeBoundedText(source.id, "item.id", 64),
+    id: normalizeIdentityText(source.id, "item.id", 64),
     name: normalizeBoundedText(source.name, "item.name", 160),
     description: normalizeOptionalText(
       source.description,
@@ -310,7 +312,11 @@ export function normalizeRulesWorkspace(value: unknown): RulesWorkspaceModel {
       : normalizeBoolean(source.hasMore, "rules.hasMore");
   let nextAfter: string | null = null;
   if (source.nextAfter !== undefined && source.nextAfter !== null) {
-    nextAfter = normalizeBoundedText(source.nextAfter, "rules.nextAfter", 64);
+    nextAfter = normalizeOptionalIdentityText(
+      source.nextAfter,
+      "rules.nextAfter",
+      64,
+    );
   }
   return {
     available,

@@ -165,7 +165,7 @@ test.describe("Rules workspace experience (real Python)", () => {
     await expect(page.getByRole("searchbox")).toHaveCount(0);
   });
 
-  test("四类策略：停用和移除确认保留窄屏清单，按实际发布读回", async ({
+  test("[PATCH-20261215-1] 四类策略：停用和移除确认保留窄屏清单，按实际发布读回", async ({
     page,
   }) => {
     await connectOn(page, "/rules?section=namingPolicies");
@@ -199,9 +199,16 @@ test.describe("Rules workspace experience (real Python)", () => {
       .getByRole("button", { name: "确认移除" })
       .click();
     await expect(row).toHaveCount(0);
-    await expect(
-      page.getByRole("heading", { name: "命名规则", exact: true }),
-    ).toBeFocused();
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            document.activeElement?.matches(
+              "[data-rules-list-entry^='edit:']",
+            ) ?? false,
+        ),
+      )
+      .toBe(true);
     expect(
       calls.filter((call) => call.method !== "GET").map((call) => call.method),
     ).toEqual(["POST", "POST", "DELETE"]);
@@ -311,7 +318,7 @@ test.describe("Rules workspace experience (real Python)", () => {
     ).toEqual(["POST", "PUT"]);
   });
 
-  test("四类策略：移除回执断连到达期限，后续刷新只读当前清单", async ({
+  test("[PATCH-20261215-1] 四类策略：移除回执断连到达期限，后续刷新只读当前清单", async ({
     page,
   }, testInfo) => {
     await connectOn(page, "/rules?section=namingPolicies");
@@ -336,7 +343,7 @@ test.describe("Rules workspace experience (real Python)", () => {
     const card = page.getByRole("dialog", { name: "移除命名规则" });
     await card.getByRole("button", { name: "确认移除" }).click();
     await expect(card.getByRole("button", { name: "正在移除" })).toBeVisible();
-    await expect(page.locator(".mf-recognition-toast")).toHaveText(
+    await expect(page.locator(".mf-storage-success-toast")).toHaveText(
       "操作超时，请以实际页面为准",
     );
     await expect(card).toHaveCount(0);
@@ -354,7 +361,7 @@ test.describe("Rules workspace experience (real Python)", () => {
       page.getByRole("heading", { name: "命名规则", exact: true }),
     ).toBeVisible();
     await expect(row).toHaveCount(0);
-    await expect(page.locator(".mf-recognition-toast")).toHaveCount(0);
+    await expect(page.locator(".mf-storage-success-toast")).toHaveCount(0);
     await page.reload();
     await expect(row).toHaveCount(0);
     expect(
@@ -363,7 +370,7 @@ test.describe("Rules workspace experience (real Python)", () => {
     expect(calls.filter((call) => call.method !== "GET")).toHaveLength(1);
   });
 
-  test("四类策略：六种提交都在期限收卡，重开及刷新不重送", async ({
+  test("[PATCH-20261215-1] 四类策略：六种提交都在期限收卡，重开及刷新不重送", async ({
     page,
     browser,
   }, testInfo) => {
@@ -470,7 +477,7 @@ test.describe("Rules workspace experience (real Python)", () => {
               exact: true,
             }),
           ).toBeVisible();
-          await expect(tab.locator(".mf-recognition-toast")).toHaveText(
+          await expect(tab.locator(".mf-storage-success-toast")).toHaveText(
             "操作超时，请以实际页面为准",
           );
           await expect(card).toHaveCount(0);
@@ -513,7 +520,9 @@ test.describe("Rules workspace experience (real Python)", () => {
               tab.getByRole("heading", { name: "命名规则", exact: true }),
             ).toBeVisible();
             await expect(card).toHaveCount(0);
-            await expect(tab.locator(".mf-recognition-toast")).toHaveCount(0);
+            await expect(tab.locator(".mf-storage-success-toast")).toHaveCount(
+              0,
+            );
             expect(writes()).toHaveLength(1);
             expect(receipts()).toHaveLength(reads);
             return result;
@@ -532,7 +541,7 @@ test.describe("Rules workspace experience (real Python)", () => {
     }
   });
 
-  test("四类策略：提交真实 401，同账号核对后继续，其他账号看不到输入", async ({
+  test("[PATCH-20261215-1] 四类策略：提交真实 401，同账号核对后继续，其他账号看不到输入", async ({
     page,
   }) => {
     page.setDefaultTimeout(6500);
@@ -571,9 +580,6 @@ test.describe("Rules workspace experience (real Python)", () => {
     expect((await deniedToggle).status()).toBe(401);
     await page.unroute(`**${toggleEndpoint}`, expireOnSubmit);
     await expect(page.getByText("登录已过期", { exact: true })).toBeVisible();
-    await page
-      .getByRole("link", { name: "Sign in again", exact: true })
-      .click();
     await submitSignIn(page, "admin");
     await expect(toggleRow.getByText("已启用", { exact: true })).toBeVisible();
     await expect(disable).toHaveCount(0);
@@ -600,9 +606,6 @@ test.describe("Rules workspace experience (real Python)", () => {
       expect((await refused).status()).toBe(401);
       await page.unroute(`**${endpoint}`, expireOnSubmit);
       await expect(page.getByText("登录已过期", { exact: true })).toBeVisible();
-      await page
-        .getByRole("link", { name: "Sign in again", exact: true })
-        .click();
       await submitSignIn(page, nextAccount);
       await expect(
         page.getByRole("heading", { name: "命名规则", exact: true }),
@@ -633,7 +636,7 @@ test.describe("Rules workspace experience (real Python)", () => {
     ).toHaveCount(0);
   });
 
-  test("四类策略：移除确认打开后有新引用，拒绝旧确认并显示新阻断", async ({
+  test("[PATCH-20261215-1] 四类策略：移除确认打开后有新引用，拒绝旧确认并显示新阻断", async ({
     page,
     browser,
   }, testInfo) => {
@@ -674,7 +677,7 @@ test.describe("Rules workspace experience (real Python)", () => {
         state: "NOT_COMMITTED",
         failure: { code: "configuration_version_conflict" },
       });
-      await expect(page.locator(".mf-recognition-toast")).toContainText(
+      await expect(page.locator(".mf-storage-success-toast")).toContainText(
         "未移除：配置已更新",
       );
       await entry.click();
@@ -691,7 +694,7 @@ test.describe("Rules workspace experience (real Python)", () => {
     }
   });
 
-  test("四类策略：重复 ID 后刷新并修正，复制源被移除后不发布副本", async ({
+  test("[PATCH-20261215-1] 四类策略：重复 ID 后刷新并修正，复制源被移除后不发布副本", async ({
     page,
     browser,
   }) => {
@@ -744,13 +747,23 @@ test.describe("Rules workspace experience (real Python)", () => {
     await copyId.fill(source);
     await copy.getByLabel(/^名称/).fill("待修正副本");
     const save = copy.getByRole("button", { name: "保存", exact: true });
+    const copyClose = copy.getByRole("button", { name: "关闭保存提示" });
     await save.click();
     await expect(copy.getByRole("alert")).toContainText("ID 已存在");
+    await expect(copyClose).toBeFocused();
     await expect(save).toBeEnabled();
     await expect(copyId).toHaveValue(source);
     await expect(copy.getByLabel(/^名称/)).toHaveValue("待修正副本");
+    await copyClose.press("Enter");
+    await expect(copy.getByRole("alert")).toHaveCount(0);
+    await expect(copyId).toBeFocused();
     await save.click();
     await expect(copy.getByRole("alert")).toContainText("ID 已存在");
+    await expect(copyClose).toBeFocused();
+    await copyClose.press("Enter");
+    await expect(copyId).toBeFocused();
+    await expect(copyId).toHaveValue(source);
+    await expect(copy.getByLabel(/^名称/)).toHaveValue("待修正副本");
     expect(await active()).toEqual(originalActive);
     expect(statuses).toEqual([409, 409, 409]);
     expect(
@@ -798,7 +811,7 @@ test.describe("Rules workspace experience (real Python)", () => {
     }
   });
 
-  test("四类策略：示例 A／B 编辑刷新，改名保留原模板", async ({
+  test("[PATCH-20261215-1] 四类策略：示例 A／B 编辑刷新，改名保留原模板", async ({
     page,
     browser,
   }) => {
@@ -833,6 +846,7 @@ test.describe("Rules workspace experience (real Python)", () => {
     try {
       for (const { id, mediaTypeMode, ...original } of example.namingPolicies) {
         const title = `示例 ${id} 改名`;
+        const originalName = String(original.name ?? id);
         await row(id)
           .getByRole("button", { name: "编辑", exact: true })
           .click();
@@ -842,13 +856,20 @@ test.describe("Rules workspace experience (real Python)", () => {
             await expect(card.getByLabel(label)).toHaveValue(original[field]);
         await name.fill(title);
 
-        if (id === "B") {
-          const second = await other.newPage();
-          await connectOn(second, path);
-          await addNamingPolicy(second, "policy-refresh-other", "另一会话发布");
-        }
+        // Refresh discards the open draft and returns to the list; reopening
+        // reads the published values with their templates intact.
         await page.reload();
-        await expect(name).toHaveValue(title);
+        await expect(card).toHaveCount(0);
+        await expect(row(id)).toContainText(originalName);
+        await row(id)
+          .getByRole("button", { name: "编辑", exact: true })
+          .click();
+        await expect(name).toHaveValue(originalName);
+        for (const [field, label] of Object.entries(templates))
+          if (field in original)
+            await expect(card.getByLabel(label)).toHaveValue(original[field]);
+        await name.fill(title);
+
         if (id === "A") {
           expect(calls.filter((call) => call.method === "PUT")).toHaveLength(0);
           const movieDirectory = card.getByLabel(templates.directoryTemplate);
@@ -862,6 +883,13 @@ test.describe("Rules workspace experience (real Python)", () => {
             card.getByLabel(templates.seasonDirectoryTemplate),
           ).toHaveValue("Season {season:02}");
         } else {
+          const second = await other.newPage();
+          await connectOn(second, path);
+          await addNamingPolicy(second, "policy-refresh-other", "另一会话发布");
+          await save.click();
+          await expect(
+            card.getByRole("alert").filter({ hasText: "配置已更新" }),
+          ).toBeVisible();
           await expect(save).toBeDisabled();
           const testTab = card.getByRole("tab", { name: "单项测试" });
           await expect(testTab).toBeDisabled();
@@ -901,7 +929,7 @@ test.describe("Rules workspace experience (real Python)", () => {
       }
       expect(
         calls.filter((call) => call.method === "PUT").map((call) => call.path),
-      ).toEqual([`${collection}/A`, `${collection}/B`]);
+      ).toEqual([`${collection}/A`, `${collection}/B`, `${collection}/B`]);
       expect(
         calls.filter((call) => call.path.endsWith("/objects/submission")),
       ).toHaveLength(0);
@@ -1096,7 +1124,7 @@ test.describe("Rules workspace experience (real Python)", () => {
     await discardOpenCard(page);
   });
 
-  test("metadata diagnostics recover each result from the current published Active in one card", async ({
+  test("[PATCH-20261215-1] metadata diagnostics recover each result from the current published Active in one card", async ({
     page,
     browser,
   }) => {
@@ -1109,21 +1137,7 @@ test.describe("Rules workspace experience (real Python)", () => {
         );
       }
     });
-    let failInventory = false;
-    let failedInventoryReads = 0;
     let failNextAuthorityRead = false;
-    await page.route("**/api/operations/rules/inventory", async (route) => {
-      if (failInventory) {
-        failedInventoryReads += 1;
-        await route.fulfill({
-          status: 503,
-          contentType: "application/json",
-          body: JSON.stringify({ error: { code: "service_unavailable" } }),
-        });
-        return;
-      }
-      await route.continue();
-    });
     await page.route(
       "**/api/operations/rules/form-authority",
       async (route) => {
@@ -1154,13 +1168,12 @@ test.describe("Rules workspace experience (real Python)", () => {
       return dialog;
     };
 
-    const firstAuthority = page.waitForResponse(
-      (response) =>
-        response.url().endsWith("/form-authority") && response.status() === 200,
-    );
     const dialog = await openMetadataEdit(page);
+    const firstAuthority = await page.request.get(
+      "/api/operations/rules/form-authority",
+    );
     const originalActive = (
-      (await (await firstAuthority).json()) as {
+      (await firstAuthority.json()) as {
         active: {
           revisionId: string;
           version: number;
@@ -1172,7 +1185,6 @@ test.describe("Rules workspace experience (real Python)", () => {
     const originalSequence =
       originalActive.revisionSequence ?? originalActive.version;
     const originalStaleNote = `按提交时的 Active 版本 ${originalActive.version} 产生的，已过期`;
-    const observedRecovery = `已发布配置变化：清单已观察到更新的 Active，本卡诊断仍基于 Active 版本 ${originalActive.version}（序号 ${originalSequence}）。`;
     await dialog.getByRole("tab", { name: "单项测试" }).click();
     await expect(
       dialog.getByRole("heading", { name: "元数据诊断" }),
@@ -1218,18 +1230,21 @@ test.describe("Rules workspace experience (real Python)", () => {
           .filter({ hasText: "「第二会话元数据策略」已保存" }),
       ).toBeVisible();
 
-      // The first session's own inventory polling observes the new published
-      // Active: both old results become evidence of their submitted version.
-      await expect(dialog.getByText(observedRecovery)).toBeVisible({
-        timeout: 15_000,
-      });
+      // No background inventory poll updates this open card. A diagnostic
+      // submit discovers the newer published Active; the explicit reread then
+      // moves both retained results to stale evidence of their own version.
+      const conflictedV2 = page.waitForResponse(
+        (response) =>
+          response.url().includes("/analysis/metadataPolicies") &&
+          response.request().method() === "POST",
+      );
+      await dialog.getByRole("button", { name: "查询指定媒体" }).click();
+      expect((await conflictedV2).status()).toBe(409);
       await expect(
-        dialog.getByRole("button", { name: "测试连通性" }),
-      ).toBeDisabled();
-      await expect(
-        dialog.getByRole("button", { name: "查询指定媒体" }),
-      ).toBeDisabled();
-      await expect(dialog.getByText(originalStaleNote)).toHaveCount(2);
+        dialog.getByText(
+          `已发布配置变化：服务端拒绝了旧 Active 基线，本卡诊断仍基于 Active 版本 ${originalActive.version}（序号 ${originalSequence}）。`,
+        ),
+      ).toBeVisible();
       await expect(dialog.getByLabel("媒体名称")).toHaveValue("One");
       await expect(dialog.getByLabel("年份（可选）")).toHaveValue("2001");
 
@@ -1273,12 +1288,8 @@ test.describe("Rules workspace experience (real Python)", () => {
       await expect(dialog.getByLabel("媒体名称")).toHaveValue("One");
       await expect(dialog.getByLabel("年份（可选）")).toHaveValue("2001");
 
-      // The next publication is invisible to this session's inventory. The
-      // server rejects the still-paired version before any dialog recovery.
-      failInventory = true;
-      await expect
-        .poll(() => failedInventoryReads, { timeout: 15_000 })
-        .toBeGreaterThanOrEqual(2);
+      // The next publication happens while this card stays on its own read
+      // version. A diagnostic submit is refused until the explicit reread.
       const secondDialogAgain = await openMetadataEdit(second);
       await secondDialogAgain
         .getByRole("textbox", { name: "语言", exact: true })
@@ -1394,6 +1405,9 @@ test.describe("Rules workspace experience (real Python)", () => {
       await discardOpenCard(page);
     } finally {
       await secondContext.close();
+      await page.request.post(
+        "http://127.0.0.1:4183/__harness__/restore-published-baseline",
+      );
     }
   });
 
@@ -2077,7 +2091,7 @@ test.describe("Rules workspace experience (real Python)", () => {
     }
   });
 
-  test("四类策略：分类相对路径保留边界空格，换版后在原卡核对", async ({
+  test("[PATCH-20261215-1] 四类策略：分类相对路径保留边界空格，换版后在原卡核对", async ({
     page,
     browser,
   }) => {
@@ -2447,7 +2461,7 @@ test.describe("新版整理规则 (real Python)", () => {
     { width: 1440, height: 900 },
     { width: 390, height: 520 },
   ]) {
-    test(`新版识别配置：同一行查看和刷新返回（${size.width}px）`, async ({
+    test(`[PATCH-20261215-1] 新版识别配置：同一行查看和刷新返回（${size.width}px）`, async ({
       page,
     }, testInfo) => {
       await page.setViewportSize(size);
@@ -2677,7 +2691,7 @@ test.describe("新版整理规则 (real Python)", () => {
     });
   }
 
-  test("新版识别配置：慢读开紧凑卡、同卡交接、迟到不串对象、超时与 404 返回清单", async ({
+  test("[PATCH-20261215-1] 新版识别配置：慢读开紧凑卡、同卡交接、迟到不串对象、超时与 404 返回清单", async ({
     page,
   }, testInfo) => {
     await connectOn(page, "/rules");
@@ -2685,8 +2699,8 @@ test.describe("新版整理规则 (real Python)", () => {
     const slowPath = `**${recognitionPath}?id=C`;
 
     // A read that is held past the reveal window opens one compact card and
-    // keeps its loading state for at least two seconds before the same card
-    // hands over to the real details.
+    // keeps its loading state for its half-second minimum before the same
+    // card hands over to the real details.
     let release!: () => void;
     const held = new Promise<void>((resolveDelay) => {
       release = resolveDelay;
@@ -2723,14 +2737,14 @@ test.describe("新版整理规则 (real Python)", () => {
     release();
     expect((await settledResponse).ok()).toBe(true);
     await page.unroute(slowPath);
-    // The loading state keeps its own minimum after it is painted, then the
-    // same card hands over to the real details.
-    await page.waitForTimeout(1_200);
+    // The loading state keeps its own half-second minimum after it is painted,
+    // then the same card hands over to the real details.
+    await page.waitForTimeout(100);
     await expect(card.getByRole("status")).toHaveText("加载中");
     await expect(card.getByLabel("ID", { exact: true })).toHaveValue("C", {
       timeout: 6_000,
     });
-    expect(Date.now() - openingStarted).toBeGreaterThanOrEqual(2_300);
+    expect(Date.now() - openingStarted).toBeGreaterThanOrEqual(900);
     // One card grew in place: the same shell carries the transition class and
     // the list behind it never moved.
     await expect(card).toHaveClass(/mf-recognition-opening-transition/);
@@ -2840,13 +2854,11 @@ test.describe("新版整理规则 (real Python)", () => {
       page.getByRole("button", { name: "查看 Special · C" }),
     ).toBeVisible();
 
-    // A missing published object keeps its accurate state and return path.
+    // A retired view parameter opens no card and is cleared to the list.
     await page.goto("/rules?view=missing-about-rules");
-    const missing = page.getByRole("alert");
-    await expect(missing).toContainText("当前清单中没有这条识别配置。");
-    await expect(card).toHaveCount(0);
-    await missing.getByRole("button", { name: "返回清单" }).click();
     await expect(page).toHaveURL(/\/rules$/);
+    await expect(card).toHaveCount(0);
+    await expect(page.getByRole("alert")).toHaveCount(0);
     await expect(
       page.getByRole("button", { name: "查看 Special · C" }),
     ).toBeVisible();
@@ -2937,11 +2949,11 @@ test.describe("新版整理规则 (real Python)", () => {
     ).toEqual([]);
   });
 
-  test("新版识别配置：另一会话发布不含原对象的 Active 后可用键盘返回并查看其余对象", async ({
+  test("[PATCH-20261215-1] 新版识别配置：另一会话发布不含原对象的 Active 后可用键盘返回并查看其余对象", async ({
     page,
     request,
     browser,
-  }, testInfo) => {
+  }) => {
     // Two real sessions share one runtime. The second one publishes an Active
     // that no longer contains the viewed identity through the same managed
     // import/validate/activate path the runtime uses; the first session keeps
@@ -2978,26 +2990,16 @@ test.describe("新版整理规则 (real Python)", () => {
       expect(restored.ok(), await restored.text()).toBe(true);
       await page.bringToFront();
 
-      const alert = page
-        .getByRole("alert")
-        .filter({ hasText: "当前清单中没有这条识别配置。" });
-      const back = alert.getByRole("button", { name: "返回清单" });
-      await expect(back).toBeFocused({ timeout: 20_000 });
+      // No inventory poll remains: a section switch or list reload is how a
+      // first visit observes the newer Active. The open card cannot be replaced
+      // by another session's row and closes back to the current list.
+      await card.getByRole("button", { name: "关闭查看" }).click();
       await expect(card).toHaveCount(0);
-      // The invisible card releases the page with it.
-      await expect(page.locator("body")).not.toHaveCSS("overflow", "hidden");
-      await expect(page.locator(".mf-rules-family[inert]")).toHaveCount(0);
-      await page.keyboard.press("Shift+Tab");
-      await expect(back).not.toBeFocused();
-      await page.keyboard.press("Tab");
-      await expect(back).toBeFocused();
-      await page.screenshot({
-        path: testInfo.outputPath("removed-return-focused.png"),
-      });
-
-      await page.keyboard.press("Enter");
+      await page.reload();
       await expect(page).toHaveURL(/\/rules$/);
-      await expect(alert).toHaveCount(0);
+      await expect(
+        page.getByRole("button", { name: "查看 Special · 特别篇" }),
+      ).toHaveCount(0);
       // The remaining list is operable again: another identity opens by
       // keyboard from its own row.
       const remaining = page.getByRole("button", {
@@ -3019,7 +3021,7 @@ test.describe("新版整理规则 (real Python)", () => {
     }
   });
 
-  test("新版规则清单：特殊识别 ID 从真实清单查看、刷新和重新登录", async ({
+  test("[PATCH-20261215-1] 新版规则清单：特殊识别 ID 从真实清单查看、刷新和重新登录", async ({
     page,
     request,
   }, testInfo) => {
@@ -3361,7 +3363,7 @@ test.describe("新版整理规则 (real Python)", () => {
     await expect(card).toHaveCount(0);
   });
 
-  test("新版识别配置：失败、超时、交接与关闭的连续帧对照", async ({
+  test("[PATCH-20261215-1] 新版识别配置：失败、超时、交接与关闭的连续帧对照", async ({
     page,
   }, testInfo) => {
     // The handoff between the loading card and the real details, the failure
@@ -3380,7 +3382,8 @@ test.describe("新版整理规则 (real Python)", () => {
       { name: "390", width: 390, height: 520 },
     ]) {
       await page.setViewportSize({ width: size.width, height: size.height });
-      await connectOn(page, "/rules?view=A");
+      await connectOn(page, "/rules");
+      await page.getByRole("button", { name: "查看 Normal Movie · A" }).click();
       await expect(card.getByLabel("ID", { exact: true })).toHaveValue("A");
       await frame(`${size.name}-ready`);
       await card.getByRole("button", { name: "关闭查看" }).click();
@@ -3529,13 +3532,14 @@ test.describe("新版整理规则 (real Python)", () => {
     expect(shots).toHaveLength(14);
   });
 
-  test("新版识别配置：另一会话发布策略后查看卡自动读到同一策略的新名称", async ({
+  test("[PATCH-20261215-1] 新版识别配置：另一会话发布策略后查看卡不自动轮询，重新进入读取新名称", async ({
     page,
     browser,
-  }, testInfo) => {
+  }) => {
     await page.setViewportSize({ width: 390, height: 520 });
     const viewCalls = recordApiCalls(page);
-    await connectOn(page, "/rules?view=C");
+    await connectOn(page, "/rules");
+    await page.getByRole("button", { name: "查看 Special · C" }).click();
     const card = page.getByRole("dialog", { name: "查看识别配置" });
     await expect(card.getByLabel("ID", { exact: true })).toHaveValue("C");
     await expect(card.getByLabel("元数据策略")).toHaveAttribute(
@@ -3547,7 +3551,7 @@ test.describe("新版整理规则 (real Python)", () => {
       "A",
     );
     const viewUrl = page.url();
-    expect(viewUrl).toMatch(/\/rules\?view=C$/);
+    expect(viewUrl).toMatch(/\/rules$/);
 
     const secondContext = await browser.newContext();
     try {
@@ -3572,83 +3576,38 @@ test.describe("新版整理规则 (real Python)", () => {
         second.getByRole("status").filter({ hasText: `「${newName}」已保存` }),
       ).toBeVisible();
 
-      // The first session keeps its exact address and card. Its own inventory
-      // poll observes the newer Active and rereads the same ID.
-      await expect(card.getByLabel("元数据策略")).toHaveValue(newName, {
-        timeout: 20_000,
-      });
-      await expect(card.getByLabel("元数据策略")).toHaveAttribute(
+      // The opened card has no background inventory poll: it keeps the exact
+      // proven version and stays on the list address until explicitly reopened.
+      await expect(card.getByLabel("元数据策略")).toHaveValue("C");
+      await expect(card.getByLabel("ID", { exact: true })).toHaveValue("C");
+      expect(page.url()).toBe(viewUrl);
+      await card.getByRole("button", { name: "关闭查看" }).click();
+      await expect(card).toHaveCount(0);
+
+      // Re-entering the inventory reads the newer Active and the same object
+      // resolves its referenced metadata policy name from that same version.
+      await page.goto("/rules");
+      await submitSignIn(page, accountForToken(ADMIN_TOKEN));
+      await expect(
+        page.getByRole("heading", { name: "整理规则", exact: true }),
+      ).toBeVisible();
+      await page.getByRole("button", { name: "查看 Special · C" }).click();
+      const refreshed = page.getByRole("dialog", { name: "查看识别配置" });
+      await expect(refreshed.getByLabel("ID", { exact: true })).toHaveValue(
+        "C",
+      );
+      await expect(refreshed.getByLabel("元数据策略")).toHaveValue(newName);
+      await expect(refreshed.getByLabel("元数据策略")).toHaveAttribute(
         "data-object-identity",
         "C",
       );
-      expect(page.url()).toBe(viewUrl);
-      await expect(card.getByLabel("ID", { exact: true })).toHaveValue("C");
-      await expect(card.getByLabel("命名规则")).toHaveAttribute(
+      await expect(refreshed.getByLabel("命名规则")).toHaveAttribute(
         "data-object-identity",
         "A",
       );
-      await expect(card.getByText(/当前卡片仍是 Active 版本/)).toHaveCount(0);
-
-      // A failing same-ID reread keeps the proven card and names the last
-      // proven version until the operator's own reread succeeds.
-      let failReread = true;
-      await page.route(`**${recognitionPath}?id=C`, async (route) => {
-        if (failReread) {
-          await route.fulfill({
-            status: 503,
-            contentType: "application/json",
-            body: JSON.stringify({ error: { code: "service_unavailable" } }),
-          });
-          return;
-        }
-        await route.continue();
-      });
-      const metadataRowAgain = second
-        .getByRole("row")
-        .filter({ has: second.locator('code[title="ID C"]') });
-      await metadataRowAgain
-        .getByRole("button", { name: "编辑", exact: true })
-        .click();
-      const metadataCardAgain = second.getByRole("dialog", {
-        name: /编辑元数据策略/,
-      });
-      await expect(metadataCardAgain).toBeVisible();
-      await metadataCardAgain.getByLabel(/^名称/).fill("重读前再次改名");
-      await metadataCardAgain.getByRole("button", { name: "保存" }).click();
-      await expect(metadataCardAgain).toHaveCount(0);
-      await expect(
-        second
-          .getByRole("status")
-          .filter({ hasText: "「重读前再次改名」已保存" }),
-      ).toBeVisible();
-      const notice = card.getByRole("alert");
-      await expect(notice).toContainText(
-        /当前卡片仍是 Active 版本 .*它已不是当前 Active/,
-        { timeout: 20_000 },
+      await expect(refreshed.getByText(/当前卡片仍是 Active 版本/)).toHaveCount(
+        0,
       );
-      await expect(notice).toContainText("重新读取这条识别配置失败。");
-      await expect(card.getByLabel("ID", { exact: true })).toHaveValue("C");
-      expect(page.url()).toBe(viewUrl);
-      await page.screenshot({
-        path: testInfo.outputPath("recognition-view-stale-390.png"),
-        animations: "disabled",
-      });
-      const body = card.getByRole("region", { name: "识别配置详情" });
-      expect(
-        await body.evaluate(
-          (element) => element.scrollWidth <= element.clientWidth,
-        ),
-      ).toBe(true);
-
-      failReread = false;
-      await notice.getByRole("button", { name: "重新读取" }).click();
-      await expect(card.getByLabel("元数据策略")).toHaveValue(
-        "重读前再次改名",
-        {
-          timeout: 20_000,
-        },
-      );
-      await expect(card.getByText(/当前卡片仍是 Active 版本/)).toHaveCount(0);
       expect(page.url()).toBe(viewUrl);
 
       // The whole journey issued reads only; no card action wrote anything.
@@ -3661,6 +3620,9 @@ test.describe("新版整理规则 (real Python)", () => {
       ).toEqual([]);
     } finally {
       await secondContext.close();
+      await page.request.post(
+        "http://127.0.0.1:4183/__harness__/restore-published-baseline",
+      );
     }
   });
 });
@@ -3771,7 +3733,7 @@ test("识别配置写入：编辑已有描述，默认折叠并读回已保存�
   expect(writes()).toBe(1);
 });
 
-test("识别配置写入：六个按钮、真实条件及引用、冲突后恢复", async ({
+test("[PATCH-20261215-1] 识别配置写入：六个按钮、真实条件及引用、冲突后恢复", async ({
   page,
   browser,
 }, testInfo) => {
@@ -3811,6 +3773,11 @@ test("识别配置写入：六个按钮、真实条件及引用、冲突后恢�
   const add = await addRecognition(page, "A", "配置写入证明");
   await add.getByRole("button", { name: "保存", exact: true }).click();
   await expect(add.getByRole("alert")).toContainText("ID 已存在");
+  const addClose = add.getByRole("button", { name: "关闭保存提示" });
+  await expect(addClose).toBeFocused();
+  await addClose.press("Enter");
+  await expect(add.getByRole("alert")).toHaveCount(0);
+  await expect(add.getByLabel("ID", { exact: true })).toBeFocused();
   await expect(add.getByLabel("名称", { exact: true })).toHaveValue(
     "配置写入证明",
   );
@@ -3894,6 +3861,11 @@ test("识别配置写入：六个按钮、真实条件及引用、冲突后恢�
   await copy.getByLabel("ID", { exact: true }).fill(id);
   await copy.getByRole("button", { name: "保存", exact: true }).click();
   await expect(copy.getByRole("alert")).toContainText("ID 已存在");
+  const copyClose = copy.getByRole("button", { name: "关闭保存提示" });
+  await expect(copyClose).toBeFocused();
+  await copyClose.press("Enter");
+  await expect(copy.getByRole("alert")).toHaveCount(0);
+  await expect(copy.getByLabel("ID", { exact: true })).toBeFocused();
   await copy.getByLabel("ID", { exact: true }).fill(copyId);
   await saveRecognition(copy);
   await expect(page.getByText("「配置写入证明 副本」复制成功")).toBeVisible();
@@ -3999,7 +3971,10 @@ test("识别配置写入：六个按钮、真实条件及引用、冲突后恢�
       await route.continue();
     });
     try {
-      await expect(disable.getByRole("button", { name: "取消" })).toBeFocused();
+      await expect(
+        disable.getByRole("button", { name: "关闭停用" }),
+      ).toBeFocused();
+      await disable.getByRole("button", { name: "取消" }).focus();
       await page.keyboard.press("Tab");
       await expect(confirmDisable).toBeFocused();
       await page.keyboard.press("Enter");
@@ -4027,7 +4002,10 @@ test("识别配置写入：六个按钮、真实条件及引用、冲突后恢�
   }
   await test.step("启用：从已获得焦点的同行按钮继续", async () => {
     await recognitionAction(page, id, "启用").click();
-    await expect(enable.getByRole("button", { name: "取消" })).toBeFocused();
+    await expect(
+      enable.getByRole("button", { name: "关闭启用" }),
+    ).toBeFocused();
+    await enable.getByRole("button", { name: "取消" }).focus();
     await page.keyboard.press("Tab");
     await expect(
       enable.getByRole("button", { name: "确认启用" }),
@@ -4293,7 +4271,7 @@ test("识别完整流程：实际命中身份和目标库，切页保留草稿�
   ]);
 });
 
-test("识别配置写入：原卡核对无关换版，拒绝覆盖同一对象", async ({
+test("[PATCH-20261215-1] 识别配置写入：原卡核对无关换版，拒绝覆盖同一对象", async ({
   page,
   browser,
 }, testInfo) => {
@@ -4316,7 +4294,7 @@ test("识别配置写入：原卡核对无关换版，拒绝覆盖同一对象",
     const draft = card.getByLabel("名称", { exact: true });
     const save = card.getByRole("button", { name: "保存", exact: true });
     const verify = card.getByRole("button", {
-      name: "核对当前配置",
+      name: "重新读取",
       exact: true,
     });
     const edit = recognitionAction(page, id, "编辑");
@@ -4468,7 +4446,7 @@ test("识别配置写入：原卡核对无关换版，拒绝覆盖同一对象",
   }
 });
 
-test("识别配置写入：确认直接提交，已被移除时报未移除", async ({
+test("[PATCH-20261215-1] 识别配置写入：确认直接提交，已被移除时报未移除", async ({
   page,
   browser,
 }, testInfo) => {
@@ -4493,11 +4471,13 @@ test("识别配置写入：确认直接提交，已被移除时报未移除", as
       "未移除：对象已被其他操作移除",
     );
     await expect(recognitionRow(page, id)).toHaveCount(0);
+    // The rejected removal starts one read-only current inventory readback
+    // after the card exits; it never performs an extra form-authority read.
     expect(
       calls.filter(
         (call) => call.path === recognitionPath && call.method === "GET",
       ),
-    ).toEqual([]);
+    ).toHaveLength(1);
     expect(
       calls.filter((call) => call.path.endsWith("/form-authority")),
     ).toEqual([]);
@@ -4515,7 +4495,7 @@ test("识别配置写入：确认直接提交，已被移除时报未移除", as
   }
 });
 
-test("识别配置写入：原提交收到真实 401，登录后原输入只读核对", async ({
+test("[PATCH-20261215-1] 识别配置写入：原提交收到真实 401，登录后原输入只读核对", async ({
   page,
 }) => {
   await connectOn(page, "/rules");
@@ -4542,7 +4522,6 @@ test("识别配置写入：原提交收到真实 401，登录后原输入只读�
   expect((await rejected).status()).toBe(401);
   await page.unroute(`**${recognitionPath}`, expiresOnSubmit);
   await expect(page.getByText("登录已过期", { exact: true })).toBeVisible();
-  await page.getByRole("link", { name: "Sign in again", exact: true }).click();
   await submitSignIn(page, accountForToken(ADMIN_TOKEN));
   await expect(add.getByLabel("名称", { exact: true })).toHaveValue(
     "过期前输入",
@@ -4779,7 +4758,7 @@ test("识别配置写入：停用开卡就绪、断连与超时的连续帧对�
   expect(calls.filter((call) => call.method === "POST")).toEqual([]);
 });
 
-test("识别配置写入：添加超时后不刷新，以相同 ID 显式保存", async ({
+test("[PATCH-20261215-1] 识别配置写入：添加超时后不刷新，以相同 ID 显式保存", async ({
   page,
 }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 520 });
@@ -4801,7 +4780,7 @@ test("识别配置写入：添加超时后不刷新，以相同 ID 显式保存"
   );
   await original.getByRole("button", { name: "保存", exact: true }).click();
   expect(await (await receipt).json()).toMatchObject({ state: "UNRESOLVED" });
-  const toast = page.locator(".mf-recognition-toast");
+  const toast = page.locator(".mf-storage-success-toast");
   await expect(toast).toHaveText("操作超时，请以实际页面为准");
   await expect(toast).toHaveCSS("opacity", "1");
   await expect(original).toHaveCount(0);
@@ -4844,7 +4823,7 @@ test("识别配置写入：添加超时后不刷新，以相同 ID 显式保存"
   expect(writes()).toHaveLength(2);
 });
 
-test("识别配置写入：移除超时只提示一次，迟到成功和两次刷新不查回执", async ({
+test("[PATCH-20261215-1] 识别配置写入：移除超时只提示一次，迟到成功和两次刷新不查回执", async ({
   page,
 }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 520 });
@@ -4866,7 +4845,7 @@ test("识别配置写入：移除超时只提示一次，迟到成功和两次�
     await held;
     await route.fulfill({ response });
   });
-  const toast = page.locator(".mf-recognition-toast");
+  const toast = page.locator(".mf-storage-success-toast");
   try {
     await remove.getByRole("button", { name: "确认移除" }).click();
     await expect.poll(() => upstreamStatus).toBe(200);
@@ -4884,7 +4863,9 @@ test("识别配置写入：移除超时只提示一次，迟到成功和两次�
     );
     release();
     expect(await (await late).json()).toMatchObject({ state: "COMMITTED" });
-    await expect(recognitionRow(page, id)).toHaveCount(0);
+    // The timeout card closed without trusting a late result; the old list can
+    // remain until its next explicit refresh reads the current inventory.
+    await expect(recognitionRow(page, id)).toHaveCount(1);
     await expect(page.getByText("「迟到的移除」已移除")).toHaveCount(0);
   } finally {
     release();
@@ -4916,7 +4897,7 @@ test("识别配置写入：移除超时只提示一次，迟到成功和两次�
   }
 });
 
-test("识别配置写入：清单断连显示读取失败，恢复后读取当前清单", async ({
+test("[PATCH-20261215-1] 识别配置写入：清单断连显示读取失败，恢复后读取当前清单", async ({
   page,
   browser,
 }, testInfo) => {
@@ -4925,19 +4906,16 @@ test("识别配置写入：清单断连显示读取失败，恢复后读取当�
   const calls = recordApiCalls(page);
   const dropRead = async (route: import("@playwright/test").Route) => {
     if (route.request().method() !== "GET") return route.continue();
-    const response = await route.fetch();
-    expect(response.ok()).toBe(true);
     await route.abort("failed");
   };
   const otherContext = await browser.newContext();
+  const routePath = (url: URL) => url.pathname === recognitionPath;
   try {
-    await page.route(`**${recognitionPath}`, dropRead);
+    await page.route(routePath, dropRead);
     await page.reload();
-    await expect(page.getByRole("alert")).toContainText(
-      "暂时无法读取识别配置。",
-    );
+    await expect(page.getByRole("alert")).toContainText("暂时无法读取识别配置");
     await expect(recognitionRow(page, "A")).toHaveCount(0);
-    await expect(page.locator(".mf-recognition-toast")).toHaveCount(0);
+    await expect(page.locator(".mf-storage-success-toast")).toHaveCount(0);
     await page.screenshot({
       path: testInfo.outputPath("inventory-read-failure.png"),
       animations: "disabled",
@@ -4948,7 +4926,7 @@ test("识别配置写入：清单断连显示读取失败，恢复后读取当�
     await connectOn(other, "/rules");
     await saveRecognition(await addRecognition(other, id, "另一会话发布"));
     await expect(recognitionRow(other, id)).toBeVisible();
-    await page.unroute(`**${recognitionPath}`, dropRead);
+    await page.unroute(routePath, dropRead);
     await page.getByRole("button", { name: "重新读取", exact: true }).click();
     await expect(recognitionRow(page, id)).toContainText("另一会话发布");
     await expect(page.getByRole("alert")).toHaveCount(0);
@@ -4964,9 +4942,9 @@ test("识别配置写入：清单断连显示读取失败，恢复后读取当�
   }
 });
 
-test("离开整理规则后返回：只使用本次读取的识别清单", async ({
+test("[PATCH-20261215-1] 离开整理规则后返回：只使用本次读取的识别清单", async ({
   page,
-}, testInfo) => {
+}) => {
   await connectOn(page, "/rules");
   const tabs = page.getByRole("navigation", { name: "规则分类" });
   const recognition = tabs.getByRole("button", {
@@ -4987,9 +4965,10 @@ test("离开整理规则后返回：只使用本次读取的识别清单", async
   const afterReturn = new Promise<void>((resolve) => {
     releaseAfterReturn = resolve;
   });
-  const url = `**${recognitionPath}`;
+  const routePath = (url: URL) => url.pathname === recognitionPath;
+  const waitPath = `**${recognitionPath}?**`;
   let reads = 0;
-  await page.route(url, async (route) => {
+  await page.route(routePath, async (route) => {
     expect(route.request().method()).toBe("GET");
     const held = reads++ === 0 ? beforeExit : afterReturn;
     const response = await route.fetch();
@@ -4998,8 +4977,10 @@ test("离开整理规则后返回：只使用本次读取的识别清单", async
     await route.fulfill({ response });
   });
   try {
+    // Returning to an already-read, current tab in the same visit keeps its
+    // rows and issues no extra inventory read.
     await recognition.click();
-    await expect.poll(() => reads).toBe(1);
+    expect(reads).toBe(0);
     await expect(recognitionRow(page, "A")).toBeVisible();
 
     await page
@@ -5013,18 +4994,11 @@ test("离开整理规则后返回：只使用本次读取的识别清单", async
     await expect(recognition).toHaveAttribute("aria-current", "page");
     await expect(panel).toBeVisible();
     expect(await list.count()).toBe(0);
-    await expect.poll(() => reads).toBe(2);
+    await expect.poll(() => reads).toBe(1);
 
-    const previousResponse = page.waitForResponse(url);
+    const currentResponse = page.waitForResponse(waitPath);
     releaseBeforeExit();
-    expect((await previousResponse).ok()).toBe(true);
-    await expect(panel.getByRole("status")).toHaveText("正在读取识别配置…");
-    await expect(list).toHaveCount(0);
-    await page.screenshot({
-      path: testInfo.outputPath("recognition-return-wait.png"),
-    });
-
-    releaseAfterReturn();
+    expect((await currentResponse).ok()).toBe(true);
     await expect(recognitionRow(page, "A")).toBeVisible();
     await expect(panel.getByRole("status")).toHaveCount(0);
   } finally {
@@ -5035,7 +5009,7 @@ test("离开整理规则后返回：只使用本次读取的识别清单", async
 });
 
 for (const width of [1440, 390]) {
-  test(`浏览器刷新：从会话恢复到识别清单保持规则框架（${width}px）`, async ({
+  test(`[PATCH-20261215-1] 浏览器刷新：从会话恢复到识别清单保持规则框架（${width}px）`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 900 });
@@ -5063,8 +5037,7 @@ for (const width of [1440, 390]) {
       return { started, release };
     };
     const session = await holdRead("**/api/auth/status");
-    const inventory = await holdRead("**/api/operations/rules/inventory");
-    const recognition = await holdRead(`**${recognitionPath}`);
+    const recognition = await holdRead(`**${recognitionPath}?**`);
     const calls = recordApiCalls(page);
     const assertFrame = async () => {
       await expect(
@@ -5088,11 +5061,6 @@ for (const width of [1440, 390]) {
       ).toEqual([]);
 
       session.release();
-      await inventory.started;
-      await assertFrame();
-      await expect(tabs.locator("button:enabled")).toHaveCount(0);
-
-      inventory.release();
       await recognition.started;
       await assertFrame();
       await expect(
@@ -5107,13 +5075,12 @@ for (const width of [1440, 390]) {
       expect(calls.every((call) => call.method === "GET")).toBe(true);
     } finally {
       session.release();
-      inventory.release();
       recognition.release();
       await page.unrouteAll({ behavior: "wait" });
     }
   });
 
-  test(`切回识别配置：同一 Active 重读在途时保留清单（${width}px）`, async ({
+  test(`[PATCH-20261215-1] 切回识别配置：同一 Active 重读在途时保留清单（${width}px）`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 900 });
@@ -5131,16 +5098,19 @@ for (const width of [1440, 390]) {
       release = resolve;
     });
     const url = `**${recognitionPath}`;
+    let reads = 0;
     try {
       await page.route(url, async (route) => {
+        reads += 1;
         const response = await route.fetch();
         await held;
         await route.fulfill({ response });
       });
-      const started = page.waitForRequest(url);
-      const finished = page.waitForResponse(url);
       await tabs.getByRole("button", { name: "识别配置" }).click();
-      expect((await started).method()).toBe("GET");
+      // Same visit and same Active: the already-read tab keeps its inventory
+      // without triggering another read.
+      await expect(recognitionRow(page, "A")).toBeVisible();
+      expect(reads).toBe(0);
       await expect(recognitionRow(page, "A")).toBeVisible();
       expect((await panel.boundingBox())!.height).toBeCloseTo(
         originalHeight,
@@ -5148,7 +5118,6 @@ for (const width of [1440, 390]) {
       );
       await expect(panel.getByRole("status")).toHaveCount(0);
       release();
-      expect((await finished).ok()).toBe(true);
       await expect(recognitionRow(page, "A")).toBeVisible();
     } finally {
       release();

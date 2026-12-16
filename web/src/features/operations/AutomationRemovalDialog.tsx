@@ -181,6 +181,7 @@ export function AutomationRemovalDialog({
   const [progressShown, setProgressShown] = useState(false);
 
   const [commandError, setCommandError] = useState<string | null>(null);
+  const handoffAfterExitRef = useRef(false);
 
   const exit = useModalCardExit();
   const locked = submitting || exit.closing;
@@ -254,18 +255,24 @@ export function AutomationRemovalDialog({
     !activeMismatch;
   const openError =
     !opened && (failed || activeMismatch || identityUnavailable);
+  const queryErrors = [
+    impactQuery.error,
+    impactQuery.data,
+    authorityQuery.error,
+    authorityQuery.data,
+  ];
+  const unauthorized = automationOpeningUnauthorized(queryErrors);
+  useAutomationUnauthorizedRecovery(queryErrors);
   const opening = useAutomationQueryOpening({
     subject: `automation:remove:${sourceId}`,
     ready: opened,
     failed: openError,
+    unauthorized,
   });
   useSilentOpeningEscape(opening.phase, () => {
     opening.cancel();
     onClose();
   });
-  const queryErrors = [impactQuery.error, authorityQuery.error];
-  const unauthorized = automationOpeningUnauthorized(queryErrors);
-  useAutomationUnauthorizedRecovery(queryErrors);
   const openingDetail = automationOpeningFailureDetail(queryErrors);
   const cardReady = opening.phase !== "reading";
   const compact = opening.phase !== "ready";
@@ -275,19 +282,18 @@ export function AutomationRemovalDialog({
     onEscape: requestClose,
     escapeDisabled: () => locked,
     fallbackFocusId: `automation-remove-entry-${sourceId}`,
-    fallbackFocus: () => document.getElementById("automation-create-entry"),
+    fallbackFocus: () =>
+      handoffAfterExitRef.current
+        ? null
+        : document.getElementById("automation-create-entry"),
   });
 
   useEffect(() => {
     if (!cardReady) return;
-    if (compact) {
-      layer.layerRef.current
-        ?.querySelector<HTMLButtonElement>(".mf-card-opening-dismiss")
-        ?.focus({ preventScroll: true });
-      return;
-    }
-    cancelRef.current?.focus();
-  }, [cardReady, compact, layer.layerRef]);
+    layer.layerRef.current
+      ?.querySelector<HTMLElement>(".mf-modal-close")
+      ?.focus({ preventScroll: true });
+  }, [cardReady, layer.layerRef]);
 
   useEffect(
     () => () => {
@@ -438,6 +444,7 @@ export function AutomationRemovalDialog({
             );
             return;
           }
+          handoffAfterExitRef.current = true;
           finishAfterExit(() => {
             onFeedback?.(
               proof.currentDefinitionState === "absent"
@@ -456,6 +463,7 @@ export function AutomationRemovalDialog({
           settleRefusal(result, finishAfterExit);
           return;
         }
+        handoffAfterExitRef.current = true;
         finishAfterExit(() => {
           onFeedback?.(`已移除「${name}」。`);
           onRemoved(impact.definitionId, impact.definitionName, {

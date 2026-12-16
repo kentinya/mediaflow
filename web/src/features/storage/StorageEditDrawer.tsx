@@ -464,6 +464,22 @@ function StorageEditCardBody({
     return () => window.cancelAnimationFrame(frame);
   }, [saveError]);
 
+  const focusStorageField = (key: string) => {
+    const target =
+      key === "name"
+        ? "mf-storage-name"
+        : key === "id"
+          ? "mf-storage-id"
+          : key === "rootPath"
+            ? "mf-storage-root"
+            : `mf-storage-field-${key}`;
+    window.requestAnimationFrame(() => {
+      const element = document.getElementById(target);
+      element?.scrollIntoView?.({ block: "nearest" });
+      element?.focus({ preventScroll: true });
+    });
+  };
+
   const changeType = (next: StorageProviderType) => {
     setFieldErrors({});
     setValues((current) => ({
@@ -479,9 +495,11 @@ function StorageEditCardBody({
     if (actionsLocked) return;
     for (let index = step; index < target; index += 1) {
       const errors = validateStep(index, values, editing);
-      if (Object.keys(errors).length > 0) {
+      const first = Object.keys(errors)[0];
+      if (first !== undefined) {
         setStep(index);
         setFieldErrors(errors);
+        focusStorageField(first);
         return;
       }
     }
@@ -510,9 +528,11 @@ function StorageEditCardBody({
     if (actionsLocked || authorityRefreshRequired) return;
     for (let index = 1; index <= 3; index += 1) {
       const errors = validateStep(index, values, editing);
-      if (Object.keys(errors).length > 0) {
+      const first = Object.keys(errors)[0];
+      if (first !== undefined) {
         setFieldErrors(errors);
         setStep(index);
+        focusStorageField(first);
         return;
       }
     }

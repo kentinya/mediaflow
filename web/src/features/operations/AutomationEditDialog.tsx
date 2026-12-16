@@ -259,6 +259,7 @@ export function AutomationEditDialog({
   // read-only review. The review never replaces the operator's fields.
   const [needsReview, setNeedsReview] = useState(false);
   const [reviewChecking, setReviewChecking] = useState(false);
+  const reviewRunRef = useRef(0);
   const [restoredChange, setRestoredChange] = useState(false);
   const [reviewState, setReviewState] = useState<AutomationReviewState | null>(
     null,
@@ -266,7 +267,6 @@ export function AutomationEditDialog({
   // The latest field state, including input typed while a review read is in
   // flight. The review result must bind that input, never a stale render.
   const latestFormRef = useRef<FormState | null>(null);
-  const compactCloseRef = useRef<HTMLButtonElement | null>(null);
   const authority = authorityQuery.data;
   const editQueryResult = editQuery.data;
   const authorityModel =
@@ -604,18 +604,24 @@ export function AutomationEditDialog({
         !authorityQuery.isFetching) ||
       (!principalIdentity.resolved &&
         principalIdentity.reason === "unavailable"));
+  const queryErrors = [
+    authorityQuery.error,
+    authorityQuery.data,
+    editQuery.error,
+    editQuery.data,
+  ];
+  const unauthorized = automationOpeningUnauthorized(queryErrors);
+  useAutomationUnauthorizedRecovery(queryErrors);
   const opening = useAutomationQueryOpening({
     subject: `automation:edit:${definitionId}`,
     ready: opened,
     failed: openError,
+    unauthorized,
   });
   useSilentOpeningEscape(opening.phase, () => {
     opening.cancel();
     onClose();
   });
-  const queryErrors = [authorityQuery.error, editQuery.error];
-  const unauthorized = automationOpeningUnauthorized(queryErrors);
-  useAutomationUnauthorizedRecovery(queryErrors);
   const openingDetail = automationOpeningFailureDetail(queryErrors);
   const card = useAutomationCardExit({
     onClose,
@@ -680,16 +686,11 @@ export function AutomationEditDialog({
 
   const compact = opening.phase !== "ready";
   useEffect(() => {
-    if (compact && opening.phase !== "reading") {
-      compactCloseRef.current?.focus({ preventScroll: true });
-    }
-  }, [compact, opening.phase]);
-
-  useEffect(() => {
-    if (opening.phase !== "ready" || currentForm === null) return;
-    const target = document.getElementById("automation-create-name");
-    target?.focus({ preventScroll: true });
-  }, [opening.phase, currentForm === null]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (opening.phase === "reading") return;
+    card.layerRef.current
+      ?.querySelector<HTMLElement>(".mf-automation-create-close")
+      ?.focus({ preventScroll: true });
+  }, [card.layerRef, opening.phase, compact]);
   if (
     opening.phase === "reading" ||
     (opening.phase === "failed" && unauthorized)
@@ -723,12 +724,7 @@ export function AutomationEditDialog({
         </CardOpeningSurface>
         <footer className="mf-automation-create-footer">
           <div className="mf-actions">
-            <Button
-              ref={compactCloseRef}
-              type="button"
-              variant="primary"
-              onClick={onClose}
-            >
+            <Button type="button" variant="primary" onClick={onClose}>
               关闭
             </Button>
           </div>
@@ -762,6 +758,7 @@ export function AutomationEditDialog({
             digest: "",
           } as CandidateAuthority),
       });
+      latestFormRef.current = next;
       setDirty(!sameAutomationDraft(next, baseline));
       setNotice(null);
     };
@@ -772,7 +769,7 @@ export function AutomationEditDialog({
      * keeps the input and directs a fresh open instead of silently repinning.
      */
     const reviewCurrentConfiguration = async () => {
-      if (reviewChecking) return;
+      const run = ++reviewRunRef.current;
       setReviewChecking(true);
       try {
         // These are this review's own reads. Neither an interrupted request nor
@@ -785,6 +782,7 @@ export function AutomationEditDialog({
             fetchAutomationEditProjection(token, definitionId, read),
           ).catch(() => null),
         ]);
+        if (run !== reviewRunRef.current) return;
         if (
           authorityRead === null ||
           !authorityRead.ok ||
@@ -848,8 +846,13 @@ export function AutomationEditDialog({
         setError(null);
         setNotice(null);
         onFeedback?.("已核对当前配置。");
+        window.requestAnimationFrame(() =>
+          document
+            .querySelector<HTMLElement>('[data-automation-edit-primary="true"]')
+            ?.focus({ preventScroll: true }),
+        );
       } finally {
-        setReviewChecking(false);
+        if (run === reviewRunRef.current) setReviewChecking(false);
       }
     };
     return withConfirmation(
@@ -1095,10 +1098,11 @@ export function AutomationEditDialog({
                   <Button
                     type="button"
                     variant="secondary"
-                    disabled={busy || reviewChecking || card.closing}
+                    disabled={busy || card.closing}
+                    aria-busy={reviewChecking || undefined}
                     onClick={() => void reviewCurrentConfiguration()}
                   >
-                    核对当前配置
+                    重新读取
                   </Button>
                 )}
                 <Button

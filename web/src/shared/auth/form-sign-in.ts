@@ -48,6 +48,13 @@ export function useNotificationFormSignIn(
       destination?.search ?? current?.searchStr ?? window.location.search ?? "",
     );
     reject();
+    // The rejecting command's card may unmount as soon as its auth generation
+    // changes, so the formal sign-in jump cannot wait for an effect in that
+    // component. The root entry still consumes the one recorded notice and
+    // safe continuation.
+    if (router !== undefined && router.state.location.pathname !== "/") {
+      void router.navigate({ to: "/", replace: true, ignoreBlocker: true });
+    }
   }, [destination?.path, destination?.search, reject, router]);
 }
 

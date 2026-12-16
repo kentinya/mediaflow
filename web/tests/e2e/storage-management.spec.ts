@@ -2290,7 +2290,7 @@ test.describe("Storage management", () => {
     });
   }
 
-  test("setup state without an Active configuration shows the real unavailable state", async ({
+  test("[PATCH-20261215-1] setup state without an Active configuration shows the real unavailable state", async ({
     page,
   }) => {
     await resetStorage(page, "?noActive=1");
@@ -2307,7 +2307,7 @@ test.describe("Storage management", () => {
     // same-origin route with an allowlisted return target.
     await expect(
       page.getByRole("link", { name: "打开配置页面排查" }),
-    ).toHaveAttribute("href", "/configuration?returnTo=storage");
+    ).toHaveAttribute("href", "/configuration");
   });
 
   test("[Task63.1] Storage and Settings read the empty startup Active without writes", async ({
@@ -2340,7 +2340,7 @@ test.describe("Storage management", () => {
     expect(writes).toEqual([]);
   });
 
-  test("configuration troubleshooting navigation and return start no configuration or media work", async ({
+  test("[PATCH-20261215-1] configuration troubleshooting navigation and return start no configuration or media work", async ({
     page,
   }) => {
     const mutations: string[] = [];
@@ -2358,8 +2358,8 @@ test.describe("Storage management", () => {
     await openStorageManagement(page);
 
     await page.getByRole("link", { name: "打开配置页面排查" }).click();
-    await expect(page).toHaveURL(/\/configuration\?returnTo=storage$/);
-    await page.getByRole("link", { name: "返回上一页" }).click();
+    await expect(page).toHaveURL(/\/configuration$/);
+    await page.goBack();
     await expect(page).toHaveURL(/\/storage$/);
     // Reading the recovery state and navigating to it issues no configuration
     // command, so it can never create a duplicate Draft, repeat a Save,
@@ -3615,7 +3615,7 @@ test.describe("Storage management", () => {
     await expect(page.getByRole("table")).toHaveCount(0);
   });
 
-  test("a read-only principal gets administrator guidance, not a setup control", async ({
+  test("[PATCH-20261215-1] a read-only principal gets administrator guidance, not a setup control", async ({
     page,
   }) => {
     await resetStorage(page, "?noActive=1");
@@ -3628,7 +3628,7 @@ test.describe("Storage management", () => {
     await expect(page.getByRole("link", { name: "去完成设置" })).toHaveCount(0);
     await expect(
       page.getByRole("link", { name: "打开配置页面排查" }),
-    ).toHaveAttribute("href", "/configuration?returnTo=storage");
+    ).toHaveAttribute("href", "/configuration");
     await expect(
       page.getByRole("button", { name: "+ 添加存储" }),
     ).toBeDisabled();

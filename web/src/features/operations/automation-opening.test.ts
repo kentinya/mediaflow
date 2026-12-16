@@ -31,7 +31,7 @@ describe("[Task66.1] Automation card opening", () => {
     expect(result.current.shown).toBe(false);
   });
 
-  it("keeps the compact card for two seconds after the half-second reveal", async () => {
+  it("keeps the compact card for half a second after the half-second reveal", async () => {
     vi.useFakeTimers();
     const { result, rerender } = renderHook(
       ({ ready }: { readonly ready: boolean }) =>

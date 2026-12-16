@@ -5292,7 +5292,7 @@ test("[Task63.2] new Files work takes the published snapshot while admitted work
   expect(finished.ok()).toBe(true);
 });
 
-test("[Task63.3] Notifications saves and reads back a changed endpoint after a real signature test", async ({
+test("[PATCH-20261215-1] [Task63.3] Notifications saves and reads back a changed endpoint after a real signature test", async ({
   page,
   browser,
 }) => {
@@ -5327,22 +5327,17 @@ test("[Task63.3] Notifications saves and reads back a changed endpoint after a r
   await expect(page.getByText("通知定义暂时不可用")).toHaveCount(0);
   await expect(page.getByText("operations-webhook").first()).toBeVisible();
 
-  await page
-    .locator("#notification-definition-operations-webhook")
-    .getByRole("link", { name: "编辑定义", exact: true })
+  const sourceRow = page.locator("#notification-definition-operations-webhook");
+  // The signed test is an explicit row action for the displayed definition;
+  // it never moves into or substitutes the editable form.
+  await sourceRow
+    .getByRole("button", { name: "发送测试", exact: true })
     .click();
-  const dialog = page.getByRole("dialog", {
-    name: "编辑 Webhook operations-webhook",
+  const testCard = page.getByRole("dialog", {
+    name: "发送测试 operations-webhook",
   });
-  await expect(dialog).toBeVisible();
-  await dialog.locator("summary").filter({ hasText: "超时与重试" }).click();
-  const address = dialog.getByLabel("HTTPS 接收地址");
-  const originalEndpoint = await address.inputValue();
-  const attempts = dialog.getByLabel("最大尝试次数");
-  await expect(attempts).toBeVisible();
-  await attempts.fill("7");
-  await dialog.getByRole("button", { name: "发送签名测试" }).click();
-  await expect(dialog.getByText("✓ 已通过")).toBeVisible();
+  await testCard.getByRole("button", { name: "发送测试", exact: true }).click();
+  await expect(page.getByText("测试发送成功。", { exact: true })).toBeVisible();
   expect(
     api.filter(
       (entry) =>
@@ -5352,9 +5347,25 @@ test("[Task63.3] Notifications saves and reads back a changed endpoint after a r
     ),
   ).toHaveLength(1);
 
+  await sourceRow
+    .getByRole("button", { name: "编辑定义", exact: true })
+    .click();
+  const dialog = page.getByRole("dialog", {
+    name: "编辑 Webhook operations-webhook",
+  });
+  await expect(dialog).toBeVisible();
+  await expect(
+    dialog.getByRole("button", { name: "发送签名测试" }),
+  ).toHaveCount(0);
+  await dialog.locator("summary").filter({ hasText: "超时与重试" }).click();
+  const address = dialog.getByLabel("HTTPS 接收地址");
+  const originalEndpoint = await address.inputValue();
+  const attempts = dialog.getByLabel("最大尝试次数");
+  await expect(attempts).toBeVisible();
+  await attempts.fill("7");
+
   const endpoint = "https://example.invalid/hooks/edited-after-test";
   await address.fill(endpoint);
-  await expect(dialog.getByText("✓ 已通过")).toHaveCount(0);
 
   const publish = page.waitForResponse(
     (candidate) =>
@@ -5422,7 +5433,7 @@ test("[Task63.3] Notifications saves and reads back a changed endpoint after a r
       viewerPage.getByRole("heading", { name: "通知", exact: true }),
     ).toBeVisible();
     await expect(
-      viewerPage.getByRole("link", { name: "编辑定义" }),
+      viewerPage.getByRole("button", { name: "编辑定义", exact: true }),
     ).toHaveCount(0);
     await expect(
       viewerPage.getByRole("button", { name: "编辑定义（不可用）" }),
@@ -5431,7 +5442,7 @@ test("[Task63.3] Notifications saves and reads back a changed endpoint after a r
     await viewerContext.close();
   }
   // Later delivery fixtures pin the original shared receiver.
-  await card.getByRole("link", { name: "编辑定义", exact: true }).click();
+  await card.getByRole("button", { name: "编辑定义", exact: true }).click();
   const restoreDialog = page.getByRole("dialog", {
     name: "编辑 Webhook operations-webhook",
   });
@@ -5454,7 +5465,7 @@ test("[Task63.3] Notifications saves and reads back a changed endpoint after a r
   expect(api.filter((entry) => entry.path.startsWith("/api/jobs"))).toEqual([]);
 });
 
-test("[Task63.5] Notifications creates, edits and enables a Webhook without a signing key", async ({
+test("[PATCH-20261215-1] [Task63.5] Notifications creates, edits and enables a Webhook without a signing key", async ({
   page,
 }, testInfo) => {
   const api = recordApiCalls(page);
@@ -5473,7 +5484,7 @@ test("[Task63.5] Notifications creates, edits and enables a Webhook without a si
   await page.getByRole("link", { name: "Notifications", exact: true }).click();
   await expect(page).toHaveURL(/\/operations\/notifications$/);
   const before = await readActive();
-  await page.getByRole("link", { name: "新建 Webhook" }).click();
+  await page.getByRole("button", { name: "新建 Webhook" }).click();
   const dialog = page.getByRole("dialog", { name: "新建 Webhook" });
   await dialog.getByLabel("标识符").fill(webhookId);
   const url = "https://example.invalid/hooks/missing-signing-key";
@@ -5493,7 +5504,7 @@ test("[Task63.5] Notifications creates, edits and enables a Webhook without a si
 
   await page
     .locator(`#notification-definition-${webhookId}`)
-    .getByRole("link", { name: "查看定义", exact: true })
+    .getByRole("button", { name: "查看定义", exact: true })
     .click();
   const detail = page.getByRole("dialog", { name: `Webhook ${webhookId}` });
   await expect(detail).toBeVisible();
@@ -5515,7 +5526,7 @@ test("[Task63.5] Notifications creates, edits and enables a Webhook without a si
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page
     .locator(`#notification-definition-${webhookId}`)
-    .getByRole("link", { name: "编辑定义", exact: true })
+    .getByRole("button", { name: "编辑定义", exact: true })
     .click();
   const edit = page.getByRole("dialog", { name: `编辑 Webhook ${webhookId}` });
   const editedUrl = url + "-edited";
@@ -5542,7 +5553,7 @@ test("[Task63.5] Notifications creates, edits and enables a Webhook without a si
   ).toHaveLength(0);
 });
 
-test("[Task63.3] the Notification editor verifies a lost apply response after reconnect without republishing", async ({
+test("[PATCH-20261215-1] [Task63.3] the Notification editor verifies a lost apply response after reconnect without republishing", async ({
   page,
 }) => {
   let publishRequests = 0;
@@ -5581,7 +5592,7 @@ test("[Task63.3] the Notification editor verifies a lost apply response after re
   await page.getByRole("link", { name: "Notifications", exact: true }).click();
   await page
     .locator("#notification-definition-operations-webhook")
-    .getByRole("link", { name: "编辑定义", exact: true })
+    .getByRole("button", { name: "编辑定义", exact: true })
     .click();
   const dialog = page.getByRole("dialog", {
     name: "编辑 Webhook operations-webhook",
@@ -5612,7 +5623,7 @@ test("[Task63.3] the Notification editor verifies a lost apply response after re
   await expect(card.getByText(/最大尝试 8 次/)).toBeVisible();
 });
 
-test("[Task65.2] a lost creation receipt is reconciled by its own request inside the eight second window", async ({
+test("[PATCH-20261215-1] [Task65.2] a lost creation receipt is reconciled by its own request inside the eight second window", async ({
   page,
 }) => {
   const webhookId = "reload-webhook";
@@ -5651,7 +5662,7 @@ test("[Task65.2] a lost creation receipt is reconciled by its own request inside
   await connect(page, ADMIN_TOKEN);
   await page.getByRole("link", { name: "Notifications", exact: true }).click();
   await expect(page).toHaveURL(/\/operations\/notifications$/);
-  await page.getByRole("link", { name: "新建 Webhook" }).click();
+  await page.getByRole("button", { name: "新建 Webhook" }).click();
   await page.getByLabel("标识符").fill(webhookId);
   await page
     .getByLabel("HTTPS 接收地址")
@@ -5677,7 +5688,7 @@ test("[Task65.2] a lost creation receipt is reconciled by its own request inside
   ).toBeVisible();
   await expect(
     page.locator(`#notification-definition-${webhookId}`),
-  ).toHaveClass(/mf-automation-row-created/);
+  ).toHaveClass(/mf-inventory-row-updated/);
   await expect(page.locator(".mf-notification-list-card").first()).toHaveId(
     `notification-definition-${webhookId}`,
   );
@@ -5733,7 +5744,7 @@ async function expectWebhookSaveConflict(card: Locator, scrollTop: number) {
   expect(await webhookFormScrollTop(card)).toBe(scrollTop);
 }
 
-test("[Task63.3] recovers a concurrent Webhook creation conflict with the same identifier", async ({
+test("[PATCH-20261215-1] [Task63.3] recovers a concurrent Webhook creation conflict with the same identifier", async ({
   page,
   browser,
 }, testInfo) => {
@@ -5746,8 +5757,8 @@ test("[Task63.3] recovers a concurrent Webhook creation conflict with the same i
   try {
     await page.setViewportSize({ width: 1280, height: 380 });
     await openWebhooks(page);
-    await page.getByRole("link", { name: "新建 Webhook" }).click();
-    await expect(page).toHaveURL(/\/operations\/notifications\/webhooks\/new$/);
+    await page.getByRole("button", { name: "新建 Webhook" }).click();
+    await expect(page).toHaveURL(/\/operations\/notifications$/);
     await page.getByLabel("标识符").fill(webhookId);
     await page.getByLabel("HTTPS 接收地址").fill(retainedEndpoint);
     await page.getByLabel("密钥环境变量").fill("MEDIAFLOW_WEBHOOK_SECRET");
@@ -5766,7 +5777,7 @@ test("[Task63.3] recovers a concurrent Webhook creation conflict with the same i
     await secondPage
       .getByRole("link", { name: "Notifications", exact: true })
       .click();
-    await secondPage.getByRole("link", { name: "新建 Webhook" }).click();
+    await secondPage.getByRole("button", { name: "新建 Webhook" }).click();
     await secondPage.getByLabel("标识符").fill(webhookId);
     await secondPage.getByLabel("HTTPS 接收地址").fill(originalEndpoint);
     await secondPage
@@ -5829,13 +5840,6 @@ test("[Task63.3] recovers a concurrent Webhook creation conflict with the same i
     );
     await expect(page.getByLabel("最大尝试次数")).toHaveValue("7");
     await expect(page.getByText("✓ 已通过")).toHaveCount(0);
-    await expect(
-      page.getByRole("button", { name: "发送签名测试" }),
-    ).toBeDisabled();
-    await expect(
-      page.getByRole("button", { name: "保存", exact: true }),
-    ).toBeDisabled();
-
     // The explicit read is one bounded GET of the current Active and does not
     // write the definition or silently retest against a guessed baseline.
     const writesAfterConflict: string[] = [];
@@ -5870,21 +5874,34 @@ test("[Task63.3] recovers a concurrent Webhook creation conflict with the same i
     });
     await expect(duplicate).toBeVisible();
     await expect(idField).toHaveAttribute("aria-invalid", "true");
-    await expect(idField).toBeFocused();
-    await expect(idField).toBeInViewport({ ratio: 1 });
-    // The design disables both commands while the retained identifier names
-    // the definition the winner just published.
-    await expect(
-      page.getByRole("button", { name: "发送签名测试" }),
-    ).toBeDisabled();
     const save = page.getByRole("button", { name: "保存", exact: true });
-    await expect(save).toBeDisabled();
+    await expect(save).toBeEnabled();
+    await expect(idField).toBeFocused();
+    expect(writesAfterConflict).toEqual([]);
+    // Clicking Save sends the duplicate once; the backend refuses it and the
+    // closable overlay takes focus on its × before returning to the ID field.
+    const duplicateReply = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname.endsWith("/objects/webhooks"),
+    );
+    await save.click();
+    expect((await duplicateReply).status()).toBe(409);
+    const duplicateAlert = card.getByRole("alert");
+    await expect(duplicateAlert).toContainText("标识符已存在");
+    const closeDuplicate = duplicateAlert.getByRole("button", {
+      name: "关闭提示",
+    });
+    await expect(closeDuplicate).toBeFocused();
     await duplicate.scrollIntoViewIfNeeded();
     await page.screenshot({
       path: testInfo.outputPath("duplicate-webhook-identifier.png"),
     });
-    await idField.fill(recoveryId);
-    await expect(duplicate).toHaveCount(0);
+    await closeDuplicate.click();
+    await expect(duplicateAlert).toHaveCount(0);
+    await expect(idField).toBeFocused();
+    await expect(idField).toBeInViewport({ ratio: 1 });
+    await expect(save).toBeEnabled();
     await expect(page.getByLabel("HTTPS 接收地址")).toHaveValue(
       retainedEndpoint,
     );
@@ -5892,11 +5909,16 @@ test("[Task63.3] recovers a concurrent Webhook creation conflict with the same i
       "MEDIAFLOW_WEBHOOK_SECRET",
     );
     await expect(page.getByRole("checkbox").first()).toBeChecked();
-    await expect(
-      page.getByRole("button", { name: "发送签名测试" }),
-    ).toBeEnabled();
+    await idField.fill(recoveryId);
     await expect(save).toBeEnabled();
-    expect(writesAfterConflict).toEqual([]);
+    expect(writesAfterConflict).toHaveLength(1);
+    expect(writesAfterConflict[0]).toMatch(/^POST .*\/objects\/webhooks$/);
+    expect(
+      firstApi.filter(
+        (call) =>
+          call.method === "POST" && call.path.endsWith("/objects/webhooks"),
+      ),
+    ).toHaveLength(2);
 
     const published = page.waitForResponse(
       (response) =>
@@ -5917,8 +5939,8 @@ test("[Task63.3] recovers a concurrent Webhook creation conflict with the same i
         maxAttempts: 7,
       },
     });
-    expect(writesAfterConflict).toHaveLength(1);
-    expect(writesAfterConflict[0]).toMatch(/^POST .*\/objects\/webhooks$/);
+    expect(writesAfterConflict).toHaveLength(2);
+    expect(writesAfterConflict[1]).toMatch(/^POST .*\/objects\/webhooks$/);
     await expect(page).toHaveURL(/\/operations\/notifications$/);
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(
@@ -6274,7 +6296,7 @@ test("[Task65.3] an in-app Back during the sent command keeps the card and its o
   }
 });
 
-test("[Task65.3] a confirmed toggle keeps its known success when the inventory read fails", async ({
+test("[PATCH-20261215-1] [Task65.3] a confirmed toggle keeps its known success when the inventory read fails", async ({
   page,
   request,
 }) => {
@@ -6342,7 +6364,7 @@ for (const { scheme, viewport } of [
   { scheme: "light", viewport: { width: 390, height: 520 } },
   { scheme: "light", viewport: { width: 1280, height: 380 } },
 ] as const) {
-  test(`[Task63.3] two editors keep the losing input until an explicit save against the winner (${scheme} ${viewport.width}×${viewport.height})`, async ({
+  test(`[PATCH-20261215-1] [Task63.3] two editors keep the losing input until an explicit save against the winner (${scheme} ${viewport.width}×${viewport.height})`, async ({
     page,
     browser,
   }, testInfo) => {
@@ -6352,7 +6374,7 @@ for (const { scheme, viewport } of [
       const openEditor = async (tab: Page) => {
         await tab
           .locator("#notification-definition-operations-webhook")
-          .getByRole("link", { name: "编辑定义", exact: true })
+          .getByRole("button", { name: "编辑定义", exact: true })
           .click();
         return tab.getByRole("dialog", {
           name: "编辑 Webhook operations-webhook",
@@ -6512,7 +6534,7 @@ for (const [mode, duplicate] of [
   ["copy", false],
   ["copy", true],
 ] as const) {
-  test(`[Task65.2] keyboard checks then explicitly saves ${mode}${duplicate ? " with a concurrently taken ID" : " after an unrelated publication"}`, async ({
+  test(`[PATCH-20261215-1] [Task65.2] keyboard checks then explicitly saves ${mode}${duplicate ? " with a concurrently taken ID" : " after an unrelated publication"}`, async ({
     page,
     browser,
   }, testInfo) => {
@@ -6536,7 +6558,7 @@ for (const [mode, duplicate] of [
         await openNewWebhook(page, requestedId);
       } else {
         await webhookRow(page, source)
-          .getByRole("link", {
+          .getByRole("button", {
             name: mode === "edit" ? "编辑定义" : "复制",
             exact: true,
           })
@@ -6592,7 +6614,8 @@ for (const [mode, duplicate] of [
       const notice = page.getByText("已核对当前配置", { exact: true });
       await expect(notice).toBeInViewport({ ratio: 1 });
       const noticeBox = await notice.boundingBox();
-      expect(noticeBox!.y).toBeLessThan(48);
+      expect(noticeBox!.y).toBeGreaterThanOrEqual(70);
+      expect(noticeBox!.y).toBeLessThan(120);
       expect(noticeBox!.x).toBeGreaterThan(page.viewportSize()!.width / 2);
       await expect(check).toHaveCount(0);
       await expect(card.getByRole("button", { name: "关闭提示" })).toHaveCount(
@@ -6606,7 +6629,7 @@ for (const [mode, duplicate] of [
         ...(mode === "copy" ? [["GET", `${WEBHOOK_LIST}/${requestedId}`]] : []),
       ]);
       if (duplicate) {
-        await expect(save).toBeDisabled();
+        await expect(save).toBeEnabled();
         await expect(id).toBeFocused();
         await expect(id).toBeInViewport({ ratio: 1 });
         await expect(id).toHaveAttribute("aria-invalid", "true");
@@ -6668,7 +6691,7 @@ for (const [mode, duplicate] of [
   });
 }
 
-test("[Task63.3] recovers a concurrent Webhook creation conflict at the signed test", async ({
+test("[PATCH-20261215-1] [Task63.3] recovers a concurrent Webhook creation conflict at Save", async ({
   page,
   browser,
 }) => {
@@ -6684,8 +6707,8 @@ test("[Task63.3] recovers a concurrent Webhook creation conflict at the signed t
       .getByRole("link", { name: "Notifications", exact: true })
       .click();
     await expect(page).toHaveURL(/\/operations\/notifications$/);
-    await page.getByRole("link", { name: "新建 Webhook" }).click();
-    await expect(page).toHaveURL(/\/operations\/notifications\/webhooks\/new$/);
+    await page.getByRole("button", { name: "新建 Webhook" }).click();
+    await expect(page).toHaveURL(/\/operations\/notifications$/);
     await page.getByLabel("标识符").fill(webhookId);
     await page
       .getByLabel("HTTPS 接收地址")
@@ -6696,8 +6719,8 @@ test("[Task63.3] recovers a concurrent Webhook creation conflict at the signed t
     await page.getByLabel("最大尝试次数").fill("6");
 
     // A second real browser session publishes ordinary log retention after the
-    // create form and its Active baseline were read, but before the operator
-    // sends the signed test. No browser route substitutes the refusal.
+    // create form and its Active baseline were read, but before Save. No
+    // browser route substitutes the refusal.
     const secondPage = await secondContext.newPage();
     await connect(secondPage, ADMIN_TOKEN);
     await secondPage.goto("/configuration");
@@ -6717,26 +6740,16 @@ test("[Task63.3] recovers a concurrent Webhook creation conflict at the signed t
       secondPage.getByText("更改已应用", { exact: true }),
     ).toBeVisible();
 
+    const save = page.getByRole("button", { name: "保存", exact: true });
     const refused = page.waitForResponse(
       (response) =>
         response.request().method() === "POST" &&
-        new URL(response.url()).pathname ===
-          `/api/operations/notifications/webhooks/${webhookId}/test`,
+        new URL(response.url()).pathname.endsWith("/objects/webhooks"),
     );
-    await page.getByRole("button", { name: "发送签名测试" }).click();
+    await save.click();
     const refusedResponse = await refused;
     expect(refusedResponse.status()).toBe(409);
-    const refusedEnvelope = (await refusedResponse.json()) as {
-      readonly error?: {
-        readonly code?: string;
-        readonly details?: { readonly sideEffects?: string };
-      };
-    };
-    expect(refusedEnvelope.error?.code).toBe("configuration_version_conflict");
-    expect(refusedEnvelope.error?.details?.sideEffects).toBe("none");
-    await expect(
-      page.getByText(/配置已更新，本次测试未发送/).first(),
-    ).toBeVisible();
+    await expect(page.getByRole("alert")).toContainText("配置已更新，未保存");
 
     // The refusal created nothing and kept the whole form, including the
     // advanced fields. Only the explicit read may follow.
@@ -6759,15 +6772,8 @@ test("[Task63.3] recovers a concurrent Webhook creation conflict at the signed t
     );
     await expect(page.getByLabel("最大尝试次数")).toHaveValue("6");
     await expect(page.getByRole("checkbox").first()).toBeChecked();
-    await expect(
-      page.getByRole("button", { name: "发送签名测试" }),
-    ).toBeDisabled();
-    await expect(
-      page.getByRole("button", { name: "保存", exact: true }),
-    ).toBeDisabled();
+    await expect(save).toBeDisabled();
 
-    // The read is one bounded GET of the current Active. It neither retests
-    // against a guessed baseline nor publishes anything.
     const writesAfterRefusal: string[] = [];
     page.on("request", (request) => {
       const url = new URL(request.url());
@@ -6784,21 +6790,18 @@ test("[Task63.3] recovers a concurrent Webhook creation conflict at the signed t
         new URL(response.url()).pathname ===
           "/api/operations/notifications/webhooks",
     );
-    await page.getByRole("button", { name: "读取最新配置" }).first().click();
+    await page.getByRole("button", { name: "重新读取" }).first().click();
     const refreshedResponse = await refreshed;
     expect(refreshedResponse.status()).toBe(200);
     const refreshedPayload = (await refreshedResponse.json()) as {
       readonly activeConfiguration?: { readonly version?: number };
     };
-    await expect(page.getByText(/已读取最新配置/).first()).toBeVisible();
+    await expect(
+      page.getByText("已核对当前配置", { exact: true }),
+    ).toBeVisible();
     expect(writesAfterRefusal).toEqual([]);
     await expect(page.getByLabel("最大尝试次数")).toHaveValue("6");
-    await expect(
-      page.getByRole("button", { name: "发送签名测试" }),
-    ).toBeEnabled();
-    await expect(
-      page.getByRole("button", { name: "保存", exact: true }),
-    ).toBeEnabled();
+    await expect(save).toBeEnabled();
 
     const published = page.waitForResponse(
       (response) =>
@@ -6807,7 +6810,7 @@ test("[Task63.3] recovers a concurrent Webhook creation conflict at the signed t
           new URL(response.url()).pathname,
         ),
     );
-    await page.getByRole("button", { name: "保存", exact: true }).click();
+    await save.click();
     const publishedResponse = await published;
     expect(publishedResponse.status()).toBe(200);
     expect(writesAfterRefusal).toHaveLength(1);
@@ -6845,7 +6848,7 @@ test("[Task63.3] recovers a concurrent Webhook creation conflict at the signed t
   }
 });
 
-test("a settled Task publishes one outbox delivery the delivery pages read", async ({
+test("[PATCH-20261215-1] a settled Task publishes one outbox delivery the delivery pages read", async ({
   page,
   request,
 }) => {
@@ -6929,42 +6932,45 @@ test("a settled Task publishes one outbox delivery the delivery pages read", asy
     page.getByRole("region", { name: "投递记录", exact: true }),
   ).toBeVisible();
   await expect(page.getByText("通知投递记录暂时不可用")).toHaveCount(0);
-  // Open this Task's exact operations-Webhook delivery card by its durable
-  // identity, never by newest-row position.
-  await page
-    .locator(`#notification-delivery-${delivery.deliveryId}`)
-    .getByRole("link", { name: "查看投递", exact: true })
-    .click();
-  await expect(page).toHaveURL(
-    new RegExp(`/operations/notifications/deliveries/${delivery.deliveryId}$`),
+  // The technical event identity stays available on the same row's
+  // diagnostics while the detail card carries the durable delivery state.
+  const deliveryRow = page.locator(
+    `#notification-delivery-${delivery.deliveryId}`,
   );
+  await deliveryRow.locator("summary", { hasText: "诊断信息" }).click();
+  await expect(
+    deliveryRow.getByText(`task.completed（${eventId}）`, {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await deliveryRow
+    .getByRole("button", { name: "查看投递", exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/operations\/notifications\/deliveries$/);
   const deliveryDialog = page.getByRole("dialog", {
     name: `投递 ${delivery.deliveryId}`,
   });
   await expect(deliveryDialog).toBeVisible();
   await expect(deliveryDialog.getByText("待投递").first()).toBeVisible();
-  // The technical event identity and status remain available after opening
-  // the same card's diagnostics.
-  await deliveryDialog.locator("summary", { hasText: "诊断信息" }).click();
-  await expect(
-    deliveryDialog.getByText(`task.completed（${eventId}）`, {
-      exact: true,
-    }),
-  ).toBeVisible();
-  await expect(
-    deliveryDialog.getByText("pending", { exact: true }),
-  ).toBeVisible();
 
-  // Reading/refreshing this delivery is side-effect free: the outbox keeps its
-  // one row for the original outcome and the settled Task is never re-run.
-  const detailRead = page.waitForResponse(
-    (response) =>
-      response.request().method() === "GET" &&
-      new URL(response.url()).pathname ===
-        `/api/operations/notifications/deliveries/${delivery.deliveryId}`,
-  );
-  await page.getByRole("button", { name: "读取最新投递", exact: true }).click();
-  expect((await detailRead).status()).toBe(200);
+  // Opening this delivery read its exact detail once and was side-effect free:
+  // the outbox keeps its one row for the original outcome and the settled Task
+  // is never re-run. Retired detail URLs and refresh controls do not return.
+  expect(
+    api.filter(
+      (entry) =>
+        entry.method === "GET" &&
+        entry.path ===
+          `/api/operations/notifications/deliveries/${delivery.deliveryId}`,
+    ).length,
+  ).toBeGreaterThanOrEqual(1);
+  await expect(
+    deliveryDialog.getByRole("button", { name: "读取最新投递", exact: true }),
+  ).toHaveCount(0);
+  await deliveryDialog
+    .getByRole("button", { name: "关闭", exact: true })
+    .click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   const retained = (await readDeliveries()).items.filter(
     (item) => item.eventId === eventId,
   );
@@ -7976,7 +7982,7 @@ test("Task 59.6 hides Continue during Task Center preparation and recognition re
   expect(organizePosts()).toEqual(postsBeforeReopen);
 });
 
-test("[Task65.5] the dead-letter delivery the browser requeues keeps its original identity and receiver", async ({
+test("[PATCH-20261215-1] [Task65.5] the dead-letter delivery the browser requeues keeps its original identity and receiver", async ({
   page,
   request,
 }) => {
@@ -8016,7 +8022,7 @@ test("[Task65.5] the dead-letter delivery the browser requeues keeps its origina
   );
   await expect(deliveryCard).toBeVisible();
   await deliveryCard
-    .getByRole("link", { name: "查看投递", exact: true })
+    .getByRole("button", { name: "查看投递", exact: true })
     .click();
   const deliveryDialog = page.getByRole("dialog", {
     name: `投递 ${seededDelivery.deliveryId}`,
@@ -8073,7 +8079,7 @@ test("[Task65.5] the dead-letter delivery the browser requeues keeps its origina
   expect(recovered.recovery.availableActions).toEqual([]);
 });
 
-test("[Task65.1] the Notification inventory opens a definition in one bounded card and returns focus to its entry", async ({
+test("[PATCH-20261215-1] [Task65.1] the Notification inventory opens a definition in one bounded card and returns focus to its entry", async ({
   page,
 }, testInfo) => {
   const api = recordApiCalls(page);
@@ -8104,7 +8110,7 @@ test("[Task65.1] the Notification inventory opens a definition in one bounded ca
       new URL(response.url()).pathname ===
         "/api/operations/notifications/webhooks/operations-webhook",
   );
-  const view = entry.getByRole("link", { name: "查看定义", exact: true });
+  const view = entry.getByRole("button", { name: "查看定义", exact: true });
   await view.click();
   expect((await detailRead).status()).toBe(200);
   const dialog = page.getByRole("dialog", {
@@ -8134,7 +8140,7 @@ test("[Task65.1] the Notification inventory opens a definition in one bounded ca
   ).toEqual([]);
 });
 
-test("[Task65.1] a slow and a failed definition read show the same close-only card and reopen from the entry", async ({
+test("[PATCH-20261215-1] [Task65.1] a slow and a failed definition read show the same close-only card and reopen from the entry", async ({
   page,
 }, testInfo) => {
   const definitionPath =
@@ -8151,7 +8157,7 @@ test("[Task65.1] a slow and a failed definition read show the same close-only ca
   await page.getByRole("link", { name: "Notifications", exact: true }).click();
   const entry = page.locator("#notification-definition-operations-webhook");
   await expect(entry).toBeVisible();
-  await entry.getByRole("link", { name: "查看定义", exact: true }).click();
+  await entry.getByRole("button", { name: "查看定义", exact: true }).click();
 
   // Inside the first half second nothing is mounted: the list keeps its
   // keyboard and scroll, and no card layer or scroll lock exists yet.
@@ -8189,7 +8195,7 @@ test("[Task65.1] a slow and a failed definition read show the same close-only ca
     },
     { times: 1 },
   );
-  await entry.getByRole("link", { name: "查看定义", exact: true }).click();
+  await entry.getByRole("button", { name: "查看定义", exact: true }).click();
   const failed = page.getByRole("dialog", {
     name: "Webhook operations-webhook",
   });
@@ -8207,11 +8213,11 @@ test("[Task65.1] a slow and a failed definition read show the same close-only ca
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page).toHaveURL(/\/operations\/notifications$/);
   await expect(
-    entry.getByRole("link", { name: "查看定义", exact: true }),
+    entry.getByRole("button", { name: "查看定义", exact: true }),
   ).toBeFocused();
 
   // Reopening the same entry reads again and shows the settled card.
-  const reopened = entry.getByRole("link", { name: "查看定义", exact: true });
+  const reopened = entry.getByRole("button", { name: "查看定义", exact: true });
   await reopened.click();
   const recovered = page.getByRole("dialog", {
     name: "Webhook operations-webhook",
@@ -8223,7 +8229,7 @@ test("[Task65.1] a slow and a failed definition read show the same close-only ca
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
-test("[PATCH-20261214-1] loading, failure and timeout keep one 424x194 Notification card", async ({
+test("[PATCH-20261215-1] [PATCH-20261214-1] loading, failure and timeout keep one 424x194 Notification card", async ({
   page,
 }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 520 });
@@ -8249,7 +8255,7 @@ test("[PATCH-20261214-1] loading, failure and timeout keep one 424x194 Notificat
   });
   await openWebhooks(page);
   const entry = page.locator("#notification-definition-operations-webhook");
-  const view = entry.getByRole("link", { name: "查看定义", exact: true });
+  const view = entry.getByRole("button", { name: "查看定义", exact: true });
   await expect(view).toBeVisible();
 
   const boxes: Record<string, unknown> = {};
@@ -8323,7 +8329,7 @@ test("[PATCH-20261214-1] loading, failure and timeout keep one 424x194 Notificat
   });
 });
 
-test("[PATCH-20261210-1] a slow opening keeps its mark and wrapped failure reason inside the card", async ({
+test("[PATCH-20261215-1] [PATCH-20261210-1] a slow opening keeps its mark and wrapped failure reason inside the card", async ({
   page,
 }, testInfo) => {
   // The short window is the smallest accepted card height: the loading label
@@ -8356,7 +8362,7 @@ test("[PATCH-20261210-1] a slow opening keeps its mark and wrapped failure reaso
   await connect(page, ADMIN_TOKEN);
   await page.getByRole("link", { name: "Notifications", exact: true }).click();
   const entry = page.locator("#notification-definition-operations-webhook");
-  const view = entry.getByRole("link", { name: "查看定义", exact: true });
+  const view = entry.getByRole("button", { name: "查看定义", exact: true });
   await expect(view).toBeVisible();
   await view.click();
   const card = page.getByRole("dialog", {
@@ -8634,12 +8640,12 @@ test("[PATCH-20261210-1] a slow opening keeps its mark and wrapped failure reaso
   await page.unroute(`**${detailPath}`);
 });
 
-test("[PATCH-20261214-1] the complete create form keeps the design's 666x552 box and footer", async ({
+test("[PATCH-20261215-1] [PATCH-20261214-1] the complete create form keeps the design's 666x552 box and footer", async ({
   page,
 }, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await openWebhooks(page);
-  await page.getByRole("link", { name: "新建 Webhook" }).click();
+  await page.getByRole("button", { name: "新建 Webhook" }).click();
   const card = page.getByRole("dialog", { name: "新建 Webhook" });
   await expect(card.getByLabel("标识符")).toBeVisible();
   await page.waitForTimeout(550);
@@ -8662,7 +8668,7 @@ test("[PATCH-20261214-1] the complete create form keeps the design's 666x552 box
   });
 });
 
-test("[Task65.1] a slow edit grows the same card into its form and keeps focus inside", async ({
+test("[PATCH-20261215-1] [Task65.1] a slow edit grows the same card into its form and keeps focus inside", async ({
   page,
 }, testInfo) => {
   const detailPath =
@@ -8670,7 +8676,7 @@ test("[Task65.1] a slow edit grows the same card into its form and keeps focus i
   await connect(page, ADMIN_TOKEN);
   await page.getByRole("link", { name: "Notifications", exact: true }).click();
   const entry = page.locator("#notification-definition-operations-webhook");
-  const edit = entry.getByRole("link", { name: "编辑定义", exact: true });
+  const edit = entry.getByRole("button", { name: "编辑定义", exact: true });
   await expect(edit).toBeVisible();
 
   await page.emulateMedia({ reducedMotion: "no-preference" });
@@ -8835,7 +8841,7 @@ test("[Task65.1] a slow edit grows the same card into its form and keeps focus i
   }
 });
 
-test("[Task65.1] an editor read failure, a timed-out reopen, and a silent-stage Escape keep the one bounded card", async ({
+test("[PATCH-20261215-1] [Task65.1] an editor read failure, a timed-out reopen, and a silent-stage Escape keep the one bounded card", async ({
   page,
 }, testInfo) => {
   const detailPath =
@@ -8843,7 +8849,7 @@ test("[Task65.1] an editor read failure, a timed-out reopen, and a silent-stage 
   await connect(page, ADMIN_TOKEN);
   await page.getByRole("link", { name: "Notifications", exact: true }).click();
   const entry = page.locator("#notification-definition-operations-webhook");
-  const edit = entry.getByRole("link", { name: "编辑定义", exact: true });
+  const edit = entry.getByRole("button", { name: "编辑定义", exact: true });
   await expect(edit).toBeVisible();
 
   // A definite 503 is a failed read: the same close-only card, no claim that
@@ -8930,7 +8936,7 @@ test("[Task65.1] an editor read failure, a timed-out reopen, and a silent-stage 
     await route.continue().catch(() => undefined);
   });
   try {
-    const view = entry.getByRole("link", { name: "查看定义", exact: true });
+    const view = entry.getByRole("button", { name: "查看定义", exact: true });
     await view.focus();
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/\/operations\/notifications$/);
@@ -8952,7 +8958,7 @@ test("[Task65.1] an editor read failure, a timed-out reopen, and a silent-stage 
   }
 });
 
-test("[Task65.5] a completed recovery readback does not leak into a later filter read", async ({
+test("[PATCH-20261215-1] [Task65.5] a completed recovery readback does not leak into a later filter read", async ({
   page,
 }) => {
   const seeded = await page.request.post(
@@ -8969,7 +8975,7 @@ test("[Task65.5] a completed recovery readback does not leak into a later filter
     `#notification-delivery-${seededDelivery.deliveryId}`,
   );
   await expect(row.getByText("死信", { exact: true })).toBeVisible();
-  await row.getByRole("link", { name: "查看投递", exact: true }).click();
+  await row.getByRole("button", { name: "查看投递", exact: true }).click();
   await page
     .getByRole("dialog", { name: `投递 ${seededDelivery.deliveryId}` })
     .getByRole("button", { name: "重新入队" })
@@ -9023,7 +9029,7 @@ test("[Task65.5] a completed recovery readback does not leak into a later filter
   }
 });
 
-test("[Task65.5] a lost recovery receipt keeps the timeout unknown while the old list reads back", async ({
+test("[PATCH-20261215-1] [Task65.5] a lost recovery receipt keeps the timeout unknown while the old list reads back", async ({
   page,
 }, testInfo) => {
   const seeded = await page.request.post(
@@ -9040,7 +9046,7 @@ test("[Task65.5] a lost recovery receipt keeps the timeout unknown while the old
     `#notification-delivery-${seededDelivery.deliveryId}`,
   );
   await expect(row.getByText("死信", { exact: true })).toBeVisible();
-  await row.getByRole("link", { name: "查看投递", exact: true }).click();
+  await row.getByRole("button", { name: "查看投递", exact: true }).click();
   const detail = page.getByRole("dialog", {
     name: `投递 ${seededDelivery.deliveryId}`,
   });
@@ -9207,7 +9213,7 @@ test("[Task65.5] a lost recovery receipt keeps the timeout unknown while the old
   });
 });
 
-test("[Task65.5] expired-lease recovery keeps its identity, rejects a stale confirm and discards a late worker result", async ({
+test("[PATCH-20261215-1] [Task65.5] expired-lease recovery keeps its identity, rejects a stale confirm and discards a late worker result", async ({
   page,
   request,
 }, testInfo) => {
@@ -9229,7 +9235,7 @@ test("[Task65.5] expired-lease recovery keeps its identity, rejects a stale conf
   await page.goto("/operations/notifications/deliveries?status=delivering");
   const row = page.locator(`#notification-delivery-${expired.deliveryId}`);
   await expect(row).toBeVisible();
-  const open = row.getByRole("link", { name: "查看投递", exact: true });
+  const open = row.getByRole("button", { name: "查看投递", exact: true });
   await open.click();
   const detail = page.getByRole("dialog", {
     name: `投递 ${expired.deliveryId}`,
@@ -9305,7 +9311,7 @@ test("[Task65.5] expired-lease recovery keeps its identity, rejects a stale conf
   await page.goto("/operations/notifications/deliveries?status=dead-letter");
   await page
     .locator(`#notification-delivery-${deadDelivery.deliveryId}`)
-    .getByRole("link", { name: "查看投递", exact: true })
+    .getByRole("button", { name: "查看投递", exact: true })
     .click();
   const deadDetail = page.getByRole("dialog", {
     name: `投递 ${deadDelivery.deliveryId}`,
@@ -9368,7 +9374,7 @@ test("[Task65.5] expired-lease recovery keeps its identity, rejects a stale conf
   await page.goto("/operations/notifications/deliveries?status=delivering");
   await page
     .locator(`#notification-delivery-${heldDelivery.deliveryId}`)
-    .getByRole("link", { name: "查看投递", exact: true })
+    .getByRole("button", { name: "查看投递", exact: true })
     .click();
   const heldDetail = page.getByRole("dialog", {
     name: `投递 ${heldDelivery.deliveryId}`,
@@ -9417,7 +9423,7 @@ test("[Task65.5] expired-lease recovery keeps its identity, rejects a stale conf
   await page.goto("/operations/notifications/deliveries?status=delivering");
   await page
     .locator(`#notification-delivery-${secondHeldDelivery.deliveryId}`)
-    .getByRole("link", { name: "查看投递", exact: true })
+    .getByRole("button", { name: "查看投递", exact: true })
     .click();
   const secondDetail = page.getByRole("dialog", {
     name: `投递 ${secondHeldDelivery.deliveryId}`,
@@ -9470,7 +9476,7 @@ test("[Task65.5] expired-lease recovery keeps its identity, rejects a stale conf
   });
 });
 
-test("[PATCH-20261210-1] expired-lease recovery shrinks the detail card into its confirmation over one backdrop", async ({
+test("[PATCH-20261215-1] [PATCH-20261210-1] expired-lease recovery shrinks the detail card into its confirmation over one backdrop", async ({
   page,
 }, testInfo) => {
   const seeded = await page.request.post(
@@ -9484,7 +9490,7 @@ test("[PATCH-20261210-1] expired-lease recovery shrinks the detail card into its
   await page.goto("/operations/notifications/deliveries?status=delivering");
   const row = page.locator(`#notification-delivery-${expired.deliveryId}`);
   await expect(row).toBeVisible();
-  const open = row.getByRole("link", { name: "查看投递", exact: true });
+  const open = row.getByRole("button", { name: "查看投递", exact: true });
   await open.click();
   const detail = page.getByRole("dialog", {
     name: `投递 ${expired.deliveryId}`,
@@ -9724,7 +9730,7 @@ test("[PATCH-20261210-1] expired-lease recovery shrinks the detail card into its
   await page.goto("/operations/notifications/deliveries?status=dead-letter");
   await page
     .locator(`#notification-delivery-${deadDelivery.deliveryId}`)
-    .getByRole("link", { name: "查看投递", exact: true })
+    .getByRole("button", { name: "查看投递", exact: true })
     .click();
   const deadDetail = page.getByRole("dialog", {
     name: `投递 ${deadDelivery.deliveryId}`,
@@ -9786,7 +9792,7 @@ test("[PATCH-20261210-1] expired-lease recovery shrinks the detail card into its
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
-test("[Task65.5] a confirmed recovery keeps its known success when the list read fails and shows the worker's real HTTP 204", async ({
+test("[PATCH-20261215-1] [Task65.5] a confirmed recovery keeps its known success when the list read fails and shows the worker's real HTTP 204", async ({
   page,
 }, testInfo) => {
   const seeded = await page.request.post(
@@ -9811,7 +9817,7 @@ test("[Task65.5] a confirmed recovery keeps its known success when the list read
   await page.screenshot({
     path: testInfo.outputPath("notification-delivery-list-latest-result.png"),
   });
-  await row.getByRole("link", { name: "查看投递", exact: true }).click();
+  await row.getByRole("button", { name: "查看投递", exact: true }).click();
   const card = page.getByRole("dialog", {
     name: `投递 ${seededDelivery.deliveryId}`,
   });
@@ -9929,7 +9935,7 @@ test("[Task65.5] a confirmed recovery keeps its known success when the list read
   ).toHaveLength(1);
 });
 
-test("[Task65.1] a filtered delivery page opens one delivery and returns to the same page, position and focus", async ({
+test("[PATCH-20261215-1] [Task65.1] a filtered delivery page opens one delivery and returns to the same page, position and focus", async ({
   page,
 }, testInfo) => {
   const seeded = await page.request.post(
@@ -9996,7 +10002,7 @@ test("[Task65.1] a filtered delivery page opens one delivery and returns to the 
     .toBe(scrolledTop);
 });
 
-test("[Task65.1] a delivery list appends each forward batch and keeps one detail on the current range", async ({
+test("[PATCH-20261215-1] [Task65.1] a delivery list appends each forward batch and keeps one detail on the current range", async ({
   page,
 }, testInfo) => {
   // One batch holds 20 deliveries; 21 real dead letters make the second batch
@@ -10036,7 +10042,7 @@ test("[Task65.1] a delivery list appends each forward batch and keeps one detail
   // One delivery opened from the appended range returns to the same row.
   const lastRow = cards.nth(appendedCount - 1);
   const lastId = await lastRow.getAttribute("id");
-  const open = lastRow.getByRole("link", {
+  const open = lastRow.getByRole("button", {
     name: "查看投递",
     exact: true,
   });
@@ -10141,7 +10147,7 @@ test("[PATCH-20261214-1] a held forward batch keeps the read rows and their scro
   await page.unroute("**/api/notifications?*");
 });
 
-test("[PATCH-20261214-1] a recovered delivery leaves the read range open for the forward tail", async ({
+test("[PATCH-20261215-1] [PATCH-20261214-1] a recovered delivery leaves the read range open for the forward tail", async ({
   page,
   request,
 }) => {
@@ -10176,7 +10182,7 @@ test("[PATCH-20261214-1] a recovered delivery leaves the read range open for the
     "notification-delivery-",
     "",
   );
-  await first.getByRole("link", { name: "查看投递", exact: true }).click();
+  await first.getByRole("button", { name: "查看投递", exact: true }).click();
   const detail = page.getByRole("dialog", { name: `投递 ${deliveryId}` });
   await detail.getByRole("button", { name: "重新入队" }).click();
   const confirmation = page.getByRole("dialog", {
@@ -10190,7 +10196,7 @@ test("[PATCH-20261214-1] a recovered delivery leaves the read range open for the
   // filter, so its nearest neighbour keeps the focus.
   await expect(cards).toHaveCount(20);
   await expect(
-    cards.first().getByRole("link", { name: "查看投递", exact: true }),
+    cards.first().getByRole("button", { name: "查看投递", exact: true }),
   ).toBeFocused();
 
   let tailReads = 0;
@@ -10247,7 +10253,7 @@ async function recoverRow(page: Page, row: Locator): Promise<string> {
     "notification-delivery-",
     "",
   );
-  await row.getByRole("link", { name: "查看投递", exact: true }).click();
+  await row.getByRole("button", { name: "查看投递", exact: true }).click();
   const detail = page.getByRole("dialog", { name: `投递 ${id}` });
   await detail.getByRole("button", { name: "重新入队" }).click();
   await page
@@ -10260,7 +10266,7 @@ async function recoverRow(page: Page, row: Locator): Promise<string> {
   return id;
 }
 
-test("[PATCH-20261214-1] a recovery keeps the two browsed batches and the retained row", async ({
+test("[PATCH-20261215-1] [PATCH-20261214-1] a recovery keeps the two browsed batches and the retained row", async ({
   page,
 }, testInfo) => {
   await seedDeadLetterCount(page, 41);
@@ -10284,7 +10290,7 @@ test("[PATCH-20261214-1] a recovery keeps the two browsed batches and the retain
   // retained row itself keeps the focus and the reading position.
   await expect(cards).toHaveCount(40);
   await expect(
-    page.locator(`#notification-delivery-${firstId}`).getByRole("link", {
+    page.locator(`#notification-delivery-${firstId}`).getByRole("button", {
       name: "查看投递",
       exact: true,
     }),
@@ -10294,7 +10300,7 @@ test("[PATCH-20261214-1] a recovery keeps the two browsed batches and the retain
   });
 });
 
-test("[PATCH-20261214-1] a moved recovery row focuses and reveals its neighbour in the rebuilt range", async ({
+test("[PATCH-20261215-1] [PATCH-20261214-1] a moved recovery row focuses and reveals its neighbour in the rebuilt range", async ({
   page,
 }, testInfo) => {
   await seedDeadLetterCount(page, 41);
@@ -10311,7 +10317,7 @@ test("[PATCH-20261214-1] a moved recovery row focuses and reveals its neighbour 
   // the same-range neighbour is scrolled into view and focused.
   await expect(cards).toHaveCount(40);
   const neighbour = cards.nth(26);
-  const neighbourLink = neighbour.getByRole("link", {
+  const neighbourLink = neighbour.getByRole("button", {
     name: "查看投递",
     exact: true,
   });
@@ -10383,7 +10389,7 @@ test("[PATCH-20261214-1] a held first read-back draws no false empty list", asyn
   });
 });
 
-test("[PATCH-20261214-2][Task65.1] read-only cards keep their facts without the retired diagnostics", async ({
+test("[PATCH-20261215-1] [PATCH-20261214-2][Task65.1] read-only cards keep their facts without the retired diagnostics", async ({
   page,
 }) => {
   const seeded = await page.request.post(
@@ -10406,7 +10412,7 @@ test("[PATCH-20261214-2][Task65.1] read-only cards keep their facts without the 
       .getByRole("link", { name: "Notifications", exact: true })
       .click();
     const entry = page.locator("#notification-definition-operations-webhook");
-    await entry.getByRole("link", { name: "查看定义", exact: true }).click();
+    await entry.getByRole("button", { name: "查看定义", exact: true }).click();
     const view = page.getByRole("dialog", {
       name: "Webhook operations-webhook",
     });
@@ -10445,7 +10451,7 @@ test("[PATCH-20261214-2][Task65.1] read-only cards keep their facts without the 
   }
 });
 
-test("[Task65.2] Notifications copies a Webhook through the editable form and writes only the reviewed copy", async ({
+test("[PATCH-20261215-1] [Task65.2] Notifications copies a Webhook through the editable form and writes only the reviewed copy", async ({
   page,
 }) => {
   const api = recordApiCalls(page);
@@ -10477,7 +10483,7 @@ test("[Task65.2] Notifications copies a Webhook through the editable form and wr
   // The list entry opens the editable copy form and fills it from the source.
   await page
     .locator(`#notification-definition-${sourceId}`)
-    .getByRole("link", { name: "复制", exact: true })
+    .getByRole("button", { name: "复制", exact: true })
     .click();
   const dialog = page.getByRole("dialog", {
     name: `复制 Webhook ${sourceId}`,
@@ -10571,7 +10577,7 @@ test("[Task65.2] Notifications copies a Webhook through the editable form and wr
   ).toHaveLength(0);
   expect(api.filter((call) => call.path.startsWith("/api/jobs"))).toEqual([]);
   await expect(page.locator(`#notification-definition-${copyId}`)).toHaveClass(
-    /mf-automation-row-created/,
+    /mf-inventory-row-updated/,
   );
   // The published copy is placed directly after its source, both read back.
   await expect(
@@ -10762,7 +10768,7 @@ function webhookRow(page: Page, id: string) {
 }
 
 async function openNewWebhook(page: Page, id: string) {
-  await page.getByRole("link", { name: "新建 Webhook" }).click();
+  await page.getByRole("button", { name: "新建 Webhook" }).click();
   const form = page.getByRole("dialog", { name: "新建 Webhook" });
   await form.getByLabel("标识符").fill(id);
   await form
@@ -11049,7 +11055,7 @@ test.describe("Webhook save failure recovery", () => {
 });
 
 for (const mode of ["new", "copy"] as const) {
-  test(`[Task65.2] ${mode} keeps Save disabled for a locally invalid timeout in collapsed settings`, async ({
+  test(`[PATCH-20261215-1] [Task65.2] ${mode} keeps Save clickable for a locally invalid timeout in collapsed settings`, async ({
     page,
     request,
   }, testInfo) => {
@@ -11098,7 +11104,7 @@ for (const mode of ["new", "copy"] as const) {
       await openNewWebhook(page, target);
     } else {
       await webhookRow(page, source)
-        .getByRole("link", { name: "复制", exact: true })
+        .getByRole("button", { name: "复制", exact: true })
         .click();
     }
     const card = page.getByRole("dialog", {
@@ -11108,8 +11114,14 @@ for (const mode of ["new", "copy"] as const) {
     await identifier.fill("not a valid id");
     await identifier.press("Tab");
     const save = card.getByRole("button", { name: "保存", exact: true });
-    await expect(save).toBeDisabled();
+    // Format errors keep the primary action clickable; the click stays in
+    // the card, locates the field and writes nothing.
+    await expect(save).toBeEnabled();
     await expect(identifier).toHaveAttribute("aria-invalid", "true");
+    await save.click();
+    await expect(identifier).toBeFocused();
+    await expect(identifier).toHaveAttribute("aria-invalid", "true");
+    expect(writes()).toEqual([]);
     await identifier.fill(target);
     await expect(save).toBeEnabled();
 
@@ -11121,7 +11133,7 @@ for (const mode of ["new", "copy"] as const) {
     await summary.press("Enter");
     await expect(advanced).not.toHaveAttribute("open");
     await expect(save).toBeInViewport({ ratio: 1 });
-    await expect(save).toBeDisabled();
+    await expect(save).toBeEnabled();
     expect(writes()).toEqual([]);
     expect(await activeWebhooks(request)).toEqual(before);
     await page.screenshot({
@@ -11142,7 +11154,7 @@ for (const mode of ["new", "copy"] as const) {
     await expect(hint).toBeInViewport({ ratio: 1 });
     await expect(timeout).toBeInViewport({ ratio: 1 });
     await expect(timeout).toBeFocused();
-    await expect(save).toBeDisabled();
+    await expect(save).toBeEnabled();
     await page.screenshot({
       path: testInfo.outputPath(`${mode}-local-invalid-field.png`),
       animations: "disabled",
@@ -11186,7 +11198,7 @@ for (const { mode, dropReply } of [
   { mode: "copy", dropReply: false },
   { mode: "edit", dropReply: true },
 ] as const) {
-  test(`[PATCH-20261214-2][Task65.2] ${mode} associates a rejected timeout with its field before explicit correction${dropReply ? " after a lost reply" : ""}`, async ({
+  test(`[PATCH-20261215-1] [PATCH-20261214-2][Task65.2] ${mode} associates a rejected timeout with its field before explicit correction${dropReply ? " after a lost reply" : ""}`, async ({
     page,
     request,
   }, testInfo) => {
@@ -11552,7 +11564,7 @@ for (const scheme of ["dark", "light"] as const) {
     { width: 390, height: 520, label: "narrow" },
     { width: 1280, height: 380, label: "short" },
   ] as const) {
-    test(`[Task65.2] three Webhook forms share the ${scheme} ${viewport.label} layout and exit before Active readback`, async ({
+    test(`[PATCH-20261215-1] [Task65.2] three Webhook forms share the ${scheme} ${viewport.label} layout and exit before Active readback`, async ({
       page,
       request,
     }, testInfo) => {
@@ -11819,14 +11831,14 @@ for (const scheme of ["dark", "light"] as const) {
         await expect(
           mode === "edit"
             ? opener
-            : saved.getByRole("link", { name: "查看定义" }),
+            : saved.getByRole("button", { name: "查看定义" }),
         ).toBeFocused();
         await expect(notices[mode]).toBeVisible();
         await page.screenshot({
           path: testInfo.outputPath(`${mode}-saved.png`),
         });
       }
-      const copyView = webhookRow(page, `${id}-copy`).getByRole("link", {
+      const copyView = webhookRow(page, `${id}-copy`).getByRole("button", {
         name: "查看定义",
         exact: true,
       });
@@ -11940,7 +11952,7 @@ for (const { mode, change } of [
   { mode: "new", change: "identifier" },
   { mode: "copy", change: "source" },
 ] as const) {
-  test(`[PATCH-20261214-2][Task65.2] a real 401 returns ${mode} through formal sign-in and requires explicit review${change ? ` after a concurrent ${change} change` : ""}`, async ({
+  test(`[PATCH-20261215-1] [PATCH-20261214-2][Task65.2] a real 401 returns ${mode} through formal sign-in and requires explicit review${change ? ` after a concurrent ${change} change` : ""}`, async ({
     page,
     request,
   }, testInfo) => {
@@ -11956,7 +11968,7 @@ for (const { mode, change } of [
     const calls = recordApiCalls(page);
     await page.setViewportSize({ width: 390, height: 520 });
     await openWebhooks(page);
-    const opener = webhookRow(page, id).getByRole("link", {
+    const opener = webhookRow(page, id).getByRole("button", {
       name: mode === "edit" ? "编辑定义" : "复制",
       exact: true,
     });
@@ -12220,7 +12232,7 @@ test("[PATCH-20261214-1] a confirmed save states its result while the list read 
   await page.unroute("**/api/operations/notifications/webhooks");
 });
 
-test("[Task65.2] failed readback keeps known success and the last inventory; retry is read-only", async ({
+test("[PATCH-20261215-1] [Task65.2] failed readback keeps known success; manual retry restores ordinary rows without replaying the highlight", async ({
   page,
   request,
 }) => {
@@ -12236,7 +12248,8 @@ test("[Task65.2] failed readback keeps known success and the last inventory; ret
   const toast = page.getByText(`已新建 Webhook「${id}」。`, { exact: true });
   await expect(toast).toBeVisible();
   const rect = await toast.boundingBox();
-  expect(rect?.y).toBeLessThan(48);
+  expect(rect?.y).toBeGreaterThanOrEqual(70);
+  expect(rect?.y).toBeLessThan(120);
   expect(rect?.x).toBeGreaterThan(page.viewportSize()!.width / 2);
   await expect(page.getByText("清单读取失败", { exact: true })).toBeVisible();
   // A list this save changed is not presented from its previous rows.
@@ -12244,9 +12257,9 @@ test("[Task65.2] failed readback keeps known success and the last inventory; ret
   await expect(webhookRow(page, id)).toHaveCount(0);
   await page.unroute(readPattern);
   await page.getByRole("button", { name: "重新读取", exact: true }).click();
-  await expect(webhookRow(page, id)).toHaveClass(/mf-automation-row-created/);
-  await expect(page.locator(".mf-notification-list-card").first()).toHaveId(
-    `notification-definition-${id}`,
+  await expect(webhookRow(page, id)).toBeVisible();
+  await expect(webhookRow(page, id)).not.toHaveClass(
+    /mf-inventory-row-updated/,
   );
   await expect(page.getByText("清单读取失败", { exact: true })).toHaveCount(0);
   expect(
@@ -12257,7 +12270,7 @@ test("[Task65.2] failed readback keeps known success and the last inventory; ret
   ).toHaveLength(1);
 });
 
-test("[PATCH-20261214-2][Task65.2] changing only source enablement refills the copy in place", async ({
+test("[PATCH-20261215-1] [PATCH-20261214-2][Task65.2] changing only source enablement refills the copy in place", async ({
   page,
   request,
 }, testInfo) => {
@@ -12271,7 +12284,7 @@ test("[PATCH-20261214-2][Task65.2] changing only source enablement refills the c
   const calls = recordApiCalls(page);
   await page.setViewportSize({ width: 390, height: 520 });
   await openWebhooks(page);
-  const copy = webhookRow(page, id).getByRole("link", {
+  const copy = webhookRow(page, id).getByRole("button", {
     name: "复制",
     exact: true,
   });
@@ -12506,22 +12519,25 @@ test("[PATCH-20261214-2][Task65.2] the definition list continues its bounded bat
   expect(new Set(ids).size).toBe(ids.length);
 });
 
-test("[Task65.2] readback locates the saved copy even when the inventory is full", async ({
+test("[PATCH-20261215-1] [Task65.2] readback locates the saved copy even when the inventory is full", async ({
   page,
   request,
 }) => {
   const current = await activeWebhooks(request);
-  const source = current.items[0].id;
   let active = current.activeConfiguration;
   for (let index = current.items.length; index < 100; index += 1) {
     active = await publishWebhook(request, active, `bounded-webhook-${index}`);
   }
-  expect((await activeWebhooks(request)).items).toHaveLength(100);
+  const filled = await activeWebhooks(request);
+  expect(filled.items).toHaveLength(100);
+  // Copy the first, top-of-list row so opening it does not touch the bottom
+  // continuation; the new copy still sorts beyond the first loaded page.
+  const source = filled.items[0].id;
   const calls = recordApiCalls(page);
-  const target = "bounded-inventory-copy";
+  const target = "zz-bounded-inventory-copy";
   await openWebhooks(page);
   await webhookRow(page, source)
-    .getByRole("link", { name: "复制", exact: true })
+    .getByRole("button", { name: "复制", exact: true })
     .click();
   const card = page.getByRole("dialog", { name: `复制 Webhook ${source}` });
   await card.getByLabel("标识符").fill(target);
@@ -12530,7 +12546,7 @@ test("[Task65.2] readback locates the saved copy even when the inventory is full
     page.getByText(`已保存停用副本「${target}」。`, { exact: true }),
   ).toBeVisible();
   await expect(webhookRow(page, target)).toHaveClass(
-    /mf-automation-row-created/,
+    /mf-inventory-row-updated/,
   );
   await expect(
     page.locator(
@@ -12538,7 +12554,7 @@ test("[Task65.2] readback locates the saved copy even when the inventory is full
     ),
   ).toHaveCount(1);
   await expect(
-    webhookRow(page, target).getByRole("link", { name: "查看定义" }),
+    webhookRow(page, target).getByRole("button", { name: "查看定义" }),
   ).toBeFocused();
   await expect(page.locator(".mf-notification-list-card")).toHaveCount(100);
   expect(
@@ -12559,7 +12575,15 @@ test("[Task65.2] readback locates the saved copy even when the inventory is full
     (await activeWebhooks(request)).items.some((item) => item.id === target),
   ).toBe(false);
 
-  const removedBeforeRead = "bounded-copy-removed-before-read";
+  // A fresh list page reads only its first bounded batch, so the next copy
+  // again falls outside the page and requires the exact same-Active detail.
+  await page.reload();
+  await submitSignIn(page, accountForToken(ADMIN_TOKEN));
+  await expect(
+    page.getByRole("heading", { name: "通知", exact: true }),
+  ).toBeVisible();
+  await expect(webhookRow(page, source)).toBeVisible();
+  const removedBeforeRead = "zz-bounded-copy-removed-before-read";
   await page.route(`**${WEBHOOK_LIST}/${removedBeforeRead}`, async (route) => {
     const latest = (await activeWebhooks(request)).activeConfiguration;
     const deleted = await request.delete(
@@ -12573,7 +12597,7 @@ test("[Task65.2] readback locates the saved copy even when the inventory is full
     await route.continue();
   });
   await webhookRow(page, source)
-    .getByRole("link", { name: "复制", exact: true })
+    .getByRole("button", { name: "复制", exact: true })
     .click();
   await card.getByLabel("标识符").fill(removedBeforeRead);
   const currentRead = page.waitForResponse(
@@ -12590,7 +12614,7 @@ test("[Task65.2] readback locates the saved copy even when the inventory is full
   await expect(page.locator(".mf-notification-list-card")).toHaveCount(100);
 });
 
-test("[Task65.3] Notifications enables, disables and deletes one Webhook from its own row", async ({
+test("[PATCH-20261215-1] [Task65.3] Notifications enables, disables and deletes one Webhook from its own row", async ({
   page,
   request,
 }, testInfo) => {
@@ -12616,13 +12640,13 @@ test("[Task65.3] Notifications enables, disables and deletes one Webhook from it
   // delete beside the existing view/edit/copy entries.
   const group = row.getByRole("group", { name: `${target} 的操作` });
   await expect(
-    group.getByRole("link", { name: "查看定义", exact: true }),
+    group.getByRole("button", { name: "查看定义", exact: true }),
   ).toBeVisible();
   await expect(
-    group.getByRole("link", { name: "编辑定义", exact: true }),
+    group.getByRole("button", { name: "编辑定义", exact: true }),
   ).toBeVisible();
   await expect(
-    group.getByRole("link", { name: "复制", exact: true }),
+    group.getByRole("button", { name: "复制", exact: true }),
   ).toBeVisible();
   await expect(
     group.getByRole("button", { name: "启用", exact: true }),
@@ -13536,7 +13560,7 @@ test("[Task65.4] a receiver refusal is stated as a sent request without changing
   }
 });
 
-test("[Task65.4] a slow row test keeps the keyboard on its confirm button and sends once", async ({
+test("[PATCH-20261215-1] [Task65.4] a slow row test keeps the keyboard on its confirm button and sends once", async ({
   page,
   request,
 }) => {
@@ -13554,7 +13578,11 @@ test("[Task65.4] a slow row test keeps the keyboard on its confirm button and se
     name: "发送测试",
     exact: true,
   });
-  await expect(confirm).toBeFocused();
+  // Ready cards initially focus the header close control.
+  await expect(
+    card.getByRole("button", { name: "关闭确认卡片", exact: true }),
+  ).toBeFocused();
+  await confirm.focus();
   await page.route(
     "**/api/operations/notifications/webhooks/operations-webhook/test",
     async (route) => {
@@ -13637,7 +13665,7 @@ test("[Task65.4] a moved configuration is refused as the fixed short notice", as
   expect(sent.requests).toHaveLength(0);
 });
 
-test("[Task65.6] a late recovery read leaves a switched delivery filter and focus alone", async ({
+test("[PATCH-20261215-1] [Task65.6] a late recovery read leaves a switched delivery filter and focus alone", async ({
   page,
   request,
 }) => {
@@ -13655,7 +13683,7 @@ test("[Task65.6] a late recovery read leaves a switched delivery filter and focu
     `#notification-delivery-${seededDelivery.deliveryId}`,
   );
   await expect(row.getByText("死信", { exact: true })).toBeVisible();
-  await row.getByRole("link", { name: "查看投递", exact: true }).click();
+  await row.getByRole("button", { name: "查看投递", exact: true }).click();
   const detail = page.getByRole("dialog", {
     name: `投递 ${seededDelivery.deliveryId}`,
   });
@@ -13732,7 +13760,7 @@ test("[Task65.6] a late recovery read leaves a switched delivery filter and focu
   }
 });
 
-test("[Task65.6] a recovered last-page row keeps its recovery focus in the rebuilt range", async ({
+test("[PATCH-20261215-1] [Task65.6] a recovered last-page row keeps its recovery focus in the rebuilt range", async ({
   page,
   request,
 }) => {
@@ -13778,7 +13806,7 @@ test("[Task65.6] a recovered last-page row keeps its recovery focus in the rebui
     "notification-delivery-",
     "",
   );
-  await lastRow.getByRole("link", { name: "查看投递", exact: true }).click();
+  await lastRow.getByRole("button", { name: "查看投递", exact: true }).click();
   const detail = page.getByRole("dialog", { name: `投递 ${lastDeliveryId}` });
   await detail.getByRole("button", { name: "重新入队" }).click();
   const confirmation = page.getByRole("dialog", {
@@ -13797,7 +13825,7 @@ test("[Task65.6] a recovered last-page row keeps its recovery focus in the rebui
     "dead-letter",
   );
   await expect(
-    cards.last().getByRole("link", { name: "查看投递", exact: true }),
+    cards.last().getByRole("button", { name: "查看投递", exact: true }),
   ).toBeFocused();
 
   const recovered = await request.get(
@@ -13881,7 +13909,7 @@ test("[PATCH-20261214-2] a failed definition continuation keeps read rows and re
   );
 });
 
-test("[PATCH-20261214-2] missing Webhook edit and copy entries hold the old list until their failure card exits", async ({
+test("[PATCH-20261215-1] [PATCH-20261214-2] missing Webhook edit and copy entries hold the old list until their failure card exits", async ({
   page,
   request,
 }) => {
@@ -13930,7 +13958,7 @@ test("[PATCH-20261214-2] missing Webhook edit and copy entries hold the old list
 
   const editReads = recordApiCalls(page);
   await webhookRow(page, "missing-edit-check")
-    .getByRole("link", { name: "编辑定义", exact: true })
+    .getByRole("button", { name: "编辑定义", exact: true })
     .click();
   const editDialog = page.getByRole("dialog");
   await expect(editDialog.getByText("加载失败", { exact: true })).toBeVisible();
@@ -13963,7 +13991,7 @@ test("[PATCH-20261214-2] missing Webhook edit and copy entries hold the old list
 
   const copyReads = recordApiCalls(editPage.second);
   await webhookRow(editPage.second, "missing-copy-check")
-    .getByRole("link", { name: "复制", exact: true })
+    .getByRole("button", { name: "复制", exact: true })
     .click();
   const copyDialog = editPage.second.getByRole("dialog");
   await expect(copyDialog.getByText("加载失败", { exact: true })).toBeVisible();
@@ -13990,7 +14018,7 @@ test("[PATCH-20261214-2] missing Webhook edit and copy entries hold the old list
   await editPage.context.close();
 });
 
-test("[PATCH-20261214-2] a confirmed save's single silent readback adopts the current list", async ({
+test("[PATCH-20261215-1] [PATCH-20261214-2] a confirmed save's single silent readback adopts the current list", async ({
   page,
   request,
 }) => {
@@ -14048,7 +14076,7 @@ test("[PATCH-20261214-2] a confirmed save's single silent readback adopts the cu
   ).toHaveLength(1);
 });
 
-test("[PATCH-20261214-2] a failed manual readback retry schedules no further automatic read", async ({
+test("[PATCH-20261215-1] [PATCH-20261214-2] a failed manual readback retry schedules no further automatic read", async ({
   page,
   request,
 }) => {
@@ -14117,7 +14145,7 @@ test("[PATCH-20261214-2] a failed manual readback retry schedules no further aut
 
 for (const mode of ["new", "copy"] as const) {
   for (const readback of ["success", "failure"] as const) {
-    test(`[PATCH-20261214-2] ${mode} save keeps its form feedback during a slow ${readback} list readback`, async ({
+    test(`[PATCH-20261215-1] [PATCH-20261214-2] ${mode} save keeps its form feedback during a slow ${readback} list readback`, async ({
       page,
       request,
     }) => {
@@ -14144,7 +14172,7 @@ for (const mode of ["new", "copy"] as const) {
         card = await openNewWebhook(page, target);
       } else {
         await webhookRow(page, source)
-          .getByRole("link", { name: "复制", exact: true })
+          .getByRole("button", { name: "复制", exact: true })
           .click();
         card = page.getByRole("dialog", { name: `复制 Webhook ${source}` });
         await expect(card.getByLabel("标识符")).toHaveValue(target);
@@ -14231,7 +14259,7 @@ for (const mode of ["new", "copy"] as const) {
 }
 
 for (const timing of ["before", "after"] as const) {
-  test(`[PATCH-20261214-2] a missing readback failure ${timing} the card exits is shown after an earlier save`, async ({
+  test(`[PATCH-20261215-1] [PATCH-20261214-2] a missing readback failure ${timing} the card exits is shown after an earlier save`, async ({
     page,
     request,
   }) => {
@@ -14291,7 +14319,7 @@ for (const timing of ["before", "after"] as const) {
     await page.route(matchReadback, readbackRoute);
     armed = true;
     await webhookRow(page, target)
-      .getByRole("link", { name: "查看定义", exact: true })
+      .getByRole("button", { name: "查看定义", exact: true })
       .click();
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByText("加载失败", { exact: true })).toBeVisible();
@@ -14326,7 +14354,7 @@ for (const timing of ["before", "after"] as const) {
   });
 }
 
-test("[PATCH-20261214-2] a copy opening fails when the source Active changed before its suggestion lookup", async ({
+test("[PATCH-20261215-1] [PATCH-20261214-2] a copy opening fails when the source Active changed before its suggestion lookup", async ({
   page,
   request,
 }) => {
@@ -14358,7 +14386,7 @@ test("[PATCH-20261214-2] a copy opening fails when the source Active changed bef
     },
     { times: 1 },
   );
-  const copy = webhookRow(page, source).getByRole("link", {
+  const copy = webhookRow(page, source).getByRole("button", {
     name: "复制",
     exact: true,
   });

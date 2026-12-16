@@ -990,12 +990,12 @@ describe("Automation list Copy", () => {
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
     const copiedRow = await table.findByRole("row", { name: /Read back/ });
     await waitFor(() =>
-      expect(copiedRow).toHaveAttribute("data-created", "true"),
+      expect(copiedRow).toHaveAttribute("data-updated", "true"),
     );
     expect(sourceRow(table).queryByText("刚刚复制")).toBeNull();
     expect(
       sourceRow(table).getByRole("button", { name: "复制" }).closest("tr"),
-    ).not.toHaveAttribute("data-created");
+    ).not.toHaveAttribute("data-updated");
     expect(listReads - readsBeforeSubmit).toBeGreaterThanOrEqual(1);
     expect(copyWrites(calls)).toHaveLength(1);
   });

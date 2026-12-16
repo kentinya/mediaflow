@@ -58,15 +58,24 @@ describe("useReadReveal", () => {
     expect(screen.getByRole("status")).toHaveTextContent("slow read");
   });
 
-  it("hides a settled read immediately and re-arms for the next one", () => {
+  it("keeps a revealed hint for its minimum while the content appears, then re-arms", () => {
     vi.useFakeTimers();
     const view = render(<Probe pending label="read one" />);
     act(() => {
-      vi.advanceTimersByTime(60_000);
+      vi.advanceTimersByTime(400);
     });
     expect(screen.getByRole("status")).toHaveTextContent("read one");
 
     view.rerender(<Probe pending={false} label="read one" />);
+    // The content is ready immediately; the already revealed hint keeps its
+    // own minimum visible time before leaving independently.
+    act(() => {
+      vi.advanceTimersByTime(399);
+    });
+    expect(screen.getByRole("status")).toHaveTextContent("read one");
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
     expect(screen.queryByRole("status")).toBeNull();
 
     // The second read starts over: fast again it stays hidden, slow again it

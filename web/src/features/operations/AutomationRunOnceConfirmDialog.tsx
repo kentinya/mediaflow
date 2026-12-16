@@ -11,6 +11,7 @@ import {
   useModalLayer,
 } from "../../shared/ui/modal-card";
 import { useAutomationOpening } from "./automation-opening";
+import { ApiReadError } from "../../shared/api/api-errors";
 
 export const AUTOMATION_RUN_ONCE_PRIMARY_LIMIT = 100;
 
@@ -63,6 +64,10 @@ export function AutomationRunOnceConfirmDialog({
       const resolved = await (waitForDefinition ?? Promise.resolve(definition));
       if (resolved === null) throw new Error("automation definition removed");
       const result = await fetchAutomationFormAuthority(token, fetchImpl);
+      if (!result.ok) {
+        if (result.status === 401) throw new ApiReadError("unauthorized");
+        if (result.status === 403) throw new ApiReadError("forbidden");
+      }
       return { authority: result, definition: resolved };
     },
     [definition, token, waitForDefinition],
@@ -126,7 +131,7 @@ export function AutomationRunOnceConfirmDialog({
     if (opening.phase === "reading") return;
     if (compact) {
       layer.layerRef.current
-        ?.querySelector<HTMLButtonElement>(".mf-card-opening-dismiss")
+        ?.querySelector<HTMLElement>(".mf-modal-close")
         ?.focus({ preventScroll: true });
       return;
     }

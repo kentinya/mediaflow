@@ -361,8 +361,10 @@ confirmations, and execution records expand in place. Existing command authority
   as `编辑 / 复制 / 运行一次 / 移除` under backend
   authority. Names are plain text; the old Open/definition/editor journey is retired under Slice52.
   The task list reads the authorized population in raw ID ascending order and appends bounded server batches as the operator
-  scrolls; editing does not reorder rows. It has no refresh button, count footer, paging buttons,
-  search, filter or sort row. Old task-list links
+  scrolls. New rows appear at the top temporarily, copies directly after their visible source, and edits stay in place;
+  refresh clears the temporary position. A matching readback row highlights once for 560 ms and removal moves the remaining
+  rows into place over 180 ms; reduced motion completes placement directly. The list has no refresh button, count footer,
+  paging buttons, search, filter or sort row. Old task-list links
   ignore those retired controls. New and Copy are unavailable at the safety limit. Execution-record
   paging and filters remain.
   Browsing and closing do no work. The list, create/legacy-create and edit routes
@@ -412,15 +414,15 @@ confirmations, and execution records expand in place. Existing command authority
   reposting.
 - **Open, submit, and return:** the five entries and directory picker share one opening policy.
   A fast read opens the ready card. If still pending after 0.5 seconds, show a compact `加载中`
-  card for at least two seconds before handing over in place. Show `加载失败` for a definite failure
+  card for at least 0.5 seconds before handing over in place. Show `加载失败` for a definite failure
   and `加载超时` after eight seconds without a result. Repeated clicks do not restart the deadline;
   closing, leaving or changing sessions abandons the read. Close and reopen from the original
   entry. Unchanged forms close directly; edited forms use the shared
   [discard confirmation](#current--form-discard-confirmation).
   The final click sends one command and locks immediately. After 0.5 seconds without a result,
-  only the primary button shows progress, for at least two seconds once visible. The request and
+  only the primary button shows progress, for at least 0.5 seconds once visible. The request and
   required reads do not wait for animation. Confirmed saves close and highlight only a matching
-  current row. Correctable save refusals preserve input. On a version conflict, `核对当前配置` is
+  current row. Correctable save refusals preserve input. On a version conflict, `重新读取` is
   read-only: when the target or source is unchanged, the next Save uses the checked baseline and
   still requires a click; if it changed, keep the draft and direct the operator to reopen.
   A stale Edit or Copy of a removed object closes, reads back the list and shows a compact
@@ -785,7 +787,7 @@ read/check.
   forbidden states. There is no keyword search, type filter or provider count.
 - **Open a card:** View, Add, Edit, Copy, Enable, Disable and Remove wait silently for the first
   0.5 seconds. A fast read opens the complete card; a slow read shows the compact `加载中`
-  card for at least 2 seconds before handing over in place. Reads share one 8-second deadline
+  card for at least 0.5 seconds before handing over in place. Reads share one 8-second deadline
   from the original click. Loading, failure and timeout use a 194 px status card on normal
   desktop viewports. Close and reopen from the original control. If an object or copy source was
   removed, the failure card explains what happened and starts an inventory read. The old list stays
@@ -815,7 +817,9 @@ read/check.
   One upper-right success message appears after exit. The old list stays behind the card through exit.
   A pending post-close read keeps the old table for 400 ms, then shows the readback state.
   A successful read of the published or a newer Active places a new row at the top, a copy below
-  its visible source, and an edit in place. The matching row is highlighted once for 560 ms. Enable
+  its visible source, and an edit in place; a copy edited without refresh stays beside its source and refresh restores ID order.
+  The submitted evidence is checked separately from the current row, so a row changed by another session shows its current
+  value and is not highlighted; a recovered readback does not replay the highlight. The matching row is highlighted once for 560 ms. Enable
   and Disable reveal the new state, and removal moves the remaining rows into place. Reduced motion
   completes placement directly. A list-read failure shows `清单读取失败` and offers `重新读取` to repeat just the inventory GET.
   Each failed readback of a confirmed save also gets one automatic read after one second; a manual
@@ -872,14 +876,14 @@ inventory read.
   meaningful boundary whitespace.
   The cards retain keyboard operation, scrollable content, focus return and reduced motion.
 - **Read a card:** A fast read opens ready. After 0.5 seconds, a pending read shows a compact loading
-  card for at least two seconds before the same card reveals the form or error. At eight seconds,
+  card for at least 0.5 seconds before the same card reveals the form or error. At eight seconds,
   an unfinished read shows a read timeout. Close and reopen from the original action; late responses
   do not replace the current subject. Unsaved edits offer an explicit discard decision.
 - **Publish:** Save validates locally and publishes one exact successor; it does not test credentials,
   probe Storage or start work. During submission the action is locked. A slow response shows progress
-  in the primary button after 0.5 seconds, for at least two seconds when shown. Known success closes
+  in the primary button after 0.5 seconds, for at least 0.5 seconds when shown. Known success closes
   the card, shows a short notification and reads current Active. This list read is not a second write.
-- **Recover:** Known Add/Edit/Copy refusals keep the correctable input. Correct the named field or
+- **Recover:** Known rule save and lifecycle refusals keep the correctable input. Correct the named field or
   reference, change a duplicate ID, or reread current configuration before another explicit save.
   A reread only pairs retained input with the current baseline when the subject or copy source
   still matches; otherwise review the current object before reapplying the edits.
@@ -888,7 +892,7 @@ inventory read.
   Settings). If latest Active cannot be read before confirming a lifecycle action, no command is sent.
   An expired session requires signing in again; correctable same-account form input is kept for
   review, but no old command is sent after sign-in.
-- **Unconfirmed response:** While waiting on Add/Edit/Copy the workspace can read the original
+- **Unconfirmed response:** While waiting on any rule save, enable/disable or removal, the workspace can read the original
   response record without resending. At eight seconds all six write actions close and show only
   「操作超时，请以实际页面为准」. Reads of the old command stop. Reopen from the list to read the
   current object and explicitly confirm any new operation. Refresh reads the current inventory,

@@ -570,7 +570,6 @@ export function NotificationEditorPage({
       setError("配置已更新，本次未保存。请先核对当前配置。");
       return;
     }
-    if (!dirty) return;
     setSaveChecked(false);
     setSaveFailure(null);
     setShowIssues(true);
@@ -651,6 +650,7 @@ export function NotificationEditorPage({
             kind: "saved",
             webhookId,
             readbackId: submissionId,
+            evidence: { values },
             ...(outcome.kind === "reply" && result.model !== null
               ? {
                   published: {

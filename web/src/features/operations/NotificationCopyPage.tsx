@@ -50,6 +50,7 @@ import { Button } from "../../shared/ui/Button";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
 import {
   buildWebhookObject,
+  canonicalWebhookForm,
   notificationReasonLabel,
   webhookCopyCandidateId,
   webhookCopyForm,
@@ -686,6 +687,7 @@ export function NotificationCopyPage({
             webhookId: copyIdentifier,
             sourceWebhookId: sourceId,
             readbackId: submissionId,
+            evidence: { values: canonicalWebhookForm(submittedValues) },
             ...(outcome.kind === "reply" && result.model !== null
               ? {
                   published: {
@@ -742,16 +744,11 @@ export function NotificationCopyPage({
         if (result.code === "webhook_id_already_exists") {
           setRefusedIdentifier(copyIdentifier);
           setTouched((previous) => new Set(previous).add("id"));
-          setNotice({
-            tone: "error",
+          setNotice(null);
+          setSaveReview({
             title: "本次未保存",
             message: "标识符已存在，请更换标识符后重新保存。输入已保留。",
           });
-          window.requestAnimationFrame(() =>
-            document
-              .getElementById("notification-copy-id")
-              ?.focus({ preventScroll: true }),
-          );
           return;
         }
         if (result.status === 409) {
@@ -1106,7 +1103,9 @@ export function NotificationCopyPage({
               checkRequired
                 ? NOTIFICATION_SAVE_REVIEW_CHECK_ID
                 : saveReview !== null
-                  ? undefined
+                  ? refusedIdentifier === copyIdentifier
+                    ? "notification-copy-id"
+                    : "notification-copy-save"
                   : saveFieldIssue !== null
                     ? webhookFormFieldId(
                         "notification-copy",

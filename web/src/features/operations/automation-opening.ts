@@ -11,6 +11,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
+  isUnauthorizedCardOpeningError,
   startCardOpening,
   type CardOpeningOutcome,
 } from "../../shared/ui/card-opening";
@@ -56,15 +57,33 @@ function initialOpening<T>(subject: string): OpeningState<T> {
  * A clear opening failure names only what the operator needs to act on.
  * Permission and authority are never folded into a generic read failure.
  */
+function valueCategory(value: unknown): "unauthorized" | "forbidden" | null {
+  if (isUnauthorizedCardOpeningError(value)) return "unauthorized";
+  if (value === null || typeof value !== "object") return null;
+  const record = value as {
+    readonly status?: unknown;
+    readonly code?: unknown;
+    readonly category?: unknown;
+    readonly failure?: unknown;
+  };
+  if (
+    record.category === "forbidden" ||
+    record.status === 403 ||
+    record.code === "forbidden"
+  ) {
+    return "forbidden";
+  }
+  if (record.failure !== null && typeof record.failure === "object") {
+    const failure = record.failure as { readonly kind?: unknown };
+    if (failure.kind === "forbidden") return "forbidden";
+  }
+  return null;
+}
+
 export function automationOpeningFailureDetail(
   errors: readonly unknown[],
 ): string {
-  if (
-    errors.some(
-      (error) =>
-        error instanceof ApiReadError && error.category === "forbidden",
-    )
-  ) {
+  if (errors.some((error) => valueCategory(error) === "forbidden")) {
     return "当前身份没有读取这张卡的权限。";
   }
   return "无法读取当前配置；关闭后从原入口重新打开。";
@@ -75,7 +94,8 @@ export function automationOpeningUnauthorized(
 ): boolean {
   return errors.some(
     (error) =>
-      error instanceof ApiReadError && error.category === "unauthorized",
+      (error instanceof ApiReadError && error.category === "unauthorized") ||
+      valueCategory(error) === "unauthorized",
   );
 }
 
@@ -110,13 +130,15 @@ export function useAutomationQueryOpening(input: {
   readonly subject: string;
   readonly ready: boolean;
   readonly failed: boolean;
+  /** The failed dependency is the explicit authentication refusal. */
+  readonly unauthorized?: boolean;
 }): {
   readonly phase: AutomationOpeningPhase;
   readonly shown: boolean;
   /** End this opening before its card leaves; no later result is painted. */
   readonly cancel: () => void;
 } {
-  const { subject, ready, failed } = input;
+  const { subject, ready, failed, unauthorized = false } = input;
   const [state, setState] = useState<{
     readonly subject: string;
     readonly phase: AutomationOpeningPhase;
@@ -127,18 +149,28 @@ export function useAutomationQueryOpening(input: {
     setState({ subject, phase: "reading", shown: false });
   }
   const settleRef = useRef<((kind: "ready" | "failed") => void) | null>(null);
+  const rejectRef = useRef<((error: unknown) => void) | null>(null);
   const cancelRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     let settled = false;
     let settle: ((kind: "ready" | "failed") => void) | null = null;
-    const dependencies = new Promise<"ready" | "failed">((resolve) => {
-      settle = resolve;
-    });
+    let reject: ((error: unknown) => void) | null = null;
+    const dependencies = new Promise<"ready" | "failed">(
+      (resolve, rejectFn) => {
+        settle = resolve;
+        reject = rejectFn;
+      },
+    );
     settleRef.current = (kind) => {
       if (settled) return;
       settled = true;
       settle?.(kind);
+    };
+    rejectRef.current = (error) => {
+      if (settled) return;
+      settled = true;
+      reject?.(error);
     };
     // The shared opening owns the silent reveal, the painted minimum and the
     // eight second deadline. This hook only resolves when the card's required
@@ -154,6 +186,13 @@ export function useAutomationQueryOpening(input: {
           setState({ subject, phase: "timeout", shown: true });
           return;
         }
+        if (
+          outcome.kind === "failed" &&
+          isUnauthorizedCardOpeningError(outcome.error)
+        ) {
+          setState({ subject, phase: "failed", shown: false });
+          return;
+        }
         setState({
           subject,
           phase: outcome.kind === "ready" ? outcome.value : "failed",
@@ -164,20 +203,26 @@ export function useAutomationQueryOpening(input: {
     cancelRef.current = () => {
       settled = true;
       settleRef.current = null;
+      rejectRef.current = null;
       opening.cancel();
     };
     return () => {
       settled = true;
       settleRef.current = null;
+      rejectRef.current = null;
       cancelRef.current = null;
       opening.cancel();
     };
   }, [subject]);
 
   useEffect(() => {
+    if (unauthorized) {
+      rejectRef.current?.(new ApiReadError("unauthorized"));
+      return;
+    }
     if (ready) settleRef.current?.("ready");
     else if (failed) settleRef.current?.("failed");
-  }, [failed, ready]);
+  }, [failed, ready, unauthorized]);
 
   return {
     phase: state.phase,

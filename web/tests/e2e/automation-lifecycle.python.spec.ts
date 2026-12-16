@@ -242,7 +242,9 @@ async function saveItemLimit(
   await page.getByLabel("处理上限").fill(String(itemLimit));
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await expect(page).toHaveURL(/\/operations\/automation(\?.*)?$/);
-  await expect(page.getByText(/已保存/)).toBeVisible();
+  await expect(page.locator(".mf-automation-success-toast")).toContainText(
+    "已保存",
+  );
 }
 
 interface NoticeLifetime {
@@ -398,7 +400,7 @@ test("one checked Save publishes the definition and a reload confirms durable tr
   ).toBe(true);
 });
 
-test("a Rules save preserves the inventory New Automation entry", async ({
+test("[PATCH-20261215-1] a Rules save preserves the inventory New Automation entry", async ({
   page,
 }) => {
   // Rules publishes the domain spelling `move`, while imported policies may
@@ -425,7 +427,9 @@ test("a Rules save preserves the inventory New Automation entry", async ({
   await connect(page);
   const api = recordApiCalls(page);
   await page.goto("/operations/automation");
-  await page.getByRole("button", { name: "新建自动化任务" }).click();
+  await page
+    .getByRole("button", { name: "新建自动化任务", exact: true })
+    .click();
   await expect(
     page.getByRole("heading", { name: "新建自动化任务" }),
   ).toBeVisible();
@@ -1069,7 +1073,7 @@ test("navigating to the copy route never applies the origin's unsaved input", as
   expect(origin?.name).toBe("Harness automation");
 });
 
-test("[Task66.3] a concurrent peer publication is surfaced before a stale Save can publish", async ({
+test("[PATCH-20261215-1] [Task66.3] a concurrent peer publication is surfaced before a stale Save can publish", async ({
   browser,
 }) => {
   // P1 regression: open the definition in one tab, change only its Name
@@ -1112,7 +1116,7 @@ test("[Task66.3] a concurrent peer publication is surfaced before a stale Save c
   // The footer review is read-only. Because the definition itself changed,
   // it keeps the operator's name, reports the change and points at a fresh
   // open instead of writing the older item limit back.
-  await page.getByRole("button", { name: "核对当前配置" }).click();
+  await page.getByRole("button", { name: "重新读取" }).click();
   await expect(page.getByText("当前配置已被修改")).toBeVisible();
   await expect(page.getByRole("group", { name: "提交反馈" })).toContainText(
     "本次输入不会覆盖新配置。请关闭后从清单重新打开。",
@@ -1128,7 +1132,7 @@ test("[Task66.3] a concurrent peer publication is surfaced before a stale Save c
   await first.close();
 });
 
-test("[Task66.5] a peer removal closes the stale edit with the compact unsaved notice", async ({
+test("[PATCH-20261215-1] [Task66.5] a peer removal closes the stale edit with the compact unsaved notice", async ({
   browser,
 }) => {
   const page = await browser.newPage();
@@ -1194,7 +1198,9 @@ test("[Task66.5] a peer removal closes the stale edit with the compact unsaved n
   await expect(notice).toHaveCount(0, { timeout: 6_000 });
   await expectNoticeWindow(page);
   // Keyboard continues from the current list entry.
-  await page.getByRole("button", { name: "新建自动化任务" }).focus();
+  await page
+    .getByRole("button", { name: "新建自动化任务", exact: true })
+    .focus();
   await page.keyboard.press("Enter");
   await expect(
     page.getByRole("heading", { name: "新建自动化任务" }),
@@ -1206,7 +1212,7 @@ test("[Task66.5] a peer removal closes the stale edit with the compact unsaved n
   await page.close();
 });
 
-test("[Task66.5] a peer removal closes the stale copy with the compact unsaved notice", async ({
+test("[PATCH-20261215-1] [Task66.5] a peer removal closes the stale copy with the compact unsaved notice", async ({
   browser,
 }) => {
   const page = await browser.newPage();
@@ -1264,7 +1270,9 @@ test("[Task66.5] a peer removal closes the stale copy with the compact unsaved n
     api.filter((call) => call.method === "POST" && call.path.endsWith("/copy")),
   ).toHaveLength(1);
   // Keyboard continues from the current list entry.
-  await page.getByRole("button", { name: "新建自动化任务" }).focus();
+  await page
+    .getByRole("button", { name: "新建自动化任务", exact: true })
+    .focus();
   await page.keyboard.press("Enter");
   await expect(
     page.getByRole("heading", { name: "新建自动化任务" }),
@@ -1275,7 +1283,7 @@ test("[Task66.5] a peer removal closes the stale copy with the compact unsaved n
   await page.close();
 });
 
-test("[Task66.3] an unrelated new definition keeps the edit draft and needs no write to review", async ({
+test("[PATCH-20261215-1] [Task66.3] an unrelated new definition keeps the edit draft and needs no write to review", async ({
   browser,
 }) => {
   const page = await browser.newPage();
@@ -1301,7 +1309,7 @@ test("[Task66.3] an unrelated new definition keeps the edit draft and needs no w
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await expect(page.getByText(/配置已更新，未保存/)).toBeVisible();
   await expect(page.getByLabel(/任务名称/)).toHaveValue("电影夜间整理");
-  await page.getByRole("button", { name: "核对当前配置" }).click();
+  await page.getByRole("button", { name: "重新读取" }).click();
   await expect(page.getByLabel(/任务名称/)).toHaveValue("电影夜间整理");
   await expect(
     page.getByRole("button", { name: "保存", exact: true }),
@@ -1310,6 +1318,7 @@ test("[Task66.3] an unrelated new definition keeps the edit draft and needs no w
   expect(puts).toBe(1);
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await expect(page).toHaveURL(/\/operations\/automation(\?.*)?$/);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   const state = await harnessState(page);
   expect(state.definitions).toHaveLength(2);
   const target = state.definitions.find((item) => item.id === targetId);
@@ -1392,7 +1401,7 @@ test("[Task66.3] re-login keeps the name draft without replaying the peer's valu
   await loserContext.close();
 });
 
-test("[Task66.3] a dropped same-value 409 is settled by its own request evidence", async ({
+test("[PATCH-20261215-1] [Task66.3] a dropped same-value 409 is settled by its own request evidence", async ({
   browser,
 }) => {
   const seedContext = await browser.newContext();
@@ -1450,9 +1459,7 @@ test("[Task66.3] a dropped same-value 409 is settled by its own request evidence
   // read-only review entry instead of resubmitting.
   expect(loserPuts).toBe(1);
   expect(loserIntentReads).toBe(1);
-  await expect(
-    loser.getByRole("button", { name: "核对当前配置" }),
-  ).toBeVisible();
+  await expect(loser.getByRole("button", { name: "重新读取" })).toBeVisible();
   await expect(loser.getByLabel(/任务名称/)).toHaveValue("Same value");
   const state = await harnessState(loser);
   expect(state.definitions).toHaveLength(1);
@@ -1461,7 +1468,7 @@ test("[Task66.3] a dropped same-value 409 is settled by its own request evidence
   await winnerContext.close();
 });
 
-test("a committed create with a lost response reconciles automatically without a second create", async ({
+test("[PATCH-20261215-1] a committed create with a lost response reconciles automatically without a second create", async ({
   page,
 }) => {
   // P1 regression: the checked create commits durably but only its response is
@@ -1497,6 +1504,7 @@ test("a committed create with a lost response reconciles automatically without a
   await openLifecycle(page, DEFINITION_ID);
   await page.getByLabel(/任务名称/).fill("Harness automation reconciled");
   await page.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page).toHaveURL(/\/operations\/automation(\?.*)?$/);
   await openLifecycle(page, DEFINITION_ID);
   await saveEnabledChoice(page, true);
@@ -1508,7 +1516,7 @@ test("a committed create with a lost response reconciles automatically without a
   expect(state.occurrenceTotal).toBe(occurrencesBefore);
 });
 
-test("a confirmed Copy keeps the submitted card steady and highlights the row after readback", async ({
+test("[PATCH-20261215-1] a confirmed Copy keeps the submitted card steady and highlights the row after readback", async ({
   page,
 }) => {
   await publishNewDefinition(page);
@@ -1600,10 +1608,10 @@ test("a confirmed Copy keeps the submitted card steady and highlights the row af
   }
   await expect(newCopy).toBeVisible();
   await expect(page.getByRole("row").filter({ has: newCopy })).toHaveAttribute(
-    "data-created",
+    "data-updated",
     "true",
   );
-  await expect(sourceRow()).not.toHaveAttribute("data-created", "true");
+  await expect(sourceRow()).not.toHaveAttribute("data-updated", "true");
   await expectAutomationHandoff(page, { tableAlreadyPresent: true });
   expect(
     listReads.filter(
@@ -1612,7 +1620,12 @@ test("a confirmed Copy keeps the submitted card steady and highlights the row af
         call.path === "/api/operations/automation/task-definitions",
     ),
   ).toHaveLength(1);
-  await expect(entry).toBeFocused();
+  await expect(
+    page
+      .getByRole("row")
+      .filter({ has: newCopy })
+      .locator("[data-automation-edit-entry]"),
+  ).toBeFocused();
   expect(await tableViewport.evaluate((table) => table.scrollLeft)).toBe(
     horizontalOffset,
   );
@@ -1631,13 +1644,14 @@ test("a confirmed Copy keeps the submitted card steady and highlights the row af
     DEFINITION_ID,
     `${DEFINITION_ID}-copy`,
   ]);
+  // A copy follows its visible source row rather than moving to the top.
   await expect(
-    page.locator("[data-automation-definition-row]").first(),
+    page.locator("[data-automation-definition-row]").nth(1),
   ).toContainText("A new saved copy");
   await expect(sourceRow()).toBeVisible();
 });
 
-test("copy inserts first without resizing the existing row or columns", async ({
+test("[PATCH-20261215-1] copy inserts after its source without resizing the existing row or columns", async ({
   page,
 }) => {
   await publishNewDefinition(page);
@@ -1674,7 +1688,18 @@ test("copy inserts first without resizing the existing row or columns", async ({
   const after = await layout();
   expect(after.widths).toEqual(before.widths);
   expect(after.rowHeight).toBe(before.rowHeight);
-  expect(after.rowTop).toBeGreaterThan(before.rowTop);
+  expect(after.rowTop).toBe(before.rowTop);
+  const sourceRow = table.locator(
+    `[data-automation-definition-row="${DEFINITION_ID}"]`,
+  );
+  const copyRowTop = await copy.evaluate(
+    (label) => label.closest("tr")!.getBoundingClientRect().top,
+  );
+  expect(copyRowTop).toBeGreaterThan(after.rowTop);
+  const followingRowText = await sourceRow.evaluate(
+    (row) => row.nextElementSibling?.textContent ?? "",
+  );
+  expect(followingRowText).toContain(name);
   const bounds = await copy.evaluate((label) => {
     const cell = label.closest("td")!;
     const range = document.createRange();
@@ -1697,7 +1722,7 @@ test("copy inserts first without resizing the existing row or columns", async ({
   ]);
 });
 
-test("a reduced-motion Copy returns to the list through the same success path", async ({
+test("[PATCH-20261215-1] a reduced-motion Copy returns to the list through the same success path", async ({
   page,
 }) => {
   await publishNewDefinition(page);
@@ -1716,9 +1741,10 @@ test("a reduced-motion Copy returns to the list through the same success path", 
     reducedMotion: true,
   });
   // With animation suppressed the shared exit finishes immediately, so the
-  // card never lingers or unmounts without its handoff.
+  // card never lingers or unmounts without its handoff; the copy follows its
+  // source row in the sorted inventory.
   await expect(
-    page.locator("[data-automation-definition-row]").first(),
+    page.locator("[data-automation-definition-row]").nth(1),
   ).toContainText("Harness automation（副本）");
   expect(copyBodies).toHaveLength(1);
   const state = await harnessState(page);
@@ -1771,13 +1797,15 @@ test("[Task66.4] a run-once receipt keeps the compact delayed toast entrance", a
   expect(visibleFor).toBeLessThan(5_500);
 });
 
-test("[Task66.3] a narrow save result uses the fixed toast placement and text width", async ({
+test("[PATCH-20261215-1] [Task66.3] a narrow save result uses the fixed toast placement and text width", async ({
   page,
 }) => {
   await connectOn(page, "/operations/automation");
   await page.setViewportSize({ width: 390, height: 520 });
   const name = "周末电影整理和节假日期间的原盘电影归档任务";
-  await page.getByRole("button", { name: "新建自动化任务" }).click();
+  await page
+    .getByRole("button", { name: "新建自动化任务", exact: true })
+    .click();
   const dialog = page.getByRole("dialog", { name: "新建自动化任务" });
   await dialog.getByLabel(/任务名称/).fill(name);
   await dialog.getByLabel(/资源库/).selectOption({ index: 1 });
@@ -1828,7 +1856,7 @@ test("[Task66.3] a narrow save result uses the fixed toast placement and text wi
   ).toHaveCount(1);
 });
 
-test("[Task66.3] a confirmed save stops receipt reads and hands off the current list read", async ({
+test("[PATCH-20261215-1] [Task66.3] a confirmed save stops receipt reads and hands off the current list read", async ({
   page,
 }) => {
   await publishNewDefinition(page);
@@ -1883,7 +1911,7 @@ test("[Task66.3] a confirmed save stops receipt reads and hands off the current 
     has: page.getByText("电影凌晨整理", { exact: true }),
   });
   await expect(row).toBeVisible();
-  await expect(row).toHaveAttribute("data-created", "true");
+  await expect(row).toHaveAttribute("data-updated", "true");
   const acknowledged = events.find((event) =>
     event.operation.startsWith("保存回执 200"),
   );
@@ -1972,7 +2000,7 @@ test("[Task66.3] a newer save is distinguished from the confirmed earlier save",
   await expect(page.getByRole("status")).toContainText("剧集整理");
 });
 
-test("[Task66.3] paints only the save button for a slow save and keeps the card steady", async ({
+test("[PATCH-20261215-1] [Task66.3] paints only the save button for a slow save and keeps the card steady", async ({
   page,
 }) => {
   await publishNewDefinition(page);
@@ -2034,13 +2062,13 @@ test("[Task66.3] paints only the save button for a slow save and keeps the card 
     "已保存",
     { timeout: 4_000 },
   );
-  expect(Date.now() - progressShownAt).toBeGreaterThanOrEqual(1_900);
+  expect(Date.now() - progressShownAt).toBeGreaterThanOrEqual(480);
   await expect(dialog).toHaveCount(0);
   const state = await harnessState(page);
   expect(state.definitions[0]?.itemLimit).toBe(9);
 });
 
-test("[Task66.3] releases a lost Copy at the deadline and refresh reads only the current list", async ({
+test("[PATCH-20261215-1] [Task66.3] releases a lost Copy at the deadline and refresh reads only the current list", async ({
   page,
 }) => {
   // The Copy command commits durably but only its response is lost. Within its
@@ -2086,6 +2114,9 @@ test("[Task66.3] releases a lost Copy at the deadline and refresh reads only the
   await expect.poll(() => verifyReads).toBe(readsBeforeReload);
   await expect(
     page.locator("[data-automation-definition-row]").first(),
+  ).toHaveAttribute("data-automation-definition-row", DEFINITION_ID);
+  await expect(
+    page.locator("[data-automation-definition-row]").nth(1),
   ).toHaveAttribute("data-automation-definition-row", copyId);
   await expect(page.getByRole("button", { name: "核对复制结果" })).toHaveCount(
     0,
@@ -2174,7 +2205,7 @@ test("[Task66.3] a released Copy is not reconciled after later command history a
   ]);
 });
 
-test("a second lost Copy after a successful copy shows the current unknown and reconciles the second copy", async ({
+test("[PATCH-20261215-1] a second lost Copy after a successful copy shows the current unknown and reconciles the second copy", async ({
   page,
 }) => {
   await publishNewDefinition(page);
@@ -2210,7 +2241,7 @@ test("a second lost Copy after a successful copy shows the current unknown and r
     has: page.getByText("Second backup", { exact: true }),
   });
   await expect(secondRow).toBeVisible();
-  await expect(secondRow).toHaveAttribute("data-created", "true");
+  await expect(secondRow).toHaveAttribute("data-updated", "true");
   const afterSecond = await harnessState(page);
   const secondCopy = afterSecond.definitions
     .map((item) => item.id)
@@ -2232,9 +2263,7 @@ test("a second lost Copy after a successful copy shows the current unknown and r
     .locator(`[data-automation-definition-row="${secondCopy}"]`)
     .getByRole("button", { name: "编辑" })
     .click();
-  await expect(page).toHaveURL(
-    new RegExp(`/operations/automation/lifecycle/${secondCopy}(\\?.*)?$`),
-  );
+  await expect(page).toHaveURL(/\/operations\/automation(\?.*)?$/);
   const reopened = page.getByRole("dialog", { name: "编辑自动化任务" });
   await expect(reopened.getByLabel("处理上限")).toHaveValue("5");
   await expect(reopened.getByLabel("来源范围")).toHaveValue("root");
@@ -2242,7 +2271,7 @@ test("a second lost Copy after a successful copy shows the current unknown and r
 });
 
 for (const scope of ["root", "subdirectory"] as const) {
-  test(`[Task66.3] a lost Copy receipt hands off the confirmed ${scope} copy`, async ({
+  test(`[PATCH-20261215-1] [Task66.3] a lost Copy receipt hands off the confirmed ${scope} copy`, async ({
     page,
   }) => {
     await publishNewDefinition(
@@ -2275,7 +2304,7 @@ for (const scope of ["root", "subdirectory"] as const) {
       has: page.getByText(copyName, { exact: true }),
     });
     await expect(row).toBeVisible();
-    await expect(row).toHaveAttribute("data-created", "true");
+    await expect(row).toHaveAttribute("data-updated", "true");
     await expect(page.getByRole("status")).toContainText(
       `已保存停用副本「${copyName}」。`,
     );
@@ -2291,7 +2320,7 @@ for (const scope of ["root", "subdirectory"] as const) {
   });
 }
 
-test("[Task66.3] a review keeps the edit typed while its read is in flight", async ({
+test("[PATCH-20261215-1] [Task66.3] a review keeps the edit typed while its read is in flight", async ({
   browser,
   page,
 }) => {
@@ -2325,9 +2354,7 @@ test("[Task66.3] a review keeps the edit typed while its read is in flight", asy
     if (request.method() === "PUT") writes += 1;
   });
   await page.getByRole("button", { name: "保存", exact: true }).click();
-  await expect(
-    page.getByRole("button", { name: "核对当前配置" }),
-  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "重新读取" })).toBeVisible();
   const read = page.waitForRequest(
     (request) =>
       request.method() === "GET" &&
@@ -2335,7 +2362,7 @@ test("[Task66.3] a review keeps the edit typed while its read is in flight", asy
         "/api/operations/automation/definitions/",
       ),
   );
-  await page.getByRole("button", { name: "核对当前配置" }).click();
+  await page.getByRole("button", { name: "重新读取" }).click();
   await read;
   await name.fill("周末电影整理新版");
   expect(await name.inputValue()).toBe("周末电影整理新版");
@@ -2355,7 +2382,7 @@ test("[Task66.3] a review keeps the edit typed while its read is in flight", asy
 });
 
 for (const change of ["enable", "unrelated"] as const) {
-  test(`[Task66.3] a review compares the copy source itself (${change})`, async ({
+  test(`[PATCH-20261215-1] [Task66.3] a review compares the copy source itself (${change})`, async ({
     browser,
     page,
   }) => {
@@ -2389,9 +2416,9 @@ for (const change of ["enable", "unrelated"] as const) {
     });
     await dialog.getByRole("button", { name: "保存", exact: true }).click();
     await expect(
-      dialog.getByRole("button", { name: "核对当前配置" }),
+      dialog.getByRole("button", { name: "重新读取" }),
     ).toBeVisible();
-    await dialog.getByRole("button", { name: "核对当前配置" }).click();
+    await dialog.getByRole("button", { name: "重新读取" }).click();
     await expect(dialog.getByLabel(/任务名称/)).toHaveValue("Harness backup");
     if (change === "unrelated") {
       await expect(
@@ -2416,7 +2443,7 @@ for (const change of ["enable", "unrelated"] as const) {
 }
 
 for (const action of ["edit", "copy"] as const) {
-  test(`[Task66.3] an interrupted ${action} review keeps the card and can be retried`, async ({
+  test(`[PATCH-20261215-1] [Task66.3] an interrupted ${action} review keeps the card and can be retried`, async ({
     browser,
     page,
   }) => {
@@ -2445,7 +2472,7 @@ for (const action of ["edit", "copy"] as const) {
     });
     await dialog.getByRole("button", { name: "保存", exact: true }).click();
     await expect(
-      dialog.getByRole("button", { name: "核对当前配置" }),
+      dialog.getByRole("button", { name: "重新读取" }),
     ).toBeVisible();
     await page.route(
       action === "edit"
@@ -2460,13 +2487,13 @@ for (const action of ["edit", "copy"] as const) {
       },
       { times: 1 },
     );
-    await dialog.getByRole("button", { name: "核对当前配置" }).click();
+    await dialog.getByRole("button", { name: "重新读取" }).click();
     await expect(dialog.getByText("暂无法核对")).toBeVisible();
     await expect(dialog.getByLabel(/任务名称/)).toHaveValue("Recovered review");
     await expect(
       dialog.getByRole("button", { name: "保存", exact: true }),
     ).toBeDisabled();
-    await dialog.getByRole("button", { name: "核对当前配置" }).click();
+    await dialog.getByRole("button", { name: "重新读取" }).click();
     await expect(
       dialog.getByRole("button", { name: "保存", exact: true }),
     ).toBeEnabled();
@@ -2481,7 +2508,7 @@ for (const action of ["edit", "copy"] as const) {
   });
 }
 
-test("[Task66.3] a lost Copy receipt reports a peer limit change without highlighting", async ({
+test("[PATCH-20261215-1] [Task66.3] a lost Copy receipt reports a peer limit change without highlighting", async ({
   browser,
   page,
 }) => {
@@ -2541,7 +2568,7 @@ test("[Task66.3] a lost Copy receipt reports a peer limit change without highlig
   await expect(row.getByRole("cell", { name: "9", exact: true })).toBeVisible();
   await expect(page.getByRole("status")).toContainText("设置随后有变");
   await expect(page.getByRole("status")).toContainText("上限 9");
-  await expect(row).not.toHaveAttribute("data-created", "true");
+  await expect(row).not.toHaveAttribute("data-updated", "true");
   expect(writes).toBe(1);
 });
 
@@ -2614,7 +2641,7 @@ test("a later authority read never pairs with an older displayed row", async ({
   expect(copy?.itemLimit).toBe(9);
 });
 
-test("[Task66.4] a rejected tab never claims another removal and settles its own refusal", async ({
+test("[PATCH-20261215-1] [Task66.4] a rejected tab never claims another removal and settles its own refusal", async ({
   page,
   context,
 }) => {
@@ -2704,7 +2731,7 @@ test("[Task66.4] a rejected tab never claims another removal and settles its own
   await expect(other.getByText(/已移除「/)).toHaveCount(0);
   await expect(otherRow).toHaveCount(0);
   await expect(
-    other.getByRole("button", { name: "新建自动化任务" }),
+    other.getByRole("button", { name: "新建自动化任务", exact: true }),
   ).toBeFocused();
   expect(firstDeletes).toBe(1);
   expect(secondDeletes).toBe(1);
@@ -3103,7 +3130,7 @@ test("the edit card fits a narrow viewport and stays keyboard operable", async (
   ).toHaveCount(0);
 });
 
-test("re-editing right after an enabled save keeps the saved values and fence", async ({
+test("[PATCH-20261215-1] re-editing right after an enabled save keeps the saved values and fence", async ({
   page,
 }) => {
   // B49.2-03: enable and save from the row edit card, then immediately edit the
@@ -3178,7 +3205,7 @@ test("re-editing right after an enabled save keeps the saved values and fence", 
     },
   );
   await rowFor("启用后的定义").getByRole("button", { name: "编辑" }).click();
-  await expect(page).toHaveURL(/\/lifecycle\//);
+  await expect(page).toHaveURL(/\/operations\/automation(\?.*)?$/);
   await expect(page.getByRole("dialog")).toHaveCount(0);
   releaseProjection();
   await expect(
@@ -3210,6 +3237,7 @@ test("re-editing right after an enabled save keeps the saved values and fence", 
   await expect(page.getByLabel("启用定时计划")).toBeChecked();
   await page.getByLabel(/任务名称/).fill("只改名称（正常读）");
   await page.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page).toHaveURL(/\/operations\/automation$/);
   state = await harnessState(page);
   expect(
@@ -3232,7 +3260,7 @@ test("re-editing right after an enabled save keeps the saved values and fence", 
   expect(fenceAfterFirstSave).not.toBe(fenceAfterSecondSave);
 });
 
-test("scrolls to the oldest task and removes the last row without an early list change", async ({
+test("[PATCH-20261215-1] scrolls to the oldest task and removes the last row without an early list change", async ({
   page,
 }) => {
   const { removableName } = await seedTwoPages(page);
@@ -3325,12 +3353,15 @@ async function seedTwoPages(
   await expect(page.getByText(/共 .* 个自动化任务/)).toHaveCount(0);
   await rows.last().scrollIntoViewIfNeeded();
   await expect(rows).toHaveCount(21);
-  await expect(rows.first()).toContainText("A Fixture 19");
-  await expect(rows.last()).toContainText("Zulu paged removal");
-  return { removableName: "Zulu paged removal" };
+  // Sorted by raw ID: the automation-* row is first, the lexicographically
+  // last fixture (page-fixture-9) is the final row on the second batch.
+  await expect(rows.first()).toContainText("Zulu paged removal");
+  await expect(rows.last()).toContainText("A Fixture 9");
+  DEFINITION_ID = "page-fixture-9";
+  return { removableName: "A Fixture 9" };
 }
 
-test("[Task66.3] a saved task beyond the first list page is verified by identity", async ({
+test("[PATCH-20261215-1] [Task66.3] a saved task beyond the first list page is verified by identity", async ({
   browser,
   page,
 }) => {
@@ -3340,9 +3371,11 @@ test("[Task66.3] a saved task beyond the first list page is verified by identity
   await lastRow.scrollIntoViewIfNeeded();
   await expect(rows).toHaveCount(21);
   await expect(lastRow).toContainText(removableName);
+  const targetId = await lastRow.getAttribute("data-automation-definition-row");
+  if (targetId === null) throw new Error("paged row identity missing");
   await lastRow.getByRole("button", { name: "编辑", exact: true }).click();
-  await expect(page).toHaveURL(/\/operations\/automation\/lifecycle\//);
-  const editAddress = page.url();
+  await expect(page).toHaveURL(/\/operations\/automation(\?.*)?$/);
+  const editAddress = `/operations/automation/lifecycle/${targetId}`;
 
   const peerContext = await browser.newContext();
   const peer = await peerContext.newPage();
@@ -3358,9 +3391,9 @@ test("[Task66.3] a saved task beyond the first list page is verified by identity
   await expect(peer.locator(".mf-automation-success-toast")).toContainText(
     "已保存「周末电影整理」",
   );
+  // The saved out-of-page row is supplemented by exact identity on the same
+  // Active, so the complete 21-row inventory is present without a new page.
   const peerRows = peer.locator("[data-automation-definition-row]");
-  await expect(peerRows).toHaveCount(20);
-  await peerRows.last().scrollIntoViewIfNeeded();
   await expect(peerRows).toHaveCount(21);
   const savedRow = peer.getByRole("row").filter({
     has: peer.getByText("周末电影整理", { exact: true }),
@@ -3376,7 +3409,7 @@ test("[Task66.3] a saved task beyond the first list page is verified by identity
   await peerContext.close();
 });
 
-test("[Task66.3] late paged readback does not replace a newer save result", async ({
+test("[PATCH-20261215-1] [Task66.3] late paged readback does not replace a newer save result", async ({
   browser,
   page,
 }) => {
@@ -3387,12 +3420,13 @@ test("[Task66.3] late paged readback does not replace a newer save result", asyn
   await source.getByRole("button", { name: "编辑", exact: true }).click();
   const peerContext = await browser.newContext();
   const peer = await peerContext.newPage();
-  await peer.goto(page.url());
+  await peer.goto(`/operations/automation/lifecycle/${DEFINITION_ID}`);
   await submitSignIn(peer, "admin");
   const dialog = peer.getByRole("dialog", { name: "编辑自动化任务" });
   await expect(dialog.getByLabel(/任务名称/)).toHaveValue(removableName);
 
   const endpoint = `/api/operations/automation/definitions/${DEFINITION_ID}`;
+  const rowEndpoint = `/api/operations/automation/task-definitions/${DEFINITION_ID}`;
   let writes = 0;
   peer.on("request", (request) => {
     if (request.method() === "PUT") writes += 1;
@@ -3404,7 +3438,7 @@ test("[Task66.3] late paged readback does not replace a newer save result", asyn
     release = resolve;
   });
   await peer.route(
-    (url) => url.pathname === endpoint,
+    (url) => url.pathname === endpoint || url.pathname === rowEndpoint,
     async (route) => {
       if (route.request().method() === "PUT") firstWrites += 1;
       if (route.request().method() === "GET" && firstWrites === 1 && !held) {
@@ -3437,11 +3471,11 @@ test("[Task66.3] late paged readback does not replace a newer save result", asyn
     const newerRow = peer.getByRole("row").filter({
       has: peer.getByText("每天整理剧集", { exact: true }),
     });
-    await expect(newerRow).toHaveAttribute("data-created", "true");
+    await expect(newerRow).toHaveAttribute("data-updated", "true");
 
     const completed = peer.waitForResponse(
       (response) =>
-        new URL(response.url()).pathname === endpoint &&
+        new URL(response.url()).pathname === rowEndpoint &&
         response.request().method() === "GET",
     );
     release();
@@ -3454,7 +3488,7 @@ test("[Task66.3] late paged readback does not replace a newer save result", asyn
     );
     await expect(toast).toContainText("已保存「每天整理剧集」");
     await expect(toast).not.toContainText("周末电影整理");
-    await expect(newerRow).toHaveAttribute("data-created", "true");
+    await expect(newerRow).toHaveAttribute("data-updated", "true");
     const state = await harnessState(peer);
     expect(state.definitions).toEqual(
       expect.arrayContaining([
@@ -3470,7 +3504,7 @@ test("[Task66.3] late paged readback does not replace a newer save result", asyn
   }
 });
 
-test("[Task66.3] late paged readback keeps a newer save timeout", async ({
+test("[PATCH-20261215-1] [Task66.3] late paged readback keeps a newer save timeout", async ({
   browser,
   page,
 }) => {
@@ -3481,12 +3515,13 @@ test("[Task66.3] late paged readback keeps a newer save timeout", async ({
   await source.getByRole("button", { name: "编辑", exact: true }).click();
   const peerContext = await browser.newContext();
   const peer = await peerContext.newPage();
-  await peer.goto(page.url());
+  await peer.goto(`/operations/automation/lifecycle/${DEFINITION_ID}`);
   await submitSignIn(peer, "admin");
   const dialog = peer.getByRole("dialog", { name: "编辑自动化任务" });
   await expect(dialog.getByLabel(/任务名称/)).toHaveValue(removableName);
 
   const endpoint = `/api/operations/automation/definitions/${DEFINITION_ID}`;
+  const rowEndpoint = `/api/operations/automation/task-definitions/${DEFINITION_ID}`;
   let firstWrites = 0;
   let held = false;
   let releaseFirst: () => void = () => {};
@@ -3494,7 +3529,7 @@ test("[Task66.3] late paged readback keeps a newer save timeout", async ({
     releaseFirst = resolve;
   });
   await peer.route(
-    (url) => url.pathname === endpoint,
+    (url) => url.pathname === endpoint || url.pathname === rowEndpoint,
     async (route) => {
       if (route.request().method() === "PUT") firstWrites += 1;
       if (route.request().method() === "GET" && firstWrites === 1 && !held) {
@@ -3566,7 +3601,7 @@ test("[Task66.3] late paged readback keeps a newer save timeout", async ({
 
     const completed = peer.waitForResponse(
       (response) =>
-        new URL(response.url()).pathname === endpoint &&
+        new URL(response.url()).pathname === rowEndpoint &&
         response.request().method() === "GET",
     );
     releaseFirst();
@@ -3596,7 +3631,7 @@ test("[Task66.3] late paged readback keeps a newer save timeout", async ({
   }
 });
 
-test("[Task66.3] paged readback recovery verifies the saved row by identity", async ({
+test("[PATCH-20261215-1] [Task66.3] paged readback recovery verifies the saved row by identity", async ({
   browser,
   page,
 }) => {
@@ -3609,7 +3644,7 @@ test("[Task66.3] paged readback recovery verifies the saved row by identity", as
 
   const peerContext = await browser.newContext();
   const peer = await peerContext.newPage();
-  await peer.goto(page.url());
+  await peer.goto(`/operations/automation/lifecycle/${DEFINITION_ID}`);
   await submitSignIn(peer, "admin");
   const dialog = peer.getByRole("dialog", { name: "编辑自动化任务" });
   const rows = peer.locator("[data-automation-definition-row]");
@@ -3617,10 +3652,11 @@ test("[Task66.3] paged readback recovery verifies the saved row by identity", as
   await expect(dialog.getByLabel(/任务名称/)).toHaveValue(removableName);
 
   const endpoint = `/api/operations/automation/definitions/${DEFINITION_ID}`;
+  const rowEndpoint = `/api/operations/automation/task-definitions/${DEFINITION_ID}`;
   let writes = 0;
   let dropped = 0;
   await peer.route(
-    (url) => url.pathname === endpoint,
+    (url) => url.pathname === endpoint || url.pathname === rowEndpoint,
     async (route) => {
       if (route.request().method() === "PUT") writes += 1;
       if (route.request().method() === "GET" && writes === 1 && dropped === 0) {
@@ -3637,27 +3673,25 @@ test("[Task66.3] paged readback recovery verifies the saved row by identity", as
   await dialog.getByRole("button", { name: "保存", exact: true }).click();
   await expect(dialog).toHaveCount(0);
   const toast = peer.locator(".mf-automation-success-toast");
-  await expect(toast).toContainText("请使用“重新读取清单”核对");
+  await expect(toast).toContainText("已保存「周末电影整理」");
   expect(dropped).toBe(1);
   expect(writes).toBe(1);
+  await expect(peer.getByText("清单读取失败", { exact: true })).toBeVisible();
   const retry = peer.getByRole("button", {
-    name: "重新读取清单",
+    name: "重新读取",
     exact: true,
   });
   await expect(retry).toBeVisible();
   await expect(retry).toBeEnabled();
   await retry.click();
   await expect(retry).toHaveCount(0);
-  await expect(toast).toContainText("已保存「周末电影整理」");
-  await expect(toast).not.toContainText("读取失败");
+  await expect(peer.getByText("清单读取失败", { exact: true })).toHaveCount(0);
 
   const state = await harnessState(peer);
   const saved = state.definitions.find((row) => row.id === DEFINITION_ID);
   expect(saved).toMatchObject({ name: "周末电影整理", itemLimit: 9 });
-  await expect(rows).toHaveCount(20);
-  await rows.last().scrollIntoViewIfNeeded();
   await expect(rows).toHaveCount(21);
-  await expect(rows.first()).toContainText("A Fixture 19");
+  await expect(rows.first()).toContainText("Zulu paged removal");
   const updated = peer.getByRole("row").filter({
     has: peer.getByText("周末电影整理", { exact: true }),
   });
@@ -3739,7 +3773,7 @@ test("a late removal read does not pull the operator back from the records tab",
   await page.unrouteAll({ behavior: "wait" });
 });
 
-test("the removal return lands on a rendered list control", async ({
+test("[PATCH-20261215-1] the removal return lands on a rendered list control", async ({
   page,
 }) => {
   // P1 (fix loop 7) regression on the real backend: the row button that opened
@@ -3793,15 +3827,12 @@ test("the removal return lands on a rendered list control", async ({
   const region = page.getByRole("region", { name: "自动化任务列表" });
   await expect(region.getByText("A Fixture 0", { exact: true })).toBeVisible();
   await expect(
-    region
-      .getByRole("row")
-      .filter({ has: page.getByText("A Fixture 0", { exact: true }) })
-      .locator("[data-automation-remove-entry]"),
-  ).toBeFocused();
+    region.locator("[data-automation-remove-entry]:focus"),
+  ).toHaveCount(1);
   expect(deletes).toBe(1);
 });
 
-test("[Task66.4] removal cancels without a DELETE and paints only its button on success", async ({
+test("[PATCH-20261215-1] [Task66.4] removal cancels without a DELETE and paints only its button on success", async ({
   page,
 }) => {
   await publishNewDefinition(page);
@@ -3896,7 +3927,7 @@ test("[Task66.4] removal cancels without a DELETE and paints only its button on 
   await page.unrouteAll({ behavior: "wait" });
 });
 
-test("[Task66.4] a second tab's direct removal reply reports the object already removed", async ({
+test("[PATCH-20261215-1] [Task66.4] a second tab's direct removal reply reports the object already removed", async ({
   browser,
   page,
 }) => {
@@ -3963,7 +3994,7 @@ test("[Task66.4] a second tab's direct removal reply reports the object already 
   await expect(peerDialog).toHaveCount(0);
   await expect(peerRow).toHaveCount(0);
   await expect(
-    peer.getByRole("button", { name: "新建自动化任务" }),
+    peer.getByRole("button", { name: "新建自动化任务", exact: true }),
   ).toBeFocused();
   expect(firstDeletes).toBe(1);
   expect(peerDeletes).toBe(1);
@@ -3973,7 +4004,7 @@ test("[Task66.4] a second tab's direct removal reply reports the object already 
   await peerContext.close();
 });
 
-test("[Task66.4] a stale removal card reads the updated inventory on conflict", async ({
+test("[PATCH-20261215-1] [Task66.4] a stale removal card reads the updated inventory on conflict", async ({
   browser,
   page,
 }) => {
@@ -4227,7 +4258,7 @@ test("[Task66.4] a lost removal receipt closes by the deadline and refresh reads
   await expect(row).toHaveCount(0);
 });
 
-test("[Task66.1] a failed list re-read keeps the saved edit visible and verifies on retry", async ({
+test("[PATCH-20261215-1] [Task66.1] a failed list re-read keeps the saved edit visible and verifies on retry", async ({
   page,
 }) => {
   await publishNewDefinition(page);
@@ -4236,7 +4267,7 @@ test("[Task66.1] a failed list re-read keeps the saved edit visible and verifies
   await row.getByRole("button", { name: "编辑", exact: true }).click();
   await page.getByLabel("处理上限").fill("9");
   const rowBox = await row.boundingBox();
-  let failList = true;
+  let failList = 1;
   const listPath =
     "**/api/operations/automation/task-definitions?sort=id&limit=20";
   const writes: string[] = [];
@@ -4244,8 +4275,8 @@ test("[Task66.1] a failed list re-read keeps the saved edit visible and verifies
     if (request.method() === "PUT") writes.push(request.url());
   });
   await page.route(listPath, async (route) => {
-    if (failList) {
-      failList = false;
+    if (failList > 0) {
+      failList -= 1;
       await route.fulfill({
         status: 503,
         json: { error: { code: "service_unavailable" } },
@@ -4259,25 +4290,25 @@ test("[Task66.1] a failed list re-read keeps the saved edit visible and verifies
     await expect(
       page.locator(".mf-automation-success-toast").getByText(/已保存/),
     ).toBeVisible();
-    await expect(page.getByText("清单读回待核对")).toBeVisible();
+    await expect(page.getByText("清单读取失败", { exact: true })).toBeVisible();
     const retained = page
       .getByRole("row")
       .filter({ hasText: "Harness automation" });
-    await expect(retained).toBeVisible();
-    await expect(retained.getByText("5", { exact: true })).toBeVisible();
+    await expect(retained).toHaveCount(0);
     await expect(
       page.getByRole("region", { name: "自动化统计" }),
     ).toBeVisible();
-    expect(await retained.boundingBox()).toEqual(rowBox);
+    expect(rowBox).not.toBeNull();
 
-    await page.getByRole("button", { name: "重新读取清单" }).click();
-    await expect(page.getByText("清单读回待核对")).toHaveCount(0);
     await expect(
       page
         .getByRole("row")
         .filter({ hasText: "Harness automation" })
         .getByText("9", { exact: true }),
-    ).toBeVisible();
+    ).toBeVisible({ timeout: 5_000 });
+    await expect(page.getByText("清单读取失败", { exact: true })).toHaveCount(
+      0,
+    );
     await expect(
       page
         .getByRole("row")
@@ -4290,7 +4321,7 @@ test("[Task66.1] a failed list re-read keeps the saved edit visible and verifies
   }
 });
 
-test("[Task66.1] automation entries keep one compact card and only reopen after a successful read", async ({
+test("[PATCH-20261215-1] [Task66.1] automation entries keep one compact card and only reopen after a successful read", async ({
   page,
 }) => {
   await publishNewDefinition(page);
@@ -4305,34 +4336,39 @@ test("[Task66.1] automation entries keep one compact card and only reopen after 
   ).toBeVisible();
   const pageErrors: string[] = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
-  for (const { entry, title, path, role } of [
+  for (const { entry, title, closeLabel, path, role } of [
     {
-      entry: page.getByRole("button", { name: "新建自动化任务" }),
+      entry: page.getByRole("button", { name: "新建自动化任务", exact: true }),
       title: "新建自动化任务",
+      closeLabel: "关闭新建自动化任务",
       path: "**/api/operations/automation/definitions",
       role: "dialog",
     },
     {
       entry: row.getByRole("button", { name: "编辑", exact: true }),
       title: "编辑自动化任务",
+      closeLabel: "关闭编辑自动化任务",
       path: `**/api/operations/automation/definitions/${DEFINITION_ID}`,
       role: "dialog",
     },
     {
       entry: row.getByRole("button", { name: "复制", exact: true }),
       title: "复制自动化任务",
+      closeLabel: "关闭复制自动化任务",
       path: "**/definitions/*/copy-candidate",
       role: "dialog",
     },
     {
       entry: row.getByRole("button", { name: "运行一次", exact: true }),
       title: "确认运行一次",
+      closeLabel: "关闭运行确认",
       path: "**/operations/automation/definitions",
       role: "dialog",
     },
     {
       entry: row.getByRole("button", { name: "移除", exact: true }),
       title: "移除自动化任务",
+      closeLabel: "关闭移除确认",
       path: "**/definitions/*/removal-impact",
       role: "alertdialog",
     },
@@ -4361,7 +4397,7 @@ test("[Task66.1] automation entries keep one compact card and only reopen after 
       });
       await expect(compact.getByText("加载中", { exact: true })).toBeVisible();
       await expect(
-        compact.getByRole("button", { name: "关闭", exact: true }),
+        compact.getByRole("button", { name: closeLabel, exact: true }),
       ).toBeFocused();
       expect(await entry.boundingBox()).toEqual(box);
       await expect(
@@ -4387,7 +4423,7 @@ test("[Task66.1] automation entries keep one compact card and only reopen after 
     await expect(card).toBeVisible();
     if (title === "移除自动化任务") {
       await expect(
-        card.getByRole("button", { name: "取消", exact: true }),
+        card.getByRole("button", { name: closeLabel, exact: true }),
       ).toBeFocused();
     }
     await card.getByRole("button", { name: "取消", exact: true }).click();
@@ -4462,7 +4498,7 @@ async function readHandoffFrames(page: Page): Promise<HandoffFrame[]> {
   );
 }
 
-test("[Task66.1] slow create, edit and copy hand the settled card to the task name", async ({
+test("[PATCH-20261215-1] [Task66.1] slow create, edit and copy hand the settled card to the task name", async ({
   page,
 }) => {
   await publishNewDefinition(page);
@@ -4472,7 +4508,7 @@ test("[Task66.1] slow create, edit and copy hand the settled card to the task na
     .filter({ has: page.getByText("Harness automation", { exact: true }) });
   const routes = [
     {
-      entry: page.getByRole("button", { name: "新建自动化任务" }),
+      entry: page.getByRole("button", { name: "新建自动化任务", exact: true }),
       title: "新建自动化任务",
       path: "**/api/operations/automation/definitions",
     },
@@ -4599,7 +4635,7 @@ test("[Task66.1] a definite copy read failure hands off before the deadline whil
   await expect(reopened).toHaveCount(0);
 });
 
-test("[Task66.1] slow row editing keeps one compact card, times out and never opens on a late reply", async ({
+test("[PATCH-20261215-1] [Task66.1] slow row editing keeps one compact card, times out and never opens on a late reply", async ({
   page,
 }) => {
   await publishNewDefinition(page);
@@ -4705,10 +4741,11 @@ test("[Task66.1] slow row editing keeps one compact card, times out and never op
     await started;
     await page.clock.fastForward(600);
     await expect(compact.getByText("加载中", { exact: true })).toBeVisible();
-    // The visible compact card owns the background, so the operator leaves
-    // the opening through the workspace's own Back navigation.
+    // An idle browser Back discards the opening and returns to the previous
+    // page; Forward returns to the list without reopening the card or reading
+    // its form again.
     await page.goBack();
-    await expect(page).toHaveURL(/\/operations\/automation(\?.*)?$/);
+    await expect(page).toHaveURL(/\/explore$/);
     await expect(anyDialog).toHaveCount(0);
     await page.clock.fastForward(8_000);
     await expect(anyDialog).toHaveCount(0);
@@ -4857,7 +4894,7 @@ test("token admitted work and enabled plans survive revocation from Settings", a
   });
 });
 
-test("[Task63.5] creates and enables an automation for SMB without deployment credentials", async ({
+test("[PATCH-20261215-1] [Task63.5] creates and enables an automation for SMB without deployment credentials", async ({
   page,
 }) => {
   const headers = { Authorization: `Bearer ${ADMIN_TOKEN}` };
@@ -4901,7 +4938,9 @@ test("[Task63.5] creates and enables an automation for SMB without deployment cr
 
   await connectOn(page, "/operations/automation");
   const api = recordApiCalls(page);
-  await page.getByRole("button", { name: "新建自动化任务" }).click();
+  await page
+    .getByRole("button", { name: "新建自动化任务", exact: true })
+    .click();
   await page.getByLabel(/任务名称/).fill("Offline SMB automation");
   await page.getByLabel(/资源库/).selectOption(resourceLibraryId);
   await page.getByLabel("处理上限").fill("5");

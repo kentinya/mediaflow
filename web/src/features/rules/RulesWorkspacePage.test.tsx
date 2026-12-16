@@ -782,7 +782,9 @@ describe("RulesWorkspacePage", () => {
     expect(add).toHaveFocus();
     await user.keyboard("{Enter}");
     const dialog = await screen.findByRole("dialog", { name: "添加命名规则" });
-    expect(within(dialog).getByRole("button", { name: "取消" })).toHaveFocus();
+    expect(
+      within(dialog).getByRole("button", { name: "关闭规则表单" }),
+    ).toHaveFocus();
     // Cancel plays the shared coordinated exit before the card unmounts.
     await user.click(within(dialog).getByRole("button", { name: "取消" }));
     await waitFor(() => {

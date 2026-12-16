@@ -935,6 +935,32 @@ export function RecognitionConfigurationView({
     onEscape: close,
     fallbackFocusId: "rules-family-title",
   });
+  const footerWasFocused = useRef(false);
+  const previousOpeningKind = useRef<string | null>(null);
+  useEffect(() => {
+    if (!cardVisible) return;
+    const layer = layerRef.current;
+    if (layer === null) return;
+    const kind = presented.opening?.kind ?? null;
+    const previous = previousOpeningKind.current;
+    previousOpeningKind.current = kind;
+    if (
+      previous === "loading" &&
+      kind === "ready" &&
+      footerWasFocused.current
+    ) {
+      footerWasFocused.current = false;
+      layer
+        .querySelector<HTMLElement>(".mf-modal-footer button:not(:disabled)")
+        ?.focus({ preventScroll: true });
+      return;
+    }
+    if (!layer.contains(document.activeElement)) {
+      layer
+        .querySelector<HTMLElement>(".mf-modal-close")
+        ?.focus({ preventScroll: true });
+    }
+  }, [cardVisible, layerRef, presented.opening?.kind]);
 
   const refetchDetail = reread.refetch;
   const fetchingDetail = reread.isFetching;
@@ -1021,6 +1047,9 @@ export function RecognitionConfigurationView({
           type="button"
           className="mf-button mf-button-primary mf-recognition-opening-dismiss"
           aria-disabled={closing}
+          onFocus={() => {
+            footerWasFocused.current = true;
+          }}
           onClick={close}
         >
           关闭

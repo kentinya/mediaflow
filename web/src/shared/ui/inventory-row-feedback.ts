@@ -55,13 +55,15 @@ export function rowHighlightClass(
 
 /** Focus one available entry in order, skipping disabled controls. */
 export function focusAvailableEntry(
-  ids: readonly (string | null | undefined)[],
+  entries: readonly (string | HTMLElement | null | undefined)[],
 ): HTMLElement | null {
-  for (const id of ids) {
-    if (id === null || id === undefined) continue;
-    const element = document.getElementById(id);
+  for (const entry of entries) {
+    if (entry === null || entry === undefined) continue;
+    const element =
+      typeof entry === "string" ? document.getElementById(entry) : entry;
     if (
       element !== null &&
+      element.isConnected &&
       !element.matches(":disabled, [aria-disabled='true']")
     ) {
       element.focus({ preventScroll: true });

@@ -237,11 +237,8 @@ export function AutomationDefinitionRow({
   const latest = latestRunCell(latestRun);
   return (
     <tr
-      className={rowHighlightClass(
-        highlighted ? "mf-automation-row-created" : undefined,
-        highlighted,
-      )}
-      data-created={highlighted ? "true" : undefined}
+      className={rowHighlightClass(undefined, highlighted)}
+      data-updated={highlighted ? "true" : undefined}
       data-automation-definition-row={definition.document.id}
     >
       <td>

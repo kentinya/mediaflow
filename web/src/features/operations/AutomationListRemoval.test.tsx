@@ -571,7 +571,7 @@ afterEach(() => {
 });
 
 describe("Automation list removal", () => {
-  it("opens a separate confirmation, focuses Cancel, and writes nothing before confirmation", async () => {
+  it("opens a separate confirmation, focuses the header close, and writes nothing before confirmation", async () => {
     const user = userEvent.setup();
     const calls = recordingFetch(responder());
     const dialog = await openRemoval(user, await renderConnected());
@@ -583,7 +583,9 @@ describe("Automation list removal", () => {
     expect(
       within(dialog).getByText("Nightly automation", { exact: true }),
     ).toBeVisible();
-    expect(within(dialog).getByRole("button", { name: "取消" })).toHaveFocus();
+    expect(
+      within(dialog).getByRole("button", { name: "关闭移除确认" }),
+    ).toHaveFocus();
     expect(
       within(dialog).getByRole("button", { name: "确认移除" }),
     ).toBeEnabled();
@@ -1120,9 +1122,19 @@ describe("Automation list removal", () => {
     expect(
       await screen.findByRole("region", { name: "自动化执行记录" }),
     ).toBeVisible();
+    expect(recordsTab).toHaveAttribute("aria-current", "page");
     await act(async () => releaseRead(jsonResponse(list([sibling]))));
+    // The held answer updates the list only; it never pulls the operator back
+    // from the execution records they already switched to.
+    expect(
+      screen.getByRole("region", { name: "自动化执行记录" }),
+    ).toBeVisible();
     expect(recordsTab).toHaveAttribute("aria-current", "page");
     expect(screen.queryByRole("table", { name: "自动化任务" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "任务列表" }));
+    expect(
+      await screen.findByRole("row", { name: /A Fixture 0/ }),
+    ).toBeVisible();
     expect(calls.filter(isRemoval)).toHaveLength(1);
   });
 

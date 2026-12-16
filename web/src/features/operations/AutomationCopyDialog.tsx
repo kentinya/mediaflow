@@ -278,12 +278,12 @@ export function AutomationCopyDialog({
   // keystrokes are refused instead of being accepted and then discarded when
   // the response closes the card.
   const [submissionLocked, setSubmissionLocked] = useState(false);
-  const compactCloseRef = useRef<HTMLButtonElement | null>(null);
   const [commandError, setCommandError] = useState<CopyCommandError | null>(
     null,
   );
   const [needsReview, setNeedsReview] = useState(false);
   const [reviewChecking, setReviewChecking] = useState(false);
+  const reviewRunRef = useRef(0);
   const [restoredChange, setRestoredChange] = useState(false);
   const [reviewState, setReviewState] = useState<AutomationReviewState | null>(
     null,
@@ -315,18 +315,24 @@ export function AutomationCopyDialog({
       activeMismatch ||
       (!principalIdentity.resolved &&
         principalIdentity.reason === "unavailable"));
+  const queryErrors = [
+    authorityQuery.error,
+    authorityQuery.data,
+    candidateQuery.error,
+    candidateQuery.data,
+  ];
+  const unauthorized = automationOpeningUnauthorized(queryErrors);
+  useAutomationUnauthorizedRecovery(queryErrors);
   const opening = useAutomationQueryOpening({
     subject: `automation:copy:${sourceId}`,
     ready: form !== null && authority !== null,
     failed: openError,
+    unauthorized,
   });
   useSilentOpeningEscape(opening.phase, () => {
     opening.cancel();
     onClose();
   });
-  const queryErrors = [authorityQuery.error, candidateQuery.error];
-  const unauthorized = automationOpeningUnauthorized(queryErrors);
-  useAutomationUnauthorizedRecovery(queryErrors);
   const openingDetail = automationOpeningFailureDetail(queryErrors);
   const card = useAutomationCardExit({
     onClose,
@@ -394,15 +400,13 @@ export function AutomationCopyDialog({
     sourceId,
   ]);
 
-  const formReady = form !== null && opening.phase === "ready";
+  const hasForm = form !== null;
   useEffect(() => {
-    if (!formReady || card.closing) return;
-    const timer = window.setTimeout(() => {
-      const target = document.getElementById("automation-create-name");
-      target?.focus();
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, [card.closing, formReady]);
+    if (opening.phase === "reading" || !hasForm) return;
+    card.layerRef.current
+      ?.querySelector<HTMLElement>(".mf-automation-create-close")
+      ?.focus({ preventScroll: true });
+  }, [card.layerRef, hasForm, opening.phase]);
 
   const issues = useMemo(
     () =>
@@ -421,7 +425,7 @@ export function AutomationCopyDialog({
   }
 
   async function reviewCurrentConfiguration() {
-    if (reviewChecking) return;
+    const run = ++reviewRunRef.current;
     setReviewChecking(true);
     try {
       const [candidateRead, authorityRead] = await Promise.all([
@@ -432,6 +436,7 @@ export function AutomationCopyDialog({
           fetchAutomationFormAuthority(token, read),
         ).catch(() => null),
       ]);
+      if (run !== reviewRunRef.current) return;
       if (
         candidateRead === null ||
         !candidateRead.ok ||
@@ -478,8 +483,13 @@ export function AutomationCopyDialog({
       setReviewState(null);
       setCommandError(null);
       onFeedback?.("已核对当前配置。");
+      window.requestAnimationFrame(() =>
+        document
+          .querySelector<HTMLElement>('[data-automation-copy-primary="true"]')
+          ?.focus({ preventScroll: true }),
+      );
     } finally {
-      setReviewChecking(false);
+      if (run === reviewRunRef.current) setReviewChecking(false);
     }
   }
 
@@ -713,11 +723,7 @@ export function AutomationCopyDialog({
   }
 
   const compact = opening.phase !== "ready";
-  useEffect(() => {
-    if (compact && opening.phase !== "reading") {
-      compactCloseRef.current?.focus({ preventScroll: true });
-    }
-  }, [compact, opening.phase]);
+
   if (
     opening.phase === "reading" ||
     (opening.phase === "failed" && unauthorized)
@@ -752,12 +758,7 @@ export function AutomationCopyDialog({
           </CardOpeningSurface>
           <footer className="mf-automation-create-footer">
             <div className="mf-actions">
-              <Button
-                ref={compactCloseRef}
-                type="button"
-                variant="primary"
-                onClick={onClose}
-              >
+              <Button type="button" variant="primary" onClick={onClose}>
                 关闭
               </Button>
             </div>
@@ -874,15 +875,17 @@ export function AutomationCopyDialog({
                     <Button
                       type="button"
                       variant="secondary"
-                      disabled={submitting || reviewChecking || card.closing}
+                      disabled={submitting || card.closing}
+                      aria-busy={reviewChecking || undefined}
                       onClick={() => void reviewCurrentConfiguration()}
                     >
-                      核对当前配置
+                      重新读取
                     </Button>
                   )}
                   <Button
                     type="submit"
                     variant="primary"
+                    data-automation-copy-primary="true"
                     aria-disabled={submitting || card.closing || undefined}
                     disabled={
                       !submitting &&

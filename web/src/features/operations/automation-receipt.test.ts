@@ -35,7 +35,7 @@ describe("Automation lifecycle submission", () => {
     });
   });
 
-  it("paints the main progress after half a second and keeps its two seconds", async () => {
+  it("paints the main progress after half a second and keeps its half a second", async () => {
     vi.useFakeTimers();
     let progress = 0;
     let resolve!: (value: AutomationMutationResult<string>) => void;
@@ -252,7 +252,7 @@ describe("Automation save submission deadline", () => {
     });
   });
 
-  it("keeps the painted save progress for its own two seconds", async () => {
+  it("keeps the painted save progress for its own half a second", async () => {
     vi.useFakeTimers();
     let progress = 0;
     let resolve!: (value: { ok: true; status: number; model: string }) => void;

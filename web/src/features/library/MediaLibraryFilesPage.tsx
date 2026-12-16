@@ -37,6 +37,7 @@ import type {
   MediaLibraryFilesModel,
 } from "../../entities/library/media-library-files";
 import type { MediaLibraryRemovalPreviewModel } from "../../entities/library/media-library";
+import { rememberRulesDirectCard } from "../rules/rules-card-session";
 import {
   isTextFileName,
   type DeleteImpactModel,
@@ -2129,8 +2130,13 @@ export function DeleteMediaLibraryDialog({
                   <li key={`${item.section}:${item.id}`}>
                     <Link
                       to="/rules"
-                      search={{ view: item.id }}
-                      onClick={onCancel}
+                      onClick={() => {
+                        rememberRulesDirectCard({
+                          kind: "recognition-view",
+                          id: item.id,
+                        });
+                        onCancel();
+                      }}
                     >
                       识别配置 · {item.id}
                     </Link>

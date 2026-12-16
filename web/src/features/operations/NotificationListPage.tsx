@@ -13,7 +13,14 @@
  * whose card already shows the read-back.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   skipToken,
   useInfiniteQuery,
@@ -55,11 +62,14 @@ import { Button } from "../../shared/ui/Button";
 import { NotificationWorkspaceHeader } from "./NotificationWorkspaceHeader";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { useReadReveal } from "../../shared/ui/read-reveal";
+import { useInventoryReadback } from "../../shared/ui/inventory-readback";
 import {
   notificationEventLabel,
   notificationReasonLabel,
+  sameWebhookForm,
   secretReadinessDetail,
   secretReadinessLabel,
+  webhookFormFromDocument,
 } from "./notification-presentation";
 import {
   notificationFormNotice,
@@ -84,6 +94,7 @@ import {
   registerDefinitionReadbackStarter,
   registerMissingReadbackStarter,
   takeDefinitionReadback,
+  type InventoryReadHandle,
 } from "./notification-inventory-readback";
 
 import { useLastSuccessfulRead } from "./notification-card";
@@ -95,36 +106,15 @@ import { takeDirectCard } from "../../shared/navigation/direct-card";
 
 type SavedOutcome = Extract<NotificationFormOutcome, { webhookId: string }>;
 
-type ReadbackPhase = "reading" | "confirmed" | "behind" | "failed";
-
-/**
- * One confirmed command and the inventory read that has to place it.
- *
- * The operator statement is only painted after this list has really read the
- * Active the command published. An earlier Active is a known stale list, never
- * this request's confirmation; a failed read keeps the confirmed statement in
- * the same region and offers one read-only retry. Old rows disappear at once
- * only after the short reveal window, so a fast read never flashes.
- */
-interface InventoryReadback {
-  readonly phase: ReadbackPhase;
-  /** One operation/retry generation; late callbacks from older ones stay isolated. */
-  readonly sequence: number;
-  readonly ownerToken: string | null;
-  readonly ownerGeneration: number;
+interface ReadbackMeta {
+  readonly readbackId: string | null;
   /** The Active revision the command published, when its own reply carried it. */
   readonly published: {
     readonly revisionId: string;
     readonly version: number;
   } | null;
-  /** This command changed the list, so its previous rows are known stale. */
-  readonly changesList: boolean;
   /** The settled form outcome this read has to place; list actions carry none. */
   readonly outcome: SavedOutcome | null;
-  /** The confirmed save result still owns its one silent read-only retry. */
-  readonly silentRetry: boolean;
-  /** A manual retry presents its in-place waiting state immediately. */
-  readonly immediate?: boolean;
 }
 
 /** The row one in-list confirmation was opened from. */
@@ -217,18 +207,36 @@ export function NotificationListPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [saved, setSaved] = useState<SavedOutcome | null>(null);
-  const [openedCard, setOpenedCard] = useState<{
-    readonly kind: "view" | "new" | "edit" | "copy";
-    readonly webhookId?: string;
-    readonly returnFocusId: string;
-  } | null>(null);
+  const [openedCard, setOpenedCard] = useState<
+    | {
+        readonly kind: "view" | "new" | "edit" | "copy";
+        readonly webhookId?: string;
+        readonly returnFocusId: string;
+      }
+    | {
+        readonly kind: "action";
+        readonly target: ActionTarget;
+      }
+    | null
+  >(null);
   const openedCardTrigger = useRef<HTMLElement | null>(null);
   const [expiredMark, setExpiredMark] = useState<SavedOutcome | null>(null);
   const [toast, setToast] = useState<ReturnType<
     typeof notificationFormNotice
   > | null>(null);
-  const [readback, setReadback] = useState<InventoryReadback | null>(null);
-  const readbackRevealed = useReadReveal(readback?.phase === "reading");
+  const [readbackMeta, setReadbackMeta] = useState<ReadbackMeta | null>(null);
+  const readbackMetaRef = useRef<ReadbackMeta | null>(null);
+  const earlyDefinitionHandleRef =
+    useRef<InventoryReadHandle<NotificationDefinitionsPage | null> | null>(
+      null,
+    );
+  const appliedReadbackRef = useRef<NotificationDefinitionsPage | null>(null);
+  const [readbackBehind, setReadbackBehind] = useState(false);
+  const [copyPlacement, setCopyPlacement] = useState<{
+    readonly id: string;
+    readonly sourceId: string;
+    readonly sourceRemoved: boolean;
+  } | null>(null);
   const [heldCommandPage, setHeldCommandPage] = useState<{
     readonly id: string;
     readonly page: NotificationDefinitionsPage;
@@ -237,10 +245,7 @@ export function NotificationListPage() {
   const readInventoryRef = useRef<
     () => Promise<NotificationDefinitionsPage | null>
   >(() => Promise.resolve(null));
-  const readbackSeq = useRef(0);
-  const silentReadbackRetried = useRef(0);
   const presentedOutcome = useRef<unknown>(null);
-  const [actionTarget, setActionTarget] = useState<ActionTarget | null>(null);
   // The row position this command started from, so the settled list can
   // continue from the row that really rendered in its place.
   const actionRowIndex = useRef(0);
@@ -403,17 +408,59 @@ export function NotificationListPage() {
     displayedPageRef.current = page;
   }, [page]);
 
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- A new authenticated principal starts without the previous card/readback state.
+  const readNotificationReadback =
+    useCallback(async (): Promise<NotificationDefinitionsPage> => {
+      const early = earlyDefinitionHandleRef.current;
+      earlyDefinitionHandleRef.current = null;
+      const model =
+        early !== null
+          ? await early.promise.catch(() => null)
+          : await readInventoryRef.current();
+      if (model === null) throw new Error("notification readback unavailable");
+      return model;
+    }, []);
+  const readback = useInventoryReadback<NotificationDefinitionsPage>({
+    scopeKey: `${token ?? ""}|${authStore.getGeneration()}|notifications`,
+    read: readNotificationReadback,
+    accept: (model) => {
+      const meta = readbackMetaRef.current;
+      if (meta === null) return true;
+      const active = model.activeConfiguration;
+      const published = meta.published;
+      const behind =
+        published !== null &&
+        (active === null ||
+          (active.revisionId !== published.revisionId &&
+            active.version < published.version));
+      setReadbackBehind(behind);
+      return !behind;
+    },
+  });
+  const readbackStart = readback.start;
+  const readbackExitCompleteMark = readback.exitCompleteMark;
+  const readbackRetry = readback.retry;
+  const readbackReset = readback.reset;
+  const resetReadbackState = useCallback(() => {
+    setReadbackMeta(null);
+    readbackMetaRef.current = null;
+    earlyDefinitionHandleRef.current = null;
+    appliedReadbackRef.current = null;
+    setReadbackBehind(false);
+    setCopyPlacement(null);
+    setSaved(null);
+    setExpiredMark(null);
     setHeldCommandPage(null);
-    setReadback(null);
-  }, [token]);
+    readbackReset();
+  }, [readbackReset]);
+  useEffect(() => resetReadbackState, [resetReadbackState, token]);
 
   useEffect(() => {
     const unregister = registerDefinitionReadbackStarter(token, (id) => {
       const shown = displayedPageRef.current;
       if (shown !== null) setHeldCommandPage({ id, page: shown });
-      return createInventoryReadHandle(readInventoryRef.current());
+      const handle = createInventoryReadHandle(readInventoryRef.current());
+      earlyDefinitionHandleRef.current = handle;
+      return handle;
     });
     return unregister;
   }, [token]);
@@ -422,196 +469,57 @@ export function NotificationListPage() {
     const unregister = registerMissingReadbackStarter(token, (id) => {
       const shown = displayedPageRef.current;
       if (shown !== null) setHeldCommandPage({ id, page: shown });
-      const sequence = ++readbackSeq.current;
       const ownerToken = token;
       const ownerGeneration = authStore.getGeneration();
       const handle = createInventoryReadHandle(readInventoryRef.current());
+      earlyDefinitionHandleRef.current = handle;
       return {
         release: () => {
           setHeldCommandPage((current) =>
             current?.id === id ? null : current,
           );
-          void handle.promise.then((model) => {
-            if (
-              readbackSeq.current !== sequence ||
-              authStore.getToken() !== ownerToken ||
-              authStore.getGeneration() !== ownerGeneration
-            ) {
-              return;
-            }
-            if (model !== null) {
-              setReadback((current) =>
-                current === null || current.sequence <= sequence
-                  ? null
-                  : current,
-              );
-              return;
-            }
-            setReadback({
-              phase: "failed",
-              sequence,
-              ownerToken,
-              ownerGeneration,
-              published: null,
-              changesList: true,
-              outcome: null,
-              silentRetry: false,
-            });
-          });
+          if (
+            authStore.getToken() !== ownerToken ||
+            authStore.getGeneration() !== ownerGeneration
+          ) {
+            return;
+          }
+          const meta: ReadbackMeta = {
+            readbackId: null,
+            published: null,
+            outcome: null,
+          };
+          readbackMetaRef.current = meta;
+          setReadbackMeta(meta);
+          appliedReadbackRef.current = null;
+          setReadbackBehind(false);
+          setSaved(null);
+          setExpiredMark(null);
+          readbackStart();
+          readbackExitCompleteMark();
         },
       };
     });
     return unregister;
-  }, [token]);
+  }, [readbackExitCompleteMark, readbackStart, token]);
 
-  /**
-   * Read the list once and decide what the confirmed command may claim.
-   *
-   * The command's own navigation outcome is its confirmation; this read only
-   * places that result. A successful read of an earlier Active is a known
-   * stale list, not this request's row, so it keeps the same-region
-   * placeholder and asks for one explicit read.
-   */
-  const settleReadback = (
-    current: InventoryReadback,
-    model: NotificationDefinitionsPage | null,
-  ) => {
-    if (
-      readbackSeq.current !== current.sequence ||
-      authStore.getToken() !== current.ownerToken ||
-      authStore.getGeneration() !== current.ownerGeneration
-    ) {
-      return;
-    }
-    if (model === null) {
-      // The request's own confirmed/unknown answer was already stated; this
-      // region only reports its own read-back condition. A confirmed success
-      // gets one silent read-only retry, and a later result may still restore
-      // the real list without replaying the command.
-      setReadback((previous) =>
-        previous !== null && previous.sequence === current.sequence
-          ? { ...current, phase: "failed" }
-          : previous,
+  const startReadback = useCallback(
+    (meta: ReadbackMeta, readbackId: string | undefined) => {
+      readbackMetaRef.current = meta;
+      setReadbackMeta(meta);
+      appliedReadbackRef.current = null;
+      setReadbackBehind(false);
+      setSaved(null);
+      setExpiredMark(null);
+      if (readbackId !== undefined) takeDefinitionReadback(token, readbackId);
+      setHeldCommandPage((held) =>
+        held !== null && held.id === readbackId ? null : held,
       );
-      const sequence = current.sequence;
-      if (current.silentRetry && silentReadbackRetried.current !== sequence) {
-        silentReadbackRetried.current = sequence;
-        window.setTimeout(() => {
-          if (
-            readbackSeq.current !== sequence ||
-            authStore.getToken() !== current.ownerToken ||
-            authStore.getGeneration() !== current.ownerGeneration
-          ) {
-            return;
-          }
-          void readInventoryRef.current().then((refreshed) => {
-            if (
-              readbackSeq.current !== sequence ||
-              authStore.getToken() !== current.ownerToken ||
-              authStore.getGeneration() !== current.ownerGeneration
-            ) {
-              return;
-            }
-            settleReadback(current, refreshed);
-          });
-        }, 1_000);
-      }
-      return;
-    }
-    const active = model.activeConfiguration;
-    const behind =
-      current.published !== null &&
-      (active === null ||
-        (active.revisionId !== current.published.revisionId &&
-          active.version < current.published.version));
-    setReadback((previous) =>
-      previous !== null && previous.sequence === current.sequence
-        ? { ...current, phase: behind ? "behind" : "confirmed" }
-        : previous,
-    );
-    if (!behind && current.outcome !== null) {
-      setSaved(current.outcome);
-    }
-  };
-
-  const beginReadback = (
-    next: Omit<
-      InventoryReadback,
-      "phase" | "sequence" | "silentRetry" | "ownerToken" | "ownerGeneration"
-    > & {
-      readonly silentRetry?: boolean;
+      readbackStart();
+      readbackExitCompleteMark();
     },
-    readbackId?: string,
-  ) => {
-    const sequence = ++readbackSeq.current;
-    const current: InventoryReadback = {
-      ...next,
-      sequence,
-      ownerToken: token,
-      ownerGeneration: authStore.getGeneration(),
-      silentRetry: next.silentRetry ?? true,
-      phase: "reading",
-      immediate: false,
-    };
-    setReadback(current);
-    setHeldCommandPage((held) =>
-      held !== null && held.id === readbackId ? null : held,
-    );
-    const owns = () =>
-      ownedByCurrent(current.ownerToken, current.ownerGeneration);
-    const handle = takeDefinitionReadback(token, readbackId);
-    if (handle !== null) {
-      const already = handle.settled();
-      if (already !== null) {
-        settleReadback(current, already.value);
-        return;
-      }
-      void handle.promise.then(
-        (model) => {
-          if (readbackSeq.current !== sequence || !owns()) return;
-          settleReadback(current, model);
-        },
-        () => {
-          if (readbackSeq.current !== sequence || !owns()) return;
-          settleReadback(current, null);
-        },
-      );
-      return;
-    }
-    void readInventoryRef.current().then((model) => {
-      if (readbackSeq.current !== sequence || !owns()) return;
-      settleReadback(current, model);
-    });
-  };
-
-  const retryReadback = () => {
-    if (readback === null) return;
-    const sequence = ++readbackSeq.current;
-    const current: InventoryReadback = {
-      ...readback,
-      sequence,
-      phase: "reading",
-      ownerToken: token,
-      ownerGeneration: authStore.getGeneration(),
-      silentRetry: false,
-      immediate: true,
-    };
-    setReadback(current);
-    void readInventoryRef.current().then((model) => {
-      if (
-        readbackSeq.current !== sequence ||
-        authStore.getToken() !== current.ownerToken ||
-        authStore.getGeneration() !== current.ownerGeneration
-      ) {
-        return;
-      }
-      settleReadback(current, model);
-    });
-  };
-
-  const ownedByCurrent = (ownerToken: string | null, ownerGeneration: number) =>
-    authStore.getToken() === ownerToken &&
-    authStore.getGeneration() === ownerGeneration;
+    [readbackExitCompleteMark, readbackStart, token],
+  );
 
   const presentFormOutcome = (outcome: NotificationFormOutcome) => {
     const notice = notificationFormNotice(outcome);
@@ -620,17 +528,63 @@ export function NotificationListPage() {
     // condition is shown in the list region and never withholds this result.
     setToast(notice);
     if ("webhookId" in outcome || outcome.kind === "removed") {
-      beginReadback(
+      startReadback(
         {
+          readbackId:
+            "readbackId" in outcome ? (outcome.readbackId ?? null) : null,
           published:
             "published" in outcome ? (outcome.published ?? null) : null,
-          changesList: true,
           outcome: "webhookId" in outcome ? outcome : null,
         },
         "readbackId" in outcome ? outcome.readbackId : undefined,
       );
     }
   };
+
+  /* eslint-disable react-hooks/set-state-in-effect -- The settled shared read-back is an external transition that applies its one placement result. */
+  useLayoutEffect(() => {
+    if (
+      readbackMeta === null ||
+      !readback.exitComplete ||
+      readback.phase !== "done" ||
+      readback.result === null
+    ) {
+      return;
+    }
+    if (appliedReadbackRef.current === readback.result) return;
+    appliedReadbackRef.current = readback.result;
+    if (readback.recovered) {
+      setSaved(null);
+      setCopyPlacement(null);
+      setExpiredMark(null);
+      return;
+    }
+    const outcome = readbackMeta.outcome;
+    if (outcome === null) {
+      setSaved(null);
+      return;
+    }
+    setSaved(outcome);
+    setCopyPlacement((previous) => {
+      if (outcome.kind === "copied") {
+        return {
+          id: outcome.webhookId,
+          sourceId: outcome.sourceWebhookId,
+          sourceRemoved: false,
+        };
+      }
+      return previous !== null && previous.id === outcome.webhookId
+        ? previous
+        : null;
+    });
+  }, [
+    readback.exitComplete,
+    readback.phase,
+    readback.recovered,
+    readback.result,
+    readbackMeta,
+  ]);
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   useEffect(() => {
     const outcome = readNotificationFormOutcome(location.state);
@@ -815,8 +769,34 @@ export function NotificationListPage() {
       (detail.data?.ok === false && detail.data.failure.kind !== "not_found") ||
       (exact !== null && extra === null));
   const verified = inPage || extra !== null ? targetId : null;
-  const copySource = saved?.kind === "copied" ? saved.sourceWebhookId : null;
-  const position = saved?.kind === "saved" ? null : verified;
+  const placementForSaved =
+    copyPlacement !== null &&
+    saved !== null &&
+    copyPlacement.id === saved.webhookId
+      ? copyPlacement
+      : null;
+  const copySource = placementForSaved?.sourceId ?? null;
+  const position =
+    saved === null
+      ? null
+      : placementForSaved !== null
+        ? verified
+        : saved.kind === "saved"
+          ? null
+          : verified;
+  const readbackActive =
+    readbackMeta !== null && readback.exitComplete && readback.phase !== "idle";
+  const readbackFailed = readbackActive && readback.phase === "failed";
+  const readbackVisible =
+    readbackActive &&
+    (readbackFailed || (readback.phase === "reading" && readback.showWaiting));
+  const highlightReady =
+    saved !== null &&
+    readbackMeta !== null &&
+    readback.exitComplete &&
+    readback.phase === "done" &&
+    !readback.recovered &&
+    saved !== expiredMark;
 
   useEffect(() => {
     if (verified === null) return;
@@ -831,12 +811,72 @@ export function NotificationListPage() {
     } else {
       element?.scrollIntoView?.({ block: "nearest" });
     }
+    if (!highlightReady) return undefined;
     const timer = window.setTimeout(
       () => setExpiredMark(saved),
       INVENTORY_HIGHLIGHT_MS,
     );
     return () => window.clearTimeout(timer);
-  }, [position, saved, verified]);
+  }, [highlightReady, position, saved, verified]);
+
+  useEffect(() => {
+    if (
+      copyPlacement === null ||
+      readbackMeta === null ||
+      !readback.exitComplete ||
+      readback.phase !== "done"
+    ) {
+      return undefined;
+    }
+    const current = livePage ?? settledPage;
+    if (current === null) return undefined;
+    if (
+      current.items.some((item) => item.document.id === copyPlacement.sourceId)
+    ) {
+      if (copyPlacement.sourceRemoved) {
+        setCopyPlacement((previous) =>
+          previous !== null && previous.id === copyPlacement.id
+            ? { ...previous, sourceRemoved: false }
+            : previous,
+        );
+      }
+      return undefined;
+    }
+    if (!current.hasMore) {
+      if (!copyPlacement.sourceRemoved) {
+        setCopyPlacement((previous) =>
+          previous !== null && previous.id === copyPlacement.id
+            ? { ...previous, sourceRemoved: true }
+            : previous,
+        );
+      }
+      return undefined;
+    }
+    let cancelled = false;
+    void fetchNotificationDefinition(token, copyPlacement.sourceId).then(
+      (result) => {
+        if (cancelled) return;
+        const removed = !result.ok && result.failure.kind === "not_found";
+        setCopyPlacement((previous) =>
+          previous !== null && previous.id === copyPlacement.id
+            ? { ...previous, sourceRemoved: removed }
+            : previous,
+        );
+      },
+      () => {},
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    copyPlacement,
+    livePage,
+    readback.exitComplete,
+    readback.phase,
+    readbackMeta,
+    settledPage,
+    token,
+  ]);
 
   useEffect(() => {
     if (toast === null) return;
@@ -893,7 +933,11 @@ export function NotificationListPage() {
   useEffect(() => {
     if (focusAfterRead === null) return;
     if (query.isFetching) return;
-    if (readback !== null && readback.phase !== "confirmed") return;
+    if (
+      readbackMeta !== null &&
+      !(readback.exitComplete && readback.phase === "done")
+    )
+      return;
     if (focusAfterRead.action === "view") {
       const motion = removalMotion.current;
       removalMotion.current = null;
@@ -932,12 +976,20 @@ export function NotificationListPage() {
     focusAvailableEntry([
       `notification-${focusAfterRead.action}-${focusAfterRead.webhookId}`,
     ]);
-  }, [focusAfterRead, livePage, query.isFetching, readback]);
+  }, [
+    focusAfterRead,
+    livePage,
+    query.isFetching,
+    readback.exitComplete,
+    readback.phase,
+    readbackMeta,
+  ]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
   const settleAction = (result: NotificationListActionResult) => {
-    const settledTarget = actionTarget;
-    setActionTarget(null);
+    const settledTarget =
+      openedCard?.kind === "action" ? openedCard.target : null;
+    setOpenedCard(null);
     if (result.kind === "tested") {
       if (result.signIn) {
         authStore.setEntryNotice({
@@ -974,6 +1026,8 @@ export function NotificationListPage() {
         void queryClient.invalidateQueries({
           queryKey: [notificationListQueryKey],
         });
+      } else if (earlyDefinitionHandleRef.current === handle) {
+        earlyDefinitionHandleRef.current = null;
       }
       return;
     }
@@ -1056,10 +1110,10 @@ export function NotificationListPage() {
       index: actionRowIndex.current,
     });
     // The command is confirmed; this read only places it on the current list.
-    beginReadback(
+    startReadback(
       {
+        readbackId: result.readbackId ?? null,
         published: result.published ?? null,
-        changesList: true,
         outcome: null,
       },
       result.readbackId,
@@ -1110,7 +1164,7 @@ export function NotificationListPage() {
             </>
           );
         }
-        if (stale && readback === null) {
+        if (stale && readbackMeta === null) {
           return (
             <div className="mf-notifications-page">
               <NotificationWorkspaceHeader section="webhooks" />
@@ -1145,28 +1199,11 @@ export function NotificationListPage() {
           position,
           copySource,
           (item) => item.document.id,
-          saved?.kind === "copied" &&
-            copySource !== null &&
-            page.hasMore === false &&
-            !items.some((item) => item.document.id === copySource),
+          placementForSaved?.sourceRemoved === true,
         );
-        // A list-changing command makes the rows above known stale. Until this
-        // list reads the Active it published, the same region carries its own
-        // bounded read-back state instead of those rows. A fast read settles
-        // inside the shared reveal window and never flashes a placeholder.
-        const readbackBlocking =
-          readback !== null &&
-          readback.changesList &&
-          readback.phase !== "confirmed";
-        const blockRetainedRows =
-          readback !== null &&
-          readback.changesList &&
-          readback.phase === "reading";
-        const readbackVisible =
-          readbackBlocking &&
-          (readback?.phase !== "reading" ||
-            readbackRevealed ||
-            readback?.immediate === true);
+        // The shared read-back owns the card-exit handoff, blocking, waiting
+        // reveal, silent retry and manual takeover timing.
+        const blockRetainedRows = readback.blockInteractions;
         return (
           <div
             className="mf-notifications-page"
@@ -1195,19 +1232,23 @@ export function NotificationListPage() {
                 : undefined
             }
           >
+            {showLoadingWait && (
+              <StatusBanner variant="info" title="正在读取通知定义">
+                <p>读取当前已生效的 Webhook 定义。</p>
+              </StatusBanner>
+            )}
             <NotificationWorkspaceHeader section="webhooks">
               {!stale && create.available && (
-                <a
+                <button
+                  type="button"
                   className="mf-button mf-button-primary mf-card-opening-invoker"
                   id="notification-create-entry"
-                  href="/operations/notifications"
                   onClick={(event) => {
-                    event.preventDefault();
                     openCard("new", undefined, event.currentTarget);
                   }}
                 >
                   新建 Webhook
-                </a>
+                </button>
               )}
             </NotificationWorkspaceHeader>
             {!readbackVisible && detailFailed && (
@@ -1233,38 +1274,37 @@ export function NotificationListPage() {
               className="mf-notification-list-section"
               aria-label="Webhook"
             >
-              {readbackVisible && readback !== null ? (
+              {readbackVisible && readbackMeta !== null ? (
                 <div className="mf-notification-readback" role="status">
                   <StatusBanner
                     variant={
-                      readback.phase === "failed"
-                        ? "error"
-                        : readback.phase === "behind"
+                      readbackFailed
+                        ? readbackBehind
                           ? "warning"
-                          : "info"
+                          : "error"
+                        : "info"
                     }
                     title={
-                      readback.phase === "failed"
-                        ? "清单读取失败"
-                        : readback.phase === "behind"
+                      readbackFailed
+                        ? readbackBehind
                           ? "清单尚未更新"
-                          : "正在读回清单"
+                          : "清单读取失败"
+                        : "正在读回清单"
                     }
                   >
                     <p>
-                      {readback.phase === "failed"
-                        ? "本次操作结果已确认；当前清单没有读回，下面的旧清单不再展示。"
-                        : readback.phase === "behind"
+                      {readbackFailed
+                        ? readbackBehind
                           ? "读取到的仍是较早的生效配置，不能定位本次结果。"
-                          : "正在读取本次操作后的当前定义。"}
+                          : "本次操作结果已确认；当前清单没有读回，下面的旧清单不再展示。"
+                        : "正在读取本次操作后的当前定义。"}
                     </p>
-                    {readback.phase !== "reading" && (
+                    {readbackFailed && (
                       <div className="mf-actions">
                         <Button
                           type="button"
                           variant="secondary"
-                          disabled={isFetching}
-                          onClick={retryReadback}
+                          onClick={readbackRetry}
                         >
                           重新读取
                         </Button>
@@ -1298,23 +1338,44 @@ export function NotificationListPage() {
                       if (!actionable || actionBaseline === null) return;
                       dismissNotice();
                       actionRowIndex.current = rowIndex;
-                      setActionTarget({
-                        action,
-                        webhookId: document.id,
-                        url: document.url,
-                        enabled: document.enabled,
-                        revisionId: actionBaseline.revisionId,
-                        version: actionBaseline.version,
+                      openedCardTrigger.current = null;
+                      setOpenedCard({
+                        kind: "action",
+                        target: {
+                          action,
+                          webhookId: document.id,
+                          url: document.url,
+                          enabled: document.enabled,
+                          revisionId: actionBaseline.revisionId,
+                          version: actionBaseline.version,
+                        },
                       });
                     };
                     return (
                       <li
                         className={rowHighlightClass(
                           "mf-notification-list-card",
-                          saved !== expiredMark && verified === document.id,
+                          highlightReady &&
+                            verified === document.id &&
+                            (saved.evidence === undefined ||
+                              sameWebhookForm(
+                                webhookFormFromDocument(document),
+                                saved.evidence.values,
+                              )),
                         )}
                         key={document.id}
                         tabIndex={-1}
+                        data-updated={
+                          highlightReady &&
+                          verified === document.id &&
+                          (saved.evidence === undefined ||
+                            sameWebhookForm(
+                              webhookFormFromDocument(document),
+                              saved.evidence.values,
+                            ))
+                            ? "true"
+                            : undefined
+                        }
                         id={entryId}
                       >
                         <div className="mf-notification-list-info">
@@ -1367,12 +1428,11 @@ export function NotificationListPage() {
                             role="group"
                             aria-label={`${document.id} 的操作`}
                           >
-                            <a
+                            <button
+                              type="button"
                               className="mf-button mf-button-secondary mf-card-opening-invoker"
                               id={`notification-view-${document.id}`}
-                              href="/operations/notifications"
                               onClick={(event) => {
-                                event.preventDefault();
                                 openCard(
                                   "view",
                                   document.id,
@@ -1385,14 +1445,13 @@ export function NotificationListPage() {
                                 name="view"
                               />
                               查看定义
-                            </a>
+                            </button>
                             {item.actions.edit.available ? (
-                              <a
+                              <button
+                                type="button"
                                 className="mf-button mf-button-secondary mf-card-opening-invoker"
                                 id={`notification-edit-${document.id}`}
-                                href="/operations/notifications"
                                 onClick={(event) => {
-                                  event.preventDefault();
                                   openCard(
                                     "edit",
                                     document.id,
@@ -1405,7 +1464,7 @@ export function NotificationListPage() {
                                   name="edit"
                                 />
                                 编辑定义
-                              </a>
+                              </button>
                             ) : (
                               <button
                                 type="button"
@@ -1458,12 +1517,11 @@ export function NotificationListPage() {
                               </button>
                             )}
                             {item.actions.copy.available ? (
-                              <a
+                              <button
+                                type="button"
                                 className="mf-button mf-button-secondary mf-card-opening-invoker"
                                 id={`notification-copy-${document.id}`}
-                                href="/operations/notifications"
                                 onClick={(event) => {
-                                  event.preventDefault();
                                   openCard(
                                     "copy",
                                     document.id,
@@ -1476,7 +1534,7 @@ export function NotificationListPage() {
                                   name="copy"
                                 />
                                 复制
-                              </a>
+                              </button>
                             ) : (
                               <button
                                 type="button"
@@ -1677,17 +1735,17 @@ export function NotificationListPage() {
           onOutcome={finishOpenedForm}
         />
       )}
-      {actionTarget !== null && (
+      {openedCard?.kind === "action" && (
         <NotificationActionConfirmation
-          action={actionTarget.action}
-          target={actionTarget}
+          action={openedCard.target.action}
+          target={openedCard.target}
           returnFocusId={
-            actionTarget.action === "delete"
-              ? `notification-delete-${actionTarget.webhookId}`
-              : `notification-${actionTarget.action}-${actionTarget.webhookId}`
+            openedCard.target.action === "delete"
+              ? `notification-delete-${openedCard.target.webhookId}`
+              : `notification-${openedCard.target.action}-${openedCard.target.webhookId}`
           }
           fallbackFocusId="notification-definitions-background"
-          onClose={() => setActionTarget(null)}
+          onClose={() => setOpenedCard(null)}
           onSettled={settleAction}
         />
       )}

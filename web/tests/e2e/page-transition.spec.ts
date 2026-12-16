@@ -560,7 +560,7 @@ test("a forwarded detail card keeps its viewport overlay while the page enters",
   await page.locator('[data-main-page="operations"]').waitFor();
 });
 
-test("unsaved automation input holds the current page until the operator discards", async ({
+test("[PATCH-20261215-1] idle Back discards automation input while explicit close confirms and keeps the wrapper", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1536, height: 1024 });
@@ -590,42 +590,56 @@ test("unsaved automation input holds the current page until the operator discard
   await openSidebarLink(page, "Automation");
   const automationSurface = page.locator('[data-main-page="automation"]');
   await expect(automationSurface).toHaveCount(1);
-  await page.getByRole("link", { name: "新建自动化任务" }).click();
+  await page
+    .getByRole("button", { name: "新建自动化任务", exact: true })
+    .click();
   await expect(
     page.getByRole("heading", { name: "新建自动化任务" }),
   ).toBeVisible();
   await page.getByLabel(/任务名称/).fill("未保存的页面切换");
   await expect(automationSurface).toHaveCount(1);
 
-  // A real browser Back is the existing exit attempt while the card owns the
-  // overlay. The blocker must keep the card, input, URL and current main-page
-  // surface; the page transition must not present the requested page as
-  // already switched.
-  await page.goBack().catch(() => null);
+  // Idle browser Back discards the draft directly and returns to the previous
+  // page without a close-confirmation card; Forward returns to the list with
+  // no card reopened or draft restored.
+  await page.goBack();
+  await expect.poll(() => currentPath(page)).toBe("/explore");
+  await expect(
+    page.getByRole("alertdialog", { name: /放弃未保存的修改/ }),
+  ).toHaveCount(0);
+  await expect(page.locator('[data-main-page="automation"]')).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.goForward();
+  await expect.poll(() => currentPath(page)).toBe("/operations/automation");
+  await expect(
+    page.getByRole("heading", { name: "自动化", exact: true, level: 2 }),
+  ).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  // Explicit close still asks before discarding the unsaved input, and
+  // continuing keeps it in place.
+  await page
+    .getByRole("button", { name: "新建自动化任务", exact: true })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "新建自动化任务" }),
+  ).toBeVisible();
+  await page.getByLabel(/任务名称/).fill("未保存的页面切换");
+  await page.getByRole("button", { name: "取消" }).click();
   const choice = page.getByRole("alertdialog", {
     name: /放弃未保存的修改/,
   });
   await expect(choice).toBeVisible();
-  // The original form is removed from sight and accessibility while the
-  // independent confirmation owns the decision.
   await expect(
     page.getByRole("heading", { name: "新建自动化任务" }),
   ).toBeHidden();
-  await expect(automationSurface).toHaveCount(1);
   await expect(page.locator("[data-main-page]")).toHaveCount(1);
-  expect(currentPath(page)).not.toBe("/storage");
-
   await choice.getByRole("button", { name: "继续编辑", exact: true }).click();
   await expect(page.getByLabel(/任务名称/)).toHaveValue("未保存的页面切换");
   await expect(
     page.getByRole("heading", { name: "新建自动化任务" }),
   ).toBeVisible();
-  await expect(automationSurface).toHaveCount(1);
 
-  // The card still owns the same unsaved input; its normal close path asks the
-  // same pinned choice. Only the explicit discard releases it and returns to
-  // the exact list context it was protecting. A later sidebar change is then an
-  // ordinary single main-page transition.
   await page.getByRole("button", { name: "取消" }).click();
   await expect(choice).toBeVisible();
   await choice.getByRole("button", { name: "放弃并关闭" }).click();
@@ -633,7 +647,7 @@ test("unsaved automation input holds the current page until the operator discard
   await expect(
     page.getByRole("heading", { name: "自动化", exact: true, level: 2 }),
   ).toBeVisible();
-  await expect(automationSurface).toHaveCount(1);
+  await expect(page.locator('[data-main-page="automation"]')).toHaveCount(1);
   await openSidebarLink(page, "Storage management");
   await expect.poll(() => currentPath(page)).toBe("/storage");
   await expect(
@@ -641,8 +655,8 @@ test("unsaved automation input holds the current page until the operator discard
   ).toBeVisible();
   await expect(page.locator('[data-main-page="storage"]')).toHaveCount(1);
   await expect(page.locator('[data-main-page="automation"]')).toHaveCount(0);
-  // The blocker/discard flow and the following main-page change keep the same
-  // routed wrapper; only its presented identity changes.
+  // The explicit close/discard flow and the following main-page change keep
+  // the same routed wrapper; only its presented identity changes.
   await expect(page.locator('[data-main-page="storage"]')).toHaveAttribute(
     "data-transition-probe",
     "persistent",
@@ -650,7 +664,7 @@ test("unsaved automation input holds the current page until the operator discard
   expect(writes).toEqual([]);
 });
 
-test("same-page card open and close never replays the main-page entry", async ({
+test("[PATCH-20261215-1] same-page card open and close never replays the main-page entry", async ({
   page,
 }) => {
   const writes: string[] = [];
@@ -678,7 +692,9 @@ test("same-page card open and close never replays the main-page entry", async ({
   // card's own exit may fade the page again.
   for (let attempt = 0; attempt < 2; attempt += 1) {
     await startNavigationSampler(page);
-    await page.getByRole("link", { name: "新建自动化任务" }).click();
+    await page
+      .getByRole("button", { name: "新建自动化任务", exact: true })
+      .click();
     await expect(
       page.getByRole("heading", { name: "新建自动化任务" }),
     ).toBeVisible();
@@ -1228,7 +1244,7 @@ async function readPageGeometry(page: Page): Promise<{
  * shared tokens must cover the real content surfaces, not just the shell, and
  * the choice itself must never submit or upload anything.
  */
-test("[Task60.3] both selected schemes reach all nine real pages and their modal", async ({
+test("[PATCH-20261215-1] [Task60.3] both selected schemes reach all nine real pages and their modal", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -1346,7 +1362,7 @@ test("[Task60.3] both selected schemes reach all nine real pages and their modal
       }
 
       if (destination.name === "Notifications") {
-        await page.getByRole("link", { name: "新建 Webhook" }).click();
+        await page.getByRole("button", { name: "新建 Webhook" }).click();
         const dialog = page.getByRole("dialog", {
           name: "新建 Webhook",
           exact: true,

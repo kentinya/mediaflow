@@ -109,7 +109,7 @@ async function expectNotificationScrollRail(
   await expect(
     footer.getByRole("button", { name: "发送签名测试" }),
   ).toHaveCount(0);
-  await expect(footer.getByRole("button", { name: "保存" })).toBeDisabled();
+  await expect(footer.getByRole("button", { name: "保存" })).toBeEnabled();
 
   await advanced.press("Enter");
   await expect(lastSetting).toBeVisible();
@@ -141,7 +141,9 @@ async function expectNotificationScrollRail(
   await expect(cancel).toBeInViewport({ ratio: 1 });
   await cancel.press("Enter");
   await expect(dialog).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "新建 Webhook" })).toBeFocused();
+  await expect(
+    page.getByRole("button", { name: "新建 Webhook" }),
+  ).toBeFocused();
 }
 
 async function notificationsEvidence(page: Page) {
@@ -161,7 +163,7 @@ test.beforeEach(async ({ page }) => {
   await page.request.post("/__test__/reset-notifications");
 });
 
-test("the Operations landing links the Notification workspace with the exact Active definition", async ({
+test("[PATCH-20261215-1] the Operations landing links the Notification workspace with the exact Active definition", async ({
   page,
 }) => {
   await connect(page);
@@ -182,13 +184,15 @@ test("the Operations landing links the Notification workspace with the exact Act
   ).toBeVisible();
   // Definitions publish directly: the create entry is available without a
   // Draft, and the list still links the durable delivery history.
-  await expect(page.getByRole("link", { name: "新建 Webhook" })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "新建 Webhook" }),
+  ).toBeVisible();
   await expect(
     page.getByRole("link", { name: "投递记录", exact: true }),
   ).toBeVisible();
   // The definition card links the exact durable detail route and opens the
   // coordinated card over the still-visible list.
-  await page.getByRole("link", { name: "查看定义" }).click();
+  await page.getByRole("button", { name: "查看定义" }).click();
   await expect(page).toHaveURL(/\/operations\/notifications$/);
   await expect(page.getByRole("dialog")).toBeVisible();
   await expect(
@@ -197,7 +201,7 @@ test("the Operations landing links the Notification workspace with the exact Act
 });
 
 for (const width of [1440, 390]) {
-  test(`the ${width}px notification entry exposes both routes without writes`, async ({
+  test(`[PATCH-20261215-1] the ${width}px notification entry exposes both routes without writes`, async ({
     page,
   }, testInfo) => {
     await page.setViewportSize({ width, height: 600 });
@@ -229,7 +233,7 @@ for (const width of [1440, 390]) {
       name: "投递记录",
       exact: true,
     });
-    const create = page.getByRole("link", { name: "新建 Webhook" });
+    const create = page.getByRole("button", { name: "新建 Webhook" });
     await expect(create).toBeInViewport({ ratio: 1 });
     await expect(deliveries).toBeInViewport({ ratio: 1 });
     await expect(webhooks).toHaveAttribute("aria-current", "page");
@@ -259,7 +263,7 @@ for (const width of [1440, 390]) {
     await expect(
       page.getByRole("heading", { name: "通知", exact: true }),
     ).toBeVisible();
-    await page.getByRole("link", { name: "新建 Webhook" }).click();
+    await page.getByRole("button", { name: "新建 Webhook" }).click();
     await expectNotificationScrollRail(
       page,
       page.getByRole("dialog"),
@@ -269,13 +273,13 @@ for (const width of [1440, 390]) {
   });
 }
 
-test("the row sends exactly one bound test and never touches deliveries", async ({
+test("[PATCH-20261215-1] the row sends exactly one bound test and never touches deliveries", async ({
   page,
 }) => {
   await connect(page);
   await openNotifications(page);
   // The definition deep link stays read-only: the signed test is a row entry.
-  await page.getByRole("link", { name: "查看定义" }).click();
+  await page.getByRole("button", { name: "查看定义" }).click();
   await expect(page).toHaveURL(/\/operations\/notifications$/);
   const detail = page.getByRole("dialog", { name: `Webhook ${WEBHOOK_ID}` });
   await expect(
@@ -322,7 +326,7 @@ test("the row sends exactly one bound test and never touches deliveries", async 
   expect(encoded).not.toMatch(/Bearer |digest|X-MediaFlow-Signature/i);
 });
 
-test("[Task63.3] the editor can save a changed endpoint after an explicit test", async ({
+test("[PATCH-20261215-1] [Task63.3] the editor can save a changed endpoint after an explicit test", async ({
   page,
 }) => {
   const mutations: string[] = [];
@@ -427,7 +431,7 @@ test("[Task63.3] the editor can save a changed endpoint after an explicit test",
 
   await connect(page);
   await openNotifications(page);
-  await page.getByRole("link", { name: "编辑定义" }).first().click();
+  await page.getByRole("button", { name: "编辑定义" }).first().click();
   await expect(page).toHaveURL(/\/operations\/notifications$/);
   const editor = page.getByRole("dialog", {
     name: `编辑 Webhook ${WEBHOOK_ID}`,
@@ -454,7 +458,7 @@ test("[Task63.3] the editor can save a changed endpoint after an explicit test",
   expect(mutations.filter((item) => item.startsWith("PUT ")).length).toBe(1);
 });
 
-test("[Task63.3] the create form saves once without a signature test", async ({
+test("[PATCH-20261215-1] [Task63.3] the create form saves once without a signature test", async ({
   page,
 }) => {
   const mutations: string[] = [];
@@ -513,7 +517,7 @@ test("[Task63.3] the create form saves once without a signature test", async ({
 
   await connect(page);
   await openNotifications(page);
-  await page.getByRole("link", { name: "新建 Webhook" }).click();
+  await page.getByRole("button", { name: "新建 Webhook" }).click();
   await expect(page).toHaveURL(/\/operations\/notifications$/);
   await expect(
     page.getByRole("dialog", { name: "新建 Webhook" }),
@@ -541,7 +545,7 @@ test("[Task63.3] the create form saves once without a signature test", async ({
   ).toEqual([]);
 });
 
-test("the delivery list filters dead letters and the detail card requeues with explicit confirmation", async ({
+test("[PATCH-20261215-1] the delivery list filters dead letters and the detail card requeues with explicit confirmation", async ({
   page,
 }) => {
   // The dead-letter filter lives at its own durable deep link; entering
@@ -558,11 +562,9 @@ test("the delivery list filters dead letters and the detail card requeues with e
     page.getByRole("listitem").filter({ hasText: "死信" }).first(),
   ).toBeVisible();
 
-  await page.getByRole("link", { name: "查看投递" }).first().click();
+  await page.getByRole("button", { name: "查看投递" }).first().click();
   await expect(page).toHaveURL(
-    new RegExp(
-      `/operations/notifications/deliveries/${DELIVERY_ID}(\\?status=dead-letter)?$`,
-    ),
+    /\/operations\/notifications\/deliveries\?status=dead-letter$/,
   );
   await expect(page.getByRole("dialog")).toBeVisible();
   await expect(
@@ -598,7 +600,7 @@ test("the delivery list filters dead letters and the detail card requeues with e
   // Reopen from the original list entry and explicitly confirm the exact
   // delivery. One explicit confirmation sends one request and closes back to
   // the filtered list.
-  await page.getByRole("link", { name: "查看投递" }).first().click();
+  await page.getByRole("button", { name: "查看投递" }).first().click();
   await page.getByRole("button", { name: "重新入队" }).click();
   await confirmation.getByRole("button", { name: "确认重新入队" }).click();
   await expect(
@@ -630,13 +632,13 @@ test("the delivery list filters dead letters and the detail card requeues with e
   );
 });
 
-test("a stale recovery is rejected once and never replayed automatically", async ({
+test("[PATCH-20261215-1] a stale recovery is rejected once and never replayed automatically", async ({
   page,
 }) => {
   await connect(page);
   await openNotifications(page);
   await page.getByRole("link", { name: "投递记录", exact: true }).click();
-  await page.getByRole("link", { name: "查看投递" }).first().click();
+  await page.getByRole("button", { name: "查看投递" }).first().click();
   const detail = page.getByRole("dialog");
   if ((await detail.getByRole("button", { name: "重新入队" }).count()) > 0) {
     await detail.getByRole("button", { name: "重新入队" }).click();
@@ -693,7 +695,7 @@ test("an unauthenticated deep entry continues to the exact Notification route on
   expect(storage.cookie).not.toContain("token");
 });
 
-test("keyboard-only operators can reach the workspace, filter deliveries and recover one delivery", async ({
+test("[PATCH-20261215-1] keyboard-only operators can reach the workspace, filter deliveries and recover one delivery", async ({
   page,
 }) => {
   await connect(page);
@@ -701,7 +703,7 @@ test("keyboard-only operators can reach the workspace, filter deliveries and rec
   await page.getByRole("link", { name: "投递记录", exact: true }).focus();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/operations\/notifications\/deliveries/);
-  await page.getByRole("link", { name: "查看投递" }).first().focus();
+  await page.getByRole("button", { name: "查看投递" }).first().focus();
   await page.keyboard.press("Enter");
   const action = page.getByRole("button", { name: "重新入队" });
   await action.focus();
@@ -720,7 +722,7 @@ test("keyboard-only operators can reach the workspace, filter deliveries and rec
   ).toBeVisible({ timeout: 10_000 });
 });
 
-test("[Task65.5] keeps a slow recovery's progress on its focused button through the shared exit", async ({
+test("[PATCH-20261215-1] [Task65.5] keeps a slow recovery's progress on its focused button through the shared exit", async ({
   page,
 }) => {
   await connectOn(
@@ -730,7 +732,7 @@ test("[Task65.5] keeps a slow recovery's progress on its focused button through 
   await expect(
     page.getByRole("region", { name: "投递记录", exact: true }),
   ).toBeVisible();
-  await page.getByRole("link", { name: "查看投递" }).first().click();
+  await page.getByRole("button", { name: "查看投递" }).first().click();
   await page.getByRole("button", { name: "重新入队" }).click();
   const confirmation = page.getByRole("dialog", {
     name: `重新入队 ${DELIVERY_ID}`,

@@ -5,6 +5,10 @@ import {
   type RulesAnalysisModel,
 } from "../../shared/api/api-client";
 import {
+  startCommandSubmission,
+  type CommandSubmission,
+} from "../../shared/ui/command-submission";
+import {
   authorityIdentity,
   type RuleFormAuthority,
 } from "../../entities/rules/rules-form";
@@ -212,12 +216,21 @@ export function RulesCompleteFlowCheck({
   const [genre, setGenre] = useState("");
   const [liveMetadata, setLiveMetadata] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [progressShown, setProgressShown] = useState(false);
+  const submissionRef = useRef<CommandSubmission | null>(null);
   const [model, setModel] = useState<RulesAnalysisModel | null>(null);
   const [submitted, setSubmitted] = useState<SubmittedRun | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [readFailed, setReadFailed] = useState(false);
   const [nextAction, setNextAction] = useState<string | null>(null);
   const [activeReadRequired, setActiveReadRequired] = useState(false);
+  useEffect(
+    () => () => {
+      submissionRef.current?.stop();
+      submissionRef.current = null;
+    },
+    [],
+  );
 
   const currentInput = {
     resourceLibraryId,
@@ -327,7 +340,7 @@ export function RulesCompleteFlowCheck({
     await readAuthority();
   };
 
-  const run = async () => {
+  const run = () => {
     if (authority === null) {
       setError("not_opened");
       setNextAction("请等待当前 Active 与来源资源库读取完成后再运行");
@@ -369,42 +382,60 @@ export function RulesCompleteFlowCheck({
     const parsedYear = Number(input.year);
     const opened = authority;
     setBusy(true);
+    setProgressShown(false);
     setReadFailed(false);
     setError(null);
     setNextAction(null);
-    const response = await runRulesCompleteFlow(token, {
-      ...authorityIdentity(opened.active),
-      resourceLibraryId: input.resourceLibraryId,
-      syntheticPath: input.syntheticPath.trim(),
-      liveMetadata: input.liveMetadata,
-      syntheticIdentity: input.liveMetadata
-        ? null
-        : {
-            title: input.title.trim() || "Example Movie",
-            mediaType: input.mediaType,
-            ...(Number.isInteger(parsedYear) ? { year: parsedYear } : {}),
-            ...(input.genre !== "" ? { genres: [input.genre] } : {}),
-          },
+    submissionRef.current?.stop();
+    submissionRef.current = startCommandSubmission<
+      Awaited<ReturnType<typeof runRulesCompleteFlow>>,
+      never
+    >({
+      send: () =>
+        runRulesCompleteFlow(token, {
+          ...authorityIdentity(opened.active),
+          resourceLibraryId: input.resourceLibraryId,
+          syntheticPath: input.syntheticPath.trim(),
+          liveMetadata: input.liveMetadata,
+          syntheticIdentity: input.liveMetadata
+            ? null
+            : {
+                title: input.title.trim() || "Example Movie",
+                mediaType: input.mediaType,
+                ...(Number.isInteger(parsedYear) ? { year: parsedYear } : {}),
+                ...(input.genre !== "" ? { genres: [input.genre] } : {}),
+              },
+        }),
+      answered: () => true,
+      deadlineMs: null,
+      revealMs: 0,
+      onProgress: () => setProgressShown(true),
+      onOutcome: (outcome) => {
+        submissionRef.current = null;
+        setBusy(false);
+        setProgressShown(false);
+        if (outcome.kind !== "reply") return;
+        const response = outcome.value;
+        if (response.ok) {
+          setModel(response.model);
+          setSubmitted({
+            inputKey,
+            input,
+            activeKey: submittedAuthorityKey,
+            activeVersion: activeVersion(opened.active),
+            activeSequence: activeSequence(opened.active),
+            observedActiveKey: submittedObservationKey,
+          });
+          return;
+        }
+        setModel(null);
+        if (response.code === "configuration_version_conflict") {
+          setActiveReadRequired(true);
+        }
+        setError(response.code);
+        setNextAction(response.details?.nextAction ?? null);
+      },
     });
-    setBusy(false);
-    if (response.ok) {
-      setModel(response.model);
-      setSubmitted({
-        inputKey,
-        input,
-        activeKey: submittedAuthorityKey,
-        activeVersion: activeVersion(opened.active),
-        activeSequence: activeSequence(opened.active),
-        observedActiveKey: submittedObservationKey,
-      });
-      return;
-    }
-    setModel(null);
-    if (response.code === "configuration_version_conflict") {
-      setActiveReadRequired(true);
-    }
-    setError(response.code);
-    setNextAction(response.details?.nextAction ?? null);
   };
 
   return (
@@ -533,10 +564,10 @@ export function RulesCompleteFlowCheck({
           <button
             type="button"
             className="mf-button mf-button-primary"
-            onClick={() => void run()}
+            onClick={run}
             disabled={busy || opening || authorityReadRequired}
           >
-            {busy
+            {progressShown
               ? "正在运行完整流程..."
               : model
                 ? "重新运行完整流程检查"

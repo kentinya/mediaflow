@@ -753,7 +753,7 @@ async function openSidebarLink(page: Page, name: string): Promise<void> {
   await link.click();
 }
 
-test("[Task60.4] short menus and the automation form use the measured vertical rail", async ({
+test("[PATCH-20261215-1] [Task60.4] short menus and the automation form use the measured vertical rail", async ({
   page,
 }) => {
   await page.goto("/");
@@ -825,7 +825,10 @@ test("[Task60.4] short menus and the automation form use the measured vertical r
   // same rail; the title/close stay put and closing returns to the invoker.
   await page.setViewportSize({ width: 390, height: 600 });
   await openSidebarLink(page, "Automation");
-  const createLink = page.getByRole("link", { name: "新建自动化任务" });
+  const createLink = page.getByRole("button", {
+    name: "新建自动化任务",
+    exact: true,
+  });
   await createLink.click();
   const dialog = page.getByRole("dialog", {
     name: "新建自动化任务",

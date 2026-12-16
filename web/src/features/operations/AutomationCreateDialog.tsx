@@ -233,12 +233,12 @@ export function AutomationCreateDialog({
   // the submit until the command's real outcome, and stay frozen through the
   // success exit, so later typing can never be silently discarded.
   const [submissionLocked, setSubmissionLocked] = useState(false);
-  const compactCloseRef = useRef<HTMLButtonElement | null>(null);
 
   const [notice, setNotice] = useState<string | null>(null);
   const [commandError, setCommandError] = useState<CommandError | null>(null);
 
   const [rechecking, setRechecking] = useState(false);
+  const recheckRunRef = useRef(0);
   // A restored input or an explicit conflict needs one read-only review before
   // the next Save is enabled. The review never writes and never replaces input.
   const [needsReview, setNeedsReview] = useState(false);
@@ -296,18 +296,20 @@ export function AutomationCreateDialog({
       (authorityQuery.isError && !authorityQuery.isFetching) ||
       (!principalIdentity.resolved &&
         principalIdentity.reason === "unavailable"));
+  const queryValues = [authorityQuery.error, authorityQuery.data];
+  const unauthorized = automationOpeningUnauthorized(queryValues);
+  useAutomationUnauthorizedRecovery(queryValues);
   const opening = useAutomationQueryOpening({
     subject: "automation:create",
     ready: form !== null,
     failed: openError,
+    unauthorized,
   });
   useSilentOpeningEscape(opening.phase, () => {
     opening.cancel();
     onClose();
   });
-  const unauthorized = automationOpeningUnauthorized([authorityQuery.error]);
-  useAutomationUnauthorizedRecovery([authorityQuery.error]);
-  const openingDetail = automationOpeningFailureDetail([authorityQuery.error]);
+  const openingDetail = automationOpeningFailureDetail(queryValues);
   const card = useAutomationCardExit({
     onClose,
     ready: opening.phase !== "reading",
@@ -382,11 +384,13 @@ export function AutomationCreateDialog({
 
   const { attemptClose, beginExit } = card;
 
+  const hasForm = form !== null;
   useEffect(() => {
-    if (opening.phase !== "ready" || form === null) return;
-    const target = document.getElementById("automation-create-name");
-    target?.focus({ preventScroll: true });
-  }, [opening.phase, form === null]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (opening.phase === "reading" || !hasForm) return;
+    card.layerRef.current
+      ?.querySelector<HTMLElement>(".mf-automation-create-close")
+      ?.focus({ preventScroll: true });
+  }, [card.layerRef, hasForm, opening.phase]);
 
   function updateFields(patch: Partial<AutomationCreateForm>) {
     if (form === null || submissionLocked || card.closing) return;
@@ -428,7 +432,7 @@ export function AutomationCreateDialog({
   }
 
   async function recheckAuthority() {
-    if (rechecking) return;
+    const run = ++recheckRunRef.current;
     setRechecking(true);
     setCommandError(null);
     // Read this review's own configuration. Query cache may still hold the
@@ -436,7 +440,7 @@ export function AutomationCreateDialog({
     const result = await readOpeningCard((read) =>
       fetchAutomationFormAuthority(token, read),
     ).catch(() => null);
-    if (!mountedRef.current) return;
+    if (!mountedRef.current || run !== recheckRunRef.current) return;
     setRechecking(false);
     if (result !== null && result.ok) {
       // The fields, validation and next Save all use this same reviewed
@@ -451,6 +455,11 @@ export function AutomationCreateDialog({
       setCommandError(null);
       setNotice(null);
       onFeedback?.("已核对当前配置。");
+      window.requestAnimationFrame(() =>
+        document
+          .querySelector<HTMLElement>('[data-automation-create-primary="true"]')
+          ?.focus({ preventScroll: true }),
+      );
     } else {
       setNeedsReview(true);
       setReviewState("failed");
@@ -835,9 +844,11 @@ export function AutomationCreateDialog({
   const compact = opening.phase !== "ready";
   useEffect(() => {
     if (compact && opening.phase !== "reading") {
-      compactCloseRef.current?.focus({ preventScroll: true });
+      card.layerRef.current
+        ?.querySelector<HTMLElement>(".mf-automation-create-close")
+        ?.focus({ preventScroll: true });
     }
-  }, [compact, opening.phase]);
+  }, [card.layerRef, compact, opening.phase]);
   if (
     opening.phase === "reading" ||
     (opening.phase === "failed" && unauthorized)
@@ -978,10 +989,11 @@ export function AutomationCreateDialog({
                     <Button
                       type="button"
                       variant="secondary"
-                      disabled={rechecking || card.closing}
+                      disabled={card.closing}
+                      aria-busy={rechecking || undefined}
                       onClick={() => void recheckAuthority()}
                     >
-                      核对当前配置
+                      重新读取
                     </Button>
                   )}
                   <Button
@@ -1011,12 +1023,7 @@ export function AutomationCreateDialog({
         {compact && (
           <footer className="mf-automation-create-footer">
             <div className="mf-actions">
-              <Button
-                ref={compactCloseRef}
-                type="button"
-                variant="primary"
-                onClick={onClose}
-              >
+              <Button type="button" variant="primary" onClick={onClose}>
                 关闭
               </Button>
             </div>

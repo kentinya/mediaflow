@@ -13,7 +13,11 @@ import {
   useModalCardExit,
   useModalLayer,
 } from "../../shared/ui/modal-card";
-import { useAutomationQueryOpening } from "./automation-opening";
+import {
+  automationOpeningUnauthorized,
+  useAutomationQueryOpening,
+  useAutomationUnauthorizedRecovery,
+} from "./automation-opening";
 
 interface Props {
   readonly host: HTMLDivElement;
@@ -64,12 +68,25 @@ export function AutomationSourceDirectoryCard(props: Props) {
   const pages = directory.data?.pages ?? [];
   const failedRead =
     directory.isError || pages.some(({ result }) => !result.ok);
+  const unauthorized = automationOpeningUnauthorized([
+    directory.error,
+    ...pages.map((page) => page.result),
+  ]);
+  useAutomationUnauthorizedRecovery([
+    directory.error,
+    ...pages.map((page) => page.result),
+  ]);
   const opening = useAutomationQueryOpening({
     subject: "automation:source-directory",
     ready: directory.data !== undefined && !failedRead,
     failed: failedRead,
+    unauthorized,
   });
-  if (opening.phase === "reading") return null;
+  if (
+    opening.phase === "reading" ||
+    (opening.phase === "failed" && unauthorized)
+  )
+    return null;
 
   const cancelOpening = () => opening.cancel();
 
@@ -171,9 +188,9 @@ function SourceDirectoryDialog({
       }
       return;
     }
-    // The compact loading, failure and timeout card has one close action in
-    // its footer; handoff and failure keep that control owned by the card.
-    compactCloseRef.current?.focus({ preventScroll: true });
+    layer.layerRef.current
+      ?.querySelector<HTMLElement>(".mf-modal-close")
+      ?.focus({ preventScroll: true });
   }, [layer.layerRef, phase]);
   useEffect(() => {
     const body = layer.layerRef.current?.querySelector(

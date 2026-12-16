@@ -16,6 +16,8 @@ import {
   normalizeBoundedCount,
   normalizeBoundedText,
   normalizeEnum,
+  normalizeIdentityText,
+  normalizeOptionalIdentityText,
   normalizeOptionalText,
   readRecord,
 } from "../shared/normalize";
@@ -953,7 +955,7 @@ export function normalizeRuleObjectProjection(
     removedId:
       removed === null || removed === undefined
         ? null
-        : normalizeBoundedText(
+        : normalizeIdentityText(
             readRecord(removed, "rulesObject.removed").id,
             "rulesObject.removed.id",
             128,
@@ -976,7 +978,7 @@ export function normalizeRuleObjectProjection(
     sourceId:
       sourceRef == null
         ? null
-        : normalizeOptionalText(
+        : normalizeOptionalIdentityText(
             readRecord(sourceRef, "rulesObject.source").id,
             "rulesObject.source.id",
             128,

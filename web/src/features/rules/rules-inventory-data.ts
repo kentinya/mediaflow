@@ -22,6 +22,7 @@ import {
   type RulesPolicyFamily,
   type RulesWorkspaceModel,
 } from "../../entities/rules/rules-workspace";
+import type { RulesConfirmedEvidence } from "./rules-card-session";
 import {
   INVENTORY_HIGHLIGHT_MS,
   captureRowRemoval,
@@ -90,6 +91,8 @@ export interface RulesReadbackResult {
   readonly target: RulesReadbackTarget;
   readonly placement: RulesPlacement | null;
   readonly found: boolean;
+  /** The read row still matches the values this command submitted. */
+  readonly matched: boolean;
   readonly removalMotion: (() => void) | null;
   readonly removalRows: readonly string[];
 }
@@ -98,15 +101,10 @@ export interface RulesReadbackTarget {
   readonly section: RulesSection;
   readonly id: string;
   readonly action:
-    | "create"
-    | "edit"
-    | "copy"
-    | "enable"
-    | "disable"
-    | "remove"
-    | "refresh";
+    "create" | "edit" | "copy" | "enable" | "disable" | "remove" | "refresh";
   readonly sourceId?: string | null;
   readonly published?: RulesActive | null;
+  readonly expected?: RulesConfirmedEvidence;
 }
 
 class RulesCatalogError extends ApiReadError {
@@ -161,6 +159,21 @@ function sortRows<T extends { readonly id: string }>(rows: readonly T[]): T[] {
   );
 }
 
+function rowMatchesEvidence(
+  row: RuleInventoryItem | RecognitionConfigurationRow,
+  expected: RulesConfirmedEvidence | undefined,
+): boolean {
+  if (expected === undefined) return true;
+  if (expected.name !== undefined) {
+    const name = (row.name ?? "").trimEnd();
+    if (name !== expected.name.trimEnd()) return false;
+  }
+  if (expected.enabled !== undefined && row.enabled !== expected.enabled) {
+    return false;
+  }
+  return true;
+}
+
 export function orderRulesRows<T extends { readonly id: string }>(
   rows: readonly T[],
   placement: RulesPlacement | null,
@@ -172,9 +185,7 @@ export function orderRulesRows<T extends { readonly id: string }>(
   const rest = base.filter((row) => row !== target);
   if (placement.action === "add") return [target, ...rest];
   if (placement.action === "copy" && placement.sourceVisible) {
-    const sourceIndex = rest.findIndex(
-      (row) => row.id === placement.sourceId,
-    );
+    const sourceIndex = rest.findIndex((row) => row.id === placement.sourceId);
     if (sourceIndex >= 0) {
       return [
         ...rest.slice(0, sourceIndex + 1),
@@ -193,10 +204,7 @@ function rowElementFor(section: RulesSection, id: string): HTMLElement | null {
   for (const entry of entries) {
     const value = entry.dataset.rulesListEntry;
     if (value === undefined) continue;
-    if (
-      section === "recognition" &&
-      value === `view:${id}`
-    ) {
+    if (section === "recognition" && value === `view:${id}`) {
       const row = entry.closest<HTMLElement>("li, tr");
       if (row !== null) return row;
     }
@@ -267,7 +275,10 @@ export function useRulesCatalog(
     readonly showWaiting: boolean;
     readonly blockInteractions: boolean;
   };
-  readonly highlightClass: (section: RulesSection, id: string) => string | undefined;
+  readonly highlightClass: (
+    section: RulesSection,
+    id: string,
+  ) => string | undefined;
   readonly rowHighlighted: (section: RulesSection, id: string) => string | null;
 } {
   const emptyTab = <T extends RulesSection>(kind: T): RulesTabView =>
@@ -376,12 +387,14 @@ export function useRulesCatalog(
 
   useEffect(() => {
     mountedRef.current = true;
+    const runs = runRef.current;
+    const readbackOwner = readbackOwnerRef;
     return () => {
       mountedRef.current = false;
-      for (const key of Object.keys(runRef.current) as RulesSection[]) {
-        runRef.current[key] += 1;
+      for (const key of Object.keys(runs) as RulesSection[]) {
+        runs[key] += 1;
       }
-      readbackOwnerRef.current += 1;
+      readbackOwner.current += 1;
     };
   }, []);
 
@@ -402,11 +415,12 @@ export function useRulesCatalog(
       recognition: emptyTab("recognition") as RecognitionTabView,
       metadataPolicies: emptyTab("metadataPolicies") as PolicyTabView,
       namingPolicies: emptyTab("namingPolicies") as PolicyTabView,
-      classificationPolicies: emptyTab("classificationPolicies") as PolicyTabView,
+      classificationPolicies: emptyTab(
+        "classificationPolicies",
+      ) as PolicyTabView,
       organizePolicies: emptyTab("organizePolicies") as PolicyTabView,
     };
     setTabs(tabsRef.current);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, generation]);
 
   const readPolicyFirst = useCallback(
@@ -608,25 +622,29 @@ export function useRulesCatalog(
           throw new RulesCatalogError("unavailable");
         }
         if (page.active !== null) rememberActive(page.active);
-        updateTab<RulesTabView>(targetSection, (previous) => ({
-          ...previous,
-          active: page.active,
-          phase: "ready",
-          error: null,
-          retrying: false,
-          rows: page.rows,
-          model: "model" in page ? page.model : null,
-          canManage: "canManage" in page ? page.canManage : null,
-          hasMore: page.hasMore,
-          nextAfter: page.nextAfter,
-          loadedPages: 1,
-          loadingMore: false,
-          tailError: false,
-          rebuilding: false,
-          rebuildError: false,
-          placement: null,
-          highlightedId: null,
-        }) as unknown as RulesTabView);
+        updateTab<RulesTabView>(
+          targetSection,
+          (previous) =>
+            ({
+              ...previous,
+              active: page.active,
+              phase: "ready",
+              error: null,
+              retrying: false,
+              rows: page.rows,
+              model: "model" in page ? page.model : null,
+              canManage: "canManage" in page ? page.canManage : null,
+              hasMore: page.hasMore,
+              nextAfter: page.nextAfter,
+              loadedPages: 1,
+              loadingMore: false,
+              tailError: false,
+              rebuilding: false,
+              rebuildError: false,
+              placement: null,
+              highlightedId: null,
+            }) as unknown as RulesTabView,
+        );
       } catch (error) {
         if (
           runRef.current[targetSection] !== run ||
@@ -642,13 +660,7 @@ export function useRulesCatalog(
         }));
       }
     },
-    [
-      owns,
-      readPolicyFirst,
-      readRecognitionFirst,
-      rememberActive,
-      updateTab,
-    ],
+    [owns, readPolicyFirst, readRecognitionFirst, rememberActive, updateTab],
   );
 
   const rebuildSection = useCallback(
@@ -690,7 +702,10 @@ export function useRulesCatalog(
         // A single Active read behind an already observed newer one is a stale
         // read; read again rather than mixing it into the visit.
         const globalObserved = observedRef.current;
-        if (globalObserved !== null && olderActive(batchActive, globalObserved)) {
+        if (
+          globalObserved !== null &&
+          olderActive(batchActive, globalObserved)
+        ) {
           continue;
         }
         let rows = [...first.rows];
@@ -741,7 +756,11 @@ export function useRulesCatalog(
           (target.action === "create" || target.action === "copy") &&
           !rows.some((row) => row.id === target.id)
         ) {
-          const exact = await readExactRow(ownerToken, targetSection, target.id);
+          const exact = await readExactRow(
+            ownerToken,
+            targetSection,
+            target.id,
+          );
           if (exact !== null) {
             if (!sameActive(exact.active, batchActive)) {
               if (olderActive(batchActive, exact.active)) {
@@ -754,6 +773,7 @@ export function useRulesCatalog(
         }
         let sourceVisible = false;
         let placement: RulesPlacement | null = null;
+        const previousPlacement = tabsRef.current[targetSection].placement;
         if (
           target !== undefined &&
           target !== null &&
@@ -765,7 +785,11 @@ export function useRulesCatalog(
           } else if (rows.some((row) => row.id === sourceId)) {
             sourceVisible = true;
           } else if (hasMore) {
-            const source = await readExactRow(ownerToken, targetSection, sourceId);
+            const source = await readExactRow(
+              ownerToken,
+              targetSection,
+              sourceId,
+            );
             if (source !== null) {
               if (!sameActive(source.active, batchActive)) {
                 throw new VersionRestart(
@@ -809,40 +833,74 @@ export function useRulesCatalog(
             target.action === "enable" ||
             target.action === "disable")
         ) {
-          placement = {
-            id: target.id,
-            action: "edit",
-            sourceId: null,
-            active: batchActive,
-            sourceVisible: false,
-          };
+          if (
+            previousPlacement !== null &&
+            previousPlacement.id === target.id &&
+            previousPlacement.action === "copy"
+          ) {
+            placement = {
+              ...previousPlacement,
+              active: batchActive,
+              sourceVisible:
+                previousPlacement.sourceId !== null &&
+                rows.some((row) => row.id === previousPlacement.sourceId),
+            };
+          } else {
+            placement = {
+              id: target.id,
+              action: "edit",
+              sourceId: null,
+              active: batchActive,
+              sourceVisible: false,
+            };
+          }
         }
-        const allRows = supplement === null ? rows : dedupeRows([...rows, supplement]);
-        const found = allRows.some((row) => row.id === target?.id);
+        const allRows =
+          supplement === null ? rows : dedupeRows([...rows, supplement]);
+        const targetRow =
+          target === undefined || target === null
+            ? null
+            : (allRows.find((row) => row.id === target.id) ?? null);
+        const matched =
+          targetRow !== null && rowMatchesEvidence(targetRow, target?.expected);
+        const found = targetRow !== null;
         if (target?.action === "remove" && found) placement = null;
+        if (
+          placement !== null &&
+          target !== undefined &&
+          target !== null &&
+          placement.id === target.id &&
+          !matched
+        ) {
+          placement = null;
+        }
         if (applyToTab) {
-          updateTab<RulesTabView>(targetSection, (previous) => ({
-            ...previous,
-            active: batchActive,
-            phase: "ready",
-            error: null,
-            retrying: false,
-            rows: allRows,
-            model,
-            canManage,
-            hasMore,
-            nextAfter,
-            loadedPages: pages,
-            loadingMore: false,
-            tailError: false,
-            rebuilding: false,
-            rebuildError: false,
-            placement: previous.placement?.id === target?.id ? null : previous.placement,
-            highlightedId:
-              previous.placement?.id === target?.id
-                ? null
-                : previous.highlightedId,
-          }) as unknown as RulesTabView);
+          updateTab<RulesTabView>(
+            targetSection,
+            (previous) =>
+              ({
+                ...previous,
+                active: batchActive,
+                phase: "ready",
+                error: null,
+                retrying: false,
+                rows: allRows,
+                model,
+                canManage,
+                hasMore,
+                nextAfter,
+                loadedPages: pages,
+                loadingMore: false,
+                tailError: false,
+                rebuilding: false,
+                rebuildError: false,
+                placement: previous.placement,
+                highlightedId:
+                  previous.highlightedId === target?.id
+                    ? null
+                    : previous.highlightedId,
+              }) as unknown as RulesTabView,
+          );
           rememberActive(batchActive);
         }
         return {
@@ -861,6 +919,12 @@ export function useRulesCatalog(
           },
           placement,
           found,
+          matched:
+            target === undefined || target === null
+              ? false
+              : target.action === "remove" || target.action === "refresh"
+                ? false
+                : matched,
           removalMotion: pendingCaptureRef.current.motion,
           removalRows: pendingCaptureRef.current.neighbors,
         };
@@ -879,21 +943,22 @@ export function useRulesCatalog(
     ],
   );
 
-  const readForReadback = useCallback(async (): Promise<RulesReadbackResult> => {
-    const target = pendingTargetRef.current;
-    if (target === null) throw new RulesCatalogError("unavailable");
-    const current = tabsRef.current[target.section];
-    const ownerToken = tokenRef.current;
-    const ownerGeneration = generationRef.current;
-    return rebuildSection(
-      target.section,
-      ownerToken,
-      ownerGeneration,
-      Math.max(1, current.loadedPages),
-      target,
-      false,
-    );
-  }, [rebuildSection]);
+  const readForReadback =
+    useCallback(async (): Promise<RulesReadbackResult> => {
+      const target = pendingTargetRef.current;
+      if (target === null) throw new RulesCatalogError("unavailable");
+      const current = tabsRef.current[target.section];
+      const ownerToken = tokenRef.current;
+      const ownerGeneration = generationRef.current;
+      return rebuildSection(
+        target.section,
+        ownerToken,
+        ownerGeneration,
+        Math.max(1, current.loadedPages),
+        target,
+        false,
+      );
+    }, [rebuildSection]);
 
   const readback = useInventoryReadback<RulesReadbackResult>({
     scopeKey: `${token ?? ""}|${generation}|${section}`,
@@ -907,50 +972,56 @@ export function useRulesCatalog(
   const stableResetReadback = readback.reset;
 
   const applyReadbackResult = useCallback(
-    (result: RulesReadbackResult) => {
+    (result: RulesReadbackResult, recovered: boolean) => {
       if (appliedResultRef.current === result) return;
       appliedResultRef.current = result;
-      updateTab<RulesTabView>(result.section, (previous) => ({
-        ...previous,
-        active: result.active,
-        phase: "ready",
-        error: null,
-        retrying: false,
-        rows: result.rows,
-        model: result.model,
-        canManage: result.canManage,
-        hasMore: result.hasMore,
-        nextAfter: result.nextAfter,
-        loadedPages: result.loadedPages,
-        loadingMore: false,
-        tailError: false,
-        rebuilding: false,
-        rebuildError: false,
-        placement: result.placement,
-        highlightedId:
-          result.target.action === "remove" ||
-          result.target.action === "refresh" ||
-          !result.found
-            ? null
-            : result.target.id,
-      }) as unknown as RulesTabView);
+      updateTab<RulesTabView>(
+        result.section,
+        (previous) =>
+          ({
+            ...previous,
+            active: result.active,
+            phase: "ready",
+            error: null,
+            retrying: false,
+            rows: result.rows,
+            model: result.model,
+            canManage: result.canManage,
+            hasMore: result.hasMore,
+            nextAfter: result.nextAfter,
+            loadedPages: result.loadedPages,
+            loadingMore: false,
+            tailError: false,
+            rebuilding: false,
+            rebuildError: false,
+            placement: recovered ? null : result.placement,
+            highlightedId:
+              recovered ||
+              result.target.action === "remove" ||
+              result.target.action === "refresh" ||
+              !result.found ||
+              !result.matched
+                ? null
+                : result.target.id,
+          }) as unknown as RulesTabView,
+      );
       rememberActive(result.active);
       const target = result.target;
       const sectionTarget = result.section;
       window.requestAnimationFrame(() => {
         if (target.action === "remove") {
           result.removalMotion?.();
-          const nextIds = result.removalRows.map((id) => {
+          const nextEntries = result.removalRows.flatMap((id) => {
             const row = rowElementFor(sectionTarget, id);
-            if (row === null) return null;
+            if (row === null) return [];
             const entry = row.querySelector<HTMLElement>(
               sectionTarget === "recognition"
                 ? "[data-rules-list-entry^='view:']"
                 : "[data-rules-list-entry^='edit:']",
             );
-            return entry?.id ?? null;
+            return entry === null ? [] : [entry];
           });
-          const focused = focusAvailableEntry(nextIds);
+          const focused = focusAvailableEntry(nextEntries);
           if (focused === null) {
             const add =
               document.querySelector<HTMLElement>(
@@ -1000,22 +1071,32 @@ export function useRulesCatalog(
     ) {
       return;
     }
-    applyReadbackResult(readback.result);
-  }, [applyReadbackResult, readback.exitComplete, readback.phase, readback.result]);
+    applyReadbackResult(readback.result, readback.recovered);
+  }, [
+    applyReadbackResult,
+    readback.exitComplete,
+    readback.phase,
+    readback.recovered,
+    readback.result,
+  ]);
 
   useEffect(() => {
     if (readback.phase === "failed" || readback.phase === "idle") {
       if (readback.phase === "failed") {
         const target = pendingTargetRef.current;
         if (target !== null) {
-          updateTab<RulesTabView>(target.section, (previous) => ({
-            ...previous,
-            highlightedId: null,
-            placement:
-              previous.placement?.id === target.id
-                ? null
-                : previous.placement,
-          }) as RulesTabView);
+          updateTab<RulesTabView>(
+            target.section,
+            (previous) =>
+              ({
+                ...previous,
+                highlightedId: null,
+                placement:
+                  previous.placement?.id === target.id
+                    ? null
+                    : previous.placement,
+              }) as RulesTabView,
+          );
         }
       }
     }
@@ -1028,10 +1109,14 @@ export function useRulesCatalog(
     if (highlightedSections.length === 0) return undefined;
     const timer = window.setTimeout(() => {
       for (const key of highlightedSections) {
-        updateTab<RulesTabView>(key, (previous) => ({
-          ...previous,
-          highlightedId: null,
-        }) as RulesTabView);
+        updateTab<RulesTabView>(
+          key,
+          (previous) =>
+            ({
+              ...previous,
+              highlightedId: null,
+            }) as RulesTabView,
+        );
       }
     }, INVENTORY_HIGHLIGHT_MS);
     return () => window.clearTimeout(timer);
@@ -1093,23 +1178,17 @@ export function useRulesCatalog(
           return;
         }
         updateTab<RulesTabView>(targetSection, (previous) => {
-          const merged = dedupeRows([
-            ...previous.rows,
-            ...page.rows,
-          ]);
+          const merged = dedupeRows([...previous.rows, ...page.rows]);
           return {
             ...previous,
             rows: merged,
             ...(previous.kind === "policy"
               ? {
-                  model:
-                    "model" in page ? page.model : previous.model,
+                  model: "model" in page ? page.model : previous.model,
                 }
               : {
                   canManage:
-                    "canManage" in page
-                      ? page.canManage
-                      : previous.canManage,
+                    "canManage" in page ? page.canManage : previous.canManage,
                 }),
             hasMore: page.hasMore,
             nextAfter: page.nextAfter,
@@ -1119,7 +1198,7 @@ export function useRulesCatalog(
             highlightedId: null,
           } as unknown as RulesTabView;
         });
-      } catch (error) {
+      } catch {
         if (
           runRef.current[targetSection] !== run ||
           !owns(ownerToken, ownerGeneration)
@@ -1276,10 +1355,7 @@ export function useRulesCatalog(
       blockInteractions: readback.blockInteractions,
     },
     highlightClass: (targetSection, id) =>
-      rowHighlightClass(
-        undefined,
-        tabs[targetSection].highlightedId === id,
-      ),
+      rowHighlightClass(undefined, tabs[targetSection].highlightedId === id),
     rowHighlighted: (targetSection, id) =>
       tabs[targetSection].highlightedId === id ? "true" : null,
   };

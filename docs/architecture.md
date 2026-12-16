@@ -100,8 +100,9 @@ not a comparison with today's Active. The list is read separately from current A
 The recognition inventory observer is local to one Rules visit: tabs share it, but a new visit
 does not join the previous visit's in-flight read. A full reload keeps the frame, not prior
 inventory data. These are presentation lifetimes, not publication authority.
-Receipt reads do not resolve the current runtime binding. The Web form may check the exact receipt
-while waiting for Add, Edit or Copy. After a timeout, the Web stops receipt reads; reloading reads
+Receipt reads do not resolve the current runtime binding. The Web checks the exact receipt for
+saves, enable/disable and removal while waiting, and final confirmation submits the checked version
+without another configuration GET. After a timeout, the Web stops receipt reads; reloading reads
 only the current inventory, with the existing read-failure view and no cross-reload list fallback.
 A new explicit command need not wait for a reload or an old receipt. It uses a fresh editor projection
 and the existing Active publication fence.
@@ -513,7 +514,8 @@ availability, source validation, publication and concurrency checks remain autho
 
 **Bounded feedback and receipts (Slice 66):** send and lock each of the five commands immediately.
 The shared submission mechanism reveals progress only in the primary button after 0.5 seconds,
-with at least two seconds visible once shown. This presentation never gates the command or required
+with at least 0.5 seconds visible once shown from its first paint; fast results without visible
+progress hand over immediately and no receipt wait extends the minimum. This presentation never gates the command or required
 reads. Bind action, principal, target, observed version and frozen candidate as applicable.
 Within eight seconds, look up only evidence for the original request; never resend it. If still
 unconfirmed at the deadline, close the card and show `操作超时，请以实际页面为准`. Stop old receipt
@@ -535,9 +537,11 @@ row by exact ID and continuation deduplicates by ID; version change or stale cur
 browsed range from the first batch. The backend rejects new Create/Copy publications at the
 10,000-definition limit. Old definition cursors are ignored by the Web; the API's prior orderings
 and execution-record paging remain available. On confirmed success, the card and backdrop exit
-before the matching readback row highlights; failed readbacks show `清单读取失败` with manual
-retry and one silent retry, and row feedback uses the shared 560 ms highlight / 180 ms removal
-motion.
+before the matching readback row highlights; the current row is compared with this submission's
+evidence separately, so another session's change is shown as current and never falsely highlighted,
+and a recovered readback does not replay the highlight. Failed readbacks show `清单读取失败` with
+manual retry and one silent retry while keeping the result; row feedback uses the shared 560 ms
+highlight / 180 ms removal motion.
 Historical Copy evidence can describe a prior publication in the toast but does not
 highlight an absent, changed, or unreadable current row.
 
@@ -1086,8 +1090,8 @@ Active can explain later changes but cannot prove the original outcome by itself
 
 The browser reconciles the original write within the eight-second submit window.
 An in-flight server write may complete after that window. Page refresh or a new card reads the
-current state. A confirmed receipt starts inventory readback immediately. Visible progress stays
-for 0.5 seconds from confirmation before exit. The Web reports success when exit completes and
+current state. A confirmed receipt starts inventory readback immediately. Visible progress keeps its 0.5-second
+minimum from its first paint and exits immediately when that minimum is already met. The Web reports success when exit completes and
 shows the verified Active when the exit and readback are both complete. A pending inventory read
 continues past the submit window. Inventory failure recovery uses read-only requests.
 See the [Storage Management journey](product-experience.md#storage-management-and-root-recovery)

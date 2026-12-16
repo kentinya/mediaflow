@@ -51,6 +51,10 @@ export interface CommandSubmissionOptions<T, E = never> {
    * default is the half-second handoff every configuration command uses.
    */
   readonly minimumProgressMs?: number;
+  /** The overall wait deadline; null keeps a non-mutating action unbounded. */
+  readonly deadlineMs?: number | null;
+  /** Zero keeps an existing immediate progress trigger; default is the shared half second. */
+  readonly revealMs?: number;
   /** Still the same authenticated operator and page that submitted. */
   readonly isCurrent?: () => boolean;
   /**
@@ -129,15 +133,14 @@ export function startCommandSubmission<T, E = never>(
   /** Deliver now, or after the painted progress mark has had its minimum. */
   let confirmed = false;
   const settle = (outcome: CommandSubmissionSettlement<T, E>) => {
-    if (settled) return;
-    if (!confirmed) {
-      confirmed = true;
-      // The first clear reply or trusted evidence fixes this request's
-      // outcome: stop every receipt read and its deadline immediately. The
-      // already painted progress still completes its own minimum below.
-      closeReceipt();
-      options.onConfirmed?.(outcome);
-    }
+    if (settled || confirmed) return;
+    confirmed = true;
+    // The first clear reply or trusted evidence fixes this request's outcome:
+    // every later reply or re-read uses this same conclusion and no receipt
+    // read or its deadline remains. The already painted progress still
+    // completes its own minimum below.
+    closeReceipt();
+    options.onConfirmed?.(outcome);
     if (progressShownAt === null) {
       deliver(outcome);
       return;
@@ -153,24 +156,32 @@ export function startCommandSubmission<T, E = never>(
     timers.push(setTimeout(() => deliver(outcome), remaining));
   };
 
-  timers.push(
-    setTimeout(
-      () => {
-        if (settled) return;
-        progressShownAt = performance.now();
-        options.onProgress();
-      },
-      Math.max(
-        0,
-        COMMAND_SUBMISSION_REVEAL_MS - (performance.now() - startedAt),
+  if (options.revealMs === 0) {
+    progressShownAt = performance.now();
+    options.onProgress();
+  } else {
+    timers.push(
+      setTimeout(
+        () => {
+          if (settled) return;
+          progressShownAt = performance.now();
+          options.onProgress();
+        },
+        Math.max(
+          0,
+          (options.revealMs ?? COMMAND_SUBMISSION_REVEAL_MS) -
+            (performance.now() - startedAt),
+        ),
       ),
-    ),
-  );
-  deadlineTimer = setTimeout(
-    () => deliver({ kind: "timeout" }),
-    COMMAND_SUBMISSION_DEADLINE_MS,
-  );
-  timers.push(deadlineTimer);
+    );
+  }
+  if (options.deadlineMs !== null) {
+    deadlineTimer = setTimeout(
+      () => deliver({ kind: "timeout" }),
+      options.deadlineMs ?? COMMAND_SUBMISSION_DEADLINE_MS,
+    );
+    timers.push(deadlineTimer);
+  }
 
   let reading = false;
   const scheduleReceipt = (delay: number) => {
@@ -224,7 +235,7 @@ export function startCommandSubmission<T, E = never>(
 
   void options.send().then(
     (value) => {
-      if (settled || stopped) return;
+      if (settled || stopped || confirmed) return;
       if (!isCurrent()) {
         deliver({ kind: "abandoned" });
         return;
@@ -238,6 +249,7 @@ export function startCommandSubmission<T, E = never>(
       settle({ kind: "reply", value });
     },
     () => {
+      if (settled || stopped || confirmed) return;
       // The transport gave no answer; the receipt reads may still prove the
       // request's own outcome, otherwise the deadline applies.
       scheduleReceipt(0);

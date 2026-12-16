@@ -309,7 +309,7 @@ async function dialog(): Promise<HTMLElement> {
 async function openDefinitionView() {
   const rendered = renderApp("/operations/notifications");
   const user = userEvent.setup();
-  await user.click(await screen.findByRole("link", { name: "查看定义" }));
+  await user.click(await screen.findByRole("button", { name: "查看定义" }));
   return rendered;
 }
 
@@ -337,7 +337,7 @@ describe("V2 Notification direct publication", () => {
       "aria-current",
       "page",
     );
-    await userEvent.click(screen.getByRole("link", { name: "新建 Webhook" }));
+    await userEvent.click(screen.getByRole("button", { name: "新建 Webhook" }));
     const view = within(await dialog());
     expect(await view.findByLabelText("标识符")).toBeVisible();
   });
@@ -363,7 +363,7 @@ describe("V2 Notification direct publication", () => {
     expect(
       await screen.findByText(/没有所需的 Webhook 配置管理权限/),
     ).toBeVisible();
-    expect(screen.queryByRole("link", { name: "新建 Webhook" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "新建 Webhook" })).toBeNull();
   });
 
   it("creates a definition through the Active object route without a draft", async () => {
@@ -733,7 +733,7 @@ describe("V2 Notification direct publication", () => {
     authStore.setToken(TOKEN);
     renderApp("/operations/notifications");
     expect(await screen.findByText("还没有 Webhook 定义。")).toBeVisible();
-    expect(screen.queryByRole("link", { name: "新建 Webhook" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "新建 Webhook" })).toBeNull();
     expect(screen.queryByRole("button", { name: /草稿/ })).toBeNull();
   });
 });
@@ -1944,7 +1944,7 @@ describe("[Task65.2] Notification outcome handoff", () => {
       authStore.setToken(TOKEN);
       renderApp("/operations/notifications");
       await screen.findByText(/https:\/\/example\.invalid\/hooks\/mediaflow/);
-      await userEvent.click(screen.getByRole("link", { name: "编辑定义" }));
+      await userEvent.click(screen.getByRole("button", { name: "编辑定义" }));
       const editView = within(await dialog());
       const address = await editView.findByLabelText("HTTPS 接收地址");
       await userEvent.clear(address);
@@ -1960,7 +1960,7 @@ describe("[Task65.2] Notification outcome handoff", () => {
       await waitFor(() => expect(listReads).toBe(2));
       missing = true;
 
-      await userEvent.click(screen.getByRole("link", { name: "查看定义" }));
+      await userEvent.click(screen.getByRole("button", { name: "查看定义" }));
       const missingCard = within(await dialog());
       expect(
         await missingCard.findByText("这个 Webhook 定义已不在当前配置中"),
@@ -2237,7 +2237,7 @@ describe("[Task65.1] Notification card opening", () => {
       expect(router.state.location.pathname).toBe("/operations/notifications"),
     );
     await userEvent.click(
-      await screen.findByRole("link", { name: "查看定义" }),
+      await screen.findByRole("button", { name: "查看定义" }),
     );
     const reopened = within(await dialog());
     expect(
@@ -2276,7 +2276,7 @@ describe("[Task65.1] Notification card opening", () => {
     await act(() => vi.advanceTimersByTimeAsync(CARD_OPENING_MINIMUM_MS * 2));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(
-      screen.getByRole("link", { name: "新建 Webhook" }),
+      screen.getByRole("button", { name: "新建 Webhook" }),
     ).toBeInTheDocument();
   });
 
@@ -2342,7 +2342,7 @@ describe("[Task65.1] Notification card opening", () => {
     });
     authStore.setToken(TOKEN);
     const { router } = renderApp("/operations/notifications");
-    const view = await screen.findByRole("link", { name: "查看定义" });
+    const view = await screen.findByRole("button", { name: "查看定义" });
     view.focus();
     await router.navigate({ to: "/operations/notifications" });
     // The first half second owns no layer at all: the list keeps its focus.
@@ -3216,7 +3216,7 @@ describe("[Task65.1] Notification inventory read states", () => {
     authStore.setToken(TOKEN);
     renderApp("/operations/notifications");
     expect(await screen.findByText("还没有 Webhook 定义。")).toBeVisible();
-    expect(screen.queryByRole("link", { name: "新建 Webhook" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "新建 Webhook" })).toBeNull();
     expect(screen.getByText(/完成配置初始化|配置/)).toBeVisible();
   });
 
@@ -3310,7 +3310,7 @@ describe("[Task65.1] Notification inventory read states", () => {
     expect(
       document.getElementById("notification-delivery-delivery-page-2"),
     ).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "重试读取" }));
+    await userEvent.click(screen.getByRole("button", { name: "重新读取" }));
     await waitFor(() =>
       expect(
         document.getElementById("notification-delivery-delivery-page-2"),
@@ -4324,7 +4324,9 @@ describe("[Task65.4] Webhook signed test from the inventory", () => {
     ).toEqual([]);
 
     // Opening the next card dismisses the list's old short notice.
-    await userEvent.click(within(row).getByRole("link", { name: "编辑定义" }));
+    await userEvent.click(
+      within(row).getByRole("button", { name: "编辑定义" }),
+    );
     await waitFor(() =>
       expect(screen.queryByText("测试发送成功。")).toBeNull(),
     );

@@ -9,6 +9,12 @@
  * the row shown on the list is still the row the server read back.
  */
 
+import type { WebhookFormValues } from "./notification-presentation";
+
+export interface NotificationFormEvidence {
+  readonly values: WebhookFormValues;
+}
+
 /**
  * The exact Active revision a settled form published.
  *
@@ -27,12 +33,14 @@ export type NotificationFormOutcome =
       readonly webhookId: string;
       readonly readbackId?: string;
       readonly published?: NotificationFormRevision;
+      readonly evidence?: NotificationFormEvidence;
     }
   | {
       readonly kind: "saved";
       readonly webhookId: string;
       readonly readbackId?: string;
       readonly published?: NotificationFormRevision;
+      readonly evidence?: NotificationFormEvidence;
     }
   | {
       readonly kind: "copied";
@@ -40,6 +48,7 @@ export type NotificationFormOutcome =
       readonly sourceWebhookId: string;
       readonly readbackId?: string;
       readonly published?: NotificationFormRevision;
+      readonly evidence?: NotificationFormEvidence;
     }
   | { readonly kind: "timeout" }
   | { readonly kind: "test-unknown" }
@@ -58,6 +67,50 @@ function boundedId(value: unknown): string | null {
     /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(value)
     ? value
     : null;
+}
+
+function boundedEvidence(value: unknown): NotificationFormEvidence | undefined {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+  const values = (value as Record<string, unknown>)["values"];
+  if (values === null || typeof values !== "object" || Array.isArray(values)) {
+    return undefined;
+  }
+  const form = values as Record<string, unknown>;
+  const url = form["url"];
+  const secretEnv = form["secretEnv"];
+  const events = form["events"];
+  const enabled = form["enabled"];
+  const timeoutSeconds = form["timeoutSeconds"];
+  const maxAttempts = form["maxAttempts"];
+  const baseRetrySeconds = form["baseRetrySeconds"];
+  const maxRetrySeconds = form["maxRetrySeconds"];
+  if (
+    typeof url !== "string" ||
+    typeof secretEnv !== "string" ||
+    !Array.isArray(events) ||
+    !events.every((event) => typeof event === "string") ||
+    typeof enabled !== "boolean" ||
+    typeof timeoutSeconds !== "string" ||
+    typeof maxAttempts !== "string" ||
+    typeof baseRetrySeconds !== "string" ||
+    typeof maxRetrySeconds !== "string"
+  ) {
+    return undefined;
+  }
+  return {
+    values: {
+      url,
+      secretEnv,
+      events,
+      enabled,
+      timeoutSeconds,
+      maxAttempts,
+      baseRetrySeconds,
+      maxRetrySeconds,
+    },
+  };
 }
 
 function boundedRevision(value: unknown): NotificationFormRevision | undefined {
@@ -96,6 +149,7 @@ export function readNotificationFormOutcome(
   const webhookId = boundedId(record["webhookId"]);
   const readbackId = boundedId(record["readbackId"]) ?? undefined;
   const published = boundedRevision(record["published"]);
+  const evidence = boundedEvidence(record["evidence"]);
   if (kind === "created" || kind === "saved") {
     return webhookId === null
       ? null
@@ -104,6 +158,7 @@ export function readNotificationFormOutcome(
           webhookId,
           ...(readbackId === undefined ? {} : { readbackId }),
           ...(published === undefined ? {} : { published }),
+          ...(evidence === undefined ? {} : { evidence }),
         };
   }
   if (kind === "copied") {
@@ -116,6 +171,7 @@ export function readNotificationFormOutcome(
           sourceWebhookId,
           ...(readbackId === undefined ? {} : { readbackId }),
           ...(published === undefined ? {} : { published }),
+          ...(evidence === undefined ? {} : { evidence }),
         };
   }
   return null;

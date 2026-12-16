@@ -575,7 +575,7 @@ test("removal previews the exact Active library and keeps every file", async ({
   await expect(page.getByRole("table")).toBeVisible();
 });
 
-test("a referenced library cannot be removed and offers the handoff", async ({
+test("[PATCH-20261215-1] a referenced library cannot be removed and offers the handoff", async ({
   page,
 }) => {
   await resetMediaLibrary(page, "?referenced=movies");
@@ -603,7 +603,7 @@ test("a referenced library cannot be removed and offers the handoff", async ({
 
   await openRemovalDialog(page, "115网盘");
   await reference.click();
-  await expect(page).toHaveURL(/\/rules\?view=A$/);
+  await expect(page).toHaveURL(/\/rules$/);
   const config = page.getByRole("dialog", { name: "查看识别配置" });
   await expect(config.getByLabel("ID", { exact: true })).toHaveValue("A");
   await expect(config.getByLabel("目标媒体库")).toHaveAttribute(

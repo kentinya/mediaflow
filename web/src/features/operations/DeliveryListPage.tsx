@@ -456,7 +456,7 @@ export function DeliveryListPage() {
       setFocusAfterRead(null);
       return;
     }
-    if (query.isFetching) return;
+    if (query.isFetching || selectedDeliveryId !== null) return;
     setFocusAfterRead(null);
     const rows = Array.from(
       document.querySelectorAll<HTMLElement>(
@@ -486,7 +486,7 @@ export function DeliveryListPage() {
     document
       .getElementById("notification-deliveries-background")
       ?.focus({ preventScroll: true });
-  }, [focusAfterRead, query.isFetching, subject]);
+  }, [focusAfterRead, query.isFetching, selectedDeliveryId, subject]);
 
   const beginRecoveryOutcome = useCallback(
     (outcome: DeliveryRecoveryOutcome, clearSelected: boolean) => {
@@ -519,17 +519,10 @@ export function DeliveryListPage() {
         phase: "waiting",
       });
       if (clearSelected) {
-        const closingId = selectedDeliveryId;
+        // A recovery rebuild owns the final focus target once the card is
+        // gone; focusing the old trigger or the background here would steal
+        // that focus after the recovered range settles.
         setSelectedDeliveryId(null);
-        if (closingId !== null) {
-          window.requestAnimationFrame(() => {
-            (
-              document.getElementById(
-                `notification-delivery-view-${closingId}`,
-              ) ?? document.getElementById("notification-deliveries-background")
-            )?.focus({ preventScroll: true });
-          });
-        }
       }
       const handle = takeDeliveryReadback(token, subject, outcome.readbackId);
       if (handle === null) {
@@ -565,7 +558,6 @@ export function DeliveryListPage() {
       collection.batches,
       collection.subject,
       queryClient,
-      selectedDeliveryId,
       setBatchCursor,
       setCollection,
       setExternalRead,
@@ -714,7 +706,7 @@ export function DeliveryListPage() {
                         disabled={isFetching}
                         onClick={retryReadback}
                       >
-                        {isFetching ? "正在重试…" : "重试读取"}
+                        {isFetching ? "正在重新读取…" : "重新读取"}
                       </Button>
                     </div>
                   )}
@@ -900,7 +892,7 @@ export function DeliveryListPage() {
                         disabled={isFetching}
                         onClick={retryTail}
                       >
-                        {isFetching ? "正在重试…" : "重试读取"}
+                        {isFetching ? "正在重新读取…" : "重新读取"}
                       </Button>
                     </div>
                   </StatusBanner>

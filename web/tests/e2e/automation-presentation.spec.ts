@@ -182,7 +182,7 @@ for (const width of [1536, 390]) {
   });
 }
 
-test("PATCH-20261107-1 removes the header refresh entry without skipping the create reads", async ({
+test("[PATCH-20261215-1] PATCH-20261107-1 removes the header refresh entry without skipping the create reads", async ({
   page,
 }, testInfo) => {
   await page.setViewportSize({ width: 1536, height: 1024 });
@@ -206,7 +206,9 @@ test("PATCH-20261107-1 removes the header refresh entry without skipping the cre
     header.getByRole("button", { name: /^(刷新|刷新中…)$/ }),
   ).toHaveCount(0);
 
-  await page.getByRole("button", { name: "新建自动化任务" }).click();
+  await page
+    .getByRole("button", { name: "新建自动化任务", exact: true })
+    .click();
   await expect(
     page.getByRole("heading", { name: "新建自动化任务", exact: true }),
   ).toBeVisible();
@@ -237,7 +239,7 @@ test("PATCH-20261107-1 removes the header refresh entry without skipping the cre
   });
 });
 
-test("PATCH-20261129-4 放弃未保存 keeps focus and the background isolated through both form-card handoffs", async ({
+test("[PATCH-20261215-1] PATCH-20261129-4 放弃未保存 keeps focus and the background isolated through both form-card handoffs", async ({
   page,
 }) => {
   await page.request.post("/__test__/reset-automation");
@@ -253,7 +255,10 @@ test("PATCH-20261129-4 放弃未保存 keeps focus and the background isolated t
   });
   await page.goto("/operations/automation");
   await submitSignIn(page, accountForToken("e2e-viewer-token"));
-  const entry = page.getByRole("button", { name: "新建自动化任务" });
+  const entry = page.getByRole("button", {
+    name: "新建自动化任务",
+    exact: true,
+  });
   await entry.click();
   const form = page.getByRole("dialog");
   const name = form.getByLabel(/任务名称/);
@@ -368,7 +373,7 @@ test("PATCH-20261129-4 放弃未保存 keeps focus and the background isolated t
 });
 
 for (const scheme of ["light", "dark"] as const) {
-  test(`PATCH-20261129-4 放弃未保存 keeps the Automation decision card content-sized at 390x520 (${scheme})`, async ({
+  test(`[PATCH-20261215-1] PATCH-20261129-4 放弃未保存 keeps the Automation decision card content-sized at 390x520 (${scheme})`, async ({
     page,
   }) => {
     await page.request.post("/__test__/reset-automation");
@@ -391,7 +396,10 @@ for (const scheme of ["light", "dark"] as const) {
       scheme,
     );
 
-    const entry = page.getByRole("button", { name: "新建自动化任务" });
+    const entry = page.getByRole("button", {
+      name: "新建自动化任务",
+      exact: true,
+    });
     await entry.click();
     const form = page.getByRole("dialog");
     const name = form.getByLabel(/任务名称/);
@@ -454,7 +462,9 @@ async function openCreateFromStorage(page: Page) {
       (window.history.state as { __TSR_index?: number } | null)?.__TSR_index ??
       null,
   );
-  await page.getByRole("button", { name: "新建自动化任务" }).click();
+  await page
+    .getByRole("button", { name: "新建自动化任务", exact: true })
+    .click();
   const form = page.getByRole("dialog");
   await expect(
     form.getByRole("heading", { name: "新建自动化任务", exact: true }),
@@ -469,70 +479,49 @@ async function openCreateFromStorage(page: Page) {
   return { form, listUrl, createUrl, listIndex, createIndex };
 }
 
-for (const [extra, decision] of [
-  ["back", "discard"],
-  ["back", "continue"],
-  ["forward", "discard"],
-  ["forward", "continue"],
-] as const) {
-  test(`PATCH-20261129-4 放弃未保存 keeps the first held destination after a second ${extra} and ${decision}`, async ({
-    page,
-  }) => {
-    const writes: string[] = [];
-    page.on("request", (request) => {
-      if (
-        request.url().includes("/api/") &&
-        !request.url().includes("/api/auth/") &&
-        request.method() !== "GET"
-      ) {
-        writes.push(`${request.method()} ${new URL(request.url()).pathname}`);
-      }
-    });
-    const { form, listUrl, createUrl, listIndex, createIndex } =
-      await openCreateFromStorage(page);
-
-    // The first browser Back is the retained destination. The blocker sends
-    // the document back to the form address while the decision is open, so a
-    // later history gesture cannot silently change that destination.
-    await page.evaluate(() => window.history.back());
-    const confirmation = page.getByRole("alertdialog", {
-      name: "放弃未保存的修改？",
-    });
-    await expect(confirmation).toBeVisible();
-    await expect(page).toHaveURL(createUrl);
-    await page.evaluate((direction) => window.history[direction](), extra);
-    await page.waitForTimeout(120);
-    await expect(page).toHaveURL(createUrl);
-    await expect(confirmation).toBeVisible();
-
-    if (decision === "discard") {
-      await confirmation.getByRole("button", { name: "放弃并离开" }).click();
-      await expect(page).toHaveURL(listUrl);
-      // The first Back entry itself is released, not duplicated by a push.
-      await expect
-        .poll(() =>
-          page.evaluate(
-            () =>
-              (window.history.state as { __TSR_index?: number } | null)
-                ?.__TSR_index ?? null,
-          ),
-        )
-        .toBe(listIndex);
-      await expect(
-        page.getByRole("heading", { name: "自动化", exact: true }),
-      ).toBeVisible();
-      await expect(form).toHaveCount(0);
-    } else {
-      await confirmation
-        .getByRole("button", { name: "继续编辑", exact: true })
-        .click();
-      await expect(page).toHaveURL(createUrl);
-      expect(createIndex).toBe(
-        listIndex === null ? null : (listIndex as number) + 1,
-      );
-      await expect(form).toBeVisible();
-      await expect(form.getByLabel(/任务名称/)).toHaveValue("重复历史草稿");
+test("[PATCH-20261215-1] idle browser back discards the create draft and forward returns to the list without reopening", async ({
+  page,
+}) => {
+  const writes: string[] = [];
+  page.on("request", (request) => {
+    if (
+      request.url().includes("/api/") &&
+      !request.url().includes("/api/auth/") &&
+      request.method() !== "GET"
+    ) {
+      writes.push(`${request.method()} ${new URL(request.url()).pathname}`);
     }
-    expect(writes).toEqual([]);
   });
-}
+  const { form, listUrl, createUrl, listIndex, createIndex } =
+    await openCreateFromStorage(page);
+
+  // The card uses this page's own session: opening it changed neither the
+  // list address nor the history entry.
+  expect(createUrl).toBe(listUrl);
+  expect(createIndex).toBe(listIndex);
+
+  // An idle browser Back discards this unsaved input and returns to the
+  // previous page without an extra card navigation guard.
+  await page.evaluate(() => window.history.back());
+  await expect(page).toHaveURL(/\/storage$/);
+  await expect(
+    page.getByRole("heading", { name: "存储管理", exact: true }),
+  ).toBeVisible();
+  await expect(form).toHaveCount(0);
+  await expect(
+    page.getByRole("alertdialog", { name: "放弃未保存的修改？" }),
+  ).toHaveCount(0);
+
+  // Forward returns to the Automation list; the discarded form is not
+  // reopened or silently restored from a draft.
+  await page.evaluate(() => window.history.forward());
+  await expect(page).toHaveURL(listUrl);
+  await expect(
+    page.getByRole("heading", { name: "自动化", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(
+    page.getByRole("alertdialog", { name: "放弃未保存的修改？" }),
+  ).toHaveCount(0);
+  expect(writes).toEqual([]);
+});

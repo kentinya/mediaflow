@@ -231,9 +231,10 @@ output. A disabled recognition configuration can omit dependencies, but enabling
 references. Reusing downstream policies never changes the recognition ID.
 
 Add/Copy/Edit and applicable lifecycle commands use one locally checked atomic publication.
-Rejections preserve Active; editable input is kept for correction. The workspace can check the
-original receipt while waiting on Add/Edit/Copy. At the eight-second command timeout, the card
-closes. Reopening reads current values and does not replay a command.
+Rejections preserve Active; editable input is kept for correction. Saves, enable/disable and
+removal check the original receipt while waiting; final confirmation submits the checked exact
+version without another configuration GET. At the eight-second command timeout, the card closes.
+Reopening reads current values and does not replay a command.
 Read-only View, explicit impact checks and previews do not publish.
 
 规则五个页签按原始 ID 升序游标续载（`limit` 1–100、`after` 精确 ID，非法组合返回 400），识别配置与策略清单
@@ -477,10 +478,10 @@ validation, so a valid form can be saved before the deployment secret is availab
 failed test. After a lost response, use the page's original submission feedback and current
 Active readback before taking a new action.
 
-Use the row's 发送测试 to test its published definition or 发送签名测试 to test the current new
-or edit form against its observed Active. An explicit test sends at most one signed request and
-creates no Outbox delivery. When the test cannot be confirmed, check the receiver before deciding
-whether to test again. [Notification journey](product-experience.md#notification-definitions-and-deliveries)
+Use the row's 发送测试 to test its published definition at the displayed Active revision. New,
+edit and copy forms do not send signature tests. An explicit test sends at most one signed request
+and creates no Outbox delivery. When the test cannot be confirmed, check the receiver before
+deciding whether to test again. [Notification journey](product-experience.md#notification-definitions-and-deliveries)
 
 <a name="checked-activation"></a>
 

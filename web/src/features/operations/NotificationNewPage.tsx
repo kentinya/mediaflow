@@ -48,6 +48,7 @@ import { Button } from "../../shared/ui/Button";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
 import {
   buildWebhookObject,
+  canonicalWebhookForm,
   notificationReasonLabel,
   sameWebhookForm,
   webhookFormIssueFor,
@@ -203,10 +204,14 @@ export function NotificationNewPage({
     query.isError ||
     (firstRead !== undefined && !firstRead.ok) ||
     readPages.some((read) => !read.ok);
+  // Even when the list cache already holds rows, this opening waits for the
+  // read it starts on entry. A cached row never opens the create form before
+  // this request settles, and a 503 settles as the compact failure card only.
+  const openingSettled = query.isFetchedAfterMount;
   const opening = useNotificationQueryOpening({
     subject: token === null ? "anonymous" : "create",
-    pending: query.data === undefined && !query.isError,
-    failed: inventoryReadFailed,
+    pending: !openingSettled,
+    failed: openingSettled && inventoryReadFailed,
     unauthorized:
       query.error instanceof ApiReadError &&
       query.error.category === "unauthorized",
@@ -563,6 +568,7 @@ export function NotificationNewPage({
             kind: "created",
             webhookId: identifier,
             readbackId: submissionId,
+            evidence: { values: canonicalWebhookForm(form) },
             ...(outcome.kind === "reply" && result.model !== null
               ? {
                   published: {
@@ -604,14 +610,11 @@ export function NotificationNewPage({
         }
         if (result.code === "webhook_id_already_exists") {
           setIdRefusal({ id: identifier, revisionId });
-          setError(
-            "本次未保存：标识符已存在，请更换标识符后重新保存。输入已保留。",
-          );
-          window.requestAnimationFrame(() =>
-            document
-              .getElementById("notification-new-id")
-              ?.focus({ preventScroll: true }),
-          );
+          setError(null);
+          setSaveReview({
+            title: "本次未保存",
+            message: "标识符已存在，请更换标识符后重新保存。输入已保留。",
+          });
           return;
         }
         if (result.status === 409) {
@@ -862,7 +865,9 @@ export function NotificationNewPage({
               checkRequired
                 ? NOTIFICATION_SAVE_REVIEW_CHECK_ID
                 : saveReview !== null
-                  ? undefined
+                  ? idRefusal?.id === identifier
+                    ? "notification-new-id"
+                    : "notification-new-save"
                   : saveFieldIssue !== null
                     ? webhookFormFieldId(
                         "notification-new",
