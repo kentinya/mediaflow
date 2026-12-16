@@ -313,12 +313,8 @@ async function openDefinitionView() {
   return rendered;
 }
 
-async function openDeliveryView(status?: string) {
-  const rendered = renderApp(
-    status === undefined
-      ? "/operations/notifications/deliveries"
-      : `/operations/notifications/deliveries?status=${status}`,
-  );
+async function openDeliveryView() {
+  const rendered = renderApp("/operations/notifications/deliveries");
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: "查看投递" }));
   return rendered;
@@ -2379,7 +2375,7 @@ describe("[Task65.1] Notification card opening", () => {
       return undefined;
     });
     authStore.setToken(TOKEN);
-    const { router } = await openDeliveryView("dead-letter");
+    const { router } = await openDeliveryView();
     const detail = within(await dialog());
     // The eligible detail follows the fixed design: one cancel and one
     // recovery action, with no duplicate list link.
@@ -2443,7 +2439,7 @@ describe("[Task65.1] Notification card opening", () => {
       return undefined;
     });
     authStore.setToken(TOKEN);
-    const { router } = await openDeliveryView("dead-letter");
+    const { router } = await openDeliveryView();
     const detail = within(await dialog());
     await userEvent.click(detail.getByRole("button", { name: "重新入队" }));
     const confirmation = within(
@@ -2475,7 +2471,7 @@ describe("[Task65.1] Notification card opening", () => {
     });
   });
 
-  it("keeps a switched delivery filter's focus when the original recovery read returns late", async () => {
+  it("keeps the retained rows and blocks activation while a recovery readback is held", async () => {
     const held = heldResponse();
     let requeued = false;
     let heldReadStarted = false;
@@ -2522,7 +2518,7 @@ describe("[Task65.1] Notification card opening", () => {
       return undefined;
     });
     authStore.setToken(TOKEN);
-    const { router } = await openDeliveryView("dead-letter");
+    const { router } = await openDeliveryView();
     const detail = within(await dialog());
     await userEvent.click(detail.getByRole("button", { name: "重新入队" }));
     const confirmation = within(
@@ -2538,34 +2534,26 @@ describe("[Task65.1] Notification card opening", () => {
     ).toBeVisible();
     await waitFor(() => expect(heldReadStarted).toBe(true));
 
-    // The user moves to the pending condition while the original dead-letter
-    // readback is still held. Its late 200 must not reuse the old row index.
-    await userEvent.selectOptions(
-      screen.getByRole("combobox", { name: "投递状态" }),
-      "pending",
+    const retained = document.getElementById(
+      `notification-delivery-${DELIVERY_ID}`,
     );
-    await waitFor(() => {
-      const row = document.getElementById(
-        `notification-delivery-${DELIVERY_ID}`,
-      );
-      expect(row).not.toBeNull();
-      expect(within(row as HTMLElement).getByText("待投递")).toBeVisible();
+    expect(retained).not.toBeNull();
+    const viewButton = within(retained as HTMLElement).getByRole("button", {
+      name: "查看投递",
     });
-    // The new condition is the user's current control before the old read
-    // returns. Its focus is what the late response must leave alone.
-    const filter = screen.getByRole("combobox", { name: "投递状态" });
-    filter.focus();
-    expect(filter).toHaveFocus();
+    await userEvent.click(viewButton);
+    expect(screen.queryByRole("dialog")).toBeNull();
     held.release();
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    });
-    expect(filter).toHaveFocus();
+    await waitFor(() =>
+      expect(screen.getByText("暂无投递记录。")).toBeVisible(),
+    );
+    expect(
+      document.getElementById(`notification-delivery-${DELIVERY_ID}`),
+    ).toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
-    await userEvent.keyboard("{Enter}");
-    expect(router.state.location.search).toEqual({ status: "pending" });
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(document.activeElement).toBe(filter);
+    expect(router.state.location.pathname).toBe(
+      "/operations/notifications/deliveries",
+    );
   });
 
   it("keeps a conflicting recovery on its card until the unchanged delivery is checked", async () => {
@@ -2605,7 +2593,7 @@ describe("[Task65.1] Notification card opening", () => {
       return undefined;
     });
     authStore.setToken(TOKEN);
-    await openDeliveryView("dead-letter");
+    await openDeliveryView();
     const detail = within(await dialog());
     await userEvent.click(detail.getByRole("button", { name: "重新入队" }));
     const confirmation = within(
@@ -2696,7 +2684,7 @@ describe("[Task65.1] Notification card opening", () => {
       return undefined;
     });
     authStore.setToken(TOKEN);
-    await openDeliveryView("dead-letter");
+    await openDeliveryView();
     const detail = within(await dialog());
     await userEvent.click(detail.getByRole("button", { name: "重新入队" }));
     const confirmation = within(
@@ -2749,7 +2737,7 @@ describe("[Task65.1] Notification card opening", () => {
       return undefined;
     });
     authStore.setToken(TOKEN);
-    const { router } = await openDeliveryView("dead-letter");
+    const { router } = await openDeliveryView();
     const detail = within(await dialog());
     await userEvent.click(detail.getByRole("button", { name: "重新入队" }));
     const confirmation = within(
@@ -2771,7 +2759,7 @@ describe("[Task65.1] Notification card opening", () => {
     expect(authStore.getIntendedPath()).toBe(
       "/operations/notifications/deliveries",
     );
-    expect(authStore.getIntendedSearch()).toBe("?status=dead-letter");
+    expect(authStore.getIntendedSearch()).toBeNull();
     // The check was a read; only the one rejected confirmation wrote.
     expect(writes).toBe(1);
   });
@@ -2801,7 +2789,7 @@ describe("[Task65.1] Notification card opening", () => {
       return undefined;
     });
     authStore.setToken(TOKEN);
-    await openDeliveryView("dead-letter");
+    await openDeliveryView();
     const detail = within(await dialog());
     await userEvent.click(detail.getByRole("button", { name: "重新入队" }));
     const confirmation = within(
@@ -2865,7 +2853,7 @@ describe("[Task65.1] Notification card opening", () => {
       return undefined;
     });
     authStore.setToken(TOKEN);
-    await openDeliveryView("dead-letter");
+    await openDeliveryView();
     await act(() => vi.advanceTimersByTimeAsync(CARD_OPENING_REVEAL_MS + 20));
     const compact = await screen.findByRole("dialog");
     expect(within(compact).getByRole("status")).toHaveTextContent("加载中");
@@ -2905,7 +2893,7 @@ describe("[Task65.1] Notification card opening", () => {
         return undefined;
       });
       authStore.setToken(TOKEN);
-      const { router } = await openDeliveryView("dead-letter");
+      const { router } = await openDeliveryView();
       const detail = within(await dialog());
       await userEvent.click(detail.getByRole("button", { name: "重新入队" }));
       const confirmation = within(
@@ -3105,7 +3093,7 @@ describe("[Task65.1] Notification inventory read states", () => {
     expect(screen.getByText("暂无投递记录。")).toBeVisible();
   });
 
-  it("appends each forward batch in order and keeps the status condition's own switch", async () => {
+  it("appends each forward batch in order without a status filter and cleans an old link", async () => {
     const requested: string[] = [];
     const delivery = (
       deliveryId: string,
@@ -3157,6 +3145,11 @@ describe("[Task65.1] Notification inventory read states", () => {
     await screen.findByRole("region", { name: "投递记录" });
     // The next batch is appended forward; the old page controls are gone.
     await waitFor(() => expect(requested).toEqual(["first", "cursor-page-2"]));
+    await waitFor(() =>
+      expect(
+        document.getElementById("notification-delivery-delivery-page-3"),
+      ).not.toBeNull(),
+    );
     const rows = Array.from(
       document.querySelectorAll(
         ".mf-notification-list-section .mf-notification-list-card",
@@ -3169,16 +3162,9 @@ describe("[Task65.1] Notification inventory read states", () => {
     ]);
     expect(screen.queryByRole("button", { name: "下一页" })).toBeNull();
     expect(screen.queryByRole("button", { name: "上一页" })).toBeNull();
-    expect(screen.getByRole("combobox", { name: "投递状态" })).toHaveValue(
-      "dead-letter",
-    );
-    await userEvent.click(screen.getByRole("button", { name: "清除筛选" }));
-    await waitFor(() =>
-      expect(router.state.location.pathname).toBe(
-        "/operations/notifications/deliveries",
-      ),
-    );
-    expect(router.state.location.search).toEqual({});
+    await waitFor(() => expect(router.state.location.search).toEqual({}));
+    expect(screen.queryByRole("combobox", { name: "投递状态" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "清除筛选" })).toBeNull();
     expect(
       requested.filter(
         (cursor) => cursor !== "first" && cursor !== "cursor-page-2",
@@ -4256,6 +4242,52 @@ describe("[Task65.4] Webhook signed test from the inventory", () => {
     return row;
   }
 
+  it("keeps the tested row and blocks new cards while its list readback is held", async () => {
+    const held = heldResponse();
+    let listReads = 0;
+    recordingFetch(async (call) => {
+      if (call.url === "/api/auth/principal") {
+        return jsonResponse({ principal_id: "notification-admin" });
+      }
+      if (
+        call.method === "POST" &&
+        call.url === `/api/operations/notifications/webhooks/${WEBHOOK_ID}/test`
+      ) {
+        return jsonResponse(testPayload());
+      }
+      if (
+        call.method === "GET" &&
+        call.url === "/api/operations/notifications/webhooks"
+      ) {
+        listReads += 1;
+        if (listReads === 2) await held.gate;
+      }
+      return undefined;
+    });
+    const row = await openListRow();
+    await userEvent.click(
+      within(row).getByRole("button", { name: "发送测试" }),
+    );
+    const card = await dialog();
+    await userEvent.click(
+      within(card).getByRole("button", { name: "发送测试" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await screen.findByText("测试发送成功。")).toBeVisible();
+    await waitFor(() => expect(listReads).toBe(2));
+    expect(
+      document.getElementById(`notification-definition-${WEBHOOK_ID}`),
+    ).not.toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "新建 Webhook" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(await screen.findByText("正在读回清单")).toBeVisible();
+    held.release();
+    await waitFor(() => expect(screen.queryByText("正在读回清单")).toBeNull());
+    expect(
+      document.getElementById(`notification-definition-${WEBHOOK_ID}`),
+    ).not.toBeNull();
+  });
+
   it("sends one version-bound test only after the row confirmation", async () => {
     let inventoryRead = 0;
     const { calls } = recordingFetch((call) => {
@@ -4570,9 +4602,7 @@ describe("[PATCH-20261215-1] list shell failure and settings return", () => {
       return undefined;
     });
     authStore.setToken(TOKEN);
-    const { router } = renderApp(
-      "/operations/notifications/deliveries?status=dead-letter",
-    );
+    const { router } = renderApp("/operations/notifications/deliveries");
     await screen.findByRole("region", { name: "投递记录" });
     await waitFor(() =>
       expect(
@@ -4616,6 +4646,89 @@ describe("[PATCH-20261215-1] list shell failure and settings return", () => {
     expect(
       calls.slice(beforeReturn).filter((call) => call.method !== "GET"),
     ).toEqual([]);
+  });
+
+  it("retains the restore target when the second batch fails and delivers the full range on retry", async () => {
+    let phase = "initial";
+    let failedOnce = false;
+    const listUrl = (call: Call) => call.url.startsWith("/api/notifications?");
+    const pageItem = (id: string, order: number) => ({
+      deliveryId: id,
+      webhookId: WEBHOOK_ID,
+      eventType: "task.failed",
+      eventId: `task:${id}:failed`,
+      status: "dead-letter",
+      attempts: 2,
+      failureCategory: "http_400",
+      responseStatus: 400,
+      nextAttemptAt: "2026-12-04T00:24:00Z",
+      createdAt: `2026-12-04T00:2${order}:00Z`,
+      updatedAt: `2026-12-04T00:2${order}:00Z`,
+      deliveredAt: null,
+    });
+    const { calls } = recordingFetch((call) => {
+      if (call.method === "GET" && listUrl(call)) {
+        const cursor = new URL(call.url, "http://localhost").searchParams.get(
+          "cursor",
+        );
+        if (cursor === null) {
+          return jsonResponse({
+            limit: 20,
+            status: null,
+            items: [pageItem("delivery-restore-1", 1)],
+            previous_cursor: null,
+            next_cursor: "cursor-restore-2",
+          });
+        }
+        if (phase === "return" && !failedOnce) {
+          failedOnce = true;
+          return jsonResponse({ error: { code: "service_unavailable" } }, 503);
+        }
+        return jsonResponse({
+          limit: 20,
+          status: null,
+          items: [pageItem("delivery-restore-2", 2)],
+          previous_cursor: "cursor-restore-1",
+          next_cursor: null,
+        });
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    const { router } = renderApp("/operations/notifications/deliveries");
+    await screen.findByRole("region", { name: "投递记录" });
+    await waitFor(() =>
+      expect(
+        document.getElementById("notification-delivery-delivery-restore-2"),
+      ).not.toBeNull(),
+    );
+    await userEvent.click(screen.getByRole("link", { name: "Configuration" }));
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/configuration"),
+    );
+    phase = "return";
+    router.history.back();
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe(
+        "/operations/notifications/deliveries",
+      ),
+    );
+    expect(
+      await screen.findByRole("button", { name: "重新读取" }),
+    ).toBeVisible();
+    expect(
+      document.getElementById("notification-delivery-delivery-restore-2"),
+    ).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "重新读取" }));
+    await waitFor(() =>
+      expect(
+        document.getElementById("notification-delivery-delivery-restore-2"),
+      ).not.toBeNull(),
+    );
+    expect(
+      document.getElementById("notification-delivery-delivery-restore-1"),
+    ).not.toBeNull();
+    expect(calls.filter((call) => call.method !== "GET")).toEqual([]);
   });
 
   it("keeps the page header and tabs with a fixed retry when the first Webhook read fails", async () => {

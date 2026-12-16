@@ -72,7 +72,7 @@ describe("authStore", () => {
   it("keeps a command's explicit continuation across a rejected authority", () => {
     authStore.setExplicitIntendedContinuation(
       "/operations/notifications/deliveries",
-      "?status=dead-letter",
+      "",
     );
     // The authority boundary records the rejected route after the command has
     // already named its own safe continuation; it must not replace it.
@@ -81,7 +81,7 @@ describe("authStore", () => {
     expect(authStore.getIntendedPath()).toBe(
       "/operations/notifications/deliveries",
     );
-    expect(authStore.getIntendedSearch()).toBe("?status=dead-letter");
+    expect(authStore.getIntendedSearch()).toBeNull();
     authStore.clearIntendedPath();
     expect(authStore.getIntendedPath()).toBeNull();
   });

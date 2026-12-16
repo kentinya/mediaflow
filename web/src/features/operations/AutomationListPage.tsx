@@ -237,6 +237,16 @@ const DEFAULT_LIST_SEARCH: Readonly<Record<string, string>> = {
   dir: "next",
 };
 
+function findAutomationDefinitionRow(id: string): HTMLElement | null {
+  return (
+    Array.from(
+      document.querySelectorAll<HTMLTableRowElement>(
+        "[data-automation-definition-row]",
+      ),
+    ).find((row) => row.dataset.automationDefinitionRow === id) ?? null
+  );
+}
+
 function listSearchKey(searchParams: Record<string, unknown>): string {
   return JSON.stringify(
     Object.entries(listSearchForClose(searchParams))
@@ -491,6 +501,12 @@ export function AutomationListPage({
   );
   const scrollAnchorRef = useRef<ScrollAnchor | null>(null);
   const scrollRestoreCancelRef = useRef<(() => void) | null>(null);
+  const pendingAnchorApplyRef = useRef(scrollRestoreRef.current !== null);
+  const awaitingRebuildRef = useRef(scrollRestoreRef.current !== null);
+  const suppressAnchorRef = useRef(false);
+  const restoringAnchorRef = useRef(false);
+  const restoreTimerRef = useRef<number | null>(null);
+  const [anchorTick, setAnchorTick] = useState(0);
   const [listReadbackMeta, setListReadbackMeta] =
     useState<AutomationListReadbackMeta | null>(null);
   const listReadbackMetaRef = useRef<AutomationListReadbackMeta | null>(null);
@@ -796,6 +812,11 @@ export function AutomationListPage({
             }),
           });
           setDefinitionRefreshFailure(false);
+          if (awaitingRebuildRef.current) {
+            awaitingRebuildRef.current = false;
+            pendingAnchorApplyRef.current = true;
+            setAnchorTick((value) => value + 1);
+          }
           return true;
         }
         throw new Error("automation definitions refresh did not settle");
@@ -841,6 +862,31 @@ export function AutomationListPage({
     if (anchor !== null) scrollAnchorRef.current = anchor;
   }, []);
 
+  const applyReturnAnchor = useCallback(() => {
+    const target = scrollRestoreRef.current;
+    if (
+      target === null ||
+      typeof window === "undefined" ||
+      typeof window.scrollTo !== "function" ||
+      (target.id === "" && target.scrollY <= 0)
+    ) {
+      return;
+    }
+    scrollRestoreCancelRef.current?.();
+    restoringAnchorRef.current = true;
+    if (restoreTimerRef.current !== null) {
+      window.clearTimeout(restoreTimerRef.current);
+    }
+    restoreTimerRef.current = window.setTimeout(() => {
+      restoringAnchorRef.current = false;
+      restoreTimerRef.current = null;
+    }, 220);
+    scrollRestoreCancelRef.current = scheduleScrollAnchorRestore(
+      target,
+      findAutomationDefinitionRow,
+    );
+  }, []);
+
   useEffect(() => {
     captureListAnchor();
   });
@@ -849,6 +895,11 @@ export function AutomationListPage({
     return () => {
       scrollRestoreCancelRef.current?.();
       scrollRestoreCancelRef.current = null;
+      if (restoreTimerRef.current !== null) {
+        window.clearTimeout(restoreTimerRef.current);
+        restoreTimerRef.current = null;
+      }
+      restoringAnchorRef.current = false;
     };
   }, []);
 
@@ -875,12 +926,32 @@ export function AutomationListPage({
         },
       );
     };
+    const markUserScroll = () => {
+      if (scrollRestoreRef.current !== null) suppressAnchorRef.current = true;
+    };
     const onScroll = () => {
       captureListAnchor();
+      if (restoringAnchorRef.current) return;
+      markUserScroll();
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        ["PageDown", "PageUp", "Home", "End", " ", "Spacebar"].includes(
+          event.key,
+        )
+      ) {
+        markUserScroll();
+      }
     };
     window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("wheel", markUserScroll, { passive: true });
+    window.addEventListener("touchmove", markUserScroll, { passive: true });
+    window.addEventListener("keydown", onKeyDown);
     return () => {
       window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("wheel", markUserScroll);
+      window.removeEventListener("touchmove", markUserScroll);
+      window.removeEventListener("keydown", onKeyDown);
       persist();
     };
   }, [captureListAnchor]);
@@ -2837,33 +2908,19 @@ export function AutomationListPage({
   const definitionsPage =
     viewListQuery.data?.ok === true ? viewListQuery.data.model : null;
   useLayoutEffect(() => {
-    const target = scrollRestoreRef.current;
-    if (target === null || token === null || definitionsPage === null) {
+    if (!pendingAnchorApplyRef.current) return undefined;
+    if (token === null || definitionsPage === null || tab !== "definitions") {
       return undefined;
     }
-    scrollRestoreRef.current = null;
-    if (
-      tab !== "definitions" ||
-      typeof window.scrollTo !== "function" ||
-      (target.id === "" && target.scrollY <= 0)
-    ) {
+    pendingAnchorApplyRef.current = false;
+    if (suppressAnchorRef.current) {
+      if (!awaitingRebuildRef.current) scrollRestoreRef.current = null;
       return undefined;
     }
-    scrollRestoreCancelRef.current?.();
-    scrollRestoreCancelRef.current = scheduleScrollAnchorRestore(
-      target,
-      (id) => {
-        return (
-          Array.from(
-            document.querySelectorAll<HTMLTableRowElement>(
-              "[data-automation-definition-row]",
-            ),
-          ).find((row) => row.dataset.automationDefinitionRow === id) ?? null
-        );
-      },
-    );
+    applyReturnAnchor();
+    if (!awaitingRebuildRef.current) scrollRestoreRef.current = null;
     return undefined;
-  }, [definitionsPage, tab, token]);
+  }, [anchorTick, applyReturnAnchor, definitionsPage, tab, token]);
   const listReadbackActive =
     listReadbackMeta !== null &&
     listReadback.exitComplete &&

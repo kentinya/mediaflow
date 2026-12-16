@@ -227,7 +227,7 @@ const childDestinationData = [
     path: "/operations/notifications/deliveries",
     title: "通知投递记录 | MediaFlow",
     availability: "implemented" as const,
-    description: "Bounded delivery list with status filter and paging.",
+    description: "Bounded delivery list with paging.",
   },
 ] as const;
 
@@ -497,8 +497,6 @@ const AUTOMATION_TAB_TOKENS = new Set(["definitions", "records"]);
 
 /** A backend-submitted Operations status filter is a bounded lowercase token. */
 const STATUS_FILTER_TOKEN = /^[a-z][a-z0-9_]{0,31}$/;
-/** A backend-submitted delivery status filter is hyphenated (`dead-letter`). */
-const DELIVERY_STATUS_FILTER_TOKEN = /^[a-z][a-z0-9-]{0,31}$/;
 /** A backend-submitted Operations command filter is a bounded work-kind token. */
 const COMMAND_FILTER_TOKEN = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$/;
 /** A run-inventory cursor URL may carry only the bounded cursor alphabet. */
@@ -777,20 +775,6 @@ export function allowlistedDestinationSearch(
       "operationTaskId",
       current.get("operationTaskId"),
       OPERATION_TASK_TOKEN,
-    );
-    return allowed.toString().length > 0 ? allowed.toString() : null;
-  }
-  if (path === "/operations/notifications/deliveries") {
-    // Only the backend-submitted delivery status filter travels in the URL.
-    // Delivery statuses are hyphenated (`dead-letter`), so this route uses its
-    // own bounded token grammar; anything else is dropped before reconnect.
-    const allowed = new URLSearchParams();
-    const current = new URLSearchParams(search);
-    setFilterToken(
-      allowed,
-      "status",
-      current.get("status"),
-      DELIVERY_STATUS_FILTER_TOKEN,
     );
     return allowed.toString().length > 0 ? allowed.toString() : null;
   }

@@ -545,16 +545,12 @@ test("[PATCH-20261215-1] [Task63.3] the create form saves once without a signatu
   ).toEqual([]);
 });
 
-test("[PATCH-20261215-1] the delivery list filters dead letters and the detail card requeues with explicit confirmation", async ({
+test("[PATCH-20261215-1] the unified delivery list requeues with explicit confirmation", async ({
   page,
 }) => {
-  // The dead-letter filter lives at its own durable deep link; entering
-  // through the supported boundary continuation drives the same recovery.
-  await connectOn(
-    page,
-    "/operations/notifications/deliveries?status=dead-letter",
-  );
-  await expect(page).toHaveURL(/status=dead-letter/);
+  // The unified list shows every delivery status and opens the recovery from it.
+  await connectOn(page, "/operations/notifications/deliveries");
+  await expect(page).toHaveURL(/\/operations\/notifications\/deliveries$/);
   await expect(
     page.getByRole("region", { name: "投递记录", exact: true }),
   ).toBeVisible();
@@ -563,9 +559,7 @@ test("[PATCH-20261215-1] the delivery list filters dead letters and the detail c
   ).toBeVisible();
 
   await page.getByRole("button", { name: "查看投递" }).first().click();
-  await expect(page).toHaveURL(
-    /\/operations\/notifications\/deliveries\?status=dead-letter$/,
-  );
+  await expect(page).toHaveURL(/\/operations\/notifications\/deliveries$/);
   await expect(page.getByRole("dialog")).toBeVisible();
   await expect(
     page
@@ -590,7 +584,7 @@ test("[PATCH-20261215-1] the delivery list filters dead letters and the detail c
   ).toBeVisible();
   await confirmation.getByRole("button", { name: "取消" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(page).toHaveURL(/status=dead-letter/);
+  await expect(page).toHaveURL(/\/operations\/notifications\/deliveries$/);
   expect(
     (await notificationsEvidence(page)).items.filter(
       (item) => item.objectType === "notification_delivery_recovery",
@@ -599,20 +593,20 @@ test("[PATCH-20261215-1] the delivery list filters dead letters and the detail c
 
   // Reopen from the original list entry and explicitly confirm the exact
   // delivery. One explicit confirmation sends one request and closes back to
-  // the filtered list.
+  // the unified list.
   await page.getByRole("button", { name: "查看投递" }).first().click();
   await page.getByRole("button", { name: "重新入队" }).click();
   await confirmation.getByRole("button", { name: "确认重新入队" }).click();
   await expect(
     page.getByText("已将投递重新入队。", { exact: true }),
   ).toBeVisible();
-  await expect(page).toHaveURL(/status=dead-letter/);
+  await expect(page).toHaveURL(/\/operations\/notifications\/deliveries$/);
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  // The restored row leaves the dead-letter condition. Its list is read back
-  // and focus continues on the remaining adjacent entry.
+  // The recovered delivery returns to pending with the same identity and
+  // remains visible in the unified list.
   await expect(
     page.locator(`#notification-delivery-${DELIVERY_ID}`),
-  ).toHaveCount(0);
+  ).toContainText("待投递");
   await expect(
     page.locator("#notification-delivery-delivery-e2e-002"),
   ).toBeVisible();
@@ -678,12 +672,13 @@ test("an unauthenticated deep entry continues to the exact Notification route on
 }) => {
   await connectOn(
     page,
-    `/operations/notifications/deliveries?status=dead-letter`,
+    "/operations/notifications/deliveries?status=dead-letter",
   );
-  await expect(page).toHaveURL(/status=dead-letter/);
+  await expect(page).toHaveURL(/\/operations\/notifications\/deliveries$/);
   await expect(
     page.getByRole("region", { name: "投递记录", exact: true }),
   ).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "投递状态" })).toHaveCount(0);
   // The refresh keeps memory-only semantics: no token in any store.
   const storage = await page.evaluate(() => ({
     localStorage: window.localStorage.length,
@@ -695,7 +690,7 @@ test("an unauthenticated deep entry continues to the exact Notification route on
   expect(storage.cookie).not.toContain("token");
 });
 
-test("[PATCH-20261215-1] keyboard-only operators can reach the workspace, filter deliveries and recover one delivery", async ({
+test("[PATCH-20261215-1] keyboard-only operators can reach the workspace and recover one delivery", async ({
   page,
 }) => {
   await connect(page);
@@ -725,10 +720,7 @@ test("[PATCH-20261215-1] keyboard-only operators can reach the workspace, filter
 test("[PATCH-20261215-1] [Task65.5] keeps a slow recovery's progress on its focused button through the shared exit", async ({
   page,
 }) => {
-  await connectOn(
-    page,
-    "/operations/notifications/deliveries?status=dead-letter",
-  );
+  await connectOn(page, "/operations/notifications/deliveries");
   await expect(
     page.getByRole("region", { name: "投递记录", exact: true }),
   ).toBeVisible();

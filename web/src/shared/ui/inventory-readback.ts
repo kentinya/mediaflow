@@ -58,6 +58,8 @@ export interface InventoryReadbackOptions<T> {
   readonly read: () => Promise<T>;
   /** Whether a settled read may present the current list and result. */
   readonly accept?: (value: T) => boolean;
+  /** Whether an initial read failure schedules the one silent retry. */
+  readonly retryOnFailure?: () => boolean;
 }
 
 function initialState<T>(scope: string): ReadbackState<T> {
@@ -83,9 +85,11 @@ export function useInventoryReadback<T>(
   }
   const readRef = useRef(options.read);
   const acceptRef = useRef(options.accept ?? (() => true));
+  const retryOnFailureRef = useRef(options.retryOnFailure ?? (() => true));
   useEffect(() => {
     readRef.current = options.read;
     acceptRef.current = options.accept ?? (() => true);
+    retryOnFailureRef.current = options.retryOnFailure ?? (() => true);
   });
   const sequenceRef = useRef(0);
   const timerRef = useRef<number | null>(null);
@@ -145,7 +149,7 @@ export function useInventoryReadback<T>(
               }
             : previous,
         );
-        if (origin === "initial") {
+        if (origin === "initial" && retryOnFailureRef.current()) {
           clearTimer();
           timerRef.current = window.setTimeout(() => {
             timerRef.current = null;

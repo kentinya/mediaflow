@@ -8008,15 +8008,13 @@ test("[PATCH-20261215-1] [Task65.5] the dead-letter delivery the browser requeue
   await connect(page, ADMIN_TOKEN);
   await page.getByRole("link", { name: "Notifications", exact: true }).click();
   await page.getByRole("link", { name: "投递记录", exact: true }).click();
-  // The ordinary delivery list carries no filter toolbar (the design shows the
-  // cards directly), so the durable filtered entry is its own deep link.
+  // The unified delivery list carries no filter toolbar and shows every
+  // status; an old filtered link is cleaned and never selects a st.
   await expect(page.getByRole("combobox", { name: "投递状态" })).toHaveCount(0);
-  await page.goto("/operations/notifications/deliveries?status=dead-letter");
-  await expect(page).toHaveURL(/status=dead-letter/);
-  await expect(page.getByRole("combobox", { name: "投递状态" })).toHaveValue(
-    "dead-letter",
-  );
-  // The exact durable row, opened from the filtered list, never the newest card.
+  await page.goto("/operations/notifications/deliveries");
+  await expect(page).toHaveURL(/\/operations\/notifications\/deliveries$/);
+  await expect(page.getByRole("combobox", { name: "投递状态" })).toHaveCount(0);
+  // The exact durable row, opened from the unified list, never another card.
   const deliveryCard = page.locator(
     `#notification-delivery-${seededDelivery.deliveryId}`,
   );
@@ -8050,9 +8048,11 @@ test("[PATCH-20261215-1] [Task65.5] the dead-letter delivery the browser requeue
     page.getByText("已将投递重新入队。", { exact: true }),
   ).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  // The restored row has left the dead-letter condition, and the filtered list
-  // was read back instead of presenting the recovered detail as the list.
-  await expect(page.getByText("暂无投递记录。")).toBeVisible();
+  // The recovered delivery returns to pending with the same identity and stays
+  // visible in the unified list.
+  await expect(
+    page.locator(`#notification-delivery-${seededDelivery.deliveryId}`),
+  ).toContainText("待投递");
 
   // The formal API confirms the same durable delivery ID, event and receiving
   // Webhook, back at one fresh pending attempt against the original target.
@@ -8958,7 +8958,7 @@ test("[PATCH-20261215-1] [Task65.1] an editor read failure, a timed-out reopen, 
   }
 });
 
-test("[PATCH-20261215-1] [Task65.5] a completed recovery readback does not leak into a later filter read", async ({
+test("[PATCH-20261215-1] [Task65.5] a completed recovery readback does not leak into a later first read", async ({
   page,
 }) => {
   const seeded = await page.request.post(
@@ -8970,7 +8970,7 @@ test("[PATCH-20261215-1] [Task65.5] a completed recovery readback does not leak 
   };
 
   await connect(page, ADMIN_TOKEN);
-  await page.goto("/operations/notifications/deliveries?status=dead-letter");
+  await page.goto("/operations/notifications/deliveries");
   const row = page.locator(
     `#notification-delivery-${seededDelivery.deliveryId}`,
   );
@@ -8987,19 +8987,22 @@ test("[PATCH-20261215-1] [Task65.5] a completed recovery readback does not leak 
   await expect(
     page.getByText("已将投递重新入队。", { exact: true }),
   ).toBeVisible();
-  // The original dead-letter list read succeeds; this request's statement now
-  // belongs only to that read.
-  await expect(page.getByText("暂无投递记录。")).toBeVisible();
+  // The first readback succeeds and presents the recovered row with its new
+  // pending state; the statement belongs only to that read.
+  await expect(row.getByText("待投递", { exact: true })).toBeVisible();
   await expect(
     page.getByText(/本次恢复已确认：已将投递重新入队。/),
   ).toHaveCount(0);
 
-  // The next independent filter read fails. It may show the last successful
-  // page for its own condition, but never the previous recovery statement.
-  let failNextList = true;
+  // Leave through the Webhook tab and come back so the new visit's first
+  // delivery read fails. It shows its own retry and never revives the old
+  // recovery statement.
+  await page.getByRole("link", { name: "Webhook", exact: true }).click();
+  await expect(page).toHaveURL(/\/operations\/notifications$/);
+  let failFirstList = true;
   await page.route("**/api/notifications?*", async (route) => {
-    if (failNextList) {
-      failNextList = false;
+    if (failFirstList) {
+      failFirstList = false;
       await route.fulfill({
         status: 503,
         contentType: "application/json",
@@ -9010,11 +9013,7 @@ test("[PATCH-20261215-1] [Task65.5] a completed recovery readback does not leak 
     await route.continue().catch(() => undefined);
   });
   try {
-    await page
-      .getByRole("combobox", { name: "投递状态" })
-      .selectOption("pending");
-    // The failed independent read states its own condition; it never revives
-    // the completed recovery statement.
+    await page.getByRole("link", { name: "投递记录", exact: true }).click();
     await expect(page.getByRole("button", { name: "重新读取" })).toBeVisible();
     await expect(
       page.getByText(/本次恢复已确认：已将投递重新入队。/),
@@ -9041,7 +9040,7 @@ test("[PATCH-20261215-1] [Task65.5] a lost recovery receipt keeps the timeout un
   };
 
   await connect(page, ADMIN_TOKEN);
-  await page.goto("/operations/notifications/deliveries?status=dead-letter");
+  await page.goto("/operations/notifications/deliveries");
   const row = page.locator(
     `#notification-delivery-${seededDelivery.deliveryId}`,
   );
@@ -9164,9 +9163,9 @@ test("[PATCH-20261215-1] [Task65.5] a lost recovery receipt keeps the timeout un
       await route.continue().catch(() => undefined);
     });
     try {
-      await page
-        .getByRole("combobox", { name: "投递状态" })
-        .selectOption("pending");
+      await page.getByRole("link", { name: "Webhook", exact: true }).click();
+      await expect(page).toHaveURL(/\/operations\/notifications$/);
+      await page.getByRole("link", { name: "投递记录", exact: true }).click();
       await expect(
         page.getByRole("button", { name: "重新读取" }),
       ).toBeVisible();
@@ -9232,7 +9231,7 @@ test("[PATCH-20261215-1] [Task65.5] expired-lease recovery keeps its identity, r
   expect(expired.attempts).toBe(1);
 
   await connect(page, ADMIN_TOKEN);
-  await page.goto("/operations/notifications/deliveries?status=delivering");
+  await page.goto("/operations/notifications/deliveries");
   const row = page.locator(`#notification-delivery-${expired.deliveryId}`);
   await expect(row).toBeVisible();
   const open = row.getByRole("button", { name: "查看投递", exact: true });
@@ -9279,7 +9278,14 @@ test("[PATCH-20261215-1] [Task65.5] expired-lease recovery keeps its identity, r
     page.getByText("已恢复过期租约。", { exact: true }),
   ).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(page.getByText("暂无投递记录。")).toBeVisible();
+  await expect(
+    page.locator(`#notification-delivery-${expired.deliveryId}`),
+  ).toBeVisible();
+  await expect(
+    page
+      .locator(`#notification-delivery-${expired.deliveryId}`)
+      .getByText("待投递", { exact: true }),
+  ).toBeVisible();
   await page.screenshot({
     path: testInfo.outputPath("notification-expired-lease-recovered.png"),
   });
@@ -9308,7 +9314,7 @@ test("[PATCH-20261215-1] [Task65.5] expired-lease recovery keeps its identity, r
     `${BASE}/__harness__/seed-dead-letter-delivery`,
   );
   const deadDelivery = (await dead.json()) as { readonly deliveryId: string };
-  await page.goto("/operations/notifications/deliveries?status=dead-letter");
+  await page.goto("/operations/notifications/deliveries");
   await page
     .locator(`#notification-delivery-${deadDelivery.deliveryId}`)
     .getByRole("button", { name: "查看投递", exact: true })
@@ -9371,7 +9377,7 @@ test("[PATCH-20261215-1] [Task65.5] expired-lease recovery keeps its identity, r
     readonly attempts: number;
   };
   expect(heldDelivery.status).toBe("delivering");
-  await page.goto("/operations/notifications/deliveries?status=delivering");
+  await page.goto("/operations/notifications/deliveries");
   await page
     .locator(`#notification-delivery-${heldDelivery.deliveryId}`)
     .getByRole("button", { name: "查看投递", exact: true })
@@ -9420,7 +9426,7 @@ test("[PATCH-20261215-1] [Task65.5] expired-lease recovery keeps its identity, r
     readonly status: string;
   };
   expect(secondHeldDelivery.status).toBe("delivering");
-  await page.goto("/operations/notifications/deliveries?status=delivering");
+  await page.goto("/operations/notifications/deliveries");
   await page
     .locator(`#notification-delivery-${secondHeldDelivery.deliveryId}`)
     .getByRole("button", { name: "查看投递", exact: true })
@@ -9487,7 +9493,7 @@ test("[PATCH-20261215-1] [PATCH-20261210-1] expired-lease recovery shrinks the d
     readonly deliveryId: string;
   };
   await connect(page, ADMIN_TOKEN);
-  await page.goto("/operations/notifications/deliveries?status=delivering");
+  await page.goto("/operations/notifications/deliveries");
   const row = page.locator(`#notification-delivery-${expired.deliveryId}`);
   await expect(row).toBeVisible();
   const open = row.getByRole("button", { name: "查看投递", exact: true });
@@ -9727,7 +9733,7 @@ test("[PATCH-20261215-1] [PATCH-20261210-1] expired-lease recovery shrinks the d
   const deadDelivery = (await dead.json()) as {
     readonly deliveryId: string;
   };
-  await page.goto("/operations/notifications/deliveries?status=dead-letter");
+  await page.goto("/operations/notifications/deliveries");
   await page
     .locator(`#notification-delivery-${deadDelivery.deliveryId}`)
     .getByRole("button", { name: "查看投递", exact: true })
@@ -9935,8 +9941,9 @@ test("[PATCH-20261215-1] [Task65.5] a confirmed recovery keeps its known success
   ).toHaveLength(1);
 });
 
-test("[PATCH-20261215-1] [Task65.1] a filtered delivery page opens one delivery and returns to the same page, position and focus", async ({
+test("[PATCH-20261215-1] [Task65.1] the unified delivery page opens one delivery and returns to the same page, position and focus", async ({
   page,
+  request,
 }, testInfo) => {
   const seeded = await page.request.post(
     `${BASE}/__harness__/seed-dead-letter-delivery`,
@@ -9947,14 +9954,37 @@ test("[PATCH-20261215-1] [Task65.1] a filtered delivery page opens one delivery 
     readonly status: string;
   };
   expect(seededDelivery.status).toBe("dead-letter");
+  // Mix a pending delivery into the same unified list and select the target by ID.
+  const otherSeed = await request.post(
+    `${BASE}/__harness__/seed-dead-letter-delivery`,
+  );
+  const otherDelivery = (await otherSeed.json()) as {
+    readonly deliveryId: string;
+  };
+  const otherDetail = await request.get(
+    `${BASE}/api/operations/notifications/deliveries/${otherDelivery.deliveryId}`,
+    { headers: { Authorization: `Bearer ${ADMIN_TOKEN}` } },
+  );
+  const otherState = (await otherDetail.json()) as {
+    readonly status: string;
+    readonly updatedAt: string;
+  };
+  const moved = await request.post(
+    `${BASE}/api/notifications/${otherDelivery.deliveryId}/requeue`,
+    {
+      headers: { Authorization: `Bearer ${ADMIN_TOKEN}` },
+      data: {
+        expectedStatus: otherState.status,
+        expectedUpdatedAt: otherState.updatedAt,
+      },
+    },
+  );
+  expect(moved.ok()).toBeTruthy();
 
   await connect(page, ADMIN_TOKEN);
-  await page.goto("/operations/notifications/deliveries?status=dead-letter");
-  await expect(page).toHaveURL(/status=dead-letter/);
-  // Only the applied condition's own switching control is present.
-  await expect(page.getByRole("combobox", { name: "投递状态" })).toHaveValue(
-    "dead-letter",
-  );
+  await page.goto("/operations/notifications/deliveries");
+  await expect(page).toHaveURL(/\/operations\/notifications\/deliveries$/);
+  await expect(page.getByRole("combobox", { name: "投递状态" })).toHaveCount(0);
   const list = page.getByRole("region", { name: "投递记录", exact: true });
   await expect(list).toBeVisible();
   await page.mouse.wheel(0, 200);
@@ -9986,10 +10016,8 @@ test("[PATCH-20261215-1] [Task65.1] a filtered delivery page opens one delivery 
 
   await dialog.getByRole("button", { name: "取消", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(page).toHaveURL(/status=dead-letter/);
-  await expect(page.getByRole("combobox", { name: "投递状态" })).toHaveValue(
-    "dead-letter",
-  );
+  await expect(page).toHaveURL(/\/operations\/notifications\/deliveries$/);
+  await expect(page.getByRole("combobox", { name: "投递状态" })).toHaveCount(0);
   await expect(open).toBeFocused();
   // Closing restores the same scroll position of the preserved list.
   await expect
@@ -10026,9 +10054,8 @@ test("[PATCH-20261215-1] [Task65.1] a delivery list appends each forward batch a
   // only requires more than one 20-row batch and forward order.
 
   // Reading toward the bottom appends the next batch in server order; there is
-  // no page control and the status switch is the only toolbar.
-  const switcher = page.getByRole("combobox", { name: "投递状态" });
-  await expect(switcher).toHaveValue("all");
+  // no page control or status toolbar.
+  await expect(page.getByRole("combobox", { name: "投递状态" })).toHaveCount(0);
   expect(await page.getByRole("button", { name: "下一页" }).count()).toBe(0);
   expect(await page.getByRole("button", { name: "上一页" }).count()).toBe(0);
   await page.evaluate(() => {
@@ -10077,16 +10104,9 @@ test("[PATCH-20261215-1] [Task65.1] a delivery list appends each forward batch a
   expect(afterOpenIds.slice(0, beforeOpenIds.length)).toEqual(beforeOpenIds);
   expect(new Set(afterOpenIds).size).toBe(afterOpenIds.length);
 
-  // Choosing another condition starts that condition's own forward read.
-  await switcher.selectOption("dead-letter");
-  await expect(page).toHaveURL(/status=dead-letter/);
-  await expect(
-    page.getByRole("button", { name: "清除筛选", exact: true }),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "清除筛选", exact: true }).click();
-  await expect(page).not.toHaveURL(/status=/);
+  // The list keeps its server order without any filter state.
+  await expect(page).toHaveURL(/\/operations\/notifications\/deliveries$/);
   await expect(cards.first()).toHaveAttribute("id", firstId!);
-  // Appending, opening, switching and clearing only ever read.
   expect(
     api.filter(
       (call) =>
@@ -10121,7 +10141,7 @@ test("[PATCH-20261214-1] a held forward batch keeps the read rows and their scro
     expect(seeded.ok()).toBeTruthy();
   }
   await connect(page, ADMIN_TOKEN);
-  await page.goto("/operations/notifications/deliveries?status=dead-letter");
+  await page.goto("/operations/notifications/deliveries");
   const list = page.getByRole("region", { name: "投递记录", exact: true });
   const cards = list.getByRole("listitem");
   await expect(cards).toHaveCount(20);
@@ -10160,7 +10180,7 @@ test("[PATCH-20261214-1] a held forward batch keeps the read rows and their scro
   await expect(cards).toHaveCount(40);
   // The third batch still appends from the new tail cursor.
   await bottom();
-  await expect(cards).toHaveCount(41);
+  await expect.poll(() => cards.count()).toBeGreaterThan(40);
   await page.unroute("**/api/notifications?*");
 });
 
@@ -10190,7 +10210,7 @@ test("[PATCH-20261215-1] [PATCH-20261214-1] a recovered delivery leaves the read
     expect(seeded.ok()).toBeTruthy();
   }
   await connect(page, ADMIN_TOKEN);
-  await page.goto("/operations/notifications/deliveries?status=dead-letter");
+  await page.goto("/operations/notifications/deliveries");
   const list = page.getByRole("region", { name: "投递记录", exact: true });
   const cards = list.getByRole("listitem");
   await expect(cards).toHaveCount(20);
@@ -10209,11 +10229,13 @@ test("[PATCH-20261215-1] [PATCH-20261214-1] a recovered delivery leaves the read
   await expect(
     page.getByText("已将投递重新入队。", { exact: true }),
   ).toBeVisible();
-  // The rebuilt first batch is the browsed range; the recovered row left the
-  // filter, so its nearest neighbour keeps the focus.
+  // The rebuilt first batch is the browsed range; the recovered row is updated
+  // in place with its new pending state and keeps the focus.
   await expect(cards).toHaveCount(20);
+  const recovered = page.locator(`#notification-delivery-${deliveryId}`);
+  await expect(recovered.getByText("待投递", { exact: true })).toBeVisible();
   await expect(
-    cards.first().getByRole("button", { name: "查看投递", exact: true }),
+    recovered.getByRole("button", { name: "查看投递", exact: true }),
   ).toBeFocused();
 
   let tailReads = 0;
@@ -10317,45 +10339,49 @@ test("[PATCH-20261215-1] [PATCH-20261214-1] a recovery keeps the two browsed bat
   });
 });
 
-test("[PATCH-20261215-1] [PATCH-20261214-1] a moved recovery row focuses and reveals its neighbour in the rebuilt range", async ({
+test("[PATCH-20261215-1] [PATCH-20261214-1] a recovery row keeps its identity and focus in the rebuilt range", async ({
   page,
 }, testInfo) => {
   await seedDeadLetterCount(page, 41);
   await connect(page, ADMIN_TOKEN);
-  await page.goto("/operations/notifications/deliveries?status=dead-letter");
+  await page.goto("/operations/notifications/deliveries");
   const list = page.getByRole("region", { name: "投递记录", exact: true });
   const cards = list.getByRole("listitem");
   await expect(cards).toHaveCount(20);
   await scrollToBottom(page);
   await expect(cards).toHaveCount(40);
-  const target = cards.nth(26);
-  await recoverRow(page, target);
-  // The recovered row left the filter; the rebuilt browsed range stays and
-  // the same-range neighbour is scrolled into view and focused.
+  const targetId = (await cards.nth(26).getAttribute("id"))!.replace(
+    "notification-delivery-",
+    "",
+  );
+  await recoverRow(page, cards.nth(26));
+  // The rebuilt browsed range keeps the recovered row visible in place with
+  // its new pending state and focuses it without jumping to the first row.
   await expect(cards).toHaveCount(40);
-  const neighbour = cards.nth(26);
-  const neighbourLink = neighbour.getByRole("button", {
+  const recovered = page.locator(`#notification-delivery-${targetId}`);
+  await expect(recovered.getByText("待投递", { exact: true })).toBeVisible();
+  const recoveredLink = recovered.getByRole("button", {
     name: "查看投递",
     exact: true,
   });
-  await expect(neighbourLink).toBeFocused();
-  await expect(neighbourLink).toBeInViewport({ ratio: 1 });
+  await expect(recoveredLink).toBeFocused();
+  await expect(recoveredLink).toBeInViewport({ ratio: 1 });
   await page.screenshot({
-    path: testInfo.outputPath("delivery-recovery-moved-row-neighbour.png"),
+    path: testInfo.outputPath("delivery-recovery-retained-row-identity.png"),
   });
 });
 
-test("[PATCH-20261214-1] a held first read-back draws no false empty list", async ({
+test("[PATCH-20261215-1] [PATCH-20261214-1] a held first read-back draws no false empty list", async ({
   page,
 }, testInfo) => {
   await seedDeadLetterCount(page, 21);
   await connect(page, ADMIN_TOKEN);
-  await page.goto("/operations/notifications/deliveries?status=dead-letter");
+  await page.goto("/operations/notifications/deliveries");
   const list = page.getByRole("region", { name: "投递记录", exact: true });
   const cards = list.getByRole("listitem");
   await expect(cards).toHaveCount(20);
   await scrollToBottom(page);
-  await expect(cards).toHaveCount(21);
+  await expect.poll(() => cards.count()).toBeGreaterThan(20);
   let release!: () => void;
   const gate = new Promise<void>((resolve) => {
     release = resolve;
@@ -10393,8 +10419,7 @@ test("[PATCH-20261214-1] a held first read-back draws no false empty list", asyn
     ),
   ).toBe(false);
   release();
-  await expect(cards).toHaveCount(20);
-  await expect(page.getByText("暂无投递记录。")).toHaveCount(0);
+  await expect.poll(() => cards.count()).toBeGreaterThan(20);
   expect(
     await page.evaluate(
       () => (window as unknown as { emptySeen?: boolean }).emptySeen,
@@ -13686,7 +13711,7 @@ test("[Task65.4] a moved configuration is refused as the fixed short notice", as
   expect(sent.requests).toHaveLength(0);
 });
 
-test("[PATCH-20261215-1] [Task65.6] a late recovery read leaves a switched delivery filter and focus alone", async ({
+test("[PATCH-20261215-1] [Task65.6] a late recovery read leaves a departed list and focus alone", async ({
   page,
   request,
 }) => {
@@ -13699,7 +13724,7 @@ test("[PATCH-20261215-1] [Task65.6] a late recovery read leaves a switched deliv
   };
 
   await connect(page, ADMIN_TOKEN);
-  await page.goto("/operations/notifications/deliveries?status=dead-letter");
+  await page.goto("/operations/notifications/deliveries");
   const row = page.locator(
     `#notification-delivery-${seededDelivery.deliveryId}`,
   );
@@ -13724,7 +13749,7 @@ test("[PATCH-20261215-1] [Task65.6] a late recovery read leaves a switched deliv
     if (
       holdOldRead &&
       route.request().method() === "GET" &&
-      url.searchParams.get("status") === "dead-letter"
+      url.pathname === "/api/notifications"
     ) {
       oldReadStarted = true;
       await oldReadGate;
@@ -13739,42 +13764,30 @@ test("[PATCH-20261215-1] [Task65.6] a late recovery read leaves a switched deliv
     ).toBeVisible();
     await expect.poll(() => oldReadStarted).toBe(true);
 
-    // The user moves to the pending condition while the original dead-letter
-    // readback is still held, and the new list shows the recovered row.
+    // Leave while the old list readback is still held.
     await page
-      .getByRole("combobox", { name: "投递状态" })
-      .selectOption("pending");
+      .getByRole("link", { name: "Configuration", exact: true })
+      .click();
+    await expect(page).toHaveURL(/\/configuration$/);
+    releaseOldRead();
+    await page.waitForTimeout(200);
+
+    await page
+      .getByRole("link", { name: "Notifications", exact: true })
+      .click();
+    await page.getByRole("link", { name: "投递记录", exact: true }).click();
+    await expect(page).toHaveURL(/\/operations\/notifications\/deliveries$/);
     const pendingRow = page.locator(
       `#notification-delivery-${seededDelivery.deliveryId}`,
     );
     await expect(pendingRow.getByText("待投递", { exact: true })).toBeVisible();
-    const filter = page.getByRole("combobox", { name: "投递状态" });
-    await filter.focus();
-    await expect(filter).toBeFocused();
-    const scrollBefore = await page.evaluate(() => window.scrollY);
-
-    const oldResponse = page.waitForResponse((response) => {
-      const url = new URL(response.url());
-      return (
-        response.request().method() === "GET" &&
-        url.pathname === "/api/notifications" &&
-        url.searchParams.get("status") === "dead-letter"
-      );
-    });
-    releaseOldRead();
-    await oldResponse;
-    await page.waitForTimeout(200);
-
-    await expect(filter).toBeFocused();
-    await expect(filter).toHaveValue("pending");
-    await expect(page).toHaveURL(/\/deliveries\?status=pending$/);
-    expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    await page.keyboard.press("Enter");
-    await expect(page).toHaveURL(/\/deliveries\?status=pending$/);
-    await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(filter).toBeFocused();
-    await expect(pendingRow.getByText("待投递", { exact: true })).toBeVisible();
+    await expect(
+      page.getByText("已将投递重新入队。", { exact: true }),
+    ).toHaveCount(0);
+    await expect(page.getByRole("combobox", { name: "投递状态" })).toHaveCount(
+      0,
+    );
   } finally {
     releaseOldRead();
     await page.unroute("**/api/notifications?*");
@@ -13803,16 +13816,19 @@ test("[PATCH-20261215-1] [Task65.6] a recovered last-page row keeps its recovery
     );
     expect(cleared.ok()).toBeTruthy();
   }
+  const seededIds: string[] = [];
   for (let index = 0; index < 21; index += 1) {
     const seeded = await request.post(
       `${BASE}/__harness__/seed-dead-letter-delivery`,
     );
     expect(seeded.ok()).toBeTruthy();
+    const body = (await seeded.json()) as { readonly deliveryId: string };
+    seededIds.push(body.deliveryId);
   }
 
   const api = recordApiCalls(page);
   await connect(page, ADMIN_TOKEN);
-  await page.goto("/operations/notifications/deliveries?status=dead-letter");
+  await page.goto("/operations/notifications/deliveries");
   const list = page.getByRole("region", { name: "投递记录", exact: true });
   const cards = list.getByRole("listitem");
   await expect(cards).toHaveCount(20);
@@ -13821,32 +13837,30 @@ test("[PATCH-20261215-1] [Task65.6] a recovered last-page row keeps its recovery
     const scroller = document.scrollingElement ?? document.documentElement;
     scroller.scrollTop = scroller.scrollHeight;
   });
-  await expect(cards).toHaveCount(21);
-  const lastRow = cards.nth(20);
-  const lastDeliveryId = (await lastRow.getAttribute("id"))!.replace(
-    "notification-delivery-",
-    "",
-  );
-  await lastRow.getByRole("button", { name: "查看投递", exact: true }).click();
-  const detail = page.getByRole("dialog", { name: `投递 ${lastDeliveryId}` });
+  const targetId = seededIds[0]!;
+  const lastDeliveryId = targetId;
+  const targetRow = page.locator(`#notification-delivery-${targetId}`);
+  await expect(targetRow).toBeVisible();
+  await targetRow
+    .getByRole("button", { name: "查看投递", exact: true })
+    .click();
+  const detail = page.getByRole("dialog", { name: `投递 ${targetId}` });
   await detail.getByRole("button", { name: "重新入队" }).click();
   const confirmation = page.getByRole("dialog", {
-    name: `重新入队 ${lastDeliveryId}`,
+    name: `重新入队 ${targetId}`,
   });
   await confirmation.getByRole("button", { name: "确认重新入队" }).click();
   await expect(
     page.getByText("已将投递重新入队。", { exact: true }),
   ).toBeVisible();
 
-  // The browsed range is rebuilt and the row that left the filter is replaced
-  // by its nearest neighbour in that range, not by a jump to the first row.
-  await expect(cards).toHaveCount(20);
-  await expect(page).toHaveURL(/\/deliveries\?status=dead-letter$/);
-  await expect(page.getByRole("combobox", { name: "投递状态" })).toHaveValue(
-    "dead-letter",
-  );
+  // The browsed range is rebuilt; the recovered row stays visible with its
+  // new pending state and keeps the focus, without a filter or page control.
+  await expect(targetRow.getByText("待投递", { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/operations\/notifications\/deliveries$/);
+  await expect(page.getByRole("combobox", { name: "投递状态" })).toHaveCount(0);
   await expect(
-    cards.last().getByRole("button", { name: "查看投递", exact: true }),
+    targetRow.getByRole("button", { name: "查看投递", exact: true }),
   ).toBeFocused();
 
   const recovered = await request.get(

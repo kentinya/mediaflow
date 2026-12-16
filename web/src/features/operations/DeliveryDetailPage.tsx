@@ -486,17 +486,13 @@ function DeliveryDetailCard({
 
 export function DeliveryDetailWorkspace({
   deliveryId,
-  returnStatus,
   onClose,
   onSettled,
 }: {
   readonly deliveryId: string;
-  readonly returnStatus: string | null;
   readonly onClose: () => void;
   readonly onSettled: (outcome: DeliveryRecoveryOutcome) => void;
 }) {
-  const returnSearchString =
-    returnStatus === null ? "" : `?status=${encodeURIComponent(returnStatus)}`;
   const [pending, setPending] = useState<{
     readonly action: DeliveryRecoveryAction;
     readonly model: NotificationDeliveryDetailModel;
@@ -515,7 +511,6 @@ export function DeliveryDetailWorkspace({
         <DeliveryRecoveryConfirmation
           action={pending.action}
           model={pending.model}
-          returnSearch={returnSearchString}
           handoffFrom={pending.fromBox}
           returnFocusId={`notification-delivery-view-${deliveryId}`}
           onCancel={onClose}

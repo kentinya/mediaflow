@@ -14,7 +14,6 @@ export interface DeliveryReturnCollection {
 }
 
 export interface DeliveryReturnSnapshot {
-  readonly subject: string;
   readonly items: readonly NotificationDeliveryModel[];
   readonly nextCursor: string | null;
   readonly batches: number;
@@ -48,14 +47,12 @@ export function writeDeliveryReturnSnapshot(
   generation: number,
   historyEntryKey: string | null,
   collection: DeliveryReturnCollection,
-  subject: string,
   scrollY: number,
   anchor: ScrollAnchor | null = null,
 ): void {
   const key = keyOf(token, generation, historyEntryKey);
   if (key === null || collection.batches <= 0) return;
   snapshots.set(key, {
-    subject,
     items: collection.items,
     nextCursor: collection.nextCursor,
     batches: collection.batches,

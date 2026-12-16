@@ -191,18 +191,16 @@ export const notificationDeliveriesQueryKey =
 
 export function notificationDeliveriesQueryOptions(
   token: string | null,
-  status: string | null,
   cursor: string | null,
   enabled = true,
-  /** A fresh read identity for the same condition and cursor. */
+  /** A fresh read identity for the same cursor. */
   epoch = 0,
 ) {
   return queryOptions({
-    queryKey: [notificationDeliveriesQueryKey, status ?? "all", cursor, epoch],
+    queryKey: [notificationDeliveriesQueryKey, cursor, epoch],
     queryFn: () =>
       fetchNotificationDeliveries(token, {
         limit: 20,
-        status,
         cursor,
       }),
     enabled: token !== null && enabled,

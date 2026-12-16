@@ -2252,13 +2252,14 @@ The notification layer contains a signed HTTPS Webhook transport, durable delive
 retry, delivery leases and dead-letter state. Definition cards open in the list, and legacy card
 addresses route into that list. Retired view paths `/webhooks/$id` and `/deliveries/$id` are ordinary
 not found; delivery detail and recovery open inside the delivery list and close back to the same
-filter and position. Definitions append over a stable ID cursor in raw ID ascending order and
+list position across all delivery statuses. Definitions append over a stable ID cursor in raw ID ascending order and
 combine batches from one immutable Active. The delivery list
-appends batches of 20 over the existing status and cursor API. Same-account history return from
-Settings keeps its loaded range visible, rereads the same condition in the background and restores
-the visual row anchor before replacing the range; a new visit, reload or login stays isolated.
-A recovery rebuilds the browsed range in its current condition before restoring focus to the
-recovered row or a visible neighbor. A failed continuation keeps the read range and retries its cursor. Web and API use the same
+shows all statuses through `/api/notifications?limit=20` and appends by the returned cursor; the
+server keeps its optional status query for independent API callers. Same-account history return
+from Settings keeps its loaded range visible, rereads the unified list in the background and
+restores the visual row anchor before replacing the range; a new visit, reload or login stays
+isolated. A recovery rebuilds the browsed range and updates the original row's status, position
+and focus; only a row absent from the rebuilt range falls back to a visible neighbor. A failed continuation keeps the read range and retries its cursor. Web and API use the same
 application authority.
 
 Webhook object commands use the existing checked publication path. Create, edit, copy, enable,

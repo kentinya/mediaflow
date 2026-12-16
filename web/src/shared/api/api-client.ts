@@ -5973,7 +5973,6 @@ export async function fetchNotificationDefinitionDetail(
 }
 
 export interface NotificationDeliveriesQuery {
-  readonly status?: string | null;
   readonly limit?: number;
   readonly cursor?: string | null;
 }
@@ -5989,9 +5988,6 @@ export async function fetchNotificationDeliveries(
 ): Promise<NotificationDeliveriesRead> {
   const params = new URLSearchParams();
   params.set("limit", String(options.limit ?? 20));
-  if (options.status !== null && options.status !== undefined) {
-    params.set("status", options.status);
-  }
   if (options.cursor !== null && options.cursor !== undefined) {
     params.set("cursor", options.cursor);
   }

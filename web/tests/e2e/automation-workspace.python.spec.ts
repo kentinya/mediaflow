@@ -1005,13 +1005,14 @@ test("two technical failures retain independent evidence without false resolutio
   }
 });
 
-test("the newest-first task list retains real latest results", async ({
+test("the id-ordered task list retains real latest results", async ({
   page,
 }) => {
+  const api = recordApiCalls(page);
   // Two definitions, one of which is genuinely run once and one that is never
-  // run. Newest-first ordering must not hide the manual result or fabricate a
-  // result for the never-run definition.
-  await publishDefinition(page, {
+  // run. ID ordering must not hide the manual result or fabricate a result
+  // for the never-run definition.
+  const manualId = await publishDefinition(page, {
     sourceScope: "电影",
     name: "a-review-manual",
   });
@@ -1024,10 +1025,26 @@ test("the newest-first task list retains real latest results", async ({
   expect(executionBody.taskId).toBeTruthy();
 
   // A second definition published *after* the manual run and never executed.
-  await publishDefinition(page, {
+  const neverId = await publishDefinition(page, {
     sourceScope: "电影",
     name: "z-review-never",
   });
+  const publishedIds = [manualId, neverId];
+  for (let probe = 0; probe < 8; probe += 1) {
+    if (
+      publishedIds.some(
+        (id, index) => index > 0 && id < publishedIds[index - 1],
+      )
+    ) {
+      break;
+    }
+    publishedIds.push(
+      await publishDefinition(page, {
+        sourceScope: "电影",
+        name: `m-review-probe-${probe}`,
+      }),
+    );
+  }
 
   await connectOn(page, "/operations/automation?sort=latest");
   await expect(page.getByText("a-review-manual")).toBeVisible();
@@ -1040,20 +1057,32 @@ test("the newest-first task list retains real latest results", async ({
   const neverRow = page.getByRole("row").filter({ hasText: "z-review-never" });
   await expect(neverRow.getByText("尚无执行")).toBeVisible();
 
-  const rows = page.getByRole("table", { name: "自动化任务" }).getByRole("row");
-  // The newly published task precedes the older task.
+  // Rows follow the exact generated ID order even when it differs from
+  // publication order; every list read asks for that server ordering.
   await expect
     .poll(async () => {
-      const names = await rows.allInnerTexts();
-      const manual = names.findIndex((value) =>
-        value.includes("a-review-manual"),
-      );
-      const never = names.findIndex((value) =>
-        value.includes("z-review-never"),
-      );
-      return manual >= 0 && never >= 0 && never < manual;
+      const rowIds = await page
+        .locator("[data-automation-definition-row]")
+        .evaluateAll((rows) =>
+          rows.map((row) => row.getAttribute("data-automation-definition-row")),
+        );
+      return rowIds.join(",");
     })
-    .toBe(true);
+    .toBe([...publishedIds].sort().join(","));
+  expect(
+    publishedIds.some((id, index) => index > 0 && id < publishedIds[index - 1]),
+  ).toBe(true);
+  const listCalls = api.filter(
+    (call) =>
+      call.method === "GET" &&
+      call.path === "/api/operations/automation/task-definitions",
+  );
+  expect(listCalls.length).toBeGreaterThan(0);
+  for (const call of listCalls) {
+    const params = new URL(call.url).searchParams;
+    expect(params.get("sort")).toBe("id");
+    expect(params.get("limit")).toBe("20");
+  }
   await expect(
     page
       .getByRole("row")

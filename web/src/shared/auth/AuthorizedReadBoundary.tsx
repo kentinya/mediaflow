@@ -149,6 +149,28 @@ export function AuthorizedReadBoundary<T>({
   const token = useAuthToken();
   const rejected = useRejected();
 
+  const queryRef = useRef(query);
+  useEffect(() => {
+    queryRef.current = query;
+  });
+  const retryInFlightRef = useRef<Promise<unknown> | null>(null);
+  const retryRead = useCallback(() => {
+    if (retryInFlightRef.current !== null) return;
+    let pending: Promise<unknown>;
+    try {
+      pending = Promise.resolve(queryRef.current.refetch());
+    } catch {
+      return;
+    }
+    retryInFlightRef.current = pending;
+    void pending
+      .catch(() => undefined)
+      .then(() => {
+        if (retryInFlightRef.current === pending) {
+          retryInFlightRef.current = null;
+        }
+      });
+  }, []);
   // The authority/cache transition on a rejected 401 is the shared recovery;
   // this boundary only decides which bounded banner renders afterwards.
   useAuthorizedReadAuthorityRecovery(query);
@@ -197,7 +219,9 @@ export function AuthorizedReadBoundary<T>({
       );
     }
     if (renderUnavailable !== undefined && category !== "rejected") {
-      return renderUnavailable(() => void query.refetch(), query.isFetching);
+      // The retry callback only runs from rendered controls, never during render.
+      // eslint-disable-next-line react-hooks/refs
+      return renderUnavailable(() => retryRead(), query.isFetching);
     }
     const description =
       query.error instanceof ApiReadError
@@ -207,20 +231,18 @@ export function AuthorizedReadBoundary<T>({
       <UnavailableBanner
         title={unavailableTitle}
         description={description}
-        onRetry={() => {
-          void query.refetch();
-        }}
+        onRetry={retryRead}
         retrying={query.isFetching}
       />
     );
   }
 
+  // The shared refresh callback only runs from rendered controls, never during render.
+  // eslint-disable-next-line react-hooks/refs
   return children({
     data: query.data,
     isPending: query.isPending,
     isFetching: query.isFetching,
-    refresh: () => {
-      void query.refetch();
-    },
+    refresh: retryRead,
   });
 }

@@ -425,17 +425,32 @@ export function useRulesCatalog(
   const sectionRef = useRef(section);
   const historyEntryKeyRef = useRef(historyEntryKey);
   const scrollYRef = useRef(typeof window === "undefined" ? 0 : window.scrollY);
-  const scrollRestoreRef = useRef<ScrollAnchor | null>(
-    restoredPendingRef.current === null
-      ? null
-      : (restoredPendingRef.current.anchor ?? {
-          id: "",
-          top: 0,
-          scrollY: restoredPendingRef.current.scrollY,
-        }),
-  );
   const scrollAnchorRef = useRef<ScrollAnchor | null>(null);
   const scrollRestoreCancelRef = useRef<(() => void) | null>(null);
+  const returnAnchorRef = useRef<{
+    readonly anchor: ScrollAnchor;
+    readonly section: RulesSection;
+    readonly pathname: string;
+  } | null>(
+    restoredPendingRef.current === null
+      ? null
+      : {
+          anchor: restoredPendingRef.current.anchor ?? {
+            id: "",
+            top: 0,
+            scrollY: restoredPendingRef.current.scrollY,
+          },
+          section,
+          pathname:
+            typeof window === "undefined" ? "" : window.location.pathname,
+        },
+  );
+  const pendingAnchorApplyRef = useRef(restoredPendingRef.current !== null);
+  const awaitingRebuildRef = useRef(restoredPendingRef.current !== null);
+  const suppressAnchorRef = useRef(false);
+  const restoringAnchorRef = useRef(false);
+  const restoreTimerRef = useRef<number | null>(null);
+  const [anchorTick, setAnchorTick] = useState(0);
   const refreshingSectionsRef = useRef(new Set<RulesSection>());
   const runRef = useRef<Record<RulesSection, number>>({
     recognition: 0,
@@ -510,6 +525,31 @@ export function useRulesCatalog(
     }
   }, []);
 
+  const applyReturnAnchor = useCallback(() => {
+    const saved = returnAnchorRef.current;
+    if (saved === null || saved.section !== section) return;
+    const target = saved.anchor;
+    if (
+      typeof window === "undefined" ||
+      typeof window.scrollTo !== "function" ||
+      (target.id === "" && target.scrollY <= 0)
+    ) {
+      return;
+    }
+    scrollRestoreCancelRef.current?.();
+    restoringAnchorRef.current = true;
+    if (restoreTimerRef.current !== null) {
+      window.clearTimeout(restoreTimerRef.current);
+    }
+    restoreTimerRef.current = window.setTimeout(() => {
+      restoringAnchorRef.current = false;
+      restoreTimerRef.current = null;
+    }, 220);
+    scrollRestoreCancelRef.current = scheduleScrollAnchorRestore(target, (id) =>
+      rowElementFor(section, id),
+    );
+  }, [section]);
+
   useEffect(() => {
     captureAnchor();
   });
@@ -518,6 +558,11 @@ export function useRulesCatalog(
     return () => {
       scrollRestoreCancelRef.current?.();
       scrollRestoreCancelRef.current = null;
+      if (restoreTimerRef.current !== null) {
+        window.clearTimeout(restoreTimerRef.current);
+        restoreTimerRef.current = null;
+      }
+      restoringAnchorRef.current = false;
     };
   }, []);
 
@@ -558,10 +603,34 @@ export function useRulesCatalog(
     };
     const onScroll = () => {
       captureAnchor();
+      if (restoringAnchorRef.current) return;
+      if (returnAnchorRef.current !== null) {
+        suppressAnchorRef.current = true;
+      }
+    };
+    const onWheel = () => {
+      if (returnAnchorRef.current !== null) {
+        suppressAnchorRef.current = true;
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        ["PageDown", "PageUp", "Home", "End", " ", "Spacebar"].includes(
+          event.key,
+        )
+      ) {
+        onWheel();
+      }
     };
     window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("wheel", onWheel, { passive: true });
+    window.addEventListener("touchmove", onWheel, { passive: true });
+    window.addEventListener("keydown", onKeyDown);
     return () => {
       window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("wheel", onWheel);
+      window.removeEventListener("touchmove", onWheel);
+      window.removeEventListener("keydown", onKeyDown);
       persist();
       mountedRef.current = false;
       for (const key of Object.keys(runs) as RulesSection[]) {
@@ -573,22 +642,18 @@ export function useRulesCatalog(
   }, [captureAnchor]);
 
   useLayoutEffect(() => {
-    const target = scrollRestoreRef.current;
-    if (target === null || token === null) return undefined;
+    if (!pendingAnchorApplyRef.current) return undefined;
+    if (token === null) return undefined;
     if (tabsRef.current[section].phase !== "ready") return undefined;
-    scrollRestoreRef.current = null;
-    if (
-      typeof window.scrollTo !== "function" ||
-      (target.id === "" && target.scrollY <= 0)
-    ) {
+    pendingAnchorApplyRef.current = false;
+    if (suppressAnchorRef.current) {
+      if (!awaitingRebuildRef.current) returnAnchorRef.current = null;
       return undefined;
     }
-    scrollRestoreCancelRef.current?.();
-    scrollRestoreCancelRef.current = scheduleScrollAnchorRestore(target, (id) =>
-      rowElementFor(section, id),
-    );
+    applyReturnAnchor();
+    if (!awaitingRebuildRef.current) returnAnchorRef.current = null;
     return undefined;
-  }, [section, tabs, token]);
+  }, [anchorTick, applyReturnAnchor, section, tabs, token]);
 
   useEffect(() => {
     if (tokenRef.current === token && generationRef.current === generation) {
@@ -604,7 +669,15 @@ export function useRulesCatalog(
       runRef.current[key] += 1;
     }
     restoredPendingRef.current = null;
-    scrollRestoreRef.current = null;
+    returnAnchorRef.current = null;
+    pendingAnchorApplyRef.current = false;
+    awaitingRebuildRef.current = false;
+    suppressAnchorRef.current = false;
+    restoringAnchorRef.current = false;
+    if (restoreTimerRef.current !== null) {
+      window.clearTimeout(restoreTimerRef.current);
+      restoreTimerRef.current = null;
+    }
     refreshingSectionsRef.current.clear();
     tabsRef.current = {
       recognition: emptyTab("recognition") as RecognitionTabView,
@@ -1156,6 +1229,14 @@ export function useRulesCatalog(
               }) as unknown as RulesTabView,
           );
           rememberActive(batchActive);
+          if (
+            awaitingRebuildRef.current &&
+            returnAnchorRef.current?.section === targetSection
+          ) {
+            awaitingRebuildRef.current = false;
+            pendingAnchorApplyRef.current = true;
+            setAnchorTick((value) => value + 1);
+          }
         }
         return {
           section: targetSection,

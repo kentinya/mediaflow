@@ -14282,45 +14282,11 @@ html[data-appearance-scheme="light"]
   margin-bottom: 8px;
 }
 
-.mf-notification-toolbar {
-  display: grid;
-  gap: 8px;
-}
-
-.mf-notification-toolbar-primary {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.mf-notification-toolbar .mf-button {
-  margin: 0;
-}
-
 .mf-notification-inline-reason {
   margin: 0;
   color: var(--muted);
   font-size: 13px;
   line-height: 1.5;
-}
-
-.mf-notification-filter {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--muted);
-  font-size: 13px;
-}
-
-.mf-notification-filter select {
-  min-height: 40px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--panel);
-  color: var(--ink);
-  font: inherit;
-  padding: 8px 10px;
 }
 
 .mf-notification-list-section {
@@ -15382,7 +15348,6 @@ input.mf-notification-switch:disabled {
     gap: 6px;
   }
 
-  .mf-notification-toolbar-primary > .mf-button,
   .mf-notification-pagination .mf-button {
     flex: 1 1 auto;
   }
@@ -16857,7 +16822,6 @@ html[data-appearance-scheme]
     .mf-explore-toolbar,
     .mf-explore-boundary,
     .mf-library-root-summary,
-    .mf-notification-toolbar,
     .mf-notification-inline-reason,
     .mf-operations-inventory > .mf-dashboard-head,
     .mf-operations-inventory > .mf-dashboard-meta,
@@ -16887,7 +16851,6 @@ html[data-appearance-scheme]
     .mf-settings-page-header,
     .mf-look-heading,
     .mf-explore-toolbar,
-    .mf-notification-toolbar,
     .mf-automation-filters
   ) {
   height: auto;
@@ -18950,7 +18913,6 @@ html[data-appearance-scheme]
     .mf-operations-inventory > .mf-dashboard-head,
     .mf-automation-create-background > .mf-dashboard-head,
     .mf-notifications-page > .mf-dashboard-head,
-    .mf-notification-toolbar,
     .mf-automation-filters
   ) {
   border: 1px solid var(--theme-edge);
@@ -22451,9 +22413,4 @@ html[data-appearance-scheme]
   color: var(--theme-muted);
   font-size: 11.5px;
   line-height: 1.45;
-}
-
-.mf-notification-filter-label {
-  color: var(--muted);
-  font-size: 13px;
 }

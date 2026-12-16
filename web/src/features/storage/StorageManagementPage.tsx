@@ -2061,18 +2061,7 @@ export function StorageManagementPage() {
   // read is genuinely slow; a fast or cached return presents the workspace
   // directly without the panel flashing in and out.
   const inventoryWaitScope = `storage:${token ?? ""}`;
-  const inventoryWaitHint = useReadHint(
-    inventoryQuery.data === undefined && !inventoryQuery.isError,
-    READ_REVEAL_LIST_DELAY_MS,
-    READ_REVEAL_MINIMUM_MS,
-    inventoryWaitScope,
-  );
   const inventoryWaitRef = useRef<HTMLElement | null>(null);
-  const inventoryWaitSlot = useReservedReadWait(
-    inventoryWaitHint.visible,
-    inventoryWaitScope,
-    inventoryWaitRef,
-  );
   // The main list read is the page's authority read; a batch this page is
   // already appending has its own continuation recovery. Both stay in the
   // list area instead of taking over the page, and one main-read retry that
@@ -2099,6 +2088,20 @@ export function StorageManagementPage() {
     else if (liveInventoryReadFailure) setHeldInventoryReadFailure(token);
     else if (inventoryQuery.isSuccess) setHeldInventoryReadFailure(null);
   }, [inventoryQuery.isSuccess, liveInventoryReadFailure, token]);
+  const inventoryWaitHint = useReadHint(
+    inventoryQuery.data === undefined &&
+      !inventoryQuery.isError &&
+      !liveInventoryReadFailure &&
+      !(token !== null && heldInventoryReadFailure === token),
+    READ_REVEAL_LIST_DELAY_MS,
+    READ_REVEAL_MINIMUM_MS,
+    inventoryWaitScope,
+  );
+  const inventoryWaitSlot = useReservedReadWait(
+    inventoryWaitHint.visible,
+    inventoryWaitScope,
+    inventoryWaitRef,
+  );
   const boundaryQuery =
     inventoryQueryError !== null && !inventoryAuthorityError
       ? { ...inventoryQuery, isError: false }

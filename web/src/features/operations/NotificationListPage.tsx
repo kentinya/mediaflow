@@ -1019,7 +1019,24 @@ export function NotificationListPage() {
       }
       if (result.tone === "success") {
         setActionNotice({ message: result.message, tone: "status" });
-      } else if (result.shortNotice) {
+        setFocusAfterRead({
+          action: "entry",
+          webhookId: result.webhookId,
+          ordinal: 2,
+          index: actionRowIndex.current,
+          entryId: `notification-test-${result.webhookId}`,
+        });
+        startReadback(
+          {
+            readbackId: result.readbackId ?? null,
+            published: null,
+            outcome: null,
+          },
+          result.readbackId,
+        );
+        return;
+      }
+      if (result.shortNotice) {
         // A moved configuration is a MediaFlow refusal, not a receiver
         // failure: the fixed design states it in the one short corner notice.
         setActionNotice({ message: result.message, tone: "error" });

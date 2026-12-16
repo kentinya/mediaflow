@@ -171,16 +171,15 @@ const deliveryHandles = new Map<
   InventoryReadHandle<DeliveryPageRead>
 >();
 
-function deliveryKey(token: string | null, subject: string): string {
-  return `${tokenKey(token)}|${subject}`;
+function deliveryKey(token: string | null): string {
+  return tokenKey(token);
 }
 
 export function registerDeliveryReadbackStarter(
   token: string | null,
-  subject: string,
   starter: Starter<DeliveryPageRead>,
 ): () => void {
-  const key = deliveryKey(token, subject);
+  const key = tokenKey(token);
   deliveryStarters.set(key, starter);
   return () => {
     if (deliveryStarters.get(key) === starter) deliveryStarters.delete(key);
@@ -189,13 +188,12 @@ export function registerDeliveryReadbackStarter(
 
 export function startConfirmedDeliveryReadback(
   token: string | null,
-  subject: string,
   id: string,
 ): InventoryReadHandle<DeliveryPageRead> | null {
-  const scoped = `${deliveryKey(token, subject)}|${authStore.getGeneration()}|${id}`;
+  const scoped = `${deliveryKey(token)}|${authStore.getGeneration()}|${id}`;
   const existing = deliveryHandles.get(scoped);
   if (existing !== undefined) return existing;
-  const starter = deliveryStarters.get(deliveryKey(token, subject));
+  const starter = deliveryStarters.get(tokenKey(token));
   if (starter === undefined) return null;
   const handle = starter(id);
   if (handle === null) return null;
@@ -205,11 +203,10 @@ export function startConfirmedDeliveryReadback(
 
 export function takeDeliveryReadback(
   token: string | null,
-  subject: string,
   id: string | undefined,
 ): InventoryReadHandle<DeliveryPageRead> | null {
   if (id === undefined) return null;
-  const key = `${deliveryKey(token, subject)}|${authStore.getGeneration()}|${id}`;
+  const key = `${deliveryKey(token)}|${authStore.getGeneration()}|${id}`;
   const handle = deliveryHandles.get(key) ?? null;
   deliveryHandles.delete(key);
   return handle;

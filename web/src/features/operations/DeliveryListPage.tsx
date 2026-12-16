@@ -3,15 +3,15 @@
  *
  * The durable delivery list is read forward in batches of 20: reaching the
  * bottom appends the next batch, one cursor is single-flight, the server order
- * is kept and a delivery id appears once. The status condition and the first
- * cursor are the only read identity; closing the detail card keeps the browsed
- * range, the document scroll and the focused row.
+ * is kept and a delivery id appears once. The first cursor is the only read identity;
+ * closing the detail card keeps the browsed range, the document scroll and the
+ * focused row.
  *
  * Every confirmed command is stated first and placed afterwards. A recovery
- * read rebuilds the browsed range from this condition's first cursor, anchors
- * the recovered row when it is still in the filter and otherwise continues the
- * read until it is found or the list really ends; only a real empty current
- * list keeps the empty state.
+ * read rebuilds the browsed range from the first cursor, updates the recovered
+ * row when it is still in the range and otherwise continues the read until it
+ * is found or the list really ends; only a real empty current list keeps the
+ * empty state.
  */
 
 import {
@@ -21,7 +21,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import {
   Link,
   useLocation,
@@ -33,20 +33,15 @@ import {
   fetchNotificationDeliveries,
   type OperationsFailure,
 } from "../../shared/api/api-client";
-import {
-  notificationDeliveriesQueryKey,
-  notificationDeliveriesQueryOptions,
-} from "./notification-query";
+import { notificationDeliveriesQueryOptions } from "./notification-query";
 import {
   createInventoryReadHandle,
   registerDeliveryReadbackStarter,
   takeDeliveryReadback,
 } from "./notification-inventory-readback";
-import {
-  NOTIFICATION_DELIVERY_STATUSES,
-  type NotificationDeliveryModel,
-  type NotificationDeliveriesPage,
-  type NotificationDeliveryStatus,
+import type {
+  NotificationDeliveryModel,
+  NotificationDeliveriesPage,
 } from "../../entities/operations/notification";
 import { AuthorizedReadBoundary } from "../../shared/auth/AuthorizedReadBoundary";
 import { Button } from "../../shared/ui/Button";
@@ -62,6 +57,7 @@ import {
   useReadReveal,
   useReservedReadWait,
 } from "../../shared/ui/read-reveal";
+import { useInventoryReadback } from "../../shared/ui/inventory-readback";
 import { ReadWaitStatus } from "../../shared/ui/read-wait-status";
 import { historyEntryKeyFromState } from "../../shared/navigation/history-entry";
 import {
@@ -72,8 +68,11 @@ import {
 import {
   readDeliveryReturnSnapshot,
   writeDeliveryReturnSnapshot,
-  type DeliveryReturnSnapshot,
 } from "./delivery-return";
+import type {
+  DeliveryPageRead,
+  InventoryReadHandle,
+} from "./notification-inventory-readback";
 import {
   deliveryLatestResultLabel,
   deliveryStatusLabel,
@@ -85,16 +84,14 @@ import {
   type DeliveryRecoveryOutcome,
 } from "./delivery-recovery";
 
-/** The browses this condition has already placed on screen. */
+/** The deliveries already read into this browser entry's list. */
 interface DeliveryCollection {
-  readonly subject: string;
   readonly items: readonly NotificationDeliveryModel[];
   readonly nextCursor: string | null;
   readonly batches: number;
 }
 
 const EMPTY_COLLECTION: DeliveryCollection = {
-  subject: "",
   items: [],
   nextCursor: null,
   batches: 0,
@@ -105,20 +102,12 @@ function nextDeliveryEpoch(): number {
   return (deliveryEpochCounter += 1);
 }
 
-/** One recovery waiting for this filter's own read-back. */
-interface DeliveryReadback {
-  readonly subject: string;
+/** One recovery read-back rebuilding the browsed range. */
+interface DeliveryReadbackMeta {
   readonly outcome: DeliveryRecoveryOutcome;
   readonly anchorId: string;
-  /** The recovered row's rendered position before the recovery was sent. */
   readonly anchorIndex: number;
-  /** At least the batches that were browsed before the recovery. */
   readonly rebuildBatches: number;
-  /**
-   * `waiting` holds the read-back until the reset collection is the one on
-   * screen; otherwise it could settle against the previous 40 rows.
-   */
-  readonly phase: "waiting" | "reading" | "failed";
 }
 
 /** The one bounded statement of this recovery in the list's own read region. */
@@ -126,14 +115,6 @@ function readbackStatement(outcome: DeliveryRecoveryOutcome): string {
   return outcome.action === "timeout"
     ? `本次恢复未确认：${outcome.message}`
     : `本次恢复已确认：${outcome.message}`;
-}
-
-function readSafeSearchValue(
-  search: Record<string, unknown>,
-  key: string,
-): string | null {
-  const value = search[key];
-  return typeof value === "string" && value.length > 0 ? value : null;
 }
 
 /** Append one server batch, keeping its order and one row per delivery id. */
@@ -145,7 +126,6 @@ function appendBatch(
   const seen = new Set(previous.items.map((item) => item.deliveryId));
   const appended = page.items.filter((item) => !seen.has(item.deliveryId));
   return {
-    subject: previous.subject,
     items:
       appended.length === 0 ? previous.items : [...previous.items, ...appended],
     // A boundary that only repeats the cursor just read cannot advance this
@@ -164,82 +144,83 @@ function nearDocumentBottom(): boolean {
 export function DeliveryListPage() {
   const token = useAuthToken();
   const authGeneration = useAuthGeneration();
-  const queryClient = useQueryClient();
   const navigate = useNavigate();
   const location = useLocation();
   const historyEntryKey = historyEntryKeyFromState(location.state);
   const searchParams = useSearch({ strict: false }) as Record<string, unknown>;
-  const rawStatus = readSafeSearchValue(searchParams, "status");
-  // An unknown status filter is read as "all": the backend rejects arbitrary
-  // status tokens, so the UI never sends one.
-  const statusFilter: NotificationDeliveryStatus | "all" =
-    rawStatus !== null &&
-    (NOTIFICATION_DELIVERY_STATUSES as readonly string[]).includes(rawStatus)
-      ? (rawStatus as NotificationDeliveryStatus)
-      : "all";
-  const effectiveStatus = statusFilter === "all" ? null : statusFilter;
-  const subject = effectiveStatus ?? "all";
+  const hasLegacySearch = Object.prototype.hasOwnProperty.call(
+    searchParams,
+    "status",
+  );
+
+  useEffect(() => {
+    if (
+      location.pathname !== "/operations/notifications/deliveries" ||
+      !hasLegacySearch ||
+      Object.keys(searchParams).length === 0
+    ) {
+      return;
+    }
+    void navigate({
+      to: "/operations/notifications/deliveries",
+      search: {},
+      state: location.state as never,
+      replace: true,
+    });
+  }, [
+    hasLegacySearch,
+    location.pathname,
+    location.state,
+    navigate,
+    searchParams,
+  ]);
 
   const [batchCursor, setBatchCursor] = useState<string | null>(null);
-  // Every mount and explicit rebuild is a fresh read of this condition, never
-  // a cached answer of a read that already failed or belongs to a previous
-  // visit. A return snapshot restores the visible range first, then rebuilds
-  // it from the first cursor in the background.
   const [readEpoch, setReadEpoch] = useState(() => nextDeliveryEpoch());
-  const readEpochRef = useRef(readEpoch);
-  const [externalRead, setExternalRead] = useState<
-    "idle" | "pending" | "failed"
-  >("idle");
-  const deliveryReadbackSeq = useRef(0);
-  const [initialReturn] = useState<DeliveryReturnSnapshot | null>(() =>
+  const [initialReturn] = useState(() =>
     readDeliveryReturnSnapshot(token, authGeneration, historyEntryKey),
   );
-  const [collection, setCollection] = useState<DeliveryCollection>(() => {
-    if (initialReturn !== null && initialReturn.subject === subject) {
-      return {
-        subject,
-        items: initialReturn.items,
-        nextCursor: initialReturn.nextCursor,
-        batches: initialReturn.batches,
-      };
-    }
-    return { ...EMPTY_COLLECTION, subject };
-  });
+  const [collection, setCollection] = useState<DeliveryCollection>(() =>
+    initialReturn === null
+      ? EMPTY_COLLECTION
+      : {
+          items: initialReturn.items,
+          nextCursor: initialReturn.nextCursor,
+          batches: initialReturn.batches,
+        },
+  );
+  const presentedState = useRef<unknown>(null);
   const collectionRef = useRef(collection);
-  const subjectRef = useRef(subject);
-  const historyEntryKeyRef = useRef(historyEntryKey);
   const tokenRef = useRef(token);
   const generationRef = useRef(authGeneration);
+  const historyEntryKeyRef = useRef(historyEntryKey);
   const scrollYRef = useRef(
     initialReturn?.scrollY ??
       (typeof window === "undefined" ? 0 : window.scrollY),
   );
-  const scrollRestoreRef = useRef<ScrollAnchor | null>(
-    initialReturn === null
-      ? null
-      : (initialReturn.anchor ?? {
-          id: "",
-          top: 0,
-          scrollY: initialReturn.scrollY,
-        }),
-  );
   const scrollAnchorRef = useRef<ScrollAnchor | null>(null);
   const scrollRestoreCancelRef = useRef<(() => void) | null>(null);
-  const [restore, setRestore] = useState<{
-    readonly subject: string;
-    readonly targetBatches: number;
-  } | null>(() =>
+  const restoreTimerRef = useRef<number | null>(null);
+  const restoringRef = useRef(false);
+  const returnAnchorRef = useRef<{
+    readonly anchor: ScrollAnchor;
+    readonly pathname: string;
+  } | null>(
     initialReturn === null
       ? null
       : {
-          subject: initialReturn.subject,
-          targetBatches: initialReturn.batches,
+          anchor: initialReturn.anchor ?? {
+            id: "",
+            top: 0,
+            scrollY: initialReturn.scrollY,
+          },
+          pathname: location.pathname,
         },
   );
-  const restoreFreshRef = useRef<DeliveryCollection | null>(null);
-  const restoreFailedTargetRef = useRef(
-    Math.max(1, initialReturn?.batches ?? 1),
-  );
+  const pendingAnchorApplyRef = useRef(initialReturn !== null);
+  const awaitingRebuildRef = useRef(initialReturn !== null);
+  const suppressAnchorRef = useRef(false);
+  const [anchorTick, setAnchorTick] = useState(0);
 
   useEffect(() => {
     collectionRef.current = collection;
@@ -252,138 +233,6 @@ export function DeliveryListPage() {
       historyEntryKeyRef.current = historyEntryKey;
     }
   }, [historyEntryKey, location.pathname]);
-  const [mainFailure, setMainFailure] = useState<OperationsFailure | null>(
-    null,
-  );
-  const [tailFailure, setTailFailure] = useState<{
-    readonly subject: string;
-    readonly cursor: string | null;
-  } | null>(null);
-  const [readback, setReadback] = useState<DeliveryReadback | null>(null);
-  const [recoveryOutcome, setRecoveryOutcome] =
-    useState<DeliveryRecoveryOutcome | null>(null);
-  const [selectedDeliveryId, setSelectedDeliveryId] = useState<string | null>(
-    null,
-  );
-  const [focusAfterRead, setFocusAfterRead] = useState<{
-    readonly subject: string;
-    readonly deliveryId: string;
-    readonly index: number;
-  } | null>(null);
-  const [mergedIdentity, setMergedIdentity] = useState<{
-    readonly subject: string;
-    readonly cursor: string | null;
-    readonly dataUpdatedAt: number;
-  } | null>(null);
-  const presentedState = useRef<unknown>(null);
-  const anchorScrolled = useRef<string | null>(null);
-  const tailRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    readEpochRef.current = readEpoch;
-  }, [readEpoch]);
-
-  const query = useQuery(
-    notificationDeliveriesQueryOptions(
-      token,
-      effectiveStatus,
-      batchCursor,
-      externalRead === "idle",
-      readEpoch,
-    ),
-  );
-  const readbackPending =
-    readback !== null &&
-    (readback.phase === "reading" || readback.phase === "waiting");
-  const readbackRevealed = useReadReveal(
-    readbackPending,
-    READ_REVEAL_DELAY_MS,
-    READ_REVEAL_MINIMUM_MS,
-    subject,
-  );
-  const collectionReady =
-    collection.subject === subject && collection.batches > 0;
-  const restoreActive = restore !== null && restore.subject === subject;
-  const tailRevealed = useReadReveal(
-    query.isFetching &&
-      batchCursor !== null &&
-      !restoreActive &&
-      mainFailure === null,
-    READ_REVEAL_DELAY_MS,
-    READ_REVEAL_MINIMUM_MS,
-    `${subject}|${batchCursor ?? ""}`,
-  );
-  const initialPending =
-    !collectionReady &&
-    query.data === undefined &&
-    readback === null &&
-    !restoreActive &&
-    mainFailure === null;
-  const initialWait = useReadHint(
-    initialPending,
-    READ_REVEAL_LIST_DELAY_MS,
-    READ_REVEAL_MINIMUM_MS,
-    `${subject}|${readEpoch}`,
-  );
-  const initialWaitRef = useRef<HTMLElement | null>(null);
-  const initialWaitSlot = useReservedReadWait(
-    initialWait.visible,
-    `${subject}|${readEpoch}`,
-    initialWaitRef,
-  );
-
-  useEffect(() => {
-    const unregister = registerDeliveryReadbackStarter(token, subject, () =>
-      createInventoryReadHandle(
-        (async () => {
-          try {
-            const read = await fetchNotificationDeliveries(token, {
-              limit: 20,
-              status: effectiveStatus,
-              cursor: null,
-            });
-            return read.ok ? read.model : null;
-          } catch {
-            return null;
-          }
-        })(),
-      ),
-    );
-    return unregister;
-  }, [effectiveStatus, subject, token]);
-
-  // A different status condition is a different list: its rows, cursor,
-  // failure and every pending recovery belong to the previous one.
-  /* eslint-disable react-hooks/set-state-in-effect */
-  useEffect(() => {
-    deliveryReadbackSeq.current += 1;
-    setReadback(null);
-    setRecoveryOutcome(null);
-    setExternalRead("idle");
-  }, [token]);
-
-  useEffect(() => {
-    if (location.pathname !== "/operations/notifications/deliveries") {
-      return;
-    }
-    if (subjectRef.current === subject) return;
-    subjectRef.current = subject;
-    deliveryReadbackSeq.current += 1;
-    setMergedIdentity(null);
-    setCollection({ ...EMPTY_COLLECTION, subject });
-    setBatchCursor(null);
-    setTailFailure(null);
-    setReadback(null);
-    setRecoveryOutcome(null);
-    setFocusAfterRead(null);
-    setExternalRead("idle");
-    setRestore(null);
-    restoreFreshRef.current = null;
-    restoreFailedTargetRef.current = 1;
-    setMainFailure(null);
-    setReadEpoch(nextDeliveryEpoch());
-  }, [location.pathname, subject]);
-  /* eslint-enable react-hooks/set-state-in-effect */
 
   const captureDeliveryAnchor = useCallback(() => {
     if (
@@ -400,16 +249,89 @@ export function DeliveryListPage() {
     if (anchor !== null) scrollAnchorRef.current = anchor;
   }, []);
 
-  useEffect(() => {
-    captureDeliveryAnchor();
-  });
+  const applyReturnAnchor = useCallback(() => {
+    const saved = returnAnchorRef.current;
+    if (saved === null || saved.pathname !== location.pathname) return;
+    const target = saved.anchor;
+    if (
+      typeof window === "undefined" ||
+      typeof window.scrollTo !== "function" ||
+      (target.id === "" && target.scrollY <= 0)
+    ) {
+      return;
+    }
+    scrollRestoreCancelRef.current?.();
+    restoringRef.current = true;
+    if (restoreTimerRef.current !== null) {
+      window.clearTimeout(restoreTimerRef.current);
+    }
+    restoreTimerRef.current = window.setTimeout(() => {
+      restoringRef.current = false;
+      restoreTimerRef.current = null;
+    }, 220);
+    scrollRestoreCancelRef.current = scheduleScrollAnchorRestore(target, (id) =>
+      document.getElementById(id),
+    );
+  }, [location.pathname]);
+
+  useLayoutEffect(() => {
+    if (!pendingAnchorApplyRef.current) return;
+    if (collection.batches === 0) return;
+    pendingAnchorApplyRef.current = false;
+    if (suppressAnchorRef.current) return;
+    applyReturnAnchor();
+    if (!awaitingRebuildRef.current) {
+      returnAnchorRef.current = null;
+    }
+  }, [anchorTick, applyReturnAnchor, collection.batches]);
 
   useEffect(() => {
     return () => {
       scrollRestoreCancelRef.current?.();
       scrollRestoreCancelRef.current = null;
+      if (restoreTimerRef.current !== null) {
+        window.clearTimeout(restoreTimerRef.current);
+        restoreTimerRef.current = null;
+      }
+      restoringRef.current = false;
     };
   }, []);
+
+  useEffect(() => {
+    const markUserScroll = () => {
+      if (returnAnchorRef.current !== null) {
+        suppressAnchorRef.current = true;
+      }
+    };
+    const onScroll = () => {
+      captureDeliveryAnchor();
+      if (restoringRef.current) return;
+      markUserScroll();
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        ["PageDown", "PageUp", "Home", "End", " ", "Spacebar"].includes(
+          event.key,
+        )
+      ) {
+        markUserScroll();
+      }
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("wheel", markUserScroll, { passive: true });
+    window.addEventListener("touchmove", markUserScroll, { passive: true });
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("wheel", markUserScroll);
+      window.removeEventListener("touchmove", markUserScroll);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [captureDeliveryAnchor]);
+
+  useEffect(() => {
+    if (!restoringRef.current) captureDeliveryAnchor();
+  });
 
   useEffect(() => {
     const persist = () => {
@@ -420,204 +342,275 @@ export function DeliveryListPage() {
         generationRef.current,
         historyEntryKeyRef.current,
         current,
-        subjectRef.current,
         scrollYRef.current,
         scrollAnchorRef.current,
       );
     };
-    const onScroll = () => {
-      captureDeliveryAnchor();
-    };
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => {
-      window.removeEventListener("scroll", onScroll);
-      persist();
-    };
-  }, [captureDeliveryAnchor]);
+    return persist;
+  }, []);
 
-  useLayoutEffect(() => {
-    const target = scrollRestoreRef.current;
-    if (target === null || !collectionReady) return undefined;
-    scrollRestoreRef.current = null;
-    if (
-      typeof window.scrollTo !== "function" ||
-      (target.id === "" && target.scrollY <= 0)
-    ) {
-      return undefined;
-    }
-    scrollRestoreCancelRef.current?.();
-    scrollRestoreCancelRef.current = scheduleScrollAnchorRestore(target, (id) =>
-      document.getElementById(id),
+  const [mainFailure, setMainFailure] = useState<OperationsFailure | null>(
+    null,
+  );
+  const [tailFailure, setTailFailure] = useState<{
+    readonly cursor: string | null;
+  } | null>(null);
+  const [recoveryOutcome, setRecoveryOutcome] =
+    useState<DeliveryRecoveryOutcome | null>(null);
+  const [selectedDeliveryId, setSelectedDeliveryId] = useState<string | null>(
+    null,
+  );
+  const [focusAfterRead, setFocusAfterRead] = useState<{
+    readonly deliveryId: string;
+    readonly index: number;
+  } | null>(null);
+  const [mergedIdentity, setMergedIdentity] = useState<{
+    readonly cursor: string | null;
+    readonly dataUpdatedAt: number;
+  } | null>(null);
+  const [restoring, setRestoring] = useState(initialReturn !== null);
+  const restoreTargetRef = useRef(Math.max(1, initialReturn?.batches ?? 1));
+  const restoreFreshRef = useRef<DeliveryCollection | null>(null);
+  const anchorScrolled = useRef<string | null>(null);
+  const tailRef = useRef<HTMLDivElement | null>(null);
+
+  const readbackMetaRef = useRef<DeliveryReadbackMeta | null>(null);
+  const [readbackMeta, setReadbackMeta] = useState<DeliveryReadbackMeta | null>(
+    null,
+  );
+  const pendingReadbackHandleRef =
+    useRef<InventoryReadHandle<DeliveryPageRead> | null>(null);
+  const appliedReadbackResultRef = useRef<DeliveryCollection | null>(null);
+
+  const readDeliveryReadback =
+    useCallback(async (): Promise<DeliveryCollection> => {
+      const meta = readbackMetaRef.current;
+      if (meta === null || token === null) {
+        throw new Error("delivery readback unavailable");
+      }
+      const handle = pendingReadbackHandleRef.current;
+      pendingReadbackHandleRef.current = null;
+      let firstPage: NotificationDeliveriesPage | null;
+      if (handle !== null) {
+        firstPage = await handle.promise;
+      } else {
+        const first = await fetchNotificationDeliveries(token, {
+          limit: 20,
+          cursor: null,
+        });
+        if (!first.ok) throw new Error(first.failure.title);
+        firstPage = first.model;
+      }
+      if (firstPage === null) {
+        throw new Error("delivery readback unavailable");
+      }
+      let fresh = appendBatch(EMPTY_COLLECTION, firstPage, null);
+      let cursor = fresh.nextCursor;
+      while (fresh.batches < meta.rebuildBatches && cursor !== null) {
+        const next = await fetchNotificationDeliveries(token, {
+          limit: 20,
+          cursor,
+        });
+        if (!next.ok) throw new Error(next.failure.title);
+        fresh = appendBatch(fresh, next.model, cursor);
+        cursor = fresh.nextCursor;
+      }
+      return fresh;
+    }, [token]);
+
+  const readback = useInventoryReadback<DeliveryCollection>({
+    scopeKey: `${token ?? ""}|${authGeneration}|delivery`,
+    read: readDeliveryReadback,
+    retryOnFailure: () => readbackMetaRef.current?.outcome.action !== "timeout",
+  });
+  const readbackStart = readback.start;
+  const readbackExitCompleteMark = readback.exitCompleteMark;
+  const readbackRetry = readback.retry;
+  const readbackReset = readback.reset;
+
+  const readbackOwnsCapturedList =
+    readbackMeta !== null &&
+    readback.exitComplete &&
+    (readback.phase === "reading" || readback.phase === "failed");
+
+  const authContextRef = useRef(`${token ?? ""}|${authGeneration}`);
+  useEffect(() => {
+    const next = `${token ?? ""}|${authGeneration}`;
+    if (authContextRef.current === next) return;
+    authContextRef.current = next;
+    readbackMetaRef.current = null;
+    setReadbackMeta(null);
+    pendingReadbackHandleRef.current = null;
+    appliedReadbackResultRef.current = null;
+    readbackReset();
+    setCollection(EMPTY_COLLECTION);
+    setBatchCursor(null);
+    setMainFailure(null);
+    setTailFailure(null);
+    setRestoring(false);
+    setSelectedDeliveryId(null);
+    setRecoveryOutcome(null);
+    setFocusAfterRead(null);
+    setMergedIdentity(null);
+    setReadEpoch(nextDeliveryEpoch());
+    scrollAnchorRef.current = null;
+    returnAnchorRef.current = null;
+    pendingAnchorApplyRef.current = false;
+    awaitingRebuildRef.current = false;
+    suppressAnchorRef.current = false;
+  }, [authGeneration, readbackReset, token]);
+
+  useEffect(() => {
+    const unregister = registerDeliveryReadbackStarter(token, () =>
+      createInventoryReadHandle(
+        (async () => {
+          try {
+            const read = await fetchNotificationDeliveries(token, {
+              limit: 20,
+              cursor: null,
+            });
+            return read.ok ? read.model : null;
+          } catch {
+            return null;
+          }
+        })(),
+      ),
     );
-    return undefined;
-  }, [collectionReady, subject]);
+    return unregister;
+  }, [token]);
 
-  /**
-   * Merge exactly one answered batch into this condition's browsed range.
-   *
-   * A slow batch is not merged twice, and a late answer for a previous
-   * condition or cursor is dropped by the identity it belongs to.
-   */
+  const collectionReady = collection.batches > 0;
+  const queryEnabled =
+    token !== null &&
+    !readbackOwnsCapturedList &&
+    (restoring ||
+      (batchCursor !== null && mainFailure === null && tailFailure === null) ||
+      (collection.batches === 0 && mainFailure === null));
+  const query = useQuery(
+    notificationDeliveriesQueryOptions(
+      token,
+      batchCursor,
+      queryEnabled,
+      readEpoch,
+    ),
+  );
+
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
-    if (externalRead !== "idle") return;
     if (query.data === undefined) return;
+    if (readbackOwnsCapturedList) return;
+    if (!restoring && mainFailure !== null) return;
     const identity = {
-      subject,
       cursor: batchCursor,
       dataUpdatedAt: query.dataUpdatedAt,
     };
-    const previous = mergedIdentity;
     if (
-      previous !== null &&
-      previous.subject === identity.subject &&
-      previous.cursor === identity.cursor &&
-      previous.dataUpdatedAt === identity.dataUpdatedAt
+      mergedIdentity !== null &&
+      mergedIdentity.cursor === identity.cursor &&
+      mergedIdentity.dataUpdatedAt === identity.dataUpdatedAt
     ) {
       return;
     }
-    // This answer still describes the previous filter until its reset lands:
-    // recording it now would consume the new filter's first page unmerged.
-    if (collection.subject !== subject) return;
     setMergedIdentity(identity);
-    const activeRestore = restore !== null && restore.subject === subject;
-    if (activeRestore) {
+    if (restoring) {
       if (query.data.ok !== true) {
-        restoreFailedTargetRef.current = restore.targetBatches;
+        restoreTargetRef.current = Math.max(1, restoreTargetRef.current);
         restoreFreshRef.current = null;
-        setRestore(null);
-        setCollection({ ...EMPTY_COLLECTION, subject });
+        setRestoring(false);
         setBatchCursor(null);
-        setTailFailure(null);
-        setMainFailure(query.data.failure);
-        setReadback((current) =>
-          current !== null &&
-          current.subject === subject &&
-          current.phase === "reading"
-            ? { ...current, phase: "failed" }
-            : current,
-        );
+        setMainFailure(query.data.failure ?? null);
         return;
       }
       const page = query.data.model;
       const fresh = appendBatch(
-        restoreFreshRef.current ?? { ...EMPTY_COLLECTION, subject },
+        restoreFreshRef.current ?? EMPTY_COLLECTION,
         page,
         batchCursor,
       );
       restoreFreshRef.current = fresh;
-      if (fresh.batches < restore.targetBatches && fresh.nextCursor !== null) {
+      if (
+        fresh.batches < restoreTargetRef.current &&
+        fresh.nextCursor !== null
+      ) {
         setBatchCursor(fresh.nextCursor);
         return;
       }
-      restoreFailedTargetRef.current = restore.targetBatches;
+      restoreTargetRef.current = Math.max(1, fresh.batches);
       restoreFreshRef.current = null;
-      setRestore(null);
+      setRestoring(false);
       setMainFailure(null);
-      setCollection(fresh);
       setTailFailure(null);
+      setCollection(fresh);
+      setBatchCursor(null);
+      pendingAnchorApplyRef.current = true;
+      awaitingRebuildRef.current = false;
+      setAnchorTick((value) => value + 1);
       return;
     }
     if (query.data.ok !== true) {
       if (batchCursor === null) {
-        restoreFailedTargetRef.current = 1;
+        restoreTargetRef.current = 1;
         setMainFailure(query.data.failure);
-        setCollection({ ...EMPTY_COLLECTION, subject });
+        setCollection(EMPTY_COLLECTION);
         setTailFailure(null);
       } else {
-        setTailFailure({ subject, cursor: batchCursor });
+        setTailFailure({ cursor: batchCursor });
       }
-      setReadback((current) =>
-        current !== null &&
-        current.subject === subject &&
-        current.phase === "reading"
-          ? { ...current, phase: "failed" }
-          : current,
-      );
       return;
     }
     setMainFailure(null);
     const page = query.data.model;
-    setCollection((current) => {
-      if (current.subject !== subject) return current;
-      return appendBatch(current, page, batchCursor);
-    });
+    setCollection((current) => appendBatch(current, page, batchCursor));
   }, [
     batchCursor,
-    collection.subject,
-    externalRead,
     mergedIdentity,
+    mainFailure,
     query.data,
     query.dataUpdatedAt,
-    restore,
-    subject,
+    readbackOwnsCapturedList,
+    restoring,
   ]);
-  /* eslint-enable react-hooks/set-state-in-effect */
 
-  // A list-changing recovery is stated first and only then placed on a list
-  // read: while this filter is being rebuilt nothing of the previous rows is
-  // presented as current.
-  /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
+    if (readbackOwnsCapturedList) return;
+    if (!query.isError) return;
+    if (restoring) return;
+    if (batchCursor !== null) {
+      setTailFailure({ cursor: batchCursor });
+    }
+  }, [batchCursor, query.isError, readbackOwnsCapturedList, restoring]);
+
+  useEffect(() => {
+    const result = readback.result;
     if (
-      readback === null ||
-      readback.phase !== "waiting" ||
-      collection.subject !== subject ||
-      collection.batches !== 0
+      result === null ||
+      readback.phase !== "done" ||
+      !readback.exitComplete ||
+      readbackMeta === null
     ) {
       return;
     }
-    setReadback({ ...readback, phase: "reading" });
-  }, [collection.batches, collection.subject, readback, subject]);
-
-  useEffect(() => {
-    if (readback === null || readback.phase !== "reading") return;
-    if (collection.subject !== subject) return;
-    if (collection.batches === 0) {
-      // The first successful page has not been merged into this render yet:
-      // an empty collection is not evidence of an empty current list.
-      return;
-    }
-    // Rebuild the whole range this filter had already browsed, or stop when
-    // the server confirms the real end. An anchor that is already in the
-    // first batch does not end the rebuild: the operator's remaining range is
-    // still being read, and only this merged range may settle the read-back.
-    if (
-      collection.batches < readback.rebuildBatches &&
-      collection.nextCursor !== null
-    ) {
-      if (batchCursor !== collection.nextCursor) {
-        setBatchCursor(collection.nextCursor);
-      }
-      return;
-    }
-    // This read placed the browsed range. Release the read-back region so the
-    // tail observer and the new cursor can continue the ordinary read, and
-    // focus the recovered row or its nearest neighbour in the same range.
-    setReadback(null);
-    const foundIndex = collection.items.findIndex(
-      (item) => item.deliveryId === readback.anchorId,
+    if (appliedReadbackResultRef.current === result) return;
+    const meta = readbackMetaRef.current;
+    if (meta === null) return;
+    appliedReadbackResultRef.current = result;
+    setCollection(result);
+    setMainFailure(null);
+    setTailFailure(null);
+    setBatchCursor(null);
+    setMergedIdentity(null);
+    setReadEpoch(nextDeliveryEpoch());
+    const foundIndex = result.items.findIndex(
+      (item) => item.deliveryId === meta.anchorId,
     );
     setFocusAfterRead({
-      subject,
-      deliveryId: readback.anchorId,
+      deliveryId: meta.anchorId,
       index:
         foundIndex >= 0
           ? foundIndex
-          : Math.max(
-              0,
-              Math.min(readback.anchorIndex, collection.items.length - 1),
-            ),
+          : Math.max(0, Math.min(meta.anchorIndex, result.items.length - 1)),
     });
-  }, [
-    batchCursor,
-    collection,
-    query.data,
-    query.isFetching,
-    readback,
-    subject,
-  ]);
-  /* eslint-enable react-hooks/set-state-in-effect */
+  }, [readback.exitComplete, readback.phase, readback.result, readbackMeta]);
 
   useEffect(() => {
     if (recoveryOutcome === null) return undefined;
@@ -625,34 +618,14 @@ export function DeliveryListPage() {
     return () => window.clearTimeout(timer);
   }, [recoveryOutcome]);
 
-  // A live read of a stale page is a confirmed read-back failure: keep the
-  // batches above it, stop the append and retry only that batch.
-  /* eslint-disable react-hooks/set-state-in-effect */
-  useEffect(() => {
-    if (externalRead !== "idle") return;
-    if (!query.isError) return;
-    setTailFailure({ subject, cursor: batchCursor });
-    setReadback((previous) =>
-      previous !== null &&
-      previous.subject === subject &&
-      previous.phase === "reading"
-        ? { ...previous, phase: "failed" }
-        : previous,
-    );
-  }, [batchCursor, externalRead, query.isError, subject]);
-  /* eslint-enable react-hooks/set-state-in-effect */
-
-  // Approaching the bottom appends the next batch. The tail marker is the
-  // same affordance whatever element scrolls the page; a short document
-  // continues at once, so the operator never has to scroll an empty area.
   useEffect(() => {
     if (
-      collection.subject !== subject ||
+      collection.batches === 0 ||
       collection.nextCursor === null ||
       query.isFetching ||
       tailFailure !== null ||
-      readback !== null ||
-      restoreActive ||
+      readbackOwnsCapturedList ||
+      restoring ||
       mainFailure !== null
     ) {
       return undefined;
@@ -678,8 +651,6 @@ export function DeliveryListPage() {
       observer.observe(marker);
       return () => observer.disconnect();
     }
-    // A document that still cannot observe its tail uses the ordinary bottom
-    // distance; a short page appends immediately.
     const scroll = () => {
       if (nearDocumentBottom()) append();
     };
@@ -693,22 +664,21 @@ export function DeliveryListPage() {
   }, [
     batchCursor,
     collection.nextCursor,
-    collection.subject,
+    collection.batches,
     mainFailure,
     query.isFetching,
-    readback,
-    restoreActive,
-    subject,
+    readbackOwnsCapturedList,
+    restoring,
     tailFailure,
   ]);
 
-  // Entering a delivery detail or scrolling a previous list must not carry a
-  // pending focus into a different condition.
   useEffect(() => {
     if (focusAfterRead === null) return;
-    if (focusAfterRead.subject !== subject) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setFocusAfterRead(null);
+    if (
+      readbackMeta !== null &&
+      readback.exitComplete &&
+      readback.phase !== "done"
+    ) {
       return;
     }
     if (query.isFetching || selectedDeliveryId !== null) return;
@@ -730,8 +700,6 @@ export function DeliveryListPage() {
       row.querySelector("[id^='notification-delivery-view-']"),
     );
     if (target !== undefined) {
-      // The recovered row or its neighbour is brought back into the same
-      // reading position instead of leaving the rebuilt range at the top.
       target.scrollIntoView?.({ block: "nearest" });
       target
         .querySelector<HTMLElement>("[id^='notification-delivery-view-']")
@@ -741,12 +709,19 @@ export function DeliveryListPage() {
     document
       .getElementById("notification-deliveries-background")
       ?.focus({ preventScroll: true });
-  }, [focusAfterRead, query.isFetching, selectedDeliveryId, subject]);
+  }, [
+    focusAfterRead,
+    query.isFetching,
+    readback.exitComplete,
+    readback.phase,
+    readbackMeta,
+    selectedDeliveryId,
+  ]);
 
+  /* eslint-enable react-hooks/set-state-in-effect */
   const beginRecoveryOutcome = useCallback(
     (outcome: DeliveryRecoveryOutcome, clearSelected: boolean) => {
-      const browsed =
-        collection.subject === subject ? Math.max(1, collection.batches) : 1;
+      const browsed = Math.max(1, collection.batches);
       const rendered = Array.from(
         document.querySelectorAll<HTMLElement>(
           ".mf-notification-list-section .mf-notification-list-card",
@@ -757,78 +732,33 @@ export function DeliveryListPage() {
       );
       const anchorIndex =
         anchorRow === null ? 0 : Math.max(0, rendered.indexOf(anchorRow));
-      const sequence = ++deliveryReadbackSeq.current;
-      setMergedIdentity(null);
-      anchorScrolled.current = null;
-      restoreFreshRef.current = null;
-      setRestore(null);
-      setMainFailure(null);
-      setCollection({ ...EMPTY_COLLECTION, subject });
-      setBatchCursor(null);
-      setTailFailure(null);
-      setFocusAfterRead(null);
-      setRecoveryOutcome(outcome);
-      setReadback({
-        subject,
+      const meta: DeliveryReadbackMeta = {
         outcome,
         anchorId: outcome.deliveryId,
         anchorIndex,
         rebuildBatches: browsed,
-        phase: "waiting",
-      });
-      if (clearSelected) {
-        // A recovery rebuild owns the final focus target once the card is
-        // gone; focusing the old trigger or the background here would steal
-        // that focus after the recovered range settles.
-        setSelectedDeliveryId(null);
-      }
-      const handle = takeDeliveryReadback(token, subject, outcome.readbackId);
-      if (handle === null) {
-        setExternalRead("idle");
-        setReadEpoch(nextDeliveryEpoch());
-      } else {
-        setExternalRead("pending");
-        void handle.promise.then((model) => {
-          if (deliveryReadbackSeq.current !== sequence) return;
-          if (model === null) {
-            setExternalRead("failed");
-            setReadback((previous) =>
-              previous !== null && previous.subject === subject
-                ? { ...previous, phase: "failed" }
-                : previous,
-            );
-            return;
-          }
-          const nextEpoch = nextDeliveryEpoch();
-          readEpochRef.current = nextEpoch;
-          queryClient.setQueryData(
-            [notificationDeliveriesQueryKey, subject, null, nextEpoch],
-            { ok: true, model },
-          );
-          setReadEpoch(nextEpoch);
-          setBatchCursor(null);
-          setMergedIdentity(null);
-          setExternalRead("idle");
-        });
-      }
+      };
+      readbackMetaRef.current = meta;
+      setReadbackMeta(meta);
+      appliedReadbackResultRef.current = null;
+      pendingReadbackHandleRef.current =
+        outcome.readbackId === undefined
+          ? null
+          : takeDeliveryReadback(token, outcome.readbackId);
+      setRecoveryOutcome(outcome);
+      setMergedIdentity(null);
+      restoreFreshRef.current = null;
+      setRestoring(false);
+      setMainFailure(null);
+      setTailFailure(null);
+      setBatchCursor(null);
+      setFocusAfterRead(null);
+      anchorScrolled.current = null;
+      if (clearSelected) setSelectedDeliveryId(null);
+      readbackStart();
+      readbackExitCompleteMark();
     },
-    [
-      collection.batches,
-      collection.subject,
-      queryClient,
-      setBatchCursor,
-      setCollection,
-      setExternalRead,
-      setFocusAfterRead,
-      setMergedIdentity,
-      setReadback,
-      setReadEpoch,
-      setRecoveryOutcome,
-      setSelectedDeliveryId,
-      setTailFailure,
-      subject,
-      token,
-    ],
+    [collection.batches, readbackExitCompleteMark, readbackStart, token],
   );
 
   useEffect(() => {
@@ -838,16 +768,15 @@ export function DeliveryListPage() {
     beginRecoveryOutcome(outcome, false);
     void navigate({
       to: "/operations/notifications/deliveries",
-      search: effectiveStatus === null ? {} : { status: effectiveStatus },
+      search: {},
       state: {} as never,
       replace: true,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [effectiveStatus, location.state, navigate, subject]);
+  }, [location.state, navigate]);
 
-  // Scroll the recovered row into view once the read-back placed it.
   useEffect(() => {
-    if (focusAfterRead === null || focusAfterRead.subject !== subject) return;
+    if (focusAfterRead === null) return;
     const row = document.getElementById(
       `notification-delivery-${focusAfterRead.deliveryId}`,
     );
@@ -856,7 +785,7 @@ export function DeliveryListPage() {
     }
     anchorScrolled.current = focusAfterRead.deliveryId;
     row.scrollIntoView?.({ block: "nearest" });
-  }, [focusAfterRead, subject]);
+  }, [focusAfterRead]);
 
   const retryTail = () => {
     if (tailFailure === null) return;
@@ -864,39 +793,53 @@ export function DeliveryListPage() {
     setReadEpoch(nextDeliveryEpoch());
   };
 
-  const retryReadback = () => {
-    if (readback === null) return;
-    deliveryReadbackSeq.current += 1;
-    setReadback({ ...readback, phase: "reading" });
-    setMergedIdentity(null);
-    restoreFreshRef.current = null;
-    setRestore(null);
-    setMainFailure(null);
-    setCollection({ ...EMPTY_COLLECTION, subject });
-    setTailFailure(null);
-    setBatchCursor(null);
-    setExternalRead("idle");
-    setReadEpoch(nextDeliveryEpoch());
-  };
-
   const retryDeliveryMain = () => {
-    const target = Math.max(1, restoreFailedTargetRef.current);
-    setMergedIdentity(null);
+    if (restoring) return;
+    const target = Math.max(1, restoreTargetRef.current);
+    restoreTargetRef.current = target;
     restoreFreshRef.current = null;
+    setMergedIdentity(null);
     setTailFailure(null);
     setBatchCursor(null);
-    setReadback((current) =>
-      current !== null && current.subject === subject
-        ? { ...current, phase: "failed" }
-        : current,
-    );
-    setRestore({ subject, targetBatches: target });
+    setRestoring(true);
     setReadEpoch(nextDeliveryEpoch());
   };
 
-  const readbackBlocking = readback !== null;
   const readbackVisible =
-    readbackBlocking && (readbackPending ? readbackRevealed : true);
+    readbackMeta !== null &&
+    readback.exitComplete &&
+    (readback.phase === "failed" ||
+      (readback.phase === "reading" && readback.showWaiting));
+  const readbackBlocking = readback.blockInteractions;
+  const initialPending =
+    !collectionReady &&
+    !restoring &&
+    query.data === undefined &&
+    mainFailure === null &&
+    readback.phase === "idle" &&
+    !readbackOwnsCapturedList;
+  const initialWait = useReadHint(
+    initialPending,
+    READ_REVEAL_LIST_DELAY_MS,
+    READ_REVEAL_MINIMUM_MS,
+    `delivery|${readEpoch}`,
+  );
+  const initialWaitRef = useRef<HTMLElement | null>(null);
+  const initialWaitSlot = useReservedReadWait(
+    initialWait.visible,
+    `delivery|${readEpoch}`,
+    initialWaitRef,
+  );
+  const tailRevealed = useReadReveal(
+    query.isFetching &&
+      batchCursor !== null &&
+      !restoring &&
+      mainFailure === null &&
+      !readbackOwnsCapturedList,
+    READ_REVEAL_DELAY_MS,
+    READ_REVEAL_MINIMUM_MS,
+    batchCursor ?? "",
+  );
 
   return (
     <>
@@ -912,20 +855,37 @@ export function DeliveryListPage() {
         unavailableTitle="通知投递记录暂时不可用"
       >
         {({ data, isFetching }) => {
-          const rows = collection.subject === subject ? collection.items : [];
-          // The switch is the only way into another condition. It belongs to
-          // any list that has records to filter, not to a transient page
-          // boundary: a forward append never takes the operator's filter away.
-          const showStatusSwitch = statusFilter !== "all" || rows.length > 0;
+          const rows = collection.items;
           const failure =
             mainFailure ??
             (!collectionReady && data?.ok === false ? data.failure : null);
-          const restoringMain = restoreActive;
           return (
             <div
               className="mf-notifications-page"
               id="notification-deliveries-background"
               tabIndex={-1}
+              onClickCapture={
+                readbackBlocking
+                  ? (event) => {
+                      event.preventDefault();
+                      event.stopPropagation();
+                    }
+                  : undefined
+              }
+              onKeyDownCapture={
+                readbackBlocking
+                  ? (event) => {
+                      if (
+                        event.key === "Enter" ||
+                        event.key === " " ||
+                        event.key === "Spacebar"
+                      ) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                      }
+                    }
+                  : undefined
+              }
             >
               <ReadWaitStatus
                 hint={initialWait}
@@ -935,7 +895,7 @@ export function DeliveryListPage() {
               >
                 <p>读取持久的通知投递状态。</p>
               </ReadWaitStatus>
-              {readback === null && failure !== null ? (
+              {!readbackOwnsCapturedList && failure !== null ? (
                 <>
                   <NotificationWorkspaceHeader section="deliveries" />
                   <StatusBanner variant="error" title={failure.title}>
@@ -950,7 +910,7 @@ export function DeliveryListPage() {
                       <button
                         type="button"
                         className="mf-button mf-button-secondary"
-                        disabled={restoringMain || isFetching}
+                        disabled={restoring || isFetching}
                         onClick={retryDeliveryMain}
                       >
                         重新读取
@@ -958,10 +918,10 @@ export function DeliveryListPage() {
                     </div>
                   </StatusBanner>
                 </>
-              ) : readback === null && !collectionReady ? null : (
+              ) : !collectionReady && !readbackOwnsCapturedList ? null : (
                 <>
                   <NotificationWorkspaceHeader section="deliveries" />
-                  {readbackVisible && readback !== null && (
+                  {readbackVisible && readbackMeta !== null && (
                     <StatusBanner
                       variant={readback.phase === "failed" ? "error" : "info"}
                       title={
@@ -970,88 +930,32 @@ export function DeliveryListPage() {
                           : "正在读回投递清单"
                       }
                     >
-                      <p>{readbackStatement(readback.outcome)}</p>
+                      <p>{readbackStatement(readbackMeta.outcome)}</p>
                       <p>
                         {readback.phase === "failed"
                           ? "当前投递清单没有读回，下面的旧记录不再展示。"
                           : "正在读取恢复后的投递记录。"}
                       </p>
-                      {readback.phase !== "reading" && (
+                      {readback.phase === "failed" && (
                         <div className="mf-actions">
                           <Button
                             type="button"
                             variant="secondary"
-                            disabled={isFetching}
-                            onClick={retryReadback}
+                            onClick={readbackRetry}
                           >
-                            {isFetching ? "正在重新读取…" : "重新读取"}
+                            重新读取
                           </Button>
                         </div>
                       )}
                     </StatusBanner>
-                  )}
-                  {showStatusSwitch && (
-                    <div className="mf-notification-toolbar">
-                      <div className="mf-notification-toolbar-primary">
-                        <label
-                          className="mf-notification-filter"
-                          htmlFor="delivery-status-filter"
-                        >
-                          投递状态
-                          <select
-                            id="delivery-status-filter"
-                            value={statusFilter}
-                            onChange={(event) => {
-                              setFocusAfterRead(null);
-                              setBatchCursor(null);
-                              const next = event.target.value as
-                                NotificationDeliveryStatus | "all";
-                              void navigate({
-                                to: "/operations/notifications/deliveries",
-                                search: next === "all" ? {} : { status: next },
-                              });
-                            }}
-                          >
-                            <option value="all">全部状态</option>
-                            {NOTIFICATION_DELIVERY_STATUSES.map((status) => (
-                              <option key={status} value={status}>
-                                {deliveryStatusLabel(status)}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                        {statusFilter !== "all" && (
-                          <button
-                            type="button"
-                            className="mf-button mf-button-secondary"
-                            onClick={() => {
-                              setFocusAfterRead(null);
-                              setBatchCursor(null);
-                              void navigate({
-                                to: "/operations/notifications/deliveries",
-                                search: {},
-                              });
-                            }}
-                          >
-                            清除筛选
-                          </button>
-                        )}
-                      </div>
-                    </div>
                   )}
 
                   <section
                     className="mf-notification-list-section"
                     aria-label="投递记录"
                   >
-                    {readback !== null ? (
-                      readbackVisible ? null : (
-                        <div
-                          className="mf-notification-list-reserved"
-                          aria-hidden="true"
-                        />
-                      )
-                    ) : rows.length === 0 ? (
+                    {readbackVisible &&
+                    readbackMeta !== null ? null : rows.length === 0 ? (
                       <div className="mf-notification-empty">
                         <p>暂无投递记录。</p>
                       </div>
@@ -1148,9 +1052,9 @@ export function DeliveryListPage() {
                       </ul>
                     )}
                   </section>
-                  {collection.nextCursor !== null &&
-                    tailFailure === null &&
-                    readback === null && (
+                  {!readbackOwnsCapturedList &&
+                    collection.nextCursor !== null &&
+                    tailFailure === null && (
                       <div
                         aria-hidden="true"
                         className="mf-notification-tail"
@@ -1158,9 +1062,8 @@ export function DeliveryListPage() {
                       />
                     )}
 
-                  {readback === null &&
+                  {!readbackOwnsCapturedList &&
                     tailFailure !== null &&
-                    tailFailure.subject === subject &&
                     collectionReady && (
                       <StatusBanner variant="error" title="未能读取更多投递">
                         <p>已读取的投递记录仍然有效；这里只重试这一批。</p>
@@ -1189,7 +1092,6 @@ export function DeliveryListPage() {
         <DeliveryDetailWorkspace
           key={selectedDeliveryId}
           deliveryId={selectedDeliveryId}
-          returnStatus={effectiveStatus}
           onClose={() => {
             const closingId = selectedDeliveryId;
             setSelectedDeliveryId(null);

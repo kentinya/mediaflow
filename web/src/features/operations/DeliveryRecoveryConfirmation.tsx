@@ -75,8 +75,6 @@ interface Feedback {
 export interface DeliveryRecoveryConfirmationProps {
   readonly action: DeliveryRecoveryAction;
   readonly model: NotificationDeliveryDetailModel;
-  /** The plain list route this card closes back to. */
-  readonly returnSearch: string;
   /** The box of the detail card this confirmation directly replaces. */
   readonly handoffFrom?: ModalCardBox | null;
   readonly returnFocusId: string;
@@ -87,7 +85,6 @@ export interface DeliveryRecoveryConfirmationProps {
 export function DeliveryRecoveryConfirmation({
   action,
   model,
-  returnSearch,
   handoffFrom = null,
   returnFocusId,
   onCancel,
@@ -112,7 +109,6 @@ export function DeliveryRecoveryConfirmation({
   const busy = saving || exit.closing;
   const returnToSignIn = useNotificationFormSignIn({
     path: "/operations/notifications/deliveries",
-    search: returnSearch,
   });
 
   const layer = useModalLayer({
@@ -218,10 +214,6 @@ export function DeliveryRecoveryConfirmation({
     setFeedback(null);
     setProgress(false);
     const readbackId = newNotificationReadbackId();
-    const returnStatus = new URLSearchParams(
-      returnSearch.startsWith("?") ? returnSearch.slice(1) : returnSearch,
-    ).get("status");
-    const listSubject = returnStatus ?? "all";
     submissionRef.current = startNotificationSubmission({
       send: () =>
         mutation.mutateAsync({
@@ -233,7 +225,7 @@ export function DeliveryRecoveryConfirmation({
       isCurrent: () => authStore.getGeneration() === generation,
       onConfirmed: (settlement) => {
         if (settlement.value.ok) {
-          startConfirmedDeliveryReadback(token, listSubject, readbackId);
+          startConfirmedDeliveryReadback(token, readbackId);
         }
       },
       onProgress: () => setProgress(true),
