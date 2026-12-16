@@ -822,7 +822,7 @@ read/check.
   after 0.5 seconds. Confirmed success starts the inventory read immediately. Painted progress stays visible for at least
   0.5 seconds from its first paint and exits immediately when that minimum is already met.
   One upper-right success message appears after exit. The old list stays behind the card through exit.
-  A pending post-close read keeps the old table for 400 ms, then shows the readback state.
+  A pending post-close read keeps the old table for 200 ms, then shows the readback state.
   A successful read of the published or a newer Active places a new row at the top, a copy below
   its visible source, and an edit in place; a copy edited without refresh stays beside its source and refresh restores ID order.
   The submitted evidence is checked separately from the current row, so a row changed by another session shows its current
@@ -863,9 +863,10 @@ read actual Active with the same inventory layout and no search/filter row. An e
 row shows its name, ID and enabled state. 「查看」 opens the real object in a read-only card.
 The four policy lists show real reference impact; recognition references are checked when relevant.
 Switching tabs preserves the workspace position and reuses the recognition inventory during the same
-visit, without displaying results older than the observed Active. Reload keeps the workspace frame
-while reading current data. Going to System Settings and back restores the tab and starts a new
-inventory read.
+visit, without displaying results older than the observed Active. A full reload reads current data
+afresh before revealing the page header and tabs. Going to System Settings and back under the same
+account restores the tab's loaded range and visual position, immediately rereads the same version
+to that range, and keeps new visits, reloads and re-logins isolated.
 
 - **Set up recognition:** Add or open one configuration to set the name and description, ordered
   match groups, four policy references and a target MediaLibrary. An incomplete disabled configuration
@@ -1518,7 +1519,7 @@ Webhook 的查看、新建、编辑和复制在清单网址内开关，旧查看
 两类清单接近底部时追加下一批。尾批慢读或失败时保留已读行和滚动位置，失败在尾部重试原游标。
 Webhook 配置换版时重建已浏览范围，完整读到同版清单后再切换。
 
-清单首读、从系统设置返回和执行记录同条件重读的等待提示，在本 Task 的四个配置工作区、执行记录与投递记录显式采用 400 ms 显示延迟和至少 400 ms 可见时间；已有内容在提示出现后立即可用，提示退出时按实测高度保留布局槽位，不推移页头、页签、已可用行或按钮。资源库、媒体库及其他页面保持原刷新行为，快读不继承上一轮提示。
+四页首读与从系统设置返回尚无有效清单时，主内容区在等待满 200 ms 后显示提示并淡入 180 ms，至少可见 400 ms（含淡入）；数据到达立即显示可用内容，提示独立淡出并按实测高度保留布局槽位，不推移页头、页签、已可用行或按钮。整理规则和自动化首读等待只显示提示，成功后才出现页头、页签和操作；Webhook 与投递记录等待同样只显示提示，首读失败后补出页头、页签、失败提示和「重新读取」，资格未知时禁用添加入口。已有同条件内容时普通静默重读保持内容和位置；执行记录同条件重读失败保留有效行、展开项和原恢复入口。同账号历史条目和页签的规则/任务列表/投递记录设置返回先显示已读范围、立即重读到原批次并恢复可视位置；执行记录、筛选切换和清空按无游标首批重读并隔离旧响应。资源库、媒体库及其他页面保持原刷新行为，快读不继承上一轮提示。
 
 需要读取的弹卡在 0.5 秒内有结果时直接打开完整内容。慢读先显示紧凑的「加载中」至少 0.5 秒，再就地切换。
 加载、读取失败和 8 秒超时共用紧凑卡，桌面外框为 424×194 px，窄屏和矮窗按可用视口收缩。

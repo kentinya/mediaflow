@@ -62,11 +62,12 @@ import { Button } from "../../shared/ui/Button";
 import { NotificationWorkspaceHeader } from "./NotificationWorkspaceHeader";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 import {
-  READ_REVEAL_DELAY_MS,
   READ_REVEAL_MINIMUM_MS,
-  useReadReveal,
+  READ_REVEAL_LIST_DELAY_MS,
+  useReadHint,
   useReservedReadWait,
 } from "../../shared/ui/read-reveal";
+import { ReadWaitStatus } from "../../shared/ui/read-wait-status";
 import { useInventoryReadback } from "../../shared/ui/inventory-readback";
 import {
   notificationEventLabel,
@@ -394,15 +395,15 @@ export function NotificationListPage() {
     !rebuildingActive &&
     !rebuildFailed;
   const loadingWaitScope = `notifications:${token ?? ""}`;
-  const showLoadingWait = useReadReveal(
+  const loadingWait = useReadHint(
     query.data === undefined && !query.isError,
-    READ_REVEAL_DELAY_MS,
+    READ_REVEAL_LIST_DELAY_MS,
     READ_REVEAL_MINIMUM_MS,
     loadingWaitScope,
   );
   const loadingWaitRef = useRef<HTMLElement | null>(null);
   const loadingWaitSlot = useReservedReadWait(
-    showLoadingWait,
+    loadingWait.visible,
     loadingWaitScope,
     loadingWaitRef,
   );
@@ -1135,6 +1136,18 @@ export function NotificationListPage() {
     );
   };
 
+  const blockRetainedRows = readback.blockInteractions;
+  const disabledCreate = (
+    <button
+      type="button"
+      className="mf-button mf-button-primary mf-card-opening-invoker"
+      id="notification-create-entry"
+      disabled
+      title="无法确认添加资格，请重新读取当前清单。"
+    >
+      新建 Webhook
+    </button>
+  );
   const inventory = (
     <AuthorizedReadBoundary
       query={
@@ -1148,81 +1161,31 @@ export function NotificationListPage() {
       unavailableTitle="通知定义暂时不可用"
     >
       {({ isFetching, refresh }) => {
-        if (page === null && readPages.length === 0) {
-          if (!showLoadingWait) return null;
-          return (
-            <StatusBanner
-              variant="info"
-              title="正在读取通知定义"
-              elementRef={loadingWaitRef}
-            >
-              <p>读取当前已生效的 Webhook 定义。</p>
-            </StatusBanner>
-          );
-        }
-        if (page === null && firstRead !== undefined && !firstRead.ok) {
-          return (
-            <>
-              <StatusBanner variant="error" title={firstRead.failure.title}>
-                <p>{firstRead.failure.nextAction}</p>
-                <div className="mf-actions">
-                  <Link
-                    className="mf-button mf-button-secondary"
-                    to="/operations"
-                  >
-                    返回运维总览
-                  </Link>
-                  <RefreshControl
-                    onRefresh={refresh}
-                    refreshing={isFetching}
-                    label="重新读取"
-                    refreshingLabel="正在重新读取…"
-                  />
-                </div>
-              </StatusBanner>
-            </>
-          );
-        }
-        if (stale && readbackMeta === null) {
-          return (
-            <div className="mf-notifications-page">
-              <NotificationWorkspaceHeader section="webhooks" />
-              <StatusBanner variant="error" title="清单读取失败">
-                <p>当前清单没有读回，下面不再展示上次读到的卡片。</p>
-                <RefreshControl
-                  onRefresh={refresh}
-                  refreshing={isFetching}
-                  label="重新读取"
-                  refreshingLabel="正在重新读取…"
-                />
-              </StatusBanner>
-            </div>
-          );
-        }
-        if (page === null) return null;
-        const create = page.actions.create;
+        const create = page === null ? null : page.actions.create;
         const items =
-          extra === null
-            ? page.items
-            : [...page.items, extra].filter((_, index) => {
-                const last = page.items.length - 1;
-                return (
-                  index !==
-                  (page.items[last]?.document.id === copySource
-                    ? last - 1
-                    : last)
-                );
-              });
-        const rows = orderNotificationRows(
-          items,
-          position,
-          copySource,
-          (item) => item.document.id,
-          placementForSaved?.sourceRemoved === true,
-        );
-        // The shared read-back owns the card-exit handoff, blocking, waiting
-        // reveal, silent retry and manual takeover timing.
-        const blockRetainedRows = readback.blockInteractions;
+          page === null
+            ? []
+            : extra === null
+              ? page.items
+              : [...page.items, extra].filter((_, index) => {
+                  const last = page.items.length - 1;
+                  return (
+                    index !==
+                    (page.items[last]?.document.id === copySource
+                      ? last - 1
+                      : last)
+                  );
+                });
+        const rows =
+          page === null
+            ? []
+            : orderNotificationRows(
+                items,
+                position,
+                copySource,
+                (item) => item.document.id,
+                placementForSaved?.sourceRemoved === true,
+              );
         return (
           <div
             className="mf-notifications-page"
@@ -1251,466 +1214,526 @@ export function NotificationListPage() {
                 : undefined
             }
           >
-            {loadingWaitSlot.visible ? (
-              <StatusBanner
-                variant="info"
-                title="正在读取通知定义"
-                elementRef={loadingWaitRef}
-              >
-                <p>读取当前已生效的 Webhook 定义。</p>
-              </StatusBanner>
-            ) : loadingWaitSlot.reserved ? (
-              <StatusBanner
-                variant="info"
-                title="正在读取通知定义"
-                elementRef={loadingWaitRef}
-                placeholderStyle={loadingWaitSlot.placeholderStyle}
-              />
-            ) : null}
-            <NotificationWorkspaceHeader section="webhooks">
-              {!stale && create.available && (
-                <button
-                  type="button"
-                  className="mf-button mf-button-primary mf-card-opening-invoker"
-                  id="notification-create-entry"
-                  onClick={(event) => {
-                    openCard("new", undefined, event.currentTarget);
-                  }}
-                >
-                  新建 Webhook
-                </button>
-              )}
-            </NotificationWorkspaceHeader>
-            {!readbackVisible && detailFailed && (
-              <StatusBanner variant="warning" title="未能核对保存后的定义">
-                <RefreshControl
-                  onRefresh={refresh}
-                  refreshing={isFetching}
-                  label="重新读取"
-                  refreshingLabel="正在重新读取…"
-                />
-              </StatusBanner>
-            )}
-            {!stale && !create.available && create.reason !== null && (
-              <p className="mf-notification-inline-reason">
-                {notificationReasonLabel(
-                  create.reason,
-                  "当前不能新建 Webhook；请先处理权限或完成配置初始化。",
-                )}
-              </p>
-            )}
-
-            <section
-              className="mf-notification-list-section"
-              aria-label="Webhook"
+            <ReadWaitStatus
+              hint={loadingWait}
+              slot={loadingWaitSlot}
+              elementRef={loadingWaitRef}
+              title="正在读取通知定义"
             >
-              {readbackVisible && readbackMeta !== null ? (
-                <div className="mf-notification-readback" role="status">
-                  <StatusBanner
-                    variant={
-                      readbackFailed
-                        ? readbackBehind
-                          ? "warning"
-                          : "error"
-                        : "info"
-                    }
-                    title={
-                      readbackFailed
-                        ? readbackBehind
-                          ? "清单尚未更新"
-                          : "清单读取失败"
-                        : "正在读回清单"
-                    }
-                  >
-                    <p>
-                      {readbackFailed
-                        ? readbackBehind
-                          ? "读取到的仍是较早的生效配置，不能定位本次结果。"
-                          : "本次操作结果已确认；当前清单没有读回，下面的旧清单不再展示。"
-                        : "正在读取本次操作后的当前定义。"}
-                    </p>
-                    {readbackFailed && (
-                      <div className="mf-actions">
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          onClick={readbackRetry}
-                        >
-                          重新读取
-                        </Button>
-                      </div>
-                    )}
+              <p>读取当前已生效的 Webhook 定义。</p>
+            </ReadWaitStatus>
+            {page === null && readPages.length === 0 ? null : page === null &&
+              firstRead !== undefined &&
+              !firstRead.ok ? (
+              <>
+                <NotificationWorkspaceHeader section="webhooks">
+                  {disabledCreate}
+                </NotificationWorkspaceHeader>
+                <StatusBanner variant="error" title={firstRead.failure.title}>
+                  <p>{firstRead.failure.nextAction}</p>
+                  <div className="mf-actions">
+                    <Link
+                      className="mf-button mf-button-secondary"
+                      to="/operations"
+                    >
+                      返回运维总览
+                    </Link>
+                    <button
+                      type="button"
+                      className="mf-button mf-button-secondary"
+                      disabled={isFetching}
+                      onClick={refresh}
+                    >
+                      重新读取
+                    </button>
+                  </div>
+                </StatusBanner>
+              </>
+            ) : stale && readbackMeta === null ? (
+              <>
+                <NotificationWorkspaceHeader section="webhooks">
+                  {disabledCreate}
+                </NotificationWorkspaceHeader>
+                <StatusBanner variant="error" title="清单读取失败">
+                  <p>当前清单没有读回，下面不再展示上次读到的卡片。</p>
+                  <div className="mf-actions">
+                    <button
+                      type="button"
+                      className="mf-button mf-button-secondary"
+                      disabled={isFetching}
+                      onClick={refresh}
+                    >
+                      重新读取
+                    </button>
+                  </div>
+                </StatusBanner>
+              </>
+            ) : page === null ? null : (
+              <>
+                <NotificationWorkspaceHeader section="webhooks">
+                  {!stale && create !== null && create.available && (
+                    <button
+                      type="button"
+                      className="mf-button mf-button-primary mf-card-opening-invoker"
+                      id="notification-create-entry"
+                      onClick={(event) => {
+                        openCard("new", undefined, event.currentTarget);
+                      }}
+                    >
+                      新建 Webhook
+                    </button>
+                  )}
+                </NotificationWorkspaceHeader>
+
+                {!readbackVisible && detailFailed && (
+                  <StatusBanner variant="warning" title="未能核对保存后的定义">
+                    <RefreshControl
+                      onRefresh={refresh}
+                      refreshing={isFetching}
+                      label="重新读取"
+                      refreshingLabel="正在重新读取…"
+                    />
                   </StatusBanner>
-                </div>
-              ) : page.items.length === 0 ? (
-                <div className="mf-notification-empty">
-                  <p>还没有 Webhook 定义。</p>
-                </div>
-              ) : (
-                <ul className="mf-notification-cards">
-                  {rows.map((item, rowIndex) => {
-                    const document = item.document;
-                    const entryId = `notification-definition-${document.id}`;
-                    const toggleAction = document.enabled
-                      ? "disable"
-                      : "enable";
-                    const toggleProjection =
-                      toggleAction === "enable"
-                        ? item.actions.enable
-                        : item.actions.disable;
-                    const actionBaseline =
-                      item.activeConfiguration ?? page.activeConfiguration;
-                    const actionable =
-                      !stale &&
-                      actionBaseline !== null &&
-                      actionBaseline !== undefined;
-                    const openAction = (action: NotificationListActionKind) => {
-                      if (!actionable || actionBaseline === null) return;
-                      dismissNotice();
-                      actionRowIndex.current = rowIndex;
-                      openedCardTrigger.current = null;
-                      setOpenedCard({
-                        kind: "action",
-                        target: {
-                          action,
-                          webhookId: document.id,
-                          url: document.url,
-                          enabled: document.enabled,
-                          revisionId: actionBaseline.revisionId,
-                          version: actionBaseline.version,
-                        },
-                      });
-                    };
-                    return (
-                      <li
-                        className={rowHighlightClass(
-                          "mf-notification-list-card",
-                          highlightReady &&
-                            verified === document.id &&
-                            (saved.evidence === undefined ||
-                              sameWebhookForm(
-                                webhookFormFromDocument(document),
-                                saved.evidence.values,
-                              )),
-                        )}
-                        key={document.id}
-                        tabIndex={-1}
-                        data-updated={
-                          highlightReady &&
-                          verified === document.id &&
-                          (saved.evidence === undefined ||
-                            sameWebhookForm(
-                              webhookFormFromDocument(document),
-                              saved.evidence.values,
-                            ))
-                            ? "true"
-                            : undefined
+                )}
+                {!stale &&
+                  create !== null &&
+                  !create.available &&
+                  create.reason !== null && (
+                    <p className="mf-notification-inline-reason">
+                      {notificationReasonLabel(
+                        create.reason,
+                        "当前不能新建 Webhook；请先处理权限或完成配置初始化。",
+                      )}
+                    </p>
+                  )}
+
+                <section
+                  className="mf-notification-list-section"
+                  aria-label="Webhook"
+                >
+                  {readbackVisible && readbackMeta !== null ? (
+                    <div className="mf-notification-readback" role="status">
+                      <StatusBanner
+                        variant={
+                          readbackFailed
+                            ? readbackBehind
+                              ? "warning"
+                              : "error"
+                            : "info"
                         }
-                        id={entryId}
+                        title={
+                          readbackFailed
+                            ? readbackBehind
+                              ? "清单尚未更新"
+                              : "清单读取失败"
+                            : "正在读回清单"
+                        }
                       >
-                        <div className="mf-notification-list-info">
-                          <div className="mf-notification-card-head">
-                            <div className="mf-notification-id-row">
-                              <strong className="mf-notification-webhook-name">
-                                {document.id}
-                              </strong>
-                              <span
-                                className={
-                                  document.enabled
-                                    ? "mf-notification-badge mf-notification-badge-active"
-                                    : "mf-notification-badge"
-                                }
+                        <p>
+                          {readbackFailed
+                            ? readbackBehind
+                              ? "读取到的仍是较早的生效配置，不能定位本次结果。"
+                              : "本次操作结果已确认；当前清单没有读回，下面的旧清单不再展示。"
+                            : "正在读取本次操作后的当前定义。"}
+                        </p>
+                        {readbackFailed && (
+                          <div className="mf-actions">
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              onClick={readbackRetry}
+                            >
+                              重新读取
+                            </Button>
+                          </div>
+                        )}
+                      </StatusBanner>
+                    </div>
+                  ) : page.items.length === 0 ? (
+                    <div className="mf-notification-empty">
+                      <p>还没有 Webhook 定义。</p>
+                    </div>
+                  ) : (
+                    <ul className="mf-notification-cards">
+                      {rows.map((item, rowIndex) => {
+                        const document = item.document;
+                        const entryId = `notification-definition-${document.id}`;
+                        const toggleAction = document.enabled
+                          ? "disable"
+                          : "enable";
+                        const toggleProjection =
+                          toggleAction === "enable"
+                            ? item.actions.enable
+                            : item.actions.disable;
+                        const actionBaseline =
+                          item.activeConfiguration ?? page.activeConfiguration;
+                        const actionable =
+                          !stale &&
+                          actionBaseline !== null &&
+                          actionBaseline !== undefined;
+                        const openAction = (
+                          action: NotificationListActionKind,
+                        ) => {
+                          if (!actionable || actionBaseline === null) return;
+                          dismissNotice();
+                          actionRowIndex.current = rowIndex;
+                          openedCardTrigger.current = null;
+                          setOpenedCard({
+                            kind: "action",
+                            target: {
+                              action,
+                              webhookId: document.id,
+                              url: document.url,
+                              enabled: document.enabled,
+                              revisionId: actionBaseline.revisionId,
+                              version: actionBaseline.version,
+                            },
+                          });
+                        };
+                        return (
+                          <li
+                            className={rowHighlightClass(
+                              "mf-notification-list-card",
+                              highlightReady &&
+                                verified === document.id &&
+                                (saved.evidence === undefined ||
+                                  sameWebhookForm(
+                                    webhookFormFromDocument(document),
+                                    saved.evidence.values,
+                                  )),
+                            )}
+                            key={document.id}
+                            tabIndex={-1}
+                            data-updated={
+                              highlightReady &&
+                              verified === document.id &&
+                              (saved.evidence === undefined ||
+                                sameWebhookForm(
+                                  webhookFormFromDocument(document),
+                                  saved.evidence.values,
+                                ))
+                                ? "true"
+                                : undefined
+                            }
+                            id={entryId}
+                          >
+                            <div className="mf-notification-list-info">
+                              <div className="mf-notification-card-head">
+                                <div className="mf-notification-id-row">
+                                  <strong className="mf-notification-webhook-name">
+                                    {document.id}
+                                  </strong>
+                                  <span
+                                    className={
+                                      document.enabled
+                                        ? "mf-notification-badge mf-notification-badge-active"
+                                        : "mf-notification-badge"
+                                    }
+                                  >
+                                    {document.enabled ? "已启用" : "已停用"}
+                                  </span>
+                                  {!document.structuralValid && (
+                                    <span className="mf-notification-badge mf-notification-badge-danger">
+                                      定义无效
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                              <p
+                                className="mf-notification-endpoint"
+                                title={document.url}
                               >
-                                {document.enabled ? "已启用" : "已停用"}
-                              </span>
-                              {!document.structuralValid && (
-                                <span className="mf-notification-badge mf-notification-badge-danger">
-                                  定义无效
-                                </span>
+                                {document.url}
+                              </p>
+                              <p className="mf-notification-events">
+                                {document.events.map((event) => (
+                                  <span
+                                    className="mf-notification-event"
+                                    key={event}
+                                  >
+                                    {notificationEventLabel(event)}
+                                  </span>
+                                ))}
+                              </p>
+                              {document.validationError !== null && (
+                                <p className="mf-notification-card-error">
+                                  {document.validationError}
+                                </p>
                               )}
                             </div>
-                          </div>
-                          <p
-                            className="mf-notification-endpoint"
-                            title={document.url}
-                          >
-                            {document.url}
-                          </p>
-                          <p className="mf-notification-events">
-                            {document.events.map((event) => (
-                              <span
-                                className="mf-notification-event"
-                                key={event}
+                            {!stale && (
+                              <div
+                                className="mf-notification-actions"
+                                role="group"
+                                aria-label={`${document.id} 的操作`}
                               >
-                                {notificationEventLabel(event)}
-                              </span>
-                            ))}
-                          </p>
-                          {document.validationError !== null && (
-                            <p className="mf-notification-card-error">
-                              {document.validationError}
-                            </p>
-                          )}
-                        </div>
-                        {!stale && (
-                          <div
-                            className="mf-notification-actions"
-                            role="group"
-                            aria-label={`${document.id} 的操作`}
-                          >
-                            <button
-                              type="button"
-                              className="mf-button mf-button-secondary mf-card-opening-invoker"
-                              id={`notification-view-${document.id}`}
-                              onClick={(event) => {
-                                openCard(
-                                  "view",
-                                  document.id,
-                                  event.currentTarget,
-                                );
-                              }}
-                            >
-                              <Icon
-                                className="mf-notification-action-icon"
-                                name="view"
-                              />
-                              查看定义
-                            </button>
-                            {item.actions.edit.available ? (
-                              <button
-                                type="button"
-                                className="mf-button mf-button-secondary mf-card-opening-invoker"
-                                id={`notification-edit-${document.id}`}
-                                onClick={(event) => {
-                                  openCard(
-                                    "edit",
-                                    document.id,
-                                    event.currentTarget,
-                                  );
-                                }}
-                              >
-                                <Icon
-                                  className="mf-notification-action-icon"
-                                  name="edit"
-                                />
-                                编辑定义
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                className="mf-button mf-button-secondary"
-                                disabled
-                                title={notificationReasonLabel(
-                                  item.actions.edit.reason,
-                                  "当前没有可编辑的定义",
+                                <button
+                                  type="button"
+                                  className="mf-button mf-button-secondary mf-card-opening-invoker"
+                                  id={`notification-view-${document.id}`}
+                                  onClick={(event) => {
+                                    openCard(
+                                      "view",
+                                      document.id,
+                                      event.currentTarget,
+                                    );
+                                  }}
+                                >
+                                  <Icon
+                                    className="mf-notification-action-icon"
+                                    name="view"
+                                  />
+                                  查看定义
+                                </button>
+                                {item.actions.edit.available ? (
+                                  <button
+                                    type="button"
+                                    className="mf-button mf-button-secondary mf-card-opening-invoker"
+                                    id={`notification-edit-${document.id}`}
+                                    onClick={(event) => {
+                                      openCard(
+                                        "edit",
+                                        document.id,
+                                        event.currentTarget,
+                                      );
+                                    }}
+                                  >
+                                    <Icon
+                                      className="mf-notification-action-icon"
+                                      name="edit"
+                                    />
+                                    编辑定义
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    className="mf-button mf-button-secondary"
+                                    disabled
+                                    title={notificationReasonLabel(
+                                      item.actions.edit.reason,
+                                      "当前没有可编辑的定义",
+                                    )}
+                                  >
+                                    <Icon
+                                      className="mf-notification-action-icon"
+                                      name="edit"
+                                    />
+                                    编辑定义（不可用）
+                                  </button>
                                 )}
-                              >
-                                <Icon
-                                  className="mf-notification-action-icon"
-                                  name="edit"
-                                />
-                                编辑定义（不可用）
-                              </button>
-                            )}
-                            {item.actions.test.available && actionable ? (
-                              <button
-                                type="button"
-                                className="mf-button mf-button-secondary"
-                                id={`notification-test-${document.id}`}
-                                onClick={() => openAction("test")}
-                              >
-                                <Icon
-                                  className="mf-notification-action-icon"
-                                  name="test"
-                                />
-                                发送测试
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                className="mf-button mf-button-secondary"
-                                disabled
-                                title={
-                                  actionable
-                                    ? notificationReasonLabel(
-                                        item.actions.test.reason,
-                                        "当前不能发送签名测试",
-                                      )
-                                    : "当前清单没有已生效配置，无法发送测试"
-                                }
-                              >
-                                <Icon
-                                  className="mf-notification-action-icon"
-                                  name="test"
-                                />
-                                发送测试（不可用）
-                              </button>
-                            )}
-                            {item.actions.copy.available ? (
-                              <button
-                                type="button"
-                                className="mf-button mf-button-secondary mf-card-opening-invoker"
-                                id={`notification-copy-${document.id}`}
-                                onClick={(event) => {
-                                  openCard(
-                                    "copy",
-                                    document.id,
-                                    event.currentTarget,
-                                  );
-                                }}
-                              >
-                                <Icon
-                                  className="mf-notification-action-icon"
-                                  name="copy"
-                                />
-                                复制
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                className="mf-button mf-button-secondary"
-                                disabled
-                                title={notificationReasonLabel(
-                                  item.actions.copy.reason,
-                                  "当前没有可复制的定义",
+                                {item.actions.test.available && actionable ? (
+                                  <button
+                                    type="button"
+                                    className="mf-button mf-button-secondary"
+                                    id={`notification-test-${document.id}`}
+                                    onClick={() => openAction("test")}
+                                  >
+                                    <Icon
+                                      className="mf-notification-action-icon"
+                                      name="test"
+                                    />
+                                    发送测试
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    className="mf-button mf-button-secondary"
+                                    disabled
+                                    title={
+                                      actionable
+                                        ? notificationReasonLabel(
+                                            item.actions.test.reason,
+                                            "当前不能发送签名测试",
+                                          )
+                                        : "当前清单没有已生效配置，无法发送测试"
+                                    }
+                                  >
+                                    <Icon
+                                      className="mf-notification-action-icon"
+                                      name="test"
+                                    />
+                                    发送测试（不可用）
+                                  </button>
                                 )}
-                              >
-                                <Icon
-                                  className="mf-notification-action-icon"
-                                  name="copy"
-                                />
-                                复制（不可用）
-                              </button>
+                                {item.actions.copy.available ? (
+                                  <button
+                                    type="button"
+                                    className="mf-button mf-button-secondary mf-card-opening-invoker"
+                                    id={`notification-copy-${document.id}`}
+                                    onClick={(event) => {
+                                      openCard(
+                                        "copy",
+                                        document.id,
+                                        event.currentTarget,
+                                      );
+                                    }}
+                                  >
+                                    <Icon
+                                      className="mf-notification-action-icon"
+                                      name="copy"
+                                    />
+                                    复制
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    className="mf-button mf-button-secondary"
+                                    disabled
+                                    title={notificationReasonLabel(
+                                      item.actions.copy.reason,
+                                      "当前没有可复制的定义",
+                                    )}
+                                  >
+                                    <Icon
+                                      className="mf-notification-action-icon"
+                                      name="copy"
+                                    />
+                                    复制（不可用）
+                                  </button>
+                                )}
+                                {toggleProjection.available && actionable ? (
+                                  <button
+                                    type="button"
+                                    className="mf-button mf-button-secondary"
+                                    id={`notification-${toggleAction}-${document.id}`}
+                                    onClick={() => openAction(toggleAction)}
+                                  >
+                                    <Icon
+                                      className="mf-notification-action-icon"
+                                      name={
+                                        toggleAction === "enable"
+                                          ? "play"
+                                          : "pause"
+                                      }
+                                    />
+                                    {toggleAction === "enable"
+                                      ? "启用"
+                                      : "停用"}
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    className="mf-button mf-button-secondary"
+                                    disabled
+                                    title={
+                                      actionable
+                                        ? notificationReasonLabel(
+                                            toggleProjection.reason,
+                                            "当前不能更改这个定义的启用状态",
+                                          )
+                                        : "当前清单没有已生效配置，无法更改启用状态"
+                                    }
+                                  >
+                                    <Icon
+                                      className="mf-notification-action-icon"
+                                      name={
+                                        toggleAction === "enable"
+                                          ? "play"
+                                          : "pause"
+                                      }
+                                    />
+                                    {toggleAction === "enable"
+                                      ? "启用（不可用）"
+                                      : "停用（不可用）"}
+                                  </button>
+                                )}
+                                {item.actions.delete.available && actionable ? (
+                                  <button
+                                    type="button"
+                                    className="mf-button mf-button-secondary mf-notification-danger-text"
+                                    id={`notification-delete-${document.id}`}
+                                    onClick={() => openAction("delete")}
+                                  >
+                                    <Icon
+                                      className="mf-notification-action-icon"
+                                      name="trash"
+                                    />
+                                    删除
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    className="mf-button mf-button-secondary mf-notification-danger-text"
+                                    disabled
+                                    title={
+                                      actionable
+                                        ? notificationReasonLabel(
+                                            item.actions.delete.reason,
+                                            "当前不能删除这个定义",
+                                          )
+                                        : "当前清单没有已生效配置，无法删除定义"
+                                    }
+                                  >
+                                    <Icon
+                                      className="mf-notification-action-icon"
+                                      name="trash"
+                                    />
+                                    删除（不可用）
+                                  </button>
+                                )}
+                              </div>
                             )}
-                            {toggleProjection.available && actionable ? (
-                              <button
-                                type="button"
-                                className="mf-button mf-button-secondary"
-                                id={`notification-${toggleAction}-${document.id}`}
-                                onClick={() => openAction(toggleAction)}
-                              >
-                                <Icon
-                                  className="mf-notification-action-icon"
-                                  name={
-                                    toggleAction === "enable" ? "play" : "pause"
-                                  }
-                                />
-                                {toggleAction === "enable" ? "启用" : "停用"}
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                className="mf-button mf-button-secondary"
-                                disabled
-                                title={
-                                  actionable
-                                    ? notificationReasonLabel(
-                                        toggleProjection.reason,
-                                        "当前不能更改这个定义的启用状态",
-                                      )
-                                    : "当前清单没有已生效配置，无法更改启用状态"
-                                }
-                              >
-                                <Icon
-                                  className="mf-notification-action-icon"
-                                  name={
-                                    toggleAction === "enable" ? "play" : "pause"
-                                  }
-                                />
-                                {toggleAction === "enable"
-                                  ? "启用（不可用）"
-                                  : "停用（不可用）"}
-                              </button>
-                            )}
-                            {item.actions.delete.available && actionable ? (
-                              <button
-                                type="button"
-                                className="mf-button mf-button-secondary mf-notification-danger-text"
-                                id={`notification-delete-${document.id}`}
-                                onClick={() => openAction("delete")}
-                              >
-                                <Icon
-                                  className="mf-notification-action-icon"
-                                  name="trash"
-                                />
-                                删除
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                className="mf-button mf-button-secondary mf-notification-danger-text"
-                                disabled
-                                title={
-                                  actionable
-                                    ? notificationReasonLabel(
-                                        item.actions.delete.reason,
-                                        "当前不能删除这个定义",
-                                      )
-                                    : "当前清单没有已生效配置，无法删除定义"
-                                }
-                              >
-                                <Icon
-                                  className="mf-notification-action-icon"
-                                  name="trash"
-                                />
-                                删除（不可用）
-                              </button>
-                            )}
-                          </div>
-                        )}
-                        <details className="mf-notification-diagnostics">
-                          <summary>诊断信息</summary>
-                          <dl>
-                            <dt>事件标识</dt>
-                            <dd>{document.events.join(", ")}</dd>
-                            <dt>密钥引用</dt>
-                            <dd>
-                              {secretReadinessDetail(document.secretReadiness)}
-                            </dd>
-                            <dt>密钥就绪状态</dt>
-                            <dd>
-                              {secretReadinessLabel(document.secretReadiness)}
-                            </dd>
-                            <dt>已生效修订</dt>
-                            <dd>
-                              {item.activeConfiguration === null
-                                ? "无"
-                                : `${item.activeConfiguration.revisionId} · 版本 ${item.activeConfiguration.version}`}
-                            </dd>
-                            <dt>投递边界</dt>
-                            <dd>
-                              超时 {document.timeoutSeconds} 秒 · 最大尝试{" "}
-                              {document.maxAttempts} 次 · 重试{" "}
-                              {document.baseRetrySeconds}–
-                              {document.maxRetrySeconds} 秒
-                            </dd>
-                          </dl>
-                        </details>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-              {!readbackVisible && !stale && (
-                <NotificationListContinuation
-                  hasMore={page.hasMore || rebuildingActive || rebuildFailed}
-                  nextAfter={page.nextAfter}
-                  failed={query.isFetchNextPageError || rebuildFailed}
-                  waiting={
-                    query.isFetchingNextPage ||
-                    (rebuildingActive && !rebuildFailed)
-                  }
-                  onContinue={() => {
-                    if (rebuildFailed) {
-                      void rebuildInventory();
-                      return;
-                    }
-                    if (query.isFetchingNextPage) return;
-                    void query.fetchNextPage();
-                  }}
-                />
-              )}
-            </section>
+                            <details className="mf-notification-diagnostics">
+                              <summary>诊断信息</summary>
+                              <dl>
+                                <dt>事件标识</dt>
+                                <dd>{document.events.join(", ")}</dd>
+                                <dt>密钥引用</dt>
+                                <dd>
+                                  {secretReadinessDetail(
+                                    document.secretReadiness,
+                                  )}
+                                </dd>
+                                <dt>密钥就绪状态</dt>
+                                <dd>
+                                  {secretReadinessLabel(
+                                    document.secretReadiness,
+                                  )}
+                                </dd>
+                                <dt>已生效修订</dt>
+                                <dd>
+                                  {item.activeConfiguration === null
+                                    ? "无"
+                                    : `${item.activeConfiguration.revisionId} · 版本 ${item.activeConfiguration.version}`}
+                                </dd>
+                                <dt>投递边界</dt>
+                                <dd>
+                                  超时 {document.timeoutSeconds} 秒 · 最大尝试{" "}
+                                  {document.maxAttempts} 次 · 重试{" "}
+                                  {document.baseRetrySeconds}–
+                                  {document.maxRetrySeconds} 秒
+                                </dd>
+                              </dl>
+                            </details>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                  {!readbackVisible && !stale && (
+                    <NotificationListContinuation
+                      hasMore={
+                        page.hasMore || rebuildingActive || rebuildFailed
+                      }
+                      nextAfter={page.nextAfter}
+                      failed={query.isFetchNextPageError || rebuildFailed}
+                      waiting={
+                        query.isFetchingNextPage ||
+                        (rebuildingActive && !rebuildFailed)
+                      }
+                      onContinue={() => {
+                        if (rebuildFailed) {
+                          void rebuildInventory();
+                          return;
+                        }
+                        if (query.isFetchingNextPage) return;
+                        void query.fetchNextPage();
+                      }}
+                    />
+                  )}
+                </section>
+              </>
+            )}
           </div>
         );
       }}

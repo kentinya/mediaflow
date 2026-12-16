@@ -8,7 +8,14 @@
  * replaced only after one version is complete.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   fetchRecognitionConfiguration,
   fetchRecognitionConfigurations,
@@ -31,6 +38,12 @@ import {
   rowHighlightClass,
 } from "../../shared/ui/inventory-row-feedback";
 import { useInventoryReadback } from "../../shared/ui/inventory-readback";
+import { registerPrincipalSessionDataCleaner } from "../../shared/auth/principal-session-data";
+import {
+  captureScrollAnchor,
+  scheduleScrollAnchorRestore,
+  type ScrollAnchor,
+} from "../../shared/navigation/scroll-anchor";
 
 export const RULES_PAGE_LIMIT = 100;
 
@@ -47,6 +60,34 @@ export interface RulesPlacement {
   readonly sourceId: string | null;
   readonly active: RulesActive;
   readonly sourceVisible: boolean;
+}
+
+interface RulesReturnSnapshot {
+  readonly section: RulesSection;
+  readonly tabs: Readonly<Partial<Record<RulesSection, RulesTabView>>>;
+  readonly observed: RulesActive | null;
+  readonly scrollY: number;
+  readonly anchor: ScrollAnchor | null;
+}
+
+const returnSnapshots = new Map<string, RulesReturnSnapshot>();
+registerPrincipalSessionDataCleaner(() => returnSnapshots.clear());
+
+const RULES_SECTIONS: readonly RulesSection[] = [
+  "recognition",
+  "metadataPolicies",
+  "namingPolicies",
+  "classificationPolicies",
+  "organizePolicies",
+];
+
+function rulesReturnKey(
+  token: string | null,
+  generation: number,
+  historyEntryKey: string | null,
+): string | null {
+  if (token === null || historyEntryKey === null) return null;
+  return `${token}|${generation}|${historyEntryKey}`;
 }
 
 interface BaseTab {
@@ -259,6 +300,7 @@ export function useRulesCatalog(
   token: string | null,
   section: RulesSection,
   generation: number,
+  historyEntryKey: string | null = null,
 ): {
   readonly tabs: Readonly<Record<RulesSection, RulesTabView>>;
   readonly retryMain: (section: RulesSection) => void;
@@ -319,22 +361,82 @@ export function useRulesCatalog(
           rows: [],
           model: null,
         };
-  const [tabs, setTabs] = useState<Record<RulesSection, RulesTabView>>(() => ({
-    recognition: emptyTab("recognition") as RecognitionTabView,
-    metadataPolicies: emptyTab("metadataPolicies") as PolicyTabView,
-    namingPolicies: emptyTab("namingPolicies") as PolicyTabView,
-    classificationPolicies: emptyTab("classificationPolicies") as PolicyTabView,
-    organizePolicies: emptyTab("organizePolicies") as PolicyTabView,
-  }));
+  const restoredPendingRef = useRef<{
+    readonly pending: Set<RulesSection>;
+    readonly scrollY: number;
+    readonly anchor: ScrollAnchor | null;
+  } | null>(null);
+  const [tabs, setTabs] = useState<Record<RulesSection, RulesTabView>>(() => {
+    const empty = {
+      recognition: emptyTab("recognition") as RecognitionTabView,
+      metadataPolicies: emptyTab("metadataPolicies") as PolicyTabView,
+      namingPolicies: emptyTab("namingPolicies") as PolicyTabView,
+      classificationPolicies: emptyTab(
+        "classificationPolicies",
+      ) as PolicyTabView,
+      organizePolicies: emptyTab("organizePolicies") as PolicyTabView,
+    };
+    const key = rulesReturnKey(token, generation, historyEntryKey);
+    const saved = key === null ? undefined : returnSnapshots.get(key);
+    if (saved === undefined || saved.section !== section) return empty;
+    const hydrated: Record<RulesSection, RulesTabView> = { ...empty };
+    const pending = new Set<RulesSection>();
+    for (const family of RULES_SECTIONS) {
+      const tab = saved.tabs[family];
+      if (tab === undefined || tab.phase !== "ready") continue;
+      hydrated[family] = {
+        ...tab,
+        error: null,
+        retrying: false,
+        loadingMore: false,
+        tailError: false,
+        rebuilding: false,
+        rebuildError: false,
+        highlightedId: null,
+      } as RulesTabView;
+      pending.add(family);
+    }
+    if (pending.size > 0) {
+      restoredPendingRef.current = {
+        pending,
+        scrollY: saved.scrollY,
+        anchor: saved.anchor,
+      };
+    }
+    return hydrated;
+  });
   const tabsRef = useRef(tabs);
   useEffect(() => {
     tabsRef.current = tabs;
   });
-  const [observed, setObserved] = useState<RulesActive | null>(null);
-  const observedRef = useRef<RulesActive | null>(null);
+  const initialObserved =
+    restoredPendingRef.current === null
+      ? null
+      : ((): RulesActive | null => {
+          const key = rulesReturnKey(token, generation, historyEntryKey);
+          const saved = key === null ? undefined : returnSnapshots.get(key);
+          return saved?.observed ?? null;
+        })();
+  const [observed, setObserved] = useState<RulesActive | null>(initialObserved);
+  const observedRef = useRef<RulesActive | null>(initialObserved);
   const mountedRef = useRef(true);
   const tokenRef = useRef(token);
   const generationRef = useRef(generation);
+  const sectionRef = useRef(section);
+  const historyEntryKeyRef = useRef(historyEntryKey);
+  const scrollYRef = useRef(typeof window === "undefined" ? 0 : window.scrollY);
+  const scrollRestoreRef = useRef<ScrollAnchor | null>(
+    restoredPendingRef.current === null
+      ? null
+      : (restoredPendingRef.current.anchor ?? {
+          id: "",
+          top: 0,
+          scrollY: restoredPendingRef.current.scrollY,
+        }),
+  );
+  const scrollAnchorRef = useRef<ScrollAnchor | null>(null);
+  const scrollRestoreCancelRef = useRef<(() => void) | null>(null);
+  const refreshingSectionsRef = useRef(new Set<RulesSection>());
   const runRef = useRef<Record<RulesSection, number>>({
     recognition: 0,
     metadataPolicies: 0,
@@ -386,17 +488,107 @@ export function useRulesCatalog(
   );
 
   useEffect(() => {
+    if (historyEntryKey === null) return;
+    sectionRef.current = section;
+    historyEntryKeyRef.current = historyEntryKey;
+  });
+
+  const captureAnchor = useCallback(() => {
+    if (
+      typeof document === "undefined" ||
+      window.location.pathname !== "/rules"
+    ) {
+      return;
+    }
+    scrollYRef.current = window.scrollY;
+    const anchor = captureScrollAnchor(
+      "[data-rule-row]",
+      (element) => element.dataset.ruleRow ?? null,
+    );
+    if (anchor !== null) {
+      scrollAnchorRef.current = anchor;
+    }
+  }, []);
+
+  useEffect(() => {
+    captureAnchor();
+  });
+
+  useEffect(() => {
+    return () => {
+      scrollRestoreCancelRef.current?.();
+      scrollRestoreCancelRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
     mountedRef.current = true;
     const runs = runRef.current;
     const readbackOwner = readbackOwnerRef;
+    const refreshing = refreshingSectionsRef.current;
+    const persist = () => {
+      const key = rulesReturnKey(
+        tokenRef.current,
+        generationRef.current,
+        historyEntryKeyRef.current,
+      );
+      if (key === null) return;
+      const savedTabs: Partial<Record<RulesSection, RulesTabView>> = {};
+      for (const family of RULES_SECTIONS) {
+        const tab = tabsRef.current[family];
+        if (tab.phase !== "ready") continue;
+        savedTabs[family] = {
+          ...tab,
+          retrying: false,
+          loadingMore: false,
+          tailError: false,
+          rebuilding: false,
+          rebuildError: false,
+          highlightedId: null,
+        } as RulesTabView;
+      }
+      if (Object.keys(savedTabs).length === 0) return;
+      returnSnapshots.set(key, {
+        section: sectionRef.current,
+        tabs: savedTabs,
+        observed: observedRef.current,
+        scrollY: scrollYRef.current,
+        anchor: scrollAnchorRef.current,
+      });
+    };
+    const onScroll = () => {
+      captureAnchor();
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
     return () => {
+      window.removeEventListener("scroll", onScroll);
+      persist();
       mountedRef.current = false;
       for (const key of Object.keys(runs) as RulesSection[]) {
         runs[key] += 1;
       }
       readbackOwner.current += 1;
+      refreshing.clear();
     };
-  }, []);
+  }, [captureAnchor]);
+
+  useLayoutEffect(() => {
+    const target = scrollRestoreRef.current;
+    if (target === null || token === null) return undefined;
+    if (tabsRef.current[section].phase !== "ready") return undefined;
+    scrollRestoreRef.current = null;
+    if (
+      typeof window.scrollTo !== "function" ||
+      (target.id === "" && target.scrollY <= 0)
+    ) {
+      return undefined;
+    }
+    scrollRestoreCancelRef.current?.();
+    scrollRestoreCancelRef.current = scheduleScrollAnchorRestore(target, (id) =>
+      rowElementFor(section, id),
+    );
+    return undefined;
+  }, [section, tabs, token]);
 
   useEffect(() => {
     if (tokenRef.current === token && generationRef.current === generation) {
@@ -411,6 +603,9 @@ export function useRulesCatalog(
     for (const key of Object.keys(runRef.current) as RulesSection[]) {
       runRef.current[key] += 1;
     }
+    restoredPendingRef.current = null;
+    scrollRestoreRef.current = null;
+    refreshingSectionsRef.current.clear();
     tabsRef.current = {
       recognition: emptyTab("recognition") as RecognitionTabView,
       metadataPolicies: emptyTab("metadataPolicies") as PolicyTabView,
@@ -671,10 +866,11 @@ export function useRulesCatalog(
       targetPages: number,
       target?: RulesReadbackTarget | null,
       applyToTab = true,
+      silent = false,
     ): Promise<RulesReadbackResult> => {
       const run = ++runRef.current[targetSection];
       const owner = readbackOwnerRef.current;
-      if (applyToTab) {
+      if (applyToTab && !silent) {
         updateTab<RulesTabView>(targetSection, (previous) => ({
           ...previous,
           rebuilding: previous.phase === "ready",
@@ -696,6 +892,58 @@ export function useRulesCatalog(
           throw new RulesCatalogError("unavailable");
         }
         if (first.active === null) {
+          if (
+            targetSection !== "recognition" &&
+            "model" in first &&
+            first.model !== null &&
+            first.model.available === false
+          ) {
+            if (applyToTab) {
+              updateTab<RulesTabView>(
+                targetSection,
+                (previous) =>
+                  ({
+                    ...previous,
+                    active: null,
+                    phase: "ready",
+                    error: null,
+                    retrying: false,
+                    rows: [],
+                    model: first.model,
+                    canManage: null,
+                    hasMore: false,
+                    nextAfter: null,
+                    loadedPages: 1,
+                    loadingMore: false,
+                    tailError: false,
+                    rebuilding: false,
+                    rebuildError: false,
+                    placement: null,
+                    highlightedId: null,
+                  }) as unknown as RulesTabView,
+              );
+            }
+            return {
+              section: targetSection,
+              active: { version: 0, sequence: 0 },
+              rows: [],
+              model: first.model,
+              canManage: null,
+              hasMore: false,
+              nextAfter: null,
+              loadedPages: 1,
+              target: target ?? {
+                section: targetSection,
+                id: "",
+                action: "refresh",
+              },
+              placement: null,
+              found: false,
+              matched: false,
+              removalMotion: null,
+              removalRows: [],
+            };
+          }
           throw new RulesCatalogError("unavailable");
         }
         const batchActive = first.active;
@@ -894,7 +1142,13 @@ export function useRulesCatalog(
                 tailError: false,
                 rebuilding: false,
                 rebuildError: false,
-                placement: previous.placement,
+                placement:
+                  target === undefined || target === null
+                    ? previous.active !== null &&
+                      !sameActive(previous.active, batchActive)
+                      ? null
+                      : previous.placement
+                    : previous.placement,
                 highlightedId:
                   previous.highlightedId === target?.id
                     ? null
@@ -941,6 +1195,59 @@ export function useRulesCatalog(
       rememberActive,
       updateTab,
     ],
+  );
+
+  const refreshRestoredSection = useCallback(
+    async (
+      targetSection: RulesSection,
+      ownerToken: string | null,
+      ownerGeneration: number,
+      targetPages: number,
+      retry = false,
+    ) => {
+      const runBefore = runRef.current[targetSection];
+      const ownerBefore = readbackOwnerRef.current;
+      refreshingSectionsRef.current.add(targetSection);
+      if (retry) {
+        updateTab<RulesTabView>(targetSection, (previous) => ({
+          ...previous,
+          retrying: true,
+        }));
+      }
+      try {
+        await rebuildSection(
+          targetSection,
+          ownerToken,
+          ownerGeneration,
+          Math.max(1, targetPages),
+          null,
+          true,
+          true,
+        );
+      } catch (error) {
+        if (
+          mountedRef.current &&
+          owns(ownerToken, ownerGeneration) &&
+          runRef.current[targetSection] === runBefore + 1 &&
+          readbackOwnerRef.current === ownerBefore
+        ) {
+          updateTab<RulesTabView>(targetSection, (previous) => ({
+            ...previous,
+            phase: "error",
+            error: readError(error),
+            retrying: false,
+            loadingMore: false,
+            tailError: false,
+            rebuilding: false,
+            rebuildError: false,
+            highlightedId: null,
+          }));
+        }
+      } finally {
+        refreshingSectionsRef.current.delete(targetSection);
+      }
+    },
+    [owns, rebuildSection, updateTab],
   );
 
   const readForReadback =
@@ -1131,7 +1438,8 @@ export function useRulesCatalog(
         tab.nextAfter === null ||
         tab.loadingMore ||
         tab.rebuilding ||
-        tab.rebuildError
+        tab.rebuildError ||
+        refreshingSectionsRef.current.has(targetSection)
       ) {
         return;
       }
@@ -1260,6 +1568,16 @@ export function useRulesCatalog(
     (targetSection: RulesSection) => {
       const tab = tabsRef.current[targetSection];
       if (tab.retrying) return;
+      if (tab.phase === "error" && tab.loadedPages > 0) {
+        void refreshRestoredSection(
+          targetSection,
+          tokenRef.current,
+          generationRef.current,
+          Math.max(1, tab.loadedPages),
+          true,
+        );
+        return;
+      }
       void loadInitial(
         targetSection,
         tokenRef.current,
@@ -1267,7 +1585,7 @@ export function useRulesCatalog(
         true,
       );
     },
-    [loadInitial],
+    [loadInitial, refreshRestoredSection],
   );
 
   // On-demand entry: read an unread tab or rebuild one already behind the
@@ -1279,13 +1597,29 @@ export function useRulesCatalog(
       void loadInitial(section, token, generation);
       return;
     }
+    const restored = restoredPendingRef.current;
+    if (
+      restored !== null &&
+      restored.pending.has(section) &&
+      tab.phase === "ready"
+    ) {
+      restored.pending.delete(section);
+      void refreshRestoredSection(
+        section,
+        token,
+        generation,
+        Math.max(1, tab.loadedPages),
+      );
+      return;
+    }
     if (
       tab.phase === "ready" &&
       tab.active !== null &&
       observed !== null &&
       olderActive(tab.active, observed) &&
       !tab.rebuilding &&
-      !tab.rebuildError
+      !tab.rebuildError &&
+      !refreshingSectionsRef.current.has(section)
     ) {
       void rebuildSection(
         section,
@@ -1305,6 +1639,7 @@ export function useRulesCatalog(
     loadInitial,
     observed,
     rebuildSection,
+    refreshRestoredSection,
     section,
     token,
     updateTab,

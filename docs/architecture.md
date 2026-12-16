@@ -98,8 +98,9 @@ and canonical command digest. One audit identity fences both publication and ter
 the publication audit commits with the successor; reconciliation reads that audit identity,
 not a comparison with today's Active. The list is read separately from current Active.
 The recognition inventory observer is local to one Rules visit: tabs share it, but a new visit
-does not join the previous visit's in-flight read. A full reload keeps the frame, not prior
-inventory data. These are presentation lifetimes, not publication authority.
+does not join the previous visit's in-flight read. Same-account browser history return from
+Settings restores that tab's loaded range and rereads the same version immediately, while a full
+reload starts fresh without prior inventory data. These are presentation lifetimes, not publication authority.
 Receipt reads do not resolve the current runtime binding. The Web checks the exact receipt for
 saves, enable/disable and removal while waiting, and final confirmation submits the checked version
 without another configuration GET. After a timeout, the Web stops receipt reads; reloading reads
@@ -2041,7 +2042,9 @@ Raw `status`, records-only outcome filtering/counts, the API bidirectional curso
 scroll-append range, the run envelope, Task Center and metrics share the same current Task flow
 authority. The API keeps scope/direction-bound cursors and rejects mismatches; the Web keeps the
 server order, appends one bounded batch at a time, deduplicates by record identity and rebuilds
-from the first batch on an invalid continuation cursor. File results and historical
+from the first batch on an invalid continuation cursor. Each condition/tab/settings return gets a
+fresh cursorless visit scope, so old continuations and rebuilds cannot merge into it; a same-condition
+reread failure retains valid rows, expanded details and its retry entry. File results and historical
 handling/handoff evidence remain independent. No client-side page filtering, unbounded record
 loading, new history store or execution authority is introduced.
 
@@ -2251,9 +2254,11 @@ addresses route into that list. Retired view paths `/webhooks/$id` and `/deliver
 not found; delivery detail and recovery open inside the delivery list and close back to the same
 filter and position. Definitions append over a stable ID cursor in raw ID ascending order and
 combine batches from one immutable Active. The delivery list
-appends batches of 20 over the existing status and cursor API. A recovery rebuilds the browsed
-range in its current condition before restoring focus to the recovered row or a visible neighbor.
-A failed continuation keeps the read range and retries its cursor. Web and API use the same
+appends batches of 20 over the existing status and cursor API. Same-account history return from
+Settings keeps its loaded range visible, rereads the same condition in the background and restores
+the visual row anchor before replacing the range; a new visit, reload or login stays isolated.
+A recovery rebuilds the browsed range in its current condition before restoring focus to the
+recovered row or a visible neighbor. A failed continuation keeps the read range and retries its cursor. Web and API use the same
 application authority.
 
 Webhook object commands use the existing checked publication path. Create, edit, copy, enable,
@@ -2270,7 +2275,11 @@ pagination (`limit` 1–100, strict `after` cursor; invalid combinations are 400
 edit/copy projections carry the same-Active form basis. All four configuration workspaces share
 opening/submission timing, one inventory readback state, row location, 560 ms highlight and
 180 ms removal motion; final confirmations submit the checked version directly without an extra
-configuration GET. Unsaved policy and automation drafts survive only this page session for
+configuration GET. Their shared first-read feedback waits 200 ms, fades in over 180 ms, stays at
+least 400 ms including the fade, and fades out independently while reserving its measured slot;
+header/tabs are revealed with ready content or on explicit failure with a fixed retry entry and
+disabled add when eligibility is unknown. Same-account history returns of Rules, Automation tasks
+and deliveries restore their loaded range and reread immediately before restoring the visual anchor. Unsaved policy and automation drafts survive only this page session for
 formal sign-in recovery, not refresh. Exact receipts can establish the original outcome during the Web
 submit window. A whole-candidate validation refusal carries the bounded
 `candidate_validation_failed` reason in the direct response and the matching refusal receipt.

@@ -40,7 +40,9 @@ interface Call {
   readonly method: string;
 }
 
-function recordingFetch(respond: (call: Call) => Response | undefined): {
+function recordingFetch(
+  respond: (call: Call) => Response | Promise<Response | undefined> | undefined,
+): {
   calls: Call[];
 } {
   const calls: Call[] = [];
@@ -52,7 +54,7 @@ function recordingFetch(respond: (call: Call) => Response | undefined): {
         method: init?.method ?? "GET",
       };
       calls.push(call);
-      const response = respond(call);
+      const response = await respond(call);
       if (response !== undefined) {
         return response;
       }
@@ -1425,5 +1427,187 @@ describe("V2 Automation workspace read model", () => {
         "失败文件证据暂不可用；请刷新记录或到任务中心核对，勿重复执行。",
       ),
     ).toBeVisible();
+  });
+
+  it("restarts from the first cursor when a filter is cleared and isolates a late continuation answer", async () => {
+    const user = userEvent.setup();
+    const observer = stubIntersectionObserver();
+    let releaseLate = (): void => {};
+    const lateGate = new Promise<void>((resolve) => {
+      releaseLate = resolve;
+    });
+    let held = false;
+    const { calls } = recordingFetch((call) => {
+      if (call.url.startsWith("/api/operations/automation/records")) {
+        const params = new URL(call.url, "http://localhost").searchParams;
+        if (params.get("definition") === "auto-task") {
+          return jsonResponse(
+            recordsDocument({
+              items: [recordDocument({ recordId: "run-filtered" })],
+              total: 1,
+            }),
+          );
+        }
+        if (params.get("cursor") === "page-2") {
+          if (!held) {
+            held = true;
+            return lateGate.then(() =>
+              jsonResponse(
+                recordsDocument({
+                  items: [recordDocument({ recordId: "run-2" })],
+                  total: 3,
+                  truncated: false,
+                  next_cursor: null,
+                }),
+              ),
+            );
+          }
+          return jsonResponse(
+            recordsDocument({
+              items: [recordDocument({ recordId: "run-2" })],
+              total: 3,
+              truncated: false,
+              next_cursor: null,
+            }),
+          );
+        }
+        return jsonResponse(
+          recordsDocument({
+            items: [recordDocument()],
+            total: 3,
+            truncated: true,
+            next_cursor: "page-2",
+          }),
+        );
+      }
+      if (call.url === LIST_URL) return jsonResponse(listDocument());
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    renderApp("/operations/automation?tab=records");
+    const region = await screen.findByRole("region", {
+      name: "自动化执行记录",
+    });
+    await waitFor(() => expect(observer.current()).toBeDefined());
+    // The continuation batch is still in flight when the condition changes.
+    observer.intersect();
+    await waitFor(() => expect(held).toBe(true));
+    await user.type(screen.getByLabelText("定义"), "auto-task{Enter}");
+    await waitFor(() =>
+      expect(screen.getByText(/共 1 条执行记录/)).toBeVisible(),
+    );
+    expect(
+      region.querySelectorAll("tbody tr.mf-automation-record-row"),
+    ).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "清除筛选" }));
+    await waitFor(() =>
+      expect(screen.getByText(/共 3 条执行记录/)).toBeVisible(),
+    );
+    // A cursorless first read is required even inside the five second cache
+    // window; the old filtered-to-unfiltered cached range is not reused.
+    expect(
+      region.querySelectorAll("tbody tr.mf-automation-record-row"),
+    ).toHaveLength(1);
+    const afterClear = calls
+      .filter((call) =>
+        call.url.startsWith("/api/operations/automation/records"),
+      )
+      .at(-1)!;
+    expect(afterClear.url).not.toContain("cursor=");
+    // The late answer for the previous unfiltered continuation must not mix in.
+    releaseLate();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(
+      region.querySelectorAll("tbody tr.mf-automation-record-row"),
+    ).toHaveLength(1);
+    expect(calls.filter((call) => call.method !== "GET")).toEqual([]);
+  });
+
+  it("keeps valid rows, expanded details and the existing recovery on a same-condition failure", async () => {
+    const user = userEvent.setup();
+    const observer = stubIntersectionObserver();
+    let failFirst = false;
+    recordingFetch((call) => {
+      if (call.url.startsWith("/api/operations/automation/records")) {
+        const params = new URL(call.url, "http://localhost").searchParams;
+        if (failFirst && !params.get("cursor")) {
+          failFirst = false;
+          return jsonResponse({ error: { code: "service_unavailable" } }, 503);
+        }
+        if (params.get("cursor") === "page-2") {
+          return jsonResponse(
+            recordsDocument({
+              items: [recordDocument({ recordId: "run-2" })],
+              total: 2,
+              truncated: false,
+              next_cursor: null,
+            }),
+          );
+        }
+        return jsonResponse(
+          recordsDocument({
+            items: [recordDocument()],
+            total: 2,
+            truncated: true,
+            next_cursor: "page-2",
+          }),
+        );
+      }
+      if (call.url === LIST_URL) return jsonResponse(listDocument());
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    renderApp("/operations/automation?tab=records");
+    const region = await screen.findByRole("region", {
+      name: "自动化执行记录",
+    });
+    await waitFor(() => expect(observer.current()).toBeDefined());
+    observer.intersect();
+    await waitFor(() =>
+      expect(
+        region.querySelectorAll("tbody tr.mf-automation-record-row"),
+      ).toHaveLength(2),
+    );
+    const second = region.querySelectorAll<HTMLTableRowElement>(
+      "tbody tr.mf-automation-record-row",
+    )[1]!;
+    await user.click(second.querySelector("button")!);
+    expect(second.querySelector("button")).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    // Leaving and returning to the same records tab starts a cursorless read.
+    await user.click(screen.getByRole("button", { name: "任务列表" }));
+    await screen.findByRole("region", { name: "自动化任务列表" });
+    failFirst = true;
+    await user.click(screen.getByRole("button", { name: "执行记录" }));
+    expect(await screen.findByText("执行记录读回待核对")).toBeVisible();
+    expect(
+      region.querySelectorAll("tbody tr.mf-automation-record-row"),
+    ).toHaveLength(2);
+    expect(
+      region
+        .querySelectorAll("tbody tr.mf-automation-record-row")[1]
+        ?.getAttribute("data-automation-record-row"),
+    ).toBe("run-2");
+    expect(
+      region
+        .querySelectorAll("tbody tr.mf-automation-record-row")[1]
+        ?.querySelector("button"),
+    ).toHaveAttribute("aria-expanded", "true");
+    await user.click(
+      await screen.findByRole("button", { name: "重新读取执行记录" }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByText("执行记录读回待核对")).toBeNull(),
+    );
+    expect(
+      region.querySelectorAll("tbody tr.mf-automation-record-row"),
+    ).toHaveLength(2);
+    expect(
+      region
+        .querySelectorAll("tbody tr.mf-automation-record-row")[1]
+        ?.querySelector("button"),
+    ).toHaveAttribute("aria-expanded", "true");
   });
 });

@@ -14,7 +14,13 @@
  * list keeps the empty state.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Link,
@@ -22,8 +28,11 @@ import {
   useNavigate,
   useSearch,
 } from "@tanstack/react-router";
-import { useAuthToken } from "../../shared/api/auth-context";
-import { fetchNotificationDeliveries } from "../../shared/api/api-client";
+import { useAuthGeneration, useAuthToken } from "../../shared/api/auth-context";
+import {
+  fetchNotificationDeliveries,
+  type OperationsFailure,
+} from "../../shared/api/api-client";
 import {
   notificationDeliveriesQueryKey,
   notificationDeliveriesQueryOptions,
@@ -40,7 +49,6 @@ import {
   type NotificationDeliveryStatus,
 } from "../../entities/operations/notification";
 import { AuthorizedReadBoundary } from "../../shared/auth/AuthorizedReadBoundary";
-import { RefreshControl } from "../../shared/ui/RefreshControl";
 import { Button } from "../../shared/ui/Button";
 import { NotificationWorkspaceHeader } from "./NotificationWorkspaceHeader";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
@@ -48,10 +56,24 @@ import { NotificationShortNotice } from "./NotificationShortNotice";
 import { DeliveryDetailWorkspace } from "./DeliveryDetailPage";
 import {
   READ_REVEAL_DELAY_MS,
+  READ_REVEAL_LIST_DELAY_MS,
   READ_REVEAL_MINIMUM_MS,
+  useReadHint,
   useReadReveal,
   useReservedReadWait,
 } from "../../shared/ui/read-reveal";
+import { ReadWaitStatus } from "../../shared/ui/read-wait-status";
+import { historyEntryKeyFromState } from "../../shared/navigation/history-entry";
+import {
+  captureScrollAnchor,
+  scheduleScrollAnchorRestore,
+  type ScrollAnchor,
+} from "../../shared/navigation/scroll-anchor";
+import {
+  readDeliveryReturnSnapshot,
+  writeDeliveryReturnSnapshot,
+  type DeliveryReturnSnapshot,
+} from "./delivery-return";
 import {
   deliveryLatestResultLabel,
   deliveryStatusLabel,
@@ -77,6 +99,11 @@ const EMPTY_COLLECTION: DeliveryCollection = {
   nextCursor: null,
   batches: 0,
 };
+
+let deliveryEpochCounter = 0;
+function nextDeliveryEpoch(): number {
+  return (deliveryEpochCounter += 1);
+}
 
 /** One recovery waiting for this filter's own read-back. */
 interface DeliveryReadback {
@@ -136,9 +163,11 @@ function nearDocumentBottom(): boolean {
 
 export function DeliveryListPage() {
   const token = useAuthToken();
+  const authGeneration = useAuthGeneration();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const location = useLocation();
+  const historyEntryKey = historyEntryKeyFromState(location.state);
   const searchParams = useSearch({ strict: false }) as Record<string, unknown>;
   const rawStatus = readSafeSearchValue(searchParams, "status");
   // An unknown status filter is read as "all": the backend rejects arbitrary
@@ -152,16 +181,80 @@ export function DeliveryListPage() {
   const subject = effectiveStatus ?? "all";
 
   const [batchCursor, setBatchCursor] = useState<string | null>(null);
-  // Every rebuild is a fresh read of this condition, never a cached answer of
-  // a read that already failed or belongs to a previous browse.
-  const [readEpoch, setReadEpoch] = useState(0);
-  const readEpochRef = useRef(0);
+  // Every mount and explicit rebuild is a fresh read of this condition, never
+  // a cached answer of a read that already failed or belongs to a previous
+  // visit. A return snapshot restores the visible range first, then rebuilds
+  // it from the first cursor in the background.
+  const [readEpoch, setReadEpoch] = useState(() => nextDeliveryEpoch());
+  const readEpochRef = useRef(readEpoch);
   const [externalRead, setExternalRead] = useState<
     "idle" | "pending" | "failed"
   >("idle");
   const deliveryReadbackSeq = useRef(0);
-  const [collection, setCollection] =
-    useState<DeliveryCollection>(EMPTY_COLLECTION);
+  const [initialReturn] = useState<DeliveryReturnSnapshot | null>(() =>
+    readDeliveryReturnSnapshot(token, authGeneration, historyEntryKey),
+  );
+  const [collection, setCollection] = useState<DeliveryCollection>(() => {
+    if (initialReturn !== null && initialReturn.subject === subject) {
+      return {
+        subject,
+        items: initialReturn.items,
+        nextCursor: initialReturn.nextCursor,
+        batches: initialReturn.batches,
+      };
+    }
+    return { ...EMPTY_COLLECTION, subject };
+  });
+  const collectionRef = useRef(collection);
+  const subjectRef = useRef(subject);
+  const historyEntryKeyRef = useRef(historyEntryKey);
+  const tokenRef = useRef(token);
+  const generationRef = useRef(authGeneration);
+  const scrollYRef = useRef(
+    initialReturn?.scrollY ??
+      (typeof window === "undefined" ? 0 : window.scrollY),
+  );
+  const scrollRestoreRef = useRef<ScrollAnchor | null>(
+    initialReturn === null
+      ? null
+      : (initialReturn.anchor ?? {
+          id: "",
+          top: 0,
+          scrollY: initialReturn.scrollY,
+        }),
+  );
+  const scrollAnchorRef = useRef<ScrollAnchor | null>(null);
+  const scrollRestoreCancelRef = useRef<(() => void) | null>(null);
+  const [restore, setRestore] = useState<{
+    readonly subject: string;
+    readonly targetBatches: number;
+  } | null>(() =>
+    initialReturn === null
+      ? null
+      : {
+          subject: initialReturn.subject,
+          targetBatches: initialReturn.batches,
+        },
+  );
+  const restoreFreshRef = useRef<DeliveryCollection | null>(null);
+  const restoreFailedTargetRef = useRef(
+    Math.max(1, initialReturn?.batches ?? 1),
+  );
+
+  useEffect(() => {
+    collectionRef.current = collection;
+    tokenRef.current = token;
+    generationRef.current = authGeneration;
+  });
+
+  useEffect(() => {
+    if (location.pathname === "/operations/notifications/deliveries") {
+      historyEntryKeyRef.current = historyEntryKey;
+    }
+  }, [historyEntryKey, location.pathname]);
+  const [mainFailure, setMainFailure] = useState<OperationsFailure | null>(
+    null,
+  );
   const [tailFailure, setTailFailure] = useState<{
     readonly subject: string;
     readonly cursor: string | null;
@@ -208,26 +301,34 @@ export function DeliveryListPage() {
     READ_REVEAL_MINIMUM_MS,
     subject,
   );
+  const collectionReady =
+    collection.subject === subject && collection.batches > 0;
+  const restoreActive = restore !== null && restore.subject === subject;
   const tailRevealed = useReadReveal(
-    query.isFetching && batchCursor !== null,
+    query.isFetching &&
+      batchCursor !== null &&
+      !restoreActive &&
+      mainFailure === null,
     READ_REVEAL_DELAY_MS,
     READ_REVEAL_MINIMUM_MS,
     `${subject}|${batchCursor ?? ""}`,
   );
-  const collectionReady =
-    collection.subject === subject && collection.batches > 0;
   const initialPending =
-    !collectionReady && query.data === undefined && readback === null;
-  const initialRevealed = useReadReveal(
+    !collectionReady &&
+    query.data === undefined &&
+    readback === null &&
+    !restoreActive &&
+    mainFailure === null;
+  const initialWait = useReadHint(
     initialPending,
-    READ_REVEAL_DELAY_MS,
+    READ_REVEAL_LIST_DELAY_MS,
     READ_REVEAL_MINIMUM_MS,
-    subject,
+    `${subject}|${readEpoch}`,
   );
   const initialWaitRef = useRef<HTMLElement | null>(null);
   const initialWaitSlot = useReservedReadWait(
-    initialRevealed,
-    subject,
+    initialWait.visible,
+    `${subject}|${readEpoch}`,
     initialWaitRef,
   );
 
@@ -262,6 +363,11 @@ export function DeliveryListPage() {
   }, [token]);
 
   useEffect(() => {
+    if (location.pathname !== "/operations/notifications/deliveries") {
+      return;
+    }
+    if (subjectRef.current === subject) return;
+    subjectRef.current = subject;
     deliveryReadbackSeq.current += 1;
     setMergedIdentity(null);
     setCollection({ ...EMPTY_COLLECTION, subject });
@@ -271,8 +377,80 @@ export function DeliveryListPage() {
     setRecoveryOutcome(null);
     setFocusAfterRead(null);
     setExternalRead("idle");
-  }, [subject]);
+    setRestore(null);
+    restoreFreshRef.current = null;
+    restoreFailedTargetRef.current = 1;
+    setMainFailure(null);
+    setReadEpoch(nextDeliveryEpoch());
+  }, [location.pathname, subject]);
   /* eslint-enable react-hooks/set-state-in-effect */
+
+  const captureDeliveryAnchor = useCallback(() => {
+    if (
+      typeof document === "undefined" ||
+      window.location.pathname !== "/operations/notifications/deliveries"
+    ) {
+      return;
+    }
+    scrollYRef.current = window.scrollY;
+    const anchor = captureScrollAnchor(
+      ".mf-notification-list-section .mf-notification-list-card",
+      (element) => element.id,
+    );
+    if (anchor !== null) scrollAnchorRef.current = anchor;
+  }, []);
+
+  useEffect(() => {
+    captureDeliveryAnchor();
+  });
+
+  useEffect(() => {
+    return () => {
+      scrollRestoreCancelRef.current?.();
+      scrollRestoreCancelRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    const persist = () => {
+      const current = collectionRef.current;
+      if (current.batches <= 0) return;
+      writeDeliveryReturnSnapshot(
+        tokenRef.current,
+        generationRef.current,
+        historyEntryKeyRef.current,
+        current,
+        subjectRef.current,
+        scrollYRef.current,
+        scrollAnchorRef.current,
+      );
+    };
+    const onScroll = () => {
+      captureDeliveryAnchor();
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      persist();
+    };
+  }, [captureDeliveryAnchor]);
+
+  useLayoutEffect(() => {
+    const target = scrollRestoreRef.current;
+    if (target === null || !collectionReady) return undefined;
+    scrollRestoreRef.current = null;
+    if (
+      typeof window.scrollTo !== "function" ||
+      (target.id === "" && target.scrollY <= 0)
+    ) {
+      return undefined;
+    }
+    scrollRestoreCancelRef.current?.();
+    scrollRestoreCancelRef.current = scheduleScrollAnchorRestore(target, (id) =>
+      document.getElementById(id),
+    );
+    return undefined;
+  }, [collectionReady, subject]);
 
   /**
    * Merge exactly one answered batch into this condition's browsed range.
@@ -302,17 +480,63 @@ export function DeliveryListPage() {
     // recording it now would consume the new filter's first page unmerged.
     if (collection.subject !== subject) return;
     setMergedIdentity(identity);
+    const activeRestore = restore !== null && restore.subject === subject;
+    if (activeRestore) {
+      if (query.data.ok !== true) {
+        restoreFailedTargetRef.current = restore.targetBatches;
+        restoreFreshRef.current = null;
+        setRestore(null);
+        setCollection({ ...EMPTY_COLLECTION, subject });
+        setBatchCursor(null);
+        setTailFailure(null);
+        setMainFailure(query.data.failure);
+        setReadback((current) =>
+          current !== null &&
+          current.subject === subject &&
+          current.phase === "reading"
+            ? { ...current, phase: "failed" }
+            : current,
+        );
+        return;
+      }
+      const page = query.data.model;
+      const fresh = appendBatch(
+        restoreFreshRef.current ?? { ...EMPTY_COLLECTION, subject },
+        page,
+        batchCursor,
+      );
+      restoreFreshRef.current = fresh;
+      if (fresh.batches < restore.targetBatches && fresh.nextCursor !== null) {
+        setBatchCursor(fresh.nextCursor);
+        return;
+      }
+      restoreFailedTargetRef.current = restore.targetBatches;
+      restoreFreshRef.current = null;
+      setRestore(null);
+      setMainFailure(null);
+      setCollection(fresh);
+      setTailFailure(null);
+      return;
+    }
     if (query.data.ok !== true) {
-      setTailFailure({ subject, cursor: batchCursor });
-      setReadback((previous) =>
-        previous !== null &&
-        previous.subject === subject &&
-        previous.phase === "reading"
-          ? { ...previous, phase: "failed" }
-          : previous,
+      if (batchCursor === null) {
+        restoreFailedTargetRef.current = 1;
+        setMainFailure(query.data.failure);
+        setCollection({ ...EMPTY_COLLECTION, subject });
+        setTailFailure(null);
+      } else {
+        setTailFailure({ subject, cursor: batchCursor });
+      }
+      setReadback((current) =>
+        current !== null &&
+        current.subject === subject &&
+        current.phase === "reading"
+          ? { ...current, phase: "failed" }
+          : current,
       );
       return;
     }
+    setMainFailure(null);
     const page = query.data.model;
     setCollection((current) => {
       if (current.subject !== subject) return current;
@@ -325,6 +549,7 @@ export function DeliveryListPage() {
     mergedIdentity,
     query.data,
     query.dataUpdatedAt,
+    restore,
     subject,
   ]);
   /* eslint-enable react-hooks/set-state-in-effect */
@@ -426,7 +651,9 @@ export function DeliveryListPage() {
       collection.nextCursor === null ||
       query.isFetching ||
       tailFailure !== null ||
-      readback !== null
+      readback !== null ||
+      restoreActive ||
+      mainFailure !== null
     ) {
       return undefined;
     }
@@ -467,8 +694,10 @@ export function DeliveryListPage() {
     batchCursor,
     collection.nextCursor,
     collection.subject,
+    mainFailure,
     query.isFetching,
     readback,
+    restoreActive,
     subject,
     tailFailure,
   ]);
@@ -531,6 +760,9 @@ export function DeliveryListPage() {
       const sequence = ++deliveryReadbackSeq.current;
       setMergedIdentity(null);
       anchorScrolled.current = null;
+      restoreFreshRef.current = null;
+      setRestore(null);
+      setMainFailure(null);
       setCollection({ ...EMPTY_COLLECTION, subject });
       setBatchCursor(null);
       setTailFailure(null);
@@ -553,7 +785,7 @@ export function DeliveryListPage() {
       const handle = takeDeliveryReadback(token, subject, outcome.readbackId);
       if (handle === null) {
         setExternalRead("idle");
-        setReadEpoch((value) => value + 1);
+        setReadEpoch(nextDeliveryEpoch());
       } else {
         setExternalRead("pending");
         void handle.promise.then((model) => {
@@ -567,7 +799,7 @@ export function DeliveryListPage() {
             );
             return;
           }
-          const nextEpoch = readEpochRef.current + 1;
+          const nextEpoch = nextDeliveryEpoch();
           readEpochRef.current = nextEpoch;
           queryClient.setQueryData(
             [notificationDeliveriesQueryKey, subject, null, nextEpoch],
@@ -629,7 +861,7 @@ export function DeliveryListPage() {
   const retryTail = () => {
     if (tailFailure === null) return;
     setTailFailure(null);
-    setReadEpoch((value) => value + 1);
+    setReadEpoch(nextDeliveryEpoch());
   };
 
   const retryReadback = () => {
@@ -637,11 +869,29 @@ export function DeliveryListPage() {
     deliveryReadbackSeq.current += 1;
     setReadback({ ...readback, phase: "reading" });
     setMergedIdentity(null);
+    restoreFreshRef.current = null;
+    setRestore(null);
+    setMainFailure(null);
     setCollection({ ...EMPTY_COLLECTION, subject });
     setTailFailure(null);
     setBatchCursor(null);
     setExternalRead("idle");
-    setReadEpoch((value) => value + 1);
+    setReadEpoch(nextDeliveryEpoch());
+  };
+
+  const retryDeliveryMain = () => {
+    const target = Math.max(1, restoreFailedTargetRef.current);
+    setMergedIdentity(null);
+    restoreFreshRef.current = null;
+    setTailFailure(null);
+    setBatchCursor(null);
+    setReadback((current) =>
+      current !== null && current.subject === subject
+        ? { ...current, phase: "failed" }
+        : current,
+    );
+    setRestore({ subject, targetBatches: target });
+    setReadEpoch(nextDeliveryEpoch());
   };
 
   const readbackBlocking = readback !== null;
@@ -661,301 +911,275 @@ export function DeliveryListPage() {
         query={query}
         unavailableTitle="通知投递记录暂时不可用"
       >
-        {({ data, isFetching, refresh }) => {
-          if (readback === null) {
-            if (!collectionReady && data === undefined) {
-              if (!initialRevealed) return null;
-              return (
-                <StatusBanner
-                  variant="info"
-                  title="正在读取投递记录"
-                  elementRef={initialWaitRef}
-                >
-                  <p>读取持久的通知投递状态。</p>
-                </StatusBanner>
-              );
-            }
-            if (!collectionReady && data?.ok === false) {
-              return (
-                <StatusBanner variant="error" title={data.failure.title}>
-                  <p>{data.failure.nextAction}</p>
-                  <div className="mf-actions">
-                    <Link
-                      className="mf-button mf-button-secondary"
-                      to="/operations/notifications"
-                    >
-                      返回通知
-                    </Link>
-                    <RefreshControl
-                      onRefresh={refresh}
-                      refreshing={isFetching}
-                      label="重新读取"
-                      refreshingLabel="正在重新读取…"
-                    />
-                  </div>
-                </StatusBanner>
-              );
-            }
-            // The first answered batch is appended in its own effect: one
-            // empty frame is never painted before that range exists. A later
-            // tail batch keeps the read rows mounted while it is in flight.
-            if (!collectionReady) {
-              if (!initialRevealed) return null;
-              return (
-                <StatusBanner
-                  variant="info"
-                  title="正在读取投递记录"
-                  elementRef={initialWaitRef}
-                >
-                  <p>读取持久的通知投递状态。</p>
-                </StatusBanner>
-              );
-            }
-          }
+        {({ data, isFetching }) => {
           const rows = collection.subject === subject ? collection.items : [];
           // The switch is the only way into another condition. It belongs to
           // any list that has records to filter, not to a transient page
           // boundary: a forward append never takes the operator's filter away.
           const showStatusSwitch = statusFilter !== "all" || rows.length > 0;
+          const failure =
+            mainFailure ??
+            (!collectionReady && data?.ok === false ? data.failure : null);
+          const restoringMain = restoreActive;
           return (
             <div
               className="mf-notifications-page"
               id="notification-deliveries-background"
               tabIndex={-1}
             >
-              {initialWaitSlot.visible ? (
-                <StatusBanner
-                  variant="info"
-                  title="正在读取投递记录"
-                  elementRef={initialWaitRef}
-                >
-                  <p>读取持久的通知投递状态。</p>
-                </StatusBanner>
-              ) : initialWaitSlot.reserved ? (
-                <StatusBanner
-                  variant="info"
-                  title="正在读取投递记录"
-                  elementRef={initialWaitRef}
-                  placeholderStyle={initialWaitSlot.placeholderStyle}
-                />
-              ) : null}
-              <NotificationWorkspaceHeader section="deliveries" />
-              {readbackVisible && readback !== null && (
-                <StatusBanner
-                  variant={readback.phase === "failed" ? "error" : "info"}
-                  title={
-                    readback.phase === "failed"
-                      ? "投递清单读取失败"
-                      : "正在读回投递清单"
-                  }
-                >
-                  <p>{readbackStatement(readback.outcome)}</p>
-                  <p>
-                    {readback.phase === "failed"
-                      ? "当前投递清单没有读回，下面的旧记录不再展示。"
-                      : "正在读取恢复后的投递记录。"}
-                  </p>
-                  {readback.phase !== "reading" && (
+              <ReadWaitStatus
+                hint={initialWait}
+                slot={initialWaitSlot}
+                elementRef={initialWaitRef}
+                title="正在读取投递记录"
+              >
+                <p>读取持久的通知投递状态。</p>
+              </ReadWaitStatus>
+              {readback === null && failure !== null ? (
+                <>
+                  <NotificationWorkspaceHeader section="deliveries" />
+                  <StatusBanner variant="error" title={failure.title}>
+                    <p>{failure.nextAction}</p>
                     <div className="mf-actions">
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        disabled={isFetching}
-                        onClick={retryReadback}
+                      <Link
+                        className="mf-button mf-button-secondary"
+                        to="/operations/notifications"
                       >
-                        {isFetching ? "正在重新读取…" : "重新读取"}
-                      </Button>
-                    </div>
-                  )}
-                </StatusBanner>
-              )}
-              {showStatusSwitch && (
-                <div className="mf-notification-toolbar">
-                  <div className="mf-notification-toolbar-primary">
-                    <label
-                      className="mf-notification-filter"
-                      htmlFor="delivery-status-filter"
-                    >
-                      投递状态
-                      <select
-                        id="delivery-status-filter"
-                        value={statusFilter}
-                        onChange={(event) => {
-                          setFocusAfterRead(null);
-                          setBatchCursor(null);
-                          const next = event.target.value as
-                            NotificationDeliveryStatus | "all";
-                          void navigate({
-                            to: "/operations/notifications/deliveries",
-                            search: next === "all" ? {} : { status: next },
-                          });
-                        }}
-                      >
-                        <option value="all">全部状态</option>
-                        {NOTIFICATION_DELIVERY_STATUSES.map((status) => (
-                          <option key={status} value={status}>
-                            {deliveryStatusLabel(status)}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    {statusFilter !== "all" && (
+                        返回通知
+                      </Link>
                       <button
                         type="button"
                         className="mf-button mf-button-secondary"
-                        onClick={() => {
-                          setFocusAfterRead(null);
-                          setBatchCursor(null);
-                          void navigate({
-                            to: "/operations/notifications/deliveries",
-                            search: {},
-                          });
-                        }}
+                        disabled={restoringMain || isFetching}
+                        onClick={retryDeliveryMain}
                       >
-                        清除筛选
+                        重新读取
                       </button>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              <section
-                className="mf-notification-list-section"
-                aria-label="投递记录"
-              >
-                {readback !== null ? (
-                  readbackVisible ? null : (
-                    <div
-                      className="mf-notification-list-reserved"
-                      aria-hidden="true"
-                    />
-                  )
-                ) : rows.length === 0 ? (
-                  <div className="mf-notification-empty">
-                    <p>暂无投递记录。</p>
-                  </div>
-                ) : (
-                  <ul className="mf-notification-cards">
-                    {rows.map((item) => {
-                      const latestResult = deliveryLatestResultLabel(
-                        item.responseStatus,
-                        item.failureCategory,
-                      );
-                      const failed =
-                        item.failureCategory !== null &&
-                        item.failureCategory !== `http_${item.responseStatus}`;
-                      return (
-                        <li
-                          className="mf-notification-list-card"
-                          key={item.deliveryId}
-                          tabIndex={-1}
-                          id={`notification-delivery-${item.deliveryId}`}
-                        >
-                          <div className="mf-notification-list-info">
-                            <div className="mf-notification-card-head">
-                              <div className="mf-notification-id-row">
-                                <strong className="mf-notification-webhook-name">
-                                  {notificationEventLabel(item.eventType)}
-                                </strong>
-                                <span
-                                  className={
-                                    item.status === "dead-letter"
-                                      ? "mf-notification-badge mf-notification-badge-danger"
-                                      : item.status === "delivered"
-                                        ? "mf-notification-badge mf-notification-badge-active"
-                                        : "mf-notification-badge"
-                                  }
-                                >
-                                  {deliveryStatusLabel(item.status)}
-                                </span>
-                              </div>
-                            </div>
-                            <p className="mf-notification-events">
-                              {item.webhookId} ·{" "}
-                              {formatNotificationTime(item.updatedAt)} · 尝试{" "}
-                              {item.attempts} 次
-                            </p>
-                            {latestResult !== null && (
-                              <p className="mf-notification-events">
-                                <span
-                                  className={
-                                    failed
-                                      ? "mf-notification-event mf-notification-event-danger"
-                                      : "mf-notification-event"
-                                  }
-                                >
-                                  {latestResult}
-                                </span>
-                              </p>
-                            )}
-                          </div>
-                          <div className="mf-notification-actions">
-                            <button
-                              type="button"
-                              className="mf-button mf-button-secondary mf-card-opening-invoker"
-                              id={`notification-delivery-view-${item.deliveryId}`}
-                              onClick={() =>
-                                setSelectedDeliveryId(item.deliveryId)
-                              }
-                            >
-                              查看投递
-                            </button>
-                          </div>
-                          <details className="mf-notification-diagnostics">
-                            <summary>诊断信息</summary>
-                            <dl>
-                              <dt>投递标识</dt>
-                              <dd>{item.deliveryId}</dd>
-                              <dt>Webhook</dt>
-                              <dd>{item.webhookId}</dd>
-                              <dt>事件标识</dt>
-                              <dd>
-                                {item.eventType}（{item.eventId}）
-                              </dd>
-                              <dt>上次更新</dt>
-                              <dd>{item.updatedAt}</dd>
-                              <dt>下次自动尝试</dt>
-                              <dd>{item.nextAttemptAt}</dd>
-                              <dt>失败类别</dt>
-                              <dd>{item.failureCategory ?? "无"}</dd>
-                            </dl>
-                          </details>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </section>
-              {collection.nextCursor !== null &&
-                tailFailure === null &&
-                readback === null && (
-                  <div
-                    aria-hidden="true"
-                    className="mf-notification-tail"
-                    ref={tailRef}
-                  />
-                )}
-
-              {readback === null &&
-                tailFailure !== null &&
-                tailFailure.subject === subject &&
-                collectionReady && (
-                  <StatusBanner variant="error" title="未能读取更多投递">
-                    <p>已读取的投递记录仍然有效；这里只重试这一批。</p>
-                    <div className="mf-actions">
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        disabled={isFetching}
-                        onClick={retryTail}
-                      >
-                        {isFetching ? "正在重新读取…" : "重新读取"}
-                      </Button>
                     </div>
                   </StatusBanner>
-                )}
-              {tailFailure === null && tailRevealed && (
-                <p className="mf-dashboard-meta">正在读取更多投递…</p>
+                </>
+              ) : readback === null && !collectionReady ? null : (
+                <>
+                  <NotificationWorkspaceHeader section="deliveries" />
+                  {readbackVisible && readback !== null && (
+                    <StatusBanner
+                      variant={readback.phase === "failed" ? "error" : "info"}
+                      title={
+                        readback.phase === "failed"
+                          ? "投递清单读取失败"
+                          : "正在读回投递清单"
+                      }
+                    >
+                      <p>{readbackStatement(readback.outcome)}</p>
+                      <p>
+                        {readback.phase === "failed"
+                          ? "当前投递清单没有读回，下面的旧记录不再展示。"
+                          : "正在读取恢复后的投递记录。"}
+                      </p>
+                      {readback.phase !== "reading" && (
+                        <div className="mf-actions">
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            disabled={isFetching}
+                            onClick={retryReadback}
+                          >
+                            {isFetching ? "正在重新读取…" : "重新读取"}
+                          </Button>
+                        </div>
+                      )}
+                    </StatusBanner>
+                  )}
+                  {showStatusSwitch && (
+                    <div className="mf-notification-toolbar">
+                      <div className="mf-notification-toolbar-primary">
+                        <label
+                          className="mf-notification-filter"
+                          htmlFor="delivery-status-filter"
+                        >
+                          投递状态
+                          <select
+                            id="delivery-status-filter"
+                            value={statusFilter}
+                            onChange={(event) => {
+                              setFocusAfterRead(null);
+                              setBatchCursor(null);
+                              const next = event.target.value as
+                                NotificationDeliveryStatus | "all";
+                              void navigate({
+                                to: "/operations/notifications/deliveries",
+                                search: next === "all" ? {} : { status: next },
+                              });
+                            }}
+                          >
+                            <option value="all">全部状态</option>
+                            {NOTIFICATION_DELIVERY_STATUSES.map((status) => (
+                              <option key={status} value={status}>
+                                {deliveryStatusLabel(status)}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        {statusFilter !== "all" && (
+                          <button
+                            type="button"
+                            className="mf-button mf-button-secondary"
+                            onClick={() => {
+                              setFocusAfterRead(null);
+                              setBatchCursor(null);
+                              void navigate({
+                                to: "/operations/notifications/deliveries",
+                                search: {},
+                              });
+                            }}
+                          >
+                            清除筛选
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  <section
+                    className="mf-notification-list-section"
+                    aria-label="投递记录"
+                  >
+                    {readback !== null ? (
+                      readbackVisible ? null : (
+                        <div
+                          className="mf-notification-list-reserved"
+                          aria-hidden="true"
+                        />
+                      )
+                    ) : rows.length === 0 ? (
+                      <div className="mf-notification-empty">
+                        <p>暂无投递记录。</p>
+                      </div>
+                    ) : (
+                      <ul className="mf-notification-cards">
+                        {rows.map((item) => {
+                          const latestResult = deliveryLatestResultLabel(
+                            item.responseStatus,
+                            item.failureCategory,
+                          );
+                          const failed =
+                            item.failureCategory !== null &&
+                            item.failureCategory !==
+                              `http_${item.responseStatus}`;
+                          return (
+                            <li
+                              className="mf-notification-list-card"
+                              key={item.deliveryId}
+                              tabIndex={-1}
+                              id={`notification-delivery-${item.deliveryId}`}
+                            >
+                              <div className="mf-notification-list-info">
+                                <div className="mf-notification-card-head">
+                                  <div className="mf-notification-id-row">
+                                    <strong className="mf-notification-webhook-name">
+                                      {notificationEventLabel(item.eventType)}
+                                    </strong>
+                                    <span
+                                      className={
+                                        item.status === "dead-letter"
+                                          ? "mf-notification-badge mf-notification-badge-danger"
+                                          : item.status === "delivered"
+                                            ? "mf-notification-badge mf-notification-badge-active"
+                                            : "mf-notification-badge"
+                                      }
+                                    >
+                                      {deliveryStatusLabel(item.status)}
+                                    </span>
+                                  </div>
+                                </div>
+                                <p className="mf-notification-events">
+                                  {item.webhookId} ·{" "}
+                                  {formatNotificationTime(item.updatedAt)} ·
+                                  尝试 {item.attempts} 次
+                                </p>
+                                {latestResult !== null && (
+                                  <p className="mf-notification-events">
+                                    <span
+                                      className={
+                                        failed
+                                          ? "mf-notification-event mf-notification-event-danger"
+                                          : "mf-notification-event"
+                                      }
+                                    >
+                                      {latestResult}
+                                    </span>
+                                  </p>
+                                )}
+                              </div>
+                              <div className="mf-notification-actions">
+                                <button
+                                  type="button"
+                                  className="mf-button mf-button-secondary mf-card-opening-invoker"
+                                  id={`notification-delivery-view-${item.deliveryId}`}
+                                  onClick={() =>
+                                    setSelectedDeliveryId(item.deliveryId)
+                                  }
+                                >
+                                  查看投递
+                                </button>
+                              </div>
+                              <details className="mf-notification-diagnostics">
+                                <summary>诊断信息</summary>
+                                <dl>
+                                  <dt>投递标识</dt>
+                                  <dd>{item.deliveryId}</dd>
+                                  <dt>Webhook</dt>
+                                  <dd>{item.webhookId}</dd>
+                                  <dt>事件标识</dt>
+                                  <dd>
+                                    {item.eventType}（{item.eventId}）
+                                  </dd>
+                                  <dt>上次更新</dt>
+                                  <dd>{item.updatedAt}</dd>
+                                  <dt>下次自动尝试</dt>
+                                  <dd>{item.nextAttemptAt}</dd>
+                                  <dt>失败类别</dt>
+                                  <dd>{item.failureCategory ?? "无"}</dd>
+                                </dl>
+                              </details>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </section>
+                  {collection.nextCursor !== null &&
+                    tailFailure === null &&
+                    readback === null && (
+                      <div
+                        aria-hidden="true"
+                        className="mf-notification-tail"
+                        ref={tailRef}
+                      />
+                    )}
+
+                  {readback === null &&
+                    tailFailure !== null &&
+                    tailFailure.subject === subject &&
+                    collectionReady && (
+                      <StatusBanner variant="error" title="未能读取更多投递">
+                        <p>已读取的投递记录仍然有效；这里只重试这一批。</p>
+                        <div className="mf-actions">
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            disabled={isFetching}
+                            onClick={retryTail}
+                          >
+                            {isFetching ? "正在重新读取…" : "重新读取"}
+                          </Button>
+                        </div>
+                      </StatusBanner>
+                    )}
+                  {tailFailure === null && tailRevealed && (
+                    <p className="mf-dashboard-meta">正在读取更多投递…</p>
+                  )}
+                </>
               )}
             </div>
           );

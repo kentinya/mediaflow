@@ -4,7 +4,7 @@
  * The first confirmed command result starts its read-only inventory read at
  * once. The card exit decides when the retained list hands over: a read that
  * already settled is presented immediately; otherwise the old list stays
- * mounted and unchanged for 400 ms after the card closes, then the list region
+ * mounted and unchanged for 200 ms after the card closes, then the list region
  * shows its bounded waiting mark. A failed read keeps its failure mark and
  * schedules one silent read-only retry after one second. A manual retry starts
  * a new generation immediately even while the silent retry is in flight,
@@ -16,7 +16,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { authStore } from "../api/auth-store";
 import { READ_REVEAL_MINIMUM_MS, useReadReveal } from "./read-reveal";
 
-export const INVENTORY_READBACK_REVEAL_MS = 400;
+export const INVENTORY_READBACK_REVEAL_MS = 200;
 export const INVENTORY_READBACK_RETRY_MS = 1_000;
 
 export type InventoryReadbackPhase = "idle" | "reading" | "done" | "failed";

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen } from "@testing-library/react";
-import { useReadReveal } from "./read-reveal";
+import { useReadHint, useReadReveal } from "./read-reveal";
 
 function Probe({
   pending,
@@ -120,5 +120,99 @@ describe("useReadReveal", () => {
       vi.advanceTimersByTime(60_000);
     });
     expect(screen.queryByRole("status")).toBeNull();
+  });
+});
+
+function HintProbe({
+  pending,
+  resetKey = "scope-one",
+}: {
+  readonly pending: boolean;
+  readonly resetKey?: string;
+}) {
+  const hint = useReadHint(pending, 200, 400, resetKey);
+  return (
+    <div
+      data-testid="hint"
+      data-visible={hint.visible ? "true" : "false"}
+      data-leaving={hint.leaving ? "true" : "false"}
+      data-class={hint.className ?? ""}
+    />
+  );
+}
+
+describe("useReadHint", () => {
+  it("shows after 200 ms, fades in, keeps 400 ms including the fade, then leaves independently", () => {
+    vi.useFakeTimers();
+    const view = render(<HintProbe pending />);
+    const hint = () => screen.getByTestId("hint");
+    act(() => vi.advanceTimersByTime(199));
+    expect(hint().dataset.visible).toBe("false");
+    act(() => vi.advanceTimersByTime(1));
+    expect(hint().dataset.visible).toBe("true");
+    expect(hint().dataset.class).toBe("mf-wait-reveal");
+    // Data arrives at 475 ms: content is immediate, the hint holds until its
+    // own 400 ms minimum (from first visible at 200 -> 600) and then fades out.
+    act(() => vi.advanceTimersByTime(275));
+    view.rerender(<HintProbe pending={false} />);
+    expect(hint().dataset.visible).toBe("true");
+    expect(hint().dataset.leaving).toBe("false");
+    act(() => vi.advanceTimersByTime(124));
+    expect(hint().dataset.visible).toBe("true");
+    expect(hint().dataset.leaving).toBe("false");
+    act(() => vi.advanceTimersByTime(1));
+    expect(hint().dataset.visible).toBe("true");
+    expect(hint().dataset.leaving).toBe("true");
+    expect(hint().dataset.class).toBe("mf-wait-reveal mf-wait-reveal-leaving");
+    act(() => vi.advanceTimersByTime(179));
+    expect(hint().dataset.leaving).toBe("true");
+    act(() => vi.advanceTimersByTime(1));
+    expect(hint().dataset.visible).toBe("false");
+  });
+
+  it("starts the independent exit immediately when the minimum already elapsed", () => {
+    vi.useFakeTimers();
+    const view = render(<HintProbe pending />);
+    act(() => vi.advanceTimersByTime(700));
+    view.rerender(<HintProbe pending={false} />);
+    act(() => vi.advanceTimersByTime(1));
+    expect(screen.getByTestId("hint").dataset.leaving).toBe("true");
+  });
+
+  it("never inherits an earlier hint in a fast reset scope or under reduced motion", () => {
+    vi.useFakeTimers();
+    const view = render(<HintProbe pending />);
+    act(() => vi.advanceTimersByTime(700));
+    expect(screen.getByTestId("hint").dataset.visible).toBe("true");
+    // A new scope starts closed and a fast read stays without feedback.
+    view.rerender(<HintProbe pending resetKey="scope-two" />);
+    expect(screen.getByTestId("hint").dataset.visible).toBe("false");
+    act(() => vi.advanceTimersByTime(100));
+    view.rerender(<HintProbe pending={false} resetKey="scope-two" />);
+    act(() => vi.advanceTimersByTime(1_000));
+    expect(screen.getByTestId("hint").dataset.visible).toBe("false");
+
+    const original = window.matchMedia;
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      value: () => ({
+        matches: true,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      }),
+    });
+    try {
+      view.rerender(<HintProbe pending resetKey="scope-three" />);
+      act(() => vi.advanceTimersByTime(600));
+      expect(screen.getByTestId("hint").dataset.visible).toBe("true");
+      view.rerender(<HintProbe pending={false} resetKey="scope-three" />);
+      act(() => vi.advanceTimersByTime(1));
+      expect(screen.getByTestId("hint").dataset.visible).toBe("false");
+    } finally {
+      Object.defineProperty(window, "matchMedia", {
+        configurable: true,
+        value: original,
+      });
+    }
   });
 });

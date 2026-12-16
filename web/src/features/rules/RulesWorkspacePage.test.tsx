@@ -157,7 +157,15 @@ describe("RulesWorkspacePage", () => {
         ).toBeInTheDocument();
       }
       expect(screen.queryByRole("table")).toBeNull();
-      expect(screen.queryByRole("button", { name: "添加识别配置" })).toBeNull();
+      if (status === 401 || status === 403) {
+        expect(
+          screen.queryByRole("button", { name: "添加识别配置" }),
+        ).toBeNull();
+      } else {
+        expect(
+          screen.getByRole("button", { name: "添加识别配置" }),
+        ).toBeDisabled();
+      }
       expect(calls.every((call) => call.method === "GET")).toBe(true);
     },
   );

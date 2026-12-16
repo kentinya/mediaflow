@@ -4514,3 +4514,135 @@ describe("[Task65.4] Webhook signed test from the inventory", () => {
     expect(testWrites).toBe(1);
   });
 });
+
+describe("[PATCH-20261215-1] list shell failure and settings return", () => {
+  it("restores the delivery range on settings return and immediately rereads from the first cursor", async () => {
+    const { calls } = recordingFetch((call) => {
+      if (call.method === "GET" && call.url.startsWith("/api/notifications?")) {
+        const params = new URL(call.url, "http://localhost").searchParams;
+        if (params.get("cursor") === "cursor-page-2") {
+          return jsonResponse({
+            limit: 20,
+            status: "dead-letter",
+            items: [
+              {
+                deliveryId: "delivery-page-2",
+                webhookId: WEBHOOK_ID,
+                eventType: "task.failed",
+                eventId: "task:task-2:failed",
+                status: "dead-letter",
+                attempts: 2,
+                failureCategory: "http_400",
+                responseStatus: 400,
+                nextAttemptAt: "2026-12-04T00:24:00Z",
+                createdAt: "2026-12-04T00:20:00Z",
+                updatedAt: "2026-12-04T00:24:00Z",
+                deliveredAt: null,
+              },
+            ],
+            previous_cursor: null,
+            next_cursor: null,
+          });
+        }
+        return jsonResponse({
+          limit: 20,
+          status: "dead-letter",
+          items: [
+            {
+              deliveryId: "delivery-page-1",
+              webhookId: WEBHOOK_ID,
+              eventType: "task.failed",
+              eventId: "task:task-1:failed",
+              status: "dead-letter",
+              attempts: 2,
+              failureCategory: "http_400",
+              responseStatus: 400,
+              nextAttemptAt: "2026-12-04T00:24:00Z",
+              createdAt: "2026-12-04T00:20:00Z",
+              updatedAt: "2026-12-04T00:24:00Z",
+              deliveredAt: null,
+            },
+          ],
+          previous_cursor: null,
+          next_cursor: "cursor-page-2",
+        });
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    const { router } = renderApp(
+      "/operations/notifications/deliveries?status=dead-letter",
+    );
+    await screen.findByRole("region", { name: "投递记录" });
+    await waitFor(() =>
+      expect(
+        document.getElementById("notification-delivery-delivery-page-2"),
+      ).not.toBeNull(),
+    );
+    const beforeReturn = calls.length;
+    await userEvent.click(screen.getByRole("link", { name: "Configuration" }));
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/configuration"),
+    );
+    router.history.back();
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe(
+        "/operations/notifications/deliveries",
+      ),
+    );
+    await screen.findByRole("region", { name: "投递记录" });
+    expect(
+      document.getElementById("notification-delivery-delivery-page-1"),
+    ).not.toBeNull();
+    expect(
+      document.getElementById("notification-delivery-delivery-page-2"),
+    ).not.toBeNull();
+    await waitFor(() =>
+      expect(
+        calls
+          .slice(beforeReturn)
+          .filter((call) => call.url.startsWith("/api/notifications?"))
+          .some((call) => !call.url.includes("cursor=")),
+      ).toBe(true),
+    );
+    await waitFor(() =>
+      expect(
+        calls
+          .slice(beforeReturn)
+          .filter((call) => call.url.startsWith("/api/notifications?"))
+          .some((call) => call.url.includes("cursor=cursor-page-2")),
+      ).toBe(true),
+    );
+    expect(
+      calls.slice(beforeReturn).filter((call) => call.method !== "GET"),
+    ).toEqual([]);
+  });
+
+  it("keeps the page header and tabs with a fixed retry when the first Webhook read fails", async () => {
+    let fail = true;
+    recordingFetch((call) => {
+      if (
+        fail &&
+        call.method === "GET" &&
+        call.url === "/api/operations/notifications/webhooks"
+      ) {
+        fail = false;
+        return jsonResponse({ error: { code: "service_unavailable" } }, 503);
+      }
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    renderApp("/operations/notifications");
+    expect(await screen.findByRole("heading", { name: "通知" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Webhook" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "投递记录" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "新建 Webhook" })).toBeDisabled();
+    expect(await screen.findByText("Operations unavailable")).toBeVisible();
+    const retry = screen.getByRole("button", { name: "重新读取" });
+    expect(retry).toBeEnabled();
+    await userEvent.click(retry);
+    await waitFor(() => expect(screen.getByText("ops-webhook")).toBeVisible());
+    expect(screen.queryByText("Operations unavailable")).toBeNull();
+    expect(screen.getByRole("button", { name: "新建 Webhook" })).toBeEnabled();
+  });
+});

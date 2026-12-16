@@ -156,3 +156,127 @@ export function holdProgressMinimum(
     window.setTimeout(resolve, remaining);
   });
 }
+
+/**
+ * The explicit four-workspace list-hint timing.
+ *
+ * First reads show after 200 ms, fade in for 180 ms, stay visible for at
+ * least 400 ms counted from their first visible frame, and then leave on
+ * their own for 180 ms after ready content has already appeared. A fast read
+ * in a new scope starts closed and never inherits an earlier hint.
+ */
+export const READ_REVEAL_LIST_DELAY_MS = 200;
+export const READ_REVEAL_FADE_MS = 180;
+
+export interface ReadHint {
+  readonly visible: boolean;
+  readonly leaving: boolean;
+  readonly className: string | undefined;
+}
+
+type ReadHintPhase = "hidden" | "shown" | "leaving";
+
+interface ReadHintState {
+  readonly phase: ReadHintPhase;
+  readonly shownAt: number;
+  readonly leavingAt: number;
+}
+
+const HIDDEN_HINT: ReadHintState = {
+  phase: "hidden",
+  shownAt: 0,
+  leavingAt: 0,
+};
+
+function prefersReducedReadMotion(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
+
+export function useReadHint(
+  pending: boolean,
+  delayMs: number = READ_REVEAL_LIST_DELAY_MS,
+  minimumMs: number = READ_REVEAL_MINIMUM_MS,
+  resetKey: string = "",
+): ReadHint {
+  const [state, setState] = useState<ReadHintState>(HIDDEN_HINT);
+  const [wasPending, setWasPending] = useState(pending);
+  const [wasResetKey, setWasResetKey] = useState(resetKey);
+
+  if (wasResetKey !== resetKey) {
+    setWasResetKey(resetKey);
+    setWasPending(pending);
+    setState(HIDDEN_HINT);
+  }
+  if (wasPending !== pending) {
+    setWasPending(pending);
+    if (pending) setState(HIDDEN_HINT);
+  }
+
+  useEffect(() => {
+    if (!pending || state.phase !== "hidden") return undefined;
+    const timer = window.setTimeout(() => {
+      setState((previous) =>
+        previous.phase === "hidden"
+          ? {
+              phase: "shown",
+              shownAt: performance.now(),
+              leavingAt: 0,
+            }
+          : previous,
+      );
+    }, delayMs);
+    return () => window.clearTimeout(timer);
+  }, [delayMs, pending, resetKey, state.phase]);
+
+  useEffect(() => {
+    if (pending) return undefined;
+    if (state.phase === "shown") {
+      const remaining = Math.max(
+        0,
+        state.shownAt + minimumMs - performance.now(),
+      );
+      const timer = window.setTimeout(() => {
+        setState((previous) => {
+          if (previous.phase !== "shown") return previous;
+          return prefersReducedReadMotion()
+            ? HIDDEN_HINT
+            : {
+                phase: "leaving",
+                shownAt: previous.shownAt,
+                leavingAt: performance.now(),
+              };
+        });
+      }, remaining);
+      return () => window.clearTimeout(timer);
+    }
+    if (state.phase === "leaving") {
+      const remaining = Math.max(
+        0,
+        state.leavingAt + READ_REVEAL_FADE_MS - performance.now(),
+      );
+      const timer = window.setTimeout(() => {
+        setState((previous) =>
+          previous.phase === "leaving" ? HIDDEN_HINT : previous,
+        );
+      }, remaining);
+      return () => window.clearTimeout(timer);
+    }
+    return undefined;
+  }, [minimumMs, pending, state]);
+
+  if (state.phase === "hidden") {
+    return { visible: false, leaving: false, className: undefined };
+  }
+  return {
+    visible: true,
+    leaving: state.phase === "leaving",
+    className:
+      state.phase === "leaving"
+        ? "mf-wait-reveal mf-wait-reveal-leaving"
+        : "mf-wait-reveal",
+  };
+}

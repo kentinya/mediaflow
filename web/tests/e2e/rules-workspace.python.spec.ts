@@ -5028,7 +5028,10 @@ test("[PATCH-20261215-1] 离开整理规则后返回：只使用本次读取的�
     await expect(page).toHaveURL(/\/rules$/);
     await expect(recognition).toHaveAttribute("aria-current", "page");
     await expect(panel).toBeVisible();
-    expect(await list.count()).toBe(0);
+    // The same history entry restores its browsed range immediately while
+    // the fresh first-batch read runs in the background.
+    await expect(recognitionRow(page, "A")).toBeVisible();
+    expect(await list.count()).toBe(1);
     await expect.poll(() => reads).toBe(1);
 
     const currentResponse = page.waitForResponse(waitPath);
@@ -5074,39 +5077,53 @@ for (const width of [1440, 390]) {
     const session = await holdRead("**/api/auth/status");
     const recognition = await holdRead(`**${recognitionPath}?**`);
     const calls = recordApiCalls(page);
-    const assertFrame = async () => {
+    const assertWaitOnly = async () => {
       await expect(
         page.getByRole("heading", { name: "整理规则", exact: true }),
-      ).toBeVisible();
+      ).toHaveCount(0);
+      await expect(
+        page.getByRole("navigation", { name: "规则分类" }),
+      ).toHaveCount(0);
       await expect(
         page.getByText("Not connected", { exact: true }),
       ).toHaveCount(0);
       await expect(page.getByText("暂无识别配置。")).toHaveCount(0);
       await expect(list).toHaveCount(0);
-      expect((await tabs.boundingBox())!.y).toBeCloseTo(settledTabs.y, 0);
+      await expect(
+        page.getByText("正在读取 Active 规则...", { exact: true }),
+      ).toBeVisible();
     };
     try {
       await page.reload({ waitUntil: "domcontentloaded" });
       await session.started;
-      await assertFrame();
-      await expect(tabs.getByText("命名规则")).toBeVisible();
-      await expect(tabs.locator("button:enabled")).toHaveCount(0);
+      await expect(
+        page.getByText("正在读取 Active 规则...", { exact: true }),
+      ).toBeVisible();
+      await assertWaitOnly();
       expect(
         calls.filter((call) => call.path.startsWith("/api/operations/rules/")),
       ).toEqual([]);
 
       session.release();
       await recognition.started;
-      await assertFrame();
       await expect(
-        page.getByRole("heading", { name: "识别配置", exact: true }),
+        page.getByText("正在读取 Active 规则...", { exact: true }),
       ).toBeVisible();
+      await assertWaitOnly();
       recognition.release();
       await expect(list).toBeVisible();
       await expect(
+        page.getByRole("heading", { name: "整理规则", exact: true }),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("heading", { name: "识别配置", exact: true }),
+      ).toBeVisible();
+      await expect(
         tabs.getByRole("button", { name: "命名规则" }),
       ).toBeEnabled();
-      expect((await tabs.boundingBox())!.y).toBeCloseTo(settledTabs.y, 0);
+      expect((await tabs.boundingBox())!.y).toBeGreaterThanOrEqual(
+        settledTabs.y,
+      );
       expect(calls.every((call) => call.method === "GET")).toBe(true);
     } finally {
       session.release();

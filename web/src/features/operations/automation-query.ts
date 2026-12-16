@@ -99,6 +99,7 @@ export class AutomationRecordsReadError extends Error {
 export function automationRecordsInfiniteQueryKey(
   token: string | null,
   options: AutomationRecordsQueryOptions = {},
+  scope: string | number = "default",
 ) {
   return [
     automationRecordsQueryKey,
@@ -109,6 +110,7 @@ export function automationRecordsInfiniteQueryKey(
     options.from ?? null,
     options.to ?? null,
     options.limit ?? 20,
+    scope,
   ] as const;
 }
 
@@ -116,8 +118,9 @@ export function automationRecordsQueryOptions(
   token: string | null,
   options: AutomationRecordsQueryOptions = {},
   enabled = true,
+  scope: string | number = "default",
 ) {
-  const queryKey = automationRecordsInfiniteQueryKey(token, options);
+  const queryKey = automationRecordsInfiniteQueryKey(token, options, scope);
   return infiniteQueryOptions({
     queryKey,
     initialPageParam: null as string | null,

@@ -2761,8 +2761,22 @@ button.mf-grid-button {
   }
 }
 
+@keyframes mf-wait-reveal-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
 .mf-wait-reveal {
   animation: mf-wait-reveal 180ms ease-out both;
+}
+
+.mf-wait-reveal-leaving {
+  animation: mf-wait-reveal-out 180ms ease-in both;
+  pointer-events: none;
 }
 
 /* A revealed read hint keeps its own reserved layout slot while it exits so
@@ -2773,7 +2787,8 @@ button.mf-grid-button {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .mf-wait-reveal {
+  .mf-wait-reveal,
+  .mf-wait-reveal-leaving {
     animation: none;
   }
 }

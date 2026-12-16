@@ -3705,13 +3705,12 @@ test("[PATCH-20261215-1] [Task66.3] paged readback recovery verifies the saved r
   await peerContext.close();
 });
 
-test("a late removal read does not pull the operator back from the records tab", async ({
+test("[PATCH-20261215-1] removal readback blocks the workspace and late answers never replay", async ({
   page,
 }) => {
-  // P1 (fix loop 7) regression on the real backend: the post-removal read
-  // belongs to the page it was submitted from. If the operator switches tab
-  // while that read is still in flight, applying its answer would throw them
-  // back onto the definitions tab they already left.
+  // The whole workspace keeps its old rows while the post-removal read runs:
+  // mouse and keyboard activation are dropped, release never replays a queued
+  // switch, and an explicit new activation then switches with only one DELETE.
   const { removableName } = await seedTwoPages(page);
   let releaseRead = (): void => {};
   const readGate = new Promise<void>((resolve) => {
@@ -3731,7 +3730,6 @@ test("a late removal read does not pull the operator back from the records tab",
         return;
       }
       held = true;
-      // Take the real answer first, then hold it until the operator has moved.
       const response = await route.fetch();
       await readGate;
       await route.fulfill({ response });
@@ -3761,17 +3759,156 @@ test("a late removal read does not pull the operator back from the records tab",
     exact: true,
   });
   await recordsTab.click();
-  await expect(page).toHaveURL(/tab=records/);
+  await expect(page).not.toHaveURL(/tab=records/);
+  await expect(
+    page.getByRole("region", { name: "自动化执行记录", exact: true }),
+  ).toHaveCount(0);
+  await recordsTab.focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Space");
+  await expect(page).not.toHaveURL(/tab=records/);
+  expect(new URL(page.url()).searchParams.get("tab")).not.toBe("records");
+
   releaseRead();
-  // The held answer arrived after the operator moved: it is not this view's.
+  await expect(
+    page.getByRole("row").filter({ hasText: removableName }),
+  ).toHaveCount(0);
+  await page.waitForTimeout(150);
+  await expect(page).not.toHaveURL(/tab=records/);
+  expect(new URL(page.url()).searchParams.get("tab")).not.toBe("records");
+  expect(deletes).toBe(1);
+
+  await recordsTab.click();
+  await expect(page).toHaveURL(/tab=records/);
   await expect(
     page.getByRole("region", { name: "自动化执行记录", exact: true }),
   ).toBeVisible();
-  await expect(recordsTab).toHaveAttribute("aria-current", "page");
   expect(new URL(page.url()).searchParams.get("tab")).toBe("records");
   expect(deletes).toBe(1);
   await page.unrouteAll({ behavior: "wait" });
 });
+
+test("[PATCH-20261215-1] an allowed departure is not pulled back by a late removal read", async ({
+  page,
+}) => {
+  const { removableName } = await seedTwoPages(page);
+  let releaseRead = (): void => {};
+  const readGate = new Promise<void>((resolve) => {
+    releaseRead = resolve;
+  });
+  let held = false;
+  await page.route(
+    "**/api/operations/automation/task-definitions?*",
+    async (route) => {
+      const request = route.request();
+      if (
+        held ||
+        request.method() !== "GET" ||
+        new URL(request.url()).searchParams.has("cursor")
+      ) {
+        await route.continue();
+        return;
+      }
+      held = true;
+      const response = await route.fetch();
+      await readGate;
+      await route.fulfill({ response });
+    },
+  );
+  let deletes = 0;
+  page.on("request", (request) => {
+    if (request.method() === "DELETE") deletes += 1;
+  });
+  const row = page
+    .getByRole("row")
+    .filter({ has: page.getByText(removableName, { exact: true }) });
+  await row.getByRole("button", { name: "移除", exact: true }).click();
+  const dialog = page.getByRole("alertdialog", { name: "移除自动化任务" });
+  const removed = page.waitForResponse(
+    (response) => response.request().method() === "DELETE",
+  );
+  await dialog.getByRole("button", { name: "确认移除" }).click();
+  expect((await removed).status()).toBe(200);
+  await expect(page.locator(".mf-automation-success-toast")).toContainText(
+    "已移除",
+  );
+
+  await page.getByRole("link", { name: "任务中心", exact: true }).click();
+  await expect(page).toHaveURL(/\/operations$/);
+  releaseRead();
+  await page.waitForTimeout(500);
+  await expect(page).toHaveURL(/\/operations$/);
+  await expect(
+    page.getByRole("region", { name: "自动化执行记录", exact: true }),
+  ).toHaveCount(0);
+  expect(deletes).toBe(1);
+  await page.unrouteAll({ behavior: "wait" });
+});
+
+test("[PATCH-20261215-1] settings return restores the task list range and rereads from the first batch", async ({
+  page,
+}) => {
+  await seedTwoPages(page);
+  const rows = page.locator("[data-automation-definition-row]");
+  await expect(rows).toHaveCount(21);
+  const visibleAnchor = async () => numbers(page);
+  await expect
+    .poll(async () => (await visibleAnchor()).count)
+    .toBeGreaterThan(0);
+  const beforeAnchor = await visibleAnchor();
+  const taskRequests: URL[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (
+      request.method() === "GET" &&
+      url.pathname === "/api/operations/automation/task-definitions"
+    ) {
+      taskRequests.push(url);
+    }
+  });
+  await page.getByRole("link", { name: "Configuration" }).first().click();
+  await expect(
+    page.getByRole("heading", { name: "系统设置", exact: true }),
+  ).toBeVisible();
+  await page.waitForTimeout(100);
+  await page.goBack();
+  await expect(rows).toHaveCount(21);
+  await expect.poll(() => taskRequests.length).toBeGreaterThanOrEqual(2);
+  expect(taskRequests[0]?.searchParams.has("cursor")).toBe(false);
+  expect(taskRequests[1]?.searchParams.has("cursor")).toBe(true);
+  await expect(rows).toHaveCount(21);
+  expect(await rows.first().isVisible()).toBe(true);
+  await expect
+    .poll(async () => {
+      const after = await visibleAnchor();
+      return (
+        after.id === beforeAnchor.id &&
+        Math.abs(after.top - beforeAnchor.top) <= 2
+      );
+    })
+    .toBe(true);
+});
+
+async function numbers(page: Page): Promise<{
+  readonly count: number;
+  readonly id: string;
+  readonly top: number;
+}> {
+  return page.evaluate(() => {
+    const rows = Array.from(
+      document.querySelectorAll<HTMLElement>(
+        "[data-automation-definition-row]",
+      ),
+    );
+    const visible = rows.find((row) => row.getBoundingClientRect().bottom > 0);
+    const rect = visible?.getBoundingClientRect();
+    return {
+      count: rows.length,
+      id: visible?.dataset.automationDefinitionRow ?? "",
+      top: Math.round(rect?.top ?? 0),
+    };
+  });
+}
 
 test("[PATCH-20261215-1] the removal return lands on a rendered list control", async ({
   page,
