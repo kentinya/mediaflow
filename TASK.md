@@ -1,6 +1,6 @@
 # Task PATCH-20261215-1 — 统一整理规则、存储管理、通知和自动化的操作反馈
 
-Next Action: B 按下方 Developer 交接复核精确候选并执行独立验收。
+Next Action: Developer 在本 Task 继续返修，完成下列阻塞项和执行记录滚动续载，跑受影响用例后重新交 B。
 
 用户已授权激活，按[独立修复流程](docs/development-workflow.md#31-independent-minor-bugs)执行。
 激活前 `main` 为 `5deb14bede71f63320eba3756ba4c607acef4656`，相对 Task Base 仅修改 `TASK.md`。
@@ -10,7 +10,7 @@ Next Action: B 按下方 Developer 交接复核精确候选并执行独立验收
 Task ID: PATCH-20261215-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: 56d2b10547027051d8552d746b439ce11f9b2a4d
 Difficulty: High
 Test Level: T4
@@ -21,73 +21,68 @@ Implementation Authorization: USER AUTHORIZED
 ### B 复核 — 2026-12-16
 
 ```text
-Reviewed: 56d2b10547027051d8552d746b439ce11f9b2a4d..24e3b0256f497045088e99f723fee69f1efe1ebc
+Reviewed: 56d2b10547027051d8552d746b439ce11f9b2a4d..9f4d4fdd28d3cff493b6e99bc9493fa66a026efd
 Decision: FIX REQUIRED
 Authorized bug acceptance complete: NO
 Next: SAME TASK FIX LOOP
 ```
 
-以下为本次阻塞项。按原验收逐项补回归，保留本 Task 的范围、Base 和 T4 分工。
+交接提交 `c4aa240a` 仅改 `TASK.md`。本轮继续原 Task。用户补充的执行记录交互见下文「自动化执行记录向下滚动续载」。
 
 #### 产品返修
 
-1. **保留规则原始 ID。** [策略清单解析](web/src/entities/rules/rules-workspace.ts)的行 ID 与 `nextAfter` 都要保留边界空格。
-   用 `"reader-id"`、`"reader-id "` 两条记录和第 100 条以空格结尾的清单复验。两行都能独立定位，下一批从原游标之后开始。
-   四类策略从清单打开编辑、复制和确认均指向原对象，精确补读、去重与回焦使用同一身份。保留显示文案原有处理。
-2. **开卡只认最后一次选择。** [通知清单](web/src/features/operations/NotificationListPage.tsx)在首个加载卡出现前，
-   从查看切停用、从停用切新建均会叠出两张卡。统一查看、表单和确认的开卡归属，旧请求迟到不接管。
-   新建 Webhook 即使有清单缓存也要等本次读取，暂缓后返回 503 只显示失败小卡。查看、新建、编辑、复制用按钮，
-   Enter 和空格各只开一次。规则、自动化就绪卡初始聚焦右上角关闭，保留运行一次先聚焦取消及查看卡的底部焦点交接。
-3. **开卡 401 立即转登录。** 规则仍留在原页，自动化五入口显示加载失败，存储及部分通知入口会等足小卡时长。
-   在共享开卡读取取得明确 401 时结束本次开卡，按第 3 节直接登录，回原清单且不自动重开。
-   分别在快读、小卡刚出现和已满 500 ms 时验证。保留表单核对、提交拒绝、403 和外部拒绝的独立处理。
-4. **修正返回和跨页入口。** 自动化行内编辑多出一步历史。切到命名规则后打开添加、编辑或复制，后退到识别配置时仍保留原卡。
-   同工作区前进后退也要清除空闲卡、草稿及在途开卡，保留主动关卡确认和提交中保护。
-   [媒体库移除引用](web/src/features/library/MediaLibraryFilesPage.tsx)仍传 `view`。清理此内部调用，从「识别配置 · A」
-   仍能在规则清单查看 A 并后退回原媒体库。刷新、旧参数均不开卡。
-5. **表单校验和拒绝恢复。** 去掉 [Webhook 编辑](web/src/features/operations/NotificationEditorPage.tsx)原值保存的静默返回，
-   ID 禁用且 Tab 跳过。存储名称为空点下一步定位到名称。识别配置修正字段后清掉相应本地错误。
-   规则和 Webhook 复制填入已占用的 ID，拒绝后用可关闭浮层，先聚焦 ×，关闭回 ID，再点保存仍只发一次。
-   自动化换版按第 5 节提供「重新读取」，只采用最新核对结果，保留核对期间的新输入并回焦保存。
-   另一会话改变自动化定义或复制源时保持保存锁定并提示重开。核对不写入。
-6. **分开业务确证和视觉计时。** [共享提交](web/src/shared/ui/command-submission.ts)首次确证后固定同一结论给
-   `onConfirmed` 和 `onOutcome`。模拟原回执先到、主线程繁忙、直接答复在退场回调前到达，结果不可换源或重复读回。
-   首读提示在规则、存储、通知仅显示约 66–69 ms，完整流程检查按钮进度约 140 ms。按时序表在共享层补齐
-   400 ms 读取提示和 500 ms 按钮下限，快读不闪，内容和必要读回不等动画。自动化首读失败用「重新读取」。
-7. **四页共用清单读回。** 目前仅规则接入 [共享读回](web/src/shared/ui/inventory-readback.ts)。
-   合并存储、通知、自动化的同类计时和状态。自动化保存后仍能切执行记录，运行一次受理后仍能开编辑卡。
-   按第 6 节从收卡起拦住旧清单鼠标和键盘操作，400 ms 后再显示等待。读回失败时保留结果，
-   Webhook 静默补读在途也允许手动接管。覆盖两种返回顺序，只采用手动结果，规则和 Webhook 恢复后不重播高亮。
-8. **位置与高亮按实际结果判定。** 四页均用排序位置与源不相邻的副本，复制后不刷新就编辑，保存后仍紧跟源项，
-   刷新再按 ID 排序。原保存已成功但读回前另一会话又改了同一行，识别配置、策略、存储和 Webhook 会误亮新值。
-   将本次提交证据与当前行分开核对，保留当前值，不能确定匹配就不高亮。保留同版补行、续载、补位与减动效验收。
+1. **规则最终确认直接提交。** [识别配置](web/src/features/rules/RecognitionConfigurationCard.tsx#L635)和
+   [策略](web/src/features/rules/RulesObjectCard.tsx#L728)在启停、移除前又取整张清单，且只有表单查回执。
+   去掉最终确认后的预读。发送一次写入，按第 4 节核对该次原回执。丢弃启停的成功答复时，两类接口都能查到
+   `COMMITTED`，页面却等到超时。覆盖回执证实成功、拒绝和始终未知，拒绝后的必要读回单独计数。
+2. **四类策略按已发布 ID 开卡。** 在「系统设置 → 配置工具 → 导入配置 → 完整配置 JSON」发布
+   `"queue-096 +.中文 "`，精确清单能取到，编辑、复制、移除均报加载失败。
+   对齐[前端](web/src/shared/api/api-client.ts#L7924)和[后端](mediaflow/application/rules_workspace_commands.py#L1653)
+   对已有对象的[身份校验](mediaflow/application/configuration_objects.py#L8871)。验证原 ID 打开、提交、查回执、读回和回焦。
+   保留分隔符、空值和长度限制，保留 `"reader-id"` 与 `"reader-id "` 的独立定位和末行游标用例。
+3. **自动化读回保护整个工作区。** [现有拦截](web/src/features/operations/AutomationListPage.tsx#L2444)只包住表格。
+   保存后暂缓清单响应，收卡后立即用鼠标或 Enter 仍能切「执行记录」。按第 6 节同时保护页头、页签和行入口，
+   覆盖保存、移除、运行一次。另修正新建、编辑、复制遇到换版时的[浮层焦点](web/src/features/operations/automation-form-message.tsx#L84)，
+   先聚焦「×」。保留核对倒序返回、在途输入和源已变化时的保存锁定。
+4. **保留位置及补位。** 同一自动化任务复制两次，第二个副本紧跟源，立即改名保存却从第 2 行跳到第 3 行。
+   [编辑读回](web/src/features/operations/AutomationListPage.tsx#L1956)保留本次访问的临时位置，刷新恢复 ID 顺序。
+   [存储移除](web/src/features/storage/StorageManagementPage.tsx#L2268)中下一行从 269 直接跳到 218 px。
+   等实际移除后再消费位移记录，逐帧核对 180 ms 内仅下方行补位一次、焦点和减动效。
+5. **读取提示独立退场。** 约 470 ms 返回时，提示退出使规则、存储、Webhook、自动化任务首行按钮分别上移
+   54、122、138、106 px。按时序表预留位置，保持页头、页签、已可用行和按钮稳定。执行记录同验。
+   [投递记录](web/src/features/operations/DeliveryListPage.tsx#L641)约 465 ms 返回时提示只显示 83 ms，也要满足 400 ms 下限。
+   [共享读取提示](web/src/shared/ui/read-reveal.ts)把 400 ms 下限带到了其他页面。让本 Task 显式选用该时序，
+   保留资源库和媒体库原有刷新行为，快读不继承上一轮提示。
 
-#### 测试与文档返修
+#### 测试返修
 
-- 修复 `rules-inventory-data.ts` 未使用变量和 `inventory-readback.ts` 的同步 effect 更新、声明前引用及两文件格式。
-  对四页共享时钟、首个可信结论、核对竞态和实际可见焦点补自动化覆盖。按下方要求为新增和修改的原生用例加 Task 标记。
-- [默认夹具](web/tests/fake-server.mjs)补分页、`canManage` 和同版投影，空清单仍验两个添加入口。更新旧查看链接、卡片 URL、
-  设置返回参数、刷新恢复草稿、等待 2 秒、副本置顶、旧高亮类及表单签名测试断言。保留真实权限、身份、时序和业务效果检查。
-  区分确认前零额外 GET 与拒绝后必要读回。移除已成功且能查证时验成功。测未知要同时暂缓直接答复与原请求证据。
-- 「运行一次」队列满和目标移除的提示按实际退场至显示连续检查，覆盖原时长和关闭能力。队列上限在断言失败时也要恢复。
-  修正「已保存」多处匹配和依赖发布顺序的夹具，按对象定位。保留准入次数、文件结果、重启和不重放断言。
-- 同步 CURRENT 的 V2 要求、产品旅程、架构和配置指南，消除仍生效的两秒下限、从回执再等半秒、
-  仅表单查回执及过时的地址、排序和草稿说明。历史验收保留。
+- [规则](web/tests/e2e/rules-workspace.python.spec.ts#L4449)保留确认前零额外 GET、只写一次和拒绝后一次分页读回。
+  修正[移除超时](web/tests/e2e/rules-workspace.python.spec.ts#L321)夹具，只有直接答复和原请求证据都不可得才验超时。
+- [存储](web/tests/e2e/storage-dialog.python.spec.ts#L1601)保留逐帧补位。并发移除时分别控制直接答复、首轮未决和后续确证，
+  核对每次都查原请求、确证后停查和只发一次 DELETE。现有场景丢弃直接答复前已经查过一次，随后立即核对又查一次。
+- [通知](web/tests/e2e/operations-inventory.python.spec.ts#L10888)第 10888、11239、11622、11881 行改用按钮定位。
+  第 11811 行从进度首次可见计时，另验确证即读回。第 10005 行覆盖 3 批，打开第二批末行时允许触发第三批，
+  按 ID 核对先前行、顺序、焦点和零写入，独立夹具及已有投递时均复验。
+- [自动化](web/tests/e2e/automation-lifecycle.python.spec.ts#L323)移除确认及慢读表单就绪按第 2 节验右上角「×」，
+  保留取消零 DELETE、运行一次聚焦取消、退场及历史断言。
+  将[记录单测](web/src/features/operations/AutomationWorkspaceReadModel.test.tsx#L798)与原生用例改为滚动续载。
+  API 单独保留双向游标和错配拒绝覆盖。
 
-#### 复核结果与证据
+#### 复核证据
 
-本机 Git common dir 下 `validation-evidence/24e3b0256f497045088e99f723fee69f1efe1ebc/b-patch-20261215-1/`
-保留 `commands.tsv`、`results.tsv`、各套件日志及 `results/` 轨迹。真实页面记录见 `identity-pair`、`bulk-lists`、
-`auth-results`、`cached-open`、`back-tabs`、`return-copy`、`inventory-first`、`readback-*`、`concurrent-edits`、
-`copies-*`、`stale-auto`、`once` 和 `b-resume/` 的 `swap`、`forms`、`repeated`、`retry`。
-共享提交的时序复现见 `first-confirm.mjs` 和 `confirmation-order.log`。
+本机 Git common dir 下 `validation-evidence/9f4d4fdd28d3cff493b6e99bc9493fa66a026efd/b-patch-20261215-1/`
+保留 `commands.tsv`、`results.tsv`、套件日志、`results/` 轨迹及截图。对应复现见 `rules-receipt-confirm`、
+`formal-import`、`renamed-guard*`、`auto-review`、`create-review`、`auto-rename`、`removal-more`、
+`initial-position`、`delivery-timing`、`files-reveal`、`records-rows`。
 
-- 治理、区间空白、Python 静态检查、样例、依赖、Web 类型检查、构建、wheel 和 Docker 发布及重启烟测通过。
-  Python 首轮仅 Task 分工标题检查失败，B 修正标题后重跑 2,422 项，跳过 7 项，其余通过。Vitest 2,062 通过。
-- ESLint 3 错 2 警告，Prettier 2 文件失败。默认 E2E 首轮端口冲突，隔离重跑 331 通过、23 失败。
-  七组 Python 原生 E2E 共 228 通过、89 失败。依次为规则 20、存储 2、通知 29、自动化新建 4、
-  生命周期 22、运行一次 12、工作区 0 条失败。队列满用例之后连续收到 409 的 7 条在新夹具按原断言全部通过，
-  见 `b-resume/run-clean.log`。修正候选仍由 B 重新独立验收。
+- 治理、区间空白、Python 质量、样例、依赖、Web 类型和静态检查、构建、wheel、Docker 发布和重启烟测通过。
+  Python 2,422 项含 7 项跳过，其余通过。Vitest 2,062 通过。默认 E2E 346 通过，账号夹具端口冲突导致
+  1 失败、4 未运行。释放端口后原账号文件 16 项全过。另跑任务中心视觉用例 1 项通过。
+- 七组原生 E2E 共 291 通过、26 失败。规则 1、存储 2、通知 14、自动化生命周期 9 项失败。
+  自动化新建 23、运行一次 18、工作区 11 项均通过。工作区原用例仍验翻页，新增滚动要求待实施。
+- 独立复跑存储 2 项仍失败，投递续载在单独夹具通过。临时副本仅修正通知入口定位，12 通过、1 项仍用旧计时。
+  仅调整自动化初始焦点预期后，原失败 9 项均通过。诊断差异见 `selector-only.diff`、`focus-only*.diff`，
+  正式验收以原候选结果为准。
 
 ### 目标与入口
 
@@ -99,7 +94,7 @@ Next: SAME TASK FIX LOOP
 | [整理规则](docs/product-experience.md#recognition-and-rules) `/rules` | 识别配置、元数据策略、命名规则、分类规则、整理策略。识别配置可查看，五类可新建、编辑、复制、移除，有启停状态的可启停 | 整理策略无启停。沿用各家族字段、复制默认值和状态能否编辑、引用阻断、设置与测试页签、分类子卡、单项测试和完整流程检查 |
 | [存储管理](docs/product-experience.md#storage-management-and-root-recovery) `/storage` | 查看、新建、编辑及「更多」里的复制、启停、移除 | 六种存储选择、四步表单、两种 OpenList 根值、停用副本和引用规则。查看就绪后的独立只读诊断保持原权限和节奏，未知诊断不重发 |
 | [通知](docs/product-experience.md#notification-definitions-and-deliveries) `/operations/notifications` | Webhook 查看、新建、编辑、复制、启停、删除，行内签名测试。投递记录查看与恢复 | 副本停用。保留清单行诊断、签名测试与投递恢复各自的确认、接收方、结果和恢复方式。删除定义保留投递历史 |
-| [自动化](docs/product-experience.md#current--automation-forms-and-direct-run-once-slice49-pass--closed) `/operations/automation` | 任务列表的新建、编辑、复制、移除、运行一次，表单内目录选择及[执行记录](docs/product-experience.md#current--complete-native-automation-workspace-accepted43-amended46)的读取和返回 | 名称仍为普通文本，ID 由系统生成且不可编辑。启停随表单保存。运行一次只确认受理，执行记录仍在行下展开 |
+| [自动化](docs/product-experience.md#current--automation-forms-and-direct-run-once-slice49-pass--closed) `/operations/automation` | 任务列表的新建、编辑、复制、移除、运行一次，表单内目录选择及[执行记录](docs/product-experience.md#current--complete-native-automation-workspace-accepted43-amended46)的筛选、向下滚动续载和返回 | 名称仍为普通文本，ID 由系统生成且不可编辑。启停随表单保存。运行一次只确认受理，执行记录仍在行下展开 |
 
 **实施前基线（`56d2b105`）**　[规则](web/src/features/rules/recognition-command-feedback.ts#L73)和[存储](web/src/features/storage/storage-form-feedback.ts#L50)用开卡机制等待写入，各自安排核对。
 [通知](web/src/features/operations/notification-submission.ts#L50)在确证后再等 500 ms，[自动化](web/src/features/operations/automation-receipt.ts#L79)使用 2 秒进度下限。
@@ -127,8 +122,9 @@ Next: SAME TASK FIX LOOP
    用同一组操作从正式入口复验四页，再核对各页独有行为。
 5. 实施时同步 [V2 要求](docs/v2-requirements.md#current--storage-and-notification-command-feedback-patch-20261214-2)、
    上表旅程和[架构](docs/architecture.md#current--unified-recognition-configuration-slice-61-pass--closed)中受影响的现行约定，
-   包括开卡和提交时长、地址、草稿、配置核对、清单分页和读回。同步 `V2-AUTO-001/014`、自动化旅程及
+   包括开卡和提交时长、地址、草稿、配置核对、清单分批读取和读回。同步 `V2-AUTO-001/006/014`、自动化旅程及
    [自动化架构](docs/architecture.md#current--automation-forms-and-direct-run-once-slice49-pass--closed)中的任务列表排序、复制位置和动画。
+   对齐[执行记录旅程](docs/product-experience.md#L1473)与[现行要求](docs/v2-requirements.md#L442)中的 Web 滚动续载、筛选及后端游标约定。
    同步[配置指南](docs/configuration.md#native-v2-organizing-rules-management)
    的规则回执范围。保留历史验收事实。
 
@@ -148,7 +144,7 @@ Next: SAME TASK FIX LOOP
   末批为 `null`。新增参数为空、非法、重复、越界或组合不相容时返回 400。合法 ID 按原值往返，含中文、标点和边界空格。
 - 各批数据、统计与资格来自同一次 Active 读取。清单比对已有 `active.version` 和 `sequence`，不公开内部修订 ID 或摘要。
   识别页签不再为行数或资格取整份规则清单。区分真实空、配置不可用和读取失败。已打开的识别详情按已观测新版重新核对，
-  不能把旧详情当新版。翻页、切页签和重新进入均验证无串版、无整表轮询。
+  不能把旧详情当新版。滚动续载、切页签和重新进入均验证无串版、无整表轮询。
 - [识别编辑投影](mediaflow/application/rules_workspace_commands.py#L863)已有同版字段、选项和源对象摘要。
   [策略编辑](web/src/features/rules/RulesObjectCard.tsx#L88)目前并读表单依据和对象。复用[现有策略投影](mediaflow/application/rules_workspace_commands.py#L997)，
   让编辑需要的表单依据与对象来自同一份 Active，兼容既有读取。清单不能充当表单提交依据。
@@ -161,7 +157,22 @@ Next: SAME TASK FIX LOOP
   先排完整授权范围再分页。保留默认排序、`published` 等已有选项、方向、筛选、统计和游标校验。保持配置文档中的定义顺序。
 - 新建或副本排在已读范围外时，复用[单项读取](mediaflow/interfaces/service_api.py#L15764)按 ID 补齐同版的当前行。
   历史定义不进入清单。续载按原游标继续，遇到补入行按 ID 去重。换版或游标失效时从首批重建已浏览范围，避免拼接不同版本。
-  执行记录沿用原排序、筛选和分页。
+
+### 自动化执行记录向下滚动续载
+
+按用户 2026-12-16 补充要求，「自动化 → 执行记录」也采用向下滚动加载。当前[记录页签](web/src/features/operations/AutomationListPage.tsx#L1205)
+一次只显示一批，[页尾](web/src/features/operations/AutomationListPage.tsx#L3088)用「上一页／下一页」替换当前记录。
+本次按[任务列表](web/src/features/operations/AutomationListPage.tsx#L842)和[投递记录](web/src/features/operations/DeliveryListPage.tsx#L394)的交互向下追加。
+
+1. 复用[记录查询](web/src/features/operations/automation-query.ts#L85)和[现有接口](mediaflow/interfaces/service_api.py#L13490)。
+   `GET /api/operations/automation/records` 首批 20 条，接近列表底部用上一批的 `nextCursor` 读取下一批
+   （`direction=next`）。按服务端顺序追加，以 `recordId` 去重。同一游标在途只读一次，末批停止。
+   保留授权范围内的筛选总数、原有排序和 API 双向游标校验。去掉页码、翻页按钮及「还有更多，请翻页」。
+2. 清单按账号、定义、触发方式、结果和起止时间隔离。切换或清空筛选从首批读，旧响应不能混入。
+   触底保留当前地址和历史。刷新、重新登录及从设置返回保留页签和合法筛选。旧地址的 `cursor/dir` 不再定位单页，
+   同步[导航](web/src/shared/navigation/destination-model.ts)和[回跳](web/src/shared/navigation/automation-return.ts)，保留已有参数校验。
+3. 追加时保留已读行、行下详情、焦点和阅读位置。续载失败在尾部提供「重新加载」，仅重读失败批次。
+   游标失效时用原条件从首批重建已读范围。普通同条件重读失败保留有效内容和展开项，沿用现有只读恢复。
 
 ### 共同流程与验收
 
@@ -183,7 +194,7 @@ Next: SAME TASK FIX LOOP
   添加不可用。普通整表重读明确失败时以清单区的失败提示和「重新读取」替换旧行。点一次只重读一次，等待中原位保留提示和按钮文案，
   禁用按钮。成功立即恢复当前清单或真实空态，再次失败恢复按钮。续载、发布后读回和记录页独立恢复见下文。
 - [ ] 当前生效配置不可用时，在配置状态区提供「刷新」和「打开配置页面排查」。刷新只读且防重复，恢复后回当前页签。
-  排查用普通系统设置入口，去掉存储在此处的专用返回参数。分别从排查入口和侧栏进设置，浏览器后退恢复页签、筛选和合法分页。
+  排查用普通系统设置入口，去掉存储在此处的专用返回参数。分别从排查入口和侧栏进设置，浏览器后退恢复页签和筛选，滚动清单保留已读范围，其他已有分页按原约定恢复。
   普通网络失败留在本页重读。其他页面原有的[设置返回](web/src/shared/navigation/settings-return.ts)不变。
 - [ ] 从清单打开查看、新建、编辑和复制使用本页会话。新建沿用原清单地址和历史记录。空闲时后退直接丢弃并返回前一页，前进回原清单，
   不重新开卡或读表单。保留已有显式编辑入口和自动化新建入口，包括 `/rules?recognitionEdit=…`、`/rules/edit/$family/$objectId`、
@@ -333,33 +344,12 @@ Next: SAME TASK FIX LOOP
   范围及 `min(itemLimit, 100)`，不一致先重读重开。取消零准入。停用定义也可依权限明确点「确认运行」一次，
   不启用或推进计划。8 秒内只核对本次准入请求，确证受理后立即读回，收卡仅提示「已受理」。到期仍未知则停止核对，不重发。
   覆盖权限拒绝和丢回执。队列满和任务已移除用可关闭宽提示（约 6 秒），换版用紧凑提示（约 4 秒）。
-  执行记录保持筛选、分页、行内展开和同条件重读失败时的有效内容与只读恢复。
+  执行记录保持筛选、行内展开和同条件重读失败时的有效内容与只读恢复。
   对账流程完成但文件失败、无工作、失败、取消和证据缺失，统计口径不变。浏览和刷新零准入。
-
-### Developer 交接
-
-实现提交 `9f4d4fdd28d3cff493b6e99bc9493fa66a026efd`（Task Base
-`56d2b10547027051d8552d746b439ce11f9b2a4d`），本交接文档提交紧随其后；未推送、未发布、未自签
-PASS。
-
-- **范围与行为：** 覆盖 B 复核的五项产品返修及其共享消费者：保留规则对象原始 ID/证据身份并统一
-  四类策略往返与复制位置；统一通知清单开卡归属、确认卡焦点与新建/查看/编辑/复制按钮化；401
-  开卡立即转正式登录并按阶段保持表单/拒绝处理；自动化行内开卡不污染历史、空闲后退丢弃草稿、
-  同工作区清除在途开卡，媒体库返回识别清单不携带 `view`；移除通知编辑原值静默返回、固定 ID
-  不可编辑，补齐字段定位、字段错误清理及重复 ID 可关闭浮层和焦点返回。原生用例标题已保留原标签并
-  补 `PATCH-20261215-1` 标记。
-- **验证（实际运行）：** 根目录 `python3 scripts/check_governance.py` PASS；`git diff --check`
-  通过。`web/` 的 `npm run typecheck`、`npm run build`、`npx prettier --check .` 通过；改动
-  TS/TSX 的 `eslint` 0 errors（`styles.css` 为忽略提示）。Vitest 定向通过：共享 UI 与规则实体
-  14 文件 114 项；`AutomationListRunOnce.test.tsx` + `NotificationRouter.test.tsx` 2 文件 88
-  项；规则页与识别配置读取 56 + 14 项；生命周期 19 项及通知表单结果 8 项。浏览器定向实跑通过：
-  规则身份 `rules-identity.spec.ts` 7 项、自动化呈现 `automation-presentation.spec.ts` 5 项、规则
-  工作区受影响场景（末次 `识别配置写入：六个按钮、真实条件及引用、冲突后恢复` 1 项 8.7s）、
-  存储对话框受影响时序、通知真实 401 与读回场景、自动化创建卡 23 项及各受影响 Run once 场景。
-  Playwright `--list` 核对标题标记后的受影响用例选择：Python 配置规则 28、存储 7、通知清单 69、
-  自动化 59 项，默认配置相关 4 个文件 22 项均含本 Task 标记。
-- **未决/风险：** 无已知仍失败的受影响用例；完整 T4 浏览器/真实应用矩阵和最终视觉截图由 B 独立执行。
-  未运行全量 Vitest 与所有默认 E2E 套件；本轮未新增迁移、外部服务或凭据。
+- [ ] **执行记录滚动续载。** 使用[真实调度夹具](web/tests/e2e/automation-workspace.python.spec.ts#L484)生成超过两批的记录。
+  桌面和窄屏分别展开一行，向下滚动。按夹具实际总数核对各批，例如 47 条依次显示 20、40、47 条，末尾停读。
+  核对筛选总数、记录身份、原有行顺序、展开内容、焦点和位置，无翻页控件。覆盖慢读、重复触底、失败重试、游标失效、
+  切筛选时旧请求迟到、切页签、刷新、登录回跳和旧地址。保留取消结果、原始时间、文件效果与只读断言，浏览零写入。
 
 ### 边界
 
@@ -409,8 +399,7 @@ npm run typecheck
 npm run build
 ```
 
-默认浏览器按原场景和本次标记复跑。七组原生用例用下方 Developer 筛选。对照本机证据
-`b-resume/*.list` 的原失败标题核对改名后的覆盖，保留全部业务断言。
+默认浏览器按原场景和本次标记复跑。七组原生用例用下方 Developer 筛选。按复核日志核对原失败标题，保留全部业务断言。
 
 ```sh
 affected='PATCH-20261215-1|PATCH-20261129-4 放弃未保存|a referenced library cannot|notification entry exposes'
@@ -427,7 +416,7 @@ B 审查 Task Base 到 Developer 提交的精确候选，跑[完整 T4 门禁](d
 `notifications`、`automation` 和 `automation-presentation`。独立复现四页同场景的快慢交接、丢回执、并发换版、手动抢先重读和认证接续。
 检查四页是否共用提交、读回、行定位与动画，以及其他消费者时序是否保持。逐页对照存储管理验证位置、刷新顺序、560 ms 高亮和 180 ms 补位。
 复验规则及自动化查询兼容、只读无写入、自动化真实受理、任务快照及历史，
-保留请求与逐帧证据。
+在真实执行记录上验证多批续载、筛选重置、展开保持、过期与失败恢复。保留请求与逐帧证据。
 
 #### 两个阶段的原生命令
 
@@ -443,10 +432,13 @@ cases="$cases|creates one disabled definition|confirmed Copy|reduced-motion Copy
 cases="$cases|四类策略：|metadata diagnostics recover|新版识别配置：|识别配置写入：|离开整理规则|浏览器刷新：|切回识别配置"
 cases="$cases|keyboard inside the referenced|closed opening card|explicit-default list|one directory card|close choice|opens create and edit"
 cases="$cases|committed create|copy inserts first|second lost Copy|later authority read|reopening Copy|re-editing right|late removal read"
+cases="$cases|the records page traverses|a direct records link|the records tab reports|a healthy empty history"
+cases="$cases|edit, enable, copy and removal|removal stops the enabled|retained occurrence history|retained history shows|corrupt published evidence"
 cases="$cases|repeated list Run once|non-empty library root|exact Run once|Run once preserves|over-bound ceiling"
 notices='PATCH-20261215-1|Task65\.3|PATCH-20261214-2|filtered delivery page opens'
 notices="$notices|Task63\.3|lost creation receipt|keyboard checks|outbox delivery|dead-letter delivery|slow opening"
 notices="$notices|recovery readback|lost recovery|expired-lease recovery|confirmed recovery|delivery list appends|PATCH-20261214-1"
+notices="$notices|SQLite rollback|associates a rejected timeout|three Webhook forms|of a concurrently removed definition"
 notices="$notices|Notifications copies|invalid timeout|failed readback|readback locates|slow row test|late recovery|recovered last-page"
 ```
 
