@@ -41,10 +41,11 @@ Next: SAME TASK FIX LOOP
    [任务列表](web/src/features/operations/AutomationListPage.tsx#L506)和[投递记录](web/src/features/operations/notification-query.ts#L192)
    快速返回时连首批 GET 也没发。返回立即按原条件读取并保留已读范围，覆盖短停留、换版、慢读和失败恢复。
    执行记录按第 1 项处理。保持普通新访问、刷新和登录的隔离。
-3. **首读保留页面框架，提示独立淡入淡出。** [存储](web/src/features/storage/StorageManagementPage.tsx#L3787)
-   等待时缺页头，[通知定义](web/src/features/operations/NotificationListPage.tsx#L1151)和
+3. **保留存储首读方式，修正其他页面的框架和共享提示。** [存储](web/src/features/storage/StorageManagementPage.tsx#L3787)
+   首次进入或整页刷新时，按用户确认保留页头随清单一起出现的行为。首读失败仍保留页头和重读入口。
+   [通知定义](web/src/features/operations/NotificationListPage.tsx#L1151)和
    [投递](web/src/features/operations/DeliveryListPage.tsx#L666)在等待和首读 503 时缺页头及页签。
-   保留框架，等待和失败限于清单区。资格未就绪时不能添加。[自动化](web/src/features/operations/AutomationListPage.tsx#L2643)
+   通知页保留框架，等待和失败限于清单区。资格未就绪时不能添加。[自动化](web/src/features/operations/AutomationListPage.tsx#L2643)
    统计到达后页签从 y=177 移到 293 px，预留统计位置。按下方时序表在[共享层](web/src/shared/ui/read-reveal.ts#L98)
    实现 180 ms 淡入及独立淡出。存储、通知和自动化慢读时提示首帧已完全显示，四页退场均直接消失。
    对两主题、桌面、390×520 逐帧核对透明度、位置、减动效和操作可用时刻，保留现有快读、400 ms 下限及文件页行为。
@@ -171,8 +172,9 @@ Next: SAME TASK FIX LOOP
 
 #### 1. 进入、读取和返回
 
-- [ ] 首读和从系统设置后退均立即读当前条件。保留页头和页签，清单区先预留空间，快读直接出内容。慢读分别在提示可见不足及已满
-  400 ms 时返回，核对退场、操作可用和旧请求隔离。普通同条件后台读取保持有效内容，不重播整页动画。
+- [ ] 首读和从系统设置后退均立即读当前条件。存储首次进入或整页刷新时，尚无清单则先留空，满 400 ms 只显示「正在读取存储清单」提示，
+  成功后立即显示页头、添加入口和清单或空态。其余页面保留页头和页签，清单区先预留空间。快读直接出内容，慢读分别在提示可见不足及已满
+  400 ms 时返回，核对退场、操作可用和旧请求隔离。普通同条件后台读取保留有效内容和交互，不重播首读提示或整页动画。
 - [ ] 有资格时，健康空配置的页头和空态均能打开同一新建表单。投递和执行记录沿用各自空态。首读失败保留框架，
   添加不可用。普通整表重读明确失败时以清单区的失败提示和「重新读取」替换旧行。点一次只重读一次，等待中原位保留提示和按钮文案，
   禁用按钮。成功立即恢复当前清单或真实空态，再次失败恢复按钮。续载、发布后读回和记录页独立恢复见下文。
