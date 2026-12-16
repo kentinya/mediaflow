@@ -4731,6 +4731,446 @@ describe("[PATCH-20261215-1] list shell failure and settings return", () => {
     expect(calls.filter((call) => call.method !== "GET")).toEqual([]);
   });
 
+  it("starts one first delivery read after initial session restore and keeps its failure for one manual retry", async () => {
+    let failedOnce = false;
+    const listUrl = (call: Call) => call.url.startsWith("/api/notifications?");
+    const { calls } = recordingFetch((call) => {
+      if (call.url === "/api/auth/status") {
+        return jsonResponse({
+          authenticated: true,
+          firstAdministratorRequired: false,
+          configurationRequired: false,
+          account: {
+            principalId: TOKEN,
+            accountId: "account-restore",
+            username: "admin",
+            roles: ["admin"],
+            permissions: ["notifications.read"],
+          },
+          expiresAt: null,
+          absoluteExpiresAt: null,
+        });
+      }
+      if (call.method === "GET" && listUrl(call)) {
+        if (!failedOnce) {
+          failedOnce = true;
+          return jsonResponse({ error: { code: "service_unavailable" } }, 503);
+        }
+        return jsonResponse({
+          limit: 20,
+          status: null,
+          items: [
+            {
+              deliveryId: "delivery-first-read-1",
+              webhookId: WEBHOOK_ID,
+              eventType: "task.failed",
+              eventId: "task:first-read-1:failed",
+              status: "dead-letter",
+              attempts: 2,
+              failureCategory: "http_400",
+              responseStatus: 400,
+              nextAttemptAt: "2026-12-04T00:24:00Z",
+              createdAt: "2026-12-04T00:20:00Z",
+              updatedAt: "2026-12-04T00:24:00Z",
+              deliveredAt: null,
+            },
+          ],
+          previous_cursor: null,
+          next_cursor: null,
+        });
+      }
+      return undefined;
+    });
+    authStore.clearToken();
+    authStore.beginSessionRestore();
+    const { router } = renderApp(
+      "/operations/notifications/deliveries?status=dead-letter",
+    );
+    expect(
+      await screen.findByRole("button", { name: "重新读取" }),
+    ).toBeVisible();
+    await waitFor(() => expect(router.state.location.search).toEqual({}));
+    expect(calls.filter(listUrl)).toHaveLength(1);
+    expect(
+      document.getElementById("notification-delivery-delivery-first-read-1"),
+    ).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "重新读取" }));
+    expect(
+      await screen.findByRole("region", { name: "投递记录" }),
+    ).toBeVisible();
+    await waitFor(() =>
+      expect(
+        document.getElementById("notification-delivery-delivery-first-read-1"),
+      ).not.toBeNull(),
+    );
+    expect(calls.filter(listUrl)).toHaveLength(2);
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(calls.filter(listUrl)).toHaveLength(2);
+    expect(calls.filter((call) => call.method !== "GET")).toEqual([]);
+  });
+
+  it("clears the previous account's delivery state and ignores its late first read", async () => {
+    const held = heldResponse();
+    let reads = 0;
+    const listItem = (deliveryId: string) => ({
+      deliveryId,
+      webhookId: WEBHOOK_ID,
+      eventType: "task.failed",
+      eventId: `task:${deliveryId}:failed`,
+      status: "dead-letter",
+      attempts: 2,
+      failureCategory: "http_400",
+      responseStatus: 400,
+      nextAttemptAt: "2026-12-04T00:24:00Z",
+      createdAt: "2026-12-04T00:20:00Z",
+      updatedAt: "2026-12-04T00:24:00Z",
+      deliveredAt: null,
+    });
+    const { calls } = recordingFetch(async (call) => {
+      if (call.method === "GET" && call.url.startsWith("/api/notifications?")) {
+        reads += 1;
+        if (reads === 1) {
+          await held.gate;
+          return jsonResponse({
+            limit: 20,
+            status: null,
+            items: [listItem("delivery-account-a")],
+            previous_cursor: null,
+            next_cursor: null,
+          });
+        }
+        return jsonResponse({
+          limit: 20,
+          status: null,
+          items: [listItem("delivery-account-b")],
+          previous_cursor: null,
+          next_cursor: null,
+        });
+      }
+      return undefined;
+    });
+    const account = (principalId: string, username: string) => ({
+      principalId,
+      accountId: `${principalId}-account`,
+      username,
+      roles: ["admin"],
+      permissions: ["notifications.read"],
+    });
+    authStore.setSession(account("account-a", "alice"));
+    renderApp("/operations/notifications/deliveries");
+    await waitFor(() =>
+      expect(
+        calls.filter((call) => call.url.startsWith("/api/notifications?")),
+      ).toHaveLength(1),
+    );
+    await act(async () => {
+      authStore.setSession(account("account-b", "bob"));
+    });
+    await waitFor(() =>
+      expect(
+        document.getElementById("notification-delivery-delivery-account-b"),
+      ).not.toBeNull(),
+    );
+    const switched = calls.filter((call) =>
+      call.url.startsWith("/api/notifications?"),
+    );
+    expect(switched).toHaveLength(2);
+    held.release();
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(
+      document.getElementById("notification-delivery-delivery-account-a"),
+    ).toBeNull();
+    expect(
+      document.getElementById("notification-delivery-delivery-account-b"),
+    ).not.toBeNull();
+    expect(
+      calls.filter((call) => call.url.startsWith("/api/notifications?")),
+    ).toHaveLength(2);
+  });
+
+  it("preserves the two browsed batches across repeated settings returns and then loads only the next cursor", async () => {
+    let observerCallback: IntersectionObserverCallback | undefined;
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(callback: IntersectionObserverCallback) {
+          observerCallback = callback;
+        }
+        observe() {}
+        disconnect() {}
+        unobserve() {}
+      },
+    );
+    const pageItem = (id: string) => ({
+      deliveryId: id,
+      webhookId: WEBHOOK_ID,
+      eventType: "task.failed",
+      eventId: `task:${id}:failed`,
+      status: "dead-letter",
+      attempts: 2,
+      failureCategory: "http_400",
+      responseStatus: 400,
+      nextAttemptAt: "2026-12-04T00:24:00Z",
+      createdAt: "2026-12-04T00:20:00Z",
+      updatedAt: "2026-12-04T00:24:00Z",
+      deliveredAt: null,
+    });
+    const { calls } = recordingFetch((call) => {
+      if (call.method === "GET" && call.url.startsWith("/api/notifications?")) {
+        const cursor = new URL(call.url, "http://localhost").searchParams.get(
+          "cursor",
+        );
+        if (cursor === null) {
+          return jsonResponse({
+            limit: 20,
+            status: null,
+            items: [
+              pageItem("delivery-batch-1a"),
+              pageItem("delivery-batch-1b"),
+            ],
+            previous_cursor: null,
+            next_cursor: "cursor-batch-2",
+          });
+        }
+        if (cursor === "cursor-batch-2") {
+          return jsonResponse({
+            limit: 20,
+            status: null,
+            items: [
+              pageItem("delivery-batch-2a"),
+              pageItem("delivery-batch-2b"),
+            ],
+            previous_cursor: "cursor-batch-1",
+            next_cursor: "cursor-batch-3",
+          });
+        }
+        return jsonResponse({
+          limit: 20,
+          status: null,
+          items: [pageItem("delivery-batch-3a")],
+          previous_cursor: "cursor-batch-2",
+          next_cursor: null,
+        });
+      }
+      return undefined;
+    });
+    const listCursors = (from: number) =>
+      calls
+        .slice(from)
+        .filter((call) => call.url.startsWith("/api/notifications?"))
+        .map((call) =>
+          new URL(call.url, "http://localhost").searchParams.get("cursor"),
+        );
+    authStore.setToken(TOKEN);
+    const { router } = renderApp("/operations/notifications/deliveries");
+    const rowIds = () =>
+      Array.from(
+        document.querySelectorAll<HTMLElement>("li.mf-notification-list-card"),
+      ).map((row) => row.id);
+    await screen.findByRole("region", { name: "投递记录" });
+    await waitFor(() => expect(rowIds()).toHaveLength(2));
+    observerCallback?.(
+      [{ isIntersecting: true } as IntersectionObserverEntry],
+      {} as IntersectionObserver,
+    );
+    await waitFor(() => expect(rowIds()).toHaveLength(4));
+    const order = rowIds();
+    expect(order).toEqual([
+      "notification-delivery-delivery-batch-1a",
+      "notification-delivery-delivery-batch-1b",
+      "notification-delivery-delivery-batch-2a",
+      "notification-delivery-delivery-batch-2b",
+    ]);
+
+    for (let visit = 0; visit < 2; visit += 1) {
+      await userEvent.click(
+        screen.getByRole("link", { name: "Configuration" }),
+      );
+      await waitFor(() =>
+        expect(router.state.location.pathname).toBe("/configuration"),
+      );
+      const beforeReturn = calls.length;
+      router.history.back();
+      await waitFor(() =>
+        expect(router.state.location.pathname).toBe(
+          "/operations/notifications/deliveries",
+        ),
+      );
+      await waitFor(() =>
+        expect(listCursors(beforeReturn)).toEqual([null, "cursor-batch-2"]),
+      );
+      await waitFor(() => expect(rowIds()).toEqual(order));
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      expect(listCursors(beforeReturn)).toEqual([null, "cursor-batch-2"]);
+    }
+
+    const beforeTail = calls.length;
+    observerCallback?.(
+      [{ isIntersecting: true } as IntersectionObserverEntry],
+      {} as IntersectionObserver,
+    );
+    await waitFor(() => expect(rowIds()).toHaveLength(5));
+    expect(listCursors(beforeTail)).toEqual(["cursor-batch-3"]);
+    expect(rowIds()).toEqual([
+      ...order,
+      "notification-delivery-delivery-batch-3a",
+    ]);
+    const afterTail = calls.length;
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(listCursors(afterTail)).toEqual([]);
+    expect(calls.filter((call) => call.method !== "GET")).toEqual([]);
+  });
+
+  it.each(["first", "second"] as const)(
+    "keeps the restore cursor and order after the %s batch fails and retries",
+    async (failureBatch) => {
+      let observerCallback: IntersectionObserverCallback | undefined;
+      vi.stubGlobal(
+        "IntersectionObserver",
+        class {
+          constructor(callback: IntersectionObserverCallback) {
+            observerCallback = callback;
+          }
+          observe() {}
+          disconnect() {}
+          unobserve() {}
+        },
+      );
+      let phase = "initial";
+      let failed = false;
+      const pageItem = (id: string) => ({
+        deliveryId: id,
+        webhookId: WEBHOOK_ID,
+        eventType: "task.failed",
+        eventId: `task:${id}:failed`,
+        status: "dead-letter",
+        attempts: 2,
+        failureCategory: "http_400",
+        responseStatus: 400,
+        nextAttemptAt: "2026-12-04T00:24:00Z",
+        createdAt: "2026-12-04T00:20:00Z",
+        updatedAt: "2026-12-04T00:24:00Z",
+        deliveredAt: null,
+      });
+      const { calls } = recordingFetch((call) => {
+        if (
+          call.method === "GET" &&
+          call.url.startsWith("/api/notifications?")
+        ) {
+          const cursor = new URL(call.url, "http://localhost").searchParams.get(
+            "cursor",
+          );
+          if (
+            phase === "restore" &&
+            !failed &&
+            ((failureBatch === "first" && cursor === null) ||
+              (failureBatch === "second" && cursor === "cursor-batch-2"))
+          ) {
+            failed = true;
+            return jsonResponse(
+              { error: { code: "service_unavailable" } },
+              503,
+            );
+          }
+          if (cursor === null) {
+            return jsonResponse({
+              limit: 20,
+              status: null,
+              items: [
+                pageItem("delivery-retry-1a"),
+                pageItem("delivery-retry-1b"),
+              ],
+              previous_cursor: null,
+              next_cursor: "cursor-batch-2",
+            });
+          }
+          if (cursor === "cursor-batch-2") {
+            return jsonResponse({
+              limit: 20,
+              status: null,
+              items: [
+                pageItem("delivery-retry-2a"),
+                pageItem("delivery-retry-2b"),
+              ],
+              previous_cursor: "cursor-batch-1",
+              next_cursor: "cursor-batch-3",
+            });
+          }
+          return jsonResponse({
+            limit: 20,
+            status: null,
+            items: [pageItem("delivery-retry-3a")],
+            previous_cursor: "cursor-batch-2",
+            next_cursor: null,
+          });
+        }
+        return undefined;
+      });
+      const listCursors = (from: number) =>
+        calls
+          .slice(from)
+          .filter((call) => call.url.startsWith("/api/notifications?"))
+          .map((call) =>
+            new URL(call.url, "http://localhost").searchParams.get("cursor"),
+          );
+      authStore.setToken(TOKEN);
+      const { router } = renderApp("/operations/notifications/deliveries");
+      const rowIds = () =>
+        Array.from(
+          document.querySelectorAll<HTMLElement>(
+            "li.mf-notification-list-card",
+          ),
+        ).map((row) => row.id);
+      await screen.findByRole("region", { name: "投递记录" });
+      await waitFor(() => expect(rowIds()).toHaveLength(2));
+      observerCallback?.(
+        [{ isIntersecting: true } as IntersectionObserverEntry],
+        {} as IntersectionObserver,
+      );
+      await waitFor(() => expect(rowIds()).toHaveLength(4));
+      const order = rowIds();
+      await userEvent.click(
+        screen.getByRole("link", { name: "Configuration" }),
+      );
+      await waitFor(() =>
+        expect(router.state.location.pathname).toBe("/configuration"),
+      );
+      phase = "restore";
+      const beforeReturn = calls.length;
+      router.history.back();
+      await waitFor(() =>
+        expect(router.state.location.pathname).toBe(
+          "/operations/notifications/deliveries",
+        ),
+      );
+      expect(
+        await screen.findByRole("button", { name: "重新读取" }),
+      ).toBeVisible();
+      const beforeRetry = calls.length;
+      await userEvent.click(screen.getByRole("button", { name: "重新读取" }));
+      await waitFor(() =>
+        expect(listCursors(beforeRetry)).toEqual([null, "cursor-batch-2"]),
+      );
+      await waitFor(() => expect(rowIds()).toEqual(order));
+      expect(listCursors(beforeReturn).slice(-2)).toEqual([
+        null,
+        "cursor-batch-2",
+      ]);
+      const beforeTail = calls.length;
+      observerCallback?.(
+        [{ isIntersecting: true } as IntersectionObserverEntry],
+        {} as IntersectionObserver,
+      );
+      await waitFor(() => expect(rowIds()).toHaveLength(5));
+      expect(listCursors(beforeTail)).toEqual(["cursor-batch-3"]);
+      expect(rowIds()).toEqual([
+        ...order,
+        "notification-delivery-delivery-retry-3a",
+      ]);
+      expect(calls.filter((call) => call.method !== "GET")).toEqual([]);
+    },
+  );
+
   it("keeps the page header and tabs with a fixed retry when the first Webhook read fails", async () => {
     let fail = true;
     recordingFetch((call) => {

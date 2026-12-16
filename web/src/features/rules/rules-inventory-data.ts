@@ -603,10 +603,6 @@ export function useRulesCatalog(
     };
     const onScroll = () => {
       captureAnchor();
-      if (restoringAnchorRef.current) return;
-      if (returnAnchorRef.current !== null) {
-        suppressAnchorRef.current = true;
-      }
     };
     const onWheel = () => {
       if (returnAnchorRef.current !== null) {

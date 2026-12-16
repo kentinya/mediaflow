@@ -931,8 +931,6 @@ export function AutomationListPage({
     };
     const onScroll = () => {
       captureListAnchor();
-      if (restoringAnchorRef.current) return;
-      markUserScroll();
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (

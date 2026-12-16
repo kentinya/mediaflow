@@ -1247,3 +1247,217 @@ test("the workspace keeps narrow and wide layouts usable", async ({
   ).toBeVisible();
   await expect(page).toHaveURL(/\/configuration$/);
 });
+
+test("[PATCH-20261215-1] 自动化任务列表失败重试回到原行，自动滚动不改写偏移且尊重用户滚动", async ({
+  page,
+}) => {
+  await publishDefinition(page, { name: "PATCH restore template" });
+  const templateResponse = await page.request.get(
+    "/api/operations/automation/task-definitions?sort=id&limit=1",
+  );
+  expect(templateResponse.ok()).toBe(true);
+  const templateBody = (await templateResponse.json()) as Record<
+    string,
+    unknown
+  >;
+  const templateItems = templateBody.items as Record<string, unknown>[];
+  expect(templateItems.length).toBeGreaterThan(0);
+  const templateItem = templateItems[0]!;
+  const oldId = String(templateItem.id ?? "");
+  const cloneItem = (id: string, name: string): Record<string, unknown> => {
+    const cloned = JSON.parse(
+      JSON.stringify(templateItem).replaceAll(oldId, id),
+    ) as Record<string, unknown>;
+    cloned.id = id;
+    cloned.name = name;
+    return cloned;
+  };
+  const makeItem = (index: number, prefix = "auto-row") =>
+    cloneItem(
+      `${prefix}-${String(index).padStart(3, "0")}`,
+      `Auto ${prefix} ${index}`,
+    );
+  const baseItems = Array.from({ length: 40 }, (_, index) => makeItem(index));
+
+  let mode: "first" | "second" | "user" = "first";
+  let phase: "initial" | "restore" | "retry" = "initial";
+  let failed = false;
+  let dataset = baseItems;
+  let hold: Promise<void> | undefined;
+  let releaseHold: (() => void) | undefined;
+  let prepend = false;
+  const requests: { cursor: string | null }[] = [];
+
+  await page.route(
+    "**/api/operations/automation/task-definitions?*",
+    async (route) => {
+      const url = new URL(route.request().url());
+      const cursor = url.searchParams.get("cursor");
+      requests.push({ cursor });
+      if (
+        phase === "restore" &&
+        !failed &&
+        ((mode === "first" && cursor === null) ||
+          (mode === "second" && cursor === "cursor-20"))
+      ) {
+        failed = true;
+        await new Promise((resolve) => setTimeout(resolve, 420));
+        await route.fulfill({
+          status: 503,
+          contentType: "application/json",
+          body: JSON.stringify({ error: { code: "service_unavailable" } }),
+        });
+        return;
+      }
+      if (mode === "user" && phase === "restore" && cursor === null && hold) {
+        await hold;
+      }
+      if (prepend && phase === "retry" && cursor === null) {
+        prepend = false;
+        dataset = [
+          makeItem(0, "aaa-row"),
+          makeItem(1, "aaa-row"),
+          makeItem(2, "aaa-row"),
+          ...baseItems,
+        ];
+      }
+      const start =
+        cursor === null ? 0 : Number(cursor.slice("cursor-".length));
+      if (!Number.isFinite(start) || start < 0 || start > dataset.length) {
+        await route.fulfill({
+          status: 400,
+          contentType: "application/json",
+          body: JSON.stringify({ error: { code: "invalid_request" } }),
+        });
+        return;
+      }
+      const slice = dataset.slice(start, start + 20);
+      const nextIndex = start + slice.length;
+      const next = nextIndex < dataset.length ? `cursor-${nextIndex}` : null;
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          ...templateBody,
+          items: slice,
+          total: dataset.length,
+          truncated: next !== null,
+          next_cursor: next,
+          previous_cursor:
+            start > 0 ? `cursor-${Math.max(0, start - 20)}` : null,
+          latestAdmittedRuns: {},
+        }),
+      });
+    },
+  );
+
+  try {
+    for (const nextMode of ["first", "second", "user"] as const) {
+      mode = nextMode;
+      phase = "initial";
+      failed = false;
+      dataset = baseItems;
+      prepend = nextMode !== "user";
+      hold = undefined;
+      releaseHold = undefined;
+      await page.goto("/operations/automation");
+      const rows = page.locator("tr[data-automation-definition-row]");
+      await expect(rows).toHaveCount(20);
+      const sentinel = page.locator(".mf-automation-load-sentinel");
+      await sentinel.scrollIntoViewIfNeeded();
+      await expect(rows).toHaveCount(40, { timeout: 8_000 });
+      const anchor = rows.nth(27);
+      const anchorId = await anchor.getAttribute(
+        "data-automation-definition-row",
+      );
+      await anchor.evaluate((node) => node.scrollIntoView({ block: "center" }));
+      await page.waitForTimeout(320);
+      const originalTop = await anchor.evaluate(
+        (node) => node.getBoundingClientRect().top,
+      );
+      expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+
+      if (nextMode === "user") {
+        let resolveHold!: () => void;
+        hold = new Promise<void>((resolve) => {
+          resolveHold = resolve;
+        });
+        releaseHold = resolveHold;
+      }
+      phase = "restore";
+      await page
+        .getByRole("link", { name: "Configuration", exact: true })
+        .click();
+      await expect(
+        page.getByRole("heading", { name: "系统设置", exact: true }),
+      ).toBeVisible();
+      await page.goBack();
+      await expect(page).toHaveURL(/\/operations\/automation$/);
+
+      if (nextMode === "user") {
+        await expect(rows).toHaveCount(40);
+        await page.waitForTimeout(300);
+        const beforeWheel = await page.evaluate(() => window.scrollY);
+        await page.mouse.move(700, 420);
+        await page.mouse.wheel(0, -360);
+        await expect
+          .poll(() => page.evaluate(() => window.scrollY))
+          .toBeLessThan(beforeWheel - 100);
+        const userTop = await anchor.evaluate(
+          (node) => node.getBoundingClientRect().top,
+        );
+        expect(userTop).toBeGreaterThan(originalTop + 100);
+        releaseHold?.();
+        hold = undefined;
+        releaseHold = undefined;
+        await expect(rows).toHaveCount(40);
+        await page.waitForTimeout(280);
+        expect(
+          Math.abs(
+            (await anchor.evaluate(
+              (node) => node.getBoundingClientRect().top,
+            )) - userTop,
+          ),
+        ).toBeLessThanOrEqual(4);
+      } else {
+        await expect(
+          page.getByText("清单读取失败", { exact: true }),
+        ).toBeVisible();
+        await expect(rows).toHaveCount(0);
+        phase = "retry";
+        await page
+          .getByRole("button", { name: "重新读取", exact: true })
+          .click();
+        await expect(rows).toHaveCount(40, { timeout: 8_000 });
+        const restored = page.locator(
+          `tr[data-automation-definition-row="${anchorId}"]`,
+        );
+        await expect(restored).toBeVisible();
+        await expect
+          .poll(async () =>
+            Math.abs(
+              (await restored.evaluate(
+                (node) => node.getBoundingClientRect().top,
+              )) - originalTop,
+            ),
+          )
+          .toBeLessThanOrEqual(4);
+        expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+        await expect(rows.first()).toHaveAttribute(
+          "data-automation-definition-row",
+          "aaa-row-000",
+        );
+        await page.reload();
+        await expect(rows).toHaveCount(20);
+        await expect(rows.first()).toHaveAttribute(
+          "data-automation-definition-row",
+          "aaa-row-000",
+        );
+        expect(await page.evaluate(() => window.scrollY)).toBe(0);
+      }
+    }
+  } finally {
+    releaseHold?.();
+    await page.unroute("**/api/operations/automation/task-definitions?*");
+  }
+});

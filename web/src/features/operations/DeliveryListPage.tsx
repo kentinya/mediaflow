@@ -144,6 +144,15 @@ function nearDocumentBottom(): boolean {
 export function DeliveryListPage() {
   const token = useAuthToken();
   const authGeneration = useAuthGeneration();
+  // A fresh principal context gets fresh session state and a fresh read
+  // identity; late responses from the previous context keep their old query
+  // key and cannot take over this page.
+  return <DeliveryListPageSession key={`${token ?? ""}|${authGeneration}`} />;
+}
+
+function DeliveryListPageSession() {
+  const token = useAuthToken();
+  const authGeneration = useAuthGeneration();
   const navigate = useNavigate();
   const location = useLocation();
   const historyEntryKey = historyEntryKeyFromState(location.state);
@@ -278,7 +287,10 @@ export function DeliveryListPage() {
     if (!pendingAnchorApplyRef.current) return;
     if (collection.batches === 0) return;
     pendingAnchorApplyRef.current = false;
-    if (suppressAnchorRef.current) return;
+    if (suppressAnchorRef.current) {
+      if (!awaitingRebuildRef.current) returnAnchorRef.current = null;
+      return;
+    }
     applyReturnAnchor();
     if (!awaitingRebuildRef.current) {
       returnAnchorRef.current = null;
@@ -305,8 +317,6 @@ export function DeliveryListPage() {
     };
     const onScroll = () => {
       captureDeliveryAnchor();
-      if (restoringRef.current) return;
-      markUserScroll();
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (
@@ -426,39 +436,11 @@ export function DeliveryListPage() {
   const readbackStart = readback.start;
   const readbackExitCompleteMark = readback.exitCompleteMark;
   const readbackRetry = readback.retry;
-  const readbackReset = readback.reset;
 
   const readbackOwnsCapturedList =
     readbackMeta !== null &&
     readback.exitComplete &&
     (readback.phase === "reading" || readback.phase === "failed");
-
-  const authContextRef = useRef(`${token ?? ""}|${authGeneration}`);
-  useEffect(() => {
-    const next = `${token ?? ""}|${authGeneration}`;
-    if (authContextRef.current === next) return;
-    authContextRef.current = next;
-    readbackMetaRef.current = null;
-    setReadbackMeta(null);
-    pendingReadbackHandleRef.current = null;
-    appliedReadbackResultRef.current = null;
-    readbackReset();
-    setCollection(EMPTY_COLLECTION);
-    setBatchCursor(null);
-    setMainFailure(null);
-    setTailFailure(null);
-    setRestoring(false);
-    setSelectedDeliveryId(null);
-    setRecoveryOutcome(null);
-    setFocusAfterRead(null);
-    setMergedIdentity(null);
-    setReadEpoch(nextDeliveryEpoch());
-    scrollAnchorRef.current = null;
-    returnAnchorRef.current = null;
-    pendingAnchorApplyRef.current = false;
-    awaitingRebuildRef.current = false;
-    suppressAnchorRef.current = false;
-  }, [authGeneration, readbackReset, token]);
 
   useEffect(() => {
     const unregister = registerDeliveryReadbackStarter(token, () =>
@@ -542,6 +524,8 @@ export function DeliveryListPage() {
       setTailFailure(null);
       setCollection(fresh);
       setBatchCursor(null);
+      setMergedIdentity(null);
+      setReadEpoch(nextDeliveryEpoch());
       pendingAnchorApplyRef.current = true;
       awaitingRebuildRef.current = false;
       setAnchorTick((value) => value + 1);

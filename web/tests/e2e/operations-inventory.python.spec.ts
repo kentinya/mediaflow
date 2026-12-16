@@ -10431,6 +10431,466 @@ test("[PATCH-20261215-1] [PATCH-20261214-1] a held first read-back draws no fals
   });
 });
 
+/* Controlled delivery list documents for the PATCH-20261215-1 cursor/restore
+   journeys. The outer Python harness still owns the real session, route tree,
+   assets and API writes; only the list read is bounded here to keep the exact
+   batch population reproducible. */
+function syntheticDeliveryItem(
+  id: string,
+  index: number,
+  overrides: Record<string, unknown> = {},
+): Record<string, unknown> {
+  const statuses = [
+    "pending",
+    "delivering",
+    "retry",
+    "delivered",
+    "dead-letter",
+  ];
+  return {
+    deliveryId: id,
+    webhookId: "e2e-webhook",
+    eventType: "task.failed",
+    eventId: `task:${id}:failed`,
+    status: statuses[index % statuses.length],
+    attempts: index % 4,
+    failureCategory: index % 5 === 4 ? "http_400" : null,
+    responseStatus: index % 5 === 4 ? 400 : null,
+    nextAttemptAt: "2026-12-17T00:24:00Z",
+    createdAt: "2026-12-17T00:20:00Z",
+    updatedAt: "2026-12-17T00:24:00Z",
+    deliveredAt: null,
+    ...overrides,
+  };
+}
+
+function syntheticDeliveryItems(
+  count: number,
+  offset = 0,
+): Record<string, unknown>[] {
+  return Array.from({ length: count }, (_, index) => {
+    const order = offset + index;
+    return syntheticDeliveryItem(
+      `delivery-mixed-${String(order).padStart(3, "0")}`,
+      order,
+    );
+  });
+}
+
+function syntheticDeliveryPage(
+  cursor: string | null,
+  items: readonly Record<string, unknown>[],
+  pageSize = 20,
+): { body: Record<string, unknown>; next: string | null } {
+  const start =
+    cursor === null
+      ? 0
+      : cursor.startsWith("cursor-mixed-")
+        ? Number(cursor.slice("cursor-mixed-".length))
+        : -1;
+  if (start < 0 || start > items.length) {
+    return {
+      body: { error: { code: "invalid_request", message: "bad cursor" } },
+      next: null,
+    };
+  }
+  const slice = items.slice(start, start + pageSize);
+  const nextIndex = start + slice.length;
+  const next = nextIndex < items.length ? `cursor-mixed-${nextIndex}` : null;
+  return {
+    body: {
+      limit: pageSize,
+      status: null,
+      items: slice,
+      previous_cursor:
+        start > 0 ? `cursor-mixed-${Math.max(0, start - pageSize)}` : null,
+      next_cursor: next,
+    },
+    next,
+  };
+}
+
+test("[PATCH-20261215-1] delivery first read is one request after session restore and keeps its failure for one manual retry", async ({
+  page,
+}) => {
+  const listRequests: string[] = [];
+  let failNext = false;
+  await page.route("**/api/notifications?*", async (route) => {
+    const url = route.request().url();
+    listRequests.push(url);
+    if (failNext) {
+      failNext = false;
+      await route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({ error: { code: "service_unavailable" } }),
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        limit: 20,
+        status: null,
+        items: [syntheticDeliveryItem("delivery-first-read", 0)],
+        previous_cursor: null,
+        next_cursor: null,
+      }),
+    });
+  });
+  await connect(page, ADMIN_TOKEN);
+  const path = "/operations/notifications/deliveries";
+  const region = page.getByRole("region", { name: "投递记录", exact: true });
+  const settle = async (action: () => Promise<unknown>) => {
+    const before = listRequests.length;
+    await action();
+    await expect(region).toBeVisible();
+    await page.waitForTimeout(180);
+    return listRequests.length - before;
+  };
+
+  expect(await settle(() => page.goto(path))).toBe(1);
+  expect(await settle(() => page.reload())).toBe(1);
+  for (const search of [
+    "?status=dead-letter",
+    "?status=",
+    "?status=unknown&status=pending",
+  ]) {
+    expect(await settle(() => page.goto(path + search))).toBe(1);
+    await expect(page).toHaveURL(/\/operations\/notifications\/deliveries$/);
+  }
+  expect(
+    await settle(async () => {
+      await page.goto("/operations/notifications");
+      await page.getByRole("link", { name: "投递记录", exact: true }).click();
+    }),
+  ).toBe(1);
+
+  const signOut = await page.request.post("/api/auth/logout", {
+    headers: { Origin: new URL(page.url()).origin },
+    data: {},
+  });
+  expect(signOut.status()).toBe(200);
+  expect(
+    await settle(async () => {
+      await page.goto(`${path}?status=dead-letter`);
+      await submitSignIn(page, "admin");
+    }),
+  ).toBe(1);
+  await expect(page).toHaveURL(/\/operations\/notifications\/deliveries$/);
+
+  failNext = true;
+  const beforeFailure = listRequests.length;
+  await page.goto(path);
+  const retry = page.getByRole("button", { name: "重新读取", exact: true });
+  await expect(retry).toBeVisible();
+  await page.waitForTimeout(180);
+  expect(listRequests.length - beforeFailure).toBe(1);
+  await expect(
+    page.locator("#notification-delivery-delivery-first-read"),
+  ).toHaveCount(0);
+  const beforeRetry = listRequests.length;
+  await retry.click();
+  await expect(
+    page.locator("#notification-delivery-delivery-first-read"),
+  ).toBeVisible();
+  await page.waitForTimeout(180);
+  expect(listRequests.length - beforeRetry).toBe(1);
+  await page.unroute("**/api/notifications?*");
+});
+
+test("[PATCH-20261215-1] delivery settings returns rebuild only the browsed batches and continue from the next server cursor", async ({
+  page,
+}) => {
+  const items = syntheticDeliveryItems(61);
+  const requests: (string | null)[] = [];
+  await page.route("**/api/notifications?*", async (route) => {
+    const cursor = new URL(route.request().url()).searchParams.get("cursor");
+    requests.push(cursor);
+    const pageRead = syntheticDeliveryPage(cursor, items);
+    await route.fulfill({
+      status:
+        cursor !== null && !cursor.startsWith("cursor-mixed-") ? 400 : 200,
+      contentType: "application/json",
+      body: JSON.stringify(pageRead.body),
+    });
+  });
+  await connect(page, ADMIN_TOKEN);
+  await page.goto("/operations/notifications/deliveries");
+  const rows = page.locator("li[id^=notification-delivery-]");
+  await expect(rows).toHaveCount(20);
+  await scrollToBottom(page);
+  await expect(rows).toHaveCount(40);
+  const anchor = rows.nth(27);
+  const anchorId = await anchor.getAttribute("id");
+  await anchor.evaluate((node) => node.scrollIntoView({ block: "center" }));
+  await page.waitForTimeout(260);
+  const anchorTop = await anchor.evaluate(
+    (node) => node.getBoundingClientRect().top,
+  );
+  const allIds = () =>
+    rows.evaluateAll((nodes) => nodes.map((node) => node.getAttribute("id")));
+  const twoBatchIds = await allIds();
+
+  for (let visit = 0; visit < 2; visit += 1) {
+    const before = requests.length;
+    await page
+      .getByRole("link", { name: "Configuration", exact: true })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: "系统设置", exact: true }),
+    ).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(/\/operations\/notifications\/deliveries$/);
+    await expect(rows).toHaveCount(40);
+    await expect
+      .poll(() => requests.slice(before))
+      .toEqual([null, "cursor-mixed-20"]);
+    await page.waitForTimeout(220);
+    expect(requests.slice(before)).toEqual([null, "cursor-mixed-20"]);
+    expect(await allIds()).toEqual(twoBatchIds);
+    expect(
+      Math.abs(
+        (await anchor.evaluate((node) => node.getBoundingClientRect().top)) -
+          anchorTop,
+      ),
+    ).toBeLessThanOrEqual(3);
+  }
+
+  // The query cache is stale after five seconds; the next tail still asks
+  // only for the following cursor instead of rereading the restored batch.
+  await page.waitForTimeout(5_200);
+  let before = requests.length;
+  await scrollToBottom(page);
+  await expect(rows).toHaveCount(60);
+  await expect.poll(() => requests.slice(before)).toEqual(["cursor-mixed-40"]);
+  await page.waitForTimeout(160);
+  expect(requests.slice(before)).toEqual(["cursor-mixed-40"]);
+
+  before = requests.length;
+  await scrollToBottom(page);
+  await expect(rows).toHaveCount(61);
+  await expect.poll(() => requests.slice(before)).toEqual(["cursor-mixed-60"]);
+  await page.waitForTimeout(160);
+  expect(requests.slice(before)).toEqual(["cursor-mixed-60"]);
+  const completeIds = await allIds();
+  expect(new Set(completeIds).size).toBe(61);
+
+  // The final batch has no continuation: touching the bottom issues nothing.
+  before = requests.length;
+  await scrollToBottom(page);
+  await page.waitForTimeout(260);
+  expect(requests.slice(before)).toEqual([]);
+
+  // Returning with three browsed batches rebuilds exactly those batches in
+  // order and still stops at the real end.
+  const beforeReturn = requests.length;
+  await page.getByRole("link", { name: "Configuration", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "系统设置", exact: true }),
+  ).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/operations\/notifications\/deliveries$/);
+  await expect(rows).toHaveCount(61);
+  await expect
+    .poll(() => requests.slice(beforeReturn))
+    .toEqual([null, "cursor-mixed-20", "cursor-mixed-40", "cursor-mixed-60"]);
+  await page.waitForTimeout(220);
+  expect(requests.slice(beforeReturn)).toEqual([
+    null,
+    "cursor-mixed-20",
+    "cursor-mixed-40",
+    "cursor-mixed-60",
+  ]);
+  expect(await allIds()).toEqual(completeIds);
+  before = requests.length;
+  await scrollToBottom(page);
+  await page.waitForTimeout(260);
+  expect(requests.slice(before)).toEqual([]);
+  expect(await page.locator("#" + anchorId!).count()).toBe(1);
+  await page.unroute("**/api/notifications?*");
+});
+
+test("[PATCH-20261215-1] delivery restore retry restores the original row while user scrolling is respected", async ({
+  page,
+}) => {
+  let scenario = "first";
+  let items = syntheticDeliveryItems(61);
+  let phase = "initial";
+  let failed = false;
+  let releaseHold: (() => void) | undefined;
+  let hold: Promise<void> | undefined;
+  let prependOnRetry = false;
+  const requests: (string | null)[] = [];
+  await page.route("**/api/notifications?*", async (route) => {
+    const cursor = new URL(route.request().url()).searchParams.get("cursor");
+    requests.push(cursor);
+    if (phase === "restore") {
+      if (scenario === "first" && !failed && cursor === null) {
+        failed = true;
+        await new Promise((resolve) => setTimeout(resolve, 420));
+        await route.fulfill({
+          status: 503,
+          contentType: "application/json",
+          body: JSON.stringify({ error: { code: "service_unavailable" } }),
+        });
+        return;
+      }
+      if (scenario === "second" && !failed && cursor === "cursor-mixed-20") {
+        failed = true;
+        await new Promise((resolve) => setTimeout(resolve, 420));
+        await route.fulfill({
+          status: 503,
+          contentType: "application/json",
+          body: JSON.stringify({ error: { code: "service_unavailable" } }),
+        });
+        return;
+      }
+      if (scenario === "user" && cursor === null && hold !== undefined) {
+        await hold;
+      }
+    }
+    if (
+      prependOnRetry &&
+      phase === "retry" &&
+      (cursor === null || cursor === "cursor-mixed-20")
+    ) {
+      items = [
+        ...[0, 1, 2].map((index) =>
+          syntheticDeliveryItem(`prepended-${index}`, index),
+        ),
+        ...syntheticDeliveryItems(61),
+      ];
+      prependOnRetry = false;
+    }
+    const pageRead = syntheticDeliveryPage(cursor, items);
+    await route.fulfill({
+      status:
+        cursor !== null && !cursor.startsWith("cursor-mixed-") ? 400 : 200,
+      contentType: "application/json",
+      body: JSON.stringify(pageRead.body),
+    });
+  });
+  await connect(page, ADMIN_TOKEN);
+  const loadRows = async () => {
+    await page.goto("/operations/notifications/deliveries");
+    const rows = page.locator("li[id^=notification-delivery-]");
+    await expect(rows).toHaveCount(20);
+    await scrollToBottom(page);
+    await expect(rows).toHaveCount(40);
+    return rows;
+  };
+
+  for (const mode of ["first", "second", "user"] as const) {
+    scenario = mode;
+    phase = "initial";
+    failed = false;
+    prependOnRetry = mode !== "user";
+    items = syntheticDeliveryItems(61);
+    const rows = await loadRows();
+    const anchor = rows.nth(27);
+    const anchorId = await anchor.getAttribute("id");
+    await anchor.evaluate((node) => node.scrollIntoView({ block: "center" }));
+    await page.waitForTimeout(220);
+    const originalTop = await anchor.evaluate(
+      (node) => node.getBoundingClientRect().top,
+    );
+    const originalScroll = await page.evaluate(() => window.scrollY);
+    expect(originalScroll).toBeGreaterThan(0);
+
+    if (mode === "user") {
+      let resolveHold!: () => void;
+      hold = new Promise<void>((resolve) => {
+        resolveHold = resolve;
+      });
+      releaseHold = resolveHold;
+    }
+    phase = "restore";
+    await page
+      .getByRole("link", { name: "Configuration", exact: true })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: "系统设置", exact: true }),
+    ).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(/\/operations\/notifications\/deliveries$/);
+
+    if (mode === "user") {
+      await expect(rows).toHaveCount(40);
+      // Let the immediate return anchor settle before the operator scrolls.
+      await page.waitForTimeout(300);
+      const beforeWheel = await page.evaluate(() => window.scrollY);
+      await page.mouse.move(720, 320);
+      await page.mouse.wheel(0, -320);
+      await expect
+        .poll(() => page.evaluate(() => window.scrollY))
+        .toBeLessThan(beforeWheel - 80);
+      const userTop = await anchor.evaluate(
+        (node) => node.getBoundingClientRect().top,
+      );
+      expect(userTop).toBeGreaterThan(originalTop + 80);
+      releaseHold?.();
+      hold = undefined;
+      releaseHold = undefined;
+      await expect(rows).toHaveCount(40);
+      await page.waitForTimeout(260);
+      expect(
+        Math.abs(
+          (await anchor.evaluate((node) => node.getBoundingClientRect().top)) -
+            userTop,
+        ),
+      ).toBeLessThanOrEqual(4);
+    } else {
+      const retry = page.getByRole("button", { name: "重新读取", exact: true });
+      await expect(retry).toBeVisible();
+      await expect(rows).toHaveCount(0);
+      const beforeRetry = requests.length;
+      phase = "retry";
+      await retry.click();
+      await expect(rows).toHaveCount(40);
+      await expect
+        .poll(() => requests.slice(beforeRetry))
+        .toEqual([null, "cursor-mixed-20"]);
+      const retriedIds = await rows.evaluateAll((nodes) =>
+        nodes.map((node) => node.getAttribute("id")),
+      );
+      expect(new Set(retriedIds).size).toBe(40);
+      if (mode === "first" || mode === "second") {
+        expect(retriedIds.slice(0, 3)).toEqual([
+          "notification-delivery-prepended-0",
+          "notification-delivery-prepended-1",
+          "notification-delivery-prepended-2",
+        ]);
+      }
+      await expect(page.locator("#" + anchorId!)).toBeVisible();
+      await expect
+        .poll(async () =>
+          Math.abs(
+            (await page
+              .locator("#" + anchorId!)
+              .evaluate((node) => node.getBoundingClientRect().top)) -
+              originalTop,
+          ),
+        )
+        .toBeLessThanOrEqual(3);
+    }
+    await page.waitForTimeout(180);
+    if (mode !== "user") {
+      // Full reload starts a fresh list from the first batch; the temporary
+      // return anchor is gone and the prepended current rows come first.
+      await page.reload();
+      await expect(rows).toHaveCount(20);
+      await expect(rows.first()).toHaveAttribute(
+        "id",
+        "notification-delivery-prepended-0",
+      );
+      expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    }
+  }
+  await page.unroute("**/api/notifications?*");
+});
+
 test("[PATCH-20261215-1] [PATCH-20261214-2][Task65.1] read-only cards keep their facts without the retired diagnostics", async ({
   page,
 }) => {
