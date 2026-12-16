@@ -1,6 +1,6 @@
 # Task PATCH-20261215-1 — 统一整理规则、存储管理、通知和自动化的操作反馈
 
-Next Action: Developer 在本 Task 修复下列 4 项，复验后重新交 B。
+Next Action: B 按下方 Developer 交接复核精确候选并执行独立验收。
 
 用户已授权激活，按[独立修复流程](docs/development-workflow.md#31-independent-minor-bugs)执行。
 激活前 `main` 为 `5deb14bede71f63320eba3756ba4c607acef4656`，相对 Task Base 仅修改 `TASK.md`。
@@ -10,7 +10,7 @@ Next Action: Developer 在本 Task 修复下列 4 项，复验后重新交 B。
 Task ID: PATCH-20261215-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 56d2b10547027051d8552d746b439ce11f9b2a4d
 Difficulty: High
 Test Level: T4
@@ -339,6 +339,32 @@ Next: SAME TASK FIX LOOP
   桌面和窄屏分别展开一行，向下滚动。按夹具实际总数核对各批，例如 47 条依次显示 20、40、47 条，末尾停读。
   核对筛选总数、记录身份、原有行顺序、展开内容、焦点和位置，无翻页控件。覆盖慢读、重复触底、失败重试、游标失效、
   切筛选时旧请求迟到、切页签、刷新、登录回跳和旧地址。保留取消结果、原始时间、文件效果与只读断言，浏览零写入。
+
+### Developer 交接
+
+实现提交 `3715721532c439eda36e72ed3c2d4901fad93f94`（Task Base
+`56d2b10547027051d8552d746b439ce11f9b2a4d`）；未推送、未发布、未自签 PASS。
+
+- **返修范围：** 执行记录按账号、筛选条件、页签和访问代次隔离，切条件、清空、切回页签和
+  从设置返回均发起无游标首批读取，旧续载与重建不混入；同条件重读失败保留有效行、展开项和
+  原恢复入口。规则五类清单按账号、浏览器历史条目和页签保存快照；任务列表、投递记录同样在
+  设置返回时先展示已读范围，再重新读取原条件至原批次并恢复可视行锚点，新访问、刷新和登录隔离。
+  四页统一共享读取提示（200 ms 延迟、180 ms 淡入、400 ms 含淡入最短可见、独立 180 ms 淡出和
+  实测高度占位）；整理规则与自动化首读等待只显示提示，Webhook 与投递记录补齐首读失败后的页头、
+  页签、失败提示、固定重试按钮和资格禁用状态。读取提示、回执和清单读回同步到文档。
+- **验证（实际运行）：** `python3 scripts/check_governance.py` PASS；`git diff --check 56d2b105`
+  通过；`ruff format --check`、`ruff check`、`compileall` 通过；规则/自动化定向 `unittest` 207 项
+  通过。`web/` 下 `prettier --check .`、改动 TS/TSX `eslint`（0 errors）、`typecheck`、`build`
+  通过；定向 Vitest 57 文件 985 项全部通过（含新增 `useReadHint`、记录条件/迟到响应/同条件恢复、
+  投递设置返回与失败页头用例）。原生 E2E 定向通过：规则 4 项、通知投递 2 项、自动化生命周期
+  4 项（含移除拦截、允许离页、任务列表设置返回）、自动化工作区 3 项（含失败同条件重读与滚动
+  三批）。默认 E2E 受影响筛选 34 通过、2 失败：`automation-presentation.spec.ts`（dark 390×520
+  继续编辑回焦）与 `storage-management.spec.ts`（light 390×844 继续编辑回焦），两项单独复跑均通过。
+  大夹具浏览器复跑确认规则/名单设置返回范围与可视位置、任务列表设置返回 40 行且首批+续载重读、
+  记录边界/迟到筛选/设置返回/登录回 20 行且零写入、记录游标与同条件失败恢复、投递返回慢读/失败/
+  失败恢复，以及提示 180 ms 淡入/独立淡出、减动效 400 ms 和快读 0 提示。
+- **剩余风险：** 未执行完整 T4 全量回归与发布包验收，由 B 独立执行；默认 E2E 上述 2 项在整组
+  顺序运行时出现一次焦点恢复超时，单独复跑通过。无新增迁移、外部服务或业务入口。
 
 ### 边界
 
