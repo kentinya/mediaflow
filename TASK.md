@@ -1,6 +1,6 @@
 # Task PATCH-20261215-1 — 统一整理规则、存储管理、通知和自动化的操作反馈
 
-Next Action: Developer 按下方 B 复核结果在本 Task 返修，完成受影响验证后交回 READY FOR B REVIEW。
+Next Action: B 按下方 Developer 交接复核精确候选并执行独立验收。
 
 用户已授权激活，按[独立修复流程](docs/development-workflow.md#31-independent-minor-bugs)执行。
 激活前 `main` 为 `5deb14bede71f63320eba3756ba4c607acef4656`，相对 Task Base 仅修改 `TASK.md`。
@@ -10,7 +10,7 @@ Next Action: Developer 按下方 B 复核结果在本 Task 返修，完成受影
 Task ID: PATCH-20261215-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 56d2b10547027051d8552d746b439ce11f9b2a4d
 Difficulty: High
 Test Level: T4
@@ -335,6 +335,31 @@ Next: SAME TASK FIX LOOP
   覆盖权限拒绝和丢回执。队列满和任务已移除用可关闭宽提示（约 6 秒），换版用紧凑提示（约 4 秒）。
   执行记录保持筛选、分页、行内展开和同条件重读失败时的有效内容与只读恢复。
   对账流程完成但文件失败、无工作、失败、取消和证据缺失，统计口径不变。浏览和刷新零准入。
+
+### Developer 交接
+
+实现提交 `9f4d4fdd28d3cff493b6e99bc9493fa66a026efd`（Task Base
+`56d2b10547027051d8552d746b439ce11f9b2a4d`），本交接文档提交紧随其后；未推送、未发布、未自签
+PASS。
+
+- **范围与行为：** 覆盖 B 复核的五项产品返修及其共享消费者：保留规则对象原始 ID/证据身份并统一
+  四类策略往返与复制位置；统一通知清单开卡归属、确认卡焦点与新建/查看/编辑/复制按钮化；401
+  开卡立即转正式登录并按阶段保持表单/拒绝处理；自动化行内开卡不污染历史、空闲后退丢弃草稿、
+  同工作区清除在途开卡，媒体库返回识别清单不携带 `view`；移除通知编辑原值静默返回、固定 ID
+  不可编辑，补齐字段定位、字段错误清理及重复 ID 可关闭浮层和焦点返回。原生用例标题已保留原标签并
+  补 `PATCH-20261215-1` 标记。
+- **验证（实际运行）：** 根目录 `python3 scripts/check_governance.py` PASS；`git diff --check`
+  通过。`web/` 的 `npm run typecheck`、`npm run build`、`npx prettier --check .` 通过；改动
+  TS/TSX 的 `eslint` 0 errors（`styles.css` 为忽略提示）。Vitest 定向通过：共享 UI 与规则实体
+  14 文件 114 项；`AutomationListRunOnce.test.tsx` + `NotificationRouter.test.tsx` 2 文件 88
+  项；规则页与识别配置读取 56 + 14 项；生命周期 19 项及通知表单结果 8 项。浏览器定向实跑通过：
+  规则身份 `rules-identity.spec.ts` 7 项、自动化呈现 `automation-presentation.spec.ts` 5 项、规则
+  工作区受影响场景（末次 `识别配置写入：六个按钮、真实条件及引用、冲突后恢复` 1 项 8.7s）、
+  存储对话框受影响时序、通知真实 401 与读回场景、自动化创建卡 23 项及各受影响 Run once 场景。
+  Playwright `--list` 核对标题标记后的受影响用例选择：Python 配置规则 28、存储 7、通知清单 69、
+  自动化 59 项，默认配置相关 4 个文件 22 项均含本 Task 标记。
+- **未决/风险：** 无已知仍失败的受影响用例；完整 T4 浏览器/真实应用矩阵和最终视觉截图由 B 独立执行。
+  未运行全量 Vitest 与所有默认 E2E 套件；本轮未新增迁移、外部服务或凭据。
 
 ### 边界
 
