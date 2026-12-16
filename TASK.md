@@ -1,6 +1,6 @@
 # Task PATCH-20261215-1 — 统一整理规则、存储管理、通知和自动化的操作反馈
 
-Next Action: B 按下方 Developer 交接复核精确候选并执行独立验收。
+Next Action: Developer 在原 Task 内完成下方 5 项返修并交回 B 复核。
 
 用户已授权激活，按[独立修复流程](docs/development-workflow.md#31-independent-minor-bugs)执行。
 激活前 `main` 为 `5deb14bede71f63320eba3756ba4c607acef4656`，相对 Task Base 仅修改 `TASK.md`。
@@ -10,7 +10,7 @@ Next Action: B 按下方 Developer 交接复核精确候选并执行独立验收
 Task ID: PATCH-20261215-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: 56d2b10547027051d8552d746b439ce11f9b2a4d
 Difficulty: High
 Test Level: T4
@@ -21,51 +21,59 @@ Implementation Authorization: USER AUTHORIZED
 ### B 复核 — 2026-12-16
 
 ```text
-Reviewed: 56d2b10547027051d8552d746b439ce11f9b2a4d..93947272c2aeae9cad2ba865c4b79bcdfdce5018
+Reviewed: 56d2b10547027051d8552d746b439ce11f9b2a4d..3715721532c439eda36e72ed3c2d4901fad93f94
 Decision: FIX REQUIRED
 Authorized bug acceptance complete: NO
 Next: SAME TASK FIX LOOP
 ```
 
-交接提交 `c814f18d` 仅改 `TASK.md`。继续原 Task，保留下文全部 38 项验收。
+交接提交 `025a64122bc3fb7f2d17757eeb16c990d8d5dfde` 仅改 `TASK.md`。原 Task 继续，保留下文 38 项验收。
 
 #### 返修与复验
 
-1. **执行记录切条件后从首批读取。** 在[记录页签](web/src/features/operations/AutomationListPage.tsx#L1205)读到 40 条，
-   按定义筛选，再清除筛选，直接恢复旧 40 条。另一次暂缓第二批答复，切换筛选再清空，放行旧答复后 20 条又变成 40 条。
-   [查询](web/src/features/operations/automation-query.ts#L101)须区分同条件重读与离开后重返。换条件、清空、切回页签及
-   从设置返回时，按[现行要求](docs/v2-requirements.md#L442)发起无游标首读，隔离旧续载和重建。覆盖 5 秒内外及
-   筛选后旧答复在清空前、清空后到达的两种顺序，核对请求、总数、行 ID 和零写入。同条件重读失败仍保留有效行、展开项和原有恢复入口。
-2. **从系统设置后退时恢复清单。** [规则](web/src/features/rules/rules-inventory-data.ts#L322)识别配置和命名规则均已读
-   200 行，点侧栏「系统设置」后退，仅取回 100 行。按账号、历史条目和页签保留已读范围，重新读取同版数据，再恢复位置。
-   [任务列表](web/src/features/operations/AutomationListPage.tsx#L506)和[投递记录](web/src/features/operations/notification-query.ts#L192)
-   快速返回时连首批 GET 也没发。返回立即按原条件读取并保留已读范围，覆盖短停留、换版、慢读和失败恢复。
-   执行记录按第 1 项处理。保持普通新访问、刷新和登录的隔离。
-3. **四页统一按[存储管理](web/src/features/storage/StorageManagementPage.tsx#L3787)加载和刷新。** 按用户确认，
-   [整理规则](web/src/features/rules/RulesWorkspacePage.tsx#L1095)和[自动化](web/src/features/operations/AutomationListPage.tsx#L2574)
-   首读等待时不提前显示页头、页签或操作。[Webhook](web/src/features/operations/NotificationListPage.tsx#L1151)和
-   [投递记录](web/src/features/operations/DeliveryListPage.tsx#L666)保留现有等待方式，补齐首读失败后的页头、页签及重读入口。
-   执行记录同验，统计和清单先后到达均不得推移已显示的页签。按下表在[共享层](web/src/shared/ui/read-reveal.ts#L98)
-   统一首读提示的淡入和独立淡出。普通静默刷新保留可用内容，操作后的读回及失败补读按第 6 节执行。
-   两主题、桌面、390×520 逐帧核对透明度、位置、减动效和操作可用时刻。保持资源库和媒体库原有刷新行为。
-4. **修正自动化移除的过时断言。** [原生用例](web/tests/e2e/automation-lifecycle.python.spec.ts#L3708)
-   暂缓移除读回，要求点「执行记录」立即切换，单独复跑仍在第 3764 行失败。保留整个工作区拦截，验证鼠标和键盘均被丢弃，
-   放行后不补执行，主动再点可切换，只有一次 DELETE。另用允许的离页路径验证迟到读回不抢回当前页面，保留原竞态覆盖。
+1. **切换投递筛选只读一次。** [投递记录](web/src/features/operations/DeliveryListPage.tsx#L286)从「死信」切到「待投递」或清除筛选，
+   同一条件发出两次无游标首读。第一次 503、第二次 200 时没有「重新读取」。在[切换条件](web/src/features/operations/DeliveryListPage.tsx#L365)
+   时一次确定筛选、空游标和[查询标识](web/src/features/operations/notification-query.ts#L201)，隔离旧请求。
+   覆盖已读一批及两批、清空、旧请求迟到和新请求失败。保留[已确认恢复](web/tests/e2e/operations-inventory.python.spec.ts#L8961)
+   和[回执丢失](web/tests/e2e/operations-inventory.python.spec.ts#L9032)两项原断言，核对失败可见、手动重读一次、零重复写入。
+2. **从系统设置返回后还原范围和位置。** 投递记录浏览 40 条后进入设置再后退，首批成功、第二批 503 时只剩 20 条且没有恢复入口。
+   [重建失败](web/src/features/operations/DeliveryListPage.tsx#L482)后保留目标批数，阻止缓存首批清掉失败，重试成功再交付完整范围。
+   [识别配置和命名规则](web/src/features/rules/rules-inventory-data.ts#L575)各 200 行、[任务列表](web/src/features/operations/AutomationListPage.tsx#L2839)
+   和[投递记录](web/src/features/operations/DeliveryListPage.tsx#L439)各 40 行，首批失败后重试均回到顶部。
+   同一管理员的另一会话在前面新增一行后，规则重建成功时原行下移 47 或 55 px。
+   显示旧快照时保留定位依据，同条件重建或重试成功后按仍在的行恢复可视位置，不覆盖等待中用户主动滚动。
+   分别让首批、第二批失败，再核对恢复后的行 ID、位置与继续向下加载。新访问、刷新、登录保持隔离。
+3. **失败重读保持原位并立即防重复。** [存储](web/src/features/storage/StorageManagementPage.tsx#L3801)首读 503 后单击「重新读取」，
+   等待超过 200 ms 又出现「正在读取存储清单」，按钮下移 122 px。[首读提示](web/src/features/storage/StorageManagementPage.tsx#L2064)
+   排除已有失败提示的重试，保持页头、文案和按钮位置。保留正常首读 200 ms 延迟和 400 ms 最短显示时间。
+   [Webhook](web/src/features/operations/NotificationListPage.tsx#L1244)、[任务列表](web/src/features/operations/AutomationListPage.tsx#L3286)
+   和[执行记录](web/src/features/operations/AutomationListPage.tsx#L3414)首读失败后，双击或连续按两次 Enter 会发两次 GET。
+   在[发起读取](web/src/shared/auth/AuthorizedReadBoundary.tsx#L222)时合并同一在途重试。验证鼠标和键盘、慢成功、再次失败和下一次主动重读。
+4. **通知操作后的清单读回执行第 6 节。** [发送测试](web/src/features/operations/NotificationListPage.tsx#L1009)成功后暂缓清单 GET，
+   收卡超过 600 ms 仍无读回提示，收卡后立即用键盘激活「新建 Webhook」还会开卡。
+   [重新入队](web/src/features/operations/DeliveryListPage.tsx#L746)成功后立即清空旧行，约 [400 ms](web/src/features/operations/DeliveryListPage.tsx#L298)
+   后才显示提示。两处首次读回 503 后均未在 1 秒后补读。复用[共享读回](web/src/shared/ui/inventory-readback.ts)，
+   退场时保留背景，收卡后暂留旧行并拦截激活，满 200 ms 仍未返回才显示读回提示。
+   覆盖快慢读、一次静默补读、手动接替、换筛选和离页。签名测试、死信和过期租约保留各自的效果证据、未知结果和恢复入口，
+   已确认成功才适用成功后的补读，任何读回均不得重发原操作。
+5. **按实际 ID 验证任务列表次序。** [工作区用例](web/tests/e2e/automation-workspace.python.spec.ts#L1008)要求后发布的任务在前，
+   第 1056 行整组和单独复跑均失败。保留旧地址 `?sort=latest` 及两条任务的真实运行结果检查。
+   用 [publishDefinition](web/tests/e2e/automation-workspace.python.spec.ts#L76) 返回的两个 ID 断言行序，
+   核对清单请求 `sort=id&limit=20`。同步用例名称和说明，覆盖 ID 顺序和发布次序不同的情况。
 
 #### 复核证据
 
-本机 Git common dir 下 `validation-evidence/93947272c2aeae9cad2ba865c4b79bcdfdce5018/b-patch-20261215-1/`
-保留命令、日志、截图和轨迹。复现见 `records-boundaries`、`records-returns`、`return-lists`、`fast-back`、
-`shell-read`、`wait-frames`、`guard-removal-verified`、`automation-remove-frames` 和 `repeat-removal`。
+本机 Git common dir 下 `validation-evidence/3715721532c439eda36e72ed3c2d4901fad93f94/b-patch-20261215-1/`
+保留命令、日志、请求、截图与轨迹。对应 `delivery-filter`、`repeat-filter`、`settings-*`、`retry-failure`、`rapid-retry`、
+`signed-frames`、`signed-guard`、`recovery-frames`、`repeat-latest` 和 `latest-order`。
 
-- 治理、区间空白、Python 和 Web 静态检查、构建、样例、依赖、wheel、Docker 发布及重启烟测通过。
-  Python 2,424 项含 7 项跳过，其余通过。Vitest 2,067、默认 E2E 351、任务中心视觉 1 项通过。
-- 七组原生 E2E 首轮 316 通过、2 失败。规则 51、存储 53、通知 97、运行一次 18、自动化工作区 12 全过。
-  生命周期 63 通过、1 失败，见第 4 项。新建 22 通过、1 失败，第 1295 行「继续编辑」回焦单独复跑 5 次通过。
-  新建整套用原配置重跑 23 项全部通过，保留首次失败轨迹。
-- 独立实测执行记录按 20 → 40 → 46 条追加，桌面、窄屏、减动效均保持顺序、焦点、展开项与位置，末批停读。
-  尾批失败重试、游标失效重建、登录回跳通过。规则原请求回执、四类策略特殊 ID、自动化副本改名位置、
-  读回拦截、存储移除补位及资源库和媒体库刷新已复验。
+- 治理、区间空白、Python 与 Web 静态检查、构建、样例、依赖、wheel、Docker 发布与重启烟测通过。
+  Python 2,424 项含 7 项跳过，其余通过。Vitest 2,074、默认 E2E 351、任务中心视觉 1 项通过。
+- 七组原生 E2E 首轮 317 通过、3 失败。规则 51、存储 53、自动化新建 23、生命周期 66、运行一次 18 全过。
+  通知 95 通过、2 失败，自动化工作区 11 通过、1 失败。三项单独复跑均重现，见第 1、5 项。
+- 四页首读快慢时序、执行记录 20 → 40 → 46 条滚动追加、切换及清空筛选、迟到答复隔离、同条件失败恢复和
+  自动化移除期间的工作区拦截已复验。配置保存后的读回、补读和手动接替通过。开卡过期回跳 580 ms 组中断后完整复跑，
+  35、580、1,180 ms 三组各 21 个入口均返回登录并回到清单。
 
 ### 目标与入口
 
@@ -339,32 +347,6 @@ Next: SAME TASK FIX LOOP
   桌面和窄屏分别展开一行，向下滚动。按夹具实际总数核对各批，例如 47 条依次显示 20、40、47 条，末尾停读。
   核对筛选总数、记录身份、原有行顺序、展开内容、焦点和位置，无翻页控件。覆盖慢读、重复触底、失败重试、游标失效、
   切筛选时旧请求迟到、切页签、刷新、登录回跳和旧地址。保留取消结果、原始时间、文件效果与只读断言，浏览零写入。
-
-### Developer 交接
-
-实现提交 `3715721532c439eda36e72ed3c2d4901fad93f94`（Task Base
-`56d2b10547027051d8552d746b439ce11f9b2a4d`）；未推送、未发布、未自签 PASS。
-
-- **返修范围：** 执行记录按账号、筛选条件、页签和访问代次隔离，切条件、清空、切回页签和
-  从设置返回均发起无游标首批读取，旧续载与重建不混入；同条件重读失败保留有效行、展开项和
-  原恢复入口。规则五类清单按账号、浏览器历史条目和页签保存快照；任务列表、投递记录同样在
-  设置返回时先展示已读范围，再重新读取原条件至原批次并恢复可视行锚点，新访问、刷新和登录隔离。
-  四页统一共享读取提示（200 ms 延迟、180 ms 淡入、400 ms 含淡入最短可见、独立 180 ms 淡出和
-  实测高度占位）；整理规则与自动化首读等待只显示提示，Webhook 与投递记录补齐首读失败后的页头、
-  页签、失败提示、固定重试按钮和资格禁用状态。读取提示、回执和清单读回同步到文档。
-- **验证（实际运行）：** `python3 scripts/check_governance.py` PASS；`git diff --check 56d2b105`
-  通过；`ruff format --check`、`ruff check`、`compileall` 通过；规则/自动化定向 `unittest` 207 项
-  通过。`web/` 下 `prettier --check .`、改动 TS/TSX `eslint`（0 errors）、`typecheck`、`build`
-  通过；定向 Vitest 57 文件 985 项全部通过（含新增 `useReadHint`、记录条件/迟到响应/同条件恢复、
-  投递设置返回与失败页头用例）。原生 E2E 定向通过：规则 4 项、通知投递 2 项、自动化生命周期
-  4 项（含移除拦截、允许离页、任务列表设置返回）、自动化工作区 3 项（含失败同条件重读与滚动
-  三批）。默认 E2E 受影响筛选 34 通过、2 失败：`automation-presentation.spec.ts`（dark 390×520
-  继续编辑回焦）与 `storage-management.spec.ts`（light 390×844 继续编辑回焦），两项单独复跑均通过。
-  大夹具浏览器复跑确认规则/名单设置返回范围与可视位置、任务列表设置返回 40 行且首批+续载重读、
-  记录边界/迟到筛选/设置返回/登录回 20 行且零写入、记录游标与同条件失败恢复、投递返回慢读/失败/
-  失败恢复，以及提示 180 ms 淡入/独立淡出、减动效 400 ms 和快读 0 提示。
-- **剩余风险：** 未执行完整 T4 全量回归与发布包验收，由 B 独立执行；默认 E2E 上述 2 项在整组
-  顺序运行时出现一次焦点恢复超时，单独复跑通过。无新增迁移、外部服务或业务入口。
 
 ### 边界
 
