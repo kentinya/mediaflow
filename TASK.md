@@ -1,6 +1,6 @@
 # Task PATCH-20261215-1 — 统一整理规则、存储管理、通知和自动化的操作反馈
 
-Next Action: B 按下方 Developer 交接复核精确候选并执行独立验收。
+Next Action: Developer 在本 Task 修复下列 4 项，复验后重新交 B。
 
 用户已授权激活，按[独立修复流程](docs/development-workflow.md#31-independent-minor-bugs)执行。
 激活前 `main` 为 `5deb14bede71f63320eba3756ba4c607acef4656`，相对 Task Base 仅修改 `TASK.md`。
@@ -10,7 +10,7 @@ Next Action: B 按下方 Developer 交接复核精确候选并执行独立验收
 Task ID: PATCH-20261215-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: 56d2b10547027051d8552d746b439ce11f9b2a4d
 Difficulty: High
 Test Level: T4
@@ -21,68 +21,51 @@ Implementation Authorization: USER AUTHORIZED
 ### B 复核 — 2026-12-16
 
 ```text
-Reviewed: 56d2b10547027051d8552d746b439ce11f9b2a4d..9f4d4fdd28d3cff493b6e99bc9493fa66a026efd
+Reviewed: 56d2b10547027051d8552d746b439ce11f9b2a4d..93947272c2aeae9cad2ba865c4b79bcdfdce5018
 Decision: FIX REQUIRED
 Authorized bug acceptance complete: NO
 Next: SAME TASK FIX LOOP
 ```
 
-交接提交 `c4aa240a` 仅改 `TASK.md`。本轮继续原 Task。用户补充的执行记录交互见下文「自动化执行记录向下滚动续载」。
+交接提交 `c814f18d` 仅改 `TASK.md`。继续原 Task，保留下文全部 38 项验收。
 
-#### 产品返修
+#### 返修与复验
 
-1. **规则最终确认直接提交。** [识别配置](web/src/features/rules/RecognitionConfigurationCard.tsx#L635)和
-   [策略](web/src/features/rules/RulesObjectCard.tsx#L728)在启停、移除前又取整张清单，且只有表单查回执。
-   去掉最终确认后的预读。发送一次写入，按第 4 节核对该次原回执。丢弃启停的成功答复时，两类接口都能查到
-   `COMMITTED`，页面却等到超时。覆盖回执证实成功、拒绝和始终未知，拒绝后的必要读回单独计数。
-2. **四类策略按已发布 ID 开卡。** 在「系统设置 → 配置工具 → 导入配置 → 完整配置 JSON」发布
-   `"queue-096 +.中文 "`，精确清单能取到，编辑、复制、移除均报加载失败。
-   对齐[前端](web/src/shared/api/api-client.ts#L7924)和[后端](mediaflow/application/rules_workspace_commands.py#L1653)
-   对已有对象的[身份校验](mediaflow/application/configuration_objects.py#L8871)。验证原 ID 打开、提交、查回执、读回和回焦。
-   保留分隔符、空值和长度限制，保留 `"reader-id"` 与 `"reader-id "` 的独立定位和末行游标用例。
-3. **自动化读回保护整个工作区。** [现有拦截](web/src/features/operations/AutomationListPage.tsx#L2444)只包住表格。
-   保存后暂缓清单响应，收卡后立即用鼠标或 Enter 仍能切「执行记录」。按第 6 节同时保护页头、页签和行入口，
-   覆盖保存、移除、运行一次。另修正新建、编辑、复制遇到换版时的[浮层焦点](web/src/features/operations/automation-form-message.tsx#L84)，
-   先聚焦「×」。保留核对倒序返回、在途输入和源已变化时的保存锁定。
-4. **保留位置及补位。** 同一自动化任务复制两次，第二个副本紧跟源，立即改名保存却从第 2 行跳到第 3 行。
-   [编辑读回](web/src/features/operations/AutomationListPage.tsx#L1956)保留本次访问的临时位置，刷新恢复 ID 顺序。
-   [存储移除](web/src/features/storage/StorageManagementPage.tsx#L2268)中下一行从 269 直接跳到 218 px。
-   等实际移除后再消费位移记录，逐帧核对 180 ms 内仅下方行补位一次、焦点和减动效。
-5. **读取提示独立退场。** 约 470 ms 返回时，提示退出使规则、存储、Webhook、自动化任务首行按钮分别上移
-   54、122、138、106 px。按时序表预留位置，保持页头、页签、已可用行和按钮稳定。执行记录同验。
-   [投递记录](web/src/features/operations/DeliveryListPage.tsx#L641)约 465 ms 返回时提示只显示 83 ms，也要满足 400 ms 下限。
-   [共享读取提示](web/src/shared/ui/read-reveal.ts)把 400 ms 下限带到了其他页面。让本 Task 显式选用该时序，
-   保留资源库和媒体库原有刷新行为，快读不继承上一轮提示。
-
-#### 测试返修
-
-- [规则](web/tests/e2e/rules-workspace.python.spec.ts#L4449)保留确认前零额外 GET、只写一次和拒绝后一次分页读回。
-  修正[移除超时](web/tests/e2e/rules-workspace.python.spec.ts#L321)夹具，只有直接答复和原请求证据都不可得才验超时。
-- [存储](web/tests/e2e/storage-dialog.python.spec.ts#L1601)保留逐帧补位。并发移除时分别控制直接答复、首轮未决和后续确证，
-  核对每次都查原请求、确证后停查和只发一次 DELETE。现有场景丢弃直接答复前已经查过一次，随后立即核对又查一次。
-- [通知](web/tests/e2e/operations-inventory.python.spec.ts#L10888)第 10888、11239、11622、11881 行改用按钮定位。
-  第 11811 行从进度首次可见计时，另验确证即读回。第 10005 行覆盖 3 批，打开第二批末行时允许触发第三批，
-  按 ID 核对先前行、顺序、焦点和零写入，独立夹具及已有投递时均复验。
-- [自动化](web/tests/e2e/automation-lifecycle.python.spec.ts#L323)移除确认及慢读表单就绪按第 2 节验右上角「×」，
-  保留取消零 DELETE、运行一次聚焦取消、退场及历史断言。
-  将[记录单测](web/src/features/operations/AutomationWorkspaceReadModel.test.tsx#L798)与原生用例改为滚动续载。
-  API 单独保留双向游标和错配拒绝覆盖。
+1. **执行记录切条件后从首批读取。** 在[记录页签](web/src/features/operations/AutomationListPage.tsx#L1205)读到 40 条，
+   按定义筛选，再清除筛选，直接恢复旧 40 条。另一次暂缓第二批答复，切换筛选再清空，放行旧答复后 20 条又变成 40 条。
+   [查询](web/src/features/operations/automation-query.ts#L101)须区分同条件重读与离开后重返。换条件、清空、切回页签及
+   从设置返回时，按[现行要求](docs/v2-requirements.md#L442)发起无游标首读，隔离旧续载和重建。覆盖 5 秒内外及
+   筛选后旧答复在清空前、清空后到达的两种顺序，核对请求、总数、行 ID 和零写入。同条件重读失败仍保留有效行、展开项和原有恢复入口。
+2. **从系统设置后退时恢复清单。** [规则](web/src/features/rules/rules-inventory-data.ts#L322)识别配置和命名规则均已读
+   200 行，点侧栏「系统设置」后退，仅取回 100 行。按账号、历史条目和页签保留已读范围，重新读取同版数据，再恢复位置。
+   [任务列表](web/src/features/operations/AutomationListPage.tsx#L506)和[投递记录](web/src/features/operations/notification-query.ts#L192)
+   快速返回时连首批 GET 也没发。返回立即按原条件读取并保留已读范围，覆盖短停留、换版、慢读和失败恢复。
+   执行记录按第 1 项处理。保持普通新访问、刷新和登录的隔离。
+3. **首读保留页面框架，提示独立淡入淡出。** [存储](web/src/features/storage/StorageManagementPage.tsx#L3787)
+   等待时缺页头，[通知定义](web/src/features/operations/NotificationListPage.tsx#L1151)和
+   [投递](web/src/features/operations/DeliveryListPage.tsx#L666)在等待和首读 503 时缺页头及页签。
+   保留框架，等待和失败限于清单区。资格未就绪时不能添加。[自动化](web/src/features/operations/AutomationListPage.tsx#L2643)
+   统计到达后页签从 y=177 移到 293 px，预留统计位置。按下方时序表在[共享层](web/src/shared/ui/read-reveal.ts#L98)
+   实现 180 ms 淡入及独立淡出。存储、通知和自动化慢读时提示首帧已完全显示，四页退场均直接消失。
+   对两主题、桌面、390×520 逐帧核对透明度、位置、减动效和操作可用时刻，保留现有快读、400 ms 下限及文件页行为。
+4. **修正自动化移除的过时断言。** [原生用例](web/tests/e2e/automation-lifecycle.python.spec.ts#L3708)
+   暂缓移除读回，要求点「执行记录」立即切换，单独复跑仍在第 3764 行失败。保留整个工作区拦截，验证鼠标和键盘均被丢弃，
+   放行后不补执行，主动再点可切换，只有一次 DELETE。另用允许的离页路径验证迟到读回不抢回当前页面，保留原竞态覆盖。
 
 #### 复核证据
 
-本机 Git common dir 下 `validation-evidence/9f4d4fdd28d3cff493b6e99bc9493fa66a026efd/b-patch-20261215-1/`
-保留 `commands.tsv`、`results.tsv`、套件日志、`results/` 轨迹及截图。对应复现见 `rules-receipt-confirm`、
-`formal-import`、`renamed-guard*`、`auto-review`、`create-review`、`auto-rename`、`removal-more`、
-`initial-position`、`delivery-timing`、`files-reveal`、`records-rows`。
+本机 Git common dir 下 `validation-evidence/93947272c2aeae9cad2ba865c4b79bcdfdce5018/b-patch-20261215-1/`
+保留命令、日志、截图和轨迹。复现见 `records-boundaries`、`records-returns`、`return-lists`、`fast-back`、
+`shell-read`、`wait-frames`、`guard-removal-verified`、`automation-remove-frames` 和 `repeat-removal`。
 
-- 治理、区间空白、Python 质量、样例、依赖、Web 类型和静态检查、构建、wheel、Docker 发布和重启烟测通过。
-  Python 2,422 项含 7 项跳过，其余通过。Vitest 2,062 通过。默认 E2E 346 通过，账号夹具端口冲突导致
-  1 失败、4 未运行。释放端口后原账号文件 16 项全过。另跑任务中心视觉用例 1 项通过。
-- 七组原生 E2E 共 291 通过、26 失败。规则 1、存储 2、通知 14、自动化生命周期 9 项失败。
-  自动化新建 23、运行一次 18、工作区 11 项均通过。工作区原用例仍验翻页，新增滚动要求待实施。
-- 独立复跑存储 2 项仍失败，投递续载在单独夹具通过。临时副本仅修正通知入口定位，12 通过、1 项仍用旧计时。
-  仅调整自动化初始焦点预期后，原失败 9 项均通过。诊断差异见 `selector-only.diff`、`focus-only*.diff`，
-  正式验收以原候选结果为准。
+- 治理、区间空白、Python 和 Web 静态检查、构建、样例、依赖、wheel、Docker 发布及重启烟测通过。
+  Python 2,424 项含 7 项跳过，其余通过。Vitest 2,067、默认 E2E 351、任务中心视觉 1 项通过。
+- 七组原生 E2E 首轮 316 通过、2 失败。规则 51、存储 53、通知 97、运行一次 18、自动化工作区 12 全过。
+  生命周期 63 通过、1 失败，见第 4 项。新建 22 通过、1 失败，第 1295 行「继续编辑」回焦单独复跑 5 次通过。
+  新建整套用原配置重跑 23 项全部通过，保留首次失败轨迹。
+- 独立实测执行记录按 20 → 40 → 46 条追加，桌面、窄屏、减动效均保持顺序、焦点、展开项与位置，末批停读。
+  尾批失败重试、游标失效重建、登录回跳通过。规则原请求回执、四类策略特殊 ID、自动化副本改名位置、
+  读回拦截、存储移除补位及资源库和媒体库刷新已复验。
 
 ### 目标与入口
 
@@ -160,7 +143,7 @@ Next: SAME TASK FIX LOOP
 
 ### 自动化执行记录向下滚动续载
 
-按用户 2026-12-16 补充要求，「自动化 → 执行记录」也采用向下滚动加载。当前[记录页签](web/src/features/operations/AutomationListPage.tsx#L1205)
+按用户 2026-12-16 补充要求，「自动化 → 执行记录」也采用向下滚动加载。原[记录页签](web/src/features/operations/AutomationListPage.tsx#L1205)
 一次只显示一批，[页尾](web/src/features/operations/AutomationListPage.tsx#L3088)用「上一页／下一页」替换当前记录。
 本次按[任务列表](web/src/features/operations/AutomationListPage.tsx#L842)和[投递记录](web/src/features/operations/DeliveryListPage.tsx#L394)的交互向下追加。
 
@@ -351,32 +334,6 @@ Next: SAME TASK FIX LOOP
   核对筛选总数、记录身份、原有行顺序、展开内容、焦点和位置，无翻页控件。覆盖慢读、重复触底、失败重试、游标失效、
   切筛选时旧请求迟到、切页签、刷新、登录回跳和旧地址。保留取消结果、原始时间、文件效果与只读断言，浏览零写入。
 
-### Developer 交接
-
-实现提交 `93947272c2aeae9cad2ba865c4b79bcdfdce5018`（Task Base
-`56d2b10547027051d8552d746b439ce11f9b2a4d`），本交接文档提交紧随其后；未推送、未发布、未自签
-PASS。
-
-- **范围与行为：** 规则最终确认不再预读配置，保存、启停、移除统一按原请求回执核对成功、拒绝和未知；
-  前后端统一按已发布原始 ID 校验（保留中文、分隔符和边界空格）。自动化清单读回期间拦截整个工作区的
-  页头、页签、行入口与键盘激活；新建/编辑/复制换版浮层先聚焦关闭按钮；复制后再编辑保留临时位置，
-  存储移除位移在实际换页后消费 180 ms 补位。读取提示按本 Task 显式采用 400 ms 延迟和最短可见时间，
-  出现后按实测高度预留布局槽位，独立退场不移动页头、页签、行与按钮；投递记录满足最短显示，资源库与
-  媒体库保持原刷新行为，快读不继承上一轮提示。执行记录改为使用既有 API `next_cursor` 的向下滚动续载，
-  按 `recordId` 去重，移除翻页按钮与提示，保留筛选总数、展开、焦点、顺序、尾部仅重试失败批次、游标失效
-  首刷重建及旧 `cursor/dir` 忽略；后端双向游标与错配拒绝保留并补测。同步更新相关旅程/要求/架构/配置文档。
-- **验证（实际运行）：** 根目录 `python3 scripts/check_governance.py` PASS；`git diff --check 56d2b105`
-  通过；改动 Python 文件 `ruff format --check`、`ruff check`、`compileall` 通过；规则/自动化定向
-  `unittest` 207 项通过。`web/` 的 `prettier --check .`、`typecheck`、改动 TS/TSX 的 `eslint`（0 errors）、
-  `build` 通过。Vitest 定向：规则/自动化/共享 UI/导航 10 文件 276 项通过（新排序断言修正后复跑 3 文件
-  60 项通过）、存储页面 120 项通过、最终自动化与读取提示 3 文件 60 项通过。浏览器定向实跑通过：
-  规则最终确认/六种提交超时/丢回执/重复 ID/停用移除场景；存储移除逐帧补位与并发回执三类场景；
-  自动化生命周期原失败 9 项、记录滚动三批桌面/窄屏场景；通知清单入口、三批次投递、表单/超时/并发移除
-  场景；默认 E2E 受影响 36 项。对照 B 复现脚本复跑确认初始等待位置稳定、设置 401 登录、
-  规则回执成功/拒绝、投递 400 ms、自动化全工作区读回拦截、三类换版浮层焦点、复制后编辑位置。
-- **未决/风险：** 无已知仍失败的受影响用例。Developer 未执行完整 T4 全量矩阵、全量 Vitest 与所有默认
-  E2E；完整回归、最终真实应用截图与发布包验收由 B 独立执行。未新增迁移、外部服务或业务入口。
-
 ### 边界
 
 沿用 `REQ-CONFIG-002/003/005/006/008–010`、`REQ-NOTIFY-001/002`、`REQ-SCHED-001–007` 及现行
@@ -458,7 +415,7 @@ cases="$cases|creates one disabled definition|confirmed Copy|reduced-motion Copy
 cases="$cases|四类策略：|metadata diagnostics recover|新版识别配置：|识别配置写入：|离开整理规则|浏览器刷新：|切回识别配置"
 cases="$cases|keyboard inside the referenced|closed opening card|explicit-default list|one directory card|close choice|opens create and edit"
 cases="$cases|committed create|copy inserts first|second lost Copy|later authority read|reopening Copy|re-editing right|late removal read"
-cases="$cases|the records page traverses|a direct records link|the records tab reports|a healthy empty history"
+cases="$cases|the records page appends|execution records scroll|a direct records link|the records tab reports|a healthy empty history"
 cases="$cases|edit, enable, copy and removal|removal stops the enabled|retained occurrence history|retained history shows|corrupt published evidence"
 cases="$cases|repeated list Run once|non-empty library root|exact Run once|Run once preserves|over-bound ceiling"
 notices='PATCH-20261215-1|Task65\.3|PATCH-20261214-2|filtered delivery page opens'
