@@ -8,8 +8,9 @@
  *   comes from the merged scheduled/manual admitted-run evidence.
  * - **R3**: a record renders only its original result, real times and concise
  *   Chinese reason/next step, with no later handling, recovery or navigation.
- * - **R4**: backwards paging submits the cursor's own direction, and the exact
- *   submitted tab/filters/page survive a reload because they live in the URL.
+ * - **R4**: execution records append on scroll from the server's next cursor
+ *   (deduping by recordId) and the exact submitted tab/filters survive a
+ *   reload because they live in the URL.
  *
  * Every document mirrors the exact operator projection the real Python API
  * returns (proved by tests/test_automation_workspace_read_model.py).
@@ -59,6 +60,32 @@ function recordingFetch(respond: (call: Call) => Response | undefined): {
     }),
   );
   return { calls };
+}
+
+function stubIntersectionObserver(): {
+  readonly current: () => IntersectionObserverCallback | undefined;
+  readonly intersect: () => void;
+} {
+  let callback: IntersectionObserverCallback | undefined;
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      constructor(next: IntersectionObserverCallback) {
+        callback = next;
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  return {
+    current: () => callback,
+    intersect: () => {
+      callback?.(
+        [{ isIntersecting: true } as IntersectionObserverEntry],
+        {} as IntersectionObserver,
+      );
+    },
+  };
 }
 
 afterEach(() => {
@@ -795,19 +822,30 @@ describe("V2 Automation workspace read model", () => {
     ).toBeNull();
   });
 
-  it("pages backwards with the cursor's own direction", async () => {
+  it("appends record batches on scroll, deduplicates by recordId and preserves expanded rows and the URL", async () => {
     const user = userEvent.setup();
+    const observer = stubIntersectionObserver();
     const { calls } = recordingFetch((call) => {
       if (call.url.startsWith("/api/operations/automation/records")) {
         if (call.url.includes("cursor=page-2")) {
           return jsonResponse(
             recordsDocument({
+              items: [recordDocument({ recordId: "run-2" }), recordDocument()],
+              total: 3,
+              truncated: false,
               previous_cursor: "page-1",
               next_cursor: null,
             }),
           );
         }
-        return jsonResponse(recordsDocument({ next_cursor: "page-2" }));
+        return jsonResponse(
+          recordsDocument({
+            items: [recordDocument()],
+            total: 3,
+            truncated: true,
+            next_cursor: "page-2",
+          }),
+        );
       }
       if (call.url === LIST_URL) {
         return jsonResponse(listDocument());
@@ -815,41 +853,140 @@ describe("V2 Automation workspace read model", () => {
       return undefined;
     });
     authStore.setToken(TOKEN);
-    renderApp("/operations/automation?tab=records");
+    const { router } = renderApp("/operations/automation?tab=records");
 
     const region = await screen.findByRole("region", {
       name: "自动化执行记录",
     });
+    const firstToggle = within(region).getByRole("button", {
+      name: /Nightly automation/,
+    });
+    await user.click(firstToggle);
+    expect(firstToggle).toHaveAttribute("aria-expanded", "true");
+    expect(router.state.location.searchStr).toContain("tab=records");
+    expect(router.state.location.searchStr).not.toContain("cursor");
+    await waitFor(() => expect(observer.current()).toBeDefined());
+    observer.intersect();
+
     await waitFor(() =>
       expect(
-        within(region).getByRole("button", { name: "下一页" }),
-      ).toBeEnabled(),
+        region.querySelectorAll("tbody tr.mf-automation-record-row"),
+      ).toHaveLength(2),
     );
-    await user.click(within(region).getByRole("button", { name: "下一页" }));
+    // The duplicate recordId was ignored and the original expanded row stayed.
+    expect(firstToggle).toHaveAttribute("aria-expanded", "true");
+    expect(within(region).queryByRole("button", { name: "上一页" })).toBeNull();
+    expect(within(region).queryByRole("button", { name: "下一页" })).toBeNull();
+    expect(within(region).getByText(/共 3 条执行记录/)).toBeVisible();
+    expect(router.state.location.searchStr).not.toContain("cursor");
+    const recordReads = calls.filter((call) =>
+      call.url.startsWith("/api/operations/automation/records"),
+    );
+    expect(recordReads.map((call) => call.url)).toEqual([
+      "/api/operations/automation/records?direction=next&limit=20",
+      "/api/operations/automation/records?direction=next&limit=20&cursor=page-2",
+    ]);
+  });
+
+  it("retries only the failed continuation batch from the tail entry", async () => {
+    const observer = stubIntersectionObserver();
+    let secondAttempts = 0;
+    recordingFetch((call) => {
+      if (call.url.startsWith("/api/operations/automation/records")) {
+        if (call.url.includes("cursor=page-2")) {
+          secondAttempts += 1;
+          if (secondAttempts === 1) {
+            return jsonResponse({ error: { code: "unavailable" } }, 503);
+          }
+          return jsonResponse(
+            recordsDocument({
+              items: [recordDocument({ recordId: "run-2" })],
+              total: 2,
+              truncated: false,
+              next_cursor: null,
+            }),
+          );
+        }
+        return jsonResponse(
+          recordsDocument({
+            items: [recordDocument()],
+            total: 2,
+            truncated: true,
+            next_cursor: "page-2",
+          }),
+        );
+      }
+      if (call.url === LIST_URL) return jsonResponse(listDocument());
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    renderApp("/operations/automation?tab=records");
+    const region = await screen.findByRole("region", {
+      name: "自动化执行记录",
+    });
+    await waitFor(() => expect(observer.current()).toBeDefined());
+    observer.intersect();
+    const retry = await within(region).findByRole("button", {
+      name: "重新加载",
+    });
+    expect(secondAttempts).toBe(1);
+    await userEvent.setup().click(retry);
+    await waitFor(() =>
+      expect(
+        region.querySelectorAll("tbody tr.mf-automation-record-row"),
+      ).toHaveLength(2),
+    );
+    expect(secondAttempts).toBe(2);
+    expect(
+      within(region).queryByRole("button", { name: "重新加载" }),
+    ).toBeNull();
+  });
+
+  it("rebuilds the loaded range from the first batch when a cursor is invalid", async () => {
+    const observer = stubIntersectionObserver();
+    let firstPageReads = 0;
+    const { calls } = recordingFetch((call) => {
+      if (call.url.startsWith("/api/operations/automation/records")) {
+        if (call.url.includes("cursor=page-2")) {
+          return jsonResponse({ error: { code: "invalid_request" } }, 400);
+        }
+        firstPageReads += 1;
+        return jsonResponse(
+          recordsDocument({
+            items: [recordDocument()],
+            total: 2,
+            truncated: firstPageReads === 1,
+            next_cursor: firstPageReads === 1 ? "page-2" : null,
+          }),
+        );
+      }
+      if (call.url === LIST_URL) return jsonResponse(listDocument());
+      return undefined;
+    });
+    authStore.setToken(TOKEN);
+    renderApp("/operations/automation?tab=records");
+    await screen.findByRole("region", { name: "自动化执行记录" });
+    await waitFor(() => expect(observer.current()).toBeDefined());
+    observer.intersect();
+    await waitFor(() => expect(firstPageReads).toBe(2));
     await waitFor(() =>
       expect(
         within(
           screen.getByRole("region", { name: "自动化执行记录" }),
-        ).getByRole("button", { name: "上一页" }),
-      ).toBeEnabled(),
+        ).getByText(/共 2 条执行记录/),
+      ).toBeVisible(),
     );
-    await user.click(
-      within(screen.getByRole("region", { name: "自动化执行记录" })).getByRole(
-        "button",
-        { name: "上一页" },
-      ),
-    );
-
-    // The backward request submitted `direction=previous` with the cursor it
-    // was minted for: the backend refuses a mismatched direction.
-    await waitFor(() => {
-      const backward = calls.find(
-        (call) =>
-          call.url.includes("direction=previous") &&
-          call.url.includes("cursor=page-1"),
-      );
-      expect(backward, JSON.stringify(calls.map((c) => c.url))).toBeTruthy();
-    });
+    expect(
+      calls
+        .filter((call) =>
+          call.url.startsWith("/api/operations/automation/records"),
+        )
+        .map((call) => call.url),
+    ).toEqual([
+      "/api/operations/automation/records?direction=next&limit=20",
+      "/api/operations/automation/records?direction=next&limit=20&cursor=page-2",
+      "/api/operations/automation/records?direction=next&limit=20",
+    ]);
   });
 
   it("keeps the submitted tab, filters and page in the URL across a reload", async () => {
@@ -998,7 +1135,7 @@ describe("V2 Automation workspace read model", () => {
     },
   );
 
-  it("uses the records outcome filter and resets mismatched cursors", async () => {
+  it("uses the records outcome filter and ignores old cursor/dir page parameters", async () => {
     const user = userEvent.setup();
     const { calls } = recordingFetch((call) => {
       if (call.url.startsWith("/api/operations/automation/records"))
@@ -1019,10 +1156,18 @@ describe("V2 Automation workspace read model", () => {
         calls.some(
           (c) =>
             c.url.includes("outcome=failed") &&
-            c.url.includes("direction=previous"),
+            c.url.includes("direction=next") &&
+            !c.url.includes("cursor="),
         ),
       ).toBe(true),
     );
+    expect(
+      calls
+        .filter((c) => c.url.includes("automation/records"))
+        .every(
+          (c) => !new URL(c.url, "http://test").searchParams.has("cursor"),
+        ),
+    ).toBe(true);
     expect(
       calls
         .filter((c) => c.url.includes("automation/records"))

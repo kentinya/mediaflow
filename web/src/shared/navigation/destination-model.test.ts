@@ -742,6 +742,15 @@ describe("destination model", () => {
       ).toBe("tab=records&returnTab=records");
     });
 
+    it("drops old execution-record cursor/dir page keys while keeping filters", () => {
+      expect(
+        allowlistedDestinationSearch(
+          "/operations/automation",
+          "tab=records&cursor=page-2&dir=previous&rdefinition=auto-task&rstatus=failed",
+        ),
+      ).toBe("tab=records&rstatus=failed&rdefinition=auto-task");
+    });
+
     it("does not carry any retired Task/Job collection state", () => {
       // The retired collections are not destinations, so their former query
       // state can never re-enter an authentication continuation or a current

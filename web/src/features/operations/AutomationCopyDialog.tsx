@@ -833,7 +833,7 @@ export function AutomationCopyDialog({
                     : AUTOMATION_REVIEW_COPY[reviewState].title
                 }
                 reopenable={reviewState !== null}
-                autoFocus={false}
+                autoFocus={reviewState !== null || commandError !== null}
               >
                 {reviewState !== null ? (
                   <p>{AUTOMATION_REVIEW_COPY[reviewState].body}</p>

@@ -46,7 +46,12 @@ import { NotificationWorkspaceHeader } from "./NotificationWorkspaceHeader";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { NotificationShortNotice } from "./NotificationShortNotice";
 import { DeliveryDetailWorkspace } from "./DeliveryDetailPage";
-import { useReadReveal } from "../../shared/ui/read-reveal";
+import {
+  READ_REVEAL_DELAY_MS,
+  READ_REVEAL_MINIMUM_MS,
+  useReadReveal,
+  useReservedReadWait,
+} from "../../shared/ui/read-reveal";
 import {
   deliveryLatestResultLabel,
   deliveryStatusLabel,
@@ -197,13 +202,34 @@ export function DeliveryListPage() {
   const readbackPending =
     readback !== null &&
     (readback.phase === "reading" || readback.phase === "waiting");
-  const readbackRevealed = useReadReveal(readbackPending);
-  const tailRevealed = useReadReveal(query.isFetching && batchCursor !== null);
+  const readbackRevealed = useReadReveal(
+    readbackPending,
+    READ_REVEAL_DELAY_MS,
+    READ_REVEAL_MINIMUM_MS,
+    subject,
+  );
+  const tailRevealed = useReadReveal(
+    query.isFetching && batchCursor !== null,
+    READ_REVEAL_DELAY_MS,
+    READ_REVEAL_MINIMUM_MS,
+    `${subject}|${batchCursor ?? ""}`,
+  );
   const collectionReady =
     collection.subject === subject && collection.batches > 0;
   const initialPending =
     !collectionReady && query.data === undefined && readback === null;
-  const initialRevealed = useReadReveal(initialPending);
+  const initialRevealed = useReadReveal(
+    initialPending,
+    READ_REVEAL_DELAY_MS,
+    READ_REVEAL_MINIMUM_MS,
+    subject,
+  );
+  const initialWaitRef = useRef<HTMLElement | null>(null);
+  const initialWaitSlot = useReservedReadWait(
+    initialRevealed,
+    subject,
+    initialWaitRef,
+  );
 
   useEffect(() => {
     const unregister = registerDeliveryReadbackStarter(token, subject, () =>
@@ -640,7 +666,11 @@ export function DeliveryListPage() {
             if (!collectionReady && data === undefined) {
               if (!initialRevealed) return null;
               return (
-                <StatusBanner variant="info" title="正在读取投递记录">
+                <StatusBanner
+                  variant="info"
+                  title="正在读取投递记录"
+                  elementRef={initialWaitRef}
+                >
                   <p>读取持久的通知投递状态。</p>
                 </StatusBanner>
               );
@@ -669,7 +699,18 @@ export function DeliveryListPage() {
             // The first answered batch is appended in its own effect: one
             // empty frame is never painted before that range exists. A later
             // tail batch keeps the read rows mounted while it is in flight.
-            if (!collectionReady) return null;
+            if (!collectionReady) {
+              if (!initialRevealed) return null;
+              return (
+                <StatusBanner
+                  variant="info"
+                  title="正在读取投递记录"
+                  elementRef={initialWaitRef}
+                >
+                  <p>读取持久的通知投递状态。</p>
+                </StatusBanner>
+              );
+            }
           }
           const rows = collection.subject === subject ? collection.items : [];
           // The switch is the only way into another condition. It belongs to
@@ -682,6 +723,22 @@ export function DeliveryListPage() {
               id="notification-deliveries-background"
               tabIndex={-1}
             >
+              {initialWaitSlot.visible ? (
+                <StatusBanner
+                  variant="info"
+                  title="正在读取投递记录"
+                  elementRef={initialWaitRef}
+                >
+                  <p>读取持久的通知投递状态。</p>
+                </StatusBanner>
+              ) : initialWaitSlot.reserved ? (
+                <StatusBanner
+                  variant="info"
+                  title="正在读取投递记录"
+                  elementRef={initialWaitRef}
+                  placeholderStyle={initialWaitSlot.placeholderStyle}
+                />
+              ) : null}
               <NotificationWorkspaceHeader section="deliveries" />
               {readbackVisible && readback !== null && (
                 <StatusBanner

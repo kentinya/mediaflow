@@ -5,11 +5,13 @@ import { useReadReveal } from "./read-reveal";
 function Probe({
   pending,
   label,
+  minimumMs = 0,
 }: {
   readonly pending: boolean;
   readonly label: string;
+  readonly minimumMs?: number;
 }) {
-  const revealed = useReadReveal(pending);
+  const revealed = useReadReveal(pending, 400, minimumMs);
   return revealed ? (
     <p role="status">{label}</p>
   ) : (
@@ -58,7 +60,7 @@ describe("useReadReveal", () => {
     expect(screen.getByRole("status")).toHaveTextContent("slow read");
   });
 
-  it("keeps a revealed hint for its minimum while the content appears, then re-arms", () => {
+  it("hides a settled default read immediately and re-arms for the next one", () => {
     vi.useFakeTimers();
     const view = render(<Probe pending label="read one" />);
     act(() => {
@@ -67,19 +69,8 @@ describe("useReadReveal", () => {
     expect(screen.getByRole("status")).toHaveTextContent("read one");
 
     view.rerender(<Probe pending={false} label="read one" />);
-    // The content is ready immediately; the already revealed hint keeps its
-    // own minimum visible time before leaving independently.
-    act(() => {
-      vi.advanceTimersByTime(399);
-    });
-    expect(screen.getByRole("status")).toHaveTextContent("read one");
-    act(() => {
-      vi.advanceTimersByTime(1);
-    });
     expect(screen.queryByRole("status")).toBeNull();
 
-    // The second read starts over: fast again it stays hidden, slow again it
-    // reappears as one stable state.
     view.rerender(<Probe pending label="read two" />);
     act(() => {
       vi.advanceTimersByTime(50);
@@ -91,5 +82,43 @@ describe("useReadReveal", () => {
       vi.advanceTimersByTime(60_000);
     });
     expect(screen.getByRole("status")).toHaveTextContent("read two");
+  });
+
+  it("keeps an explicitly slow hint for its minimum and never lets a fast read inherit it", () => {
+    vi.useFakeTimers();
+    const view = render(<Probe pending label="read one" minimumMs={400} />);
+    act(() => {
+      vi.advanceTimersByTime(400);
+    });
+    expect(screen.getByRole("status")).toHaveTextContent("read one");
+
+    view.rerender(<Probe pending={false} label="read one" minimumMs={400} />);
+    act(() => {
+      vi.advanceTimersByTime(399);
+    });
+    expect(screen.getByRole("status")).toHaveTextContent("read one");
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(screen.queryByRole("status")).toBeNull();
+
+    // A new read starts closed even if asserted before the old minimum ended.
+    view.rerender(<Probe pending label="read two" minimumMs={400} />);
+    act(() => {
+      vi.advanceTimersByTime(400);
+    });
+    expect(screen.getByRole("status")).toHaveTextContent("read two");
+    view.rerender(<Probe pending={false} label="read two" minimumMs={400} />);
+    view.rerender(<Probe pending label="read three" minimumMs={400} />);
+    expect(screen.queryByRole("status")).toBeNull();
+    act(() => {
+      vi.advanceTimersByTime(50);
+    });
+    expect(screen.queryByRole("status")).toBeNull();
+    view.rerender(<Probe pending={false} label="read three" minimumMs={400} />);
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(screen.queryByRole("status")).toBeNull();
   });
 });

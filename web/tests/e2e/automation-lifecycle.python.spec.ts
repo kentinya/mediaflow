@@ -320,7 +320,7 @@ async function removeDefinitionFromList(
   await row.getByRole("button", { name: "移除", exact: true }).click();
   const dialog = page.getByRole("alertdialog", { name: "移除自动化任务" });
   await expect(
-    dialog.getByRole("button", { name: "取消", exact: true }),
+    dialog.getByRole("button", { name: "关闭移除确认", exact: true }),
   ).toBeFocused();
   await dialog.getByRole("button", { name: "确认移除" }).click();
   await expect(page.getByText(/已移除/)).toBeVisible();
@@ -516,7 +516,7 @@ test("one submission with the explicit choice creates and enables the definition
   await expect(page.getByLabel("启用定时计划")).toBeChecked();
 });
 
-test("edit, enable, copy and removal are separate durable commands", async ({
+test("[PATCH-20261215-1] edit, enable, copy and removal are separate durable commands", async ({
   page,
 }) => {
   await publishNewDefinition(page);
@@ -591,7 +591,7 @@ test("edit, enable, copy and removal are separate durable commands", async ({
   expect(state.definitions.map((item) => item.id)).toEqual([DEFINITION_ID]);
 });
 
-test("removal stops the enabled definition, revokes historical authority and retains its audit", async ({
+test("[PATCH-20261215-1] removal stops the enabled definition, revokes historical authority and retains its audit", async ({
   page,
 }) => {
   await openLifecycleNew(page);
@@ -978,7 +978,7 @@ test("re-enabling before the queued worker keeps the stop reason on the original
   ).toHaveCount(0);
 });
 
-test("retained occurrence history stays readable after removal", async ({
+test("[PATCH-20261215-1] retained occurrence history stays readable after removal", async ({
   page,
 }) => {
   // P1-3 regression: the operator's occurrence history resolves a removed
@@ -3855,7 +3855,7 @@ test("[PATCH-20261215-1] [Task66.4] removal cancels without a DELETE and paints 
     ),
   ).toBeVisible();
   await expect(
-    dialog.getByRole("button", { name: "取消", exact: true }),
+    dialog.getByRole("button", { name: "关闭移除确认", exact: true }),
   ).toBeFocused();
   await dialog.getByRole("button", { name: "取消", exact: true }).click();
   await expect(dialog).toHaveCount(0);
@@ -4421,7 +4421,11 @@ test("[PATCH-20261215-1] [Task66.1] automation entries keep one compact card and
     await entry.click();
     const card = page.getByRole(role, { name: title });
     await expect(card).toBeVisible();
-    if (title === "移除自动化任务") {
+    if (title === "确认运行一次") {
+      await expect(
+        card.getByRole("button", { name: "取消", exact: true }),
+      ).toBeFocused();
+    } else {
       await expect(
         card.getByRole("button", { name: closeLabel, exact: true }),
       ).toBeFocused();
@@ -4543,7 +4547,12 @@ test("[PATCH-20261215-1] [Task66.1] slow create, edit and copy hand the settled 
         await installHandoffSampler(page);
         const name = page.getByLabel(/任务名称/);
         await expect(name).toBeVisible();
-        await expect(name).toBeFocused();
+        await expect(
+          compact.getByRole("button", {
+            name: `关闭${target.title}`,
+            exact: true,
+          }),
+        ).toBeFocused();
         await page.waitForTimeout(400);
         const frames = (await readHandoffFrames(page)).filter(
           (frame) => frame.width > 0,

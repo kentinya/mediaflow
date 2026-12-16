@@ -557,10 +557,16 @@ the same place. The shared deadline and request lookup handle missing replies wi
 No file selection, grant, manual pre-analysis, post-admission gate or browser execution engine is
 introduced; backend full analysis/planning/checks remain required.
 
-Execution records stay in the existing paged read projection. Their table has five columns; the
-definition cell's native button and the summary row toggle one detail row through
-`aria-expanded`/`aria-controls`. This changes no record query, Task outcome, time source, history or
-permission.
+Execution records use the existing bounded read projection and bidirectional cursor API contract:
+the API rejects mismatched scope/direction and preserves counts before paging. The Web list reads
+20-record forward batches from the response `next_cursor`, appends on scroll, deduplicates by
+`recordId` and stops at the end without page controls, keeping expanded rows, focus and reading
+position. Filter/clear changes start from the first batch and isolate old responses; a failed
+continuation retries only that batch, an invalid cursor rebuilds the loaded range from the first
+batch under the same filters, and old Web `cursor/dir` addresses no longer address a single page.
+Their table has five columns; the definition cell's native button and the summary row toggle one
+detail row through `aria-expanded`/`aria-controls`. This changes no Task outcome, time source,
+history or permission.
 
 **Source composition and confinement:** validate the saved ResourceLibrary binding and optional
 definition-relative source before joining. Derive the canonical Storage-relative effective root
@@ -2031,10 +2037,13 @@ Frozen original-stage times/attempts/effects remain historical evidence, never a
 The optional `outcome` records filter consumes this same SQL classification over the mandatory
 original-Automation population, before counts, page windows and bidirectional cursors. Principal,
 definition/trigger/raw-status/outcome/time/direction scope and query keys bind the actual conditions.
-Raw `status`, records-only outcome filtering/counts/paging, the run envelope, Task Center and metrics
-share the same current Task flow authority. File results and historical handling/handoff evidence
-remain independent. No client-side page filtering,
-unbounded record loading, new history store or execution authority is introduced.
+Raw `status`, records-only outcome filtering/counts, the API bidirectional cursor contract, the Web
+scroll-append range, the run envelope, Task Center and metrics share the same current Task flow
+authority. The API keeps scope/direction-bound cursors and rejects mismatches; the Web keeps the
+server order, appends one bounded batch at a time, deduplicates by record identity and rebuilds
+from the first batch on an invalid continuation cursor. File results and historical
+handling/handoff evidence remain independent. No client-side page filtering, unbounded record
+loading, new history store or execution authority is introduced.
 
 The UI consumes this current-flow envelope, independent file facts and original real execution times. Its detail toggle opens
 at most 执行结果和时间 / 失败原因 (failed only) / 下一步; it never renders later handling, recovery

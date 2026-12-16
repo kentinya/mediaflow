@@ -481,7 +481,7 @@ test("[PATCH-20261215-1] [Task66.1] a direct records link reads the header stati
   ).toBeVisible();
 });
 
-test("the records page traverses beyond one page and back with its own filters", async ({
+test("[PATCH-20261215-1] the records page appends beyond one batch and keeps its filters", async ({
   page,
 }) => {
   await publishDefinition(page, {
@@ -545,30 +545,38 @@ test("the records page traverses beyond one page and back with its own filters",
       exact: false,
     }),
   ).toBeVisible();
+  const cancelledTotal = seededBody.emitted.length - 2;
+  await expect(
+    region.getByText(`共 ${cancelledTotal} 条执行记录`, { exact: false }),
+  ).toBeVisible();
   await expect(
     region.getByRole("cell", { name: "已取消", exact: true }),
   ).toHaveCount(20);
-  const firstPageUrl = page.url();
-  await region.getByRole("button", { name: "下一页" }).click();
-  await expect(page).toHaveURL(/cursor=/);
-  const backward = page.waitForRequest((request) => {
-    const url = new URL(request.url());
-    return (
-      url.pathname === "/api/operations/automation/records" &&
-      url.searchParams.get("direction") === "previous"
-    );
-  });
-  await region.getByRole("button", { name: "上一页" }).click();
-  expect((await backward).url()).toContain("direction=previous");
-  // Back on the first page, the submitted filter is still in effect.
+  const filteredUrl = page.url();
+  expect(filteredUrl).toContain(`rdefinition=${DEFINITION_ID}`);
+  await expect(
+    region.getByRole("button", { name: /上一页|下一页/ }),
+  ).toHaveCount(0);
+  // Scrolling to the end appends the next bounded batch in server order
+  // without changing the filtered URL or history.
+  const sentinel = region.locator(".mf-automation-load-sentinel");
+  await sentinel.scrollIntoViewIfNeeded();
+  await expect(
+    region.getByRole("cell", { name: "已取消", exact: true }),
+  ).toHaveCount(cancelledTotal);
+  await expect(sentinel).toHaveCount(0);
+  await expect(page).toHaveURL(/rdefinition=/);
+  expect(page.url()).not.toContain("cursor=");
+  expect(page.url()).toBe(filteredUrl);
+  // The submitted filter remains in effect after the append.
   await expect(page.getByLabel("定义")).toHaveValue(DEFINITION_ID);
   await expect(page.getByLabel("结果", { exact: true })).toHaveValue(
     "cancelled",
   );
-  expect(firstPageUrl).toContain(`rdefinition=${DEFINITION_ID}`);
 
-  // A reload of the exact URL keeps the tab and the filter.
-  await connectOn(page, page.url().replace("/", "/"));
+  // A reload of the exact URL keeps the tab and the filter and starts from
+  // the first bounded batch again.
+  await connectOn(page, page.url());
   const reloaded = page.getByRole("region", {
     name: "自动化执行记录",
     exact: true,
@@ -578,6 +586,109 @@ test("the records page traverses beyond one page and back with its own filters",
   await expect(page.getByLabel("结果", { exact: true })).toHaveValue(
     "cancelled",
   );
+  await expect(
+    reloaded.getByRole("cell", { name: "已取消", exact: true }),
+  ).toHaveCount(20);
+});
+
+test("[PATCH-20261215-1] execution records scroll through three real batches and keep expanded rows on desktop and narrow", async ({
+  page,
+}) => {
+  await publishDefinition(page, {
+    sourceScope: "电影",
+    name: "Scroll records workspace",
+  });
+  await enableDefinitionFromEdit(page);
+  await connectOn(page, "/operations/automation");
+  const seeded = await page.request.post(
+    "/__harness__/seed-automation-record-page?runs=45",
+  );
+  expect(seeded.ok()).toBe(true);
+  const seededBody = (await seeded.json()) as {
+    readonly recordTotal?: number;
+    readonly emitted?: string[];
+  };
+  expect(seededBody.emitted?.length ?? 0).toBe(45);
+  expect(seededBody.recordTotal ?? 0).toBeGreaterThan(40);
+  const expectedTotal = seededBody.recordTotal!;
+  const api = recordApiCalls(page);
+
+  for (const width of [1536, 390]) {
+    await page.setViewportSize({ width, height: width === 1536 ? 1024 : 844 });
+    await connectOn(page, "/operations/automation?tab=records");
+    const region = page.getByRole("region", {
+      name: "自动化执行记录",
+      exact: true,
+    });
+    await expect(region).toBeVisible();
+    const rows = region.locator("tbody tr.mf-automation-record-row");
+    await expect(rows).toHaveCount(20);
+    await expect(
+      region.getByText(`共 ${expectedTotal} 条执行记录`),
+    ).toBeVisible();
+    await expect(
+      region.getByRole("button", { name: /上一页|下一页/ }),
+    ).toHaveCount(0);
+    await expect(region.getByText(/还有更多，请翻页/)).toHaveCount(0);
+
+    const firstToggle = rows.first().getByRole("button");
+    await firstToggle.click();
+    await expect(firstToggle).toHaveAttribute("aria-expanded", "true");
+    const detailId = await firstToggle.getAttribute("aria-controls");
+    const detail = region.locator(`[id="${detailId}"]`);
+    await expect(detail).toBeVisible();
+    const readIds = () =>
+      rows.evaluateAll((items) =>
+        items.map(
+          (row) => row.getAttribute("data-automation-record-row") ?? "",
+        ),
+      );
+    const firstBatchIds = await readIds();
+    expect(firstBatchIds).toHaveLength(20);
+    expect(new Set(firstBatchIds).size).toBe(20);
+
+    await region
+      .locator(".mf-automation-load-sentinel")
+      .scrollIntoViewIfNeeded();
+    await expect(rows).toHaveCount(40);
+    expect((await readIds()).slice(0, 20)).toEqual(firstBatchIds);
+    await expect(firstToggle).toHaveAttribute("aria-expanded", "true");
+    await expect(detail).toBeVisible();
+
+    let loaded = await rows.count();
+    for (let step = 0; step < 8 && loaded < expectedTotal; step += 1) {
+      const sentinel = region.locator(".mf-automation-load-sentinel");
+      if ((await sentinel.count()) === 0) break;
+      await sentinel.scrollIntoViewIfNeeded();
+      await expect.poll(() => rows.count()).toBeGreaterThan(loaded);
+      loaded = await rows.count();
+      await expect(firstToggle).toHaveAttribute("aria-expanded", "true");
+      await expect(detail).toBeVisible();
+    }
+    await expect(rows).toHaveCount(expectedTotal);
+    const allIds = await readIds();
+    expect(new Set(allIds).size).toBe(allIds.length);
+    expect(allIds.slice(0, 20)).toEqual(firstBatchIds);
+    await expect(firstToggle).toHaveAttribute("aria-expanded", "true");
+    await expect(detail).toBeVisible();
+    await expect(region.locator(".mf-automation-load-sentinel")).toHaveCount(0);
+    const countBeforeIdle = api.filter(
+      (call) => call.path === "/api/operations/automation/records",
+    ).length;
+    await page.waitForTimeout(300);
+    expect(
+      api.filter((call) => call.path === "/api/operations/automation/records")
+        .length,
+    ).toBe(countBeforeIdle);
+    expect(new URL(page.url()).searchParams.has("cursor")).toBe(false);
+    expect(
+      api.filter(
+        (call) =>
+          call.method !== "GET" &&
+          call.path.startsWith("/api/operations/automation/"),
+      ),
+    ).toEqual([]);
+  }
 });
 
 test("a technical record preserves original results without a generic retry entry", async ({

@@ -40,7 +40,11 @@ import {
   useModalLayer,
 } from "../../shared/ui/modal-card";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
-import { useReadReveal } from "../../shared/ui/read-reveal";
+import {
+  READ_REVEAL_DELAY_MS,
+  READ_REVEAL_MINIMUM_MS,
+  useReadReveal,
+} from "../../shared/ui/read-reveal";
 import { useSilentOpeningEscape } from "../../shared/ui/opening-escape";
 import {
   RECOGNITION_POLICY_FIELDS,
@@ -152,7 +156,11 @@ export function RecognitionConfigurationInventory({
   readonly onAction?: (entry: RecognitionEntry) => void;
 }) {
   const { rows } = query;
-  const showWait = useReadReveal(!query.error && rows === undefined);
+  const showWait = useReadReveal(
+    !query.error && rows === undefined,
+    READ_REVEAL_DELAY_MS,
+    READ_REVEAL_MINIMUM_MS,
+  );
   if (query.error)
     return <InventoryReadFailure error={query.error} query={query} />;
   if (rows === undefined)

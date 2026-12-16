@@ -1957,10 +1957,10 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
 
         self._activate_baseline(empty_rule_families(example_document()))
         object_ids = {
-            "metadataPolicies": "policy.2",
-            "namingPolicies": "a" * 59 + "+name",
-            "classificationPolicies": "class@type 2",
-            "organizePolicies": "org.type+2",
+            "metadataPolicies": "queue-096 +.中文 ",
+            "namingPolicies": "queue-096 +.中文 ",
+            "classificationPolicies": "queue-096 +.中文 ",
+            "organizePolicies": "queue-096 +.中文 ",
         }
 
         def value_for(family: str, object_id: str) -> dict:
@@ -2080,7 +2080,11 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
         cases = [
             ("slash traversal", "proof/type"),
             ("leading separator", "/proof"),
+            ("backslash separator", "proof\\type"),
+            ("nul character", "proof\0type"),
+            ("blank", "   "),
             ("oversized", "a" * 65),
+            ("unicode oversized", "中" * 65),
             ("empty", ""),
         ]
         for label, object_id in cases:

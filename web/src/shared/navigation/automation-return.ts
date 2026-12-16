@@ -2,17 +2,16 @@
  * Bounded return context for an Automation record → Task Center journey.
  *
  * A record's "打开任务中心运行" keeps the exact Automation `执行记录` list state
- * (tab, definition/trigger/outcome/time filters and the server page) so the
- * operator returns to the same filtered population instead of the workspace
- * default. The value is a serialized search string, re-validated key by key on
- * the way back: anything malformed, oversized, credential-like or
- * path-shaped degrades to the default `执行记录` tab rather than addressing
- * another page.
+ * (tab and definition/trigger/outcome/time filters) so the operator returns
+ * to the same filtered population instead of the workspace default. Execution
+ * records append on scroll, so old cursor/dir page parameters are not carried.
+ * The value is a serialized search string, re-validated key by key on the way
+ * back: anything malformed, oversized, credential-like or path-shaped degrades
+ * to the default `执行记录` tab rather than addressing another page.
  */
 
 export const AUTOMATION_RETURN_KEY = "returnAutomation" as const;
 
-const CURSOR_TOKEN = /^[A-Za-z0-9._=-]{1,512}$/;
 const DEFINITION_TOKEN = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/;
 const STATUS_TOKEN = /^[a-z_]{0,32}$/;
 const TRIGGER_TOKEN = /^[a-z]{0,32}$/;
@@ -87,12 +86,6 @@ export function automationReturnSearch(
         break;
       case "library":
         if (DEFINITION_TOKEN.test(value)) put(key, value);
-        break;
-      case "cursor":
-        if (CURSOR_TOKEN.test(value)) put(key, value);
-        break;
-      case "dir":
-        if (value === "next" || value === "previous") put(key, value);
         break;
       default:
         break;

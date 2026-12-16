@@ -560,10 +560,10 @@ export function allowlistedDestinationSearch(
   /**
    * The Automation workspace list context (`任务列表` / `执行记录`) that must
    * survive authentication continuation and a definition / Task Center round
-   * trip: one closed tab, the bounded inventory filters, the record
-   * definition/trigger/status/time filters and the one server cursor page with
-   * its direction. A value outside these grammars is dropped instead of being
-   * replayed against the API.
+   * trip: one closed tab, the bounded inventory filters and the record
+   * definition/trigger/status/time filters. Execution records use scroll
+   * continuation in their own list state, so old cursor/dir page parameters
+   * are not replayed; anything outside these grammars is dropped.
    */
   const setAutomationListTokens = (
     allowed: URLSearchParams,
@@ -608,11 +608,6 @@ export function allowlistedDestinationSearch(
         current.get(key),
         /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?)?$/,
       );
-    }
-    setFilterToken(allowed, "cursor", current.get("cursor"), CURSOR_TOKEN);
-    const direction = current.get("dir");
-    if (direction === "next" || direction === "previous") {
-      allowed.set("dir", direction);
     }
   };
   const setRunDetailTokens = (

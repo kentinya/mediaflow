@@ -22,11 +22,16 @@ import {
 const CONDITION_FIELDS = Object.keys(CONDITION_FIELD_LABELS);
 const CONDITION_OPERATORS = Object.keys(OPERATOR_LABELS);
 
-const RULES_OBJECT_ID = /^[A-Za-z0-9][A-Za-z0-9_.:@+ -]{0,63}(?![\s\S])/;
-
-/** The narrow ID the typed policy-object edit routes keep validating. */
+/**
+ * The identity a published Active rules object actually carries.
+ *
+ * Typed policy-object routes, copy/remove/state commands and deep-link
+ * segments share this exact published grammar: any non-blank text up to 64
+ * characters without `/`, `\` or NUL. Separators, blank input and length
+ * limits stay enforced; the real published ID is never trimmed or rewritten.
+ */
 export function isRulesObjectId(value: string): boolean {
-  return RULES_OBJECT_ID.test(value);
+  return isRecognitionObjectId(value);
 }
 
 /**

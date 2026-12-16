@@ -22,6 +22,7 @@ import {
   readRecord,
 } from "../shared/normalize";
 import type { RuleFamily } from "./rules-workspace";
+import { isRulesObjectId } from "./recognition-configuration";
 
 export const RULE_FORM_FAMILIES = [
   "metadataPolicies",
@@ -470,8 +471,6 @@ export function authorityIdentity(
   };
 }
 
-const OBJECT_ID = /^[A-Za-z0-9][A-Za-z0-9_.:@+ -]{0,63}$/;
-
 /**
  * Split one naming template into its `{name:format}` placeholders.
  *
@@ -557,14 +556,13 @@ export function validateRuleCandidate(
   const issues: FieldIssue[] = [];
   const spec = authority.families[family];
   const limits = authority.limits;
-  const id = asText(value.id).trim();
-  if (id === "") {
+  const id = asText(value.id);
+  if (id.trim() === "") {
     issues.push({ field: "id", message: "ID 为必填项。" });
-  } else if (!OBJECT_ID.test(id)) {
+  } else if (!isRulesObjectId(id)) {
     issues.push({
       field: "id",
-      message:
-        "ID 只能使用字母、数字与 . _ : @ + - 且首字符为字母或数字,最长 64。",
+      message: "ID 不能包含 /、\\ 或 NUL，最长 64 个字符。",
     });
   }
   if (spec.fields.includes("name")) {

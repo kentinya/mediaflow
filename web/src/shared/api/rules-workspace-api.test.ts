@@ -102,29 +102,35 @@ describe("Rules workspace API", () => {
   });
 
   it("accepts every backend-legal rules object ID and encodes it on the route", async () => {
-    // The exact contract RulesWorkspaceCommandService enforces for typed
-    // policy-object routes: first char alphanumeric, then letters/digits/._:@+
-    // and internal spaces, <= 64.
+    // The exact published Active-object grammar the backend command authority
+    // enforces for all rules families: non-blank text up to 64 characters
+    // without `/`, `\\` or NUL; the original characters are never trimmed.
     for (const objectId of [
       "proof+type",
       "proof@type",
       "proof type",
       "proof.type",
+      "README",
       "movie",
-      "a".repeat(64),
-    ]) {
-      expect(isRulesObjectId(objectId), objectId).toBe(true);
-    }
-    for (const objectId of [
-      "",
-      "a".repeat(65),
+      "queue-096 +.中文 ",
+      "reader-id ",
       " proof",
-      "proof/type",
-      "proof\\type",
       "proof%20type",
       ".proof",
       "-proof",
       "_proof",
+      "a".repeat(64),
+    ]) {
+      expect(isRulesObjectId(objectId), JSON.stringify(objectId)).toBe(true);
+    }
+    for (const objectId of [
+      "",
+      "   ",
+      "a".repeat(65),
+      "中".repeat(65),
+      "proof/type",
+      "proof\\type",
+      "proof\0type",
     ]) {
       expect(isRulesObjectId(objectId), JSON.stringify(objectId)).toBe(false);
     }
@@ -158,6 +164,8 @@ describe("Rules workspace API", () => {
       "proof@type",
       "proof type",
       "proof.type",
+      "queue-096 +.中文 ",
+      "reader-id ",
     ]) {
       const edit = await fetchRuleEdit(
         "token",
@@ -189,6 +197,12 @@ describe("Rules workspace API", () => {
     expect(seenUrls).toContain(
       "/api/operations/rules/objects/namingPolicies/proof%20type/impact",
     );
+    expect(seenUrls).toContain(
+      "/api/operations/rules/objects/namingPolicies/queue-096%20%2B.%E4%B8%AD%E6%96%87%20/copy",
+    );
+    expect(seenUrls).toContain(
+      "/api/operations/rules/objects/namingPolicies/reader-id%20/impact",
+    );
     expect(seenUrls.every((url) => !url.includes(" "))).toBe(true);
   });
 
@@ -196,10 +210,11 @@ describe("Rules workspace API", () => {
     const fetchMock = vi.fn();
     for (const objectId of [
       "",
+      "   ",
       "a".repeat(65),
-      " proof",
       "proof/type",
       "proof\\type",
+      "proof\0type",
     ]) {
       const outcome = await fetchRuleEdit(
         "token",

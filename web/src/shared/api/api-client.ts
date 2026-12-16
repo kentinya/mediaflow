@@ -5528,7 +5528,14 @@ export async function fetchAutomationRecords(
     throw new OperationsApiError("forbidden");
   }
   if (!response.ok) {
-    return { ok: false, failure: operationsFailure("unavailable") };
+    return {
+      ok: false,
+      failure: operationsFailure(
+        response.status === 400 || response.status === 409
+          ? "rejected"
+          : "unavailable",
+      ),
+    };
   }
   let payload: unknown;
   try {

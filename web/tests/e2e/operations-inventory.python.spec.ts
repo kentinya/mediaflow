@@ -10005,9 +10005,9 @@ test("[PATCH-20261215-1] [Task65.1] a filtered delivery page opens one delivery 
 test("[PATCH-20261215-1] [Task65.1] a delivery list appends each forward batch and keeps one detail on the current range", async ({
   page,
 }, testInfo) => {
-  // One batch holds 20 deliveries; 21 real dead letters make the second batch
-  // reachable by reading toward the bottom of the same list.
-  for (let index = 0; index < 21; index += 1) {
+  // One batch holds 20 deliveries; 45 real dead letters cover three bounded
+  // batches even on an isolated fixture with no earlier deliveries.
+  for (let index = 0; index < 45; index += 1) {
     const seeded = await page.request.post(
       `${BASE}/__harness__/seed-dead-letter-delivery`,
     );
@@ -10035,14 +10035,22 @@ test("[PATCH-20261215-1] [Task65.1] a delivery list appends each forward batch a
     const scroller = document.scrollingElement ?? document.documentElement;
     scroller.scrollTop = scroller.scrollHeight;
   });
-  await expect.poll(() => cards.count()).toBeGreaterThan(20);
-  const appendedCount = await cards.count();
-  expect(appendedCount).toBeLessThanOrEqual(40);
+  await expect.poll(() => cards.count()).toBeGreaterThanOrEqual(40);
+  const readIds = () =>
+    cards.evaluateAll((items) =>
+      items.map((item) => item.getAttribute("id") ?? ""),
+    );
+  const beforeOpenIds = await readIds();
+  expect(beforeOpenIds.length).toBeGreaterThanOrEqual(40);
+  expect(beforeOpenIds[0]).toBe(firstId);
 
-  // One delivery opened from the appended range returns to the same row.
-  const lastRow = cards.nth(appendedCount - 1);
-  const lastId = await lastRow.getAttribute("id");
-  const open = lastRow.getByRole("button", {
+  // One delivery opened from the second batch's last row returns to the same
+  // row. Opening it may already expose the next tail and append the third
+  // batch; every earlier id keeps its server order and the focused entry stays
+  // the same record.
+  const secondBatchLast = cards.nth(39);
+  const lastId = await secondBatchLast.getAttribute("id");
+  const open = secondBatchLast.getByRole("button", {
     name: "查看投递",
     exact: true,
   });
@@ -10057,8 +10065,17 @@ test("[PATCH-20261215-1] [Task65.1] a delivery list appends each forward batch a
   await dialog.getByRole("button", { name: /^(取消|关闭)$/ }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(open).toBeFocused();
-  await expect(cards).toHaveCount(appendedCount);
-  await expect(lastRow).toHaveAttribute("id", lastId!);
+  await expect(secondBatchLast).toHaveAttribute("id", lastId!);
+  if ((await cards.count()) <= 40) {
+    await page.evaluate(() => {
+      const scroller = document.scrollingElement ?? document.documentElement;
+      scroller.scrollTop = scroller.scrollHeight;
+    });
+    await expect.poll(() => cards.count()).toBeGreaterThan(40);
+  }
+  const afterOpenIds = await readIds();
+  expect(afterOpenIds.slice(0, beforeOpenIds.length)).toEqual(beforeOpenIds);
+  expect(new Set(afterOpenIds).size).toBe(afterOpenIds.length);
 
   // Choosing another condition starts that condition's own forward read.
   await switcher.selectOption("dead-letter");
@@ -10885,7 +10902,7 @@ test.describe("Webhook save failure recovery", () => {
         await openNewWebhook(page, target);
       } else {
         await webhookRow(page, source)
-          .getByRole("link", {
+          .getByRole("button", {
             name: mode === "edit" ? "编辑定义" : "复制",
             exact: true,
           })
@@ -11236,7 +11253,7 @@ for (const { mode, dropReply } of [
       await openNewWebhook(page, target);
     } else {
       await webhookRow(page, source)
-        .getByRole("link", {
+        .getByRole("button", {
           name: mode === "edit" ? "编辑定义" : "复制",
           exact: true,
         })
@@ -11619,7 +11636,7 @@ for (const scheme of ["dark", "light"] as const) {
       for (const mode of ["new", "edit", "copy"] as const) {
         const targetId = mode === "copy" ? `${id}-copy` : id;
         const row = webhookRow(page, id);
-        const opener = row.getByRole("link", {
+        const opener = row.getByRole("button", {
           name: mode === "edit" ? "编辑定义" : "复制",
           exact: true,
         });
@@ -11806,13 +11823,17 @@ for (const scheme of ["dark", "light"] as const) {
           expect(motion.progress).toBeGreaterThanOrEqual(480);
           expect(motion.confirmed).toBeDefined();
           expect(motion.readback).toBeDefined();
-          // From the first confirmed save result, the receipt wait lasts
-          // 500 ms before the exit starts; the current list read starts first.
-          expect(motion.exit!.at - motion.confirmed!).toBeGreaterThanOrEqual(
+          // The painted progress button owns the shared 500 ms minimum from
+          // its first visible frame; the receipt does not wait another 500 ms,
+          // and confirmation starts the current list read at once.
+          expect(motion.exit!.at - motion.progress!).toBeGreaterThanOrEqual(
             480,
           );
+          // No second 500 ms wait starts from the confirmation; the painted
+          // progress owns its minimum from its first visible frame.
+          expect(motion.exit!.at - motion.progress!).toBeLessThan(700);
           expect(motion.readback!).toBeGreaterThanOrEqual(motion.confirmed!);
-          expect(motion.readback!).toBeLessThan(motion.exit!.at);
+          expect(motion.readback! - motion.confirmed!).toBeLessThan(300);
         }
         const saved = webhookRow(page, targetId);
         await expect(saved.getByText(url, { exact: true })).toBeVisible();
@@ -11861,7 +11882,7 @@ for (const scheme of ["dark", "light"] as const) {
 }
 
 for (const mode of ["edit", "copy"] as const) {
-  test(`[Task65.2] ${mode} of a concurrently removed definition closes without saving`, async ({
+  test(`[PATCH-20261215-1] [Task65.2] ${mode} of a concurrently removed definition closes without saving`, async ({
     page,
     request,
   }) => {
@@ -11878,7 +11899,7 @@ for (const mode of ["edit", "copy"] as const) {
     const actionLabel = mode === "edit" ? "编辑" : "复制";
     await openWebhooks(page);
     await webhookRow(page, id)
-      .getByRole("link", {
+      .getByRole("button", {
         name: mode === "edit" ? "编辑定义" : "复制",
         exact: true,
       })

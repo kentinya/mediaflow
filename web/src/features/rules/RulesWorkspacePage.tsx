@@ -69,7 +69,12 @@ import {
 import { Icon } from "../../shared/ui/Icons";
 import { PageHeader } from "../../shared/ui/PageHeader";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
-import { useReadReveal } from "../../shared/ui/read-reveal";
+import {
+  READ_REVEAL_DELAY_MS,
+  READ_REVEAL_MINIMUM_MS,
+  useReadReveal,
+  useReservedReadWait,
+} from "../../shared/ui/read-reveal";
 import { rowHighlightClass } from "../../shared/ui/inventory-row-feedback";
 import {
   orderRulesRows,
@@ -488,7 +493,12 @@ function RulesContinuation({
   readonly onRetryRebuild: () => void;
 }) {
   const edge = useRef<HTMLDivElement | null>(null);
-  const waiting = useReadReveal(tab.loadingMore);
+  const waiting = useReadReveal(
+    tab.loadingMore,
+    READ_REVEAL_DELAY_MS,
+    READ_REVEAL_MINIMUM_MS,
+    tab.kind,
+  );
   useEffect(() => {
     if (
       !tab.hasMore ||
@@ -959,7 +969,19 @@ export function RulesWorkspacePage({
   const initialPending =
     activeTab.phase === "idle" || activeTab.phase === "loading";
   const navigationLocked = restoring || initialPending;
-  const showInitialWait = useReadReveal(initialPending || restoring);
+  const initialWaitScope = `${section}|${authGeneration}`;
+  const showInitialWait = useReadReveal(
+    initialPending || restoring,
+    READ_REVEAL_DELAY_MS,
+    READ_REVEAL_MINIMUM_MS,
+    initialWaitScope,
+  );
+  const initialWaitRef = useRef<HTMLDivElement | null>(null);
+  const initialWait = useReservedReadWait<HTMLDivElement>(
+    showInitialWait,
+    initialWaitScope,
+    initialWaitRef,
+  );
 
   const readbackActive =
     catalog.readback.exitComplete && catalog.readback.phase !== "idle";
@@ -1085,13 +1107,20 @@ export function RulesWorkspacePage({
           aria-labelledby="rules-family-title"
         >
           <FamilyHeading section={section} />
-          <div className="mf-rules-entry-wait">
-            {showInitialWait && (
+          {initialWait.visible ? (
+            <div ref={initialWaitRef} className="mf-rules-entry-wait">
               <p className="mf-wait-reveal" role="status">
                 正在读取 Active 规则...
               </p>
-            )}
-          </div>
+            </div>
+          ) : initialWait.reserved ? (
+            <div
+              ref={initialWaitRef}
+              className="mf-rules-entry-wait mf-read-wait-hidden"
+              style={initialWait.placeholderStyle}
+              aria-hidden="true"
+            />
+          ) : null}
         </section>
       ) : (
         <AuthorizedReadBoundary
@@ -1106,17 +1135,23 @@ export function RulesWorkspacePage({
                   aria-labelledby="rules-family-title"
                 >
                   <FamilyHeading section={section} />
-                  <div className="mf-rules-entry-wait">
-                    {showInitialWait && (
+                  {initialWait.visible ? (
+                    <div ref={initialWaitRef} className="mf-rules-entry-wait">
                       <p className="mf-wait-reveal" role="status">
                         正在读取 Active 规则...
                       </p>
-                    )}
-                  </div>
+                    </div>
+                  ) : initialWait.reserved ? (
+                    <div
+                      ref={initialWaitRef}
+                      className="mf-rules-entry-wait mf-read-wait-hidden"
+                      style={initialWait.placeholderStyle}
+                      aria-hidden="true"
+                    />
+                  ) : null}
                 </section>
               );
             }
-            const lingeringInitialWait = showInitialWait;
             if (unavailableReason !== null) {
               return (
                 <section
@@ -1177,13 +1212,20 @@ export function RulesWorkspacePage({
                     </button>
                   )}
                 </FamilyHeading>
-                {lingeringInitialWait && (
-                  <div className="mf-rules-entry-wait">
+                {initialWait.visible ? (
+                  <div ref={initialWaitRef} className="mf-rules-entry-wait">
                     <p className="mf-wait-reveal" role="status">
                       正在读取 Active 规则...
                     </p>
                   </div>
-                )}
+                ) : initialWait.reserved ? (
+                  <div
+                    ref={initialWaitRef}
+                    className="mf-rules-entry-wait mf-read-wait-hidden"
+                    style={initialWait.placeholderStyle}
+                    aria-hidden="true"
+                  />
+                ) : null}
                 {listReadbackRegion ? (
                   listReadbackRegion
                 ) : activeTab.kind === "recognition" ? (

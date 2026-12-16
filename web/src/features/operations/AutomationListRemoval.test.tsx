@@ -1118,23 +1118,24 @@ describe("Automation list removal", () => {
     expect(await screen.findByText(removedMessage)).toBeVisible();
     await waitFor(() => expect(rereadStarted).toBe(true));
     const recordsTab = screen.getByRole("button", { name: "执行记录" });
+    // The whole workspace retains its old rows during the pending list read:
+    // a header/tab activation is discarded with no switch or extra request.
+    await user.click(recordsTab);
+    expect(screen.queryByRole("region", { name: "自动化执行记录" })).toBeNull();
+    expect(screen.getByRole("table", { name: "自动化任务" })).toBeVisible();
+    expect(calls.some((call) => call.url.includes("/automation/records"))).toBe(
+      false,
+    );
+    await act(async () => releaseRead(jsonResponse(list([sibling]))));
+    await waitFor(() =>
+      expect(screen.getByRole("row", { name: /A Fixture 0/ })).toBeVisible(),
+    );
     await user.click(recordsTab);
     expect(
       await screen.findByRole("region", { name: "自动化执行记录" }),
     ).toBeVisible();
     expect(recordsTab).toHaveAttribute("aria-current", "page");
-    await act(async () => releaseRead(jsonResponse(list([sibling]))));
-    // The held answer updates the list only; it never pulls the operator back
-    // from the execution records they already switched to.
-    expect(
-      screen.getByRole("region", { name: "自动化执行记录" }),
-    ).toBeVisible();
-    expect(recordsTab).toHaveAttribute("aria-current", "page");
     expect(screen.queryByRole("table", { name: "自动化任务" })).toBeNull();
-    await user.click(screen.getByRole("button", { name: "任务列表" }));
-    expect(
-      await screen.findByRole("row", { name: /A Fixture 0/ }),
-    ).toBeVisible();
     expect(calls.filter(isRemoval)).toHaveLength(1);
   });
 

@@ -3,10 +3,11 @@
  * page.
  *
  * A lifecycle/occurrence page opened from the workspace list carries that
- * list's own bounded state (`returnTab` plus the closed filter/page keys).
- * The page therefore offers a back link that restores the exact tab, filters
- * and server page the operator left instead of dropping them at the workspace
- * default, and an out-of-contract value degrades to the plain workspace entry.
+ * list's own bounded state (`returnTab` plus the closed filter keys). The page
+ * therefore offers a back link that restores the exact tab and filters the
+ * operator left instead of dropping them at the workspace default; execution
+ * records append on scroll so old cursor/dir page keys are not restored, and
+ * an out-of-contract value degrades to the plain workspace entry.
  */
 
 import { useSearch } from "@tanstack/react-router";
@@ -23,8 +24,6 @@ const KEYS = [
   "state",
   "library",
   "sort",
-  "cursor",
-  "dir",
   "rstatus",
   "rtrigger",
   "rdefinition",

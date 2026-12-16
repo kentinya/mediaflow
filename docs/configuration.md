@@ -238,7 +238,9 @@ Reopening reads current values and does not replay a command.
 Read-only View, explicit impact checks and previews do not publish.
 
 规则五个页签按原始 ID 升序游标续载（`limit` 1–100、`after` 精确 ID，非法组合返回 400），识别配置与策略清单
-分别通过分页读取保持同一 Active；策略编辑／复制投影包含同版表单依据。规则保存、启停和移除统一使用
+分别通过分页读取保持同一 Active；策略编辑／复制投影包含同版表单依据。五类对象及 API 路由统一使用已发布
+Active 的原始对象 ID 语法：非空、最多 64 字符且不含 `/`、`\` 或 NUL，保留中文、分隔符与边界空格，不改写或
+裁剪原值。规则保存、启停和移除统一使用
 `recognition-configurations/submission` 或 `objects/submission` 的原请求回执，在 8 秒窗内只核对本次请求；
 最终确认不再追加配置读取，按已核对精确版本直接提交由后端裁决，拒绝保留可修正输入，重复标识符由后端判定。
 

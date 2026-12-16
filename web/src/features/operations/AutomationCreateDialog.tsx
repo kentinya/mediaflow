@@ -378,7 +378,10 @@ export function AutomationCreateDialog({
 
   function focusCommandError() {
     window.requestAnimationFrame(() => {
-      document.getElementById(COMMAND_ERROR_ID)?.focus();
+      const message = document.getElementById(COMMAND_ERROR_ID);
+      const close =
+        message?.querySelector<HTMLElement>(".mf-modal-close") ?? null;
+      (close ?? message)?.focus({ preventScroll: true });
     });
   }
 
@@ -686,7 +689,10 @@ export function AutomationCreateDialog({
           const fieldId = scheduleFieldId(form.schedule);
           window.requestAnimationFrame(() => {
             const field = document.getElementById(fieldId);
-            (field ?? document.getElementById(COMMAND_ERROR_ID))?.focus();
+            const message = document.getElementById(COMMAND_ERROR_ID);
+            const close =
+              message?.querySelector<HTMLElement>(".mf-modal-close") ?? null;
+            (field ?? close ?? message)?.focus({ preventScroll: true });
           });
           return;
         }
@@ -785,7 +791,7 @@ export function AutomationCreateDialog({
           details: null,
           actions: null,
           reopenable: true,
-          autoFocus: false,
+          autoFocus: true,
         }
       : commandError !== null && commandErrorCopy !== null
         ? {

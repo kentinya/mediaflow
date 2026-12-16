@@ -2765,6 +2765,13 @@ button.mf-grid-button {
   animation: mf-wait-reveal 180ms ease-out both;
 }
 
+/* A revealed read hint keeps its own reserved layout slot while it exits so
+   ready headers, tabs, rows and actions never shift under it. */
+.mf-read-wait-hidden {
+  visibility: hidden;
+  pointer-events: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .mf-wait-reveal {
     animation: none;

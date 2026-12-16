@@ -1040,7 +1040,7 @@ export function AutomationEditDialog({
                           : ""
               }
               reopenable={reviewCopy !== null}
-              autoFocus={false}
+              autoFocus={reviewCopy !== null || error !== null}
               attentionAttribute="edit"
               actions={null}
             >

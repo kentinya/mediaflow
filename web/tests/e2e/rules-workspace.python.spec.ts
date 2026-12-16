@@ -329,10 +329,20 @@ test.describe("Rules workspace experience (real Python)", () => {
       release = resolve;
     });
     let upstream = 0;
+    let originalSubmission = "";
+    const receiptReads: URL[] = [];
+    await page.route(
+      "**/api/operations/rules/objects/submission?*",
+      async (route) => {
+        receiptReads.push(new URL(route.request().url()));
+        await route.abort("failed");
+      },
+    );
     await page.route(
       "**/api/operations/rules/objects/namingPolicies/policy-remove-late",
       async (route) => {
         if (route.request().method() !== "DELETE") return route.continue();
+        originalSubmission = route.request().postDataJSON().submissionId;
         const real = await route.fetch();
         upstream = real.status();
         await hold;
@@ -351,11 +361,21 @@ test.describe("Rules workspace experience (real Python)", () => {
     await page.screenshot({
       path: testInfo.outputPath("policy-remove-timeout.png"),
     });
+    expect(originalSubmission).toBeTruthy();
+    expect(receiptReads.length).toBeGreaterThan(0);
+    expect(
+      receiptReads.every(
+        (url) => url.searchParams.get("submissionId") === originalSubmission,
+      ),
+    ).toBe(true);
+    const receiptsAtTimeout = receiptReads.length;
     const received = page.waitForResponse(
       (response) => response.request().method() === "DELETE",
     );
     release();
     await received;
+    await page.waitForTimeout(250);
+    expect(receiptReads).toHaveLength(receiptsAtTimeout);
     await page.reload();
     await expect(
       page.getByRole("heading", { name: "命名规则", exact: true }),
@@ -364,9 +384,7 @@ test.describe("Rules workspace experience (real Python)", () => {
     await expect(page.locator(".mf-storage-success-toast")).toHaveCount(0);
     await page.reload();
     await expect(row).toHaveCount(0);
-    expect(
-      calls.filter((call) => call.path.endsWith("/objects/submission")),
-    ).toHaveLength(0);
+    expect(receiptReads).toHaveLength(receiptsAtTimeout);
     expect(calls.filter((call) => call.method !== "GET")).toHaveLength(1);
   });
 
@@ -489,8 +507,15 @@ test.describe("Rules workspace experience (real Python)", () => {
           const receipts = () =>
             calls.filter((call) => call.path.endsWith("/objects/submission"));
           expect(writes()).toHaveLength(1);
-          if (form) expect(receipts().length).toBeGreaterThan(0);
-          else expect(receipts()).toHaveLength(0);
+          // Both form saves and lifecycle commands reconcile their exact
+          // original request while waiting; all lookups use that submission.
+          expect(receipts().length).toBeGreaterThan(0);
+          expect(
+            receipts().every(
+              (call) =>
+                new URLSearchParams(call.search).get("submissionId") !== null,
+            ),
+          ).toBe(true);
           const reads = receipts().length;
           await entry.click();
           await expect(card).toBeVisible();
@@ -4838,8 +4863,15 @@ test("[PATCH-20261215-1] 识别配置写入：移除超时只提示一次，迟�
     release = resolve;
   });
   let upstreamStatus = 0;
+  let originalSubmission = "";
+  const receiptReads: URL[] = [];
+  await page.route(`**${recognitionPath}/submission?*`, async (route) => {
+    receiptReads.push(new URL(route.request().url()));
+    await route.abort("failed");
+  });
   await page.route(`**${recognitionPath}`, async (route) => {
     if (route.request().method() !== "POST") return route.continue();
+    originalSubmission = route.request().postDataJSON().submissionId;
     const response = await route.fetch();
     upstreamStatus = response.status();
     await held;
@@ -4861,39 +4893,42 @@ test("[PATCH-20261215-1] 识别配置写入：移除超时只提示一次，迟�
         new URL(response.url()).pathname === recognitionPath &&
         response.request().method() === "POST",
     );
+    expect(originalSubmission).toBeTruthy();
+    expect(receiptReads.length).toBeGreaterThan(0);
+    expect(
+      receiptReads.every(
+        (url) => url.searchParams.get("submissionId") === originalSubmission,
+      ),
+    ).toBe(true);
+    const receiptsAtTimeout = receiptReads.length;
     release();
     expect(await (await late).json()).toMatchObject({ state: "COMMITTED" });
+    await page.waitForTimeout(250);
     // The timeout card closed without trusting a late result; the old list can
     // remain until its next explicit refresh reads the current inventory.
     await expect(recognitionRow(page, id)).toHaveCount(1);
     await expect(page.getByText("「迟到的移除」已移除")).toHaveCount(0);
+    expect(receiptReads).toHaveLength(receiptsAtTimeout);
+    expect(calls.filter((call) => call.method !== "GET")).toHaveLength(1);
+    for (let refresh = 0; refresh < 2; refresh++) {
+      const reread = page.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === recognitionPath &&
+          response.request().method() === "GET",
+      );
+      await page.reload();
+      expect((await reread).ok()).toBe(true);
+      await expect(
+        page.getByRole("list", { name: "识别配置清单" }),
+      ).toBeVisible();
+      await expect(recognitionRow(page, id)).toHaveCount(0);
+      await expect(remove).toHaveCount(0);
+      await expect(toast).toHaveCount(0);
+      expect(calls.filter((call) => call.method !== "GET")).toHaveLength(1);
+      expect(receiptReads).toHaveLength(receiptsAtTimeout);
+    }
   } finally {
     release();
-  }
-  const writes = () =>
-    calls.filter(
-      (call) => call.path === recognitionPath && call.method === "POST",
-    );
-  const receipts = () =>
-    calls.filter((call) => call.path === `${recognitionPath}/submission`);
-  expect(writes()).toHaveLength(1);
-  expect(receipts()).toHaveLength(0);
-  for (let refresh = 0; refresh < 2; refresh++) {
-    const reread = page.waitForResponse(
-      (response) =>
-        new URL(response.url()).pathname === recognitionPath &&
-        response.request().method() === "GET",
-    );
-    await page.reload();
-    expect((await reread).ok()).toBe(true);
-    await expect(
-      page.getByRole("list", { name: "识别配置清单" }),
-    ).toBeVisible();
-    await expect(recognitionRow(page, id)).toHaveCount(0);
-    await expect(remove).toHaveCount(0);
-    await expect(toast).toHaveCount(0);
-    expect(writes()).toHaveLength(1);
-    expect(receipts()).toHaveLength(0);
   }
 });
 

@@ -1770,6 +1770,30 @@ for (const race of [
           receiptReads.push(url.searchParams.get("submissionId")!);
       });
       let originalId = "";
+      let controlledReceiptReads = 0;
+      if (!beforeRead && missing) {
+        await page.route(
+          "**/api/operations/storage-management/submission?*",
+          async (route) => {
+            controlledReceiptReads += 1;
+            const submissionId = new URL(
+              route.request().url(),
+            ).searchParams.get("submissionId");
+            if (controlledReceiptReads === 1) {
+              await route.fulfill({
+                status: 200,
+                contentType: "application/json",
+                body: JSON.stringify({
+                  state: "UNRESOLVED",
+                  submissionId,
+                }),
+              });
+              return;
+            }
+            await route.continue();
+          },
+        );
+      }
       if (beforeRead) {
         await removeUnreferencedStorage(other, id, name);
       } else {
@@ -1838,8 +1862,27 @@ for (const race of [
       }
       await expect(page.getByText(/^已核对：|^已移除/)).toHaveCount(0);
       expect(writes).toBe(1);
-      expect(receiptReads.every((id) => id === originalId)).toBe(true);
-      expect(receiptReads.length).toBeLessThanOrEqual(1);
+      if (!beforeRead && missing) {
+        // Direct refusal dropped after an unresolved read: every lookup uses
+        // the original submission, confirmation stops polling, and only one
+        // DELETE travelled.
+        expect(receiptReads.length).toBeGreaterThanOrEqual(2);
+        expect(receiptReads.every((id) => id === originalId)).toBe(true);
+        const confirmedReads = receiptReads.length;
+        await page.waitForTimeout(1_200);
+        expect(receiptReads).toHaveLength(confirmedReads);
+        expect(controlledReceiptReads).toBeGreaterThanOrEqual(2);
+      } else {
+        // A direct reply settles the command; any lookup started before that
+        // delayed reply used this exact submission and polling then stops.
+        expect(receiptReads.length).toBeLessThanOrEqual(1);
+        expect(
+          receiptReads.every((id) => originalId === "" || id === originalId),
+        ).toBe(true);
+        const directReads = receiptReads.length;
+        await page.waitForTimeout(1_200);
+        expect(receiptReads).toHaveLength(directReads);
+      }
       if (!beforeRead) {
         await page.screenshot({
           animations: "disabled",

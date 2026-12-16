@@ -17,7 +17,6 @@ import {
 import { useSilentOpeningEscape } from "../../shared/ui/opening-escape";
 import {
   fetchRecognitionConfiguration,
-  fetchRecognitionConfigurations,
   fetchRecognitionEditor,
 } from "../../shared/api/api-client";
 import { newRequestId } from "../../shared/api/request-id";
@@ -632,16 +631,6 @@ export function RecognitionConfigurationCard({
       token,
       submissionId,
       command,
-      reconcile: form,
-      preflight: form
-        ? undefined
-        : async () => {
-            const latest = await fetchRecognitionConfigurations(token);
-            if (latest.ok) return null;
-            if (latest.status === 401) return "unauthorized";
-            if (latest.status === 403) return "forbidden";
-            return "preflight_unavailable";
-          },
       onSlow: () => setShowProgress(true),
       onConfirmed: (result) =>
         onConfirmed?.(result, {

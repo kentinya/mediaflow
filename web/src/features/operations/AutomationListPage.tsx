@@ -52,9 +52,11 @@ import {
   admitAutomationRunOnce,
   fetchAutomationDefinitions,
   fetchAutomationFormAuthority,
+  fetchAutomationRecords,
   fetchAutomationTaskDefinitionRow,
   reconcileAutomationRunOnce,
   type AutomationDefinitionsRead,
+  type AutomationRecordsRead,
 } from "../../shared/api/api-client";
 import {
   AUTOMATION_RECEIPT_PENDING,
@@ -72,7 +74,9 @@ import {
 } from "./automation-run-once-session";
 import { clearCopyIntent, readCopySession } from "./automation-copy-session";
 import {
+  AutomationRecordsReadError,
   automationListQueryKey,
+  automationRecordsInfiniteQueryKey,
   automationRecordsQueryOptions,
 } from "./automation-query";
 import {
@@ -90,7 +94,12 @@ import {
 import { PageHeader } from "../../shared/ui/PageHeader";
 import { RefreshControl } from "../../shared/ui/RefreshControl";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
-import { useReadReveal } from "../../shared/ui/read-reveal";
+import {
+  READ_REVEAL_DELAY_MS,
+  READ_REVEAL_MINIMUM_MS,
+  useReadReveal,
+  useReservedReadWait,
+} from "../../shared/ui/read-reveal";
 import {
   INVENTORY_HIGHLIGHT_MS,
   captureRowRemoval,
@@ -186,8 +195,6 @@ function utcBoundary(value: string): string | null {
 const LIST_SEARCH_KEYS = [
   "tab",
   "sort",
-  "cursor",
-  "dir",
   "rstatus",
   "rtrigger",
   "rdefinition",
@@ -221,8 +228,7 @@ function listSearchForClose(
   const definitions = tabFromSearch(searchParams.tab) === "definitions";
   const search: Record<string, string> = {};
   for (const key of LIST_SEARCH_KEYS) {
-    if (definitions && (key === "cursor" || key === "dir" || key === "sort"))
-      continue;
+    if (definitions && key === "sort") continue;
     const value = searchParams[key];
     if (typeof value === "string" && value !== "") search[key] = value;
   }
@@ -465,9 +471,6 @@ export function AutomationListPage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams[AUTOMATION_RETURN_KEY]]);
   const tab = tabFromSearch(searchText(searchParams, "tab"));
-  const listSearch = listSearchForClose(searchParams);
-  const cursor = tab === "records" ? (listSearch.cursor ?? null) : null;
-  const direction = listSearch.dir === "previous" ? "previous" : "next";
   const recordStatus = searchText(searchParams, "rstatus");
   const recordTrigger = searchText(searchParams, "rtrigger");
   const recordDefinition = searchText(searchParams, "rdefinition");
@@ -484,8 +487,6 @@ export function AutomationListPage({
     status: recordStatus,
     from: recordFrom,
     to: recordTo,
-    cursor,
-    direction,
   });
   const expandedRecordIds =
     recordExpansion?.key === recordsViewKey
@@ -1201,27 +1202,79 @@ export function AutomationListPage({
     }
   }, [principalId, token, authGeneration]);
 
-  const recordsQuery = useQuery(
-    automationRecordsQueryOptions(
-      token,
-      {
-        definition:
-          recordDefinition.trim() === "" ? null : recordDefinition.trim(),
-        trigger: recordTrigger === "" ? null : recordTrigger,
-        outcome: recordStatus === "" ? null : recordStatus,
-        from: utcBoundary(recordFrom),
-        to: utcBoundary(recordTo),
-        direction,
-        limit: 20,
-        cursor,
-      },
-      tab === "records",
-    ),
+  const recordQueryDefinition =
+    recordDefinition.trim() === "" ? null : recordDefinition.trim();
+  const recordQueryFrom = utcBoundary(recordFrom);
+  const recordQueryTo = utcBoundary(recordTo);
+  const recordQueryOptions = useMemo(
+    () => ({
+      definition: recordQueryDefinition,
+      trigger: recordTrigger === "" ? null : recordTrigger,
+      outcome: recordStatus === "" ? null : recordStatus,
+      from: recordQueryFrom,
+      to: recordQueryTo,
+      limit: 20,
+    }),
+    [
+      recordQueryDefinition,
+      recordQueryFrom,
+      recordQueryTo,
+      recordStatus,
+      recordTrigger,
+    ],
   );
+  const recordsQueryKey = automationRecordsInfiniteQueryKey(
+    token,
+    recordQueryOptions,
+  );
+  const recordsQuery = useInfiniteQuery(
+    automationRecordsQueryOptions(token, recordQueryOptions, tab === "records"),
+  );
+  const recordsPages = useMemo(
+    () => recordsQuery.data?.pages ?? [],
+    [recordsQuery.data?.pages],
+  );
+  const recordsFirst = recordsPages[0];
+  const recordsModel = useMemo(() => {
+    const pages = recordsPages.filter(
+      (page): page is Extract<AutomationRecordsRead, { ok: true }> => page.ok,
+    );
+    const first = pages[0];
+    if (first === undefined) return null;
+    const deduped = new Map<string, (typeof first.model.items)[number]>();
+    for (const page of pages) {
+      for (const item of page.model.items) {
+        if (!deduped.has(item.recordId)) deduped.set(item.recordId, item);
+      }
+    }
+    return {
+      ...first.model,
+      items: [...deduped.values()],
+      nextCursor: pages.at(-1)?.model.nextCursor ?? null,
+    };
+  }, [recordsPages]);
+  const recordWaitScope = JSON.stringify([
+    tab,
+    token,
+    recordQueryDefinition,
+    recordTrigger,
+    recordStatus,
+    recordQueryFrom,
+    recordQueryTo,
+  ]);
   const showRecordsWait = useReadReveal(
     tab === "records" &&
       recordsQuery.data === undefined &&
       !recordsQuery.isError,
+    READ_REVEAL_DELAY_MS,
+    READ_REVEAL_MINIMUM_MS,
+    recordWaitScope,
+  );
+  const recordsWaitRef = useRef<HTMLElement | null>(null);
+  const recordsWaitSlot = useReservedReadWait(
+    showRecordsWait,
+    recordWaitScope,
+    recordsWaitRef,
   );
   const recordsAuthorityRejected =
     recordsQuery.isError &&
@@ -1230,11 +1283,187 @@ export function AutomationListPage({
       recordsQuery.error.category === "forbidden");
   const recordsReadbackPending =
     recordsQuery.isError &&
-    recordsQuery.data?.ok === true &&
+    !recordsQuery.isFetchNextPageError &&
+    recordsModel !== null &&
     !recordsAuthorityRejected;
-  const displayedRecordsQuery = recordsReadbackPending
-    ? { ...recordsQuery, isError: false, error: null }
-    : recordsQuery;
+  const displayedRecordsQuery = {
+    data: recordsAuthorityRejected
+      ? undefined
+      : recordsModel !== null
+        ? { ok: true as const, model: recordsModel }
+        : recordsFirst,
+    isPending: recordsQuery.isPending,
+    isError: recordsAuthorityRejected,
+    error: recordsAuthorityRejected ? recordsQuery.error : null,
+    isFetching: recordsQuery.isFetching,
+    refetch: async () => {
+      await recordsQuery.refetch();
+    },
+  };
+  const recordsLoadMoreRef = useRef<HTMLDivElement | null>(null);
+  const recordsFetchNextPage = recordsQuery.fetchNextPage;
+  const recordsHasNextPage = recordsQuery.hasNextPage;
+  const recordsFetchingNextPage = recordsQuery.isFetchingNextPage;
+  const recordsFetchNextError = recordsQuery.isFetchNextPageError;
+  const recordsFailure = recordsQuery.error;
+  const [recordRange, setRecordRange] = useState<{
+    readonly key: string;
+    readonly rebuilding: boolean;
+    readonly failed: boolean;
+  } | null>(null);
+  const recordRebuildRunRef = useRef(0);
+  const rebuiltRecordFailureRef = useRef<unknown>(null);
+  useEffect(() => {
+    if (
+      tab !== "records" ||
+      recordsLoadMoreRef.current === null ||
+      !recordsHasNextPage ||
+      recordsFetchingNextPage ||
+      recordsFetchNextError ||
+      (recordRange?.key === recordsViewKey &&
+        (recordRange.rebuilding || recordRange.failed))
+    ) {
+      return undefined;
+    }
+    const end = recordsLoadMoreRef.current;
+    if (end === null || typeof IntersectionObserver === "undefined") {
+      return undefined;
+    }
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry?.isIntersecting) {
+          void recordsFetchNextPage({ cancelRefetch: false });
+        }
+      },
+      { rootMargin: "240px 0px" },
+    );
+    observer.observe(end);
+    return () => observer.disconnect();
+  }, [
+    tab,
+    recordsHasNextPage,
+    recordsFetchingNextPage,
+    recordsFetchNextError,
+    recordsFetchNextPage,
+    recordsViewKey,
+    recordRange,
+  ]);
+  const rebuildRecordRange = useCallback(
+    async (targetPages: number) => {
+      if (token === null) return;
+      const run = ++recordRebuildRunRef.current;
+      const ownerToken = token;
+      const ownerGeneration = authStore.getGeneration();
+      const key = recordsQueryKey;
+      setRecordRange({ key: recordsViewKey, rebuilding: true, failed: false });
+      try {
+        const required = Math.max(1, targetPages);
+        for (let attempt = 0; attempt < 4; attempt += 1) {
+          const pages: AutomationRecordsRead[] = [];
+          let cursor: string | null = null;
+          let restart = false;
+          while (pages.length < required) {
+            const result = await fetchAutomationRecords(ownerToken, {
+              ...recordQueryOptions,
+              direction: "next",
+              cursor,
+            });
+            if (recordRebuildRunRef.current !== run) return;
+            if (
+              authStore.getToken() !== ownerToken ||
+              authStore.getGeneration() !== ownerGeneration
+            ) {
+              return;
+            }
+            if (!result.ok) {
+              if (
+                cursor !== null &&
+                (result.failure.kind === "rejected" ||
+                  result.failure.code === "stale_page")
+              ) {
+                restart = true;
+                break;
+              }
+              throw new Error(result.failure.title);
+            }
+            pages.push(result);
+            cursor = result.model.nextCursor;
+            if (cursor === null) break;
+          }
+          if (restart) continue;
+          queryClient.setQueryData(key, {
+            pages,
+            pageParams: pages.map((_, index) => {
+              if (index === 0) return null;
+              const previous = pages[index - 1];
+              return previous?.ok ? previous.model.nextCursor : null;
+            }),
+          });
+          setRecordRange({
+            key: recordsViewKey,
+            rebuilding: false,
+            failed: false,
+          });
+          return;
+        }
+        throw new Error("automation record range did not settle");
+      } catch {
+        if (recordRebuildRunRef.current !== run) return;
+        setRecordRange({
+          key: recordsViewKey,
+          rebuilding: false,
+          failed: true,
+        });
+      }
+    },
+    [queryClient, recordQueryOptions, recordsQueryKey, recordsViewKey, token],
+  );
+  useEffect(() => {
+    if (
+      tab !== "records" ||
+      !recordsFetchNextError ||
+      recordsFailure === rebuiltRecordFailureRef.current
+    ) {
+      return;
+    }
+    if (
+      recordsFailure instanceof AutomationRecordsReadError &&
+      (recordsFailure.failure.kind === "rejected" ||
+        recordsFailure.failure.code === "stale_page")
+    ) {
+      rebuiltRecordFailureRef.current = recordsFailure;
+      const target = Math.max(1, recordsPages.length + 1);
+      queueMicrotask(() => {
+        void rebuildRecordRange(target);
+      });
+    }
+  }, [
+    rebuildRecordRange,
+    recordsFailure,
+    recordsFetchNextError,
+    recordsPages.length,
+    tab,
+  ]);
+  useEffect(() => {
+    if (recordRebuildRunRef.current === 0) return;
+    recordRebuildRunRef.current += 1;
+    setRecordRange(null);
+    rebuiltRecordFailureRef.current = null;
+  }, [recordsViewKey, token]);
+  const retryRecordTail = () => {
+    const range = recordRange;
+    if (range?.key === recordsViewKey && range.failed) {
+      void rebuildRecordRange(Math.max(1, recordsPages.length + 1));
+      return;
+    }
+    void recordsFetchNextPage({ cancelRefetch: false });
+  };
+  const recordTailWait = useReadReveal(
+    tab === "records" && recordsFetchingNextPage,
+    READ_REVEAL_DELAY_MS,
+    READ_REVEAL_MINIMUM_MS,
+    recordsViewKey,
+  );
 
   // The reconciled row mark is bounded like the toast: it names the row while
   // the operator reads the reconciliation notice, then drops away.
@@ -1271,8 +1500,6 @@ export function AutomationListPage({
   function definitionState(overrides: Record<string, string> = {}) {
     return {
       tab: "definitions",
-      cursor: "",
-      dir: "",
       // The record filters belong to the other tab, but they stay in the URL
       // while that tab is left so returning restores the same record query.
       rstatus: recordStatus,
@@ -1292,8 +1519,6 @@ export function AutomationListPage({
       rdefinition: recordDefinition,
       rfrom: recordFrom,
       rto: recordTo,
-      cursor: "",
-      dir: "",
       ...overrides,
     };
   }
@@ -1953,7 +2178,9 @@ export function AutomationListPage({
     sourceId: string | null = null,
   ) {
     const sequence = ++saveHandoffSequenceRef.current;
-    setSavedPlacement(null);
+    setSavedPlacement((previous) =>
+      action === "edit" && previous?.id === definition.id ? previous : null,
+    );
     setHighlightedDefinitionId(null);
     setSupplementedDefinitions({});
     showSaveFeedback(matchedMessage ?? savedSuccessMessage(action, definition));
@@ -2262,14 +2489,34 @@ export function AutomationListPage({
               "重新读取只重复这次只读查询；执行记录仍按当前筛选独立读取。",
           }
         : null;
+  const headerWaitScope = `automation-header:${tab}:${token ?? ""}`;
   const showHeaderWait = useReadReveal(
     tab === "records" && !headerReadFailed && definitionsPage === null,
+    READ_REVEAL_DELAY_MS,
+    READ_REVEAL_MINIMUM_MS,
+    headerWaitScope,
   );
+  const headerWaitRef = useRef<HTMLParagraphElement | null>(null);
+  const headerWaitSlot = useReservedReadWait<HTMLParagraphElement>(
+    showHeaderWait,
+    headerWaitScope,
+    headerWaitRef,
+  );
+  const definitionsWaitScope = `automation-definitions:${tab}:${token ?? ""}`;
   const showDefinitionsWait = useReadReveal(
     tab === "definitions" &&
       token !== null &&
       definitionsQuery.data === undefined &&
       !definitionsQuery.isError,
+    READ_REVEAL_DELAY_MS,
+    READ_REVEAL_MINIMUM_MS,
+    definitionsWaitScope,
+  );
+  const definitionsWaitRef = useRef<HTMLElement | null>(null);
+  const definitionsWaitSlot = useReservedReadWait(
+    showDefinitionsWait,
+    definitionsWaitScope,
+    definitionsWaitRef,
   );
   const retiredRecordStatus =
     recordStatus !== "" &&
@@ -2296,7 +2543,31 @@ export function AutomationListPage({
   >;
 
   return (
-    <div className="mf-dashboard mf-automation-workspace">
+    <div
+      className="mf-dashboard mf-automation-workspace"
+      onClickCapture={
+        listReadbackBlocking
+          ? (event) => {
+              event.preventDefault();
+              event.stopPropagation();
+            }
+          : undefined
+      }
+      onKeyDownCapture={
+        listReadbackBlocking
+          ? (event) => {
+              if (
+                event.key === "Enter" ||
+                event.key === " " ||
+                event.key === "Spacebar"
+              ) {
+                event.preventDefault();
+                event.stopPropagation();
+              }
+            }
+          : undefined
+      }
+    >
       <div className="mf-automation-create-background">
         <PageHeader
           className="mf-dashboard-head"
@@ -2344,11 +2615,19 @@ export function AutomationListPage({
             </div>
           </StatusBanner>
         )}
-        {tab === "records" && showHeaderWait && (
-          <p className="mf-dashboard-meta" role="status">
-            正在读取统计与新建入口…
-          </p>
-        )}
+        {tab === "records" &&
+          (headerWaitSlot.visible ? (
+            <p ref={headerWaitRef} className="mf-dashboard-meta" role="status">
+              正在读取统计与新建入口…
+            </p>
+          ) : headerWaitSlot.reserved ? (
+            <p
+              ref={headerWaitRef}
+              className="mf-dashboard-meta mf-read-wait-hidden"
+              style={headerWaitSlot.placeholderStyle}
+              aria-hidden="true"
+            />
+          ) : null)}
         {tab === "records" &&
           definitionsPage !== null &&
           definitionsPage.activeConfiguration === null && (
@@ -2394,12 +2673,23 @@ export function AutomationListPage({
           ))}
         </ScrollRegion>
 
-        {tab === "definitions" &&
-        !listReadbackVisible &&
-        showDefinitionsWait ? (
-          <StatusBanner variant="info" title="正在读取自动化任务清单">
-            <p>读取当前已发布的自动化任务定义。</p>
-          </StatusBanner>
+        {tab === "definitions" && !listReadbackVisible ? (
+          definitionsWaitSlot.visible ? (
+            <StatusBanner
+              variant="info"
+              title="正在读取自动化任务清单"
+              elementRef={definitionsWaitRef}
+            >
+              <p>读取当前已发布的自动化任务定义。</p>
+            </StatusBanner>
+          ) : definitionsWaitSlot.reserved ? (
+            <StatusBanner
+              variant="info"
+              title="正在读取自动化任务清单"
+              elementRef={definitionsWaitRef}
+              placeholderStyle={definitionsWaitSlot.placeholderStyle}
+            />
+          ) : null
         ) : null}
         {tab === "definitions" && listReadbackVisible
           ? readbackRegion
@@ -2440,30 +2730,7 @@ export function AutomationListPage({
                     );
                   }
                   return (
-                    <div
-                      onClickCapture={
-                        listReadbackBlocking
-                          ? (event) => {
-                              event.preventDefault();
-                              event.stopPropagation();
-                            }
-                          : undefined
-                      }
-                      onKeyDownCapture={
-                        listReadbackBlocking
-                          ? (event) => {
-                              if (
-                                event.key === "Enter" ||
-                                event.key === " " ||
-                                event.key === "Spacebar"
-                              ) {
-                                event.preventDefault();
-                                event.stopPropagation();
-                              }
-                            }
-                          : undefined
-                      }
-                    >
+                    <div>
                       <DefinitionsTab
                         page={{
                           ...data.model,
@@ -2534,11 +2801,23 @@ export function AutomationListPage({
               </AuthorizedReadBoundary>
             )}
 
-        {tab === "records" && showRecordsWait && (
-          <StatusBanner variant="info" title="正在读取执行记录">
-            <p>正在读取已受理的自动化执行记录。</p>
-          </StatusBanner>
-        )}
+        {tab === "records" &&
+          (recordsWaitSlot.visible ? (
+            <StatusBanner
+              variant="info"
+              title="正在读取执行记录"
+              elementRef={recordsWaitRef}
+            >
+              <p>正在读取已受理的自动化执行记录。</p>
+            </StatusBanner>
+          ) : recordsWaitSlot.reserved ? (
+            <StatusBanner
+              variant="info"
+              title="正在读取执行记录"
+              elementRef={recordsWaitRef}
+              placeholderStyle={recordsWaitSlot.placeholderStyle}
+            />
+          ) : null)}
         {tab === "records" && (
           <AuthorizedReadBoundary
             query={displayedRecordsQuery}
@@ -2609,6 +2888,25 @@ export function AutomationListPage({
                   from={recordFrom}
                   to={recordTo}
                   filtered={recordFiltered}
+                  loadMoreRef={recordsLoadMoreRef}
+                  hasMore={recordsHasNextPage}
+                  loadingMore={
+                    recordTailWait ||
+                    (recordRange?.key === recordsViewKey &&
+                      recordRange.rebuilding)
+                  }
+                  rebuilding={
+                    recordRange?.key === recordsViewKey &&
+                    recordRange.rebuilding
+                  }
+                  tailError={
+                    recordRange?.key === recordsViewKey && recordRange.failed
+                      ? "执行记录读取失败，已读取的记录仍可查看。"
+                      : recordsFetchNextError
+                        ? "加载更多执行记录失败，已读取的记录仍可查看。"
+                        : null
+                  }
+                  onRetryTail={retryRecordTail}
                   onStatus={(value) =>
                     submitSearch(recordState({ rstatus: value }))
                   }
@@ -2626,18 +2924,6 @@ export function AutomationListPage({
                   }
                   onTo={(value) => submitSearch(recordState({ rto: value }))}
                   onReset={() => submitSearch({ tab: "records" })}
-                  onNext={(next) =>
-                    submitSearch(
-                      recordState({ cursor: next, dir: "next" }),
-                      false,
-                    )
-                  }
-                  onPrevious={(previous) =>
-                    submitSearch(
-                      recordState({ cursor: previous, dir: "previous" }),
-                      false,
-                    )
-                  }
                 />
               );
             }}
@@ -2925,6 +3211,12 @@ function RecordsTab({
   from,
   to,
   filtered,
+  loadMoreRef,
+  hasMore,
+  loadingMore,
+  rebuilding,
+  tailError,
+  onRetryTail,
   onStatus,
   onTrigger,
   onDefinitionChange,
@@ -2932,8 +3224,6 @@ function RecordsTab({
   onFrom,
   onTo,
   onReset,
-  onNext,
-  onPrevious,
 }: {
   readonly scrollMemoryKey: string;
   readonly expandedRecordIds: ReadonlySet<string>;
@@ -2941,10 +3231,7 @@ function RecordsTab({
   readonly page: {
     readonly items: readonly AutomationRecordModel[];
     readonly total: number;
-    readonly truncated: boolean;
     readonly historyBasis: string;
-    readonly nextCursor: string | null;
-    readonly previousCursor: string | null;
   } | null;
   readonly status: string;
   readonly trigger: string;
@@ -2952,6 +3239,12 @@ function RecordsTab({
   readonly from: string;
   readonly to: string;
   readonly filtered: boolean;
+  readonly loadMoreRef: React.RefObject<HTMLDivElement | null>;
+  readonly hasMore: boolean;
+  readonly loadingMore: boolean;
+  readonly rebuilding: boolean;
+  readonly tailError: string | null;
+  readonly onRetryTail: () => void;
   readonly onStatus: (value: string) => void;
   readonly onTrigger: (value: string) => void;
   readonly onDefinitionChange: (value: string) => void;
@@ -2959,8 +3252,6 @@ function RecordsTab({
   readonly onFrom: (value: string) => void;
   readonly onTo: (value: string) => void;
   readonly onReset: () => void;
-  readonly onNext: (cursor: string) => void;
-  readonly onPrevious: (cursor: string) => void;
 }) {
   if (page === null) {
     return null;
@@ -3087,34 +3378,31 @@ function RecordsTab({
           </ScrollRegion>
           <p className="mf-dashboard-meta" role="status">
             共 {page.total} 条执行记录
-            {page.truncated ? "（还有更多，请翻页）" : ""}
           </p>
-          <div className="mf-actions">
-            <button
-              type="button"
-              className="mf-button mf-button-secondary"
-              disabled={page.previousCursor === null}
-              onClick={() => {
-                if (page.previousCursor !== null) {
-                  onPrevious(page.previousCursor);
-                }
-              }}
-            >
-              上一页
-            </button>
-            <button
-              type="button"
-              className="mf-button mf-button-secondary"
-              disabled={page.nextCursor === null}
-              onClick={() => {
-                if (page.nextCursor !== null) {
-                  onNext(page.nextCursor);
-                }
-              }}
-            >
-              下一页
-            </button>
-          </div>
+          {tailError !== null && (
+            <div className="mf-actions mf-automation-records-tail">
+              <p className="mf-dashboard-meta">{tailError}</p>
+              <button
+                type="button"
+                className="mf-button mf-button-secondary"
+                onClick={onRetryTail}
+              >
+                重新加载
+              </button>
+            </div>
+          )}
+          {tailError === null && loadingMore && (
+            <p className="mf-dashboard-meta mf-wait-reveal">
+              {rebuilding ? "正在重新读取执行记录…" : "正在读取更多执行记录…"}
+            </p>
+          )}
+          {hasMore && tailError === null && (
+            <div
+              ref={loadMoreRef}
+              className="mf-automation-load-sentinel"
+              aria-hidden="true"
+            />
+          )}
         </>
       )}
     </section>

@@ -61,7 +61,12 @@ import {
 import { Button } from "../../shared/ui/Button";
 import { NotificationWorkspaceHeader } from "./NotificationWorkspaceHeader";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
-import { useReadReveal } from "../../shared/ui/read-reveal";
+import {
+  READ_REVEAL_DELAY_MS,
+  READ_REVEAL_MINIMUM_MS,
+  useReadReveal,
+  useReservedReadWait,
+} from "../../shared/ui/read-reveal";
 import { useInventoryReadback } from "../../shared/ui/inventory-readback";
 import {
   notificationEventLabel,
@@ -388,8 +393,18 @@ export function NotificationListPage() {
     !authorityError &&
     !rebuildingActive &&
     !rebuildFailed;
+  const loadingWaitScope = `notifications:${token ?? ""}`;
   const showLoadingWait = useReadReveal(
     query.data === undefined && !query.isError,
+    READ_REVEAL_DELAY_MS,
+    READ_REVEAL_MINIMUM_MS,
+    loadingWaitScope,
+  );
+  const loadingWaitRef = useRef<HTMLElement | null>(null);
+  const loadingWaitSlot = useReservedReadWait(
+    showLoadingWait,
+    loadingWaitScope,
+    loadingWaitRef,
   );
 
   useEffect(() => {
@@ -1136,7 +1151,11 @@ export function NotificationListPage() {
         if (page === null && readPages.length === 0) {
           if (!showLoadingWait) return null;
           return (
-            <StatusBanner variant="info" title="正在读取通知定义">
+            <StatusBanner
+              variant="info"
+              title="正在读取通知定义"
+              elementRef={loadingWaitRef}
+            >
               <p>读取当前已生效的 Webhook 定义。</p>
             </StatusBanner>
           );
@@ -1232,11 +1251,22 @@ export function NotificationListPage() {
                 : undefined
             }
           >
-            {showLoadingWait && (
-              <StatusBanner variant="info" title="正在读取通知定义">
+            {loadingWaitSlot.visible ? (
+              <StatusBanner
+                variant="info"
+                title="正在读取通知定义"
+                elementRef={loadingWaitRef}
+              >
                 <p>读取当前已生效的 Webhook 定义。</p>
               </StatusBanner>
-            )}
+            ) : loadingWaitSlot.reserved ? (
+              <StatusBanner
+                variant="info"
+                title="正在读取通知定义"
+                elementRef={loadingWaitRef}
+                placeholderStyle={loadingWaitSlot.placeholderStyle}
+              />
+            ) : null}
             <NotificationWorkspaceHeader section="webhooks">
               {!stale && create.available && (
                 <button

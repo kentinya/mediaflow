@@ -640,6 +640,51 @@ class AutomationDisabledScheduleJourneyTests(unittest.TestCase):
         finally:
             value.runtime.stop_worker(worker_id, datetime.now(UTC))
 
+    def test_execution_records_keep_bidirectional_cursors_and_refuse_mismatch(self) -> None:
+        with self._journey() as value:
+            base = datetime.now(UTC)
+            emitted = []
+            for hour in range(4):
+                emitted.extend(self._scheduler(value).tick(base + timedelta(hours=hour + 1)))
+            self.assertGreaterEqual(len(emitted), 4)
+            records = "/api/operations/automation/records"
+            status, first = _request(value.api, records, query="limit=2")
+            self.assertEqual(status, 200, first)
+            self.assertEqual(len(first["items"]), 2)
+            self.assertGreaterEqual(first["total"], 4)
+            self.assertIsNotNone(first["next_cursor"])
+            self.assertIsNone(first["previous_cursor"])
+            status, second = _request(
+                value.api,
+                records,
+                query=f"limit=2&direction=next&cursor={first['next_cursor']}",
+            )
+            self.assertEqual(status, 200, second)
+            self.assertEqual(len(second["items"]), 2)
+            self.assertIsNotNone(second["previous_cursor"])
+            first_ids = [item["recordId"] for item in first["items"]]
+            second_ids = [item["recordId"] for item in second["items"]]
+            self.assertEqual(len(first_ids + second_ids), len(set(first_ids + second_ids)))
+            status, back = _request(
+                value.api,
+                records,
+                query=(f"limit=2&direction=previous&cursor={second['previous_cursor']}"),
+            )
+            self.assertEqual(status, 200, back)
+            self.assertEqual([item["recordId"] for item in back["items"]], first_ids)
+            status, mismatch = _request(
+                value.api,
+                records,
+                query=f"limit=2&direction=previous&cursor={first['next_cursor']}",
+            )
+            self.assertEqual(status, 400, mismatch)
+            status, foreign = _request(
+                value.api,
+                records,
+                query=(f"limit=2&direction=next&cursor={first['next_cursor']}&trigger=manual"),
+            )
+            self.assertEqual(status, 400, foreign)
+
     def test_disabled_before_due_emits_nothing_and_the_list_says_so(self) -> None:
         with self._journey() as value:
             self._disable(value)

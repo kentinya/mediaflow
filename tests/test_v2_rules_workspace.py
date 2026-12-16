@@ -493,6 +493,54 @@ class RulesWorkspaceJourneyTests(unittest.TestCase):
         self.assertTrue(all(values == [] for values in body["sections"].values()))
         self.assertEqual(body["overview"]["counts"]["recognitionConfigurations"], 0)
 
+    def test_policy_exact_and_cursor_identity_preserves_boundary_spaces(self) -> None:
+        def add_pair(document):
+            document["namingPolicies"].extend(
+                [
+                    {"id": "reader-id", "name": "Exact without space", "enabled": True},
+                    {"id": "reader-id ", "name": "Has trailing space", "enabled": True},
+                ]
+            )
+
+        self._activate_document(add_pair)
+        status, first = request(
+            self.api,
+            query="family=namingPolicies&limit=1",
+        )
+        self.assertEqual(status, 200, first)
+        ids = [row["id"] for row in first["sections"]["namingPolicies"]]
+        self.assertEqual(ids, ["A"])
+        first_after = first["nextAfter"]
+        remaining = list(ids)
+        while first_after is not None:
+            status, page = request(
+                self.api,
+                query=f"family=namingPolicies&limit=1&after={quote(first_after, safe='')}",
+            )
+            self.assertEqual(status, 200, page)
+            remaining.extend(row["id"] for row in page["sections"]["namingPolicies"])
+            first_after = page["nextAfter"]
+        self.assertEqual(remaining, ["A", "B", "reader-id", "reader-id "])
+        for exact in ("reader-id", "reader-id "):
+            status, page = request(
+                self.api,
+                query=f"family=namingPolicies&id={quote(exact, safe='')}",
+            )
+            self.assertEqual(status, 200, page)
+            self.assertEqual(
+                [row["id"] for row in page["sections"]["namingPolicies"]],
+                [exact],
+            )
+        status, page = request(
+            self.api,
+            query="family=namingPolicies&after=reader-id",
+        )
+        self.assertEqual(status, 200, page)
+        self.assertEqual(
+            [row["id"] for row in page["sections"]["namingPolicies"]],
+            ["reader-id "],
+        )
+
     def test_paginated_recognition_and_inventory_queries_keep_one_active_contract(self) -> None:
         status, first = request(
             self.api,

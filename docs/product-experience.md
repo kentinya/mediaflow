@@ -470,8 +470,15 @@ confirmations, and execution records expand in place. Existing command authority
   the historical removal from the current state. `执行记录` has five columns and expands evidence
   directly beneath the clicked row; the definition-cell button and row click stay synchronized, and
   no separate action column or recovered-success claim is shown. Definition, trigger, flow result
-  and time filters retain bounded paging. Reading keeps valid content and query context; a failure
-  marks the readback as stale or unavailable. Recovery only rereads data.
+  and time filters retain the server total and read bounded batches of 20: approaching the bottom
+  appends from `next_cursor` and deduplicates by `recordId`, stopping at the last batch without
+  page numbers or previous/next controls. Expanding a row, focus and reading position survive
+  appends; filter changes, clears and refreshes start from the first batch under the same exact
+  filters, and old responses cannot mix into the new scope. A failed continuation offers
+  `重新加载` at the tail and retries only that batch; an invalid cursor rebuilds the browsed range
+  from the first batch under the original filters. Ordinary same-condition rereads keep valid
+  content and expanded rows, while stale/read failures stay marked; old Web `cursor/dir` addresses
+  do not locate a single page. Recovery only rereads data.
 - **Scope and result:** whole-library/subdirectory sources work for Storage root and nonempty/nested
   ResourceLibrary roots, including Chinese names/spaces. Internal path composition cannot reject a
   valid whole-library source or blame the operator. Healthy empty completion says no work. A missing
@@ -1471,13 +1478,19 @@ rate follow accepted48, and creation/editing/list Run once follow accepted49 abo
   entries and responsibilities. Legal continuation changes current flow result and statistics without
   adding a run or rewriting original times/attempts/file effects.
 - **Read/failure recovery:** the same Task-flow outcome filter is applied server-side to the
-  whole authorized population before count/paging. Definition/trigger/time filters, clear, refresh,
-  forward/backward paging and reconnect preserve exact conditions; stale/invalid filters/cursors
-  are bounded read refusals. A failed read offers refresh and filtered reads can clear conditions.
-  Expanding/collapsing and reads create no work or Provider/Storage effects. Pre-Task failures and
-  unknown handoff remain truthful; missing Task linkage never authorizes replay. Raw API outcomes,
-  independent recovery evidence, latest outcomes and metrics retain their own existing semantics.
-- **Read/save safety:** stale/failed Save retains Active/input; reads/refresh/paging create no work or
+  whole authorized population before count and bounded batches. Definition/trigger/time filters,
+  clear, refresh and reconnect preserve exact conditions and restart from the first batch; old
+  `cursor/dir` Web addresses do not locate a page. Scrolling appends each server batch in order
+  with one cursor in flight, keeps expanded rows, focus and reading position, and stops at the end.
+  A failed continuation keeps the read range and offers `重新加载` for only that batch; an invalid
+  cursor rebuilds the loaded range from the first batch under the same filters, while ordinary
+  same-condition reread failures retain valid rows and expanded details. The API keeps its
+  bidirectional cursor and rejects mismatched scope/direction. A failed first read offers refresh
+  and filtered reads can clear conditions. Expanding/collapsing and reads create no work, Provider
+  or Storage effects. Pre-Task failures and unknown handoff remain truthful; missing Task linkage
+  never authorizes replay. Raw API outcomes, independent recovery evidence, latest outcomes and
+  metrics retain their existing semantics.
+- **Read/save safety:** stale/failed Save retains Active/input; reads/refresh/append create no work or
   Provider/media effects. Preparation-only findings remain distinct from execution failures.
 - **Settings:** open System Settings for the one compact three-field form and checked Save. Capacity
   counts queued/claimed organizing Tasks across all triggers; wholly human-waiting work uses zero.
@@ -1504,6 +1517,8 @@ Actions share RBAC/audit/validation and preserve prior Active/correctable input 
 Webhook 的查看、新建、编辑和复制在清单网址内开关，旧查看路径 `/webhooks/$id`、`/deliveries/$id` 与 `card=view` 参数退役为普通未找到或不自动开卡；投递详情与恢复确认在投递清单原页打开并保留状态筛选和返回位置。
 两类清单接近底部时追加下一批。尾批慢读或失败时保留已读行和滚动位置，失败在尾部重试原游标。
 Webhook 配置换版时重建已浏览范围，完整读到同版清单后再切换。
+
+清单首读、从系统设置返回和执行记录同条件重读的等待提示，在本 Task 的四个配置工作区、执行记录与投递记录显式采用 400 ms 显示延迟和至少 400 ms 可见时间；已有内容在提示出现后立即可用，提示退出时按实测高度保留布局槽位，不推移页头、页签、已可用行或按钮。资源库、媒体库及其他页面保持原刷新行为，快读不继承上一轮提示。
 
 需要读取的弹卡在 0.5 秒内有结果时直接打开完整内容。慢读先显示紧凑的「加载中」至少 0.5 秒，再就地切换。
 加载、读取失败和 8 秒超时共用紧凑卡，桌面外框为 424×194 px，窄屏和矮窗按可用视口收缩。

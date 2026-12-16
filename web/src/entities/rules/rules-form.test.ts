@@ -123,3 +123,35 @@ describe("MetadataPolicy typed form fields", () => {
     ]);
   });
 });
+
+describe("published rules object identity", () => {
+  it("keeps canonical unicode and boundary-space IDs and rejects unsafe shapes", () => {
+    const base = {
+      id: "queue-096 +.中文 ",
+      name: "Queue",
+      mediaTypeMode: "movie",
+      directoryTemplate: "{title}",
+    };
+    expect(validateRuleCandidate("namingPolicies", base, authority)).toEqual(
+      [],
+    );
+    expect(
+      validateRuleCandidate(
+        "namingPolicies",
+        { ...base, id: "reader-id " },
+        authority,
+      ),
+    ).toEqual([]);
+    for (const id of [
+      "",
+      "   ",
+      "proof/type",
+      "proof\\type",
+      "中".repeat(65),
+    ]) {
+      expect(
+        validateRuleCandidate("namingPolicies", { ...base, id }, authority),
+      ).toEqual([expect.objectContaining({ field: "id" })]);
+    }
+  });
+});

@@ -43,8 +43,6 @@ export function waitForRecognitionCommand({
   token,
   submissionId,
   command,
-  reconcile = true,
-  preflight,
   onSlow,
   onConfirmed,
   onOutcome,
@@ -52,29 +50,19 @@ export function waitForRecognitionCommand({
   token: string | null;
   submissionId: string;
   command: Readonly<Record<string, unknown>>;
-  reconcile?: boolean;
-  preflight?: () => Promise<
-    "unauthorized" | "forbidden" | "preflight_unavailable" | null
-  >;
 } & Pick<RulesCommandFeedback, "onSlow" | "onConfirmed" | "onOutcome">) {
   return waitForRulesCommand({
-    preflight,
     onSlow,
     onConfirmed,
     onOutcome,
     send: () => submitRecognitionCommand(token, submissionId, command),
-    read: reconcile
-      ? (signal) => reconcileRecognitionCommand(token, submissionId, signal)
-      : undefined,
+    read: (signal) => reconcileRecognitionCommand(token, submissionId, signal),
   });
 }
 
 type RulesCommandFeedback = {
   send: () => Promise<RecognitionReceipt>;
   read?: (signal: AbortSignal) => Promise<RecognitionReceipt>;
-  preflight?: () => Promise<
-    "unauthorized" | "forbidden" | "preflight_unavailable" | null
-  >;
   onSlow: () => void;
   onConfirmed?: (result: ResolvedReceipt, dispatched: boolean) => void;
   onOutcome: (result: ResolvedReceipt | "timeout", dispatched: boolean) => void;
@@ -84,7 +72,6 @@ type RulesCommandFeedback = {
 export function waitForRulesCommand({
   send,
   read,
-  preflight,
   onSlow,
   onConfirmed,
   onOutcome,
@@ -97,20 +84,6 @@ export function waitForRulesCommand({
     RecognitionReceipt
   >({
     send: async () => {
-      if (preflight !== undefined) {
-        let code: "unauthorized" | "forbidden" | "preflight_unavailable" | null;
-        try {
-          code = await preflight();
-        } catch {
-          code = "preflight_unavailable";
-        }
-        if (code !== null) {
-          return {
-            state: "NOT_COMMITTED",
-            code,
-          } as RecognitionReceipt;
-        }
-      }
       dispatched = true;
       return send();
     },

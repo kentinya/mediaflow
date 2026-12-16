@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useState,
+  type CSSProperties,
+  type RefObject,
+} from "react";
 
 /**
  * How long a busy presentation must persist before it is allowed on screen.
@@ -28,32 +34,107 @@ export const PROGRESS_MINIMUM_MS = 500;
 export function useReadReveal(
   pending: boolean,
   delayMs: number = READ_REVEAL_DELAY_MS,
-  minimumMs: number = READ_REVEAL_MINIMUM_MS,
+  minimumMs: number = 0,
+  resetKey: string = "",
 ): boolean {
   const [revealed, setRevealed] = useState(false);
-  const shownAt = useRef<number | null>(null);
-  // A new read starts closed. The settled content is never held back by this
-  // presentation gate: only the waiting hint has a reveal delay and its own
-  // minimum visible time.
+  const [wasPending, setWasPending] = useState(pending);
+  const [wasResetKey, setWasResetKey] = useState(resetKey);
+  const [shownAt, setShownAt] = useState<number | null>(null);
+  // A new read or a new scope starts closed: an old lingering hint is never
+  // inherited by a fast read. With an explicit minimum, a settled read keeps
+  // only the already revealed hint until its own minimum elapses; the ready
+  // content itself is never held back.
+  if (wasResetKey !== resetKey) {
+    setWasResetKey(resetKey);
+    setShownAt(null);
+    setRevealed(false);
+  }
+  if (wasPending !== pending) {
+    setWasPending(pending);
+    if (pending) {
+      setShownAt(null);
+      setRevealed(false);
+    } else if (minimumMs <= 0) {
+      setShownAt(null);
+      setRevealed(false);
+    }
+  }
   useEffect(() => {
     if (!pending || revealed) return undefined;
     const timer = window.setTimeout(() => {
-      shownAt.current = performance.now();
+      setShownAt(performance.now());
       setRevealed(true);
     }, delayMs);
     return () => window.clearTimeout(timer);
-  }, [delayMs, pending, revealed]);
+  }, [delayMs, pending, revealed, resetKey]);
   useEffect(() => {
-    if (pending || !revealed) return undefined;
-    const elapsed = performance.now() - (shownAt.current ?? 0);
+    if (minimumMs <= 0 || pending || !revealed) return undefined;
+    const elapsed = performance.now() - (shownAt ?? 0);
     const remaining = Math.max(0, minimumMs - elapsed);
     const timer = window.setTimeout(() => {
-      shownAt.current = null;
+      setShownAt(null);
       setRevealed(false);
     }, remaining);
     return () => window.clearTimeout(timer);
-  }, [minimumMs, pending, revealed]);
+  }, [minimumMs, pending, revealed, shownAt]);
+  if (minimumMs <= 0) return pending && revealed;
   return revealed;
+}
+
+/**
+ * Reserve the hint's measured layout slot once a slow read revealed it. Ready
+ * content appears immediately; the old hint exits without moving the header,
+ * tabs, rows or actions. A fast read in a new scope never creates a slot and
+ * the hidden placeholder carries no old hint text.
+ */
+export interface ReadWaitReservation {
+  readonly visible: boolean;
+  readonly reserved: boolean;
+  readonly present: boolean;
+  readonly placeholderStyle: CSSProperties | undefined;
+}
+
+export function useReservedReadWait<T extends HTMLElement = HTMLElement>(
+  visible: boolean,
+  scopeKey: string,
+  elementRef: RefObject<T | null>,
+): ReadWaitReservation {
+  const [reservation, setReservation] = useState<{
+    readonly scope: string;
+    readonly height: number;
+  } | null>(null);
+  useLayoutEffect(() => {
+    if (visible) {
+      const element = elementRef.current;
+      if (element === null) return;
+      const height = element.getBoundingClientRect().height;
+      if (
+        height > 0 &&
+        (reservation?.scope !== scopeKey ||
+          Math.abs(reservation.height - height) > 0.5)
+      ) {
+        setReservation({ scope: scopeKey, height });
+      }
+      return;
+    }
+    if (reservation !== null && reservation.scope !== scopeKey) {
+      setReservation(null);
+    }
+  }, [elementRef, reservation, scopeKey, visible]);
+  const reserved = reservation?.scope === scopeKey;
+  return {
+    visible,
+    reserved,
+    present: visible || reserved,
+    placeholderStyle:
+      reserved && !visible
+        ? {
+            blockSize: reservation.height,
+            boxSizing: "border-box",
+          }
+        : undefined,
+  };
 }
 
 /**

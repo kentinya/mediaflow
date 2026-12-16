@@ -7,7 +7,7 @@
  * operator reads the current durable state and decides.
  */
 
-import { queryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import {
   fetchAutomationDefinitions,
   fetchAutomationMetrics,
@@ -17,6 +17,7 @@ import {
   type AutomationRecordsQueryOptions,
   type AutomationRecordsRead,
 } from "../../shared/api/api-client";
+import type { OperationsFailure } from "../../shared/api/api-client";
 
 export const automationListQueryKey = "operations.automation-list" as const;
 
@@ -82,38 +83,66 @@ export function automationMetricsQueryOptions(
 export const automationRecordsQueryKey =
   "operations.automation-records" as const;
 
+/**
+ * The records request failed after a readable range was already available.
+ * The bounded failure travels with the error so a continuation can distinguish
+ * an unusable cursor (rebuild from the first batch) from a temporary failure
+ * (retry only the failed batch).
+ */
+export class AutomationRecordsReadError extends Error {
+  constructor(readonly failure: OperationsFailure) {
+    super(failure.title);
+    this.name = "AutomationRecordsReadError";
+  }
+}
+
+export function automationRecordsInfiniteQueryKey(
+  token: string | null,
+  options: AutomationRecordsQueryOptions = {},
+) {
+  return [
+    automationRecordsQueryKey,
+    token,
+    options.definition ?? null,
+    options.trigger ?? null,
+    options.outcome ?? null,
+    options.from ?? null,
+    options.to ?? null,
+    options.limit ?? 20,
+  ] as const;
+}
+
 export function automationRecordsQueryOptions(
   token: string | null,
   options: AutomationRecordsQueryOptions = {},
   enabled = true,
 ) {
-  const queryKey = [
-    automationRecordsQueryKey,
-    options.definition ?? null,
-    options.trigger ?? null,
-    options.status ?? null,
-    options.outcome ?? null,
-    options.from ?? null,
-    options.to ?? null,
-    // The paging direction is part of the key: the backend refuses a cursor
-    // whose direction does not match, so a page reached backwards must never
-    // be served from the forward page's cache entry.
-    options.direction ?? null,
-    options.limit ?? null,
-    options.cursor ?? null,
-  ] as const;
-  return queryOptions({
+  const queryKey = automationRecordsInfiniteQueryKey(token, options);
+  return infiniteQueryOptions({
     queryKey,
-    queryFn: async ({ client }) => {
-      const result = await fetchAutomationRecords(token, options);
+    initialPageParam: null as string | null,
+    queryFn: async ({ client, pageParam }) => {
+      const result = await fetchAutomationRecords(token, {
+        ...options,
+        direction: "next",
+        limit: 20,
+        cursor: pageParam,
+      });
       if (!result.ok) {
-        const previous = client.getQueryData<AutomationRecordsRead>(queryKey);
-        // A later same-condition read keeps the last readable record page;
-        // the first read still publishes its bounded failure document.
-        if (previous?.ok === true) throw new Error(result.failure.title);
+        const previous = client.getQueryData<{
+          readonly pages?: readonly AutomationRecordsRead[];
+        }>(queryKey);
+        const hasSnapshot = previous?.pages?.some((page) => page.ok) === true;
+        // A continuation or a same-condition background reread keeps its
+        // readable range and reports the bounded failure on that read.
+        if (pageParam !== null || hasSnapshot) {
+          throw new AutomationRecordsReadError(result.failure);
+        }
       }
       return result;
     },
+    getNextPageParam: (last) =>
+      last.ok ? (last.model.nextCursor ?? undefined) : undefined,
     enabled: token !== null && enabled,
     retry: false,
     refetchOnWindowFocus: false,

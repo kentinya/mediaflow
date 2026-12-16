@@ -14,7 +14,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { authStore } from "../api/auth-store";
-import { useReadReveal } from "./read-reveal";
+import { READ_REVEAL_MINIMUM_MS, useReadReveal } from "./read-reveal";
 
 export const INVENTORY_READBACK_REVEAL_MS = 400;
 export const INVENTORY_READBACK_RETRY_MS = 1_000;
@@ -244,6 +244,8 @@ export function useInventoryReadback<T>(
   const waitingRevealed = useReadReveal(
     state.phase === "reading" && state.exitComplete && !state.immediate,
     INVENTORY_READBACK_REVEAL_MS,
+    READ_REVEAL_MINIMUM_MS,
+    state.scope,
   );
   return {
     phase: state.phase,

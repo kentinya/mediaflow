@@ -39,7 +39,12 @@ import { newRequestId } from "../../shared/api/request-id";
 import { Icon } from "../../shared/ui/Icons";
 import { PageHeader } from "../../shared/ui/PageHeader";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
-import { useReadReveal } from "../../shared/ui/read-reveal";
+import {
+  READ_REVEAL_DELAY_MS,
+  READ_REVEAL_MINIMUM_MS,
+  useReadReveal,
+  useReservedReadWait,
+} from "../../shared/ui/read-reveal";
 import { useInventoryReadback } from "../../shared/ui/inventory-readback";
 import {
   INVENTORY_HIGHLIGHT_MS,
@@ -2052,8 +2057,18 @@ export function StorageManagementPage() {
   // Slice52 RO-3: the content-shaped panel is mounted only when the inventory
   // read is genuinely slow; a fast or cached return presents the workspace
   // directly without the panel flashing in and out.
-  const showInventoryWait = useReadReveal(
+  const inventoryWait = useReadReveal(
     inventoryQuery.data === undefined && !inventoryQuery.isError,
+    READ_REVEAL_DELAY_MS,
+    READ_REVEAL_MINIMUM_MS,
+    `storage:${token ?? ""}`,
+  );
+  const showInventoryWait = inventoryWait;
+  const inventoryWaitRef = useRef<HTMLElement | null>(null);
+  const inventoryWaitSlot = useReservedReadWait(
+    showInventoryWait,
+    `storage:${token ?? ""}`,
+    inventoryWaitRef,
   );
   // The main list read is the page's authority read; a batch this page is
   // already appending has its own continuation recovery. Both stay in the
@@ -2275,8 +2290,10 @@ export function StorageManagementPage() {
       !inventoryQuery.isError &&
       inventory?.available
     ) {
-      motion.apply();
-      removalMotionRef.current = null;
+      // Consume the captured displacement only after the settled list has
+      // actually removed the row. Calling it before the new list paints sees
+      // the row still connected and loses the one 180 ms compaction.
+      if (motion.apply()) removalMotionRef.current = null;
     }
   }, [
     heldLifecyclePage,
@@ -2539,6 +2556,9 @@ export function StorageManagementPage() {
       : null;
   const showNextPageWait = useReadReveal(
     inventoryQuery.isFetchingNextPage && rows.length > 0,
+    READ_REVEAL_DELAY_MS,
+    READ_REVEAL_MINIMUM_MS,
+    `storage-next:${token ?? ""}:${inventoryPages.length}`,
   );
   const refreshInventoryAuthority = useCallback(
     () =>
@@ -3767,7 +3787,11 @@ export function StorageManagementPage() {
           if (data === null) {
             if (!showInventoryReadFailure) {
               return showInventoryWait ? (
-                <StatusBanner variant="info" title="正在读取存储清单">
+                <StatusBanner
+                  variant="info"
+                  title="正在读取存储清单"
+                  elementRef={inventoryWaitRef}
+                >
                   <p>读取当前 Active 配置中的存储。</p>
                 </StatusBanner>
               ) : null;
@@ -3805,11 +3829,22 @@ export function StorageManagementPage() {
           }
           return (
             <div className="mf-content-settle">
-              {showInventoryWait && (
-                <StatusBanner variant="info" title="正在读取存储清单">
+              {inventoryWaitSlot.visible ? (
+                <StatusBanner
+                  variant="info"
+                  title="正在读取存储清单"
+                  elementRef={inventoryWaitRef}
+                >
                   <p>读取当前 Active 配置中的存储。</p>
                 </StatusBanner>
-              )}
+              ) : inventoryWaitSlot.reserved ? (
+                <StatusBanner
+                  variant="info"
+                  title="正在读取存储清单"
+                  elementRef={inventoryWaitRef}
+                  placeholderStyle={inventoryWaitSlot.placeholderStyle}
+                />
+              ) : null}
               <InventoryHeader
                 canManage={data.canManage}
                 available={data.available}

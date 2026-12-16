@@ -82,23 +82,12 @@ export function AutomationFormMessage({
 
   useEffect(() => {
     if (messageKey === "none" || !autoFocus) return;
-    // The layer replaces an in-body block, so it announces itself without
-    // scrolling the reading column behind it. A field the operator is already
-    // working in keeps its focus: a refusal they must correct stays there.
+    // A floating submission result opens on its own close control so keyboard
+    // users can dismiss it before returning to the field or Save action.
     const box = boxRef.current;
     if (box === null) return;
-    const active = document.activeElement;
-    const dialog = box.closest('[role="dialog"]');
-    if (
-      active !== null &&
-      active !== document.body &&
-      active !== box &&
-      dialog !== null &&
-      dialog.contains(active)
-    ) {
-      return;
-    }
-    box.focus({ preventScroll: true });
+    const close = box.querySelector<HTMLElement>(".mf-modal-close");
+    (close ?? box).focus({ preventScroll: true });
   }, [autoFocus, messageKey]);
 
   const dismiss = () => {
@@ -111,7 +100,9 @@ export function AutomationFormMessage({
         return;
       }
       document
-        .querySelector<HTMLElement>('[role="dialog"] footer button')
+        .querySelector<HTMLElement>(
+          '[role="dialog"] footer button[type="submit"], [role="dialog"] footer .mf-button-primary, [role="dialog"] footer button',
+        )
         ?.focus({ preventScroll: true });
     });
   };

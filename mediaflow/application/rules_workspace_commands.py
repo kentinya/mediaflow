@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import copy
 import os
-import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
@@ -70,7 +69,6 @@ RECOGNITION_FORM_ACTIONS = {"create", "edit", "copy"}
 RECOGNITION_ACTIONS = RECOGNITION_FORM_ACTIONS | {"enable", "disable", "remove"}
 
 MAX_RULES_OBJECT_ID_LENGTH = 64
-_SAFE_IDENTIFIER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:@+ -]{0,63}$")
 
 
 @dataclass(frozen=True)
@@ -1650,11 +1648,7 @@ class RulesWorkspaceCommandService:
 
     @staticmethod
     def _identifier(spec: _FamilySpec, object_id: object, action: str) -> None:
-        valid = (
-            ConfigurationObjectService.is_canonical_object_id(object_id)
-            if spec.family == RECOGNITION_FAMILY
-            else isinstance(object_id, str) and _SAFE_IDENTIFIER.fullmatch(object_id)
-        )
+        valid = ConfigurationObjectService.is_canonical_object_id(object_id)
         if not valid:
             raise RulesWorkspaceSaveError(
                 "rules_invalid_request",

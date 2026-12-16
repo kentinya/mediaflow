@@ -24,7 +24,6 @@ import {
   reconcileRulePolicyCommand,
   submitRulePolicyCommand,
 } from "../../shared/api/api-client";
-import { ApiReadError } from "../../shared/api/api-errors";
 import { newRequestId } from "../../shared/api/request-id";
 import { authStore } from "../../shared/api/auth-store";
 import { useExpiredSignIn } from "../../shared/auth/form-sign-in";
@@ -725,24 +724,7 @@ export function RulesObjectCard({
       : session.objectId;
     submissionCancel.current = waitForRulesCommand({
       send: () => submitRulePolicyCommand(token, submissionId, command),
-      read: form
-        ? (signal) => reconcileRulePolicyCommand(token, submissionId, signal)
-        : undefined,
-      preflight: form
-        ? undefined
-        : async () => {
-            try {
-              const latest = await fetchRulesInventory(token, { family });
-              if (!latest.available) return "preflight_unavailable";
-              return latest.canManage ? null : "forbidden";
-            } catch (error) {
-              if (error instanceof ApiReadError) {
-                if (error.category === "unauthorized") return "unauthorized";
-                if (error.category === "forbidden") return "forbidden";
-              }
-              return "preflight_unavailable";
-            }
-          },
+      read: (signal) => reconcileRulePolicyCommand(token, submissionId, signal),
       onSlow: () => setProgress(true),
       onConfirmed: (result) =>
         onConfirmed?.(result, {
