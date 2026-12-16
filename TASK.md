@@ -1,6 +1,6 @@
 # Task PATCH-20261215-1 — 统一整理规则、存储管理、通知和自动化的操作反馈
 
-Next Action: Developer 按本 Task 实施，完成受影响验证后交 B 独立验收。
+Next Action: Developer 按下方 B 复核结果在本 Task 返修，完成受影响验证后交回 READY FOR B REVIEW。
 
 用户已授权激活，按[独立修复流程](docs/development-workflow.md#31-independent-minor-bugs)执行。
 激活前 `main` 为 `5deb14bede71f63320eba3756ba4c607acef4656`，相对 Task Base 仅修改 `TASK.md`。
@@ -10,13 +10,84 @@ Next Action: Developer 按本 Task 实施，完成受影响验证后交 B 独立
 Task ID: PATCH-20261215-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: PLANNED
+Status: FIX REQUIRED
 Task Base: 56d2b10547027051d8552d746b439ce11f9b2a4d
 Difficulty: High
 Test Level: T4
 Planner / Reviewer: B
 Implementation Authorization: USER AUTHORIZED
 ```
+
+### B 复核 — 2026-12-16
+
+```text
+Reviewed: 56d2b10547027051d8552d746b439ce11f9b2a4d..24e3b0256f497045088e99f723fee69f1efe1ebc
+Decision: FIX REQUIRED
+Authorized bug acceptance complete: NO
+Next: SAME TASK FIX LOOP
+```
+
+以下为本次阻塞项。按原验收逐项补回归，保留本 Task 的范围、Base 和 T4 分工。
+
+#### 产品返修
+
+1. **保留规则原始 ID。** [策略清单解析](web/src/entities/rules/rules-workspace.ts)的行 ID 与 `nextAfter` 都要保留边界空格。
+   用 `"reader-id"`、`"reader-id "` 两条记录和第 100 条以空格结尾的清单复验。两行都能独立定位，下一批从原游标之后开始。
+   四类策略从清单打开编辑、复制和确认均指向原对象，精确补读、去重与回焦使用同一身份。保留显示文案原有处理。
+2. **开卡只认最后一次选择。** [通知清单](web/src/features/operations/NotificationListPage.tsx)在首个加载卡出现前，
+   从查看切停用、从停用切新建均会叠出两张卡。统一查看、表单和确认的开卡归属，旧请求迟到不接管。
+   新建 Webhook 即使有清单缓存也要等本次读取，暂缓后返回 503 只显示失败小卡。查看、新建、编辑、复制用按钮，
+   Enter 和空格各只开一次。规则、自动化就绪卡初始聚焦右上角关闭，保留运行一次先聚焦取消及查看卡的底部焦点交接。
+3. **开卡 401 立即转登录。** 规则仍留在原页，自动化五入口显示加载失败，存储及部分通知入口会等足小卡时长。
+   在共享开卡读取取得明确 401 时结束本次开卡，按第 3 节直接登录，回原清单且不自动重开。
+   分别在快读、小卡刚出现和已满 500 ms 时验证。保留表单核对、提交拒绝、403 和外部拒绝的独立处理。
+4. **修正返回和跨页入口。** 自动化行内编辑多出一步历史。切到命名规则后打开添加、编辑或复制，后退到识别配置时仍保留原卡。
+   同工作区前进后退也要清除空闲卡、草稿及在途开卡，保留主动关卡确认和提交中保护。
+   [媒体库移除引用](web/src/features/library/MediaLibraryFilesPage.tsx)仍传 `view`。清理此内部调用，从「识别配置 · A」
+   仍能在规则清单查看 A 并后退回原媒体库。刷新、旧参数均不开卡。
+5. **表单校验和拒绝恢复。** 去掉 [Webhook 编辑](web/src/features/operations/NotificationEditorPage.tsx)原值保存的静默返回，
+   ID 禁用且 Tab 跳过。存储名称为空点下一步定位到名称。识别配置修正字段后清掉相应本地错误。
+   规则和 Webhook 复制填入已占用的 ID，拒绝后用可关闭浮层，先聚焦 ×，关闭回 ID，再点保存仍只发一次。
+   自动化换版按第 5 节提供「重新读取」，只采用最新核对结果，保留核对期间的新输入并回焦保存。
+   另一会话改变自动化定义或复制源时保持保存锁定并提示重开。核对不写入。
+6. **分开业务确证和视觉计时。** [共享提交](web/src/shared/ui/command-submission.ts)首次确证后固定同一结论给
+   `onConfirmed` 和 `onOutcome`。模拟原回执先到、主线程繁忙、直接答复在退场回调前到达，结果不可换源或重复读回。
+   首读提示在规则、存储、通知仅显示约 66–69 ms，完整流程检查按钮进度约 140 ms。按时序表在共享层补齐
+   400 ms 读取提示和 500 ms 按钮下限，快读不闪，内容和必要读回不等动画。自动化首读失败用「重新读取」。
+7. **四页共用清单读回。** 目前仅规则接入 [共享读回](web/src/shared/ui/inventory-readback.ts)。
+   合并存储、通知、自动化的同类计时和状态。自动化保存后仍能切执行记录，运行一次受理后仍能开编辑卡。
+   按第 6 节从收卡起拦住旧清单鼠标和键盘操作，400 ms 后再显示等待。读回失败时保留结果，
+   Webhook 静默补读在途也允许手动接管。覆盖两种返回顺序，只采用手动结果，规则和 Webhook 恢复后不重播高亮。
+8. **位置与高亮按实际结果判定。** 四页均用排序位置与源不相邻的副本，复制后不刷新就编辑，保存后仍紧跟源项，
+   刷新再按 ID 排序。原保存已成功但读回前另一会话又改了同一行，识别配置、策略、存储和 Webhook 会误亮新值。
+   将本次提交证据与当前行分开核对，保留当前值，不能确定匹配就不高亮。保留同版补行、续载、补位与减动效验收。
+
+#### 测试与文档返修
+
+- 修复 `rules-inventory-data.ts` 未使用变量和 `inventory-readback.ts` 的同步 effect 更新、声明前引用及两文件格式。
+  对四页共享时钟、首个可信结论、核对竞态和实际可见焦点补自动化覆盖。按下方要求为新增和修改的原生用例加 Task 标记。
+- [默认夹具](web/tests/fake-server.mjs)补分页、`canManage` 和同版投影，空清单仍验两个添加入口。更新旧查看链接、卡片 URL、
+  设置返回参数、刷新恢复草稿、等待 2 秒、副本置顶、旧高亮类及表单签名测试断言。保留真实权限、身份、时序和业务效果检查。
+  区分确认前零额外 GET 与拒绝后必要读回。移除已成功且能查证时验成功。测未知要同时暂缓直接答复与原请求证据。
+- 「运行一次」队列满和目标移除的提示按实际退场至显示连续检查，覆盖原时长和关闭能力。队列上限在断言失败时也要恢复。
+  修正「已保存」多处匹配和依赖发布顺序的夹具，按对象定位。保留准入次数、文件结果、重启和不重放断言。
+- 同步 CURRENT 的 V2 要求、产品旅程、架构和配置指南，消除仍生效的两秒下限、从回执再等半秒、
+  仅表单查回执及过时的地址、排序和草稿说明。历史验收保留。
+
+#### 复核结果与证据
+
+本机 Git common dir 下 `validation-evidence/24e3b0256f497045088e99f723fee69f1efe1ebc/b-patch-20261215-1/`
+保留 `commands.tsv`、`results.tsv`、各套件日志及 `results/` 轨迹。真实页面记录见 `identity-pair`、`bulk-lists`、
+`auth-results`、`cached-open`、`back-tabs`、`return-copy`、`inventory-first`、`readback-*`、`concurrent-edits`、
+`copies-*`、`stale-auto`、`once` 和 `b-resume/` 的 `swap`、`forms`、`repeated`、`retry`。
+共享提交的时序复现见 `first-confirm.mjs` 和 `confirmation-order.log`。
+
+- 治理、区间空白、Python 静态检查、样例、依赖、Web 类型检查、构建、wheel 和 Docker 发布及重启烟测通过。
+  Python 首轮仅 Task 分工标题检查失败，B 修正标题后重跑 2,422 项，跳过 7 项，其余通过。Vitest 2,062 通过。
+- ESLint 3 错 2 警告，Prettier 2 文件失败。默认 E2E 首轮端口冲突，隔离重跑 331 通过、23 失败。
+  七组 Python 原生 E2E 共 228 通过、89 失败。依次为规则 20、存储 2、通知 29、自动化新建 4、
+  生命周期 22、运行一次 12、工作区 0 条失败。队列满用例之后连续收到 409 的 7 条在新夹具按原断言全部通过，
+  见 `b-resume/run-clean.log`。修正候选仍由 B 重新独立验收。
 
 ### 目标与入口
 
@@ -30,7 +101,7 @@ Implementation Authorization: USER AUTHORIZED
 | [通知](docs/product-experience.md#notification-definitions-and-deliveries) `/operations/notifications` | Webhook 查看、新建、编辑、复制、启停、删除，行内签名测试。投递记录查看与恢复 | 副本停用。保留清单行诊断、签名测试与投递恢复各自的确认、接收方、结果和恢复方式。删除定义保留投递历史 |
 | [自动化](docs/product-experience.md#current--automation-forms-and-direct-run-once-slice49-pass--closed) `/operations/automation` | 任务列表的新建、编辑、复制、移除、运行一次，表单内目录选择及[执行记录](docs/product-experience.md#current--complete-native-automation-workspace-accepted43-amended46)的读取和返回 | 名称仍为普通文本，ID 由系统生成且不可编辑。启停随表单保存。运行一次只确认受理，执行记录仍在行下展开 |
 
-**现状**　[规则](web/src/features/rules/recognition-command-feedback.ts#L73)和[存储](web/src/features/storage/storage-form-feedback.ts#L50)用开卡机制等待写入，各自安排核对。
+**实施前基线（`56d2b105`）**　[规则](web/src/features/rules/recognition-command-feedback.ts#L73)和[存储](web/src/features/storage/storage-form-feedback.ts#L50)用开卡机制等待写入，各自安排核对。
 [通知](web/src/features/operations/notification-submission.ts#L50)在确证后再等 500 ms，[自动化](web/src/features/operations/automation-receipt.ts#L79)使用 2 秒进度下限。
 规则启停和移除未接原回执核对，规则、存储在最终确认时仍有额外配置 GET。四页分别控制退场和清单读回。
 自动化任务列表当前按发布顺序读取，副本置顶，使用[单独的高亮动画](web/src/shared/ui/styles.css#L9690)。
@@ -41,7 +112,7 @@ Implementation Authorization: USER AUTHORIZED
    草稿、额外 GET、校验锁定和列表断言。沿用原来的并发、权限、真实发布和故障覆盖。
 2. 在 `web/src/shared/ui` 复用[开卡](web/src/shared/ui/card-opening.ts)、[提交](web/src/shared/ui/command-submission.ts)、
    [卡片退场](web/src/shared/ui/modal-card.tsx)、[退出确认](web/src/shared/ui/form-exit.tsx)和[读取提示](web/src/shared/ui/read-reveal.ts)。
-   四页的加载小卡共用 500 ms 的显示延迟和 500 ms 的最短显示时间，替换[整理规则的独立计时](web/src/features/rules/recognition-view-opening.ts#L17)。
+   四页的加载小卡共用 500 ms 的显示延迟和 500 ms 的最短显示时间，替换整理规则的独立计时（`56d2b105:web/src/features/rules/recognition-view-opening.ts`）。
    清单提示独立计时和退场。
    从[通知](web/src/features/operations/notification-inventory-readback.ts)和[存储](web/src/features/storage/StorageManagementPage.tsx#L2352)
    提取一份共用的清单读回逻辑。由它接收首次确证、卡片退出完成和清单响应，管理等待、补读与手动接替。
@@ -282,7 +353,7 @@ Implementation Authorization: USER AUTHORIZED
 通过暂缓、放行或丢弃真实答复控制先后，核对请求顺序、次数、精确版本、审计和实际效果。截图和连续帧覆盖两主题、桌面、
 390×520、矮窗、键盘和减动效。共享时钟单测覆盖时间边界，浏览器验证实际可见时间、尺寸、焦点及清单位置。
 
-#### Developer — 改动和直接受影响的用例
+#### **Developer — 新增／修改与直接受影响测试**
 
 根目录核对规则查询兼容、越权、单版投影、回执、引用、测试和设置就绪信息。自动化验证 ID 排序和跨批边界、
 不同排序或账号的游标不可混用、原有排序与容量限制不变。文件检查范围包括已纳入 Git 的新增文件。
@@ -307,12 +378,24 @@ npm run test -- run src/features/rules src/entities/rules src/features/storage s
   src/entities/operations/automation src/entities/operations/notification src/shared/api/rules-workspace \
   src/shared/api/storage-management src/routes/router src/shared/navigation src/shared/auth src/shared/ui/AppShell \
   src/shared/ui/card-opening src/shared/ui/command-submission src/shared/ui/modal-card src/shared/ui/read-reveal \
-  src/shared/ui/form-exit src/shared/ui/automation-toast src/shared/ui/rules-form
+  src/shared/ui/form-exit src/shared/ui/automation-toast src/shared/ui/rules-form src/shared/ui/inventory- \
+  src/shared/ui/opening-escape src/features/library/MediaLibraryFilesPage
 npm run typecheck
 npm run build
 ```
 
-#### B — 独立验收
+默认浏览器按原场景和本次标记复跑。七组原生用例用下方 Developer 筛选。对照本机证据
+`b-resume/*.list` 的原失败标题核对改名后的覆盖，保留全部业务断言。
+
+```sh
+affected='PATCH-20261215-1|PATCH-20261129-4 放弃未保存|a referenced library cannot|notification entry exposes'
+affected="$affected|delivery list filters dead letters|a stale recovery|keyboard-only operators|keeps a slow recovery"
+affected="$affected|unsaved automation input|same-page card open|Rules object identity|all five empty inventories"
+affected="$affected|setup state without an Active|configuration troubleshooting|a read-only principal gets"
+npm run test:e2e -- --grep "$affected"
+```
+
+#### **B — 独立验收与完整回归**
 
 B 审查 Task Base 到 Developer 提交的精确候选，跑[完整 T4 门禁](docs/development-workflow.md#shared-full-regression-commands)
 和下方原生验收。默认 Web E2E 已含 `deep-link`、`rules-readiness`、`rules-identity`、`storage-management`、
@@ -332,7 +415,14 @@ cases='PATCH-20261215-1|丢.*回执|六个按钮|确认前只读|慢读同卡|�
 cases="$cases|lifecycle feedback|a second session|detail card fast|slow copy|rejection and reread|missing duplicate reply|real signed-out Save"
 cases="$cases|Task66\.[1345]|confined directory|failed records reread|retired filters|retired Web filters|newest-first task list"
 cases="$cases|creates one disabled definition|confirmed Copy|reduced-motion Copy|removes the last row|removal return"
+cases="$cases|四类策略：|metadata diagnostics recover|新版识别配置：|识别配置写入：|离开整理规则|浏览器刷新：|切回识别配置"
+cases="$cases|keyboard inside the referenced|closed opening card|explicit-default list|one directory card|close choice|opens create and edit"
+cases="$cases|committed create|copy inserts first|second lost Copy|later authority read|reopening Copy|re-editing right|late removal read"
+cases="$cases|repeated list Run once|non-empty library root|exact Run once|Run once preserves|over-bound ceiling"
 notices='PATCH-20261215-1|Task65\.3|PATCH-20261214-2|filtered delivery page opens'
+notices="$notices|Task63\.3|lost creation receipt|keyboard checks|outbox delivery|dead-letter delivery|slow opening"
+notices="$notices|recovery readback|lost recovery|expired-lease recovery|confirmed recovery|delivery list appends|PATCH-20261214-1"
+notices="$notices|Notifications copies|invalid timeout|failed readback|readback locates|slow row test|late recovery|recovered last-page"
 ```
 
 ```sh
