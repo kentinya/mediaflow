@@ -1,6 +1,6 @@
 # Task PATCH-20261215-1 — 统一整理规则、存储管理、通知和自动化的操作反馈
 
-Next Action: Developer 在原 Task 内完成下方 5 项返修并交回 B 复核。第 1 项按用户要求直接退役 Web 投递状态筛选。
+Next Action: Developer 在原 Task 内修复下方 3 项，提交实现和受影响测试结果，更新为 READY FOR B REVIEW 后交回 B。
 
 用户已授权激活，按[独立修复流程](docs/development-workflow.md#31-independent-minor-bugs)执行。
 激活前 `main` 为 `5deb14bede71f63320eba3756ba4c607acef4656`，相对 Task Base 仅修改 `TASK.md`。
@@ -18,61 +18,48 @@ Planner / Reviewer: B
 Implementation Authorization: USER AUTHORIZED
 ```
 
-### B 复核 — 2026-12-16
+### B 复核 — 2026-12-17
 
 ```text
-Reviewed: 56d2b10547027051d8552d746b439ce11f9b2a4d..3715721532c439eda36e72ed3c2d4901fad93f94
+Reviewed: 56d2b10547027051d8552d746b439ce11f9b2a4d..0eb8c4f8911d35f957c6eaf040f82948ac70b4c0
 Decision: FIX REQUIRED
 Authorized bug acceptance complete: NO
 Next: SAME TASK FIX LOOP
 ```
 
-交接提交 `025a64122bc3fb7f2d17757eeb16c990d8d5dfde` 仅改 `TASK.md`。原 Task 继续，38 项验收已按用户决定更新。
+本次未收到 `READY FOR B REVIEW` 和受影响测试结果。按用户「改完了」时的 `main` 提交独立复核，保留原 Task 和 38 项验收。
 
 #### 返修与复验
 
-1. **退役投递状态筛选。** 按用户 2026-12-16 决定，[投递记录](web/src/features/operations/DeliveryListPage.tsx#L993)
-   直接展示授权范围内所有状态的投递。删除「投递状态」下拉框、「清除筛选」、空工具栏及其专用样式。
-   一并清理旧地址、登录回跳、详情返回和读回里的筛选逻辑，按下文「投递记录」验收。自动化执行记录筛选保持不变。
-2. **从系统设置返回后还原范围和位置。** 投递记录浏览 40 条后进入设置再后退，首批成功、第二批 503 时只剩 20 条且没有恢复入口。
-   [重建失败](web/src/features/operations/DeliveryListPage.tsx#L482)后保留目标批数，阻止缓存首批清掉失败，重试成功再交付完整范围。
-   [识别配置和命名规则](web/src/features/rules/rules-inventory-data.ts#L575)各 200 行、[任务列表](web/src/features/operations/AutomationListPage.tsx#L2839)
-   和[投递记录](web/src/features/operations/DeliveryListPage.tsx#L439)各 40 行，首批失败后重试均回到顶部。
-   同一管理员的另一会话在前面新增一行后，规则重建成功时原行下移 47 或 55 px。
-   显示旧快照时保留定位依据，同条件重建或重试成功后按仍在的行恢复可视位置，不覆盖等待中用户主动滚动。
-   分别让首批、第二批失败，再核对恢复后的行 ID、位置与继续向下加载。新访问、刷新、登录保持隔离。
-3. **失败重读保持原位并立即防重复。** [存储](web/src/features/storage/StorageManagementPage.tsx#L3801)首读 503 后单击「重新读取」，
-   等待超过 200 ms 又出现「正在读取存储清单」，按钮下移 122 px。[首读提示](web/src/features/storage/StorageManagementPage.tsx#L2064)
-   排除已有失败提示的重试，保持页头、文案和按钮位置。保留正常首读 200 ms 延迟和 400 ms 最短显示时间。
-   [Webhook](web/src/features/operations/NotificationListPage.tsx#L1244)、[任务列表](web/src/features/operations/AutomationListPage.tsx#L3286)
-   和[执行记录](web/src/features/operations/AutomationListPage.tsx#L3414)首读失败后，双击或连续按两次 Enter 会发两次 GET。
-   在[发起读取](web/src/shared/auth/AuthorizedReadBoundary.tsx#L222)时合并同一在途重试。验证鼠标和键盘、慢成功、再次失败和下一次主动重读。
-4. **通知操作后的清单读回执行第 6 节。** [发送测试](web/src/features/operations/NotificationListPage.tsx#L1009)成功后暂缓清单 GET，
-   收卡超过 600 ms 仍无读回提示，收卡后立即用键盘激活「新建 Webhook」还会开卡。
-   [重新入队](web/src/features/operations/DeliveryListPage.tsx#L746)成功后立即清空旧行，约 [400 ms](web/src/features/operations/DeliveryListPage.tsx#L298)
-   后才显示提示。两处首次读回 503 后均未在 1 秒后补读。复用[共享读回](web/src/shared/ui/inventory-readback.ts)，
-   退场时保留背景，收卡后暂留旧行并拦截激活，满 200 ms 仍未返回才显示读回提示。
-   覆盖快慢读、一次静默补读、手动接替、切页签和离页。签名测试、死信和过期租约保留各自的效果证据、未知结果和恢复入口，
-   已确认成功才适用成功后的补读，任何读回均不得重发原操作。
-5. **按实际 ID 验证任务列表次序。** [工作区用例](web/tests/e2e/automation-workspace.python.spec.ts#L1008)要求后发布的任务在前，
-   第 1056 行整组和单独复跑均失败。保留旧地址 `?sort=latest` 及两条任务的真实运行结果检查。
-   用 [publishDefinition](web/tests/e2e/automation-workspace.python.spec.ts#L76) 返回的两个 ID 断言行序，
-   核对清单请求 `sort=id&limit=20`。同步用例名称和说明，覆盖 ID 顺序和发布次序不同的情况。
+1. **投递记录只首读一次。** 已登录时直达、整页刷新或打开含旧 `status` 的链接，均发出两次 `GET /api/notifications?limit=20`。
+   首次 503 会被第二次成功掩盖。协调[会话恢复](web/src/features/operations/DeliveryListPage.tsx#L436)和
+   [首批查询](web/src/features/operations/DeliveryListPage.tsx#L483)，首次取得身份只启动一轮读取，换账号仍清空旧状态并隔离迟到响应。
+   对照页签进入、登录回跳、直达、刷新、前进后退和下文各类旧链接，逐次核对首批请求数。首读失败应可见，手动重读一次只发一次。
+2. **从系统设置返回后保留实际批数和下一游标。** 用 61 条混合状态投递，读到 40 条，停在第二批中间。
+   连续两次进入设置再后退，未滚动却显示 60 条。只返回一次，等超过 5 秒再触底，会先重读第二批。读完 61 条再返回，触底仍重读第 2–4 批。
+   [重建完成](web/src/features/operations/DeliveryListPage.tsx#L538)后保留最后一批的续载信息，避免把首批缓存再次交给
+   [追加逻辑](web/src/features/operations/DeliveryListPage.tsx#L121)。验证连续返回都只重建原两批，在[缓存有效期](web/src/features/operations/notification-query.ts#L210)
+   内外触底都只取下一批，40 → 60 → 61 条，末批停读。重建失败重试及投递恢复后同样核对请求游标、行 ID 与顺序。
+3. **慢读失败再重试后回到原行。** 命名规则、识别配置各读 200 行，自动化任务列表、投递记录各读 40 行。
+   在第二批中间进入设置再后退，暂缓首批约 600 ms，分别让首批、第二批返回 503。全程不滚动，点「重新读取」后行数恢复，视口却回到顶部。
+   修正[规则](web/src/features/rules/rules-inventory-data.ts#L604)、[任务列表](web/src/features/operations/AutomationListPage.tsx#L929)
+   和[投递记录](web/src/features/operations/DeliveryListPage.tsx#L301)的滚动判断。失败提示替换长清单引发的自动滚动须保留原行 ID 和偏移。
+   重试成功后恢复仍在的原行，等待时用户主动滚动则尊重新位置。覆盖快慢成功、两批分别失败、另一会话在前面新增行及刷新、重新登录隔离。
 
 #### 复核证据
 
-本机 Git common dir 下 `validation-evidence/3715721532c439eda36e72ed3c2d4901fad93f94/b-patch-20261215-1/`
-保留命令、日志、请求、截图与轨迹。对应 `delivery-filter`、`repeat-filter`、`settings-*`、`retry-failure`、`rapid-retry`、
-`signed-frames`、`signed-guard`、`recovery-frames`、`repeat-latest` 和 `latest-order`。
+本机 Git common dir 下 `validation-evidence/0eb8c4f8911d35f957c6eaf040f82948ac70b4c0/b-patch-20261215-1/`
+保留命令、日志、请求、截图与轨迹。三项分别见 `entry-retired`、`entry-errors`、`diagnostic-delivery-context`，
+`unrouted-return`、`delivery-restore-cursor`，以及 `settings-verify-*`、`settings-second-*`。
 
-- 治理、区间空白、Python 与 Web 静态检查、构建、样例、依赖、wheel、Docker 发布与重启烟测通过。
-  Python 2,424 项含 7 项跳过，其余通过。Vitest 2,074、默认 E2E 351、任务中心视觉 1 项通过。
-- 七组原生 E2E 首轮 317 通过、3 失败。规则 51、存储 53、自动化新建 23、生命周期 66、运行一次 18 全过。
-  通知 95 通过、2 失败，自动化工作区 11 通过、1 失败。三项单独复跑均重现。通知两项原在切换筛选时重复首读，
-  退役后改验独立重读失败与旧结果隔离。自动化见第 5 项。
-- 四页首读快慢时序、执行记录 20 → 40 → 46 条滚动追加、切换及清空筛选、迟到答复隔离、同条件失败恢复和
-  自动化移除期间的工作区拦截已复验。配置保存后的读回、补读和手动接替通过。开卡过期回跳 580 ms 组中断后完整复跑，
-  35、580、1,180 ms 三组各 21 个入口均返回登录并回到清单。
+- 治理、区间空白、Python 与 Web 静态检查、构建、样例、依赖、wheel、Docker 发布和重启烟测通过。
+  Python 2,424 项含 7 项跳过，其余通过。Vitest 2,076、默认 E2E 351、任务中心视觉 1 项通过。
+- 七组原生 E2E 首轮 319 通过、1 失败。通知 97、规则 51、存储 53、自动化工作区 12、生命周期 66、运行一次 18 全过。
+  自动化新建 22 通过、1 失败。[滚动后新建按钮焦点](web/tests/e2e/automation-create-dialog.python.spec.ts#L1782)单例复跑 5/5 通过，
+  整组先用独立端口、再用原配置复跑，均为 23/23 通过。保留首轮失败轨迹，未确认产品缺陷。
+- Web 投递筛选已退役，旧参数清理、混合状态展示及独立 API 兼容已复验。四页首读时序、存储原位重试、鼠标及键盘防重复、
+  签名测试和投递恢复后的读回与补读、自动化按 ID 排序及执行记录 20 → 40 → 46 条滚动续载通过。
+  开卡过期 35、580、1,180 ms 三组各 21 个入口均返回登录并回到清单。
 
 ### 目标与入口
 
@@ -152,6 +139,9 @@ Next: SAME TASK FIX LOOP
   历史定义不进入清单。续载按原游标继续，遇到补入行按 ID 去重。换版或游标失效时从首批重建已浏览范围，避免拼接不同版本。
 
 ### 投递记录
+
+按用户 2026-12-16 决定，Web 退役投递状态筛选，直接展示授权范围内所有状态的投递。
+移除「投递状态」下拉框、「清除筛选」、空工具栏及其专用样式。自动化执行记录的筛选保持不变。
 
 1. [投递清单](web/src/features/operations/DeliveryListPage.tsx#L170)只用 `/operations/notifications/deliveries`。
    旧链接中的 `status`（含合法、未知、空值、重复值）一律忽略，用替换当前历史条目的方式清理地址。
@@ -451,7 +441,7 @@ B 审查 Task Base 到 Developer 提交的精确候选，跑[完整 T4 门禁](d
 # Developer
 cases='PATCH-20261215-1|丢.*回执|六个按钮|确认前只读|慢读同卡|同一行查看|重复 ID|真实 401|查看、刷新和重新登录'
 cases="$cases|lifecycle feedback|a second session|detail card fast|slow copy|rejection and reread|missing duplicate reply|real signed-out Save"
-cases="$cases|Task66\.[1345]|confined directory|failed records reread|retired filters|retired Web filters|newest-first task list"
+cases="$cases|Task66\.[1345]|confined directory|failed records reread|retired filters|retired Web filters|id-ordered task list"
 cases="$cases|creates one disabled definition|confirmed Copy|reduced-motion Copy|removes the last row|removal return"
 cases="$cases|四类策略：|metadata diagnostics recover|新版识别配置：|识别配置写入：|离开整理规则|浏览器刷新：|切回识别配置"
 cases="$cases|keyboard inside the referenced|closed opening card|explicit-default list|one directory card|close choice|opens create and edit"
