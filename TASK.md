@@ -1,6 +1,6 @@
 # Task PATCH-20261215-1 — 统一整理规则、存储管理、通知和自动化的操作反馈
 
-Next Action: Developer 按下方两项返修要求修复同一 Task，运行新改和直接受影响的测试，提交候选及实际结果后交回 B。
+Next Action: B 按下方 Developer 交接复核精确候选并执行独立验收。
 
 用户已授权激活，按[独立修复流程](docs/development-workflow.md#31-independent-minor-bugs)执行。
 激活前 `main` 为 `5deb14bede71f63320eba3756ba4c607acef4656`，相对 Task Base 仅修改 `TASK.md`。
@@ -10,7 +10,7 @@ Next Action: Developer 按下方两项返修要求修复同一 Task，运行新�
 Task ID: PATCH-20261215-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: FIX REQUIRED
+Status: READY FOR B REVIEW
 Task Base: 56d2b10547027051d8552d746b439ce11f9b2a4d
 Difficulty: High
 Test Level: T4
@@ -70,12 +70,13 @@ Enter 和 Page Up 对照见 `keyboard-enter-*`、`keyboard-page-up-*`。
 
 ### Developer 交接
 
-实现提交 `6690ecc8101eb21d97d03402fbd727710d0fa25c`（Task Base
+实现提交 `d68665da2489d73940adb267da197743e5c8d6bb`（Task Base
 `56d2b10547027051d8552d746b439ce11f9b2a4d`）；未推送、未发布、未自签 PASS。
 
-- **修复范围：** 投递记录按账号/代次重挂载会话，首次会话恢复只启动一轮首批读取，旧账号迟到响应与旧查询键隔离；设置返回重建只保留实际浏览批次及末批游标，完成重建后切换读取代次，避免首批缓存再次进入追加路径；规则、自动化任务列表和投递记录只在用户滚轮、触摸与键盘操作时抑制返回行锚点，失败提示替换清单产生的自动滚动不再触发抑制，重试成功按原行 ID 与偏移恢复仍在的原行。
-- **验证（实际运行）：** `python3 scripts/check_governance.py` PASS；`git diff --check 56d2b105` 通过；`compileall` 通过；定向 Python `unittest` 207 项通过（无 Python 源码改动）。`web/` 下改动 TS/TSX `eslint` 0 错误、改动文件 `prettier --check` 通过、`typecheck` 通过、生产构建通过。Vitest：`NotificationRouter.test.tsx` 85 项通过；`AutomationWorkspaceReadModel.test.tsx`、`AutomationRouter.test.tsx`、`RulesWorkspacePage.test.tsx` 97 项通过。原生 E2E（生产构建 + Python harness）：新增投递 3 项、规则 1 项、自动化 1 项均通过；受影响既有投递/恢复 13 项通过，受影响既有自动化 4 项通过。
-- **剩余风险：** 未执行完整 T4 全量回归、打包/镜像与默认 E2E 全量，由 B 独立执行；新增的大批量续载/返回/失败重试原生用例使用受控清单响应（真实 Python 会话、路由、构建资产与写入端点），真实大批量种子数据的验收由 B 复核。
+- **修复范围：** 在共享 `scroll-anchor` 增加统一的键盘滚动判断，规则、自动化任务列表和投递记录复用：方向键、翻页键、Home/End 和无控件激活的 Space 记为文档滚动；聚焦按钮、链接及其他可激活控件时的 Space 和可编辑控件内的按键不记为滚动。失败态收缩、历史与锚点恢复产生的自动滚动仍不记为用户滚动。共享表单退出流程在确认层收起且原表单恢复可交互后的 effect 中恢复字段焦点、选区、卡内滚动与表单状态，继续编辑按钮、确认卡 ×、遮罩与 Esc 共用同一路径。
+- **验证（实际运行）：** `python3 scripts/check_governance.py` PASS；`git diff --check 56d2b105` 通过；`compileall` 通过；定向 Python `unittest` 207 项通过（无 Python 源码改动）。`web/` 下改动文件 `eslint` 0 错误、`prettier --check` 通过、`typecheck` 通过、生产构建通过。Vitest：`NotificationRouter.test.tsx` 85 项通过；共享滚动判断、表单退出、弹卡、自动化表单、文件与规则消费者等 9 个文件 151 项通过。原生 E2E（生产构建 + Python harness）：投递清单键盘激活与滚轮/方向键/Page Up 用例 1 项通过；命名规则与识别配置键盘激活/键盘滚动用例各 1 项通过；自动化任务列表键盘用例 1 项通过；自动化新建关闭交接用例单例复跑 3/3 通过，整组第二次 23/23 通过；默认 E2E「放弃未保存」8 项通过。
+- **已见波动：** 自动化新建整组首跑 22/23，失败在「opens create and edit cards from a scrolled list without moving or resizing the background」第 1815 行新建按钮焦点；该项单例复跑及整组复跑均通过，B 上轮已记录同类间歇焦点。
+- **剩余风险：** 未执行完整 T4 全量回归、打包/镜像与默认 E2E 全量，由 B 独立执行；200/40 行大批量返回、失败重试与键盘用例使用受控清单响应（真实 Python 会话、路由、构建资产与写入端点），真实大批量种子数据由 B 验收。
 
 ### 目标与入口
 
