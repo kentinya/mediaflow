@@ -128,7 +128,7 @@ export function useRejectedAuthorityEntry(): () => void {
  * It owns the whole connection/permission/cache-clearing contract once so a
  * later API-backed feature never duplicates it:
  *
- * - No token: renders the shared not-connected boundary.
+ * - No principal yet: withhold feature content while the route handles entry.
  * - A backend 401: clears the rejected in-memory principal and the
  *   authenticated Query cache (no automatic replay) and presents the shared
  *   unauthorized boundary until a fresh credential is explicitly entered.
@@ -185,13 +185,7 @@ export function AuthorizedReadBoundary<T>({
         />
       );
     }
-    return (
-      <AuthStateBanner
-        variant="not-connected"
-        title="Not connected"
-        message="Sign in with a MediaFlow account to view this area."
-      />
-    );
+    return null;
   }
 
   if (query.isError) {

@@ -115,8 +115,10 @@ function ExploreWorkspace() {
   const [browsePage, setBrowsePage] = useState(1);
   const [searchPage, setSearchPage] = useState(1);
   const [searchGeneration, restartSearch] = useState(0);
-  const [{ generation: browseGeneration, filterChange }, restartBrowse] =
-    useState({ generation: 0, filterChange: false });
+  const [
+    { generation: browseGeneration, filterChange, scrollFloor },
+    restartBrowse,
+  ] = useState({ generation: 0, filterChange: false, scrollFloor: 0 });
   const [loadedPosters] = useState(() => new Set<string>());
 
   const detailTarget = parseExploreDetailToken(exploreSearch.detail ?? null);
@@ -125,6 +127,7 @@ function ExploreWorkspace() {
   const hadDetailRef = useRef(false);
   const savedBrowsePosition = useRef<ExplorePosition>({ top: 0, anchor: null });
   const resultsRef = useRef<HTMLDivElement | null>(null);
+  const resultSlotRef = useRef<HTMLDivElement | null>(null);
   const exploreRegionRef = useRef<HTMLElement | null>(null);
   const pendingPositionRef = useRef<PendingExplorePosition | null>(null);
   const requestedEdge = useRef<{ context: string; page: number } | null>(null);
@@ -325,10 +328,21 @@ function ExploreWorkspace() {
   // anchor (type, conditions, page, position) stays untouched so exit
   // restores exactly what the operator left.
   const resetBrowseWindow = () => {
+    const slot = resultSlotRef.current;
+    // Keep enough document height for the current scroll position while the
+    // next grid mounts. Once it has rows, the browser can clamp to its real end.
+    const floor =
+      slot === null || window.scrollY === 0
+        ? 0
+        : Math.max(
+            0,
+            Math.ceil(window.innerHeight - slot.getBoundingClientRect().top),
+          );
     setBrowsePage(1);
     restartBrowse(({ generation }) => ({
       generation: generation + 1,
       filterChange: true,
+      scrollFloor: floor,
     }));
   };
   const switchType = (next: ExploreMediaType) => {
@@ -360,6 +374,12 @@ function ExploreWorkspace() {
     if (activeKeyword === null) {
       savedBrowsePosition.current = captureExplorePosition(resultsRef.current);
       setSearchMediaType(mediaType);
+      // Exiting search restores this browse visit rather than starting a new filter change.
+      restartBrowse((browse) =>
+        browse.filterChange
+          ? { ...browse, filterChange: false, scrollFloor: 0 }
+          : browse,
+      );
     }
     setSearchError(null);
     setSearchPage(1);
@@ -394,6 +414,7 @@ function ExploreWorkspace() {
       restartBrowse(({ generation }) => ({
         generation: generation + 1,
         filterChange: false,
+        scrollFloor: 0,
       }));
     } else {
       setSearchPage(1);
@@ -439,8 +460,8 @@ function ExploreWorkspace() {
     0,
     windowContext,
   );
-  const coldFilterChange =
-    mode === "browse" && filterChange && browseQuery.isPending;
+  const isBrowseFilterChange = mode === "browse" && filterChange;
+  const coldFilterChange = isBrowseFilterChange && browseQuery.isPending;
   const showOptionsWait = useReadReveal(
     options === undefined && optionsLoading,
     READ_REVEAL_DELAY_MS,
@@ -454,13 +475,7 @@ function ExploreWorkspace() {
         title="身份被拒绝"
         message="API 令牌被拒绝。重新输入有效的 API 主令牌后可继续探索。"
       />
-    ) : (
-      <AuthStateBanner
-        variant="not-connected"
-        title="未连接"
-        message="先在入口连接 API 主令牌后即可开始探索。"
-      />
-    );
+    ) : null;
   }
 
   const loading = loadingFirstPage && (coldFilterChange || showFirstRead);
@@ -761,27 +776,39 @@ function ExploreWorkspace() {
           message="当前 API 主令牌没有读取探索的权限。"
         />
       ) : (
-        <ExplorePosterGrid
-          key={windowContext}
-          resultsRef={resultsRef}
-          loadedPosters={loadedPosters}
-          items={items}
-          loading={loading}
-          sweep={loading && showFirstRead}
-          animateQuickArrival={coldFilterChange}
-          busy={targetInFlight}
-          hold={detailTarget !== null}
-          paused={shown.paused}
-          failed={failedDirection}
-          hasEarlier={hasEarlier}
-          hasLater={hasLater}
-          reading={targetPage < (firstPage?.page ?? 1) ? "earlier" : "later"}
-          onRead={loadEdge}
-          onRetry={() => void activeQuery.refetch()}
-          onOpen={openDetail}
-          note={noteNode}
-          firstError={firstErrorPanel}
-        />
+        <div
+          ref={resultSlotRef}
+          style={
+            isBrowseFilterChange &&
+            !hasResults &&
+            firstLoadError === null &&
+            scrollFloor > 0
+              ? { minBlockSize: scrollFloor }
+              : undefined
+          }
+        >
+          <ExplorePosterGrid
+            key={windowContext}
+            resultsRef={resultsRef}
+            loadedPosters={loadedPosters}
+            items={items}
+            loading={loading}
+            sweep={loading && showFirstRead}
+            animateQuickArrival={isBrowseFilterChange}
+            busy={targetInFlight}
+            hold={detailTarget !== null}
+            paused={shown.paused}
+            failed={failedDirection}
+            hasEarlier={hasEarlier}
+            hasLater={hasLater}
+            reading={targetPage < (firstPage?.page ?? 1) ? "earlier" : "later"}
+            onRead={loadEdge}
+            onRetry={() => void activeQuery.refetch()}
+            onOpen={openDetail}
+            note={noteNode}
+            firstError={firstErrorPanel}
+          />
+        </div>
       )}
 
       {detailTarget !== null ? (

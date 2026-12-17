@@ -57,8 +57,8 @@ export function ExplorePosterGrid({
   const scrollDirection = useRef<ExploreDirection>("later");
   const focusedEdge = useRef<ExploreDirection | null>(null);
   const showWait = useReadReveal(busy && items.length > 0);
-  // The grid is keyed by the list visit. A slow read or failure consumes its
-  // quick-arrival motion; appended or cached rows never start it.
+  // A filter visit can animate quick or cached results once. A slow read
+  // or failure consumes that motion; appended rows do not restart it.
   const [quickArrival, setQuickArrival] = useState(animateQuickArrival);
   if (quickArrival && (sweep || firstError != null)) setQuickArrival(false);
 

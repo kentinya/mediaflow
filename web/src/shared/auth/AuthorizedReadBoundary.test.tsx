@@ -38,17 +38,15 @@ afterEach(() => {
 });
 
 describe("AuthorizedReadBoundary", () => {
-  it("renders the shared not-connected state and never mounts feature content", async () => {
+  it("leaves entry navigation to the route without showing feature content or an interstitial", () => {
     const renderContent = vi.fn(() => <p>feature content</p>);
     renderWithProviders(
       <AuthorizedReadBoundary query={makeQuery({})}>
         {renderContent}
       </AuthorizedReadBoundary>,
     );
-    expect(
-      await screen.findByRole("heading", { name: "Not connected" }),
-    ).toBeVisible();
-    expect(screen.getByRole("link", { name: "Go to sign in" })).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "Not connected" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Go to sign in" })).toBeNull();
     expect(renderContent).not.toHaveBeenCalled();
   });
 

@@ -13,20 +13,6 @@ afterEach(() => {
 });
 
 describe("AuthStateBanner", () => {
-  it("renders the not-connected state with the sign-in link", async () => {
-    renderWithProviders(
-      <AuthStateBanner
-        variant="not-connected"
-        title="Not connected"
-        message="Sign in with a MediaFlow account to view this area."
-      />,
-    );
-    expect(
-      await screen.findByRole("heading", { name: "Not connected" }),
-    ).toBeVisible();
-    expect(screen.getByRole("link", { name: "Go to sign in" })).toBeVisible();
-  });
-
   it("renders the unauthorized state with bounded recovery on 401", async () => {
     renderWithProviders(
       <AuthStateBanner

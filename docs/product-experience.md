@@ -222,8 +222,9 @@ MoviePilot 的筛选式探索是交互参考。探索沿用 MediaFlow 的共享�
   区域有可访问名称；搜索、筛选和网格与文件、媒体库、规则、自动化、任务中心的内容边界一致。
   作品名称搜索下方是类型、排序、题材、原始语言单选行。题材和原始语言标签按可用宽度换行。
   目录冷读较慢时在原行显示静态胶囊占位，不显示可见等待文字；有可用选项时继续显示。
-  切筛选未命中作品缓存时，海报格先静态占位，慢读才扫光；快读结果立即可用并短距上滑，
-  缓存直接呈现。刷新探索时，会话确认前不显示未登录提示。
+  切筛选未命中作品缓存时，海报格先静态占位，慢读才扫光。缓存命中和快读结果都立即可用，
+  并短距上滑一次；换入时保留当前可达的滚动位置，较短结果不超过实际末尾。返回原浏览位置不重播。
+  刷新探索时，会话确认前不显示未登录提示。
   原始语言按参考顺序显示当前目录可用项，点同一项取消。最低评分用紧凑滑条和读数呈现，0 显示
   “全部”。拖动时读数跟随，松手后应用，键盘调整直接应用。热度／评分／上映或首播日期排序
   作用于整个后端结果集，评分优先沿用后端默认最低人数 100。切换电影／剧集校正题材和语言。
@@ -1614,8 +1615,9 @@ Python serves the only current Web entry at `/` and binds durable database accou
 
 ### Web entry and local appearance
 
-At the root, wait for the session check to resolve. Sign in to reach Explore, or continue to the
-original allowed page after a session expires. On a fresh instance, use the host-issued one-time
+At the root, wait for the session check to resolve. Opening a supported workspace without a session
+goes directly to the root sign-in entry without an intermediate banner. Sign-in resumes the original
+allowed destination, or opens Explore when no destination was requested. On a fresh instance, use the host-issued one-time
 code to create the administrator and continue to System Settings for business setup. For a forgotten
 password, obtain a reset code from the host, set the new password and return to sign-in. When a
 submission reply is lost, use the offered status check for that attempt.

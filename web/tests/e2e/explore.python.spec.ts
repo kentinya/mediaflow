@@ -2298,6 +2298,15 @@ test("cold Explore filters show a static grid first and refresh waits for a vali
     releaseFilter();
   }
 
+  const genres = page.getByRole("group", { name: "题材" });
+  await genres.getByRole("button", { name: "全部", exact: true }).click();
+  await expect(cards.first()).toBeVisible();
+  await genres.getByRole("button", { name: "动作", exact: true }).click();
+  const arriving = page.locator(".mf-explore-results-arriving");
+  await expect(arriving).toHaveCSS("animation-name", "mf-explore-results-rise");
+  await expect(page.locator(".mf-explore-poster-skeleton")).toHaveCount(0);
+  await expect(cards.first().getByRole("button")).toBeEnabled();
+
   let releaseSession!: () => void;
   const sessionGate = new Promise<void>((resolve) => {
     releaseSession = resolve;
@@ -2322,5 +2331,75 @@ test("cold Explore filters show a static grid first and refresh waits for a vali
     );
   } finally {
     releaseSession();
+  }
+});
+
+test("anonymous workspace entry goes directly to sign-in and returns to the requested page", async ({
+  page,
+}) => {
+  await servePosters(page);
+  await page.addInitScript(() => {
+    // Record even a banner inserted and removed before Playwright can see it.
+    const observer = new MutationObserver((changes) => {
+      for (const { addedNodes } of changes) {
+        for (const node of addedNodes) {
+          if (node.textContent?.includes("Go to sign in")) {
+            document.documentElement.dataset["sawSignInInterstitial"] = "true";
+          }
+        }
+      }
+    });
+    observer.observe(document, { childList: true, subtree: true });
+  });
+  await page.goto("/explore");
+  await expect(page).toHaveURL(/\/$/);
+  await expect(
+    page.getByRole("heading", { name: "登录", exact: true }),
+  ).toBeVisible();
+  await expect(page.locator("html")).not.toHaveAttribute(
+    "data-saw-sign-in-interstitial",
+    "true",
+  );
+  await submitSignIn(page, accountForToken(TOKEN));
+  await expect(page).toHaveURL(/\/explore$/);
+  await expect(page.locator("[data-explore-work]").first()).toBeVisible();
+});
+
+test("quick and cached Explore filter switches keep a reachable scroll offset", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 820 });
+  await connect(page);
+  const cards = page.locator("[data-explore-work]");
+  await expect(cards).toHaveCount(20);
+
+  const genres = page.getByRole("group", { name: "题材" });
+  const action = genres.getByRole("button", { name: "动作", exact: true });
+  const all = genres.getByRole("button", { name: "全部", exact: true });
+  // Activate the real control without the test locator scrolling it into view first.
+  const activate = (button: typeof action) =>
+    button.evaluate((node: HTMLButtonElement) => node.click());
+  const filterRead = /\/api\/explore\/browse\?.*genreId=28/;
+  const currentScroll = () => page.evaluate(() => window.scrollY);
+  await page.evaluate(() => window.scrollTo(0, 620));
+  await expect.poll(currentScroll).toBe(620);
+
+  const cold = page.waitForResponse(filterRead);
+  await activate(action);
+  expect((await cold).ok()).toBe(true);
+  await expect(cards.first()).toBeVisible();
+  await expect(page.locator(".mf-explore-results-arriving")).toHaveCSS(
+    "animation-name",
+    "mf-explore-results-rise",
+  );
+  await expect.poll(currentScroll).toBe(620);
+
+  // Both result sets are now cached; neither needs a skeleton nor a jump.
+  for (const button of [all, action]) {
+    await activate(button);
+    await expect(button).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator(".mf-explore-poster-skeleton")).toHaveCount(0);
+    await expect(page.locator(".mf-explore-results-arriving")).toBeVisible();
+    await expect.poll(currentScroll).toBe(620);
   }
 });

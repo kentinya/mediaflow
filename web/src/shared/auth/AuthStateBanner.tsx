@@ -3,7 +3,7 @@ import { RefreshControl } from "../ui/RefreshControl";
 import { StatusBanner } from "../ui/StatusBanner";
 
 export interface AuthStateBannerProps {
-  readonly variant: "not-connected" | "unauthorized" | "forbidden";
+  readonly variant: "unauthorized" | "forbidden";
   readonly title: string;
   readonly message: string;
 }
@@ -11,7 +11,6 @@ export interface AuthStateBannerProps {
 /**
  * Reusable bounded state banner for shared auth boundaries.
  *
- * - "not-connected": token is absent; points to the V2 entry.
  * - "unauthorized" (401): token was rejected; clears rejected authority and
  *   query cache before pointing back to the entry so a fresh credential can
  *   be entered.
@@ -23,16 +22,6 @@ export function AuthStateBanner({
   title,
   message,
 }: AuthStateBannerProps) {
-  if (variant === "not-connected") {
-    return (
-      <StatusBanner variant="warning" title={title}>
-        <p>{message}</p>
-        <div className="mf-actions">
-          <Link to="/">Go to sign in</Link>
-        </div>
-      </StatusBanner>
-    );
-  }
   if (variant === "unauthorized") {
     return (
       <StatusBanner variant="error" title={title}>

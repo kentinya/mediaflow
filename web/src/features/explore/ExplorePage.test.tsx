@@ -264,7 +264,7 @@ describe("Explore homepage journey", () => {
   });
 
   it.each(["quick", "slow"])(
-    "replaces a cold filter result in place for a %s read without replaying it from cache",
+    "handles a %s filter read and gives a cached filter switch the quick arrival",
     async (speed) => {
       authStore.setToken(TOKEN);
       const stub = stubExploreFetch();
@@ -312,7 +312,7 @@ describe("Explore homepage journey", () => {
       const cached = await screen.findByRole("button", {
         name: "同号剧集 (2019)",
       });
-      expect(cached.closest(".mf-explore-results-arriving")).toBeNull();
+      expect(cached.closest(".mf-explore-results-arriving")).not.toBeNull();
       expect(document.querySelector(".mf-explore-poster-skeleton")).toBeNull();
       expect(stub.count("explore/browse?mediaType=tv")).toBe(1);
     },
@@ -625,6 +625,7 @@ describe("Explore homepage journey", () => {
       }),
     ).toHaveAttribute("aria-pressed", "true");
     expect(screen.queryByText(/搜索模式/)).toBeNull();
+    expect(document.querySelector(".mf-explore-results-arriving")).toBeNull();
     // The anchor context comes from its own bounded cache, not a new read.
     expect(stub.count("/api/explore/browse?")).toBe(browseCalls);
     expect(stub.count("explore/browse?mediaType=tv")).toBe(0);
