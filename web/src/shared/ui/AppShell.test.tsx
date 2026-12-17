@@ -116,12 +116,12 @@ describe("AppShell", () => {
     // previous page's mount effects write into the new location.
     expect(document.querySelector("[data-main-page]")).toBe(shellSurface);
     expect(shellSurface).toHaveAttribute("data-main-page", "operations");
-    expect(shellSurface?.dataset.pageTransition).toBe("direct");
+    expect(shellSurface?.dataset.pageTransition).toBe("slide");
     expect(shellSurface?.classList.contains("mf-page-surface-entering")).toBe(
       false,
     );
 
-    // A direct workspace has no first-frame opacity class.
+    // A sliding workspace has no first-frame opacity class.
     await waitFor(() =>
       expect(
         shellSurface?.classList.contains("mf-page-surface-enter-start"),
@@ -137,7 +137,7 @@ describe("AppShell", () => {
     expect(document.querySelector('[data-main-page="operations"]')).toBe(
       shellSurface,
     );
-    expect(shellSurface?.dataset.pageTransition).toBe("direct");
+    expect(shellSurface?.dataset.pageTransition).toBe("slide");
     expect(
       shellSurface?.classList.contains("mf-page-surface-enter-start"),
     ).toBe(false);
@@ -182,7 +182,7 @@ describe("AppShell", () => {
     const surfaces = document.querySelectorAll("[data-main-page]");
     expect(surfaces).toHaveLength(1);
     expect(surfaces[0]).toHaveAttribute("data-main-page", "storage");
-    expect(surfaces[0]).toHaveAttribute("data-page-transition", "direct");
+    expect(surfaces[0]).toHaveAttribute("data-page-transition", "slide");
   });
 
   it("PATCH-20261107-1 keeps one settled surface on same-page updates and rapid round trips", async () => {
@@ -212,7 +212,7 @@ describe("AppShell", () => {
     });
     expect(router.history.location.pathname).toBe("/operations");
     expect(document.querySelector("[data-main-page]")).toBe(surface);
-    expect(surface?.dataset.pageTransition).toBe("direct");
+    expect(surface?.dataset.pageTransition).toBe("slide");
     expect(surface?.classList.contains("mf-page-surface-enter-start")).toBe(
       false,
     );

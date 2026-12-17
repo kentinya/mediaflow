@@ -26,6 +26,8 @@ interface NavigationFrame {
   readonly opacity: number;
   readonly content: number | null;
   readonly transform: string;
+  readonly slideOffset: number;
+  readonly heading: string | null;
   readonly sidebar: string;
   readonly topbar: string;
   readonly overflow: number;
@@ -64,6 +66,8 @@ async function startNavigationSampler(
       opacity: number;
       content: number | null;
       transform: string;
+      slideOffset: number;
+      heading: string | null;
       sidebar: string;
       topbar: string;
       overflow: number;
@@ -98,6 +102,10 @@ async function startNavigationSampler(
         opacity: style === null ? 1 : Number(style.opacity),
         content: body === null ? null : Number(getComputedStyle(body).opacity),
         transform: style?.transform ?? "",
+        slideOffset: Number.parseFloat(style?.insetBlockStart ?? "") || 0,
+        heading:
+          surface?.querySelector(".mf-page-header :is(h1, h2)")?.textContent ??
+          null,
         sidebar: box(document.querySelector(".mf-shell-sidebar")),
         topbar: box(document.querySelector(".mf-shell-topbar")),
         overflow:
@@ -231,8 +239,12 @@ async function expectSurfaceSettled(page: Page, pageId: string): Promise<void> {
     .toBe("1");
   await expect
     .poll(() =>
-      surface.evaluate((element) =>
-        element.classList.contains("mf-page-surface-enter-start"),
+      surface.evaluate(
+        (element) =>
+          element.classList.contains("mf-page-surface-enter-start") ||
+          element.classList.contains("mf-page-surface-slide-start") ||
+          (Number.parseFloat(getComputedStyle(element).insetBlockStart) ||
+            0) !== 0,
       ),
     )
     .toBe(false);
@@ -327,13 +339,40 @@ async function expectDestinationReady(
   ).toBeVisible();
 }
 
-const DIRECT_READS: Readonly<Record<string, string>> = {
+const SLIDING_READS: Readonly<Record<string, string>> = {
   storage: "/api/operations/storage-management/inventory",
   rules: "/api/operations/rules/recognition-configurations",
   automation: "/api/operations/automation/task-definitions",
   operations: "/api/operations/runs",
   notifications: "/api/operations/notifications/webhooks",
 };
+
+/** One fully opaque, upward-only slide with the title already on screen. */
+function expectWorkspaceSlide(
+  frames: readonly NavigationFrame[],
+  heading: string,
+) {
+  expect(frames[0]?.heading).toBe(heading);
+  expect(
+    frames.every(
+      (frame) =>
+        frame.heading === heading &&
+        frame.opacity === 1 &&
+        !frame.startClass &&
+        frame.transform === "none",
+    ),
+  ).toBe(true);
+  const offsets = frames.map((frame) => frame.slideOffset);
+  expect(Math.max(...offsets)).toBeGreaterThanOrEqual(7);
+  expect(Math.max(...offsets)).toBeLessThanOrEqual(8);
+  expect(offsets.some((offset) => offset > 0 && offset < 7)).toBe(true);
+  expect(offsets.at(-1)).toBe(0);
+  expect(
+    offsets.every(
+      (offset, index) => index === 0 || offset <= offsets[index - 1],
+    ),
+  ).toBe(true);
+}
 
 test("all nine sidebar destinations keep the shell stable through their page handoff", async ({
   page,
@@ -369,8 +408,8 @@ test("all nine sidebar destinations keep the shell stable through their page han
     await expectDestinationReady(page, destination);
     const surface = page.locator(`[data-main-page="${destination.page}"]`);
     await expect(surface).toHaveCount(1);
-    const direct = destination.page in DIRECT_READS;
-    const handoff = direct ? "direct" : "enter";
+    const sliding = destination.page in SLIDING_READS;
+    const handoff = sliding ? "slide" : "enter";
     await expect(surface).toHaveAttribute("data-page-transition", handoff);
     await expect(surface).toHaveAttribute(
       "data-transition-probe",
@@ -394,14 +433,10 @@ test("all nine sidebar destinations keep the shell stable through their page han
         sample.mainPage === destination.page &&
         sample.pageTransition === handoff,
     );
-    expect(entered.length).toBeGreaterThan(direct ? 0 : 2);
+    expect(entered.length).toBeGreaterThan(2);
     expect(entered.at(-1)?.opacity).toBe(1);
     expect(entered.at(-1)?.startClass).toBe(false);
-    if (direct) {
-      expect(
-        entered.every((sample) => sample.opacity === 1 && !sample.startClass),
-      ).toBe(true);
-    }
+    if (sliding) expectWorkspaceSlide(entered, destination.heading);
     expect(
       Math.max(...entered.map((sample) => sample.overflow)),
     ).toBeLessThanOrEqual(1);
@@ -473,7 +508,7 @@ test("all nine sidebar destinations keep the shell stable through their page han
 });
 
 for (const destination of DESTINATIONS.filter(
-  (entry) => entry.page in DIRECT_READS,
+  (entry) => entry.page in SLIDING_READS,
 )) {
   test(`${destination.heading} paints its header before a slow list and retains the shell through the handoff`, async ({
     page,
@@ -484,7 +519,7 @@ for (const destination of DESTINATIONS.filter(
     const held = new Promise<void>((resolve) => {
       releaseRead = resolve;
     });
-    const path = DIRECT_READS[destination.page];
+    const path = SLIDING_READS[destination.page];
     await page.route(
       (url) => url.pathname === path,
       async (route) => {
@@ -501,7 +536,8 @@ for (const destination of DESTINATIONS.filter(
       await started;
       await expectDestinationReady(page, destination);
       const surface = page.locator(`[data-main-page="${destination.page}"]`);
-      await expect(surface).toHaveAttribute("data-page-transition", "direct");
+      await expect(surface).toHaveAttribute("data-page-transition", "slide");
+      await expectSurfaceSettled(page, destination.page);
       const header = surface
         .getByRole("heading", { name: destination.heading, exact: true })
         .first();
@@ -535,10 +571,7 @@ for (const destination of DESTINATIONS.filter(
       const frames = (await stopNavigationSampler(page)).filter(
         (frame) => frame.mainPage === destination.page,
       );
-      expect(frames.length).toBeGreaterThan(2);
-      expect(
-        frames.every((frame) => frame.opacity === 1 && !frame.startClass),
-      ).toBe(true);
+      expectWorkspaceSlide(frames, destination.heading);
       await expectNoHorizontalOverflow(page);
     } finally {
       releaseRead();
@@ -638,7 +671,11 @@ test("a forwarded detail card keeps its viewport overlay while the page enters",
   const samples = await readNavigationSamples(page);
   const withDetail = samples.filter((sample) => sample.modal !== null);
   expect(withDetail.length).toBeGreaterThan(2);
-  expect(withDetail.every((sample) => sample.transform === "none")).toBe(true);
+  expect(
+    withDetail.every(
+      (sample) => sample.transform === "none" && sample.slideOffset === 0,
+    ),
+  ).toBe(true);
   expect(withDetail.every((sample) => sample.opacity === 1)).toBe(true);
   expect(withDetail.every((sample) => sample.transitionDuration === "0s")).toBe(
     true,
@@ -807,7 +844,11 @@ test("[PATCH-20261215-1] same-page card open and close never replays the main-pa
     expect(automation.every((sample) => sample.startClass === false)).toBe(
       true,
     );
-    expect(automation.every((sample) => sample.opacity === 1)).toBe(true);
+    expect(
+      automation.every(
+        (sample) => sample.opacity === 1 && sample.slideOffset === 0,
+      ),
+    ).toBe(true);
   }
 
   const checkPath =
@@ -842,7 +883,11 @@ test("[PATCH-20261215-1] same-page card open and close never replays the main-pa
     const storage = samples.filter((sample) => sample.mainPage === "storage");
     expect(storage.length).toBeGreaterThan(2);
     expect(storage.every((sample) => sample.startClass === false)).toBe(true);
-    expect(storage.every((sample) => sample.opacity === 1)).toBe(true);
+    expect(
+      storage.every(
+        (sample) => sample.opacity === 1 && sample.slideOffset === 0,
+      ),
+    ).toBe(true);
   }
 
   // The two explicit Storage Views each run their bounded check.
@@ -900,6 +945,22 @@ test("authentication continuation, narrow keyboard and reduced motion land on th
   await expect(
     page.getByRole("heading", { name: "媒体库", exact: true }),
   ).toBeVisible();
+  await startNavigationSampler(page);
+  await openSidebarLink(page, "Storage management");
+  await expectSurfaceSettled(page, "storage");
+  const frames = (await stopNavigationSampler(page)).filter(
+    (frame) => frame.mainPage === "storage",
+  );
+  expect(frames.length).toBeGreaterThan(0);
+  expect(
+    frames.every(
+      (frame) =>
+        frame.heading === "存储管理" &&
+        frame.slideOffset === 0 &&
+        frame.opacity === 1 &&
+        frame.transitionDuration === "0s",
+    ),
+  ).toBe(true);
 });
 
 test("sidebar handoff keeps the storage and both library bodies steady through fast, cached and slow reads", async ({

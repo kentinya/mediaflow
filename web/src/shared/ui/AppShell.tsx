@@ -32,8 +32,8 @@ function isAutomationListSurface(pathname: string): boolean {
   );
 }
 
-// These workspaces render their own stable header and first-read region.
-const DIRECT_WORKSPACES: ReadonlySet<ShellPageId> = new Set([
+// These workspaces enter at full opacity, with only a short vertical slide.
+const SLIDING_WORKSPACES: ReadonlySet<ShellPageId> = new Set([
   "rules",
   "storage",
   "automation",
@@ -60,14 +60,9 @@ const ENTRY_WINDOW_MS = 320;
  * authentication continuation. A same-page child route, query, tab, filter,
  * card or refresh keeps the identity and never starts a new entry.
  *
- * `entryVersion` advances only for a real main-page change. On that render the
- * start class is applied immediately; the next frame removes it and the
- * entering class runs one opacity transition. The start class is never
- * re-added for the same version, so a same-page overlay (which suppresses the
- * transient opacity through `:has(...)` in the stylesheet) cannot replay the
- * entry when it closes. While that one transition plays, the surface also
- * carries `mf-page-surface-entry-active` so a content region mounting in the
- * same handoff (storage and both library settles) is not faded twice.
+ * `entryVersion` advances only for a main-page change. Each arrival starts at
+ * its own initial position or opacity, then settles on the next frame. The
+ * fade alone keeps an entry window to suppress overlapping content fades.
  */
 function ShellPageSurface({
   identity,
@@ -78,21 +73,26 @@ function ShellPageSurface({
   readonly entryVersion: number;
   readonly children: ReactNode;
 }) {
-  const animateEntry =
-    identity === undefined || !DIRECT_WORKSPACES.has(identity);
+  const slide = identity !== undefined && SLIDING_WORKSPACES.has(identity);
+  const surfaceRef = useRef<HTMLDivElement>(null);
   const [startedVersion, setStartedVersion] = useState(entryVersion);
   const [starting, setStarting] = useState(false);
   const [entryActive, setEntryActive] = useState(false);
   if (startedVersion !== entryVersion) {
     setStartedVersion(entryVersion);
-    setStarting(animateEntry);
-    setEntryActive(animateEntry);
+    setStarting(true);
+    setEntryActive(!slide);
   }
   useEffect(() => {
     if (!starting) return;
-    const frame = window.requestAnimationFrame(() => setStarting(false));
+    const frame = window.requestAnimationFrame(() => {
+      // Resolve the initial offset before removing it, even if a fast route
+      // commit and this callback fall within the same browser paint.
+      if (slide) surfaceRef.current?.getBoundingClientRect();
+      setStarting(false);
+    });
     return () => window.cancelAnimationFrame(frame);
-  }, [starting]);
+  }, [starting, slide, entryVersion]);
   useEffect(() => {
     if (!entryActive) return undefined;
     const clear = window.setTimeout(
@@ -101,25 +101,24 @@ function ShellPageSurface({
     );
     return () => window.clearTimeout(clear);
   }, [entryActive, entryVersion]);
-  const entering = animateEntry && entryVersion > 0;
+  const entering = entryVersion > 0;
   return (
     <div
+      ref={surfaceRef}
       className={[
         "mf-page-surface",
-        entering ? "mf-page-surface-entering" : "",
-        animateEntry && starting ? "mf-page-surface-enter-start" : "",
-        animateEntry && entryActive ? "mf-page-surface-entry-active" : "",
+        entering && !slide ? "mf-page-surface-entering" : "",
+        starting
+          ? slide
+            ? "mf-page-surface-slide-start"
+            : "mf-page-surface-enter-start"
+          : "",
+        !slide && entryActive ? "mf-page-surface-entry-active" : "",
       ]
         .filter((value) => value !== "")
         .join(" ")}
       data-main-page={identity ?? "outside"}
-      data-page-transition={
-        entering
-          ? "enter"
-          : entryVersion > 0 && !animateEntry
-            ? "direct"
-            : "initial"
-      }
+      data-page-transition={entering ? (slide ? "slide" : "enter") : "initial"}
     >
       {children}
     </div>
