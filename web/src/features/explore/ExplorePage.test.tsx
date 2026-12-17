@@ -537,13 +537,18 @@ describe("Explore homepage journey", () => {
     expect(
       await screen.findByRole("heading", { name: "Inception" }),
     ).toBeVisible();
+    expect(await screen.findByText("136 分钟")).toBeVisible();
+    expect(document.querySelector(".mf-explore-detail-skeleton")).toBeNull();
     await user.click(screen.getByRole("button", { name: "关闭作品详情" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(router.state.location.search.detail).toBeUndefined();
 
     // Path 2: Escape asks the owner to close.
     await user.click(screen.getByRole("button", { name: "Inception (2019)" }));
-    await screen.findByRole("dialog");
+    const cached = await screen.findByRole("dialog");
+    expect(within(cached).getByText("136 分钟")).toBeVisible();
+    expect(cached.querySelector(".mf-explore-detail-skeleton")).toBeNull();
+    expect(stub.count("/api/explore/movie/27205")).toBe(1);
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
@@ -669,10 +674,16 @@ describe("Explore homepage journey", () => {
     expect(
       await screen.findByRole("button", { name: "同号剧集 (2019)" }),
     ).toBeVisible();
+    const groups = ["题材", "原始语言"].map((name) =>
+      screen.getByRole("group", { name }),
+    );
+    for (const group of groups) {
+      expect(group).toHaveClass("mf-explore-catalog-chips");
+      expect(group.querySelector(".mf-explore-filter-placeholder")).toBeNull();
+    }
     const status = await screen.findByText("正在读取筛选选项", { exact: true });
     expect(status).toHaveClass("mf-visually-hidden");
-    for (const name of ["题材", "原始语言"]) {
-      const group = screen.getByRole("group", { name });
+    for (const group of groups) {
       expect(group).toHaveAttribute("aria-busy", "true");
       expect(
         group.querySelectorAll(".mf-explore-filter-placeholder"),
@@ -684,6 +695,8 @@ describe("Explore homepage journey", () => {
     await user.click(screen.getByRole("button", { name: "电影" }));
     expect(await screen.findByRole("button", { name: /^动作$/ })).toBeEnabled();
     expect(document.querySelector(".mf-explore-filter-placeholder")).toBeNull();
+    expect(screen.getByRole("group", { name: "题材" })).toBe(groups[0]);
+    expect(screen.getByRole("group", { name: "原始语言" })).toBe(groups[1]);
     expect(stub.count("explore/options?mediaType=movie")).toBe(1);
     await act(async () => {
       finish(jsonResponse(exploreTvOptionsPayload));
@@ -862,16 +875,81 @@ describe("Explore homepage journey", () => {
     expect(link).toHaveFocus();
   });
 
+  it("shows the clicked summary during a cold detail read and swaps only the facts", async () => {
+    authStore.setToken(TOKEN);
+    const stub = stubExploreFetch();
+    let resolveDetail!: (response: Response) => void;
+    const reply = new Promise<Response>((resolve) => {
+      resolveDetail = resolve;
+    });
+    stub.detail = () => reply;
+    const user = userEvent.setup();
+    renderApp("/explore");
+
+    await user.click(
+      await screen.findByRole("button", { name: "Inception (2019)" }),
+    );
+    const dialog = await screen.findByRole("dialog", { name: "Inception" });
+    const poster = within(dialog).getByRole("img", { name: "Inception 海报" });
+    expect(poster).toHaveAttribute(
+      "src",
+      "https://image.tmdb.org/t/p/w342/poster-27205.jpg",
+    );
+    expect(dialog.querySelector(".mf-explore-detail-skeleton")).toBeNull();
+    expect(
+      within(dialog).queryByText("正在读取准确作品信息", { exact: false }),
+    ).toBeNull();
+
+    await waitFor(() => {
+      expect(
+        dialog.querySelector(".mf-explore-detail-skeleton"),
+      ).toBeInTheDocument();
+    });
+    expect(within(dialog).getByRole("status")).toHaveClass(
+      "mf-visually-hidden",
+    );
+    expect(within(dialog).queryByText("136 分钟")).toBeNull();
+
+    resolveDetail(
+      jsonResponse({
+        ...exploreDetailPayload,
+        providerId: "27205",
+        title: "Inception",
+        posterPath: "/poster-27205.jpg",
+        externalUrl: "https://www.themoviedb.org/movie/27205",
+      }),
+    );
+    expect(await within(dialog).findByText("136 分钟")).toBeVisible();
+    expect(dialog.querySelector(".mf-explore-detail-skeleton")).toBeNull();
+    expect(within(dialog).getByRole("img", { name: "Inception 海报" })).toBe(
+      poster,
+    );
+  });
+
   it("closes a direct detail deep link back to the labelled workspace", async () => {
     authStore.setToken(TOKEN);
-    stubExploreFetch();
+    const stub = stubExploreFetch();
+    let resolveDetail!: (response: Response) => void;
+    const reply = new Promise<Response>((resolve) => {
+      resolveDetail = resolve;
+    });
+    stub.detail = () => reply;
     const user = userEvent.setup();
-    const { router } = renderApp("/explore?detail=movie-27205");
+    const { router } = renderApp("/explore?detail=movie-9999");
 
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await screen.findByRole("dialog", { name: "作品详情" });
+    expect(within(dialog).queryByRole("img", { name: /海报/ })).toBeNull();
+    resolveDetail(
+      jsonResponse({
+        ...exploreDetailPayload,
+        providerId: "9999",
+        externalUrl: "https://www.themoviedb.org/movie/9999",
+      }),
+    );
     expect(
-      await within(dialog).findByRole("heading", { name: "Inception" }),
+      await within(dialog).findByRole("heading", { name: "The Matrix" }),
     ).toBeVisible();
+    expect(stub.count("/api/explore/movie/9999")).toBe(1);
     await user.click(screen.getByRole("button", { name: "关闭作品详情" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     // No list poster was the invoker and the old page-title fallback is gone;

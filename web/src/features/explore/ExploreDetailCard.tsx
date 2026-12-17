@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   tmdbImageUrl,
   type ExploreMediaType,
+  type ExploreWorkSummary,
 } from "../../entities/explore/explore";
 import { ExploreApiError } from "../../shared/api/explore-api";
 import { useAuthToken } from "../../shared/api/auth-context";
@@ -14,11 +15,15 @@ import {
   useModalCardExit,
   useModalLayer,
 } from "../../shared/ui/modal-card";
+import { useReadReveal } from "../../shared/ui/read-reveal";
 import { exploreDetailQuery } from "./explore-query";
 import { TMDB_LOGO_URL } from "../about/AboutAttribution";
 import { EXPLORE_MEDIA_TYPE_LABELS } from "./explore-state";
 
+import "./explore-detail-loading.css";
+
 export interface ExploreDetailCardProps {
+  readonly summary: ExploreWorkSummary | undefined;
   readonly mediaType: ExploreMediaType;
   readonly providerId: string;
   /** Leaving the detail search param after the coordinated exit finishes. */
@@ -33,6 +38,7 @@ export interface ExploreDetailCardProps {
  * list behind remains readable and the same read can be retried in place.
  */
 export function ExploreDetailCard({
+  summary,
   mediaType,
   providerId,
   onClose,
@@ -49,28 +55,21 @@ export function ExploreDetailCard({
 
   const detail = query.data;
   const error = query.error instanceof ExploreApiError ? query.error : null;
-  const title = detail?.title ?? "作品详情";
-  const description =
-    detail === undefined
-      ? `${EXPLORE_MEDIA_TYPE_LABELS[mediaType]} · 正在读取准确作品信息`
-      : [
-          detail.originalTitle !== null && detail.originalTitle !== detail.title
-            ? detail.originalTitle
-            : null,
-          detail.year !== null ? `${detail.year}` : null,
-          `${EXPLORE_MEDIA_TYPE_LABELS[mediaType]} · TMDB`,
-        ]
-          .filter((value) => value !== null)
-          .join(" · ");
+  const showSkeleton = useReadReveal(query.isPending && query.isFetching);
+  const work = detail ?? summary;
+  const title = work?.title ?? "作品详情";
+  const description = [
+    work?.originalTitle !== work?.title ? work?.originalTitle : null,
+    work?.year,
+    work === undefined
+      ? EXPLORE_MEDIA_TYPE_LABELS[mediaType]
+      : `${EXPLORE_MEDIA_TYPE_LABELS[mediaType]} · TMDB`,
+  ]
+    .filter((value) => value != null)
+    .join(" · ");
 
   let body;
-  if (query.isPending) {
-    body = (
-      <p className="mf-explore-status" role="status">
-        正在读取作品详情…
-      </p>
-    );
-  } else if (error !== null && detail === undefined) {
+  if (error !== null && detail === undefined) {
     body = (
       <div className="mf-explore-detail-error" role="alert">
         {error.kind === "unauthorized" ? (
@@ -114,86 +113,104 @@ export function ExploreDetailCard({
         )}
       </div>
     );
-  } else if (detail !== undefined) {
+  } else if (query.isPending || detail !== undefined) {
+    const posterPath = work?.posterPath ?? null;
     body = (
       <div className="mf-explore-detail-body">
         <div className="mf-explore-detail-art">
-          <DetailPoster
-            mediaType={mediaType}
-            path={detail.posterPath}
-            title={detail.title}
-          />
+          {work !== undefined || showSkeleton ? (
+            <DetailPoster
+              key={posterPath}
+              path={posterPath}
+              title={work?.title ?? ""}
+              rendition={
+                mediaType === "movie" && posterPath !== summary?.posterPath
+                  ? "w500"
+                  : "w342"
+              }
+            />
+          ) : null}
         </div>
-        <div className="mf-explore-detail-facts">
-          <dl>
-            <div>
-              <dt>TMDB 评分</dt>
-              <dd>
-                {detail.voteAverage !== null && detail.voteCount > 0
-                  ? `${detail.voteAverage.toFixed(1)} / 10(共 ${detail.voteCount} 人评价)`
-                  : "暂无评分"}
-              </dd>
-            </div>
-            <div>
-              <dt>类型</dt>
-              <dd>
-                {detail.genres.length > 0 ? detail.genres.join(" / ") : "缺项"}
-              </dd>
-            </div>
-            <div>
-              <dt>原名</dt>
-              <dd>{detail.originalTitle ?? "缺项"}</dd>
-            </div>
-            <div>
-              <dt>{mediaType === "movie" ? "上映日期" : "首播日期"}</dt>
-              <dd>
-                {mediaType === "movie"
-                  ? (detail.releaseDate ?? "缺项")
-                  : (detail.firstAirDate ?? "缺项")}
-              </dd>
-            </div>
-            {mediaType === "movie" ? (
+        {detail === undefined ? (
+          showSkeleton ? (
+            <DetailSkeleton />
+          ) : null
+        ) : (
+          <div className="mf-explore-detail-facts">
+            <dl>
               <div>
-                <dt>片长</dt>
+                <dt>TMDB 评分</dt>
                 <dd>
-                  {detail.runtime !== null ? `${detail.runtime} 分钟` : "缺项"}
+                  {detail.voteAverage !== null && detail.voteCount > 0
+                    ? `${detail.voteAverage.toFixed(1)} / 10(共 ${detail.voteCount} 人评价)`
+                    : "暂无评分"}
                 </dd>
               </div>
-            ) : (
-              <>
+              <div>
+                <dt>类型</dt>
+                <dd>
+                  {detail.genres.length > 0
+                    ? detail.genres.join(" / ")
+                    : "缺项"}
+                </dd>
+              </div>
+              <div>
+                <dt>原名</dt>
+                <dd>{detail.originalTitle ?? "缺项"}</dd>
+              </div>
+              <div>
+                <dt>{mediaType === "movie" ? "上映日期" : "首播日期"}</dt>
+                <dd>
+                  {mediaType === "movie"
+                    ? (detail.releaseDate ?? "缺项")
+                    : (detail.firstAirDate ?? "缺项")}
+                </dd>
+              </div>
+              {mediaType === "movie" ? (
                 <div>
-                  <dt>季数</dt>
+                  <dt>片长</dt>
                   <dd>
-                    {detail.numberOfSeasons !== null
-                      ? `${detail.numberOfSeasons} 季`
+                    {detail.runtime !== null
+                      ? `${detail.runtime} 分钟`
                       : "缺项"}
                   </dd>
                 </div>
-                <div>
-                  <dt>集数</dt>
-                  <dd>
-                    {detail.numberOfEpisodes !== null
-                      ? `${detail.numberOfEpisodes} 集`
-                      : "缺项"}
-                  </dd>
-                </div>
-              </>
-            )}
-          </dl>
-          <p className="mf-explore-detail-overview">
-            {detail.overview ?? "数据源暂无简介。"}
-          </p>
-          <a
-            className="mf-explore-detail-link"
-            href={detail.externalUrl}
-            target="_blank"
-            rel="noreferrer noopener"
-          >
-            <img src={TMDB_LOGO_URL} alt="" aria-hidden="true" />
-            <span>在 TMDB 查看</span>
-            <span aria-hidden="true">↗</span>
-          </a>
-        </div>
+              ) : (
+                <>
+                  <div>
+                    <dt>季数</dt>
+                    <dd>
+                      {detail.numberOfSeasons !== null
+                        ? `${detail.numberOfSeasons} 季`
+                        : "缺项"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>集数</dt>
+                    <dd>
+                      {detail.numberOfEpisodes !== null
+                        ? `${detail.numberOfEpisodes} 集`
+                        : "缺项"}
+                    </dd>
+                  </div>
+                </>
+              )}
+            </dl>
+            <p className="mf-explore-detail-overview">
+              {detail.overview ?? "数据源暂无简介。"}
+            </p>
+            <a
+              className="mf-explore-detail-link"
+              href={detail.externalUrl}
+              target="_blank"
+              rel="noreferrer noopener"
+            >
+              <img src={TMDB_LOGO_URL} alt="" aria-hidden="true" />
+              <span>在 TMDB 查看</span>
+              <span aria-hidden="true">↗</span>
+            </a>
+          </div>
+        )}
       </div>
     );
   } else {
@@ -209,7 +226,7 @@ export function ExploreDetailCard({
       titleId="explore-detail-title"
       description={description}
       closeLabel="关闭作品详情"
-      closeDisabled={exit.closing || query.isFetching}
+      closeDisabled={exit.closing}
       onRequestClose={requestClose}
       size="detail"
       cardClassName="mf-explore-detail-card"
@@ -222,8 +239,24 @@ export function ExploreDetailCard({
         />
       }
     >
+      {showSkeleton ? (
+        <span className="mf-visually-hidden" role="status">
+          正在读取作品详情…
+        </span>
+      ) : null}
       {body}
     </ModalCardShell>
+  );
+}
+
+function DetailSkeleton() {
+  return (
+    <div className="mf-explore-detail-skeleton" aria-hidden="true">
+      <span />
+      <span />
+      <span />
+      <span />
+    </div>
   );
 }
 
@@ -235,6 +268,7 @@ export function ExploreDetailCard({
  */
 function DetailBackdrop({ path }: { readonly path: string | null }) {
   const [failed, setFailed] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const url = tmdbImageUrl(path, "w780");
   return (
     <div
@@ -246,6 +280,8 @@ function DetailBackdrop({ path }: { readonly path: string | null }) {
           src={url}
           alt=""
           decoding="async"
+          className={loaded ? "is-loaded" : undefined}
+          onLoad={() => setLoaded(true)}
           onError={() => setFailed(true)}
         />
       ) : null}
@@ -254,16 +290,16 @@ function DetailBackdrop({ path }: { readonly path: string | null }) {
 }
 
 function DetailPoster({
-  mediaType,
   path,
   title,
+  rendition,
 }: {
-  readonly mediaType: ExploreMediaType;
   readonly path: string | null;
   readonly title: string;
+  readonly rendition: "w342" | "w500";
 }) {
   const [failed, setFailed] = useState(false);
-  const url = tmdbImageUrl(path, mediaType === "movie" ? "w500" : "w342");
+  const url = tmdbImageUrl(path, rendition);
   if (url === null || failed) {
     return (
       <span

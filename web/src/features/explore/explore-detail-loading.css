@@ -1,0 +1,49 @@
+.mf-explore-detail-skeleton {
+  display: grid;
+  gap: 10px;
+  padding-block: 4px;
+  animation: mf-explore-detail-skeleton-in 150ms ease-out;
+}
+
+.mf-explore-detail-skeleton span {
+  height: 0.75rem;
+  border-radius: 4px;
+  background: var(--disabled-surface);
+}
+
+.mf-explore-detail-skeleton span:nth-child(-n + 2) {
+  width: 56%;
+}
+
+.mf-explore-detail-skeleton span:nth-child(3) {
+  margin-top: 12px;
+}
+
+.mf-explore-detail-skeleton span:last-child {
+  width: 82%;
+}
+
+@keyframes mf-explore-detail-skeleton-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.mf-explore-detail-backdrop img {
+  opacity: 0;
+  transition: opacity 180ms ease-out;
+}
+
+.mf-explore-detail-backdrop img.is-loaded {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mf-explore-detail-skeleton {
+    animation: none;
+  }
+
+  .mf-explore-detail-backdrop img {
+    transition: none;
+  }
+}

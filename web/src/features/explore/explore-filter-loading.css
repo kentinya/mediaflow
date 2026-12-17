@@ -1,4 +1,30 @@
-/* Reserve one chip row even before the slow-read hint is shown. */
+/* Reserve space on the same group in pending and ready states. On compact
+   layouts allow for the first wrap without capping longer catalogs. */
+.mf-explore-browse-filter-board {
+  container: mf-explore-filters / inline-size;
+}
+
+.mf-explore-catalog-chips {
+  align-content: flex-start;
+  min-block-size: 32px;
+}
+
+.mf-explore-catalog-chips.mf-explore-language-pills {
+  min-block-size: 36px;
+}
+
+@container mf-explore-filters (max-width: 400px) {
+  .mf-explore-genre-chips {
+    min-block-size: 66px;
+  }
+}
+
+@container mf-explore-filters (max-width: 330px) {
+  .mf-explore-catalog-chips.mf-explore-language-pills {
+    min-block-size: 75px;
+  }
+}
+
 .mf-explore-filter-wait-slot {
   display: flex;
   align-items: center;

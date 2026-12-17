@@ -62,17 +62,13 @@ import {
 
 import "./explore-filter-loading.css";
 
-function ExploreFilterPlaceholder({ visible }: { readonly visible: boolean }) {
+function ExploreFilterPlaceholder() {
   return (
     <span className="mf-explore-filter-wait-slot" aria-hidden="true">
-      {visible && (
-        <>
-          <span className="mf-explore-filter-placeholder" />
-          <span className="mf-explore-filter-placeholder" />
-          <span className="mf-explore-filter-placeholder" />
-          <span className="mf-explore-filter-placeholder" />
-        </>
-      )}
+      <span className="mf-explore-filter-placeholder" />
+      <span className="mf-explore-filter-placeholder" />
+      <span className="mf-explore-filter-placeholder" />
+      <span className="mf-explore-filter-placeholder" />
     </span>
   );
 }
@@ -268,6 +264,14 @@ function ExploreWorkspace() {
   const firstPage = shown.pages[0];
   const lastBatch = shown.pages.at(-1);
   const items = useMemo(() => windowItems(shown.pages), [shown.pages]);
+  const detailSummary =
+    detailTarget === null
+      ? undefined
+      : items.find(
+          (item) =>
+            item.mediaType === detailTarget.mediaType &&
+            item.providerId === detailTarget.providerId,
+        );
   const targetInFlight = activeQuery.isFetching || activeQuery.isPending;
   const firstLoadError =
     activeQuery.isError && !hasResults ? activeQuery.error : null;
@@ -580,7 +584,7 @@ function ExploreWorkspace() {
           <span className="mf-visually-hidden" role="status">
             {showOptionsWait ? "正在读取筛选选项" : null}
           </span>
-          <div className="mf-explore-filter-board">
+          <div className="mf-explore-filter-board mf-explore-browse-filter-board">
             <div className="mf-explore-filter-row">
               <span className="mf-explore-filter-label">类型</span>
               <div
@@ -640,7 +644,7 @@ function ExploreWorkspace() {
             <div className="mf-explore-filter-row">
               <span className="mf-explore-filter-label">题材</span>
               <div
-                className="mf-explore-chip-group"
+                className="mf-explore-chip-group mf-explore-catalog-chips mf-explore-genre-chips"
                 role="group"
                 aria-label="题材"
                 aria-busy={optionsLoading}
@@ -650,9 +654,9 @@ function ExploreWorkspace() {
                     <button type="button" className="mf-explore-chip" disabled>
                       筛选选项读取失败
                     </button>
-                  ) : (
-                    <ExploreFilterPlaceholder visible={showOptionsWait} />
-                  )
+                  ) : showOptionsWait ? (
+                    <ExploreFilterPlaceholder />
+                  ) : null
                 ) : (
                   <>
                     <button
@@ -694,7 +698,7 @@ function ExploreWorkspace() {
             <div className="mf-explore-filter-row mf-explore-language-row">
               <span className="mf-explore-filter-label">原始语言</span>
               <div
-                className="mf-explore-chip-group mf-explore-language-pills"
+                className="mf-explore-chip-group mf-explore-catalog-chips mf-explore-language-pills"
                 role="group"
                 aria-label="原始语言"
                 aria-busy={optionsLoading}
@@ -702,9 +706,9 @@ function ExploreWorkspace() {
                 {options === undefined ? (
                   optionsFailed ? (
                     <span className="mf-explore-hint">语言暂不可用</span>
-                  ) : (
-                    <ExploreFilterPlaceholder visible={showOptionsWait} />
-                  )
+                  ) : showOptionsWait ? (
+                    <ExploreFilterPlaceholder />
+                  ) : null
                 ) : (
                   MOVIEPILOT_LANGUAGES.map(([code, label]) => {
                     if (
@@ -813,6 +817,8 @@ function ExploreWorkspace() {
 
       {detailTarget !== null ? (
         <ExploreDetailCard
+          key={exploreSearch.detail}
+          summary={detailSummary}
           mediaType={detailTarget.mediaType}
           providerId={detailTarget.providerId}
           onClose={closeDetail}

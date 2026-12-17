@@ -26,7 +26,6 @@ import { accountForToken, submitSignIn } from "./auth";
  */
 
 const TOKEN = "explore-harness-token";
-const HARNESS = "http://127.0.0.1:4187";
 const EVIDENCE = "test-results/explore-harness-evidence";
 /**
  * A local 42×63 (exactly 2:3, like a real poster) PNG fixture; real posters
@@ -158,9 +157,9 @@ interface HarnessStats {
 
 let baseline: HarnessStats;
 
-test.beforeAll(async ({ playwright }) => {
+test.beforeAll(async ({ playwright }, testInfo) => {
   const request: APIRequestContext = await playwright.request.newContext({
-    baseURL: HARNESS,
+    baseURL: testInfo.project.use.baseURL,
   });
   const captured = (await (
     await request.get("/__harness__/stats")
@@ -176,12 +175,12 @@ test.beforeAll(async ({ playwright }) => {
 
 async function stats(page: Page): Promise<HarnessStats> {
   return (await (
-    await page.request.get(`${HARNESS}/__harness__/stats`)
+    await page.request.get("/__harness__/stats")
   ).json()) as HarnessStats;
 }
 
 async function setFailure(page: Page, mode: string): Promise<void> {
-  const response = await page.request.post(`${HARNESS}/__harness__/failure`, {
+  const response = await page.request.post("/__harness__/failure", {
     data: { mode },
   });
   expect(response.ok()).toBe(true);
@@ -190,7 +189,7 @@ async function setFailure(page: Page, mode: string): Promise<void> {
 test("the static CSP keeps every directive and adds only the fixed TMDB image source", async ({
   page,
 }) => {
-  const response = await page.request.get(`${HARNESS}/explore`);
+  const response = await page.request.get("/explore");
   expect(response.ok()).toBe(true);
   const csp = response.headers()["content-security-policy"] ?? "";
   expect(csp).toContain("default-src 'self'");
@@ -207,6 +206,7 @@ test("the static CSP keeps every directive and adds only the fixed TMDB image so
 
 test("PATCH-20261129-1 browse, real filters, continuous results and exact detail", async ({
   page,
+  baseURL,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const remote: string[] = [];
@@ -214,7 +214,8 @@ test("PATCH-20261129-1 browse, real filters, continuous results and exact detail
   page.on("request", (request) => {
     const url = request.url();
     if (url.includes("/api/explore/browse?")) browse.push(new URL(url));
-    if (url.startsWith("http") && !url.startsWith(HARNESS)) remote.push(url);
+    if (url.startsWith("http") && new URL(url).origin !== baseURL)
+      remote.push(url);
   });
   await connect(page);
   const cards = page.locator(".mf-explore-grid button");
@@ -441,7 +442,7 @@ test("the retired dashboard address is a client not-found and the whole journey 
   // Layered proof: the Python static layer answers the address (SPA
   // compatibility only), the React layer owns the removal with not-found and
   // no read starts. It is never mistaken for a still-supported page.
-  const fallback = await page.request.get(`${HARNESS}/dashboard`);
+  const fallback = await page.request.get("/dashboard");
   expect(fallback.status()).toBe(200);
   expect(fallback.headers()["content-type"]).toContain("text/html");
   // Across this navigation no explore read may start: the browse count and
@@ -1650,6 +1651,41 @@ test("PATCH-20261129-1 narrow language pills wrap and the slider works by touch"
   await expect(page.getByRole("region", { name: "探索" })).toBeVisible();
 });
 
+test("a cold detail can close before the reply without moving the list", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 600 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await connect(page);
+  await expect(page.locator(".mf-explore-card")).toHaveCount(20);
+  const opener = page.locator(".mf-explore-card").nth(9);
+  await opener.scrollIntoViewIfNeeded();
+  const before = await backgroundAnchor(page, opener);
+  expect(before.scrollY).toBeGreaterThan(0);
+
+  let releaseDetail!: () => void;
+  const reply = new Promise<void>((resolve) => {
+    releaseDetail = resolve;
+  });
+  await page.route("**/api/explore/movie/*", async (route) => {
+    await reply;
+    await route.continue();
+  });
+  try {
+    await opener.click();
+    const dialog = page.getByRole("dialog");
+    const skeleton = dialog.locator(".mf-explore-detail-skeleton");
+    await expect(skeleton).toBeVisible();
+    await expect(skeleton).toHaveCSS("animation-name", "none");
+    await dialog.getByRole("button", { name: "关闭作品详情" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(opener).toBeFocused();
+    expectAnchored(await backgroundAnchor(page, opener), before);
+  } finally {
+    releaseDetail();
+  }
+});
+
 test("PATCH-20261108-1 a non-top detail keeps the background anchored through loading, close and history", async ({
   page,
 }) => {
@@ -1674,7 +1710,18 @@ test("PATCH-20261108-1 a non-top detail keeps the background anchored through lo
   await opener.click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByText(/正在读取作品详情/)).toBeVisible();
+  const title = await opener.locator(".mf-explore-card-title").innerText();
+  await expect(
+    dialog.getByRole("heading", { name: title, exact: true }),
+  ).toBeVisible();
+  await expect(
+    dialog.getByRole("img", { name: `${title} 海报` }),
+  ).toBeVisible();
+  const skeleton = dialog.locator(".mf-explore-detail-skeleton");
+  await expect(skeleton).toBeVisible();
+  await expect(dialog.getByText(/正在读取准确作品信息/)).toHaveCount(0);
+  await expect(dialog.getByRole("status")).toHaveClass("mf-visually-hidden");
+  await expect(dialog.getByRole("status")).toHaveCSS("width", "1px");
   expectAnchored(await backgroundAnchor(page, opener), before);
   await page.screenshot({
     path: `${EVIDENCE}/PATCH-20261108-1-midlist-detail-loading.png`,
@@ -1688,6 +1735,7 @@ test("PATCH-20261108-1 a non-top detail keeps the background anchored through lo
   await expect(
     dialog.getByRole("link", { name: "在 TMDB 查看" }),
   ).toBeVisible();
+  await expect(skeleton).toHaveCount(0);
   expectAnchored(await backgroundAnchor(page, opener), before);
   await page.waitForTimeout(260);
   expectAnchored(await backgroundAnchor(page, opener), before);
@@ -1736,7 +1784,10 @@ test("PATCH-20261108-1 a non-top detail keeps the background anchored through lo
     })
     .click();
   await expect(page.locator(".mf-explore-card")).toHaveCount(20);
-  const tvOpener = page.locator(".mf-explore-card").nth(14);
+  const tvOpener = page.getByRole("button", {
+    name: "孤岛来信 第 2 部 (2007)",
+  });
+  await expect(tvOpener).toBeVisible();
   await tvOpener.scrollIntoViewIfNeeded();
   const tvBefore = await backgroundAnchor(page, tvOpener);
   expect(tvBefore.scrollY).toBeGreaterThan(0);
@@ -2187,73 +2238,141 @@ test("first slow Explore read uses a text-free poster sweep in a stable slot", a
   }
 });
 
-test("slow Explore filter options show static chips without visible waiting text", async ({
+test("fast Explore filter options on desktop refresh do not paint a placeholder", async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  let release!: () => void;
-  const waiting = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  await page.route("**/api/explore/options?*", async (route) => {
-    await waiting;
-    await route.continue();
-  });
-  try {
-    await connect(page);
-    const genre = page.getByRole("group", { name: "题材" });
-    const language = page.getByRole("group", { name: "原始语言" });
-    const status = page.getByText("正在读取筛选选项", { exact: true });
-    await expect(status).toHaveCSS("clip-path", "inset(50%)");
-    for (const row of [genre, language]) {
-      await expect(row).toHaveAttribute("aria-busy", "true");
-      const placeholders = row.locator(".mf-explore-filter-placeholder");
-      await expect(placeholders).toHaveCount(4);
-      await expect(placeholders.first()).toBeVisible();
-      await expect(placeholders.first()).toHaveCSS("animation-name", "none");
-      await expect(row.getByRole("button")).toHaveCount(0);
-    }
-    await expect(page.getByText(/读取中|正在读取语言/)).toHaveCount(0);
-
-    const poster = page.locator(".mf-explore-card:not(.is-skeleton)").first();
-    await expect(poster).toBeVisible();
-    release();
-
-    const action = genre.getByRole("button", { name: "动作", exact: true });
-    await expect(action).toBeEnabled();
-    await expect(language.getByRole("button").first()).toBeEnabled();
-    await expect(genre).toHaveAttribute("aria-busy", "false");
-    await expect(status).toHaveCount(0);
-    await expect(page.locator(".mf-explore-filter-placeholder")).toHaveCount(0);
-    const selected = page.waitForRequest((request) => {
-      const url = new URL(request.url());
-      return (
-        url.pathname === "/api/explore/browse" &&
-        url.searchParams.get("genreId") === "28"
-      );
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await connect(page);
+  const action = page.getByRole("button", { name: "动作", exact: true });
+  await expect(action).toBeEnabled();
+  const rating = page.getByRole("slider", { name: "最低评分" });
+  const before = (await rating.boundingBox())!.y;
+  await page.addInitScript(() => {
+    const observer = new MutationObserver((mutations) => {
+      for (const mutation of mutations) {
+        for (const node of mutation.addedNodes) {
+          if (
+            node instanceof Element &&
+            (node.matches(".mf-explore-filter-placeholder") ||
+              node.querySelector(".mf-explore-filter-placeholder"))
+          ) {
+            document.documentElement.dataset["exploreFilterWait"] = "shown";
+            observer.disconnect();
+            return;
+          }
+        }
+      }
     });
-    await action.click();
-    await selected;
-    await expect(action).toHaveAttribute("aria-pressed", "true");
+    observer.observe(document, { childList: true, subtree: true });
+  });
 
-    await page.route(
-      /\/api\/explore\/options\?mediaType=tv$/,
-      (route) => route.abort("failed"),
-      { times: 1 },
-    );
-    await page.getByRole("button", { name: "剧集", exact: true }).click();
-    const failure = page.getByRole("alert");
-    await expect(failure).toContainText("筛选选项读取失败");
-    await expect(poster).toBeVisible();
-    await failure.getByRole("button", { name: "重新读取筛选选项" }).click();
-    await expect(
-      genre.getByRole("button", { name: "动作与冒险" }),
-    ).toBeEnabled();
-    await expect(failure).toHaveCount(0);
-  } finally {
-    release();
-  }
+  await page.reload();
+  await expect(action).toBeEnabled();
+  await expect(
+    page
+      .getByRole("group", { name: "原始语言" })
+      .getByRole("button", { name: "英语" }),
+  ).toBeEnabled();
+  await expect(page.locator("html")).not.toHaveAttribute(
+    "data-explore-filter-wait",
+    "shown",
+  );
+  expect(
+    Math.abs((await rating.boundingBox())!.y - before),
+  ).toBeLessThanOrEqual(1);
 });
+
+for (const width of [390, 320]) {
+  test(`slow Explore filter options on refresh at ${width}px keep the rating and posters anchored`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await connect(page);
+    await expect(
+      page.getByRole("button", { name: "动作", exact: true }),
+    ).toBeVisible();
+    let release!: () => void;
+    const waiting = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route("**/api/explore/options?*", async (route) => {
+      await waiting;
+      await route.continue();
+    });
+    try {
+      await page.reload();
+      const genre = page.getByRole("group", { name: "题材" });
+      const language = page.getByRole("group", { name: "原始语言" });
+      const status = page.getByText("正在读取筛选选项", { exact: true });
+      await expect(status).toHaveCSS("clip-path", "inset(50%)");
+      for (const row of [genre, language]) {
+        await expect(row).toHaveAttribute("aria-busy", "true");
+        const placeholders = row.locator(".mf-explore-filter-placeholder");
+        await expect(placeholders).toHaveCount(4);
+        await expect(placeholders.first()).toBeVisible();
+        await expect(placeholders.first()).toHaveCSS("animation-name", "none");
+        await expect(row.getByRole("button")).toHaveCount(0);
+      }
+      await expect(page.getByText(/读取中|正在读取语言/)).toHaveCount(0);
+
+      const poster = page.locator(".mf-explore-card:not(.is-skeleton)").first();
+      await expect(poster).toBeVisible();
+      const rating = page.getByRole("slider", { name: "最低评分" });
+      const y = async () => (await rating.boundingBox())!.y;
+      const waitingY = await y();
+      const posterY = (await poster.boundingBox())!.y;
+      release();
+
+      const action = genre.getByRole("button", { name: "动作", exact: true });
+      await expect(action).toBeEnabled();
+      await expect(language.getByRole("button").first()).toBeEnabled();
+      await expect(genre).toHaveAttribute("aria-busy", "false");
+      await expect(status).toHaveCount(0);
+      await expect(page.locator(".mf-explore-filter-placeholder")).toHaveCount(
+        0,
+      );
+      const wrappedGroup = width === 390 ? genre : language;
+      const rows = await wrappedGroup
+        .getByRole("button")
+        .evaluateAll(
+          (chips) =>
+            new Set(chips.map((chip) => chip.getBoundingClientRect().top)).size,
+        );
+      expect(rows).toBeGreaterThan(1);
+      expect(Math.abs((await y()) - waitingY)).toBeLessThanOrEqual(1);
+      expect(
+        Math.abs((await poster.boundingBox())!.y - posterY),
+      ).toBeLessThanOrEqual(1);
+      const selected = page.waitForRequest((request) => {
+        const url = new URL(request.url());
+        return (
+          url.pathname === "/api/explore/browse" &&
+          url.searchParams.get("genreId") === "28"
+        );
+      });
+      await action.click();
+      await selected;
+      await expect(action).toHaveAttribute("aria-pressed", "true");
+
+      await page.route(
+        /\/api\/explore\/options\?mediaType=tv$/,
+        (route) => route.abort("failed"),
+        { times: 1 },
+      );
+      await page.getByRole("button", { name: "剧集", exact: true }).click();
+      const failure = page.getByRole("alert");
+      await expect(failure).toContainText("筛选选项读取失败");
+      await expect(poster).toBeVisible();
+      await failure.getByRole("button", { name: "重新读取筛选选项" }).click();
+      await expect(
+        genre.getByRole("button", { name: "动作与冒险" }),
+      ).toBeEnabled();
+      await expect(failure).toHaveCount(0);
+    } finally {
+      release();
+    }
+  });
+}
 
 test("cold Explore filters show a static grid first and refresh waits for a valid session", async ({
   page,
