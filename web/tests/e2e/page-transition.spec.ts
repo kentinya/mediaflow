@@ -22,7 +22,6 @@ interface NavigationFrame {
   readonly animationName: string;
   readonly transitionDuration: string;
   readonly startClass: boolean;
-  readonly entryActive: boolean;
   readonly opacity: number;
   readonly content: number | null;
   readonly transform: string;
@@ -62,7 +61,6 @@ async function startNavigationSampler(
       animationName: string;
       transitionDuration: string;
       startClass: boolean;
-      entryActive: boolean;
       opacity: number;
       content: number | null;
       transform: string;
@@ -97,8 +95,6 @@ async function startNavigationSampler(
         transitionDuration: style?.transitionDuration ?? "",
         startClass:
           surface?.classList.contains("mf-page-surface-enter-start") ?? false,
-        entryActive:
-          surface?.classList.contains("mf-page-surface-entry-active") ?? false,
         opacity: style === null ? 1 : Number(style.opacity),
         content: body === null ? null : Number(getComputedStyle(body).opacity),
         transform: style?.transform ?? "",
@@ -174,18 +170,15 @@ async function waitForSamplerWindowEnd(page: Page): Promise<void> {
   });
 }
 
-/**
- * B52.2-01: one destination body may ease in once while it mounts, but once it
- * has been shown at full opacity nothing — the shared entry window ending, a
- * card layer, a cached re-entry — may make it visibly dim again. The frames
- * must also continue past the entry window with the body under observation.
- */
+/** A local read may fade content in once; it must never dim the page. */
 function expectBodyPresentationStable(
   frames: readonly NavigationFrame[],
   pageId: string,
 ): readonly NavigationFrame[] {
-  const bodyFrames = frames.filter(
-    (frame) => frame.mainPage === pageId && frame.content !== null,
+  const destinationFrames = frames.filter((frame) => frame.mainPage === pageId);
+  expect(destinationFrames.every((frame) => frame.opacity === 1)).toBe(true);
+  const bodyFrames = destinationFrames.filter(
+    (frame) => frame.content !== null,
   );
   expect(bodyFrames.length).toBeGreaterThan(20);
   let previous = 0;
@@ -194,21 +187,9 @@ function expectBodyPresentationStable(
     expect(frame.content as number).toBeGreaterThanOrEqual(previous - 0.001);
     previous = frame.content as number;
   }
-  const afterWindow = bodyFrames.filter(
-    (frame) => !frame.entryActive && frame.opacity === 1,
-  );
-  expect(afterWindow.length).toBeGreaterThan(10);
-  expect(afterWindow.at(-1)?.content).toBe(1);
-  const destinationFrames = frames.filter((frame) => frame.mainPage === pageId);
-  if (pageId === "storage") {
-    expect(
-      destinationFrames.every(
-        (frame) => !frame.entryActive && frame.opacity === 1,
-      ),
-    ).toBe(true);
-  } else {
-    expect(destinationFrames.some((frame) => frame.entryActive)).toBe(true);
-  }
+  const settled = bodyFrames.filter((frame) => frame.slideOffset === 0);
+  expect(settled.length).toBeGreaterThan(10);
+  expect(settled.at(-1)?.content).toBe(1);
   return bodyFrames;
 }
 
@@ -339,7 +320,7 @@ async function expectDestinationReady(
   ).toBeVisible();
 }
 
-const SLIDING_READS: Readonly<Record<string, string>> = {
+const WORKSPACE_HEADER_READS: Readonly<Record<string, string>> = {
   storage: "/api/operations/storage-management/inventory",
   rules: "/api/operations/rules/recognition-configurations",
   automation: "/api/operations/automation/task-definitions",
@@ -350,22 +331,22 @@ const SLIDING_READS: Readonly<Record<string, string>> = {
 /** One fully opaque, upward-only slide with the title already on screen. */
 function expectWorkspaceSlide(
   frames: readonly NavigationFrame[],
-  heading: string,
+  heading?: string,
 ) {
-  expect(frames[0]?.heading).toBe(heading);
+  if (heading !== undefined) expect(frames[0]?.heading).toBe(heading);
   expect(
     frames.every(
       (frame) =>
-        frame.heading === heading &&
+        (heading === undefined || frame.heading === heading) &&
         frame.opacity === 1 &&
         !frame.startClass &&
         frame.transform === "none",
     ),
   ).toBe(true);
   const offsets = frames.map((frame) => frame.slideOffset);
-  expect(Math.max(...offsets)).toBeGreaterThanOrEqual(7);
-  expect(Math.max(...offsets)).toBeLessThanOrEqual(8);
-  expect(offsets.some((offset) => offset > 0 && offset < 7)).toBe(true);
+  expect(Math.max(...offsets)).toBeGreaterThanOrEqual(14);
+  expect(Math.max(...offsets)).toBeLessThanOrEqual(16);
+  expect(offsets.some((offset) => offset > 0 && offset < 14)).toBe(true);
   expect(offsets.at(-1)).toBe(0);
   expect(
     offsets.every(
@@ -408,9 +389,7 @@ test("all nine sidebar destinations keep the shell stable through their page han
     await expectDestinationReady(page, destination);
     const surface = page.locator(`[data-main-page="${destination.page}"]`);
     await expect(surface).toHaveCount(1);
-    const sliding = destination.page in SLIDING_READS;
-    const handoff = sliding ? "slide" : "enter";
-    await expect(surface).toHaveAttribute("data-page-transition", handoff);
+    await expect(surface).toHaveAttribute("data-page-transition", "slide");
     await expect(surface).toHaveAttribute(
       "data-transition-probe",
       "persistent",
@@ -431,12 +410,17 @@ test("all nine sidebar destinations keep the shell stable through their page han
     const entered = samples.filter(
       (sample) =>
         sample.mainPage === destination.page &&
-        sample.pageTransition === handoff,
+        sample.pageTransition === "slide",
     );
     expect(entered.length).toBeGreaterThan(2);
     expect(entered.at(-1)?.opacity).toBe(1);
     expect(entered.at(-1)?.startClass).toBe(false);
-    if (sliding) expectWorkspaceSlide(entered, destination.heading);
+    expectWorkspaceSlide(
+      entered,
+      destination.page in WORKSPACE_HEADER_READS
+        ? destination.heading
+        : undefined,
+    );
     expect(
       Math.max(...entered.map((sample) => sample.overflow)),
     ).toBeLessThanOrEqual(1);
@@ -508,7 +492,7 @@ test("all nine sidebar destinations keep the shell stable through their page han
 });
 
 for (const destination of DESTINATIONS.filter(
-  (entry) => entry.page in SLIDING_READS,
+  (entry) => entry.page in WORKSPACE_HEADER_READS,
 )) {
   test(`${destination.heading} paints its header before a slow list and retains the shell through the handoff`, async ({
     page,
@@ -519,7 +503,7 @@ for (const destination of DESTINATIONS.filter(
     const held = new Promise<void>((resolve) => {
       releaseRead = resolve;
     });
-    const path = SLIDING_READS[destination.page];
+    const path = WORKSPACE_HEADER_READS[destination.page];
     await page.route(
       (url) => url.pathname === path,
       async (route) => {
@@ -1004,8 +988,7 @@ test("sidebar handoff keeps the storage and both library bodies steady through f
   await expect(page.getByText(WAITING_READ_MARKERS)).toHaveCount(0);
 
   // Cached returns: back through Explore so each revisit lands on valid
-  // cache — the body is present without any waiting marker and must not be
-  // dimmed again when the entry window closes over already-visible content.
+  // cache — the body is present without any waiting marker or page fade.
   await openSidebarLink(page, "Explore");
   await expect.poll(() => currentPath(page)).toBe("/explore");
   await sampleHandoff("storage", 1_800);
@@ -1108,6 +1091,12 @@ async function startSettingsProbe(page: Page, windowMs = 2_400): Promise<void> {
       const sections = document.querySelector(
         '[role="navigation"][aria-label="设置分区"]',
       );
+      const surface = sections?.closest(".mf-page-surface");
+      // Measure the tab layout independently of the shared page slide.
+      const slideOffset =
+        surface === null || surface === undefined
+          ? 0
+          : Number.parseFloat(getComputedStyle(surface).insetBlockStart) || 0;
       frames.push({
         at: performance.now() - started,
         banner: text.includes("正在读取引擎设置"),
@@ -1117,7 +1106,11 @@ async function startSettingsProbe(page: Page, windowMs = 2_400): Promise<void> {
         sectionsTop:
           sections === null
             ? null
-            : Math.round(sections.getBoundingClientRect().top + window.scrollY),
+            : Math.round(
+                sections.getBoundingClientRect().top +
+                  window.scrollY -
+                  slideOffset,
+              ),
       });
       if (!stopped && performance.now() - started < sampleWindowMs) {
         requestAnimationFrame(tick);

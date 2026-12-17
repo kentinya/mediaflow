@@ -32,23 +32,6 @@ function isAutomationListSurface(pathname: string): boolean {
   );
 }
 
-// These workspaces enter at full opacity, with only a short vertical slide.
-const SLIDING_WORKSPACES: ReadonlySet<ShellPageId> = new Set([
-  "rules",
-  "storage",
-  "automation",
-  "notifications",
-  "operations",
-]);
-
-/**
- * How long the shell entry keeps owning the visual handoff after its one
- * opacity transition starts. Content elements mounting inside this window
- * must not stack a second fade over the page entry (Slice52 RO-3), while a
- * read that resolves later still gets its own single content settle.
- */
-const ENTRY_WINDOW_MS = 320;
-
 /**
  * The one persistent main-content surface that plays the shared page
  * transition.
@@ -62,7 +45,7 @@ const ENTRY_WINDOW_MS = 320;
  *
  * `entryVersion` advances only for a main-page change. Each arrival starts at
  * its own initial position or opacity, then settles on the next frame. The
- * fade alone keeps an entry window to suppress overlapping content fades.
+ * slide is shared by all sidebar destinations.
  */
 function ShellPageSurface({
   identity,
@@ -73,15 +56,13 @@ function ShellPageSurface({
   readonly entryVersion: number;
   readonly children: ReactNode;
 }) {
-  const slide = identity !== undefined && SLIDING_WORKSPACES.has(identity);
+  const slide = identity !== undefined;
   const surfaceRef = useRef<HTMLDivElement>(null);
   const [startedVersion, setStartedVersion] = useState(entryVersion);
   const [starting, setStarting] = useState(false);
-  const [entryActive, setEntryActive] = useState(false);
   if (startedVersion !== entryVersion) {
     setStartedVersion(entryVersion);
     setStarting(true);
-    setEntryActive(!slide);
   }
   useEffect(() => {
     if (!starting) return;
@@ -93,14 +74,6 @@ function ShellPageSurface({
     });
     return () => window.cancelAnimationFrame(frame);
   }, [starting, slide, entryVersion]);
-  useEffect(() => {
-    if (!entryActive) return undefined;
-    const clear = window.setTimeout(
-      () => setEntryActive(false),
-      ENTRY_WINDOW_MS,
-    );
-    return () => window.clearTimeout(clear);
-  }, [entryActive, entryVersion]);
   const entering = entryVersion > 0;
   return (
     <div
@@ -113,7 +86,6 @@ function ShellPageSurface({
             ? "mf-page-surface-slide-start"
             : "mf-page-surface-enter-start"
           : "",
-        !slide && entryActive ? "mf-page-surface-entry-active" : "",
       ]
         .filter((value) => value !== "")
         .join(" ")}

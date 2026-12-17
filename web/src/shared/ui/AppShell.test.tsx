@@ -150,13 +150,13 @@ describe("AppShell", () => {
     );
     expect(document.querySelector("[data-main-page]")).toBe(shellSurface);
     expect(shellSurface).toHaveAttribute("data-main-page", "library");
-    expect(shellSurface?.dataset.pageTransition).toBe("enter");
+    expect(shellSurface?.dataset.pageTransition).toBe("slide");
     expect(shellSurface?.classList.contains("mf-page-surface-entering")).toBe(
-      true,
+      false,
     );
     await waitFor(() =>
       expect(
-        shellSurface?.classList.contains("mf-page-surface-enter-start"),
+        shellSurface?.classList.contains("mf-page-surface-slide-start"),
       ).toBe(false),
     );
     expect(document.querySelectorAll("[data-main-page]")).toHaveLength(1);

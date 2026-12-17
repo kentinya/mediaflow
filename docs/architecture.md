@@ -84,9 +84,10 @@ are not converted. [Combined acceptance](https://github.com/kentinya/mediaflow/b
 ## Shared workspace feedback
 
 Rules, Storage, Notifications and Automation share [one Web feedback policy](v2-requirements.md#current--unified-four-workspace-card-readback-and-list-feedback-patch-20261215-1).
-Task Center also shares the initial list presentation. These five destinations show their header immediately
-and slide up at full opacity on main-page arrival. An open overlay or reduced-motion preference
-skips the slide. Each feature owns its query, authorization and result semantics.
+Task Center also shares the initial list presentation. These five destinations show their header immediately.
+All nine sidebar destinations slide up from 16 px over 220 ms at full opacity on main-page arrival.
+An open overlay or reduced-motion preference skips the slide. Each feature owns its query,
+authorization and result semantics.
 The [shared UI modules](../web/src/shared/ui/) keep presentation timing separate from request dispatch
 and business state.
 
@@ -274,11 +275,10 @@ other shared backend consumers remain; this is not whole-backend Automation API 
 Do not delete persisted configuration, definitions, Tasks, Results, records or audit history.
 
 Implementation: pending feedback is revealed after a real read persists for 400ms; requests,
-errors and ready content are never delayed. Outside the five sliding workspaces, the Shell starts at
-readable opacity and suppresses stacked content fades during entry. Content uses a first-render
-opacity transition so lifting that suppression cannot dim already-visible content again. Both library pages reserve a refresh-status
-slot. The System Settings engine-read region interpolates read-stage height changes over 300ms
-to move the already-visible block below smoothly; reduced motion settles statically. These are
+errors and ready content are never delayed. The Shell slides the nine sidebar destinations at
+full opacity. Existing local content reveals never dim the entire page. Both library pages reserve
+a refresh-status slot. The System Settings engine-read region interpolates read-stage height changes
+over 300ms to move the already-visible block below smoothly; reduced motion settles statically. These are
 presentation choices, not numerical product acceptance requirements.
 
 No schema, execution engine, permission model, Storage mutation or new recovery state changed.
