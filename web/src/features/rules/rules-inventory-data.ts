@@ -472,6 +472,105 @@ export function useRulesCatalog(
   }>({ motion: null, neighbors: [] });
   const readbackOwnerRef = useRef(0);
   const appliedResultRef = useRef<RulesReadbackResult | null>(null);
+  const pendingReadbackFocusRef = useRef<{
+    readonly owner: number;
+    readonly token: string | null;
+    readonly generation: number;
+    readonly section: RulesSection;
+    readonly result: RulesReadbackResult;
+  } | null>(null);
+  const readbackFocusFrameRef = useRef<number | null>(null);
+
+  const cancelReadbackFocus = useCallback(() => {
+    pendingReadbackFocusRef.current = null;
+    if (readbackFocusFrameRef.current !== null) {
+      window.cancelAnimationFrame(readbackFocusFrameRef.current);
+      readbackFocusFrameRef.current = null;
+    }
+  }, []);
+
+  const focusPendingReadbackResult = useCallback(
+    function focusPendingReadbackResult() {
+      readbackFocusFrameRef.current = null;
+      const pending = pendingReadbackFocusRef.current;
+      if (pending === null) return;
+      if (
+        !mountedRef.current ||
+        tokenRef.current !== pending.token ||
+        generationRef.current !== pending.generation ||
+        sectionRef.current !== pending.section ||
+        readbackOwnerRef.current !== pending.owner ||
+        (typeof window !== "undefined" &&
+          (window.location.pathname !== "/rules" ||
+            document.querySelector("[role='dialog'], [role='alertdialog']") !==
+              null))
+      ) {
+        pendingReadbackFocusRef.current = null;
+        return;
+      }
+      const { result } = pending;
+      const target = result.target;
+      const sectionTarget = result.section;
+      if (target.action === "remove") {
+        if (rowElementFor(sectionTarget, target.id) !== null) {
+          readbackFocusFrameRef.current = window.requestAnimationFrame(
+            focusPendingReadbackResult,
+          );
+          return;
+        }
+        result.removalMotion?.();
+        const nextEntries = result.removalRows.flatMap((id) => {
+          const row = rowElementFor(sectionTarget, id);
+          if (row === null) return [];
+          const entry = row.querySelector<HTMLElement>(
+            sectionTarget === "recognition"
+              ? "[data-rules-list-entry^='view:']"
+              : "[data-rules-list-entry^='edit:']",
+          );
+          return entry === null ? [] : [entry];
+        });
+        const focused = focusAvailableEntry(nextEntries);
+        if (focused === null) {
+          const add =
+            document.querySelector<HTMLElement>(
+              sectionTarget === "recognition"
+                ? ".mf-rules-add"
+                : "[data-rules-list-entry='add'], [data-rules-list-entry='add:empty']",
+            ) ?? document.getElementById("rules-family-title");
+          add?.focus({ preventScroll: true });
+        }
+        pendingReadbackFocusRef.current = null;
+        return;
+      }
+      if (!result.found) {
+        (
+          document.querySelector<HTMLElement>(".mf-rules-add") ??
+          document.getElementById("rules-family-title")
+        )?.focus({ preventScroll: true });
+        pendingReadbackFocusRef.current = null;
+        return;
+      }
+      const row = rowElementFor(sectionTarget, target.id);
+      if (row === null) {
+        readbackFocusFrameRef.current = window.requestAnimationFrame(
+          focusPendingReadbackResult,
+        );
+        return;
+      }
+      const entry =
+        row.querySelector<HTMLElement>(
+          sectionTarget === "recognition"
+            ? "[data-rules-list-entry^='view:']"
+            : "[data-rules-list-entry^='edit:']",
+        ) ??
+        row.querySelector<HTMLElement>(
+          "button:not(:disabled), [data-rules-list-entry]",
+        );
+      locateInventoryRow(row, entry);
+      pendingReadbackFocusRef.current = null;
+    },
+    [],
+  );
 
   const updateTab = useCallback(
     <T extends RulesTabView>(
@@ -513,6 +612,12 @@ export function useRulesCatalog(
     sectionRef.current = section;
     historyEntryKeyRef.current = historyEntryKey;
   });
+
+  useLayoutEffect(() => {
+    if (sectionRef.current === section) return;
+    sectionRef.current = section;
+    cancelReadbackFocus();
+  }, [cancelReadbackFocus, section]);
 
   const captureAnchor = useCallback(() => {
     if (
@@ -661,9 +766,10 @@ export function useRulesCatalog(
         runs[key] += 1;
       }
       readbackOwner.current += 1;
+      cancelReadbackFocus();
       refreshing.clear();
     };
-  }, [captureAnchor]);
+  }, [cancelReadbackFocus, captureAnchor]);
 
   useLayoutEffect(() => {
     if (!pendingAnchorApplyRef.current) return undefined;
@@ -685,6 +791,7 @@ export function useRulesCatalog(
     setObserved(null);
     pendingTargetRef.current = null;
     readbackOwnerRef.current += 1;
+    cancelReadbackFocus();
     for (const key of Object.keys(runRef.current) as RulesSection[]) {
       runRef.current[key] += 1;
     }
@@ -709,7 +816,7 @@ export function useRulesCatalog(
       organizePolicies: emptyTab("organizePolicies") as PolicyTabView,
     };
     setTabs(tabsRef.current);
-  }, [token, generation]);
+  }, [cancelReadbackFocus, token, generation]);
 
   const readPolicyFirst = useCallback(
     async (
@@ -1383,6 +1490,14 @@ export function useRulesCatalog(
     (result: RulesReadbackResult, recovered: boolean) => {
       if (appliedResultRef.current === result) return;
       appliedResultRef.current = result;
+      cancelReadbackFocus();
+      pendingReadbackFocusRef.current = {
+        owner: readbackOwnerRef.current,
+        token: tokenRef.current,
+        generation: generationRef.current,
+        section: result.section,
+        result,
+      };
       updateTab<RulesTabView>(
         result.section,
         (previous) =>
@@ -1414,61 +1529,16 @@ export function useRulesCatalog(
           }) as unknown as RulesTabView,
       );
       rememberActive(result.active);
-      const target = result.target;
-      const sectionTarget = result.section;
-      window.requestAnimationFrame(() => {
-        if (target.action === "remove") {
-          result.removalMotion?.();
-          const nextEntries = result.removalRows.flatMap((id) => {
-            const row = rowElementFor(sectionTarget, id);
-            if (row === null) return [];
-            const entry = row.querySelector<HTMLElement>(
-              sectionTarget === "recognition"
-                ? "[data-rules-list-entry^='view:']"
-                : "[data-rules-list-entry^='edit:']",
-            );
-            return entry === null ? [] : [entry];
-          });
-          const focused = focusAvailableEntry(nextEntries);
-          if (focused === null) {
-            const add =
-              document.querySelector<HTMLElement>(
-                sectionTarget === "recognition"
-                  ? ".mf-rules-add"
-                  : "[data-rules-list-entry='add'], [data-rules-list-entry='add:empty']",
-              ) ?? document.getElementById("rules-family-title");
-            add?.focus({ preventScroll: true });
-          }
-          return;
-        }
-        if (!result.found) {
-          (
-            document.querySelector<HTMLElement>(".mf-rules-add") ??
-            document.getElementById("rules-family-title")
-          )?.focus({ preventScroll: true });
-          return;
-        }
-        const row = rowElementFor(sectionTarget, target.id);
-        if (row === null) {
-          (
-            document.getElementById("rules-family-title") ??
-            document.querySelector<HTMLElement>(".mf-rules-add")
-          )?.focus({ preventScroll: true });
-          return;
-        }
-        const entry =
-          row.querySelector<HTMLElement>(
-            sectionTarget === "recognition"
-              ? "[data-rules-list-entry^='view:']"
-              : "[data-rules-list-entry^='edit:']",
-          ) ??
-          row.querySelector<HTMLElement>(
-            "button:not(:disabled), [data-rules-list-entry]",
-          );
-        locateInventoryRow(row, entry);
-      });
+      readbackFocusFrameRef.current = window.requestAnimationFrame(
+        focusPendingReadbackResult,
+      );
     },
-    [rememberActive, updateTab],
+    [
+      cancelReadbackFocus,
+      focusPendingReadbackResult,
+      rememberActive,
+      updateTab,
+    ],
   );
 
   useEffect(() => {
@@ -1748,6 +1818,7 @@ export function useRulesCatalog(
 
   const beginReadback = useCallback(
     (target: RulesReadbackTarget) => {
+      cancelReadbackFocus();
       pendingTargetRef.current = target;
       pendingCaptureRef.current =
         target.action === "remove"
@@ -1756,7 +1827,7 @@ export function useRulesCatalog(
       readbackOwnerRef.current += 1;
       stableStartReadback();
     },
-    [stableStartReadback],
+    [cancelReadbackFocus, stableStartReadback],
   );
 
   const exitCompleteReadback = useCallback(() => {
@@ -1764,14 +1835,16 @@ export function useRulesCatalog(
   }, [stableExitCompleteReadback]);
 
   const retryReadback = useCallback(() => {
+    cancelReadbackFocus();
     stableRetryReadback();
-  }, [stableRetryReadback]);
+  }, [cancelReadbackFocus, stableRetryReadback]);
 
   const resetReadback = useCallback(() => {
+    cancelReadbackFocus();
     readbackOwnerRef.current += 1;
     pendingTargetRef.current = null;
     stableResetReadback();
-  }, [stableResetReadback]);
+  }, [cancelReadbackFocus, stableResetReadback]);
 
   const tabsMemo = useMemo(() => tabs, [tabs]);
   return {

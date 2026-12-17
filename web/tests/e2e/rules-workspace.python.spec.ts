@@ -6615,3 +6615,519 @@ test("[PATCH-20261215-1] 识别配置恢复定位保留滚动（桌面与窄屏�
     template,
   );
 });
+
+test("[PATCH-20261215-1] 规则复制读回在副本行渲染完成后回焦（命名规则与分类规则）", async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await connectOn(page, "/rules?section=namingPolicies");
+  const copyTemplates = {
+    namingPolicies: (await (
+      await page.request.get(
+        "/api/operations/rules/objects/namingPolicies/A/copy",
+      )
+    ).json()) as Record<string, unknown>,
+    classificationPolicies: (await (
+      await page.request.get(
+        "/api/operations/rules/objects/classificationPolicies/A/copy",
+      )
+    ).json()) as Record<string, unknown>,
+  };
+  const families = [
+    {
+      section: "namingPolicies",
+      path: "/rules?section=namingPolicies",
+      label: "命名规则",
+      cases: [
+        {
+          source: "queue-141",
+          name: "第二批命名副本一",
+          delayed: false,
+        },
+        {
+          source: "queue-142",
+          name: "第二批命名副本二",
+          delayed: true,
+        },
+      ],
+    },
+    {
+      section: "classificationPolicies",
+      path: "/rules?section=classificationPolicies",
+      label: "分类规则",
+      cases: [
+        {
+          source: "queue-155",
+          name: "第二批分类副本一",
+          delayed: false,
+        },
+        {
+          source: "queue-156",
+          name: "第二批分类副本二",
+          delayed: true,
+        },
+      ],
+    },
+  ] as const;
+  const mutations: { method: string; path: string; body: unknown }[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname.startsWith("/api/") && request.method() !== "GET") {
+      let body: unknown;
+      try {
+        body = request.postDataJSON();
+      } catch {
+        body = null;
+      }
+      mutations.push({ method: request.method(), path: url.pathname, body });
+    }
+  });
+  try {
+    for (const family of families) {
+      const templateResponse = await page.request.get(
+        `/api/operations/rules/inventory?family=${family.section}&limit=100`,
+      );
+      expect(templateResponse.ok()).toBe(true);
+      const template = (await templateResponse.json()) as Record<
+        string,
+        unknown
+      >;
+      const sections = template.sections as
+        Record<string, Record<string, unknown>[]> | undefined;
+      const prototype = sections?.[family.section]?.[0] ?? {
+        id: "A",
+        name: "prototype",
+        description: "",
+        enabled: true,
+        summary: "movie templates",
+        references: { incoming: 0, impact: "unreferenced" },
+      };
+      const sourceNames = new Map<string, string>(
+        family.cases.map((item) => [item.source, `源项 ${item.source}`]),
+      );
+      const baseRows = Array.from({ length: 200 }, (_, index) => {
+        const id = `queue-${String(index).padStart(3, "0")}`;
+        return {
+          ...prototype,
+          id,
+          name: sourceNames.get(id) ?? `规则 ${family.label} ${index}`,
+          enabled: true,
+          references: { incoming: 0, impact: "unreferenced" },
+        };
+      });
+      const copies = new Map<string, Record<string, unknown>>();
+      const entryPath = `/api/operations/rules/objects/${family.section}`;
+      let hold: {
+        armed: boolean;
+        reached: Promise<void>;
+        markReached: () => void;
+        promise: Promise<void>;
+        release: () => void;
+      } | null = null;
+      const armReadHold = () => {
+        let markReached!: () => void;
+        let release!: () => void;
+        const reached = new Promise<void>((resolve) => {
+          markReached = resolve;
+        });
+        const promise = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        const armed = {
+          armed: true,
+          reached,
+          markReached,
+          promise,
+          release: () => {
+            armed.armed = false;
+            release();
+          },
+        };
+        hold = armed;
+        return armed;
+      };
+      const sortedRows = () =>
+        [...baseRows, ...copies.values()].sort((left, right) =>
+          String(left.id) < String(right.id)
+            ? -1
+            : String(left.id) > String(right.id)
+              ? 1
+              : 0,
+        );
+      await page.route("**/api/operations/rules/inventory*", async (route) => {
+        const url = new URL(route.request().url());
+        if (url.searchParams.get("family") !== family.section) {
+          await route.continue().catch(() => undefined);
+          return;
+        }
+        const rows = sortedRows();
+        const active = template.active ?? {
+          status: "ACTIVE",
+          version: 1,
+          sequence: 1,
+        };
+        const exactId = url.searchParams.get("id");
+        if (exactId !== null) {
+          const exact = rows.filter((row) => row.id === exactId);
+          await route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({
+              ...template,
+              available: true,
+              reason: null,
+              active,
+              hasMore: false,
+              nextAfter: null,
+              sections: { ...(sections ?? {}), [family.section]: exact },
+            }),
+          });
+          return;
+        }
+        const waiting = hold;
+        if (waiting !== null && waiting.armed) {
+          waiting.armed = false;
+          waiting.markReached();
+          await waiting.promise;
+        }
+        const after = url.searchParams.get("after");
+        const start =
+          after === null ? 0 : rows.findIndex((row) => row.id === after) + 1;
+        if (start < 0 || start > rows.length) {
+          await route.fulfill({
+            status: 400,
+            contentType: "application/json",
+            body: JSON.stringify({ error: { code: "invalid_request" } }),
+          });
+          return;
+        }
+        const slice = rows.slice(start, start + 100);
+        const hasMore = start + slice.length < rows.length;
+        const nextAfter = hasMore ? String(slice[slice.length - 1]!.id) : null;
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            ...template,
+            available: true,
+            reason: null,
+            active,
+            canManage: template.canManage ?? true,
+            hasMore,
+            nextAfter,
+            sections: { ...(sections ?? {}), [family.section]: slice },
+          }),
+        });
+      });
+      await page.route(`**${entryPath}/*/copy`, async (route) => {
+        const url = new URL(route.request().url());
+        const parts = url.pathname.split("/");
+        const sourceId = decodeURIComponent(parts[parts.length - 2] ?? "");
+        const copyId = `${sourceId}-copy`;
+        const copyName =
+          family.cases.find((item) => item.source === sourceId)?.name ?? "";
+        const projection = JSON.parse(
+          JSON.stringify(copyTemplates[family.section]),
+        ) as Record<string, unknown>;
+        projection.family = family.section;
+        projection.source = {
+          id: sourceId,
+          name: sourceNames.get(sourceId) ?? `源项 ${sourceId}`,
+        };
+        projection.object = {
+          ...(projection.object as Record<string, unknown>),
+          id: copyId,
+          name: copyName,
+          enabled: false,
+        };
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(projection),
+        });
+      });
+      await page.route(`**${entryPath}`, async (route) => {
+        const url = new URL(route.request().url());
+        if (url.pathname !== entryPath || route.request().method() !== "POST") {
+          await route.continue().catch(() => undefined);
+          return;
+        }
+        const payload = route.request().postDataJSON() as {
+          readonly submissionId?: string;
+          readonly sourceId?: string;
+          readonly object?: {
+            readonly id?: string;
+            readonly name?: string;
+            readonly enabled?: boolean;
+          };
+        };
+        const copyId = String(payload.object?.id ?? `${payload.sourceId}-copy`);
+        copies.set(copyId, {
+          ...prototype,
+          id: copyId,
+          name: String(payload.object?.name ?? ""),
+          enabled: payload.object?.enabled === true,
+          references: { incoming: 0, impact: "unreferenced" },
+        });
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            state: "COMMITTED",
+            submissionId: payload.submissionId,
+            revisionId: "22222222-2222-4222-8222-222222222222",
+          }),
+        });
+      });
+      try {
+        for (const copyCase of family.cases) {
+          mutations.length = 0;
+          const copyId = `${copyCase.source}-copy`;
+          await page.goto(family.path);
+          const rows = page.locator("tr[data-rule-row]");
+          await expect(rows).toHaveCount(100);
+          await page.evaluate(() => {
+            const scroller =
+              document.scrollingElement ?? document.documentElement;
+            scroller.scrollTop = scroller.scrollHeight;
+          });
+          await expect(rows).toHaveCount(200, { timeout: 8_000 });
+          const sourceRow = page.locator(
+            `tr[data-rule-row="${copyCase.source}"]`,
+          );
+          await expect(sourceRow).toHaveCount(1);
+          await sourceRow.scrollIntoViewIfNeeded();
+          await sourceRow
+            .getByRole("button", { name: "复制", exact: true })
+            .click();
+          const card = page.getByRole("dialog", { name: /^复制/ });
+          await expect(card).toBeVisible();
+          await expect(card.getByLabel(/^ID/)).toHaveValue(copyId);
+          await card.getByLabel(/^名称/).fill(copyCase.name);
+          await page.evaluate((targetId) => {
+            const win = window as unknown as {
+              __copyTracker?: {
+                tracker: {
+                  events: unknown[];
+                  appearedAt: number | null;
+                };
+                cleanup: () => void;
+              };
+              __copySyncFrameFired?: boolean;
+              __copySyncFrameAt?: number | null;
+            };
+            const tracker = {
+              events: [] as unknown[],
+              appearedAt: null as number | null,
+            };
+            const copyExists = () =>
+              document.querySelector(`tr[data-rule-row="${targetId}"]`) !==
+              null;
+            if (copyExists()) tracker.appearedAt = performance.now();
+            const observer = new MutationObserver(() => {
+              if (copyExists() && tracker.appearedAt === null) {
+                tracker.appearedAt = performance.now();
+              }
+            });
+            observer.observe(document.body, {
+              childList: true,
+              subtree: true,
+            });
+            const onFocus = () => {
+              const active = document.activeElement as HTMLElement | null;
+              const row = active?.closest?.(
+                "[data-rule-row]",
+              ) as HTMLElement | null;
+              tracker.events.push({
+                at: performance.now(),
+                id: active?.id ?? null,
+                label: (active?.innerText ?? "").trim().slice(0, 24),
+                row: row?.getAttribute("data-rule-row") ?? null,
+                copyExists: copyExists(),
+              });
+            };
+            document.addEventListener("focusin", onFocus, true);
+            win.__copyTracker = {
+              tracker,
+              cleanup: () => {
+                observer.disconnect();
+                document.removeEventListener("focusin", onFocus, true);
+              },
+            };
+          }, copyId);
+          const installFirstFrameSync = async () => {
+            await page.evaluate((targetId) => {
+              const win = window as unknown as {
+                __copyNativeRaf?: typeof window.requestAnimationFrame;
+                __copySyncFrameFired?: boolean;
+                __copySyncFrameAt?: number | null;
+              };
+              const native =
+                win.__copyNativeRaf ??
+                window.requestAnimationFrame.bind(window);
+              win.__copyNativeRaf = native;
+              let fired = false;
+              const hasCard = () =>
+                document.querySelector(
+                  "[role='dialog'], [role='alertdialog']",
+                ) !== null;
+              const hasCopy = () =>
+                document.querySelector(`tr[data-rule-row="${targetId}"]`) !==
+                null;
+              win.__copySyncFrameFired = false;
+              win.__copySyncFrameAt = null;
+              window.requestAnimationFrame = (callback) => {
+                if (!fired && !hasCard() && !hasCopy()) {
+                  fired = true;
+                  win.__copySyncFrameFired = true;
+                  win.__copySyncFrameAt = performance.now();
+                  callback(performance.now());
+                  return 0;
+                }
+                return native(callback);
+              };
+            }, copyId);
+          };
+          const save = card.getByRole("button", {
+            name: "保存",
+            exact: true,
+          });
+          if (copyCase.delayed) {
+            const held = armReadHold();
+            await save.click();
+            await expect(card).toHaveCount(0);
+            await held.reached;
+            await installFirstFrameSync();
+            held.release();
+          } else {
+            await installFirstFrameSync();
+            await save.click();
+            await expect(card).toHaveCount(0);
+          }
+          const copyRow = page.locator(`tr[data-rule-row="${copyId}"]`);
+          await expect(copyRow).toBeVisible({ timeout: 8_000 });
+          await expect
+            .poll(() =>
+              page.evaluate(() => {
+                const active = document.activeElement as HTMLElement | null;
+                return (
+                  active
+                    ?.closest?.("[data-rule-row]")
+                    ?.getAttribute("data-rule-row") ?? null
+                );
+              }),
+            )
+            .toBe(copyId);
+          await expect(copyRow).toBeInViewport();
+          const focused = await page.evaluate(() => {
+            const active = document.activeElement as HTMLElement | null;
+            const row = active?.closest?.(
+              "[data-rule-row]",
+            ) as HTMLElement | null;
+            const rect = active?.getBoundingClientRect();
+            return {
+              row: row?.getAttribute("data-rule-row") ?? null,
+              label: (active?.innerText ?? "").trim(),
+              inViewport:
+                rect !== undefined && rect.bottom > 0 && rect.top < innerHeight,
+            };
+          });
+          expect(focused).toEqual({
+            row: copyId,
+            label: "编辑",
+            inViewport: true,
+          });
+          const ids = await rows.evaluateAll((nodes) =>
+            nodes.map((node) => node.getAttribute("data-rule-row")),
+          );
+          expect(ids[ids.indexOf(copyCase.source) + 1]).toBe(copyId);
+          const tracking = await page.evaluate(() => {
+            const win = window as unknown as {
+              __copyTracker: {
+                tracker: {
+                  events: {
+                    at: number;
+                    id: string | null;
+                    label: string;
+                    row: string | null;
+                    copyExists: boolean;
+                  }[];
+                  appearedAt: number | null;
+                };
+              };
+              __copySyncFrameFired?: boolean;
+              __copySyncFrameAt?: number | null;
+            };
+            return {
+              appearedAt: win.__copyTracker.tracker.appearedAt,
+              syncFired: win.__copySyncFrameFired === true,
+              syncAt: win.__copySyncFrameAt ?? null,
+              events: win.__copyTracker.tracker.events,
+            };
+          });
+          expect(tracking.syncFired).toBe(true);
+          expect(tracking.appearedAt).not.toBeNull();
+          expect(tracking.appearedAt!).toBeGreaterThanOrEqual(tracking.syncAt!);
+          expect(
+            tracking.events.filter(
+              (event) =>
+                event.id === "rules-family-title" ||
+                (event.row === null && event.label.startsWith("添加")),
+            ),
+          ).toEqual([]);
+          await page.keyboard.press("Tab");
+          const afterTab = await page.evaluate(() => {
+            const active = document.activeElement as HTMLElement | null;
+            const row = active?.closest?.(
+              "[data-rule-row]",
+            ) as HTMLElement | null;
+            const rect = active?.getBoundingClientRect();
+            return {
+              row: row?.getAttribute("data-rule-row") ?? null,
+              label: (active?.innerText ?? "").trim(),
+              inViewport:
+                rect !== undefined && rect.bottom > 0 && rect.top < innerHeight,
+            };
+          });
+          expect(afterTab).toEqual({
+            row: copyId,
+            label: "复制",
+            inViewport: true,
+          });
+          expect(mutations).toHaveLength(1);
+          expect(mutations[0]).toMatchObject({
+            method: "POST",
+            path: entryPath,
+          });
+          expect(mutations[0]!.body).toMatchObject({
+            sourceId: copyCase.source,
+            object: { id: copyId, name: copyCase.name, enabled: false },
+          });
+          await page.evaluate(() => {
+            const win = window as unknown as {
+              __copyTracker?: { cleanup: () => void };
+              __copyNativeRaf?: typeof window.requestAnimationFrame;
+            };
+            win.__copyTracker?.cleanup();
+            delete win.__copyTracker;
+            if (win.__copyNativeRaf !== undefined) {
+              window.requestAnimationFrame = win.__copyNativeRaf;
+              delete win.__copyNativeRaf;
+            }
+          });
+        }
+      } finally {
+        await page
+          .unroute("**/api/operations/rules/inventory*")
+          .catch(() => undefined);
+        await page.unroute(`**${entryPath}/*/copy`).catch(() => undefined);
+        await page.unroute(`**${entryPath}`).catch(() => undefined);
+      }
+    }
+  } finally {
+    await page
+      .unroute("**/api/operations/rules/inventory*")
+      .catch(() => undefined);
+  }
+});
