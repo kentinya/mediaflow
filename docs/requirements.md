@@ -26,6 +26,7 @@ This file owns the complete V1 definition and stable `REQ-*`/`UX-*` IDs. Explici
 V2 amendments supersede only the listed meanings; all other scope and safety remain intact.
 Detailed stable acceptance lives once in [V2 Requirements](v2-requirements.md); current Slice/Task
 scope and delivery state remain in root contracts, [Roadmap](roadmap.md) and [Progress](progress.md).
+For Rules, Storage, Notifications and Automation, see the [current list, card and submission behavior](v2-requirements.md#current--unified-four-workspace-card-readback-and-list-feedback-patch-20261215-1).
 
 | Authorized amendment | Superseded V1 meaning / retained boundary |
 |---|---|

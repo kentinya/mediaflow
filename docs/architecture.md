@@ -81,6 +81,27 @@ Slice 62 used runtime schema and store origin 61; the accepted integrated candid
 Configuration schema stays 12. Applicability checks precede writes; older stores and backups
 are not converted. [Combined acceptance](https://github.com/kentinya/mediaflow/blob/e553aae7c5723bd7e6182bc11dabee28db66330b/SLICE.md#a-final-review--slice-62--pass--closed).
 
+## Shared workspace feedback
+
+Rules, Storage, Notifications and Automation share [one Web feedback policy](v2-requirements.md#current--unified-four-workspace-card-readback-and-list-feedback-patch-20261215-1).
+Each feature owns its query, authorization and result semantics. The [shared UI modules](../web/src/shared/ui/)
+keep presentation timing separate from request dispatch and business state.
+
+| Module | Responsibility |
+| --- | --- |
+| [Read hints](../web/src/shared/ui/read-reveal.ts) and [layout](../web/src/shared/ui/read-wait-status.tsx) | With no usable list, reveal the hint at 200 ms. Its 400 ms minimum includes a 180 ms fade-in. Ready content is usable immediately. The hint leaves independently in its measured space. A background read keeps valid content available. |
+| [Card opening](../web/src/shared/ui/card-opening.ts) | Show a pending card after 500 ms, keep it visible for at least 500 ms once shown, and bound the read at eight seconds. |
+| [Submission](../web/src/shared/ui/command-submission.ts) | Lock and send immediately. The primary button uses a 500 ms delay and a 500 ms visible minimum. The first confirmed outcome can start the necessary read before the visual handoff. |
+| [Inventory readback](../web/src/shared/ui/inventory-readback.ts) | Join card exit and the current read result. Block actions on the retained list until handoff. Reveal a pending read 200 ms after exit. On failure schedule one read-only retry after one second. Manual retry supersedes the scheduled or in-flight attempt. |
+| [Row feedback](../web/src/shared/ui/inventory-row-feedback.ts) | Locate by stable ID. A matching first readback can highlight the saved row for 560 ms. Removal moves affected rows into place over 180 ms. Reduced motion completes placement directly. |
+
+When the operator returns from Settings, Rules, Automation tasks and deliveries can reuse the
+loaded range for the same account, history entry and tab. Each rereads it immediately and preserves the latest
+reading position. New visits, reloads and account changes isolate in-flight reads. Policy and Automation
+form input survives a same-account sign-in within the page session. Reloading discards the draft.
+The [accepted scope](https://github.com/kentinya/mediaflow/blob/21984d10e644bfc39be205e40165dddebef08ca5/TASK.md)
+records the deferred Rules focus cases.
+
 ## CURRENT — Unified recognition configuration (Slice 61 PASS / CLOSED)
 
 Managed document and configuration package schema 2 store each recognition identity, its ordered
@@ -97,19 +118,21 @@ policy commands. The configuration audit ledger carries the actor-scoped submiss
 and canonical command digest. One audit identity fences both publication and terminal refusal:
 the publication audit commits with the successor; reconciliation reads that audit identity,
 not a comparison with today's Active. The list is read separately from current Active.
-The recognition inventory observer is local to one Rules visit: tabs share it, but a new visit
-does not join the previous visit's in-flight read. Same-account browser history return from
-Settings restores that tab's loaded range and rereads the same version immediately, while a full
-reload starts fresh without prior inventory data. These are presentation lifetimes, not publication authority.
+Rules tabs share the inventory observer for one visit. The [shared list behavior](#shared-workspace-feedback)
+isolates later visits. Recognition and policy inventories page by raw ID with `limit` from 1 to 100
+and an exclusive `after` cursor. Policy pages require `family`. Invalid parameter combinations return
+400. Each page and its permissions come from one Active. A version change rebuilds the loaded range
+from the first batch. Create and Copy can supplement an out-of-range row by exact ID from the same
+version. Continuation deduplicates by ID. Policy edit and copy projections include their form basis.
 Receipt reads do not resolve the current runtime binding. The Web checks the exact receipt for
 saves, enable/disable and removal while waiting, and final confirmation submits the checked version
 without another configuration GET. After a timeout, the Web stops receipt reads; reloading reads
 only the current inventory, with the existing read-failure view and no cross-reload list fallback.
 A new explicit command need not wait for a reload or an old receipt. It uses a fresh editor projection
 and the existing Active publication fence.
-After a version refusal or
-reauthentication, the recognition form reads a new editor projection and can pair its
-retained input with that Active only when the original object or copy source is unchanged.
+After a version refusal or reauthentication the recognition form reads a new editor projection.
+An unchanged subject can use the checked baseline. A changed edit target requires reopening.
+A changed copy source supplies fresh settings while the operator keeps the proposed copy name and ID.
 
 The four policy families share this submission lifecycle through their existing object write
 routes. A supplied submission ID selects the exact receipt contract; calls without one retain
@@ -513,7 +536,8 @@ reopening. The optional candidate is disabled and has a fresh identity; the lega
 with only the source/Active envelope still clones the saved source as before. Backend command
 availability, source validation, publication and concurrency checks remain authoritative.
 
-**Bounded feedback and receipts (Slice 66):** send and lock each of the five commands immediately.
+**Bounded feedback and receipts.** The [shared feedback policy](#shared-workspace-feedback)
+applies to all five commands. Send and lock each command immediately.
 The shared submission mechanism reveals progress only in the primary button after 0.5 seconds,
 with at least 0.5 seconds visible once shown from its first paint; fast results without visible
 progress hand over immediately and no receipt wait extends the minimum. This presentation never gates the command or required
@@ -1101,8 +1125,8 @@ current state. A confirmed receipt starts inventory readback immediately. Visibl
 minimum from its first paint and exits immediately when that minimum is already met. The Web reports success when exit completes and
 shows the verified Active when the exit and readback are both complete. A pending inventory read
 continues past the submit window. Inventory failure recovery uses read-only requests.
-See the [Storage Management journey](product-experience.md#storage-management-and-root-recovery)
-for operator-facing feedback and recovery.
+See [shared workspace feedback](#shared-workspace-feedback) and the
+[Storage Management journey](product-experience.md#storage-management-and-root-recovery).
 
 OpenList metadata and content access have separate HTTP paths. `HttpOpenListClient.stat()`
 locates the exact basename in paged `/api/fs/list` responses; `exists()` uses that metadata path.
@@ -2249,18 +2273,19 @@ start, supervise or register a Worker subprocess implicitly.
 ## Notifications and operational logging
 
 The notification layer contains a signed HTTPS Webhook transport, durable delivery Outbox, bounded
-retry, delivery leases and dead-letter state. Definition cards open in the list, and legacy card
-addresses route into that list. Retired view paths `/webhooks/$id` and `/deliveries/$id` are ordinary
-not found; delivery detail and recovery open inside the delivery list and close back to the same
-list position across all delivery statuses. Definitions append over a stable ID cursor in raw ID ascending order and
-combine batches from one immutable Active. The delivery list
-shows all statuses through `/api/notifications?limit=20` and appends by the returned cursor; the
-server keeps its optional status query for independent API callers. Same-account history return
-from Settings keeps its loaded range visible, rereads the unified list in the background and
-restores the visual row anchor before replacing the range; a new visit, reload or login stays
-isolated. A recovery rebuilds the browsed range and updates the original row's status, position
-and focus; only a row absent from the rebuilt range falls back to a visible neighbor. A failed continuation keeps the read range and retries its cursor. Web and API use the same
-application authority.
+retry, delivery leases and dead-letter state. Definition cards open in the Webhook list.
+The New, Edit and Copy addresses open cards there. Under `/operations/notifications`, retired
+paths `webhooks/$id` and `deliveries/$id` return the ordinary not-found view. Delivery detail and recovery
+stay in the delivery list. The Web ignores old `status` filters and replaces the history entry
+with the clean list address.
+
+Definitions append in ascending raw ID order and combine batches from one immutable Active.
+The Web requests `/api/notifications?limit=20` across all statuses, then uses `next_cursor`
+for continuation. Independent API callers can still filter by status. A failed continuation
+retains the loaded rows and retries its cursor. Recovery rebuilds the browsed range and locates
+the original delivery by ID, falling back to a visible neighbor only if that ID is absent.
+Web and API use the same application permissions. The [shared feedback policy](#shared-workspace-feedback)
+covers loading and return from Settings.
 
 Webhook object commands use the existing checked publication path. Create, edit, copy, enable,
 disable and delete bind the selected definition and candidate to the exact Active revision and
@@ -2271,18 +2296,8 @@ sent requests intact. Existing API request forms remain supported.
 
 Web publication receipts use the existing Settings reconciliation boundary, scoped by actor,
 request ID, action, target, baseline and copy source when applicable. The current browser page
-owns the request identity. Rules inventory and recognition list reads use bounded raw-ID
-pagination (`limit` 1–100, strict `after` cursor; invalid combinations are 400), and policy
-edit/copy projections carry the same-Active form basis. All four configuration workspaces share
-opening/submission timing, one inventory readback state, row location, 560 ms highlight and
-180 ms removal motion; final confirmations submit the checked version directly without an extra
-configuration GET. Their shared first-read feedback waits 200 ms, fades in over 180 ms, stays at
-least 400 ms including the fade, and fades out independently while reserving its measured slot;
-header/tabs are revealed with ready content or on explicit failure with a fixed retry entry and
-disabled add when eligibility is unknown. Same-account history returns of Rules, Automation tasks
-and deliveries restore their loaded range and reread immediately before restoring the visual anchor. Unsaved policy and automation drafts survive only this page session for
-formal sign-in recovery, not refresh. Exact receipts can establish the original outcome during the Web
-submit window. A whole-candidate validation refusal carries the bounded
+owns the request identity. During the eight-second submit window an exact receipt can establish
+the original outcome. A whole-candidate validation refusal carries the bounded
 `candidate_validation_failed` reason in the direct response and the matching refusal receipt.
 Confirmation starts a separate read of current Active. The list stays in place through card exit,
 then presents the current result or a read-only retry. A failed read after a confirmed save gets

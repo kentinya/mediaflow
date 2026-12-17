@@ -111,6 +111,26 @@ remain in [Progress](progress.md) and their Git Contracts; they are not addition
 Files owns new manual selection and ordinary-file progress; Task Center owns admitted organizing
 progress and four business recovery types; Automation owns saved-definition scheduled/one-run intent.
 
+## 清单加载、保存和重试
+
+[整理规则](#recognition-and-rules)、[存储管理](#storage-management-and-root-recovery)、
+[通知](#notification-definitions-and-deliveries)和[自动化](#current--automation-forms-and-direct-run-once-slice49-pass--closed)
+使用相同的清单读取和保存反馈。
+
+| 操作 | 页面反馈 | 可采取的操作 |
+| --- | --- | --- |
+| 首次进入或刷新整页 | 导航保留。没有可用清单时，等待满 200 毫秒才显示读取提示。读完后页头、页签、操作和内容一起出现。 | 内容一出现就能操作。读取失败时点「重新读取」。 |
+| 同一条件下后台刷新 | 保留正在阅读的内容和位置。 | 可继续浏览和操作。 |
+| 向下滚动 | 接近底部时追加下一批，读完最后一批后停止。 | 续载失败时，已读内容和位置保留。在清单底部重试即可重读失败的批次。 |
+| 配置已保存 | 收卡后提示保存结果。若仍在更新清单，原清单暂时不可操作，收卡满 200 毫秒后显示「正在读回清单」。 | 看到「清单读取失败」时，页面会在 1 秒后自动重读一次。也可立即点「重新读取」，只读清单，不重复保存。 |
+| 保存结果未知 | 提交 8 秒后仍无法确认时提示「操作超时，请以实际页面为准」。 | 刷新清单核对当前配置，再决定是否重新操作。刷新不会重发原请求。 |
+
+配置清单按原始 ID 升序排列。正常保存并读回后，新建项暂时置顶，副本紧跟可见的源项，编辑项留在原位。
+整页刷新后恢复 ID 顺序。投递记录和执行记录保留各自的顺序。
+
+同一账号从系统设置后退到原历史条目和页签时，整理规则、自动化任务列表和投递记录先显示已读范围，
+同时从头重读并恢复阅读位置。执行记录保留合法筛选，从第一批重读。重新登录后重新读取当前账号的清单。
+
 ## CURRENT — Form discard confirmation
 
 自动化、整理规则、存储管理、文件、媒体库、Webhook 和整理弹卡沿用独立退出确认。
@@ -365,8 +385,9 @@ confirmations, and execution records expand in place. Existing command authority
   refresh clears the temporary position. A matching readback row highlights once for 560 ms and removal moves the remaining
   rows into place over 180 ms; reduced motion completes placement directly. The list has no refresh button, count footer,
   paging buttons, search, filter or sort row. Old task-list links
-  ignore those retired controls. New and Copy are unavailable at the safety limit. Execution-record
-  paging and filters remain.
+  ignore those retired controls. New and Copy are unavailable at the safety limit.
+  [Execution records](#current--complete-native-automation-workspace-accepted43-amended46)
+  retain their filters and total. Scroll down to load the next batch without leaving the list.
   Browsing and closing do no work. The list, create/legacy-create and edit routes
   share one background without an extra location label or its layout shift.
 - **Create state/action:** `新建自动化任务` opens the current list's Chinese card. Name, library,
@@ -858,15 +879,16 @@ start work or move/delete files; already admitted work keeps its own pin.
 
 **Current — Slice 61 PASS / CLOSED.** From the sidebar, open `/rules`. It starts at
 「识别配置」, then offers 「元数据策略」「命名规则」「分类规则」「整理策略」. The five inventories
-read actual Active with the same inventory layout and no search/filter row. An empty tab shows
+read the current Active in raw ID order. Scroll down to append rows in the current tab.
+The tabs share a layout without a search or filter row. An empty tab shows
 「暂无…」 and, when authorized, 「添加第一条…」. A recognition
 row shows its name, ID and enabled state. 「查看」 opens the real object in a read-only card.
 The four policy lists show real reference impact; recognition references are checked when relevant.
 Switching tabs preserves the workspace position and reuses the recognition inventory during the same
 visit, without displaying results older than the observed Active. A full reload reads current data
 afresh before revealing the page header and tabs. Going to System Settings and back under the same
-account restores the tab's loaded range and visual position, immediately rereads the same version
-to that range, and keeps new visits, reloads and re-logins isolated.
+account follows the [list return behavior](#清单加载保存和重试). The list address stays in place
+when opening a card. A saved item outside the loaded range is read by its exact ID.
 
 - **Set up recognition:** Add or open one configuration to set the name and description, ordered
   match groups, four policy references and a target MediaLibrary. An incomplete disabled configuration
@@ -894,7 +916,8 @@ to that range, and keeps new visits, reloads and re-logins isolated.
 - **Recover:** Known rule save and lifecycle refusals keep the correctable input. Correct the named field or
   reference, change a duplicate ID, or reread current configuration before another explicit save.
   A reread only pairs retained input with the current baseline when the subject or copy source
-  still matches; otherwise review the current object before reapplying the edits.
+  still matches. If the edited object changed, reopen it. If the copy source changed,
+  rereading loads its current settings and keeps the proposed copy name and ID.
   A removed object requires returning to a refreshed list. Lifecycle refusals close the confirmation
   and explain the next step (reopen reference impact, correct dependencies or restore Active in
   Settings). If latest Active cannot be read before confirming a lifecycle action, no command is sent.
@@ -917,8 +940,6 @@ conditions and relative path without choosing a library. Organize describes its 
 and has no single-object test. Results belong to their own input and become stale after relevant edits.
 
 Open 「完整流程检查」 in the recognition form to verify the exact published graph, not unsaved input.
-整理规则五个页签按原始 ID 升序游标续载并保留本次访问内页签位置和读取状态；保存后读回同版数据，已读范围外
-的新建或副本按精确 ID 补齐，五类查看均留在清单地址。
 The check shows recognition competition, resolved policies, names and target path, or the first
 missing prerequisites. Offline identity is labelled synthetic; online Metadata is explicit.
 No Storage access or execution permission is involved. A passing check does not establish
@@ -1479,9 +1500,10 @@ rate follow accepted48, and creation/editing/list Run once follow accepted49 abo
   entries and responsibilities. Legal continuation changes current flow result and statistics without
   adding a run or rewriting original times/attempts/file effects.
 - **Read/failure recovery:** the same Task-flow outcome filter is applied server-side to the
-  whole authorized population before count and bounded batches. Definition/trigger/time filters,
-  clear, refresh and reconnect preserve exact conditions and restart from the first batch; old
-  `cursor/dir` Web addresses do not locate a page. Scrolling appends each server batch in order
+  whole authorized population before count and bounded batches. Changing or clearing a filter
+  restarts the list from the first batch. Refresh and reconnect also start at the first batch
+  with the current valid filters. Old `cursor/dir` Web parameters no longer select a page.
+  Scrolling appends each server batch in order
   with one cursor in flight, keeps expanded rows, focus and reading position, and stops at the end.
   A failed continuation keeps the read range and offers `重新加载` for only that batch; an invalid
   cursor rebuilds the loaded range from the first batch under the same filters, while ordinary
@@ -1515,11 +1537,11 @@ Actions share RBAC/audit/validation and preserve prior Active/correctable input 
 
 从侧栏「通知」进入 Webhook 清单或切到「投递记录」。清单显示已发布定义的启停、HTTPS 地址和事件，
 密钥引用就绪情况放在可展开的诊断里。每行依次提供查看、编辑、发送测试、复制、启用或停用、删除。
-Webhook 的查看、新建、编辑和复制在清单网址内开关，旧查看路径 `/webhooks/$id`、`/deliveries/$id` 与 `card=view` 参数退役为普通未找到或不自动开卡；投递详情与恢复确认在投递清单原页打开、切换对象和关闭不改地址，关闭后回到原位置；投递清单统一显示全部状态，旧链接里的 `status` 忽略并以替换历史条目清理。
-两类清单接近底部时追加下一批。尾批慢读或失败时保留已读行和滚动位置，失败在尾部重试原游标。
-Webhook 配置换版时重建已浏览范围，完整读到同版清单后再切换。
+查看、新建、编辑和复制都在 Webhook 清单内打开。投递详情和恢复确认在投递记录内打开，关闭后回到原位置。
+旧详情路径显示未找到，旧的查看参数不会自动打开卡片。
 
-四页首读与从系统设置返回尚无有效清单时，主内容区在等待满 200 ms 后显示提示并淡入 180 ms，至少可见 400 ms（含淡入）；数据到达立即显示可用内容，提示独立淡出并按实测高度保留布局槽位，不推移页头、页签、已可用行或按钮。整理规则和自动化首读等待只显示提示，成功后才出现页头、页签和操作；Webhook 与投递记录等待同样只显示提示，首读失败后补出页头、页签、失败提示和「重新读取」，资格未知时禁用添加入口。已有同条件内容时普通静默重读保持内容和位置；执行记录同条件重读失败保留有效行、展开项和原恢复入口。同账号历史条目和页签的规则/任务列表/投递记录设置返回先显示已读范围、立即重读到原批次并恢复可视位置；执行记录、筛选切换和清空按无游标首批重读并隔离旧响应。资源库、媒体库及其他页面保持原刷新行为，快读不继承上一轮提示。
+投递记录显示全部状态，旧链接里的 `status` 会自动清除。两张清单均可[向下滚动加载和重试](#清单加载保存和重试)。
+Webhook 配置换版时，页面重新读取已浏览范围，完整读到同版清单后再替换旧内容。
 
 需要读取的弹卡在 0.5 秒内有结果时直接打开完整内容。慢读先显示紧凑的「加载中」至少 0.5 秒，再就地切换。
 加载、读取失败和 8 秒超时共用紧凑卡，桌面外框为 424×194 px，窄屏和矮窗按可用视口收缩。

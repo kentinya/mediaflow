@@ -4,14 +4,19 @@
 
 从侧栏「文件」选择资源库中的文件或文件夹，复核并确认整理。在原任务详情查看进度和逐文件结果，也可从侧栏「任务中心」重新打开任务。[手动整理与任务详情](product-experience.md#current--files-organize-overview-and-task-center-slice59-pass--closed)
 
-从侧栏「自动化」管理定时任务。可对已保存任务确认「运行一次」，再到「执行记录」核对流程和文件结果；「已受理」不表示文件已整理成功。[自动化操作](product-experience.md#current--automation-forms-and-direct-run-once-slice49-pass--closed)
+从侧栏「自动化」管理定时任务。对已保存任务确认「运行一次」后，「已受理」只表示系统已接受本次运行请求。
+到「执行记录」按条件筛选、向下滚动并展开记录，分别核对流程和文件结果。
+[自动化操作](product-experience.md#current--automation-forms-and-direct-run-once-slice49-pass--closed) · [执行记录](product-experience.md#current--complete-native-automation-workspace-accepted43-amended46)
+
+整理规则、存储管理、通知和自动化的清单均可向下滚动加载。保存后遇到「清单读取失败」，点「重新读取」只会更新清单。
+[清单加载、保存和重试](product-experience.md#清单加载保存和重试)
 
 脚本使用从「系统设置」签发的分权限令牌访问 `/api/*`。[脚本令牌](deployment.md#script-api-tokens)
 
 登录后可在「系统设置 → 外观设置」选择主题、本机背景或内置场景。[外观设置操作](product-experience.md#web-entry-and-local-appearance)
 
-共享顶栏只提供账户入口。通过侧栏「通知」新建 Webhook 或打开「投递记录」。投递记录接近底部时自动追加，
-尾批读取失败时可在清单底部重试。恢复单条投递后，页面读回统一清单已浏览范围，按原投递 ID 更新状态、位置和焦点；原行确实不在范围时才定位相邻记录。
+共享顶栏只提供账户入口。通过侧栏「通知」新建 Webhook，或在定义行点「发送测试」。切到「投递记录」可查看全部状态的投递。
+恢复单条投递后，页面按原投递 ID 更新状态。若该条已不在重读范围内，页面会定位到相邻记录。
 [通知与投递恢复](product-experience.md#notification-definitions-and-deliveries)
 
 在「存储管理」向下继续读取并浏览全部存储。「查看」展示配置和库引用，满足条件时自动只读检查连接和根目录。
@@ -43,7 +48,18 @@
 | [路线图](roadmap.md) · [验收账本](progress.md) | 大版本优先级、已接受范围及固定验收记录。 |
 | [当前 Slice](../SLICE.md) · [当前 Task](../TASK.md) · [Task 模板](../Task/TEMPLATE.md) | 开发范围和当前状态。 |
 
-近期工作区修复的验收记录可通过固定提交查阅。[通知页反馈与投递续载（PATCH-20261214-1）](https://github.com/kentinya/mediaflow/blob/62555ef89c96303e6945941240934a1c3a6c2008/TASK.md) · [存储清单与操作反馈（PATCH-20261213-1）](https://github.com/kentinya/mediaflow/blob/5d1bd1d210aa3f63d4f42c05cffd313671d03e65/TASK.md)
+### 工作区反馈与独立验收
+
+[现行要求](v2-requirements.md#current--unified-four-workspace-card-readback-and-list-feedback-patch-20261215-1) · [共享读取和提交机制](architecture.md#shared-workspace-feedback)
+
+| 独立修复 | 固定验收记录 |
+| --- | --- |
+| 四页清单、弹卡与操作反馈，含暂缓的键盘焦点问题 | [PATCH-20261215-1](https://github.com/kentinya/mediaflow/blob/21984d10e644bfc39be205e40165dddebef08ca5/TASK.md) |
+| 存储和通知的提交与恢复 | [PATCH-20261214-2](https://github.com/kentinya/mediaflow/blob/56d2b10547027051d8552d746b439ce11f9b2a4d/TASK.md) |
+| 通知页反馈与投递续载 | [PATCH-20261214-1](https://github.com/kentinya/mediaflow/blob/62555ef89c96303e6945941240934a1c3a6c2008/TASK.md) |
+| 存储清单与操作反馈 | [PATCH-20261213-1](https://github.com/kentinya/mediaflow/blob/5d1bd1d210aa3f63d4f42c05cffd313671d03e65/TASK.md) |
+
+### 其他验收记录
 
 探索页筛选与续载的独立验收记录见固定提交。[PATCH-20261129-1 验收](https://github.com/kentinya/mediaflow/blob/cebdc76dda73bebe068fe94a32a74b824c13b107/TASK.md)
 

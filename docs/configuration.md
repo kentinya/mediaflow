@@ -230,19 +230,18 @@ returns a safe relative path; the planner combines the selected library root, th
 output. A disabled recognition configuration can omit dependencies, but enabling requires valid
 references. Reusing downstream policies never changes the recognition ID.
 
-Add/Copy/Edit and applicable lifecycle commands use one locally checked atomic publication.
-Rejections preserve Active; editable input is kept for correction. Saves, enable/disable and
-removal check the original receipt while waiting; final confirmation submits the checked exact
-version without another configuration GET. At the eight-second command timeout, the card closes.
-Reopening reads current values and does not replay a command.
-Read-only View, explicit impact checks and previews do not publish.
+The five inventories load in ascending ID order. The Web reads each batch from one Active
+and obtains the editor fields and options for the same version. IDs are nonblank and at most
+64 characters. They exclude `/`, `\` and NUL. Chinese characters, punctuation and boundary
+spaces are preserved. See [Rules inventory and cursors](architecture.md#current--unified-recognition-configuration-slice-61-pass--closed).
 
-规则五个页签按原始 ID 升序游标续载（`limit` 1–100、`after` 精确 ID，非法组合返回 400），识别配置与策略清单
-分别通过分页读取保持同一 Active；策略编辑／复制投影包含同版表单依据。五类对象及 API 路由统一使用已发布
-Active 的原始对象 ID 语法：非空、最多 64 字符且不含 `/`、`\` 或 NUL，保留中文、分隔符与边界空格，不改写或
-裁剪原值。规则保存、启停和移除统一使用
-`recognition-configurations/submission` 或 `objects/submission` 的原请求回执，在 8 秒窗内只核对本次请求；
-最终确认不再追加配置读取，按已核对精确版本直接提交由后端裁决，拒绝保留可修正输入，重复标识符由后端判定。
+Add, Copy, Edit, Enable, Disable and Remove each use one locally validated atomic publication
+where available. Final confirmation submits the checked version directly. The backend checks
+uniqueness and version. A refusal preserves Active and correctable form input. For up to eight
+seconds the Web checks the original receipt through `recognition-configurations/submission` or
+`objects/submission` under `/api/operations/rules/`. If the outcome is still unknown, the card
+closes. Reopening reads current values without replaying the command. View, impact checks and
+previews are read-only.
 
 The recognition form's 「完整流程检查」 uses actual published rule decisions and path composition
 without Storage access or execution authority. The three eligible policy families retain separate

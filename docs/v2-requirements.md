@@ -10,8 +10,8 @@ product and authority boundaries.
 
 ## CURRENT — Form discard confirmation
 
-For Automation create and edit, Rules add, edit and copy, Storage add, edit and copy, library
-configuration and file maintenance in Files and MediaLibrary, Webhook create and edit, and
+For Automation create, edit and copy, Rules add, edit and copy, Storage add, edit and copy, library
+configuration and file maintenance in Files and MediaLibrary, Webhook create, edit and copy, and
 per-file corrections in manual organizing, a dirty form leaves the visible layer before the
 independent confirmation appears. An unchanged form closes directly.
 
@@ -280,7 +280,7 @@ B 最终包 `60798c3e50fdc62a6d46b6ee439e2406751ecfd3:TASK.md`。下表全部为
 | V2-UX-005 | 用户第 1 项：任务中心点击任务名称，以弹出卡片打开任务详情。 | 原列表作为背景且不挤窄；遮罩、卡片层级和进出效果与自动化新建协调，详情按内容设计。既有任务深链、刷新/认证续转、返回及列表条件/页/滚动/焦点保留；打开/关闭不执行工作。 |
 | V2-UX-006 | 用户第 2 项：任务详情人类可读、美观。 | 默认清楚呈现任务、流程状态、阶段/等待、进度、独立文件/附件结果和需处理项；来源/目标与现有动作易找。概览按流程状态→处理进度→文件结果分层，实际异常就近说明；可用取消在任务操作行，无可用操作时不显示空控制区。文件证据直接解释固定历史记录中的处理结果、来源/目标、识别/作品匹配、命名、分类及执行经过；技术标识/诊断可折叠，计划、日志/审计、导出和四类处理仍可达。长内容、窄屏、键盘、加载/错误可用；流程完成不冒充文件成功，不增通用技术失败恢复。 |
 | V2-UX-007 | 存储查看、添加和编辑使用居中卡片，分开诊断与发布。 | 保留提供商字段与引用。查看先显示详情，仅按权限及精确 Active 自动只读检查；配置保存本地校验并原子发布。开卡、提交反馈和恢复见 [Slice 64](#current--storage-management-workspace-slice-64-pass--closed)。 |
-| V2-UX-008 | 存储清单按页浏览，行内「更多」提供复制、启停和移除配置。 | 菜单锚定当前行，键盘和窄屏可操作。确认、引用保护及结果反馈见 [Slice 64](#current--storage-management-workspace-slice-64-pass--closed)。移除配置不删除媒体。 |
+| V2-UX-008 | 存储清单向下滚动加载，行内「更多」提供复制、启停和移除配置。 | 菜单锚定当前行，键盘和窄屏可操作。确认、引用保护及结果反馈见 [Slice 64](#current--storage-management-workspace-slice-64-pass--closed)。移除配置不删除媒体。 |
 | V2-UX-009 | 用户第 5 项：删除文件/媒体库页的页内左侧目录树。 | 两页均移除目录树及占位，文件区利用释放宽度；全局导航侧栏保留。现有文件夹、面包屑、上一级/根目录、精确路径、刷新、视图和分页完成浏览，共享顶栏仅保留账户入口；不新增替代树或顶栏关键词入口，错误指引不引用已移除入口。 |
 | V2-UX-010 | 用户第 6 项：改善文件/媒体库页编辑媒体库、删除媒体库的呈现。 | 两页库配置编辑/移除菜单及相应确认协调、清楚、美观，普通/危险操作可辨，覆盖编辑/删除媒体库。现有入口、权限、引用阻塞、取消/确认保留；移除配置保留物理文件，不变成条目 Delete 或强制修改引用。 |
 | V2-UX-011 | 用户第 7 项：添加/编辑资源库、媒体库均为弹出卡片。 | 四个入口使用与自动化/存储协调的居中卡片，保留全部既有字段、准确回填、不可变编辑 ID、隐藏配置、checked Active Save、合法目录返回及禁用恢复。成功/无效输入/冲突/失败/未知状态真实，输入/核对保留；不创建/迁移/删除物理内容。 |
@@ -306,7 +306,7 @@ B 最终包 `60798c3e50fdc62a6d46b6ee439e2406751ecfd3:TASK.md`。下表全部为
 Slice 64 细化 `V2-UX-007/008`，以固定离线稿的正式预览为视觉与交互基准；实际权限、数据、结果和恢复
 由后端决定。保留本地校验、原子发布、精确 Active、现有 API 请求兼容性、审计和已受理工作的 pin。
 
-- 清单按稳定 ID 光标逐批读取真实 Active，接近底部追加并保留已读行，末批停止；不提供分页提示或翻页按钮。
+- 清单按原始 ID 升序用游标逐批读取当前 Active，接近底部追加并保留已读行，末批停止。页面不显示翻页控件。
   不提供搜索、类型筛选或提供商计数。健康空 Active 显示「没有存储」与添加入口；不可用或不可解析的 Active
   显示配置不可用及配置排查入口。主清单明确读取失败时保留页头，只在列表区显示
   「暂时无法读取存储清单。」和「重新读取」；重读只发清单请求，等待期间保持失败态和按钮占位，
@@ -317,9 +317,9 @@ Slice 64 细化 `V2-UX-007/008`，以固定离线稿的正式预览为视觉与�
   0.5 秒，再在同一卡切换。读取失败显示「加载失败」，超时显示「加载超时」；关闭后从原入口重开，迟到不换卡。
   查看先显示详情与引用，符合条件才只读检查；丢回执或不可安全重试时，重开仅核对同对象、同 Active 的更新证据。
 - 六类配置提交最多发一次写请求。前 0.5 秒静默，慢时只由主按钮显示进度，已显示进度至少可见 0.5 秒。
-  拿到已发布回执即同时开始退场与真实 Active 读取；收卡完成时提示一次成功或「曾生效，当前配置已变更」，与清单读取结果无关。
-  清单仅在收卡完成且读回成功后更新为已验证的 Active。退场中的卡片保留其起始列表；
-  提交后的明确读回失败按主清单失败接入列表区，并另安排一次静默清单刷新，后续变化不补成功或高亮。
+  确证已发布时立即读回当前 Active。主按钮已显示进度时，满最短可见时间再退场。收卡后提示一次保存结果。
+  退场期间保留原清单。收卡完成且读回成功后显示已核实的 Active。读回失败按
+  [四页共用的恢复流程](#current--unified-four-workspace-card-readback-and-list-feedback-patch-20261215-1)处理。
   已挂起的读取不设独立超时，按在途等待。换版重建只在批次成功后推进，失败时保留旧表并
   为该阶段提供「重新加载」；全部批次验证同一 Active 后才整体替换。只有实际续载失败才显示该批的「重新加载」。
   确证未发布时说明原因和下一步。
@@ -337,7 +337,7 @@ Slice 64 细化 `V2-UX-007/008`，以固定离线稿的正式预览为视觉与�
 Slice 65 细化 `REQ-NOTIFY-001/002` 的 V2 通知旅程，沿用 `V2-CONFIG-005` 的本地校验、
 `V2-RUNTIME-002` 的接收方身份和 `V2-AUTH-005/010/011` 的认证与授权。固定离线稿的正式预览
 是两主题的视觉与交互基准。既有 API 请求、审计及已受理工作的 pin 继续适用。
-卡片地址和操作反馈见[双页反馈修订](#current--storage-and-notification-command-feedback-patch-20261214-2)。
+卡片地址和操作反馈见[四页共用要求](#current--unified-four-workspace-card-readback-and-list-feedback-patch-20261215-1)。
 
 - Webhook 和投递记录两页签保留真实清单和详情。投递清单显示全部状态并用游标向下追加；旧链接的 `status` 忽略并以替换历史条目清理，慢读或续载失败保留已读行。
   Webhook 行内提供查看、编辑、测试、复制、启停和删除。需要读取的弹卡在前 0.5 秒静默，慢读显示「加载中」至少 0.5 秒后就地切换。
@@ -359,8 +359,9 @@ Slice 65 细化 `REQ-NOTIFY-001/002` 的 V2 通知旅程，沿用 `V2-CONFIG-005
 
 ## CURRENT — Storage and Notification Command Feedback (PATCH-20261214-2)
 
-独立修复 `PATCH-20261214-2` 已通过 B 验收。当前交互见[存储管理旅程](product-experience.md#storage-management-and-root-recovery)和
-[通知旅程](product-experience.md#notification-definitions-and-deliveries)。Slice 64 和 65 的历史验收记录保留在各自通过的版本中。
+[双页修复验收记录](https://github.com/kentinya/mediaflow/blob/56d2b10547027051d8552d746b439ce11f9b2a4d/TASK.md)
+保留 `PATCH-20261214-2` 的结论。共用行为以[四页反馈要求](#current--unified-four-workspace-card-readback-and-list-feedback-patch-20261215-1)为准。
+各页的操作和恢复见[存储管理旅程](product-experience.md#storage-management-and-root-recovery)和[通知旅程](product-experience.md#notification-definitions-and-deliveries)。
 
 - 两页已有的成功后自动收卡操作，共享提交的进度已显示时从首次显示起至少保留 0.5 秒，
   再播放退场动画，动画结束后关闭卡片；快操作未显示进度时直接开始退场，不从回执起另等。清单可立即只读核对，
@@ -401,58 +402,68 @@ Slice 65 细化 `REQ-NOTIFY-001/002` 的 V2 通知旅程，沿用 `V2-CONFIG-005
 - 普通整表重读失败时，通知按存储管理在清单区显示失败和「重新读取」，重试成功后恢复当前清单。续载失败仍在尾部重试失败批次。
 - 已知成功后的清单读取失败时，每个已确认的结果安排一次静默只读。手动重试每次点击只读取一次。
   行内配置操作超时未知时，收卡后保留清单，
-  由用户明确刷新或重开。Webhook 的查看、新建、编辑、复制均在清单网址开关，旧卡片网址进入清单，保留同账号认证恢复。
+  由用户明确刷新或重开。Webhook 的查看、新建、编辑、复制均在清单网址开关，保留同账号认证恢复。
 - 通知配置命令的请求身份只由当前页面的提交状态持有，会话存储不可写时仍可提交。原请求的确证继续受 8 秒窗约束。
 
 
 ## CURRENT — Unified four-workspace card, readback and list feedback (PATCH-20261215-1)
 
-独立草案 `PATCH-20261215-1` 统一下表的规则、存储、通知和自动化交互；历史 Slice 64/65/66 的验收事实保留。
-现行共同约定如下：
+独立修复 `PATCH-20261215-1` 已通过 B 验收。适用范围为整理规则、存储管理、通知和自动化。
+[验收记录](https://github.com/kentinya/mediaflow/blob/21984d10e644bfc39be205e40165dddebef08ca5/TASK.md)
+保留暂缓的键盘焦点问题。Slice 64、65、66 的原验收结论不变。
+[操作旅程](product-experience.md#清单加载保存和重试) · [共享机制](architecture.md#shared-workspace-feedback)
 
-- 查看、新建、编辑、复制、配置确认、运行一次确认和目录选择共用开卡：前 0.5 秒静默，慢读的紧凑「加载中」
-  从出现起至少 0.5 秒再原地切换；普通读取失败「加载失败」，8 秒超时「加载超时」，底部有「关闭」。
-  小卡出现前 Esc 取消并保留原清单，已显示时 Esc 正常退场。所有只读入口保留原清单地址，切换或关闭不改地址；
-  `/rules/edit/...`、`/operations/automation/lifecycle[...]`、通知 `webhooks/new`、`editor/...`、`copy/...`
-  直达后以替换历史保留所属清单地址，刷新回到清单。通知 `card=view` 参数与 `webhooks/$id`、`deliveries/$id`
-  查看路径退役为普通未找到；投递详情和恢复在同一清单页内打开，关闭回原位置。规则 `view` 参数不再开卡。
-- 最终提交共用 `startCommandSubmission` 的 0.5 秒显示延迟和 0.5 秒最短可见时间；
-  进度未显示的快速结果直接交接，已显示时从首次显示起至少可见 0.5 秒，成功和明确拒绝均按此时长交接，不再从回执起另等。规则 `recognition-configurations/submission` 与 `objects/submission` 覆盖保存、
-  启停和移除的原请求核对；规则、策略、存储最终确认不再追加配置 GET，按已核对精确版本直接交给后端裁决。
-  8 秒窗内只核对本次请求，同值、对象消失、另一标签同版本操作或未查到记录均不能确证；到期提示
-  「操作超时，请以实际页面为准」，不取消已发出的写。401 在开卡读取时立即进入正式登录并提示「登录已过期」；
-  有输入的表单核对保留输入并提供「重新登录」；切换主体清除旧输入与结果。
-- 表单只有必填／格式错误时「保存／下一步」仍可点；失焦显示字段错误，修改立即清除，再次失焦或提交时重验，
-  未通过留卡定位字段且零写入。可编辑 ID 的重复检查由后端裁决，输入保留，未改 ID 再次点击每次只发一个新请求。
-  策略和自动化草稿只保留本次页面会话的同账号正式登录恢复，刷新不恢复；空闲后退／刷新直接丢弃。
-- 四页共享清单读回：首次确证成功立即开始一次只读读回，退场期间背景清单不变；收卡时读回已到立即显示，
-  否则保留旧清单，满 200 ms 仍在途才在清单区显示「正在读回清单」，期间旧清单交互直接丢弃。
-  读回失败显示「清单读取失败」和「重新读取」，首次失败 1 秒后静默补读一次，手动重试立即切为读回并隔离旧回调，
-  再失败只保留手动重试。读回和重试只读。按原始 ID 升序显示，新建置顶、复制紧跟可见源项、编辑原位；
-  本次提交证据与当前行分开核对，另一会话已改动、移除或重建时呈现当前事实且不误亮；读回失败恢复后不重播高亮；
-  复制后不刷新再编辑仍紧跟源项，刷新清除临时位置；
-  源项移除在读回确认后按刷新顺序排列，未加载到源项不视为已移除。按 ID 定位滚动并回焦，首次匹配行按存储管理
-  底色高亮 560 ms，移除后下方实际移动行以 180 ms 补位一次，减动效直接完成。
-- 规则五个页签按原始 ID 升序游标续载（`limit` 1–100，默认 100，`after` 精确 ID，严格大于游标；非法或组合
-  不相容返回 400），跨版从首批重建已浏览范围，保存读回补充已读范围外的同版精确行，续载去重。
-  账号、浏览器历史条目和页签相同的设置返回立即显示已读范围并重新读取同版数据至原批次，再恢复可视位置；
-  新访问、整页刷新和重新登录仍从首批等待；规则任务列表与投递记录采用同一设置返回快照隔离。识别配置分页
-  GET 返回当批 `items`、`active`、`canManage` 与续载；策略分页 GET 指定 `family`，保留全局统计／就绪／权限。
-  策略编辑与复制投影携带同版表单依据；原始 ID 与游标按原值往返，含中文、标点与边界空格。
-  自动化任务列表按原始 ID 升序分页，读回后新建置顶、复制紧跟可见源项、编辑原位；同账号历史条目和页签的
-  设置返回先显示已读范围并立即从首批重读至原批次，再恢复可视位置，新访问、刷新和登录隔离。
-  自动化执行记录按授权范围原有排序和筛选首读 20 条，接近底部以响应 `next_cursor` 读取下一批并按 `recordId`
-  去重，末批停读；保留已读行、展开详情、焦点与位置，不显示页码、上一页／下一页或翻页提示。筛选、清空、
-  切页签、刷新、重新登录及从设置返回保留合法筛选并发起无游标首批读取，旧批次、在途续载和重建按访问标识隔离；
-  续载失败在尾部只重试失败批次，游标失效用原条件从首批重建已浏览范围，普通同条件重读失败保留有效内容和
-  展开项。导航与回跳不再携带旧 `cursor/dir` 单页参数；后端 API 保留双向游标、筛选总数与错配拒绝。
-  Webhook 定义清单按原始 ID 升序续载。
-- 四页首读等待尚无有效清单时，整理规则和自动化只显示当前页读取提示，成功后页头、适用页签、可用操作和清单或
-  空态一起出现；Webhook 和投递记录等待只显示提示，失败时补出页头、页签、失败提示和「重新读取」，
-  无法确认资格时禁用添加。已有同条件内容时静默重读保持原内容、位置和操作。提示在等待满 200 ms 后显示、
-  180 ms 淡入并至少可见 400 ms（含淡入），数据到达立即呈现可用内容，提示随后独立淡出；
-  出现后按实测高度预留布局槽位，退场不推移页头、页签、已可用行或按钮。该计时由本 Task 四页、执行记录和
-  投递记录显式选用；资源库、媒体库及其他页面保持原刷新行为，快读不继承上一轮提示。
+### 列表读取与操作反馈
+
+| 场景 | 显示和交接 |
+| --- | --- |
+| 首次进入、整页刷新或从系统设置返回时没有有效清单 | 保留导航。等待满 200 ms 才显示提示，最短可见 400 ms，含 180 ms 淡入。内容到达立即可用，提示在实测高度内独立淡出。成功时页头、适用页签、操作与清单或空态一起出现。 |
+| 已有同账号、同条件的有效清单 | 后台重读期间保留内容、位置和操作。快读不继承上一轮提示。其他页面沿用原时序。 |
+| 查看、新建、编辑、复制、配置确认、运行一次确认和目录选择 | 500 ms 内读完直接打开。仍在等时显示「加载中」至少 500 ms，在原卡切换。失败显示「加载失败」，8 秒超时显示「加载超时」。小卡底部提供「关闭」。出现前按 Esc 取消，出现后按 Esc 退场。 |
+| 最终提交 | 点击立即锁定并发送一次。500 ms 后仍在等才显示主按钮进度。进度从首次显示起至少可见 500 ms，成功和明确拒绝均按该时长交接。请求与必要读取立即执行。 |
+| 配置提交已确认成功 | 立即读回当前清单。退场时保留原清单，收卡后提示一次结果。读回未完成时拦截旧清单操作，收卡满 200 ms 仍在等才显示「正在读回清单」。 |
+| 确证成功后首次读回失败 | 显示「清单读取失败」和「重新读取」。1 秒后静默补读一次。手动重读立即接替，先前响应失效。再失败只提供手动重试。所有重读只读清单。 |
+
+首读或普通整表重读明确失败时保留页头和适用页签，清单区提供「重新读取」。无法确认资格时禁用添加。
+执行记录在同条件重读失败时保留有效行、展开项及只读恢复入口。续载失败保留已读行，在尾部重试失败批次。
+
+### 清单地址、输入与提交
+
+- 清单内打开、切换和关闭卡片保留清单地址。规则的 `view` 和通知的 `card=view` 不再打开详情。
+  通知下的旧详情路径 `webhooks/$id` 和 `deliveries/$id` 显示普通未找到。
+  规则编辑 `/rules/edit/…`、自动化新建与编辑 `/operations/automation/lifecycle` 及其编辑子路径、
+  通知下的 `webhooks/new`、`editor/…` 和 `copy/…` 仍可直达。打开后以当前清单地址替换历史条目。
+  投递详情和恢复确认留在投递清单，关闭后回到原位置。
+- 字段失焦显示必填或格式提示，修改后清除该字段错误。仅有这类错误时「保存」或「下一步」仍可点击。
+  点击后重新校验，未通过则留卡定位字段，不发写请求。
+  可编辑 ID 由后端判断是否重复。拒绝后保留可修正输入，每次明确保存最多发一次写请求。
+  主动关闭有改动的表单遵循[放弃确认](#current--form-discard-confirmation)。空闲时后退或刷新丢弃输入。
+- 开卡读取收到明确的 MediaFlow 401 时提示「登录已过期」并立即进入正式登录页，登录后回清单。已有输入的表单核对收到 401 时保留输入，
+  提供「重新登录」。策略和自动化草稿只用于当前页面会话的同账号登录接续。整页刷新不恢复草稿，换账号清除旧输入与结果。
+- 规则、策略和存储最终确认时直接提交已核对的版本，省去额外的配置 GET。后端复核权限、版本和引用。
+  规则保存、启停和移除使用对应的
+  `recognition-configurations/submission` 或 `objects/submission` 核对原请求。配置写入从最终点击起共用 8 秒窗口。
+  同值、对象缺失、其他请求的回执或查无记录均不足以确证。超时只提示「操作超时，请以实际页面为准」。
+  已发出的写入仍可能完成，刷新只读当前状态。签名测试、投递恢复和运行一次按各自的效果证据判断。
+
+### 滚动续载与定位
+
+- 四页配置清单按原始 ID 升序排列。正常读回后，新建置顶、复制紧跟可见源项、编辑原位。
+  刷新清除临时位置。副本未经刷新再编辑仍保留原位置。读回确认源已移除后按刷新顺序排列，未加载到源项不能证明已移除。
+  按 ID 定位、就近滚入视区并回焦。首次匹配保存结果的行高亮 560 ms，另一会话已改动、移除或重建时显示当前事实，
+  避免误亮。读回失败后恢复、刷新与续载不重播高亮。移除后下方实际移动的行用 180 ms 补位，减动效直接完成。
+- 同账号从系统设置返回原历史条目和页签，规则、自动化任务列表和投递记录先显示已读范围，立即从头重读至原批次，
+  保留最新阅读位置。新访问、整页刷新、重新登录和换账号隔离旧读取。
+- 规则五个页签由游标续载。`limit` 为 1–100，默认 100。下一批只取严格大于 `after` 的原始 ID，保留中文、标点和边界空格。
+  非法组合返回 400。识别清单返回当批 `items`、`active`、`canManage` 和续载信息。策略分页指定 `family`，
+  保留全局统计、就绪信息和权限。编辑及复制投影携带同版表单依据。换版从首批重建已读范围，保存后按精确 ID 补齐
+  范围外的同版行，续载去重。
+- Webhook 按原始 ID 续载。投递记录显示所有状态，旧链接的 `status` 通过替换历史条目清除。
+  Web 首批只读一次 `/api/notifications?limit=20`，后续按游标追加。独立 API 调用方仍可按状态查询。
+- 自动化任务列表按 `sort=id&limit=20` 读取。执行记录保留筛选、授权范围内的总数和原排序，首批 20 条。
+  向下滚动按 `next_cursor` 追加并按 `recordId` 去重，保留展开详情、焦点和位置。末批停读，页面不显示翻页控件。
+  切换或清空筛选、切回页签、刷新、重新登录和设置返回均从无游标首批读取，隔离迟到响应。
+  游标失效时按当前条件重建已浏览范围。Web 回跳忽略旧 `cursor/dir`，API 保留双向游标与错配拒绝。
 
 ## Automation forms and direct Run once — CURRENT (Slice49 PASS / CLOSED)
 
@@ -465,8 +476,9 @@ and the accepted creation-card journey; copy still starts disabled without inher
 `V2-AUTO-014/015` refine the existing `V2-AUTO-001/002/004/011` experience without new execution
 authority. Frozen V1 and all prior acceptance facts remain unchanged.
 
-[Slice 66](progress.md#latest-accepted-closure--slice-66) aligns the two tabs, five card entries
-and feedback with the pinned design, superseding the earlier opening and submit timing.
+[Slice 66](progress.md#latest-accepted-closure--slice-66) established the two tabs and five card entries.
+The [shared feedback requirements](#current--unified-four-workspace-card-readback-and-list-feedback-patch-20261215-1)
+govern current timing, list order and scrolling.
 Execution authority and completed/uncertain non-replay rules are unchanged.
 
 | ID | Requirement | Acceptance meaning |
@@ -489,8 +501,9 @@ show only `操作超时，请以实际页面为准`. Ignore late responses in th
 state, without looking up or replaying the old command. Distinguish historical publication from
 current readback. Expired sessions and denied permissions follow separate recovery paths.
 
-The definition list keeps bounded scroll append and the 10,000-definition cap; creation and Copy
-insert at the top and edits do not reorder. Execution records keep their filters and total and
+The definition list appends bounded batches on scroll and keeps the 10,000-definition cap.
+A new definition temporarily appears at the top. A copy follows its visible source. Editing
+preserves position. Refresh restores ascending ID order. Execution records keep their filters and total and
 append bounded batches on scroll using the API `next_cursor`, deduplicating by `recordId` without
 page controls; expansion, focus and position survive appends, failed tail retries only that batch,
 an invalid cursor rebuilds from the first batch and old `cursor/dir` Web parameters are ignored.
@@ -968,8 +981,9 @@ classification path and naming output. Preserve recognition competition and iden
 The approved card experience delays progress until 0.5 seconds, keeps it visible for at least 0.5 seconds
 once shown, and distinguishes an 8-second read timeout from an unconfirmed write. Match the approved
 reference for displayed states and animation, with the Slice's updated refresh behavior taking
-precedence. Keep reference preflight and exact read-only receipt checks while waiting for Add,
-Edit or Copy. All six write actions close at the 8-second timeout and show only
+precedence. Keep reference preflight and check the exact receipt for Add, Edit, Copy, Enable,
+Disable and Remove where available. The [shared feedback requirements](#current--unified-four-workspace-card-readback-and-list-feedback-patch-20261215-1)
+apply to all six write actions. At the 8-second timeout, close the card and show only
 `操作超时，请以实际页面为准`. Reload reads the current inventory without checking or replaying the
 old command, issuing a late result notice, or falling back to a cross-reload inventory cache.
 Operators can reopen and explicitly submit again without first reloading. Preserve atomic
