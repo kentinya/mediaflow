@@ -521,6 +521,9 @@ function InventoryTable({
   return (
     <ScrollRegion
       className="mf-files-table-scroll"
+      frameClassName={
+        items.length > 0 ? "mf-workspace-list-surface" : undefined
+      }
       label="存储表格，可横向滚动"
       focusable
     >
@@ -535,7 +538,7 @@ function InventoryTable({
             <th scope="col">操作</th>
           </tr>
         </thead>
-        <tbody data-workspace-list-rows>
+        <tbody>
           {items.map((item) => (
             <tr
               key={item.id}

@@ -26,8 +26,10 @@ interface NavigationFrame {
   readonly content: number | null;
   readonly transform: string;
   readonly slideOffset: number;
-  readonly rowsOffset: number;
-  readonly rowsOpacity: string | null;
+  readonly listOffset: number;
+  readonly listOpacity: string | null;
+  readonly tableHeaderY: number | null;
+  readonly tableBodyOffset: number;
   readonly heading: string | null;
   readonly sidebar: string;
   readonly topbar: string;
@@ -67,8 +69,10 @@ async function startNavigationSampler(
       content: number | null;
       transform: string;
       slideOffset: number;
-      rowsOffset: number;
-      rowsOpacity: string | null;
+      listOffset: number;
+      listOpacity: string | null;
+      tableHeaderY: number | null;
+      tableBodyOffset: number;
       heading: string | null;
       sidebar: string;
       topbar: string;
@@ -91,8 +95,11 @@ async function startNavigationSampler(
       const body = document.querySelector<HTMLElement>(
         "[data-main-page] .mf-content-settle, [data-main-page=storage] .mf-storage-table",
       );
-      const rows = surface?.querySelector("[data-workspace-list-rows]");
-      const rowStyle = rows ? getComputedStyle(rows) : null;
+      const list = surface?.querySelector(".mf-workspace-list-surface");
+      const listStyle = list ? getComputedStyle(list) : null;
+      const header = list?.querySelector("thead");
+      const tableBody = list?.querySelector("tbody:not(.mf-run-table-wait)");
+      const pageY = surface?.getBoundingClientRect().top ?? 0;
       samples.push({
         at: performance.now() - started,
         mainPage: surface?.dataset.mainPage ?? null,
@@ -105,8 +112,14 @@ async function startNavigationSampler(
         content: body === null ? null : Number(getComputedStyle(body).opacity),
         transform: style?.transform ?? "",
         slideOffset: Number.parseFloat(style?.insetBlockStart ?? "") || 0,
-        rowsOffset: Number.parseFloat(rowStyle?.insetBlockStart ?? "") || 0,
-        rowsOpacity: rowStyle?.opacity ?? null,
+        listOffset: Number.parseFloat(listStyle?.insetBlockStart ?? "") || 0,
+        listOpacity: listStyle?.opacity ?? null,
+        tableHeaderY: header
+          ? header.getBoundingClientRect().top - pageY
+          : null,
+        tableBodyOffset: tableBody
+          ? Number.parseFloat(getComputedStyle(tableBody).insetBlockStart) || 0
+          : 0,
         heading:
           surface?.querySelector(".mf-page-header :is(h1, h2)")?.textContent ??
           null,
@@ -363,12 +376,12 @@ function expectWorkspaceSlide(
   ).toBe(true);
 }
 
-async function expectListSettled(list: ReturnType<Page["locator"]>) {
-  const rows = list.locator("[data-workspace-list-rows]");
-  await expect(rows).toBeVisible();
+async function expectListSettled(region: ReturnType<Page["locator"]>) {
+  const list = region.locator(".mf-workspace-list-surface");
+  await expect(list).toBeVisible();
   await expect
     .poll(() =>
-      rows.evaluate((element) =>
+      list.evaluate((element) =>
         element
           .getAnimations()
           .some((animation) => animation.id === "mf-workspace-list-enter"),
@@ -378,7 +391,7 @@ async function expectListSettled(list: ReturnType<Page["locator"]>) {
 }
 
 function expectListSlide(frames: readonly NavigationFrame[]) {
-  const offsets = frames.map((frame) => frame.rowsOffset);
+  const offsets = frames.map((frame) => frame.listOffset);
   expect(Math.max(...offsets)).toBeGreaterThan(4);
   expect(Math.max(...offsets)).toBeLessThanOrEqual(8);
   expect(offsets.some((offset) => offset > 0 && offset < 4)).toBe(true);
@@ -386,10 +399,22 @@ function expectListSlide(frames: readonly NavigationFrame[]) {
   expect(
     frames.every(
       (frame) =>
-        frame.rowsOffset === 0 ||
-        (frame.slideOffset === 0 && frame.rowsOpacity === "1"),
+        frame.listOffset === 0 ||
+        (frame.slideOffset === 0 && frame.listOpacity === "1"),
     ),
   ).toBe(true);
+  // A mounted table's header follows the same offset as its frame, while
+  // its body never gets a second independent movement.
+  const settledHeaderY = frames.at(-1)?.tableHeaderY;
+  if (settledHeaderY != null) {
+    for (const frame of frames.filter((sample) => sample.listOffset > 0)) {
+      expect(frame.tableHeaderY).not.toBeNull();
+      expect(
+        Math.abs(frame.tableHeaderY! - settledHeaderY - frame.listOffset),
+      ).toBeLessThanOrEqual(1);
+      expect(frame.tableBodyOffset).toBe(0);
+    }
+  }
 }
 
 test("all nine sidebar destinations keep the shell stable through their page handoff", async ({
@@ -454,7 +479,7 @@ test("all nine sidebar destinations keep the shell stable through their page han
     expect(entered.at(-1)?.startClass).toBe(false);
     expect(
       entered.every(
-        (frame) => frame.slideOffset === 0 || frame.rowsOffset === 0,
+        (frame) => frame.slideOffset === 0 || frame.listOffset === 0,
       ),
     ).toBe(true);
     expectWorkspaceSlide(
@@ -581,7 +606,7 @@ for (const destination of DESTINATIONS.filter(
       if (tableHead) {
         await expect(tableHead.getByText("业务名称")).toBeVisible();
         await expect(
-          list.locator("tbody[data-workspace-list-rows] tr"),
+          list.locator("tbody:not(.mf-run-table-wait) tr"),
         ).toHaveCount(0);
         await expect(
           list.locator(".mf-run-table-wait").getByRole("status"),
@@ -607,6 +632,7 @@ for (const destination of DESTINATIONS.filter(
           Math.abs((await tabs.boundingBox())!.y - tabsBefore.y),
         ).toBeLessThanOrEqual(1);
       }
+      await expectListSettled(list);
       if (tableHead) {
         expect(
           await tableHead.evaluate(
@@ -616,7 +642,6 @@ for (const destination of DESTINATIONS.filter(
         ).toBe(true);
         expect(await tableHead.boundingBox()).toEqual(tableHeadBox);
       }
-      await expectListSettled(list);
       const frames = (await stopNavigationSampler(page)).filter(
         (frame) => frame.mainPage === destination.page,
       );

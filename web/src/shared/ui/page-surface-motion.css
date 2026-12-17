@@ -20,8 +20,8 @@
   transition: none;
 }
 
-/* The list handoff moves rows only, leaving table headers and flow in place. */
-.mf-workspace-read-region [data-workspace-list-rows] {
+/* Move the entire list in place without changing flow or containing fixed cards. */
+.mf-workspace-read-region .mf-workspace-list-surface {
   position: relative;
 }
 

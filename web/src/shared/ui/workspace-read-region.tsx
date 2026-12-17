@@ -8,7 +8,7 @@ import {
 } from "./read-reveal";
 import { ReadWaitStatus } from "./read-wait-status";
 
-const ROWS = "[data-workspace-list-rows]";
+const LIST_SURFACE = ".mf-workspace-list-surface";
 
 /** Only the first pending-to-rendered handoff in this list scope can slide. */
 function useWorkspaceListEntrance(pending: boolean, scope: string) {
@@ -31,16 +31,16 @@ function useWorkspaceListEntrance(pending: boolean, scope: string) {
     if (!first.pending || pending) return;
     first.pending = false;
 
-    const rows = regionRef.current?.querySelector(ROWS);
-    if (!rows?.firstElementChild || prefersReducedMotion()) return;
+    const list = regionRef.current?.querySelector(LIST_SURFACE);
+    if (!list || prefersReducedMotion()) return;
 
-    const page = rows.closest(".mf-page-surface");
+    const page = list.closest(".mf-page-surface");
     if (page?.getAttribute("data-page-transition") === "slide") {
       const offset = Number.parseFloat(getComputedStyle(page).insetBlockStart);
       if (offset > 0) return;
     }
 
-    const animation = rows.animate?.(
+    const animation = list.animate?.(
       [{ insetBlockStart: "8px" }, { insetBlockStart: "0px" }],
       { duration: 150, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
     );

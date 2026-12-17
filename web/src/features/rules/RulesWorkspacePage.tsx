@@ -259,6 +259,7 @@ function Inventory({
   return (
     <ScrollRegion
       className="mf-rules-table-wrap"
+      frameClassName="mf-workspace-list-surface"
       scrollMemoryKey={`rules-inventory:${family}`}
       label="规则表格，可横向滚动"
       focusable
@@ -286,7 +287,7 @@ function Inventory({
             <th>操作</th>
           </tr>
         </thead>
-        <tbody data-workspace-list-rows>
+        <tbody>
           {items.map((item) => (
             <tr
               key={item.id}
@@ -415,9 +416,8 @@ function RecognitionInventory({
   }
   return (
     <ul
-      className="mf-recognition-inventory"
+      className="mf-recognition-inventory mf-workspace-list-surface"
       aria-label="识别配置清单"
-      data-workspace-list-rows
     >
       {rows.map((item) => (
         <li

@@ -33,20 +33,22 @@ function List({
         description="正在读取。"
       >
         {rows > 0 && (
-          <table>
-            <thead>
-              <tr>
-                <th>名称</th>
-              </tr>
-            </thead>
-            <tbody data-workspace-list-rows>
-              {Array.from({ length: rows }, (_, id) => (
-                <tr key={id}>
-                  <td>{id}</td>
+          <div className="mf-workspace-list-surface">
+            <table>
+              <thead>
+                <tr>
+                  <th>名称</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {Array.from({ length: rows }, (_, id) => (
+                  <tr key={id}>
+                    <td>{id}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </WorkspaceReadRegion>
     </div>
@@ -73,11 +75,14 @@ afterEach(() => {
 });
 
 describe("workspace list entrance", () => {
-  it("slides only the rows on the first read and does not replay on append or reread", () => {
+  it("slides the shared table frame on the first read and does not replay on append or reread", () => {
     const { rerender, container } = render(<List pending />);
     rerender(<List rows={2} />);
     expect(animate).toHaveBeenCalledOnce();
-    expect(animate.mock.contexts[0]).toBe(container.querySelector("tbody"));
+    const surface = container.querySelector(".mf-workspace-list-surface");
+    expect(animate.mock.contexts[0]).toBe(surface);
+    expect(surface?.querySelector("thead")).toBeInTheDocument();
+    expect(surface?.querySelector("tbody")).toBeInTheDocument();
     expect(animate).toHaveBeenCalledWith(
       [{ insetBlockStart: "8px" }, { insetBlockStart: "0px" }],
       expect.objectContaining({ duration: 150 }),

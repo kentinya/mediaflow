@@ -1106,7 +1106,7 @@ function ProblemInbox({
               </StatusBanner>
             ) : (
               <>
-                <div className="mf-problem-groups" data-workspace-list-rows>
+                <div className="mf-problem-groups mf-workspace-list-surface">
                   {groups.map((group) => (
                     <section
                       className="mf-problem-group"
@@ -1254,6 +1254,7 @@ function RunTable({
     <>
       <ScrollRegion
         className="mf-run-table-wrap"
+        frameClassName={hasRows ? "mf-workspace-list-surface" : undefined}
         label="运行清单，可横向滚动"
         focusable
       >
@@ -1293,7 +1294,7 @@ function RunTable({
               </tr>
             </tbody>
           )}
-          <tbody data-workspace-list-rows>
+          <tbody>
             {page?.items.map((run) => {
               const detail = detailLinkOf(run);
               const selected = run.runId === selectedId;

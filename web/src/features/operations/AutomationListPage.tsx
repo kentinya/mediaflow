@@ -3678,6 +3678,7 @@ function DefinitionsTab({
         <>
           <ScrollRegion
             className="mf-run-table-wrap"
+            frameClassName="mf-workspace-list-surface"
             label="自动化任务表格，可横向滚动"
             focusable
             scrollMemoryKey={`automation-definitions:${scrollMemoryKey}`}
@@ -3715,7 +3716,7 @@ function DefinitionsTab({
                   </th>
                 </tr>
               </thead>
-              <tbody data-workspace-list-rows>
+              <tbody>
                 {page.items.map((definition) => {
                   return (
                     <AutomationDefinitionRow
@@ -3907,6 +3908,7 @@ function RecordsTab({
         <>
           <ScrollRegion
             className="mf-run-table-wrap"
+            frameClassName="mf-workspace-list-surface"
             label="自动化执行记录表格，可横向滚动"
             focusable
             scrollMemoryKey={`automation-records:${scrollMemoryKey}`}
@@ -3921,7 +3923,7 @@ function RecordsTab({
                   <th scope="col">条目</th>
                 </tr>
               </thead>
-              <tbody data-workspace-list-rows>
+              <tbody>
                 {page.items.map((record) => (
                   <AutomationRecordRow
                     key={record.recordId}

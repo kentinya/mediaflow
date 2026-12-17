@@ -1338,10 +1338,7 @@ export function NotificationListPage() {
                         <p>还没有 Webhook 定义。</p>
                       </div>
                     ) : (
-                      <ul
-                        className="mf-notification-cards"
-                        data-workspace-list-rows
-                      >
+                      <ul className="mf-notification-cards mf-workspace-list-surface">
                         {rows.map((item, rowIndex) => {
                           const document = item.document;
                           const entryId = `notification-definition-${document.id}`;
