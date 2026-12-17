@@ -13,6 +13,7 @@
  * with original-request evidence for uncertain results.
  */
 
+import { useNearListEnd } from "../../shared/ui/use-near-list-end";
 import {
   useCallback,
   useEffect,
@@ -424,33 +425,13 @@ function InventoryContinuation({
   readonly onContinue: () => void;
 }) {
   const edge = useRef<HTMLDivElement | null>(null);
-  useEffect(() => {
-    if (
-      !data.hasMore ||
-      failed ||
-      rebuilding ||
-      rebuildFailed ||
-      typeof IntersectionObserver !== "function"
-    )
-      return;
-    const node = edge.current;
-    if (node === null) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) onContinue();
-      },
-      { rootMargin: "0px 0px 600px 0px" },
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [
-    data.hasMore,
-    data.nextAfter,
-    failed,
-    rebuildFailed,
-    rebuilding,
-    onContinue,
-  ]);
+  useNearListEnd({
+    marker: edge,
+    enabled: data.hasMore && !failed && !rebuilding && !rebuildFailed,
+    scope: data.nextAfter,
+    rootMargin: "0px 0px 600px 0px",
+    onNearEnd: onContinue,
+  });
   if (!data.hasMore && !rebuildFailed) return null;
   return (
     <div className="mf-storage-continuation" role="status" aria-live="polite">

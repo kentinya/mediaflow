@@ -371,7 +371,7 @@ describe("destination model", () => {
           "/operations",
           "status=failed&q=%E7%94%B5%E5%BD%B1&run=job-001&token=secret",
         ),
-      ).toBe("status=failed&q=%E7%94%B5%E5%BD%B1&run=job-001");
+      ).toBe("run=job-001");
       // The manual scope selector keeps one closed scope kind and one bounded
       // library identity.
       expect(
@@ -391,47 +391,34 @@ describe("destination model", () => {
       ).toBeNull();
     });
 
-    it("keeps the run-inventory attention facet, cursor page and direction", () => {
-      // The three continuation keys survive a reconnect only with their exact
-      // legal values, so refresh/401-reconnect restores filters, paging and
-      // the selection together.
+    it("preserves aggregate paging and strips retired list scope during reconnect", () => {
       expect(
         allowlistedDestinationSearch(
           "/operations",
-          "status=failed&run=job-001&attention=true&cursor=abc123-DEF_0&dir=backward",
+          "view=attention&problemCursor=page-2&problemDir=forward",
         ),
-      ).toBe(
-        "status=failed&run=job-001&attention=true&cursor=abc123-DEF_0&dir=backward",
-      );
-      // The chosen attention-row problem-file type survives a reconnect so
-      // the exact Task/type list reopens instead of a dead or guessed view.
+      ).toBe("view=attention&problemCursor=page-2&problemDir=forward");
       expect(
         allowlistedDestinationSearch(
           "/operations",
-          "view=attention&problemRun=task-2&problemType=metadata&problemCursor=page-2&problemDir=forward",
+          "view=attention&problemType=metadata&problemCursor=page-2&problemDir=forward",
         ),
-      ).toBe(
-        "problemRun=task-2&problemType=metadata&view=attention&problemCursor=page-2&problemDir=forward",
-      );
+      ).toBe("view=attention");
+      expect(
+        allowlistedDestinationSearch(
+          "/operations",
+          "view=ended&from=2026-01-01&cursor=page-2&run=task-2",
+        ),
+      ).toBe("run=task-2");
+      expect(
+        allowlistedDestinationSearch(
+          "/operations",
+          "view=metadata&problemRun=task-2&problemCursor=old&run=task-2&item=item-1",
+        ),
+      ).toBe("run=task-2&item=item-1&problemType=metadata");
       expect(
         allowlistedDestinationSearch("/operations", "problemType=teleported"),
       ).toBeNull();
-      expect(
-        allowlistedDestinationSearch(
-          "/operations",
-          "dir=forward&attention=true",
-        ),
-      ).toBe("attention=true&dir=forward");
-      // Only the literal submitted facet value is kept: another spelling is a
-      // filter the backend would reject, so it never replays on reconnect.
-      for (const search of [
-        "attention=false",
-        "attention=yes",
-        "attention=1",
-        "attention=true%20",
-      ]) {
-        expect(allowlistedDestinationSearch("/operations", search)).toBeNull();
-      }
       // Paging state must match the closed cursor/direction grammar.
       for (const search of [
         "cursor=../../etc/passwd",
@@ -519,7 +506,7 @@ describe("destination model", () => {
         ),
       ).toBe(
         "returnTo=files&returnResourceLibraryId=resources&returnPath=Movies" +
-          "&returnOps=status%3Dfailed%26run%3Djob-001",
+          "&returnOps=run%3Djob-001",
       );
       // The durable discovery page keeps the same bounded return contexts, so
       // a refresh or reconnect continues the exact admitted discovery with
@@ -534,17 +521,16 @@ describe("destination model", () => {
         "returnTo=files&returnResourceLibraryId=source&returnPath=%E7%94%B5%E5%BD%B1" +
           "&returnOps=run%3Djob-001",
       );
-      // A hand-typed single-encoded context is replayed only through the
-      // landing's own canonical serialization, so a reconnect cannot grow the
-      // escaping or smuggle a raw character into the next URL.
+      // An old free-form search cannot re-enter through authentication.
+      // A well-formed encoded legacy context keeps only the journey marker.
       const intentContext = allowlistedDestinationSearch(
         "/operations/organize/intent/$intentId",
-        "returnOps=q%3D%E7%94%B5%E5%BD%B1",
+        "returnOps=q%3D%25E7%2594%25B5%25E5%25BD%25B1",
       );
       expect(intentContext).not.toBeNull();
       expect(
         new URLSearchParams(intentContext as string).get("returnOps"),
-      ).toBe("q=%E7%94%B5%E5%BD%B1");
+      ).toBe("");
       // The retired Organize execution address is not a destination at all:
       // it never re-enters an Operations URL and never carries the Files
       // origin through an authentication continuation.
@@ -680,7 +666,7 @@ describe("destination model", () => {
           "/operations",
           "status=failed&returnOps=status%3Dfailed",
         ),
-      ).toBe("status=failed&returnOps=status%3Dfailed");
+      ).toBe("returnOps=");
       // The task center's one hosted card marker survives a reconnect only
       // with the exact selected Task it belongs to; the preparation itself is
       // always re-read from that Task's backend association.

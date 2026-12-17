@@ -1,3 +1,4 @@
+import { useNearListEnd } from "../../shared/ui/use-near-list-end";
 import {
   useCallback,
   useEffect,
@@ -504,36 +505,18 @@ function RulesContinuation({
     READ_REVEAL_MINIMUM_MS,
     tab.kind,
   );
-  useEffect(() => {
-    if (
-      !tab.hasMore ||
-      tab.tailError ||
-      tab.loadingMore ||
-      tab.rebuilding ||
-      tab.rebuildError ||
-      typeof IntersectionObserver !== "function"
-    ) {
-      return undefined;
-    }
-    const node = edge.current;
-    if (node === null) return undefined;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) onContinue();
-      },
-      { rootMargin: "0px 0px 600px 0px" },
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [
-    onContinue,
-    tab.hasMore,
-    tab.loadingMore,
-    tab.nextAfter,
-    tab.rebuildError,
-    tab.rebuilding,
-    tab.tailError,
-  ]);
+  useNearListEnd({
+    marker: edge,
+    enabled:
+      tab.hasMore &&
+      !tab.tailError &&
+      !tab.loadingMore &&
+      !tab.rebuilding &&
+      !tab.rebuildError,
+    scope: JSON.stringify([tab.kind, tab.nextAfter]),
+    rootMargin: "0px 0px 600px 0px",
+    onNearEnd: onContinue,
+  });
   if (!tab.hasMore && !tab.tailError && !tab.rebuildError && !tab.rebuilding) {
     return null;
   }

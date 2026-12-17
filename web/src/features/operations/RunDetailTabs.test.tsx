@@ -3767,7 +3767,7 @@ describe("selected-run detail tabs", () => {
 
     const table = await screen.findByRole("table");
     await user.click(
-      within(table).getByRole("button", { name: "Movies，整理详情" }),
+      await within(table).findByRole("button", { name: "Movies，整理详情" }),
     );
     const detail = await screen.findByRole("dialog", { name: "运行详情" });
     await within(detail).findAllByText("a.mkv");
@@ -3805,7 +3805,7 @@ describe("selected-run detail tabs", () => {
       expect(screen.queryByRole("dialog", { name: "运行详情" })).toBeNull(),
     );
     await user.click(
-      within(table).getByRole("button", { name: "Movies，整理详情" }),
+      await within(table).findByRole("button", { name: "Movies，整理详情" }),
     );
     const reopened = await screen.findByRole("dialog", { name: "运行详情" });
     await within(reopened).findAllByText("a.mkv");
@@ -3939,7 +3939,7 @@ describe("selected-run detail tabs", () => {
 
     const table = await screen.findByRole("table");
     await user.click(
-      within(table).getByRole("button", { name: "Movies，整理详情" }),
+      await within(table).findByRole("button", { name: "Movies，整理详情" }),
     );
     const detail = await screen.findByRole("dialog", { name: "运行详情" });
     await within(detail).findAllByText("a.mkv");
@@ -3965,7 +3965,7 @@ describe("selected-run detail tabs", () => {
       expect(screen.queryByRole("dialog", { name: "运行详情" })).toBeNull(),
     );
     await user.click(
-      within(table).getByRole("button", { name: "Movies，整理详情" }),
+      await within(table).findByRole("button", { name: "Movies，整理详情" }),
     );
     const reopened = await screen.findByRole("dialog", { name: "运行详情" });
     await within(reopened).findAllByText("a.mkv");
@@ -4071,7 +4071,7 @@ describe("selected-run detail tabs", () => {
 
     const table = await screen.findByRole("table");
     await user.click(
-      within(table).getByRole("button", { name: "Movies，整理详情" }),
+      await within(table).findByRole("button", { name: "Movies，整理详情" }),
     );
     const detail = await screen.findByRole("dialog", { name: "运行详情" });
     await within(detail).findAllByText("a.mkv");
@@ -4182,7 +4182,7 @@ describe("selected-run detail tabs", () => {
     // Reopening shows the exact file's state without a duplicate admission
     // banner or a navigation to another page.
     await user.click(
-      within(table).getByRole("button", { name: "Movies，整理详情" }),
+      await within(table).findByRole("button", { name: "Movies，整理详情" }),
     );
     const reopened = await screen.findByRole("dialog", { name: "运行详情" });
     await within(reopened).findAllByText("a.mkv");

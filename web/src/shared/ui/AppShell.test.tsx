@@ -1,12 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  act,
-  cleanup,
-  fireEvent,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { authStore } from "../api/auth-store";
 import { rulesPayload } from "../../entities/rules/rules-workspace.test";
@@ -535,11 +528,9 @@ describe("AppShell", () => {
       "/resourcelib/files",
     );
 
-    fireEvent.change(screen.getByLabelText("开始日期"), {
-      target: { value: "2026-08-01" },
-    });
+    await user.click(screen.getByRole("button", { name: "已结束" }));
     await waitFor(() =>
-      expect(router.history.location.search).toBe("?from=2026-08-01"),
+      expect(router.history.location.search).toBe("?view=ended"),
     );
     expect(screen.getByRole("link", { name: "Files" })).toHaveAttribute(
       "href",

@@ -20,6 +20,7 @@
  */
 
 import { expect, test, type Page } from "@playwright/test";
+import { findAttentionEntry } from "./task-center-problems";
 import { accountForToken, submitSignIn } from "./auth";
 import { measureTextCarrier } from "./text-carrier";
 import { mkdirSync } from "node:fs";
@@ -94,102 +95,42 @@ test("capture the four task-center views and the problem-file states", async ({
     });
   }
 
-  // Attention defaults to the shared all-problem list with its five filters
-  // and real complete-scope counts.
   await views.getByRole("button", { name: "需要处理", exact: true }).click();
   const inbox = page.getByRole("region", { name: "问题文件" });
   await expect(inbox).toBeVisible();
-  const typeFilters = inbox.getByRole("group", { name: "问题类型" });
-  const typeLabels: readonly (readonly [string, string | null])[] = [
-    ["全部", null],
-    ["识别", "recognition"],
-    ["元数据", "metadata"],
-    ["分类", "classification"],
-    ["冲突", "conflict"],
-  ];
-  for (const [label] of typeLabels) {
-    await expect(
-      typeFilters.getByRole("button", { name: new RegExp(`^${label}`) }),
-    ).toBeVisible();
-  }
-  // The visible counts are the complete authorized read, not a page or view
-  // estimate: compare each filter with the same API projection.
+  await expect(inbox.getByRole("group", { name: "问题类型" })).toHaveCount(0);
+  await expect(page.getByLabel("开始日期")).toHaveCount(0);
+  await expect(page.locator(".mf-task-center-summary")).toHaveCount(0);
   const problemRead = await page.request.get(
     `${BASE}/api/operations/problem-items?limit=100`,
   );
   expect(problemRead.ok()).toBeTruthy();
   const problemBody = (await problemRead.json()) as {
-    readonly problem_file_total: number;
-    readonly problem_file_counts: Record<string, number>;
+    problem_file_total: number;
   };
-  const measureTypeFilters = () =>
-    typeFilters.evaluate((group) => {
-      const buttons = Array.from(group.querySelectorAll("button"));
-      return {
-        rowTops: buttons.map((button) =>
-          Math.round(button.getBoundingClientRect().top),
-        ),
-        names: buttons.map((button) => (button.textContent ?? "").trim()),
-        scrollWidth: group.scrollWidth,
-        clientWidth: group.clientWidth,
-      };
-    });
-  const assertFilterCounts = (names: readonly string[]) => {
-    expect(names[0]).toContain(String(problemBody.problem_file_total));
-    for (const [label, key] of typeLabels.slice(1)) {
-      const count = problemBody.problem_file_counts[key!]!;
-      expect(names.some((name) => name.startsWith(label))).toBe(true);
-      expect(names.find((name) => name.startsWith(label))).toContain(
-        String(count),
-      );
-    }
-  };
-  const desktopFilters = await measureTypeFilters();
-  expect(new Set(desktopFilters.rowTops).size).toBe(1);
-  assertFilterCounts(desktopFilters.names);
-  await page.waitForTimeout(250);
+  await expect(
+    inbox.getByText(`${problemBody.problem_file_total} 个文件`, {
+      exact: true,
+    }),
+  ).toBeVisible();
   await page.screenshot({
     path: `${OUTPUT}/task-center-attention.png`,
     fullPage: false,
   });
 
-  // The metadata filter includes both candidate and search-correction files,
-  // with the same server-owned cursor paging as the apex list.
-  await typeFilters.getByRole("button", { name: /^元数据/ }).click();
-  await expect(page).toHaveURL(/problemType=metadata/);
   const group = inbox
     .getByRole("region")
     .filter({ hasText: "TaskCenter/PagedMetadata" });
   await expect(group).toBeVisible();
-  await inbox.getByRole("button", { name: "下一页" }).click();
-  await expect(page).toHaveURL(/problemCursor=/);
-  const secondPageItem = inbox
-    .getByRole("listitem")
-    .filter({ hasText: "Metadata" })
-    .first()
-    .getByRole("button");
-  await expect(secondPageItem).toBeVisible();
+  const secondBatchRow = inbox.locator("[data-problem-file-row]").nth(20);
+  await findAttentionEntry(page, inbox, secondBatchRow);
+  await secondBatchRow.scrollIntoViewIfNeeded();
   await page.waitForTimeout(250);
   await page.screenshot({
     path: `${OUTPUT}/task-center-problem-files.png`,
     fullPage: false,
   });
 
-  // The overlapping set keeps a multi-type Task's exact type filters and each
-  // row opens that same file in the existing Task detail.
-  await typeFilters.getByRole("button", { name: /^识别/ }).click();
-  await expect(page).toHaveURL(/problemType=recognition/);
-  await expect(
-    inbox.getByRole("region").filter({ hasText: "TaskCenter/Mixed" }),
-  ).toBeVisible();
-  await page.waitForTimeout(250);
-  await page.screenshot({
-    path: `${OUTPUT}/task-center-attention-problem-files.png`,
-    fullPage: false,
-  });
-
-  // The narrow viewport keeps all four first-level views on one reachable row
-  // and the problem filters reflow without page-level horizontal overflow.
   await page.setViewportSize({ width: 380, height: 720 });
   await views.getByRole("button", { name: "需要处理", exact: true }).click();
   await expect(views).toBeVisible();
@@ -217,32 +158,12 @@ test("capture the four task-center views and the problem-file states", async ({
     fullPage: false,
   });
 
-  // The five problem filters stay on one compact line at 390 px with real
-  // one- and two-digit counts. The statistics connect directly to the panel,
-  // the date controls keep one row, and the first problem file is visible in
-  // the first screen.
-  await typeFilters.getByRole("button", { name: /^全部/ }).click();
-  await expect(page).not.toHaveURL(/problemType=/);
-  await expect(inbox).toBeVisible();
-  const narrowFilters = await measureTypeFilters();
-  expect(new Set(narrowFilters.rowTops).size).toBe(1);
-  expect(narrowFilters.scrollWidth).toBeLessThanOrEqual(
-    narrowFilters.clientWidth,
-  );
-  assertFilterCounts(narrowFilters.names);
-  const narrowFilterHeight = await typeFilters.evaluate((group) =>
-    Math.round(group.getBoundingClientRect().height),
-  );
-  expect(narrowFilterHeight).toBeLessThanOrEqual(44);
-  const dateRowTops = await page
-    .getByRole("region", { name: "运行筛选" })
-    .evaluate((filters) =>
-      Array.from(
-        filters.querySelectorAll(".mf-run-date-group .mf-run-filter-field"),
-        (field) => Math.round(field.getBoundingClientRect().top),
-      ),
-    );
-  expect(new Set(dateRowTops).size).toBe(1);
+  await expect(inbox.getByRole("group", { name: "问题类型" })).toHaveCount(0);
+  await expect(
+    inbox.getByText(`${problemBody.problem_file_total} 个文件`, {
+      exact: true,
+    }),
+  ).toBeVisible();
   const firstProblemRow = inbox.locator("[data-problem-file-row]").first();
   await expect(firstProblemRow).toBeVisible();
   const firstRowTop = await firstProblemRow.evaluate((row) =>
@@ -252,17 +173,6 @@ test("capture the four task-center views and the problem-file states", async ({
   const stackedBanner =
     await page.getByText(/个任务需要处理，可按恢复类型集中查看/);
   await expect(stackedBanner).toHaveCount(0);
-  const statisticsToPanelGap = await page.evaluate(() => {
-    const summary = document.querySelector(".mf-task-center-summary");
-    const panel = document.querySelector(".mf-task-center-panel");
-    if (summary === null || panel === null) return null;
-    return Math.round(
-      panel.getBoundingClientRect().top -
-        summary.getBoundingClientRect().bottom,
-    );
-  });
-  expect(statisticsToPanelGap).not.toBeNull();
-  expect(statisticsToPanelGap!).toBeLessThanOrEqual(16);
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth - window.innerWidth,
@@ -273,49 +183,16 @@ test("capture the four task-center views and the problem-file states", async ({
     fullPage: false,
   });
 
-  // A narrower viewport may scroll this one-row strip, but every filter stays
-  // keyboard reachable and the page itself never grows sideways.
   await page.setViewportSize({ width: 320, height: 720 });
-  const compactFilters = await measureTypeFilters();
-  expect(new Set(compactFilters.rowTops).size).toBe(1);
-  const lastFilter = typeFilters.getByRole("button").last();
-  await lastFilter.focus();
-  await expect(lastFilter).toBeFocused();
-  await expect(lastFilter).toBeInViewport();
+  await lastView.focus();
+  await expect(lastView).toBeFocused();
+  await expect(lastView).toBeInViewport();
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth - window.innerWidth,
     ),
   ).toBeLessThanOrEqual(1);
   await page.setViewportSize({ width: 390, height: 844 });
-
-  // A date applies to the selected type without dropping that filter; clearing
-  // it returns to the same first page and keeps the compact filter row.
-  await typeFilters.getByRole("button", { name: /^元数据/ }).click();
-  await expect(page).toHaveURL(/problemType=metadata/);
-  const localDay = await page.evaluate(() => {
-    const today = new Date();
-    const pad = (value: number) => String(value).padStart(2, "0");
-    return `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
-  });
-  await page.getByLabel("开始日期").fill(localDay);
-  await expect(page).toHaveURL(new RegExp(`from=${localDay}`));
-  await expect(page).toHaveURL(/problemType=metadata/);
-  await expect(
-    typeFilters.getByRole("button", { name: /^元数据/ }),
-  ).toHaveAttribute("aria-pressed", "true");
-  expect(new Set((await measureTypeFilters()).rowTops).size).toBe(1);
-  expect(
-    await page
-      .locator(".mf-run-date-group")
-      .evaluate((group) => Math.round(group.getBoundingClientRect().height)),
-  ).toBeLessThanOrEqual(38);
-  await page
-    .getByRole("region", { name: "运行筛选" })
-    .getByRole("button", { name: "清除", exact: true })
-    .click();
-  await expect(page).not.toHaveURL(/from=/);
-  await expect(page).toHaveURL(/problemType=metadata/);
 
   // The row opens the exact Task/file detail and closing restores the row.
   const returnRow = inbox.locator("[data-problem-file-row]").first();
@@ -325,15 +202,12 @@ test("capture the four task-center views and the problem-file states", async ({
   await expect(openedDetail).toBeVisible();
   await openedDetail.getByRole("button", { name: "关闭详情" }).click();
   await expect(openedDetail).toHaveCount(0);
-  await expect(page).toHaveURL(/problemType=metadata/);
+  await expect(page).toHaveURL(/view=attention/);
   await expect(returnRow).toBeFocused();
 
-  // The short viewport keeps the same filter row and page width without an
-  // extra reflow.
+  // The short viewport keeps the same bounded width.
   await page.setViewportSize({ width: 390, height: 520 });
   await expect(inbox).toBeVisible();
-  const shortFilters = await measureTypeFilters();
-  expect(new Set(shortFilters.rowTops).size).toBe(1);
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth - window.innerWidth,
@@ -344,10 +218,7 @@ test("capture the four task-center views and the problem-file states", async ({
     fullPage: false,
   });
 
-  // Re-entry is explicit because the credential is memory-only. The same
-  // problem type and cursor must restore after the login boundary.
-  await typeFilters.getByRole("button", { name: /^元数据/ }).click();
-  await inbox.getByRole("button", { name: "下一页" }).click();
+  // Re-entry restores Attention, not a URL cursor manufactured by scrolling.
   await page.setViewportSize({ width: 1536, height: 1024 });
   await page.reload();
   await page.waitForTimeout(500);
@@ -355,8 +226,8 @@ test("capture the four task-center views and the problem-file states", async ({
   if (await login.isVisible()) {
     await submitSignIn(page, accountForToken(TOKEN));
   }
-  await expect(page).toHaveURL(/problemCursor=/);
-  await expect(page).toHaveURL(/problemType=metadata/);
+  await expect(page).not.toHaveURL(/problemCursor=/);
+  await expect(page).toHaveURL(/view=attention/);
   await expect(page.getByRole("region", { name: "问题文件" })).toBeVisible();
   await page.waitForTimeout(250);
   await page.screenshot({
@@ -480,38 +351,36 @@ test("[Task60.4] a finished task-center page keeps one bottom inset without an e
   await expect(page).toHaveURL(/\/operations$/);
   const views = page.getByRole("navigation", { name: "任务中心视图" });
   const rows = page.locator(".mf-run-table-wrap tbody tr");
-  const pagerState = () =>
+  const footerState = () =>
     page.evaluate(() => {
-      const pager = Array.from(document.querySelectorAll("button")).find(
-        (button) => button.textContent?.trim() === "下一页",
-      );
+      const footer = document.querySelector("[data-task-center-run-total]");
       return {
         range:
           document.documentElement.scrollHeight -
           document.documentElement.clientHeight,
-        pagerBottom: pager?.getBoundingClientRect().bottom ?? null,
+        footerBottom: footer?.getBoundingClientRect().bottom ?? null,
       };
     });
 
   // The exact B-review sequence: ended, all, ended. The seven-record all page
   // finishes inside the viewport, so neither the tab nor a wheel may reveal an
-  // empty strip below the pager.
+  // empty strip below the footer.
   for (const tab of ["已结束", "全部任务", "已结束"]) {
     await views.getByRole("button", { name: tab, exact: true }).click();
     await expect(page.getByRole("table", { name: "运行清单" })).toBeVisible();
-    const state = await pagerState();
-    // Only a page whose pager is already fully visible must not scroll into
+    const state = await footerState();
+    // Only a page whose footer is already fully visible must not scroll into
     // the empty tail. A genuinely longer page below is allowed to scroll.
-    if (state.pagerBottom !== null && state.pagerBottom <= 900) {
+    if (state.footerBottom !== null && state.footerBottom <= 900) {
       expect(state.range).toBeLessThanOrEqual(1);
     }
   }
   await views.getByRole("button", { name: "全部任务", exact: true }).click();
   await expect(page.getByRole("table", { name: "运行清单" })).toBeVisible();
   await expect(rows).toHaveCount(7);
-  const seven = await pagerState();
-  expect(seven.pagerBottom).not.toBeNull();
-  expect(seven.pagerBottom! <= 900).toBe(true);
+  const seven = await footerState();
+  expect(seven.footerBottom).not.toBeNull();
+  expect(seven.footerBottom! <= 900).toBe(true);
   expect(seven.range).toBeLessThanOrEqual(1);
   await page.mouse.move(1100, 740);
   await page.mouse.wheel(0, 280);
@@ -532,32 +401,32 @@ test("[Task60.4] a finished task-center page keeps one bottom inset without an e
   await views.getByRole("button", { name: "全部任务", exact: true }).click();
   await expect(page.getByRole("table", { name: "运行清单" })).toBeVisible();
   await expect(rows).toHaveCount(8);
-  const eight = await pagerState();
-  expect(eight.pagerBottom).not.toBeNull();
-  expect(eight.pagerBottom! <= 900).toBe(true);
+  const eight = await footerState();
+  expect(eight.footerBottom).not.toBeNull();
+  expect(eight.footerBottom! <= 900).toBe(true);
   expect(eight.range).toBeLessThanOrEqual(1);
   await page.mouse.move(1100, 740);
   await page.mouse.wheel(0, 280);
   await page.waitForTimeout(150);
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
 
-  // At 1440x800 the same completed page genuinely needs scrolling to reach the
+  // At 1440x700 the same completed page genuinely needs scrolling to reach the
   // pager, and the card/page end remains the end of the real range.
-  await page.setViewportSize({ width: 1440, height: 800 });
+  await page.setViewportSize({ width: 1440, height: 700 });
   await views.getByRole("button", { name: "全部任务", exact: true }).click();
-  const pager = page.getByRole("button", { name: "下一页", exact: true });
-  await expect(pager).toBeVisible();
+  const footer = page.locator("[data-task-center-run-total]");
+  await expect(footer).toBeVisible();
   expect(
     await page.evaluate(
       () => document.documentElement.scrollHeight - window.innerHeight,
     ),
   ).toBeGreaterThan(0);
   expect(
-    await pager.evaluate(
+    await footer.evaluate(
       (element) => element.getBoundingClientRect().bottom > innerHeight,
     ),
   ).toBe(true);
-  await page.mouse.move(1100, 740);
+  await page.mouse.move(1100, 640);
   await page.mouse.wheel(0, 2_000);
   await expect
     .poll(() =>
@@ -570,7 +439,7 @@ test("[Task60.4] a finished task-center page keeps one bottom inset without an e
     )
     .toBeLessThanOrEqual(1);
   expect(
-    await pager.evaluate(
+    await footer.evaluate(
       (element) => element.getBoundingClientRect().bottom <= innerHeight,
     ),
   ).toBe(true);
@@ -672,23 +541,13 @@ test("[Task60.3] both themes keep the metadata task detail entry readable at res
     await views.getByRole("button", { name: "需要处理", exact: true }).click();
     const inbox = page.getByRole("region", { name: "问题文件" });
     await expect(inbox).toBeVisible();
-    await inbox
-      .getByRole("group", { name: "问题类型" })
-      .getByRole("button", { name: /^元数据/ })
-      .click();
-    await expect(page).toHaveURL(/problemType=metadata/);
     const group = inbox.getByRole("region", {
       name: "TaskCenter/Metadata",
       exact: true,
     });
-    // The paged Metadata fixture and this single-file run share the filter;
+    // The paged Metadata fixture and this single-file run share the aggregate;
     // walk only the real cursor pages until the exact run is present.
-    while ((await group.count()) === 0) {
-      const next = inbox.getByRole("button", { name: "下一页" });
-      if (!(await next.isEnabled())) break;
-      await next.click();
-      await expect(page).toHaveURL(/problemCursor=/);
-    }
+    await findAttentionEntry(page, inbox, group);
     const detail = group.getByRole("button", {
       name: "查看任务详情",
       exact: true,
@@ -730,13 +589,13 @@ test("[Task60.3] both themes keep the metadata task detail entry readable at res
     ).toBeGreaterThanOrEqual(4.5);
 
     // The entry is a real keyboard action: opening the existing run detail
-    // keeps the metadata filter behind it, and closing restores that filter
+    // keeps the original page behind it, and closing restores that page
     // and the invoking entry's focus without replaying a read.
     await detail.focus();
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("dialog", { name: "运行详情", exact: true });
     await expect(dialog).toBeVisible();
-    await expect(page).toHaveURL(/problemType=metadata/);
+    await expect(page).toHaveURL(/view=attention/);
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
     await expect(page).toHaveURL(listUrl);

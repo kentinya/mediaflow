@@ -34,11 +34,6 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-const FAILED_CREATED_DAY = localRunTime("2026-08-22T12:22:00+00:00").slice(
-  0,
-  10,
-);
-
 // The ended view shows the durable update time; the other lifecycle views show
 // the creation time. Keep one exact row matcher per observed display.
 const FAILED_ROW = new RegExp(
@@ -108,34 +103,23 @@ test("任务中心 inventory shows the run list, views and workspace links", asy
   await expect(page.getByRole("dialog", { name: "运行详情" })).toHaveCount(0);
 });
 
-test("the submitted creation-date range survives reload and re-authentication", async ({
+test("retired date search is removed on sign-in and reload", async ({
   page,
 }) => {
-  await connect(page);
-  await openOperations(page);
-  await page
-    .getByRole("navigation", { name: "任务中心视图" })
-    .getByRole("button", { name: "已结束", exact: true })
-    .click();
-  await page.getByLabel("开始日期").fill(FAILED_CREATED_DAY);
-  await page.getByLabel("结束日期").fill(FAILED_CREATED_DAY);
-  await expect(page).toHaveURL(/view=ended/);
-  await expect(page).toHaveURL(new RegExp(`from=${FAILED_CREATED_DAY}`));
-  await expect(page).toHaveURL(new RegExp(`to=${FAILED_CREATED_DAY}`));
-  await expect(page.getByLabel("状态", { exact: true })).toHaveCount(0);
-  await expect(page).not.toHaveURL(/status=/);
-  await expect(page.getByRole("row", { name: FAILED_ROW })).toBeVisible();
-
-  // Reload keeps the server session and the submitted route state; no
-  // re-authentication or request replay is needed.
+  await page.goto(
+    "/operations?view=ended&from=2999-01-01&to=2999-12-31&cursor=old",
+  );
+  await submitSignIn(page, accountForToken(VIEWER_TOKEN));
+  await expect(page).toHaveURL(/\/operations$/);
+  await expect(page.getByRole("row", { name: COMPLETED_ROW })).toBeVisible();
+  await expect(page.getByLabel("开始日期")).toHaveCount(0);
+  await expect(page.locator(".mf-task-center-summary")).toHaveCount(0);
   await page.reload();
-  await expect(page.getByLabel("账号")).toHaveCount(0);
-  await expect(page).toHaveURL(new RegExp(`from=${FAILED_CREATED_DAY}`));
-  await expect(page).toHaveURL(new RegExp(`to=${FAILED_CREATED_DAY}`));
-  await expect(page.getByRole("row", { name: FAILED_ROW })).toBeVisible();
+  await expect(page).toHaveURL(/\/operations$/);
+  await expect(page.getByRole("row", { name: COMPLETED_ROW })).toBeVisible();
 });
 
-test("an unauthenticated deep entry reconnects to the same filtered center view", async ({
+test("an unauthenticated deep entry reconnects to the same supported center view", async ({
   page,
 }) => {
   await page.goto("/operations?view=ended&status=failed");
@@ -401,14 +385,12 @@ test("dropping credential-like Operations search state on reconnect", async ({
   expect(consoleMessages.join("\n")).not.toContain(VIEWER_TOKEN);
 });
 
-test("inventory count card applies its server filter and the run overview opens and closes", async ({
+test("main views switch server populations and preserve the overview return", async ({
   page,
 }) => {
   await connect(page);
   await openOperations(page);
 
-  // Real data renders with truthful cards; the summary is over the whole
-  // authorized population and the views share one horizontal navigation row.
   await expect(page.getByRole("table")).toBeVisible();
   const views = page.getByRole("navigation", { name: "任务中心视图" });
   const attentionTab = views.getByRole("button", {
@@ -433,7 +415,7 @@ test("inventory count card applies its server filter and the run overview opens 
   await expect(pressed).toHaveAttribute("aria-current", "page");
   const inbox = page.getByRole("region", { name: "问题文件" });
   await expect(inbox).toBeVisible();
-  await expect(inbox.getByRole("group", { name: "问题类型" })).toBeVisible();
+  await expect(inbox.getByRole("group", { name: "问题类型" })).toHaveCount(0);
   await expect(page.getByRole("row", { name: COMPLETED_ROW })).toHaveCount(0);
 
   // Switching back to 全部任务 restores the full population.
@@ -441,15 +423,10 @@ test("inventory count card applies its server filter and the run overview opens 
   await expect(page).not.toHaveURL(/view=/);
   await expect(page.getByRole("row", { name: COMPLETED_ROW })).toBeVisible();
 
-  // Every lifecycle view uses the visible creation-date range. The ended
-  // population truthfully includes both failed and completed work that day.
+  // The ended view includes both failed and completed work.
   await views.getByRole("button", { name: "已结束", exact: true }).click();
-  await page.getByLabel("开始日期").fill(FAILED_CREATED_DAY);
-  await page.getByLabel("结束日期").fill(FAILED_CREATED_DAY);
   await expect(page.getByLabel("状态", { exact: true })).toHaveCount(0);
   await expect(page).toHaveURL(/view=ended/);
-  await expect(page).toHaveURL(new RegExp(`from=${FAILED_CREATED_DAY}`));
-  await expect(page).toHaveURL(new RegExp(`to=${FAILED_CREATED_DAY}`));
   await expect(page).not.toHaveURL(/status=/);
   await expect(page.getByRole("row", { name: FAILED_ROW })).toBeVisible();
   await expect(
@@ -500,16 +477,14 @@ test("inventory count card applies its server filter and the run overview opens 
       .getByRole("heading", { name: "任务流程失败" }),
   ).toBeVisible();
 
-  // Closing the detail returns to the same filtered list context.
+  // Closing the detail returns to the same view.
   await detail.getByRole("button", { name: "关闭详情" }).click();
   await expect(page.getByRole("dialog", { name: "运行详情" })).toHaveCount(0);
   await expect(page).not.toHaveURL(/status=/);
-  await expect(page).toHaveURL(new RegExp(`from=${FAILED_CREATED_DAY}`));
-  await expect(page).toHaveURL(new RegExp(`to=${FAILED_CREATED_DAY}`));
   await expect(page.getByRole("row", { name: FAILED_ROW })).toBeVisible();
 
   // Selecting pushes a history entry: browser Back returns to the list
-  // entry with its filter intact instead of leaving the route.
+  // entry with its view intact instead of leaving the route.
   await page
     .getByRole("row", { name: FAILED_ROW })
     .getByRole("button")
@@ -519,8 +494,6 @@ test("inventory count card applies its server filter and the run overview opens 
   await expect(page.getByRole("dialog", { name: "运行详情" })).toBeVisible();
   await page.goBack();
   await expect(page).not.toHaveURL(/status=/);
-  await expect(page).toHaveURL(new RegExp(`from=${FAILED_CREATED_DAY}`));
-  await expect(page).toHaveURL(new RegExp(`to=${FAILED_CREATED_DAY}`));
   await expect(page).not.toHaveURL(/run=/);
   await expect(page.getByRole("dialog", { name: "运行详情" })).toHaveCount(0);
   await expect(page.getByRole("row", { name: FAILED_ROW })).toBeVisible();
@@ -1128,4 +1101,97 @@ test("PATCH-20261113-1 attributes different next steps within one file diagnosis
   await expect(
     evidence.getByText("inspect the pinned checkpoint"),
   ).toBeVisible();
+});
+
+test("task-center-scroll: files and records append only when the detail card scrolls", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 900, height: 610 });
+  const tailRequests: string[] = [];
+  await page.route(
+    /\/api\/operations\/runs\/job-001\/(items|records)\?/,
+    async (route) => {
+      const url = new URL(route.request().url());
+      const items = url.pathname.endsWith("/items");
+      const field = items ? "items" : "records";
+      const baseUrl = new URL(url);
+      baseUrl.searchParams.delete("cursor");
+      const response = await route.fetch({ url: baseUrl.href });
+      const body = await response.json();
+      const sample = body[field][0];
+      const row = (index: number) =>
+        items
+          ? {
+              ...sample,
+              item_id: `scroll-file-${index}`,
+              source_path: `Movies/ScrollFile-${index}.mkv`,
+            }
+          : {
+              ...sample,
+              record_id: `scroll-record-${index}`,
+              kind: "log",
+              kind_label: "日志",
+              event: `scroll-event-${index}`,
+            };
+      const cursor = url.searchParams.get("cursor");
+      if (cursor !== null) tailRequests.push(`${field}:${cursor}`);
+      await route.fulfill({
+        response,
+        json: {
+          ...body,
+          matching_total: 21,
+          ...(items
+            ? {
+                dispositions: Object.fromEntries(
+                  Object.keys(body.dispositions).map((key) => [
+                    key,
+                    key === "success" ? 21 : 0,
+                  ]),
+                ),
+                total: 21,
+              }
+            : { kind_counts: { result: 0, evidence: 0, log: 21, audit: 0 } }),
+          [field]:
+            cursor === null
+              ? Array.from({ length: 20 }, (_, index) => row(index))
+              : [row(19), row(20)],
+          truncated: cursor === null,
+          next_cursor: cursor === null ? "next-batch" : null,
+        },
+      });
+    },
+  );
+
+  await openCenterRun(page, "job-001");
+  const detail = page.getByRole("dialog", { name: "运行详情" });
+  const card = detail.locator(".mf-modal-body-scroll");
+  const tail = detail.locator("[data-task-center-list-end]");
+  const documentY = await page.evaluate(() => window.scrollY);
+  const files = detail
+    .getByRole("list", { name: "任务条目" })
+    .getByRole("listitem");
+  await expect(files).toHaveCount(20);
+  expect(tailRequests).toEqual([]);
+  await tail.scrollIntoViewIfNeeded();
+  await expect(files).toHaveCount(21);
+  await expect(files.first()).toContainText("ScrollFile-0.mkv");
+  await expect(files.last()).toContainText("ScrollFile-20.mkv");
+  expect(await card.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
+  expect(await page.evaluate(() => window.scrollY)).toBe(documentY);
+  await expect(tail).toHaveCount(0);
+
+  await detail.getByRole("button", { name: "操作记录", exact: true }).click();
+  const records = detail
+    .getByRole("list", { name: "操作记录条目" })
+    .getByRole("listitem");
+  await expect(records).toHaveCount(20);
+  expect(tailRequests).toEqual(["items:next-batch"]);
+  await tail.scrollIntoViewIfNeeded();
+  await expect(records).toHaveCount(21);
+  await expect(records.first()).toContainText("scroll-event-0");
+  await expect(records.last()).toContainText("scroll-event-20");
+  expect(await page.evaluate(() => window.scrollY)).toBe(documentY);
+  await expect(tail).toHaveCount(0);
+  expect(tailRequests).toEqual(["items:next-batch", "records:next-batch"]);
+  await expect(page).not.toHaveURL(/icur=|rcur=/);
 });

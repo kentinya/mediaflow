@@ -101,6 +101,13 @@ and business state.
 | [Inventory readback](../web/src/shared/ui/inventory-readback.ts) | Join card exit and the current read result. Block actions on the retained list until handoff. Reveal a pending read 200 ms after exit. On failure schedule one read-only retry after one second. Manual retry supersedes the scheduled or in-flight attempt. |
 | [Row feedback](../web/src/shared/ui/inventory-row-feedback.ts) | Locate by stable ID. A matching first readback can highlight the saved row for 560 ms. Removal moves affected rows into place over 180 ms. Reduced motion completes placement directly. |
 
+Rules, Storage, Notifications, Automation and Task Center share the [list-end observer](../web/src/shared/ui/use-near-list-end.ts).
+It takes a scroll root, look-ahead distance and readiness condition and signals the owning list. It does not
+fetch, merge, retry or restore scroll position. The four existing workspaces retain their look-ahead distances
+and fallback behavior. Task Center uses the document root for inventory/Attention and the detail-card scroll
+root for files and operation records. Its four reads append existing server-cursor batches, with exact
+row identity and authorized error handling owned by the Task Center. Appending does not change the URL.
+
 When the operator returns from Settings, Rules, Automation tasks and deliveries can reuse the
 loaded range for the same account, history entry and tab. Each rereads it immediately and preserves the latest
 reading position. New visits, reloads and account changes isolate in-flight reads. Policy and Automation
@@ -819,7 +826,7 @@ automatic continuation at every crash point or adding technical/attachment-only 
 
 Queries use Task identity across authoritative organizing lists/counts/cursors, local Files readback,
 Automation inventory/records/metrics, bounded scoped logs/audit and JSON exports.
-Task Center's eight views/four-type union and technical-history restriction remain. Original
+Task Center's four main views/four-type union and technical-history restriction remain. Original
 Automation execution outcome/time/effects are retained independently of current handling, including
 no-work/pre-start failures and attachment evidence. A recovery never creates another original
 execution. Under accepted Slice48, legal continuation can change the current Task flow result;
@@ -921,7 +928,7 @@ Unchanged foundation contracts below remain current; this section owns the affec
   Remove independent-grant dependencies and the normal initial Automation confirmation. Backend
   plans, pins, source/capability/permission checks, destructive intent and fences still govern effects.
 - **Work queries:** scope supported organizing admissions and durable Task links before grouping,
-  paging, counts or detail. All eight views and pending counts share that authorized population;
+  paging, counts or detail. All Task Center views and pending counts share that authorized population;
   browsers cannot filter mixed pages locally. Attention is the distinct four-type union and its
   required human recovery steps. Normal manual WaitingConfirm stays in Running/All, not Attention.
   Exact verified recovery may project Completed without rewriting attempts or double-counting runs.
@@ -1564,17 +1571,15 @@ this section applies the accepted47 Task-owned continuation and accepted48 flow/
 Contract own complete page/journey acceptance. Compose existing authorities:
 
 ```text
-eight organizing views → typed query/command boundary
+four organizing views → typed query/command boundary
 → authorized admitted-organizing Task/item/problem/checkpoint projection
 → bounded preparation → exact in-context summary → separate confirmation
 → atomic admission → resident Worker → OrganizerExecutor
 ```
 
-All eight views combine their server-defined population with the local-calendar creation-day
-range converted to UTC `from`/`to` (the `to` boundary covers the final microsecond of the day).
-They omit removed keyword/source/status/command/attention filters and extra list problem predicates.
+Each Web view reads its complete authorized population without a date or problem-type list predicate.
 Exact run/problem-file location and detail filters remain separate from those list conditions.
-Management-API consumers keep their existing filters; the time condition, rows, total, statistics
+Management API consumers keep their existing filters; the applied conditions, rows, total, statistics
 and cursor stay bound to one read snapshot. Manual refresh owns a local busy lifetime over its
 bounded reads, including active detail reads; in-flight same-query polling can be joined.
 Background polling never drives the manual busy indicator. Normal refresh preserves visible
@@ -1931,7 +1936,8 @@ Ended work has no original-plan history view, but the exact linked Task evidence
 reuse the hosted organizer, Task detail and same-Task native recovery. The Web review stages track
 real preparation and current file/summary identities; a proved readback updates the exact row,
 and the Files host preserves the original route context through the exact Task handoff.
-Typed links and query cursors preserve original view/type, date, page and file identity. The
+Valid list links and query cursors preserve view and page; retired date and type scopes are dropped.
+Exact file links preserve Task/item identity independently. The
 Attention problem-file projection combines the existing four authorized predicates, groups by
 original Task and deduplicates its aggregate by Task/item. Visible file evidence moves with the
 same item without changing authority or draft ownership.

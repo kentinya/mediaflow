@@ -18,6 +18,7 @@
  * organizing Task exists, Task Center owns execution recovery.
  */
 
+import { useNearListEnd } from "../../shared/ui/use-near-list-end";
 import { readOpeningCard } from "../../shared/ui/card-opening-read";
 import {
   useCallback,
@@ -1209,36 +1210,21 @@ export function AutomationListPage({
     isFetching: fetchingDefinitions,
     isFetchNextPageError,
   } = definitionsQuery;
-  useEffect(() => {
-    const end = loadMoreRef.current;
-    if (
-      !definitionsReadSettled ||
-      tab !== "definitions" ||
-      end === null ||
-      !hasNextPage ||
-      fetchingDefinitions ||
-      isFetchNextPageError ||
-      definitionRefreshRunning ||
-      typeof IntersectionObserver === "undefined"
-    )
-      return;
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry?.isIntersecting) void fetchNextPage({ cancelRefetch: false });
-      },
-      { rootMargin: "160px" },
-    );
-    observer.observe(end);
-    return () => observer.disconnect();
-  }, [
-    definitionRefreshRunning,
-    fetchingDefinitions,
-    fetchNextPage,
-    hasNextPage,
-    definitionsReadSettled,
-    isFetchNextPageError,
-    tab,
-  ]);
+  useNearListEnd({
+    marker: loadMoreRef,
+    enabled:
+      definitionsReadSettled &&
+      tab === "definitions" &&
+      hasNextPage &&
+      !fetchingDefinitions &&
+      !isFetchNextPageError &&
+      !definitionRefreshRunning,
+    scope: definitionsQuery.data?.pages.length,
+    rootMargin: "160px",
+    onNearEnd: () => {
+      void fetchNextPage({ cancelRefetch: false });
+    },
+  });
 
   useLayoutEffect(() => {
     if (
@@ -1821,43 +1807,24 @@ export function AutomationListPage({
     recordsScope.key,
   ]);
 
-  useEffect(() => {
-    if (
-      tab !== "records" ||
-      recordsLoadMoreRef.current === null ||
-      !recordsHasNextPage ||
-      recordsFetchingNextPage ||
-      recordsFetchNextError ||
-      recordsRestoreActive ||
-      (recordRange?.key === recordsScopeKey &&
-        (recordRange.rebuilding || recordRange.failed))
-    ) {
-      return undefined;
-    }
-    const end = recordsLoadMoreRef.current;
-    if (end === null || typeof IntersectionObserver === "undefined") {
-      return undefined;
-    }
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry?.isIntersecting) {
-          void recordsFetchNextPage({ cancelRefetch: false });
-        }
-      },
-      { rootMargin: "240px 0px" },
-    );
-    observer.observe(end);
-    return () => observer.disconnect();
-  }, [
-    recordRange,
-    recordsFetchNextError,
-    recordsFetchNextPage,
-    recordsFetchingNextPage,
-    recordsHasNextPage,
-    recordsRestoreActive,
-    recordsScopeKey,
-    tab,
-  ]);
+  useNearListEnd({
+    marker: recordsLoadMoreRef,
+    enabled:
+      tab === "records" &&
+      recordsHasNextPage &&
+      !recordsFetchingNextPage &&
+      !recordsFetchNextError &&
+      !recordsRestoreActive &&
+      !(
+        recordRange?.key === recordsScopeKey &&
+        (recordRange.rebuilding || recordRange.failed)
+      ),
+    scope: JSON.stringify([recordsScopeKey, recordsPages.length]),
+    rootMargin: "240px 0px",
+    onNearEnd: () => {
+      void recordsFetchNextPage({ cancelRefetch: false });
+    },
+  });
 
   const rebuildRecordRange = useCallback(
     async (targetPages: number) => {

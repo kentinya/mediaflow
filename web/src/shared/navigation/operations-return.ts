@@ -2,7 +2,7 @@
  * Bounded return-to-Operations context for one task-center-originated Organize
  * journey (Slice 42 RO-4/RO-7).
  *
- * `新建整理任务` records the task center's submitted list state (filters, the
+ * `新建整理任务` records the task center's submitted list state (view, the
  * server cursor page, the previously selected run and its detail view) as one
  * serialized search string in the journey URL. Files/intent/Preview/execution
  * pages carry it forward unchanged, offer one explicit `返回任务中心` action,
@@ -16,68 +16,83 @@
  * or authority material can enter an Operations URL through this module.
  */
 
+import {
+  PRIMARY_RUN_VIEWS,
+  RUN_PROBLEM_TYPES,
+} from "../../entities/operations/run";
+
+import {
+  RUN_DETAIL_ITEM_TOKEN,
+  RUN_DISPOSITIONS,
+  RUN_RECORD_KINDS,
+} from "../../entities/operations/run-detail";
+
 export const OPERATIONS_RETURN_KEY = "returnOps" as const;
 
-/** The exact keys one task-center list context may carry. */
-const LIST_KEYS = new Set([
-  "status",
-  "command",
-  "q",
-  "from",
-  "to",
-  "source",
-  "attention",
-  "view",
-  "problem",
-  "problemRun",
-  "problemType",
-  "problemCursor",
-  "problemDir",
-  "cursor",
-  "dir",
-  "run",
-  "tab",
-  "istat",
-  "rkind",
-  "item",
-  "icur",
-  "idir",
-  "rcur",
-  "rdir",
-]);
-
-const STATUS_TOKEN = /^[a-z][a-z0-9_]{0,31}$/;
-const COMMAND_TOKEN = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$/;
-const DATE_TOKEN = /^\d{4}-\d{2}-\d{2}(T[\d:.]+(Z|\+00:00)?)?$/;
 const CURSOR_TOKEN = /^[A-Za-z0-9._=-]{1,512}$/;
 const IDENTIFIER_TOKEN = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/;
-const SOURCE_SCOPE_TOKEN =
-  /^(?![/\\~])(?![A-Za-z]:)(?![A-Za-z][A-Za-z0-9+.-]*:)(?!.*(?:^|\/)\.\.(?:\/|$))(?!.*(?:api[_-]?key|password|secret|token)\s*=)[^\\]{1,512}$/i;
+const RETIRED_LIST_KEYS = [
+  "q",
+  "status",
+  "command",
+  "source",
+  "attention",
+  "problem",
+  "from",
+  "to",
+] as const;
 
-function containsControlCharacters(value: string): boolean {
-  for (const character of value) {
-    const codePoint = character.codePointAt(0);
-    if (codePoint !== undefined && (codePoint <= 0x1f || codePoint === 0x7f)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-/** Shared bounded source-scope grammar for list, URL, and return contexts. */
-export function isSafeOperationsSourceScope(value: string): boolean {
-  return (
-    value === value.trim() &&
-    !containsControlCharacters(value) &&
-    SOURCE_SCOPE_TOKEN.test(value)
+/**
+ * Retire old list scopes before reading any page. An exact file link can
+ * carry its problem type as evidence context, never as a list predicate.
+ * The detail read still validates the task/item relation and permissions.
+ */
+export function canonicalOperationsListSearch<T>(
+  search: Record<string, T>,
+): Record<string, T | string> {
+  const view = search["view"];
+  const primaryView = PRIMARY_RUN_VIEWS.some((candidate) => candidate === view);
+  const retiredView = view !== undefined && !primaryView;
+  const retiredDates = "from" in search || "to" in search;
+  const retiredScope =
+    retiredView || RETIRED_LIST_KEYS.some((key) => key in search);
+  const type = RUN_PROBLEM_TYPES.find(
+    (candidate) =>
+      candidate === search["problemType"] ||
+      (search["problemType"] === undefined && candidate === view),
   );
+  const run = search["run"];
+  const item = search["item"];
+  const exactType =
+    type !== undefined &&
+    typeof run === "string" &&
+    IDENTIFIER_TOKEN.test(run) &&
+    typeof item === "string" &&
+    RUN_DETAIL_ITEM_TOKEN.test(item) &&
+    (search["problemRun"] === undefined || search["problemRun"] === run)
+      ? type
+      : undefined;
+  const retiredProblemScope =
+    "problemRun" in search ||
+    ("problemType" in search &&
+      (exactType === undefined || "problemCursor" in search));
+
+  if (!retiredScope && !retiredProblemScope) return search;
+  const result: Record<string, T | string> = { ...search };
+  for (const key of RETIRED_LIST_KEYS) delete result[key];
+  delete result["problemRun"];
+  delete result["problemType"];
+  if (exactType !== undefined) result["problemType"] = exactType;
+  if (retiredView || retiredDates) delete result["view"];
+  if (retiredScope) {
+    delete result["cursor"];
+    delete result["dir"];
+  }
+  delete result["problemCursor"];
+  delete result["problemDir"];
+  return result;
 }
-/** The nine closed task-center view tokens. */
-const VIEW_TOKEN =
-  /^(?:all|running|attention|ended|recognition|metadata|classification|conflict|failure)$/;
-/** The five closed recovery problem tokens. */
-const PROBLEM_TOKEN =
-  /^(?:recognition|metadata|classification|conflict|failure)$/;
+
 /** The closed serialization alphabet URLSearchParams itself can produce.
  * The bound covers the worst-case legal landing state (two 512-char server
  * cursors plus bounded filters) so a legitimate context is never truncated;
@@ -104,7 +119,7 @@ export function readOperationsReturnContext(
  * The journey search record carrying (or clearing) the return context.
  *
  * An empty-but-present context still marks the journey as
- * Operations-originated (the task center view had default filters when the
+ * Operations-originated (the task center view had the default view when the
  * journey started), so the marker survives and only the parsed keys are the
  * defaults.
  */
@@ -155,65 +170,51 @@ export function parseOperationsReturnContext(
   } catch {
     return {};
   }
-  const record: Record<string, string | boolean> = {};
-  const put = (key: string, value: string | boolean): void => {
-    if (Object.prototype.hasOwnProperty.call(record, key)) return;
-    record[key] = value;
-  };
+  const record: Record<string, string> = {};
   for (const [key, value] of parsed) {
-    if (!LIST_KEYS.has(key)) continue;
+    if (Object.prototype.hasOwnProperty.call(record, key)) continue;
     switch (key) {
-      case "status":
-        if (STATUS_TOKEN.test(value)) put(key, value);
-        break;
-      case "command":
-        if (COMMAND_TOKEN.test(value)) put(key, value);
-        break;
-      case "q":
-        if (value.length <= 128 && value === value.trim()) put(key, value);
-        break;
-      case "from":
-      case "to":
-        if (DATE_TOKEN.test(value)) put(key, value);
-        break;
-      case "source":
-        if (isSafeOperationsSourceScope(value)) put(key, value);
-        break;
-      case "attention":
-        if (value === "true") put(key, true);
-        break;
       case "cursor":
       case "problemCursor":
       case "icur":
       case "rcur":
-        if (CURSOR_TOKEN.test(value)) put(key, value);
+        if (CURSOR_TOKEN.test(value)) record[key] = value;
         break;
       case "dir":
       case "problemDir":
       case "idir":
       case "rdir":
-        if (value === "forward" || value === "backward") put(key, value);
+        if (value === "forward" || value === "backward") record[key] = value;
         break;
       case "run":
-      case "item":
       case "problemRun":
+        if (IDENTIFIER_TOKEN.test(value)) record[key] = value;
+        break;
+      case "item":
+        if (RUN_DETAIL_ITEM_TOKEN.test(value)) record[key] = value;
+        break;
       case "tab":
+        if (value === "records") record[key] = value;
+        break;
       case "istat":
+        if (RUN_DISPOSITIONS.some((candidate) => candidate === value))
+          record[key] = value;
+        break;
       case "rkind":
-        if (IDENTIFIER_TOKEN.test(value)) put(key, value);
+        if (RUN_RECORD_KINDS.some((candidate) => candidate === value))
+          record[key] = value;
         break;
       case "view":
-        if (VIEW_TOKEN.test(value)) put(key, value);
-        break;
-      case "problem":
       case "problemType":
-        if (PROBLEM_TOKEN.test(value)) put(key, value);
+        record[key] = value;
         break;
       default:
-        break;
+        // Retired keys are recognized only to invalidate scoped cursors.
+        if (RETIRED_LIST_KEYS.some((candidate) => candidate === key))
+          record[key] = value;
     }
   }
-  return record;
+  return canonicalOperationsListSearch(record);
 }
 
 /**
@@ -221,7 +222,7 @@ export function parseOperationsReturnContext(
  *
  * `runId === null` means a plain back/cancel return: the exact previous
  * selection and its detail view are restored unchanged. A supplied `runId`
- * means the journey admitted a run: the preserved filters and page survive,
+ * means the journey admitted a run: the preserved view and page survive,
  * the stale prior selection and *its* detail keys are dropped together (they
  * addressed different work), and the admitted run becomes the selection.
  */
@@ -230,29 +231,6 @@ export function operationsLandingSearch(
   runId: string | null,
 ): Record<string, string | boolean> {
   const record = parseOperationsReturnContext(context);
-  // Every view exposes only its creation-time range; discard legacy list limits.
-  {
-    let removedHiddenFilter = false;
-    for (const key of [
-      "status",
-      "command",
-      "source",
-      "q",
-      "attention",
-      "problem",
-    ]) {
-      if (record[key] !== undefined) {
-        removedHiddenFilter = true;
-        delete record[key];
-      }
-    }
-    if (removedHiddenFilter) {
-      // The cursor was minted over the removed filter scope, so it can never
-      // address a page of the visible time-only population.
-      delete record["cursor"];
-      delete record["dir"];
-    }
-  }
   if (runId === null || runId === "") {
     return record;
   }
@@ -266,6 +244,7 @@ export function operationsLandingSearch(
     "istat",
     "rkind",
     "item",
+    "problemType",
     "icur",
     "idir",
     "rcur",

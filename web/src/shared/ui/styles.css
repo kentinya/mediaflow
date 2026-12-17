@@ -5103,30 +5103,6 @@ button.mf-grid-button {
   color: var(--disabled-ink);
   opacity: 1;
 }
-.mf-task-center-summary .mf-count-grid {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 16px;
-}
-.mf-task-center-summary .mf-count-card {
-  align-items: center;
-  justify-content: center;
-  min-height: 92px;
-  padding: 18px 16px;
-  gap: 6px;
-}
-.mf-task-center-summary .mf-card-button {
-  align-items: center;
-  text-align: center;
-  width: 100%;
-}
-.mf-task-center-summary .mf-count-value {
-  font-size: 1.9rem;
-  line-height: 1.1;
-}
-.mf-task-center-summary .mf-count-label {
-  font-size: 0.92rem;
-  color: var(--muted);
-}
 .mf-task-center-panel {
   margin-top: 18px;
   background: var(--panel);
@@ -5191,28 +5167,6 @@ button.mf-grid-button {
 .mf-task-center-panel .mf-run-layout {
   padding: 0 20px 20px;
 }
-.mf-task-center-panel .mf-run-filters {
-  border: none;
-  padding: 16px 0;
-}
-.mf-operations-inventory .mf-run-filter-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-}
-.mf-operations-inventory .mf-run-filter-bar label {
-  color: var(--muted);
-}
-.mf-operations-inventory .mf-run-filter-field {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.mf-operations-inventory .mf-run-filter-field > label {
-  font-size: 0.9rem;
-  white-space: nowrap;
-}
 .mf-operations-inventory .mf-run-search-field {
   flex: 1 1 240px;
   min-width: 200px;
@@ -5220,17 +5174,6 @@ button.mf-grid-button {
 .mf-operations-inventory .mf-run-search-field input {
   width: 100%;
   max-width: none;
-}
-.mf-operations-inventory .mf-run-filter-bar input,
-.mf-operations-inventory .mf-run-filter-bar select {
-  min-height: 36px;
-  max-width: 220px;
-  padding: 6px 10px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--theme-panel);
-  font: inherit;
-  color: var(--ink);
 }
 .mf-operations-inventory .mf-run-table-wrap table {
   width: 100%;
@@ -5270,17 +5213,6 @@ button.mf-grid-button {
   .mf-operations-inventory {
     padding: 20px 16px 48px;
   }
-  .mf-task-center-summary .mf-count-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .mf-operations-inventory .mf-run-filter-field {
-    flex: 1 1 140px;
-  }
-  .mf-operations-inventory .mf-run-filter-bar input,
-  .mf-operations-inventory .mf-run-filter-bar select {
-    max-width: none;
-    width: 100%;
-  }
   :is(
       .mf-task-center-panel,
       .mf-automation-workspace,
@@ -5292,19 +5224,6 @@ button.mf-grid-button {
     overflow-x: auto;
     overscroll-behavior-x: contain;
   }
-}
-.mf-operations-inventory .mf-run-filter-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-.mf-operations-inventory .mf-run-filter-bar label {
-  color: var(--muted);
-}
-.mf-operations-inventory .mf-run-filter-bar input,
-.mf-operations-inventory .mf-run-filter-bar select {
-  max-width: 220px;
 }
 .mf-card-button {
   background: none;
@@ -5378,19 +5297,7 @@ button.mf-grid-button {
 tr[aria-selected="true"] {
   background: color-mix(in srgb, var(--theme-primary) 6%, transparent);
 }
-/* The beside-list problem-file panel keeps the established two-column
-   surface; the selected run's detail itself is the centered modal card
-   (Slice50 RO-1) and never narrows the list. */
-.mf-problem-panel {
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 12px 16px;
-  margin-top: 0;
-  background: var(--panel);
-}
-/* One grid for filters + table + problem panel: the list keeps the wide left
-   column while an opened problem-file panel becomes the right column;
-   without it the list stays full width. */
+/* Keep the list full width; selected task detail opens above it. */
 .mf-run-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -5403,32 +5310,6 @@ tr[aria-selected="true"] {
 /* The left column never lets the table overflow the grid track. */
 .mf-run-main {
   min-width: 0;
-}
-/* Desktop problem panel stays in view while the list scrolls, below the
-   sticky topbar (z-index 30/40) and above the page content. */
-@media (min-width: 1081px) {
-  .mf-run-layout.mf-run-has-detail .mf-problem-panel {
-    position: sticky;
-    top: 70px;
-    max-height: calc(100vh - 90px);
-    overflow-y: auto;
-  }
-}
-/* Narrow layouts give the problem-file panel the complete full-viewport
-   surface with its return control always visible. */
-@media (max-width: 1080px) {
-  .mf-run-layout.mf-run-has-detail {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .mf-problem-panel {
-    position: fixed;
-    inset: 0;
-    z-index: 60;
-    margin: 0;
-    border-radius: 0;
-    max-height: none;
-    overflow-y: auto;
-  }
 }
 
 /* --- Selected-run detail: 任务详情 / 操作记录 (Slice 42 RO-3) --- */
@@ -7417,42 +7298,6 @@ tr[aria-selected="true"] {
   border: 0;
 }
 
-/* The exact Task/type problem file list of one recovery row (Slice 45 RO-3).
-   A readable per-file card keeps the durable reason, source/target, effect
-   certainty and permitted action legible at every width, instead of a wide
-   table that overlaps its columns on a narrow layout. */
-.mf-problem-list {
-  list-style: none;
-  margin: 0.75rem 0;
-  padding: 0;
-  display: grid;
-  gap: 0.75rem;
-}
-
-.mf-problem-item {
-  border: 1px solid var(--theme-edge);
-  border-radius: 8px;
-  padding: 0.75rem 1rem;
-  background: var(--theme-panel);
-}
-
-.mf-problem-item-head {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 0.75rem;
-  align-items: baseline;
-  justify-content: space-between;
-  word-break: break-word;
-}
-
-.mf-problem-item-head strong {
-  font-weight: 600;
-}
-
-.mf-problem-item .mf-dashboard-facts {
-  margin-top: 0.5rem;
-}
-
 /* One attention row may carry several current problems at once; each type
    gets its own exact Task/type file-list action instead of the UI guessing
    a single type. */
@@ -8082,28 +7927,6 @@ tr[aria-selected="true"] {
   line-height: 22px;
 }
 
-.mf-operations-inventory .mf-task-center-summary {
-  margin: 0 0 12px;
-}
-
-.mf-task-center-summary .mf-count-grid {
-  gap: 12px;
-}
-
-.mf-task-center-summary .mf-count-card {
-  min-height: 68px;
-  padding: 10px 12px;
-  gap: 2px;
-}
-
-.mf-task-center-summary .mf-count-value {
-  font-size: 1.55rem;
-}
-
-.mf-task-center-summary .mf-count-label {
-  font-size: 0.88rem;
-}
-
 .mf-operations-inventory .mf-task-center-panel {
   margin-top: 0;
 }
@@ -8135,59 +7958,12 @@ tr[aria-selected="true"] {
   padding: 0 18px 8px;
 }
 
-.mf-task-center-panel .mf-run-filters {
-  padding: 10px 0;
-}
-
-.mf-operations-inventory .mf-run-filter-bar {
-  gap: 8px;
-}
-
-.mf-operations-inventory .mf-run-filter-bar input,
-.mf-operations-inventory .mf-run-filter-bar select {
-  min-height: 34px;
-  padding: 5px 9px;
-  max-width: 200px;
-}
-
 .mf-operations-inventory .mf-run-search-field {
   flex: 1 1 220px;
 }
 
 /* Creation dates form one compact, wrapping group; native calendars keep
    their intrinsic width rather than shrinking when the detail column opens. */
-.mf-operations-inventory .mf-run-date-group {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 10px;
-  min-width: 0;
-  max-width: 100%;
-}
-
-.mf-operations-inventory .mf-run-date-group > span:first-child {
-  font-size: 0.9rem;
-  white-space: nowrap;
-}
-
-.mf-operations-inventory .mf-run-date-group .mf-run-filter-field {
-  flex: 0 0 auto;
-  gap: 10px;
-}
-
-.mf-operations-inventory .mf-run-date-group input {
-  width: auto;
-  max-width: none;
-  font-size: 0.9rem;
-}
-
-.mf-operations-inventory .mf-run-date-clear {
-  min-height: 34px;
-  padding: 5px 8px;
-  border-color: transparent;
-  background: transparent;
-  color: var(--accent-strong);
-}
 
 /* A fixed table layout keeps the columns that carry business identity from
    consuming the stage/progress/status/time reading space.  The table may
@@ -8349,10 +8125,6 @@ tr[aria-selected="true"] {
     .mf-notifications-page
   ) {
     padding: 18px 14px 40px;
-  }
-
-  .mf-task-center-summary .mf-count-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   :is(
@@ -15939,6 +15711,10 @@ input.mf-notification-switch:disabled {
 }
 
 /* Task Center Attention problem-file inbox (Slice 59 / V2-OPS-022). */
+[data-task-center-list-end] {
+  block-size: 1px;
+}
+
 .mf-problem-inbox {
   display: flex;
   flex-direction: column;
@@ -15963,50 +15739,6 @@ input.mf-notification-switch:disabled {
 }
 /* Five light filters stay on one line; a narrower viewport or a longer
    count scrolls this strip instead of wrapping into a second row. */
-.mf-problem-inbox-filters {
-  display: flex;
-  flex-wrap: nowrap;
-  gap: 6px;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  scrollbar-width: thin;
-  padding-bottom: 2px;
-}
-.mf-problem-inbox-filters button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  flex: 0 0 auto;
-  min-height: 34px;
-  padding: 5px 10px;
-  border: 1px solid transparent;
-  border-radius: 7px;
-  background: var(--theme-field);
-  color: var(--theme-ink);
-  font: inherit;
-  font-size: 0.85rem;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.mf-problem-inbox-filters button:hover {
-  background: var(--theme-field);
-}
-.mf-problem-inbox-filters button span {
-  color: var(--muted);
-  font-size: 0.75rem;
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-}
-.mf-problem-inbox-filters button[aria-pressed="true"] {
-  border-color: var(--theme-edge);
-  background: var(--accent-soft);
-  color: var(--accent-strong);
-  font-weight: 650;
-}
-.mf-problem-inbox-filters button[aria-pressed="true"] span {
-  color: inherit;
-}
 .mf-problem-groups {
   display: flex;
   flex-direction: column;
@@ -16116,18 +15848,6 @@ input.mf-notification-switch:disabled {
   line-height: 1;
 }
 @media (max-width: 640px) {
-  .mf-problem-inbox-filters {
-    gap: 4px;
-  }
-  .mf-problem-inbox-filters button {
-    min-height: 38px;
-    padding: 4px 6px;
-    gap: 4px;
-    font-size: 0.78rem;
-  }
-  .mf-problem-inbox-filters button span {
-    font-size: 0.72rem;
-  }
   .mf-problem-file-row {
     align-items: flex-start;
     flex-wrap: wrap;
@@ -16144,27 +15864,6 @@ input.mf-notification-switch:disabled {
 }
 /* The creation-day controls also stay on one compact row at 390 px; each
    field gives up width before the strip wraps. */
-@media (max-width: 560px) {
-  .mf-operations-inventory .mf-run-date-group {
-    flex: 1 1 100%;
-    flex-wrap: nowrap;
-    gap: 6px;
-  }
-  .mf-operations-inventory .mf-run-date-group > span:first-child {
-    font-size: 0.82rem;
-  }
-  .mf-operations-inventory .mf-run-date-group .mf-run-filter-field {
-    flex: 1 1 0;
-    min-width: 0;
-    gap: 4px;
-  }
-  .mf-operations-inventory .mf-run-date-group input {
-    width: 100%;
-    min-width: 0;
-    padding: 5px 4px;
-    font-size: 0.8rem;
-  }
-}
 
 /* Files organizer screens share the compact hierarchy of the offline journey. */
 :is(.mf-organize-overview, .mf-organize-batch-review):has(

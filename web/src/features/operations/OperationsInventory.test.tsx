@@ -1,20 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  cleanup,
-  fireEvent,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { authStore } from "../../shared/api/auth-store";
-import {
-  operationsLandingSearch,
-  parseOperationsReturnContext,
-} from "../../shared/navigation/operations-return";
+import { operationsLandingSearch } from "../../shared/navigation/operations-return";
 import { renderApp } from "../../../tests/utils";
 import manualOperationsFixture from "../../entities/operations/__fixtures__/manual-operations.json";
-import { localDayEndIso, localDayStartIso } from "./run-time";
 import { runProblemFilesQueryKey } from "./run-query";
 import { beginOrganizeConfirmationRetention } from "./organize-confirmation-session";
 
@@ -506,209 +496,58 @@ describe("Operations run inventory landing", () => {
     expect(screen.getByText(/成功 4/)).toBeVisible();
 
     await user.click(within(views).getByRole("button", { name: "需要处理" }));
-    // Attention is the shared problem-file list with its five light filters,
-    // not a task table with a separate type view.
-    const filters = await screen.findByRole("group", { name: "问题类型" });
-    for (const label of ["全部", "识别", "元数据", "分类", "冲突"]) {
-      expect(
-        within(filters).getByRole("button", { name: new RegExp(`^${label}`) }),
-      ).toBeVisible();
-    }
-    await user.click(within(filters).getByRole("button", { name: /^元数据/ }));
+    expect(screen.queryByRole("group", { name: "问题类型" })).toBeNull();
     expect(
       await screen.findByRole("heading", { name: "当前没有问题文件" }),
     ).toBeVisible();
   });
 
-  it("offers only a local creation-time range on All and clears back to the whole population", async () => {
-    const user = userEvent.setup();
-    const requested: string[] = [];
-    stubInventoryJourney(
-      pageDocument({
-        items: [],
-        total: 0,
-        summary: summaryDocument({ total: 2, running: 1 }),
-      }),
-      requested,
-    );
-    authStore.setToken(TOKEN);
-    const { router } = renderApp("/operations");
-
-    await screen.findByRole("heading", { name: "任务中心" });
-    await waitFor(() =>
-      expect(
-        requested.some((url) => url.includes("/api/operations/runs")),
-      ).toBe(true),
-    );
-    expect(
-      await screen.findByRole("heading", { name: "还没有运行记录" }),
-    ).toBeVisible();
-
-    // The All view has no keyword search, source/status/command controls or
-    // search submit action; only the creation-day range remains.
-    expect(screen.queryByRole("searchbox")).toBeNull();
-    expect(screen.queryByRole("button", { name: "搜索" })).toBeNull();
-    expect(screen.queryByLabelText("来源")).toBeNull();
-    expect(screen.queryByLabelText("状态")).toBeNull();
-    expect(screen.queryByLabelText("操作类型")).toBeNull();
-    const from = screen.getByLabelText("开始日期");
-    const to = screen.getByLabelText("结束日期");
-    expect(from).not.toHaveAttribute("max");
-    expect(to).not.toHaveAttribute("min");
-
-    // Each date control applies independently; no search submit is needed.
-    fireEvent.change(from, { target: { value: "2026-08-01" } });
-    await waitFor(() =>
-      expect(router.history.location.search).toBe("?from=2026-08-01"),
-    );
-    await waitFor(() =>
-      expect(
-        requested.some((url) => {
-          const params = new URL(url, "http://mediaflow.test").searchParams;
-          return params.get("from") === localDayStartIso("2026-08-01");
-        }),
-      ).toBe(true),
-    );
-
-    fireEvent.change(to, { target: { value: "2026-08-02" } });
-    await waitFor(() =>
-      expect(router.history.location.search).toBe(
-        "?from=2026-08-01&to=2026-08-02",
-      ),
-    );
-    await waitFor(() =>
-      expect(
-        requested.some((url) => {
-          const params = new URL(url, "http://mediaflow.test").searchParams;
-          return (
-            params.get("from") === localDayStartIso("2026-08-01") &&
-            params.get("to") === localDayEndIso("2026-08-02")
-          );
-        }),
-      ).toBe(true),
-    );
-    // The end boundary covers the entire final second of the local day,
-    // including the durable microsecond part.
-    expect(localDayEndIso("2026-08-02")).toMatch(/\.999999Z$/);
-    expect(from).toHaveAttribute("max", "2026-08-02");
-    expect(to).toHaveAttribute("min", "2026-08-01");
-
-    await user.click(
-      within(screen.getByRole("region", { name: "运行筛选" })).getByRole(
-        "button",
-        { name: "清除" },
-      ),
-    );
-    await waitFor(() => expect(router.history.location.search).toBe(""));
-    await waitFor(() =>
-      expect(
-        requested.some((url) => {
-          const params = new URL(url, "http://mediaflow.test").searchParams;
-          return params.get("from") === null && params.get("to") === null;
-        }),
-      ).toBe(true),
-    );
-    expect(screen.queryByRole("button", { name: "清除时间" })).toBeNull();
-  });
+  it.each(["all", "running", "attention", "ended"])(
+    "shows only the four views without statistics or dates in %s",
+    async (view) => {
+      const requested: string[] = [];
+      stubInventoryJourney(pageDocument({ items: [], total: 0 }), requested);
+      authStore.setToken(TOKEN);
+      renderApp(`/operations?view=${view}`);
+      const views = await screen.findByRole("navigation", {
+        name: "任务中心视图",
+      });
+      expect(within(views).getAllByRole("button")).toHaveLength(4);
+      await screen.findByRole("heading", {
+        name: view === "attention" ? "当前没有问题文件" : "当前视图没有任务",
+      });
+      expect(screen.queryByRole("region", { name: "运行筛选" })).toBeNull();
+      expect(screen.queryByLabelText("开始日期")).toBeNull();
+      expect(document.querySelector(".mf-task-center-summary")).toBeNull();
+      expect(requested).toContain(
+        `/api/operations/runs?${view === "all" ? "limit=20" : `limit=20&view=${view}`}`,
+      );
+      if (view === "attention")
+        expect(requested).toContain("/api/operations/problem-items?limit=20");
+    },
+  );
 
   it.each([
-    "all",
-    "running",
-    "attention",
-    "ended",
-    "recognition",
+    "running&from=2026-08-01",
+    "ended&to=2026-08-22",
     "metadata",
-    "classification",
     "conflict",
-  ])("uses only visible dates in %s, including legacy links", async (view) => {
-    const user = userEvent.setup();
-    const requested: string[] = [];
-    stubInventoryJourney(pageDocument({ items: [], total: 0 }), requested);
-    authStore.setToken(TOKEN);
-    const { router } = renderApp(
-      `/operations?view=${view}&q=old&status=failed&source=Movies&command=organize&attention=true&problem=metadata&cursor=old`,
-    );
-    const problemSurface = [
-      "attention",
-      "recognition",
-      "metadata",
-      "classification",
-      "conflict",
-    ].includes(view);
-    await screen.findByRole("heading", {
-      name: problemSurface ? "当前没有问题文件" : "还没有运行记录",
-    });
-    const filters = screen.getByRole("region", { name: "运行筛选" });
-    expect(within(filters).queryByRole("searchbox")).toBeNull();
-    for (const label of ["来源", "状态", "操作类型"])
-      expect(within(filters).queryByLabelText(label)).toBeNull();
-    await waitFor(() =>
-      expect(router.history.location.search).not.toMatch(
-        /q=|status=|source=|command=|attention=|problem=|cursor=/,
-      ),
-    );
-    fireEvent.change(screen.getByLabelText("开始日期"), {
-      target: { value: "2026-08-01" },
-    });
-    await waitFor(() =>
-      expect(router.history.location.search).toContain("from=2026-08-01"),
-    );
-    await user.click(
-      within(screen.getByRole("region", { name: "运行筛选" })).getByRole(
-        "button",
-        { name: "清除" },
-      ),
-    );
-    await waitFor(() =>
-      expect(router.history.location.search).not.toContain("from="),
-    );
-    expect(
-      requested
-        .filter((url) => url.startsWith("/api/operations/runs?"))
-        .every((url) => {
-          const params = new URL(url, "http://mediaflow.test").searchParams;
-          return (
-            [
-              "q",
-              "status",
-              "source",
-              "command",
-              "attention",
-              "problem",
-              "cursor",
-            ].every((key) => !params.has(key)) &&
-            params.get("view") ===
-              (problemSurface ? "attention" : view === "all" ? null : view)
-          );
-        }),
-    ).toBe(true);
-  });
-
-  it("keeps the date range and clear without timezone explanations", async () => {
-    stubInventoryJourney(pageDocument({ items: [], total: 0 }));
-    authStore.setToken(TOKEN);
-    renderApp("/operations?view=ended&from=2026-08-01&to=2026-08-02");
-    await screen.findByRole("heading", { name: "没有匹配的运行" });
-    const filters = screen.getByRole("region", { name: "运行筛选" });
-    expect(
-      within(filters).getByRole("group", { name: "创建日期" }),
-    ).toBeVisible();
-    expect(within(filters).queryByText("本地时区")).toBeNull();
-    expect(
-      within(filters).queryByRole("button", { name: "时区说明" }),
-    ).toBeNull();
-    const from = within(filters).getByLabelText("开始日期");
-    const to = within(filters).getByLabelText("结束日期");
-    expect(from).toHaveValue("2026-08-01");
-    expect(to).toHaveValue("2026-08-02");
-    expect(from).not.toHaveAttribute(
-      "aria-describedby",
-      "run-time-filter-note",
-    );
-    expect(to).not.toHaveAttribute("aria-describedby", "run-time-filter-note");
-    expect(within(filters).getByRole("button", { name: "清除" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "清除时间" })).toBeVisible();
-  });
+  ])(
+    "canonicalizes the retired scope %s before the first request",
+    async (scope) => {
+      const requested: string[] = [];
+      stubInventoryJourney(pageDocument({ items: [], total: 0 }), requested);
+      authStore.setToken(TOKEN);
+      const { router } = renderApp(
+        `/operations?view=${scope}&cursor=old&problemCursor=old`,
+      );
+      await waitFor(() => expect(router.history.location.search).toBe(""));
+      await screen.findByRole("heading", { name: "当前视图没有任务" });
+      expect(
+        requested.filter((url) => url.startsWith("/api/operations/")),
+      ).toEqual(["/api/operations/runs?limit=20"]);
+    },
+  );
 
   it("drops removed All-view filters from an old link without losing its run", async () => {
     const requested: string[] = [];
@@ -752,58 +591,6 @@ describe("Operations run inventory landing", () => {
       expect(params.get("attention")).toBeNull();
       expect(params.get("cursor")).toBeNull();
     }
-  });
-
-  it("never lets an older time-range response overwrite the newest result", async () => {
-    const pending = new Map<string, (response: Response) => void>();
-    stubFetch(async (input) => {
-      const url = String(input);
-      if (!url.startsWith("/api/operations/runs?")) {
-        return jsonResponse({ error: { code: "not_found" } }, 404);
-      }
-      const from =
-        new URL(url, "http://mediaflow.test").searchParams.get("from") ?? "all";
-      return new Promise<Response>((resolve) => pending.set(from, resolve));
-    });
-    authStore.setToken(TOKEN);
-    renderApp("/operations");
-
-    await screen.findByRole("heading", { name: "任务中心" });
-    await waitFor(() => expect(pending.has("all")).toBe(true));
-    pending.get("all")!(jsonResponse(pageDocument()));
-    await screen.findByRole("table");
-
-    const from = screen.getByLabelText("开始日期");
-    const first = localDayStartIso("2026-08-01");
-    const second = localDayStartIso("2026-08-02");
-    expect(first).not.toBeNull();
-    expect(second).not.toBeNull();
-
-    fireEvent.change(from, { target: { value: "2026-08-01" } });
-    await waitFor(() => expect(pending.has(first as string)).toBe(true));
-    fireEvent.change(from, { target: { value: "2026-08-02" } });
-    await waitFor(() => expect(pending.has(second as string)).toBe(true));
-
-    pending.get(second as string)!(
-      jsonResponse(
-        pageDocument({
-          items: [runDocument({ source_scope: "NEWEST" })],
-          summary: summaryDocument({ total: 1 }),
-        }),
-      ),
-    );
-    expect((await screen.findAllByText("NEWEST")).length).toBeGreaterThan(0);
-
-    pending.get(first as string)!(
-      jsonResponse(
-        pageDocument({
-          items: [runDocument({ source_scope: "OLDER" })],
-          summary: summaryDocument({ total: 1 }),
-        }),
-      ),
-    );
-    await waitFor(() => expect(screen.queryAllByText("OLDER")).toHaveLength(0));
-    expect(screen.getAllByText("NEWEST").length).toBeGreaterThan(0);
   });
 
   it("selects a run into the overview panel and closes back to the list", async () => {
@@ -1861,7 +1648,7 @@ describe("Operations run inventory landing", () => {
     expect(
       await screen.findByRole("heading", { name: "Operations unavailable" }),
     ).toBeVisible();
-    expect(screen.queryByText("还没有运行记录")).toBeNull();
+    expect(screen.queryByText("当前视图没有任务")).toBeNull();
   });
 
   it("treats a malformed inventory response as a bounded failure, not an empty list", async () => {
@@ -1893,10 +1680,10 @@ describe("Operations run inventory landing", () => {
     expect(
       await screen.findByRole("heading", { name: "Operations unavailable" }),
     ).toBeVisible();
-    expect(screen.queryByText("还没有运行记录")).toBeNull();
+    expect(screen.queryByText("当前视图没有任务")).toBeNull();
   });
 
-  it("retains the chosen time after a network failure and rereads that exact scope", async () => {
+  it("retains the active view after a network failure and rereads that scope", async () => {
     const user = userEvent.setup();
     const requested: string[] = [];
     let unavailable = true;
@@ -1904,24 +1691,20 @@ describe("Operations run inventory landing", () => {
       const url = String(input);
       requested.push(url);
       const params = new URL(url, "http://mediaflow.test").searchParams;
-      if (params.has("from") && unavailable)
+      if (params.get("view") === "ended" && unavailable)
         throw new TypeError("network down");
       return jsonResponse(pageDocument());
     });
     authStore.setToken(TOKEN);
-    const { router } = renderApp("/operations");
-    await screen.findByRole("table");
-    fireEvent.change(screen.getByLabelText("开始日期"), {
-      target: { value: "2026-08-01" },
-    });
+    const { router } = renderApp("/operations?view=ended");
     await screen.findByRole("heading", { name: "Operations unavailable" });
-    expect(router.history.location.search).toBe("?from=2026-08-01");
+    expect(router.history.location.search).toBe("?view=ended");
     const failedRead = requested.at(-1);
     unavailable = false;
     await user.click(screen.getAllByRole("button", { name: "刷新" })[0]!);
     await screen.findByRole("table");
     expect(requested.at(-1)).toBe(failedRead);
-    expect(screen.getByLabelText("开始日期")).toHaveValue("2026-08-01");
+    expect(screen.queryByLabelText("开始日期")).toBeNull();
   });
 
   it("pages forward only through server cursors without merging pages", async () => {
@@ -2128,7 +1911,7 @@ describe("Operations run inventory landing", () => {
     expect(await screen.findByRole("table")).toBeVisible();
   });
 
-  it("filters and opens the exact Task/file directly from the Attention inbox", async () => {
+  it("opens the exact Task/file from the merged Attention inbox", async () => {
     const user = userEvent.setup();
     const requested: string[] = [];
     const attentionRun = runDocument({
@@ -2279,56 +2062,25 @@ describe("Operations run inventory landing", () => {
       return jsonResponse({ error: { code: "not_found" } }, 404);
     });
     authStore.setToken(TOKEN);
-    const { router } = renderApp("/operations?view=attention");
+    const { router } = renderApp(
+      "/operations?view=attention&problemType=metadata&problemCursor=old&problemDir=forward",
+    );
 
     expect(
       await screen.findByRole("heading", { name: "问题文件" }),
     ).toBeVisible();
     expect(await screen.findByText("metadata.mkv")).toBeVisible();
     expect(screen.getByText("conflict.mkv")).toBeVisible();
-    const filters = screen.getByRole("group", { name: "问题类型" });
-    expect(
-      within(filters).getByRole("button", { name: /^全部 2/ }),
-    ).toBeVisible();
-    expect(
-      within(filters).getByRole("button", { name: /^元数据 1/ }),
-    ).toBeVisible();
-    expect(
-      within(filters).getByRole("button", { name: /^冲突 1/ }),
-    ).toBeVisible();
-
-    await user.click(within(filters).getByRole("button", { name: /^元数据/ }));
+    expect(screen.getByText("2 个文件", { exact: true })).toBeVisible();
+    expect(screen.queryByRole("group", { name: "问题类型" })).toBeNull();
     await waitFor(() =>
-      expect(router.history.location.search).toContain("problemType=metadata"),
+      expect(router.history.location.search).toBe("?view=attention"),
     );
-    await waitFor(() => expect(screen.queryByText("conflict.mkv")).toBeNull());
-    expect(screen.getByText("metadata.mkv")).toBeVisible();
     expect(
-      requested.some(
-        (url) =>
-          url.startsWith("/api/operations/problem-items") &&
-          url.includes("problem=metadata"),
+      requested.filter((url) =>
+        url.startsWith("/api/operations/problem-items"),
       ),
-    ).toBe(true);
-    // The type counts stay complete-scope facts while the page narrows.
-    expect(
-      within(screen.getByRole("group", { name: "问题类型" })).getByRole(
-        "button",
-        { name: /^冲突 1/ },
-      ),
-    ).toBeVisible();
-
-    await user.click(
-      within(screen.getByRole("group", { name: "问题类型" })).getByRole(
-        "button",
-        { name: /^冲突/ },
-      ),
-    );
-    await waitFor(() =>
-      expect(router.history.location.search).toContain("problemType=conflict"),
-    );
-    expect(await screen.findByText("conflict.mkv")).toBeVisible();
-    expect(screen.queryByText("metadata.mkv")).toBeNull();
+    ).toEqual(["/api/operations/problem-items?limit=20"]);
 
     // The whole file row is the control: it opens this exact Task detail with
     // this exact file expanded, with no per-run intermediate list.
@@ -2342,12 +2094,12 @@ describe("Operations run inventory landing", () => {
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "运行详情" })).toBeNull(),
     );
-    // Closing restores the exact Attention filter, not the default list.
+    // Closing returns to the same merged list.
     expect(router.history.location.search).toContain("view=attention");
-    expect(router.history.location.search).toContain("problemType=conflict");
+    expect(router.history.location.search).not.toContain("problemType=");
   });
 
-  it("shows a bounded problem-file read failure and rereads the same filter", async () => {
+  it("shows a bounded problem-file read failure and rereads the aggregate", async () => {
     const user = userEvent.setup();
     let fail = true;
     const attentionRun = runDocument({
@@ -2517,9 +2269,7 @@ describe("Operations run inventory landing", () => {
       return jsonResponse({ error: { code: "not_found" } }, 404);
     });
     authStore.setToken(TOKEN);
-    const { router } = renderApp(
-      "/operations?view=attention&problemType=metadata",
-    );
+    const { router } = renderApp("/operations?view=attention");
 
     const inbox = await screen.findByRole("region", { name: "问题文件" });
     expect(await within(inbox).findByText("Metadata01.mkv")).toBeVisible();
@@ -2627,285 +2377,20 @@ describe("Operations run inventory landing", () => {
 
     const inbox = await screen.findByRole("region", { name: "问题文件" });
     expect(within(inbox).getByText("读取中")).toBeVisible();
-    const filters = within(inbox).getByRole("group", { name: "问题类型" });
-    expect(
-      within(filters).getByRole("button", { name: "全部 —" }),
-    ).toBeVisible();
+    expect(within(inbox).queryByRole("group", { name: "问题类型" })).toBeNull();
     const resolveFirst = pendingReads[0];
     if (resolveFirst === undefined) throw new Error("the read did not start");
     resolveFirst(jsonResponse({ error: { code: "internal_error" } }, 500));
     await waitFor(() =>
       expect(within(inbox).getByText("计数未知")).toBeVisible(),
     );
-    expect(
-      within(filters).getByRole("button", { name: "元数据 —" }),
-    ).toBeVisible();
-
     await user.click(within(inbox).getByRole("button", { name: "刷新" }));
     await waitFor(() =>
       expect(
         within(inbox).getByText("0 个文件", { exact: true }),
       ).toBeVisible(),
     );
-    // A real zero after a successful read is a zero, not an unknown count.
-    expect(
-      within(filters).getByRole("button", { name: "全部 0" }),
-    ).toBeVisible();
-    expect(
-      within(filters).getByRole("button", { name: "识别 0" }),
-    ).toBeVisible();
     expect(within(inbox).getByText("当前没有问题文件")).toBeVisible();
-  });
-
-  it("keeps the problem list and counts in step for an empty date range", async () => {
-    const user = userEvent.setup();
-    const requested: string[] = [];
-    const dateRun = runDocument({
-      run_id: "task-dated",
-      task_id: "task-dated",
-      status: "waiting",
-      attention: true,
-      problem_types: ["metadata"],
-    });
-    const inventory = pageDocument({
-      items: [dateRun],
-      status_counts: { waiting: 1 },
-      attention_count: 1,
-      total: 1,
-      attention: true,
-      view: "attention",
-      summary: summaryDocument({
-        total: 1,
-        running: 1,
-        attention: 1,
-        ended: 0,
-      }),
-    });
-    const emptyRange = problemFilesPageDocument({
-      problem: "metadata",
-      total: 0,
-      problem_file_total: 0,
-      task_total: 0,
-      problem_file_counts: {
-        recognition: 0,
-        metadata: 0,
-        classification: 0,
-        conflict: 0,
-      },
-      from: "2026-08-01T00:00:00+00:00",
-      to: "2026-08-01T23:59:59.999999+00:00",
-    });
-    const fullRange = problemFilesPageDocument({
-      problem: "metadata",
-      items: [
-        {
-          run: dateRun,
-          item: problemFileItemDocument({
-            item_id: "item-dated",
-            task_id: "task-dated",
-            source_path: "Movies/dated.mkv",
-          }),
-          problem_types: ["metadata"],
-        },
-      ],
-      total: 1,
-      problem_file_total: 1,
-      task_total: 1,
-      problem_file_counts: {
-        recognition: 0,
-        metadata: 1,
-        classification: 0,
-        conflict: 0,
-      },
-    });
-    stubFetch(async (input) => {
-      const url = String(input);
-      requested.push(url);
-      if (url.startsWith("/api/operations/problem-items")) {
-        const params = new URL(url, "http://mediaflow.test").searchParams;
-        return jsonResponse(
-          params.get("from") === null ? fullRange : emptyRange,
-        );
-      }
-      if (url.startsWith("/api/operations/runs")) {
-        return jsonResponse(inventory);
-      }
-      return jsonResponse({ error: { code: "not_found" } }, 404);
-    });
-    authStore.setToken(TOKEN);
-    const { router } = renderApp(
-      "/operations?view=attention&problemType=metadata&from=2026-08-01&to=2026-08-01",
-    );
-
-    const inbox = await screen.findByRole("region", { name: "问题文件" });
-    expect(
-      await within(inbox).findByText("当前日期范围没有问题文件"),
-    ).toBeVisible();
-    // The head and all five filters describe the same empty submitted range.
-    expect(within(inbox).getByText("0 个文件", { exact: true })).toBeVisible();
-    const filters = within(inbox).getByRole("group", { name: "问题类型" });
-    for (const label of ["全部", "识别", "元数据", "分类", "冲突"]) {
-      expect(
-        within(filters).getByRole("button", { name: `${label} 0` }),
-      ).toBeVisible();
-    }
-    expect(within(inbox).queryByRole("button", { name: "下一页" })).toBeNull();
-    expect(within(inbox).queryByRole("button", { name: "上一页" })).toBeNull();
-
-    await user.click(within(inbox).getByRole("button", { name: "清除时间" }));
-    expect(await within(inbox).findByText("dated.mkv")).toBeVisible();
-    expect(within(inbox).getByText("1 个文件", { exact: true })).toBeVisible();
-    expect(
-      within(filters).getByRole("button", { name: "元数据 1" }),
-    ).toBeVisible();
-    expect(router.history.location.search).not.toContain("from=");
-    expect(
-      requested.some(
-        (url) =>
-          url.startsWith("/api/operations/problem-items") &&
-          !url.includes("from="),
-      ),
-    ).toBe(true);
-  });
-
-  it("keeps the selected problem type when a creation range starts a new page", async () => {
-    const user = userEvent.setup();
-    const requested: string[] = [];
-    const datedRun = runDocument({
-      run_id: "task-dated-page",
-      task_id: "task-dated-page",
-      status: "waiting",
-      attention: true,
-      problem_types: ["metadata"],
-    });
-    const inventory = pageDocument({
-      items: [datedRun],
-      status_counts: { waiting: 1 },
-      attention_count: 1,
-      total: 1,
-      attention: true,
-      view: "attention",
-      summary: summaryDocument({
-        total: 1,
-        running: 1,
-        attention: 1,
-        ended: 0,
-      }),
-    });
-    const entry = (itemId: string, fileName: string) => ({
-      run: datedRun,
-      item: problemFileItemDocument({
-        item_id: itemId,
-        task_id: "task-dated-page",
-        source_path: `Movies/${fileName}`,
-      }),
-      problem_types: ["metadata"],
-    });
-    const firstPage = problemFilesPageDocument({
-      problem: "metadata",
-      items: [entry("item-one", "one.mkv")],
-      total: 2,
-      problem_file_total: 2,
-      task_total: 1,
-      problem_file_counts: {
-        recognition: 0,
-        metadata: 2,
-        classification: 0,
-        conflict: 0,
-      },
-      next_cursor: "metadata-page-two",
-    });
-    const secondPage = problemFilesPageDocument({
-      problem: "metadata",
-      items: [entry("item-two", "two.mkv")],
-      total: 2,
-      problem_file_total: 2,
-      task_total: 1,
-      problem_file_counts: {
-        recognition: 0,
-        metadata: 2,
-        classification: 0,
-        conflict: 0,
-      },
-      previous_cursor: "metadata-page-one",
-    });
-    const emptyRange = problemFilesPageDocument({
-      problem: "metadata",
-      from: "2999-01-01T00:00:00+00:00",
-      to: "2999-01-01T23:59:59.999999+00:00",
-    });
-    stubFetch(async (input) => {
-      const url = String(input);
-      requested.push(url);
-      if (url.startsWith("/api/operations/problem-items")) {
-        const params = new URL(url, "http://mediaflow.test").searchParams;
-        if (params.get("from") !== null) return jsonResponse(emptyRange);
-        return jsonResponse(
-          params.get("cursor") === "metadata-page-two" ? secondPage : firstPage,
-        );
-      }
-      if (url.startsWith("/api/operations/runs")) {
-        return jsonResponse(inventory);
-      }
-      return jsonResponse({ error: { code: "not_found" } }, 404);
-    });
-    authStore.setToken(TOKEN);
-    const { router } = renderApp(
-      "/operations?view=attention&problemType=metadata&problemCursor=metadata-page-two&problemDir=forward",
-    );
-
-    const inbox = await screen.findByRole("region", { name: "问题文件" });
-    expect(await within(inbox).findByText("two.mkv")).toBeVisible();
-    // The second page is narrowed by a new creation day: only the date
-    // changes, the submitted problem type stays selected and the old page
-    // cursor is never replayed against the new population.
-    fireEvent.change(screen.getByLabelText("开始日期"), {
-      target: { value: "2999-01-01" },
-    });
-    await waitFor(() =>
-      expect(router.history.location.search).toContain("from=2999-01-01"),
-    );
-    expect(
-      await within(inbox).findByText("当前日期范围没有问题文件"),
-    ).toBeVisible();
-    const narrowed = new URL(
-      router.history.location.search,
-      "http://mediaflow.test",
-    ).searchParams;
-    expect(narrowed.get("view")).toBe("attention");
-    expect(narrowed.get("problemType")).toBe("metadata");
-    expect(narrowed.get("problemCursor")).toBeNull();
-    expect(narrowed.get("problemDir")).toBeNull();
-    expect(
-      requested.some((url) => {
-        if (!url.startsWith("/api/operations/problem-items")) return false;
-        const params = new URL(url, "http://mediaflow.test").searchParams;
-        return (
-          params.get("problem") === "metadata" &&
-          params.get("from") !== null &&
-          params.get("cursor") === null
-        );
-      }),
-    ).toBe(true);
-
-    // Clearing the date keeps the same type, restarts at the first page and
-    // restores that filter's real files and counts.
-    await user.click(
-      within(screen.getByRole("region", { name: "运行筛选" })).getByRole(
-        "button",
-        { name: "清除" },
-      ),
-    );
-    expect(await within(inbox).findByText("one.mkv")).toBeVisible();
-    expect(within(inbox).getByText("2 个文件", { exact: true })).toBeVisible();
-    const cleared = new URL(
-      router.history.location.search,
-      "http://mediaflow.test",
-    ).searchParams;
-    expect(cleared.get("problemType")).toBe("metadata");
-    expect(cleared.get("from")).toBeNull();
-    expect(cleared.get("problemCursor")).toBeNull();
-    expect(within(inbox).getByRole("button", { name: "下一页" })).toBeEnabled();
   });
 
   it("returns to the nearest remaining file row when the opener settled", async () => {
@@ -2998,9 +2483,7 @@ describe("Operations run inventory landing", () => {
       return jsonResponse({ error: { code: "not_found" } }, 404);
     });
     authStore.setToken(TOKEN);
-    const { router, queryClient } = renderApp(
-      "/operations?view=attention&problemType=metadata",
-    );
+    const { router, queryClient } = renderApp("/operations?view=attention");
 
     const inbox = await screen.findByRole("region", { name: "问题文件" });
     const opener = within(
@@ -3011,7 +2494,7 @@ describe("Operations run inventory landing", () => {
     // A live problem read settles the opened file while its detail is open;
     // the exact row leaves the background list.
     await queryClient.refetchQueries({
-      queryKey: [runProblemFilesQueryKey, "metadata", "", "", null],
+      queryKey: [runProblemFilesQueryKey, "all", "", "", null],
     });
     const currentInbox = screen.getByRole("region", { name: "问题文件" });
     await waitFor(() =>
@@ -3031,10 +2514,10 @@ describe("Operations run inventory landing", () => {
       expect(screen.queryByRole("dialog", { name: "运行详情" })).toBeNull(),
     );
     expect(neighbor).toHaveFocus();
-    expect(router.history.location.search).toContain("problemType=metadata");
+    expect(router.history.location.search).not.toContain("problemType=");
   });
 
-  it("resets a refused problem-file cursor to the same filter's first page", async () => {
+  it("resets a refused problem-file cursor to the aggregate first page", async () => {
     const user = userEvent.setup();
     const requested: string[] = [];
     const staleRun = runDocument({
@@ -3098,7 +2581,7 @@ describe("Operations run inventory landing", () => {
     });
     authStore.setToken(TOKEN);
     const { router } = renderApp(
-      "/operations?view=attention&problemType=metadata&from=2026-08-01&problemCursor=stale-cursor&problemDir=forward",
+      "/operations?view=attention&problemCursor=stale-cursor&problemDir=forward",
     );
 
     const failure = await screen.findByRole("heading", {
@@ -3114,8 +2597,8 @@ describe("Operations run inventory landing", () => {
     // The reset changes only the position: the type and creation date the
     // operator submitted stay in force.
     expect(search).toContain("view=attention");
-    expect(search).toContain("problemType=metadata");
-    expect(search).toContain("from=2026-08-01");
+    expect(search).not.toContain("problemType=");
+    expect(search).not.toContain("from=");
     expect(search).not.toContain("problemCursor");
     expect(
       requested.some(
@@ -3199,7 +2682,7 @@ describe("Operations run inventory landing", () => {
     });
     authStore.setToken(TOKEN);
     const { router } = renderApp(
-      "/operations?view=attention&problemType=metadata&problemCursor=settled-cursor&problemDir=forward",
+      "/operations?view=attention&problemCursor=settled-cursor&problemDir=forward",
     );
 
     const inbox = await screen.findByRole("region", { name: "问题文件" });
@@ -3211,428 +2694,7 @@ describe("Operations run inventory landing", () => {
     await user.click(within(inbox).getByRole("button", { name: "回到第一页" }));
     expect(await within(inbox).findByText("readable.mkv")).toBeVisible();
     expect(router.history.location.search).not.toContain("problemCursor");
-    expect(router.history.location.search).toContain("problemType=metadata");
-  });
-
-  it("restores a committed per-run problem link's exact Task, type and page", async () => {
-    const user = userEvent.setup();
-    const requested: string[] = [];
-    const legacyRun = runDocument({
-      run_id: "task-legacy",
-      task_id: "task-legacy",
-      source_scope: "Movies/Legacy metadata",
-      status: "waiting",
-      attention: true,
-      problem_types: ["metadata"],
-      problem_file_counts: {
-        recognition: 0,
-        metadata: 2,
-        classification: 0,
-        conflict: 0,
-      },
-    });
-    const inventory = pageDocument({
-      items: [legacyRun],
-      status_counts: { waiting: 1 },
-      attention_count: 1,
-      total: 1,
-      attention: true,
-      view: "attention",
-      summary: summaryDocument({
-        total: 1,
-        running: 1,
-        attention: 1,
-        ended: 0,
-      }),
-    });
-    const legacyItem = (itemId: string, fileName: string) => ({
-      item_id: itemId,
-      task_id: "task-legacy",
-      storage_id: "source",
-      resource_library_id: "movies",
-      source_path: `Movies/${fileName}`,
-      status: "failed",
-      stage: "metadata",
-      attempts: 1,
-      created_at: "2026-08-22T12:00:00+00:00",
-      updated_at: "2026-08-22T12:00:00+00:00",
-      destination_storage_id: null,
-      destination_path: null,
-      execution_status: null,
-      failure: {
-        category: "provider_failure",
-        message: "metadata lookup did not complete",
-        durableState: "failed outcome is durable",
-        sideEffects: "none",
-        retrySafe: true,
-        nextAction: "inspect the Provider and retry metadata analysis",
-      },
-      checkpoint: {
-        status: "failed",
-        stage: "metadata",
-        raw_stage: "metadata",
-        blocker_kind: null,
-        blocker_id: null,
-        effect_certainty: "none",
-        retry_safety: "safe",
-        permitted_action_ids: ["retry"],
-        refusal_reason: null,
-        checkpoint_version: "a".repeat(64),
-        recovery_request: null,
-      },
-    });
-    const legacyPage = {
-      run_id: "task-legacy",
-      task_id: "task-legacy",
-      problem: "metadata",
-      limit: 20,
-      items: [legacyItem("item-a", "legacy-a.mkv")],
-      total: 2,
-      matching_total: 2,
-      dispositions: {
-        pending: 2,
-        active: 0,
-        waiting: 0,
-        success: 0,
-        skipped: 0,
-        failed_partial: 0,
-        ignored: 0,
-        cancelled: 0,
-      },
-      uncertain_success: 0,
-      truncated: true,
-      previous_cursor: null,
-      next_cursor: "legacy-page-two",
-      sideEffects: "none",
-    };
-    const legacyPageTwo = {
-      ...legacyPage,
-      items: [legacyItem("item-b", "legacy-b.mkv")],
-      previous_cursor: "legacy-page-one",
-      next_cursor: null,
-    };
-    stubFetch(async (input) => {
-      const url = String(input);
-      requested.push(url);
-      if (url.startsWith("/api/operations/runs/task-legacy/problem-items")) {
-        const params = new URL(url, "http://mediaflow.test").searchParams;
-        return jsonResponse(
-          params.get("cursor") === "legacy-page-two"
-            ? legacyPageTwo
-            : legacyPage,
-        );
-      }
-      if (url === "/api/operations/runs/task-legacy") {
-        return jsonResponse(legacyRun);
-      }
-      if (url.startsWith("/api/operations/runs")) {
-        return jsonResponse(inventory);
-      }
-      if (url.startsWith("/api/operations/problem-items")) {
-        return jsonResponse(problemFilesPageDocument());
-      }
-      return jsonResponse({ error: { code: "not_found" } }, 404);
-    });
-    authStore.setToken(TOKEN);
-    const { router } = renderApp(
-      "/operations?view=metadata&problemRun=task-legacy&problemCursor=legacy-page-two&problemDir=forward",
-    );
-
-    const panel = await screen.findByRole("region", { name: "问题文件处理" });
-    expect(
-      (await within(panel).findAllByText(/Movies\/legacy-b\.mkv/)).length,
-    ).toBeGreaterThan(0);
-    expect(within(panel).getByText(/元数据问题 — 文件清单/)).toBeVisible();
-    // The committed cursor belongs to this Task/type collection; the
-    // aggregate collection is never asked to read it.
-    expect(
-      requested.some(
-        (url) =>
-          url.startsWith("/api/operations/runs/task-legacy/problem-items") &&
-          url.includes("cursor=legacy-page-two") &&
-          url.includes("problem=metadata"),
-      ),
-    ).toBe(true);
-    expect(
-      requested.some((url) => url.startsWith("/api/operations/problem-items")),
-    ).toBe(false);
-
-    const evidenceButton = within(panel).getByRole("button", {
-      name: "查看该文件证据与恢复记录",
-    });
-    await user.click(evidenceButton);
-    const detail = await screen.findByRole("dialog", { name: "运行详情" });
-    // The detail card overlays the panel; the panel and its scroll container
-    // stay mounted instead of restarting at their heading.
-    expect(screen.getByRole("region", { name: "问题文件处理" })).toBe(panel);
-    await waitFor(() =>
-      expect(router.history.location.search).toContain("run=task-legacy"),
-    );
-    expect(router.history.location.search).toContain("item=item-b");
-    await user.click(within(detail).getByRole("button", { name: "关闭详情" }));
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog", { name: "运行详情" })).toBeNull(),
-    );
-    // Closing returns to the exact Task/type page and the invoking row.
-    const restored = await screen.findByRole("region", {
-      name: "问题文件处理",
-    });
-    expect(restored).toBe(panel);
-    expect(evidenceButton).toHaveFocus();
-    expect(
-      (await within(restored).findAllByText(/Movies\/legacy-b\.mkv/)).length,
-    ).toBeGreaterThan(0);
-    expect(router.history.location.search).toContain("problemRun=task-legacy");
-    expect(router.history.location.search).toContain(
-      "problemCursor=legacy-page-two",
-    );
-
-    // Browser Back closes the same detail with the same mounted page and
-    // returns focus to the row that opened it.
-    await user.click(evidenceButton);
-    await screen.findByRole("dialog", { name: "运行详情" });
-    router.history.back();
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog", { name: "运行详情" })).toBeNull(),
-    );
-    expect(screen.getByRole("region", { name: "问题文件处理" })).toBe(panel);
-    expect(evidenceButton).toHaveFocus();
-    expect(router.history.location.search).toContain("problemRun=task-legacy");
-  });
-
-  it("resets a refused per-run problem cursor to the same Task's first page", async () => {
-    const user = userEvent.setup();
-    const legacyRun = runDocument({
-      run_id: "task-legacy-stale",
-      task_id: "task-legacy-stale",
-      status: "waiting",
-      attention: true,
-      problem_types: ["metadata"],
-    });
-    const inventory = pageDocument({
-      items: [legacyRun],
-      status_counts: { waiting: 1 },
-      attention_count: 1,
-      total: 1,
-      attention: true,
-      view: "attention",
-      summary: summaryDocument({
-        total: 1,
-        running: 1,
-        attention: 1,
-        ended: 0,
-      }),
-    });
-    const readable = {
-      run_id: "task-legacy-stale",
-      task_id: "task-legacy-stale",
-      problem: "metadata",
-      limit: 20,
-      items: [
-        {
-          item_id: "item-readable",
-          task_id: "task-legacy-stale",
-          storage_id: "source",
-          resource_library_id: "movies",
-          source_path: "Movies/readable.mkv",
-          status: "failed",
-          stage: "metadata",
-          attempts: 1,
-          created_at: "2026-08-22T12:00:00+00:00",
-          updated_at: "2026-08-22T12:00:00+00:00",
-          destination_storage_id: null,
-          destination_path: null,
-          execution_status: null,
-          failure: null,
-          checkpoint: null,
-        },
-      ],
-      total: 1,
-      matching_total: 1,
-      dispositions: {
-        pending: 1,
-        active: 0,
-        waiting: 0,
-        success: 0,
-        skipped: 0,
-        failed_partial: 0,
-        ignored: 0,
-        cancelled: 0,
-      },
-      uncertain_success: 0,
-      truncated: false,
-      previous_cursor: null,
-      next_cursor: null,
-      sideEffects: "none",
-    };
-    stubFetch(async (input) => {
-      const url = String(input);
-      if (
-        url.startsWith("/api/operations/runs/task-legacy-stale/problem-items")
-      ) {
-        const params = new URL(url, "http://mediaflow.test").searchParams;
-        if (params.get("cursor") === "stale-cursor") {
-          return jsonResponse({ error: { code: "bad_request" } }, 400);
-        }
-        return jsonResponse(readable);
-      }
-      if (url.startsWith("/api/operations/runs")) {
-        return jsonResponse(inventory);
-      }
-      return jsonResponse({ error: { code: "not_found" } }, 404);
-    });
-    authStore.setToken(TOKEN);
-    const { router } = renderApp(
-      "/operations?view=metadata&problemRun=task-legacy-stale&from=2026-08-01&problemCursor=stale-cursor&problemDir=forward",
-    );
-
-    const failure = await screen.findByRole("heading", {
-      name: "Request rejected",
-    });
-    await user.click(
-      within(failure.closest("section") ?? document.body).getByRole("button", {
-        name: "回到第一页",
-      }),
-    );
-    expect(
-      (await screen.findAllByText(/Movies\/readable\.mkv/)).length,
-    ).toBeGreaterThan(0);
-    const search = router.history.location.search;
-    expect(search).toContain("problemRun=task-legacy-stale");
-    expect(search).toContain("view=metadata");
-    expect(search).toContain("from=2026-08-01");
-    expect(search).not.toContain("problemCursor");
-  });
-
-  it("keeps a legacy recovery deep link and its server page through the exact file", async () => {
-    const user = userEvent.setup();
-    const requested: string[] = [];
-    const attentionRun = runDocument({
-      run_id: "task-legacy",
-      task_id: "task-legacy",
-      source_scope: "Movies/Legacy metadata",
-      status: "waiting",
-      attention: true,
-      problem_types: ["metadata"],
-      problem_file_counts: {
-        recognition: 0,
-        metadata: 2,
-        classification: 0,
-        conflict: 0,
-      },
-    });
-    const attentionPage = pageDocument({
-      items: [attentionRun],
-      status_counts: { waiting: 1 },
-      attention_count: 1,
-      total: 1,
-      attention: true,
-      view: "attention",
-      summary: summaryDocument({
-        total: 1,
-        running: 1,
-        attention: 1,
-        ended: 0,
-      }),
-    });
-    const pageOneItem = problemFileItemDocument({
-      item_id: "item-a",
-      task_id: "task-legacy",
-      source_path: "Movies/a.mkv",
-    });
-    const pageTwoItem = problemFileItemDocument({
-      item_id: "item-b",
-      task_id: "task-legacy",
-      source_path: "Movies/b.mkv",
-    });
-    const pageOne = problemFilesPageDocument({
-      problem: "metadata",
-      items: [
-        { run: attentionRun, item: pageOneItem, problem_types: ["metadata"] },
-      ],
-      total: 2,
-      problem_file_total: 2,
-      task_total: 1,
-      problem_file_counts: {
-        recognition: 0,
-        metadata: 2,
-        classification: 0,
-        conflict: 0,
-      },
-      truncated: true,
-      next_cursor: "page-two",
-    });
-    const pageTwo = problemFilesPageDocument({
-      problem: "metadata",
-      items: [
-        { run: attentionRun, item: pageTwoItem, problem_types: ["metadata"] },
-      ],
-      total: 2,
-      problem_file_total: 2,
-      task_total: 1,
-      problem_file_counts: {
-        recognition: 0,
-        metadata: 2,
-        classification: 0,
-        conflict: 0,
-      },
-      previous_cursor: "page-one",
-    });
-    stubFetch(async (input) => {
-      const url = String(input);
-      requested.push(url);
-      if (url.startsWith("/api/operations/problem-items")) {
-        return jsonResponse(
-          url.includes("cursor=page-two") ? pageTwo : pageOne,
-        );
-      }
-      if (url === "/api/operations/runs/task-legacy") {
-        return jsonResponse(attentionRun);
-      }
-      if (url.startsWith("/api/operations/runs")) {
-        return jsonResponse(attentionPage);
-      }
-      return jsonResponse({ error: { code: "not_found" } }, 404);
-    });
-    authStore.setToken(TOKEN);
-    const { router } = renderApp("/operations?view=metadata");
-
-    expect(await screen.findByText("a.mkv")).toBeVisible();
-    expect(router.history.location.search).toContain("view=metadata");
-    expect(
-      requested.some(
-        (url) =>
-          url.startsWith("/api/operations/problem-items") &&
-          url.includes("problem=metadata"),
-      ),
-    ).toBe(true);
-    expect(
-      await screen.findByRole("button", { name: "需要处理" }),
-    ).toHaveAttribute("aria-current", "page");
-    expect(screen.getByRole("group", { name: "问题类型" })).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "下一页" }));
-    await waitFor(() =>
-      expect(router.history.location.search).toContain(
-        "problemCursor=page-two",
-      ),
-    );
-    expect(await screen.findByText("b.mkv")).toBeVisible();
-    await user.click(screen.getByText("b.mkv"));
-    await waitFor(() =>
-      expect(router.history.location.search).toContain("run=task-legacy"),
-    );
-    expect(router.history.location.search).toContain("item=item-b");
-    const detail = await screen.findByRole("dialog", { name: "运行详情" });
-    await user.click(within(detail).getByRole("button", { name: "关闭详情" }));
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog", { name: "运行详情" })).toBeNull(),
-    );
-    // The legacy type link and the exact server page survive the round trip.
-    expect(router.history.location.search).toContain("view=metadata");
-    expect(router.history.location.search).toContain("problemCursor=page-two");
-    expect(
-      parseOperationsReturnContext(router.history.location.search),
-    ).toMatchObject({ view: "metadata" });
+    expect(router.history.location.search).not.toContain("problemType=");
   });
 
   it("keeps a terminal technical failure as read-only history, not attention", async () => {
@@ -4070,7 +3132,7 @@ describe("Operations run inventory landing", () => {
       screen.queryByRole("heading", { name: "任务中心暂不可用" }),
     ).toBeNull();
     expect(
-      screen.queryByRole("heading", { name: "还没有运行记录" }),
+      screen.queryByRole("heading", { name: "当前视图没有任务" }),
     ).toBeNull();
     expect(requested.some((url) => url.includes("/api/operations/runs"))).toBe(
       true,
@@ -4330,7 +3392,7 @@ describe("Operations run inventory landing", () => {
       return jsonResponse({ error: { code: "not_found" } }, 404);
     });
     authStore.setToken(TOKEN);
-    const { router } = renderApp("/operations?view=metadata");
+    const { router } = renderApp("/operations?view=attention");
 
     expect(await screen.findByText("a.mkv")).toBeVisible();
     const scrollTo = vi
@@ -4347,7 +3409,7 @@ describe("Operations run inventory landing", () => {
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "运行详情" })).toBeNull(),
     );
-    expect(router.history.location.search).toContain("view=metadata");
+    expect(router.history.location.search).toContain("view=attention");
     expect(router.history.location.search).not.toContain("run=");
     expect(scrollTo).not.toHaveBeenCalled();
     scrollTo.mockRestore();

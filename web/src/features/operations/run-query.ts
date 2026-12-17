@@ -7,6 +7,7 @@
  */
 
 import { queryOptions } from "@tanstack/react-query";
+import { taskCenterRangeOptions, uniqueRangeRows } from "./task-center-range";
 import {
   fetchRunInventory,
   fetchRunOverview,
@@ -134,4 +135,58 @@ export function runOverviewQueryOptions(token: string | null, runId: string) {
 /** Whether any listed run can still change state. */
 export function hasActiveRuns(items: readonly RunSummary[]): boolean {
   return items.some((item) => !TERMINAL_RUN_STATUSES.includes(item.status));
+}
+
+/** The page and aggregate inbox each own their query scope and row identity. */
+export function runInventoryRangeOptions(
+  token: string | null,
+  options: RunInventoryQueryOptions,
+) {
+  return taskCenterRangeOptions({
+    queryKey: [runInventoryQueryKey, options, "range", token],
+    cursor: options.cursor ?? null,
+    enabled: token !== null,
+    read: (cursor) => fetchRunInventory(token, { ...options, cursor }),
+    poll: (first) => runRefetchInterval(first),
+    merge: (first, pages) => ({
+      ...first,
+      nextCursor: pages.at(-1)!.nextCursor,
+      truncated: pages.at(-1)!.truncated,
+      items: uniqueRangeRows(
+        pages.flatMap((page) => page.items),
+        (run) => run.runId,
+      ),
+    }),
+  });
+}
+
+export function runProblemFilesRangeOptions(
+  token: string | null,
+  options: RunProblemFilesQueryOptions,
+  enabled: boolean,
+) {
+  return taskCenterRangeOptions({
+    queryKey: [
+      ...runProblemFilesQueryOptions(token, options).queryKey,
+      "range",
+      token,
+    ],
+    cursor: options.cursor ?? null,
+    enabled: token !== null && enabled,
+    read: (cursor) => fetchRunProblemFiles(token, { ...options, cursor }),
+    poll: (first) =>
+      first?.ok === true
+        ? RUN_REFETCH_INTERVAL
+        : first?.failure.kind === "unavailable"
+          ? RUN_UNAVAILABLE_REFETCH_INTERVAL
+          : false,
+    merge: (first, pages) => ({
+      ...first,
+      nextCursor: pages.at(-1)!.nextCursor,
+      items: uniqueRangeRows(
+        pages.flatMap((page) => page.items),
+        ({ run, item }) => JSON.stringify([run.runId, item.itemId]),
+      ),
+    }),
+  });
 }

@@ -12,8 +12,9 @@ import { isRulesPolicyFamily } from "../../entities/rules/rules-workspace";
 import { isRulesObjectId } from "../../entities/rules/recognition-configuration";
 
 import {
-  isSafeOperationsSourceScope,
-  parseOperationsReturnContext,
+  canonicalOperationsListSearch,
+  operationsLandingSearch,
+  readOperationsReturnContext,
   operationsReturnContextFromSearch,
 } from "./operations-return";
 import {
@@ -496,17 +497,11 @@ export function isDestinationPath(value: string): value is DestinationPath {
 const AUTOMATION_TAB_TOKENS = new Set(["definitions", "records"]);
 
 /** A backend-submitted Operations status filter is a bounded lowercase token. */
-const STATUS_FILTER_TOKEN = /^[a-z][a-z0-9_]{0,31}$/;
 /** A backend-submitted Operations command filter is a bounded work-kind token. */
-const COMMAND_FILTER_TOKEN = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$/;
 /** A run-inventory cursor URL may carry only the bounded cursor alphabet. */
 const CURSOR_TOKEN = /^[A-Za-z0-9._=-]{1,512}$/;
 /** The nine closed task-center view tokens. */
-const RUN_VIEW_TOKEN =
-  /^(?:all|running|attention|ended|recognition|metadata|classification|conflict|failure)$/;
 /** The five closed recovery problem tokens. */
-const RUN_PROBLEM_TOKEN =
-  /^(?:recognition|metadata|classification|conflict|failure)$/;
 /** The bounded Files live-directory grammar `returnPath` may carry. */
 const RETURN_PATH_TOKEN =
   // eslint-disable-next-line no-control-regex
@@ -639,35 +634,23 @@ export function allowlistedDestinationSearch(
       }
     }
   };
-  /**
-   * The serialized task-center return context (`returnOps`) may only ever be
-   * the URLSearchParams encoding of the task center's own bounded list keys.
-   * Re-validation goes through the same closed per-key grammars the landing
-   * itself publishes: a value whose re-serialization differs (a foreign key
-   * such as a credential, a path-shaped filter token, an oversized cursor or
-   * a tampered selection) never re-enters an Operations URL after a rejected
-   * 401. Only a context that survives intact is replayed.
-   *
-   * An empty-but-present context is the valid default (unfiltered,
-   * unselected) task-center origin, so it is replayed unchanged: the marker
-   * must survive authentication continuation exactly like any nonempty
-   * context. Only an *absent* key means "not Operations-originated".
-   */
+  /** Preserve the bounded journey marker, with retired list scopes removed. */
   const setJourneyOperationsContext = (
     allowed: URLSearchParams,
     current: URLSearchParams,
   ) => {
-    const raw = current.get("returnOps");
+    const raw = readOperationsReturnContext({
+      returnOps: current.get("returnOps"),
+    });
     if (raw === null) return;
-    if (raw === "") {
-      allowed.set("returnOps", "");
-      return;
-    }
-    const parsed = parseOperationsReturnContext(raw);
-    const canonical = operationsReturnContextFromSearch(parsed);
+    const canonical = operationsReturnContextFromSearch(
+      operationsLandingSearch(raw, null),
+    );
+    const supplied = Object.fromEntries(new URLSearchParams(raw));
     if (
-      canonical !== "" &&
-      new URLSearchParams(canonical).toString() === canonical
+      canonical !== "" ||
+      raw === "" ||
+      canonicalOperationsListSearch(supplied) !== supplied
     ) {
       allowed.set("returnOps", canonical);
     }
@@ -797,74 +780,12 @@ export function allowlistedDestinationSearch(
     return allowed.toString().length > 0 ? allowed.toString() : null;
   }
   if (path === "/operations") {
-    // The unified run inventory carries only its bounded submitted filter
-    // state, server cursor page and selected run identity through
-    // authentication continuation; a filter token that does not match the
-    // backend grammar (including anything credential-like or free-form) is
-    // dropped, and so is a cursor outside the bounded cursor grammar or a
-    // paging direction outside the two supported page turns.
-    const allowed = new URLSearchParams();
     const current = new URLSearchParams(search);
-    setFilterToken(
-      allowed,
-      "status",
-      current.get("status"),
-      STATUS_FILTER_TOKEN,
+    const allowed = new URLSearchParams(
+      operationsReturnContextFromSearch(
+        operationsLandingSearch(current.toString(), null),
+      ),
     );
-    setFilterToken(
-      allowed,
-      "command",
-      current.get("command"),
-      COMMAND_FILTER_TOKEN,
-    );
-    setSafe(allowed, "q", current.get("q"));
-    setSafe(allowed, "from", current.get("from"));
-    setSafe(allowed, "to", current.get("to"));
-    const source = current.get("source");
-    if (source !== null && isSafeOperationsSourceScope(source)) {
-      setSafe(allowed, "source", source);
-    }
-    setSafe(allowed, "run", current.get("run"));
-    // The selected recovery problem run and its closed problem type survive
-    // a reconnect so the exact Task/type file list reopens.  The view and
-    // problem tokens are closed grammars, never arbitrary state.
-    setSafe(allowed, "problemRun", current.get("problemRun"));
-    // The chosen file-list type of an attention row is a closed grammar too,
-    // so a reconnect reopens exactly the Task/type list the operator chose.
-    setFilterToken(
-      allowed,
-      "problemType",
-      current.get("problemType"),
-      RUN_PROBLEM_TOKEN,
-    );
-    setFilterToken(allowed, "view", current.get("view"), RUN_VIEW_TOKEN);
-    setFilterToken(
-      allowed,
-      "problem",
-      current.get("problem"),
-      RUN_PROBLEM_TOKEN,
-    );
-    // The attention facet travels only as its one literal `true` value, so a
-    // reconnect restores exactly the facet the card applied — never a value
-    // the backend would reject.
-    if (current.get("attention") === "true") {
-      allowed.set("attention", "true");
-    }
-    setFilterToken(allowed, "cursor", current.get("cursor"), CURSOR_TOKEN);
-    const direction = current.get("dir");
-    if (direction === "forward" || direction === "backward") {
-      allowed.set("dir", direction);
-    }
-    setFilterToken(
-      allowed,
-      "problemCursor",
-      current.get("problemCursor"),
-      CURSOR_TOKEN,
-    );
-    const problemDirection = current.get("problemDir");
-    if (problemDirection === "forward" || problemDirection === "backward") {
-      allowed.set("problemDir", problemDirection);
-    }
     // The manual Scan/Preview scope selector carries one closed scope kind and
     // one bounded configured library identity, exactly like the retired
     // landing did. The pair is kept only together, so a scope kind that does
@@ -874,7 +795,6 @@ export function allowlistedDestinationSearch(
       allowed.set("scopeKind", scopeKind);
       setSafe(allowed, "resourceLibraryId", current.get("resourceLibraryId"));
     }
-    setRunDetailTokens(allowed, current);
     // The one hosted card the unified center may open above its preserved
     // context travels through reconnection only with the exact selected Task
     // it belongs to: the backend projection, never this marker, resolves the

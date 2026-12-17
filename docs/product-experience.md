@@ -665,7 +665,7 @@ through one Task identity; historical Job-based acceptance remains in Git.
   and four-type continuation. Retained links resolve read-only into proved same-version Task/history
   or explain unavailability/denial; they never start work or require an old-Job mapping layer.
   Restart grants no new authority and never automatically replays an uncertain file operation.
-- **Existing surfaces:** Task Center retains eight organizing views and the four-type Attention
+- **Existing surfaces:** Task Center retains four organizing views and the four-type Attention
   union; Files retains initial confirmation and the admitted Task Center detail reopens the same
   task/preparation readback. Both library
   kinds keep ordinary-operation progress/recovery locally. Automation keeps definition lifecycle,
@@ -1346,9 +1346,9 @@ Task detail shows flow and actual progress first, followed by independent file r
 expandable file rows. The ended list and detail count confirmed, partial and failed file outcomes
 from the same formal-result basis; uncertain effects and missing records are not successes or
 failures. Task flow cannot erase verified file effects or imply recovery success. In `需要处理`,
-select a problem type or all files, then open the file directly under its original Task. Save
+open a file from the combined list directly under its original Task. Save
 and reanalyze in place, inspect its new zero-change plan and explicitly confirm that file.
-Closing returns to the previous type, date, page, position and available focus target.
+Closing returns to the same loaded list, position and available focus target.
 
 ## Tasks, results and per-item recovery
 
@@ -1357,12 +1357,12 @@ Closing returns to the previous type, date, page, position and available focus t
 原先前往该页的入口改为打开准确关联的任务详情。旧执行页地址使用普通未找到／认证
 边界，不提供兼容跳转；后台执行记录、核对及历史读取保持。
 
-Use All/Running/Attention/Ended, with four problem filters under Attention, over the same
+Use All/Running/Attention/Ended, with one combined problem-file list under Attention, over the same
 backend-authorized organizing population, before counts/paging/options/detail. Ordinary-file,
 notification and separate analysis-only work stay outside; no center new-task picker/global Worker/
 discovery/manual-operation blocks or their exclusive landing reads remain. Normal manual initial
 WaitingConfirm stays unfinished in Running/All with exact summary access, outside Attention.
-Attention/pending tasks are the distinct four-type union; type/file counts stay distinct. Required
+Attention covers the four current business problem types; its file count deduplicates by exact Task/item. Required
 human decision→analysis→summary/confirmation steps retain their four-type lineage, while plain
 queued/running follow-ups do not invent a human blocker. Real resolution clears the problem; a new
 business blocker changes type, a solely technical follow-up failure becomes factual All/Ended history.
@@ -1375,10 +1375,11 @@ center recovery guidance/actions. Administrative API recovery remains outside th
 
 - **Goal/entry:** find one admitted run from Task Center, Files, Automation or a Task
   deep link, then understand and safely resolve its actual files. Default list has no open detail.
-- **State:** All eight views expose only creation-date range selection and clear; clearing restores
-  the current view's complete authorized population. This applies to the page-level task list;
-  detail and problem-handling inputs retain their own scope. Time, valid paging and counts use
-  the complete server-authorized population, alongside historical name/scope/trigger;
+- **State:** Four main views read the complete authorized population without summary cards, date
+  filters or problem-type selectors. Detail and problem-handling inputs retain their own scope.
+  Approaching the end of the page or detail card appends the next server batch without replacing
+  rows already read. Retry a failed continuation or reread the scope if its cursor expired.
+  Use server counts alongside historical name/scope/trigger;
   queue/Task stage/item outcome/problem/effect certainty are distinct. One admitted Task counts once across its durable discovery/analysis/execution links;
   admission/pre-start failures and original occurrences/attempts remain visible.
   Task and file counts differ; attention overlaps and ordinary queued state is not a human blocker.
@@ -1635,23 +1636,16 @@ background list in place while the dialog body scrolls. Closing returns to the o
 ### Task Center integration
 
 [Tasks, results and per-item recovery](#tasks-results-and-per-item-recovery) owns the organizing
-journey; [Task Center specification](task-center-page-spec.md) owns eight-view interactions, exact
+journey; [Task Center specification](task-center-page-spec.md) owns the four main views, exact
 summary/confirmation and native four-type forms. Supported same-version Task links resolve into that
 exact organizing context or the proven ordinary-operation library page; missing/denied/unavailable
 identity stays a bounded read-only explanation, with no generic failure recovery or guessed work.
 
 The center has one page title, with content boundaries and spacing coordinated with MediaLibrary.
 The shared topbar carries only the account control. The selected tab supplies current-view context;
-no duplicate view heading or generic description appears between the tabs and filters. All eight
-views share a compact 创建日期 group with independently named native 开始日期/结束日期 controls,
-apply either or both sides without a search submission, and clear back to the current view’s
-complete authorized population. The toolbar's low-emphasis 清除 appears when a date is set;
-existing empty/read-error recovery entries remain available in their applicable states.
-The summary's routine population/pagination/deduplication explanation is omitted, as are the 本地时区
-label and 时区说明 control/content. Local-calendar filtering, full end-day inclusion, explicit
-list/detail time offsets and authoritative statistics/deduplication retain their existing behavior.
-Filters and table align, and controls wrap without clipped text or page overflow when narrow or
-when the selected detail reduces available space. Bounded background polling updates healthy
+the list starts directly below the four tabs without summary cards, a date toolbar or a type strip.
+The table and navigation remain readable in narrow viewports. Exact file evidence and valid paging
+remain reachable after reconnect; retired list conditions are not restored. Bounded background polling updates healthy
 reads quietly, with no routine refresh button. A failed detail read waits for `重新读取任务` rather
 than polling through its error; permission failures remain visible.
 Management-API consumers outside that control keep their existing filter semantics.

@@ -14,6 +14,7 @@ import {
   type Response as PlaywrightResponse,
   type Page,
 } from "@playwright/test";
+import { findAttentionEntry, TASK_CENTER_TAIL } from "./task-center-problems";
 import { accountForToken, submitSignIn } from "./auth";
 import {
   applyInventoryScrollViewport,
@@ -183,25 +184,15 @@ async function openNativeRecovery(
   await page.setViewportSize({ width: 1280, height: 720 });
   await connect(page, ADMIN_TOKEN);
   await openInventory(page);
-  const filter = seeded.sourcePath.startsWith("Classification")
-    ? "分类"
-    : seeded.sourcePath.startsWith("Conflict")
-      ? "冲突"
-      : seeded.sourcePath.startsWith("Recovery")
-        ? "识别"
-        : "元数据";
   await page.getByRole("button", { name: "需要处理", exact: true }).click();
   const problemFiles = page.getByRole("region", { name: "问题文件" });
   await expect(problemFiles).toBeVisible();
-  await problemFiles
-    .getByRole("group", { name: "问题类型" })
-    .getByRole("button", { name: new RegExp(`^${filter}`) })
-    .click();
   const sourceFileName =
     seeded.sourcePath.split("/").at(-1) ?? seeded.sourcePath;
   const sourceItem = problemFiles
     .getByRole("listitem")
     .filter({ hasText: sourceFileName });
+  await findAttentionEntry(page, problemFiles, sourceItem);
   await expect(sourceItem).toHaveCount(1);
   await sourceItem.getByRole("button").click();
   const recovery = page
@@ -863,7 +854,7 @@ async function openOrganizingSource(
 /** The server-reported run total rendered beside the bounded page. */
 /** The server-reported run total currently rendered beside the page. */
 async function currentRunTotal(page: Page): Promise<number> {
-  const text = await page.getByText(/第 1 页起共 \d+ 条/).textContent();
+  const text = await page.locator("[data-task-center-run-total]").textContent();
   const match = text?.match(/共 (\d+) 条/);
   return Number(match?.[1] ?? NaN);
 }
@@ -871,13 +862,13 @@ async function currentRunTotal(page: Page): Promise<number> {
 async function expectRunTotal(page: Page, expected: number): Promise<void> {
   if (expected === 0) {
     await expect(
-      page.getByRole("heading", { name: /没有匹配的运行|还没有运行记录/ }),
+      page.getByRole("heading", { name: /当前视图没有任务/ }),
     ).toBeVisible();
     return;
   }
-  await expect(
-    page.getByText(new RegExp(`第 1 页起共 ${expected} 条`)),
-  ).toBeVisible();
+  await expect(page.locator("[data-task-center-run-total]")).toHaveText(
+    `共 ${expected} 条`,
+  );
 }
 
 /**
@@ -3384,7 +3375,7 @@ test("the exact undecided batch item is reachable read-only without a generic re
  * complete-population summary, the overlapping cross-Task recovery lists and
  * the exact per-type file list are all server queries the page issues.
  */
-test("the four views and the exact Attention problem files work natively", async ({
+test("[PATCH-20261217-1] the four views and the merged Attention files work natively", async ({
   page,
   request,
 }) => {
@@ -3442,12 +3433,9 @@ test("the four views and the exact Attention problem files work natively", async
   await views.getByRole("button", { name: "需要处理", exact: true }).click();
   await expect(page).toHaveURL(/view=attention/);
   const inbox = page.getByRole("region", { name: "问题文件" });
-  const typeFilters = inbox.getByRole("group", { name: "问题类型" });
-  await expect(
-    typeFilters.getByRole("button", { name: /^全部/ }),
-  ).toBeVisible();
-  await typeFilters.getByRole("button", { name: /^识别/ }).click();
-  await expect(page).toHaveURL(/problemType=recognition/);
+  await expect(inbox.getByRole("group", { name: "问题类型" })).toHaveCount(0);
+  await expect(page.getByLabel("开始日期")).toHaveCount(0);
+  await expect(page.locator(".mf-task-center-summary")).toHaveCount(0);
   await expect(
     inbox.getByRole("region").filter({ hasText: "TaskCenter/Mixed" }),
   ).toBeVisible();
@@ -3455,21 +3443,23 @@ test("the four views and the exact Attention problem files work natively", async
     await expect(inbox.getByText(fileName).first()).toBeVisible();
   }
   await expect(inbox.getByText(/mixed-failure/)).toHaveCount(0);
-  expect(
-    api.some(
-      (entry) =>
-        entry.path.endsWith("/problem-items") &&
-        entry.search.includes("problem=recognition"),
+  const listReads = api.filter((entry) =>
+    ["/api/operations/problem-items", "/api/operations/runs"].includes(
+      entry.path,
     ),
-  ).toBe(true);
-
-  await typeFilters.getByRole("button", { name: /^分类/ }).click();
-  await expect(page).toHaveURL(/problemType=classification/);
+  );
+  expect(listReads.some((entry) => entry.path.endsWith("/problem-items"))).toBe(
+    true,
+  );
+  for (const read of listReads) {
+    const params = new URLSearchParams(read.search);
+    expect(["problem", "from", "to"].some((key) => params.has(key))).toBe(
+      false,
+    );
+  }
   await expect(
     inbox.getByRole("region").filter({ hasText: "TaskCenter/Classified" }),
   ).toBeVisible();
-  await typeFilters.getByRole("button", { name: /^元数据/ }).click();
-  await expect(page).toHaveURL(/problemType=metadata/);
   await expect(
     inbox.getByRole("region").filter({ hasText: "TaskCenter/Metadata" }),
   ).toBeVisible();
@@ -3489,26 +3479,15 @@ test("the four views and the exact Attention problem files work natively", async
   ).toBeVisible();
   await mixedDetail.getByRole("button", { name: "关闭详情" }).click();
 
-  // The conflict filter counts the primary file once even when its attached
-  // subtitle has its own durable conflict.
+  // A conflict on a primary file and its subtitle still yields one row.
   await views.getByRole("button", { name: "需要处理", exact: true }).click();
-  const conflictFilter = page
-    .getByRole("region", { name: "问题文件" })
-    .getByRole("group", { name: "问题类型" })
-    .getByRole("button", { name: /^冲突/ });
-  await expect(conflictFilter).toBeVisible();
-  await conflictFilter.click();
-  await expect(page).toHaveURL(/problemType=conflict/);
   await expect(
-    page
-      .getByRole("region", { name: "问题文件" })
-      .getByText(/1 个文件/)
-      .first(),
-  ).toBeVisible();
+    inbox.getByRole("button", { name: /冲突问题.*打开任务详情/ }),
+  ).toHaveCount(1);
   expect(api.filter((entry) => entry.method !== "GET")).toEqual([]);
 });
 
-test("Task59.5 / Attention filters and opens the exact problem file", async ({
+test("Task59.5 / Attention opens the exact problem file", async ({
   page,
   request,
 }) => {
@@ -3526,7 +3505,7 @@ test("Task59.5 / Attention filters and opens the exact problem file", async ({
       readonly run: { readonly run_id: string };
       readonly item: { readonly item_id: string; readonly source_path: string };
     }[];
-    readonly problem_file_counts: Record<string, number>;
+    readonly problem_file_total: number;
   };
   expect(problemPage.items.length).toBeGreaterThan(0);
   const first = problemPage.items[0]!;
@@ -3538,24 +3517,12 @@ test("Task59.5 / Attention filters and opens the exact problem file", async ({
   await page.getByRole("button", { name: "需要处理", exact: true }).click();
   const inbox = page.getByRole("region", { name: "问题文件" });
   await expect(inbox).toBeVisible();
-  const typeFilters = inbox.getByRole("group", { name: "问题类型" });
-  for (const [label, key] of [
-    ["全部", null],
-    ["识别", "recognition"],
-    ["元数据", "metadata"],
-    ["分类", "classification"],
-    ["冲突", "conflict"],
-  ] as const) {
-    const button = typeFilters.getByRole("button", {
-      name: new RegExp(`^${label}`),
-    });
-    await expect(button).toBeVisible();
-    if (key !== null) {
-      await expect(button).toContainText(
-        String(problemPage.problem_file_counts[key]),
-      );
-    }
-  }
+  await expect(inbox.getByRole("group", { name: "问题类型" })).toHaveCount(0);
+  await expect(
+    inbox.getByText(`${problemPage.problem_file_total} 个文件`, {
+      exact: true,
+    }),
+  ).toBeVisible();
   await expect(inbox.getByText(fileName).first()).toBeVisible();
   const row = inbox
     .getByRole("listitem")
@@ -3581,148 +3548,103 @@ test("Task59.5 / Attention filters and opens the exact problem file", async ({
   ).toBeVisible();
 });
 
-test("dated views and 21-file recovery pages preserve exact evidence context", async ({
+test("task-center-scroll: aggregate append retries the same cursor and keeps file evidence context", async ({
   page,
   request,
 }) => {
   const seeded = (await (
     await request.post(`${BASE}/__harness__/seed-task-center-problem-page`)
-  ).json()) as { readonly taskId: string; readonly itemCount: number };
+  ).json()) as { readonly itemCount: number };
   expect(seeded.itemCount).toBe(21);
-  // The aggregate read covers the complete authorized date scope, including
-  // the other durable metadata problem this browser suite already seeded.
-  const metadataRead = await request.get(
-    `${BASE}/api/operations/problem-items?problem=metadata&limit=100`,
-    { headers: { Authorization: `Bearer ${ADMIN_TOKEN}` } },
-  );
-  expect(metadataRead.ok()).toBeTruthy();
-  const metadataTotal = (await metadataRead.json()).total as number;
-  expect(metadataTotal).toBeGreaterThanOrEqual(seeded.itemCount);
 
   await connect(page);
   await openInventory(page);
+  const failures: string[] = [];
+  const successes: string[] = [];
+  await page.route(/\/api\/operations\/problem-items\?/, async (route) => {
+    const cursor = new URL(route.request().url()).searchParams.get("cursor");
+    if (cursor !== null) {
+      if (failures.length === 0) {
+        failures.push(cursor);
+        await route.fulfill({
+          status: 503,
+          json: { error: { code: "service_unavailable" } },
+        });
+        return;
+      }
+      successes.push(cursor);
+    }
+    await route.continue();
+  });
   await page.getByRole("button", { name: "需要处理", exact: true }).click();
   const inbox = page.getByRole("region", { name: "问题文件" });
-  await inbox
-    .getByRole("group", { name: "问题类型" })
-    .getByRole("button", { name: /^元数据/ })
-    .click();
-  await expect(page).toHaveURL(/problemType=metadata/);
-  const group = inbox
-    .getByRole("region")
-    .filter({ hasText: "TaskCenter/PagedMetadata" });
-  await expect(group).toBeVisible();
-  await expect(
-    inbox.getByText(new RegExp(`${metadataTotal} 个文件`)).first(),
-  ).toBeVisible();
-  await expect(inbox.getByRole("button", { name: "下一页" })).toBeEnabled();
-  await inbox.getByRole("button", { name: "下一页" }).click();
-  await expect(page).toHaveURL(/problemCursor=/);
-  const secondPageItem = inbox
-    .getByRole("listitem")
-    .filter({ hasText: "Metadata" })
-    .first()
-    .getByRole("button");
-  await expect(secondPageItem).toBeVisible();
-  const secondPageLabel = await secondPageItem.getAttribute("aria-label");
-  const secondPageFileName = (secondPageLabel ?? "").split("，")[0];
-  expect(secondPageFileName).not.toBe("");
+  const rows = inbox.locator("[data-problem-file-row]");
+  await expect(rows).toHaveCount(20);
+  const firstName = await rows.first().getAttribute("aria-label");
+  await inbox.locator(TASK_CENTER_TAIL).scrollIntoViewIfNeeded();
+  const retry = inbox.getByRole("button", { name: "重试加载" });
+  await expect(retry).toBeVisible();
+  await expect(rows).toHaveCount(20);
+  await retry.click();
+  await expect.poll(() => rows.count()).toBeGreaterThan(20);
+  expect(successes[0]).toBe(failures[0]);
+  await expect(rows.first()).toHaveAttribute("aria-label", firstName!);
+  await expect(inbox.getByRole("button", { name: "下一页" })).toHaveCount(0);
+  await expect(page).toHaveURL(/\/operations\?view=attention$/);
 
-  // A memory-only-token reload must restore the exact filters and cursor.
-  await page.reload();
-  await reconnectAtCurrentRoute(page, TOKEN);
-  await expect(page).toHaveURL(/view=attention/);
-  await expect(page).toHaveURL(/problemType=metadata/);
-  await expect(page).toHaveURL(/problemCursor=/);
-  const restoredInbox = page.getByRole("region", { name: "问题文件" });
-  await expect(
-    restoredInbox.getByText(secondPageFileName).first(),
-  ).toBeVisible();
-
-  // Both paging buttons follow the server's own cursors: the second page
-  // offers the way back, and the first page returned backwards still offers
-  // the next page the server minted for the same collection.
-  const nextPage = restoredInbox.getByRole("button", { name: "下一页" });
-  const previousPage = restoredInbox.getByRole("button", { name: "上一页" });
-  await expect(nextPage).toBeDisabled();
-  await expect(previousPage).toBeEnabled();
-  await previousPage.click();
-  await expect(page).toHaveURL(/problemDir=backward/);
-  await expect(nextPage).toBeEnabled();
-  await expect(restoredInbox.getByText(secondPageFileName).first()).toHaveCount(
-    0,
-  );
-  await nextPage.click();
-  await expect(page).toHaveURL(/problemDir=forward/);
-  await expect(
-    restoredInbox.getByText(secondPageFileName).first(),
-  ).toBeVisible();
-  await expect(nextPage).toBeDisabled();
-  // The narrow layout states the current filter's file count, never a
-  // differently scoped task count beside it.
-  await page.setViewportSize({ width: 390, height: 844 });
-  const inboxHead = await restoredInbox.locator("header").first().innerText();
-  expect(inboxHead).toContain(`${metadataTotal} 个文件`);
-  expect(inboxHead).not.toContain("个任务");
-  await page.setViewportSize({ width: 1440, height: 900 });
-
-  // The whole file row opens the exact Task detail with that file's evidence;
-  // closing returns to the same filter and page.
-  await restoredInbox
-    .getByRole("listitem")
-    .filter({ hasText: secondPageFileName })
-    .first()
-    .getByRole("button")
-    .click();
-  await expect(page).toHaveURL(new RegExp("run=" + seeded.taskId));
-  await expect(page.getByRole("dialog", { name: "运行详情" })).toBeVisible();
-  await page
-    .getByRole("dialog", { name: "运行详情" })
-    .getByRole("button", { name: "关闭详情" })
-    .click();
-  await expect(page).toHaveURL(/view=attention/);
-  await expect(page).toHaveURL(/problemType=metadata/);
-  await expect(page).toHaveURL(/problemCursor=/);
-  await expect(
-    page
-      .getByRole("region", { name: "问题文件" })
-      .getByText(secondPageFileName)
-      .first(),
-  ).toBeVisible();
-
-  // A new creation day narrows this same metadata population: only the dates
-  // change, the type stays selected, the old page cursor is dropped and an
-  // empty range remains visibly empty. Clearing returns to page one of the
-  // same filter with its real count and server paging.
-  await page.getByLabel("开始日期").fill("2999-01-01");
-  await expect(page).toHaveURL(/from=2999-01-01/);
-  await expect(page).toHaveURL(/problemType=metadata/);
-  await expect(page).not.toHaveURL(/problemCursor=/);
-  await expect(
-    page.getByRole("heading", { name: "当前日期范围没有问题文件" }),
-  ).toBeVisible();
-  await page
-    .getByRole("region", { name: "运行筛选" })
-    .getByRole("button", { name: "清除", exact: true })
-    .click();
-  await expect(page).toHaveURL(/problemType=metadata/);
-  await expect(page).not.toHaveURL(/from=|problemCursor=/);
-  await expect(
-    page
-      .getByRole("region", { name: "问题文件" })
-      .getByText(new RegExp(`${metadataTotal} 个文件`))
-      .first(),
-  ).toBeVisible();
-  const resetInbox = page.getByRole("region", { name: "问题文件" });
-  await expect(
-    resetInbox.getByRole("button", { name: "上一页" }),
-  ).toBeDisabled();
-  await expect(
-    resetInbox.getByRole("button", { name: "下一页" }),
-  ).toBeEnabled();
+  const appended = rows.nth(20);
+  const label = await appended.getAttribute("aria-label");
+  await appended.click();
+  const detail = page.getByRole("dialog", { name: "运行详情" });
+  await expect(page).toHaveURL(/run=[^&]+.*item=|item=[^&]+.*run=/);
+  await expect(detail).toBeVisible();
+  await detail.getByRole("button", { name: "关闭详情" }).click();
+  await expect(detail).toHaveCount(0);
+  await expect(appended).toHaveAttribute("aria-label", label!);
+  await expect(appended).toBeFocused();
+  await expect(page).toHaveURL(/\/operations\?view=attention$/);
 });
 
-test("a committed per-run problem link keeps its exact Task, type and page", async ({
+test("task-center-scroll: the document appends the complete task list without changing the address", async ({
+  page,
+  request,
+}) => {
+  await seedTimeFilterPopulation(request);
+  const total = await allViewPopulationTotal(request);
+  expect(total).toBeGreaterThan(20);
+  await connect(page);
+  const calls = recordApiCalls(page);
+  await openInventory(page);
+  const table = page.getByRole("table", { name: "运行清单" });
+  const actualRows = table
+    .locator("tbody tr")
+    .filter({ has: page.getByRole("button", { name: /整理详情/ }) });
+  await expect(actualRows).toHaveCount(20);
+  const first = await actualRows.first().textContent();
+  const tail = page.locator(TASK_CENTER_TAIL);
+  while ((await tail.count()) > 0) {
+    const count = await actualRows.count();
+    await tail.scrollIntoViewIfNeeded();
+    await expect
+      .poll(
+        async () =>
+          (await actualRows.count()) > count || (await tail.count()) === 0,
+      )
+      .toBe(true);
+  }
+  await expect(actualRows).toHaveCount(total);
+  await expect(actualRows.first()).toHaveText(first!);
+  await expectRunTotal(page, total);
+  await expect(page).toHaveURL(/\/operations$/);
+  const reads = calls.filter(
+    ({ path, search }) =>
+      path === "/api/operations/runs" &&
+      new URLSearchParams(search).has("cursor"),
+  );
+  expect(reads.length).toBe(Math.ceil(total / 20) - 1);
+});
+
+test("[PATCH-20261217-1] legacy exact file links preserve evidence, not the type list", async ({
   page,
   request,
 }) => {
@@ -3760,136 +3682,28 @@ test("a committed per-run problem link keeps its exact Task, type and page", asy
   await connect(page);
   const api = recordApiCalls(page);
   await page.goto(
-    `/operations?view=metadata&problemRun=${encodeURIComponent(seeded.taskId)}&problemCursor=${encodeURIComponent(firstPage.next_cursor ?? "")}&problemDir=forward`,
+    `/operations?view=metadata&problemRun=${seeded.taskId}&problemCursor=${encodeURIComponent(firstPage.next_cursor ?? "")}&problemDir=forward&run=${seeded.taskId}&item=${secondItemId}`,
   );
-  // The memory-only credential does not survive a direct address; the same
-  // link returns the exact Task, type and page after the explicit sign-in.
   await reconnectAtCurrentRoute(page, TOKEN);
-  const panel = page.getByRole("region", { name: "问题文件处理" });
-  await expect(panel).toBeVisible({ timeout: 30_000 });
-  await expect(panel.getByText(secondFile).first()).toBeVisible();
-  await expect(page).toHaveURL(/problemRun=/);
-  await expect(page).toHaveURL(/problemCursor=/);
-  // The submitted cursor keeps its own Task/type collection; the aggregate
-  // collection is never handed a cursor it would refuse.
-  expect(
-    api.filter(
-      (entry) =>
-        entry.method === "GET" &&
-        entry.path === `/api/operations/runs/${seeded.taskId}/problem-items` &&
-        new URLSearchParams(entry.search).get("problem") === "metadata" &&
-        new URLSearchParams(entry.search).get("cursor") ===
-          firstPage.next_cursor,
-    ).length,
-  ).toBeGreaterThan(0);
-  expect(
-    api.filter(
-      (entry) =>
-        entry.method === "GET" &&
-        entry.path === "/api/operations/problem-items" &&
-        new URLSearchParams(entry.search).get("cursor") !== null,
-    ),
-  ).toHaveLength(0);
-
-  // A memory-only reload restores the same authentication, Task, type and
-  // page instead of restarting the list.
-  await page.reload();
-  await reconnectAtCurrentRoute(page, TOKEN);
-  const restoredPanel = page.getByRole("region", { name: "问题文件处理" });
-  await expect(restoredPanel).toBeVisible({ timeout: 30_000 });
-  await expect(restoredPanel.getByText(secondFile).first()).toBeVisible();
-
-  // The exact file opens the same Task's evidence and closing returns to this
-  // page, not to the list's first page.
-  await restoredPanel
-    .getByRole("button", { name: "查看该文件证据与恢复记录" })
-    .first()
-    .click();
-  await expect(page).toHaveURL(new RegExp("item=" + secondItemId));
+  await expect(page).toHaveURL(/problemType=metadata/);
+  await expect(page).not.toHaveURL(/view=metadata|problemRun=|problemCursor=/);
   const detail = page.getByRole("dialog", { name: "运行详情" });
-  await expect(detail).toBeVisible();
-  const recovery = detail.getByRole("region", { name: "条目审核与恢复" });
+  await expect(detail.getByText(secondFile).first()).toBeVisible();
   await expect(
-    recovery.getByRole("heading", { name: "确认作品" }),
+    detail.getByRole("region", { name: "条目审核与恢复" }),
   ).toBeVisible();
-  await expect(recovery.getByRole("radio")).toHaveCount(2);
-  await detail.getByRole("button", { name: "关闭详情" }).click();
-  await expect(detail).toHaveCount(0);
-  await expect(page).toHaveURL(/problemRun=/);
-  await expect(page).toHaveURL(/problemCursor=/);
-  await expect(
-    page
-      .getByRole("region", { name: "问题文件处理" })
-      .getByText(secondFile)
-      .first(),
-  ).toBeVisible();
-
-  // At 390 px the per-run panel is the scroll container for the long first
-  // page. A row from the middle opens its exact detail without remounting the
-  // panel; closing and browser Back return to the same row, page cursor and
-  // scroll offset.
-  await page.setViewportSize({ width: 390, height: 700 });
-  const pagedPanel = page.getByRole("region", { name: "问题文件处理" });
-  await pagedPanel.getByRole("button", { name: "上一页" }).click();
-  await expect(page).toHaveURL(/problemDir=backward/);
-  await expect(page).toHaveURL(/problemRun=/);
-  const returnRow = pagedPanel
-    .getByRole("listitem")
-    .filter({ hasText: "Metadata16.mkv" })
-    .getByRole("button");
-  await expect(returnRow).toBeVisible();
-  await pagedPanel.evaluate((element) => {
-    element.scrollTop = 0;
-  });
-  await returnRow.evaluate((element) =>
-    element.scrollIntoView({ block: "center" }),
-  );
-  const scrollBefore = await pagedPanel.evaluate(
-    (element) => element.scrollTop,
-  );
-  expect(scrollBefore).toBeGreaterThan(0);
-  await returnRow.focus();
-  await page.keyboard.press("Enter");
-  const reopened = page.getByRole("dialog", { name: "运行详情" });
-  await expect(reopened).toBeVisible();
-  await expect(page).toHaveURL(new RegExp("item="));
-  await expect(pagedPanel).toBeVisible();
-  expect(await pagedPanel.evaluate((element) => element.scrollTop)).toBe(
-    scrollBefore,
-  );
-  await reopened.getByRole("button", { name: "关闭详情" }).click();
-  await expect(reopened).toHaveCount(0);
-  await expect(returnRow).toBeFocused();
-  expect(await pagedPanel.evaluate((element) => element.scrollTop)).toBe(
-    scrollBefore,
-  );
-  await expect(page).toHaveURL(/problemRun=/);
-  await expect(page).toHaveURL(/problemDir=backward/);
-
-  await returnRow.press("Enter");
-  await expect(reopened).toBeVisible();
-  await page.goBack();
-  await expect(reopened).toHaveCount(0);
-  await expect(returnRow).toBeFocused();
-  expect(await pagedPanel.evaluate((element) => element.scrollTop)).toBe(
-    scrollBefore,
-  );
-  await expect(page).toHaveURL(/problemRun=/);
-  await expect(page).toHaveURL(/problemDir=backward/);
-
-  // No read in this whole journey handed the per-run cursor to the aggregate
-  // collection, including while the run detail was open over the panel.
   expect(
-    api.filter(
-      (entry) =>
-        entry.method === "GET" &&
-        entry.path === "/api/operations/problem-items" &&
-        new URLSearchParams(entry.search).get("cursor") !== null,
+    api.some(
+      ({ path }) =>
+        path === `/api/operations/runs/${seeded.taskId}/items/${secondItemId}`,
     ),
-  ).toHaveLength(0);
+  ).toBe(true);
+  expect(api.some(({ path }) => path.endsWith("/problem-items"))).toBe(false);
+  await detail.getByRole("button", { name: "关闭详情" }).click();
+  await expect(page).toHaveURL(/\/operations$/);
 });
 
-test("a refused problem-file cursor offers the same filter's first page", async ({
+test("a refused aggregate problem-file cursor offers its first page", async ({
   page,
   request,
 }) => {
@@ -3909,7 +3723,7 @@ test("a refused problem-file cursor offers the same filter's first page", async 
   };
   expect(legacy.next_cursor).toBeTruthy();
   await page.goto(
-    `/operations?view=attention&problemType=metadata&problemCursor=${encodeURIComponent(legacy.next_cursor ?? "")}&problemDir=forward`,
+    `/operations?view=attention&problemCursor=${encodeURIComponent(legacy.next_cursor ?? "")}&problemDir=forward`,
   );
   await reconnectAtCurrentRoute(page, TOKEN);
   const failure = page.getByRole("heading", {
@@ -3920,12 +3734,12 @@ test("a refused problem-file cursor offers the same filter's first page", async 
   await page.getByRole("button", { name: "回到第一页" }).click();
   await expect(page).not.toHaveURL(/problemCursor=/);
   await expect(page).toHaveURL(/view=attention/);
-  await expect(page).toHaveURL(/problemType=metadata/);
+  await expect(page).not.toHaveURL(/problemType=/);
   const inbox = page.getByRole("region", { name: "问题文件" });
   await expect(
     inbox.getByText(new RegExp("TaskCenter\\/PagedMetadata")).first(),
   ).toBeVisible({ timeout: 30_000 });
-  await expect(inbox.getByRole("button", { name: "上一页" })).toBeDisabled();
+  await expect(inbox.getByRole("button", { name: "上一页" })).toHaveCount(0);
 });
 
 test("the four views survive authentication continuation and a real restart", async ({
@@ -3955,17 +3769,12 @@ test("the four views survive authentication continuation and a real restart", as
   await openInventory(page);
   await page.getByRole("button", { name: "需要处理", exact: true }).click();
   const inbox = page.getByRole("region", { name: "问题文件" });
-  await inbox
-    .getByRole("group", { name: "问题类型" })
-    .getByRole("button", { name: /^冲突/ })
-    .click();
-  await expect(page).toHaveURL(/problemType=conflict/);
-  await inbox
+  const row = inbox
     .getByRole("listitem")
     .filter({ hasText: conflictName })
-    .first()
-    .getByRole("button")
-    .click();
+    .first();
+  await findAttentionEntry(page, inbox, row);
+  await row.getByRole("button").click();
   await expect(page).toHaveURL(new RegExp("run=" + conflictFile.run.run_id));
   await expect(page).toHaveURL(new RegExp("item=" + conflictFile.item.item_id));
 
@@ -3975,7 +3784,7 @@ test("the four views survive authentication continuation and a real restart", as
   await page.reload();
   await reconnectAtCurrentRoute(page, TOKEN);
   await expect(page).toHaveURL(/view=attention/);
-  await expect(page).toHaveURL(/problemType=conflict/);
+  await expect(page).not.toHaveURL(/problemType=/);
   await expect(page).toHaveURL(new RegExp("run=" + conflictFile.run.run_id));
   await expect(page).toHaveURL(new RegExp("item=" + conflictFile.item.item_id));
   await expect(page.getByRole("dialog", { name: "运行详情" })).toBeVisible();
@@ -3986,7 +3795,7 @@ test("the four views survive authentication continuation and a real restart", as
   expect(restart.ok()).toBeTruthy();
   await page.reload();
   await reconnectAtCurrentRoute(page, TOKEN);
-  await expect(page).toHaveURL(/problemType=conflict/);
+  await expect(page).not.toHaveURL(/problemType=/);
   await expect(page.getByRole("dialog", { name: "运行详情" })).toBeVisible();
   await page
     .getByRole("dialog", { name: "运行详情" })
@@ -3996,7 +3805,7 @@ test("the four views survive authentication continuation and a real restart", as
   await expect(
     page
       .getByRole("region", { name: "问题文件" })
-      .getByText(/1 个文件/)
+      .getByText(/^\d+ 个文件$/)
       .first(),
   ).toBeVisible();
 });
@@ -4543,126 +4352,7 @@ async function allViewPopulationTotal(
   return ((await response.json()) as { readonly total: number }).total;
 }
 
-test("time filter: a local day includes both boundaries and clears to all", async ({
-  page,
-  request,
-}) => {
-  const seeded = await seedTimeFilterPopulation(request);
-  const defaultTotal = await allViewPopulationTotal(request);
-  await connect(page);
-  await openInventory(page);
-
-  // The All view has no shell keyword box, search submit, source, status or
-  // command control; only the local creation-day range remains.
-  await expect(page.getByRole("searchbox")).toHaveCount(0);
-  await expect(page.getByLabel("来源", { exact: true })).toHaveCount(0);
-  await expect(page.getByLabel("状态", { exact: true })).toHaveCount(0);
-  await expect(page.getByLabel("操作类型", { exact: true })).toHaveCount(0);
-  await expectRunTotal(page, defaultTotal);
-
-  await page.getByLabel("开始日期").fill(seeded.targetDate);
-  await page.getByLabel("结束日期").fill(seeded.targetDate);
-  await expect(page).toHaveURL(new RegExp(`from=${seeded.targetDate}`));
-  await expect(page).toHaveURL(new RegExp(`to=${seeded.targetDate}`));
-  await expectRunTotal(page, seeded.targetTotal);
-
-  // The newest fixture row is the final microsecond of the selected local day;
-  // the oldest is exactly local midnight and sits on the second server page.
-  await expect(
-    page.getByRole("row").filter({ hasText: seeded.lastSource }),
-  ).toHaveCount(1);
-  await page.getByRole("button", { name: "下一页" }).click();
-  await expect(page).toHaveURL(/cursor=/);
-  await expect(
-    page.getByRole("row").filter({ hasText: seeded.firstSource }),
-  ).toHaveCount(1);
-
-  // Each side of the range remains independently usable. A to-only past day
-  // and a from-only future day each select exactly their own real row.
-  await page.getByLabel("开始日期").fill("");
-  await expect(page).not.toHaveURL(/from=/);
-  await page.getByLabel("结束日期").fill(seeded.previousDate);
-  await expectRunTotal(page, seeded.singleDayTotal);
-  await expect(
-    page.getByRole("row").filter({ hasText: seeded.previousSource }),
-  ).toHaveCount(1);
-
-  await page.getByLabel("结束日期").fill("");
-  await page.getByLabel("开始日期").fill("2999-01-01");
-  await expect(
-    page.getByRole("heading", { name: "没有匹配的运行" }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("row").filter({ hasText: seeded.previousSource }),
-  ).toHaveCount(0);
-
-  // Clearing the time returns to the complete authorized population and
-  // drops the cursor from the previous range.
-  await page
-    .getByRole("region", { name: "运行筛选" })
-    .getByRole("button", { name: "清除", exact: true })
-    .click();
-  await expect(page).not.toHaveURL(/from=|to=|cursor=/);
-  await expectRunTotal(page, defaultTotal);
-});
-
-test("time filter: pages, returns from detail, and survives reconnect", async ({
-  page,
-  request,
-}) => {
-  const seeded = await seedTimeFilterPopulation(request);
-  await connect(page);
-  await openInventory(page);
-
-  await page.getByLabel("开始日期").fill(seeded.targetDate);
-  await page.getByLabel("结束日期").fill(seeded.targetDate);
-  await expectRunTotal(page, seeded.targetTotal);
-  await page.getByRole("button", { name: "下一页" }).click();
-  await expect(page).toHaveURL(/cursor=/);
-  const firstRow = page
-    .getByRole("row")
-    .filter({ hasText: seeded.firstSource });
-  await expect(firstRow).toHaveCount(1);
-
-  // Selecting the exact run opens its durable overview; closing it returns to
-  // the same time range and server page, not page one or another range.
-  await firstRow.getByRole("button").first().click();
-  await expect(page.getByRole("dialog", { name: "运行详情" })).toBeVisible();
-  await expect(page).toHaveURL(/run=/);
-  await page
-    .getByRole("dialog", { name: "运行详情" })
-    .getByRole("button", { name: "关闭详情" })
-    .click();
-  await expect(page).toHaveURL(/cursor=/);
-  await expect(
-    page.getByRole("row").filter({ hasText: seeded.firstSource }),
-  ).toHaveCount(1);
-
-  // The memory-only token and URL state are restored through the real
-  // reconnect boundary with the same local dates and page.
-  await page.reload();
-  await reconnectAtCurrentRoute(page, TOKEN);
-  await expect(page).toHaveURL(new RegExp(`from=${seeded.targetDate}`));
-  await expect(page).toHaveURL(new RegExp(`to=${seeded.targetDate}`));
-  await expect(page).toHaveURL(/cursor=/);
-  await expect(page.getByLabel("开始日期")).toHaveValue(seeded.targetDate);
-  await expect(
-    page.getByRole("row").filter({ hasText: seeded.firstSource }),
-  ).toHaveCount(1);
-
-  // A changed range starts from its own first page; the old cursor is never
-  // replayed against the new population.
-  await page.getByLabel("结束日期").fill("");
-  await page.getByLabel("开始日期").fill(seeded.nextDate);
-  await page.getByLabel("结束日期").fill(seeded.nextDate);
-  await expect(page).not.toHaveURL(/cursor=/);
-  await expectRunTotal(page, seeded.singleDayTotal);
-  await expect(
-    page.getByRole("row").filter({ hasText: seeded.nextSource }),
-  ).toHaveCount(1);
-});
-
-test("time filter: an old All link never keeps its removed hidden filters", async ({
+test("[PATCH-20261217-1] old date and hidden conditions no longer scope the inventory", async ({
   page,
   request,
 }) => {
@@ -4674,14 +4364,16 @@ test("time filter: an old All link never keeps its removed hidden filters", asyn
   // attention conditions and one exact run identity. Reconnecting preserves
   // the run but reads the complete time-only population.
   await page.goto(
-    "/operations?q=NoSuchRun&status=failed" +
+    "/operations?view=ended&from=2999-01-01&to=2999-02-01&cursor=old&q=NoSuchRun&status=failed" +
       "&source=TaskCenter%2FTimeFilter&command=manual_organize" +
       `&attention=true&run=${seeded.taskIds[0]}`,
   );
   await reconnectAtCurrentRoute(page, TOKEN);
   await expect(page.getByRole("dialog", { name: "运行详情" })).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`run=${seeded.taskIds[0]}`));
-  await expect(page).not.toHaveURL(/q=|status=|source=|command=|attention=/);
+  await expect(page).not.toHaveURL(
+    /q=|status=|source=|command=|attention=|view=|from=|to=|cursor=/,
+  );
   await expectRunTotal(page, defaultTotal);
   await expect(page.getByLabel("来源", { exact: true })).toHaveCount(0);
   await expect(page.getByLabel("状态", { exact: true })).toHaveCount(0);
@@ -4698,117 +4390,38 @@ test("time filter: an old All link never keeps its removed hidden filters", asyn
     await expect(
       page.locator(".mf-run-filter-bar").getByRole("searchbox"),
     ).toHaveCount(0);
-    await expect(page.getByLabel("开始日期")).toBeVisible();
+    await expect(page.getByLabel("开始日期")).toHaveCount(0);
     await expect(page.getByLabel("来源", { exact: true })).toHaveCount(0);
   }
 });
 
-test("time filter: running, ended and business views preserve their own dated population and evidence", async ({
+test("[PATCH-20261217-1] general type links reset instead of replaying filtered cursors", async ({
   page,
-  request,
 }) => {
-  const seeded = await seedTimeFilterPopulation(request);
-  // The native recovery journey above resolves its cached metadata seed.
-  // Reuse the paging fixture, leaving its candidate decisions pending.
-  const businessResponse = await request.post(
-    `${BASE}/__harness__/seed-task-center-problem-page`,
-  );
-  expect(businessResponse.ok()).toBeTruthy();
-  const business = (await businessResponse.json()) as {
-    readonly taskId: string;
-    readonly itemCount: number;
-  };
-  expect(business.itemCount).toBe(21);
-  const source = "TaskCenter/PagedMetadata";
-  await connect(page, ADMIN_TOKEN);
-  const api = recordApiCalls(page);
-  await openInventory(page);
-  const views = page.getByRole("navigation", { name: "任务中心视图" });
-  for (const [view, label] of [
-    ["running", "进行中"],
-    ["ended", "已结束"],
-  ] as const) {
-    await views.getByRole("button", { name: label, exact: true }).click();
-    const baseline = await request.get(
-      `${BASE}/api/operations/runs?view=${view}`,
-      { headers: { Authorization: `Bearer ${ADMIN_TOKEN}` } },
-    );
-    const total = (await baseline.json()).total as number;
-    await expectRunTotal(page, total);
-    await page.getByLabel("开始日期").fill(seeded.targetDate);
-    await page.getByLabel("结束日期").fill(seeded.targetDate);
-    const params = await page.evaluate(() => {
-      const from = (
-        document.querySelector("#run-from-filter") as HTMLInputElement
-      ).value;
-      const start = new Date(`${from}T00:00:00`).toISOString();
-      const end = new Date(`${from}T23:59:59.999`)
-        .toISOString()
-        .replace(".999Z", ".999999Z");
-      return { start, end };
-    });
-    const actual = await request.get(
-      `${BASE}/api/operations/runs?${new URLSearchParams({ view, from: params.start, to: params.end })}`,
-      { headers: { Authorization: `Bearer ${ADMIN_TOKEN}` } },
-    );
-    await expectRunTotal(page, (await actual.json()).total);
-    await page
-      .getByRole("region", { name: "运行筛选" })
-      .getByRole("button", { name: "清除", exact: true })
-      .click();
-    await expect(page).toHaveURL(new RegExp(`view=${view}`));
-    await expectRunTotal(page, total);
-  }
-  // Attention keeps the same visible date range and restores its problem-file
-  // list after clearing it; the aggregate list has its own exact total.
-  await views.getByRole("button", { name: "需要处理", exact: true }).click();
-  await expect(page).toHaveURL(/view=attention/);
-  await page.getByLabel("开始日期").fill(seeded.targetDate);
-  await expect(page).toHaveURL(new RegExp(`from=${seeded.targetDate}`));
-  await page
-    .getByRole("region", { name: "运行筛选" })
-    .getByRole("button", { name: "清除", exact: true })
-    .click();
-  await expect(page).toHaveURL(/view=attention/);
-  await expect(page.getByRole("region", { name: "问题文件" })).toBeVisible();
-
-  // A bookmark produced by the former metadata view keeps its exact problem
-  // context while removed list limits disappear before the first read.
-  const metadataRead = await request.get(
-    `${BASE}/api/operations/problem-items?problem=metadata&limit=100`,
-    { headers: { Authorization: `Bearer ${ADMIN_TOKEN}` } },
-  );
-  expect(metadataRead.ok()).toBeTruthy();
-  const metadataPage = (await metadataRead.json()) as {
-    readonly items: readonly {
-      readonly run: { readonly run_id: string };
-      readonly item: { readonly item_id: string; readonly source_path: string };
-    }[];
-  };
-  const metadataFile = metadataPage.items[0];
-  expect(metadataFile).toBeDefined();
-  if (metadataFile === undefined) {
-    throw new Error("the metadata fixture was not returned");
-  }
-  const metadataName = metadataFile.item.source_path.split("/").at(-1) ?? "";
-  expect(metadataName).not.toBe("");
+  await connect(page);
+  const calls = recordApiCalls(page);
   await page.goto(
-    `/operations?${new URLSearchParams({ view: "metadata", source, q: source, status: "failed", problemType: "metadata" })}`,
+    "/operations?view=attention&problemType=metadata&problemCursor=old&problemDir=forward",
   );
-  await reconnectAtCurrentRoute(page, ADMIN_TOKEN);
-  await expect(page).not.toHaveURL(/source=|q=|status=/);
-  await expect(page).toHaveURL(/view=metadata/);
-  const inbox = page.getByRole("region", { name: "问题文件" });
-  const file = inbox.getByRole("listitem").filter({ hasText: metadataName });
-  await expect(file).toHaveCount(1);
-  await file.getByRole("button").click();
-  await expect(page).toHaveURL(new RegExp(`run=${metadataFile.run.run_id}`));
-  const detail = page.getByRole("dialog", { name: "运行详情" });
-  await expect(detail).toBeVisible();
-  await detail.getByRole("button", { name: "关闭详情" }).click();
-  await expect(page).toHaveURL(/view=metadata/);
-  await expect(inbox).toBeVisible();
-  expect(api.filter((entry) => entry.method !== "GET")).toEqual([]);
+  await reconnectAtCurrentRoute(page, TOKEN);
+  await expect(page).toHaveURL(/\/operations\?view=attention$/);
+  await expect(page.getByRole("region", { name: "问题文件" })).toBeVisible();
+  await expect
+    .poll(
+      () =>
+        calls.filter(({ path }) => path === "/api/operations/problem-items")
+          .length,
+    )
+    .toBeGreaterThan(0);
+  for (const call of calls.filter(
+    ({ path }) => path === "/api/operations/problem-items",
+  )) {
+    expect(call.search).toBe("?limit=20");
+  }
+  await page.goto("/operations?view=classification&problemCursor=old");
+  await reconnectAtCurrentRoute(page, TOKEN);
+  await expect(page).toHaveURL(/\/operations$/);
+  await expect(page.getByRole("table", { name: "运行清单" })).toBeVisible();
 });
 
 test("inventory polling keeps the current list and selection readable while a read is pending", async ({
@@ -4915,7 +4528,7 @@ test("a real Worker claim advances a queued Task without changing the total", as
   expect(queued.taskId).toBeTruthy();
   await connect(page);
   await openInventory(page);
-  const totalText = page.getByText(/第 1 页起共 \d+ 条/);
+  const totalText = page.locator("[data-task-center-run-total]");
   const beforeTotal = await totalText.innerText();
   const pendingBefore = await page
     .getByRole("row")
@@ -7032,7 +6645,9 @@ test("Task52.2 the task center handoff waits on the real inventory read without 
   // Navigation and the page chrome are usable immediately: only the list
   // region waits, and it waits with one stable, explicit state.
   await expect(page.getByRole("navigation", { name: "Primary" })).toBeVisible();
-  await expect(page.getByRole("region", { name: "运行筛选" })).toBeVisible();
+  await expect(
+    page.getByRole("navigation", { name: "任务中心视图" }),
+  ).toBeVisible();
   await expect(page.getByText("正在加载运行清单")).toBeVisible();
 
   await expect(page.getByRole("table", { name: "运行清单" })).toBeVisible();

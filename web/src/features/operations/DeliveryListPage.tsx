@@ -14,6 +14,7 @@
  * empty state.
  */
 
+import { useNearListEnd } from "../../shared/ui/use-near-list-end";
 import {
   useCallback,
   useEffect,
@@ -136,12 +137,6 @@ function appendBatch(
     nextCursor: page.nextCursor === requested ? null : page.nextCursor,
     batches: previous.batches + 1,
   };
-}
-
-function nearDocumentBottom(): boolean {
-  const root = document.scrollingElement ?? document.documentElement;
-  if (root === null) return false;
-  return root.scrollHeight - root.scrollTop - root.clientHeight <= 360;
 }
 
 export function DeliveryListPage() {
@@ -623,59 +618,34 @@ function DeliveryListPageSession() {
     return () => window.clearTimeout(timer);
   }, [recoveryOutcome]);
 
-  useEffect(() => {
-    if (
-      collection.batches === 0 ||
-      collection.nextCursor === null ||
-      query.isFetching ||
-      tailFailure !== null ||
-      readbackOwnsCapturedList ||
-      restoring ||
-      mainFailure !== null
-    ) {
-      return undefined;
-    }
-    const append = () => {
+  useNearListEnd({
+    marker: tailRef,
+    enabled:
+      collection.batches > 0 &&
+      collection.nextCursor !== null &&
+      batchCursor !== collection.nextCursor &&
+      !query.isFetching &&
+      tailFailure === null &&
+      !readbackOwnsCapturedList &&
+      !restoring &&
+      mainFailure === null,
+    scope: collection.nextCursor,
+    rootMargin: "0px 0px 360px 0px",
+    documentFallbackDistance: 360,
+    onNearEnd: () => {
       if (
+        collection.nextCursor !== null &&
+        batchCursor !== collection.nextCursor &&
         !query.isFetching &&
         tailFailure === null &&
-        collection.nextCursor !== null &&
-        batchCursor !== collection.nextCursor
+        !readbackOwnsCapturedList &&
+        !restoring &&
+        mainFailure === null
       ) {
         setBatchCursor(collection.nextCursor);
       }
-    };
-    const marker = tailRef.current;
-    if (marker !== null && typeof IntersectionObserver === "function") {
-      const observer = new IntersectionObserver(
-        (entries) => {
-          if (entries.some((entry) => entry.isIntersecting)) append();
-        },
-        { rootMargin: "0px 0px 360px 0px" },
-      );
-      observer.observe(marker);
-      return () => observer.disconnect();
-    }
-    const scroll = () => {
-      if (nearDocumentBottom()) append();
-    };
-    window.addEventListener("scroll", scroll, { passive: true });
-    window.addEventListener("resize", scroll);
-    scroll();
-    return () => {
-      window.removeEventListener("scroll", scroll);
-      window.removeEventListener("resize", scroll);
-    };
-  }, [
-    batchCursor,
-    collection.nextCursor,
-    collection.batches,
-    mainFailure,
-    query.isFetching,
-    readbackOwnsCapturedList,
-    restoring,
-    tailFailure,
-  ]);
+    },
+  });
 
   useEffect(() => {
     if (focusAfterRead === null) return;

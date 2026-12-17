@@ -1,30 +1,22 @@
 /**
  * The unified `操作与任务` run inventory (Slice 42 RO-1/RO-2).
  *
- * One full-width list is the default entry with no selection. Selecting a run
- * opens the right detail column beside the list (a complete full-viewport
- * detail on narrow layouts) with an accessible return to the same list
- * context. All reads go through the central API boundary; entry, refresh,
- * filters, paging and selection admit no work, perform no mutation and replay
- * no command.
- *
- * Summary cards switch the server-defined view while retaining visible dates.
- * Attention is the overlapping union of the four business problem types.
- *
- * Filters, the server cursor page and the selection all live in the URL, so
- * a refresh, a browser Back/Forward and a 401 reconnect restore the exact
- * list context; selecting a run pushes a history entry while closing one
- * replaces it.
+ * The default full-width list stays mounted under the selected run's
+ * detail card. Attention is the union of the four business problem types.
+ * The view and exact selection live in the URL; continuation appends
+ * server-owned batches without changing that address. All reads are
+ * read-only and never replay a command.
  */
 
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
 } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate, useSearch, Link } from "@tanstack/react-router";
 import { useAuthAccount, useAuthToken } from "../../shared/api/auth-context";
 import {
@@ -50,15 +42,13 @@ import {
 } from "../../shared/ui/modal-card";
 import {
   PRIMARY_RUN_VIEWS,
-  RUN_PROBLEM_FILTER_LABELS,
   RUN_PROBLEM_LABELS,
-  RUN_PROBLEM_TYPES,
   RUN_CURRENT_STAGE_LABELS,
   RUN_STATUS_LABELS,
   RUN_TRIGGER_LABELS,
   RUN_VIEW_LABELS,
   TERMINAL_RUN_STATUSES,
-  isRecoveryView,
+  type PrimaryRunView,
   type RunInventoryPage,
   type RunProblemType,
   type RunSummary,
@@ -66,10 +56,10 @@ import {
 } from "../../entities/operations/run";
 import {
   RUN_REFETCH_INTERVAL,
-  runInventoryQueryOptions,
+  runInventoryRangeOptions,
   runOverviewQueryKey,
   runOverviewQueryOptions,
-  runProblemFilesQueryOptions,
+  runProblemFilesRangeOptions,
 } from "./run-query";
 import {
   RunDetailTabs,
@@ -81,7 +71,7 @@ import { organizeDiscoveryQueryOptions } from "./discovery-query";
 import type { OrganizeDiscoveryModel } from "../../entities/operations/discovery";
 import { organizePreviewQueryOptions } from "./organize-query";
 import { RunRetainedSubmissionNotice } from "./RunRetainedSubmissionNotice";
-import { ProblemFilePanel, taskFailureReason } from "./ProblemFilePanel";
+import { taskFailureReason } from "./task-failure-reason";
 import { TaskItemRecoverySessionProvider } from "./task-item-recovery-session";
 import {
   readRunDetailState,
@@ -96,7 +86,7 @@ import {
 } from "./RunLifecycleControls";
 import type { LifecycleAction } from "../../entities/operations/lifecycle";
 import {
-  OPERATIONS_RETURN_KEY,
+  canonicalOperationsListSearch,
   operationsLandingSearch,
   readOperationsReturnContext,
 } from "../../shared/navigation/operations-return";
@@ -110,22 +100,17 @@ import {
   OrganizeContinuationHost,
   type OrganizeContinuationState,
 } from "./OrganizeContinuationCard";
-import { useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import {
-  formatRunDateTime,
-  localDateInputValue,
-  localDayEndIso,
-  localDayStartIso,
-} from "./run-time";
+  useQueryClient,
+  type UseInfiniteQueryResult,
+  type UseQueryResult,
+} from "@tanstack/react-query";
+import { TaskCenterListTail } from "./TaskCenterListTail";
+import { canShowRetainedRange } from "./task-center-range";
+import { formatRunDateTime } from "./run-time";
 
 /** The bounded page size submitted to the server on every read. */
 const RUN_PAGE_LIMIT = 20;
-
-/** The submitted collection filters, reflected in the URL for reconnect. */
-interface RunListFilters {
-  readonly from: string;
-  readonly to: string;
-}
 
 /** The server cursor page, reflected in the URL so paging survives reload. */
 interface RunPageState {
@@ -157,7 +142,6 @@ export const EMPTY_RUN_CONTROL_SESSION: RunControlSession = {
   locked: false,
 };
 
-const DATE_TOKEN = /^\d{4}-\d{2}-\d{2}(T[\d:.]+(Z|\+00:00)?)?$/;
 /** The bounded cursor grammar a run-inventory URL may carry. */
 const CURSOR_TOKEN = /^[A-Za-z0-9._=-]{1,512}$/;
 
@@ -167,25 +151,6 @@ function readSafeSearchValue(
 ): string {
   const value = search[key];
   return typeof value === "string" ? value : "";
-}
-
-/**
- * Read the submitted filters from the URL: every key falls back to its safe
- * default when absent, oversized or not matching the backend grammar.
- */
-function readFilters(search: Record<string, unknown>): RunListFilters {
-  const rawFrom = readSafeSearchValue(search, "from");
-  const rawTo = readSafeSearchValue(search, "to");
-  // The date controls are calendar days in the browser's local timezone. An
-  // older full-instant boundary keeps the day the previous UI displayed, so a
-  // reload does not silently reinterpret the operator's selected day.
-  const fromDate =
-    rawFrom && DATE_TOKEN.test(rawFrom) ? localDateInputValue(rawFrom) : "";
-  const toDate =
-    rawTo && DATE_TOKEN.test(rawTo) ? localDateInputValue(rawTo) : "";
-  const from = localDayStartIso(fromDate) === null ? "" : fromDate;
-  const to = localDayEndIso(toDate) === null ? "" : toDate;
-  return { from, to };
 }
 
 /**
@@ -227,28 +192,12 @@ function readProblemPageState(
 
 type RunSearchValue = string | boolean;
 
-/** A safe default filter state (no narrowing). */
-function defaultFilters(): RunListFilters {
-  return { from: "", to: "" };
+function readView(search: Record<string, unknown>): PrimaryRunView {
+  return PRIMARY_RUN_VIEWS.find((view) => view === search["view"]) ?? "all";
 }
 
-/**
- * The submitted view. The router's default search parser may deliver the
- * literal as a string; anything outside the eight modelled views falls back to
- * the unfiltered `全部任务` view instead of being replayed against the server.
- */
-const ALL_RUN_VIEWS = Object.keys(RUN_VIEW_LABELS) as RunView[];
-
-function readView(search: Record<string, unknown>): RunView {
-  const value = readSafeSearchValue(search, "view");
-  return (ALL_RUN_VIEWS as readonly string[]).includes(value)
-    ? (value as RunView)
-    : "all";
-}
-
-/** Attention and the four legacy recovery views share one problem-file list. */
-function isProblemFileView(view: RunView): boolean {
-  return view === "attention" || isRecoveryView(view);
+function listStateSearch(view: PrimaryRunView): Record<string, RunSearchValue> {
+  return view === "all" ? {} : { view };
 }
 
 const PROBLEM_REASON_LABELS: Readonly<Record<RunProblemType, string>> = {
@@ -261,76 +210,6 @@ const PROBLEM_REASON_LABELS: Readonly<Record<RunProblemType, string>> = {
 function fileNameOf(path: string): string {
   const parts = path.split("/");
   return parts[parts.length - 1] || path;
-}
-
-/**
- * The submitted recovery problem type. A recovery view owns its own problem
- * predicate; this explicit value only narrows a lifecycle view. An
- * out-of-contract value reads as no problem filter.
- */
-function readProblemType(
-  search: Record<string, unknown>,
-): RunProblemType | null {
-  const value = readSafeSearchValue(search, "problemType");
-  return (RUN_PROBLEM_TYPES as readonly string[]).includes(value)
-    ? (value as RunProblemType)
-    : null;
-}
-
-function filtersToSearch(
-  filters: RunListFilters,
-): Record<string, RunSearchValue> {
-  const search: Record<string, RunSearchValue> = {};
-  if (filters.from) search["from"] = filters.from;
-  if (filters.to) search["to"] = filters.to;
-  return search;
-}
-
-/**
- * The complete URL search of one list state: the submitted filters, the
- * selected view. Recovery views own their backend problem predicate.
- */
-function listStateSearch(
-  filters: RunListFilters,
-  view: RunView,
-): Record<string, RunSearchValue> {
-  const search = filtersToSearch(filters);
-  if (view !== "all") search["view"] = view;
-  return search;
-}
-
-/**
- * True when the visible date range narrows the
- * population: it gates the reset affordance and the filtered-empty copy, so
- * both always describe exactly what the URL submitted.
- */
-function isFiltered(filters: RunListFilters): boolean {
-  return filters.from !== "" || filters.to !== "";
-}
-
-/** The conditions all views removed from their visible controls. */
-const REMOVED_LIST_FILTER_KEYS = [
-  "q",
-  "status",
-  "command",
-  "source",
-  "attention",
-  "problem",
-] as const;
-
-/** Whether an old task-center URL still carries a hidden removed condition. */
-function hasRemovedListFilter(search: Record<string, unknown>): boolean {
-  return REMOVED_LIST_FILTER_KEYS.some((key) => {
-    const value = search[key];
-    return !(
-      value === undefined ||
-      value === "" ||
-      value === "all" ||
-      value === false ||
-      value === "false" ||
-      value === "no"
-    );
-  });
 }
 
 /**
@@ -432,80 +311,23 @@ function formatDate(value: string): string {
  * value independently (no submit button), and each constrains the other's
  * selectable calendar so the start can never be chosen after the end.
  */
-function RunTimeRangeFields({
-  filters,
-  onApply,
-  onClear,
-}: {
-  readonly filters: RunListFilters;
-  readonly onApply: (next: Partial<RunListFilters>) => void;
-  readonly onClear: () => void;
-}) {
-  return (
-    <>
-      <div
-        className="mf-run-date-group"
-        role="group"
-        aria-labelledby="run-date-label"
-      >
-        <span id="run-date-label">创建日期</span>
-        <span className="mf-run-filter-field">
-          <label className="mf-visually-hidden" htmlFor="run-from-filter">
-            开始日期
-          </label>
-          <input
-            id="run-from-filter"
-            type="date"
-            value={filters.from}
-            max={filters.to || undefined}
-            onChange={(event) => onApply({ from: event.target.value })}
-          />
-        </span>
-        <span className="mf-run-filter-field">
-          <span aria-hidden="true">—</span>
-          <label className="mf-visually-hidden" htmlFor="run-to-filter">
-            结束日期
-          </label>
-          <input
-            id="run-to-filter"
-            type="date"
-            value={filters.to}
-            min={filters.from || undefined}
-            onChange={(event) => onApply({ to: event.target.value })}
-          />
-        </span>
-        {isFiltered(filters) && (
-          <button
-            type="button"
-            className="mf-button mf-button-secondary mf-run-date-clear"
-            onClick={onClear}
-          >
-            清除
-          </button>
-        )}
-      </div>
-    </>
-  );
-}
-
 export function OperationsLanding() {
   const token = useAuthToken();
   const queryClient = useQueryClient();
-  const searchParams = useSearch({ strict: false }) as Record<string, unknown>;
+  const rawSearch = useSearch({ strict: false }) as Record<string, unknown>;
+  const searchParams = useMemo(
+    () => canonicalOperationsListSearch(rawSearch),
+    [rawSearch],
+  );
+  const returnContext = readOperationsReturnContext(searchParams);
   const navigate = useNavigate();
   const view = readView(searchParams);
-  const filters = readFilters(searchParams);
   const selectedId = readSafeSearchValue(searchParams, "run");
   // The one closed hosted-card marker. It names no preparation: the exact
   // discovery is read from the selected Task's own backend association below.
   const organizeDialogRequested =
     readOperationsDialog(searchParams) === OPERATIONS_ORGANIZE_DIALOG;
-  const chosenProblemType = readProblemType(searchParams);
   const problemPage = readProblemPageState(searchParams);
-  // The pre-59.5 per-run file panel link. Its cursor was minted by that Task's
-  // own problem-item collection, so it keeps that collection's reader instead
-  // of being replayed against the aggregate one.
-  const problemRunId = readSafeSearchValue(searchParams, "problemRun");
   // Per-run control sessions outlive the card: closing or switching away and
   // reopening the same run still reconciles the exact original control request
   // instead of offering an unknown-effect resubmission.
@@ -556,91 +378,45 @@ export function OperationsLanding() {
     }
     return null;
   };
-  // A legacy recovery view still selects its own type. Attention starts from
-  // the whole overlapping set and uses the operator's explicit filter, so a
-  // file carrying several current problems is never guessed into one type.
-  const problemSurface = isProblemFileView(view);
-  const problemFileType: RunProblemType | null = isRecoveryView(view)
-    ? view
-    : chosenProblemType;
-  // A committed per-run problem link names exactly one Task, one type and one
-  // page of that Task's files. It keeps the established per-run panel and its
-  // own server cursor, so neither the page nor its file position is replayed
-  // against the aggregate collection.
-  const problemRunLink = problemRunId !== "" && problemFileType !== null;
-  // The selected run's detail view (tab/filters/cursors/inspected item) lives
-  // in the URL for the same reconnect reasons as the list state itself.
+  const problemSurface = view === "attention";
   const detailState = readRunDetailState(searchParams);
-  // Paging context lives in the URL (cursor + direction), never in component
-  // state, so a refresh, a Back/Forward step and a reconnect all restore the
-  // same server page instead of silently restarting at the first one.
-  const needsListNormalization = hasRemovedListFilter(searchParams);
-  const { cursor, direction } = readPageState(
-    needsListNormalization ? {} : searchParams,
-  );
-  // A completed or interrupted journey returns with its preserved context:
-  // the landing restores that bounded list state (filters, page, selection
-  // and detail view) exactly once and drops the marker, so the URL stays the
-  // single source of truth and a reconnect after a rejected 401 restores the
-  // same view an in-journey back link would.
+  const { cursor, direction } = readPageState(searchParams);
   useEffect(() => {
-    const context = readOperationsReturnContext(searchParams);
-    if (context === null) return;
-    void navigate({
-      to: "/operations",
-      search: operationsLandingSearch(context, null),
-      replace: true,
-    });
-    // Restore only on the transition into a context-bearing URL; re-running
-    // on every search change would fight the restored state itself.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams[OPERATIONS_RETURN_KEY]]);
-  // The visible controls are local calendar days; the API receives the
-  // unambiguous UTC instants for those days, including the final microsecond.
-  const fromBoundary = localDayStartIso(filters.from);
-  const toBoundary = localDayEndIso(filters.to);
+    if (returnContext !== null) {
+      void navigate({
+        to: "/operations",
+        search: operationsLandingSearch(returnContext, null),
+        replace: true,
+      });
+    } else if (searchParams !== rawSearch) {
+      void navigate({
+        to: "/operations",
+        search: searchParams,
+        replace: true,
+        resetScroll: false,
+      });
+    }
+  }, [navigate, rawSearch, returnContext, searchParams]);
 
-  const query = useQuery(
-    runInventoryQueryOptions(token, {
-      from: fromBoundary,
-      to: toBoundary,
-      // Attention is one shared problem-file population. A legacy recovery
-      // deep link still opens the same surface with its own filter selected,
-      // so the summary cards never narrow to one type.
-      view: view === "all" ? null : problemSurface ? "attention" : view,
+  const query = useInfiniteQuery(
+    runInventoryRangeOptions(token, {
+      view: view === "all" ? null : view,
       limit: RUN_PAGE_LIMIT,
       cursor: problemSurface ? null : cursor,
     }),
   );
-  const problemQuery = useQuery({
-    ...runProblemFilesQueryOptions(token, {
-      problem: problemFileType,
-      from: fromBoundary,
-      to: toBoundary,
-      limit: RUN_PAGE_LIMIT,
-      cursor: problemRunLink ? null : problemPage.cursor,
-    }),
-    enabled: token !== null && problemSurface && !problemRunLink,
-  });
-  /** The full current list state (filters, page and selection) as URL search. */
+  const problemQuery = useInfiniteQuery(
+    runProblemFilesRangeOptions(
+      token,
+      { limit: RUN_PAGE_LIMIT, cursor: problemPage.cursor },
+      problemSurface,
+    ),
+  );
+  const manualPaging = typeof IntersectionObserver !== "function";
+  /** The full current list state (view, page and selection) as URL search. */
   const listSearch = (runId?: string): Record<string, RunSearchValue> => {
-    const search = listStateSearch(filters, view);
-    // The panel's exact Task/type/page stays part of every bounded list state
-    // that keeps it reachable: opening a file or a detail tab must not lose
-    // the page the operator will return to.
-    if (problemRunLink) {
-      search["problemRun"] = problemRunId;
-      if (chosenProblemType !== null && !isRecoveryView(view)) {
-        search["problemType"] = chosenProblemType;
-      }
-      if (problemPage.cursor !== null) {
-        search["problemCursor"] = problemPage.cursor;
-        search["problemDir"] = problemPage.direction;
-      }
-    } else if (problemSurface) {
-      if (problemFileType !== null && !isRecoveryView(view)) {
-        search["problemType"] = problemFileType;
-      }
+    const search = listStateSearch(view);
+    if (problemSurface) {
       if (problemPage.cursor !== null) {
         search["problemCursor"] = problemPage.cursor;
         search["problemDir"] = problemPage.direction;
@@ -655,80 +431,11 @@ export function OperationsLanding() {
     return search;
   };
 
-  /**
-   * A submitted creation range narrows the current problem population. An
-   * explicit type filter stays selected (the approved offline flow updates
-   * only the dates), while the page restarts because the old cursor was
-   * minted for the previous range.
-   */
-  const filteredProblemSearch = (
-    nextFilters: RunListFilters,
-  ): Record<string, RunSearchValue> => {
-    const search = listStateSearch(nextFilters, view);
-    if (problemSurface && !isRecoveryView(view) && problemFileType !== null) {
-      search["problemType"] = problemFileType;
-    }
-    return search;
-  };
-
-  const applyFilters = (next: Partial<RunListFilters>) => {
-    // A submitted filter always starts from the first page: a cursor minted
-    // for the previous population is never carried into a new one.
-    void navigate({
-      to: "/operations",
-      search: filteredProblemSearch({ ...filters, ...next }),
-      replace: true,
-    });
-  };
-
-  // Legacy list conditions never constrain the visible date-only population.
-  useEffect(() => {
-    if (!needsListNormalization) return;
-    const search = listStateSearch(filters, view);
-    if (selectedId !== "") {
-      search["run"] = selectedId;
-      Object.assign(search, runDetailStateSearch(detailState));
-    }
-    for (const key of [
-      "problemRun",
-      "problemType",
-      "problemCursor",
-      "problemDir",
-    ]) {
-      if (searchParams[key] !== undefined)
-        search[key] = searchParams[key] as RunSearchValue;
-    }
-    // A canonical hosted-card marker survives the one-time legacy filter
-    // normalization together with the exact Task it belongs to; without that
-    // Task the marker is meaningless and is dropped.
-    if (organizeDialogRequested && selectedId !== "") {
-      search["dialog"] = OPERATIONS_ORGANIZE_DIALOG;
-    }
-    void navigate({ to: "/operations", search, replace: true });
-    // Normalize only on the transition into a hidden list condition.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [needsListNormalization]);
-
   /** Switch to one of the four first-level views, always from page one. */
-  const selectView = (next: RunView) => {
+  const selectView = (next: PrimaryRunView) => {
     void navigate({
       to: "/operations",
-      search: listStateSearch(filters, next),
-      replace: true,
-    });
-  };
-
-  /** Narrow Attention to one current problem type without leaving the list. */
-  const selectProblemFilter = (next: RunProblemType | null) => {
-    const search = listStateSearch(filters, "attention");
-    if (next !== null) search["problemType"] = next;
-    void navigate({ to: "/operations", search, replace: true });
-  };
-
-  const resetFilters = () => {
-    void navigate({
-      to: "/operations",
-      search: filteredProblemSearch(defaultFilters()),
+      search: listStateSearch(next),
       replace: true,
     });
   };
@@ -762,20 +469,6 @@ export function OperationsLanding() {
     void queryClient.removeQueries({ queryKey: [runOverviewQueryKey] });
   };
 
-  /** Close the legacy per-run panel back to the same list and filter state. */
-  const closeProblemRun = () => {
-    const search = listStateSearch(filters, view);
-    if (view === "attention" && chosenProblemType !== null) {
-      search["problemType"] = chosenProblemType;
-    }
-    void navigate({
-      to: "/operations",
-      search,
-      replace: true,
-      resetScroll: false,
-    });
-  };
-
   /** Move one aggregate problem-file page by replacing the list state. */
   const turnProblemPage = (
     nextCursor: string,
@@ -792,34 +485,10 @@ export function OperationsLanding() {
     });
   };
 
-  /**
-   * Restart the aggregate problem-file collection at its first page. The
-   * submitted type and creation dates are kept: a cursor the server refuses
-   * or a page whose last row settled only changes the position.
-   */
   const resetProblemPage = () => {
-    const search = listStateSearch(filters, view);
-    if (view === "attention" && problemFileType !== null) {
-      search["problemType"] = problemFileType;
-    }
     void navigate({
       to: "/operations",
-      search,
-      replace: true,
-      resetScroll: false,
-    });
-  };
-
-  /** Restart the legacy per-run list at its first page, keeping Task and type. */
-  const resetProblemRunPage = () => {
-    const search = listStateSearch(filters, view);
-    search["problemRun"] = problemRunId;
-    if (chosenProblemType !== null && !isRecoveryView(view)) {
-      search["problemType"] = chosenProblemType;
-    }
-    void navigate({
-      to: "/operations",
-      search,
+      search: listStateSearch("attention"),
       replace: true,
       resetScroll: false,
     });
@@ -855,7 +524,7 @@ export function OperationsLanding() {
     nextCursor: string,
     nextDirection: "forward" | "backward",
   ) => {
-    const search = listStateSearch(filters, view);
+    const search = listStateSearch(view);
     search["cursor"] = nextCursor;
     search["dir"] = nextDirection;
     if (selectedId !== "") {
@@ -872,7 +541,15 @@ export function OperationsLanding() {
       return;
     }
     const search = listSearch(selectedId);
-    Object.assign(search, runDetailStateSearch({ ...detailState, ...next }));
+    const nextState = { ...detailState, ...next };
+    Object.assign(search, runDetailStateSearch(nextState));
+    if (
+      nextState.evidenceItem !== null &&
+      nextState.evidenceItem === detailState.evidenceItem &&
+      typeof searchParams["problemType"] === "string"
+    ) {
+      search["problemType"] = searchParams["problemType"];
+    }
     void navigate({
       to: "/operations",
       search,
@@ -883,11 +560,9 @@ export function OperationsLanding() {
     });
   };
 
-  const filtered = isFiltered(filters);
-
   /**
    * Close the hosted organizer without leaving the exact task center context.
-   * Only the dialog marker is removed; list filters, cursor page, selection,
+   * Only the dialog marker is removed; list view, cursor page, selection,
    * detail tab/filters and scroll all stay exactly as they were.
    */
   const closeOrganizeContinuation = () => {
@@ -1081,105 +756,70 @@ export function OperationsLanding() {
           </div>
         )}
         <AuthorizedReadBoundary
-          query={query}
+          query={{
+            ...query,
+            isError: query.isError && !canShowRetainedRange(query),
+          }}
           unavailableTitle="任务中心暂不可用"
         >
           {() => (
             <>
-              {(page !== null || query.data === undefined) && (
-                <ViewSummary
-                  page={page}
-                  view={view}
-                  onSelectView={selectView}
-                />
-              )}
               <div className="mf-task-center-panel">
                 <ViewNavigation view={view} onSelectView={selectView} />
                 <div className="mf-run-layout">
                   <div className="mf-run-main">
-                    <section
-                      className="mf-count-section mf-run-filters"
-                      aria-label="运行筛选"
-                    >
-                      <div className="mf-run-filter-bar">
-                        <RunTimeRangeFields
-                          filters={filters}
-                          onApply={applyFilters}
-                          onClear={resetFilters}
-                        />
-                      </div>
-                    </section>
-                    {problemRunLink ? (
-                      // The per-run link owns this area. The panel stays
-                      // mounted while the exact file detail is open, so
-                      // closing or going Back restores its own scroll
-                      // container and invoking row without a new read.
-                      <ProblemFilePanel
-                        key={`${problemRunId}:${problemFileType}`}
-                        runId={problemRunId}
-                        problem={problemFileType}
-                        cursor={problemPage.cursor}
-                        onPage={turnProblemPage}
-                        onOpenEvidence={openProblemItemEvidence}
-                        onClose={closeProblemRun}
-                        onResetPage={resetProblemRunPage}
-                      />
-                    ) : problemSurface ? (
+                    {problemSurface ? (
                       <ProblemInbox
                         query={problemQuery}
-                        problem={problemFileType}
-                        readScope={JSON.stringify([
-                          token,
-                          problemFileType,
-                          fromBoundary,
-                          toBoundary,
-                          problemPage.cursor,
-                        ])}
-                        onFilter={selectProblemFilter}
+                        paused={selectedId !== "" || organizeLayerOpen}
+                        manualPaging={manualPaging}
+                        readScope={JSON.stringify([token, problemPage.cursor])}
                         onOpenTask={selectRun}
                         onOpenItem={openProblemItemEvidence}
                         onPage={turnProblemPage}
-                        filtered={filtered}
-                        onClearFilters={resetFilters}
                         hasCursor={problemPage.cursor !== null}
                         onResetPage={resetProblemPage}
                       />
                     ) : (
                       <WorkspaceReadRegion
                         pending={query.data === undefined && !query.isError}
-                        scope={JSON.stringify([
-                          token,
-                          view,
-                          fromBoundary,
-                          toBoundary,
-                          cursor,
-                        ])}
+                        scope={JSON.stringify([token, view, cursor])}
                         title="正在加载运行清单"
                         description="正在从 MediaFlow API 读取运行清单。"
                       >
                         {(waitStatus) => (
                           <>
-                            <RunTable
-                              page={query.data?.ok === true ? page : null}
-                              pending={
-                                query.data === undefined && !query.isError
-                              }
-                              waitStatus={waitStatus}
-                              selectedId={selectedId}
-                              direction={direction}
-                              view={view}
-                              onSelect={selectRun}
-                              onForward={() => {
-                                if (page?.nextCursor) {
-                                  turnPage(page.nextCursor, "forward");
+                            {query.data?.ok !== false && (
+                              <RunTable
+                                page={query.data?.ok === true ? page : null}
+                                pending={
+                                  query.data === undefined && !query.isError
                                 }
-                              }}
-                              onBackward={() => {
-                                if (page?.previousCursor) {
-                                  turnPage(page.previousCursor, "backward");
-                                }
-                              }}
-                            />
+                                waitStatus={waitStatus}
+                                selectedId={selectedId}
+                                direction={direction}
+                                manualPaging={manualPaging}
+                                view={view}
+                                onSelect={selectRun}
+                                onForward={() => {
+                                  if (page?.nextCursor) {
+                                    turnPage(page.nextCursor, "forward");
+                                  }
+                                }}
+                                onBackward={() => {
+                                  if (page?.previousCursor) {
+                                    turnPage(page.previousCursor, "backward");
+                                  }
+                                }}
+                              />
+                            )}
+                            {page !== null && !manualPaging && (
+                              <TaskCenterListTail
+                                query={query}
+                                scope={page.nextCursor}
+                                paused={selectedId !== "" || organizeLayerOpen}
+                              />
+                            )}
                             {query.data === undefined ? null : !query.data
                                 .ok ? (
                               <StatusBanner
@@ -1193,39 +833,15 @@ export function OperationsLanding() {
                                       query.refetch({ cancelRefetch: false })
                                     }
                                   />
-                                  {filtered && (
-                                    <button
-                                      type="button"
-                                      className="mf-button mf-button-secondary"
-                                      onClick={resetFilters}
-                                    >
-                                      清除时间
-                                    </button>
-                                  )}
                                 </div>
                               </StatusBanner>
                             ) : page?.items.length === 0 ? (
                               <StatusBanner
                                 variant="info"
-                                title={
-                                  filtered ? "没有匹配的运行" : "还没有运行记录"
-                                }
+                                title="当前视图没有任务"
                               >
-                                <p>
-                                  {filtered
-                                    ? "没有运行匹配已选择的创建时间范围。清除时间可以查看当前标签的全部获准任务。"
-                                    : "当前没有已受理或历史整理任务。可从资源库文件页选择文件开始整理。"}
-                                </p>
-                                {filtered && (
-                                  <div className="mf-actions">
-                                    <button
-                                      type="button"
-                                      className="mf-button mf-button-secondary"
-                                      onClick={resetFilters}
-                                    >
-                                      清除时间
-                                    </button>
-                                  </div>
+                                {view === "all" && (
+                                  <p>可从资源库文件页选择文件开始整理。</p>
                                 )}
                               </StatusBanner>
                             ) : null}
@@ -1261,16 +877,12 @@ export function OperationsLanding() {
                   }
                   preparationLinkSearch={preparationLinkSearch}
                   fallbackFocusId={
-                    problemRunLink
-                      ? "mf-problem-panel-return"
-                      : problemSurface
-                        ? "mf-problem-filter-all"
-                        : "mf-operations-heading"
+                    problemSurface
+                      ? "mf-problem-inbox-title"
+                      : "mf-operations-heading"
                   }
                   fallbackFocus={
-                    problemRunLink || problemSurface
-                      ? resolveProblemReturn
-                      : undefined
+                    problemSurface ? resolveProblemReturn : undefined
                   }
                   // The hosted organizer is the topmost card: the run detail
                   // keeps its content and state but must not keep its own focus
@@ -1299,97 +911,13 @@ export function OperationsLanding() {
   );
 }
 
-function ViewSummary({
-  page,
-  view,
-  onSelectView,
-}: {
-  readonly page: RunInventoryPage | null;
-  readonly view: RunView;
-  readonly onSelectView: (next: RunView) => void;
-}) {
-  const summary = page?.summary;
-  if (summary?.available === false) {
-    return (
-      <section className="mf-count-section" aria-label="任务统计">
-        <StatusBanner variant="info" title="统计暂不可用">
-          <p>后端未提供完整授权总体的统计；列表仍会按服务器筛选和分页显示。</p>
-        </StatusBanner>
-      </section>
-    );
-  }
-  // The first level always advertises the four population partitions; the
-  // overlapping problem-file counts live in the Attention filter strip, where
-  // they describe the exact same authorized date scope.
-  const activeView: RunView = isProblemFileView(view) ? "attention" : view;
-  const cards = [
-    {
-      key: "all",
-      value: summary?.total,
-      label: "任务总数",
-      target: "all" as RunView,
-    },
-    {
-      key: "running",
-      value: summary?.running,
-      label: "进行中",
-      target: "running" as RunView,
-    },
-    {
-      key: "attention",
-      value: summary?.attention,
-      label: "需要处理",
-      target: "attention" as RunView,
-    },
-    {
-      key: "ended",
-      value: summary?.ended,
-      label: "已结束",
-      target: "ended" as RunView,
-    },
-  ];
-  return (
-    <section
-      className="mf-count-section mf-task-center-summary"
-      aria-label="任务统计"
-    >
-      <ul className="mf-count-grid">
-        {cards.map((card) => (
-          <li className="mf-count-card" key={card.key}>
-            <button
-              type="button"
-              className="mf-card-button"
-              disabled={summary === undefined}
-              onClick={() => onSelectView(card.target)}
-              aria-pressed={activeView === card.target}
-            >
-              <span className="mf-count-value">
-                {summary === undefined ? "—" : (card.value ?? "不可用")}
-              </span>
-              <span className="mf-count-label">{card.label}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
-/**
- * The four first-level task-center views on one horizontal navigation row.
- *
- * The four legacy recovery views remain valid deep links: they open the shared
- * Attention problem-file list with their type filter selected, so no old type
- * query silently changes population or disappears.
- */
 function ViewNavigation({
   view,
   onSelectView,
 }: {
-  readonly view: RunView;
-  readonly onSelectView: (next: RunView) => void;
+  readonly view: PrimaryRunView;
+  readonly onSelectView: (next: PrimaryRunView) => void;
 }) {
-  const activeView: RunView = isProblemFileView(view) ? "attention" : view;
   return (
     <div className="mf-run-view-context" aria-label="当前任务视图">
       <ScrollRegion
@@ -1402,7 +930,7 @@ function ViewNavigation({
           <button
             key={candidate}
             type="button"
-            aria-current={activeView === candidate ? "page" : undefined}
+            aria-current={view === candidate ? "page" : undefined}
             onFocus={(event) =>
               event.currentTarget.scrollIntoView?.({
                 block: "nearest",
@@ -1453,21 +981,19 @@ function problemReason(entry: {
 
 function ProblemInbox({
   query,
-  problem,
+  paused,
+  manualPaging,
   readScope,
-  onFilter,
   onOpenTask,
   onOpenItem,
   onPage,
-  filtered,
-  onClearFilters,
   hasCursor,
   onResetPage,
 }: {
-  readonly query: UseQueryResult<RunProblemFilesRead, Error>;
-  readonly problem: RunProblemType | null;
+  readonly query: UseInfiniteQueryResult<RunProblemFilesRead, Error>;
+  readonly paused: boolean;
+  readonly manualPaging: boolean;
   readonly readScope: string;
-  readonly onFilter: (next: RunProblemType | null) => void;
   readonly onOpenTask: (runId: string) => void;
   readonly onOpenItem: (
     taskId: string,
@@ -1475,26 +1001,18 @@ function ProblemInbox({
     trigger: HTMLElement,
   ) => void;
   readonly onPage: (cursor: string, direction: "forward" | "backward") => void;
-  readonly filtered: boolean;
-  readonly onClearFilters: () => void;
   readonly hasCursor: boolean;
   readonly onResetPage: () => void;
 }) {
   const page = query.data?.ok === true ? query.data.model : null;
-  // Every count is a read fact or visibly unknown; a failed read never
-  // presents the five filters as a real zero.
   const readFailed =
-    query.isError || (query.data !== undefined && !query.data.ok);
-  // A previous page is not a current count: until this exact read succeeds,
-  // every count stays visibly unknown rather than showing a stale number.
-  const countText = (value: number): string =>
-    readFailed || page === null ? "—" : String(value);
-  const counts = page?.problemFileCounts ?? {
-    recognition: 0,
-    metadata: 0,
-    classification: 0,
-    conflict: 0,
-  };
+    (query.isError && !canShowRetainedRange(query)) ||
+    (query.data !== undefined && !query.data.ok);
+  const authorityFailure =
+    query.isError &&
+    query.error instanceof ApiReadError &&
+    (query.error.category === "unauthorized" ||
+      query.error.category === "forbidden");
   const resetPageAction =
     hasCursor && (readFailed || page?.items.length === 0) ? (
       <button
@@ -1530,231 +1048,178 @@ function ProblemInbox({
           return all;
         }, []);
   return (
-    <section
-      className="mf-problem-inbox"
-      aria-labelledby="mf-problem-inbox-title"
+    <AuthorizedReadBoundary
+      query={{ ...query, isError: authorityFailure }}
+      unavailableTitle="问题文件暂不可用"
     >
-      <header className="mf-problem-inbox-head">
-        <h3 id="mf-problem-inbox-title">问题文件</h3>
-        <span aria-live="polite">
-          {readFailed
-            ? "计数未知"
-            : page !== null
-              ? `${page.total} 个文件`
-              : "读取中"}
-        </span>
-      </header>
-      <ScrollRegion
-        className="mf-problem-inbox-filters"
-        axis="x"
-        role="group"
-        label="问题类型"
-      >
-        <button
-          id="mf-problem-filter-all"
-          type="button"
-          aria-pressed={problem === null}
-          onFocus={(event) =>
-            event.currentTarget.scrollIntoView?.({
-              block: "nearest",
-              inline: "nearest",
-            })
-          }
-          onClick={() => onFilter(null)}
+      {() => (
+        <section
+          className="mf-problem-inbox"
+          aria-labelledby="mf-problem-inbox-title"
         >
-          全部 <span>{countText(page?.problemFileTotal ?? 0)}</span>
-        </button>
-        {RUN_PROBLEM_TYPES.map((type) => (
-          <button
-            key={type}
-            type="button"
-            aria-pressed={problem === type}
-            onFocus={(event) =>
-              event.currentTarget.scrollIntoView?.({
-                block: "nearest",
-                inline: "nearest",
-              })
-            }
-            onClick={() => onFilter(type)}
+          <header className="mf-problem-inbox-head">
+            <h3 id="mf-problem-inbox-title" tabIndex={-1}>
+              问题文件
+            </h3>
+            <span aria-live="polite">
+              {readFailed
+                ? "计数未知"
+                : page !== null
+                  ? `${page.total} 个文件`
+                  : "读取中"}
+            </span>
+          </header>
+          <WorkspaceReadRegion
+            pending={query.data === undefined && !query.isError}
+            scope={readScope}
+            title="正在加载问题文件"
+            description="正在从 MediaFlow API 读取当前问题文件。"
           >
-            {RUN_PROBLEM_FILTER_LABELS[type]}{" "}
-            <span>{countText(counts[type])}</span>
-          </button>
-        ))}
-      </ScrollRegion>
-      <WorkspaceReadRegion
-        pending={query.data === undefined && !query.isError}
-        scope={readScope}
-        title="正在加载问题文件"
-        description="正在从 MediaFlow API 读取当前问题文件。"
-      >
-        {query.isError ? (
-          <StatusBanner variant="error" title="问题文件暂时不可用">
-            <p>
-              本次读取未完成，问题文件列表和计数保持未知。请重新读取；重读不会创建任务或修改媒体文件。
-            </p>
-            <div className="mf-actions">
-              <RefreshControl
-                onRefresh={() => query.refetch({ cancelRefetch: false })}
-              />
-              {resetPageAction}
-            </div>
-          </StatusBanner>
-        ) : query.data === undefined ? null : !query.data.ok ? (
-          <StatusBanner variant="error" title="问题文件暂时不可用">
-            <p>{query.data.failure.nextAction}</p>
-            <div className="mf-actions">
-              <RefreshControl
-                onRefresh={() => query.refetch({ cancelRefetch: false })}
-              />
-              {resetPageAction}
-              {filtered && (
-                <button
-                  type="button"
-                  className="mf-button mf-button-secondary"
-                  onClick={onClearFilters}
-                >
-                  清除时间
-                </button>
-              )}
-            </div>
-          </StatusBanner>
-        ) : page === null ? null : page.items.length === 0 ? (
-          <StatusBanner
-            variant="info"
-            title={filtered ? "当前日期范围没有问题文件" : "当前没有问题文件"}
-          >
-            <p>
-              {filtered
-                ? "当前创建日期范围与问题类型下没有待处理文件。清除时间可以查看全部获准任务的问题文件。"
-                : problem === null
-                  ? "当前没有识别、元数据、分类或冲突问题需要处理。"
-                  : `当前没有${RUN_PROBLEM_FILTER_LABELS[problem]}问题需要处理。`}
-            </p>
-            {filtered && (
-              <div className="mf-actions">
-                <button
-                  type="button"
-                  className="mf-button mf-button-secondary"
-                  onClick={onClearFilters}
-                >
-                  清除时间
-                </button>
-              </div>
-            )}
-            {resetPageAction ? (
-              <div className="mf-actions">{resetPageAction}</div>
-            ) : null}
-          </StatusBanner>
-        ) : (
-          <>
-            <div className="mf-problem-groups" data-workspace-list-rows>
-              {groups.map((group) => (
-                <section
-                  className="mf-problem-group"
-                  key={group.runId}
-                  aria-labelledby={`mf-problem-group-${group.runId}`}
-                >
-                  <header className="mf-problem-group-head">
-                    <div>
-                      <h4 id={`mf-problem-group-${group.runId}`}>
-                        {group.run.sourceScope ?? commandLabelOf(group.run)}
-                      </h4>
-                      <p>
-                        {commandLabelOf(group.run)} ·{" "}
-                        {RUN_TRIGGER_LABELS[group.run.trigger]} ·{" "}
-                        {runStatusLabel(group.run)}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      className="mf-link-button"
-                      onClick={() => onOpenTask(group.run.runId)}
+            {query.isError && !canShowRetainedRange(query) ? (
+              <StatusBanner variant="error" title="问题文件暂时不可用">
+                <p>
+                  本次读取未完成，问题文件列表和计数保持未知。请重新读取；重读不会创建任务或修改媒体文件。
+                </p>
+                <div className="mf-actions">
+                  <RefreshControl
+                    onRefresh={() => query.refetch({ cancelRefetch: false })}
+                  />
+                  {resetPageAction}
+                </div>
+              </StatusBanner>
+            ) : query.data === undefined ? null : !query.data.ok ? (
+              <StatusBanner variant="error" title="问题文件暂时不可用">
+                <p>{query.data.failure.nextAction}</p>
+                <div className="mf-actions">
+                  <RefreshControl
+                    onRefresh={() => query.refetch({ cancelRefetch: false })}
+                  />
+                  {resetPageAction}
+                </div>
+              </StatusBanner>
+            ) : page === null ? null : page.items.length === 0 ? (
+              <StatusBanner variant="info" title="当前没有问题文件">
+                <p>当前没有识别、元数据、分类或冲突问题需要处理。</p>
+                {resetPageAction ? (
+                  <div className="mf-actions">{resetPageAction}</div>
+                ) : null}
+              </StatusBanner>
+            ) : (
+              <>
+                <div className="mf-problem-groups" data-workspace-list-rows>
+                  {groups.map((group) => (
+                    <section
+                      className="mf-problem-group"
+                      key={group.runId}
+                      aria-labelledby={`mf-problem-group-${group.runId}`}
                     >
-                      查看任务详情
-                    </button>
-                  </header>
-                  <ul className="mf-problem-file-list">
-                    {group.items.map((entry) => (
-                      <li key={`${entry.run.runId}:${entry.item.itemId}`}>
+                      <header className="mf-problem-group-head">
+                        <div>
+                          <h4 id={`mf-problem-group-${group.runId}`}>
+                            {group.run.sourceScope ?? commandLabelOf(group.run)}
+                          </h4>
+                          <p>
+                            {commandLabelOf(group.run)} ·{" "}
+                            {RUN_TRIGGER_LABELS[group.run.trigger]} ·{" "}
+                            {runStatusLabel(group.run)}
+                          </p>
+                        </div>
                         <button
                           type="button"
-                          className="mf-problem-file-row"
-                          data-problem-file-row="true"
-                          onClick={(event) =>
-                            onOpenItem(
-                              entry.run.runId,
-                              entry.item.itemId,
-                              event.currentTarget,
-                            )
-                          }
-                          aria-label={`${fileNameOf(entry.item.sourcePath)}，${entry.problemTypes
-                            .map((type) => RUN_PROBLEM_LABELS[type])
-                            .join("、")}；打开任务详情并展开文件证据`}
+                          className="mf-link-button"
+                          onClick={() => onOpenTask(group.run.runId)}
                         >
-                          <span className="mf-problem-file-copy">
-                            <span className="mf-problem-file-name">
-                              {fileNameOf(entry.item.sourcePath)}
-                            </span>
-                            <span className="mf-problem-file-reason">
-                              {entry.problemTypes
-                                .map((type) => RUN_PROBLEM_LABELS[type])
-                                .join("、")}
-                              {" · "}
-                              {problemReason(entry)}
-                            </span>
-                          </span>
-                          <span
-                            className="mf-problem-file-status"
-                            data-status={entry.item.status}
-                          >
-                            {INBOX_STATUS_LABELS[entry.item.status] ??
-                              RUN_ITEM_STATUS_LABELS[entry.item.status] ??
-                              entry.item.status}
-                          </span>
-                          <span
-                            className="mf-problem-file-arrow"
-                            aria-hidden="true"
-                          >
-                            ›
-                          </span>
+                          查看任务详情
                         </button>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              ))}
-            </div>
-            <div className="mf-actions" aria-label="问题文件分页">
-              <button
-                type="button"
-                className="mf-button mf-button-secondary"
-                disabled={page.previousCursor === null}
-                onClick={() =>
-                  page.previousCursor && onPage(page.previousCursor, "backward")
-                }
-              >
-                上一页
-              </button>
-              <button
-                type="button"
-                className="mf-button mf-button-secondary"
-                disabled={page.nextCursor === null}
-                onClick={() =>
-                  page.nextCursor && onPage(page.nextCursor, "forward")
-                }
-              >
-                下一页
-              </button>
-              <span className="mf-dashboard-meta">
-                当前筛选共 {page.total} 个文件；全部问题文件{" "}
-                {page.problemFileTotal} 个（同一文件的多个类型只计一次）
-              </span>
-            </div>
-          </>
-        )}
-      </WorkspaceReadRegion>
-    </section>
+                      </header>
+                      <ul className="mf-problem-file-list">
+                        {group.items.map((entry) => (
+                          <li key={`${entry.run.runId}:${entry.item.itemId}`}>
+                            <button
+                              type="button"
+                              className="mf-problem-file-row"
+                              data-problem-file-row="true"
+                              onClick={(event) =>
+                                onOpenItem(
+                                  entry.run.runId,
+                                  entry.item.itemId,
+                                  event.currentTarget,
+                                )
+                              }
+                              aria-label={`${fileNameOf(entry.item.sourcePath)}，${entry.problemTypes
+                                .map((type) => RUN_PROBLEM_LABELS[type])
+                                .join("、")}；打开任务详情并展开文件证据`}
+                            >
+                              <span className="mf-problem-file-copy">
+                                <span className="mf-problem-file-name">
+                                  {fileNameOf(entry.item.sourcePath)}
+                                </span>
+                                <span className="mf-problem-file-reason">
+                                  {entry.problemTypes
+                                    .map((type) => RUN_PROBLEM_LABELS[type])
+                                    .join("、")}
+                                  {" · "}
+                                  {problemReason(entry)}
+                                </span>
+                              </span>
+                              <span
+                                className="mf-problem-file-status"
+                                data-status={entry.item.status}
+                              >
+                                {INBOX_STATUS_LABELS[entry.item.status] ??
+                                  RUN_ITEM_STATUS_LABELS[entry.item.status] ??
+                                  entry.item.status}
+                              </span>
+                              <span
+                                className="mf-problem-file-arrow"
+                                aria-hidden="true"
+                              >
+                                ›
+                              </span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
+                  ))}
+                </div>
+                {manualPaging ? (
+                  <div className="mf-actions" aria-label="问题文件分页">
+                    <button
+                      type="button"
+                      className="mf-button mf-button-secondary"
+                      disabled={page.previousCursor === null}
+                      onClick={() =>
+                        page.previousCursor &&
+                        onPage(page.previousCursor, "backward")
+                      }
+                    >
+                      上一页
+                    </button>
+                    <button
+                      type="button"
+                      className="mf-button mf-button-secondary"
+                      disabled={page.nextCursor === null}
+                      onClick={() =>
+                        page.nextCursor && onPage(page.nextCursor, "forward")
+                      }
+                    >
+                      下一页
+                    </button>
+                  </div>
+                ) : (
+                  <TaskCenterListTail
+                    query={query}
+                    scope={page.nextCursor}
+                    paused={paused}
+                  />
+                )}
+              </>
+            )}
+          </WorkspaceReadRegion>
+        </section>
+      )}
+    </AuthorizedReadBoundary>
   );
 }
 
@@ -1764,6 +1229,7 @@ function RunTable({
   waitStatus,
   selectedId,
   direction,
+  manualPaging,
   view,
   onSelect,
   onForward,
@@ -1773,6 +1239,7 @@ function RunTable({
   readonly pending: boolean;
   readonly waitStatus: ReactNode;
   readonly selectedId: string;
+  readonly manualPaging: boolean;
   readonly direction: "forward" | "backward";
   readonly view: RunView;
   readonly onSelect: (runId: string) => void;
@@ -1945,26 +1412,30 @@ function RunTable({
       </ScrollRegion>
       {hasRows && (
         <div className="mf-actions">
-          <button
-            type="button"
-            className="mf-button mf-button-secondary"
-            disabled={!page.previousCursor}
-            onClick={onBackward}
-          >
-            上一页
-          </button>
-          <button
-            type="button"
-            className="mf-button mf-button-secondary"
-            disabled={
-              direction === "forward" ? !page.truncated : !page.nextCursor
-            }
-            onClick={onForward}
-          >
-            下一页
-          </button>
-          <span className="mf-dashboard-meta">
-            第 1 页起共 {page.total} 条（服务器分页，浏览器不合并截断结果）
+          {manualPaging && (
+            <>
+              <button
+                type="button"
+                className="mf-button mf-button-secondary"
+                disabled={!page.previousCursor}
+                onClick={onBackward}
+              >
+                上一页
+              </button>
+              <button
+                type="button"
+                className="mf-button mf-button-secondary"
+                disabled={
+                  direction === "forward" ? !page.truncated : !page.nextCursor
+                }
+                onClick={onForward}
+              >
+                下一页
+              </button>
+            </>
+          )}
+          <span className="mf-dashboard-meta" data-task-center-run-total>
+            共 {page.total} 条
           </span>
         </div>
       )}

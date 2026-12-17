@@ -5,6 +5,7 @@ import {
   type Locator,
   type Page,
 } from "@playwright/test";
+import { findAttentionEntry } from "./task-center-problems";
 import { accountForToken, submitSignIn } from "./auth";
 
 /**
@@ -215,13 +216,10 @@ test("the Task Center recovery search submits the current year to the Provider",
   await expect(page).toHaveURL(/\/operations$/);
   await page.getByRole("button", { name: "需要处理", exact: true }).click();
   const problemFiles = page.getByRole("region", { name: "问题文件" });
-  await problemFiles
-    .getByRole("group", { name: "问题类型" })
-    .getByRole("button", { name: /^元数据/ })
-    .click();
   const sourceItem = problemFiles
     .getByRole("listitem")
     .filter({ hasText: "YearRecovery.2025.mkv" });
+  await findAttentionEntry(page, problemFiles, sourceItem);
   await expect(sourceItem).toHaveCount(1);
   await sourceItem.getByRole("button").click();
   const recovery = page
@@ -542,13 +540,10 @@ test("a wrong same-name candidate reaches the Task Center with its saved correct
   await expect(page).toHaveURL(/\/operations$/);
   await page.getByRole("button", { name: "需要处理", exact: true }).click();
   const problemFiles = page.getByRole("region", { name: "问题文件" });
-  await problemFiles
-    .getByRole("group", { name: "问题类型" })
-    .getByRole("button", { name: /^元数据/ })
-    .click();
   const sourceItem = problemFiles
     .getByRole("listitem")
     .filter({ hasText: SEASON_PROBE_FILE });
+  await findAttentionEntry(page, problemFiles, sourceItem);
   await expect(sourceItem).toHaveCount(1);
   await sourceItem.getByRole("button").click();
   const recovery = page

@@ -9,6 +9,7 @@
  */
 
 import { queryOptions } from "@tanstack/react-query";
+import { taskCenterRangeOptions, uniqueRangeRows } from "./task-center-range";
 import {
   fetchRunProblemItems,
   fetchRunItemEvidence,
@@ -259,5 +260,76 @@ export function taskItemRecoveryQueryOptions(
         query.state.status === "error",
       ),
     refetchIntervalInBackground: false,
+  });
+}
+
+export function runItemsRangeQueryKey(
+  token: string | null,
+  context: Parameters<typeof runItemsPageQueryKey>[0],
+) {
+  return [...runItemsPageQueryKey(context), "range", token] as const;
+}
+
+export function runItemsRangeOptions(
+  token: string | null,
+  context: RunDetailQueryContext & {
+    readonly status: string | null;
+    readonly cursor: string | null;
+  },
+) {
+  return taskCenterRangeOptions({
+    queryKey: runItemsRangeQueryKey(token, context),
+    cursor: context.cursor,
+    enabled: token !== null && context.runId !== "",
+    read: (cursor) =>
+      fetchRunItems(token, {
+        runId: context.runId,
+        status: context.status,
+        cursor,
+        limit: 20,
+      }),
+    poll: (first) => detailRefetchInterval(first, context.active),
+    merge: (first, pages) => ({
+      ...first,
+      nextCursor: pages.at(-1)!.nextCursor,
+      items: uniqueRangeRows(
+        pages.flatMap((page) => page.items),
+        (item) => item.itemId,
+      ),
+    }),
+  });
+}
+
+export function runRecordsRangeOptions(
+  token: string | null,
+  context: RunDetailQueryContext & {
+    readonly kind: string | null;
+    readonly cursor: string | null;
+  },
+) {
+  return taskCenterRangeOptions({
+    queryKey: [
+      ...runRecordsQueryOptions(token, context).queryKey,
+      "range",
+      token,
+    ],
+    cursor: context.cursor,
+    enabled: token !== null && context.runId !== "",
+    read: (cursor) =>
+      fetchRunRecords(token, {
+        runId: context.runId,
+        kind: context.kind,
+        cursor,
+        limit: 20,
+      }),
+    poll: (first) => detailRefetchInterval(first, context.active),
+    merge: (first, pages) => ({
+      ...first,
+      nextCursor: pages.at(-1)!.nextCursor,
+      records: uniqueRangeRows(
+        pages.flatMap((page) => page.records),
+        (record) => record.recordId,
+      ),
+    }),
   });
 }

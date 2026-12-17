@@ -13,6 +13,7 @@
  * whose card already shows the read-back.
  */
 
+import { useNearListEnd } from "../../shared/ui/use-near-list-end";
 import {
   useCallback,
   useEffect,
@@ -154,26 +155,13 @@ function NotificationListContinuation({
   readonly onContinue: () => void;
 }) {
   const edge = useRef<HTMLDivElement | null>(null);
-  useEffect(() => {
-    if (
-      !hasMore ||
-      failed ||
-      waiting ||
-      typeof IntersectionObserver !== "function"
-    ) {
-      return undefined;
-    }
-    const node = edge.current;
-    if (node === null) return undefined;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) onContinue();
-      },
-      { rootMargin: "0px 0px 600px 0px" },
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [failed, hasMore, nextAfter, onContinue, waiting]);
+  useNearListEnd({
+    marker: edge,
+    enabled: hasMore && !failed && !waiting,
+    scope: nextAfter,
+    rootMargin: "0px 0px 600px 0px",
+    onNearEnd: onContinue,
+  });
   if (!hasMore) return null;
   return (
     <div

@@ -29,6 +29,7 @@ import {
 import { AttachmentResults } from "./AttachmentResults";
 import { formatRunDateTime } from "./run-time";
 import {
+  useInfiniteQuery,
   useQuery,
   useQueryClient,
   type UseQueryResult,
@@ -70,15 +71,17 @@ import {
 import {
   runItemEvidenceQueryKey,
   runItemEvidenceQueryOptions,
-  runItemsPageQueryKey,
+  runItemsRangeQueryKey,
   runItemsQueryKey,
-  runItemsQueryOptions,
+  runItemsRangeOptions,
   runRecordsQueryKey,
-  runRecordsQueryOptions,
+  runRecordsRangeOptions,
   taskItemRecoveryQueryOptions,
 } from "./run-detail-query";
 import type { RunDetailState, RunDetailTab } from "./run-detail-state";
-import { taskFailureReason } from "./ProblemFilePanel";
+import { TaskCenterListTail } from "./TaskCenterListTail";
+import { canShowRetainedRange } from "./task-center-range";
+import { taskFailureReason } from "./task-failure-reason";
 import { isRecoveryActionKind } from "../../entities/operations/task-item-recovery";
 import {
   TaskItemRecoveryPanel,
@@ -894,7 +897,7 @@ export function RunDetailTabs({
       return;
     }
     const runItemsKey = [runItemsQueryKey, runId] as const;
-    const pageKey = runItemsPageQueryKey({
+    const pageKey = runItemsRangeQueryKey(authToken, {
       runId,
       status: itemStatus,
       cursor: itemCursor,
@@ -928,7 +931,16 @@ export function RunDetailTabs({
         });
       }
     })();
-  }, [active, evidenceItem, itemCursor, itemStatus, queryClient, runId, tab]);
+  }, [
+    authToken,
+    active,
+    evidenceItem,
+    itemCursor,
+    itemStatus,
+    queryClient,
+    runId,
+    tab,
+  ]);
   const detailTabRef = useRef<HTMLButtonElement | null>(null);
   // Unsaved decision inputs belong to this exact run + item, not to the
   // filtered/paged list that happens to render the evidence right now.  The
@@ -1492,14 +1504,19 @@ function RunItemsSection({
   ) => void;
 }) {
   const token = useAuthToken();
-  const query = useQuery(
-    runItemsQueryOptions(token, {
+  const query = useInfiniteQuery(
+    runItemsRangeOptions(token, {
       runId,
       status: state.itemStatus,
       cursor: state.itemCursor,
       active,
     }),
   );
+  const manualPaging = typeof IntersectionObserver !== "function";
+  const visibleRead = {
+    ...query,
+    isError: query.isError && !canShowRetainedRange(query),
+  };
   const evidenceItem = state.evidenceItem;
   const evidenceQuery = useQuery(
     runItemEvidenceQueryOptions(token, {
@@ -1517,7 +1534,7 @@ function RunItemsSection({
   // being invented into the page or searched for across pages.
   const evidenceOnCurrentPage =
     evidenceItem !== null &&
-    !query.isError &&
+    !visibleRead.isError &&
     itemsPage !== null &&
     itemsPage.unavailable === null &&
     itemsPage.items.some((item) => item.itemId === evidenceItem);
@@ -1622,7 +1639,10 @@ function RunItemsSection({
           {evidence}
         </div>
       )}
-      <AuthorizedReadBoundary query={query} unavailableTitle="条目列表暂不可用">
+      <AuthorizedReadBoundary
+        query={visibleRead}
+        unavailableTitle="条目列表暂不可用"
+      >
         {({ data }) => {
           if (data === undefined) {
             return <StatusBanner variant="info" title="正在加载条目" />;
@@ -1731,21 +1751,29 @@ function RunItemsSection({
                   })}
                 </ul>
               )}
-              {(page.previousCursor !== null ||
-                page.nextCursor !== null ||
-                page.truncated) && (
-                <DetailPager
-                  previousCursor={page.previousCursor}
-                  nextCursor={page.nextCursor}
-                  truncated={page.truncated}
-                  direction={state.itemDirection}
-                  onCursor={(cursor, next) =>
-                    onStateChange({
-                      itemCursor: cursor,
-                      itemDirection: next,
-                    })
-                  }
-                  label="条目"
+              {manualPaging &&
+                (page.previousCursor !== null ||
+                  page.nextCursor !== null ||
+                  page.truncated) && (
+                  <DetailPager
+                    previousCursor={page.previousCursor}
+                    nextCursor={page.nextCursor}
+                    truncated={page.truncated}
+                    direction={state.itemDirection}
+                    onCursor={(cursor, next) =>
+                      onStateChange({
+                        itemCursor: cursor,
+                        itemDirection: next,
+                      })
+                    }
+                    label="条目"
+                  />
+                )}
+              {!manualPaging && (
+                <TaskCenterListTail
+                  query={query}
+                  scope={page.nextCursor}
+                  card
                 />
               )}
               <p className="mf-run-result-note">
@@ -2695,17 +2723,22 @@ function RunRecordsSection({
   readonly active: boolean;
 }) {
   const token = useAuthToken();
-  const query = useQuery(
-    runRecordsQueryOptions(token, {
+  const query = useInfiniteQuery(
+    runRecordsRangeOptions(token, {
       runId,
       kind: state.recordKind,
       cursor: state.recordCursor,
       active,
     }),
   );
+  const manualPaging = typeof IntersectionObserver !== "function";
+  const visibleRead = {
+    ...query,
+    isError: query.isError && !canShowRetainedRange(query),
+  };
   const { refetch } = query;
   const temporarilyUnavailable =
-    query.isError ||
+    visibleRead.isError ||
     (query.data?.ok === false && query.data.failure.kind === "unavailable");
   // Record reads recover automatically without resubmitting any task action.
   // Scope the retry budget to the current page/filter and stop when it is
@@ -2764,7 +2797,10 @@ function RunRecordsSection({
           ))}
         </select>
       </div>
-      <AuthorizedReadBoundary query={query} unavailableTitle="操作记录暂不可用">
+      <AuthorizedReadBoundary
+        query={visibleRead}
+        unavailableTitle="操作记录暂不可用"
+      >
         {({ data }) => {
           if (data === undefined) {
             return <StatusBanner variant="info" title="正在加载操作记录" />;
@@ -2800,21 +2836,29 @@ function RunRecordsSection({
                   ))}
                 </ul>
               )}
-              {(page.previousCursor !== null ||
-                page.nextCursor !== null ||
-                page.truncated) && (
-                <DetailPager
-                  previousCursor={page.previousCursor}
-                  nextCursor={page.nextCursor}
-                  truncated={page.truncated}
-                  direction={state.recordDirection}
-                  onCursor={(cursor, next) =>
-                    onStateChange({
-                      recordCursor: cursor,
-                      recordDirection: next,
-                    })
-                  }
-                  label="记录"
+              {manualPaging &&
+                (page.previousCursor !== null ||
+                  page.nextCursor !== null ||
+                  page.truncated) && (
+                  <DetailPager
+                    previousCursor={page.previousCursor}
+                    nextCursor={page.nextCursor}
+                    truncated={page.truncated}
+                    direction={state.recordDirection}
+                    onCursor={(cursor, next) =>
+                      onStateChange({
+                        recordCursor: cursor,
+                        recordDirection: next,
+                      })
+                    }
+                    label="记录"
+                  />
+                )}
+              {!manualPaging && (
+                <TaskCenterListTail
+                  query={query}
+                  scope={page.nextCursor}
+                  card
                 />
               )}
               <p className="mf-dashboard-meta">

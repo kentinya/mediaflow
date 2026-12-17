@@ -265,7 +265,7 @@ test("long scopes stay inside their columns and remain readable by hover or keyb
   await expect(detail).toHaveCount(0);
 });
 
-test("shared sidebar Files stays ordinary from default, filtered and selected center states", async ({
+test("shared sidebar Files stays ordinary from default, ended and selected center states", async ({
   page,
 }) => {
   await installRepresentativeScopes(page);
@@ -281,8 +281,8 @@ test("shared sidebar Files stays ordinary from default, filtered and selected ce
 
   await page.getByRole("link", { name: "任务中心", exact: true }).click();
   await expect(page.getByRole("table", { name: "运行清单" })).toBeVisible();
-  await page.getByLabel("开始日期").fill("2026-08-01");
-  await expect(page).toHaveURL(/from=2026-08-01/);
+  await page.getByRole("button", { name: "已结束", exact: true }).click();
+  await expect(page).toHaveURL(/view=ended/);
   await expect(filesLink).toHaveAttribute("href", "/resourcelib/files");
   await filesLink.click();
   await expect(page).toHaveURL(/\/resourcelib\/files$/);
@@ -348,7 +348,7 @@ test("task center stays usable and keyboard reachable at 1280 and 390", async ({
   await expect(views.getByRole("button")).toHaveCount(4);
   await expect.poll(() => pageHorizontalOverflow(page)).toBeLessThanOrEqual(1);
 
-  // The narrow page keeps its filters and all four first-level views reachable.
+  // The narrow page keeps all four first-level views reachable.
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(
     page.getByRole("heading", { name: "任务中心", exact: true }),
@@ -361,20 +361,7 @@ test("task center stays usable and keyboard reachable at 1280 and 390", async ({
   const search = page.locator("#run-search");
   await expect(search).toHaveCount(0);
   await expect(page.getByLabel("状态", { exact: true })).toHaveCount(0);
-  const fromFilter = page.getByLabel("开始日期");
-  await fromFilter.focus();
-  await expect(fromFilter).toBeFocused();
-  const toFilter = page.getByLabel("结束日期");
-  await toFilter.focus();
-  await expect(toFilter).toBeFocused();
-  await fromFilter.fill("2026-08-01");
-  const clearTime = page
-    .getByRole("region", { name: "运行筛选" })
-    .getByRole("button", { name: "清除", exact: true });
-  await clearTime.focus();
-  await expect(clearTime).toBeFocused();
-  await clearTime.click();
-  await expect(page).not.toHaveURL(/from=/);
+  await expect(page.getByLabel("开始日期")).toHaveCount(0);
 
   for (const viewName of ["全部任务", "进行中", "需要处理", "已结束"]) {
     const tab = views.getByRole("button", { name: viewName, exact: true });
@@ -416,7 +403,7 @@ for (const viewport of [
   { width: 1536, height: 1024 },
   { width: 390, height: 844 },
 ]) {
-  test(`four date-only views stay stable during automatic polling at ${viewport.width}px`, async ({
+  test(`four main views stay stable during automatic polling at ${viewport.width}px`, async ({
     page,
   }, testInfo) => {
     await page.setViewportSize(viewport);
@@ -425,28 +412,19 @@ for (const viewport of [
     const views = page.getByRole("navigation", { name: "任务中心视图" });
     for (const name of ["全部任务", "进行中", "需要处理", "已结束"]) {
       await views.getByRole("button", { name, exact: true }).click();
-      const filters = page.getByRole("region", { name: "运行筛选" });
       await expect(
         page.getByRole("heading", { name, exact: true }),
       ).toHaveCount(0);
-      await expect(filters.getByText("创建日期", { exact: true })).toHaveCount(
-        1,
-      );
-      await expect(filters.getByText("本地时区", { exact: true })).toHaveCount(
+      await expect(page.getByRole("region", { name: "运行筛选" })).toHaveCount(
         0,
       );
-      await expect(filters.getByRole("searchbox")).toHaveCount(0);
-      await expect(filters.getByLabel("开始日期")).toBeVisible();
-      await filters.getByLabel("开始日期").fill("2026-01-01");
-      await expect(page).toHaveURL(/from=2026-01-01/);
-      await filters.getByRole("button", { name: "清除", exact: true }).click();
-      await expect(page).not.toHaveURL(/from=/);
+      await expect(page.locator(".mf-task-center-summary")).toHaveCount(0);
       expect(await pageHorizontalOverflow(page)).toBe(0);
     }
     await views.getByRole("button", { name: "全部任务", exact: true }).click();
     const table = page.getByRole("table", { name: "运行清单" });
     await expect(table).toBeVisible();
-    const focus = page.getByLabel("开始日期");
+    const focus = views.getByRole("button", { name: "全部任务", exact: true });
     await focus.focus();
     await expect(focus).toBeFocused();
     await expect(
@@ -485,83 +463,29 @@ for (const viewport of [
   });
 }
 
-// Reach the existing route, dates and detail through normal UI
-// controls. Only the established fake API supplies records, never new entrypoints.
 for (const viewport of [
   { width: 1536, height: 1024 },
   { width: 1280, height: 800 },
   { width: 390, height: 844 },
   { width: 320, height: 844 },
 ]) {
-  test(`compact date groups remain readable at ${viewport.width}px`, async ({
+  test(`task list and exact detail stay readable at ${viewport.width}px`, async ({
     page,
   }, testInfo) => {
     await page.setViewportSize(viewport);
     await connect(page);
     await openOperations(page);
-    const filters = page.getByRole("region", { name: "运行筛选" });
-    const from = filters.getByLabel("开始日期");
-    const to = filters.getByLabel("结束日期");
-    await expect(filters.getByText("本地时区", { exact: true })).toHaveCount(0);
-    await expect(filters.getByRole("button", { name: "时区说明" })).toHaveCount(
-      0,
-    );
-    await expect(page.getByText(/统计按当前筛选后的完整总体计算/)).toHaveCount(
-      0,
-    );
-    for (const date of [from, to]) {
-      await expect(date).toHaveAttribute("type", "date");
-    }
-    const checkLayout = async (singleLine: boolean) => {
-      const geometry = await filters.evaluate((element) => {
-        const bounds = element.getBoundingClientRect();
-        const controls = Array.from(
-          element.querySelectorAll("input, button"),
-        ).map((control) => control.getBoundingClientRect().toJSON());
-        const table = document
-          .querySelector(".mf-run-table-wrap")!
-          .getBoundingClientRect();
-        return { x: bounds.x, right: bounds.right, tableX: table.x, controls };
-      });
-      expect(Math.abs(geometry.x - geometry.tableX)).toBeLessThanOrEqual(1);
-      for (const control of geometry.controls) {
-        expect(control.x).toBeGreaterThanOrEqual(geometry.x);
-        expect(control.right).toBeLessThanOrEqual(geometry.right + 1);
-        expect(control.height).toBeGreaterThanOrEqual(34);
-      }
-      if (singleLine) {
-        const tops = geometry.controls.map((control) => control.y);
-        expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(1);
-      }
-      expect(await pageHorizontalOverflow(page)).toBeLessThanOrEqual(1);
-    };
-    await expect(page.getByRole("table", { name: "运行清单" })).toBeVisible();
-    await checkLayout(viewport.width >= 1280);
+    const table = page.getByRole("table", { name: "运行清单" });
+    await expect(table).toBeVisible();
+    expect(await pageHorizontalOverflow(page)).toBeLessThanOrEqual(1);
     await page.screenshot({
       path: testInfo.outputPath(`compact-default-${viewport.width}.png`),
     });
-    await from.fill("2026-01-01");
-    await to.fill("2026-12-31");
-    await expect(from).toHaveAttribute("max", "2026-12-31");
-    await expect(to).toHaveAttribute("min", "2026-01-01");
-    const clear = filters.getByRole("button", { name: "清除", exact: true });
-    await expect(clear).toBeVisible();
-    await expect(page.getByRole("table", { name: "运行清单" })).toBeVisible();
-    await checkLayout(viewport.width >= 1280);
-    await page.screenshot({
-      path: testInfo.outputPath(`compact-filtered-${viewport.width}.png`),
-    });
-    const firstRun = page
-      .getByRole("table", { name: "运行清单" })
-      .getByRole("button")
-      .first();
-    await firstRun.click();
-    await expect(page.getByRole("dialog", { name: "运行详情" })).toBeVisible();
+    await table.getByRole("button").first().click();
     const detail = page.getByRole("dialog", { name: "运行详情" });
     await expect(
       detail.getByRole("region", { name: "状态与流程" }),
     ).toBeVisible();
-    if (viewport.width >= 1280) await checkLayout(false);
     expect(await pageHorizontalOverflow(page)).toBeLessThanOrEqual(1);
     await page.screenshot({
       path: testInfo.outputPath(`compact-detail-${viewport.width}.png`),
@@ -570,11 +494,7 @@ for (const viewport of [
     await detail.getByText("任务信息与技术诊断", { exact: true }).click();
     await expect(detail.getByText("目标范围", { exact: true })).toBeVisible();
     await page.keyboard.press("Escape");
-    await expect(page.getByRole("dialog", { name: "运行详情" })).toHaveCount(0);
-    await clear.click();
-    await expect(page).not.toHaveURL(/from=|to=/);
-    await expect(from).toHaveValue("");
-    await expect(to).toHaveValue("");
+    await expect(detail).toHaveCount(0);
   });
 }
 
