@@ -1,6 +1,6 @@
 # Task PATCH-20261215-1 — 统一整理规则、存储管理、通知和自动化的操作反馈
 
-Next Action: Developer 在同一 Task 修复从系统设置返回后清单回跳、焦点留在屏幕外的问题，运行新增、修改和直接受影响的测试，提交候选和实际结果后交回 B。
+Next Action: Developer 在同一 Task 修复整理规则复制成功后偶发回焦页标题的问题，运行新增、修改和直接受影响的测试，提交候选和实际结果后交回 B。
 
 用户已授权激活，按[独立修复流程](docs/development-workflow.md#31-independent-minor-bugs)执行。
 激活前 `main` 为 `5deb14bede71f63320eba3756ba4c607acef4656`，相对 Task Base 仅修改 `TASK.md`。
@@ -21,44 +21,38 @@ Implementation Authorization: USER AUTHORIZED
 ### B 复核 — 2026-12-17
 
 ```text
-Reviewed: 56d2b10547027051d8552d746b439ce11f9b2a4d..bbedbcde5d1bd89b87229a05598295a030535179
+Reviewed: 56d2b10547027051d8552d746b439ce11f9b2a4d..53cb7d86510666715dfc39f0f39aea7276ee3711
 Decision: FIX REQUIRED
 Authorized bug acceptance complete: NO
 Next: SAME TASK FIX LOOP
 ```
 
-按用户反馈复核最新实现 `bbedbcde`，下方 Developer 交接仍对应 `a2f0b2a9`。保留原 38 项验收和 High / T4。
+按用户反馈复核最新实现 `53cb7d86`，下方 Developer 交接仍对应 `a2f0b2a9`。原 38 项验收与 High / T4 不变。
+上轮从系统设置返回的键盘定位已通过。本轮只返修第 30 项「四页共用行高亮和补位动画」中的规则回焦。
 
 #### 返修与复验
 
-**从系统设置后退，重读清单时保留键盘选中的行和可见位置。** 命名规则、识别配置各读 200 行，自动化任务列表、
-投递记录各读 40 行。停在第二批中间，从侧栏进「系统设置」再后退。暂缓第二批重读，按 Tab 到首行的操作按钮。
-窄屏自动化可继续到第二行完全可见的「编辑」。放行后页面回到第二批，焦点留在屏幕外。按 Enter 仍会打开刚才选中的行。
-若重读失败，点「重新读取」成功后也会回到按 Tab 之前的位置。
+**复制成功并读回后，焦点应在副本行。** 1440×900 下进入「整理规则 → 命名规则」，滚到第二批，选中间一项点「复制」，
+保留建议 ID，保存。副本出现在源项下方。偶发焦点落到屏幕外的页标题，按一次 Tab 跳回页首「添加命名规则」。
+分类规则也复现。正常时焦点在副本的「编辑」，按 Tab 留在副本行的「复制」。
 
-1. 在[共享滚动恢复](web/src/shared/navigation/scroll-anchor.ts#L154)处理 Tab、Shift+Tab 移动焦点带来的实际滚动。
-   取消旧位置的后续恢复，按用户最新可见行和偏移更新[规则](web/src/features/rules/rules-inventory-data.ts#L612)、
-   [自动化](web/src/features/operations/AutomationListPage.tsx#L938)和[投递](web/src/features/operations/DeliveryListPage.tsx#L316)
-   的待恢复位置。单纯按键、程序回焦和失败页收缩不应改写阅读位置。
-2. 扩展[规则](web/tests/e2e/rules-workspace.python.spec.ts#L6006)、[自动化](web/tests/e2e/automation-workspace.python.spec.ts#L1676)
-   和[投递](web/tests/e2e/operations-inventory.python.spec.ts#L15095)的原生用例。在 1440×620 和 390×520 减动效下，
-   对比先按键再放行与放行完成后再按键。核对焦点所在行 ID、可见行及偏移。确认按钮仍在视口内，按 Enter 只打开该行。
-   每轮成功重建仅首批与对应游标各读一次，开卡零写入。
-3. 分别让首批、第二批重读失败，重试后保留键盘导航后的阅读位置。保留无实际移动时恢复原行、滚动后插入新行、
-   连续滚轮、Page Up 及按钮空格和 Enter 激活的覆盖。
+1. 在[规则读回](web/src/features/rules/rules-inventory-data.ts#L1382)更新清单后，让回焦跟随本次读回的行实际渲染完成。
+   按页签和对象 ID 找到目标后，复用[行定位](web/src/shared/ui/inventory-row-feedback.ts#L77)一次。
+   仅在结果确认无可定位行时走备用入口。切换页签、账号、离页或有更新的操作时，旧读回不得抢焦点。
+2. 在[规则原生测试](web/tests/e2e/rules-workspace.python.spec.ts)覆盖命名规则和分类规则的第二批复制。
+   验证快读回和收卡后才完成的读回，覆盖行晚于首帧出现的顺序。核对副本紧跟源项、只提交一次、焦点在可见副本行，
+   再按 Tab 仍在该行。保留精确 ID 补读、读回失败恢复、移除回焦和设置返回用例。
 
 #### 复核证据
 
-本机 Git common dir 下 `validation-evidence/bbedbcde5d1bd89b87229a05598295a030535179/b-patch-20261215-1/` 保留命令、日志和截图。
+本机 Git common dir 下 `validation-evidence/53cb7d86510666715dfc39f0f39aea7276ee3711/b-patch-20261215-1/` 保留命令、日志和截图。
 
-- `keyboard-comparison.png`、`navigation-current-*` 记录两种视口共 8 次打开屏幕外首行，均无写入。
-  `native-tab.json` 记录自动化未拦截接口时 3 次回跳和 1 次正常对照。`tab-retry-*` 记录 8 次重试回到旧位置。
-- 上轮修复通过。4 个清单各自保留即时上滚 240 px、连续上滚 480 px 和 Page Up 580 px。
-  12 次投递插入新行后原行偏移小于 1 px。投递 14 种入口首读均为一次，无状态筛选。执行记录三种视口均按 20、40、46 条续载。
-- Python 2,417 项通过、7 项跳过，Vitest 2,090 项、默认 Web E2E 351 项通过。治理、静态检查、生产构建、wheel 安装、
-  Docker 发布安全和重启故障检查通过。
-- 七组原生 330 项和任务中心视觉 1 项通过。规则首轮有 1 项超时，后续并行复测时规则与通知共用端口，结果作废。
-  按仓库原配置串行重跑，规则 55 项、通知 101 项全部通过。
+- `copy-comparison.png` 和 `copy-trace-defaults.json` 记录命名规则建议 ID 组 8 次中 2 次回到页首。
+  `copy-trace-classificationPolicies.json` 记录分类规则 6 次中 2 次回到页首，按 Enter 打开「添加分类规则」。均只提交一次。
+- `verified-keyboard-current.log` 和 `verified-tab-retry-current.log` 记录 4 个清单两种视口共 8 次回焦开卡、8 次失败重试通过。
+  滚轮和 Page Up、投递筛选退役、执行记录续载、四页读取、丢回执、双会话改写和登录过期接续均已复验。
+- Python 2,417 项通过、7 项跳过。Vitest 2,093 项、默认 Web E2E 351 项、七组原生 330 项、任务中心视觉 1 项通过。
+  治理、静态检查、生产构建、wheel 安装、Docker 发布安全和重启故障检查通过。
 
 ### Developer 交接
 
