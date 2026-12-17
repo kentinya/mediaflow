@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  act,
   cleanup,
   fireEvent,
   screen,
@@ -530,6 +531,66 @@ describe("Explore homepage journey", () => {
     expect(stub.count("explore/browse?mediaType=tv")).toBe(0);
   });
 
+  it("only shows static placeholders for a slow new catalog and uses cached options on return", async () => {
+    authStore.setToken(TOKEN);
+    const stub = stubExploreFetch();
+    const user = userEvent.setup();
+    const renderedLoadingChips: Element[] = [];
+    const observer = new MutationObserver((mutations) => {
+      for (const mutation of mutations) {
+        for (const node of mutation.addedNodes) {
+          if (node instanceof Element) {
+            if (node.matches(".mf-explore-filter-placeholder"))
+              renderedLoadingChips.push(node);
+            renderedLoadingChips.push(
+              ...node.querySelectorAll(".mf-explore-filter-placeholder"),
+            );
+          }
+        }
+      }
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    try {
+      renderApp("/explore");
+      expect(
+        await screen.findByRole("button", { name: /^动作$/ }),
+      ).toBeEnabled();
+      expect(renderedLoadingChips).toEqual([]);
+    } finally {
+      observer.disconnect();
+    }
+
+    let finish!: (response: Response) => void;
+    const slowCatalog = new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+    stub.options = () => slowCatalog;
+    await user.click(screen.getByRole("button", { name: "剧集" }));
+    expect(
+      await screen.findByRole("button", { name: "同号剧集 (2019)" }),
+    ).toBeVisible();
+    const status = await screen.findByText("正在读取筛选选项", { exact: true });
+    expect(status).toHaveClass("mf-visually-hidden");
+    for (const name of ["题材", "原始语言"]) {
+      const group = screen.getByRole("group", { name });
+      expect(group).toHaveAttribute("aria-busy", "true");
+      expect(
+        group.querySelectorAll(".mf-explore-filter-placeholder"),
+      ).toHaveLength(4);
+      expect(within(group).queryByRole("button")).toBeNull();
+    }
+    expect(screen.queryByText(/读取中|正在读取语言/)).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "电影" }));
+    expect(await screen.findByRole("button", { name: /^动作$/ })).toBeEnabled();
+    expect(document.querySelector(".mf-explore-filter-placeholder")).toBeNull();
+    expect(stub.count("explore/options?mediaType=movie")).toBe(1);
+    await act(async () => {
+      finish(jsonResponse(exploreTvOptionsPayload));
+    });
+    expect(screen.queryByRole("button", { name: "动作与冒险" })).toBeNull();
+  });
+
   it("keeps a failed filter catalog visible and recoverable beside the list", async () => {
     authStore.setToken(TOKEN);
     const stub = stubExploreFetch();
@@ -560,10 +621,21 @@ describe("Explore homepage journey", () => {
     expect(screen.queryByText("身份被拒绝")).toBeNull();
 
     const browseCalls = stub.count("/api/explore/browse?");
-    stub.options = null;
+    let finish!: (response: Response) => void;
+    const retry = new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+    stub.options = () => retry;
     await user.click(screen.getByRole("button", { name: "重新读取筛选选项" }));
 
     // The recovery re-reads only the current type's catalog.
+    expect(
+      await screen.findByText("正在读取筛选选项", { exact: true }),
+    ).toHaveClass("mf-visually-hidden");
+    expect(
+      screen.getByRole("button", { name: "Inception (2019)" }),
+    ).toBeVisible();
+    finish(jsonResponse(exploreOptionsPayload));
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
     const recoveredGenre = await screen.findByRole("button", { name: "动作" });
     expect(recoveredGenre).toBeEnabled();

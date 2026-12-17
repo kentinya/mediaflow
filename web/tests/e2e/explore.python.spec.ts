@@ -2186,3 +2186,71 @@ test("first slow Explore read uses a text-free poster sweep in a stable slot", a
     release();
   }
 });
+
+test("slow Explore filter options show static chips without visible waiting text", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  let release!: () => void;
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/explore/options?*", async (route) => {
+    await waiting;
+    await route.continue();
+  });
+  try {
+    await connect(page);
+    const genre = page.getByRole("group", { name: "题材" });
+    const language = page.getByRole("group", { name: "原始语言" });
+    const status = page.getByText("正在读取筛选选项", { exact: true });
+    await expect(status).toHaveCSS("clip-path", "inset(50%)");
+    for (const row of [genre, language]) {
+      await expect(row).toHaveAttribute("aria-busy", "true");
+      const placeholders = row.locator(".mf-explore-filter-placeholder");
+      await expect(placeholders).toHaveCount(4);
+      await expect(placeholders.first()).toBeVisible();
+      await expect(placeholders.first()).toHaveCSS("animation-name", "none");
+      await expect(row.getByRole("button")).toHaveCount(0);
+    }
+    await expect(page.getByText(/读取中|正在读取语言/)).toHaveCount(0);
+
+    const poster = page.locator(".mf-explore-card:not(.is-skeleton)").first();
+    await expect(poster).toBeVisible();
+    release();
+
+    const action = genre.getByRole("button", { name: "动作", exact: true });
+    await expect(action).toBeEnabled();
+    await expect(language.getByRole("button").first()).toBeEnabled();
+    await expect(genre).toHaveAttribute("aria-busy", "false");
+    await expect(status).toHaveCount(0);
+    await expect(page.locator(".mf-explore-filter-placeholder")).toHaveCount(0);
+    const selected = page.waitForRequest((request) => {
+      const url = new URL(request.url());
+      return (
+        url.pathname === "/api/explore/browse" &&
+        url.searchParams.get("genreId") === "28"
+      );
+    });
+    await action.click();
+    await selected;
+    await expect(action).toHaveAttribute("aria-pressed", "true");
+
+    await page.route(
+      /\/api\/explore\/options\?mediaType=tv$/,
+      (route) => route.abort("failed"),
+      { times: 1 },
+    );
+    await page.getByRole("button", { name: "剧集", exact: true }).click();
+    const failure = page.getByRole("alert");
+    await expect(failure).toContainText("筛选选项读取失败");
+    await expect(poster).toBeVisible();
+    await failure.getByRole("button", { name: "重新读取筛选选项" }).click();
+    await expect(
+      genre.getByRole("button", { name: "动作与冒险" }),
+    ).toBeEnabled();
+    await expect(failure).toHaveCount(0);
+  } finally {
+    release();
+  }
+});

@@ -23,7 +23,10 @@ import {
 import { Button } from "../../shared/ui/Button";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { TextField } from "../../shared/ui/TextField";
-import { useReadReveal } from "../../shared/ui/read-reveal";
+import {
+  READ_REVEAL_DELAY_MS,
+  useReadReveal,
+} from "../../shared/ui/read-reveal";
 import { ExploreDetailCard } from "./ExploreDetailCard";
 import { ExplorePosterGrid } from "./ExplorePosterGrid";
 import {
@@ -55,6 +58,23 @@ import {
   exploreBrowsableLastPage,
   exploreResultNote,
 } from "./explore-state";
+
+import "./explore-filter-loading.css";
+
+function ExploreFilterPlaceholder({ visible }: { readonly visible: boolean }) {
+  return (
+    <span className="mf-explore-filter-wait-slot" aria-hidden="true">
+      {visible && (
+        <>
+          <span className="mf-explore-filter-placeholder" />
+          <span className="mf-explore-filter-placeholder" />
+          <span className="mf-explore-filter-placeholder" />
+          <span className="mf-explore-filter-placeholder" />
+        </>
+      )}
+    </span>
+  );
+}
 
 type ExploreMode = "browse" | "search";
 interface PendingExplorePosition {
@@ -404,7 +424,12 @@ function ExploreWorkspace() {
 
   const loadingFirstPage = !hasResults && targetInFlight;
   const showFirstRead = useReadReveal(loadingFirstPage);
-  const showOptionsWait = useReadReveal(optionsLoading);
+  const showOptionsWait = useReadReveal(
+    options === undefined && optionsLoading,
+    READ_REVEAL_DELAY_MS,
+    0,
+    mediaType,
+  );
   if (token === null) {
     return rejected ? (
       <AuthStateBanner
@@ -520,11 +545,9 @@ function ExploreWorkspace() {
         </>
       ) : (
         <>
-          {optionsLoading && showOptionsWait ? (
-            <p className="mf-explore-options-status" role="status">
-              正在读取筛选选项...
-            </p>
-          ) : null}
+          <span className="mf-visually-hidden" role="status">
+            {showOptionsWait ? "正在读取筛选选项" : null}
+          </span>
           <div className="mf-explore-filter-board">
             <div className="mf-explore-filter-row">
               <span className="mf-explore-filter-label">类型</span>
@@ -591,9 +614,13 @@ function ExploreWorkspace() {
                 aria-busy={optionsLoading}
               >
                 {options === undefined ? (
-                  <button type="button" className="mf-explore-chip" disabled>
-                    {optionsFailed ? "筛选选项读取失败" : "读取中..."}
-                  </button>
+                  optionsFailed ? (
+                    <button type="button" className="mf-explore-chip" disabled>
+                      筛选选项读取失败
+                    </button>
+                  ) : (
+                    <ExploreFilterPlaceholder visible={showOptionsWait} />
+                  )
                 ) : (
                   <>
                     <button
@@ -641,13 +668,11 @@ function ExploreWorkspace() {
                 aria-busy={optionsLoading}
               >
                 {options === undefined ? (
-                  <span className="mf-explore-hint">
-                    {optionsFailed
-                      ? "语言暂不可用"
-                      : showOptionsWait
-                        ? "正在读取语言…"
-                        : ""}
-                  </span>
+                  optionsFailed ? (
+                    <span className="mf-explore-hint">语言暂不可用</span>
+                  ) : (
+                    <ExploreFilterPlaceholder visible={showOptionsWait} />
+                  )
                 ) : (
                   MOVIEPILOT_LANGUAGES.map(([code, label]) => {
                     if (

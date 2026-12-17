@@ -1,0 +1,16 @@
+/* Reserve one chip row even before the slow-read hint is shown. */
+.mf-explore-filter-wait-slot {
+  display: flex;
+  align-items: center;
+  gap: inherit;
+  inline-size: min(100%, 14rem);
+  min-block-size: 32px;
+  pointer-events: none;
+}
+
+.mf-explore-filter-placeholder {
+  flex: 1 1 0;
+  block-size: 24px;
+  border-radius: 999px;
+  background: var(--disabled-surface);
+}
