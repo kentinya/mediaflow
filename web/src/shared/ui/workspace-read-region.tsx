@@ -7,6 +7,7 @@ import {
   useReservedReadWait,
 } from "./read-reveal";
 import { ReadWaitStatus } from "./read-wait-status";
+import "./workspace-read-frame.css";
 
 const LIST_SURFACE = ".mf-workspace-list-surface";
 

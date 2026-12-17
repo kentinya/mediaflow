@@ -28,6 +28,7 @@ interface NavigationFrame {
   readonly slideOffset: number;
   readonly listOffset: number;
   readonly listOpacity: string | null;
+  readonly listFrame: boolean;
   readonly tableHeaderY: number | null;
   readonly tableBodyOffset: number;
   readonly heading: string | null;
@@ -71,6 +72,7 @@ async function startNavigationSampler(
       slideOffset: number;
       listOffset: number;
       listOpacity: string | null;
+      listFrame: boolean;
       tableHeaderY: number | null;
       tableBodyOffset: number;
       heading: string | null;
@@ -97,6 +99,12 @@ async function startNavigationSampler(
       );
       const list = surface?.querySelector(".mf-workspace-list-surface");
       const listStyle = list ? getComputedStyle(list) : null;
+      const pendingRegion = surface?.querySelector(
+        '.mf-workspace-read-region[data-initial-read="pending"]',
+      );
+      const pendingStyle = pendingRegion
+        ? getComputedStyle(pendingRegion)
+        : null;
       const header = list?.querySelector("thead");
       const tableBody = list?.querySelector("tbody:not(.mf-run-table-wait)");
       const pageY = surface?.getBoundingClientRect().top ?? 0;
@@ -114,6 +122,12 @@ async function startNavigationSampler(
         slideOffset: Number.parseFloat(style?.insetBlockStart ?? "") || 0,
         listOffset: Number.parseFloat(listStyle?.insetBlockStart ?? "") || 0,
         listOpacity: listStyle?.opacity ?? null,
+        listFrame:
+          !!pendingRegion?.getBoundingClientRect().height &&
+          pendingStyle !== null &&
+          pendingStyle.boxShadow !== "none" &&
+          pendingStyle.backgroundColor !== "rgba(0, 0, 0, 0)" &&
+          pendingStyle.animationName === "none",
         tableHeaderY: header
           ? header.getBoundingClientRect().top - pageY
           : null,
@@ -558,6 +572,41 @@ test("all nine sidebar destinations keep the shell stable through their page han
   expect(writes).toEqual([]);
 });
 
+test("the five workspace lists paint content or a static frame on every sidebar arrival", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await connect(page);
+  const workspaces = DESTINATIONS.filter(
+    (destination) => destination.page in WORKSPACE_HEADER_READS,
+  );
+  for (const turn of [1, 2]) {
+    for (const destination of workspaces) {
+      await startNavigationSampler(page);
+      await openSidebarLink(page, destination.name);
+      await expectSurfaceSettled(page, destination.page);
+      const region = page
+        .locator(
+          `[data-main-page="${destination.page}"] .mf-workspace-read-region`,
+        )
+        .first();
+      await expectListSettled(region);
+      const frames = (await stopNavigationSampler(page)).filter(
+        (frame) => frame.mainPage === destination.page,
+      );
+      const label = `${destination.heading} arrival ${turn}`;
+      expect(frames.length, label).toBeGreaterThan(2);
+      expect(
+        frames.filter(
+          (frame) => frame.listOpacity === null && !frame.listFrame,
+        ),
+        label,
+      ).toEqual([]);
+      await expect(region.getByText(WAITING_READ_MARKERS)).toHaveCount(0);
+    }
+  }
+});
+
 for (const destination of DESTINATIONS.filter(
   (entry) => entry.page in WORKSPACE_HEADER_READS,
 )) {
@@ -598,6 +647,7 @@ for (const destination of DESTINATIONS.filter(
       const tabsBefore = (await tabs.count()) ? await tabs.boundingBox() : null;
       const list = surface.locator(".mf-workspace-read-region").first();
       await expect(list).toHaveAttribute("data-initial-read", "pending");
+      await expect(list).not.toHaveCSS("box-shadow", "none");
       await expect(list.getByRole("status")).toBeVisible();
       const tableHead =
         destination.page === "operations" ? list.locator("thead") : null;
@@ -647,6 +697,7 @@ for (const destination of DESTINATIONS.filter(
       );
       expectWorkspaceSlide(frames, destination.heading);
       expectListSlide(frames);
+      expect(frames[0]?.listFrame).toBe(true);
       await expectNoHorizontalOverflow(page);
     } finally {
       releaseRead();

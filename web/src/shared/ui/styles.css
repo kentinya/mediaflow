@@ -2714,11 +2714,6 @@ button.mf-grid-button {
   gap: 16px;
 }
 
-/* Hold the first list slot without painting an animated placeholder. */
-.mf-workspace-read-region[data-initial-read="pending"] {
-  min-block-size: 5rem;
-}
-
 /* --- Slice 37 reference Files composition ------------------------------- */
 .mf-files-page {
   padding: 20px 18px 28px 23px;
