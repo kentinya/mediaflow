@@ -14,6 +14,8 @@ interface ExplorePosterGridProps {
   readonly loadedPosters: Set<string>;
   readonly items: readonly ExploreWorkSummary[];
   readonly loading: boolean;
+  readonly sweep: boolean;
+  readonly animateQuickArrival: boolean;
   readonly busy: boolean;
   readonly hold: boolean;
   readonly paused: ExploreDirection | null;
@@ -35,6 +37,8 @@ export function ExplorePosterGrid({
   loadedPosters,
   items,
   loading,
+  sweep,
+  animateQuickArrival,
   busy,
   hold,
   paused,
@@ -53,6 +57,10 @@ export function ExplorePosterGrid({
   const scrollDirection = useRef<ExploreDirection>("later");
   const focusedEdge = useRef<ExploreDirection | null>(null);
   const showWait = useReadReveal(busy && items.length > 0);
+  // The grid is keyed by the list visit. A slow read or failure consumes its
+  // quick-arrival motion; appended or cached rows never start it.
+  const [quickArrival, setQuickArrival] = useState(animateQuickArrival);
+  if (quickArrival && (sweep || firstError != null)) setQuickArrival(false);
 
   useLayoutEffect(() => {
     const direction = focusedEdge.current;
@@ -198,10 +206,13 @@ export function ExplorePosterGrid({
     return (
       <>
         <p className="mf-visually-hidden" role="status">
-          正在读取作品列表...
+          {sweep ? "正在读取作品列表..." : null}
         </p>
         <div aria-busy="true">
-          <ul className="mf-explore-grid" aria-hidden="true">
+          <ul
+            className={`mf-explore-grid${sweep ? " mf-explore-skeleton-sweeping" : ""}`}
+            aria-hidden="true"
+          >
             {Array.from({ length: 20 }, (_, index) => (
               <li
                 className="mf-explore-card-shell mf-explore-card is-skeleton"
@@ -233,7 +244,9 @@ export function ExplorePosterGrid({
       }}
     >
       {hasEarlier || failed === "earlier" ? edge("earlier") : null}
-      <ul className="mf-explore-grid">
+      <ul
+        className={`mf-explore-grid${quickArrival && items.length > 0 ? " mf-explore-results-arriving" : ""}`}
+      >
         {items.map((item) => (
           <li
             className="mf-explore-card-shell"

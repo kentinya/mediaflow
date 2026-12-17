@@ -13,8 +13,8 @@
   border-radius: 4px;
 }
 
-.mf-explore-poster-skeleton::after,
-.mf-explore-card-title-skeleton::after {
+.mf-explore-skeleton-sweeping
+  :is(.mf-explore-poster-skeleton, .mf-explore-card-title-skeleton)::after {
   position: absolute;
   inset: 0;
   content: "";
@@ -37,10 +37,28 @@
   }
 }
 
+.mf-explore-results-arriving {
+  animation: mf-explore-results-rise 150ms ease-out;
+}
+
+@keyframes mf-explore-results-rise {
+  from {
+    translate: 0 6px;
+  }
+
+  to {
+    translate: 0 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .mf-explore-poster-skeleton::after,
-  .mf-explore-card-title-skeleton::after {
+  .mf-explore-skeleton-sweeping
+    :is(.mf-explore-poster-skeleton, .mf-explore-card-title-skeleton)::after {
     content: none;
+    animation: none;
+  }
+
+  .mf-explore-results-arriving {
     animation: none;
   }
 }

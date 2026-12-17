@@ -13,6 +13,7 @@ import {
   useAuthGeneration,
   useAuthToken,
   useRejected,
+  useSessionStatus,
 } from "../../shared/api/auth-context";
 import { ExploreApiError } from "../../shared/api/explore-api";
 import { useAuthorizedReadAuthorityRecovery } from "../../shared/auth/AuthorizedReadBoundary";
@@ -84,6 +85,8 @@ interface PendingExplorePosition {
 
 export function ExplorePage() {
   const generation = useAuthGeneration();
+  const sessionStatus = useSessionStatus();
+  if (sessionStatus === "restoring") return null;
   return <ExploreWorkspace key={generation} />;
 }
 
@@ -112,7 +115,8 @@ function ExploreWorkspace() {
   const [browsePage, setBrowsePage] = useState(1);
   const [searchPage, setSearchPage] = useState(1);
   const [searchGeneration, restartSearch] = useState(0);
-  const [browseGeneration, restartBrowse] = useState(0);
+  const [{ generation: browseGeneration, filterChange }, restartBrowse] =
+    useState({ generation: 0, filterChange: false });
   const [loadedPosters] = useState(() => new Set<string>());
 
   const detailTarget = parseExploreDetailToken(exploreSearch.detail ?? null);
@@ -322,7 +326,10 @@ function ExploreWorkspace() {
   // restores exactly what the operator left.
   const resetBrowseWindow = () => {
     setBrowsePage(1);
-    restartBrowse((value) => value + 1);
+    restartBrowse(({ generation }) => ({
+      generation: generation + 1,
+      filterChange: true,
+    }));
   };
   const switchType = (next: ExploreMediaType) => {
     if (activeKeyword !== null) {
@@ -384,7 +391,10 @@ function ExploreWorkspace() {
   const restartCurrentList = () => {
     if (mode === "browse") {
       setBrowsePage(1);
-      restartBrowse((value) => value + 1);
+      restartBrowse(({ generation }) => ({
+        generation: generation + 1,
+        filterChange: false,
+      }));
     } else {
       setSearchPage(1);
       restartSearch((value) => value + 1);
@@ -423,7 +433,14 @@ function ExploreWorkspace() {
   };
 
   const loadingFirstPage = !hasResults && targetInFlight;
-  const showFirstRead = useReadReveal(loadingFirstPage);
+  const showFirstRead = useReadReveal(
+    loadingFirstPage,
+    READ_REVEAL_DELAY_MS,
+    0,
+    windowContext,
+  );
+  const coldFilterChange =
+    mode === "browse" && filterChange && browseQuery.isPending;
   const showOptionsWait = useReadReveal(
     options === undefined && optionsLoading,
     READ_REVEAL_DELAY_MS,
@@ -446,7 +463,7 @@ function ExploreWorkspace() {
     );
   }
 
-  const loading = loadingFirstPage && showFirstRead;
+  const loading = loadingFirstPage && (coldFilterChange || showFirstRead);
   const resultNote =
     targetReadFailed ||
     !lastBatch ||
@@ -750,6 +767,8 @@ function ExploreWorkspace() {
           loadedPosters={loadedPosters}
           items={items}
           loading={loading}
+          sweep={loading && showFirstRead}
+          animateQuickArrival={coldFilterChange}
           busy={targetInFlight}
           hold={detailTarget !== null}
           paused={shown.paused}

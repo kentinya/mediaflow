@@ -2254,3 +2254,73 @@ test("slow Explore filter options show static chips without visible waiting text
     release();
   }
 });
+
+test("cold Explore filters show a static grid first and refresh waits for a valid session", async ({
+  page,
+}) => {
+  await connect(page);
+  const cards = page.locator("[data-explore-work]");
+  await expect(cards.first()).toBeVisible();
+  let releaseFilter!: () => void;
+  const filterGate = new Promise<void>((resolve) => {
+    releaseFilter = resolve;
+  });
+  await page.route(/\/api\/explore\/browse\?.*genreId=28/, async (route) => {
+    await filterGate;
+    await route.continue();
+  });
+  try {
+    // Record the actual first skeleton paint without depending on test-runner latency.
+    await page.evaluate(() => {
+      const observer = new MutationObserver(() => {
+        const poster = document.querySelector(".mf-explore-poster-skeleton");
+        if (!poster) return;
+        document.documentElement.dataset["firstExploreSweep"] =
+          getComputedStyle(poster, "::after").animationName;
+        observer.disconnect();
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+    });
+    await page
+      .getByRole("group", { name: "题材" })
+      .getByRole("button", { name: "动作", exact: true })
+      .click();
+    await expect(page.locator("html")).toHaveAttribute(
+      "data-first-explore-sweep",
+      "none",
+    );
+    await expect(cards).toHaveCount(0);
+    await expect(page.locator(".mf-explore-skeleton-sweeping")).toBeVisible();
+    releaseFilter();
+    await expect(cards.first()).toBeVisible();
+    await expect(page.locator(".mf-explore-results-arriving")).toHaveCount(0);
+  } finally {
+    releaseFilter();
+  }
+
+  let releaseSession!: () => void;
+  const sessionGate = new Promise<void>((resolve) => {
+    releaseSession = resolve;
+  });
+  await page.route("**/api/auth/status", async (route) => {
+    await sessionGate;
+    await route.continue();
+  });
+  try {
+    const requested = page.waitForRequest("**/api/auth/status");
+    await page.reload();
+    await requested;
+    await expect(page.getByRole("link", { name: "Go to sign in" })).toHaveCount(
+      0,
+    );
+    await expect(cards).toHaveCount(0);
+    releaseSession();
+    await expect(cards.first()).toBeVisible();
+    await expect(page).toHaveURL(/\/explore$/);
+    await expect(page.getByRole("link", { name: "Go to sign in" })).toHaveCount(
+      0,
+    );
+  } finally {
+    releaseSession();
+  }
+});

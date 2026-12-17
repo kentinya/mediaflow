@@ -263,6 +263,105 @@ describe("Explore homepage journey", () => {
     expect(screen.queryByText("正在读取作品列表...")).toBeNull();
   });
 
+  it.each(["quick", "slow"])(
+    "replaces a cold filter result in place for a %s read without replaying it from cache",
+    async (speed) => {
+      authStore.setToken(TOKEN);
+      const stub = stubExploreFetch();
+      renderApp("/explore");
+      const movie = await screen.findByRole("button", {
+        name: "Inception (2019)",
+      });
+      expect(movie).toBeVisible();
+
+      let finish!: (response: Response) => void;
+      const pending = new Promise<Response>((resolve) => {
+        finish = resolve;
+      });
+      stub.browse = () => pending;
+      const movieType = screen.getByRole("button", { name: "电影" });
+      const tvType = screen.getByRole("button", { name: "剧集" });
+      fireEvent.click(tvType);
+      expect(
+        document.querySelector(".mf-explore-poster-skeleton"),
+      ).not.toBeNull();
+      expect(movie).not.toBeInTheDocument();
+      expect(
+        document.querySelector(".mf-explore-skeleton-sweeping"),
+      ).toBeNull();
+      if (speed === "slow") {
+        await screen.findByText("正在读取作品列表...");
+        expect(
+          document.querySelector(".mf-explore-skeleton-sweeping"),
+        ).not.toBeNull();
+      }
+
+      finish(jsonResponse(exploreTvBrowsePayload));
+      const tv = await screen.findByRole("button", { name: "同号剧集 (2019)" });
+      expect(tv).toBeEnabled();
+      expect(document.querySelector(".mf-explore-poster-skeleton")).toBeNull();
+      expect(Boolean(tv.closest(".mf-explore-results-arriving"))).toBe(
+        speed === "quick",
+      );
+
+      fireEvent.click(movieType);
+      expect(
+        await screen.findByRole("button", { name: "Inception (2019)" }),
+      ).toBeEnabled();
+      fireEvent.click(tvType);
+      const cached = await screen.findByRole("button", {
+        name: "同号剧集 (2019)",
+      });
+      expect(cached.closest(".mf-explore-results-arriving")).toBeNull();
+      expect(document.querySelector(".mf-explore-poster-skeleton")).toBeNull();
+      expect(stub.count("explore/browse?mediaType=tv")).toBe(1);
+    },
+  );
+
+  it("does not show the sign-in banner while restoring the session on Explore", async () => {
+    const stub = stubExploreFetch();
+    // Leave the real auth-status read pending until the Explore route is mounted.
+    let finish!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+    const fetchOther = globalThis.fetch;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) =>
+        String(input) === "/api/auth/status"
+          ? pending
+          : fetchOther(input, init),
+      ),
+    );
+    authStore.beginSessionRestore();
+    renderApp("/explore");
+    await waitFor(() =>
+      expect(fetch).toHaveBeenCalledWith("/api/auth/status", expect.anything()),
+    );
+    expect(screen.queryByRole("link", { name: "Go to sign in" })).toBeNull();
+    expect(stub.count("/api/explore/browse?")).toBe(0);
+
+    finish(
+      jsonResponse({
+        authenticated: true,
+        firstAdministratorRequired: false,
+        configurationRequired: false,
+        account: {
+          principalId: "explore-reader",
+          accountId: "explore-reader",
+          username: "reader",
+          roles: ["viewer"],
+          permissions: ["read"],
+        },
+      }),
+    );
+    expect(
+      await screen.findByRole("button", { name: "Inception (2019)" }),
+    ).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Go to sign in" })).toBeNull();
+  });
+
   it("round-trips an explicit search mode without refetching browse", async () => {
     authStore.setToken(TOKEN);
     const stub = stubExploreFetch();
