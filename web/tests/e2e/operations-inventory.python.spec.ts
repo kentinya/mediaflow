@@ -15,6 +15,13 @@ import {
   type Page,
 } from "@playwright/test";
 import { accountForToken, submitSignIn } from "./auth";
+import {
+  applyInventoryScrollViewport,
+  captureVisibleInventoryRows,
+  enterSettingsFromInventory,
+  expectSameVisibleInventoryRows,
+  inventoryScrollViewports,
+} from "./inventory-scroll-return";
 
 /**
  * Real-Python browser proof for the unified run inventory (Task 42.1) and the
@@ -15083,4 +15090,251 @@ test("[PATCH-20261215-1] [PATCH-20261214-2] a copy opening fails when the source
   await copy.click();
   const reopened = page.getByRole("dialog", { name: `复制 Webhook ${source}` });
   await expect(reopened.getByLabel("标识符")).toHaveValue(`${source}-copy`);
+});
+
+test("[PATCH-20261215-1] delivery return scroll keeps operator movement on desktop and narrow reduced motion", async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  const items = syntheticDeliveryItems(61);
+  const firstCursor = "cursor-mixed-20";
+  let requests: (string | null)[] = [];
+  let resolved = 0;
+  let hold: {
+    readonly value: string | null;
+    readonly markReached: () => void;
+    readonly promise: Promise<void>;
+  } | null = null;
+  const armHold = (value: string | null) => {
+    let markReached!: () => void;
+    let releaseHold!: () => void;
+    const reached = new Promise<void>((resolve) => {
+      markReached = resolve;
+    });
+    const promise = new Promise<void>((resolve) => {
+      releaseHold = resolve;
+    });
+    hold = { value, markReached, promise };
+    return {
+      reached,
+      release: () => {
+        if (hold?.promise === promise) hold = null;
+        releaseHold();
+      },
+    };
+  };
+  await page.route("**/api/notifications?*", async (route) => {
+    const cursor = new URL(route.request().url()).searchParams.get("cursor");
+    requests.push(cursor);
+    const waiting = hold;
+    if (waiting !== null && waiting.value === cursor) {
+      waiting.markReached();
+      await waiting.promise;
+    }
+    const pageRead = syntheticDeliveryPage(cursor, items);
+    await route.fulfill({
+      status:
+        cursor !== null && !cursor.startsWith("cursor-mixed-") ? 400 : 200,
+      contentType: "application/json",
+      body: JSON.stringify(pageRead.body),
+    });
+    resolved += 1;
+  });
+  await connect(page, ADMIN_TOKEN);
+  const writes: string[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname.startsWith("/api/") && request.method() !== "GET") {
+      writes.push(`${request.method()} ${url.pathname}`);
+    }
+  });
+  const rowSelector = "li[id^=notification-delivery-]";
+  const idAttribute = "id";
+  const listUrl = "/operations/notifications/deliveries";
+  const rows = page.locator(rowSelector);
+  const capture = () =>
+    captureVisibleInventoryRows(page, rowSelector, idAttribute);
+  const resetAnchor = async () => {
+    await rows
+      .nth(27)
+      .evaluate((node) => node.scrollIntoView({ block: "start" }));
+    await page.waitForTimeout(340);
+  };
+  const waitReleased = async () => {
+    await expect.poll(() => resolved).toBe(2);
+    await page.waitForTimeout(340);
+  };
+  const movePointer = async (width: number, height: number) => {
+    await page.mouse.move(Math.round(width / 2), Math.round(height / 2));
+  };
+  const expectRequests = () => {
+    expect(requests).toEqual([null, firstCursor]);
+    expect(resolved).toBe(2);
+  };
+  try {
+    for (const viewport of inventoryScrollViewports) {
+      await applyInventoryScrollViewport(page, viewport);
+      await page.goto(listUrl);
+      await expect(rows).toHaveCount(20);
+      await scrollToBottom(page);
+      await expect(rows).toHaveCount(40);
+      await resetAnchor();
+      const start = await capture();
+      expect(start.rows.length).toBeGreaterThan(0);
+
+      requests = [];
+      resolved = 0;
+      await enterSettingsFromInventory(page);
+      await page.goBack();
+      await page.waitForURL(
+        (url) => `${url.pathname}${url.search}` === listUrl,
+      );
+      await waitReleased();
+      expectRequests();
+      await movePointer(viewport.width, viewport.height);
+      await page.mouse.wheel(0, -240);
+      await expect
+        .poll(async () => (await capture()).scrollY)
+        .toBeLessThan(start.scrollY - 100);
+      await page.waitForTimeout(320);
+      const stableScroll = await capture();
+
+      await resetAnchor();
+      requests = [];
+      resolved = 0;
+      await enterSettingsFromInventory(page);
+      await movePointer(viewport.width, viewport.height);
+      await page.goBack();
+      await page.waitForURL(
+        (url) => `${url.pathname}${url.search}` === listUrl,
+      );
+      await rows.nth(27).waitFor({ state: "attached", timeout: 5_000 });
+      await page.mouse.wheel(0, -240);
+      await expect
+        .poll(async () => (await capture()).scrollY)
+        .toBeLessThan(start.scrollY - 100);
+      const immediateDuring = await capture();
+      await page.waitForTimeout(480);
+      const immediateSettled = await capture();
+      expectRequests();
+      expectSameVisibleInventoryRows(immediateSettled, stableScroll);
+      expectSameVisibleInventoryRows(immediateDuring, immediateSettled, 4);
+
+      await resetAnchor();
+      requests = [];
+      resolved = 0;
+      await enterSettingsFromInventory(page);
+      const controlGate = armHold(firstCursor);
+      await page.goBack();
+      await page.waitForURL(
+        (url) => `${url.pathname}${url.search}` === listUrl,
+      );
+      await controlGate.reached;
+      await expect(rows).toHaveCount(40);
+      await movePointer(viewport.width, viewport.height);
+      await page.mouse.wheel(0, -240);
+      await expect
+        .poll(async () => (await capture()).scrollY)
+        .toBeLessThan(start.scrollY - 100);
+      await page.waitForTimeout(200);
+      const firstControlY = (await capture()).scrollY;
+      await page.mouse.wheel(0, -240);
+      await expect
+        .poll(async () => (await capture()).scrollY)
+        .toBeLessThan(firstControlY - 100);
+      await page.waitForTimeout(200);
+      controlGate.release();
+      await waitReleased();
+      expectRequests();
+      const twoWheelControl = await capture();
+
+      await resetAnchor();
+      requests = [];
+      resolved = 0;
+      await enterSettingsFromInventory(page);
+      const duringGate = armHold(firstCursor);
+      await page.goBack();
+      await page.waitForURL(
+        (url) => `${url.pathname}${url.search}` === listUrl,
+      );
+      await duringGate.reached;
+      await expect(rows).toHaveCount(40);
+      await movePointer(viewport.width, viewport.height);
+      await page.mouse.wheel(0, -240);
+      await expect
+        .poll(async () => (await capture()).scrollY)
+        .toBeLessThan(start.scrollY - 100);
+      await page.waitForTimeout(200);
+      const firstDuringY = (await capture()).scrollY;
+      duringGate.release();
+      await page.waitForTimeout(75);
+      await page.mouse.wheel(0, -240);
+      await expect
+        .poll(async () => (await capture()).scrollY)
+        .toBeLessThan(firstDuringY - 100);
+      await page.waitForTimeout(30);
+      const duringSecond = await capture();
+      await page.waitForTimeout(140);
+      const duringTimer = await capture();
+      await waitReleased();
+      expectRequests();
+      const twoWheelSettled = await capture();
+      expectSameVisibleInventoryRows(twoWheelSettled, twoWheelControl);
+      expectSameVisibleInventoryRows(duringSecond, twoWheelSettled, 4);
+      expectSameVisibleInventoryRows(duringTimer, twoWheelSettled, 4);
+
+      await resetAnchor();
+      requests = [];
+      resolved = 0;
+      await enterSettingsFromInventory(page);
+      const pageControlGate = armHold(firstCursor);
+      await page.goBack();
+      await page.waitForURL(
+        (url) => `${url.pathname}${url.search}` === listUrl,
+      );
+      await pageControlGate.reached;
+      await expect(rows).toHaveCount(40);
+      pageControlGate.release();
+      await waitReleased();
+      expectRequests();
+      await page.keyboard.press("PageUp");
+      await page.waitForTimeout(760);
+      const pageControl = await capture();
+
+      await resetAnchor();
+      requests = [];
+      resolved = 0;
+      await enterSettingsFromInventory(page);
+      const pageDuringGate = armHold(firstCursor);
+      await page.goBack();
+      await page.waitForURL(
+        (url) => `${url.pathname}${url.search}` === listUrl,
+      );
+      await pageDuringGate.reached;
+      await expect(rows).toHaveCount(40);
+      const pageBefore = await capture();
+      await page.keyboard.press("PageUp");
+      await page.waitForTimeout(30);
+      const pageDuring = await capture();
+      pageDuringGate.release();
+      const pageSamples = [pageDuring];
+      for (let sample = 0; sample < 9; sample += 1) {
+        await page.waitForTimeout(50);
+        pageSamples.push(await capture());
+      }
+      await waitReleased();
+      expectRequests();
+      const pageSettled = await capture();
+      expectSameVisibleInventoryRows(pageSettled, pageControl);
+      expect(pageSettled.scrollY).toBeLessThan(pageBefore.scrollY - 200);
+      for (let index = 1; index < pageSamples.length; index += 1) {
+        expect(pageSamples[index]!.scrollY).toBeLessThanOrEqual(
+          pageSamples[index - 1]!.scrollY + 1.5,
+        );
+      }
+    }
+  } finally {
+    await page.unroute("**/api/notifications?*").catch(() => undefined);
+  }
+  expect(writes).toEqual([]);
 });

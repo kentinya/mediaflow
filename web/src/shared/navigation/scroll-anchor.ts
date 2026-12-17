@@ -55,16 +55,22 @@ export function isDocumentScrollKeyboardEvent(event: KeyboardEvent): boolean {
 export interface UserScrollIntentState {
   baseline: number;
   at: number;
+  movedAt: number | null;
 }
 
 const USER_SCROLL_INTENT_WINDOW_MS = 1_500;
+const USER_SCROLL_ACTIVE_WINDOW_MS = 180;
 
 /** Remember the scroll offset before one operator scroll gesture. */
 export function beginUserScrollIntent(
   stateRef: { current: UserScrollIntentState | null },
   baseline: number = window.scrollY,
 ): void {
-  stateRef.current = { baseline, at: Date.now() };
+  stateRef.current = {
+    baseline,
+    at: Date.now(),
+    movedAt: stateRef.current?.movedAt ?? null,
+  };
 }
 
 /**
@@ -84,7 +90,21 @@ export function userScrollHasMoved(
   if (Math.abs(currentScrollY - state.baseline) <= 1) return false;
   state.baseline = currentScrollY;
   state.at = Date.now();
+  state.movedAt = state.at;
   return true;
+}
+
+/** Whether a recent operator gesture still moves the document. */
+export function userScrollIsActive(
+  stateRef: { current: UserScrollIntentState | null },
+  now: number = Date.now(),
+): boolean {
+  const state = stateRef.current;
+  return (
+    state !== null &&
+    state.movedAt !== null &&
+    now - state.movedAt <= USER_SCROLL_ACTIVE_WINDOW_MS
+  );
 }
 
 export function captureScrollAnchor(
@@ -119,17 +139,27 @@ export function restoreScrollAnchor(
   return false;
 }
 
+export interface ScrollAnchorRestoreOptions {
+  readonly isUserScrollActive?: () => boolean;
+}
+
 /**
  * Restore the anchor after the browser has finished its own history entry
  * commit. Browser scroll restoration can run after a layout effect and put
  * the raw window offset back; temporarily owning it keeps the visual anchor
- * stable, then releases it for ordinary navigation again.
+ * stable, then releases it for ordinary navigation again. An operator scroll
+ * gesture takes ownership back immediately, and a restore that starts while
+ * operator movement continues waits instead of interrupting it.
  */
 export function scheduleScrollAnchorRestore(
   anchor: ScrollAnchor,
   find: (id: string) => HTMLElement | null,
+  options: ScrollAnchorRestoreOptions = {},
 ): () => void {
   if (typeof window === "undefined" || typeof window.scrollTo !== "function") {
+    return () => undefined;
+  }
+  if (options.isUserScrollActive?.() === true) {
     return () => undefined;
   }
   let previous: ScrollRestoration | null = null;
@@ -139,7 +169,23 @@ export function scheduleScrollAnchorRestore(
   } catch {
     previous = null;
   }
-  const release = () => {
+  let frame: number | null = null;
+  let timer: number | null = null;
+  let finished = false;
+  const stop = () => {
+    if (finished) return;
+    finished = true;
+    if (frame !== null) {
+      window.cancelAnimationFrame(frame);
+      frame = null;
+    }
+    if (timer !== null) {
+      window.clearTimeout(timer);
+      timer = null;
+    }
+    window.removeEventListener("wheel", onUserGesture);
+    window.removeEventListener("touchmove", onUserGesture);
+    window.removeEventListener("keydown", onKeyDown);
     if (previous === null) return;
     try {
       window.history.scrollRestoration = previous;
@@ -147,22 +193,34 @@ export function scheduleScrollAnchorRestore(
       // Navigation still owns the restored anchor if History is unavailable.
     }
   };
-  let frame = 0;
+  const onUserGesture = () => stop();
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (isDocumentScrollKeyboardEvent(event)) stop();
+  };
   let attempts = 0;
   const apply = () => {
+    if (finished) return;
     restoreScrollAnchor(anchor, find);
     attempts += 1;
-    if (attempts < 4) frame = window.requestAnimationFrame(apply);
+    if (attempts < 4) {
+      frame = window.requestAnimationFrame(apply);
+    } else {
+      frame = null;
+    }
   };
+  window.addEventListener("wheel", onUserGesture, { passive: true });
+  window.addEventListener("touchmove", onUserGesture, { passive: true });
+  window.addEventListener("keydown", onKeyDown);
   apply();
-  const timer = window.setTimeout(() => {
-    if (frame !== 0) window.cancelAnimationFrame(frame);
+  timer = window.setTimeout(() => {
+    timer = null;
+    if (finished) return;
+    if (frame !== null) {
+      window.cancelAnimationFrame(frame);
+      frame = null;
+    }
     restoreScrollAnchor(anchor, find);
-    release();
+    stop();
   }, 140);
-  return () => {
-    if (frame !== 0) window.cancelAnimationFrame(frame);
-    window.clearTimeout(timer);
-    release();
-  };
+  return stop;
 }

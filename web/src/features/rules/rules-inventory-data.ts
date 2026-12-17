@@ -45,6 +45,7 @@ import {
   isDocumentScrollKeyboardEvent,
   scheduleScrollAnchorRestore,
   userScrollHasMoved,
+  userScrollIsActive,
   type ScrollAnchor,
   type UserScrollIntentState,
 } from "../../shared/navigation/scroll-anchor";
@@ -550,8 +551,10 @@ export function useRulesCatalog(
       restoringAnchorRef.current = false;
       restoreTimerRef.current = null;
     }, 220);
-    scrollRestoreCancelRef.current = scheduleScrollAnchorRestore(target, (id) =>
-      rowElementFor(section, id),
+    scrollRestoreCancelRef.current = scheduleScrollAnchorRestore(
+      target,
+      (id) => rowElementFor(section, id),
+      { isUserScrollActive: () => userScrollIsActive(userScrollIntentRef) },
     );
   }, [section]);
 

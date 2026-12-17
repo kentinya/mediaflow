@@ -66,6 +66,7 @@ import {
   isDocumentScrollKeyboardEvent,
   scheduleScrollAnchorRestore,
   userScrollHasMoved,
+  userScrollIsActive,
   type ScrollAnchor,
   type UserScrollIntentState,
 } from "../../shared/navigation/scroll-anchor";
@@ -283,8 +284,10 @@ function DeliveryListPageSession() {
       restoringRef.current = false;
       restoreTimerRef.current = null;
     }, 220);
-    scrollRestoreCancelRef.current = scheduleScrollAnchorRestore(target, (id) =>
-      document.getElementById(id),
+    scrollRestoreCancelRef.current = scheduleScrollAnchorRestore(
+      target,
+      (id) => document.getElementById(id),
+      { isUserScrollActive: () => userScrollIsActive(userScrollIntentRef) },
     );
   }, [location.pathname]);
 

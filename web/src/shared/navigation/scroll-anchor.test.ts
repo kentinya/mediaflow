@@ -2,7 +2,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   beginUserScrollIntent,
   isDocumentScrollKeyboardEvent,
+  scheduleScrollAnchorRestore,
   userScrollHasMoved,
+  userScrollIsActive,
 } from "./scroll-anchor";
 
 function keyEvent(
@@ -147,5 +149,146 @@ describe("user scroll intent", () => {
     expect(userScrollHasMoved(state, 720)).toBe(true);
     now.mockReturnValue(1_600);
     expect(userScrollHasMoved(state, 720)).toBe(false);
+  });
+
+  it("marks active movement only after a real scroll and lets it settle", () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000);
+    const state = { current: null };
+    beginUserScrollIntent(state, 600);
+    expect(userScrollIsActive(state)).toBe(false);
+    expect(userScrollHasMoved(state, 600)).toBe(false);
+    expect(userScrollIsActive(state)).toBe(false);
+
+    expect(userScrollHasMoved(state, 660)).toBe(true);
+    expect(userScrollIsActive(state, 1_180)).toBe(true);
+    expect(userScrollIsActive(state, 1_181)).toBe(false);
+
+    now.mockReturnValue(1_100);
+    expect(userScrollHasMoved(state, 720)).toBe(true);
+    expect(userScrollIsActive(state, 1_280)).toBe(true);
+    expect(userScrollIsActive(state, 1_281)).toBe(false);
+  });
+});
+
+describe("scheduled scroll anchor restore", () => {
+  function setup() {
+    const scrollTo = vi.fn();
+    Object.defineProperty(window, "scrollTo", {
+      value: scrollTo,
+      configurable: true,
+    });
+    window.history.scrollRestoration = "auto";
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      frames.push(callback);
+      return frames.length;
+    });
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {
+      frames.length = 0;
+    });
+    const runFrames = () => {
+      while (frames.length > 0) frames.shift()?.(16);
+    };
+    return { scrollTo, runFrames };
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+    window.history.scrollRestoration = "auto";
+  });
+
+  it("restores the anchor across frames and releases history after its timer", () => {
+    vi.useFakeTimers();
+    const { scrollTo, runFrames } = setup();
+    const find = vi.fn(() => null);
+    const cancel = scheduleScrollAnchorRestore(
+      { id: "row-2", top: 100, scrollY: 320 },
+      find,
+    );
+    expect(window.history.scrollRestoration).toBe("manual");
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+    expect(scrollTo).toHaveBeenLastCalledWith({
+      top: 320,
+      left: 0,
+      behavior: "instant",
+    });
+    runFrames();
+    expect(scrollTo).toHaveBeenCalledTimes(4);
+    vi.advanceTimersByTime(139);
+    expect(scrollTo).toHaveBeenCalledTimes(4);
+    vi.advanceTimersByTime(1);
+    expect(scrollTo).toHaveBeenCalledTimes(5);
+    expect(window.history.scrollRestoration).toBe("auto");
+    cancel();
+  });
+
+  it("hands scrolling back on a wheel or document scroll key", () => {
+    vi.useFakeTimers();
+    const { scrollTo, runFrames } = setup();
+    const anchor = { id: "row-2", top: 100, scrollY: 320 };
+    const find = () => null;
+    const cancelWheel = scheduleScrollAnchorRestore(anchor, find);
+    expect(window.history.scrollRestoration).toBe("manual");
+    window.dispatchEvent(new Event("wheel"));
+    runFrames();
+    vi.advanceTimersByTime(140);
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+    expect(window.history.scrollRestoration).toBe("auto");
+    cancelWheel();
+
+    scrollTo.mockClear();
+    const cancelKey = scheduleScrollAnchorRestore(anchor, find);
+    expect(window.history.scrollRestoration).toBe("manual");
+    document.body.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "PageUp",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    vi.advanceTimersByTime(140);
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+    expect(window.history.scrollRestoration).toBe("auto");
+    cancelKey();
+  });
+
+  it("leaves control activation keys and active operator movement alone", () => {
+    vi.useFakeTimers();
+    const { scrollTo, runFrames } = setup();
+    const anchor = { id: "row-2", top: 100, scrollY: 320 };
+    const button = document.createElement("button");
+    document.body.append(button);
+    button.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: " ",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    const cancelButton = scheduleScrollAnchorRestore(anchor, () => null);
+    button.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: " ",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    runFrames();
+    vi.advanceTimersByTime(140);
+    expect(scrollTo).toHaveBeenCalledTimes(5);
+    expect(window.history.scrollRestoration).toBe("auto");
+    cancelButton();
+
+    scrollTo.mockClear();
+    const intent = { current: null };
+    vi.spyOn(Date, "now").mockReturnValue(2_000);
+    beginUserScrollIntent(intent, 600);
+    userScrollHasMoved(intent, 660);
+    const cancelActive = scheduleScrollAnchorRestore(anchor, () => null, {
+      isUserScrollActive: () => userScrollIsActive(intent),
+    });
+    expect(scrollTo).not.toHaveBeenCalled();
+    expect(window.history.scrollRestoration).toBe("auto");
+    cancelActive();
   });
 });

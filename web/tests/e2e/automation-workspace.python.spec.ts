@@ -1,5 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
 import { accountForToken, submitSignIn } from "./auth";
+import {
+  applyInventoryScrollViewport,
+  captureVisibleInventoryRows,
+  enterSettingsFromInventory,
+  expectSameVisibleInventoryRows,
+  inventoryScrollViewports,
+} from "./inventory-scroll-return";
 
 /**
  * Real-Python browser proof for the V2 Automation workspace read model
@@ -1662,6 +1669,309 @@ test("[PATCH-20261215-1] 自动化任务列表失败重试保留操作员最后�
   } finally {
     releaseHold?.();
     await page.unroute("**/api/operations/automation/task-definitions?*");
+  }
+  expect(writes).toEqual([]);
+});
+
+test("[PATCH-20261215-1] 自动化任务列表恢复定位保留滚动（桌面与窄屏减动效）", async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  await publishDefinition(page, {
+    name: "PATCH automation return scroll template",
+  });
+  const templateResponse = await page.request.get(
+    "/api/operations/automation/task-definitions?sort=id&limit=1",
+  );
+  expect(templateResponse.ok()).toBe(true);
+  const templateBody = (await templateResponse.json()) as Record<
+    string,
+    unknown
+  >;
+  const templateItems = templateBody.items as Record<string, unknown>[];
+  expect(templateItems.length).toBeGreaterThan(0);
+  const templateItem = templateItems[0]!;
+  const oldId = String(templateItem.id ?? "");
+  const cloneItem = (id: string): Record<string, unknown> => {
+    const cloned = JSON.parse(
+      JSON.stringify(templateItem).replaceAll(oldId, id),
+    ) as Record<string, unknown>;
+    cloned.id = id;
+    cloned.name = `Scroll task ${id}`;
+    return cloned;
+  };
+  const dataset = Array.from({ length: 40 }, (_, index) =>
+    cloneItem(`scroll-row-${String(index).padStart(3, "0")}`),
+  );
+  const firstCursor = "cursor-20";
+  let requests: (string | null)[] = [];
+  let resolved = 0;
+  let hold: {
+    readonly value: string | null;
+    readonly markReached: () => void;
+    readonly promise: Promise<void>;
+  } | null = null;
+  const armHold = (value: string | null) => {
+    let markReached!: () => void;
+    let releaseHold!: () => void;
+    const reached = new Promise<void>((resolve) => {
+      markReached = resolve;
+    });
+    const promise = new Promise<void>((resolve) => {
+      releaseHold = resolve;
+    });
+    hold = { value, markReached, promise };
+    return {
+      reached,
+      release: () => {
+        if (hold?.promise === promise) hold = null;
+        releaseHold();
+      },
+    };
+  };
+  await page.route(
+    "**/api/operations/automation/task-definitions?*",
+    async (route) => {
+      const url = new URL(route.request().url());
+      const cursor = url.searchParams.get("cursor");
+      requests.push(cursor);
+      const waiting = hold;
+      if (waiting !== null && waiting.value === cursor) {
+        waiting.markReached();
+        await waiting.promise;
+      }
+      const start =
+        cursor === null
+          ? 0
+          : cursor.startsWith("cursor-")
+            ? Number(cursor.slice("cursor-".length))
+            : -1;
+      if (!Number.isFinite(start) || start < 0 || start > dataset.length) {
+        await route.fulfill({
+          status: 400,
+          contentType: "application/json",
+          body: JSON.stringify({ error: { code: "invalid_request" } }),
+        });
+        resolved += 1;
+        return;
+      }
+      const slice = dataset.slice(start, start + 20);
+      const nextIndex = start + slice.length;
+      const next = nextIndex < dataset.length ? `cursor-${nextIndex}` : null;
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          ...templateBody,
+          items: slice,
+          total: dataset.length,
+          truncated: next !== null,
+          next_cursor: next,
+          previous_cursor:
+            start > 0 ? `cursor-${Math.max(0, start - 20)}` : null,
+          latestAdmittedRuns: {},
+        }),
+      });
+      resolved += 1;
+    },
+  );
+  const writes: string[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname.startsWith("/api/") && request.method() !== "GET") {
+      writes.push(`${request.method()} ${url.pathname}`);
+    }
+  });
+  const rowSelector = "tr[data-automation-definition-row]";
+  const idAttribute = "data-automation-definition-row";
+  const listUrl = "/operations/automation";
+  const rows = page.locator(rowSelector);
+  const capture = () =>
+    captureVisibleInventoryRows(page, rowSelector, idAttribute);
+  const resetAnchor = async () => {
+    await rows
+      .nth(27)
+      .evaluate((node) => node.scrollIntoView({ block: "start" }));
+    await page.waitForTimeout(340);
+  };
+  const waitReleased = async () => {
+    await expect.poll(() => resolved).toBe(2);
+    await page.waitForTimeout(340);
+  };
+  const movePointer = async (width: number, height: number) => {
+    await page.mouse.move(Math.round(width / 2), Math.round(height / 2));
+  };
+  const expectRequests = () => {
+    expect(requests).toEqual([null, firstCursor]);
+    expect(resolved).toBe(2);
+  };
+  try {
+    for (const viewport of inventoryScrollViewports) {
+      await applyInventoryScrollViewport(page, viewport);
+      await page.goto(listUrl);
+      await expect(rows).toHaveCount(20);
+      const sentinel = page.locator(".mf-automation-load-sentinel");
+      await sentinel.scrollIntoViewIfNeeded();
+      await expect(rows).toHaveCount(40, { timeout: 8_000 });
+      await resetAnchor();
+      const start = await capture();
+      expect(start.rows.length).toBeGreaterThan(0);
+
+      requests = [];
+      resolved = 0;
+      await enterSettingsFromInventory(page);
+      await page.goBack();
+      await page.waitForURL(
+        (url) => `${url.pathname}${url.search}` === listUrl,
+      );
+      await waitReleased();
+      expectRequests();
+      await movePointer(viewport.width, viewport.height);
+      await page.mouse.wheel(0, -240);
+      await expect
+        .poll(async () => (await capture()).scrollY)
+        .toBeLessThan(start.scrollY - 100);
+      await page.waitForTimeout(320);
+      const stableScroll = await capture();
+
+      await resetAnchor();
+      requests = [];
+      resolved = 0;
+      await enterSettingsFromInventory(page);
+      await movePointer(viewport.width, viewport.height);
+      await page.goBack();
+      await page.waitForURL(
+        (url) => `${url.pathname}${url.search}` === listUrl,
+      );
+      await rows.nth(27).waitFor({ state: "attached", timeout: 5_000 });
+      await page.mouse.wheel(0, -240);
+      await expect
+        .poll(async () => (await capture()).scrollY)
+        .toBeLessThan(start.scrollY - 100);
+      const immediateDuring = await capture();
+      await page.waitForTimeout(480);
+      const immediateSettled = await capture();
+      expectRequests();
+      expectSameVisibleInventoryRows(immediateSettled, stableScroll);
+      expectSameVisibleInventoryRows(immediateDuring, immediateSettled, 4);
+
+      await resetAnchor();
+      requests = [];
+      resolved = 0;
+      await enterSettingsFromInventory(page);
+      const controlGate = armHold(firstCursor);
+      await page.goBack();
+      await page.waitForURL(
+        (url) => `${url.pathname}${url.search}` === listUrl,
+      );
+      await controlGate.reached;
+      await expect(rows).toHaveCount(40);
+      await movePointer(viewport.width, viewport.height);
+      await page.mouse.wheel(0, -240);
+      await expect
+        .poll(async () => (await capture()).scrollY)
+        .toBeLessThan(start.scrollY - 100);
+      await page.waitForTimeout(200);
+      const firstControlY = (await capture()).scrollY;
+      await page.mouse.wheel(0, -240);
+      await expect
+        .poll(async () => (await capture()).scrollY)
+        .toBeLessThan(firstControlY - 100);
+      await page.waitForTimeout(200);
+      controlGate.release();
+      await waitReleased();
+      expectRequests();
+      const twoWheelControl = await capture();
+
+      await resetAnchor();
+      requests = [];
+      resolved = 0;
+      await enterSettingsFromInventory(page);
+      const duringGate = armHold(firstCursor);
+      await page.goBack();
+      await page.waitForURL(
+        (url) => `${url.pathname}${url.search}` === listUrl,
+      );
+      await duringGate.reached;
+      await expect(rows).toHaveCount(40);
+      await movePointer(viewport.width, viewport.height);
+      await page.mouse.wheel(0, -240);
+      await expect
+        .poll(async () => (await capture()).scrollY)
+        .toBeLessThan(start.scrollY - 100);
+      await page.waitForTimeout(200);
+      const firstDuringY = (await capture()).scrollY;
+      duringGate.release();
+      await page.waitForTimeout(75);
+      await page.mouse.wheel(0, -240);
+      await expect
+        .poll(async () => (await capture()).scrollY)
+        .toBeLessThan(firstDuringY - 100);
+      await page.waitForTimeout(30);
+      const duringSecond = await capture();
+      await page.waitForTimeout(140);
+      const duringTimer = await capture();
+      await waitReleased();
+      expectRequests();
+      const twoWheelSettled = await capture();
+      expectSameVisibleInventoryRows(twoWheelSettled, twoWheelControl);
+      expectSameVisibleInventoryRows(duringSecond, twoWheelSettled, 4);
+      expectSameVisibleInventoryRows(duringTimer, twoWheelSettled, 4);
+
+      await resetAnchor();
+      requests = [];
+      resolved = 0;
+      await enterSettingsFromInventory(page);
+      const pageControlGate = armHold(firstCursor);
+      await page.goBack();
+      await page.waitForURL(
+        (url) => `${url.pathname}${url.search}` === listUrl,
+      );
+      await pageControlGate.reached;
+      await expect(rows).toHaveCount(40);
+      pageControlGate.release();
+      await waitReleased();
+      expectRequests();
+      await page.keyboard.press("PageUp");
+      await page.waitForTimeout(760);
+      const pageControl = await capture();
+
+      await resetAnchor();
+      requests = [];
+      resolved = 0;
+      await enterSettingsFromInventory(page);
+      const pageDuringGate = armHold(firstCursor);
+      await page.goBack();
+      await page.waitForURL(
+        (url) => `${url.pathname}${url.search}` === listUrl,
+      );
+      await pageDuringGate.reached;
+      await expect(rows).toHaveCount(40);
+      const pageBefore = await capture();
+      await page.keyboard.press("PageUp");
+      await page.waitForTimeout(30);
+      const pageDuring = await capture();
+      pageDuringGate.release();
+      const pageSamples = [pageDuring];
+      for (let sample = 0; sample < 9; sample += 1) {
+        await page.waitForTimeout(50);
+        pageSamples.push(await capture());
+      }
+      await waitReleased();
+      expectRequests();
+      const pageSettled = await capture();
+      expectSameVisibleInventoryRows(pageSettled, pageControl);
+      expect(pageSettled.scrollY).toBeLessThan(pageBefore.scrollY - 200);
+      for (let index = 1; index < pageSamples.length; index += 1) {
+        expect(pageSamples[index]!.scrollY).toBeLessThanOrEqual(
+          pageSamples[index - 1]!.scrollY + 1.5,
+        );
+      }
+    }
+  } finally {
+    await page
+      .unroute("**/api/operations/automation/task-definitions?*")
+      .catch(() => undefined);
   }
   expect(writes).toEqual([]);
 });

@@ -6,6 +6,13 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { accountForToken, submitSignIn } from "./auth";
+import {
+  applyInventoryScrollViewport,
+  captureVisibleInventoryRows,
+  enterSettingsFromInventory,
+  expectSameVisibleInventoryRows,
+  inventoryScrollViewports,
+} from "./inventory-scroll-return";
 
 /**
  * Rules browser journeys through the production Python API and built Web
@@ -5976,4 +5983,394 @@ test("[PATCH-20261215-1] 识别配置失败重试保留操作员最后读到的�
     await page.unroute("**/api/operations/rules/recognition-configurations*");
   }
   expect(writes).toEqual([]);
+});
+
+interface RulesReturnScrollOptions {
+  readonly listUrl: string;
+  readonly endpointPath: string;
+  readonly matches: (url: URL) => boolean;
+  readonly rowSelector: string;
+  readonly idAttribute: string;
+  readonly firstBatchSize: number;
+  readonly totalRows: number;
+  readonly anchorIndex: number;
+  readonly makeRow: (index: number) => Record<string, unknown>;
+  readonly buildBody: (
+    slice: readonly Record<string, unknown>[],
+    hasMore: boolean,
+    nextAfter: string | null,
+    template: Record<string, unknown>,
+  ) => Record<string, unknown>;
+}
+
+async function verifyRulesReturnScroll(
+  page: Page,
+  options: RulesReturnScrollOptions,
+  template: Record<string, unknown>,
+): Promise<void> {
+  const dataset = Array.from({ length: options.totalRows }, (_, index) =>
+    options.makeRow(index),
+  );
+  const firstCursor = String(dataset[options.firstBatchSize - 1]!.id);
+  let requests: (string | null)[] = [];
+  let resolved = 0;
+  let hold: {
+    readonly value: string | null;
+    readonly reached: Promise<void>;
+    readonly markReached: () => void;
+    readonly promise: Promise<void>;
+  } | null = null;
+  const armHold = (value: string | null) => {
+    let markReached!: () => void;
+    let releaseHold!: () => void;
+    const reached = new Promise<void>((resolve) => {
+      markReached = resolve;
+    });
+    const promise = new Promise<void>((resolve) => {
+      releaseHold = resolve;
+    });
+    hold = { value, reached, markReached, promise };
+    return {
+      reached,
+      release: () => {
+        if (hold?.promise === promise) hold = null;
+        releaseHold();
+      },
+    };
+  };
+  await page.route(`**${options.endpointPath}*`, async (route) => {
+    const url = new URL(route.request().url());
+    if (!options.matches(url)) {
+      await route.continue().catch(() => undefined);
+      return;
+    }
+    const after = url.searchParams.get("after");
+    requests.push(after);
+    const waiting = hold;
+    if (waiting !== null && waiting.value === after) {
+      waiting.markReached();
+      await waiting.promise;
+    }
+    const start =
+      after === null ? 0 : dataset.findIndex((row) => row.id === after) + 1;
+    if (start < 0 || start > dataset.length) {
+      await route.fulfill({
+        status: 400,
+        contentType: "application/json",
+        body: JSON.stringify({ error: { code: "invalid_request" } }),
+      });
+      resolved += 1;
+      return;
+    }
+    const slice = dataset.slice(start, start + options.firstBatchSize);
+    const hasMore = start + slice.length < dataset.length;
+    const nextAfter = hasMore ? String(slice[slice.length - 1]!.id) : null;
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(
+        options.buildBody(slice, hasMore, nextAfter, template),
+      ),
+    });
+    resolved += 1;
+  });
+  const writes: string[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname.startsWith("/api/") && request.method() !== "GET") {
+      writes.push(`${request.method()} ${url.pathname}`);
+    }
+  });
+  const rows = page.locator(options.rowSelector);
+  const capture = () =>
+    captureVisibleInventoryRows(page, options.rowSelector, options.idAttribute);
+  const resetAnchor = async () => {
+    await rows
+      .nth(options.anchorIndex)
+      .evaluate((node) => node.scrollIntoView({ block: "start" }));
+    await page.waitForTimeout(340);
+  };
+  const waitReleased = async () => {
+    await expect.poll(() => resolved).toBe(2);
+    await page.waitForTimeout(340);
+  };
+  const movePointer = async (width: number, height: number) => {
+    await page.mouse.move(Math.round(width / 2), Math.round(height / 2));
+  };
+  const expectRequests = () => {
+    expect(requests).toEqual([null, firstCursor]);
+    expect(resolved).toBe(2);
+  };
+  try {
+    for (const viewport of inventoryScrollViewports) {
+      await applyInventoryScrollViewport(page, viewport);
+      await page.goto(options.listUrl);
+      await expect(rows).toHaveCount(options.firstBatchSize);
+      await page.evaluate(() => {
+        const scroller = document.scrollingElement ?? document.documentElement;
+        scroller.scrollTop = scroller.scrollHeight;
+      });
+      await expect(rows).toHaveCount(options.totalRows, { timeout: 8_000 });
+      await resetAnchor();
+      const start = await capture();
+      expect(start.rows.length).toBeGreaterThan(0);
+
+      // Stable scroll after a rebuilt return: the reference reading position.
+      requests = [];
+      resolved = 0;
+      await enterSettingsFromInventory(page);
+      await page.goBack();
+      await page.waitForURL(
+        (url) => `${url.pathname}${url.search}` === options.listUrl,
+      );
+      await waitReleased();
+      expectRequests();
+      await movePointer(viewport.width, viewport.height);
+      await page.mouse.wheel(0, -240);
+      await expect
+        .poll(async () => (await capture()).scrollY)
+        .toBeLessThan(start.scrollY - 100);
+      await page.waitForTimeout(320);
+      const stableScroll = await capture();
+
+      // Immediate scroll as soon as the restored rows appear on return.
+      await resetAnchor();
+      requests = [];
+      resolved = 0;
+      await enterSettingsFromInventory(page);
+      await movePointer(viewport.width, viewport.height);
+      await page.goBack();
+      await page.waitForURL(
+        (url) => `${url.pathname}${url.search}` === options.listUrl,
+      );
+      await rows
+        .nth(options.anchorIndex)
+        .waitFor({ state: "attached", timeout: 5_000 });
+      await page.mouse.wheel(0, -240);
+      await expect
+        .poll(async () => (await capture()).scrollY)
+        .toBeLessThan(start.scrollY - 100);
+      const immediateDuring = await capture();
+      await page.waitForTimeout(480);
+      const immediateSettled = await capture();
+      expectRequests();
+      expectSameVisibleInventoryRows(immediateSettled, stableScroll);
+      expectSameVisibleInventoryRows(immediateDuring, immediateSettled, 4);
+
+      // Two wheel gestures with the rebuilt second batch released between them:
+      // both gestures finish before the rebuild restore may position the list.
+      await resetAnchor();
+      requests = [];
+      resolved = 0;
+      await enterSettingsFromInventory(page);
+      const controlGate = armHold(firstCursor);
+      await page.goBack();
+      await page.waitForURL(
+        (url) => `${url.pathname}${url.search}` === options.listUrl,
+      );
+      await controlGate.reached;
+      await expect(rows).toHaveCount(options.totalRows);
+      await movePointer(viewport.width, viewport.height);
+      await page.mouse.wheel(0, -240);
+      await expect
+        .poll(async () => (await capture()).scrollY)
+        .toBeLessThan(start.scrollY - 100);
+      await page.waitForTimeout(200);
+      const firstControlY = (await capture()).scrollY;
+      await page.mouse.wheel(0, -240);
+      await expect
+        .poll(async () => (await capture()).scrollY)
+        .toBeLessThan(firstControlY - 100);
+      await page.waitForTimeout(200);
+      controlGate.release();
+      await waitReleased();
+      expectRequests();
+      const twoWheelControl = await capture();
+
+      await resetAnchor();
+      requests = [];
+      resolved = 0;
+      await enterSettingsFromInventory(page);
+      const duringGate = armHold(firstCursor);
+      await page.goBack();
+      await page.waitForURL(
+        (url) => `${url.pathname}${url.search}` === options.listUrl,
+      );
+      await duringGate.reached;
+      await expect(rows).toHaveCount(options.totalRows);
+      await movePointer(viewport.width, viewport.height);
+      await page.mouse.wheel(0, -240);
+      await expect
+        .poll(async () => (await capture()).scrollY)
+        .toBeLessThan(start.scrollY - 100);
+      await page.waitForTimeout(200);
+      const firstDuringY = (await capture()).scrollY;
+      duringGate.release();
+      await page.waitForTimeout(75);
+      await page.mouse.wheel(0, -240);
+      await expect
+        .poll(async () => (await capture()).scrollY)
+        .toBeLessThan(firstDuringY - 100);
+      await page.waitForTimeout(30);
+      const duringSecond = await capture();
+      await page.waitForTimeout(140);
+      const duringTimer = await capture();
+      await waitReleased();
+      expectRequests();
+      const twoWheelSettled = await capture();
+      expectSameVisibleInventoryRows(twoWheelSettled, twoWheelControl);
+      expectSameVisibleInventoryRows(duringSecond, twoWheelSettled, 4);
+      expectSameVisibleInventoryRows(duringTimer, twoWheelSettled, 4);
+
+      // One Page Up started while the rebuilt second batch is held, released
+      // during the scroll: the whole page movement completes like the control.
+      await resetAnchor();
+      requests = [];
+      resolved = 0;
+      await enterSettingsFromInventory(page);
+      const pageControlGate = armHold(firstCursor);
+      await page.goBack();
+      await page.waitForURL(
+        (url) => `${url.pathname}${url.search}` === options.listUrl,
+      );
+      await pageControlGate.reached;
+      await expect(rows).toHaveCount(options.totalRows);
+      pageControlGate.release();
+      await waitReleased();
+      expectRequests();
+      await page.keyboard.press("PageUp");
+      await page.waitForTimeout(760);
+      const pageControl = await capture();
+
+      await resetAnchor();
+      requests = [];
+      resolved = 0;
+      await enterSettingsFromInventory(page);
+      const pageDuringGate = armHold(firstCursor);
+      await page.goBack();
+      await page.waitForURL(
+        (url) => `${url.pathname}${url.search}` === options.listUrl,
+      );
+      await pageDuringGate.reached;
+      await expect(rows).toHaveCount(options.totalRows);
+      const pageBefore = await capture();
+      await page.keyboard.press("PageUp");
+      await page.waitForTimeout(30);
+      const pageDuring = await capture();
+      pageDuringGate.release();
+      const pageSamples = [pageDuring];
+      for (let sample = 0; sample < 9; sample += 1) {
+        await page.waitForTimeout(50);
+        pageSamples.push(await capture());
+      }
+      await waitReleased();
+      expectRequests();
+      const pageSettled = await capture();
+      expectSameVisibleInventoryRows(pageSettled, pageControl);
+      expect(pageSettled.scrollY).toBeLessThan(pageBefore.scrollY - 200);
+      for (let index = 1; index < pageSamples.length; index += 1) {
+        expect(pageSamples[index]!.scrollY).toBeLessThanOrEqual(
+          pageSamples[index - 1]!.scrollY + 1.5,
+        );
+      }
+    }
+  } finally {
+    await page.unroute(`**${options.endpointPath}*`).catch(() => undefined);
+  }
+  expect(writes).toEqual([]);
+}
+
+test("[PATCH-20261215-1] 命名规则恢复定位保留滚动（桌面与窄屏减动效）", async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  await connectOn(page, "/rules?section=namingPolicies");
+  const templateResponse = await page.request.get(
+    "/api/operations/rules/inventory?family=namingPolicies&limit=100",
+  );
+  expect(templateResponse.ok()).toBe(true);
+  const template = (await templateResponse.json()) as Record<string, unknown>;
+  const makeRow = (index: number) => ({
+    id: `rule-${String(index).padStart(3, "0")}`,
+    name: `Naming rule ${index}`,
+    description: "",
+    enabled: true,
+    summary: "movie templates",
+    references: { incoming: 0, impact: "unreferenced" },
+  });
+  await verifyRulesReturnScroll(
+    page,
+    {
+      listUrl: "/rules?section=namingPolicies",
+      endpointPath: "/api/operations/rules/inventory",
+      matches: (url) => url.searchParams.get("family") === "namingPolicies",
+      rowSelector: "tr[data-rule-row]",
+      idAttribute: "data-rule-row",
+      firstBatchSize: 100,
+      totalRows: 200,
+      anchorIndex: 117,
+      makeRow,
+      buildBody: (slice, hasMore, nextAfter, payload) => ({
+        ...payload,
+        available: true,
+        reason: null,
+        active: payload.active ?? {
+          status: "ACTIVE",
+          version: 1,
+          sequence: 1,
+        },
+        hasMore,
+        nextAfter,
+        sections: {
+          ...((payload.sections as Record<string, unknown>) ?? {}),
+          namingPolicies: slice,
+        },
+      }),
+    },
+    template,
+  );
+});
+
+test("[PATCH-20261215-1] 识别配置恢复定位保留滚动（桌面与窄屏减动效）", async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  await connectOn(page, "/rules");
+  const templateResponse = await page.request.get(
+    "/api/operations/rules/recognition-configurations?limit=100",
+  );
+  expect(templateResponse.ok()).toBe(true);
+  const template = (await templateResponse.json()) as Record<string, unknown>;
+  const makeRow = (index: number) => ({
+    id: `recog-${String(index).padStart(3, "0")}`,
+    name: `Recognition recog ${index}`,
+    enabled: true,
+  });
+  await verifyRulesReturnScroll(
+    page,
+    {
+      listUrl: "/rules",
+      endpointPath: "/api/operations/rules/recognition-configurations",
+      matches: (url) => !url.searchParams.has("id"),
+      rowSelector: "[data-rule-row]",
+      idAttribute: "data-rule-row",
+      firstBatchSize: 100,
+      totalRows: 200,
+      anchorIndex: 117,
+      makeRow,
+      buildBody: (slice, hasMore, nextAfter, payload) => ({
+        ...payload,
+        active: payload.active ?? {
+          status: "ACTIVE",
+          version: 1,
+          sequence: 1,
+        },
+        canManage: payload.canManage ?? true,
+        hasMore,
+        nextAfter,
+        items: slice,
+      }),
+    },
+    template,
+  );
 });

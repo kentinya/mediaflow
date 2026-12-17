@@ -109,6 +109,7 @@ import {
   isDocumentScrollKeyboardEvent,
   scheduleScrollAnchorRestore,
   userScrollHasMoved,
+  userScrollIsActive,
   type ScrollAnchor,
   type UserScrollIntentState,
 } from "../../shared/navigation/scroll-anchor";
@@ -891,6 +892,7 @@ export function AutomationListPage({
     scrollRestoreCancelRef.current = scheduleScrollAnchorRestore(
       target,
       findAutomationDefinitionRow,
+      { isUserScrollActive: () => userScrollIsActive(userScrollIntentRef) },
     );
   }, []);
 
