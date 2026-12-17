@@ -1,6 +1,6 @@
 # Task PATCH-20261215-1 — 统一整理规则、存储管理、通知和自动化的操作反馈
 
-Next Action: B 按下方 Developer 交接复核精确候选并执行独立验收。
+Next Action: Developer 按下方两项返修要求修复同一 Task，运行新改和直接受影响的测试，提交候选及实际结果后交回 B。
 
 用户已授权激活，按[独立修复流程](docs/development-workflow.md#31-independent-minor-bugs)执行。
 激活前 `main` 为 `5deb14bede71f63320eba3756ba4c607acef4656`，相对 Task Base 仅修改 `TASK.md`。
@@ -10,7 +10,7 @@ Next Action: B 按下方 Developer 交接复核精确候选并执行独立验收
 Task ID: PATCH-20261215-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: 56d2b10547027051d8552d746b439ce11f9b2a4d
 Difficulty: High
 Test Level: T4
@@ -21,45 +21,52 @@ Implementation Authorization: USER AUTHORIZED
 ### B 复核 — 2026-12-17
 
 ```text
-Reviewed: 56d2b10547027051d8552d746b439ce11f9b2a4d..0eb8c4f8911d35f957c6eaf040f82948ac70b4c0
+Reviewed: 56d2b10547027051d8552d746b439ce11f9b2a4d..6690ecc8101eb21d97d03402fbd727710d0fa25c
 Decision: FIX REQUIRED
 Authorized bug acceptance complete: NO
 Next: SAME TASK FIX LOOP
 ```
 
-本次未收到 `READY FOR B REVIEW` 和受影响测试结果。按用户「改完了」时的 `main` 提交独立复核，保留原 Task 和 38 项验收。
+正式交接 `8539a9a7` 相对实现只改 `TASK.md`。投递首读、设置返回的批数与游标、鼠标重读恢复原行已复验。原 Task 和 38 项验收继续适用。
 
 #### 返修与复验
 
-1. **投递记录只首读一次。** 已登录时直达、整页刷新或打开含旧 `status` 的链接，均发出两次 `GET /api/notifications?limit=20`。
-   首次 503 会被第二次成功掩盖。协调[会话恢复](web/src/features/operations/DeliveryListPage.tsx#L436)和
-   [首批查询](web/src/features/operations/DeliveryListPage.tsx#L483)，首次取得身份只启动一轮读取，换账号仍清空旧状态并隔离迟到响应。
-   对照页签进入、登录回跳、直达、刷新、前进后退和下文各类旧链接，逐次核对首批请求数。首读失败应可见，手动重读一次只发一次。
-2. **从系统设置返回后保留实际批数和下一游标。** 用 61 条混合状态投递，读到 40 条，停在第二批中间。
-   连续两次进入设置再后退，未滚动却显示 60 条。只返回一次，等超过 5 秒再触底，会先重读第二批。读完 61 条再返回，触底仍重读第 2–4 批。
-   [重建完成](web/src/features/operations/DeliveryListPage.tsx#L538)后保留最后一批的续载信息，避免把首批缓存再次交给
-   [追加逻辑](web/src/features/operations/DeliveryListPage.tsx#L121)。验证连续返回都只重建原两批，在[缓存有效期](web/src/features/operations/notification-query.ts#L210)
-   内外触底都只取下一批，40 → 60 → 61 条，末批停读。重建失败重试及投递恢复后同样核对请求游标、行 ID 与顺序。
-3. **慢读失败再重试后回到原行。** 命名规则、识别配置各读 200 行，自动化任务列表、投递记录各读 40 行。
-   在第二批中间进入设置再后退，暂缓首批约 600 ms，分别让首批、第二批返回 503。全程不滚动，点「重新读取」后行数恢复，视口却回到顶部。
-   修正[规则](web/src/features/rules/rules-inventory-data.ts#L604)、[任务列表](web/src/features/operations/AutomationListPage.tsx#L929)
-   和[投递记录](web/src/features/operations/DeliveryListPage.tsx#L301)的滚动判断。失败提示替换长清单引发的自动滚动须保留原行 ID 和偏移。
-   重试成功后恢复仍在的原行，等待时用户主动滚动则尊重新位置。覆盖快慢成功、两批分别失败、另一会话在前面新增行及刷新、重新登录隔离。
+1. **区分键盘激活和主动滚动，保留相应阅读位置。** 命名规则、识别配置各读 200 行，自动化任务列表、投递记录各读 40 行。
+   在第二批中间进入系统设置再后退，暂缓首批约 600 ms，分别让首批、第二批返回 503。聚焦「重新读取」，按空格激活后仍只重建已读范围，
+   但视口跳到顶部。再用慢成功对照，在旧清单上按两次向下方向键，滚动约 80 px，读取完成后又跳回旧位置。
+   修正[规则](web/src/features/rules/rules-inventory-data.ts#L607)、[自动化任务](web/src/features/operations/AutomationListPage.tsx#L929)
+   和[投递](web/src/features/operations/DeliveryListPage.tsx#L312)的共同判断。按钮激活应保留原行 ID 与偏移；
+   文档实际发生的键盘滚动应保留用户选定的位置。保留失败态收缩、浏览器历史恢复和定位程序产生的自动滚动处理，
+   复用同一套判断。补原生用例覆盖空格与 Enter 激活、方向键与 Page Up 滚动，并保留鼠标点击、滚轮和首批／第二批失败的断言。
+   按实际行 ID、可视偏移、已读批数和请求数验收，全程零写入。
+
+2. **继续编辑时恢复自动化任务名字段的焦点。** 从「自动化 → 任务列表」打开新建卡，填入任务名称，
+   用 × 或遮罩发起关闭，再点「继续编辑」。两次验收中卡片和输入值都已恢复，任务名仍未取得焦点。
+   核对[表单恢复](web/src/shared/ui/form-exit.tsx#L481)与[确认层解除隔离](web/src/shared/ui/modal-card.tsx#L295)的先后，
+   在原表单恢复可交互后恢复字段、选区和卡内滚动位置。沿用共享关闭流程，保留确认层的键盘约束。
+   用 ×、遮罩、Esc 发起关闭，验证继续编辑按钮以及确认卡自身的 ×、遮罩、Esc 都能交还焦点。
+   复跑[原生用例](web/tests/e2e/automation-create-dialog.python.spec.ts#L1266)，核对输入、焦点、选区、位置和零写入。
+   保留现有焦点断言与超时。
 
 #### 复核证据
 
-本机 Git common dir 下 `validation-evidence/0eb8c4f8911d35f957c6eaf040f82948ac70b4c0/b-patch-20261215-1/`
-保留命令、日志、请求、截图与轨迹。三项分别见 `entry-retired`、`entry-errors`、`diagnostic-delivery-context`，
-`unrouted-return`、`delivery-restore-cursor`，以及 `settings-verify-*`、`settings-second-*`。
+本机 Git common dir 下 `validation-evidence/6690ecc8101eb21d97d03402fbd727710d0fa25c/b-patch-20261215-1/`
+保留命令、日志、请求和截图。键盘复现见 `keyboard-space-*`、`keyboard-arrow-*`、`verify-keyboard-evidence`；
+Enter 和 Page Up 对照见 `keyboard-enter-*`、`keyboard-page-up-*`。
 
-- 治理、区间空白、Python 与 Web 静态检查、构建、样例、依赖、wheel、Docker 发布和重启烟测通过。
-  Python 2,424 项含 7 项跳过，其余通过。Vitest 2,076、默认 E2E 351、任务中心视觉 1 项通过。
-- 七组原生 E2E 首轮 319 通过、1 失败。通知 97、规则 51、存储 53、自动化工作区 12、生命周期 66、运行一次 18 全过。
-  自动化新建 22 通过、1 失败。[滚动后新建按钮焦点](web/tests/e2e/automation-create-dialog.python.spec.ts#L1782)单例复跑 5/5 通过，
-  整组先用独立端口、再用原配置复跑，均为 23/23 通过。保留首轮失败轨迹，未确认产品缺陷。
-- Web 投递筛选已退役，旧参数清理、混合状态展示及独立 API 兼容已复验。四页首读时序、存储原位重试、鼠标及键盘防重复、
-  签名测试和投递恢复后的读回与补读、自动化按 ID 排序及执行记录 20 → 40 → 46 条滚动续载通过。
-  开卡过期 35、580、1,180 ms 三组各 21 个入口均返回登录并回到清单。
+- 14 个投递入口首批均只请求一次，单次 503 可见并可手动恢复；旧地址清理，Web 筛选保持退役。
+  真实混合状态清单连续两次从设置返回仍保留 40 条，触底按下一游标续载，已读完 63 条再返回后触底不再请求。
+  四个清单的慢读首批和第二批失败后，鼠标／Enter 重试恢复原行；等待时滚轮或 Page Up 后保留新位置。
+- 原生自动化新建整组 22 项通过、1 项失败（× 关闭后继续编辑，第 1295 行）。用原配置单例复跑 5 次，
+  4 项通过、1 项失败（遮罩关闭后继续编辑，第 1317 行）。两次失败均已保留轨迹，见
+  `results/automation-create-dialog/` 和 `results/close-choice-repeat/`。额外记录的 30 次交接均恢复焦点，
+  尚未确认间歇失败的触发时序。
+- Python 2,424 项含 7 项跳过，其余通过。Vitest 2,081、默认 E2E 351、任务中心视觉 1 项通过。
+  七组原生 E2E 首轮 324 项通过、1 项失败。通过项包括通知 100、自动化工作区 13、规则 52、存储 53、
+  自动化新建 22、生命周期 66、运行一次 18。静态检查、生产构建、样例和依赖审计、wheel 安装烟测、
+  Docker 发布安全与重启检查通过。任务中心视觉首次使用错误配置，未执行测试，已用实际配置跑通。
+- 四页原生首读时序对照 28 个场景。保留首读 200 ms 延迟和 400 ms 最短显示，写后读回 200 ms 延迟，
+  开卡和提交流程 500 ms 延迟及 500 ms 最短显示。通知 Web 投递筛选已退役，独立 API 查询兼容与执行记录筛选已保留。
 
 ### Developer 交接
 
