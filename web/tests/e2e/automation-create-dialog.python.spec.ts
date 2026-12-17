@@ -1276,91 +1276,112 @@ test("[PATCH-20261215-1] keeps the close choice reachable from every close entry
   await page.getByRole("button", { name: "任务列表", exact: true }).click();
   await expect(page).toHaveURL(/\/operations\/automation/);
   const api = recordApiCalls(page);
-  await page
-    .getByRole("button", { name: "新建自动化任务", exact: true })
-    .click();
-  await openCreateCard(page);
-  const taskName = page.getByLabel(/任务名称/);
-  await taskName.fill("未保存的关闭实验");
-  const createScroll = page.locator(".mf-automation-create-scroll");
-  // The × button, Escape and the backdrop all surface the same pinned choice,
-  // fully inside the card, with focus on the safe action. Every confirmation
-  // dismissal returns the original field, selection and in-card scroll.
-  for (const trigger of ["close-x", "escape", "backdrop"] as const) {
-    for (const dismissal of [
-      "continue",
-      "confirm-x",
-      "confirm-backdrop",
-      "confirm-escape",
-    ] as const) {
-      await taskName.focus();
-      await taskName.evaluate((input: HTMLInputElement) => {
-        input.setSelectionRange(2, 5);
-        const scroll = input
-          .closest(".mf-automation-create-dialog")
-          ?.querySelector<HTMLElement>(".mf-automation-create-scroll");
-        if (scroll !== null && scroll !== undefined) {
-          scroll.scrollTop = Math.min(90, scroll.scrollHeight);
+
+  for (const viewport of [
+    { width: 1440, height: 900 },
+    { width: 390, height: 520 },
+  ] as const) {
+    await page.setViewportSize(viewport);
+    const backdropPoint = {
+      x: viewport.width - 4,
+      y: viewport.height - 4,
+    };
+    for (const reducedMotion of ["no-preference", "reduce"] as const) {
+      await page.emulateMedia({ reducedMotion });
+      await page
+        .getByRole("button", { name: "新建自动化任务", exact: true })
+        .click();
+      await openCreateCard(page);
+      const taskName = page.getByLabel(/任务名称/);
+      await taskName.fill("未保存的关闭实验");
+      const createScroll = page.locator(".mf-automation-create-scroll");
+      // The × button, Escape and the backdrop all surface the same pinned choice,
+      // fully inside the card, with focus on the safe action. Every confirmation
+      // dismissal returns the original field, selection and in-card scroll; the
+      // following keystroke must replace that selection in both motion modes.
+      for (const trigger of ["close-x", "escape", "backdrop"] as const) {
+        for (const dismissal of [
+          "continue",
+          "confirm-x",
+          "confirm-backdrop",
+          "confirm-escape",
+        ] as const) {
+          await taskName.fill("未保存的关闭实验");
+          await taskName.focus();
+          await taskName.evaluate((input: HTMLInputElement) => {
+            input.setSelectionRange(2, 5);
+            const scroll = input
+              .closest(".mf-automation-create-dialog")
+              ?.querySelector<HTMLElement>(".mf-automation-create-scroll");
+            if (scroll !== null && scroll !== undefined) {
+              scroll.scrollTop = Math.min(90, scroll.scrollHeight);
+            }
+          });
+          const beforeScroll = await createScroll.evaluate(
+            (scroll) => scroll.scrollTop,
+          );
+          if (trigger === "close-x") {
+            await page
+              .getByRole("button", { name: "关闭新建自动化任务" })
+              .click();
+          } else if (trigger === "escape") {
+            await page.keyboard.press("Escape");
+          } else {
+            await page.mouse.click(backdropPoint.x, backdropPoint.y);
+          }
+          await expectCloseChoiceVisible(page);
+          if (dismissal === "continue") {
+            await page
+              .getByRole("button", { name: "继续编辑", exact: true })
+              .click();
+          } else if (dismissal === "confirm-x") {
+            await page
+              .getByRole("button", { name: "关闭提示并继续编辑", exact: true })
+              .click();
+          } else if (dismissal === "confirm-escape") {
+            await page.keyboard.press("Escape");
+          } else {
+            await page.mouse.click(8, 8);
+          }
+          await expect(
+            page.getByRole("alertdialog", { name: "放弃未保存的修改？" }),
+          ).toHaveCount(0);
+          await expect(page.getByRole("dialog")).toBeVisible();
+          await expect(taskName).toHaveValue("未保存的关闭实验");
+          await expect(taskName).toBeFocused();
+          const restoredState = await taskName.evaluate(
+            (input: HTMLInputElement) => ({
+              start: input.selectionStart,
+              end: input.selectionEnd,
+              scroll: input
+                .closest(".mf-automation-create-dialog")
+                ?.querySelector<HTMLElement>(".mf-automation-create-scroll")
+                ?.scrollTop,
+            }),
+          );
+          expect(restoredState.start).toBe(2);
+          expect(restoredState.end).toBe(5);
+          expect(restoredState.scroll).toBe(beforeScroll);
+          await page.keyboard.type("新");
+          await expect(taskName).toHaveValue("未保新闭实验");
+          await expect(taskName).toBeFocused();
         }
-      });
-      const beforeScroll = await createScroll.evaluate(
-        (scroll) => scroll.scrollTop,
-      );
-      if (trigger === "close-x") {
-        await page.getByRole("button", { name: "关闭新建自动化任务" }).click();
-      } else if (trigger === "escape") {
-        await page.keyboard.press("Escape");
-      } else {
-        await page.mouse.click(8, 8);
       }
+
+      // Discarding returns to the original list context with the create entry
+      // focused, and nothing was published.
+      await page.getByRole("button", { name: "取消" }).click();
       await expectCloseChoiceVisible(page);
-      if (dismissal === "continue") {
-        await page
-          .getByRole("button", { name: "继续编辑", exact: true })
-          .click();
-      } else if (dismissal === "confirm-x") {
-        await page
-          .getByRole("button", { name: "关闭提示并继续编辑", exact: true })
-          .click();
-      } else if (dismissal === "confirm-escape") {
-        await page.keyboard.press("Escape");
-      } else {
-        await page.mouse.click(8, 8);
-      }
+      await page.getByRole("button", { name: "放弃并关闭" }).click();
       await expect(
-        page.getByRole("alertdialog", { name: "放弃未保存的修改？" }),
+        page.getByRole("heading", { name: "新建自动化任务" }),
       ).toHaveCount(0);
-      await expect(page.getByRole("dialog")).toBeVisible();
-      await expect(taskName).toHaveValue("未保存的关闭实验");
-      await expect(taskName).toBeFocused();
-      const restoredState = await taskName.evaluate(
-        (input: HTMLInputElement) => ({
-          start: input.selectionStart,
-          end: input.selectionEnd,
-          scroll: input
-            .closest(".mf-automation-create-dialog")
-            ?.querySelector<HTMLElement>(".mf-automation-create-scroll")
-            ?.scrollTop,
-        }),
-      );
-      expect(restoredState.start).toBe(2);
-      expect(restoredState.end).toBe(5);
-      expect(restoredState.scroll).toBe(beforeScroll);
+      await expect(page).toHaveURL(/\/operations\/automation(\?.*)?$/);
+      await expect(
+        page.getByRole("button", { name: "新建自动化任务", exact: true }),
+      ).toBeFocused();
     }
   }
-
-  // Discarding returns to the original list context with the create entry
-  // focused, and nothing was published.
-  await page.getByRole("button", { name: "取消" }).click();
-  await expectCloseChoiceVisible(page);
-  await page.getByRole("button", { name: "放弃并关闭" }).click();
-  await expect(
-    page.getByRole("heading", { name: "新建自动化任务" }),
-  ).toHaveCount(0);
-  await expect(page).toHaveURL(/\/operations\/automation(\?.*)?$/);
-  await expect(
-    page.getByRole("button", { name: "新建自动化任务", exact: true }),
-  ).toBeFocused();
 
   const after = await harnessState(page);
   expect(after.activeRevisionId).toBe(before.activeRevisionId);
@@ -1774,6 +1795,15 @@ test("[PATCH-20261215-1] opens create and edit cards from a scrolled list withou
     );
     await expect(page.locator(".mf-automation-create-layer")).toHaveCount(0);
   }
+  // Wait for the create's own saved-row readback focus before the next step
+  // takes the operator's focus position.
+  const lastCreated = page.getByRole("row").filter({ hasText: "滚动背景" });
+  await expect(lastCreated).toBeVisible();
+  await expect
+    .poll(() =>
+      lastCreated.evaluate((row) => row.contains(document.activeElement)),
+    )
+    .toBe(true);
 
   // Narrow the viewport only as far as needed so a real scrolled list exists.
   for (const height of [900, 760, 620, 500]) {

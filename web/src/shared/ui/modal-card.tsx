@@ -543,9 +543,14 @@ export function ModalCardShell({
       onMouseDown={(event) => {
         // The owner decides whether leaving is allowed right now (for example
         // a Storage command already in flight). Backdrop and layer-edge
-        // dismissal obey that same permission as the close button.
+        // dismissal obey that same permission as the close button. The press
+        // itself must not focus the page body before a returning form can put
+        // the field back; the owner still restores that field after mounting.
         if (closeDisabled) return;
-        if (event.target === event.currentTarget) onRequestClose();
+        if (event.target === event.currentTarget) {
+          event.preventDefault();
+          onRequestClose();
+        }
       }}
       data-modal-card="true"
     >
@@ -555,6 +560,7 @@ export function ModalCardShell({
         onMouseDown={(event) => {
           event.stopPropagation();
           if (closeDisabled) return;
+          event.preventDefault();
           onRequestClose();
         }}
       />

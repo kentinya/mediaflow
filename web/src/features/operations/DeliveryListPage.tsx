@@ -61,10 +61,13 @@ import { useInventoryReadback } from "../../shared/ui/inventory-readback";
 import { ReadWaitStatus } from "../../shared/ui/read-wait-status";
 import { historyEntryKeyFromState } from "../../shared/navigation/history-entry";
 import {
+  beginUserScrollIntent,
   captureScrollAnchor,
   isDocumentScrollKeyboardEvent,
   scheduleScrollAnchorRestore,
+  userScrollHasMoved,
   type ScrollAnchor,
+  type UserScrollIntentState,
 } from "../../shared/navigation/scroll-anchor";
 import {
   readDeliveryReturnSnapshot,
@@ -229,7 +232,7 @@ function DeliveryListPageSession() {
   );
   const pendingAnchorApplyRef = useRef(initialReturn !== null);
   const awaitingRebuildRef = useRef(initialReturn !== null);
-  const suppressAnchorRef = useRef(false);
+  const userScrollIntentRef = useRef<UserScrollIntentState | null>(null);
   const [anchorTick, setAnchorTick] = useState(0);
 
   useEffect(() => {
@@ -249,7 +252,7 @@ function DeliveryListPageSession() {
       typeof document === "undefined" ||
       window.location.pathname !== "/operations/notifications/deliveries"
     ) {
-      return;
+      return null;
     }
     scrollYRef.current = window.scrollY;
     const anchor = captureScrollAnchor(
@@ -257,6 +260,7 @@ function DeliveryListPageSession() {
       (element) => element.id,
     );
     if (anchor !== null) scrollAnchorRef.current = anchor;
+    return anchor;
   }, []);
 
   const applyReturnAnchor = useCallback(() => {
@@ -288,10 +292,6 @@ function DeliveryListPageSession() {
     if (!pendingAnchorApplyRef.current) return;
     if (collection.batches === 0) return;
     pendingAnchorApplyRef.current = false;
-    if (suppressAnchorRef.current) {
-      if (!awaitingRebuildRef.current) returnAnchorRef.current = null;
-      return;
-    }
     applyReturnAnchor();
     if (!awaitingRebuildRef.current) {
       returnAnchorRef.current = null;
@@ -311,25 +311,40 @@ function DeliveryListPageSession() {
   }, []);
 
   useEffect(() => {
-    const markUserScroll = () => {
-      if (returnAnchorRef.current !== null) {
-        suppressAnchorRef.current = true;
+    const updateUserScrollAnchor = () => {
+      const anchor = captureDeliveryAnchor();
+      const saved = returnAnchorRef.current;
+      if (anchor !== null && saved !== null) {
+        returnAnchorRef.current = { ...saved, anchor };
       }
     };
+    const markUserScrollIntent = () => {
+      beginUserScrollIntent(userScrollIntentRef);
+      updateUserScrollAnchor();
+    };
     const onScroll = () => {
-      captureDeliveryAnchor();
+      const anchor = captureDeliveryAnchor();
+      if (
+        anchor !== null &&
+        userScrollHasMoved(userScrollIntentRef, window.scrollY)
+      ) {
+        const saved = returnAnchorRef.current;
+        if (saved !== null) returnAnchorRef.current = { ...saved, anchor };
+      }
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (isDocumentScrollKeyboardEvent(event)) markUserScroll();
+      if (isDocumentScrollKeyboardEvent(event)) markUserScrollIntent();
     };
     window.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("wheel", markUserScroll, { passive: true });
-    window.addEventListener("touchmove", markUserScroll, { passive: true });
+    window.addEventListener("wheel", markUserScrollIntent, { passive: true });
+    window.addEventListener("touchmove", markUserScrollIntent, {
+      passive: true,
+    });
     window.addEventListener("keydown", onKeyDown);
     return () => {
       window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("wheel", markUserScroll);
-      window.removeEventListener("touchmove", markUserScroll);
+      window.removeEventListener("wheel", markUserScrollIntent);
+      window.removeEventListener("touchmove", markUserScrollIntent);
       window.removeEventListener("keydown", onKeyDown);
     };
   }, [captureDeliveryAnchor]);

@@ -25,14 +25,16 @@ const DOCUMENT_SCROLL_KEYS = new Set([
 const EDITABLE_TARGET_SELECTOR =
   "input, textarea, select, [contenteditable]:not([contenteditable='false'])";
 const ACTIVATION_TARGET_SELECTOR =
-  "button, a[href], summary, [role='button'], [role='link'], [role='menuitem'], [role='tab'], [role='checkbox'], [role='radio'], [role='switch'], input, select, textarea";
+  "button, summary, [role='button'], [role='menuitem'], [role='tab'], [role='checkbox'], [role='radio'], [role='switch'], input, select, textarea";
 
 /**
  * Whether one keydown is an operator gesture that scrolls the document itself.
  *
- * Space on a focused button, link or other activatable control activates that
- * control instead of scrolling; editable controls consume cursor, selection
- * and page navigation keys. Other scroll keys still belong to the document.
+ * Space on a focused button or other activatable control activates that
+ * control instead of scrolling; a native link activates only with Enter, so
+ * Space there still scrolls the document. Editable controls consume cursor,
+ * selection and page navigation keys. Other scroll keys still belong to the
+ * document.
  */
 export function isDocumentScrollKeyboardEvent(event: KeyboardEvent): boolean {
   if (!DOCUMENT_SCROLL_KEYS.has(event.key) || event.defaultPrevented) {
@@ -47,6 +49,41 @@ export function isDocumentScrollKeyboardEvent(event: KeyboardEvent): boolean {
   ) {
     return false;
   }
+  return true;
+}
+
+export interface UserScrollIntentState {
+  baseline: number;
+  at: number;
+}
+
+const USER_SCROLL_INTENT_WINDOW_MS = 1_500;
+
+/** Remember the scroll offset before one operator scroll gesture. */
+export function beginUserScrollIntent(
+  stateRef: { current: UserScrollIntentState | null },
+  baseline: number = window.scrollY,
+): void {
+  stateRef.current = { baseline, at: Date.now() };
+}
+
+/**
+ * Whether this scroll event follows a recent operator gesture and really moved
+ * the document. Re-arming on every moved frame keeps wheel momentum and
+ * repeated key scrolling in the same gesture while a failure-page clamp or a
+ * programmatic anchor restore has no matching gesture.
+ */
+export function userScrollHasMoved(
+  stateRef: { current: UserScrollIntentState | null },
+  currentScrollY: number,
+): boolean {
+  const state = stateRef.current;
+  if (state === null || Date.now() - state.at > USER_SCROLL_INTENT_WINDOW_MS) {
+    return false;
+  }
+  if (Math.abs(currentScrollY - state.baseline) <= 1) return false;
+  state.baseline = currentScrollY;
+  state.at = Date.now();
   return true;
 }
 

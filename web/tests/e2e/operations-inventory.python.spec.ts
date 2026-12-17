@@ -10712,9 +10712,10 @@ test("[PATCH-20261215-1] delivery settings returns rebuild only the browsed batc
   await page.unroute("**/api/notifications?*");
 });
 
-test("[PATCH-20261215-1] delivery restore retry restores the original row across click, keyboard and scroll gestures", async ({
+test("[PATCH-20261215-1] delivery restore keeps the operator's last read row across click, keyboard and failure", async ({
   page,
 }) => {
+  test.setTimeout(120_000);
   type Scenario =
     | "first-click"
     | "first-space"
@@ -10724,8 +10725,25 @@ test("[PATCH-20261215-1] delivery restore retry restores the original row across
     | "second-enter"
     | "wheel"
     | "arrow"
-    | "pageup";
-  const userModes = new Set<Scenario>(["wheel", "arrow", "pageup"]);
+    | "pageup"
+    | "space"
+    | "pagedown"
+    | "shift-space"
+    | "first-arrow-fail"
+    | "second-wheel-fail"
+    | "first-nomove";
+  const userModes = new Set<Scenario>([
+    "wheel",
+    "arrow",
+    "pageup",
+    "space",
+    "pagedown",
+    "shift-space",
+  ]);
+  const afterScrollFailureModes = new Set<Scenario>([
+    "first-arrow-fail",
+    "second-wheel-fail",
+  ]);
   let scenario: Scenario = "first-click";
   let items = syntheticDeliveryItems(61);
   let phase = "initial";
@@ -10738,13 +10756,16 @@ test("[PATCH-20261215-1] delivery restore retry restores the original row across
     const cursor = new URL(route.request().url()).searchParams.get("cursor");
     requests.push(cursor);
     const userMode = userModes.has(scenario);
-    if (phase === "restore" && !userMode) {
+    const afterScrollFailure = afterScrollFailureModes.has(scenario);
+    if (phase === "restore" && !userMode && !failed) {
       const failingCursor = scenario.startsWith("second")
         ? "cursor-mixed-20"
         : null;
-      if (!failed && cursor === failingCursor) {
+      if (cursor === failingCursor) {
         failed = true;
-        await new Promise((resolve) => setTimeout(resolve, 420));
+        await new Promise((resolve) =>
+          setTimeout(resolve, afterScrollFailure ? 2_000 : 380),
+        );
         await route.fulfill({
           status: 503,
           contentType: "application/json",
@@ -10777,6 +10798,7 @@ test("[PATCH-20261215-1] delivery restore retry restores the original row across
       body: JSON.stringify(pageRead.body),
     });
   });
+  await page.setViewportSize({ width: 1440, height: 620 });
   await connect(page, ADMIN_TOKEN);
   const writes: string[] = [];
   page.on("request", (request) => {
@@ -10785,6 +10807,21 @@ test("[PATCH-20261215-1] delivery restore retry restores the original row across
       writes.push(`${request.method()} ${url.pathname}`);
     }
   });
+  const visibleAnchor = () =>
+    page.evaluate(() => {
+      const nodes = Array.from(
+        document.querySelectorAll<HTMLElement>(
+          "li[id^=notification-delivery-]",
+        ),
+      );
+      for (const node of nodes) {
+        const rect = node.getBoundingClientRect();
+        if (rect.height > 0 && rect.bottom > 0) {
+          return { id: node.id, top: rect.top };
+        }
+      }
+      return null;
+    });
   const loadRows = async () => {
     await page.goto("/operations/notifications/deliveries");
     const rows = page.locator("li[id^=notification-delivery-]");
@@ -10793,6 +10830,12 @@ test("[PATCH-20261215-1] delivery restore retry restores the original row across
     await expect(rows).toHaveCount(40);
     return rows;
   };
+  const activationKey = (mode: Scenario): "click" | "space" | "enter" =>
+    mode.endsWith("-space")
+      ? "space"
+      : mode.endsWith("-enter")
+        ? "enter"
+        : "click";
 
   for (const mode of [
     "first-click",
@@ -10804,22 +10847,30 @@ test("[PATCH-20261215-1] delivery restore retry restores the original row across
     "wheel",
     "arrow",
     "pageup",
+    "space",
+    "pagedown",
+    "shift-space",
+    "first-arrow-fail",
+    "second-wheel-fail",
+    "first-nomove",
   ] as const) {
     scenario = mode;
     phase = "initial";
     failed = false;
     const userMode = userModes.has(mode);
+    const afterScrollFailure = afterScrollFailureModes.has(mode);
     prependOnRetry = !userMode;
     items = syntheticDeliveryItems(61);
     const rows = await loadRows();
-    const anchor = rows.nth(mode === "arrow" ? 21 : 27);
+    const anchorIndex = userMode || afterScrollFailure ? 20 : 27;
+    const anchor = rows.nth(anchorIndex);
     const anchorId = await anchor.getAttribute("id");
-    const anchorBlock = mode === "arrow" ? "start" : "center";
+    const anchorBlock = userMode || afterScrollFailure ? "start" : "center";
     await anchor.evaluate(
       (node, block: ScrollLogicalPosition) => node.scrollIntoView({ block }),
       anchorBlock,
     );
-    await page.waitForTimeout(220);
+    await page.waitForTimeout(260);
     const originalTop = await anchor.evaluate(
       (node) => node.getBoundingClientRect().top,
     );
@@ -10842,10 +10893,14 @@ test("[PATCH-20261215-1] delivery restore retry restores the original row across
     ).toBeVisible();
     await page.goBack();
     await expect(page).toHaveURL(/\/operations\/notifications\/deliveries$/);
+    const configuration = page.getByRole("link", {
+      name: "Configuration",
+      exact: true,
+    });
 
     if (userMode) {
       await expect(rows).toHaveCount(40);
-      // Let the immediate return anchor settle before the operator scrolls.
+      await expect(configuration).toBeFocused();
       await page.waitForTimeout(300);
       const beforeScroll = await page.evaluate(() => window.scrollY);
       if (mode === "wheel") {
@@ -10855,51 +10910,127 @@ test("[PATCH-20261215-1] delivery restore retry restores the original row across
           .poll(() => page.evaluate(() => window.scrollY))
           .toBeLessThan(beforeScroll - 80);
       } else {
-        await page.evaluate(() => {
-          if (document.activeElement instanceof HTMLElement) {
-            document.activeElement.blur();
-          }
-        });
         if (mode === "arrow") {
           await page.keyboard.press("ArrowDown");
           await page.keyboard.press("ArrowDown");
           await expect
             .poll(() => page.evaluate(() => window.scrollY))
             .toBeGreaterThan(beforeScroll + 30);
+        } else if (mode === "space") {
+          await page.keyboard.press("Space");
+          await expect
+            .poll(() => page.evaluate(() => window.scrollY))
+            .toBeGreaterThan(beforeScroll + 100);
+        } else if (mode === "shift-space") {
+          await page.keyboard.press("Shift+Space");
+          await expect
+            .poll(() => page.evaluate(() => window.scrollY))
+            .toBeLessThan(beforeScroll - 100);
+        } else if (mode === "pagedown") {
+          await page.keyboard.press("PageDown");
+          await expect
+            .poll(() => page.evaluate(() => window.scrollY))
+            .toBeGreaterThan(beforeScroll + 100);
         } else {
           await page.keyboard.press("PageUp");
           await expect
             .poll(() => page.evaluate(() => window.scrollY))
-            .toBeLessThan(beforeScroll - 60);
+            .toBeLessThan(beforeScroll - 100);
         }
       }
-      // Let the browser keyboard or wheel scroll settle before recording it.
       await page.waitForTimeout(450);
-      const userTop = await anchor.evaluate(
-        (node) => node.getBoundingClientRect().top,
-      );
-      expect(Math.abs(userTop - originalTop)).toBeGreaterThan(30);
+      const userAnchor = await visibleAnchor();
+      expect(userAnchor).not.toBeNull();
       releaseHold?.();
       hold = undefined;
       releaseHold = undefined;
       await expect(rows).toHaveCount(40);
-      await page.waitForTimeout(260);
+      await page.waitForTimeout(280);
+      const restoredAnchor = await visibleAnchor();
+      expect(restoredAnchor?.id).toBe(userAnchor?.id);
       expect(
-        Math.abs(
-          (await anchor.evaluate((node) => node.getBoundingClientRect().top)) -
-            userTop,
-        ),
+        Math.abs((restoredAnchor?.top ?? 0) - (userAnchor?.top ?? 0)),
       ).toBeLessThanOrEqual(4);
+    } else if (afterScrollFailure) {
+      await expect(rows).toHaveCount(40);
+      await expect(configuration).toBeFocused();
+      await page.waitForTimeout(300);
+      const beforeScroll = await page.evaluate(() => window.scrollY);
+      if (mode === "first-arrow-fail") {
+        await page.keyboard.press("ArrowDown");
+        await page.keyboard.press("ArrowDown");
+        await expect
+          .poll(() => page.evaluate(() => window.scrollY))
+          .toBeGreaterThan(beforeScroll + 30);
+      } else {
+        await page.mouse.move(720, 320);
+        await page.mouse.wheel(0, -320);
+        await expect
+          .poll(() => page.evaluate(() => window.scrollY))
+          .toBeLessThan(beforeScroll - 80);
+      }
+      await page.waitForTimeout(450);
+      const userAnchor = await visibleAnchor();
+      expect(userAnchor).not.toBeNull();
+      const retry = page.getByRole("button", {
+        name: "重新读取",
+        exact: true,
+      });
+      await expect(retry).toBeVisible();
+      await expect(rows).toHaveCount(0);
+      phase = "retry";
+      const beforeRetry = requests.length;
+      await retry.click();
+      await expect(rows).toHaveCount(40);
+      await expect
+        .poll(() => requests.slice(beforeRetry))
+        .toEqual([null, "cursor-mixed-20"]);
+      const restored = page.locator(`#${userAnchor!.id}`);
+      await expect(restored).toBeVisible();
+      await expect
+        .poll(async () =>
+          Math.abs(
+            (await restored.evaluate(
+              (node) => node.getBoundingClientRect().top,
+            )) - userAnchor!.top,
+          ),
+        )
+        .toBeLessThanOrEqual(4);
+      expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    } else if (mode === "first-nomove") {
+      const retry = page.getByRole("button", {
+        name: "重新读取",
+        exact: true,
+      });
+      await expect(retry).toBeVisible();
+      await expect(rows).toHaveCount(0);
+      await retry.focus();
+      await page.keyboard.press("ArrowUp");
+      phase = "retry";
+      await page.keyboard.press("Space");
+      await expect(rows).toHaveCount(40);
+      const restored = page.locator(`#${anchorId}`);
+      await expect(restored).toBeVisible();
+      await expect
+        .poll(async () =>
+          Math.abs(
+            (await restored.evaluate(
+              (node) => node.getBoundingClientRect().top,
+            )) - originalTop,
+          ),
+        )
+        .toBeLessThanOrEqual(4);
     } else {
       const retry = page.getByRole("button", { name: "重新读取", exact: true });
       await expect(retry).toBeVisible();
       await expect(rows).toHaveCount(0);
       const beforeRetry = requests.length;
       phase = "retry";
-      if (mode.endsWith("-space")) {
+      const activation = activationKey(mode);
+      if (activation === "space") {
         await retry.focus();
         await page.keyboard.press("Space");
-      } else if (mode.endsWith("-enter")) {
+      } else if (activation === "enter") {
         await retry.focus();
         await page.keyboard.press("Enter");
       } else {
@@ -10930,7 +11061,9 @@ test("[PATCH-20261215-1] delivery restore retry restores the original row across
         )
         .toBeLessThanOrEqual(3);
       expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
-      await page.waitForTimeout(160);
+    }
+    await page.waitForTimeout(160);
+    if (!userMode) {
       // Full reload starts a fresh list from the first batch; the temporary
       // return anchor is gone and the prepended current rows come first.
       await page.reload();
@@ -10941,7 +11074,6 @@ test("[PATCH-20261215-1] delivery restore retry restores the original row across
       );
       expect(await page.evaluate(() => window.scrollY)).toBe(0);
     }
-    await page.waitForTimeout(180);
   }
   expect(writes).toEqual([]);
   await page.unroute("**/api/notifications?*");

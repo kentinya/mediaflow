@@ -5178,15 +5178,17 @@ for (const width of [1440, 390]) {
   });
 }
 
-test("[PATCH-20261215-1] 命名规则失败重试回到原行，键盘激活与键盘滚动保留相应位置", async ({
+test("[PATCH-20261215-1] 命名规则失败重试保留操作员最后读到的行与偏移", async ({
   page,
 }) => {
+  test.setTimeout(120_000);
   await connectOn(page, "/rules?section=namingPolicies");
   const templateResponse = await page.request.get(
     "/api/operations/rules/inventory?family=namingPolicies&limit=100",
   );
   expect(templateResponse.ok()).toBe(true);
   const template = (await templateResponse.json()) as Record<string, unknown>;
+  await page.setViewportSize({ width: 1440, height: 620 });
   const writes: string[] = [];
   page.on("request", (request) => {
     const url = new URL(request.url());
@@ -5194,7 +5196,6 @@ test("[PATCH-20261215-1] 命名规则失败重试回到原行，键盘激活与�
       writes.push(`${request.method()} ${url.pathname}`);
     }
   });
-
   type Scenario =
     | "first-click"
     | "first-space"
@@ -5204,8 +5205,25 @@ test("[PATCH-20261215-1] 命名规则失败重试回到原行，键盘激活与�
     | "second-enter"
     | "wheel"
     | "arrow"
-    | "pageup";
-  const userModes = new Set<Scenario>(["wheel", "arrow", "pageup"]);
+    | "pageup"
+    | "space"
+    | "pagedown"
+    | "shift-space"
+    | "first-arrow-fail"
+    | "second-wheel-fail"
+    | "first-nomove";
+  const userModes = new Set<Scenario>([
+    "wheel",
+    "arrow",
+    "pageup",
+    "space",
+    "pagedown",
+    "shift-space",
+  ]);
+  const afterScrollFailureModes = new Set<Scenario>([
+    "first-arrow-fail",
+    "second-wheel-fail",
+  ]);
   const makeRow = (index: number, prefix = "rule") => ({
     id: `${prefix}-${String(index).padStart(3, "0")}`,
     name: `Naming ${prefix} ${index}`,
@@ -5233,16 +5251,21 @@ test("[PATCH-20261215-1] 命名规则失败重试回到原行，键盘激活与�
     const after = url.searchParams.get("after");
     requests.push({ after });
     const userMode = userModes.has(mode);
-    const failingAfter = mode.startsWith("second") ? "rule-099" : null;
-    if (phase === "restore" && !userMode && !failed && after === failingAfter) {
-      failed = true;
-      await new Promise((resolve) => setTimeout(resolve, 420));
-      await route.fulfill({
-        status: 503,
-        contentType: "application/json",
-        body: JSON.stringify({ error: { code: "service_unavailable" } }),
-      });
-      return;
+    const afterScrollFailure = afterScrollFailureModes.has(mode);
+    if (phase === "restore" && !userMode && !failed) {
+      const failingAfter = mode.startsWith("second") ? "rule-099" : null;
+      if (after === failingAfter) {
+        failed = true;
+        await new Promise((resolve) =>
+          setTimeout(resolve, afterScrollFailure ? 2_000 : 380),
+        );
+        await route.fulfill({
+          status: 503,
+          contentType: "application/json",
+          body: JSON.stringify({ error: { code: "service_unavailable" } }),
+        });
+        return;
+      }
     }
     if (phase === "restore" && userMode && after === null && hold) {
       await hold;
@@ -5290,6 +5313,28 @@ test("[PATCH-20261215-1] 命名规则失败重试回到原行，键盘激活与�
       }),
     });
   });
+  const visibleAnchor = () =>
+    page.evaluate(() => {
+      const nodes = Array.from(
+        document.querySelectorAll<HTMLElement>("tr[data-rule-row]"),
+      );
+      for (const node of nodes) {
+        const rect = node.getBoundingClientRect();
+        if (rect.height > 0 && rect.bottom > 0) {
+          return {
+            id: node.getAttribute("data-rule-row"),
+            top: rect.top,
+          };
+        }
+      }
+      return null;
+    });
+  const activationKey = (nextMode: Scenario): "click" | "space" | "enter" =>
+    nextMode.endsWith("-space")
+      ? "space"
+      : nextMode.endsWith("-enter")
+        ? "enter"
+        : "click";
 
   try {
     for (const nextMode of [
@@ -5302,11 +5347,18 @@ test("[PATCH-20261215-1] 命名规则失败重试回到原行，键盘激活与�
       "wheel",
       "arrow",
       "pageup",
+      "space",
+      "pagedown",
+      "shift-space",
+      "first-arrow-fail",
+      "second-wheel-fail",
+      "first-nomove",
     ] as const) {
       mode = nextMode;
       phase = "initial";
       failed = false;
       const userMode = userModes.has(nextMode);
+      const afterScrollFailure = afterScrollFailureModes.has(nextMode);
       dataset = baseRows;
       prepend = !userMode;
       hold = undefined;
@@ -5319,9 +5371,13 @@ test("[PATCH-20261215-1] 命名规则失败重试回到原行，键盘激活与�
         scroller.scrollTop = scroller.scrollHeight;
       });
       await expect(rows).toHaveCount(200, { timeout: 8_000 });
-      const anchor = rows.nth(150);
+      const anchor = rows.nth(userMode || afterScrollFailure ? 100 : 150);
       const anchorId = await anchor.getAttribute("data-rule-row");
-      await anchor.evaluate((node) => node.scrollIntoView({ block: "center" }));
+      const anchorBlock = userMode || afterScrollFailure ? "start" : "center";
+      await anchor.evaluate(
+        (node, block: ScrollLogicalPosition) => node.scrollIntoView({ block }),
+        anchorBlock,
+      );
       await page.waitForTimeout(320);
       const originalTop = await anchor.evaluate(
         (node) => node.getBoundingClientRect().top,
@@ -5344,9 +5400,14 @@ test("[PATCH-20261215-1] 命名规则失败重试回到原行，键盘激活与�
       ).toBeVisible();
       await page.goBack();
       await expect(page).toHaveURL(/\/rules\?section=namingPolicies/);
+      const configuration = page.getByRole("link", {
+        name: "Configuration",
+        exact: true,
+      });
 
       if (userMode) {
         await expect(rows).toHaveCount(200);
+        await expect(configuration).toBeFocused();
         await page.waitForTimeout(300);
         const beforeScroll = await page.evaluate(() => window.scrollY);
         if (nextMode === "wheel") {
@@ -5355,43 +5416,117 @@ test("[PATCH-20261215-1] 命名规则失败重试回到原行，键盘激活与�
           await expect
             .poll(() => page.evaluate(() => window.scrollY))
             .toBeLessThan(beforeScroll - 100);
+        } else if (nextMode === "arrow") {
+          await page.keyboard.press("ArrowDown");
+          await page.keyboard.press("ArrowDown");
+          await expect
+            .poll(() => page.evaluate(() => window.scrollY))
+            .toBeGreaterThan(beforeScroll + 30);
+        } else if (nextMode === "space") {
+          await page.keyboard.press("Space");
+          await expect
+            .poll(() => page.evaluate(() => window.scrollY))
+            .toBeGreaterThan(beforeScroll + 100);
+        } else if (nextMode === "shift-space") {
+          await page.keyboard.press("Shift+Space");
+          await expect
+            .poll(() => page.evaluate(() => window.scrollY))
+            .toBeLessThan(beforeScroll - 100);
+        } else if (nextMode === "pagedown") {
+          await page.keyboard.press("PageDown");
+          await expect
+            .poll(() => page.evaluate(() => window.scrollY))
+            .toBeGreaterThan(beforeScroll + 100);
         } else {
-          await page.evaluate(() => {
-            if (document.activeElement instanceof HTMLElement) {
-              document.activeElement.blur();
-            }
-          });
-          if (nextMode === "arrow") {
-            await page.keyboard.press("ArrowDown");
-            await page.keyboard.press("ArrowDown");
-            await expect
-              .poll(() => page.evaluate(() => window.scrollY))
-              .toBeGreaterThan(beforeScroll + 30);
-          } else {
-            await page.keyboard.press("PageUp");
-            await expect
-              .poll(() => page.evaluate(() => window.scrollY))
-              .toBeLessThan(beforeScroll - 100);
-          }
+          await page.keyboard.press("PageUp");
+          await expect
+            .poll(() => page.evaluate(() => window.scrollY))
+            .toBeLessThan(beforeScroll - 100);
         }
-        // Let the browser keyboard or wheel scroll settle before recording it.
         await page.waitForTimeout(450);
-        const userTop = await anchor.evaluate(
-          (node) => node.getBoundingClientRect().top,
-        );
-        expect(Math.abs(userTop - originalTop)).toBeGreaterThan(30);
+        const userAnchor = await visibleAnchor();
+        expect(userAnchor).not.toBeNull();
         releaseHold?.();
         hold = undefined;
         releaseHold = undefined;
         await expect(rows).toHaveCount(200);
         await page.waitForTimeout(280);
+        const restoredAnchor = await visibleAnchor();
+        expect(restoredAnchor?.id).toBe(userAnchor?.id);
         expect(
-          Math.abs(
-            (await anchor.evaluate(
-              (node) => node.getBoundingClientRect().top,
-            )) - userTop,
-          ),
+          Math.abs((restoredAnchor?.top ?? 0) - (userAnchor?.top ?? 0)),
         ).toBeLessThanOrEqual(4);
+      } else if (afterScrollFailure) {
+        await expect(rows).toHaveCount(200);
+        await expect(configuration).toBeFocused();
+        await page.waitForTimeout(300);
+        const beforeScroll = await page.evaluate(() => window.scrollY);
+        if (nextMode === "first-arrow-fail") {
+          await page.keyboard.press("ArrowDown");
+          await page.keyboard.press("ArrowDown");
+          await expect
+            .poll(() => page.evaluate(() => window.scrollY))
+            .toBeGreaterThan(beforeScroll + 30);
+        } else {
+          await page.mouse.move(700, 420);
+          await page.mouse.wheel(0, -360);
+          await expect
+            .poll(() => page.evaluate(() => window.scrollY))
+            .toBeLessThan(beforeScroll - 100);
+        }
+        await page.waitForTimeout(450);
+        const userAnchor = await visibleAnchor();
+        expect(userAnchor).not.toBeNull();
+        await expect(
+          page.getByText("暂时无法读取命名规则清单。", { exact: true }),
+        ).toBeVisible();
+        await expect(rows).toHaveCount(0);
+        phase = "retry";
+        const beforeRetry = requests.length;
+        await page
+          .getByRole("button", { name: "重新读取", exact: true })
+          .click();
+        await expect(rows).toHaveCount(200, { timeout: 8_000 });
+        await expect
+          .poll(() => requests.slice(beforeRetry).map((item) => item.after))
+          .toEqual([null, "rule-096"]);
+        const restored = page.locator(`tr[data-rule-row="${userAnchor!.id}"]`);
+        await expect(restored).toBeVisible();
+        await expect
+          .poll(async () =>
+            Math.abs(
+              (await restored.evaluate(
+                (node) => node.getBoundingClientRect().top,
+              )) - userAnchor!.top,
+            ),
+          )
+          .toBeLessThanOrEqual(4);
+        expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+      } else if (nextMode === "first-nomove") {
+        await expect(
+          page.getByText("暂时无法读取命名规则清单。", { exact: true }),
+        ).toBeVisible();
+        await expect(rows).toHaveCount(0);
+        const retry = page.getByRole("button", {
+          name: "重新读取",
+          exact: true,
+        });
+        await retry.focus();
+        await page.keyboard.press("ArrowUp");
+        phase = "retry";
+        await page.keyboard.press("Space");
+        await expect(rows).toHaveCount(200, { timeout: 8_000 });
+        const restored = page.locator(`tr[data-rule-row="${anchorId}"]`);
+        await expect(restored).toBeVisible();
+        await expect
+          .poll(async () =>
+            Math.abs(
+              (await restored.evaluate(
+                (node) => node.getBoundingClientRect().top,
+              )) - originalTop,
+            ),
+          )
+          .toBeLessThanOrEqual(4);
       } else {
         await expect(
           page.getByText("暂时无法读取命名规则清单。", { exact: true }),
@@ -5403,10 +5538,11 @@ test("[PATCH-20261215-1] 命名规则失败重试回到原行，键盘激活与�
           name: "重新读取",
           exact: true,
         });
-        if (nextMode.endsWith("-space")) {
+        const activation = activationKey(nextMode);
+        if (activation === "space") {
           await retry.focus();
           await page.keyboard.press("Space");
-        } else if (nextMode.endsWith("-enter")) {
+        } else if (activation === "enter") {
           await retry.focus();
           await page.keyboard.press("Enter");
         } else {
@@ -5429,7 +5565,9 @@ test("[PATCH-20261215-1] 命名规则失败重试回到原行，键盘激活与�
           .toBeLessThanOrEqual(4);
         expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
         await expect(rows.first()).toHaveAttribute("data-rule-row", "new-000");
-        await page.waitForTimeout(160);
+      }
+      await page.waitForTimeout(160);
+      if (!userMode) {
         await page.reload();
         await expect(rows).toHaveCount(100);
         await expect(rows.first()).toHaveAttribute("data-rule-row", "new-000");
@@ -5442,16 +5580,17 @@ test("[PATCH-20261215-1] 命名规则失败重试回到原行，键盘激活与�
   }
   expect(writes).toEqual([]);
 });
-
-test("[PATCH-20261215-1] 识别配置失败重试与键盘滚动保留原行和选定位置", async ({
+test("[PATCH-20261215-1] 识别配置失败重试保留操作员最后读到的行与偏移", async ({
   page,
 }) => {
+  test.setTimeout(120_000);
   await connectOn(page, "/rules");
   const templateResponse = await page.request.get(
     "/api/operations/rules/recognition-configurations?limit=100",
   );
   expect(templateResponse.ok()).toBe(true);
   const template = (await templateResponse.json()) as Record<string, unknown>;
+  await page.setViewportSize({ width: 1440, height: 620 });
   const writes: string[] = [];
   page.on("request", (request) => {
     const url = new URL(request.url());
@@ -5459,15 +5598,41 @@ test("[PATCH-20261215-1] 识别配置失败重试与键盘滚动保留原行和�
       writes.push(`${request.method()} ${url.pathname}`);
     }
   });
-  type Scenario = "first-space" | "second-enter" | "arrow" | "pageup";
-  const userModes = new Set<Scenario>(["arrow", "pageup"]);
+  type Scenario =
+    | "first-click"
+    | "first-space"
+    | "first-enter"
+    | "second-click"
+    | "second-space"
+    | "second-enter"
+    | "wheel"
+    | "arrow"
+    | "pageup"
+    | "space"
+    | "pagedown"
+    | "shift-space"
+    | "first-arrow-fail"
+    | "second-wheel-fail"
+    | "first-nomove";
+  const userModes = new Set<Scenario>([
+    "wheel",
+    "arrow",
+    "pageup",
+    "space",
+    "pagedown",
+    "shift-space",
+  ]);
+  const afterScrollFailureModes = new Set<Scenario>([
+    "first-arrow-fail",
+    "second-wheel-fail",
+  ]);
   const makeRow = (index: number, prefix = "recog") => ({
     id: `${prefix}-${String(index).padStart(3, "0")}`,
     name: `Recognition ${prefix} ${index}`,
     enabled: true,
   });
   const baseRows = Array.from({ length: 200 }, (_, index) => makeRow(index));
-  let mode: Scenario = "first-space";
+  let mode: Scenario = "first-click";
   let phase: "initial" | "restore" | "retry" = "initial";
   let failed = false;
   let dataset = baseRows;
@@ -5486,21 +5651,21 @@ test("[PATCH-20261215-1] 识别配置失败重试与键盘滚动保留原行和�
       const after = url.searchParams.get("after");
       requests.push({ after });
       const userMode = userModes.has(mode);
-      const failingAfter = mode === "second-enter" ? "recog-099" : null;
-      if (
-        phase === "restore" &&
-        !userMode &&
-        !failed &&
-        after === failingAfter
-      ) {
-        failed = true;
-        await new Promise((resolve) => setTimeout(resolve, 420));
-        await route.fulfill({
-          status: 503,
-          contentType: "application/json",
-          body: JSON.stringify({ error: { code: "service_unavailable" } }),
-        });
-        return;
+      const afterScrollFailure = afterScrollFailureModes.has(mode);
+      if (phase === "restore" && !userMode && !failed) {
+        const failingAfter = mode.startsWith("second") ? "recog-099" : null;
+        if (after === failingAfter) {
+          failed = true;
+          await new Promise((resolve) =>
+            setTimeout(resolve, afterScrollFailure ? 2_000 : 380),
+          );
+          await route.fulfill({
+            status: 503,
+            contentType: "application/json",
+            body: JSON.stringify({ error: { code: "service_unavailable" } }),
+          });
+          return;
+        }
       }
       if (phase === "restore" && userMode && after === null && hold) {
         await hold;
@@ -5545,17 +5710,48 @@ test("[PATCH-20261215-1] 识别配置失败重试与键盘滚动保留原行和�
       });
     },
   );
+  const visibleAnchor = () =>
+    page.evaluate(() => {
+      const nodes = Array.from(
+        document.querySelectorAll<HTMLElement>("li[data-rule-row]"),
+      );
+      for (const node of nodes) {
+        const rect = node.getBoundingClientRect();
+        if (rect.height > 0 && rect.bottom > 0) {
+          return { id: node.getAttribute("data-rule-row"), top: rect.top };
+        }
+      }
+      return null;
+    });
+  const activationKey = (nextMode: Scenario): "click" | "space" | "enter" =>
+    nextMode.endsWith("-space")
+      ? "space"
+      : nextMode.endsWith("-enter")
+        ? "enter"
+        : "click";
   try {
     for (const nextMode of [
+      "first-click",
       "first-space",
+      "first-enter",
+      "second-click",
+      "second-space",
       "second-enter",
+      "wheel",
       "arrow",
       "pageup",
+      "space",
+      "pagedown",
+      "shift-space",
+      "first-arrow-fail",
+      "second-wheel-fail",
+      "first-nomove",
     ] as const) {
       mode = nextMode;
       phase = "initial";
       failed = false;
       const userMode = userModes.has(nextMode);
+      const afterScrollFailure = afterScrollFailureModes.has(nextMode);
       dataset = baseRows;
       prepend = !userMode;
       hold = undefined;
@@ -5568,9 +5764,13 @@ test("[PATCH-20261215-1] 识别配置失败重试与键盘滚动保留原行和�
         scroller.scrollTop = scroller.scrollHeight;
       });
       await expect(rows).toHaveCount(200, { timeout: 8_000 });
-      const anchor = rows.nth(150);
+      const anchor = rows.nth(userMode || afterScrollFailure ? 100 : 150);
       const anchorId = await anchor.getAttribute("data-rule-row");
-      await anchor.evaluate((node) => node.scrollIntoView({ block: "center" }));
+      const anchorBlock = userMode || afterScrollFailure ? "start" : "center";
+      await anchor.evaluate(
+        (node, block: ScrollLogicalPosition) => node.scrollIntoView({ block }),
+        anchorBlock,
+      );
       await page.waitForTimeout(320);
       const originalTop = await anchor.evaluate(
         (node) => node.getBoundingClientRect().top,
@@ -5592,21 +5792,42 @@ test("[PATCH-20261215-1] 识别配置失败重试与键盘滚动保留原行和�
       ).toBeVisible();
       await page.goBack();
       await expect(page).toHaveURL(/\/rules$/);
+      const configuration = page.getByRole("link", {
+        name: "Configuration",
+        exact: true,
+      });
       if (userMode) {
         await expect(rows).toHaveCount(200);
+        await expect(configuration).toBeFocused();
         await page.waitForTimeout(300);
         const beforeScroll = await page.evaluate(() => window.scrollY);
-        await page.evaluate(() => {
-          if (document.activeElement instanceof HTMLElement) {
-            document.activeElement.blur();
-          }
-        });
-        if (nextMode === "arrow") {
+        if (nextMode === "wheel") {
+          await page.mouse.move(700, 420);
+          await page.mouse.wheel(0, -360);
+          await expect
+            .poll(() => page.evaluate(() => window.scrollY))
+            .toBeLessThan(beforeScroll - 100);
+        } else if (nextMode === "arrow") {
           await page.keyboard.press("ArrowDown");
           await page.keyboard.press("ArrowDown");
           await expect
             .poll(() => page.evaluate(() => window.scrollY))
             .toBeGreaterThan(beforeScroll + 30);
+        } else if (nextMode === "space") {
+          await page.keyboard.press("Space");
+          await expect
+            .poll(() => page.evaluate(() => window.scrollY))
+            .toBeGreaterThan(beforeScroll + 100);
+        } else if (nextMode === "shift-space") {
+          await page.keyboard.press("Shift+Space");
+          await expect
+            .poll(() => page.evaluate(() => window.scrollY))
+            .toBeLessThan(beforeScroll - 100);
+        } else if (nextMode === "pagedown") {
+          await page.keyboard.press("PageDown");
+          await expect
+            .poll(() => page.evaluate(() => window.scrollY))
+            .toBeGreaterThan(beforeScroll + 100);
         } else {
           await page.keyboard.press("PageUp");
           await expect
@@ -5614,22 +5835,89 @@ test("[PATCH-20261215-1] 识别配置失败重试与键盘滚动保留原行和�
             .toBeLessThan(beforeScroll - 100);
         }
         await page.waitForTimeout(450);
-        const userTop = await anchor.evaluate(
-          (node) => node.getBoundingClientRect().top,
-        );
-        expect(Math.abs(userTop - originalTop)).toBeGreaterThan(30);
+        const userAnchor = await visibleAnchor();
+        expect(userAnchor).not.toBeNull();
         releaseHold?.();
         hold = undefined;
         releaseHold = undefined;
         await expect(rows).toHaveCount(200);
         await page.waitForTimeout(280);
+        const restoredAnchor = await visibleAnchor();
+        expect(restoredAnchor?.id).toBe(userAnchor?.id);
         expect(
-          Math.abs(
-            (await anchor.evaluate(
-              (node) => node.getBoundingClientRect().top,
-            )) - userTop,
-          ),
+          Math.abs((restoredAnchor?.top ?? 0) - (userAnchor?.top ?? 0)),
         ).toBeLessThanOrEqual(4);
+      } else if (afterScrollFailure) {
+        await expect(rows).toHaveCount(200);
+        await expect(configuration).toBeFocused();
+        await page.waitForTimeout(300);
+        const beforeScroll = await page.evaluate(() => window.scrollY);
+        if (nextMode === "first-arrow-fail") {
+          await page.keyboard.press("ArrowDown");
+          await page.keyboard.press("ArrowDown");
+          await expect
+            .poll(() => page.evaluate(() => window.scrollY))
+            .toBeGreaterThan(beforeScroll + 30);
+        } else {
+          await page.mouse.move(700, 420);
+          await page.mouse.wheel(0, -360);
+          await expect
+            .poll(() => page.evaluate(() => window.scrollY))
+            .toBeLessThan(beforeScroll - 100);
+        }
+        await page.waitForTimeout(450);
+        const userAnchor = await visibleAnchor();
+        expect(userAnchor).not.toBeNull();
+        await expect(
+          page.getByText("暂时无法读取识别配置清单。", { exact: true }),
+        ).toBeVisible();
+        await expect(rows).toHaveCount(0);
+        phase = "retry";
+        const beforeRetry = requests.length;
+        await page
+          .getByRole("button", { name: "重新读取", exact: true })
+          .click();
+        await expect(rows).toHaveCount(200, { timeout: 8_000 });
+        await expect
+          .poll(() => requests.slice(beforeRetry).map((item) => item.after))
+          .toEqual([null, "recog-096"]);
+        const restored = page.locator(`li[data-rule-row="${userAnchor!.id}"]`);
+        await expect(restored).toBeVisible();
+        await expect
+          .poll(async () =>
+            Math.abs(
+              (await restored.evaluate(
+                (node) => node.getBoundingClientRect().top,
+              )) - userAnchor!.top,
+            ),
+          )
+          .toBeLessThanOrEqual(4);
+        expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+      } else if (nextMode === "first-nomove") {
+        await expect(
+          page.getByText("暂时无法读取识别配置清单。", { exact: true }),
+        ).toBeVisible();
+        await expect(rows).toHaveCount(0);
+        const retry = page.getByRole("button", {
+          name: "重新读取",
+          exact: true,
+        });
+        await retry.focus();
+        await page.keyboard.press("ArrowUp");
+        phase = "retry";
+        await page.keyboard.press("Space");
+        await expect(rows).toHaveCount(200, { timeout: 8_000 });
+        const restored = page.locator(`li[data-rule-row="${anchorId}"]`);
+        await expect(restored).toBeVisible();
+        await expect
+          .poll(async () =>
+            Math.abs(
+              (await restored.evaluate(
+                (node) => node.getBoundingClientRect().top,
+              )) - originalTop,
+            ),
+          )
+          .toBeLessThanOrEqual(4);
       } else {
         await expect(
           page.getByText("暂时无法读取识别配置清单。", { exact: true }),
@@ -5641,12 +5929,15 @@ test("[PATCH-20261215-1] 识别配置失败重试与键盘滚动保留原行和�
           name: "重新读取",
           exact: true,
         });
-        if (nextMode === "first-space") {
+        const activation = activationKey(nextMode);
+        if (activation === "space") {
           await retry.focus();
           await page.keyboard.press("Space");
-        } else {
+        } else if (activation === "enter") {
           await retry.focus();
           await page.keyboard.press("Enter");
+        } else {
+          await retry.click();
         }
         await expect(rows).toHaveCount(200, { timeout: 8_000 });
         await expect
@@ -5663,13 +5954,22 @@ test("[PATCH-20261215-1] 识别配置失败重试与键盘滚动保留原行和�
             ),
           )
           .toBeLessThanOrEqual(4);
+        expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
         await expect(rows.first()).toHaveAttribute(
           "data-rule-row",
           "new-recog-000",
         );
-        expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
       }
       await page.waitForTimeout(160);
+      if (!userMode) {
+        await page.reload();
+        await expect(rows).toHaveCount(100);
+        await expect(rows.first()).toHaveAttribute(
+          "data-rule-row",
+          "new-recog-000",
+        );
+        expect(await page.evaluate(() => window.scrollY)).toBe(0);
+      }
     }
   } finally {
     releaseHold?.();

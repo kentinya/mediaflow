@@ -1,5 +1,9 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { isDocumentScrollKeyboardEvent } from "./scroll-anchor";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  beginUserScrollIntent,
+  isDocumentScrollKeyboardEvent,
+  userScrollHasMoved,
+} from "./scroll-anchor";
 
 function keyEvent(
   target: EventTarget,
@@ -25,6 +29,7 @@ function keyEvent(
 
 afterEach(() => {
   document.body.innerHTML = "";
+  vi.restoreAllMocks();
 });
 
 describe("isDocumentScrollKeyboardEvent", () => {
@@ -85,12 +90,20 @@ describe("isDocumentScrollKeyboardEvent", () => {
     link.href = "/next";
     const roleButton = document.createElement("div");
     roleButton.setAttribute("role", "button");
+    const roleLink = document.createElement("div");
+    roleLink.setAttribute("role", "link");
     const summary = document.createElement("summary");
-    document.body.append(button, link, roleButton, summary);
-    for (const target of [button, link, roleButton, summary]) {
+    document.body.append(button, link, roleButton, roleLink, summary);
+    for (const target of [button, roleButton, summary]) {
       expect(isDocumentScrollKeyboardEvent(keyEvent(target, " "))).toBe(false);
       expect(isDocumentScrollKeyboardEvent(keyEvent(target, "Spacebar"))).toBe(
         false,
+      );
+    }
+    for (const target of [link, roleLink]) {
+      expect(isDocumentScrollKeyboardEvent(keyEvent(target, " "))).toBe(true);
+      expect(isDocumentScrollKeyboardEvent(keyEvent(target, "Spacebar"))).toBe(
+        true,
       );
     }
     expect(
@@ -106,5 +119,33 @@ describe("isDocumentScrollKeyboardEvent", () => {
     document.body.removeEventListener("keydown", prevent);
     expect(prevented.defaultPrevented).toBe(true);
     expect(isDocumentScrollKeyboardEvent(prevented)).toBe(false);
+  });
+});
+
+describe("user scroll intent", () => {
+  it("updates only after a recent operator gesture actually moves the document", () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000);
+    const state = { current: null };
+
+    expect(userScrollHasMoved(state, 700)).toBe(false);
+    beginUserScrollIntent(state, 640);
+    expect(userScrollHasMoved(state, 641)).toBe(false);
+    expect(userScrollHasMoved(state, 700)).toBe(true);
+
+    now.mockReturnValue(3_000);
+    expect(userScrollHasMoved(state, 760)).toBe(false);
+  });
+
+  it("re-arms on each moved frame so continuous wheel scrolling stays in one gesture", () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000);
+    const state = { current: null };
+    beginUserScrollIntent(state, 600);
+
+    now.mockReturnValue(1_200);
+    expect(userScrollHasMoved(state, 660)).toBe(true);
+    now.mockReturnValue(1_450);
+    expect(userScrollHasMoved(state, 720)).toBe(true);
+    now.mockReturnValue(1_600);
+    expect(userScrollHasMoved(state, 720)).toBe(false);
   });
 });

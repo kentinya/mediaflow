@@ -40,10 +40,13 @@ import {
 import { useInventoryReadback } from "../../shared/ui/inventory-readback";
 import { registerPrincipalSessionDataCleaner } from "../../shared/auth/principal-session-data";
 import {
+  beginUserScrollIntent,
   captureScrollAnchor,
   isDocumentScrollKeyboardEvent,
   scheduleScrollAnchorRestore,
+  userScrollHasMoved,
   type ScrollAnchor,
+  type UserScrollIntentState,
 } from "../../shared/navigation/scroll-anchor";
 
 export const RULES_PAGE_LIMIT = 100;
@@ -448,7 +451,7 @@ export function useRulesCatalog(
   );
   const pendingAnchorApplyRef = useRef(restoredPendingRef.current !== null);
   const awaitingRebuildRef = useRef(restoredPendingRef.current !== null);
-  const suppressAnchorRef = useRef(false);
+  const userScrollIntentRef = useRef<UserScrollIntentState | null>(null);
   const restoringAnchorRef = useRef(false);
   const restoreTimerRef = useRef<number | null>(null);
   const [anchorTick, setAnchorTick] = useState(0);
@@ -514,7 +517,7 @@ export function useRulesCatalog(
       typeof document === "undefined" ||
       window.location.pathname !== "/rules"
     ) {
-      return;
+      return null;
     }
     scrollYRef.current = window.scrollY;
     const anchor = captureScrollAnchor(
@@ -524,6 +527,7 @@ export function useRulesCatalog(
     if (anchor !== null) {
       scrollAnchorRef.current = anchor;
     }
+    return anchor;
   }, []);
 
   const applyReturnAnchor = useCallback(() => {
@@ -603,24 +607,39 @@ export function useRulesCatalog(
       });
     };
     const onScroll = () => {
-      captureAnchor();
-    };
-    const onWheel = () => {
-      if (returnAnchorRef.current !== null) {
-        suppressAnchorRef.current = true;
+      const anchor = captureAnchor();
+      if (
+        anchor !== null &&
+        userScrollHasMoved(userScrollIntentRef, window.scrollY)
+      ) {
+        const saved = returnAnchorRef.current;
+        if (saved !== null) returnAnchorRef.current = { ...saved, anchor };
       }
     };
+    const updateUserScrollAnchor = () => {
+      const anchor = captureAnchor();
+      const saved = returnAnchorRef.current;
+      if (anchor !== null && saved !== null) {
+        returnAnchorRef.current = { ...saved, anchor };
+      }
+    };
+    const markUserScrollIntent = () => {
+      beginUserScrollIntent(userScrollIntentRef);
+      updateUserScrollAnchor();
+    };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (isDocumentScrollKeyboardEvent(event)) onWheel();
+      if (isDocumentScrollKeyboardEvent(event)) markUserScrollIntent();
     };
     window.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("wheel", onWheel, { passive: true });
-    window.addEventListener("touchmove", onWheel, { passive: true });
+    window.addEventListener("wheel", markUserScrollIntent, { passive: true });
+    window.addEventListener("touchmove", markUserScrollIntent, {
+      passive: true,
+    });
     window.addEventListener("keydown", onKeyDown);
     return () => {
       window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("wheel", onWheel);
-      window.removeEventListener("touchmove", onWheel);
+      window.removeEventListener("wheel", markUserScrollIntent);
+      window.removeEventListener("touchmove", markUserScrollIntent);
       window.removeEventListener("keydown", onKeyDown);
       persist();
       mountedRef.current = false;
@@ -637,10 +656,6 @@ export function useRulesCatalog(
     if (token === null) return undefined;
     if (tabsRef.current[section].phase !== "ready") return undefined;
     pendingAnchorApplyRef.current = false;
-    if (suppressAnchorRef.current) {
-      if (!awaitingRebuildRef.current) returnAnchorRef.current = null;
-      return undefined;
-    }
     applyReturnAnchor();
     if (!awaitingRebuildRef.current) returnAnchorRef.current = null;
     return undefined;
@@ -663,7 +678,7 @@ export function useRulesCatalog(
     returnAnchorRef.current = null;
     pendingAnchorApplyRef.current = false;
     awaitingRebuildRef.current = false;
-    suppressAnchorRef.current = false;
+    userScrollIntentRef.current = null;
     restoringAnchorRef.current = false;
     if (restoreTimerRef.current !== null) {
       window.clearTimeout(restoreTimerRef.current);

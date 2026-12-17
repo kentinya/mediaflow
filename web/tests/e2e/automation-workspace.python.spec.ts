@@ -1248,9 +1248,10 @@ test("the workspace keeps narrow and wide layouts usable", async ({
   await expect(page).toHaveURL(/\/configuration$/);
 });
 
-test("[PATCH-20261215-1] 自动化任务列表失败重试回到原行，键盘激活与键盘滚动保留相应位置", async ({
+test("[PATCH-20261215-1] 自动化任务列表失败重试保留操作员最后读到的行与偏移", async ({
   page,
 }) => {
+  test.setTimeout(120_000);
   await publishDefinition(page, { name: "PATCH restore template" });
   const templateResponse = await page.request.get(
     "/api/operations/automation/task-definitions?sort=id&limit=1",
@@ -1260,6 +1261,7 @@ test("[PATCH-20261215-1] 自动化任务列表失败重试回到原行，键盘�
     string,
     unknown
   >;
+  await page.setViewportSize({ width: 1440, height: 620 });
   const writes: string[] = [];
   page.on("request", (request) => {
     const url = new URL(request.url());
@@ -1285,7 +1287,6 @@ test("[PATCH-20261215-1] 自动化任务列表失败重试回到原行，键盘�
       `Auto ${prefix} ${index}`,
     );
   const baseItems = Array.from({ length: 40 }, (_, index) => makeItem(index));
-
   type Scenario =
     | "first-click"
     | "first-space"
@@ -1295,8 +1296,25 @@ test("[PATCH-20261215-1] 自动化任务列表失败重试回到原行，键盘�
     | "second-enter"
     | "wheel"
     | "arrow"
-    | "pageup";
-  const userModes = new Set<Scenario>(["wheel", "arrow", "pageup"]);
+    | "pageup"
+    | "space"
+    | "pagedown"
+    | "shift-space"
+    | "first-arrow-fail"
+    | "second-wheel-fail"
+    | "first-nomove";
+  const userModes = new Set<Scenario>([
+    "wheel",
+    "arrow",
+    "pageup",
+    "space",
+    "pagedown",
+    "shift-space",
+  ]);
+  const afterScrollFailureModes = new Set<Scenario>([
+    "first-arrow-fail",
+    "second-wheel-fail",
+  ]);
   let mode: Scenario = "first-click";
   let phase: "initial" | "restore" | "retry" = "initial";
   let failed = false;
@@ -1305,7 +1323,6 @@ test("[PATCH-20261215-1] 自动化任务列表失败重试回到原行，键盘�
   let releaseHold: (() => void) | undefined;
   let prepend = false;
   const requests: { cursor: string | null }[] = [];
-
   await page.route(
     "**/api/operations/automation/task-definitions?*",
     async (route) => {
@@ -1313,21 +1330,21 @@ test("[PATCH-20261215-1] 自动化任务列表失败重试回到原行，键盘�
       const cursor = url.searchParams.get("cursor");
       requests.push({ cursor });
       const userMode = userModes.has(mode);
-      const failingCursor = mode.startsWith("second") ? "cursor-20" : null;
-      if (
-        phase === "restore" &&
-        !userMode &&
-        !failed &&
-        cursor === failingCursor
-      ) {
-        failed = true;
-        await new Promise((resolve) => setTimeout(resolve, 420));
-        await route.fulfill({
-          status: 503,
-          contentType: "application/json",
-          body: JSON.stringify({ error: { code: "service_unavailable" } }),
-        });
-        return;
+      const afterScrollFailure = afterScrollFailureModes.has(mode);
+      if (phase === "restore" && !userMode && !failed) {
+        const failingCursor = mode.startsWith("second") ? "cursor-20" : null;
+        if (cursor === failingCursor) {
+          failed = true;
+          await new Promise((resolve) =>
+            setTimeout(resolve, afterScrollFailure ? 2_000 : 380),
+          );
+          await route.fulfill({
+            status: 503,
+            contentType: "application/json",
+            body: JSON.stringify({ error: { code: "service_unavailable" } }),
+          });
+          return;
+        }
       }
       if (phase === "restore" && userMode && cursor === null && hold) {
         await hold;
@@ -1370,7 +1387,30 @@ test("[PATCH-20261215-1] 自动化任务列表失败重试回到原行，键盘�
       });
     },
   );
-
+  const visibleAnchor = () =>
+    page.evaluate(() => {
+      const nodes = Array.from(
+        document.querySelectorAll<HTMLElement>(
+          "tr[data-automation-definition-row]",
+        ),
+      );
+      for (const node of nodes) {
+        const rect = node.getBoundingClientRect();
+        if (rect.height > 0 && rect.bottom > 0) {
+          return {
+            id: node.getAttribute("data-automation-definition-row"),
+            top: rect.top,
+          };
+        }
+      }
+      return null;
+    });
+  const activationKey = (nextMode: Scenario): "click" | "space" | "enter" =>
+    nextMode.endsWith("-space")
+      ? "space"
+      : nextMode.endsWith("-enter")
+        ? "enter"
+        : "click";
   try {
     for (const nextMode of [
       "first-click",
@@ -1382,11 +1422,18 @@ test("[PATCH-20261215-1] 自动化任务列表失败重试回到原行，键盘�
       "wheel",
       "arrow",
       "pageup",
+      "space",
+      "pagedown",
+      "shift-space",
+      "first-arrow-fail",
+      "second-wheel-fail",
+      "first-nomove",
     ] as const) {
       mode = nextMode;
       phase = "initial";
       failed = false;
       const userMode = userModes.has(nextMode);
+      const afterScrollFailure = afterScrollFailureModes.has(nextMode);
       dataset = baseItems;
       prepend = !userMode;
       hold = undefined;
@@ -1397,11 +1444,11 @@ test("[PATCH-20261215-1] 自动化任务列表失败重试回到原行，键盘�
       const sentinel = page.locator(".mf-automation-load-sentinel");
       await sentinel.scrollIntoViewIfNeeded();
       await expect(rows).toHaveCount(40, { timeout: 8_000 });
-      const anchor = rows.nth(nextMode === "arrow" ? 21 : 27);
+      const anchor = rows.nth(userMode || afterScrollFailure ? 20 : 27);
       const anchorId = await anchor.getAttribute(
         "data-automation-definition-row",
       );
-      const anchorBlock = nextMode === "arrow" ? "start" : "center";
+      const anchorBlock = userMode || afterScrollFailure ? "start" : "center";
       await anchor.evaluate(
         (node, block: ScrollLogicalPosition) => node.scrollIntoView({ block }),
         anchorBlock,
@@ -1411,7 +1458,6 @@ test("[PATCH-20261215-1] 自动化任务列表失败重试回到原行，键盘�
         (node) => node.getBoundingClientRect().top,
       );
       expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
-
       if (userMode) {
         let resolveHold!: () => void;
         hold = new Promise<void>((resolve) => {
@@ -1428,9 +1474,13 @@ test("[PATCH-20261215-1] 自动化任务列表失败重试回到原行，键盘�
       ).toBeVisible();
       await page.goBack();
       await expect(page).toHaveURL(/\/operations\/automation$/);
-
+      const configuration = page.getByRole("link", {
+        name: "Configuration",
+        exact: true,
+      });
       if (userMode) {
         await expect(rows).toHaveCount(40);
+        await expect(configuration).toBeFocused();
         await page.waitForTimeout(300);
         const beforeScroll = await page.evaluate(() => window.scrollY);
         if (nextMode === "wheel") {
@@ -1439,43 +1489,121 @@ test("[PATCH-20261215-1] 自动化任务列表失败重试回到原行，键盘�
           await expect
             .poll(() => page.evaluate(() => window.scrollY))
             .toBeLessThan(beforeScroll - 80);
+        } else if (nextMode === "arrow") {
+          await page.keyboard.press("ArrowDown");
+          await page.keyboard.press("ArrowDown");
+          await expect
+            .poll(() => page.evaluate(() => window.scrollY))
+            .toBeGreaterThan(beforeScroll + 30);
+        } else if (nextMode === "space") {
+          await page.keyboard.press("Space");
+          await expect
+            .poll(() => page.evaluate(() => window.scrollY))
+            .toBeGreaterThan(beforeScroll + 100);
+        } else if (nextMode === "shift-space") {
+          await page.keyboard.press("Shift+Space");
+          await expect
+            .poll(() => page.evaluate(() => window.scrollY))
+            .toBeLessThan(beforeScroll - 100);
+        } else if (nextMode === "pagedown") {
+          await page.keyboard.press("PageDown");
+          await expect
+            .poll(() => page.evaluate(() => window.scrollY))
+            .toBeGreaterThan(beforeScroll + 100);
         } else {
-          await page.evaluate(() => {
-            if (document.activeElement instanceof HTMLElement) {
-              document.activeElement.blur();
-            }
-          });
-          if (nextMode === "arrow") {
-            await page.keyboard.press("ArrowDown");
-            await page.keyboard.press("ArrowDown");
-            await expect
-              .poll(() => page.evaluate(() => window.scrollY))
-              .toBeGreaterThan(beforeScroll + 30);
-          } else {
-            await page.keyboard.press("PageUp");
-            await expect
-              .poll(() => page.evaluate(() => window.scrollY))
-              .toBeLessThan(beforeScroll - 60);
-          }
+          await page.keyboard.press("PageUp");
+          await expect
+            .poll(() => page.evaluate(() => window.scrollY))
+            .toBeLessThan(beforeScroll - 100);
         }
-        // Let the browser keyboard or wheel scroll settle before recording it.
         await page.waitForTimeout(450);
-        const userTop = await anchor.evaluate(
-          (node) => node.getBoundingClientRect().top,
-        );
-        expect(Math.abs(userTop - originalTop)).toBeGreaterThan(30);
+        const userAnchor = await visibleAnchor();
+        expect(userAnchor).not.toBeNull();
         releaseHold?.();
         hold = undefined;
         releaseHold = undefined;
         await expect(rows).toHaveCount(40);
         await page.waitForTimeout(280);
+        const restoredAnchor = await visibleAnchor();
+        expect(restoredAnchor?.id).toBe(userAnchor?.id);
         expect(
-          Math.abs(
-            (await anchor.evaluate(
-              (node) => node.getBoundingClientRect().top,
-            )) - userTop,
-          ),
+          Math.abs((restoredAnchor?.top ?? 0) - (userAnchor?.top ?? 0)),
         ).toBeLessThanOrEqual(4);
+      } else if (afterScrollFailure) {
+        await expect(rows).toHaveCount(40);
+        await expect(configuration).toBeFocused();
+        await page.waitForTimeout(300);
+        const beforeScroll = await page.evaluate(() => window.scrollY);
+        if (nextMode === "first-arrow-fail") {
+          await page.keyboard.press("ArrowDown");
+          await page.keyboard.press("ArrowDown");
+          await expect
+            .poll(() => page.evaluate(() => window.scrollY))
+            .toBeGreaterThan(beforeScroll + 30);
+        } else {
+          await page.mouse.move(700, 320);
+          await page.mouse.wheel(0, -320);
+          await expect
+            .poll(() => page.evaluate(() => window.scrollY))
+            .toBeLessThan(beforeScroll - 80);
+        }
+        await page.waitForTimeout(450);
+        const userAnchor = await visibleAnchor();
+        expect(userAnchor).not.toBeNull();
+        await expect(
+          page.getByText("清单读取失败", { exact: true }),
+        ).toBeVisible();
+        await expect(rows).toHaveCount(0);
+        phase = "retry";
+        const beforeRetry = requests.length;
+        await page
+          .getByRole("button", { name: "重新读取", exact: true })
+          .click();
+        await expect(rows).toHaveCount(40, { timeout: 8_000 });
+        await expect
+          .poll(() => requests.slice(beforeRetry).map((item) => item.cursor))
+          .toEqual([null, "cursor-20"]);
+        const restored = page.locator(
+          `tr[data-automation-definition-row="${userAnchor!.id}"]`,
+        );
+        await expect(restored).toBeVisible();
+        await expect
+          .poll(async () =>
+            Math.abs(
+              (await restored.evaluate(
+                (node) => node.getBoundingClientRect().top,
+              )) - userAnchor!.top,
+            ),
+          )
+          .toBeLessThanOrEqual(4);
+        expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+      } else if (nextMode === "first-nomove") {
+        await expect(
+          page.getByText("清单读取失败", { exact: true }),
+        ).toBeVisible();
+        await expect(rows).toHaveCount(0);
+        const retry = page.getByRole("button", {
+          name: "重新读取",
+          exact: true,
+        });
+        await retry.focus();
+        await page.keyboard.press("ArrowUp");
+        phase = "retry";
+        await page.keyboard.press("Space");
+        await expect(rows).toHaveCount(40, { timeout: 8_000 });
+        const restored = page.locator(
+          `tr[data-automation-definition-row="${anchorId}"]`,
+        );
+        await expect(restored).toBeVisible();
+        await expect
+          .poll(async () =>
+            Math.abs(
+              (await restored.evaluate(
+                (node) => node.getBoundingClientRect().top,
+              )) - originalTop,
+            ),
+          )
+          .toBeLessThanOrEqual(4);
       } else {
         await expect(
           page.getByText("清单读取失败", { exact: true }),
@@ -1487,10 +1615,11 @@ test("[PATCH-20261215-1] 自动化任务列表失败重试回到原行，键盘�
           name: "重新读取",
           exact: true,
         });
-        if (nextMode.endsWith("-space")) {
+        const activation = activationKey(nextMode);
+        if (activation === "space") {
           await retry.focus();
           await page.keyboard.press("Space");
-        } else if (nextMode.endsWith("-enter")) {
+        } else if (activation === "enter") {
           await retry.focus();
           await page.keyboard.press("Enter");
         } else {
@@ -1518,7 +1647,9 @@ test("[PATCH-20261215-1] 自动化任务列表失败重试回到原行，键盘�
           "data-automation-definition-row",
           "aaa-row-000",
         );
-        await page.waitForTimeout(160);
+      }
+      await page.waitForTimeout(160);
+      if (!userMode) {
         await page.reload();
         await expect(rows).toHaveCount(20);
         await expect(rows.first()).toHaveAttribute(
