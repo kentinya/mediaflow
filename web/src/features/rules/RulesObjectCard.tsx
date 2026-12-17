@@ -35,6 +35,7 @@ import {
 import {
   ModalCardShell,
   useModalCardExit,
+  WORKSPACE_CARD_EXIT_MS,
   useModalLayer,
 } from "../../shared/ui/modal-card";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
@@ -242,7 +243,7 @@ export function RulesObjectCard({
   const form = isPolicyForm(session);
   const titleId = useId();
   const expiredSignIn = useExpiredSignIn();
-  const { closing, beginClose } = useModalCardExit();
+  const { closing, beginClose } = useModalCardExit(WORKSPACE_CARD_EXIT_MS);
   const [restored] = useState(() =>
     isPolicyForm(session) ? readPolicyDraft(principal, session) : null,
   );
@@ -405,6 +406,7 @@ export function RulesObjectCard({
     enableBeforeUnload: () => !ended.current && lockedRef.current,
   });
   const handoff = useFormExitHandoff({
+    exitDurationMs: WORKSPACE_CARD_EXIT_MS,
     isDirty: () => dirty,
     isBusy: () => lockedRef.current,
     formRef,
@@ -838,6 +840,7 @@ export function RulesObjectCard({
   return (
     <>
       <ModalCardShell
+        workspaceExit
         layerRef={layerRef}
         closing={closing || handoff.formExiting}
         hidden={handoff.formHidden}
@@ -1173,6 +1176,7 @@ export function RulesObjectCard({
       </ModalCardShell>
       {handoff.confirmVisible && (
         <FormDiscardConfirmation
+          workspaceExit
           active={handoff.confirmActive}
           exiting={handoff.confirmExiting}
           continueLabel={handoff.continueLabel}

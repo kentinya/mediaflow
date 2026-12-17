@@ -88,6 +88,7 @@ export function useBodyScrollLock(enabled = true): void {
  * (`.mf-modal-layer-exiting`), matching the Automation baseline's 160ms.
  */
 export const MODAL_CARD_EXIT_MS = 160;
+export const WORKSPACE_CARD_EXIT_MS = 200;
 
 export function prefersReducedMotion(): boolean {
   return (
@@ -423,6 +424,7 @@ export function measureModalCardBox(
 export interface ModalCardShellProps {
   readonly layerRef: RefObject<HTMLDivElement | null>;
   readonly closing: boolean;
+  readonly workspaceExit?: boolean;
   /** A destination card replacing a visible card can enter fully opaque. */
   readonly skipEntrance?: boolean;
   /**
@@ -479,6 +481,7 @@ export interface ModalCardShellProps {
 export function ModalCardShell({
   layerRef,
   closing,
+  workspaceExit,
   skipEntrance,
   handoffFrom,
   busy,
@@ -553,6 +556,7 @@ export function ModalCardShell({
         }
       }}
       data-modal-card="true"
+      data-workspace-card-exit={workspaceExit || undefined}
     >
       <div
         className="mf-modal-backdrop"

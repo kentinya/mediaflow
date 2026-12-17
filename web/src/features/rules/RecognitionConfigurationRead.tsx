@@ -37,6 +37,7 @@ import { Icon } from "../../shared/ui/Icons";
 import {
   ModalCardShell,
   useModalCardExit,
+  WORKSPACE_CARD_EXIT_MS,
   useModalLayer,
 } from "../../shared/ui/modal-card";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
@@ -783,7 +784,7 @@ export function RecognitionConfigurationView({
 }) {
   const token = useAuthToken();
   const titleId = useId();
-  const { closing, beginClose } = useModalCardExit();
+  const { closing, beginClose } = useModalCardExit(WORKSPACE_CARD_EXIT_MS);
   const expiredSignIn = useExpiredSignIn();
 
   const subject = openingSubject(token, objectId);
@@ -1037,6 +1038,7 @@ export function RecognitionConfigurationView({
 
   return (
     <ModalCardShell
+      workspaceExit
       layerRef={layerRef}
       closing={closing}
       busy={loading}

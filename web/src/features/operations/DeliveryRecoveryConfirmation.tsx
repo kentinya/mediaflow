@@ -27,13 +27,11 @@ import { Button } from "../../shared/ui/Button";
 import {
   ModalCardShell,
   useModalCardExit,
+  WORKSPACE_CARD_EXIT_MS,
   useModalLayer,
   type ModalCardBox,
 } from "../../shared/ui/modal-card";
-import {
-  NOTIFICATION_CARD_EXIT_MS,
-  NotificationSaveReview,
-} from "./notification-card";
+import { NotificationSaveReview } from "./notification-card";
 import { NotificationShortNotice } from "./NotificationShortNotice";
 import { createCardReadDeadline } from "../../shared/ui/card-opening-read";
 import {
@@ -105,7 +103,7 @@ export function DeliveryRecoveryConfirmation({
   const checkRef = useRef<AbortController | null>(null);
   const confirmRef = useRef<HTMLButtonElement | null>(null);
   const restoreConfirmFocus = useRef(false);
-  const exit = useModalCardExit(NOTIFICATION_CARD_EXIT_MS);
+  const exit = useModalCardExit(WORKSPACE_CARD_EXIT_MS);
   const busy = saving || exit.closing;
   const returnToSignIn = useNotificationFormSignIn({
     path: "/operations/notifications/deliveries",
@@ -444,6 +442,7 @@ export function DeliveryRecoveryConfirmation({
   return (
     <>
       <ModalCardShell
+        workspaceExit
         layerRef={layer.layerRef}
         closing={exit.closing}
         skipEntrance

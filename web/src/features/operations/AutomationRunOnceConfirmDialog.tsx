@@ -8,6 +8,7 @@ import { CardOpeningSurface } from "../../shared/ui/CardOpening";
 import {
   ModalCardShell,
   useModalCardExit,
+  WORKSPACE_CARD_EXIT_MS,
   useModalLayer,
 } from "../../shared/ui/modal-card";
 import { useAutomationOpening } from "./automation-opening";
@@ -50,7 +51,7 @@ export function AutomationRunOnceConfirmDialog({
   const token = useAuthToken();
   const titleId = useId();
   const cancelRef = useRef<HTMLButtonElement | null>(null);
-  const exit = useModalCardExit();
+  const exit = useModalCardExit(WORKSPACE_CARD_EXIT_MS);
   const locked = submitting || exit.closing;
   const requestClose = () => {
     if (locked) return;
@@ -159,6 +160,7 @@ export function AutomationRunOnceConfirmDialog({
 
   return (
     <ModalCardShell
+      workspaceExit
       layerRef={layer.layerRef}
       closing={exit.closing}
       busy={submitting || opening.phase === "loading"}

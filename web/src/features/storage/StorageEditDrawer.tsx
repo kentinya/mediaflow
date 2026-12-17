@@ -25,7 +25,11 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useBlocker } from "@tanstack/react-router";
 import { Icon } from "../../shared/ui/Icons";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
-import { ModalCardShell, useModalLayer } from "../../shared/ui/modal-card";
+import {
+  ModalCardShell,
+  useModalLayer,
+  WORKSPACE_CARD_EXIT_MS,
+} from "../../shared/ui/modal-card";
 import {
   CardOpeningSurface,
   type CardOpeningViewPhase,
@@ -294,6 +298,7 @@ function StorageEditCardBody({
   const formLayerRef = useRef<HTMLDivElement | null>(null);
   const attemptCloseRef = useRef<() => void>(() => {});
   const handoff = useFormExitHandoff({
+    exitDurationMs: WORKSPACE_CARD_EXIT_MS,
     isDirty: () => !saving && !sameFormValue(values, baseline.values),
     isBusy: () => saving,
     formRef: formLayerRef,
@@ -601,6 +606,7 @@ function StorageEditCardBody({
 
   const confirmation = handoff.confirmVisible ? (
     <FormDiscardConfirmation
+      workspaceExit
       active={handoff.confirmActive}
       exiting={handoff.confirmExiting}
       continueLabel={handoff.continueLabel}
@@ -622,6 +628,7 @@ function StorageEditCardBody({
 
   return withConfirmation(
     <ModalCardShell
+      workspaceExit
       layerRef={card.layerRef}
       closing={closing || handoff.formExiting}
       hidden={handoff.formHidden}

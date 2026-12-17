@@ -561,6 +561,7 @@ export interface FormDiscardConfirmationProps {
   /** The visible confirmation card is still the topmost active layer. */
   readonly active: boolean;
   readonly exiting: boolean;
+  readonly workspaceExit?: boolean;
   readonly continueLabel?: string;
   readonly discardLabel?: string;
   readonly onContinue: () => void;
@@ -574,6 +575,7 @@ export interface FormDiscardConfirmationProps {
 export function FormDiscardConfirmation({
   active,
   exiting,
+  workspaceExit,
   continueLabel = "继续编辑",
   discardLabel = "放弃并关闭",
   onContinue,
@@ -600,6 +602,7 @@ export function FormDiscardConfirmation({
     <ModalCardShell
       layerRef={layer.layerRef}
       closing={exiting}
+      workspaceExit={workspaceExit}
       busy={false}
       role="alertdialog"
       title="放弃未保存的修改？"

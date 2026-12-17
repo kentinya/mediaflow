@@ -2,7 +2,7 @@
  * Structural guard for the Automation result notice entry timing.
  *
  * A save result and the two Run once refusals follow the card they close and
- * wait out its 160 ms exit; every other notice keeps its own entry timing.
+ * wait out its 200 ms exit; every other notice keeps its own entry timing.
  * jsdom does not apply the stylesheet, so this checks the selector
  * relationship while the native journeys measure the real entry in Chromium.
  */
@@ -18,12 +18,17 @@ const css = readFileSync(
   "utf8",
 );
 
+const motion = readFileSync(
+  resolve(dirname(fileURLToPath(import.meta.url)), "modal-card-motion.css"),
+  "utf8",
+);
+
 const exitDelayRule =
-  /html:has\(\.mf-modal-layer-exiting, \.mf-automation-create-layer-exiting\)[\s\S]*?\{\s*animation-delay:\s*0\.16s;\s*\}/;
+  /html:has\(\.mf-modal-layer-exiting, \.mf-automation-create-layer-exiting\)[\s\S]*?\{\s*animation-delay:\s*var\(--mf-workspace-card-exit-duration\);\s*\}/;
 
 describe("Automation result notice CSS", () => {
   it("delays entry during a card exit only for the results that follow it", () => {
-    const rule = exitDelayRule.exec(css)?.[0] ?? "";
+    const rule = exitDelayRule.exec(motion)?.[0] ?? "";
     expect(rule).not.toBe("");
     expect(rule).toContain(".mf-automation-success-toast.is-save");
     expect(rule).toContain(".mf-automation-success-toast.is-card-exit-entry");

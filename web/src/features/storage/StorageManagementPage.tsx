@@ -67,6 +67,7 @@ import { ScrollRegion } from "../../shared/ui/scroll-area";
 import {
   ModalCardShell,
   useModalCardExit,
+  WORKSPACE_CARD_EXIT_MS,
   useModalLayer,
 } from "../../shared/ui/modal-card";
 import { sameFormValue } from "../../shared/ui/form-values";
@@ -1117,6 +1118,7 @@ function StorageLifecycleConfirmCard({
     .join(" ");
   return (
     <ModalCardShell
+      workspaceExit
       layerRef={layer.layerRef}
       closing={closing}
       busy={reading || busy}
@@ -1337,6 +1339,7 @@ function StorageDetailCard({
     .join(" ");
   return (
     <ModalCardShell
+      workspaceExit
       layerRef={card.layerRef}
       closing={closing}
       busy={opening.phase === "loading"}
@@ -2661,9 +2664,9 @@ export function StorageManagementPage() {
     document.addEventListener("keydown", cancelOnEscape);
     return () => document.removeEventListener("keydown", cancelOnEscape);
   }, [activeDetailIntent, detailRead.phase, discardDetailIntent]);
-  const detailExit = useModalCardExit();
-  const editExit = useModalCardExit();
-  const lifecycleExit = useModalCardExit();
+  const detailExit = useModalCardExit(WORKSPACE_CARD_EXIT_MS);
+  const editExit = useModalCardExit(WORKSPACE_CARD_EXIT_MS);
+  const lifecycleExit = useModalCardExit(WORKSPACE_CARD_EXIT_MS);
   // The intended operation names the compact card before its read settles;
   // the settled title follows what the read actually found.
   const lifecycleOpeningPhase: "loading" | "ready" | "failed" | "timeout" =

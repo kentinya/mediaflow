@@ -639,6 +639,7 @@ export function AutomationEditDialog({
   const { attemptClose, beginExit } = card;
   const confirmation: ReactNode = card.confirmVisible ? (
     <FormDiscardConfirmation
+      workspaceExit
       active={card.confirmActive}
       exiting={card.confirmExiting}
       continueLabel={card.continueLabel}

@@ -522,7 +522,7 @@ test.describe("Storage management", () => {
     expect(writes).toBe(1);
   });
 
-  test("[PATCH-20261213-1] keeps the shared exit at 160 ms with a 100 ms card and the backdrop fading in its last 80 ms", async ({
+  test("finishes the 200 ms card and backdrop exit together", async ({
     page,
   }) => {
     await resetStorage(page);
@@ -555,9 +555,9 @@ test.describe("Storage management", () => {
       };
     });
     expect(timing.exiting).toBe(true);
-    expect(timing.card.duration).toBe(100);
-    expect(timing.backdrop.duration).toBe(80);
-    expect(timing.backdrop.delay).toBe(80);
+    expect(timing.card.duration).toBe(200);
+    expect(timing.backdrop.duration).toBe(100);
+    expect(timing.backdrop.delay).toBe(100);
     await paused.evaluate((style) => (style as HTMLStyleElement).remove());
     await expect(page.locator(".mf-modal-layer")).toHaveCount(0);
   });
@@ -3231,7 +3231,7 @@ test.describe("Storage management", () => {
             progress.locator(".mf-storage-form-submit-spinner"),
           ).toHaveCSS("animation-name", "mf-card-opening-spin");
         }
-        // Longer than the previous 160ms timeout, while the animation is paused.
+        // Longer than the 200 ms exit, while the animation is paused.
         await page.waitForTimeout(250);
         await expect(backdrop).toHaveCSS("opacity", "1");
         await expect(drawer).toHaveCount(1);

@@ -23,13 +23,12 @@ import { Button } from "../../shared/ui/Button";
 import {
   useBodyScrollLock,
   useModalCardExit,
+  WORKSPACE_CARD_EXIT_MS,
 } from "../../shared/ui/modal-card";
 import {
   useFormExitHandoff,
   useRetainedFormNavigation,
 } from "../../shared/ui/form-exit";
-
-export const AUTOMATION_CARD_EXIT_MS = 160;
 
 export function prefersReducedMotion(): boolean {
   return (
@@ -108,7 +107,7 @@ export function useAutomationCardExit(
     typeof document === "undefined" ? null : document.activeElement,
   );
   const bypassBlockerRef = useRef(false);
-  const exit = useModalCardExit();
+  const exit = useModalCardExit(WORKSPACE_CARD_EXIT_MS);
 
   const navigation = useRetainedFormNavigation({
     shouldBlock: () => !bypassBlockerRef.current && shouldBlockLeave(),
@@ -116,6 +115,7 @@ export function useAutomationCardExit(
   });
 
   const handoff = useFormExitHandoff({
+    exitDurationMs: WORKSPACE_CARD_EXIT_MS,
     isDirty: hasUnsavedInput,
     isBusy: isSubmitting,
     formRef: layerRef,
@@ -379,6 +379,7 @@ export function AutomationCardShell({
         if (event.target === event.currentTarget) onRequestClose();
       }}
       data-automation-create-dialog="true"
+      data-workspace-card-exit="true"
     >
       <div
         className="mf-automation-create-backdrop"

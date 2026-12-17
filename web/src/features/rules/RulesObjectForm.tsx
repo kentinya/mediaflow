@@ -36,7 +36,7 @@ import { SectionTitle } from "./RecognitionConfigurationRead";
 import { RULE_FAMILY_LABELS } from "../../entities/rules/rules-workspace";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
 import {
-  MODAL_CARD_EXIT_MS,
+  WORKSPACE_CARD_EXIT_MS,
   prefersReducedMotion,
 } from "../../shared/ui/modal-card";
 
@@ -1651,7 +1651,7 @@ function ClassificationRules({
     dialogTimer.current = window.setTimeout(() => {
       dialogTimer.current = null;
       finishCloseAddDialog();
-    }, MODAL_CARD_EXIT_MS);
+    }, WORKSPACE_CARD_EXIT_MS);
   };
 
   const choosePreset = (nextPreset: string) => {
@@ -1960,6 +1960,7 @@ function ClassificationRules({
       {dialogOpen && candidate !== null ? (
         <div
           className={`mf-rules-subdialog-layer${dialogClosing ? " mf-modal-layer-exiting" : ""}`}
+          data-workspace-card-exit="true"
           role="presentation"
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) closeAddDialog();

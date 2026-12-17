@@ -913,6 +913,7 @@ export function AutomationCopyDialog({
       </AutomationCardShell>
       {card.confirmVisible && (
         <FormDiscardConfirmation
+          workspaceExit
           active={card.confirmActive}
           exiting={card.confirmExiting}
           continueLabel={card.continueLabel}

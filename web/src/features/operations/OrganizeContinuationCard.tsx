@@ -30,6 +30,7 @@ import { StatusBanner } from "../../shared/ui/StatusBanner";
 import {
   ModalCardShell,
   useModalCardExit,
+  WORKSPACE_CARD_EXIT_MS,
   useModalLayer,
 } from "../../shared/ui/modal-card";
 import { ManualOrganizeDialog } from "./ManualOrganizeDialog";
@@ -176,7 +177,7 @@ function OrganizeContinuationUnavailable({
   readonly onClose: () => void;
   readonly onRetry: () => void;
 }) {
-  const exit = useModalCardExit();
+  const exit = useModalCardExit(WORKSPACE_CARD_EXIT_MS);
   const layer = useModalLayer({
     onEscape: () => exit.beginClose(onClose),
     fallbackFocusId,
@@ -196,6 +197,7 @@ function OrganizeContinuationUnavailable({
         : unavailableExplanation(state.category);
   return (
     <ModalCardShell
+      workspaceExit
       layerRef={layer.layerRef}
       closing={exit.closing}
       busy={retrying}

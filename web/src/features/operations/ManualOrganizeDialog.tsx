@@ -72,6 +72,7 @@ import { StatusBanner } from "../../shared/ui/StatusBanner";
 import {
   ModalCardShell,
   useModalCardExit,
+  WORKSPACE_CARD_EXIT_MS,
   useModalLayer,
 } from "../../shared/ui/modal-card";
 import {
@@ -2954,7 +2955,9 @@ export function ManualOrganizeDialog({
   const hasUnsavedDrafts =
     Object.keys(drafts).length > 0 || hasUnsavedDecisionDrafts;
 
-  const { closing, beginClose } = useModalCardExit();
+  const { closing, beginClose } = useModalCardExit(
+    filesHost ? undefined : WORKSPACE_CARD_EXIT_MS,
+  );
   const formLayerRef = useRef<HTMLDivElement | null>(null);
   const confirmingRef = useRef(false);
   const retainedNavigationRef = useRef(false);
@@ -2977,6 +2980,7 @@ export function ManualOrganizeDialog({
   });
 
   const handoff = useFormExitHandoff({
+    exitDurationMs: filesHost ? undefined : WORKSPACE_CARD_EXIT_MS,
     isDirty: () => dirtyRef.current,
     isBusy: () => closeLockedRef.current,
     formRef: formLayerRef,
@@ -7313,6 +7317,7 @@ export function ManualOrganizeDialog({
   return (
     <>
       <ModalCardShell
+        workspaceExit={!filesHost}
         layerRef={layer.layerRef}
         closing={closing || handoff.formExiting}
         hidden={handoff.formHidden}
@@ -7372,6 +7377,7 @@ export function ManualOrganizeDialog({
       </ModalCardShell>
       {handoff.confirmVisible && (
         <FormDiscardConfirmation
+          workspaceExit={!filesHost}
           active={handoff.confirmActive}
           exiting={handoff.confirmExiting}
           continueLabel={handoff.continueLabel}

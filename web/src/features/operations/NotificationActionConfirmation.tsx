@@ -35,7 +35,11 @@ import type {
   WebhookTestResultModel,
 } from "../../entities/operations/notification";
 import { Button } from "../../shared/ui/Button";
-import { useModalCardExit, useModalLayer } from "../../shared/ui/modal-card";
+import {
+  useModalCardExit,
+  useModalLayer,
+  WORKSPACE_CARD_EXIT_MS,
+} from "../../shared/ui/modal-card";
 import { startCardOpening } from "../../shared/ui/card-opening";
 import { ApiReadError } from "../../shared/api/api-errors";
 import { useExpiredSignIn } from "../../shared/auth/form-sign-in";
@@ -53,7 +57,6 @@ import {
   retainNotificationAction,
 } from "./notification-action-session";
 import {
-  NOTIFICATION_CARD_EXIT_MS,
   NotificationCard,
   NotificationSaveReview,
   type NotificationSaveReviewFeedback,
@@ -270,7 +273,7 @@ export function NotificationActionConfirmation({
     message: null,
   }));
   const submissionRef = useRef<NotificationSubmission | null>(null);
-  const exit = useModalCardExit(NOTIFICATION_CARD_EXIT_MS);
+  const exit = useModalCardExit(WORKSPACE_CARD_EXIT_MS);
   const busy = saving || exit.closing;
   const openingVisible = action === "test" || actionOpening.phase !== "reading";
   const layer = useModalLayer({
@@ -609,7 +612,7 @@ export function NotificationActionConfirmation({
         // A slow command that already shows its own progress keeps that
         // button content through the shared exit; a fast answer that never
         // showed progress leaves with its original label. Either way the
-        // exit keeps the shared 160ms and never extends the request window.
+        // visual exit never extends the request window.
         if (outcome.kind === "abandoned" || !timing.progressShown) {
           setProgress(false);
           setSaving(false);

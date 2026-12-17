@@ -11,6 +11,7 @@ import type { CardOpeningViewPhase } from "../../shared/ui/CardOpening";
 import {
   ModalCardShell,
   useModalCardExit,
+  WORKSPACE_CARD_EXIT_MS,
   useModalLayer,
 } from "../../shared/ui/modal-card";
 import {
@@ -161,7 +162,7 @@ function SourceDirectoryDialog({
 }) {
   const titleId = useId();
   const compactCloseRef = useRef<HTMLButtonElement | null>(null);
-  const exit = useModalCardExit();
+  const exit = useModalCardExit(WORKSPACE_CARD_EXIT_MS);
   const close = () => {
     onCancelOpening();
     exit.beginClose(onClosed);
@@ -218,6 +219,7 @@ function SourceDirectoryDialog({
 
   return (
     <ModalCardShell
+      workspaceExit
       layerRef={layer.layerRef}
       closing={exit.closing}
       busy={phase === "loading" || waiting}

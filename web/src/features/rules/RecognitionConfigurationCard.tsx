@@ -29,6 +29,7 @@ import {
 import {
   ModalCardShell,
   useModalCardExit,
+  WORKSPACE_CARD_EXIT_MS,
   useModalLayer,
 } from "../../shared/ui/modal-card";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
@@ -208,7 +209,7 @@ export function RecognitionConfigurationCard({
   }) => void;
 }) {
   const titleId = useId();
-  const { closing, beginClose } = useModalCardExit();
+  const { closing, beginClose } = useModalCardExit(WORKSPACE_CARD_EXIT_MS);
   const expiredSignIn = useExpiredSignIn();
   const [opening, setOpening] = useState<Opening>({ state: "reading" });
   const [openingMissingDetail, setOpeningMissingDetail] = useState<
@@ -342,6 +343,7 @@ export function RecognitionConfigurationCard({
     isBusy: () => lockedRef.current,
   });
   const handoff = useFormExitHandoff({
+    exitDurationMs: WORKSPACE_CARD_EXIT_MS,
     isDirty: () => dirty,
     isBusy: () => lockedRef.current,
     formRef: formLayer,
@@ -733,6 +735,7 @@ export function RecognitionConfigurationCard({
   return (
     <>
       <ModalCardShell
+        workspaceExit
         layerRef={layerRef}
         closing={closing || handoff.formExiting}
         hidden={handoff.formHidden}
@@ -1037,6 +1040,7 @@ export function RecognitionConfigurationCard({
       </ModalCardShell>
       {handoff.confirmVisible && (
         <FormDiscardConfirmation
+          workspaceExit
           active={handoff.confirmActive}
           exiting={handoff.confirmExiting}
           onContinue={handoff.continueEditing}

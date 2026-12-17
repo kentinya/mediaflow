@@ -12238,8 +12238,8 @@ async function watchWebhookSave(saveButton: Locator, observeHandoff = false) {
 }
 
 function expectWebhookExit(motion: WebhookSaveMotion) {
-  expect(motion.exit).toMatchObject({ locked: true, duration: 100 });
-  expect(motion.removed! - motion.exit!.at).toBeGreaterThanOrEqual(75);
+  expect(motion.exit).toMatchObject({ locked: true, duration: 200 });
+  expect(motion.removed! - motion.exit!.at).toBeGreaterThanOrEqual(175);
 }
 
 async function expectNextWebhookCard(

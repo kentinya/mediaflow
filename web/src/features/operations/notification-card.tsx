@@ -24,6 +24,7 @@ import { createPortal } from "react-dom";
 import {
   ModalCardShell,
   useModalCardExit,
+  WORKSPACE_CARD_EXIT_MS,
   useModalLayer,
 } from "../../shared/ui/modal-card";
 import { CardOpeningSurface } from "../../shared/ui/CardOpening";
@@ -40,8 +41,6 @@ import type {
   WebhookFormIssue,
   WebhookFormValues,
 } from "./notification-presentation";
-
-export const NOTIFICATION_CARD_EXIT_MS = 100;
 
 export const NOTIFICATION_DISCARD_CONTINUE_ID =
   "notification-card-discard-continue";
@@ -275,7 +274,7 @@ export function useNotificationCardGuard(
     stateRef.current = { busy, dirty };
   }, [busy, dirty]);
   const bypassRef = useRef(false);
-  const exit = useModalCardExit(NOTIFICATION_CARD_EXIT_MS);
+  const exit = useModalCardExit(WORKSPACE_CARD_EXIT_MS);
   const formLayerRef = useRef<HTMLDivElement | null>(null);
 
   const navigation = useRetainedFormNavigation({
@@ -291,7 +290,7 @@ export function useNotificationCardGuard(
     isDirty: () => stateRef.current.dirty,
     isBusy: () => stateRef.current.busy,
     formRef: formLayerRef,
-    exitDurationMs: NOTIFICATION_CARD_EXIT_MS,
+    exitDurationMs: WORKSPACE_CARD_EXIT_MS,
     onDiscard: () => {
       bypassRef.current = true;
       onDiscard();
@@ -386,6 +385,7 @@ export function NotificationDiscardConfirmation({
   if (!guard.discardPromptOpen) return null;
   return (
     <FormDiscardConfirmation
+      workspaceExit
       active={guard.confirmActive}
       exiting={guard.confirmExiting}
       continueLabel={guard.continueLabel}
@@ -593,6 +593,7 @@ export function NotificationCard({
     .join(" ");
   return (
     <ModalCardShell
+      workspaceExit
       layerRef={layerRef}
       closing={closing}
       busy={compact ? phase === "loading" : busy}

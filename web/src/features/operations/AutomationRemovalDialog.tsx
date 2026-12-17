@@ -18,6 +18,7 @@ import { Button } from "../../shared/ui/Button";
 import {
   ModalCardShell,
   useModalCardExit,
+  WORKSPACE_CARD_EXIT_MS,
   useModalLayer,
 } from "../../shared/ui/modal-card";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
@@ -183,7 +184,7 @@ export function AutomationRemovalDialog({
   const [commandError, setCommandError] = useState<string | null>(null);
   const handoffAfterExitRef = useRef(false);
 
-  const exit = useModalCardExit();
+  const exit = useModalCardExit(WORKSPACE_CARD_EXIT_MS);
   const locked = submitting || exit.closing;
   const requestClose = () => {
     if (locked) return;
@@ -483,6 +484,7 @@ export function AutomationRemovalDialog({
     return null;
   return (
     <ModalCardShell
+      workspaceExit
       layerRef={layer.layerRef}
       closing={exit.closing}
       busy={submitting || opening.phase === "loading"}

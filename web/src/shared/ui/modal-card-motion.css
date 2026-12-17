@@ -1,0 +1,117 @@
+/* Shared card entrance and exit. Five workspaces opt in to the longer exit;
+ * the other consumers retain their original motion. */
+:root {
+  --mf-workspace-card-exit-duration: 200ms;
+}
+
+[data-workspace-card-exit="true"] {
+  --mf-card-exit-duration: var(--mf-workspace-card-exit-duration);
+  --mf-card-backdrop-exit-half: calc(
+    var(--mf-workspace-card-exit-duration) / 2
+  );
+}
+
+.mf-modal-backdrop,
+.mf-automation-create-backdrop,
+.mf-rules-subdialog-backdrop {
+  animation: mf-automation-create-fade-in 200ms ease-out both;
+}
+
+.mf-modal-card,
+.mf-automation-create-dialog,
+.mf-rules-subdialog {
+  animation: mf-automation-create-enter 220ms cubic-bezier(0.22, 1, 0.36, 1)
+    both;
+}
+
+.mf-modal-layer-handoff > .mf-modal-backdrop,
+.mf-modal-layer-handoff > .mf-modal-card {
+  animation: none;
+}
+
+.mf-modal-layer-exiting,
+.mf-automation-create-layer-exiting {
+  pointer-events: none;
+}
+
+.mf-modal-layer-exiting > .mf-modal-backdrop,
+.mf-automation-create-layer-exiting > .mf-automation-create-backdrop,
+.mf-rules-subdialog-layer.mf-modal-layer-exiting
+  > .mf-rules-subdialog-backdrop {
+  animation: mf-automation-create-fade-out
+    var(--mf-card-backdrop-exit-half, 80ms) ease-in
+    var(--mf-card-backdrop-exit-half, 80ms) both;
+}
+
+.mf-modal-layer-exiting > .mf-modal-card,
+.mf-automation-create-layer-exiting > .mf-automation-create-dialog,
+.mf-rules-subdialog-layer.mf-modal-layer-exiting > .mf-rules-subdialog {
+  animation: mf-automation-create-exit var(--mf-card-exit-duration, 100ms)
+    ease-in both;
+}
+
+/* Only results tied to a closing Automation card wait out the exit. */
+html:has(.mf-modal-layer-exiting, .mf-automation-create-layer-exiting)
+  .mf-automation-success-toast.is-save,
+html:has(.mf-modal-layer-exiting, .mf-automation-create-layer-exiting)
+  .mf-automation-success-toast.is-card-exit-entry {
+  animation-delay: var(--mf-workspace-card-exit-duration);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mf-modal-backdrop,
+  .mf-modal-card,
+  .mf-automation-create-backdrop,
+  .mf-automation-create-dialog,
+  .mf-rules-subdialog-backdrop,
+  .mf-rules-subdialog,
+  .mf-modal-layer-exiting > .mf-modal-backdrop,
+  .mf-modal-layer-exiting > .mf-modal-card,
+  .mf-automation-create-layer-exiting > .mf-automation-create-backdrop,
+  .mf-automation-create-layer-exiting > .mf-automation-create-dialog,
+  .mf-rules-subdialog-layer.mf-modal-layer-exiting
+    > .mf-rules-subdialog-backdrop,
+  .mf-rules-subdialog-layer.mf-modal-layer-exiting > .mf-rules-subdialog {
+    animation: none;
+  }
+}
+
+@keyframes mf-automation-create-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes mf-automation-create-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes mf-automation-create-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes mf-automation-create-exit {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(6px) scale(0.99);
+  }
+}

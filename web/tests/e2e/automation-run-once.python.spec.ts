@@ -145,7 +145,7 @@ interface RefusalEntryProbe {
 /**
  * Sample the result notice's own opacity while the submitted card still exits.
  *
- * The fixed draft keeps the notice invisible for the card's 160 ms exit and
+ * The notice stays invisible for the card's 200 ms exit and
  * only then fades it in, so the two never enter at the same time.
  */
 async function probeRefusalEntry(page: Page): Promise<void> {

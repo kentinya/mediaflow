@@ -39,6 +39,7 @@ import { PageHeader } from "../../shared/ui/PageHeader";
 import {
   ModalCardShell,
   useModalCardExit,
+  WORKSPACE_CARD_EXIT_MS,
   useModalLayer,
 } from "../../shared/ui/modal-card";
 import {
@@ -2056,7 +2057,7 @@ export function RunDetailPanel({
   // invoking row button stays mounted, so closing returns focus to it; a
   // deep link without an opener falls back to the page heading.
   const { pendingAction, result: controlResult, locked } = controlSession;
-  const exit = useModalCardExit();
+  const exit = useModalCardExit(WORKSPACE_CARD_EXIT_MS);
   const modal = useModalLayer({
     onEscape: () => exit.beginClose(onClose),
     fallbackFocusId,
@@ -2174,6 +2175,7 @@ export function RunDetailPanel({
   );
   return (
     <ModalCardShell
+      workspaceExit
       layerRef={modal.layerRef}
       closing={exit.closing}
       skipEntrance={handoffEntrance}

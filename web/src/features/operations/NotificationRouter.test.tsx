@@ -15,6 +15,7 @@ import {
   CARD_OPENING_MINIMUM_MS,
   CARD_OPENING_REVEAL_MS,
 } from "../../shared/ui/card-opening";
+import { WORKSPACE_CARD_EXIT_MS } from "../../shared/ui/modal-card";
 import { renderApp } from "../../../tests/utils";
 import {
   NOTIFICATION_SUBMISSION_MINIMUM_MS,
@@ -2229,6 +2230,7 @@ describe("[Task65.1] Notification card opening", () => {
     expect(failed.getByRole("alert")).toHaveTextContent("加载失败");
     expect(failed.queryByRole("button", { name: "发送签名测试" })).toBeNull();
     await userEvent.click(failed.getByRole("button", { name: "关闭" }));
+    await act(() => vi.advanceTimersByTimeAsync(WORKSPACE_CARD_EXIT_MS));
     await waitFor(() =>
       expect(router.state.location.pathname).toBe("/operations/notifications"),
     );
@@ -2303,6 +2305,7 @@ describe("[Task65.1] Notification card opening", () => {
     ).toBeNull();
     expect(failed.queryByRole("button", { name: "保存" })).toBeNull();
     await userEvent.click(failed.getByRole("button", { name: "关闭" }));
+    await act(() => vi.advanceTimersByTimeAsync(WORKSPACE_CARD_EXIT_MS));
     await waitFor(() =>
       expect(router.state.location.pathname).toBe("/operations/notifications"),
     );
@@ -3662,7 +3665,7 @@ describe("[Task65.3] Webhook in-list removal and its recovery", () => {
     ).toHaveAttribute("data-pending");
 
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(200);
+      await vi.advanceTimersByTimeAsync(WORKSPACE_CARD_EXIT_MS);
     });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(await screen.findByText(`「${WEBHOOK_ID}」已停用`)).toBeVisible();
