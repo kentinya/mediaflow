@@ -44,6 +44,7 @@ import {
   READ_REVEAL_MINIMUM_MS,
   useReadReveal,
 } from "../../shared/ui/read-reveal";
+import { ReferenceBlockContent } from "../../shared/ui/reference-block-content";
 import { WorkspaceReadRegion } from "../../shared/ui/workspace-read-region";
 import { useInventoryReadback } from "../../shared/ui/inventory-readback";
 import {
@@ -1108,6 +1109,7 @@ function StorageLifecycleConfirmCard({
   const compact = openingPhase !== "ready";
   const cardClassName = [
     "mf-storage-lifecycle-confirm-card",
+    !compact && referenceOnly ? "mf-reference-block-card" : "",
     compact ? "mf-card-opening-compact" : "",
     !compact && detail === null ? "mf-storage-operation-empty" : "",
   ]
@@ -1215,15 +1217,8 @@ function StorageLifecycleConfirmCard({
                 </button>
               </StorageProblem>
             )}
-            <ScrollRegion
-              className="mf-modal-body mf-modal-body-scroll"
-              frameClassName="mf-modal-body-frame"
-              axis="y"
-              label={referenceOnly ? "存储库引用" : "存储操作确认正文"}
-              focusable
-              role="region"
-            >
-              {referenceOnly ? (
+            {referenceOnly ? (
+              <ReferenceBlockContent label="存储库引用">
                 <p>
                   {target === "remove"
                     ? "本次未移除配置。请先在对应库中解除全部引用，包括已停用的库，再重新发起移除。"
@@ -1231,7 +1226,17 @@ function StorageLifecycleConfirmCard({
                       ? "本次未停用。请先把这些库改绑到其他已启用的存储，或停用对应库，再重新发起停用。"
                       : "本次未停用。核对全部引用后，再重新发起停用。"}
                 </p>
-              ) : (
+                {blockedReferences}
+              </ReferenceBlockContent>
+            ) : (
+              <ScrollRegion
+                className="mf-modal-body mf-modal-body-scroll"
+                frameClassName="mf-modal-body-frame"
+                axis="y"
+                label="存储操作确认正文"
+                focusable
+                role="region"
+              >
                 <p>
                   {action === "remove"
                     ? "仅移除配置，不会删除磁盘或远程存储上的文件。"
@@ -1239,36 +1244,36 @@ function StorageLifecycleConfirmCard({
                       ? "停用后配置仍保留，新的库绑定和媒体操作不再使用此存储。"
                       : "启用后，此存储可重新用于新的库绑定与媒体操作。"}
                 </p>
-              )}
-              {!referenceOnly && detail !== null && (
-                <>
-                  <dl className="mf-storage-detail-facts">
-                    <div className="mf-storage-detail-fact">
-                      <dt>当前位置</dt>
-                      <dd>
-                        {rootPathLabel(
-                          detail.storage.type,
-                          detail.storage.location.rootPath,
-                        )}
-                      </dd>
-                    </div>
-                    <div className="mf-storage-detail-fact">
-                      <dt>当前状态</dt>
-                      <dd>
-                        {detail.storage.enabled ? "已启用" : "已停用"} · 共{" "}
-                        {detail.references.total} 项库引用
-                      </dd>
-                    </div>
-                  </dl>
-                  {targetReached && (
-                    <p role="status">
-                      当前状态已达到本次操作意图，无需再次提交；本次只读取了当前配置。
-                    </p>
-                  )}
-                </>
-              )}
-              {blockedReferences}
-            </ScrollRegion>
+                {detail !== null && (
+                  <>
+                    <dl className="mf-storage-detail-facts">
+                      <div className="mf-storage-detail-fact">
+                        <dt>当前位置</dt>
+                        <dd>
+                          {rootPathLabel(
+                            detail.storage.type,
+                            detail.storage.location.rootPath,
+                          )}
+                        </dd>
+                      </div>
+                      <div className="mf-storage-detail-fact">
+                        <dt>当前状态</dt>
+                        <dd>
+                          {detail.storage.enabled ? "已启用" : "已停用"} · 共{" "}
+                          {detail.references.total} 项库引用
+                        </dd>
+                      </div>
+                    </dl>
+                    {targetReached && (
+                      <p role="status">
+                        当前状态已达到本次操作意图，无需再次提交；本次只读取了当前配置。
+                      </p>
+                    )}
+                  </>
+                )}
+                {blockedReferences}
+              </ScrollRegion>
+            )}
           </>
         )}
       </CardOpeningSurface>

@@ -42,6 +42,7 @@ import {
   type RecognitionLoginRecovery,
   waitForRecognitionCommand,
 } from "./recognition-command-feedback";
+import { ReferenceBlockContent } from "../../shared/ui/reference-block-content";
 import { startCardOpening } from "../../shared/ui/card-opening";
 
 type Failure = Extract<RecognitionReceipt, { state: "NOT_COMMITTED" }>;
@@ -743,15 +744,25 @@ export function RecognitionConfigurationCard({
         busy={opening.state === "loading"}
         title={title}
         titleId={titleId}
-        description={identity}
+        description={
+          ready && blocked && candidate ? (
+            <>
+              「{candidate.name}」 · <code>{candidate.id}</code>
+            </>
+          ) : (
+            identity
+          )
+        }
         closeLabel={`关闭${verb}`}
         closeDisabled={locked || closing}
         keepCloseStyle
         onRequestClose={close}
         cardClassName={[
-          compact
-            ? "mf-recognition-confirm"
-            : "mf-rules-form-card mf-rules-form-card-complex mf-unified-card",
+          ready && blocked
+            ? "mf-reference-block-card"
+            : compact
+              ? "mf-recognition-confirm"
+              : "mf-rules-form-card mf-rules-form-card-complex mf-unified-card",
           !ready && !compact ? "mf-recognition-opening-short" : "",
           shown ? "mf-recognition-opening-transition" : "",
         ].join(" ")}
@@ -1018,10 +1029,7 @@ export function RecognitionConfigurationCard({
                         : "移除后，此配置将从清单中删除。")}
                 </p>
               ) : (
-                <div className="mf-recognition-confirm-body">
-                  <p>
-                    「{candidate.name}」 · <code>{candidate.id}</code>
-                  </p>
+                <ReferenceBlockContent label="引用情况">
                   <p>仍有引用。请先改指或解除引用。</p>
                   <ul>
                     {model.references.map((item) => (
@@ -1032,7 +1040,7 @@ export function RecognitionConfigurationCard({
                   </ul>
                   {model.truncated && <p>仅显示部分引用。</p>}
                   {feedback && <p role="alert">{feedback.message}</p>}
-                </div>
+                </ReferenceBlockContent>
               )}
             </div>
           )}

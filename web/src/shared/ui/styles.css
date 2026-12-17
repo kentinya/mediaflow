@@ -2704,7 +2704,6 @@ button.mf-grid-button {
   }
 }
 
-
 /* Keep list geometry independent from the header and its interactions. */
 .mf-workspace-read-region {
   min-width: 0;
@@ -10331,27 +10330,6 @@ tr[aria-selected="true"] {
   max-height: min(88dvh, 420px);
 }
 
-.mf-modal-card.mf-storage-lifecycle-confirm-card {
-  width: min(424px, 100%);
-  height: auto;
-  max-height: min(88dvh, 620px);
-}
-
-.mf-modal-card.mf-storage-lifecycle-confirm-card > .mf-modal-header {
-  padding: 10px 14px 8px;
-}
-
-.mf-modal-card.mf-storage-lifecycle-confirm-card > .mf-modal-header h2 {
-  font-size: 18px;
-  line-height: 24px;
-}
-
-.mf-modal-card.mf-storage-lifecycle-confirm-card > .mf-modal-header p {
-  overflow-wrap: anywhere;
-  word-break: break-word;
-  margin-top: 2px;
-}
-
 /* The problem layer covers the scroll frame without sizing the body.
    The header, the scroll region with the original facts, and the footer
    keep their positions even while the next read is pending. */
@@ -10400,30 +10378,6 @@ tr[aria-selected="true"] {
   word-break: break-word;
 }
 
-.mf-modal-card.mf-storage-lifecycle-confirm-card .mf-modal-body-scroll {
-  overflow-x: hidden;
-  overflow-y: auto;
-  overflow-wrap: anywhere;
-  word-break: break-word;
-  padding: 9px 14px 11px;
-  font-size: 14px;
-}
-
-.mf-modal-card.mf-storage-lifecycle-confirm-card .mf-modal-body-scroll p {
-  margin: 0;
-}
-
-.mf-modal-card.mf-storage-lifecycle-confirm-card > .mf-modal-footer {
-  flex-wrap: wrap;
-  align-items: center;
-  min-height: 53px;
-  padding: 7px 14px 8px;
-}
-
-.mf-storage-lifecycle-confirm-card .mf-storage-card-actions > .mf-button {
-  min-height: 34px;
-}
-
 .mf-storage-lifecycle-confirm {
   min-width: 114px;
 }
@@ -10433,8 +10387,7 @@ tr[aria-selected="true"] {
 }
 
 @media (max-width: 420px) {
-  .mf-modal-card.mf-form-exit-confirmation,
-  .mf-modal-card.mf-storage-lifecycle-confirm-card {
+  .mf-modal-card.mf-form-exit-confirmation {
     height: auto;
     max-height: calc(100dvh - 8px);
   }

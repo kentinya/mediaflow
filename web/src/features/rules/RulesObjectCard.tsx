@@ -48,6 +48,7 @@ import {
   RECOGNITION_RETURN_TIMEOUT,
   waitForRulesCommand,
 } from "./recognition-command-feedback";
+import { ReferenceBlockContent } from "../../shared/ui/reference-block-content";
 import { startCardOpening } from "../../shared/ui/card-opening";
 import {
   clearPolicyDraft,
@@ -849,13 +850,23 @@ export function RulesObjectCard({
         title={title}
         titleId={titleId}
         description={
-          ready && !form && !blocked ? `${model?.name} · ${id}` : null
+          ready && blocked ? (
+            <>
+              「{model?.name}」 · <code>{id}</code>
+            </>
+          ) : ready && !form ? (
+            `${model?.name} · ${id}`
+          ) : null
         }
         closeLabel={form ? "关闭规则表单" : `关闭${verb}`}
         closeDisabled={locked || closing}
         keepCloseStyle
         onRequestClose={close}
-        cardClassName={`mf-rules-form-card mf-unified-card mf-policy-card ${form ? "mf-unified-policy-card" : ""} ${compact && !form ? "mf-recognition-confirm" : "mf-rules-form-card-complex"} ${!ready ? "mf-recognition-opening-short" : ""} ${shown ? "mf-recognition-opening-transition" : ""}`}
+        cardClassName={
+          ready && blocked
+            ? `mf-reference-block-card ${shown ? "mf-recognition-opening-transition" : ""}`
+            : `mf-rules-form-card mf-unified-card mf-policy-card ${form ? "mf-unified-policy-card" : ""} ${compact && !form ? "mf-recognition-confirm" : "mf-rules-form-card-complex"} ${!ready ? "mf-recognition-opening-short" : ""} ${shown ? "mf-recognition-opening-transition" : ""}`
+        }
         bodyClassName="mf-rules-card-body"
         footer={
           <>
@@ -1134,10 +1145,7 @@ export function RulesObjectCard({
                   </ScrollRegion>
                 </div>
               ) : blocked ? (
-                <div className="mf-recognition-confirm-body">
-                  <p>
-                    「{model?.name}」 · <code>{id}</code>
-                  </p>
+                <ReferenceBlockContent label="引用情况">
                   <p>仍有引用。请先改指或解除引用。</p>
                   <ul>
                     {model?.references?.items.map((item) => (
@@ -1148,7 +1156,7 @@ export function RulesObjectCard({
                   </ul>
                   {model?.references?.truncated && <p>仅显示部分引用。</p>}
                   {feedback && <p role="alert">{feedback}</p>}
-                </div>
+                </ReferenceBlockContent>
               ) : targetReached ? (
                 <div className="mf-recognition-confirm-body">
                   <p>

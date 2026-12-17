@@ -1570,6 +1570,11 @@ test("[Task64.3] lifecycle feedback opens only the reference card for real refer
       name: "仍有启用的库引用 Source",
     });
     await expect(blocked).toBeVisible();
+    await expect(blocked).toHaveClass(/mf-reference-block-card/);
+    await expect(blocked.getByRole("heading")).toHaveCSS("font-size", "18px");
+    const references = blocked.getByRole("region", { name: "存储库引用" });
+    await expect(references).toHaveCSS("overflow-y", "auto");
+    await expect(references).toHaveCSS("padding-inline-start", "14px");
     await expect(page.locator(".mf-modal-layer")).toHaveCount(1);
     await expect(
       blocked.getByText(/Retirement stability.*已启用/),

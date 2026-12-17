@@ -1,0 +1,61 @@
+/* Storage confirmation geometry is also the baseline for reference-only cards. */
+.mf-modal-card.mf-storage-lifecycle-confirm-card,
+.mf-modal-card.mf-reference-block-card {
+  width: min(424px, 100%);
+  height: auto;
+  max-height: min(88dvh, 620px);
+}
+
+.mf-modal-card.mf-storage-lifecycle-confirm-card > .mf-modal-header,
+.mf-modal-card.mf-reference-block-card > .mf-modal-header {
+  padding: 10px 14px 8px;
+}
+
+.mf-modal-card.mf-storage-lifecycle-confirm-card > .mf-modal-header h2,
+.mf-modal-card.mf-reference-block-card > .mf-modal-header h2 {
+  font-size: 18px;
+  line-height: 24px;
+}
+
+.mf-modal-card.mf-storage-lifecycle-confirm-card > .mf-modal-header p,
+.mf-modal-card.mf-reference-block-card > .mf-modal-header p {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  margin-top: 2px;
+}
+
+.mf-modal-card.mf-storage-lifecycle-confirm-card .mf-modal-body-scroll,
+.mf-modal-card.mf-reference-block-card .mf-modal-body-scroll {
+  overflow-x: hidden;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  padding: 9px 14px 11px;
+  font-size: 14px;
+}
+
+.mf-modal-card.mf-storage-lifecycle-confirm-card .mf-modal-body-scroll p,
+.mf-modal-card.mf-reference-block-card .mf-modal-body-scroll p {
+  margin: 0;
+}
+
+.mf-modal-card.mf-storage-lifecycle-confirm-card > .mf-modal-footer,
+.mf-modal-card.mf-reference-block-card > .mf-modal-footer {
+  flex-wrap: wrap;
+  align-items: center;
+  min-height: 53px;
+  padding: 7px 14px 8px;
+}
+
+.mf-reference-block-card > .mf-modal-footer > .mf-button,
+.mf-storage-lifecycle-confirm-card .mf-storage-card-actions > .mf-button {
+  min-height: 34px;
+}
+
+@media (max-width: 420px) {
+  .mf-modal-card.mf-storage-lifecycle-confirm-card,
+  .mf-modal-card.mf-reference-block-card {
+    height: auto;
+    max-height: calc(100dvh - 8px);
+  }
+}

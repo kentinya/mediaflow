@@ -679,6 +679,7 @@ test.describe("Rules workspace experience (real Python)", () => {
   }, testInfo) => {
     await page.setViewportSize({ width: 390, height: 520 });
     await connectOn(page, "/rules?section=namingPolicies");
+    const calls = recordApiCalls(page);
     const id = "policy-late-reference";
     const row = await addNamingPolicy(page, id, "后加入引用");
     const entry = row.getByRole("button", { name: "移除", exact: true });
@@ -698,9 +699,31 @@ test.describe("Rules workspace experience (real Python)", () => {
       await recognition
         .getByRole("combobox", { name: "命名规则", exact: true })
         .selectOption(id);
+      for (const field of ["元数据策略", "分类规则", "整理策略"]) {
+        await recognition
+          .getByRole("combobox", { name: field, exact: true })
+          .selectOption("A");
+      }
+      await recognition
+        .getByRole("combobox", { name: "目标媒体库", exact: true })
+        .selectOption("tv");
       await saveRecognition(recognition);
       await expect(
         recognitionRow(other, "reference-after-policy-open"),
+      ).toBeVisible();
+      await recognitionAction(
+        other,
+        "reference-after-policy-open",
+        "启用",
+      ).click();
+      await other
+        .getByRole("dialog", { name: "启用识别配置" })
+        .getByRole("button", { name: "确认启用" })
+        .click();
+      await expect(
+        recognitionRow(other, "reference-after-policy-open").getByText(
+          "已启用",
+        ),
       ).toBeVisible();
       const original = page.waitForResponse(
         (response) =>
@@ -717,15 +740,40 @@ test.describe("Rules workspace experience (real Python)", () => {
       await expect(page.locator(".mf-storage-success-toast")).toContainText(
         "未移除：配置已更新",
       );
+      calls.length = 0;
       await entry.click();
       await expect(
         card.getByRole("listitem").filter({ hasText: "开卡后引用" }),
       ).toBeVisible();
       await expect(confirm).toHaveCount(0);
       await expect(card).toHaveCSS("opacity", "1");
+      await expect(card).toHaveClass(/mf-reference-block-card/);
+      await expect(card.getByRole("heading")).toHaveCSS("font-size", "18px");
+      const references = card.getByRole("region", { name: "引用情况" });
+      await expect(references).toHaveCSS("overflow-y", "auto");
+      await expect(references).toHaveCSS("padding-inline-start", "14px");
+      await card.getByRole("button", { name: "重新读取引用" }).click();
+      await expect(
+        card.getByRole("button", { name: "重新读取引用" }),
+      ).toBeEnabled();
       await page.screenshot({
         path: testInfo.outputPath("policy-390-reference-impact.png"),
       });
+      await card.getByRole("button", { name: "关闭", exact: true }).click();
+      await expect(card).toHaveCount(0);
+
+      await row.getByRole("button", { name: "停用", exact: true }).click();
+      const disable = page.getByRole("dialog", { name: "停用命名规则" });
+      await expect(disable).toHaveClass(/mf-reference-block-card/);
+      await expect(
+        disable.getByRole("region", { name: "引用情况" }),
+      ).toContainText("开卡后引用");
+      await expect(
+        disable.getByRole("button", { name: "确认停用" }),
+      ).toHaveCount(0);
+      await disable.getByRole("button", { name: "关闭", exact: true }).click();
+      await expect(disable).toHaveCount(0);
+      expect(calls.filter((call) => call.method !== "GET")).toEqual([]);
     } finally {
       await otherContext.close();
     }

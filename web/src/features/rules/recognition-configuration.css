@@ -350,14 +350,18 @@
 /* While the card hands the compact stage over to the real details, the
    leaving loading mark stays in the header-height band at the top of the
    body instead of following the growing card into the middle of the details. */
-.mf-modal-card.mf-unified-card.mf-recognition-opening-transition:not(
-    .mf-recognition-opening-short
-  )
+.mf-modal-card:is(
+    .mf-unified-card,
+    .mf-reference-block-card
+  ).mf-recognition-opening-transition:not(.mf-recognition-opening-short)
   .mf-recognition-opening-status.is-leaving {
   max-height: 75px;
 }
 
-.mf-modal-card.mf-unified-card.mf-recognition-opening-transition {
+.mf-modal-card:is(
+    .mf-unified-card,
+    .mf-reference-block-card
+  ).mf-recognition-opening-transition {
   transition:
     height 280ms cubic-bezier(0.24, 0.65, 0.35, 1),
     width 280ms cubic-bezier(0.24, 0.65, 0.35, 1);
@@ -374,7 +378,10 @@
     animation: none;
   }
 
-  .mf-modal-card.mf-unified-card.mf-recognition-opening-transition {
+  .mf-modal-card:is(
+      .mf-unified-card,
+      .mf-reference-block-card
+    ).mf-recognition-opening-transition {
     transition: none;
   }
 }
