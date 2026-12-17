@@ -42,10 +42,11 @@ function metricNumber(value: number | null): string {
  * is a different fact from a truthful zero count.
  */
 export function metricValue(
-  metrics: AutomationMetricsModel,
+  metrics: AutomationMetricsModel | null,
   key: "definitions" | "admitted" | "success" | "comparison",
   totalDefinitions: number | null,
 ): string {
+  if (metrics === null) return "—";
   if (!metrics.available) {
     return NO_STATISTIC;
   }
@@ -72,7 +73,7 @@ export function AutomationMetricCards({
   inventoryCounts,
   onOpenDefinitions,
 }: {
-  readonly metrics: AutomationMetricsModel;
+  readonly metrics: AutomationMetricsModel | null;
   /** The full-population aggregates; never derived from the current page. */
   readonly inventoryCounts: AutomationInventoryCountsModel | null;
   readonly onOpenDefinitions: () => void;
@@ -84,6 +85,7 @@ export function AutomationMetricCards({
         <button
           type="button"
           className="mf-card-button"
+          disabled={metrics === null}
           onClick={onOpenDefinitions}
         >
           <span className="mf-count-value">
@@ -95,9 +97,11 @@ export function AutomationMetricCards({
           </span>
         </button>
         <span className="mf-count-label">
-          {inventoryCounts === null
-            ? "已启用数量不可用"
-            : `已启用 ${inventoryCounts.enabled}`}
+          {metrics === null
+            ? ""
+            : inventoryCounts === null
+              ? "已启用数量不可用"
+              : `已启用 ${inventoryCounts.enabled}`}
         </span>
       </li>
       <li className="mf-count-card">
@@ -106,7 +110,7 @@ export function AutomationMetricCards({
           {metricValue(metrics, "admitted", null)}
         </span>
         <span className="mf-count-label">
-          {metrics.monthToDateActive === null
+          {metrics === null || metrics.monthToDateActive === null
             ? ""
             : `进行中 ${metrics.monthToDateActive}`}
         </span>
@@ -117,11 +121,14 @@ export function AutomationMetricCards({
           {metricValue(metrics, "success", null)}
         </span>
         <span className="mf-count-label">
-          {metrics.evaluatedCount === null ||
+          {metrics === null ||
+          metrics.evaluatedCount === null ||
           metrics.monthToDateTerminal === null
             ? ""
             : `评估 ${metrics.evaluatedCount} 次 · 已结束 ${metrics.monthToDateTerminal} 次`}
-          {metrics.monthToDateNoWork === null || metrics.monthToDateNoWork === 0
+          {metrics === null ||
+          metrics.monthToDateNoWork === null ||
+          metrics.monthToDateNoWork === 0
             ? ""
             : ` · 其中无工作完成 ${metrics.monthToDateNoWork}`}
         </span>
@@ -132,7 +139,7 @@ export function AutomationMetricCards({
           {metricValue(metrics, "comparison", null)}
         </span>
         <span className="mf-count-label">
-          {metrics.comparisonAvailable ? "上一日历同期已计入的执行次数" : ""}
+          {metrics?.comparisonAvailable ? "上一日历同期已计入的执行次数" : ""}
         </span>
       </li>
     </ul>

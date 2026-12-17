@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./app/App";
 import "./shared/ui/modal-card-motion.css";
+import "./shared/ui/page-surface-motion.css";
 import "./shared/ui/styles.css";
 
 const rootElement = document.getElementById("root");

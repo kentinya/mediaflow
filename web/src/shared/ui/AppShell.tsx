@@ -32,6 +32,15 @@ function isAutomationListSurface(pathname: string): boolean {
   );
 }
 
+// These workspaces render their own stable header and first-read region.
+const DIRECT_WORKSPACES: ReadonlySet<ShellPageId> = new Set([
+  "rules",
+  "storage",
+  "automation",
+  "notifications",
+  "operations",
+]);
+
 /**
  * How long the shell entry keeps owning the visual handoff after its one
  * opacity transition starts. Content elements mounting inside this window
@@ -69,13 +78,15 @@ function ShellPageSurface({
   readonly entryVersion: number;
   readonly children: ReactNode;
 }) {
+  const animateEntry =
+    identity === undefined || !DIRECT_WORKSPACES.has(identity);
   const [startedVersion, setStartedVersion] = useState(entryVersion);
   const [starting, setStarting] = useState(false);
   const [entryActive, setEntryActive] = useState(false);
   if (startedVersion !== entryVersion) {
     setStartedVersion(entryVersion);
-    setStarting(true);
-    setEntryActive(true);
+    setStarting(animateEntry);
+    setEntryActive(animateEntry);
   }
   useEffect(() => {
     if (!starting) return;
@@ -90,19 +101,25 @@ function ShellPageSurface({
     );
     return () => window.clearTimeout(clear);
   }, [entryActive, entryVersion]);
-  const entering = entryVersion > 0;
+  const entering = animateEntry && entryVersion > 0;
   return (
     <div
       className={[
         "mf-page-surface",
         entering ? "mf-page-surface-entering" : "",
-        starting ? "mf-page-surface-enter-start" : "",
-        entryActive ? "mf-page-surface-entry-active" : "",
+        animateEntry && starting ? "mf-page-surface-enter-start" : "",
+        animateEntry && entryActive ? "mf-page-surface-entry-active" : "",
       ]
         .filter((value) => value !== "")
         .join(" ")}
       data-main-page={identity ?? "outside"}
-      data-page-transition={entering ? "enter" : "initial"}
+      data-page-transition={
+        entering
+          ? "enter"
+          : entryVersion > 0 && !animateEntry
+            ? "direct"
+            : "initial"
+      }
     >
       {children}
     </div>

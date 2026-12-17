@@ -115,11 +115,11 @@ progress and four business recovery types; Automation owns saved-definition sche
 
 [整理规则](#recognition-and-rules)、[存储管理](#storage-management-and-root-recovery)、
 [通知](#notification-definitions-and-deliveries)和[自动化](#current--automation-forms-and-direct-run-once-slice49-pass--closed)
-使用相同的清单读取和保存反馈。
+使用相同的清单读取和保存反馈。[任务中心](#tasks-results-and-per-item-recovery)也复用首屏清单读取反馈；保存和续载仍按各页原有流程。
 
 | 操作 | 页面反馈 | 可采取的操作 |
 | --- | --- | --- |
-| 首次进入或刷新整页 | 导航保留。没有可用清单时，等待满 200 毫秒才显示读取提示。读完后页头、页签、操作和内容一起出现。 | 内容一出现就能操作。读取失败时点「重新读取」。 |
+| 首次进入或刷新整页 | 五页切入不淡化正文。页头和适用页签先出现；没有可用清单时只在清单区等待，满 200 毫秒才显示提示。 | 内容一出现就能操作。读取失败时点「重新读取」。 |
 | 同一条件下后台刷新 | 保留正在阅读的内容和位置。 | 可继续浏览和操作。 |
 | 向下滚动 | 接近底部时追加下一批，读完最后一批后停止。 | 续载失败时，已读内容和位置保留。在清单底部重试即可重读失败的批次。 |
 | 配置已保存 | 收卡后提示保存结果。若仍在更新清单，原清单暂时不可操作，收卡满 200 毫秒后显示「正在读回清单」。 | 看到「清单读取失败」时，页面会在 1 秒后自动重读一次。也可立即点「重新读取」，只读清单，不重复保存。 |
@@ -885,8 +885,8 @@ The tabs share a layout without a search or filter row. An empty tab shows
 row shows its name, ID and enabled state. 「查看」 opens the real object in a read-only card.
 The four policy lists show real reference impact; recognition references are checked when relevant.
 Switching tabs preserves the workspace position and reuses the recognition inventory during the same
-visit, without displaying results older than the observed Active. A full reload reads current data
-afresh before revealing the page header and tabs. Going to System Settings and back under the same
+visit, without displaying results older than the observed Active. A full reload keeps the page header
+and tabs visible while reading a fresh inventory. Going to System Settings and back under the same
 account follows the [list return behavior](#清单加载保存和重试). The list address stays in place
 when opening a card. A saved item outside the loaded range is read by its exact ID.
 

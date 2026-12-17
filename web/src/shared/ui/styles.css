@@ -2659,95 +2659,6 @@ button.mf-grid-button {
   padding: 0 0 40px;
 }
 
-/* Shared main-page transition (Slice50 RO-4 / V2-UX-012). ------------------
-   The surface is keyed by the existing sidebar destination identity, never by
-   every URL change. The mount-time start class lowers opacity for one frame;
-   removing it runs one opacity transition. It is never re-added, so a
-   same-page card/menu or a refresh cannot restart a finished or skipped
-   entry. A fade keeps geometry stable, so sticky controls and the fixed card
-   layers never move during the transition. */
-.mf-page-surface {
-  min-width: 0;
-}
-
-/* Slice52 RO-3: the handoff starts from a readable midtone instead of a nearly
-   transparent frame and eases over a slightly longer stretch, so the switch
-   between two normal pages never dips into a flash of background or a sudden
-   brightness jump. Geometry is untouched: a pure opacity fade keeps the shell,
-   sticky controls and overlay layers where they were. */
-.mf-page-surface-entering {
-  transition: opacity 260ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.mf-page-surface-enter-start {
-  opacity: 0.5;
-  transition: none;
-}
-
-/* The shell entry owns one visual handoff. A content region that mounts in
-   the same window (storage / both library settles) must not add a second fade
-   over the still-running page transition: stacking them made the target page
-   dip dark twice. The suppression only disables the settle's transition.
-   Because a transition starts only when this element's own opacity actually
-   changes, lifting the window later re-enables the transition without ever
-   restarting it — content already on screen can never be dimmed a second
-   time by the window ending (B52.2-01). A read that resolves after the
-   window starts its single settle from its own first render. */
-.mf-page-surface-entry-active .mf-content-settle {
-  transition: none;
-}
-
-/*
- * Cards and drawers are rendered inside the business content and use fixed
- * viewport positioning. An opacity below 1 creates a stacking context that
- * could confine their layer while the page is settling. When one of the
- * existing overlay layers is present, finish the entry immediately at full
- * opacity: the card keeps its own animation, full-viewport backdrop,
- * centering and stacking, and the target page is immediately usable. Removing
- * the overlay later changes neither opacity nor transition, so the entry
- * cannot replay.
- */
-.mf-page-surface-entering:has(
-  .mf-modal-layer,
-  .mf-automation-create-layer:not([hidden]),
-  .mf-dialog-overlay
-) {
-  opacity: 1;
-  transition: none;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .mf-page-surface-entering,
-  .mf-page-surface-enter-start {
-    opacity: 1;
-    transition: none;
-  }
-}
-
-/*
- * A bounded read region that switches from its content-shaped placeholder to
- * real content eases in once. The reveal belongs to the content element's own
- * first rendering: @starting-style gives that one mount a gentle start, and a
- * transition runs only while this element's opacity actually changes. Class
- * changes on its ancestors (the shell entry window lifting, a card layer
- * appearing or closing) never change its opacity, so a finished handoff can
- * never replay — the pre-B52.2-01 restart came from re-applying an animation
- * name to content that was already visible. A same-page poll, filter, dialog
- * or directory update keeps the same element and never reveals again.
- * Opacity only: a transform here would establish a containing block for the
- * fixed overlay layers.
- */
-.mf-content-settle {
-  opacity: 1;
-  transition: opacity 170ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-@starting-style {
-  .mf-content-settle {
-    opacity: 0.7;
-  }
-}
-
 /* --- Slice52 RO-3 read feedback reveal ---------------------------------
    A bounded waiting state is mounted only when the read is genuinely slow
    (see useReadReveal); when it appears it eases in once instead of popping.
@@ -2793,21 +2704,20 @@ button.mf-grid-button {
   }
 }
 
-/* A card opened in the same frame owns its own entry; never dim its layer.
-   Disabling the transition this way also cannot replay: closing the card
-   re-enables it without an opacity change. */
-.mf-content-settle:has(
-  .mf-modal-layer,
-  .mf-automation-create-layer:not([hidden]),
-  .mf-dialog-overlay
-) {
-  transition: none;
+
+/* Keep list geometry independent from the header and its interactions. */
+.mf-workspace-read-region {
+  min-width: 0;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .mf-content-settle {
-    transition: none;
-  }
+.mf-notifications-page > .mf-workspace-read-region {
+  display: grid;
+  gap: 16px;
+}
+
+/* Hold the first list slot without painting an animated placeholder. */
+.mf-workspace-read-region[data-initial-read="pending"] {
+  min-block-size: 5rem;
 }
 
 /* --- Slice 37 reference Files composition ------------------------------- */
@@ -8476,6 +8386,15 @@ tr[aria-selected="true"] {
 .mf-automation-workspace .mf-count-value {
   font-size: 1.6rem;
 }
+/* Reserve one value and subtitle line even while the statistics are unknown. */
+.mf-automation-metric-grid .mf-count-value {
+  line-height: 1.25;
+}
+.mf-automation-metric-grid .mf-count-label {
+  line-height: 1.2;
+  min-block-size: 1.2em;
+}
+
 .mf-automation-workspace .mf-automation-table {
   display: table;
 }

@@ -5192,8 +5192,8 @@ describe("[PATCH-20261215-1] list shell failure and settings return", () => {
     expect(await screen.findByRole("heading", { name: "通知" })).toBeVisible();
     expect(screen.getByRole("link", { name: "Webhook" })).toBeVisible();
     expect(screen.getByRole("link", { name: "投递记录" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "新建 Webhook" })).toBeDisabled();
     expect(await screen.findByText("Operations unavailable")).toBeVisible();
+    expect(screen.getByRole("button", { name: "新建 Webhook" })).toBeDisabled();
     const retry = screen.getByRole("button", { name: "重新读取" });
     expect(retry).toBeEnabled();
     await userEvent.click(retry);

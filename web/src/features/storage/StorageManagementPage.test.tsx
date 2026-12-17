@@ -481,7 +481,7 @@ describe("Storage management journey", () => {
     expect(screen.queryByRole("button", { name: "全部类型" })).toBeNull();
 
     // Six columns in Contract order, with name above ID in the first cell.
-    const table = screen.getByRole("table");
+    const table = await screen.findByRole("table");
     const headers = within(table).getAllByRole("columnheader");
     expect(headers.map((header) => header.textContent)).toEqual([
       "名称",
@@ -843,7 +843,7 @@ describe("Storage management journey", () => {
     authStore.setToken(TOKEN);
     renderApp("/storage");
 
-    await screen.findByRole("heading", { name: "存储管理" });
+    await screen.findByRole("table");
     await userEvent.click(
       screen.getByRole("button", { name: "编辑 OpenList root" }),
     );
@@ -900,7 +900,7 @@ describe("Storage management journey", () => {
     authStore.setToken(TOKEN);
     renderApp("/storage");
 
-    await screen.findByRole("heading", { name: "存储管理" });
+    await screen.findByRole("table");
     await userEvent.click(
       screen.getByRole("button", { name: "编辑 OpenList slash" }),
     );
@@ -1071,7 +1071,7 @@ describe("Storage management journey", () => {
     authStore.setToken(TOKEN);
     renderApp("/storage");
 
-    await screen.findByRole("heading", { name: "存储管理" });
+    await screen.findByRole("table");
     await userEvent.click(
       screen.getByRole("button", { name: "查看 Local source" }),
     );
@@ -1147,7 +1147,7 @@ describe("Storage management journey", () => {
     const fetchMock = stubInventory([STORAGE_LOCAL]);
     authStore.setToken(TOKEN);
     renderApp("/storage");
-    await screen.findByRole("heading", { name: "存储管理" });
+    await screen.findByRole("table");
     fetchMock.mockImplementation(async (input: string) => {
       const url = String(input);
       if (url.endsWith("/check")) {
@@ -1897,7 +1897,7 @@ describe("Storage management journey", () => {
     authStore.setToken(TOKEN);
     renderApp("/storage");
 
-    await screen.findByRole("heading", { name: "存储管理" });
+    await screen.findByRole("table");
     // No provider summary block stands between the header and the table, while
     // the table's 查看 action stays operable and the topbar keeps no keyword
     // input.
@@ -5021,7 +5021,7 @@ describe("Storage Add/Edit drawer", () => {
     stubWorkspace({ canManage: false });
     authStore.setToken(TOKEN);
     renderApp("/storage");
-    await screen.findByRole("heading", { name: "存储管理" });
+    await screen.findByRole("table");
     const addButton = screen.getByRole("button", { name: "+ 添加存储" });
     expect(addButton).toBeDisabled();
     expect(addButton.getAttribute("title")).toMatch(/没有管理存储的权限/);
@@ -5036,7 +5036,7 @@ describe("Storage Add/Edit drawer", () => {
     stubWorkspace({});
     authStore.setToken(TOKEN);
     renderApp("/storage");
-    await screen.findByRole("heading", { name: "存储管理" });
+    await screen.findByRole("table");
     const editButton = screen.getByRole("button", { name: "编辑 NAS 媒体" });
     expect(editButton.tagName).toBe("BUTTON");
     expect(editButton).not.toHaveAttribute("tabindex", "-1");

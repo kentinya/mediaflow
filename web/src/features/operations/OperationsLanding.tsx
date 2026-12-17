@@ -33,7 +33,7 @@ import { readAutomationReturnContext } from "../../shared/navigation/automation-
 import { TaskRefreshControl as RefreshControl } from "./TaskRefreshControl";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { Button } from "../../shared/ui/Button";
-import { useReadReveal } from "../../shared/ui/read-reveal";
+import { WorkspaceReadRegion } from "../../shared/ui/workspace-read-region";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
 import { PageHeader } from "../../shared/ui/PageHeader";
 import {
@@ -616,20 +616,6 @@ export function OperationsLanding() {
     }),
     enabled: token !== null && problemSurface && !problemRunLink,
   });
-  // Slice52 RO-3: the run-list banner inside the already-visible chrome (view
-  // navigation and filters) appears only when the inventory read is
-  // genuinely slow; a fast or cached return mounts the table directly. An
-  // error state still renders immediately through its own branch.
-  const showRunListWait = useReadReveal(
-    query.data === undefined && !query.isError,
-  );
-  const showProblemWait = useReadReveal(
-    problemSurface &&
-      !problemRunLink &&
-      problemQuery.data === undefined &&
-      !problemQuery.isError,
-  );
-
   /** The full current list state (filters, page and selection) as URL search. */
   const listSearch = (runId?: string): Record<string, RunSearchValue> => {
     const search = listStateSearch(filters, view);
@@ -1094,7 +1080,7 @@ export function OperationsLanding() {
         >
           {() => (
             <>
-              {page !== null && (
+              {(page !== null || query.data === undefined) && (
                 <ViewSummary
                   page={page}
                   view={view}
@@ -1136,7 +1122,13 @@ export function OperationsLanding() {
                       <ProblemInbox
                         query={problemQuery}
                         problem={problemFileType}
-                        showWait={showProblemWait}
+                        readScope={JSON.stringify([
+                          token,
+                          problemFileType,
+                          fromBoundary,
+                          toBoundary,
+                          problemPage.cursor,
+                        ])}
                         onFilter={selectProblemFilter}
                         onOpenTask={selectRun}
                         onOpenItem={openProblemItemEvidence}
@@ -1146,75 +1138,86 @@ export function OperationsLanding() {
                         hasCursor={problemPage.cursor !== null}
                         onResetPage={resetProblemPage}
                       />
-                    ) : query.data === undefined ? (
-                      showRunListWait ? (
-                        <StatusBanner variant="info" title="正在加载运行清单">
-                          <p>正在从 MediaFlow API 读取运行清单。</p>
-                        </StatusBanner>
-                      ) : null
-                    ) : !query.data.ok ? (
-                      <StatusBanner
-                        variant="error"
-                        title={query.data.failure.title}
-                      >
-                        <p>{query.data.failure.nextAction}</p>
-                        <div className="mf-actions">
-                          <RefreshControl
-                            onRefresh={() =>
-                              query.refetch({ cancelRefetch: false })
-                            }
-                          />
-                          {filtered && (
-                            <button
-                              type="button"
-                              className="mf-button mf-button-secondary"
-                              onClick={resetFilters}
-                            >
-                              清除时间
-                            </button>
-                          )}
-                        </div>
-                      </StatusBanner>
-                    ) : page === null ? null : page.items.length === 0 ? (
-                      <StatusBanner
-                        variant="info"
-                        title={filtered ? "没有匹配的运行" : "还没有运行记录"}
-                      >
-                        <p>
-                          {filtered
-                            ? "没有运行匹配已选择的创建时间范围。清除时间可以查看当前标签的全部获准任务。"
-                            : "当前没有已受理或历史整理任务。可从资源库文件页选择文件开始整理。"}
-                        </p>
-                        {filtered && (
-                          <div className="mf-actions">
-                            <button
-                              type="button"
-                              className="mf-button mf-button-secondary"
-                              onClick={resetFilters}
-                            >
-                              清除时间
-                            </button>
-                          </div>
-                        )}
-                      </StatusBanner>
                     ) : (
-                      <RunTable
-                        page={page}
-                        selectedId={selectedId}
-                        direction={direction}
-                        view={view}
-                        onSelect={selectRun}
-                        onForward={() => {
-                          if (page.nextCursor) {
-                            turnPage(page.nextCursor, "forward");
-                          }
-                        }}
-                        onBackward={() => {
-                          if (page.previousCursor) {
-                            turnPage(page.previousCursor, "backward");
-                          }
-                        }}
-                      />
+                      <WorkspaceReadRegion
+                        pending={query.data === undefined && !query.isError}
+                        scope={JSON.stringify([
+                          token,
+                          view,
+                          fromBoundary,
+                          toBoundary,
+                          cursor,
+                        ])}
+                        title="正在加载运行清单"
+                        description="正在从 MediaFlow API 读取运行清单。"
+                      >
+                        {query.data === undefined ? null : !query.data.ok ? (
+                          <StatusBanner
+                            variant="error"
+                            title={query.data.failure.title}
+                          >
+                            <p>{query.data.failure.nextAction}</p>
+                            <div className="mf-actions">
+                              <RefreshControl
+                                onRefresh={() =>
+                                  query.refetch({ cancelRefetch: false })
+                                }
+                              />
+                              {filtered && (
+                                <button
+                                  type="button"
+                                  className="mf-button mf-button-secondary"
+                                  onClick={resetFilters}
+                                >
+                                  清除时间
+                                </button>
+                              )}
+                            </div>
+                          </StatusBanner>
+                        ) : page === null ? null : page.items.length === 0 ? (
+                          <StatusBanner
+                            variant="info"
+                            title={
+                              filtered ? "没有匹配的运行" : "还没有运行记录"
+                            }
+                          >
+                            <p>
+                              {filtered
+                                ? "没有运行匹配已选择的创建时间范围。清除时间可以查看当前标签的全部获准任务。"
+                                : "当前没有已受理或历史整理任务。可从资源库文件页选择文件开始整理。"}
+                            </p>
+                            {filtered && (
+                              <div className="mf-actions">
+                                <button
+                                  type="button"
+                                  className="mf-button mf-button-secondary"
+                                  onClick={resetFilters}
+                                >
+                                  清除时间
+                                </button>
+                              </div>
+                            )}
+                          </StatusBanner>
+                        ) : (
+                          <RunTable
+                            page={page}
+                            selectedId={selectedId}
+                            direction={direction}
+                            view={view}
+                            onSelect={selectRun}
+                            onForward={() => {
+                              if (page.nextCursor) {
+                                turnPage(page.nextCursor, "forward");
+                              }
+                            }}
+                            onBackward={() => {
+                              if (page.previousCursor) {
+                                turnPage(page.previousCursor, "backward");
+                              }
+                            }}
+                          />
+                        )}
+                      </WorkspaceReadRegion>
                     )}
                   </div>
                 </div>
@@ -1287,12 +1290,12 @@ function ViewSummary({
   view,
   onSelectView,
 }: {
-  readonly page: RunInventoryPage;
+  readonly page: RunInventoryPage | null;
   readonly view: RunView;
   readonly onSelectView: (next: RunView) => void;
 }) {
-  const summary = page.summary;
-  if (!summary.available) {
+  const summary = page?.summary;
+  if (summary?.available === false) {
     return (
       <section className="mf-count-section" aria-label="任务统计">
         <StatusBanner variant="info" title="统计暂不可用">
@@ -1308,25 +1311,25 @@ function ViewSummary({
   const cards = [
     {
       key: "all",
-      value: summary.total,
+      value: summary?.total,
       label: "任务总数",
       target: "all" as RunView,
     },
     {
       key: "running",
-      value: summary.running,
+      value: summary?.running,
       label: "进行中",
       target: "running" as RunView,
     },
     {
       key: "attention",
-      value: summary.attention,
+      value: summary?.attention,
       label: "需要处理",
       target: "attention" as RunView,
     },
     {
       key: "ended",
-      value: summary.ended,
+      value: summary?.ended,
       label: "已结束",
       target: "ended" as RunView,
     },
@@ -1342,10 +1345,13 @@ function ViewSummary({
             <button
               type="button"
               className="mf-card-button"
+              disabled={summary === undefined}
               onClick={() => onSelectView(card.target)}
               aria-pressed={activeView === card.target}
             >
-              <span className="mf-count-value">{card.value ?? "不可用"}</span>
+              <span className="mf-count-value">
+                {summary === undefined ? "—" : (card.value ?? "不可用")}
+              </span>
               <span className="mf-count-label">{card.label}</span>
             </button>
           </li>
@@ -1434,7 +1440,7 @@ function problemReason(entry: {
 function ProblemInbox({
   query,
   problem,
-  showWait,
+  readScope,
   onFilter,
   onOpenTask,
   onOpenItem,
@@ -1446,7 +1452,7 @@ function ProblemInbox({
 }: {
   readonly query: UseQueryResult<RunProblemFilesRead, Error>;
   readonly problem: RunProblemType | null;
-  readonly showWait: boolean;
+  readonly readScope: string;
   readonly onFilter: (next: RunProblemType | null) => void;
   readonly onOpenTask: (runId: string) => void;
   readonly onOpenItem: (
@@ -1562,177 +1568,178 @@ function ProblemInbox({
           </button>
         ))}
       </ScrollRegion>
-      {query.isError ? (
-        <StatusBanner variant="error" title="问题文件暂时不可用">
-          <p>
-            本次读取未完成，问题文件列表和计数保持未知。请重新读取；重读不会创建任务或修改媒体文件。
-          </p>
-          <div className="mf-actions">
-            <RefreshControl
-              onRefresh={() => query.refetch({ cancelRefetch: false })}
-            />
-            {resetPageAction}
-          </div>
-        </StatusBanner>
-      ) : query.data === undefined ? (
-        showWait ? (
-          <StatusBanner variant="info" title="正在加载问题文件">
-            <p>正在从 MediaFlow API 读取当前问题文件。</p>
-          </StatusBanner>
-        ) : null
-      ) : !query.data.ok ? (
-        <StatusBanner variant="error" title="问题文件暂时不可用">
-          <p>{query.data.failure.nextAction}</p>
-          <div className="mf-actions">
-            <RefreshControl
-              onRefresh={() => query.refetch({ cancelRefetch: false })}
-            />
-            {resetPageAction}
-            {filtered && (
-              <button
-                type="button"
-                className="mf-button mf-button-secondary"
-                onClick={onClearFilters}
-              >
-                清除时间
-              </button>
-            )}
-          </div>
-        </StatusBanner>
-      ) : page === null ? null : page.items.length === 0 ? (
-        <StatusBanner
-          variant="info"
-          title={filtered ? "当前日期范围没有问题文件" : "当前没有问题文件"}
-        >
-          <p>
-            {filtered
-              ? "当前创建日期范围与问题类型下没有待处理文件。清除时间可以查看全部获准任务的问题文件。"
-              : problem === null
-                ? "当前没有识别、元数据、分类或冲突问题需要处理。"
-                : `当前没有${RUN_PROBLEM_FILTER_LABELS[problem]}问题需要处理。`}
-          </p>
-          {filtered && (
+      <WorkspaceReadRegion
+        pending={query.data === undefined && !query.isError}
+        scope={readScope}
+        title="正在加载问题文件"
+        description="正在从 MediaFlow API 读取当前问题文件。"
+      >
+        {query.isError ? (
+          <StatusBanner variant="error" title="问题文件暂时不可用">
+            <p>
+              本次读取未完成，问题文件列表和计数保持未知。请重新读取；重读不会创建任务或修改媒体文件。
+            </p>
             <div className="mf-actions">
+              <RefreshControl
+                onRefresh={() => query.refetch({ cancelRefetch: false })}
+              />
+              {resetPageAction}
+            </div>
+          </StatusBanner>
+        ) : query.data === undefined ? null : !query.data.ok ? (
+          <StatusBanner variant="error" title="问题文件暂时不可用">
+            <p>{query.data.failure.nextAction}</p>
+            <div className="mf-actions">
+              <RefreshControl
+                onRefresh={() => query.refetch({ cancelRefetch: false })}
+              />
+              {resetPageAction}
+              {filtered && (
+                <button
+                  type="button"
+                  className="mf-button mf-button-secondary"
+                  onClick={onClearFilters}
+                >
+                  清除时间
+                </button>
+              )}
+            </div>
+          </StatusBanner>
+        ) : page === null ? null : page.items.length === 0 ? (
+          <StatusBanner
+            variant="info"
+            title={filtered ? "当前日期范围没有问题文件" : "当前没有问题文件"}
+          >
+            <p>
+              {filtered
+                ? "当前创建日期范围与问题类型下没有待处理文件。清除时间可以查看全部获准任务的问题文件。"
+                : problem === null
+                  ? "当前没有识别、元数据、分类或冲突问题需要处理。"
+                  : `当前没有${RUN_PROBLEM_FILTER_LABELS[problem]}问题需要处理。`}
+            </p>
+            {filtered && (
+              <div className="mf-actions">
+                <button
+                  type="button"
+                  className="mf-button mf-button-secondary"
+                  onClick={onClearFilters}
+                >
+                  清除时间
+                </button>
+              </div>
+            )}
+            {resetPageAction ? (
+              <div className="mf-actions">{resetPageAction}</div>
+            ) : null}
+          </StatusBanner>
+        ) : (
+          <>
+            <div className="mf-problem-groups">
+              {groups.map((group) => (
+                <section
+                  className="mf-problem-group"
+                  key={group.runId}
+                  aria-labelledby={`mf-problem-group-${group.runId}`}
+                >
+                  <header className="mf-problem-group-head">
+                    <div>
+                      <h4 id={`mf-problem-group-${group.runId}`}>
+                        {group.run.sourceScope ?? commandLabelOf(group.run)}
+                      </h4>
+                      <p>
+                        {commandLabelOf(group.run)} ·{" "}
+                        {RUN_TRIGGER_LABELS[group.run.trigger]} ·{" "}
+                        {runStatusLabel(group.run)}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      className="mf-link-button"
+                      onClick={() => onOpenTask(group.run.runId)}
+                    >
+                      查看任务详情
+                    </button>
+                  </header>
+                  <ul className="mf-problem-file-list">
+                    {group.items.map((entry) => (
+                      <li key={`${entry.run.runId}:${entry.item.itemId}`}>
+                        <button
+                          type="button"
+                          className="mf-problem-file-row"
+                          data-problem-file-row="true"
+                          onClick={(event) =>
+                            onOpenItem(
+                              entry.run.runId,
+                              entry.item.itemId,
+                              event.currentTarget,
+                            )
+                          }
+                          aria-label={`${fileNameOf(entry.item.sourcePath)}，${entry.problemTypes
+                            .map((type) => RUN_PROBLEM_LABELS[type])
+                            .join("、")}；打开任务详情并展开文件证据`}
+                        >
+                          <span className="mf-problem-file-copy">
+                            <span className="mf-problem-file-name">
+                              {fileNameOf(entry.item.sourcePath)}
+                            </span>
+                            <span className="mf-problem-file-reason">
+                              {entry.problemTypes
+                                .map((type) => RUN_PROBLEM_LABELS[type])
+                                .join("、")}
+                              {" · "}
+                              {problemReason(entry)}
+                            </span>
+                          </span>
+                          <span
+                            className="mf-problem-file-status"
+                            data-status={entry.item.status}
+                          >
+                            {INBOX_STATUS_LABELS[entry.item.status] ??
+                              RUN_ITEM_STATUS_LABELS[entry.item.status] ??
+                              entry.item.status}
+                          </span>
+                          <span
+                            className="mf-problem-file-arrow"
+                            aria-hidden="true"
+                          >
+                            ›
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ))}
+            </div>
+            <div className="mf-actions" aria-label="问题文件分页">
               <button
                 type="button"
                 className="mf-button mf-button-secondary"
-                onClick={onClearFilters}
+                disabled={page.previousCursor === null}
+                onClick={() =>
+                  page.previousCursor && onPage(page.previousCursor, "backward")
+                }
               >
-                清除时间
+                上一页
               </button>
-            </div>
-          )}
-          {resetPageAction ? (
-            <div className="mf-actions">{resetPageAction}</div>
-          ) : null}
-        </StatusBanner>
-      ) : (
-        <>
-          <div className="mf-problem-groups">
-            {groups.map((group) => (
-              <section
-                className="mf-problem-group"
-                key={group.runId}
-                aria-labelledby={`mf-problem-group-${group.runId}`}
+              <button
+                type="button"
+                className="mf-button mf-button-secondary"
+                disabled={page.nextCursor === null}
+                onClick={() =>
+                  page.nextCursor && onPage(page.nextCursor, "forward")
+                }
               >
-                <header className="mf-problem-group-head">
-                  <div>
-                    <h4 id={`mf-problem-group-${group.runId}`}>
-                      {group.run.sourceScope ?? commandLabelOf(group.run)}
-                    </h4>
-                    <p>
-                      {commandLabelOf(group.run)} ·{" "}
-                      {RUN_TRIGGER_LABELS[group.run.trigger]} ·{" "}
-                      {runStatusLabel(group.run)}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    className="mf-link-button"
-                    onClick={() => onOpenTask(group.run.runId)}
-                  >
-                    查看任务详情
-                  </button>
-                </header>
-                <ul className="mf-problem-file-list">
-                  {group.items.map((entry) => (
-                    <li key={`${entry.run.runId}:${entry.item.itemId}`}>
-                      <button
-                        type="button"
-                        className="mf-problem-file-row"
-                        data-problem-file-row="true"
-                        onClick={(event) =>
-                          onOpenItem(
-                            entry.run.runId,
-                            entry.item.itemId,
-                            event.currentTarget,
-                          )
-                        }
-                        aria-label={`${fileNameOf(entry.item.sourcePath)}，${entry.problemTypes
-                          .map((type) => RUN_PROBLEM_LABELS[type])
-                          .join("、")}；打开任务详情并展开文件证据`}
-                      >
-                        <span className="mf-problem-file-copy">
-                          <span className="mf-problem-file-name">
-                            {fileNameOf(entry.item.sourcePath)}
-                          </span>
-                          <span className="mf-problem-file-reason">
-                            {entry.problemTypes
-                              .map((type) => RUN_PROBLEM_LABELS[type])
-                              .join("、")}
-                            {" · "}
-                            {problemReason(entry)}
-                          </span>
-                        </span>
-                        <span
-                          className="mf-problem-file-status"
-                          data-status={entry.item.status}
-                        >
-                          {INBOX_STATUS_LABELS[entry.item.status] ??
-                            RUN_ITEM_STATUS_LABELS[entry.item.status] ??
-                            entry.item.status}
-                        </span>
-                        <span
-                          className="mf-problem-file-arrow"
-                          aria-hidden="true"
-                        >
-                          ›
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ))}
-          </div>
-          <div className="mf-actions" aria-label="问题文件分页">
-            <button
-              type="button"
-              className="mf-button mf-button-secondary"
-              disabled={page.previousCursor === null}
-              onClick={() =>
-                page.previousCursor && onPage(page.previousCursor, "backward")
-              }
-            >
-              上一页
-            </button>
-            <button
-              type="button"
-              className="mf-button mf-button-secondary"
-              disabled={page.nextCursor === null}
-              onClick={() =>
-                page.nextCursor && onPage(page.nextCursor, "forward")
-              }
-            >
-              下一页
-            </button>
-            <span className="mf-dashboard-meta">
-              当前筛选共 {page.total} 个文件；全部问题文件{" "}
-              {page.problemFileTotal} 个（同一文件的多个类型只计一次）
-            </span>
-          </div>
-        </>
-      )}
+                下一页
+              </button>
+              <span className="mf-dashboard-meta">
+                当前筛选共 {page.total} 个文件；全部问题文件{" "}
+                {page.problemFileTotal} 个（同一文件的多个类型只计一次）
+              </span>
+            </div>
+          </>
+        )}
+      </WorkspaceReadRegion>
     </section>
   );
 }

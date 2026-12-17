@@ -95,13 +95,10 @@ import { PageHeader } from "../../shared/ui/PageHeader";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 import {
   READ_REVEAL_DELAY_MS,
-  READ_REVEAL_LIST_DELAY_MS,
   READ_REVEAL_MINIMUM_MS,
-  useReadHint,
   useReadReveal,
-  useReservedReadWait,
 } from "../../shared/ui/read-reveal";
-import { ReadWaitStatus } from "../../shared/ui/read-wait-status";
+import { WorkspaceReadRegion } from "../../shared/ui/workspace-read-region";
 import { historyEntryKeyFromState } from "../../shared/navigation/history-entry";
 import {
   beginUserScrollIntent,
@@ -1761,28 +1758,6 @@ export function AutomationListPage({
   const recordsFetchingNextPage = recordsQuery.isFetchingNextPage;
   const recordsFailure = recordsQuery.error;
 
-  const recordsSettled =
-    recordsQuery.data !== undefined || recordsQuery.isError;
-  const shellPending =
-    tab === "definitions"
-      ? !definitionsReadSettled
-      : !(definitionsReadSettled && recordsSettled);
-  const [shellSettled, setShellSettled] = useState(false);
-  if (!shellSettled && !shellPending) setShellSettled(true);
-  const showShell = shellSettled || !shellPending;
-  const shellWaitScope = `automation-shell|${authGeneration}|${token ?? ""}|${tab}`;
-  const shellWait = useReadHint(
-    !showShell,
-    READ_REVEAL_LIST_DELAY_MS,
-    READ_REVEAL_MINIMUM_MS,
-    shellWaitScope,
-  );
-  const shellWaitRef = useRef<HTMLElement | null>(null);
-  const shellWaitSlot = useReservedReadWait(
-    shellWait.visible,
-    shellWaitScope,
-    shellWaitRef,
-  );
   const recordWaitScope = JSON.stringify([
     tab,
     token,
@@ -1794,7 +1769,6 @@ export function AutomationListPage({
     recordsScope.epoch,
   ]);
   const recordsInlinePending =
-    showShell &&
     tab === "records" &&
     recordsDisplayModel === null &&
     !recordsAuthorityRejected &&
@@ -1802,19 +1776,6 @@ export function AutomationListPage({
     recordsQuery.data === undefined &&
     !recordsQuery.isError &&
     !recordsReadbackPending;
-  const recordsInlineWait = useReadHint(
-    recordsInlinePending,
-    READ_REVEAL_LIST_DELAY_MS,
-    READ_REVEAL_MINIMUM_MS,
-    recordWaitScope,
-  );
-  const recordsWaitRef = useRef<HTMLElement | null>(null);
-  const recordsWaitSlot = useReservedReadWait(
-    recordsInlineWait.visible,
-    recordWaitScope,
-    recordsWaitRef,
-  );
-
   useEffect(() => {
     if (
       !recordsRestoreActive ||
@@ -1862,7 +1823,6 @@ export function AutomationListPage({
 
   useEffect(() => {
     if (
-      !showShell ||
       tab !== "records" ||
       recordsLoadMoreRef.current === null ||
       !recordsHasNextPage ||
@@ -1896,7 +1856,6 @@ export function AutomationListPage({
     recordsHasNextPage,
     recordsRestoreActive,
     recordsScopeKey,
-    showShell,
     tab,
   ]);
 
@@ -3188,312 +3147,183 @@ export function AutomationListPage({
       }
     >
       <div className="mf-automation-create-background">
-        <ReadWaitStatus
-          hint={shellWait}
-          slot={shellWaitSlot}
-          elementRef={shellWaitRef}
+        <PageHeader
+          className="mf-dashboard-head"
+          title="自动化"
+          headingLevel={2}
+          description="配置和管理自动化任务，定时扫描、识别并整理媒体文件。"
+          actionsClassName="mf-actions"
+          actions={
+            createAvailable ? (
+              <button
+                id="automation-create-entry"
+                type="button"
+                className="mf-button mf-button-primary mf-card-opening-invoker"
+                onClick={() => {
+                  if (createOpen) return;
+                  abandonOpening();
+                  if (
+                    readPendingAutomationPublication(principalId, "create") !==
+                    null
+                  ) {
+                    onReceiptPending();
+                    return;
+                  }
+                  rememberListReturn();
+                  setLocalEditId(undefined);
+                  setLocalCreateOpen(true);
+                }}
+              >
+                新建自动化任务
+              </button>
+            ) : definitionsLookupFailed ? (
+              <button
+                id="automation-create-entry"
+                type="button"
+                className="mf-button mf-button-primary mf-card-opening-invoker"
+                disabled
+                title="无法确认创建资格，请重新读取当前清单。"
+              >
+                新建自动化任务
+              </button>
+            ) : undefined
+          }
+        />
+
+        {tab === "records" && headerFailure !== null && (
+          <StatusBanner variant="error" title={headerFailure.title}>
+            <p>{headerFailure.nextAction}</p>
+            <div className="mf-actions">
+              <button
+                type="button"
+                className="mf-button mf-button-secondary"
+                disabled={headerRefreshing}
+                onClick={retryHeaderRead}
+              >
+                重新读取统计
+              </button>
+            </div>
+          </StatusBanner>
+        )}
+        {tab === "records" &&
+          definitionsPage !== null &&
+          definitionsPage.activeConfiguration === null && (
+            <StatusBanner variant="info" title="尚未初始化配置">
+              <p>
+                执行记录仍可读取；创建自动化任务需要先前往
+                <Link to="/configuration">系统设置</Link>
+                完成初始化。
+              </p>
+            </StatusBanner>
+          )}
+        {(definitionsPage !== null || !definitionsReadSettled) && (
+          <section className="mf-automation-metrics" aria-label="自动化统计">
+            <AutomationMetricCards
+              metrics={definitionsPage?.metrics ?? null}
+              inventoryCounts={inventoryCounts}
+              onOpenDefinitions={() => selectedTab("definitions")}
+            />
+            {definitionsPage !== null && !definitionsPage.metrics.available && (
+              <p className="mf-dashboard-meta" role="status">
+                指标暂不可用：
+                {definitionsPage.metrics.nextAction ?? "请刷新后核对"}
+              </p>
+            )}
+          </section>
+        )}
+
+        <ScrollRegion
+          className="mf-run-tabs mf-view-tabs"
+          axis="x"
+          role="navigation"
+          label="自动化分区"
+        >
+          {AUTOMATION_TABS.map((value) => (
+            <button
+              key={value}
+              type="button"
+              aria-current={tab === value ? "page" : undefined}
+              onClick={() => selectedTab(value)}
+            >
+              {AUTOMATION_TAB_LABELS[value]}
+            </button>
+          ))}
+        </ScrollRegion>
+
+        <WorkspaceReadRegion
+          pending={
+            tab === "records"
+              ? recordsInlinePending
+              : viewListQuery.data === undefined &&
+                !viewListQuery.isError &&
+                !listReadbackVisible &&
+                !definitionRefreshFailure
+          }
+          scope={
+            tab === "records"
+              ? recordWaitScope
+              : `automation-definitions|${authGeneration}`
+          }
           title={
             tab === "records" ? "正在读取执行记录" : "正在读取自动化任务清单"
           }
-        >
-          <p>
-            {tab === "records"
+          description={
+            tab === "records"
               ? "正在读取已受理的自动化执行记录。"
-              : "读取当前已发布的自动化任务定义。"}
-          </p>
-        </ReadWaitStatus>
-        {showShell ? (
-          <>
-            <PageHeader
-              className="mf-dashboard-head"
-              title="自动化"
-              headingLevel={2}
-              description="配置和管理自动化任务，定时扫描、识别并整理媒体文件。"
-              actionsClassName="mf-actions"
-              actions={
-                createAvailable ? (
-                  <button
-                    id="automation-create-entry"
-                    type="button"
-                    className="mf-button mf-button-primary mf-card-opening-invoker"
-                    onClick={() => {
-                      if (createOpen) return;
-                      abandonOpening();
-                      if (
-                        readPendingAutomationPublication(
-                          principalId,
-                          "create",
-                        ) !== null
-                      ) {
-                        onReceiptPending();
-                        return;
-                      }
-                      rememberListReturn();
-                      setLocalEditId(undefined);
-                      setLocalCreateOpen(true);
-                    }}
-                  >
-                    新建自动化任务
-                  </button>
-                ) : definitionsLookupFailed ? (
-                  <button
-                    id="automation-create-entry"
-                    type="button"
-                    className="mf-button mf-button-primary mf-card-opening-invoker"
-                    disabled
-                    title="无法确认创建资格，请重新读取当前清单。"
-                  >
-                    新建自动化任务
-                  </button>
-                ) : undefined
-              }
-            />
-
-            {tab === "records" && headerFailure !== null && (
-              <StatusBanner variant="error" title={headerFailure.title}>
-                <p>{headerFailure.nextAction}</p>
-                <div className="mf-actions">
-                  <button
-                    type="button"
-                    className="mf-button mf-button-secondary"
-                    disabled={headerRefreshing}
-                    onClick={retryHeaderRead}
-                  >
-                    重新读取统计
-                  </button>
-                </div>
-              </StatusBanner>
-            )}
-            {tab === "records" &&
-              definitionsPage !== null &&
-              definitionsPage.activeConfiguration === null && (
-                <StatusBanner variant="info" title="尚未初始化配置">
-                  <p>
-                    执行记录仍可读取；创建自动化任务需要先前往
-                    <Link to="/configuration">系统设置</Link>
-                    完成初始化。
-                  </p>
+              : "读取当前已发布的自动化任务定义。"
+          }
+        >
+          {tab === "definitions" && listReadbackVisible ? (
+            readbackRegion
+          ) : tab === "definitions" && definitionRefreshFailure ? (
+            <div className="mf-count-section" aria-label="自动化任务列表">
+              <div className="mf-rules-state" role="status">
+                <StatusBanner variant="error" title="清单读取失败">
+                  <p>暂时无法读取当前自动化任务清单。</p>
+                  <div className="mf-actions">
+                    <button
+                      type="button"
+                      className="mf-button mf-button-secondary"
+                      disabled={definitionRefreshRunning}
+                      onClick={retryDefinitionRefresh}
+                    >
+                      重新读取
+                    </button>
+                  </div>
                 </StatusBanner>
-              )}
-            {definitionsPage !== null && (
-              <section
-                className="mf-automation-metrics"
-                aria-label="自动化统计"
-              >
-                <AutomationMetricCards
-                  metrics={definitionsPage.metrics}
-                  inventoryCounts={inventoryCounts}
-                  onOpenDefinitions={() => selectedTab("definitions")}
-                />
-                {!definitionsPage.metrics.available && (
-                  <p className="mf-dashboard-meta" role="status">
-                    指标暂不可用：
-                    {definitionsPage.metrics.nextAction ?? "请刷新后核对"}
-                  </p>
-                )}
-              </section>
-            )}
-
-            <ScrollRegion
-              className="mf-run-tabs mf-view-tabs"
-              axis="x"
-              role="navigation"
-              label="自动化分区"
-            >
-              {AUTOMATION_TABS.map((value) => (
-                <button
-                  key={value}
-                  type="button"
-                  aria-current={tab === value ? "page" : undefined}
-                  onClick={() => selectedTab(value)}
-                >
-                  {AUTOMATION_TAB_LABELS[value]}
-                </button>
-              ))}
-            </ScrollRegion>
-
-            {tab === "definitions" && listReadbackVisible ? (
-              readbackRegion
-            ) : tab === "definitions" && definitionRefreshFailure ? (
-              <div className="mf-count-section" aria-label="自动化任务列表">
-                <div className="mf-rules-state" role="status">
-                  <StatusBanner variant="error" title="清单读取失败">
-                    <p>暂时无法读取当前自动化任务清单。</p>
-                    <div className="mf-actions">
-                      <button
-                        type="button"
-                        className="mf-button mf-button-secondary"
-                        disabled={definitionRefreshRunning}
-                        onClick={retryDefinitionRefresh}
-                      >
-                        重新读取
-                      </button>
-                    </div>
-                  </StatusBanner>
-                </div>
               </div>
-            ) : (
-              tab === "definitions" && (
-                <AuthorizedReadBoundary<AutomationDefinitionsRead>
-                  query={viewListQuery}
-                  unavailableTitle="自动化不可用"
-                >
-                  {({ data, isFetching, refresh }) => {
-                    if (data === undefined) return null;
-                    if (!data.ok) {
-                      return (
-                        <StatusBanner
-                          variant="error"
-                          title={data.failure.title}
-                        >
-                          <p>{data.failure.nextAction}</p>
-                          <div className="mf-actions">
-                            {data.failure.code === "stale_page" && (
-                              // Retrying the same cursor would be refused again, so
-                              // the recovery the operator is offered is the one the
-                              // backend named: the first readable page.
-                              <button
-                                type="button"
-                                className="mf-button mf-button-secondary"
-                                onClick={() =>
-                                  submitSearch(definitionState(), true)
-                                }
-                              >
-                                读取当前可读页
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              className="mf-button mf-button-secondary"
-                              disabled={isFetching || definitionRefreshRunning}
-                              onClick={refresh}
-                            >
-                              重新读取
-                            </button>
-                          </div>
-                        </StatusBanner>
-                      );
-                    }
-                    return (
-                      <div>
-                        <DefinitionsTab
-                          page={{
-                            ...data.model,
-                            items: displayedDefinitionItems,
-                          }}
-                          scrollMemoryKey={listKey}
-                          initialized={data.model.activeConfiguration !== null}
-                          latestRuns={latestRuns}
-                          highlightedDefinitionId={highlightedDefinitionId}
-                          onEdit={openEditDialog}
-                          copyAllowed={
-                            copyActionAvailable && !data.model.capacityReached
-                          }
-                          copyUnavailableReason={
-                            data.model.capacityReached
-                              ? "已达到自动化任务上限，请先移除不用的任务。"
-                              : copyAuthorityFailed ||
-                                  copyAuthorityQuery.isError
-                                ? "复制暂不可用：无法读取当前配置授权；请刷新后重试。"
-                                : copyAuthority !== null &&
-                                    !copyAuthority.actions.copy
-                                  ? "复制暂不可用：当前身份没有配置管理或配置激活权限。"
-                                  : null
-                          }
-                          onCopy={(definition) =>
-                            openCopyDialog(definition.document.id)
-                          }
-                          onRemove={(definition, entry) => {
-                            if (removalSource?.id === definition.document.id)
-                              return;
-                            abandonOpening();
-                            if (createOpen || editDialogOpen)
-                              void navigateBackToList();
-                            const row = entry.closest("tr");
-                            removedRowIndexRef.current =
-                              row === null
-                                ? 0
-                                : Array.from(
-                                    row.parentElement?.children ?? [],
-                                  ).indexOf(row);
-                            removalReadStarted.current = false;
-                            removalFocusPending.current = false;
-                            removalFocusTarget.current = "continuation";
-                            removalFocusId.current = definition.document.id;
-                            setRemovalHold(null);
-                            setRemovalSource({
-                              id: definition.document.id,
-                              name: definition.document.name,
-                            });
-                          }}
-                          onRunOnce={requestRunOnce}
-                          loadMoreRef={loadMoreRef}
-                          retryLoadMore={
-                            isFetchNextPageError
-                              ? () => {
-                                  void rebuildDefinitionRange(
-                                    Math.max(
-                                      1,
-                                      definitionsQuery.data?.pages?.length ?? 1,
-                                    ) + 1,
-                                  );
-                                }
-                              : undefined
-                          }
-                        />
-                      </div>
-                    );
-                  }}
-                </AuthorizedReadBoundary>
-              )
-            )}
-
-            {tab === "records" && (
-              <ReadWaitStatus
-                hint={recordsInlineWait}
-                slot={recordsWaitSlot}
-                elementRef={recordsWaitRef}
-                title="正在读取执行记录"
-              >
-                <p>正在读取已受理的自动化执行记录。</p>
-              </ReadWaitStatus>
-            )}
-            {tab === "records" && (
-              <AuthorizedReadBoundary
-                query={displayedRecordsQuery}
-                unavailableTitle="执行记录不可用"
+            </div>
+          ) : (
+            tab === "definitions" && (
+              <AuthorizedReadBoundary<AutomationDefinitionsRead>
+                query={viewListQuery}
+                unavailableTitle="自动化不可用"
               >
                 {({ data, isFetching, refresh }) => {
                   if (data === undefined) return null;
                   if (!data.ok) {
                     return (
-                      <StatusBanner
-                        variant="error"
-                        title={
-                          retiredRecordStatus
-                            ? "结果筛选已退役"
-                            : data.failure.title
-                        }
-                      >
-                        <p>
-                          {retiredRecordStatus
-                            ? "当前结果筛选已不再提供；清除筛选可查看全部记录。"
-                            : data.failure.nextAction}
-                        </p>
+                      <StatusBanner variant="error" title={data.failure.title}>
+                        <p>{data.failure.nextAction}</p>
                         <div className="mf-actions">
-                          {recordFiltered && (
+                          {data.failure.code === "stale_page" && (
+                            // Retrying the same cursor would be refused again, so
+                            // the recovery the operator is offered is the one the
+                            // backend named: the first readable page.
                             <button
                               type="button"
                               className="mf-button mf-button-secondary"
-                              onClick={() => submitSearch({ tab: "records" })}
+                              onClick={() =>
+                                submitSearch(definitionState(), true)
+                              }
                             >
-                              清除筛选
+                              读取当前可读页
                             </button>
                           )}
                           <button
                             type="button"
                             className="mf-button mf-button-secondary"
-                            disabled={isFetching}
+                            disabled={isFetching || definitionRefreshRunning}
                             onClick={refresh}
                           >
                             重新读取
@@ -3503,81 +3333,192 @@ export function AutomationListPage({
                     );
                   }
                   return (
-                    <RecordsTab
-                      page={data.model}
-                      scrollMemoryKey={listKey}
-                      expandedRecordIds={expandedRecordIds}
-                      onToggleRecord={(recordId) =>
-                        setRecordExpansion((current) => {
-                          const ids = new Set(
-                            current?.key === recordsViewKey ? current.ids : [],
-                          );
-                          let last =
-                            current?.key === recordsViewKey
-                              ? current.last
-                              : null;
-                          if (ids.has(recordId)) {
-                            ids.delete(recordId);
-                            if (last === recordId) last = null;
-                          } else {
-                            ids.add(recordId);
-                            last = recordId;
-                          }
-                          return { key: recordsViewKey, ids, last };
-                        })
-                      }
-                      status={recordStatus}
-                      trigger={recordTrigger}
-                      definition={definitionDraft}
-                      from={recordFrom}
-                      to={recordTo}
-                      filtered={recordFiltered}
-                      loadMoreRef={recordsLoadMoreRef}
-                      hasMore={recordsHasNextPage}
-                      loadingMore={
-                        recordTailWait ||
-                        (recordRange?.key === recordsScopeKey &&
-                          recordRange.rebuilding)
-                      }
-                      rebuilding={
-                        recordRange?.key === recordsScopeKey &&
-                        recordRange.rebuilding
-                      }
-                      tailError={
-                        recordRange?.key === recordsScopeKey &&
-                        recordRange.failed
-                          ? "执行记录读取失败，已读取的记录仍可查看。"
-                          : recordsFetchNextError
-                            ? "加载更多执行记录失败，已读取的记录仍可查看。"
-                            : null
-                      }
-                      onRetryTail={retryRecordTail}
-                      onStatus={(value) =>
-                        submitSearch(recordState({ rstatus: value }))
-                      }
-                      onTrigger={(value) =>
-                        submitSearch(recordState({ rtrigger: value }))
-                      }
-                      onDefinitionChange={setDefinitionDraft}
-                      onDefinitionSubmit={(value) => {
-                        setDefinitionDraft(value);
-                        setLastSubmittedDefinition(value);
-                        submitSearch(recordState({ rdefinition: value }));
-                      }}
-                      onFrom={(value) =>
-                        submitSearch(recordState({ rfrom: value }))
-                      }
-                      onTo={(value) =>
-                        submitSearch(recordState({ rto: value }))
-                      }
-                      onReset={() => submitSearch({ tab: "records" })}
-                    />
+                    <div>
+                      <DefinitionsTab
+                        page={{
+                          ...data.model,
+                          items: displayedDefinitionItems,
+                        }}
+                        scrollMemoryKey={listKey}
+                        initialized={data.model.activeConfiguration !== null}
+                        latestRuns={latestRuns}
+                        highlightedDefinitionId={highlightedDefinitionId}
+                        onEdit={openEditDialog}
+                        copyAllowed={
+                          copyActionAvailable && !data.model.capacityReached
+                        }
+                        copyUnavailableReason={
+                          data.model.capacityReached
+                            ? "已达到自动化任务上限，请先移除不用的任务。"
+                            : copyAuthorityFailed || copyAuthorityQuery.isError
+                              ? "复制暂不可用：无法读取当前配置授权；请刷新后重试。"
+                              : copyAuthority !== null &&
+                                  !copyAuthority.actions.copy
+                                ? "复制暂不可用：当前身份没有配置管理或配置激活权限。"
+                                : null
+                        }
+                        onCopy={(definition) =>
+                          openCopyDialog(definition.document.id)
+                        }
+                        onRemove={(definition, entry) => {
+                          if (removalSource?.id === definition.document.id)
+                            return;
+                          abandonOpening();
+                          if (createOpen || editDialogOpen)
+                            void navigateBackToList();
+                          const row = entry.closest("tr");
+                          removedRowIndexRef.current =
+                            row === null
+                              ? 0
+                              : Array.from(
+                                  row.parentElement?.children ?? [],
+                                ).indexOf(row);
+                          removalReadStarted.current = false;
+                          removalFocusPending.current = false;
+                          removalFocusTarget.current = "continuation";
+                          removalFocusId.current = definition.document.id;
+                          setRemovalHold(null);
+                          setRemovalSource({
+                            id: definition.document.id,
+                            name: definition.document.name,
+                          });
+                        }}
+                        onRunOnce={requestRunOnce}
+                        loadMoreRef={loadMoreRef}
+                        retryLoadMore={
+                          isFetchNextPageError
+                            ? () => {
+                                void rebuildDefinitionRange(
+                                  Math.max(
+                                    1,
+                                    definitionsQuery.data?.pages?.length ?? 1,
+                                  ) + 1,
+                                );
+                              }
+                            : undefined
+                        }
+                      />
+                    </div>
                   );
                 }}
               </AuthorizedReadBoundary>
-            )}
-          </>
-        ) : null}
+            )
+          )}
+
+          {tab === "records" && (
+            <AuthorizedReadBoundary
+              query={displayedRecordsQuery}
+              unavailableTitle="执行记录不可用"
+            >
+              {({ data, isFetching, refresh }) => {
+                if (data === undefined) return null;
+                if (!data.ok) {
+                  return (
+                    <StatusBanner
+                      variant="error"
+                      title={
+                        retiredRecordStatus
+                          ? "结果筛选已退役"
+                          : data.failure.title
+                      }
+                    >
+                      <p>
+                        {retiredRecordStatus
+                          ? "当前结果筛选已不再提供；清除筛选可查看全部记录。"
+                          : data.failure.nextAction}
+                      </p>
+                      <div className="mf-actions">
+                        {recordFiltered && (
+                          <button
+                            type="button"
+                            className="mf-button mf-button-secondary"
+                            onClick={() => submitSearch({ tab: "records" })}
+                          >
+                            清除筛选
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="mf-button mf-button-secondary"
+                          disabled={isFetching}
+                          onClick={refresh}
+                        >
+                          重新读取
+                        </button>
+                      </div>
+                    </StatusBanner>
+                  );
+                }
+                return (
+                  <RecordsTab
+                    page={data.model}
+                    scrollMemoryKey={listKey}
+                    expandedRecordIds={expandedRecordIds}
+                    onToggleRecord={(recordId) =>
+                      setRecordExpansion((current) => {
+                        const ids = new Set(
+                          current?.key === recordsViewKey ? current.ids : [],
+                        );
+                        let last =
+                          current?.key === recordsViewKey ? current.last : null;
+                        if (ids.has(recordId)) {
+                          ids.delete(recordId);
+                          if (last === recordId) last = null;
+                        } else {
+                          ids.add(recordId);
+                          last = recordId;
+                        }
+                        return { key: recordsViewKey, ids, last };
+                      })
+                    }
+                    status={recordStatus}
+                    trigger={recordTrigger}
+                    definition={definitionDraft}
+                    from={recordFrom}
+                    to={recordTo}
+                    filtered={recordFiltered}
+                    loadMoreRef={recordsLoadMoreRef}
+                    hasMore={recordsHasNextPage}
+                    loadingMore={
+                      recordTailWait ||
+                      (recordRange?.key === recordsScopeKey &&
+                        recordRange.rebuilding)
+                    }
+                    rebuilding={
+                      recordRange?.key === recordsScopeKey &&
+                      recordRange.rebuilding
+                    }
+                    tailError={
+                      recordRange?.key === recordsScopeKey && recordRange.failed
+                        ? "执行记录读取失败，已读取的记录仍可查看。"
+                        : recordsFetchNextError
+                          ? "加载更多执行记录失败，已读取的记录仍可查看。"
+                          : null
+                    }
+                    onRetryTail={retryRecordTail}
+                    onStatus={(value) =>
+                      submitSearch(recordState({ rstatus: value }))
+                    }
+                    onTrigger={(value) =>
+                      submitSearch(recordState({ rtrigger: value }))
+                    }
+                    onDefinitionChange={setDefinitionDraft}
+                    onDefinitionSubmit={(value) => {
+                      setDefinitionDraft(value);
+                      setLastSubmittedDefinition(value);
+                      submitSearch(recordState({ rdefinition: value }));
+                    }}
+                    onFrom={(value) =>
+                      submitSearch(recordState({ rfrom: value }))
+                    }
+                    onTo={(value) => submitSearch(recordState({ rto: value }))}
+                    onReset={() => submitSearch({ tab: "records" })}
+                  />
+                );
+              }}
+            </AuthorizedReadBoundary>
+          )}
+        </WorkspaceReadRegion>
       </div>
 
       {createOpen && (

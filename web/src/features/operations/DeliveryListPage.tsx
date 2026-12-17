@@ -51,14 +51,11 @@ import { NotificationShortNotice } from "./NotificationShortNotice";
 import { DeliveryDetailWorkspace } from "./DeliveryDetailPage";
 import {
   READ_REVEAL_DELAY_MS,
-  READ_REVEAL_LIST_DELAY_MS,
   READ_REVEAL_MINIMUM_MS,
-  useReadHint,
   useReadReveal,
-  useReservedReadWait,
 } from "../../shared/ui/read-reveal";
 import { useInventoryReadback } from "../../shared/ui/inventory-readback";
-import { ReadWaitStatus } from "../../shared/ui/read-wait-status";
+import { WorkspaceReadRegion } from "../../shared/ui/workspace-read-region";
 import { historyEntryKeyFromState } from "../../shared/navigation/history-entry";
 import {
   beginUserScrollIntent,
@@ -826,18 +823,6 @@ function DeliveryListPageSession() {
     mainFailure === null &&
     readback.phase === "idle" &&
     !readbackOwnsCapturedList;
-  const initialWait = useReadHint(
-    initialPending,
-    READ_REVEAL_LIST_DELAY_MS,
-    READ_REVEAL_MINIMUM_MS,
-    `delivery|${readEpoch}`,
-  );
-  const initialWaitRef = useRef<HTMLElement | null>(null);
-  const initialWaitSlot = useReservedReadWait(
-    initialWait.visible,
-    `delivery|${readEpoch}`,
-    initialWaitRef,
-  );
   const tailRevealed = useReadReveal(
     query.isFetching &&
       batchCursor !== null &&
@@ -895,203 +880,201 @@ function DeliveryListPageSession() {
                   : undefined
               }
             >
-              <ReadWaitStatus
-                hint={initialWait}
-                slot={initialWaitSlot}
-                elementRef={initialWaitRef}
+              <NotificationWorkspaceHeader section="deliveries" />
+              <WorkspaceReadRegion
+                pending={initialPending}
+                scope={`delivery|${readEpoch}`}
                 title="正在读取投递记录"
+                description="读取持久的通知投递状态。"
               >
-                <p>读取持久的通知投递状态。</p>
-              </ReadWaitStatus>
-              {!readbackOwnsCapturedList && failure !== null ? (
-                <>
-                  <NotificationWorkspaceHeader section="deliveries" />
-                  <StatusBanner variant="error" title={failure.title}>
-                    <p>{failure.nextAction}</p>
-                    <div className="mf-actions">
-                      <Link
-                        className="mf-button mf-button-secondary"
-                        to="/operations/notifications"
-                      >
-                        返回通知
-                      </Link>
-                      <button
-                        type="button"
-                        className="mf-button mf-button-secondary"
-                        disabled={restoring || isFetching}
-                        onClick={retryDeliveryMain}
-                      >
-                        重新读取
-                      </button>
-                    </div>
-                  </StatusBanner>
-                </>
-              ) : !collectionReady && !readbackOwnsCapturedList ? null : (
-                <>
-                  <NotificationWorkspaceHeader section="deliveries" />
-                  {readbackVisible && readbackMeta !== null && (
-                    <StatusBanner
-                      variant={readback.phase === "failed" ? "error" : "info"}
-                      title={
-                        readback.phase === "failed"
-                          ? "投递清单读取失败"
-                          : "正在读回投递清单"
-                      }
-                    >
-                      <p>{readbackStatement(readbackMeta.outcome)}</p>
-                      <p>
-                        {readback.phase === "failed"
-                          ? "当前投递清单没有读回，下面的旧记录不再展示。"
-                          : "正在读取恢复后的投递记录。"}
-                      </p>
-                      {readback.phase === "failed" && (
-                        <div className="mf-actions">
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            onClick={readbackRetry}
-                          >
-                            重新读取
-                          </Button>
-                        </div>
-                      )}
-                    </StatusBanner>
-                  )}
-
-                  <section
-                    className="mf-notification-list-section"
-                    aria-label="投递记录"
-                  >
-                    {readbackVisible &&
-                    readbackMeta !== null ? null : rows.length === 0 ? (
-                      <div className="mf-notification-empty">
-                        <p>暂无投递记录。</p>
+                {!readbackOwnsCapturedList && failure !== null ? (
+                  <>
+                    <StatusBanner variant="error" title={failure.title}>
+                      <p>{failure.nextAction}</p>
+                      <div className="mf-actions">
+                        <Link
+                          className="mf-button mf-button-secondary"
+                          to="/operations/notifications"
+                        >
+                          返回通知
+                        </Link>
+                        <button
+                          type="button"
+                          className="mf-button mf-button-secondary"
+                          disabled={restoring || isFetching}
+                          onClick={retryDeliveryMain}
+                        >
+                          重新读取
+                        </button>
                       </div>
-                    ) : (
-                      <ul className="mf-notification-cards">
-                        {rows.map((item) => {
-                          const latestResult = deliveryLatestResultLabel(
-                            item.responseStatus,
-                            item.failureCategory,
-                          );
-                          const failed =
-                            item.failureCategory !== null &&
-                            item.failureCategory !==
-                              `http_${item.responseStatus}`;
-                          return (
-                            <li
-                              className="mf-notification-list-card"
-                              key={item.deliveryId}
-                              tabIndex={-1}
-                              id={`notification-delivery-${item.deliveryId}`}
+                    </StatusBanner>
+                  </>
+                ) : !collectionReady && !readbackOwnsCapturedList ? null : (
+                  <>
+                    {readbackVisible && readbackMeta !== null && (
+                      <StatusBanner
+                        variant={readback.phase === "failed" ? "error" : "info"}
+                        title={
+                          readback.phase === "failed"
+                            ? "投递清单读取失败"
+                            : "正在读回投递清单"
+                        }
+                      >
+                        <p>{readbackStatement(readbackMeta.outcome)}</p>
+                        <p>
+                          {readback.phase === "failed"
+                            ? "当前投递清单没有读回，下面的旧记录不再展示。"
+                            : "正在读取恢复后的投递记录。"}
+                        </p>
+                        {readback.phase === "failed" && (
+                          <div className="mf-actions">
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              onClick={readbackRetry}
                             >
-                              <div className="mf-notification-list-info">
-                                <div className="mf-notification-card-head">
-                                  <div className="mf-notification-id-row">
-                                    <strong className="mf-notification-webhook-name">
-                                      {notificationEventLabel(item.eventType)}
-                                    </strong>
-                                    <span
-                                      className={
-                                        item.status === "dead-letter"
-                                          ? "mf-notification-badge mf-notification-badge-danger"
-                                          : item.status === "delivered"
-                                            ? "mf-notification-badge mf-notification-badge-active"
-                                            : "mf-notification-badge"
-                                      }
-                                    >
-                                      {deliveryStatusLabel(item.status)}
-                                    </span>
-                                  </div>
-                                </div>
-                                <p className="mf-notification-events">
-                                  {item.webhookId} ·{" "}
-                                  {formatNotificationTime(item.updatedAt)} ·
-                                  尝试 {item.attempts} 次
-                                </p>
-                                {latestResult !== null && (
-                                  <p className="mf-notification-events">
-                                    <span
-                                      className={
-                                        failed
-                                          ? "mf-notification-event mf-notification-event-danger"
-                                          : "mf-notification-event"
-                                      }
-                                    >
-                                      {latestResult}
-                                    </span>
-                                  </p>
-                                )}
-                              </div>
-                              <div className="mf-notification-actions">
-                                <button
-                                  type="button"
-                                  className="mf-button mf-button-secondary mf-card-opening-invoker"
-                                  id={`notification-delivery-view-${item.deliveryId}`}
-                                  onClick={() =>
-                                    setSelectedDeliveryId(item.deliveryId)
-                                  }
-                                >
-                                  查看投递
-                                </button>
-                              </div>
-                              <details className="mf-notification-diagnostics">
-                                <summary>诊断信息</summary>
-                                <dl>
-                                  <dt>投递标识</dt>
-                                  <dd>{item.deliveryId}</dd>
-                                  <dt>Webhook</dt>
-                                  <dd>{item.webhookId}</dd>
-                                  <dt>事件标识</dt>
-                                  <dd>
-                                    {item.eventType}（{item.eventId}）
-                                  </dd>
-                                  <dt>上次更新</dt>
-                                  <dd>{item.updatedAt}</dd>
-                                  <dt>下次自动尝试</dt>
-                                  <dd>{item.nextAttemptAt}</dd>
-                                  <dt>失败类别</dt>
-                                  <dd>{item.failureCategory ?? "无"}</dd>
-                                </dl>
-                              </details>
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    )}
-                  </section>
-                  {!readbackOwnsCapturedList &&
-                    collection.nextCursor !== null &&
-                    tailFailure === null && (
-                      <div
-                        aria-hidden="true"
-                        className="mf-notification-tail"
-                        ref={tailRef}
-                      />
-                    )}
-
-                  {!readbackOwnsCapturedList &&
-                    tailFailure !== null &&
-                    collectionReady && (
-                      <StatusBanner variant="error" title="未能读取更多投递">
-                        <p>已读取的投递记录仍然有效；这里只重试这一批。</p>
-                        <div className="mf-actions">
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            disabled={isFetching}
-                            onClick={retryTail}
-                          >
-                            {isFetching ? "正在重新读取…" : "重新读取"}
-                          </Button>
-                        </div>
+                              重新读取
+                            </Button>
+                          </div>
+                        )}
                       </StatusBanner>
                     )}
-                  {tailFailure === null && tailRevealed && (
-                    <p className="mf-dashboard-meta">正在读取更多投递…</p>
-                  )}
-                </>
-              )}
+
+                    <section
+                      className="mf-notification-list-section"
+                      aria-label="投递记录"
+                    >
+                      {readbackVisible &&
+                      readbackMeta !== null ? null : rows.length === 0 ? (
+                        <div className="mf-notification-empty">
+                          <p>暂无投递记录。</p>
+                        </div>
+                      ) : (
+                        <ul className="mf-notification-cards">
+                          {rows.map((item) => {
+                            const latestResult = deliveryLatestResultLabel(
+                              item.responseStatus,
+                              item.failureCategory,
+                            );
+                            const failed =
+                              item.failureCategory !== null &&
+                              item.failureCategory !==
+                                `http_${item.responseStatus}`;
+                            return (
+                              <li
+                                className="mf-notification-list-card"
+                                key={item.deliveryId}
+                                tabIndex={-1}
+                                id={`notification-delivery-${item.deliveryId}`}
+                              >
+                                <div className="mf-notification-list-info">
+                                  <div className="mf-notification-card-head">
+                                    <div className="mf-notification-id-row">
+                                      <strong className="mf-notification-webhook-name">
+                                        {notificationEventLabel(item.eventType)}
+                                      </strong>
+                                      <span
+                                        className={
+                                          item.status === "dead-letter"
+                                            ? "mf-notification-badge mf-notification-badge-danger"
+                                            : item.status === "delivered"
+                                              ? "mf-notification-badge mf-notification-badge-active"
+                                              : "mf-notification-badge"
+                                        }
+                                      >
+                                        {deliveryStatusLabel(item.status)}
+                                      </span>
+                                    </div>
+                                  </div>
+                                  <p className="mf-notification-events">
+                                    {item.webhookId} ·{" "}
+                                    {formatNotificationTime(item.updatedAt)} ·
+                                    尝试 {item.attempts} 次
+                                  </p>
+                                  {latestResult !== null && (
+                                    <p className="mf-notification-events">
+                                      <span
+                                        className={
+                                          failed
+                                            ? "mf-notification-event mf-notification-event-danger"
+                                            : "mf-notification-event"
+                                        }
+                                      >
+                                        {latestResult}
+                                      </span>
+                                    </p>
+                                  )}
+                                </div>
+                                <div className="mf-notification-actions">
+                                  <button
+                                    type="button"
+                                    className="mf-button mf-button-secondary mf-card-opening-invoker"
+                                    id={`notification-delivery-view-${item.deliveryId}`}
+                                    onClick={() =>
+                                      setSelectedDeliveryId(item.deliveryId)
+                                    }
+                                  >
+                                    查看投递
+                                  </button>
+                                </div>
+                                <details className="mf-notification-diagnostics">
+                                  <summary>诊断信息</summary>
+                                  <dl>
+                                    <dt>投递标识</dt>
+                                    <dd>{item.deliveryId}</dd>
+                                    <dt>Webhook</dt>
+                                    <dd>{item.webhookId}</dd>
+                                    <dt>事件标识</dt>
+                                    <dd>
+                                      {item.eventType}（{item.eventId}）
+                                    </dd>
+                                    <dt>上次更新</dt>
+                                    <dd>{item.updatedAt}</dd>
+                                    <dt>下次自动尝试</dt>
+                                    <dd>{item.nextAttemptAt}</dd>
+                                    <dt>失败类别</dt>
+                                    <dd>{item.failureCategory ?? "无"}</dd>
+                                  </dl>
+                                </details>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
+                    </section>
+                    {!readbackOwnsCapturedList &&
+                      collection.nextCursor !== null &&
+                      tailFailure === null && (
+                        <div
+                          aria-hidden="true"
+                          className="mf-notification-tail"
+                          ref={tailRef}
+                        />
+                      )}
+
+                    {!readbackOwnsCapturedList &&
+                      tailFailure !== null &&
+                      collectionReady && (
+                        <StatusBanner variant="error" title="未能读取更多投递">
+                          <p>已读取的投递记录仍然有效；这里只重试这一批。</p>
+                          <div className="mf-actions">
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              disabled={isFetching}
+                              onClick={retryTail}
+                            >
+                              {isFetching ? "正在重新读取…" : "重新读取"}
+                            </Button>
+                          </div>
+                        </StatusBanner>
+                      )}
+                    {tailFailure === null && tailRevealed && (
+                      <p className="mf-dashboard-meta">正在读取更多投递…</p>
+                    )}
+                  </>
+                )}
+              </WorkspaceReadRegion>
             </div>
           );
         }}

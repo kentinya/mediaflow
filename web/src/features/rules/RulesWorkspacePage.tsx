@@ -71,13 +71,10 @@ import { PageHeader } from "../../shared/ui/PageHeader";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 import {
   READ_REVEAL_DELAY_MS,
-  READ_REVEAL_LIST_DELAY_MS,
   READ_REVEAL_MINIMUM_MS,
-  useReadHint,
   useReadReveal,
-  useReservedReadWait,
 } from "../../shared/ui/read-reveal";
-import { ReadWaitStatus } from "../../shared/ui/read-wait-status";
+import { WorkspaceReadRegion } from "../../shared/ui/workspace-read-region";
 import { historyEntryKeyFromState } from "../../shared/navigation/history-entry";
 import { rowHighlightClass } from "../../shared/ui/inventory-row-feedback";
 import {
@@ -609,12 +606,6 @@ export function RulesWorkspacePage({
     historyEntryKey,
   );
   const activeTab = catalog.tabs[section];
-  const earlyInitialPending =
-    activeTab.phase === "idle" || activeTab.phase === "loading";
-  const pageInitialBlocked = restoring || earlyInitialPending;
-  const [shellRevealed, setShellRevealed] = useState(!pageInitialBlocked);
-  if (!shellRevealed && !pageInitialBlocked) setShellRevealed(true);
-  const showShell = shellRevealed || !pageInitialBlocked;
   const [initialDirect] = useState<RulesDirectCard | null>(() => {
     if (editSession !== null) return null;
     return peekRulesDirectCard();
@@ -990,33 +981,6 @@ export function RulesWorkspacePage({
   const initialPending =
     activeTab.phase === "idle" || activeTab.phase === "loading";
   const navigationLocked = restoring || initialPending;
-  const pageWaitScope = `rules-page|${authGeneration}|${section}`;
-  const pageWait = useReadHint(
-    !showShell,
-    READ_REVEAL_LIST_DELAY_MS,
-    READ_REVEAL_MINIMUM_MS,
-    pageWaitScope,
-  );
-  const pageWaitRef = useRef<HTMLElement | null>(null);
-  const pageWaitSlot = useReservedReadWait(
-    pageWait.visible,
-    pageWaitScope,
-    pageWaitRef,
-  );
-  const sectionWaitScope = `${section}|${authGeneration}|section`;
-  const sectionWait = useReadHint(
-    showShell && initialPending,
-    READ_REVEAL_LIST_DELAY_MS,
-    READ_REVEAL_MINIMUM_MS,
-    sectionWaitScope,
-  );
-  const sectionWaitRef = useRef<HTMLElement | null>(null);
-  const sectionWaitSlot = useReservedReadWait(
-    sectionWait.visible,
-    sectionWaitScope,
-    sectionWaitRef,
-  );
-
   const readbackActive =
     catalog.readback.exitComplete && catalog.readback.phase !== "idle";
   const readbackWaiting =
@@ -1124,122 +1088,89 @@ export function RulesWorkspacePage({
           </div>,
           document.body,
         )}
-      <ReadWaitStatus
-        hint={pageWait}
-        slot={pageWaitSlot}
-        elementRef={pageWaitRef}
-        title="正在读取 Active 规则..."
-        className="mf-rules-entry-wait"
-      >
-        <p>读取当前 Active 配置中的规则清单。</p>
-      </ReadWaitStatus>
-      {showShell ? (
-        <>
-          <PageHeader
-            className="mf-rules-header"
-            title={RULES_WORKSPACE_TITLE}
-            headingLevel={1}
-            description="配置媒体识别与整理策略。"
-          />
-          <FamilyNavigation
-            section={section}
-            disabled={navigationLocked}
-            onSelect={goToSection}
-          />
+      <PageHeader
+        className="mf-rules-header"
+        title={RULES_WORKSPACE_TITLE}
+        headingLevel={1}
+        description="配置媒体识别与整理策略。"
+      />
+      <FamilyNavigation
+        section={section}
+        disabled={navigationLocked}
+        onSelect={goToSection}
+      />
+      <section className="mf-rules-family" aria-labelledby="rules-family-title">
+        <FamilyHeading section={section}>
+          {token !== null &&
+          !authorityError &&
+          !navigationLocked &&
+          mainFailure ? (
+            <button
+              type="button"
+              className="mf-button mf-button-primary mf-rules-add"
+              disabled
+              title="无法确认添加资格，请重新读取当前清单。"
+            >
+              <span aria-hidden="true">+</span> 添加{label}
+            </button>
+          ) : token !== null &&
+            !authorityError &&
+            !navigationLocked &&
+            unavailableReason === null &&
+            canManage ? (
+            <button
+              type="button"
+              className="mf-button mf-button-primary mf-rules-add"
+              data-rules-list-entry="add"
+              onClick={() =>
+                section === "recognition"
+                  ? openRecognition({ action: "create" })
+                  : openPolicy({ mode: "create", family: section })
+              }
+            >
+              <span aria-hidden="true">+</span> 添加{label}
+            </button>
+          ) : null}
+        </FamilyHeading>
+        <WorkspaceReadRegion
+          pending={restoring || initialPending}
+          scope={`rules|${authGeneration}|${section}`}
+          title="正在读取 Active 规则..."
+          description="读取当前 Active 配置中的规则清单。"
+          hintClassName="mf-rules-entry-wait"
+        >
           <AuthorizedReadBoundary
             query={boundaryQuery}
             unavailableTitle="整理规则暂不可用"
           >
             {() => {
-              if (restoring) return null;
-              if (initialPending) {
-                return (
-                  <section
-                    className="mf-rules-family"
-                    aria-labelledby="rules-family-title"
-                  >
-                    <FamilyHeading section={section} />
-                    <ReadWaitStatus
-                      hint={sectionWait}
-                      slot={sectionWaitSlot}
-                      elementRef={sectionWaitRef}
-                      title="正在读取 Active 规则..."
-                      className="mf-rules-entry-wait"
-                    >
-                      <p>读取当前 Active 配置中的规则清单。</p>
-                    </ReadWaitStatus>
-                  </section>
-                );
-              }
+              if (restoring || initialPending) return null;
               if (unavailableReason !== null) {
                 return (
-                  <section
-                    className="mf-rules-family"
-                    aria-labelledby="rules-family-title"
-                  >
-                    <FamilyHeading section={section} />
-                    <Availability
-                      reason={unavailableReason}
-                      onRefresh={() => catalog.retryMain(section)}
-                      refreshing={activeTab.retrying}
-                    />
-                  </section>
+                  <Availability
+                    reason={unavailableReason}
+                    onRefresh={() => catalog.retryMain(section)}
+                    refreshing={activeTab.retrying}
+                  />
                 );
               }
               if (mainFailure) {
                 return (
-                  <section
-                    className="mf-rules-family"
-                    aria-labelledby="rules-family-title"
-                  >
-                    <FamilyHeading section={section}>
-                      <button
-                        type="button"
-                        className="mf-button mf-button-primary mf-rules-add"
-                        disabled
-                        title="无法确认添加资格，请重新读取当前清单。"
-                      >
-                        <span aria-hidden="true">+</span> 添加{label}
-                      </button>
-                    </FamilyHeading>
-                    <div className="mf-rules-state" role="alert">
-                      <p>暂时无法读取{label}清单。</p>
-                      <button
-                        type="button"
-                        className="mf-button mf-button-secondary"
-                        disabled={activeTab.retrying}
-                        onClick={() => catalog.retryMain(section)}
-                      >
-                        重新读取
-                      </button>
-                    </div>
-                  </section>
+                  <div className="mf-rules-state" role="alert">
+                    <p>暂时无法读取{label}清单。</p>
+                    <button
+                      type="button"
+                      className="mf-button mf-button-secondary"
+                      disabled={activeTab.retrying}
+                      onClick={() => catalog.retryMain(section)}
+                    >
+                      重新读取
+                    </button>
+                  </div>
                 );
               }
-              const canAdd = canManage;
               return (
-                <section
-                  className="mf-rules-family"
-                  aria-labelledby="rules-family-title"
-                >
-                  <FamilyHeading section={section}>
-                    {canAdd && (
-                      <button
-                        type="button"
-                        className="mf-button mf-button-primary mf-rules-add"
-                        data-rules-list-entry={
-                          section === "recognition" ? "add" : "add"
-                        }
-                        onClick={() =>
-                          section === "recognition"
-                            ? openRecognition({ action: "create" })
-                            : openPolicy({ mode: "create", family: section })
-                        }
-                      >
-                        <span aria-hidden="true">+</span> 添加{label}
-                      </button>
-                    )}
-                  </FamilyHeading>
+                <>
                   {listReadbackRegion ? (
                     listReadbackRegion
                   ) : activeTab.kind === "recognition" ? (
@@ -1292,12 +1223,12 @@ export function RulesWorkspacePage({
                       />
                     </>
                   )}
-                </section>
+                </>
               );
             }}
           </AuthorizedReadBoundary>
-        </>
-      ) : null}
+        </WorkspaceReadRegion>
+      </section>
       {recognitionViewId !== null && (
         <RecognitionConfigurationView
           key={recognitionViewId}

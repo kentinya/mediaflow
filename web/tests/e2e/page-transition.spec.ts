@@ -40,7 +40,7 @@ interface NavigationFrame {
  * Failure banners and honest empty states are deliberately not listed.
  */
 const WAITING_READ_MARKERS =
-  /正在读取(作品列表|筛选选项|语言|资源库信息|媒体库信息|文件|Active 规则|自动化任务|执行记录|配置状态|整理记录|引擎设置|通知定义|存储清单)|正在加载(运行清单)|读取运行清单/;
+  /正在读取(作品列表|筛选选项|语言|资源库信息|媒体库信息|文件|Active 规则|自动化任务|执行记录|配置状态|整理记录|引擎设置|通知定义|投递记录|存储清单)|正在加载(运行清单)|读取运行清单/;
 
 async function connect(page: Page): Promise<void> {
   await page.goto("/");
@@ -83,7 +83,7 @@ async function startNavigationSampler(
       const style = surface === null ? null : getComputedStyle(surface);
       const modal = document.querySelector<HTMLElement>(".mf-modal-layer");
       const body = document.querySelector<HTMLElement>(
-        "[data-main-page] .mf-content-settle",
+        "[data-main-page] .mf-content-settle, [data-main-page=storage] .mf-storage-table",
       );
       samples.push({
         at: performance.now() - started,
@@ -191,8 +191,16 @@ function expectBodyPresentationStable(
   );
   expect(afterWindow.length).toBeGreaterThan(10);
   expect(afterWindow.at(-1)?.content).toBe(1);
-  // The shared entry window itself was part of this handoff.
-  expect(frames.some((frame) => frame.entryActive)).toBe(true);
+  const destinationFrames = frames.filter((frame) => frame.mainPage === pageId);
+  if (pageId === "storage") {
+    expect(
+      destinationFrames.every(
+        (frame) => !frame.entryActive && frame.opacity === 1,
+      ),
+    ).toBe(true);
+  } else {
+    expect(destinationFrames.some((frame) => frame.entryActive)).toBe(true);
+  }
   return bodyFrames;
 }
 
@@ -319,7 +327,15 @@ async function expectDestinationReady(
   ).toBeVisible();
 }
 
-test("all nine sidebar main pages transition once and keep the shell stable", async ({
+const DIRECT_READS: Readonly<Record<string, string>> = {
+  storage: "/api/operations/storage-management/inventory",
+  rules: "/api/operations/rules/recognition-configurations",
+  automation: "/api/operations/automation/task-definitions",
+  operations: "/api/operations/runs",
+  notifications: "/api/operations/notifications/webhooks",
+};
+
+test("all nine sidebar destinations keep the shell stable through their page handoff", async ({
   page,
 }, testInfo) => {
   await page.setViewportSize({ width: 1536, height: 1024 });
@@ -353,7 +369,9 @@ test("all nine sidebar main pages transition once and keep the shell stable", as
     await expectDestinationReady(page, destination);
     const surface = page.locator(`[data-main-page="${destination.page}"]`);
     await expect(surface).toHaveCount(1);
-    await expect(surface).toHaveAttribute("data-page-transition", "enter");
+    const direct = destination.page in DIRECT_READS;
+    const handoff = direct ? "direct" : "enter";
+    await expect(surface).toHaveAttribute("data-page-transition", handoff);
     await expect(surface).toHaveAttribute(
       "data-transition-probe",
       "persistent",
@@ -374,11 +392,16 @@ test("all nine sidebar main pages transition once and keep the shell stable", as
     const entered = samples.filter(
       (sample) =>
         sample.mainPage === destination.page &&
-        sample.pageTransition === "enter",
+        sample.pageTransition === handoff,
     );
-    expect(entered.length).toBeGreaterThan(2);
+    expect(entered.length).toBeGreaterThan(direct ? 0 : 2);
     expect(entered.at(-1)?.opacity).toBe(1);
     expect(entered.at(-1)?.startClass).toBe(false);
+    if (direct) {
+      expect(
+        entered.every((sample) => sample.opacity === 1 && !sample.startClass),
+      ).toBe(true);
+    }
     expect(
       Math.max(...entered.map((sample) => sample.overflow)),
     ).toBeLessThanOrEqual(1);
@@ -449,61 +472,134 @@ test("all nine sidebar main pages transition once and keep the shell stable", as
   expect(writes).toEqual([]);
 });
 
-test("PATCH-20261107-1 holds the loading placeholder and settles the real content once", async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 1536, height: 1024 });
-  await connect(page);
-  // Slow only the storage inventory read. Every other request and the page
-  // identity remain the real ones; this is the observed slow-read handoff.
-  // The delay is well past the shared reveal window, so the waiting panel is
-  // observed as a genuinely slow read rather than a race.
-  await page.route(
-    "**/api/operations/storage-management/inventory*",
-    async (route) => {
-      const response = await route.fetch();
-      await new Promise((resolve) => setTimeout(resolve, 1_600));
-      await route.fulfill({ response });
-    },
-  );
-  await openSidebarLink(page, "Storage management");
-  // Navigation itself is never blocked: the shared shell stays present and
-  // operable while only this page's content region waits.
-  await expect(page.getByRole("navigation", { name: "Primary" })).toBeVisible();
-  // The content-shaped placeholder is visible while the read is pending; the
-  // page does not wait for it to start its own entry.
-  await expect(
-    page.getByText("正在读取存储清单", { exact: true }),
-  ).toBeVisible();
-  const surface = page.locator('[data-main-page="storage"]');
-  await expect(surface).toHaveCount(1);
-  await expect
-    .poll(() =>
-      surface.evaluate((element) => getComputedStyle(element).opacity),
-    )
-    .toBe("1");
+for (const destination of DESTINATIONS.filter(
+  (entry) => entry.page in DIRECT_READS,
+)) {
+  test(`${destination.heading} paints its header before a slow list and retains the shell through the handoff`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1536, height: 1024 });
+    await connect(page);
+    let releaseRead!: () => void;
+    const held = new Promise<void>((resolve) => {
+      releaseRead = resolve;
+    });
+    const path = DIRECT_READS[destination.page];
+    await page.route(
+      (url) => url.pathname === path,
+      async (route) => {
+        await held;
+        await route.continue();
+      },
+    );
+    await startNavigationSampler(page);
+    try {
+      const started = page.waitForRequest(
+        (request) => new URL(request.url()).pathname === path,
+      );
+      await openSidebarLink(page, destination.name);
+      await started;
+      await expectDestinationReady(page, destination);
+      const surface = page.locator(`[data-main-page="${destination.page}"]`);
+      await expect(surface).toHaveAttribute("data-page-transition", "direct");
+      const header = surface
+        .getByRole("heading", { name: destination.heading, exact: true })
+        .first();
+      const headingElement = await header.elementHandle();
+      const before = await header.boundingBox();
+      const tabs = surface.getByRole("navigation").first();
+      const tabsBefore = (await tabs.count()) ? await tabs.boundingBox() : null;
+      const list = surface.locator(".mf-workspace-read-region").first();
+      await expect(list).toHaveAttribute("data-initial-read", "pending");
+      await expect(list.getByRole("status")).toBeVisible();
+      await expect(
+        surface.locator(".mf-workspace-read-region").first(),
+      ).toBeVisible();
+      releaseRead();
+      await expect(list).not.toHaveAttribute("data-initial-read", "pending");
+      await expect(
+        list.getByRole("status").filter({ hasText: WAITING_READ_MARKERS }),
+      ).toHaveCount(0);
+      expect(
+        await header.evaluate(
+          (node, original) => node === original,
+          headingElement,
+        ),
+      ).toBe(true);
+      expect((await header.boundingBox())?.y).toBe(before?.y);
+      if (tabsBefore !== null) {
+        expect(
+          Math.abs((await tabs.boundingBox())!.y - tabsBefore.y),
+        ).toBeLessThanOrEqual(1);
+      }
+      const frames = (await stopNavigationSampler(page)).filter(
+        (frame) => frame.mainPage === destination.page,
+      );
+      expect(frames.length).toBeGreaterThan(2);
+      expect(
+        frames.every((frame) => frame.opacity === 1 && !frame.startClass),
+      ).toBe(true);
+      await expectNoHorizontalOverflow(page);
+    } finally {
+      releaseRead();
+    }
+  });
+}
 
-  // The real content replaces the pending placeholder in its own time: the
-  // workspace heading is visible in the content region and interactable.
-  const content = page.locator(".mf-content-settle").first();
-  await expect(content).toBeVisible();
-  await expect(
-    content.getByRole("heading", { name: "存储管理", exact: true }),
-  ).toBeVisible();
-  // The waiting panel is gone for good.
-  await expect(page.getByText("正在读取存储清单", { exact: true })).toHaveCount(
-    0,
-  );
-  // The page-level entry is not replayed for the content handoff.
-  await expect
-    .poll(() =>
-      surface.evaluate((element) =>
-        element.classList.contains("mf-page-surface-enter-start"),
-      ),
-    )
-    .toBe(false);
-  await expectNoHorizontalOverflow(page);
-});
+for (const section of [
+  {
+    workspace: "Automation",
+    tab: "执行记录",
+    role: "button",
+    path: "/api/operations/automation/records",
+  },
+  {
+    workspace: "Notifications",
+    tab: "投递记录",
+    role: "link",
+    path: "/api/notifications",
+  },
+] as const) {
+  test(`${section.tab} keeps the workspace tabs while only the list waits`, async ({
+    page,
+  }) => {
+    await connect(page);
+    await openSidebarLink(page, section.workspace);
+    const started = page.waitForRequest(
+      (request) => new URL(request.url()).pathname === section.path,
+    );
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(
+      (url) => url.pathname === section.path,
+      async (route) => {
+        await held;
+        await route.continue();
+      },
+    );
+    try {
+      await page
+        .getByRole(section.role, { name: section.tab, exact: true })
+        .click();
+      await started;
+      const activeTab = page.getByRole(section.role, {
+        name: section.tab,
+        exact: true,
+      });
+      await expect(activeTab).toHaveAttribute("aria-current", "page");
+      const list = page.locator(".mf-workspace-read-region");
+      await expect(list).toHaveAttribute("data-initial-read", "pending");
+      await expect(list.getByRole("status")).toBeVisible();
+      release();
+      await expect(list).not.toHaveAttribute("data-initial-read", "pending");
+      await expect(activeTab).toBeVisible();
+    } finally {
+      release();
+    }
+  });
+}
 
 test("a forwarded detail card keeps its viewport overlay while the page enters", async ({
   page,

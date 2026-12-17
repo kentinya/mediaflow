@@ -158,7 +158,7 @@ export function holdProgressMinimum(
 }
 
 /**
- * The explicit four-workspace list-hint timing.
+ * The shared workspace list-hint timing.
  *
  * First reads show after 200 ms, fade in for 180 ms, stay visible for at
  * least 400 ms counted from their first visible frame, and then leave on

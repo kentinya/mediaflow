@@ -3,7 +3,7 @@ import { StatusBanner } from "./StatusBanner";
 import type { ReadHint, ReadWaitReservation } from "./read-reveal";
 
 /**
- * One stable shared read-hint presentation for the four workspaces.
+ * One stable shared read-hint presentation for workspace lists.
  *
  * The StatusBanner element stays in the same tree position while the read is
  * pending, while ready content appears beside it, and while the hint fades

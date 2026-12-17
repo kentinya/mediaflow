@@ -84,12 +84,14 @@ are not converted. [Combined acceptance](https://github.com/kentinya/mediaflow/b
 ## Shared workspace feedback
 
 Rules, Storage, Notifications and Automation share [one Web feedback policy](v2-requirements.md#current--unified-four-workspace-card-readback-and-list-feedback-patch-20261215-1).
-Each feature owns its query, authorization and result semantics. The [shared UI modules](../web/src/shared/ui/)
-keep presentation timing separate from request dispatch and business state.
+Task Center also shares the initial list presentation. These five destinations show their header immediately
+and skip the whole-content fade. Each feature owns its query, authorization and result semantics.
+The [shared UI modules](../web/src/shared/ui/) keep presentation timing separate from request dispatch
+and business state.
 
 | Module | Responsibility |
 | --- | --- |
-| [Read hints](../web/src/shared/ui/read-reveal.ts) and [layout](../web/src/shared/ui/read-wait-status.tsx) | With no usable list, reveal the hint at 200 ms. Its 400 ms minimum includes a 180 ms fade-in. Ready content is usable immediately. The hint leaves independently in its measured space. A background read keeps valid content available. |
+| [Workspace read region](../web/src/shared/ui/workspace-read-region.tsx) and [read hints](../web/src/shared/ui/read-reveal.ts) | With no usable list, reveal the hint at 200 ms. Its 400 ms minimum includes a 180 ms fade-in. Ready content is usable immediately. The hint leaves independently in its measured space. A background read keeps valid content available. |
 | [Card opening](../web/src/shared/ui/card-opening.ts) | Show a pending card after 500 ms, keep it visible for at least 500 ms once shown, and bound the read at eight seconds. |
 | [Submission](../web/src/shared/ui/command-submission.ts) | Lock and send immediately. The primary button uses a 500 ms delay and a 500 ms visible minimum. The first confirmed outcome can start the necessary read before the visual handoff. |
 | [Inventory readback](../web/src/shared/ui/inventory-readback.ts) | Join card exit and the current read result. Block actions on the retained list until handoff. Reveal a pending read 200 ms after exit. On failure schedule one read-only retry after one second. Manual retry supersedes the scheduled or in-flight attempt. |
@@ -271,9 +273,9 @@ other shared backend consumers remain; this is not whole-backend Automation API 
 Do not delete persisted configuration, definitions, Tasks, Results, records or audit history.
 
 Implementation: pending feedback is revealed after a real read persists for 400ms; requests,
-errors and ready content are never delayed. The Shell starts at readable opacity and suppresses
-stacked content fades during entry; content uses a first-render opacity transition so lifting that
-suppression cannot dim already-visible content again. Both library pages reserve a refresh-status
+errors and ready content are never delayed. Outside the five direct workspaces, the Shell starts at
+readable opacity and suppresses stacked content fades during entry. Content uses a first-render
+opacity transition so lifting that suppression cannot dim already-visible content again. Both library pages reserve a refresh-status
 slot. The System Settings engine-read region interpolates read-stage height changes over 300ms
 to move the already-visible block below smoothly; reduced motion settles statically. These are
 presentation choices, not numerical product acceptance requirements.
