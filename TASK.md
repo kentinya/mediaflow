@@ -1,6 +1,6 @@
 # Task PATCH-20261215-1 — 统一整理规则、存储管理、通知和自动化的操作反馈
 
-Next Action: Developer 在同一 Task 修复从系统设置后退时清单滚动回跳，运行新增、修改和直接受影响的测试，提交候选和实际结果后交回 B。
+Next Action: Developer 在同一 Task 修复从系统设置返回后清单回跳、焦点留在屏幕外的问题，运行新增、修改和直接受影响的测试，提交候选和实际结果后交回 B。
 
 用户已授权激活，按[独立修复流程](docs/development-workflow.md#31-independent-minor-bugs)执行。
 激活前 `main` 为 `5deb14bede71f63320eba3756ba4c607acef4656`，相对 Task Base 仅修改 `TASK.md`。
@@ -21,44 +21,44 @@ Implementation Authorization: USER AUTHORIZED
 ### B 复核 — 2026-12-17
 
 ```text
-Reviewed: 56d2b10547027051d8552d746b439ce11f9b2a4d..a2f0b2a9ab00ad7e55ce5e98da528de630ea20eb
+Reviewed: 56d2b10547027051d8552d746b439ce11f9b2a4d..bbedbcde5d1bd89b87229a05598295a030535179
 Decision: FIX REQUIRED
 Authorized bug acceptance complete: NO
 Next: SAME TASK FIX LOOP
 ```
 
-正式交接 `16db2342` 相对实现只改 `TASK.md`。沿用原 Task、38 项验收和 High / T4。
+按用户反馈复核最新实现 `bbedbcde`，下方 Developer 交接仍对应 `a2f0b2a9`。保留原 38 项验收和 High / T4。
 
 #### 返修与复验
 
-**从系统设置后退时，清单恢复定位不得撤回或截断用户的滚动。** 在 1440×620 窗口读到命名规则、识别配置各 200 行，
-自动化任务列表、投递记录各 40 行。停在第二批中间，点侧栏「系统设置」再后退。四个清单分别验证以下场景。
+**从系统设置后退，重读清单时保留键盘选中的行和可见位置。** 命名规则、识别配置各读 200 行，自动化任务列表、
+投递记录各读 40 行。停在第二批中间，从侧栏进「系统设置」再后退。暂缓第二批重读，按 Tab 到首行的操作按钮。
+窄屏自动化可继续到第二行完全可见的「编辑」。放行后页面回到第二批，焦点留在屏幕外。按 Enter 仍会打开刚才选中的行。
+若重读失败，点「重新读取」成功后也会回到按 Tab 之前的位置。
 
-1. 已读行重新出现就向上滚 240 px。未拦截接口时，实测位移 0 → 240 → 0 px。应保留这次移动，和页面稳定后滚动的结果一致。
-2. 暂缓重建时的第二批，待已读行稳定后向上滚 240 px。第一次滚完放行响应，约 75 ms 后再向上滚 240 px。
-   实测累计位移 240 → 480 → 240 px，命名规则首个可见行从 `queue-117` 退回 `queue-121`。
-   应与两次滚完才放行的对照一致，保留 480 px。另在一次 Page Up 翻页途中放行，实测只保留 18–41 px，对照为 580 px。
-3. 在[共享滚动恢复](web/src/shared/navigation/scroll-anchor.ts#L128)统一处理首次显示和重建完成两次定位。
-   用户开始滚动时取消旧位置的后续帧和定时回调，归还浏览器历史滚动控制。重建完成也应让正在进行的滚动走完。
-   [规则](web/src/features/rules/rules-inventory-data.ts#L533)、[自动化](web/src/features/operations/AutomationListPage.tsx#L872)
-   和[投递](web/src/features/operations/DeliveryListPage.tsx#L266)保留实际移动后的行与偏移。无实际移动时仍恢复原行。
-4. 扩展[规则](web/tests/e2e/rules-workspace.python.spec.ts#L5181)、[自动化](web/tests/e2e/automation-workspace.python.spec.ts#L1251)
-   和[投递](web/tests/e2e/operations-inventory.python.spec.ts#L10715)原生用例。覆盖桌面和 390×520 减动效。
-   在滚动过程中和稳定后核对可见行 ID、偏移及顺序。两批重建仅首批和对应游标各读一次，零写入。
-   保留滚动后失败、重试前插入新行、空格和 Enter 激活及无移动重试用例。
+1. 在[共享滚动恢复](web/src/shared/navigation/scroll-anchor.ts#L154)处理 Tab、Shift+Tab 移动焦点带来的实际滚动。
+   取消旧位置的后续恢复，按用户最新可见行和偏移更新[规则](web/src/features/rules/rules-inventory-data.ts#L612)、
+   [自动化](web/src/features/operations/AutomationListPage.tsx#L938)和[投递](web/src/features/operations/DeliveryListPage.tsx#L316)
+   的待恢复位置。单纯按键、程序回焦和失败页收缩不应改写阅读位置。
+2. 扩展[规则](web/tests/e2e/rules-workspace.python.spec.ts#L6006)、[自动化](web/tests/e2e/automation-workspace.python.spec.ts#L1676)
+   和[投递](web/tests/e2e/operations-inventory.python.spec.ts#L15095)的原生用例。在 1440×620 和 390×520 减动效下，
+   对比先按键再放行与放行完成后再按键。核对焦点所在行 ID、可见行及偏移。确认按钮仍在视口内，按 Enter 只打开该行。
+   每轮成功重建仅首批与对应游标各读一次，开卡零写入。
+3. 分别让首批、第二批重读失败，重试后保留键盘导航后的阅读位置。保留无实际移动时恢复原行、滚动后插入新行、
+   连续滚轮、Page Up 及按钮空格和 Enter 激活的覆盖。
 
 #### 复核证据
 
-本机 Git common dir 下 `validation-evidence/a2f0b2a9ab00ad7e55ce5e98da528de630ea20eb/b-patch-20261215-1/` 保留命令、原始记录和截图。
+本机 Git common dir 下 `validation-evidence/bbedbcde5d1bd89b87229a05598295a030535179/b-patch-20261215-1/` 保留命令、日志和截图。
 
-- `no-delay-*` 记录直接后退滚动。`wheel-current-*` 四个清单各重复 3 次，12 次均回跳，`wheel-prior-*` 同条件 12 次均正常。
-  `narrow-current-*` 减动效下 4 次均回跳。`frames-*` 和 `scroll-comparison.png` 保留逐帧偏移与画面对照。
-- 上轮键盘 24 组、失败重试 16 组、投递断连并新增记录 4 组均恢复，行偏移误差至多 1 px。
-  桌面和窄屏两种动效下，20 次直接键入、8 次窄屏焦点与选区检查通过。
-- 投递 14 种入口首读均为一次，无状态筛选。执行记录三种视口均按 20、40、46 条续载。四页首读 28 组、开卡过期 63 组、
-  丢回执、双会话改写、手动接替补读和两种响应顺序已核对。
-- Python 2,417 项通过、7 项跳过，Vitest 2,086 项、默认 Web E2E 351 项、七组原生 326 项和任务中心视觉 1 项通过。
-  治理、静态检查、生产构建、wheel 安装、Docker 发布安全和重启故障检查通过。
+- `keyboard-comparison.png`、`navigation-current-*` 记录两种视口共 8 次打开屏幕外首行，均无写入。
+  `native-tab.json` 记录自动化未拦截接口时 3 次回跳和 1 次正常对照。`tab-retry-*` 记录 8 次重试回到旧位置。
+- 上轮修复通过。4 个清单各自保留即时上滚 240 px、连续上滚 480 px 和 Page Up 580 px。
+  12 次投递插入新行后原行偏移小于 1 px。投递 14 种入口首读均为一次，无状态筛选。执行记录三种视口均按 20、40、46 条续载。
+- Python 2,417 项通过、7 项跳过，Vitest 2,090 项、默认 Web E2E 351 项通过。治理、静态检查、生产构建、wheel 安装、
+  Docker 发布安全和重启故障检查通过。
+- 七组原生 330 项和任务中心视觉 1 项通过。规则首轮有 1 项超时，后续并行复测时规则与通知共用端口，结果作废。
+  按仓库原配置串行重跑，规则 55 项、通知 101 项全部通过。
 
 ### Developer 交接
 
