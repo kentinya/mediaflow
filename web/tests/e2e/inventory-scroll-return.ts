@@ -22,6 +22,21 @@ export interface VisibleInventoryRows {
   readonly rows: ReadonlyArray<{ readonly id: string; readonly top: number }>;
 }
 
+export interface FocusedRowControl {
+  readonly rowId: string;
+  readonly label: string;
+  readonly rowTop: number;
+  readonly top: number;
+  readonly bottom: number;
+  readonly inViewport: boolean;
+  readonly fullyVisible: boolean;
+}
+
+export interface KeyboardInventoryState {
+  readonly visible: VisibleInventoryRows;
+  readonly focus: FocusedRowControl | null;
+}
+
 export async function applyInventoryScrollViewport(
   page: Page,
   viewport: InventoryScrollViewport,
@@ -84,4 +99,83 @@ export function expectSameVisibleInventoryRows(
       Math.abs(actual.rows[index]!.top - expected.rows[index]!.top),
     ).toBeLessThanOrEqual(tolerance);
   }
+}
+
+export async function focusRowControlByTab(
+  page: Page,
+  rowSelector: string,
+  idAttribute: string,
+  maxTabs = 40,
+): Promise<FocusedRowControl> {
+  let last: FocusedRowControl | null = null;
+  for (let count = 0; count < maxTabs; count += 1) {
+    await page.keyboard.press("Tab");
+    const focused = await readFocusedRowControl(page, rowSelector, idAttribute);
+    if (focused === null) continue;
+    last = focused;
+    if (focused.fullyVisible) return focused;
+  }
+  if (last !== null) return last;
+  throw new Error("Tab did not reach an inventory row control");
+}
+
+export async function readFocusedRowControl(
+  page: Page,
+  rowSelector: string,
+  idAttribute: string,
+): Promise<FocusedRowControl | null> {
+  return page.evaluate(
+    ({ rowSelector, idAttribute }) => {
+      const active = document.activeElement;
+      if (!(active instanceof HTMLElement)) return null;
+      const row = active.closest<HTMLElement>(rowSelector);
+      if (row === null) return null;
+      const rowRect = row.getBoundingClientRect();
+      const rect = active.getBoundingClientRect();
+      const round = (value: number) => Math.round(value * 10) / 10;
+      return {
+        rowId: row.getAttribute(idAttribute) ?? "",
+        label: (active.innerText || active.getAttribute("aria-label") || "")
+          .trim()
+          .slice(0, 80),
+        rowTop: round(rowRect.top),
+        top: round(rect.top),
+        bottom: round(rect.bottom),
+        inViewport: rect.bottom > 0 && rect.top < innerHeight,
+        fullyVisible: rect.top >= 0 && rect.bottom <= innerHeight,
+      };
+    },
+    { rowSelector, idAttribute },
+  );
+}
+
+export async function captureKeyboardInventoryState(
+  page: Page,
+  rowSelector: string,
+  idAttribute: string,
+): Promise<KeyboardInventoryState> {
+  return {
+    visible: await captureVisibleInventoryRows(page, rowSelector, idAttribute),
+    focus: await readFocusedRowControl(page, rowSelector, idAttribute),
+  };
+}
+
+export function expectSameKeyboardInventoryState(
+  actual: KeyboardInventoryState,
+  expected: KeyboardInventoryState,
+  tolerance = 3,
+): void {
+  expect(actual.focus).not.toBeNull();
+  expect(expected.focus).not.toBeNull();
+  expect(actual.focus!.rowId).toBe(expected.focus!.rowId);
+  expect(actual.focus!.label).toBe(expected.focus!.label);
+  expect(actual.focus!.inViewport).toBe(true);
+  expect(actual.focus!.fullyVisible).toBe(true);
+  expect(
+    Math.abs(actual.focus!.rowTop - expected.focus!.rowTop),
+  ).toBeLessThanOrEqual(tolerance);
+  expect(Math.abs(actual.focus!.top - expected.focus!.top)).toBeLessThanOrEqual(
+    tolerance,
+  );
+  expectSameVisibleInventoryRows(actual.visible, expected.visible, tolerance);
 }

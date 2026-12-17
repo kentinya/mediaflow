@@ -2,9 +2,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   beginUserScrollIntent,
   isDocumentScrollKeyboardEvent,
+  isFocusNavigationKeyboardEvent,
+  restoreScrollAnchor,
   scheduleScrollAnchorRestore,
   userScrollHasMoved,
   userScrollIsActive,
+  type UserScrollIntentState,
 } from "./scroll-anchor";
 
 function keyEvent(
@@ -86,6 +89,32 @@ describe("isDocumentScrollKeyboardEvent", () => {
     ).toBe(false);
   });
 
+  it("recognizes Tab and Shift+Tab as focus navigation", () => {
+    const button = document.createElement("button");
+    const input = document.createElement("input");
+    document.body.append(button, input);
+    for (const target of [document.body, button, input]) {
+      expect(isFocusNavigationKeyboardEvent(keyEvent(target, "Tab"))).toBe(
+        true,
+      );
+      expect(
+        isFocusNavigationKeyboardEvent(
+          keyEvent(target, "Tab", { shiftKey: true }),
+        ),
+      ).toBe(true);
+    }
+    expect(
+      isFocusNavigationKeyboardEvent(keyEvent(document.body, "Enter")),
+    ).toBe(false);
+    const prevent = (event: Event) => {
+      (event as KeyboardEvent).preventDefault();
+    };
+    document.body.addEventListener("keydown", prevent, { once: true });
+    const prevented = keyEvent(document.body, "Tab");
+    document.body.removeEventListener("keydown", prevent);
+    expect(isFocusNavigationKeyboardEvent(prevented)).toBe(false);
+  });
+
   it("rejects Space that activates a control and already-handled keys", () => {
     const button = document.createElement("button");
     const link = document.createElement("a");
@@ -149,6 +178,43 @@ describe("user scroll intent", () => {
     expect(userScrollHasMoved(state, 720)).toBe(true);
     now.mockReturnValue(1_600);
     expect(userScrollHasMoved(state, 720)).toBe(false);
+  });
+
+  it("keeps one gesture baseline across repeated keys before the scroll event", () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000);
+    const state: { current: UserScrollIntentState | null } = { current: null };
+    beginUserScrollIntent(state, 1_000);
+    now.mockReturnValue(1_004);
+    // The browser already moved focus and scrolled before dispatching scroll.
+    beginUserScrollIntent(state, 500);
+    expect(userScrollHasMoved(state, 500)).toBe(true);
+    expect(state.current?.baseline).toBe(500);
+
+    now.mockReturnValue(2_600);
+    beginUserScrollIntent(state, 800);
+    expect(state.current?.baseline).toBe(800);
+  });
+
+  it("does not take a programmatic anchor restore as operator movement", () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000);
+    Object.defineProperty(window, "scrollTo", {
+      value: vi.fn(),
+      configurable: true,
+    });
+    const state: { current: UserScrollIntentState | null } = { current: null };
+    beginUserScrollIntent(state, 0);
+    restoreScrollAnchor({ id: "row", top: 10, scrollY: 500 }, () => null);
+    expect(userScrollHasMoved(state, 500)).toBe(false);
+    expect(state.current?.baseline).toBe(0);
+
+    beginUserScrollIntent(state, 500);
+    expect(userScrollHasMoved(state, 620)).toBe(true);
+
+    const later: { current: UserScrollIntentState | null } = { current: null };
+    beginUserScrollIntent(later, 0);
+    restoreScrollAnchor({ id: "row", top: 10, scrollY: 700 }, () => null);
+    now.mockReturnValue(1_121);
+    expect(userScrollHasMoved(later, 700)).toBe(true);
   });
 
   it("marks active movement only after a real scroll and lets it settle", () => {

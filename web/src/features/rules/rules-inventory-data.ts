@@ -43,6 +43,7 @@ import {
   beginUserScrollIntent,
   captureScrollAnchor,
   isDocumentScrollKeyboardEvent,
+  isFocusNavigationKeyboardEvent,
   scheduleScrollAnchorRestore,
   userScrollHasMoved,
   userScrollIsActive,
@@ -615,6 +616,8 @@ export function useRulesCatalog(
         anchor !== null &&
         userScrollHasMoved(userScrollIntentRef, window.scrollY)
       ) {
+        scrollRestoreCancelRef.current?.();
+        scrollRestoreCancelRef.current = null;
         const saved = returnAnchorRef.current;
         if (saved !== null) returnAnchorRef.current = { ...saved, anchor };
       }
@@ -626,23 +629,31 @@ export function useRulesCatalog(
         returnAnchorRef.current = { ...saved, anchor };
       }
     };
-    const markUserScrollIntent = () => {
+    const markUserScrollGesture = () => {
       beginUserScrollIntent(userScrollIntentRef);
       updateUserScrollAnchor();
     };
+    const markKeyScrollIntent = () => {
+      beginUserScrollIntent(userScrollIntentRef);
+    };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (isDocumentScrollKeyboardEvent(event)) markUserScrollIntent();
+      if (
+        isDocumentScrollKeyboardEvent(event) ||
+        isFocusNavigationKeyboardEvent(event)
+      ) {
+        markKeyScrollIntent();
+      }
     };
     window.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("wheel", markUserScrollIntent, { passive: true });
-    window.addEventListener("touchmove", markUserScrollIntent, {
+    window.addEventListener("wheel", markUserScrollGesture, { passive: true });
+    window.addEventListener("touchmove", markUserScrollGesture, {
       passive: true,
     });
     window.addEventListener("keydown", onKeyDown);
     return () => {
       window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("wheel", markUserScrollIntent);
-      window.removeEventListener("touchmove", markUserScrollIntent);
+      window.removeEventListener("wheel", markUserScrollGesture);
+      window.removeEventListener("touchmove", markUserScrollGesture);
       window.removeEventListener("keydown", onKeyDown);
       persist();
       mountedRef.current = false;

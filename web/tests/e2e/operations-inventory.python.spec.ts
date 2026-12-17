@@ -17,10 +17,15 @@ import {
 import { accountForToken, submitSignIn } from "./auth";
 import {
   applyInventoryScrollViewport,
+  captureKeyboardInventoryState,
   captureVisibleInventoryRows,
   enterSettingsFromInventory,
+  expectSameKeyboardInventoryState,
   expectSameVisibleInventoryRows,
+  focusRowControlByTab,
   inventoryScrollViewports,
+  type FocusedRowControl,
+  type KeyboardInventoryState,
 } from "./inventory-scroll-return";
 
 /**
@@ -15096,16 +15101,26 @@ test("[PATCH-20261215-1] delivery return scroll keeps operator movement on deskt
   page,
 }) => {
   test.setTimeout(240_000);
-  const items = syntheticDeliveryItems(61);
+  const seeded = await page.request.post(
+    `${BASE}/__harness__/seed-dead-letter-delivery`,
+  );
+  expect(seeded.ok()).toBeTruthy();
+  const seededId = ((await seeded.json()) as { readonly deliveryId: string })
+    .deliveryId;
+  const items = [
+    syntheticDeliveryItem(seededId, 0),
+    ...syntheticDeliveryItems(60, 1),
+  ];
   const firstCursor = "cursor-mixed-20";
   let requests: (string | null)[] = [];
   let resolved = 0;
   let hold: {
     readonly value: string | null;
+    readonly fail: boolean;
     readonly markReached: () => void;
     readonly promise: Promise<void>;
   } | null = null;
-  const armHold = (value: string | null) => {
+  const armHold = (value: string | null, fail = false) => {
     let markReached!: () => void;
     let releaseHold!: () => void;
     const reached = new Promise<void>((resolve) => {
@@ -15114,7 +15129,7 @@ test("[PATCH-20261215-1] delivery return scroll keeps operator movement on deskt
     const promise = new Promise<void>((resolve) => {
       releaseHold = resolve;
     });
-    hold = { value, markReached, promise };
+    hold = { value, fail, markReached, promise };
     return {
       reached,
       release: () => {
@@ -15130,6 +15145,15 @@ test("[PATCH-20261215-1] delivery return scroll keeps operator movement on deskt
     if (waiting !== null && waiting.value === cursor) {
       waiting.markReached();
       await waiting.promise;
+      if (waiting.fail) {
+        await route.fulfill({
+          status: 503,
+          contentType: "application/json",
+          body: JSON.stringify({ error: { code: "service_unavailable" } }),
+        });
+        resolved += 1;
+        return;
+      }
     }
     const pageRead = syntheticDeliveryPage(cursor, items);
     await route.fulfill({
@@ -15332,6 +15356,172 @@ test("[PATCH-20261215-1] delivery return scroll keeps operator movement on deskt
           pageSamples[index - 1]!.scrollY + 1.5,
         );
       }
+
+      const verifyOpenedCard = async (page: Page, focus: FocusedRowControl) => {
+        await page.keyboard.press("Enter");
+        const deliveryId = focus.rowId.replace(/^notification-delivery-/, "");
+        const dialog = page.getByRole("dialog");
+        await expect(dialog).toBeVisible();
+        await expect(
+          page.getByRole("dialog", { name: `投递 ${deliveryId}` }),
+        ).toBeVisible();
+        await expect(dialog).toContainText(deliveryId);
+        await page.keyboard.press("Escape");
+        await expect(page.getByRole("dialog")).toHaveCount(0);
+      };
+
+      await resetAnchor();
+      requests = [];
+      resolved = 0;
+      await enterSettingsFromInventory(page);
+      const afterFocusGate = armHold(firstCursor);
+      await page.goBack();
+      await page.waitForURL(
+        (url) => `${url.pathname}${url.search}` === listUrl,
+      );
+      await afterFocusGate.reached;
+      await expect(rows).toHaveCount(40);
+      afterFocusGate.release();
+      await waitReleased();
+      expectRequests();
+      const afterFocus = await focusRowControlByTab(
+        page,
+        rowSelector,
+        idAttribute,
+      );
+      const afterKeyboard = await captureKeyboardInventoryState(
+        page,
+        rowSelector,
+        idAttribute,
+      );
+      expect(afterKeyboard.focus).toEqual(afterFocus);
+      expect(afterKeyboard.focus?.fullyVisible).toBe(true);
+      await verifyOpenedCard(page, afterFocus);
+
+      await resetAnchor();
+      requests = [];
+      resolved = 0;
+      await enterSettingsFromInventory(page);
+      const duringFocusGate = armHold(firstCursor);
+      await page.goBack();
+      await page.waitForURL(
+        (url) => `${url.pathname}${url.search}` === listUrl,
+      );
+      await duringFocusGate.reached;
+      await expect(rows).toHaveCount(40);
+      const duringFocus = await focusRowControlByTab(
+        page,
+        rowSelector,
+        idAttribute,
+      );
+      const duringKeyboard = await captureKeyboardInventoryState(
+        page,
+        rowSelector,
+        idAttribute,
+      );
+      await page.waitForTimeout(190);
+      duringFocusGate.release();
+      await waitReleased();
+      expectRequests();
+      const duringKeyboardSettled = await captureKeyboardInventoryState(
+        page,
+        rowSelector,
+        idAttribute,
+      );
+      expectSameKeyboardInventoryState(duringKeyboardSettled, afterKeyboard);
+      expectSameKeyboardInventoryState(duringKeyboard, afterKeyboard, 4);
+      await verifyOpenedCard(page, duringFocus);
+
+      const verifyRetryKeepsKeyboardPosition = async (
+        beforeRetry: KeyboardInventoryState,
+        focus: FocusedRowControl,
+      ) => {
+        requests = [];
+        resolved = 0;
+        await page
+          .getByRole("button", { name: "重新读取", exact: true })
+          .click();
+        await waitReleased();
+        expectRequests();
+        await page.waitForTimeout(280);
+        const restored = await captureKeyboardInventoryState(
+          page,
+          rowSelector,
+          idAttribute,
+        );
+        expectSameVisibleInventoryRows(restored.visible, beforeRetry.visible);
+        const movedRow = beforeRetry.visible.rows.find(
+          (row) => row.id === focus.rowId,
+        );
+        const restoredRow = restored.visible.rows.find(
+          (row) => row.id === focus.rowId,
+        );
+        expect(movedRow).toBeDefined();
+        expect(restoredRow).toBeDefined();
+        expect(Math.abs(restoredRow!.top - movedRow!.top)).toBeLessThanOrEqual(
+          3,
+        );
+      };
+
+      await resetAnchor();
+      requests = [];
+      resolved = 0;
+      await enterSettingsFromInventory(page);
+      const firstFailGate = armHold(null, true);
+      await page.goBack();
+      await page.waitForURL(
+        (url) => `${url.pathname}${url.search}` === listUrl,
+      );
+      await expect(rows).toHaveCount(40);
+      await firstFailGate.reached;
+      const firstFailFocus = await focusRowControlByTab(
+        page,
+        rowSelector,
+        idAttribute,
+      );
+      const firstFailMoved = await captureKeyboardInventoryState(
+        page,
+        rowSelector,
+        idAttribute,
+      );
+      await page.waitForTimeout(190);
+      firstFailGate.release();
+      await expect(
+        page.getByRole("button", { name: "重新读取", exact: true }),
+      ).toBeVisible();
+      await expect(rows).toHaveCount(0);
+      expect(requests).toEqual([null]);
+      await verifyRetryKeepsKeyboardPosition(firstFailMoved, firstFailFocus);
+
+      await resetAnchor();
+      requests = [];
+      resolved = 0;
+      await enterSettingsFromInventory(page);
+      const secondFailGate = armHold(firstCursor, true);
+      await page.goBack();
+      await page.waitForURL(
+        (url) => `${url.pathname}${url.search}` === listUrl,
+      );
+      await secondFailGate.reached;
+      await expect(rows).toHaveCount(40);
+      const secondFailFocus = await focusRowControlByTab(
+        page,
+        rowSelector,
+        idAttribute,
+      );
+      const secondFailMoved = await captureKeyboardInventoryState(
+        page,
+        rowSelector,
+        idAttribute,
+      );
+      await page.waitForTimeout(190);
+      secondFailGate.release();
+      await expect(
+        page.getByRole("button", { name: "重新读取", exact: true }),
+      ).toBeVisible();
+      await expect(rows).toHaveCount(0);
+      expect(requests).toEqual([null, firstCursor]);
+      await verifyRetryKeepsKeyboardPosition(secondFailMoved, secondFailFocus);
     }
   } finally {
     await page.unroute("**/api/notifications?*").catch(() => undefined);

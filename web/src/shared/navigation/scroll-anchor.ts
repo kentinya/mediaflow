@@ -52,6 +52,11 @@ export function isDocumentScrollKeyboardEvent(event: KeyboardEvent): boolean {
   return true;
 }
 
+/** Whether one keydown moves focus and may scroll the focused row into view. */
+export function isFocusNavigationKeyboardEvent(event: KeyboardEvent): boolean {
+  return event.key === "Tab" && !event.defaultPrevented;
+}
+
 export interface UserScrollIntentState {
   baseline: number;
   at: number;
@@ -60,16 +65,24 @@ export interface UserScrollIntentState {
 
 const USER_SCROLL_INTENT_WINDOW_MS = 1_500;
 const USER_SCROLL_ACTIVE_WINDOW_MS = 180;
+const PROGRAMMATIC_SCROLL_WINDOW_MS = 120;
+
+let programmaticScroll: { target: number; at: number } | null = null;
 
 /** Remember the scroll offset before one operator scroll gesture. */
 export function beginUserScrollIntent(
   stateRef: { current: UserScrollIntentState | null },
   baseline: number = window.scrollY,
 ): void {
+  const now = Date.now();
+  const previous = stateRef.current;
+  const active =
+    previous !== null && now - previous.at <= USER_SCROLL_INTENT_WINDOW_MS;
+  programmaticScroll = null;
   stateRef.current = {
-    baseline,
-    at: Date.now(),
-    movedAt: stateRef.current?.movedAt ?? null,
+    baseline: active ? previous.baseline : baseline,
+    at: now,
+    movedAt: previous?.movedAt ?? null,
   };
 }
 
@@ -83,13 +96,26 @@ export function userScrollHasMoved(
   stateRef: { current: UserScrollIntentState | null },
   currentScrollY: number,
 ): boolean {
+  const now = Date.now();
+  if (programmaticScroll !== null) {
+    const elapsed = now - programmaticScroll.at;
+    if (elapsed >= 0 && elapsed <= PROGRAMMATIC_SCROLL_WINDOW_MS) {
+      if (Math.abs(currentScrollY - programmaticScroll.target) <= 1) {
+        programmaticScroll = null;
+        return false;
+      }
+      programmaticScroll = null;
+    } else {
+      programmaticScroll = null;
+    }
+  }
   const state = stateRef.current;
-  if (state === null || Date.now() - state.at > USER_SCROLL_INTENT_WINDOW_MS) {
+  if (state === null || now - state.at > USER_SCROLL_INTENT_WINDOW_MS) {
     return false;
   }
   if (Math.abs(currentScrollY - state.baseline) <= 1) return false;
   state.baseline = currentScrollY;
-  state.at = Date.now();
+  state.at = now;
   state.movedAt = state.at;
   return true;
 }
@@ -127,16 +153,18 @@ export function restoreScrollAnchor(
   find: (id: string) => HTMLElement | null,
 ): boolean {
   const element = find(anchor.id);
-  if (element !== null) {
-    const rect = element.getBoundingClientRect();
-    const top = Math.max(0, window.scrollY + rect.top - anchor.top);
+  const top =
+    element === null
+      ? anchor.scrollY
+      : Math.max(
+          0,
+          window.scrollY + element.getBoundingClientRect().top - anchor.top,
+        );
+  if (element !== null || top > 0) {
+    programmaticScroll = { target: top, at: Date.now() };
     window.scrollTo({ top, left: 0, behavior: "instant" });
-    return true;
   }
-  if (anchor.scrollY > 0) {
-    window.scrollTo({ top: anchor.scrollY, left: 0, behavior: "instant" });
-  }
-  return false;
+  return element !== null;
 }
 
 export interface ScrollAnchorRestoreOptions {

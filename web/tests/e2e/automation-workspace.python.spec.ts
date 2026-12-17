@@ -2,10 +2,15 @@ import { expect, test, type Page } from "@playwright/test";
 import { accountForToken, submitSignIn } from "./auth";
 import {
   applyInventoryScrollViewport,
+  captureKeyboardInventoryState,
   captureVisibleInventoryRows,
   enterSettingsFromInventory,
+  expectSameKeyboardInventoryState,
   expectSameVisibleInventoryRows,
+  focusRowControlByTab,
   inventoryScrollViewports,
+  type FocusedRowControl,
+  type KeyboardInventoryState,
 } from "./inventory-scroll-return";
 
 /**
@@ -1261,7 +1266,7 @@ test("[PATCH-20261215-1] 自动化任务列表失败重试保留操作员最后�
   test.setTimeout(120_000);
   await publishDefinition(page, { name: "PATCH restore template" });
   const templateResponse = await page.request.get(
-    "/api/operations/automation/task-definitions?sort=id&limit=1",
+    "/api/operations/automation/task-definitions?sort=id&limit=10",
   );
   expect(templateResponse.ok()).toBe(true);
   const templateBody = (await templateResponse.json()) as Record<
@@ -1700,18 +1705,27 @@ test("[PATCH-20261215-1] 自动化任务列表恢复定位保留滚动（桌面�
     cloned.name = `Scroll task ${id}`;
     return cloned;
   };
-  const dataset = Array.from({ length: 40 }, (_, index) =>
-    cloneItem(`scroll-row-${String(index).padStart(3, "0")}`),
-  );
+  const realItems = templateItems.slice(0, 3);
+  const dataset = [
+    ...realItems,
+    ...Array.from({ length: 40 - realItems.length }, (_, index) =>
+      cloneItem(
+        `scroll-row-${String(index + realItems.length).padStart(3, "0")}`,
+      ),
+    ),
+  ];
+  const definitionName = (id: string) =>
+    String(dataset.find((item) => item.id === id)?.name ?? "");
   const firstCursor = "cursor-20";
   let requests: (string | null)[] = [];
   let resolved = 0;
   let hold: {
     readonly value: string | null;
+    readonly fail: boolean;
     readonly markReached: () => void;
     readonly promise: Promise<void>;
   } | null = null;
-  const armHold = (value: string | null) => {
+  const armHold = (value: string | null, fail = false) => {
     let markReached!: () => void;
     let releaseHold!: () => void;
     const reached = new Promise<void>((resolve) => {
@@ -1720,7 +1734,7 @@ test("[PATCH-20261215-1] 自动化任务列表恢复定位保留滚动（桌面�
     const promise = new Promise<void>((resolve) => {
       releaseHold = resolve;
     });
-    hold = { value, markReached, promise };
+    hold = { value, fail, markReached, promise };
     return {
       reached,
       release: () => {
@@ -1739,6 +1753,15 @@ test("[PATCH-20261215-1] 自动化任务列表恢复定位保留滚动（桌面�
       if (waiting !== null && waiting.value === cursor) {
         waiting.markReached();
         await waiting.promise;
+        if (waiting.fail) {
+          await route.fulfill({
+            status: 503,
+            contentType: "application/json",
+            body: JSON.stringify({ error: { code: "service_unavailable" } }),
+          });
+          resolved += 1;
+          return;
+        }
       }
       const start =
         cursor === null
@@ -1778,6 +1801,12 @@ test("[PATCH-20261215-1] 自动化任务列表恢复定位保留滚动（桌面�
   const writes: string[] = [];
   page.on("request", (request) => {
     const url = new URL(request.url());
+    if (
+      request.method() === "POST" &&
+      url.pathname === "/api/operations/automation/definitions/schedule-preview"
+    ) {
+      return;
+    }
     if (url.pathname.startsWith("/api/") && request.method() !== "GET") {
       writes.push(`${request.method()} ${url.pathname}`);
     }
@@ -1967,6 +1996,173 @@ test("[PATCH-20261215-1] 自动化任务列表恢复定位保留滚动（桌面�
           pageSamples[index - 1]!.scrollY + 1.5,
         );
       }
+
+      const verifyOpenedCard = async (page: Page, focus: FocusedRowControl) => {
+        await page.keyboard.press("Enter");
+        const dialog = page.getByRole("dialog");
+        await expect(dialog).toBeVisible();
+        await expect(dialog.getByLabel(/任务名称/)).toHaveValue(
+          definitionName(focus.rowId),
+        );
+        await expect(
+          page.getByRole("dialog", { name: "编辑自动化任务" }),
+        ).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(page.getByRole("dialog")).toHaveCount(0);
+      };
+
+      await resetAnchor();
+      requests = [];
+      resolved = 0;
+      await enterSettingsFromInventory(page);
+      const afterFocusGate = armHold(firstCursor);
+      await page.goBack();
+      await page.waitForURL(
+        (url) => `${url.pathname}${url.search}` === listUrl,
+      );
+      await afterFocusGate.reached;
+      await expect(rows).toHaveCount(40);
+      afterFocusGate.release();
+      await waitReleased();
+      expectRequests();
+      const afterFocus = await focusRowControlByTab(
+        page,
+        rowSelector,
+        idAttribute,
+      );
+      const afterKeyboard = await captureKeyboardInventoryState(
+        page,
+        rowSelector,
+        idAttribute,
+      );
+      expect(afterKeyboard.focus).toEqual(afterFocus);
+      expect(afterKeyboard.focus?.fullyVisible).toBe(true);
+      await verifyOpenedCard(page, afterFocus);
+
+      await resetAnchor();
+      requests = [];
+      resolved = 0;
+      await enterSettingsFromInventory(page);
+      const duringFocusGate = armHold(firstCursor);
+      await page.goBack();
+      await page.waitForURL(
+        (url) => `${url.pathname}${url.search}` === listUrl,
+      );
+      await duringFocusGate.reached;
+      await expect(rows).toHaveCount(40);
+      const duringFocus = await focusRowControlByTab(
+        page,
+        rowSelector,
+        idAttribute,
+      );
+      const duringKeyboard = await captureKeyboardInventoryState(
+        page,
+        rowSelector,
+        idAttribute,
+      );
+      await page.waitForTimeout(190);
+      duringFocusGate.release();
+      await waitReleased();
+      expectRequests();
+      const duringKeyboardSettled = await captureKeyboardInventoryState(
+        page,
+        rowSelector,
+        idAttribute,
+      );
+      expectSameKeyboardInventoryState(duringKeyboardSettled, afterKeyboard);
+      expectSameKeyboardInventoryState(duringKeyboard, afterKeyboard, 4);
+      await verifyOpenedCard(page, duringFocus);
+
+      const verifyRetryKeepsKeyboardPosition = async (
+        beforeRetry: KeyboardInventoryState,
+        focus: FocusedRowControl,
+      ) => {
+        requests = [];
+        resolved = 0;
+        await page
+          .getByRole("button", { name: "重新读取", exact: true })
+          .click();
+        await waitReleased();
+        expectRequests();
+        await page.waitForTimeout(280);
+        const restored = await captureKeyboardInventoryState(
+          page,
+          rowSelector,
+          idAttribute,
+        );
+        expectSameVisibleInventoryRows(restored.visible, beforeRetry.visible);
+        const movedRow = beforeRetry.visible.rows.find(
+          (row) => row.id === focus.rowId,
+        );
+        const restoredRow = restored.visible.rows.find(
+          (row) => row.id === focus.rowId,
+        );
+        expect(movedRow).toBeDefined();
+        expect(restoredRow).toBeDefined();
+        expect(Math.abs(restoredRow!.top - movedRow!.top)).toBeLessThanOrEqual(
+          3,
+        );
+      };
+
+      await resetAnchor();
+      requests = [];
+      resolved = 0;
+      await enterSettingsFromInventory(page);
+      const firstFailGate = armHold(null, true);
+      await page.goBack();
+      await page.waitForURL(
+        (url) => `${url.pathname}${url.search}` === listUrl,
+      );
+      await expect(rows).toHaveCount(40);
+      await firstFailGate.reached;
+      const firstFailFocus = await focusRowControlByTab(
+        page,
+        rowSelector,
+        idAttribute,
+      );
+      const firstFailMoved = await captureKeyboardInventoryState(
+        page,
+        rowSelector,
+        idAttribute,
+      );
+      await page.waitForTimeout(190);
+      firstFailGate.release();
+      await expect(
+        page.getByText("清单读取失败", { exact: true }),
+      ).toBeVisible();
+      await expect(rows).toHaveCount(0);
+      expect(requests).toEqual([null]);
+      await verifyRetryKeepsKeyboardPosition(firstFailMoved, firstFailFocus);
+
+      await resetAnchor();
+      requests = [];
+      resolved = 0;
+      await enterSettingsFromInventory(page);
+      const secondFailGate = armHold(firstCursor, true);
+      await page.goBack();
+      await page.waitForURL(
+        (url) => `${url.pathname}${url.search}` === listUrl,
+      );
+      await secondFailGate.reached;
+      await expect(rows).toHaveCount(40);
+      const secondFailFocus = await focusRowControlByTab(
+        page,
+        rowSelector,
+        idAttribute,
+      );
+      const secondFailMoved = await captureKeyboardInventoryState(
+        page,
+        rowSelector,
+        idAttribute,
+      );
+      await page.waitForTimeout(190);
+      secondFailGate.release();
+      await expect(
+        page.getByText("清单读取失败", { exact: true }),
+      ).toBeVisible();
+      await expect(rows).toHaveCount(0);
+      expect(requests).toEqual([null, firstCursor]);
+      await verifyRetryKeepsKeyboardPosition(secondFailMoved, secondFailFocus);
     }
   } finally {
     await page

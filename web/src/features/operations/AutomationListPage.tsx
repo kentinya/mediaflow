@@ -107,6 +107,7 @@ import {
   beginUserScrollIntent,
   captureScrollAnchor,
   isDocumentScrollKeyboardEvent,
+  isFocusNavigationKeyboardEvent,
   scheduleScrollAnchorRestore,
   userScrollHasMoved,
   userScrollIsActive,
@@ -941,33 +942,44 @@ export function AutomationListPage({
         scrollRestoreRef.current = anchor;
       }
     };
-    const markUserScrollIntent = () => {
+    const markUserScrollGesture = () => {
       beginUserScrollIntent(userScrollIntentRef);
       updateUserScrollAnchor();
+    };
+    const markKeyScrollIntent = () => {
+      beginUserScrollIntent(userScrollIntentRef);
     };
     const onScroll = () => {
       const anchor = captureListAnchor();
       if (
         anchor !== null &&
-        userScrollHasMoved(userScrollIntentRef, window.scrollY) &&
-        scrollRestoreRef.current !== null
+        userScrollHasMoved(userScrollIntentRef, window.scrollY)
       ) {
-        scrollRestoreRef.current = anchor;
+        scrollRestoreCancelRef.current?.();
+        scrollRestoreCancelRef.current = null;
+        if (scrollRestoreRef.current !== null) {
+          scrollRestoreRef.current = anchor;
+        }
       }
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (isDocumentScrollKeyboardEvent(event)) markUserScrollIntent();
+      if (
+        isDocumentScrollKeyboardEvent(event) ||
+        isFocusNavigationKeyboardEvent(event)
+      ) {
+        markKeyScrollIntent();
+      }
     };
     window.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("wheel", markUserScrollIntent, { passive: true });
-    window.addEventListener("touchmove", markUserScrollIntent, {
+    window.addEventListener("wheel", markUserScrollGesture, { passive: true });
+    window.addEventListener("touchmove", markUserScrollGesture, {
       passive: true,
     });
     window.addEventListener("keydown", onKeyDown);
     return () => {
       window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("wheel", markUserScrollIntent);
-      window.removeEventListener("touchmove", markUserScrollIntent);
+      window.removeEventListener("wheel", markUserScrollGesture);
+      window.removeEventListener("touchmove", markUserScrollGesture);
       window.removeEventListener("keydown", onKeyDown);
       persist();
     };

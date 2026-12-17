@@ -8,10 +8,15 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { accountForToken, submitSignIn } from "./auth";
 import {
   applyInventoryScrollViewport,
+  captureKeyboardInventoryState,
   captureVisibleInventoryRows,
   enterSettingsFromInventory,
+  expectSameKeyboardInventoryState,
   expectSameVisibleInventoryRows,
+  focusRowControlByTab,
   inventoryScrollViewports,
+  type FocusedRowControl,
+  type KeyboardInventoryState,
 } from "./inventory-scroll-return";
 
 /**
@@ -5995,6 +6000,12 @@ interface RulesReturnScrollOptions {
   readonly totalRows: number;
   readonly anchorIndex: number;
   readonly makeRow: (index: number) => Record<string, unknown>;
+  readonly seedRows?: readonly Record<string, unknown>[];
+  readonly failureMessage: string;
+  readonly verifyOpenedCard: (
+    page: Page,
+    focus: FocusedRowControl,
+  ) => Promise<void>;
   readonly buildBody: (
     slice: readonly Record<string, unknown>[],
     hasMore: boolean,
@@ -6008,19 +6019,24 @@ async function verifyRulesReturnScroll(
   options: RulesReturnScrollOptions,
   template: Record<string, unknown>,
 ): Promise<void> {
-  const dataset = Array.from({ length: options.totalRows }, (_, index) =>
-    options.makeRow(index),
-  );
+  const seedRows = options.seedRows ?? [];
+  const dataset = [
+    ...seedRows,
+    ...Array.from({ length: options.totalRows - seedRows.length }, (_, index) =>
+      options.makeRow(index),
+    ),
+  ];
   const firstCursor = String(dataset[options.firstBatchSize - 1]!.id);
   let requests: (string | null)[] = [];
   let resolved = 0;
   let hold: {
     readonly value: string | null;
+    readonly fail: boolean;
     readonly reached: Promise<void>;
     readonly markReached: () => void;
     readonly promise: Promise<void>;
   } | null = null;
-  const armHold = (value: string | null) => {
+  const armHold = (value: string | null, fail = false) => {
     let markReached!: () => void;
     let releaseHold!: () => void;
     const reached = new Promise<void>((resolve) => {
@@ -6029,7 +6045,7 @@ async function verifyRulesReturnScroll(
     const promise = new Promise<void>((resolve) => {
       releaseHold = resolve;
     });
-    hold = { value, reached, markReached, promise };
+    hold = { value, fail, reached, markReached, promise };
     return {
       reached,
       release: () => {
@@ -6050,6 +6066,15 @@ async function verifyRulesReturnScroll(
     if (waiting !== null && waiting.value === after) {
       waiting.markReached();
       await waiting.promise;
+      if (waiting.fail) {
+        await route.fulfill({
+          status: 503,
+          contentType: "application/json",
+          body: JSON.stringify({ error: { code: "service_unavailable" } }),
+        });
+        resolved += 1;
+        return;
+      }
     }
     const start =
       after === null ? 0 : dataset.findIndex((row) => row.id === after) + 1;
@@ -6273,6 +6298,167 @@ async function verifyRulesReturnScroll(
           pageSamples[index - 1]!.scrollY + 1.5,
         );
       }
+
+      // Tab focus navigation after the rebuild is complete: the focused row
+      // and its viewport offset are the reference position.
+      await resetAnchor();
+      requests = [];
+      resolved = 0;
+      await enterSettingsFromInventory(page);
+      const afterFocusGate = armHold(firstCursor);
+      await page.goBack();
+      await page.waitForURL(
+        (url) => `${url.pathname}${url.search}` === options.listUrl,
+      );
+      await afterFocusGate.reached;
+      await expect(rows).toHaveCount(options.totalRows);
+      afterFocusGate.release();
+      await waitReleased();
+      expectRequests();
+      const afterFocus = await focusRowControlByTab(
+        page,
+        options.rowSelector,
+        options.idAttribute,
+      );
+      const afterKeyboard = await captureKeyboardInventoryState(
+        page,
+        options.rowSelector,
+        options.idAttribute,
+      );
+      expect(afterKeyboard.focus).toEqual(afterFocus);
+      expect(afterKeyboard.focus?.fullyVisible).toBe(true);
+      await options.verifyOpenedCard(page, afterFocus);
+
+      // Tab navigation while the rebuilt second batch is held: the rebuild
+      // settles on the keyboard row and keeps its action control visible.
+      await resetAnchor();
+      requests = [];
+      resolved = 0;
+      await enterSettingsFromInventory(page);
+      const duringFocusGate = armHold(firstCursor);
+      await page.goBack();
+      await page.waitForURL(
+        (url) => `${url.pathname}${url.search}` === options.listUrl,
+      );
+      await duringFocusGate.reached;
+      await expect(rows).toHaveCount(options.totalRows);
+      const duringFocus = await focusRowControlByTab(
+        page,
+        options.rowSelector,
+        options.idAttribute,
+      );
+      const duringKeyboard = await captureKeyboardInventoryState(
+        page,
+        options.rowSelector,
+        options.idAttribute,
+      );
+      await page.waitForTimeout(190);
+      duringFocusGate.release();
+      await waitReleased();
+      expectRequests();
+      const duringKeyboardSettled = await captureKeyboardInventoryState(
+        page,
+        options.rowSelector,
+        options.idAttribute,
+      );
+      expectSameKeyboardInventoryState(duringKeyboardSettled, afterKeyboard);
+      expectSameKeyboardInventoryState(duringKeyboard, afterKeyboard, 4);
+      await options.verifyOpenedCard(page, duringFocus);
+
+      const verifyRetryKeepsKeyboardPosition = async (
+        beforeRetry: KeyboardInventoryState,
+        focus: FocusedRowControl,
+      ) => {
+        requests = [];
+        resolved = 0;
+        await page
+          .getByRole("button", { name: "重新读取", exact: true })
+          .click();
+        await waitReleased();
+        expectRequests();
+        await page.waitForTimeout(280);
+        const restored = await captureKeyboardInventoryState(
+          page,
+          options.rowSelector,
+          options.idAttribute,
+        );
+        expectSameVisibleInventoryRows(restored.visible, beforeRetry.visible);
+        const movedRow = beforeRetry.visible.rows.find(
+          (row) => row.id === focus.rowId,
+        );
+        const restoredRow = restored.visible.rows.find(
+          (row) => row.id === focus.rowId,
+        );
+        expect(movedRow).toBeDefined();
+        expect(restoredRow).toBeDefined();
+        expect(Math.abs(restoredRow!.top - movedRow!.top)).toBeLessThanOrEqual(
+          3,
+        );
+      };
+
+      // First-batch rebuild failure after Tab navigation: retry restores the
+      // keyboard position rather than the pre-Tab reading anchor.
+      await resetAnchor();
+      requests = [];
+      resolved = 0;
+      await enterSettingsFromInventory(page);
+      const firstFailGate = armHold(null, true);
+      await page.goBack();
+      await page.waitForURL(
+        (url) => `${url.pathname}${url.search}` === options.listUrl,
+      );
+      await expect(rows).toHaveCount(options.totalRows);
+      await firstFailGate.reached;
+      const firstFailFocus = await focusRowControlByTab(
+        page,
+        options.rowSelector,
+        options.idAttribute,
+      );
+      const firstFailMoved = await captureKeyboardInventoryState(
+        page,
+        options.rowSelector,
+        options.idAttribute,
+      );
+      await page.waitForTimeout(190);
+      firstFailGate.release();
+      await expect(
+        page.getByText(options.failureMessage, { exact: true }),
+      ).toBeVisible();
+      await expect(rows).toHaveCount(0);
+      expect(requests).toEqual([null]);
+      await verifyRetryKeepsKeyboardPosition(firstFailMoved, firstFailFocus);
+
+      // Second-batch rebuild failure after Tab navigation: retry restores the
+      // same keyboard position while the first successful batch is re-read.
+      await resetAnchor();
+      requests = [];
+      resolved = 0;
+      await enterSettingsFromInventory(page);
+      const secondFailGate = armHold(firstCursor, true);
+      await page.goBack();
+      await page.waitForURL(
+        (url) => `${url.pathname}${url.search}` === options.listUrl,
+      );
+      await secondFailGate.reached;
+      await expect(rows).toHaveCount(options.totalRows);
+      const secondFailFocus = await focusRowControlByTab(
+        page,
+        options.rowSelector,
+        options.idAttribute,
+      );
+      const secondFailMoved = await captureKeyboardInventoryState(
+        page,
+        options.rowSelector,
+        options.idAttribute,
+      );
+      await page.waitForTimeout(190);
+      secondFailGate.release();
+      await expect(
+        page.getByText(options.failureMessage, { exact: true }),
+      ).toBeVisible();
+      await expect(rows).toHaveCount(0);
+      expect(requests).toEqual([null, firstCursor]);
+      await verifyRetryKeepsKeyboardPosition(secondFailMoved, secondFailFocus);
     }
   } finally {
     await page.unroute(`**${options.endpointPath}*`).catch(() => undefined);
@@ -6298,6 +6484,25 @@ test("[PATCH-20261215-1] 命名规则恢复定位保留滚动（桌面与窄屏�
     summary: "movie templates",
     references: { incoming: 0, impact: "unreferenced" },
   });
+  const templateSections = template.sections as
+    Record<string, unknown> | undefined;
+  const projectedRows = Array.isArray(templateSections?.namingPolicies)
+    ? (templateSections.namingPolicies as Record<string, unknown>[])
+    : [];
+  const seedRows = (
+    projectedRows.length > 0
+      ? projectedRows
+      : [
+          {
+            id: "A",
+            name: "Movie naming",
+            description: "",
+            enabled: true,
+            summary: "movie templates",
+            references: { incoming: 0, impact: "unreferenced" },
+          },
+        ]
+  ).slice(0, 2);
   await verifyRulesReturnScroll(
     page,
     {
@@ -6310,6 +6515,19 @@ test("[PATCH-20261215-1] 命名规则恢复定位保留滚动（桌面与窄屏�
       totalRows: 200,
       anchorIndex: 117,
       makeRow,
+      seedRows,
+      failureMessage: "暂时无法读取命名规则清单。",
+      verifyOpenedCard: async (page, focus) => {
+        await page.keyboard.press("Enter");
+        const dialog = page.getByRole("dialog");
+        await expect(dialog).toBeVisible();
+        await expect(dialog.getByLabel(/^ID/)).toHaveValue(focus.rowId);
+        await expect(
+          page.getByRole("dialog", { name: /^编辑命名规则/ }),
+        ).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(page.getByRole("dialog")).toHaveCount(0);
+      },
       buildBody: (slice, hasMore, nextAfter, payload) => ({
         ...payload,
         available: true,
@@ -6346,6 +6564,14 @@ test("[PATCH-20261215-1] 识别配置恢复定位保留滚动（桌面与窄屏�
     name: `Recognition recog ${index}`,
     enabled: true,
   });
+  const projectedRows = Array.isArray(template.items)
+    ? (template.items as Record<string, unknown>[])
+    : [];
+  const seedRows = (
+    projectedRows.length > 0
+      ? projectedRows
+      : [{ id: "A", name: "Normal Movie", enabled: true }]
+  ).slice(0, 3);
   await verifyRulesReturnScroll(
     page,
     {
@@ -6358,6 +6584,21 @@ test("[PATCH-20261215-1] 识别配置恢复定位保留滚动（桌面与窄屏�
       totalRows: 200,
       anchorIndex: 117,
       makeRow,
+      seedRows,
+      failureMessage: "暂时无法读取识别配置清单。",
+      verifyOpenedCard: async (page, focus) => {
+        await page.keyboard.press("Enter");
+        const dialog = page.getByRole("dialog");
+        await expect(dialog).toBeVisible();
+        await expect(dialog.getByLabel("ID", { exact: true })).toHaveValue(
+          focus.rowId,
+        );
+        await expect(
+          page.getByRole("dialog", { name: "查看识别配置" }),
+        ).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(page.getByRole("dialog")).toHaveCount(0);
+      },
       buildBody: (slice, hasMore, nextAfter, payload) => ({
         ...payload,
         active: payload.active ?? {
