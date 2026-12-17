@@ -20,6 +20,11 @@
   transition: none;
 }
 
+/* The list handoff moves rows only, leaving table headers and flow in place. */
+.mf-workspace-read-region [data-workspace-list-rows] {
+  position: relative;
+}
+
 /* Slice52 RO-3: the handoff starts from a readable midtone instead of a nearly
    transparent frame and eases over a slightly longer stretch, so the switch
    between two normal pages never dips into a flash of background or a sudden

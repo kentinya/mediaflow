@@ -828,7 +828,7 @@ describe("Operations run inventory landing", () => {
     authStore.setToken(TOKEN);
     renderApp("/operations");
 
-    const table = await screen.findByRole("table");
+    const table = await screen.findByRole("table", { busy: false });
     await user.click(within(table).getByRole("button", { name: /预览/ }));
     await waitFor(() => expect(overviewRead).toBe(true));
     const detail = await screen.findByRole("dialog", { name: "运行详情" });
@@ -996,7 +996,7 @@ describe("Operations run inventory landing", () => {
     const { router } = renderApp("/operations");
 
     // The real entry is the task list row, not a task-center deep link.
-    const table = await screen.findByRole("table");
+    const table = await screen.findByRole("table", { busy: false });
     await user.click(within(table).getByRole("button", { name: /预览/ }));
     await waitFor(() =>
       expect(
@@ -1377,7 +1377,7 @@ describe("Operations run inventory landing", () => {
     signInForOrganize();
     const { router } = renderApp("/operations");
 
-    const table = await screen.findByRole("table");
+    const table = await screen.findByRole("table", { busy: false });
     await user.click(within(table).getByRole("button", { name: /预览/ }));
     const detail = await screen.findByRole("dialog", { name: "运行详情" });
     // The continuable state offers only the shared toolbar's next step; the
@@ -1495,7 +1495,7 @@ describe("Operations run inventory landing", () => {
     signInForOrganize();
     const { router } = renderApp("/operations");
 
-    const table = await screen.findByRole("table");
+    const table = await screen.findByRole("table", { busy: false });
     await user.click(within(table).getByRole("button", { name: /预览/ }));
     const detail = await screen.findByRole("dialog", { name: "运行详情" });
     const toolbar = await within(detail).findByRole("navigation", {
@@ -1572,7 +1572,7 @@ describe("Operations run inventory landing", () => {
     authStore.setToken(TOKEN);
     const { router } = renderApp("/operations");
 
-    const table = await screen.findByRole("table");
+    const table = await screen.findByRole("table", { busy: false });
     await user.click(within(table).getByRole("button", { name: /预览/ }));
     const detail = await screen.findByRole("dialog", { name: "运行详情" });
     // The ended flow exposes no duplicate preparation heading, ending notice,
@@ -3676,7 +3676,7 @@ describe("Operations run inventory landing", () => {
     authStore.setToken(TOKEN);
     renderApp("/operations");
 
-    const table = await screen.findByRole("table");
+    const table = await screen.findByRole("table", { busy: false });
     // The only row of the page is the technical failure: no attention column,
     // no runtime-repair guidance and no fabricated problem type.
     const row = within(table).getAllByRole("row")[1];
@@ -4062,7 +4062,7 @@ describe("Operations run inventory landing", () => {
     authStore.setToken(TOKEN);
     renderApp("/operations");
 
-    expect(await screen.findByRole("table")).toBeVisible();
+    expect(await screen.findByRole("table", { busy: false })).toBeVisible();
     expect(screen.getAllByText("Movies").length).toBeGreaterThan(0);
     // Legal independent scan errors never read as a malformed document and
     // never read as an empty inventory.
@@ -4136,7 +4136,7 @@ describe("Operations run inventory landing", () => {
     authStore.setToken(TOKEN);
     renderApp("/operations?run=mixed-run");
 
-    const table = await screen.findByRole("table");
+    const table = await screen.findByRole("table", { busy: false });
     const rows = within(table).getAllByRole("row");
     const mixedRow = rows.find((row) => row.textContent?.includes("混合结果"));
     const recoveredRow = rows.find((row) =>
@@ -4189,7 +4189,7 @@ describe("Operations run inventory landing", () => {
     authStore.setToken(TOKEN);
     renderApp("/operations");
 
-    const table = await screen.findByRole("table");
+    const table = await screen.findByRole("table", { busy: false });
     await user.click(within(table).getByRole("button", { name: /预览/ }));
     await screen.findByRole("dialog", { name: "运行详情" });
     const overviewReads = () =>
@@ -4227,7 +4227,7 @@ describe("Operations run inventory landing", () => {
     authStore.setToken(TOKEN);
     const { router } = renderApp("/operations");
 
-    const table = await screen.findByRole("table");
+    const table = await screen.findByRole("table", { busy: false });
     await user.click(within(table).getByRole("button", { name: /预览/ }));
     const detail = await screen.findByRole("dialog", { name: "运行详情" });
     await waitFor(() =>
@@ -4439,7 +4439,7 @@ describe("Operations run inventory landing", () => {
     authStore.setToken(TOKEN);
     renderApp("/operations");
 
-    const table = await screen.findByRole("table");
+    const table = await screen.findByRole("table", { busy: false });
     await user.click(within(table).getByRole("button", { name: /预览/ }));
     // The card itself is the coordinated loading state: it exists while the
     // overview read is in flight and invents no flow/file result.
@@ -4475,7 +4475,7 @@ describe("Operations run inventory landing", () => {
     authStore.setToken(TOKEN);
     const { router } = renderApp("/operations");
 
-    const table = await screen.findByRole("table");
+    const table = await screen.findByRole("table", { busy: false });
     await user.click(within(table).getByRole("button", { name: /预览/ }));
     const detail = await screen.findByRole("dialog", { name: "运行详情" });
     await user.click(within(detail).getByRole("button", { name: "关闭详情" }));
@@ -4518,7 +4518,7 @@ describe("Operations run inventory landing", () => {
     authStore.setToken(TOKEN);
     renderApp("/operations");
 
-    const table = await screen.findByRole("table");
+    const table = await screen.findByRole("table", { busy: false });
     await user.click(within(table).getByRole("button", { name: /预览/ }));
     const detail = await screen.findByRole("dialog", { name: "运行详情" });
     const controls = await within(detail).findByRole("group", {
@@ -4613,7 +4613,7 @@ describe("Operations run inventory landing", () => {
     authStore.setToken(TOKEN);
     renderApp("/operations");
 
-    const table = await screen.findByRole("table");
+    const table = await screen.findByRole("table", { busy: false });
     await user.click(
       within(table).getByRole("button", { name: "Movies，预览详情" }),
     );
@@ -5525,7 +5525,7 @@ describe("PATCH-20261113-3 task-center hosted preparation", () => {
     signInForOrganize();
     const { router } = renderApp("/operations");
 
-    const table = await screen.findByRole("table");
+    const table = await screen.findByRole("table", { busy: false });
     await user.click(within(table).getByRole("button", { name: /预览/ }));
     const detail = await screen.findByRole("dialog", { name: "运行详情" });
     await user.click(

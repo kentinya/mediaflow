@@ -1,7 +1,7 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 import { accountForToken, submitSignIn } from "./auth";
 import { measureTextCarrier } from "./text-carrier";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 
 /**
  * Built-artifact proof for the shared V2 sidebar main-page transition
@@ -26,6 +26,8 @@ interface NavigationFrame {
   readonly content: number | null;
   readonly transform: string;
   readonly slideOffset: number;
+  readonly rowsOffset: number;
+  readonly rowsOpacity: string | null;
   readonly heading: string | null;
   readonly sidebar: string;
   readonly topbar: string;
@@ -65,6 +67,8 @@ async function startNavigationSampler(
       content: number | null;
       transform: string;
       slideOffset: number;
+      rowsOffset: number;
+      rowsOpacity: string | null;
       heading: string | null;
       sidebar: string;
       topbar: string;
@@ -87,6 +91,8 @@ async function startNavigationSampler(
       const body = document.querySelector<HTMLElement>(
         "[data-main-page] .mf-content-settle, [data-main-page=storage] .mf-storage-table",
       );
+      const rows = surface?.querySelector("[data-workspace-list-rows]");
+      const rowStyle = rows ? getComputedStyle(rows) : null;
       samples.push({
         at: performance.now() - started,
         mainPage: surface?.dataset.mainPage ?? null,
@@ -99,6 +105,8 @@ async function startNavigationSampler(
         content: body === null ? null : Number(getComputedStyle(body).opacity),
         transform: style?.transform ?? "",
         slideOffset: Number.parseFloat(style?.insetBlockStart ?? "") || 0,
+        rowsOffset: Number.parseFloat(rowStyle?.insetBlockStart ?? "") || 0,
+        rowsOpacity: rowStyle?.opacity ?? null,
         heading:
           surface?.querySelector(".mf-page-header :is(h1, h2)")?.textContent ??
           null,
@@ -355,6 +363,35 @@ function expectWorkspaceSlide(
   ).toBe(true);
 }
 
+async function expectListSettled(list: ReturnType<Page["locator"]>) {
+  const rows = list.locator("[data-workspace-list-rows]");
+  await expect(rows).toBeVisible();
+  await expect
+    .poll(() =>
+      rows.evaluate((element) =>
+        element
+          .getAnimations()
+          .some((animation) => animation.id === "mf-workspace-list-enter"),
+      ),
+    )
+    .toBe(false);
+}
+
+function expectListSlide(frames: readonly NavigationFrame[]) {
+  const offsets = frames.map((frame) => frame.rowsOffset);
+  expect(Math.max(...offsets)).toBeGreaterThan(4);
+  expect(Math.max(...offsets)).toBeLessThanOrEqual(8);
+  expect(offsets.some((offset) => offset > 0 && offset < 4)).toBe(true);
+  expect(offsets.at(-1)).toBe(0);
+  expect(
+    frames.every(
+      (frame) =>
+        frame.rowsOffset === 0 ||
+        (frame.slideOffset === 0 && frame.rowsOpacity === "1"),
+    ),
+  ).toBe(true);
+}
+
 test("all nine sidebar destinations keep the shell stable through their page handoff", async ({
   page,
 }, testInfo) => {
@@ -415,6 +452,11 @@ test("all nine sidebar destinations keep the shell stable through their page han
     expect(entered.length).toBeGreaterThan(2);
     expect(entered.at(-1)?.opacity).toBe(1);
     expect(entered.at(-1)?.startClass).toBe(false);
+    expect(
+      entered.every(
+        (frame) => frame.slideOffset === 0 || frame.rowsOffset === 0,
+      ),
+    ).toBe(true);
     expectWorkspaceSlide(
       entered,
       destination.page in WORKSPACE_HEADER_READS
@@ -532,6 +574,19 @@ for (const destination of DESTINATIONS.filter(
       const list = surface.locator(".mf-workspace-read-region").first();
       await expect(list).toHaveAttribute("data-initial-read", "pending");
       await expect(list.getByRole("status")).toBeVisible();
+      const tableHead =
+        destination.page === "operations" ? list.locator("thead") : null;
+      const tableHeadNode = await tableHead?.elementHandle();
+      const tableHeadBox = await tableHead?.boundingBox();
+      if (tableHead) {
+        await expect(tableHead.getByText("业务名称")).toBeVisible();
+        await expect(
+          list.locator("tbody[data-workspace-list-rows] tr"),
+        ).toHaveCount(0);
+        await expect(
+          list.locator(".mf-run-table-wait").getByRole("status"),
+        ).toBeVisible();
+      }
       await expect(
         surface.locator(".mf-workspace-read-region").first(),
       ).toBeVisible();
@@ -552,10 +607,21 @@ for (const destination of DESTINATIONS.filter(
           Math.abs((await tabs.boundingBox())!.y - tabsBefore.y),
         ).toBeLessThanOrEqual(1);
       }
+      if (tableHead) {
+        expect(
+          await tableHead.evaluate(
+            (node, original) => node === original,
+            tableHeadNode,
+          ),
+        ).toBe(true);
+        expect(await tableHead.boundingBox()).toEqual(tableHeadBox);
+      }
+      await expectListSettled(list);
       const frames = (await stopNavigationSampler(page)).filter(
         (frame) => frame.mainPage === destination.page,
       );
       expectWorkspaceSlide(frames, destination.heading);
+      expectListSlide(frames);
       await expectNoHorizontalOverflow(page);
     } finally {
       releaseRead();
@@ -582,6 +648,9 @@ for (const section of [
   }) => {
     await connect(page);
     await openSidebarLink(page, section.workspace);
+    const pageId = section.workspace.toLowerCase();
+    await expectSurfaceSettled(page, pageId);
+    await startNavigationSampler(page);
     const started = page.waitForRequest(
       (request) => new URL(request.url()).pathname === section.path,
     );
@@ -593,7 +662,19 @@ for (const section of [
       (url) => url.pathname === section.path,
       async (route) => {
         await held;
-        await route.continue();
+        if (section.workspace === "Automation") {
+          await route.fulfill({
+            contentType: "application/json",
+            body: readFileSync(
+              new URL(
+                "../fixtures/automation-records-prestart.json",
+                import.meta.url,
+              ),
+            ),
+          });
+        } else {
+          await route.continue();
+        }
       },
     );
     try {
@@ -612,6 +693,12 @@ for (const section of [
       release();
       await expect(list).not.toHaveAttribute("data-initial-read", "pending");
       await expect(activeTab).toBeVisible();
+      await expectListSettled(list);
+      const frames = (await stopNavigationSampler(page)).filter(
+        (frame) => frame.mainPage === pageId,
+      );
+      expectListSlide(frames);
+      expect(frames.every((frame) => frame.slideOffset === 0)).toBe(true);
     } finally {
       release();
     }

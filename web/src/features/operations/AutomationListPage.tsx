@@ -3748,7 +3748,7 @@ function DefinitionsTab({
                   </th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody data-workspace-list-rows>
                 {page.items.map((definition) => {
                   return (
                     <AutomationDefinitionRow
@@ -3954,7 +3954,7 @@ function RecordsTab({
                   <th scope="col">条目</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody data-workspace-list-rows>
                 {page.items.map((record) => (
                   <AutomationRecordRow
                     key={record.recordId}

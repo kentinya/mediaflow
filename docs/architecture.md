@@ -87,7 +87,9 @@ Rules, Storage, Notifications and Automation share [one Web feedback policy](v2-
 Task Center also shares the initial list presentation. These five destinations show their header immediately.
 All nine sidebar destinations slide up from 16 px over 220 ms at full opacity on main-page arrival.
 An open overlay or reduced-motion preference skips the slide. Each feature owns its query,
-authorization and result semantics.
+authorization and result semantics. If the first pending list read delivers rows after the page
+has settled, only those rows slide up from 8 px over 150 ms at full opacity. Cached content, refreshes,
+append reads and reduced motion skip this second entrance.
 The [shared UI modules](../web/src/shared/ui/) keep presentation timing separate from request dispatch
 and business state.
 

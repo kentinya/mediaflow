@@ -1230,7 +1230,7 @@ export function NotificationListPage() {
             </NotificationWorkspaceHeader>
             <WorkspaceReadRegion
               pending={
-                page === null && query.data === undefined && !query.isError
+                page === null && firstRead?.ok !== false && !query.isError
               }
               scope={loadingWaitScope}
               title="正在读取通知定义"
@@ -1350,7 +1350,10 @@ export function NotificationListPage() {
                         <p>还没有 Webhook 定义。</p>
                       </div>
                     ) : (
-                      <ul className="mf-notification-cards">
+                      <ul
+                        className="mf-notification-cards"
+                        data-workspace-list-rows
+                      >
                         {rows.map((item, rowIndex) => {
                           const document = item.document;
                           const entryId = `notification-definition-${document.id}`;

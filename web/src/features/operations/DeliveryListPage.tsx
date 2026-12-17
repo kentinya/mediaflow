@@ -819,7 +819,8 @@ function DeliveryListPageSession() {
   const initialPending =
     !collectionReady &&
     !restoring &&
-    query.data === undefined &&
+    !query.isError &&
+    query.data?.ok !== false &&
     mainFailure === null &&
     readback.phase === "idle" &&
     !readbackOwnsCapturedList;
@@ -950,7 +951,10 @@ function DeliveryListPageSession() {
                           <p>暂无投递记录。</p>
                         </div>
                       ) : (
-                        <ul className="mf-notification-cards">
+                        <ul
+                          className="mf-notification-cards"
+                          data-workspace-list-rows
+                        >
                           {rows.map((item) => {
                             const latestResult = deliveryLatestResultLabel(
                               item.responseStatus,

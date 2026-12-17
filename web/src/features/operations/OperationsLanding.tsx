@@ -17,7 +17,13 @@
  * replaces it.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate, useSearch, Link } from "@tanstack/react-router";
 import { useAuthAccount, useAuthToken } from "../../shared/api/auth-context";
@@ -1151,71 +1157,79 @@ export function OperationsLanding() {
                         title="正在加载运行清单"
                         description="正在从 MediaFlow API 读取运行清单。"
                       >
-                        {query.data === undefined ? null : !query.data.ok ? (
-                          <StatusBanner
-                            variant="error"
-                            title={query.data.failure.title}
-                          >
-                            <p>{query.data.failure.nextAction}</p>
-                            <div className="mf-actions">
-                              <RefreshControl
-                                onRefresh={() =>
-                                  query.refetch({ cancelRefetch: false })
+                        {(waitStatus) => (
+                          <>
+                            <RunTable
+                              page={query.data?.ok === true ? page : null}
+                              pending={
+                                query.data === undefined && !query.isError
+                              }
+                              waitStatus={waitStatus}
+                              selectedId={selectedId}
+                              direction={direction}
+                              view={view}
+                              onSelect={selectRun}
+                              onForward={() => {
+                                if (page?.nextCursor) {
+                                  turnPage(page.nextCursor, "forward");
                                 }
-                              />
-                              {filtered && (
-                                <button
-                                  type="button"
-                                  className="mf-button mf-button-secondary"
-                                  onClick={resetFilters}
-                                >
-                                  清除时间
-                                </button>
-                              )}
-                            </div>
-                          </StatusBanner>
-                        ) : page === null ? null : page.items.length === 0 ? (
-                          <StatusBanner
-                            variant="info"
-                            title={
-                              filtered ? "没有匹配的运行" : "还没有运行记录"
-                            }
-                          >
-                            <p>
-                              {filtered
-                                ? "没有运行匹配已选择的创建时间范围。清除时间可以查看当前标签的全部获准任务。"
-                                : "当前没有已受理或历史整理任务。可从资源库文件页选择文件开始整理。"}
-                            </p>
-                            {filtered && (
-                              <div className="mf-actions">
-                                <button
-                                  type="button"
-                                  className="mf-button mf-button-secondary"
-                                  onClick={resetFilters}
-                                >
-                                  清除时间
-                                </button>
-                              </div>
-                            )}
-                          </StatusBanner>
-                        ) : (
-                          <RunTable
-                            page={page}
-                            selectedId={selectedId}
-                            direction={direction}
-                            view={view}
-                            onSelect={selectRun}
-                            onForward={() => {
-                              if (page.nextCursor) {
-                                turnPage(page.nextCursor, "forward");
-                              }
-                            }}
-                            onBackward={() => {
-                              if (page.previousCursor) {
-                                turnPage(page.previousCursor, "backward");
-                              }
-                            }}
-                          />
+                              }}
+                              onBackward={() => {
+                                if (page?.previousCursor) {
+                                  turnPage(page.previousCursor, "backward");
+                                }
+                              }}
+                            />
+                            {query.data === undefined ? null : !query.data
+                                .ok ? (
+                              <StatusBanner
+                                variant="error"
+                                title={query.data.failure.title}
+                              >
+                                <p>{query.data.failure.nextAction}</p>
+                                <div className="mf-actions">
+                                  <RefreshControl
+                                    onRefresh={() =>
+                                      query.refetch({ cancelRefetch: false })
+                                    }
+                                  />
+                                  {filtered && (
+                                    <button
+                                      type="button"
+                                      className="mf-button mf-button-secondary"
+                                      onClick={resetFilters}
+                                    >
+                                      清除时间
+                                    </button>
+                                  )}
+                                </div>
+                              </StatusBanner>
+                            ) : page?.items.length === 0 ? (
+                              <StatusBanner
+                                variant="info"
+                                title={
+                                  filtered ? "没有匹配的运行" : "还没有运行记录"
+                                }
+                              >
+                                <p>
+                                  {filtered
+                                    ? "没有运行匹配已选择的创建时间范围。清除时间可以查看当前标签的全部获准任务。"
+                                    : "当前没有已受理或历史整理任务。可从资源库文件页选择文件开始整理。"}
+                                </p>
+                                {filtered && (
+                                  <div className="mf-actions">
+                                    <button
+                                      type="button"
+                                      className="mf-button mf-button-secondary"
+                                      onClick={resetFilters}
+                                    >
+                                      清除时间
+                                    </button>
+                                  </div>
+                                )}
+                              </StatusBanner>
+                            ) : null}
+                          </>
                         )}
                       </WorkspaceReadRegion>
                     )}
@@ -1634,7 +1648,7 @@ function ProblemInbox({
           </StatusBanner>
         ) : (
           <>
-            <div className="mf-problem-groups">
+            <div className="mf-problem-groups" data-workspace-list-rows>
               {groups.map((group) => (
                 <section
                   className="mf-problem-group"
@@ -1746,6 +1760,8 @@ function ProblemInbox({
 
 function RunTable({
   page,
+  pending,
+  waitStatus,
   selectedId,
   direction,
   view,
@@ -1753,7 +1769,9 @@ function RunTable({
   onForward,
   onBackward,
 }: {
-  readonly page: RunInventoryPage;
+  readonly page: RunInventoryPage | null;
+  readonly pending: boolean;
+  readonly waitStatus: ReactNode;
   readonly selectedId: string;
   readonly direction: "forward" | "backward";
   readonly view: RunView;
@@ -1764,6 +1782,7 @@ function RunTable({
   const running = view === "running";
   const showProgress = view === "all" || running;
   const ended = view === "ended";
+  const hasRows = page !== null && page.items.length > 0;
   return (
     <>
       <ScrollRegion
@@ -1771,7 +1790,10 @@ function RunTable({
         label="运行清单，可横向滚动"
         focusable
       >
-        <table className={`mf-run-table mf-run-table-${view}`}>
+        <table
+          className={`mf-run-table mf-run-table-${view}`}
+          aria-busy={pending || undefined}
+        >
           <caption className="mf-visually-hidden">运行清单</caption>
           <thead>
             <tr>
@@ -1789,8 +1811,23 @@ function RunTable({
               </th>
             </tr>
           </thead>
-          <tbody>
-            {page.items.map((run) => {
+          {(pending || waitStatus !== null) && (
+            <tbody className="mf-run-table-wait">
+              <tr>
+                <td colSpan={5 + (showProgress ? 2 : 0) + (ended ? 1 : 0)}>
+                  <div
+                    className={
+                      pending ? "mf-run-table-pending-space" : undefined
+                    }
+                  >
+                    {waitStatus}
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          )}
+          <tbody data-workspace-list-rows>
+            {page?.items.map((run) => {
               const detail = detailLinkOf(run);
               const selected = run.runId === selectedId;
               const counts = run.fileResultCounts;
@@ -1906,29 +1943,31 @@ function RunTable({
           </tbody>
         </table>
       </ScrollRegion>
-      <div className="mf-actions">
-        <button
-          type="button"
-          className="mf-button mf-button-secondary"
-          disabled={!page.previousCursor}
-          onClick={onBackward}
-        >
-          上一页
-        </button>
-        <button
-          type="button"
-          className="mf-button mf-button-secondary"
-          disabled={
-            direction === "forward" ? !page.truncated : !page.nextCursor
-          }
-          onClick={onForward}
-        >
-          下一页
-        </button>
-        <span className="mf-dashboard-meta">
-          第 1 页起共 {page.total} 条（服务器分页，浏览器不合并截断结果）
-        </span>
-      </div>
+      {hasRows && (
+        <div className="mf-actions">
+          <button
+            type="button"
+            className="mf-button mf-button-secondary"
+            disabled={!page.previousCursor}
+            onClick={onBackward}
+          >
+            上一页
+          </button>
+          <button
+            type="button"
+            className="mf-button mf-button-secondary"
+            disabled={
+              direction === "forward" ? !page.truncated : !page.nextCursor
+            }
+            onClick={onForward}
+          >
+            下一页
+          </button>
+          <span className="mf-dashboard-meta">
+            第 1 页起共 {page.total} 条（服务器分页，浏览器不合并截断结果）
+          </span>
+        </div>
+      )}
     </>
   );
 }

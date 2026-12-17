@@ -8207,6 +8207,15 @@ tr[aria-selected="true"] {
   padding: 10px 8px;
 }
 
+/* Keep the first-read slot inside the task table, below its stable header. */
+.mf-operations-inventory .mf-run-table-wrap .mf-run-table-wait td {
+  padding: 0;
+}
+
+.mf-run-table-pending-space {
+  min-block-size: 5rem;
+}
+
 /* Eight finished rows plus the pager and the card's own 8px footer must fit
    inside 1440x900 without turning the page inset into a scrollable tail.
    Tighten only the dense All view on desktop; the narrow layouts keep their

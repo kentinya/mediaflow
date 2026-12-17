@@ -1,4 +1,5 @@
-import { useRef, type ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { prefersReducedMotion } from "./modal-card";
 import {
   READ_REVEAL_LIST_DELAY_MS,
   READ_REVEAL_MINIMUM_MS,
@@ -6,6 +7,50 @@ import {
   useReservedReadWait,
 } from "./read-reveal";
 import { ReadWaitStatus } from "./read-wait-status";
+
+const ROWS = "[data-workspace-list-rows]";
+
+/** Only the first pending-to-rendered handoff in this list scope can slide. */
+function useWorkspaceListEntrance(pending: boolean, scope: string) {
+  const regionRef = useRef<HTMLDivElement>(null);
+  const firstRead = useRef<{ scope: string; pending: boolean } | null>(null);
+  const animationRef = useRef<Animation | null>(null);
+  useLayoutEffect(
+    () => () => {
+      animationRef.current?.cancel();
+      animationRef.current = null;
+    },
+    [scope],
+  );
+  useLayoutEffect(() => {
+    const first = firstRead.current;
+    if (first === null || first.scope !== scope) {
+      firstRead.current = { scope, pending };
+      return;
+    }
+    if (!first.pending || pending) return;
+    first.pending = false;
+
+    const rows = regionRef.current?.querySelector(ROWS);
+    if (!rows?.firstElementChild || prefersReducedMotion()) return;
+
+    const page = rows.closest(".mf-page-surface");
+    if (page?.getAttribute("data-page-transition") === "slide") {
+      const offset = Number.parseFloat(getComputedStyle(page).insetBlockStart);
+      if (offset > 0) return;
+    }
+
+    const animation = rows.animate?.(
+      [{ insetBlockStart: "8px" }, { insetBlockStart: "0px" }],
+      { duration: 150, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
+    );
+    if (animation) {
+      animation.id = "mf-workspace-list-enter";
+      animationRef.current = animation;
+    }
+  }, [pending, scope]);
+  return regionRef;
+}
 
 /** Presentation for a workspace list; only the caller decides what is usable. */
 export function WorkspaceReadRegion({
@@ -21,8 +66,9 @@ export function WorkspaceReadRegion({
   readonly title: string;
   readonly description: string;
   readonly hintClassName?: string;
-  readonly children?: ReactNode;
+  readonly children?: ReactNode | ((waitStatus: ReactNode) => ReactNode);
 }) {
+  const regionRef = useWorkspaceListEntrance(pending, scope);
   const hint = useReadHint(
     pending,
     READ_REVEAL_LIST_DELAY_MS,
@@ -31,21 +77,31 @@ export function WorkspaceReadRegion({
   );
   const elementRef = useRef<HTMLElement | null>(null);
   const slot = useReservedReadWait(hint.visible, scope, elementRef);
+  const waitStatus = slot.present ? (
+    <ReadWaitStatus
+      hint={hint}
+      slot={slot}
+      elementRef={elementRef}
+      title={title}
+      className={hintClassName}
+    >
+      <p>{description}</p>
+    </ReadWaitStatus>
+  ) : null;
   return (
     <div
+      ref={regionRef}
       className="mf-workspace-read-region"
       data-initial-read={pending ? "pending" : undefined}
     >
-      <ReadWaitStatus
-        hint={hint}
-        slot={slot}
-        elementRef={elementRef}
-        title={title}
-        className={hintClassName}
-      >
-        <p>{description}</p>
-      </ReadWaitStatus>
-      {children}
+      {typeof children === "function" ? (
+        children(waitStatus)
+      ) : (
+        <>
+          {waitStatus}
+          {children}
+        </>
+      )}
     </div>
   );
 }

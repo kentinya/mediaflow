@@ -554,7 +554,7 @@ function InventoryTable({
             <th scope="col">操作</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody data-workspace-list-rows>
           {items.map((item) => (
             <tr
               key={item.id}

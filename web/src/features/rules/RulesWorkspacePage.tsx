@@ -285,7 +285,7 @@ function Inventory({
             <th>操作</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody data-workspace-list-rows>
           {items.map((item) => (
             <tr
               key={item.id}
@@ -413,7 +413,11 @@ function RecognitionInventory({
     );
   }
   return (
-    <ul className="mf-recognition-inventory" aria-label="识别配置清单">
+    <ul
+      className="mf-recognition-inventory"
+      aria-label="识别配置清单"
+      data-workspace-list-rows
+    >
       {rows.map((item) => (
         <li
           className={rowHighlightClass(
