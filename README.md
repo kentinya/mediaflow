@@ -1,125 +1,158 @@
 # MediaFlow
 
-**面向自托管媒体库的影视文件整理工具。**
+**自托管的电影和剧集整理工具。** 从资源库选择文件，预览目标文件名、目录和冲突，确认后将影片和相关附件整理到媒体库。也可以为指定目录设置定时任务。
 
-从资源库读取文件名、目录和 NFO，可用 TMDB 补全电影与剧集信息。按规则生成整理方案，确认后把媒体文件及相关附件整理到目标媒体库。
-
-[快速开始](#-快速开始) · [配置说明](docs/configuration.md) · [部署指南](docs/deployment.md) · [文档索引](docs/README.md)
+[快速开始](#-快速开始) · [第一次整理](#第一次整理) · [自动化与通知](#自动化与通知) · [源码运行](#使用-python-源码) · [文档索引](docs/README.md)
 
 ## ✨ 功能
 
-- **管理两类媒体库**。资源库存放待整理文件，媒体库存放整理结果。支持本地、SMB、OpenList 和 S3 兼容存储。
-- **自定义整理规则**。配置识别、元数据匹配、命名和分类。按存储能力执行移动、复制、硬链接或软链接。
-- **先复核再执行**。在资源库选择文件或文件夹，查看目标、操作和冲突。确认后由 Worker 执行。
-- **定时整理**。从自动化页面配置来源、时间和范围，也可手动运行一次。
-- **逐项查看和恢复**。在任务中心查看各文件的结果，并处理识别、元数据、分类或冲突问题。
+- **接入存储**。支持本地目录、OpenList、SMB 和 S3 兼容存储（含 Cloudflare R2）。[查看挂载方式和依赖](#配置来源和目标存储)
+- **识别影片**。从文件名、目录和 NFO 提取线索，用 TMDB 匹配电影或剧集。可以为不同来源设置独立的识别条件。
+- **按规则归档**。选择目标媒体库，自定义分类目录和命名模板。按存储能力选择复制、移动、硬链接或软链接，可一并整理字幕、海报和 NFO。
+- **逐项复核**。在「文件」里查看整理方案，选定本次要执行的项目。在「任务中心」查看逐文件结果，处理识别、元数据、分类和冲突问题。
+- **定时运行**。在「自动化」设置计划或手动运行一次，在「通知」配置签名 Webhook 并查看投递结果。
 
-```mermaid
-flowchart LR
-    Source["资源库"] --> Analyze["识别、匹配、命名与分类"]
-    Analyze --> Plan["整理方案"]
-    Plan --> Worker["按确认或已启用的计划执行"]
-    Worker --> Library["媒体库"]
-    Worker --> Task["任务中心"]
-```
+例如，`流浪地球.2019.1080p.mkv` 匹配到《流浪地球》（2019）后，使用命名模板 `{title} ({year}).{ext}`，方案中的目标文件名为 `流浪地球 (2019).mkv`。
 
 ## 🚀 快速开始
 
 ### 使用 Docker Compose
 
-需要 Git、Python 3、Docker 和 Compose。默认部署启动 API、Worker、Scheduler 和 Notification Worker。
+以下步骤以 Linux 主机全新安装为例，需要 Git、Python 3、Docker 和支持 `--wait` 的 Compose。镜像内已包含 Web 界面。已有数据库请先查看[版本与恢复范围](docs/deployment.md#boundary)。
 
-1. 下载源码，生成启动配置。
-
-   ```bash
-   git clone https://github.com/kentinya/mediaflow.git
-   cd mediaflow
-   python3 scripts/make_deployment_config.py --output config/mediaflow.json
-   cp deploy/mediaflow.env.example .env.mediaflow
-   ```
-
-2. 按容器默认 UID/GID 设置环境文件权限并启动。该文件只保存可选的服务凭据，不再保存 Web 登录令牌。
-
-   ```bash
-   sudo chown 10001:10001 .env.mediaflow
-   sudo chmod 0440 .env.mediaflow
-   docker compose up -d --build
-   docker compose ps
-   ```
-
-3. 在主机上领取一次性设置码，打开 <http://127.0.0.1:8080/> 创建首位管理员。
-
-   ```bash
-   docker compose exec -T api python -m mediaflow.host_operations issue-setup-code
-   ```
-
-   在全新数据库上，API 启动时已自动发布默认配置。创建账号后，可直接从侧栏添加存储、资源库、媒体库和整理规则。日常使用账号密码登录。忘记密码时，在主机执行 `docker compose exec -T api python -m mediaflow.host_operations issue-reset-code --username '<登录名>'`。
-
-默认以管理模式启动。容器内的 API 固定监听 8080，宿主端口由 Compose 项目的 `MEDIAFLOW_API_PORT`（shell 或项目 `.env`）决定；挂载到容器的 `.env.mediaflow` 只保存服务凭据，不设置 `MEDIAFLOW_API_HOST/PORT/THREADS`。本地媒体目录通过 Compose 覆盖文件显式挂载。挂载、日志、备份和网络设置见[部署指南](docs/deployment.md)。
-
-### 使用 Python 源码
-
-本地开发需要 Python 3.11–3.13 和 Node.js 22.13+（22.x）。在仓库根目录执行。
+**1. 准备启动配置**
 
 ```bash
-python3 -m venv .venv
+git clone https://github.com/kentinya/mediaflow.git
+cd mediaflow
+python3 scripts/make_deployment_config.py --output config/mediaflow.json
+install -m 0600 deploy/mediaflow.env.example .env.mediaflow
+```
+
+只想先浏览界面，可以直接启动。使用 TMDB 探索或匹配影片时，先在 `.env.mediaflow` 填写 `TMDB_ACCESS_TOKEN`。日后修改服务凭据，请重启对应服务。
+
+**2. 启动服务**
+
+```bash
+sudo chown 10001:10001 .env.mediaflow
+sudo chmod 0440 .env.mediaflow
+docker compose up -d --build --wait
+docker compose ps
+```
+
+默认启动 API、Worker、Scheduler 和 Notification Worker。API 在空数据库中自动发布初始配置。数据保存在挂载到 `/data` 的本地卷中，默认没有挂载媒体目录。
+
+**3. 创建管理员**
+
+在部署主机领取一次性设置码。打开 <http://127.0.0.1:8080/>，在 15 分钟内输入设置码并创建管理员。
+
+```bash
+docker compose exec -T api python -m mediaflow.host_operations issue-setup-code
+```
+
+默认仅监听宿主机回环地址。远程访问和端口调整见[网络与反向代理](docs/deployment.md#build-and-start)。忘记密码时，在主机上将下方的 `<登录名>` 换成实际账号，领取重置码后回到登录页找回密码。
+
+```bash
+docker compose exec -T api python -m mediaflow.host_operations issue-reset-code --username '<登录名>'
+```
+
+## 第一次整理
+
+### 配置来源和目标存储
+
+使用 Docker Compose 时，在项目根目录的 `.env` 中加入以下设置。将示例路径换成主机上已有的两个目录，确保容器用户（默认 UID/GID 为 `10001:10001`）能读取来源、写入目标。
+
+```dotenv
+COMPOSE_FILE=compose.yaml:compose.media-mounts.yaml
+MEDIAFLOW_SOURCE_MEDIA_ROOT=/srv/media/incoming
+MEDIAFLOW_TARGET_MEDIA_ROOT=/srv/media/organized
+```
+
+运行 `docker compose up -d --wait` 应用[媒体挂载配置](compose.media-mounts.yaml)。在「存储管理」添加两条本地存储，根目录填写下表中的**容器路径**。
+
+| 用途 | 主机目录示例 | 容器路径 | 存储权限 |
+| --- | --- | --- | --- |
+| 待整理文件 | `/srv/media/incoming` | `/media/incoming` | 只读 |
+| 整理结果 | `/srv/media/organized` | `/media/organized` | 可写 |
+
+仅使用远程存储时，可跳过本地目录挂载，直接在「存储管理」配置来源和目标。默认镜像包含 OpenList 依赖。SMB 和 S3 兼容存储分别需要安装 `smb` 和 `s3` 可选依赖，见[源码运行](#使用-python-源码)和[存储配置](docs/configuration.md#storage-configuration-model)。
+
+### 从一个文件开始
+
+1. 在「文件」点「添加资源库」，选择来源存储。在「媒体库」点「添加媒体库」，选择目标存储。
+2. 在「[整理规则](docs/product-experience.md#recognition-and-rules)」配置元数据策略、命名规则、分类规则和整理策略。上面的来源目录为只读，整理方式选「复制」。
+3. 在「识别配置」设置匹配条件，选择上一步的四项配置和目标媒体库，勾选「启用配置」并保存。
+4. 回到「文件」，在一部影片旁点「整理」。要同时处理多个文件或文件夹，勾选后点「批量整理」。
+5. 核对目标路径、附件和冲突，确认要整理的项目。打开任务详情查看每个文件的结果，再到「媒体库」检查目标目录。
+
+遇到识别、元数据、分类或冲突问题时，从「任务中心 → 需要处理」打开对应文件，修正后重新分析并确认。若显示「效果未确认」，先核对来源和目标的实际文件。[手动整理与恢复](docs/product-experience.md#current--files-organize-overview-and-task-center-slice59-pass--closed)
+
+## 自动化与通知
+
+| 入口 | 可以做什么 |
+| --- | --- |
+| [自动化 → 任务列表](docs/product-experience.md#current--automation-forms-and-direct-run-once-slice49-pass--closed) | 选择资源库或子目录，设置频率和上限。新建任务默认停用。对已保存任务确认「运行一次」不会改变定时计划。 |
+| [自动化 → 执行记录](docs/product-experience.md#current--complete-native-automation-workspace-accepted43-amended46) | 按任务、触发方式、流程结果或时间筛选，展开记录分别查看流程和文件结果。「已受理」只表示系统接受了运行请求。 |
+| [通知 → Webhook](docs/product-experience.md#notification-definitions-and-deliveries) | 添加 HTTPS 地址、签名密钥的环境变量名和订阅事件。保存后在对应行点「发送测试」。 |
+| [通知 → 投递记录](docs/product-experience.md#notification-definitions-and-deliveries) | 浏览全部状态的投递，打开详情核对结果，按提示恢复符合条件的单条投递。 |
+
+整理规则、存储管理、通知和自动化的清单都支持向下滚动加载。保存成功后若提示「清单读取失败」，点「重新读取」只会更新清单，不会重复保存。[清单加载、保存和重试](docs/product-experience.md#清单加载保存和重试)
+
+## 使用 Python 源码
+
+需要 Python 3.11–3.13 和 Node.js 22.13+（22.x）。在仓库根目录执行以下命令，示例使用 Python 3.13。需要 SMB 或 S3 时，将安装参数改为 `'.[tmdb,openlist,smb,s3]'`。
+
+```bash
+python3.13 -m venv .venv
 .venv/bin/pip install -e '.[tmdb,openlist]'
 npm --prefix web ci
 npm --prefix web run build
 mkdir -p .mediaflow
-python3 scripts/make_deployment_config.py \
+.venv/bin/python scripts/make_deployment_config.py \
   --output config/mediaflow.json \
   --database-path "$PWD/.mediaflow/mediaflow.sqlite3"
+```
+
+在每个终端进入仓库根目录，先设置相同的配置文件和数据目录。需要 TMDB 时，也将 `TMDB_ACCESS_TOKEN` 传给相关服务。
+
+```bash
 export MEDIAFLOW_CONFIG="$PWD/config/mediaflow.json"
 export MEDIAFLOW_DATA_DIR="$PWD/.mediaflow"
+```
+
+在第一个终端启动 API，打开 <http://127.0.0.1:8787/>。
+
+```bash
 MEDIAFLOW_API_HOST=127.0.0.1 MEDIAFLOW_API_PORT=8787 \
   .venv/bin/python -m mediaflow.resident_entry api
 ```
 
-打开 <http://127.0.0.1:8787/>。在另一个终端，用同一 `MEDIAFLOW_CONFIG` 和 `MEDIAFLOW_DATA_DIR` 领取一次性设置码，再在网页创建首位管理员：
+首次使用时，在另一个终端运行 `.venv/bin/python -m mediaflow.host_operations issue-setup-code`，回到网页创建管理员。找回密码时改用 `.venv/bin/python -m mediaflow.host_operations issue-reset-code --username '<登录名>'`。
 
-```bash
-.venv/bin/python -m mediaflow.host_operations issue-setup-code
-```
+要执行整理任务，还需在独立终端启动 Worker。定时任务和 Webhook 投递各有独立的常驻服务。源码运行时，本地存储根目录填写进程可访问的主机绝对路径。
 
-创建账号后即可进入业务页面，无需手动初始化配置。忘记密码时，用同一部署为对应账号领取重置码，再在登录页的找回表单中使用：
-
-```bash
-.venv/bin/python -m mediaflow.host_operations issue-reset-code --username '<登录名>'
-```
-
-需要执行任务时，用同一配置另起常驻服务；`worker` 处理整理、文件夹发现和文件传输，`scheduler` 触发定时整理，`notification-worker` 投递 Webhook：
-
-```bash
-.venv/bin/python -m mediaflow.resident_entry worker
-.venv/bin/python -m mediaflow.resident_entry scheduler
-.venv/bin/python -m mediaflow.resident_entry notification-worker
-```
-
-`MEDIAFLOW_API_HOST/PORT/THREADS` 只作为源码直启时的 API 监听设置，与 Compose 的宿主端口 `MEDIAFLOW_API_PORT` 是两处不同配置。停机备份、校验和恢复见[发布指引](docs/release.md#offline-restore-procedure)：恢复会沿用同一 `.venv`、`MEDIAFLOW_CONFIG` 和 `MEDIAFLOW_DATA_DIR`，把快照发布到同一数据目录中的新数据库文件，并保留原库及原备份。
+| 服务 | 启动命令 |
+| --- | --- |
+| 整理、文件夹发现和文件传输 | `.venv/bin/python -m mediaflow.resident_entry worker` |
+| 触发定时任务 | `.venv/bin/python -m mediaflow.resident_entry scheduler` |
+| 投递 Webhook | `.venv/bin/python -m mediaflow.resident_entry notification-worker` |
 
 ## ⚙️ 常用配置
 
-| 配置 | 用途 |
+| 位置 | 用途 |
 | --- | --- |
-| `config/mediaflow.json` | 指定 SQLite 路径等启动信息，不保存账号或登录令牌。 |
-| [`config/strategy.example.json`](config/strategy.example.json) | 随仓提供的业务配置示例，包含本地整理策略和可按需选用的远程存储模板。可用部署脚本生成待发布的配置。 |
-| `.env.mediaflow` | Compose 使用的环境文件，仅存放可选的服务凭据。 |
-| `TMDB_ACCESS_TOKEN` | 使用 TMDB 探索或元数据匹配时设置。 |
-| Web「系统设置」 | 查看已发布配置和诊断，直接应用修改，导入或下载完整配置包。 |
-| Web「[存储管理](docs/product-experience.md#storage-management-and-root-recovery)」「文件」「媒体库」「整理规则」 | 配置输入、目标和整理方式。首次整理时可先用少量文件复核方案。 |
+| `config/mediaflow.json` | 指定 SQLite 数据库路径。业务配置可在网页中管理，也可参考[配置示例](config/strategy.example.json)。 |
+| `.env` | Compose 项目设置，包括宿主端口 `MEDIAFLOW_API_PORT`、挂载文件和主机目录。容器内 API 固定监听 8080。 |
+| `.env.mediaflow` | Compose 挂载的服务凭据文件。可设置 `TMDB_ACCESS_TOKEN` 和 Webhook 引用的密钥。 |
+| [系统设置 → 配置工具](docs/configuration.md#system-settings-web) | 查看生效配置和诊断，导入或下载完整配置包。 |
+| [系统设置 → API 令牌](docs/deployment.md#script-api-tokens) | 给访问 `/api/*` 的脚本签发只读或管理员令牌。 |
 
-Web 从 `/` 登录，脚本使用分权限令牌访问 `/api/*`。`GET /health` 可查看进程和首次设置状态。[脚本令牌](docs/deployment.md#script-api-tokens) · [部署边界](docs/deployment.md#boundary)
+通过 [`GET /health`](docs/deployment.md#health-and-readiness-signals) 查看 API 进程和首次设置状态。停机备份与恢复请使用[同版本恢复流程](docs/release.md#offline-restore-procedure)，保留原库和备份，恢复到新的数据库文件。
 
 ## 📚 文档与开发
 
-| 文档 | 内容 |
-| --- | --- |
-| [配置说明](docs/configuration.md) | 凭据、直接发布、存储、库和规则。 |
-| [部署指南](docs/deployment.md) | Compose、媒体挂载、服务状态、备份和恢复。 |
-| [用户操作](docs/product-experience.md) · [任务中心](docs/task-center-page-spec.md) | 文件管理、整理确认、逐项结果和恢复。 |
-| [架构](docs/architecture.md) · [需求](docs/requirements.md) | 模块职责、数据边界和稳定需求。 |
-| [构建与发布](docs/release.md) · [验收记录](docs/progress.md) | 构建门禁、支持边界和大版本验收。 |
-| [开发约束](AGENTS.md) · [开发流程](docs/development-workflow.md) | 角色、测试和审查。 |
+[配置说明](docs/configuration.md) · [部署指南](docs/deployment.md) · [用户操作](docs/product-experience.md) · [任务中心](docs/task-center-page-spec.md) · [存储验收](docs/storage-acceptance.md)
+
+[架构](docs/architecture.md) · [需求](docs/requirements.md) · [V2 需求](docs/v2-requirements.md) · [构建与发布](docs/release.md) · [验收记录](docs/progress.md) · [开发约束](AGENTS.md) · [开发流程](docs/development-workflow.md)
 
 `main` 是当前开发分支，版本定义在 [pyproject.toml](pyproject.toml)。
