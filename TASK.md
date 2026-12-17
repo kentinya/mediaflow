@@ -1,6 +1,6 @@
 # Task PATCH-20261215-1 — 统一整理规则、存储管理、通知和自动化的操作反馈
 
-Next Action: B 按下方 Developer 交接复核精确候选并执行独立验收。
+Next Action: Developer 在同一 Task 修复清单阅读位置和减弱动态效果下的遮罩回焦，运行新增、修改及直接受影响的测试，提交候选和实际结果后交回 B。
 
 用户已授权激活，按[独立修复流程](docs/development-workflow.md#31-independent-minor-bugs)执行。
 激活前 `main` 为 `5deb14bede71f63320eba3756ba4c607acef4656`，相对 Task Base 仅修改 `TASK.md`。
@@ -10,7 +10,7 @@ Next Action: B 按下方 Developer 交接复核精确候选并执行独立验收
 Task ID: PATCH-20261215-1
 Task Type: STANDALONE MINOR BUG
 Parent Slice: NONE
-Status: READY FOR B REVIEW
+Status: FIX REQUIRED
 Task Base: 56d2b10547027051d8552d746b439ce11f9b2a4d
 Difficulty: High
 Test Level: T4
@@ -21,52 +21,47 @@ Implementation Authorization: USER AUTHORIZED
 ### B 复核 — 2026-12-17
 
 ```text
-Reviewed: 56d2b10547027051d8552d746b439ce11f9b2a4d..6690ecc8101eb21d97d03402fbd727710d0fa25c
+Reviewed: 56d2b10547027051d8552d746b439ce11f9b2a4d..d68665da2489d73940adb267da197743e5c8d6bb
 Decision: FIX REQUIRED
 Authorized bug acceptance complete: NO
 Next: SAME TASK FIX LOOP
 ```
 
-正式交接 `8539a9a7` 相对实现只改 `TASK.md`。投递首读、设置返回的批数与游标、鼠标重读恢复原行已复验。原 Task 和 38 项验收继续适用。
+正式交接 `36813f85` 相对实现只改 `TASK.md`。沿用原 Task、38 项验收和 High / T4。
 
 #### 返修与复验
 
-1. **区分键盘激活和主动滚动，保留相应阅读位置。** 命名规则、识别配置各读 200 行，自动化任务列表、投递记录各读 40 行。
-   在第二批中间进入系统设置再后退，暂缓首批约 600 ms，分别让首批、第二批返回 503。聚焦「重新读取」，按空格激活后仍只重建已读范围，
-   但视口跳到顶部。再用慢成功对照，在旧清单上按两次向下方向键，滚动约 80 px，读取完成后又跳回旧位置。
-   修正[规则](web/src/features/rules/rules-inventory-data.ts#L607)、[自动化任务](web/src/features/operations/AutomationListPage.tsx#L929)
-   和[投递](web/src/features/operations/DeliveryListPage.tsx#L312)的共同判断。按钮激活应保留原行 ID 与偏移；
-   文档实际发生的键盘滚动应保留用户选定的位置。保留失败态收缩、浏览器历史恢复和定位程序产生的自动滚动处理，
-   复用同一套判断。补原生用例覆盖空格与 Enter 激活、方向键与 Page Up 滚动，并保留鼠标点击、滚轮和首批／第二批失败的断言。
-   按实际行 ID、可视偏移、已读批数和请求数验收，全程零写入。
-
-2. **继续编辑时恢复自动化任务名字段的焦点。** 从「自动化 → 任务列表」打开新建卡，填入任务名称，
-   用 × 或遮罩发起关闭，再点「继续编辑」。两次验收中卡片和输入值都已恢复，任务名仍未取得焦点。
-   核对[表单恢复](web/src/shared/ui/form-exit.tsx#L481)与[确认层解除隔离](web/src/shared/ui/modal-card.tsx#L295)的先后，
-   在原表单恢复可交互后恢复字段、选区和卡内滚动位置。沿用共享关闭流程，保留确认层的键盘约束。
-   用 ×、遮罩、Esc 发起关闭，验证继续编辑按钮以及确认卡自身的 ×、遮罩、Esc 都能交还焦点。
-   复跑[原生用例](web/tests/e2e/automation-create-dialog.python.spec.ts#L1266)，核对输入、焦点、选区、位置和零写入。
-   保留现有焦点断言与超时。
+1. **设置返回时保留用户最后读到的行和偏移。** 命名规则、识别配置各读 200 行，自动化任务列表、投递记录各读 40 行。
+   停在第二批，点侧栏「系统设置」再后退，暂缓首批响应。用 1440×620 窗口复现以下三种情况。
+   - 保留后退时「系统设置」链接的焦点，按空格翻下一屏。四个清单都滚动了 580 px，读取完成又跳回原位。
+     同位置按 Page Down 能保留新位置。验证空格和 Shift＋空格与 Page Down 和 Page Up 一致，保留重读按钮的空格和 Enter 激活。
+   - 首批返回 503，失败页无滚动空间。用 Tab 到「重新读取」，按 ↑ 再按空格，重试后停在顶部。没有实际移动时应恢复原行。
+   - 在仍可读的清单按两次 ↓ 或 Page Up，再让首批返回 503。另用滚轮滚动后让第二批返回 503。
+     点「重新读取」后，四个清单均重建原两批却停在顶部。重试应回到滚动后选定的行和偏移。补测重试前在前面插入新行。
+   - 修正[共享按键判断](web/src/shared/navigation/scroll-anchor.ts#L25)和[原生链接的单测预期](web/src/shared/navigation/scroll-anchor.test.ts#L82)。
+     在[规则](web/src/features/rules/rules-inventory-data.ts#L605)、[自动化](web/src/features/operations/AutomationListPage.tsx#L930)
+     和[投递](web/src/features/operations/DeliveryListPage.tsx#L313)共用一套处理，用户实际移动后更新待恢复的行与偏移。
+     忽略失败页收缩、历史恢复与程序定位产生的滚动。补原生用例，核对可见行 ID、偏移、批数、游标、请求数和零写入。
+2. **减弱动态效果下，点确认卡遮罩后能直接接着输入。** 在 1440×900 和 390×520 打开「自动化 → 新建自动化任务」，
+   填写任务名，按两次 Shift＋← 选中末两字，按 Esc 出现放弃确认，点确认卡外遮罩。焦点短暂回到任务名又转到页面主体，
+   直接打字没有替换选区。协调[共享确认卡的鼠标处理](web/src/shared/ui/modal-card.tsx#L543)与
+   [表单恢复](web/src/shared/ui/form-exit.tsx#L444)，让本次点击结束后原字段保持焦点。保留原表单可交互后再回焦的处理。
+   扩展[原生关闭用例](web/tests/e2e/automation-create-dialog.python.spec.ts#L1266)，两种动效都覆盖继续编辑、×、遮罩和 Esc。
+   验证焦点、原值、选区、卡内滚动和直接键入结果，零写入。保留原有放弃、关闭锁定及焦点约束。
 
 #### 复核证据
 
-本机 Git common dir 下 `validation-evidence/6690ecc8101eb21d97d03402fbd727710d0fa25c/b-patch-20261215-1/`
-保留命令、日志、请求和截图。键盘复现见 `keyboard-space-*`、`keyboard-arrow-*`、`verify-keyboard-evidence`；
-Enter 和 Page Up 对照见 `keyboard-enter-*`、`keyboard-page-up-*`。
+本机 Git common dir 下 `validation-evidence/d68665da2489d73940adb267da197743e5c8d6bb/b-patch-20261215-1/` 保留命令、原始记录和截图。
 
-- 14 个投递入口首批均只请求一次，单次 503 可见并可手动恢复；旧地址清理，Web 筛选保持退役。
-  真实混合状态清单连续两次从设置返回仍保留 40 条，触底按下一游标续载，已读完 63 条再返回后触底不再请求。
-  四个清单的慢读首批和第二批失败后，鼠标／Enter 重试恢复原行；等待时滚轮或 Page Up 后保留新位置。
-- 原生自动化新建整组 22 项通过、1 项失败（× 关闭后继续编辑，第 1295 行）。用原配置单例复跑 5 次，
-  4 项通过、1 项失败（遮罩关闭后继续编辑，第 1317 行）。两次失败均已保留轨迹，见
-  `results/automation-create-dialog/` 和 `results/close-choice-repeat/`。额外记录的 30 次交接均恢复焦点，
-  尚未确认间歇失败的触发时序。
-- Python 2,424 项含 7 项跳过，其余通过。Vitest 2,081、默认 E2E 351、任务中心视觉 1 项通过。
-  七组原生 E2E 首轮 324 项通过、1 项失败。通过项包括通知 100、自动化工作区 13、规则 52、存储 53、
-  自动化新建 22、生命周期 66、运行一次 18。静态检查、生产构建、样例和依赖审计、wheel 安装烟测、
-  Docker 发布安全与重启检查通过。任务中心视觉首次使用错误配置，未执行测试，已用实际配置跑通。
-- 四页原生首读时序对照 28 个场景。保留首读 200 ms 延迟和 400 ms 最短显示，写后读回 200 ms 延迟，
-  开卡和提交流程 500 ms 延迟及 500 ms 最短显示。通知 Web 投递筛选已退役，独立 API 查询兼容与执行记录筛选已保留。
+- `key-verify-*`、`after-scroll-*` 对照四个清单。先滚动再失败的 12 次均丢位置，未滚动的 4 次均恢复。
+  `network-insert-delivery` 用连接中断和重试前新增一条投递复现。原空格、Enter 重读和慢成功时的方向键、Page Up 均通过。
+- `narrow-focus` 和 `focus-events` 记录回焦。减弱动态效果下 4 次点遮罩均失焦，其他 16 次均能直接输入。
+  `focus-control-previous` 与 `focus-control-prevent` 分别使用上一实现产物及仅在诊断中阻止遮罩按下的默认行为，两组各 6 次均正常。
+- 投递 14 种入口首读一次，状态筛选保持退役。两次从设置返回均保留 40 条，读完 63 条后触底无请求。
+  四页首读观察 28 个场景。原生规则 2、通知相关 4、自动化工作区 13、自动化新建 23、任务中心视觉 1 项通过。
+  自动化关闭交接和滚动后开卡两例各重复 6 次通过。开发者报告的新建按钮偶发失焦本轮未复现。
+- Python 2,417 项通过、7 项跳过，Vitest 2,084、默认 E2E 351 项通过。治理、区间空白、静态检查和生产构建通过。
+  已复现阻塞，按工作流提前返修。剩余原生全量、wheel、Docker 与重启门禁由 B 在修正候选上执行。
 
 ### Developer 交接
 
