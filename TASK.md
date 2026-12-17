@@ -1,6 +1,31 @@
-# NO ACTIVE IMPLEMENTATION TASK
+# PATCH-20261217-2 — 探索首屏慢读骨架
 
-Next Action: 无待实施 Task。
+```text
+Task Type: STANDALONE MINOR BUG
+Parent Slice: NONE
+Status: READY FOR B REVIEW
+Task Base: 91789974bba787516b2fc3b5c81fc81fbc9c4870
+Difficulty: Low
+Test Level: T2
+```
+
+在干净的 `main` 直接修改用户指定的探索首屏慢读效果（V2-EXPLORE-005、V2-UX-015）。
+用原尺寸海报骨架的横向扫光替代可见状态文字，保留读屏提示、减少动态效果时的静态骨架。
+只拆探索首屏骨架 CSS。沿用快读、缓存、请求失败及续载的现有行为，不改接口和单张海报加载。
+
+开发检查：探索首页 Vitest、真实 Python 探索首屏慢读浏览器测试、类型检查、ESLint、生产构建。
+独立复核：在桌面和窄屏验证快读、慢读、原位换入、减少动态效果及失败重读，不改变请求时机。
+
+### 实施记录
+
+首屏骨架样式移到 `web/src/features/explore/explore-poster-loading.css`，由海报网格引入；
+移除原全局骨架呼吸及专属减动规则。正常模式横向扫光，减动模式保持静态，不增加可见提示文字。
+
+探索首页 Vitest 22 项、真实 Python API 的 390px 首屏慢读浏览器测试 1 项通过，
+后者核对了扫光、减动和真实海报原位换入。类型检查、ESLint、Vite 构建和治理检查通过。
+候选变更待独立复核。
+
+## 既有工作记录
 
 独立修复 `PATCH-20261215-1` 已于 2026-12-17 通过 B 验收。整理规则、存储管理、通知和自动化已统一清单读取、
 滚动续载和操作反馈。Web 投递状态筛选已退役，自动化执行记录保留筛选。

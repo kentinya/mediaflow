@@ -226,6 +226,7 @@ describe("Explore homepage journey", () => {
       name: "Inception (2019)",
     });
     expect(inception).toBeVisible();
+    expect(document.querySelector(".mf-explore-poster-skeleton")).toBeNull();
     const unrated = screen.getByRole("button", { name: "未评分作品" });
     expect(within(unrated).getByText("暂无评分")).toBeVisible();
     // The unrated work never renders a fabricated score.
@@ -233,6 +234,32 @@ describe("Explore homepage journey", () => {
     expect(screen.queryByText(/已应用:/)).toBeNull();
     expect(stub.count("/api/explore/browse?")).toBe(1);
     expect(stub.count("/api/explore/options?")).toBe(1);
+  });
+
+  it("shows only the poster skeletons for a slow first read, then immediately shows the results", async () => {
+    authStore.setToken(TOKEN);
+    const stub = stubExploreFetch();
+    let finish!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+    stub.browse = () => pending;
+    renderApp("/explore");
+    expect(document.querySelector(".mf-explore-poster-skeleton")).toBeNull();
+
+    const status = await screen.findByText("正在读取作品列表...");
+    expect(status).toHaveClass("mf-visually-hidden");
+    expect(status).toHaveAttribute("role", "status");
+    expect(
+      document.querySelectorAll(".mf-explore-poster-skeleton"),
+    ).toHaveLength(20);
+
+    finish(jsonResponse(exploreBrowsePayload));
+    expect(
+      await screen.findByRole("button", { name: "Inception (2019)" }),
+    ).toBeVisible();
+    expect(document.querySelector(".mf-explore-poster-skeleton")).toBeNull();
+    expect(screen.queryByText("正在读取作品列表...")).toBeNull();
   });
 
   it("round-trips an explicit search mode without refetching browse", async () => {

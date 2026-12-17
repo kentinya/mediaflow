@@ -2133,3 +2133,56 @@ test("PATCH-20261108-2 bright, dark and high-contrast backdrops keep the header 
     await expect(dialog).toHaveCount(0);
   }
 });
+
+test("first slow Explore read uses a text-free poster sweep in a stable slot", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  let release!: () => void;
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  // Delay dispatch only; the Explore response still comes from the real Python API.
+  await page.route("**/api/explore/browse?*", async (route) => {
+    await waiting;
+    await route.continue();
+  });
+  try {
+    await connect(page);
+    const skeleton = page.locator(".mf-explore-poster-skeleton").first();
+    await expect(skeleton).toBeVisible();
+    const readStatus = page.getByText("正在读取作品列表...", { exact: true });
+    await expect(readStatus).toHaveCSS("clip-path", "inset(50%)");
+    expect(
+      await skeleton.evaluate(
+        (node) => getComputedStyle(node, "::after").animationName,
+      ),
+    ).toBe("mf-explore-skeleton-sweep");
+
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    expect(
+      await skeleton.evaluate(
+        (node) => getComputedStyle(node, "::after").animationName,
+      ),
+    ).toBe("none");
+    const originalSlot = await skeleton.boundingBox();
+    release();
+
+    const poster = page
+      .locator(".mf-explore-card:not(.is-skeleton) .mf-explore-poster")
+      .first();
+    await expect(poster).toBeVisible();
+    await expect(skeleton).toHaveCount(0);
+    await expect(readStatus).toHaveCount(0);
+    const finalSlot = await poster.boundingBox();
+    expect(finalSlot).not.toBeNull();
+    expect(originalSlot).not.toBeNull();
+    for (const key of ["x", "y", "width", "height"] as const) {
+      expect(
+        Math.abs(finalSlot![key] - originalSlot![key]),
+      ).toBeLessThanOrEqual(1);
+    }
+  } finally {
+    release();
+  }
+});

@@ -7,6 +7,7 @@ import {
 import { Button } from "../../shared/ui/Button";
 import { useReadReveal } from "../../shared/ui/read-reveal";
 import { posterIdentity, type ExploreDirection } from "./explore-window";
+import "./explore-poster-loading.css";
 
 interface ExplorePosterGridProps {
   readonly resultsRef: RefObject<HTMLDivElement | null>;
@@ -195,24 +196,26 @@ export function ExplorePosterGrid({
     return <div className="mf-explore-center">{firstError}</div>;
   if (loading) {
     return (
-      <div aria-busy="true">
-        <p className="mf-explore-status" role="status">
+      <>
+        <p className="mf-visually-hidden" role="status">
           正在读取作品列表...
         </p>
-        <ul className="mf-explore-grid" aria-hidden="true">
-          {Array.from({ length: 20 }, (_, index) => (
-            <li
-              className="mf-explore-card-shell mf-explore-card is-skeleton"
-              key={index}
-            >
-              <span className="mf-explore-poster mf-explore-poster-skeleton" />
-              <span className="mf-explore-card-title-block">
-                <span className="mf-explore-card-title-skeleton" />
-              </span>
-            </li>
-          ))}
-        </ul>
-      </div>
+        <div aria-busy="true">
+          <ul className="mf-explore-grid" aria-hidden="true">
+            {Array.from({ length: 20 }, (_, index) => (
+              <li
+                className="mf-explore-card-shell mf-explore-card is-skeleton"
+                key={index}
+              >
+                <span className="mf-explore-poster mf-explore-poster-skeleton" />
+                <span className="mf-explore-card-title-block">
+                  <span className="mf-explore-card-title-skeleton" />
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </>
     );
   }
   return (

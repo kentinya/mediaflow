@@ -11165,25 +11165,6 @@ html[data-appearance-scheme="light"]
   background: var(--accent-soft);
 }
 
-.mf-explore-poster-skeleton,
-.mf-explore-card-title-skeleton {
-  background: var(--disabled-surface);
-  animation: mf-explore-pulse 1.2s ease-in-out infinite;
-}
-
-.mf-explore-card-title-skeleton {
-  display: block;
-  height: 14px;
-  margin: 10px;
-  border-radius: 4px;
-}
-
-@keyframes mf-explore-pulse {
-  50% {
-    opacity: 0.55;
-  }
-}
-
 .mf-explore-card-title {
   display: block;
   padding: 0 10px;
@@ -11447,11 +11428,6 @@ html[data-appearance-scheme="light"]
   .mf-explore-card:hover,
   .mf-explore-card:focus-visible {
     transform: none;
-  }
-
-  .mf-explore-poster-skeleton,
-  .mf-explore-card-title-skeleton {
-    animation: none;
   }
 }
 
