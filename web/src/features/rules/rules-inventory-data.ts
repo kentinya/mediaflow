@@ -41,6 +41,7 @@ import { useInventoryReadback } from "../../shared/ui/inventory-readback";
 import { registerPrincipalSessionDataCleaner } from "../../shared/auth/principal-session-data";
 import {
   captureScrollAnchor,
+  isDocumentScrollKeyboardEvent,
   scheduleScrollAnchorRestore,
   type ScrollAnchor,
 } from "../../shared/navigation/scroll-anchor";
@@ -610,13 +611,7 @@ export function useRulesCatalog(
       }
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (
-        ["PageDown", "PageUp", "Home", "End", " ", "Spacebar"].includes(
-          event.key,
-        )
-      ) {
-        onWheel();
-      }
+      if (isDocumentScrollKeyboardEvent(event)) onWheel();
     };
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("wheel", onWheel, { passive: true });

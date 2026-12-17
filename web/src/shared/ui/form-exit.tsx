@@ -337,6 +337,7 @@ export function useFormExitHandoff(
   const intentRef = useRef<(() => void) | null>(null);
   const capturedRef = useRef<CapturedFormState | null>(null);
   const lastFieldRef = useRef<HTMLElement | null>(null);
+  const restorePendingRef = useRef(false);
   const optionsRef = useRef(options);
   useEffect(() => {
     optionsRef.current = options;
@@ -419,7 +420,7 @@ export function useFormExitHandoff(
     };
   };
 
-  const restoreFormState = () => {
+  const restoreFormState = useCallback(() => {
     const captured = capturedRef.current;
     if (captured === null) return;
     for (const [element, top, left] of captured.scroll) {
@@ -435,7 +436,16 @@ export function useFormExitHandoff(
     if (captured.selection !== null) {
       restoreSelection(target, captured.selection);
     }
-  };
+  }, []);
+
+  // Restore only after the form has been committed back out of its hidden and
+  // inert confirmation state. Focusing during the state callback can land
+  // while the form layer still rejects focus and leaves the field unfocused.
+  useEffect(() => {
+    if (phase !== "form" || !restorePendingRef.current) return;
+    restorePendingRef.current = false;
+    restoreFormState();
+  }, [phase, restoreFormState]);
 
   // While either card plays its short exit it still owns the layer's keyboard
   // trap and background isolation. Input is frozen for that transition so a
@@ -471,6 +481,7 @@ export function useFormExitHandoff(
       current.exit(intent, "clean");
       return;
     }
+    restorePendingRef.current = false;
     captureFormState();
     intentRef.current = intent;
     setIntentKind(kind);
@@ -480,16 +491,17 @@ export function useFormExitHandoff(
 
   const continueEditing = () => {
     if (phaseRef.current !== "confirming") return;
+    restorePendingRef.current = true;
     setPhaseValue("confirm-exiting-return");
     afterTransition(() => {
       setPhaseValue("form");
       optionsRef.current.onContinue?.();
-      window.requestAnimationFrame(restoreFormState);
     });
   };
 
   const discardAndExit = () => {
     if (phaseRef.current !== "confirming") return;
+    restorePendingRef.current = false;
     setPhaseValue("confirm-exiting-discard");
     afterTransition(() => {
       const intent = intentRef.current;
@@ -502,6 +514,7 @@ export function useFormExitHandoff(
 
   const reset = () => {
     clearTimer();
+    restorePendingRef.current = false;
     intentRef.current = null;
     capturedRef.current = null;
     setIntentKind("close");

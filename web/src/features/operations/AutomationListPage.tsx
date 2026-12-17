@@ -105,6 +105,7 @@ import { ReadWaitStatus } from "../../shared/ui/read-wait-status";
 import { historyEntryKeyFromState } from "../../shared/navigation/history-entry";
 import {
   captureScrollAnchor,
+  isDocumentScrollKeyboardEvent,
   scheduleScrollAnchorRestore,
   type ScrollAnchor,
 } from "../../shared/navigation/scroll-anchor";
@@ -933,13 +934,7 @@ export function AutomationListPage({
       captureListAnchor();
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (
-        ["PageDown", "PageUp", "Home", "End", " ", "Spacebar"].includes(
-          event.key,
-        )
-      ) {
-        markUserScroll();
-      }
+      if (isDocumentScrollKeyboardEvent(event)) markUserScroll();
     };
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("wheel", markUserScroll, { passive: true });

@@ -10712,10 +10712,21 @@ test("[PATCH-20261215-1] delivery settings returns rebuild only the browsed batc
   await page.unroute("**/api/notifications?*");
 });
 
-test("[PATCH-20261215-1] delivery restore retry restores the original row while user scrolling is respected", async ({
+test("[PATCH-20261215-1] delivery restore retry restores the original row across click, keyboard and scroll gestures", async ({
   page,
 }) => {
-  let scenario = "first";
+  type Scenario =
+    | "first-click"
+    | "first-space"
+    | "first-enter"
+    | "second-click"
+    | "second-space"
+    | "second-enter"
+    | "wheel"
+    | "arrow"
+    | "pageup";
+  const userModes = new Set<Scenario>(["wheel", "arrow", "pageup"]);
+  let scenario: Scenario = "first-click";
   let items = syntheticDeliveryItems(61);
   let phase = "initial";
   let failed = false;
@@ -10726,8 +10737,12 @@ test("[PATCH-20261215-1] delivery restore retry restores the original row while 
   await page.route("**/api/notifications?*", async (route) => {
     const cursor = new URL(route.request().url()).searchParams.get("cursor");
     requests.push(cursor);
-    if (phase === "restore") {
-      if (scenario === "first" && !failed && cursor === null) {
+    const userMode = userModes.has(scenario);
+    if (phase === "restore" && !userMode) {
+      const failingCursor = scenario.startsWith("second")
+        ? "cursor-mixed-20"
+        : null;
+      if (!failed && cursor === failingCursor) {
         failed = true;
         await new Promise((resolve) => setTimeout(resolve, 420));
         await route.fulfill({
@@ -10737,19 +10752,9 @@ test("[PATCH-20261215-1] delivery restore retry restores the original row while 
         });
         return;
       }
-      if (scenario === "second" && !failed && cursor === "cursor-mixed-20") {
-        failed = true;
-        await new Promise((resolve) => setTimeout(resolve, 420));
-        await route.fulfill({
-          status: 503,
-          contentType: "application/json",
-          body: JSON.stringify({ error: { code: "service_unavailable" } }),
-        });
-        return;
-      }
-      if (scenario === "user" && cursor === null && hold !== undefined) {
-        await hold;
-      }
+    }
+    if (phase === "restore" && userMode && cursor === null && hold) {
+      await hold;
     }
     if (
       prependOnRetry &&
@@ -10773,6 +10778,13 @@ test("[PATCH-20261215-1] delivery restore retry restores the original row while 
     });
   });
   await connect(page, ADMIN_TOKEN);
+  const writes: string[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname.startsWith("/api/") && request.method() !== "GET") {
+      writes.push(`${request.method()} ${url.pathname}`);
+    }
+  });
   const loadRows = async () => {
     await page.goto("/operations/notifications/deliveries");
     const rows = page.locator("li[id^=notification-delivery-]");
@@ -10782,16 +10794,31 @@ test("[PATCH-20261215-1] delivery restore retry restores the original row while 
     return rows;
   };
 
-  for (const mode of ["first", "second", "user"] as const) {
+  for (const mode of [
+    "first-click",
+    "first-space",
+    "first-enter",
+    "second-click",
+    "second-space",
+    "second-enter",
+    "wheel",
+    "arrow",
+    "pageup",
+  ] as const) {
     scenario = mode;
     phase = "initial";
     failed = false;
-    prependOnRetry = mode !== "user";
+    const userMode = userModes.has(mode);
+    prependOnRetry = !userMode;
     items = syntheticDeliveryItems(61);
     const rows = await loadRows();
-    const anchor = rows.nth(27);
+    const anchor = rows.nth(mode === "arrow" ? 21 : 27);
     const anchorId = await anchor.getAttribute("id");
-    await anchor.evaluate((node) => node.scrollIntoView({ block: "center" }));
+    const anchorBlock = mode === "arrow" ? "start" : "center";
+    await anchor.evaluate(
+      (node, block: ScrollLogicalPosition) => node.scrollIntoView({ block }),
+      anchorBlock,
+    );
     await page.waitForTimeout(220);
     const originalTop = await anchor.evaluate(
       (node) => node.getBoundingClientRect().top,
@@ -10799,7 +10826,7 @@ test("[PATCH-20261215-1] delivery restore retry restores the original row while 
     const originalScroll = await page.evaluate(() => window.scrollY);
     expect(originalScroll).toBeGreaterThan(0);
 
-    if (mode === "user") {
+    if (userMode) {
       let resolveHold!: () => void;
       hold = new Promise<void>((resolve) => {
         resolveHold = resolve;
@@ -10816,20 +10843,42 @@ test("[PATCH-20261215-1] delivery restore retry restores the original row while 
     await page.goBack();
     await expect(page).toHaveURL(/\/operations\/notifications\/deliveries$/);
 
-    if (mode === "user") {
+    if (userMode) {
       await expect(rows).toHaveCount(40);
       // Let the immediate return anchor settle before the operator scrolls.
       await page.waitForTimeout(300);
-      const beforeWheel = await page.evaluate(() => window.scrollY);
-      await page.mouse.move(720, 320);
-      await page.mouse.wheel(0, -320);
-      await expect
-        .poll(() => page.evaluate(() => window.scrollY))
-        .toBeLessThan(beforeWheel - 80);
+      const beforeScroll = await page.evaluate(() => window.scrollY);
+      if (mode === "wheel") {
+        await page.mouse.move(720, 320);
+        await page.mouse.wheel(0, -320);
+        await expect
+          .poll(() => page.evaluate(() => window.scrollY))
+          .toBeLessThan(beforeScroll - 80);
+      } else {
+        await page.evaluate(() => {
+          if (document.activeElement instanceof HTMLElement) {
+            document.activeElement.blur();
+          }
+        });
+        if (mode === "arrow") {
+          await page.keyboard.press("ArrowDown");
+          await page.keyboard.press("ArrowDown");
+          await expect
+            .poll(() => page.evaluate(() => window.scrollY))
+            .toBeGreaterThan(beforeScroll + 30);
+        } else {
+          await page.keyboard.press("PageUp");
+          await expect
+            .poll(() => page.evaluate(() => window.scrollY))
+            .toBeLessThan(beforeScroll - 60);
+        }
+      }
+      // Let the browser keyboard or wheel scroll settle before recording it.
+      await page.waitForTimeout(450);
       const userTop = await anchor.evaluate(
         (node) => node.getBoundingClientRect().top,
       );
-      expect(userTop).toBeGreaterThan(originalTop + 80);
+      expect(Math.abs(userTop - originalTop)).toBeGreaterThan(30);
       releaseHold?.();
       hold = undefined;
       releaseHold = undefined;
@@ -10847,7 +10896,15 @@ test("[PATCH-20261215-1] delivery restore retry restores the original row while 
       await expect(rows).toHaveCount(0);
       const beforeRetry = requests.length;
       phase = "retry";
-      await retry.click();
+      if (mode.endsWith("-space")) {
+        await retry.focus();
+        await page.keyboard.press("Space");
+      } else if (mode.endsWith("-enter")) {
+        await retry.focus();
+        await page.keyboard.press("Enter");
+      } else {
+        await retry.click();
+      }
       await expect(rows).toHaveCount(40);
       await expect
         .poll(() => requests.slice(beforeRetry))
@@ -10856,13 +10913,11 @@ test("[PATCH-20261215-1] delivery restore retry restores the original row while 
         nodes.map((node) => node.getAttribute("id")),
       );
       expect(new Set(retriedIds).size).toBe(40);
-      if (mode === "first" || mode === "second") {
-        expect(retriedIds.slice(0, 3)).toEqual([
-          "notification-delivery-prepended-0",
-          "notification-delivery-prepended-1",
-          "notification-delivery-prepended-2",
-        ]);
-      }
+      expect(retriedIds.slice(0, 3)).toEqual([
+        "notification-delivery-prepended-0",
+        "notification-delivery-prepended-1",
+        "notification-delivery-prepended-2",
+      ]);
       await expect(page.locator("#" + anchorId!)).toBeVisible();
       await expect
         .poll(async () =>
@@ -10874,9 +10929,8 @@ test("[PATCH-20261215-1] delivery restore retry restores the original row while 
           ),
         )
         .toBeLessThanOrEqual(3);
-    }
-    await page.waitForTimeout(180);
-    if (mode !== "user") {
+      expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+      await page.waitForTimeout(160);
       // Full reload starts a fresh list from the first batch; the temporary
       // return anchor is gone and the prepended current rows come first.
       await page.reload();
@@ -10887,7 +10941,9 @@ test("[PATCH-20261215-1] delivery restore retry restores the original row while 
       );
       expect(await page.evaluate(() => window.scrollY)).toBe(0);
     }
+    await page.waitForTimeout(180);
   }
+  expect(writes).toEqual([]);
   await page.unroute("**/api/notifications?*");
 });
 

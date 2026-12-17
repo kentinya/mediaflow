@@ -1280,41 +1280,74 @@ test("[PATCH-20261215-1] keeps the close choice reachable from every close entry
     .getByRole("button", { name: "新建自动化任务", exact: true })
     .click();
   await openCreateCard(page);
-  await page.getByLabel(/任务名称/).fill("未保存的关闭实验");
-
+  const taskName = page.getByLabel(/任务名称/);
+  await taskName.fill("未保存的关闭实验");
+  const createScroll = page.locator(".mf-automation-create-scroll");
   // The × button, Escape and the backdrop all surface the same pinned choice,
-  // fully inside the card, with focus on the safe action.
-  await page.getByRole("button", { name: "关闭新建自动化任务" }).click();
-  await expectCloseChoiceVisible(page);
-  await page.getByRole("button", { name: "继续编辑", exact: true }).click();
-  await expect(
-    page.getByRole("alertdialog", { name: "放弃未保存的修改？" }),
-  ).toHaveCount(0);
-  await expect(page.getByRole("dialog")).toBeVisible();
-  await expect(page.getByLabel(/任务名称/)).toHaveValue("未保存的关闭实验");
-  await expect(page.getByLabel(/任务名称/)).toBeFocused();
-
-  await page.keyboard.press("Escape");
-  await expectCloseChoiceVisible(page);
-  await page.getByRole("button", { name: "继续编辑", exact: true }).click();
-  // Wait for the original card to own the layer again before the backdrop
-  // coordinate is used; during the handoff the confirmation still owns it.
-  await expect(
-    page.getByRole("alertdialog", { name: "放弃未保存的修改？" }),
-  ).toHaveCount(0);
-  await expect(page.getByRole("dialog")).toBeVisible();
-  await expect(page.getByLabel(/任务名称/)).toHaveValue("未保存的关闭实验");
-  await expect(page.getByLabel(/任务名称/)).toBeFocused();
-
-  await page.mouse.click(8, 8);
-  await expectCloseChoiceVisible(page);
-  await page.getByRole("button", { name: "继续编辑", exact: true }).click();
-  await expect(
-    page.getByRole("alertdialog", { name: "放弃未保存的修改？" }),
-  ).toHaveCount(0);
-  await expect(page.getByRole("dialog")).toBeVisible();
-  await expect(page.getByLabel(/任务名称/)).toHaveValue("未保存的关闭实验");
-  await expect(page.getByLabel(/任务名称/)).toBeFocused();
+  // fully inside the card, with focus on the safe action. Every confirmation
+  // dismissal returns the original field, selection and in-card scroll.
+  for (const trigger of ["close-x", "escape", "backdrop"] as const) {
+    for (const dismissal of [
+      "continue",
+      "confirm-x",
+      "confirm-backdrop",
+      "confirm-escape",
+    ] as const) {
+      await taskName.focus();
+      await taskName.evaluate((input: HTMLInputElement) => {
+        input.setSelectionRange(2, 5);
+        const scroll = input
+          .closest(".mf-automation-create-dialog")
+          ?.querySelector<HTMLElement>(".mf-automation-create-scroll");
+        if (scroll !== null && scroll !== undefined) {
+          scroll.scrollTop = Math.min(90, scroll.scrollHeight);
+        }
+      });
+      const beforeScroll = await createScroll.evaluate(
+        (scroll) => scroll.scrollTop,
+      );
+      if (trigger === "close-x") {
+        await page.getByRole("button", { name: "关闭新建自动化任务" }).click();
+      } else if (trigger === "escape") {
+        await page.keyboard.press("Escape");
+      } else {
+        await page.mouse.click(8, 8);
+      }
+      await expectCloseChoiceVisible(page);
+      if (dismissal === "continue") {
+        await page
+          .getByRole("button", { name: "继续编辑", exact: true })
+          .click();
+      } else if (dismissal === "confirm-x") {
+        await page
+          .getByRole("button", { name: "关闭提示并继续编辑", exact: true })
+          .click();
+      } else if (dismissal === "confirm-escape") {
+        await page.keyboard.press("Escape");
+      } else {
+        await page.mouse.click(8, 8);
+      }
+      await expect(
+        page.getByRole("alertdialog", { name: "放弃未保存的修改？" }),
+      ).toHaveCount(0);
+      await expect(page.getByRole("dialog")).toBeVisible();
+      await expect(taskName).toHaveValue("未保存的关闭实验");
+      await expect(taskName).toBeFocused();
+      const restoredState = await taskName.evaluate(
+        (input: HTMLInputElement) => ({
+          start: input.selectionStart,
+          end: input.selectionEnd,
+          scroll: input
+            .closest(".mf-automation-create-dialog")
+            ?.querySelector<HTMLElement>(".mf-automation-create-scroll")
+            ?.scrollTop,
+        }),
+      );
+      expect(restoredState.start).toBe(2);
+      expect(restoredState.end).toBe(5);
+      expect(restoredState.scroll).toBe(beforeScroll);
+    }
+  }
 
   // Discarding returns to the original list context with the create entry
   // focused, and nothing was published.

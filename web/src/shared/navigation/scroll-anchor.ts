@@ -11,6 +11,45 @@ export interface ScrollAnchor {
   readonly scrollY: number;
 }
 
+const DOCUMENT_SCROLL_KEYS = new Set([
+  "ArrowDown",
+  "ArrowUp",
+  "PageDown",
+  "PageUp",
+  "Home",
+  "End",
+  " ",
+  "Spacebar",
+]);
+
+const EDITABLE_TARGET_SELECTOR =
+  "input, textarea, select, [contenteditable]:not([contenteditable='false'])";
+const ACTIVATION_TARGET_SELECTOR =
+  "button, a[href], summary, [role='button'], [role='link'], [role='menuitem'], [role='tab'], [role='checkbox'], [role='radio'], [role='switch'], input, select, textarea";
+
+/**
+ * Whether one keydown is an operator gesture that scrolls the document itself.
+ *
+ * Space on a focused button, link or other activatable control activates that
+ * control instead of scrolling; editable controls consume cursor, selection
+ * and page navigation keys. Other scroll keys still belong to the document.
+ */
+export function isDocumentScrollKeyboardEvent(event: KeyboardEvent): boolean {
+  if (!DOCUMENT_SCROLL_KEYS.has(event.key) || event.defaultPrevented) {
+    return false;
+  }
+  const target = event.target;
+  if (!(target instanceof Element)) return true;
+  if (target.closest(EDITABLE_TARGET_SELECTOR) !== null) return false;
+  if (
+    (event.key === " " || event.key === "Spacebar") &&
+    target.closest(ACTIVATION_TARGET_SELECTOR) !== null
+  ) {
+    return false;
+  }
+  return true;
+}
+
 export function captureScrollAnchor(
   selector: string,
   idOf: (element: HTMLElement) => string | null,

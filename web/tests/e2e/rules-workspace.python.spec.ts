@@ -5178,7 +5178,7 @@ for (const width of [1440, 390]) {
   });
 }
 
-test("[PATCH-20261215-1] 命名规则失败重试回到原行，自动滚动不改写偏移且尊重用户滚动", async ({
+test("[PATCH-20261215-1] 命名规则失败重试回到原行，键盘激活与键盘滚动保留相应位置", async ({
   page,
 }) => {
   await connectOn(page, "/rules?section=namingPolicies");
@@ -5187,7 +5187,25 @@ test("[PATCH-20261215-1] 命名规则失败重试回到原行，自动滚动不�
   );
   expect(templateResponse.ok()).toBe(true);
   const template = (await templateResponse.json()) as Record<string, unknown>;
+  const writes: string[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname.startsWith("/api/") && request.method() !== "GET") {
+      writes.push(`${request.method()} ${url.pathname}`);
+    }
+  });
 
+  type Scenario =
+    | "first-click"
+    | "first-space"
+    | "first-enter"
+    | "second-click"
+    | "second-space"
+    | "second-enter"
+    | "wheel"
+    | "arrow"
+    | "pageup";
+  const userModes = new Set<Scenario>(["wheel", "arrow", "pageup"]);
   const makeRow = (index: number, prefix = "rule") => ({
     id: `${prefix}-${String(index).padStart(3, "0")}`,
     name: `Naming ${prefix} ${index}`,
@@ -5197,8 +5215,7 @@ test("[PATCH-20261215-1] 命名规则失败重试回到原行，自动滚动不�
     references: { incoming: 0, impact: "unreferenced" },
   });
   const baseRows = Array.from({ length: 200 }, (_, index) => makeRow(index));
-
-  let mode: "first" | "second" | "user" = "first";
+  let mode: Scenario = "first-click";
   let phase: "initial" | "restore" | "retry" = "initial";
   let failed = false;
   let dataset = baseRows;
@@ -5215,12 +5232,9 @@ test("[PATCH-20261215-1] 命名规则失败重试回到原行，自动滚动不�
     }
     const after = url.searchParams.get("after");
     requests.push({ after });
-    if (
-      phase === "restore" &&
-      !failed &&
-      ((mode === "first" && after === null) ||
-        (mode === "second" && after === "rule-099"))
-    ) {
+    const userMode = userModes.has(mode);
+    const failingAfter = mode.startsWith("second") ? "rule-099" : null;
+    if (phase === "restore" && !userMode && !failed && after === failingAfter) {
       failed = true;
       await new Promise((resolve) => setTimeout(resolve, 420));
       await route.fulfill({
@@ -5230,7 +5244,7 @@ test("[PATCH-20261215-1] 命名规则失败重试回到原行，自动滚动不�
       });
       return;
     }
-    if (mode === "user" && phase === "restore" && after === null && hold) {
+    if (phase === "restore" && userMode && after === null && hold) {
       await hold;
     }
     if (prepend && phase === "retry" && after === null) {
@@ -5278,12 +5292,23 @@ test("[PATCH-20261215-1] 命名规则失败重试回到原行，自动滚动不�
   });
 
   try {
-    for (const nextMode of ["first", "second", "user"] as const) {
+    for (const nextMode of [
+      "first-click",
+      "first-space",
+      "first-enter",
+      "second-click",
+      "second-space",
+      "second-enter",
+      "wheel",
+      "arrow",
+      "pageup",
+    ] as const) {
       mode = nextMode;
       phase = "initial";
       failed = false;
+      const userMode = userModes.has(nextMode);
       dataset = baseRows;
-      prepend = nextMode !== "user";
+      prepend = !userMode;
       hold = undefined;
       releaseHold = undefined;
       await page.goto("/rules?section=namingPolicies");
@@ -5303,7 +5328,7 @@ test("[PATCH-20261215-1] 命名规则失败重试回到原行，自动滚动不�
       );
       expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
 
-      if (nextMode === "user") {
+      if (userMode) {
         let resolveHold!: () => void;
         hold = new Promise<void>((resolve) => {
           resolveHold = resolve;
@@ -5320,19 +5345,41 @@ test("[PATCH-20261215-1] 命名规则失败重试回到原行，自动滚动不�
       await page.goBack();
       await expect(page).toHaveURL(/\/rules\?section=namingPolicies/);
 
-      if (nextMode === "user") {
+      if (userMode) {
         await expect(rows).toHaveCount(200);
         await page.waitForTimeout(300);
-        const beforeWheel = await page.evaluate(() => window.scrollY);
-        await page.mouse.move(700, 420);
-        await page.mouse.wheel(0, -360);
-        await expect
-          .poll(() => page.evaluate(() => window.scrollY))
-          .toBeLessThan(beforeWheel - 100);
+        const beforeScroll = await page.evaluate(() => window.scrollY);
+        if (nextMode === "wheel") {
+          await page.mouse.move(700, 420);
+          await page.mouse.wheel(0, -360);
+          await expect
+            .poll(() => page.evaluate(() => window.scrollY))
+            .toBeLessThan(beforeScroll - 100);
+        } else {
+          await page.evaluate(() => {
+            if (document.activeElement instanceof HTMLElement) {
+              document.activeElement.blur();
+            }
+          });
+          if (nextMode === "arrow") {
+            await page.keyboard.press("ArrowDown");
+            await page.keyboard.press("ArrowDown");
+            await expect
+              .poll(() => page.evaluate(() => window.scrollY))
+              .toBeGreaterThan(beforeScroll + 30);
+          } else {
+            await page.keyboard.press("PageUp");
+            await expect
+              .poll(() => page.evaluate(() => window.scrollY))
+              .toBeLessThan(beforeScroll - 100);
+          }
+        }
+        // Let the browser keyboard or wheel scroll settle before recording it.
+        await page.waitForTimeout(450);
         const userTop = await anchor.evaluate(
           (node) => node.getBoundingClientRect().top,
         );
-        expect(userTop).toBeGreaterThan(originalTop + 100);
+        expect(Math.abs(userTop - originalTop)).toBeGreaterThan(30);
         releaseHold?.();
         hold = undefined;
         releaseHold = undefined;
@@ -5351,10 +5398,24 @@ test("[PATCH-20261215-1] 命名规则失败重试回到原行，自动滚动不�
         ).toBeVisible();
         await expect(rows).toHaveCount(0);
         phase = "retry";
-        await page
-          .getByRole("button", { name: "重新读取", exact: true })
-          .click();
+        const beforeRetry = requests.length;
+        const retry = page.getByRole("button", {
+          name: "重新读取",
+          exact: true,
+        });
+        if (nextMode.endsWith("-space")) {
+          await retry.focus();
+          await page.keyboard.press("Space");
+        } else if (nextMode.endsWith("-enter")) {
+          await retry.focus();
+          await page.keyboard.press("Enter");
+        } else {
+          await retry.click();
+        }
         await expect(rows).toHaveCount(200, { timeout: 8_000 });
+        await expect
+          .poll(() => requests.slice(beforeRetry).map((item) => item.after))
+          .toEqual([null, "rule-096"]);
         const restored = page.locator(`tr[data-rule-row="${anchorId}"]`);
         await expect(restored).toBeVisible();
         await expect
@@ -5368,8 +5429,7 @@ test("[PATCH-20261215-1] 命名规则失败重试回到原行，自动滚动不�
           .toBeLessThanOrEqual(4);
         expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
         await expect(rows.first()).toHaveAttribute("data-rule-row", "new-000");
-        // The current session's restored position is temporary: a full reload
-        // starts the fresh first batch from the top.
+        await page.waitForTimeout(160);
         await page.reload();
         await expect(rows).toHaveCount(100);
         await expect(rows.first()).toHaveAttribute("data-rule-row", "new-000");
@@ -5380,4 +5440,240 @@ test("[PATCH-20261215-1] 命名规则失败重试回到原行，自动滚动不�
     releaseHold?.();
     await page.unroute("**/api/operations/rules/inventory*");
   }
+  expect(writes).toEqual([]);
+});
+
+test("[PATCH-20261215-1] 识别配置失败重试与键盘滚动保留原行和选定位置", async ({
+  page,
+}) => {
+  await connectOn(page, "/rules");
+  const templateResponse = await page.request.get(
+    "/api/operations/rules/recognition-configurations?limit=100",
+  );
+  expect(templateResponse.ok()).toBe(true);
+  const template = (await templateResponse.json()) as Record<string, unknown>;
+  const writes: string[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname.startsWith("/api/") && request.method() !== "GET") {
+      writes.push(`${request.method()} ${url.pathname}`);
+    }
+  });
+  type Scenario = "first-space" | "second-enter" | "arrow" | "pageup";
+  const userModes = new Set<Scenario>(["arrow", "pageup"]);
+  const makeRow = (index: number, prefix = "recog") => ({
+    id: `${prefix}-${String(index).padStart(3, "0")}`,
+    name: `Recognition ${prefix} ${index}`,
+    enabled: true,
+  });
+  const baseRows = Array.from({ length: 200 }, (_, index) => makeRow(index));
+  let mode: Scenario = "first-space";
+  let phase: "initial" | "restore" | "retry" = "initial";
+  let failed = false;
+  let dataset = baseRows;
+  let hold: Promise<void> | undefined;
+  let releaseHold: (() => void) | undefined;
+  let prepend = false;
+  const requests: { after: string | null }[] = [];
+  await page.route(
+    "**/api/operations/rules/recognition-configurations*",
+    async (route) => {
+      const url = new URL(route.request().url());
+      if (url.searchParams.has("id")) {
+        await route.continue().catch(() => undefined);
+        return;
+      }
+      const after = url.searchParams.get("after");
+      requests.push({ after });
+      const userMode = userModes.has(mode);
+      const failingAfter = mode === "second-enter" ? "recog-099" : null;
+      if (
+        phase === "restore" &&
+        !userMode &&
+        !failed &&
+        after === failingAfter
+      ) {
+        failed = true;
+        await new Promise((resolve) => setTimeout(resolve, 420));
+        await route.fulfill({
+          status: 503,
+          contentType: "application/json",
+          body: JSON.stringify({ error: { code: "service_unavailable" } }),
+        });
+        return;
+      }
+      if (phase === "restore" && userMode && after === null && hold) {
+        await hold;
+      }
+      if (prepend && phase === "retry" && after === null) {
+        prepend = false;
+        dataset = [
+          makeRow(0, "new-recog"),
+          makeRow(1, "new-recog"),
+          makeRow(2, "new-recog"),
+          ...baseRows,
+        ];
+      }
+      const start =
+        after === null ? 0 : dataset.findIndex((row) => row.id === after) + 1;
+      if (start < 0 || start > dataset.length) {
+        await route.fulfill({
+          status: 400,
+          contentType: "application/json",
+          body: JSON.stringify({ error: { code: "invalid_request" } }),
+        });
+        return;
+      }
+      const slice = dataset.slice(start, start + 100);
+      const hasMore = start + slice.length < dataset.length;
+      const nextAfter = hasMore ? slice[slice.length - 1]!.id : null;
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          ...template,
+          active: template.active ?? {
+            status: "ACTIVE",
+            version: 1,
+            sequence: 1,
+          },
+          canManage: template.canManage ?? true,
+          hasMore,
+          nextAfter,
+          items: slice,
+        }),
+      });
+    },
+  );
+  try {
+    for (const nextMode of [
+      "first-space",
+      "second-enter",
+      "arrow",
+      "pageup",
+    ] as const) {
+      mode = nextMode;
+      phase = "initial";
+      failed = false;
+      const userMode = userModes.has(nextMode);
+      dataset = baseRows;
+      prepend = !userMode;
+      hold = undefined;
+      releaseHold = undefined;
+      await page.goto("/rules");
+      const rows = page.locator("li[data-rule-row]");
+      await expect(rows).toHaveCount(100);
+      await page.evaluate(() => {
+        const scroller = document.scrollingElement ?? document.documentElement;
+        scroller.scrollTop = scroller.scrollHeight;
+      });
+      await expect(rows).toHaveCount(200, { timeout: 8_000 });
+      const anchor = rows.nth(150);
+      const anchorId = await anchor.getAttribute("data-rule-row");
+      await anchor.evaluate((node) => node.scrollIntoView({ block: "center" }));
+      await page.waitForTimeout(320);
+      const originalTop = await anchor.evaluate(
+        (node) => node.getBoundingClientRect().top,
+      );
+      expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+      if (userMode) {
+        let resolveHold!: () => void;
+        hold = new Promise<void>((resolve) => {
+          resolveHold = resolve;
+        });
+        releaseHold = resolveHold;
+      }
+      phase = "restore";
+      await page
+        .getByRole("link", { name: "Configuration", exact: true })
+        .click();
+      await expect(
+        page.getByRole("heading", { name: "系统设置", exact: true }),
+      ).toBeVisible();
+      await page.goBack();
+      await expect(page).toHaveURL(/\/rules$/);
+      if (userMode) {
+        await expect(rows).toHaveCount(200);
+        await page.waitForTimeout(300);
+        const beforeScroll = await page.evaluate(() => window.scrollY);
+        await page.evaluate(() => {
+          if (document.activeElement instanceof HTMLElement) {
+            document.activeElement.blur();
+          }
+        });
+        if (nextMode === "arrow") {
+          await page.keyboard.press("ArrowDown");
+          await page.keyboard.press("ArrowDown");
+          await expect
+            .poll(() => page.evaluate(() => window.scrollY))
+            .toBeGreaterThan(beforeScroll + 30);
+        } else {
+          await page.keyboard.press("PageUp");
+          await expect
+            .poll(() => page.evaluate(() => window.scrollY))
+            .toBeLessThan(beforeScroll - 100);
+        }
+        await page.waitForTimeout(450);
+        const userTop = await anchor.evaluate(
+          (node) => node.getBoundingClientRect().top,
+        );
+        expect(Math.abs(userTop - originalTop)).toBeGreaterThan(30);
+        releaseHold?.();
+        hold = undefined;
+        releaseHold = undefined;
+        await expect(rows).toHaveCount(200);
+        await page.waitForTimeout(280);
+        expect(
+          Math.abs(
+            (await anchor.evaluate(
+              (node) => node.getBoundingClientRect().top,
+            )) - userTop,
+          ),
+        ).toBeLessThanOrEqual(4);
+      } else {
+        await expect(
+          page.getByText("暂时无法读取识别配置清单。", { exact: true }),
+        ).toBeVisible();
+        await expect(rows).toHaveCount(0);
+        phase = "retry";
+        const beforeRetry = requests.length;
+        const retry = page.getByRole("button", {
+          name: "重新读取",
+          exact: true,
+        });
+        if (nextMode === "first-space") {
+          await retry.focus();
+          await page.keyboard.press("Space");
+        } else {
+          await retry.focus();
+          await page.keyboard.press("Enter");
+        }
+        await expect(rows).toHaveCount(200, { timeout: 8_000 });
+        await expect
+          .poll(() => requests.slice(beforeRetry).map((item) => item.after))
+          .toEqual([null, "recog-096"]);
+        const restored = page.locator(`li[data-rule-row="${anchorId}"]`);
+        await expect(restored).toBeVisible();
+        await expect
+          .poll(async () =>
+            Math.abs(
+              (await restored.evaluate(
+                (node) => node.getBoundingClientRect().top,
+              )) - originalTop,
+            ),
+          )
+          .toBeLessThanOrEqual(4);
+        await expect(rows.first()).toHaveAttribute(
+          "data-rule-row",
+          "new-recog-000",
+        );
+        expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+      }
+      await page.waitForTimeout(160);
+    }
+  } finally {
+    releaseHold?.();
+    await page.unroute("**/api/operations/rules/recognition-configurations*");
+  }
+  expect(writes).toEqual([]);
 });
