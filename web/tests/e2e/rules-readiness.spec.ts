@@ -173,6 +173,49 @@ test.describe("Rules readiness and Settings handoff", () => {
     }
   });
 
+  test("desktop Rules reserves the Add column before the first inventory returns", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await resetRules(page);
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(
+      (url) =>
+        url.pathname === "/api/operations/rules/inventory" &&
+        url.searchParams.get("family") === "metadataPolicies",
+      async (route) => {
+        await held;
+        await route.continue();
+      },
+    );
+    try {
+      await openRules(page, "?section=metadataPolicies");
+      const header = page.locator(".mf-rules-family-head");
+      const title = header.getByRole("heading", { name: "元数据策略" });
+      const description = header.locator("p");
+      const add = header.getByRole("button", { name: "添加元数据策略" });
+      await expect(title).toBeVisible();
+      await expect(page.locator(".mf-workspace-read-skeleton")).toBeVisible();
+      await expect(add).toHaveCount(0);
+      const before = [
+        await title.boundingBox(),
+        await description.boundingBox(),
+      ];
+      release();
+      await expect(add).toBeEnabled();
+      expect([
+        await title.boundingBox(),
+        await description.boundingBox(),
+      ]).toEqual(before);
+      await expect(add).toHaveCSS("animation-name", "none");
+    } finally {
+      release();
+    }
+  });
+
   for (const width of [1440, 390]) {
     test(`all five empty inventories share the same layout at ${width}px`, async ({
       page,
@@ -182,6 +225,7 @@ test.describe("Rules readiness and Settings handoff", () => {
       await openRules(page);
       const nav = page.getByRole("navigation", { name: "规则分类" });
 
+      let headerButtonBox: { x: number; width: number } | undefined;
       for (const name of [
         "识别配置",
         "元数据策略",
@@ -220,6 +264,8 @@ test.describe("Rules readiness and Settings handoff", () => {
         } else {
           expect(add.x).toBeGreaterThan(p.x + p.width);
           expect(add.y).toBeLessThan(p.y);
+          headerButtonBox ??= { x: add.x, width: add.width };
+          expect({ x: add.x, width: add.width }).toEqual(headerButtonBox);
         }
         expect(empty.x).toBeCloseTo(h.x, 0);
         expect(first.x).toBeGreaterThan(empty.x + empty.width);

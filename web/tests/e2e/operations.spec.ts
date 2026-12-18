@@ -34,16 +34,12 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-// The ended view shows the durable update time; the other lifecycle views show
-// the creation time. Keep one exact row matcher per observed display.
+// The inventory shows creation time. Keep an exact matcher for each fixture.
 const FAILED_ROW = new RegExp(
-  `整理.*失败.*${escapeRegExp(localRunTime("2026-08-22T12:24:00+00:00"))}`,
+  `整理.*失败.*${escapeRegExp(localRunTime("2026-08-22T12:22:00+00:00"))}`,
 );
 const COMPLETED_ROW = new RegExp(
   `整理.*已完成.*${escapeRegExp(localRunTime("2026-08-22T12:00:00+00:00"))}`,
-);
-const COMPLETED_ENDED_ROW = new RegExp(
-  `整理.*已完成.*${escapeRegExp(localRunTime("2026-08-22T12:06:00+00:00"))}`,
 );
 
 async function connect(page: Page, token: string = VIEWER_TOKEN) {
@@ -119,14 +115,13 @@ test("retired date search is removed on sign-in and reload", async ({
   await expect(page.getByRole("row", { name: COMPLETED_ROW })).toBeVisible();
 });
 
-test("an unauthenticated deep entry reconnects to the same supported center view", async ({
+test("an unauthenticated deep entry reconnects to all tasks when the old view is unsupported", async ({
   page,
 }) => {
   await page.goto("/operations?view=ended&status=failed");
   await expect(page.getByLabel("账号")).toBeVisible();
   await submitSignIn(page, accountForToken(VIEWER_TOKEN));
-  await expect(page).toHaveURL(/\/operations\?/);
-  await expect(page).toHaveURL(/view=ended/);
+  await expect(page).toHaveURL(/\/operations$/);
   await expect(page).not.toHaveURL(/status=/);
   await expect(page.getByRole("row", { name: FAILED_ROW })).toBeVisible();
   const html = await page.content();
@@ -340,23 +335,20 @@ test("task-center views stay keyboard operable and discoverable when narrow", as
   await all.focus();
   await expect(all).toBeFocused();
   await page.keyboard.press("Tab");
-  const running = views.getByRole("button", { name: "进行中", exact: true });
-  await expect(running).toBeFocused();
-  await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(/view=running/);
-  await expect(running).toHaveAttribute("aria-current", "page");
-
-  await page.setViewportSize({ width: 380, height: 720 });
-  // The four first-level views stay keyboard reachable when narrow; the four
-  // recovery types are filters inside Attention, not sibling tabs.
-  const ended = views.getByRole("button", {
-    name: "已结束",
+  const attention = views.getByRole("button", {
+    name: "需要处理",
     exact: true,
   });
-  await ended.focus();
-  await expect(ended).toBeFocused();
+  await expect(views.getByRole("button")).toHaveCount(2);
+  await expect(attention).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(/view=ended/);
+  await expect(page).toHaveURL(/view=attention/);
+  await expect(attention).toHaveAttribute("aria-current", "page");
+  await page.setViewportSize({ width: 380, height: 720 });
+  await all.focus();
+  await expect(all).toBeInViewport();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/operations$/);
   await expect(
     page.getByRole("heading", { name: "任务中心", exact: true }),
   ).toBeVisible();
@@ -376,8 +368,7 @@ test("dropping credential-like Operations search state on reconnect", async ({
   await expect(page.getByLabel("账号")).toBeVisible();
   expect(page.url()).not.toContain("token=secret");
   await submitSignIn(page, accountForToken(VIEWER_TOKEN));
-  await expect(page).toHaveURL(/\/operations\?/);
-  await expect(page).toHaveURL(/view=ended/);
+  await expect(page).toHaveURL(/\/operations$/);
   await expect(page).not.toHaveURL(/status=/);
   await expect(page.getByRole("row", { name: FAILED_ROW })).toBeVisible();
   const html = await page.content();
@@ -422,16 +413,6 @@ test("main views switch server populations and preserve the overview return", as
   await views.getByRole("button", { name: "全部任务", exact: true }).click();
   await expect(page).not.toHaveURL(/view=/);
   await expect(page.getByRole("row", { name: COMPLETED_ROW })).toBeVisible();
-
-  // The ended view includes both failed and completed work.
-  await views.getByRole("button", { name: "已结束", exact: true }).click();
-  await expect(page.getByLabel("状态", { exact: true })).toHaveCount(0);
-  await expect(page).toHaveURL(/view=ended/);
-  await expect(page).not.toHaveURL(/status=/);
-  await expect(page.getByRole("row", { name: FAILED_ROW })).toBeVisible();
-  await expect(
-    page.getByRole("row", { name: COMPLETED_ENDED_ROW }),
-  ).toBeVisible();
 
   // Selecting a run opens the bounded overview with durable facts only.
   await page
@@ -611,15 +592,15 @@ test("an unauthenticated deep entry reconnects to the selected run overview", as
   await page.goto("/operations?view=ended&status=failed&run=job-005");
   await expect(page.getByLabel("账号")).toBeVisible();
   await submitSignIn(page, accountForToken(VIEWER_TOKEN));
-  // The view and exact selection survive; the removed hidden filter does not.
+  // Only the exact selection survives; the retired list scope does not.
   await expect(page).toHaveURL(/\/operations\?/);
   await expect(page).not.toHaveURL(/status=/);
-  await expect(page).toHaveURL(/view=ended/);
+  await expect(page).not.toHaveURL(/view=/);
   await expect(page).toHaveURL(/run=job-005/);
   const detail = page.getByRole("dialog", { name: "运行详情" });
   await expect(detail).toBeVisible();
   await expect(detail.getByText(/失败/).first()).toBeVisible();
-  // A failed read never means zero runs: the filtered table still shows data.
+  // A failed read never means zero runs: the task table still shows data.
   await expect(page.getByRole("row", { name: FAILED_ROW })).toBeVisible();
   const html = await page.content();
   expect(html).not.toContain(VIEWER_TOKEN);

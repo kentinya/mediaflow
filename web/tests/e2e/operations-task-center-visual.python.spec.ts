@@ -1,5 +1,5 @@
 /**
- * Visual acceptance capture for the four first-level task-center views and
+ * Visual acceptance capture for the two first-level task-center views and
  * the shared Attention problem-file list (Slice 59 / V2-OPS-022) against the
  * real-Python harness.
  *
@@ -32,9 +32,7 @@ const OUTPUT = "test-results/task-center-visual";
 
 const VIEWS: readonly { readonly view: string; readonly label: string }[] = [
   { view: "all", label: "全部任务" },
-  { view: "running", label: "进行中" },
   { view: "attention", label: "需要处理" },
-  { view: "ended", label: "已结束" },
 ];
 
 async function connect(page: Page): Promise<void> {
@@ -63,7 +61,7 @@ async function selectScheme(
     .toBe(scheme);
 }
 
-test("capture the four task-center views and the problem-file states", async ({
+test("capture the two task-center views and the problem-file states", async ({
   page,
   request,
 }) => {
@@ -80,7 +78,7 @@ test("capture the four task-center views and the problem-file states", async ({
   const views = page.getByRole("navigation", { name: "任务中心视图" });
   await expect(views).toBeVisible();
 
-  // The four first-level views are reached through in-app navigation (the
+  // The two first-level views are reached through in-app navigation (the
   // token is memory-only) and captured against the real durable population.
   for (const { view, label } of VIEWS.slice(0, 4)) {
     await views.getByRole("button", { name: label, exact: true }).click();
@@ -244,7 +242,7 @@ test("capture the four task-center views and the problem-file states", async ({
       body: JSON.stringify({ error: { code: "service_unavailable" } }),
     }),
   );
-  await views.getByRole("button", { name: "已结束", exact: true }).click();
+  await views.getByRole("button", { name: "全部任务", exact: true }).click();
   await expect(
     page.getByRole("heading", { name: "Operations unavailable", exact: true }),
   ).toBeVisible();
@@ -362,19 +360,9 @@ test("[Task60.4] a finished task-center page keeps one bottom inset without an e
       };
     });
 
-  // The exact B-review sequence: ended, all, ended. The seven-record all page
-  // finishes inside the viewport, so neither the tab nor a wheel may reveal an
-  // empty strip below the footer.
-  for (const tab of ["已结束", "全部任务", "已结束"]) {
-    await views.getByRole("button", { name: tab, exact: true }).click();
-    await expect(page.getByRole("table", { name: "运行清单" })).toBeVisible();
-    const state = await footerState();
-    // Only a page whose footer is already fully visible must not scroll into
-    // the empty tail. A genuinely longer page below is allowed to scroll.
-    if (state.footerBottom !== null && state.footerBottom <= 900) {
-      expect(state.range).toBeLessThanOrEqual(1);
-    }
-  }
+  // Returning from Attention to All must not expose extra bottom space.
+  await views.getByRole("button", { name: "需要处理", exact: true }).click();
+  await expect(page.getByRole("region", { name: "问题文件" })).toBeVisible();
   await views.getByRole("button", { name: "全部任务", exact: true }).click();
   await expect(page.getByRole("table", { name: "运行清单" })).toBeVisible();
   await expect(rows).toHaveCount(7);
@@ -397,7 +385,7 @@ test("[Task60.4] a finished task-center page keeps one bottom inset without an e
   expect(
     ((await admitted.json()) as { readonly taskId: string }).taskId,
   ).toBeTruthy();
-  await views.getByRole("button", { name: "已结束", exact: true }).click();
+  await views.getByRole("button", { name: "需要处理", exact: true }).click();
   await views.getByRole("button", { name: "全部任务", exact: true }).click();
   await expect(page.getByRole("table", { name: "运行清单" })).toBeVisible();
   await expect(rows).toHaveCount(8);

@@ -24,7 +24,7 @@ import { accountForToken, submitSignIn } from "./auth";
  *
  * Proven operator journey: a Run once with mixed file outcomes shows
  * "流程已完成"-meaning status and the honest per-file summary in the Task
- * Center (ended list and run detail), the Automation execution record reads
+ * Center (all tasks and run detail), the Automation execution record reads
  * the exact same flow outcome with its own file facts, and a same-version
  * restart preserves all of it without any replay or new run.
  */
@@ -71,9 +71,9 @@ async function publishRunOnceDefinition(page: Page): Promise<string> {
   await page.getByLabel("来源子目录").fill("电影");
   await page.getByLabel("处理上限").fill("5");
   await page.getByRole("button", { name: "创建任务" }).click();
-  await expect(
-    page.getByRole("heading", { name: "创建成功，尚未启用" }),
-  ).toBeVisible();
+  await expect(page.locator(".mf-automation-success-toast")).toContainText(
+    "已创建",
+  );
   await expect(
     page.getByRole("heading", { name: "新建自动化任务" }),
   ).toHaveCount(0);
@@ -91,13 +91,23 @@ async function publishRunOnceDefinition(page: Page): Promise<string> {
   DEFINITION_ID = created.id;
   await connectOn(page, "/operations/automation");
   const row = page.getByRole("row").filter({ hasText: "Task flow harness" });
+  const admission = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      response.url().endsWith("/run-once") &&
+      response.status() === 202,
+  );
   await row.getByRole("button", { name: "运行一次" }).click();
-  await expect(row.getByText("已提交")).toBeVisible();
-  const link = row.getByRole("link", { name: "查看任务" });
-  const href = await link.getAttribute("href");
-  if (!href) throw new Error("admitted list row has no Task Center link");
-  const taskId = new URL(href, page.url()).searchParams.get("run");
-  if (!taskId) throw new Error("admitted list link has no Task identity");
+  await page
+    .getByRole("dialog", { name: "确认运行一次" })
+    .getByRole("button", { name: "确认运行" })
+    .click();
+  const taskId = ((await (await admission).json()) as { taskId?: string })
+    .taskId;
+  if (!taskId) throw new Error("admitted run has no Task identity");
+  await expect(page.locator(".mf-automation-success-toast")).toContainText(
+    "已受理",
+  );
   expect(page.url()).toContain("/operations/automation");
   return taskId;
 }
@@ -131,28 +141,15 @@ test("a mixed file population completes the flow with independent file facts", a
   expect(body.successItemIds).toHaveLength(1);
   const taskId = body.taskId;
 
-  // The Task Center All view reads the flow status ("已完成") and the ended
-  // result summary reads the independent per-file facts.
+  // All tasks shows the flow status separately from actual file outcomes.
   await connectOn(page, "/operations");
-  const table = page.getByRole("table");
-  await table.waitFor();
-  const row = table.getByRole("row").filter({ hasText: "电影" });
+  const row = page
+    .getByRole("table")
+    .getByRole("row")
+    .filter({ hasText: "电影" });
   await expect(row).toHaveCount(1);
   await expect(row.getByText("已完成", { exact: true })).toBeVisible();
-
-  // The ended view's result summary shows the real file outcomes: one
-  // success, one file failure — the flow badge never claims both succeeded.
-  await page.getByRole("button", { name: "已结束", exact: true }).click();
-  const ended = page.getByRole("table");
-  await ended.waitFor();
-  const endedRow = ended.getByRole("row").filter({ hasText: "电影" });
-  await expect(endedRow).toHaveCount(1);
-  await expect(endedRow.getByText("已完成", { exact: true })).toBeVisible();
-  await expect(endedRow.getByText(/成功 1，失败 1/)).toBeVisible();
-
-  // The run detail keeps both facts readable: the ended processing progress
-  // reached the whole admitted population while the failed file stays failed.
-  await endedRow.getByRole("button", { name: /电影/ }).click();
+  await row.getByRole("button", { name: /电影/ }).click();
   const detail = page.getByRole("dialog", { name: "运行详情" });
   await detail.waitFor();
   // Processing progress reached the whole admitted population (2/2) while
@@ -351,17 +348,7 @@ test("a saved flow failure stays authoritative beside its real file effects", as
   await expect(failedRow).toHaveCount(1);
   await expect(failedRow.getByText("失败", { exact: true })).toBeVisible();
   await expect(failedRow.getByText(/已完成（恢复成功）/)).toHaveCount(0);
-  await page.getByRole("button", { name: "已结束", exact: true }).click();
-  const ended = page.getByRole("table");
-  await ended.waitFor();
-  const endedRow = ended
-    .getByRole("row")
-    .filter({ hasText: "电影" })
-    .filter({ has: page.getByText("失败", { exact: true }) });
-  await expect(endedRow).toHaveCount(1);
-  await expect(endedRow.getByText("失败", { exact: true })).toBeVisible();
-  await expect(endedRow.getByText(/成功 2/)).toBeVisible();
-  await endedRow.getByRole("button", { name: /电影/ }).click();
+  await failedRow.getByRole("button", { name: /电影/ }).click();
   const detail = page.getByRole("dialog", { name: "运行详情" });
   await detail.waitFor();
   // The flow status and the independent file result each carry "失败" now;

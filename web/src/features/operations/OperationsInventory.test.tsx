@@ -385,10 +385,10 @@ describe("Operations run inventory landing", () => {
     expect(
       within(unnamed.parentElement!).getAllByText("整理", { exact: true }),
     ).toHaveLength(1);
-    // The four first-level views are present on one navigation row; the four
+    // The two first-level views are present on one navigation row; the four
     // recovery types are filters inside Attention and the retired Failure
     // Recovery view is gone.
-    for (const label of ["全部任务", "进行中", "需要处理", "已结束"]) {
+    for (const label of ["全部任务", "需要处理"]) {
       expect(screen.getByRole("button", { name: label })).toBeVisible();
     }
     for (const label of ["识别恢复", "元数据恢复", "分类恢复", "冲突处理"]) {
@@ -489,15 +489,6 @@ describe("Operations run inventory landing", () => {
     expect(within(table).queryByText("分析媒体")).toBeNull();
     expect(within(table).getAllByText("2 / 4 项")).toHaveLength(1);
 
-    await user.click(within(views).getByRole("button", { name: "进行中" }));
-    expect(headers()).toEqual(progressHeaders);
-    expect(within(table).queryByText("分析媒体")).toBeNull();
-    expect(await within(table).findByText("2 / 4 项")).toBeVisible();
-
-    await user.click(within(views).getByRole("button", { name: "已结束" }));
-    expect(headers()).toEqual(["任务", "结果摘要", "状态", "更新时间"]);
-    expect(screen.getByText(/成功 4/)).toBeVisible();
-
     await user.click(within(views).getByRole("button", { name: "需要处理" }));
     expect(screen.queryByRole("group", { name: "问题类型" })).toBeNull();
     expect(
@@ -505,8 +496,8 @@ describe("Operations run inventory landing", () => {
     ).toBeVisible();
   });
 
-  it.each(["all", "running", "attention", "ended"])(
-    "shows only the four views without statistics or dates in %s",
+  it.each(["all", "attention"])(
+    "shows only the two views without statistics or dates in %s",
     async (view) => {
       const requested: string[] = [];
       stubInventoryJourney(pageDocument({ items: [], total: 0 }), requested);
@@ -515,7 +506,7 @@ describe("Operations run inventory landing", () => {
       const views = await screen.findByRole("navigation", {
         name: "任务中心视图",
       });
-      expect(within(views).getAllByRole("button")).toHaveLength(4);
+      expect(within(views).getAllByRole("button")).toHaveLength(2);
       await screen.findByRole("heading", {
         name: view === "attention" ? "当前没有问题文件" : "当前视图没有任务",
       });
@@ -531,6 +522,8 @@ describe("Operations run inventory landing", () => {
   );
 
   it.each([
+    "running",
+    "ended",
     "running&from=2026-08-01",
     "ended&to=2026-08-22",
     "metadata",
@@ -1607,7 +1600,7 @@ describe("Operations run inventory landing", () => {
     expect(requested.filter((entry) => entry.method !== "GET")).toEqual([]);
   }, 12_000);
 
-  it("opens a supported deep link to the selected run and keeps list context", async () => {
+  it("keeps the exact selected run from a link with an unsupported view", async () => {
     const requested: string[] = [];
     stubFetch(async (input) => {
       const url = String(input);
@@ -1630,9 +1623,7 @@ describe("Operations run inventory landing", () => {
     // The bounded list context survives beside the panel.
     expect(await screen.findByRole("table")).toBeVisible();
     expect(
-      requested.some(
-        (url) => url.includes("view=running") && url.includes("limit=20"),
-      ),
+      requested.some((url) => url === "/api/operations/runs?limit=20"),
     ).toBe(true);
   });
 
@@ -1693,15 +1684,14 @@ describe("Operations run inventory landing", () => {
     stubFetch(async (input) => {
       const url = String(input);
       requested.push(url);
-      const params = new URL(url, "http://mediaflow.test").searchParams;
-      if (params.get("view") === "ended" && unavailable)
+      if (url === "/api/operations/runs?limit=20" && unavailable)
         throw new TypeError("network down");
       return jsonResponse(pageDocument());
     });
     authStore.setToken(TOKEN);
-    const { router } = renderApp("/operations?view=ended");
+    const { router } = renderApp("/operations");
     await screen.findByRole("heading", { name: "Operations unavailable" });
-    expect(router.history.location.search).toBe("?view=ended");
+    expect(router.history.location.search).toBe("");
     const failedRead = requested.at(-1);
     unavailable = false;
     await user.click(screen.getAllByRole("button", { name: "刷新" })[0]!);
@@ -2754,9 +2744,9 @@ describe("Operations run inventory landing", () => {
     expect(within(row).getAllByText("失败").length).toBeGreaterThan(0);
     expect(within(row).queryByText(/运行级修复/)).toBeNull();
     expect(screen.queryByText(/运行级修复/)).toBeNull();
-    // The center navigation offers exactly the four first-level views; the
+    // The center navigation offers exactly the two first-level views; the
     // four recovery types live inside Attention and Failure Recovery is gone.
-    for (const label of ["全部任务", "进行中", "需要处理", "已结束"]) {
+    for (const label of ["全部任务", "需要处理"]) {
       expect(await screen.findByRole("button", { name: label })).toBeVisible();
     }
     for (const label of ["识别恢复", "元数据恢复", "分类恢复", "冲突处理"]) {
@@ -2767,83 +2757,6 @@ describe("Operations run inventory landing", () => {
       true,
     );
   });
-
-  it.each([
-    {
-      name: "mixed results",
-      counts: { success: 6, partial: 2, failed: 0, uncertain: 1, missing: 1 },
-      legacyCaveats: 1,
-      result: "成功 6，部分成功 2；有文件效果尚不清楚；有文件结果未记录",
-    },
-    {
-      name: "an older response with unresolved outcomes",
-      counts: undefined,
-      legacyCaveats: 1,
-      result: "已处理 10 / 10 项；有文件效果尚不清楚；有文件结果未记录",
-    },
-    {
-      name: "only missing results",
-      counts: { success: 0, partial: 0, failed: 0, uncertain: 0, missing: 10 },
-      result: "已处理 10 / 10 项；有文件结果未记录",
-    },
-    {
-      name: "verified results",
-      counts: { success: 10, partial: 0, failed: 0, uncertain: 0, missing: 0 },
-      result: "成功 10",
-    },
-    {
-      name: "an older response without outcome evidence",
-      counts: undefined,
-      result: "已处理 10 / 10 项",
-    },
-  ])(
-    "uses formal file counts for $name in the ended list",
-    async ({ counts, legacyCaveats, result }) => {
-      const user = userEvent.setup();
-      stubInventoryJourney(
-        pageDocument({
-          items: [
-            runDocument({
-              run_id: "task-mixed-ended",
-              task_id: "task-mixed-ended",
-              source_scope: "Movies/Mixed",
-              status: "completed",
-              total_items: 10,
-              completed_items: 10,
-              processed_items: 10,
-              success_items: 7,
-              partial_items: 2,
-              // The backend compatibility count is failed+partial; the list must
-              // show the independent failure-only count (3 - 2 = 1).
-              failed_items: 3,
-              uncertain_effect_items: legacyCaveats,
-              missing_result_items: legacyCaveats,
-              file_result_counts: counts,
-              current_stage: null,
-            }),
-          ],
-          status_counts: { completed: 1 },
-          attention_count: 0,
-          total: 1,
-          summary: summaryDocument({
-            total: 1,
-            running: 0,
-            attention: 0,
-            ended: 1,
-          }),
-        }),
-      );
-      authStore.setToken(TOKEN);
-      renderApp("/operations");
-
-      const views = await screen.findByRole("navigation", {
-        name: "任务中心视图",
-      });
-      await user.click(within(views).getByRole("button", { name: "已结束" }));
-      expect(await screen.findByRole("cell", { name: result })).toBeVisible();
-      expect(screen.queryByText(/成功 7|失败 1/)).toBeNull();
-    },
-  );
 
   it("PATCH-20261107-1 reads an ended mixed run as flow, processed range and independent file results", async () => {
     const overview = runDocument({
@@ -4295,7 +4208,6 @@ describe("PATCH-20261113-3 task-center hosted preparation", () => {
         expect(router.state.location.search).not.toHaveProperty("dialog"),
       );
       expect(router.state.location.search).toMatchObject({
-        view: "ended",
         run: "task-001",
         tab: "records",
       });

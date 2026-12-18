@@ -239,7 +239,7 @@ test("long task names fit one column and keep the full scope accessible", async 
   await expect(detail).toHaveCount(0);
 });
 
-test("shared sidebar Files stays ordinary from default, ended and selected center states", async ({
+test("shared sidebar Files stays ordinary from default, attention and selected center states", async ({
   page,
 }) => {
   await installRepresentativeScopes(page);
@@ -255,8 +255,8 @@ test("shared sidebar Files stays ordinary from default, ended and selected cente
 
   await page.getByRole("link", { name: "任务中心", exact: true }).click();
   await expect(page.getByRole("table", { name: "运行清单" })).toBeVisible();
-  await page.getByRole("button", { name: "已结束", exact: true }).click();
-  await expect(page).toHaveURL(/view=ended/);
+  await page.getByRole("button", { name: "需要处理", exact: true }).click();
+  await expect(page).toHaveURL(/view=attention/);
   await expect(filesLink).toHaveAttribute("href", "/resourcelib/files");
   await filesLink.click();
   await expect(page).toHaveURL(/\/resourcelib\/files$/);
@@ -284,7 +284,7 @@ test("an explicit Files return context still works and same-route sidebar Files 
   await installRepresentativeScopes(page);
   await page.setViewportSize({ width: 1536, height: 1024 });
   await page.goto(
-    "/resourcelib/files?returnOps=view%3Dended%26status%3Dfailed%26run%3Dtask-source",
+    "/resourcelib/files?returnOps=view%3Dattention%26status%3Dfailed%26run%3Dtask-source",
   );
   if (await page.getByLabel("账号").isVisible()) {
     await submitSignIn(page, accountForToken(VIEWER_TOKEN));
@@ -296,7 +296,7 @@ test("an explicit Files return context still works and same-route sidebar Files 
     new URL((await returnLink.getAttribute("href")) ?? "", "http://localhost")
       .search,
   );
-  expect(returnParams.get("view")).toBe("ended");
+  expect(returnParams.get("view")).toBe("attention");
   expect(returnParams.get("status")).toBeNull();
   expect(returnParams.get("run")).toBe("task-source");
 
@@ -319,10 +319,10 @@ test("task center stays usable and keyboard reachable at 1280 and 390", async ({
   await openOperations(page);
 
   const views = page.getByRole("navigation", { name: "任务中心视图" });
-  await expect(views.getByRole("button")).toHaveCount(4);
+  await expect(views.getByRole("button")).toHaveCount(2);
   await expect.poll(() => pageHorizontalOverflow(page)).toBeLessThanOrEqual(1);
 
-  // The narrow page keeps all four first-level views reachable.
+  // The narrow page keeps both first-level views reachable.
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(
     page.getByRole("heading", { name: "任务中心", exact: true }),
@@ -340,7 +340,7 @@ test("task center stays usable and keyboard reachable at 1280 and 390", async ({
   await expect(page.getByLabel("状态", { exact: true })).toHaveCount(0);
   await expect(page.getByLabel("开始日期")).toHaveCount(0);
 
-  for (const viewName of ["全部任务", "进行中", "需要处理", "已结束"]) {
+  for (const viewName of ["全部任务", "需要处理"]) {
     const tab = views.getByRole("button", { name: viewName, exact: true });
     await tab.focus();
     await expect(tab).toBeInViewport();
@@ -354,7 +354,7 @@ test("task center stays usable and keyboard reachable at 1280 and 390", async ({
     } else {
       await expect(
         cards
-          .getByText(viewName === "已结束" ? "结果摘要" : "处理进度", {
+          .getByText("处理进度", {
             exact: true,
           })
           .first(),
@@ -365,7 +365,7 @@ test("task center stays usable and keyboard reachable at 1280 and 390", async ({
       page.getByRole("main").getByText("任务中心", { exact: true }),
     ).toHaveCount(1);
   }
-  await expect(page).toHaveURL(/view=ended/);
+  await expect(page).toHaveURL(/view=attention/);
 
   const all = views.getByRole("button", { name: "全部任务", exact: true });
   await all.focus();
@@ -407,14 +407,14 @@ for (const viewport of [
   { width: 1536, height: 1024 },
   { width: 390, height: 844 },
 ]) {
-  test(`four main views stay stable during automatic polling at ${viewport.width}px`, async ({
+  test(`two main views stay stable during automatic polling at ${viewport.width}px`, async ({
     page,
   }, testInfo) => {
     await page.setViewportSize(viewport);
     await connect(page);
     await openOperations(page);
     const views = page.getByRole("navigation", { name: "任务中心视图" });
-    for (const name of ["全部任务", "进行中", "需要处理", "已结束"]) {
+    for (const name of ["全部任务", "需要处理"]) {
       await views.getByRole("button", { name, exact: true }).click();
       await expect(
         page.getByRole("heading", { name, exact: true }),

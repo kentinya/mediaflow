@@ -876,28 +876,11 @@ async function expectRunTotal(page: Page, expected: number): Promise<void> {
  * population (six items, two Results, two operational logs, one captured
  * evidence row) the Task 42.2 journey reads, then wait for its overview panel.
  */
-async function selectRichRun(
-  page: Page,
-  checkFileResults = false,
-): Promise<void> {
-  // The rich run is terminal. Select its exact persisted scope from the ended
-  // population; no lifecycle view retains the removed command filter.
-  await page
-    .getByRole("navigation", { name: "任务中心视图" })
-    .getByRole("button", { name: "已结束", exact: true })
-    .click();
+async function selectRichRun(page: Page): Promise<void> {
   await expect(page.getByLabel("操作类型", { exact: true })).toHaveCount(0);
   await expect(page).not.toHaveURL(/command=/);
   const richRow = page.getByRole("row").filter({ hasText: RICH_RUN_SCOPE });
   await expect(richRow).toHaveCount(1);
-  if (checkFileResults) {
-    await expect(
-      richRow.getByRole("cell", {
-        name: "成功 1；有文件效果尚不清楚；有文件结果未记录",
-        exact: true,
-      }),
-    ).toBeVisible();
-  }
   await richRow.getByRole("button").first().click();
   await expect(page.getByRole("dialog", { name: "运行详情" })).toBeVisible();
   await expect(page).toHaveURL(/run=/);
@@ -932,7 +915,7 @@ test("the inventory renders real producer runs with truthful labels", async ({
     table.getByRole("cell", { name: /^手动 · / }).first(),
   ).toBeVisible();
   const views = page.getByRole("navigation", { name: "任务中心视图" });
-  for (const label of ["全部任务", "进行中", "需要处理", "已结束"]) {
+  for (const label of ["全部任务", "需要处理"]) {
     await expect(
       views.getByRole("button", { name: label, exact: true }),
     ).toBeVisible();
@@ -1008,19 +991,18 @@ test("reads are side-effect free: only GET requests leave the landing", async ({
   expect(mutations).toEqual([]);
 });
 
-test("server-side filtered selection and return keep the list context", async ({
+test("exact selection and close preserve the task list context", async ({
   page,
 }) => {
   await connect(page);
   await openInventory(page);
 
-  // The ended view keeps its lifecycle population and exact selected detail.
+  // All tasks keeps the exact selected detail.
   const views = page.getByRole("navigation", { name: "任务中心视图" });
-  await views.getByRole("button", { name: "已结束", exact: true }).click();
-  await expect(page).toHaveURL(/view=ended/);
+  await expect(page).not.toHaveURL(/view=/);
   const failedRow = page.getByRole("row").filter({ hasText: RICH_RUN_SCOPE });
   await expect(failedRow).toHaveCount(1);
-  await expect(page).toHaveURL(/view=ended/);
+  await expect(page).not.toHaveURL(/view=/);
 
   // Select the failed run into its bounded overview of durable facts.
   await failedRow.getByRole("button").first().click();
@@ -1162,7 +1144,7 @@ test("the selected run detail reads progress, filtered items, evidence and recor
   const api = recordApiCalls(page);
   await connect(page);
   await openInventory(page);
-  await selectRichRun(page, true);
+  await selectRichRun(page);
 
   const detail = page.getByRole("dialog", { name: "运行详情" });
 
@@ -1482,10 +1464,6 @@ test("an indeterminate run states an unknown total instead of inventing one", as
   // Both non-terminal standalone runs have not admitted any durable item
   // yet, so the backend publishes an honest indeterminate progress — never a
   // fabricated denominator or success percentage.
-  await page
-    .getByRole("navigation", { name: "任务中心视图" })
-    .getByRole("button", { name: "进行中", exact: true })
-    .click();
   await expect(page.getByLabel("状态", { exact: true })).toHaveCount(0);
   await expect(page).not.toHaveURL(/status=/);
   // Earlier real-Python specs (including a live manual organize Task with a
@@ -1533,7 +1511,7 @@ test("the detail tab and filter context survives a reload through auth continuat
   await reconnectAtCurrentRoute(page, TOKEN);
 
   await expect(page).toHaveURL(/\/operations/);
-  await expect(page).toHaveURL(/view=ended/);
+  await expect(page).not.toHaveURL(/view=/);
   await expect(page).not.toHaveURL(/command=/);
   await expect(page).toHaveURL(/run=/);
   await expect(page).toHaveURL(/tab=records/);
@@ -2745,12 +2723,8 @@ test("a real standalone pipeline run keeps its durable steps through detail and 
   // separate analysis run, so exactly one more run appears.
   await expectRunTotal(page, totalBeforePipeline + 1);
 
-  // Select the exact new source from the ended population. Command filtering
+  // Select the exact new source from All tasks. Command filtering
   // has left the page; the returned Task identity still has to match exactly.
-  await page
-    .getByRole("navigation", { name: "任务中心视图" })
-    .getByRole("button", { name: "已结束", exact: true })
-    .click();
   await expect(page.getByLabel("操作类型", { exact: true })).toHaveCount(0);
   await expect(page).not.toHaveURL(/command=/);
   const row = page.getByRole("row").filter({ hasText: run.sourcePath });
@@ -3400,7 +3374,7 @@ test("the exact undecided batch item is reachable read-only without a generic re
  * complete-population summary, the overlapping cross-Task recovery lists and
  * the exact per-type file list are all server queries the page issues.
  */
-test("[PATCH-20261217-1] the four views and the merged Attention files work natively", async ({
+test("[PATCH-20261217-1] the two views and the merged Attention files work natively", async ({
   page,
   request,
 }) => {
@@ -3438,7 +3412,7 @@ test("[PATCH-20261217-1] the four views and the merged Attention files work nati
   await openInventory(page);
 
   const views = page.getByRole("navigation", { name: "任务中心视图" });
-  for (const label of ["全部任务", "进行中", "需要处理", "已结束"]) {
+  for (const label of ["全部任务", "需要处理"]) {
     await expect(
       views.getByRole("button", { name: label, exact: true }),
     ).toBeVisible();
@@ -3777,7 +3751,7 @@ test("a refused aggregate problem-file cursor offers its first page", async ({
   await expect(inbox.getByRole("button", { name: "上一页" })).toHaveCount(0);
 });
 
-test("the four views survive authentication continuation and a real restart", async ({
+test("the two views survive authentication continuation and a real restart", async ({
   page,
   request,
 }) => {
@@ -3845,7 +3819,7 @@ test("the four views survive authentication continuation and a real restart", as
   ).toBeVisible();
 });
 
-test("a visible terminal inventory discovers new work and shows live progress", async ({
+test("the task inventory discovers new work and shows live progress", async ({
   page,
   request,
 }) => {
@@ -3865,24 +3839,17 @@ test("a visible terminal inventory discovers new work and shows live progress", 
 
   // The real repository row has one processed DryRun item and one item in
   // the organizing stage. Inventory renders those bounded facts directly.
-  await page.getByRole("button", { name: "进行中", exact: true }).click();
-  await expect(page).toHaveURL(/view=running/);
   const runningRow = page
     .getByRole("table")
     .getByRole("row")
     .filter({ hasText: "Movies/Inventory Live Running" });
   await expect(runningRow).toHaveCount(1);
-  await expect(runningRow.getByRole("cell").nth(3)).toHaveText("执行整理");
-  await expect(runningRow.getByRole("cell").nth(4)).toHaveText("1 / 2 项");
+  await expect(runningRow.getByRole("cell").nth(2)).toHaveText("进行中");
+  await expect(runningRow.getByRole("cell").nth(1)).toHaveText("1 / 2 项");
 
-  await page
-    .getByRole("navigation", { name: "任务中心视图" })
-    .getByRole("button", { name: "已结束", exact: true })
-    .click();
-  const beforeResponse = await request.get(
-    `${BASE}/api/operations/runs?view=ended`,
-    { headers: { Authorization: `Bearer ${TOKEN}` } },
-  );
+  const beforeResponse = await request.get(`${BASE}/api/operations/runs`, {
+    headers: { Authorization: `Bearer ${TOKEN}` },
+  });
   const beforeTotal = (await beforeResponse.json()).total as number;
   await expectRunTotal(page, beforeTotal);
 
@@ -3891,7 +3858,7 @@ test("a visible terminal inventory discovers new work and shows live progress", 
       (entry) =>
         entry.method === "GET" &&
         entry.path === "/api/operations/runs" &&
-        new URLSearchParams(entry.search).get("view") === "ended",
+        !new URLSearchParams(entry.search).has("view"),
     ).length;
   const readsBeforeAppend = inventoryReads();
   expect(readsBeforeAppend).toBeGreaterThan(0);
@@ -3913,7 +3880,7 @@ test("a visible terminal inventory discovers new work and shows live progress", 
       .filter({ hasText: "Movies/Inventory Poll 04" }),
   ).toHaveCount(1);
   expect(inventoryReads()).toBeGreaterThan(readsBeforeAppend);
-  await expect(page).toHaveURL(/view=ended/);
+  await expect(page).not.toHaveURL(/view=/);
   expect(api.filter((entry) => entry.method !== "GET")).toEqual([]);
 });
 
@@ -4420,7 +4387,7 @@ test("[PATCH-20261217-1] old date and hidden conditions no longer scope the inve
     .click();
   await expect(page.getByRole("dialog", { name: "运行详情" })).toHaveCount(0);
   const views = page.getByRole("navigation", { name: "任务中心视图" });
-  for (const label of ["进行中", "需要处理", "已结束"]) {
+  for (const label of ["全部任务", "需要处理"]) {
     await views.getByRole("button", { name: label, exact: true }).click();
     await expect(
       page.locator(".mf-run-filter-bar").getByRole("searchbox"),

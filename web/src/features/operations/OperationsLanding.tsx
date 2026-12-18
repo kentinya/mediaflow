@@ -306,11 +306,6 @@ function formatDate(value: string): string {
   return formatRunDateTime(value);
 }
 
-/**
- * The creation-day range shared by every view. Both controls apply their
- * value independently (no submit button), and each constrains the other's
- * selectable calendar so the start can never be chosen after the end.
- */
 export function OperationsLanding() {
   const token = useAuthToken();
   const queryClient = useQueryClient();
@@ -431,7 +426,7 @@ export function OperationsLanding() {
     return search;
   };
 
-  /** Switch to one of the four first-level views, always from page one. */
+  /** Switch to one of the two first-level views, always from page one. */
   const selectView = (next: PrimaryRunView) => {
     void navigate({
       to: "/operations",
@@ -799,7 +794,6 @@ export function OperationsLanding() {
                                 selectedId={selectedId}
                                 direction={direction}
                                 manualPaging={manualPaging}
-                                view={view}
                                 onSelect={selectRun}
                                 onForward={() => {
                                   if (page?.nextCursor) {
@@ -1244,31 +1238,6 @@ function runInventoryEntryId(runId: string) {
   return `mf-task-center-run-${encodeURIComponent(runId)}`;
 }
 
-function runInventoryResult(run: RunSummary): string {
-  const counts = run.fileResultCounts;
-  let result: string;
-  if (run.status === "cancelled") {
-    result = "已取消；已完成项保留";
-  } else if (run.totalItems === 0) {
-    result = "没有需要处理的文件";
-  } else {
-    // Raw status counts in older responses do not prove the attempt's outcome.
-    const parts: string[] = [];
-    if (counts?.success) parts.push(`成功 ${counts.success}`);
-    if (counts?.partial) parts.push(`部分成功 ${counts.partial}`);
-    if (counts?.failed) parts.push(`失败 ${counts.failed}`);
-    result =
-      parts.length > 0
-        ? parts.join("，")
-        : `已处理 ${run.processedItems ?? 0} / ${run.totalItems ?? "不可用"} 项`;
-  }
-  if ((counts?.uncertain ?? run.uncertainEffectItems ?? 0) > 0)
-    result += "；有文件效果尚不清楚";
-  if ((counts?.missing ?? run.missingResultItems ?? 0) > 0)
-    result += "；有文件结果未记录";
-  return result;
-}
-
 function RunInventoryList({
   page,
   pending,
@@ -1276,7 +1245,6 @@ function RunInventoryList({
   selectedId,
   direction,
   manualPaging,
-  view,
   onSelect,
   onForward,
   onBackward,
@@ -1287,7 +1255,6 @@ function RunInventoryList({
   readonly selectedId: string;
   readonly manualPaging: boolean;
   readonly direction: "forward" | "backward";
-  readonly view: Exclude<PrimaryRunView, "attention">;
   readonly onSelect: (runId: string) => void;
   readonly onForward: () => void;
   readonly onBackward: () => void;
@@ -1297,10 +1264,7 @@ function RunInventoryList({
     isCompactRunInventory,
     () => false,
   );
-  const ended = view === "ended";
   const hasRows = page !== null && page.items.length > 0;
-  const timeLabel = ended ? "更新时间" : "触发方式 / 创建时间";
-  const resultLabel = ended ? "结果摘要" : "处理进度";
   const entries = page?.items.map((run) => {
     const operation = commandLabelOf(run);
     const taskName = run.sourceScope ?? operation;
@@ -1335,7 +1299,7 @@ function RunInventoryList({
           {run.recoveredCompletion ? "已完成（恢复成功）" : runStatusLabel(run)}
         </span>
         {run.status === "unknown" && "（证据不足）"}
-        {view === "all" && run.problemTypes.length > 0 && (
+        {run.problemTypes.length > 0 && (
           <span className="mf-run-kind">
             {" "}
             {run.problemTypes
@@ -1345,14 +1309,11 @@ function RunInventoryList({
         )}
       </>
     );
-    const result = ended
-      ? runInventoryResult(run)
-      : run.processedItems === null || run.totalItems === null
+    const result =
+      run.processedItems === null || run.totalItems === null
         ? "不可用"
         : `${run.processedItems} / ${run.totalItems} 项`;
-    const time = ended
-      ? formatDate(run.updatedAt)
-      : `${RUN_TRIGGER_LABELS[run.trigger]} · ${formatDate(run.createdAt)}`;
+    const time = `${RUN_TRIGGER_LABELS[run.trigger]} · ${formatDate(run.createdAt)}`;
     if (compact) {
       return (
         <li
@@ -1369,11 +1330,11 @@ function RunInventoryList({
           </div>
           <dl className="mf-run-compact-facts">
             <div>
-              <dt>{resultLabel}</dt>
+              <dt>处理进度</dt>
               <dd>{result}</dd>
             </div>
             <div>
-              <dt>{ended ? "更新时间" : "创建时间"}</dt>
+              <dt>创建时间</dt>
               <dd>{time}</dd>
             </div>
           </dl>
@@ -1387,7 +1348,7 @@ function RunInventoryList({
         aria-selected={selected}
       >
         <td className="mf-run-name-cell">{identity}</td>
-        <td className={ended ? undefined : "mf-run-progress-cell"}>{result}</td>
+        <td className="mf-run-progress-cell">{result}</td>
         <td className="mf-run-status-cell">{status}</td>
         <td className="mf-run-time-cell">{time}</td>
       </tr>
@@ -1430,23 +1391,14 @@ function RunInventoryList({
           label="运行清单，可横向滚动"
           focusable
         >
-          <table
-            className={`mf-run-table mf-run-table-${view}`}
-            aria-busy={pending || undefined}
-          >
+          <table className="mf-run-table" aria-busy={pending || undefined}>
             <caption className="mf-visually-hidden">运行清单</caption>
             <thead>
               <tr>
                 <th className="mf-run-col-name">任务</th>
-                <th
-                  className={
-                    ended ? "mf-run-col-result" : "mf-run-col-progress"
-                  }
-                >
-                  {resultLabel}
-                </th>
+                <th className="mf-run-col-progress">处理进度</th>
                 <th className="mf-run-col-status">状态</th>
-                <th className="mf-run-col-time">{timeLabel}</th>
+                <th className="mf-run-col-time">触发方式 / 创建时间</th>
               </tr>
             </thead>
             {pending && (

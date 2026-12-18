@@ -124,7 +124,10 @@ describe("AppShell", () => {
     // A query-only change inside the same task-center identity keeps the exact
     // same surface/DOM and never replays the main-page transition.
     await act(async () => {
-      await router.navigate({ to: "/operations", search: { view: "ended" } });
+      await router.navigate({
+        to: "/operations",
+        search: { view: "attention" },
+      });
     });
     expect(router.history.location.pathname).toBe("/operations");
     expect(document.querySelector('[data-main-page="operations"]')).toBe(
@@ -201,7 +204,10 @@ describe("AppShell", () => {
       ),
     );
     await act(async () => {
-      await router.navigate({ to: "/operations", search: { view: "ended" } });
+      await router.navigate({
+        to: "/operations",
+        search: { view: "attention" },
+      });
     });
     expect(router.history.location.pathname).toBe("/operations");
     expect(document.querySelector("[data-main-page]")).toBe(surface);
@@ -528,9 +534,9 @@ describe("AppShell", () => {
       "/resourcelib/files",
     );
 
-    await user.click(screen.getByRole("button", { name: "已结束" }));
+    await user.click(screen.getByRole("button", { name: "需要处理" }));
     await waitFor(() =>
-      expect(router.history.location.search).toBe("?view=ended"),
+      expect(router.history.location.search).toBe("?view=attention"),
     );
     expect(screen.getByRole("link", { name: "Files" })).toHaveAttribute(
       "href",

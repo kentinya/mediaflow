@@ -75,7 +75,7 @@ describe("operations return context", () => {
     ).toEqual({ view: "attention" });
     expect(
       operationsLandingSearch("view=ended&status=failed&cursor=old", null),
-    ).toEqual({ view: "ended" });
+    ).toEqual({});
   });
 
   it("preserves exact legacy file evidence but not the type-scoped collection", () => {

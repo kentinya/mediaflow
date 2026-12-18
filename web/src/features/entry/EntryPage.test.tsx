@@ -166,7 +166,7 @@ describe("EntryPage", () => {
     // an explanation of cookies or of the continuation address. The route
     // itself is still restored by the existing continuation path after login.
     authStore.setIntendedPath("/operations");
-    authStore.setIntendedSearch("view=ended");
+    authStore.setIntendedSearch("view=attention");
     renderApp("/");
     expect(await screen.findByRole("heading", { name: "登录" })).toBeVisible();
     expect(screen.getByLabelText("账号")).toBeVisible();
@@ -447,7 +447,7 @@ describe("EntryPage", () => {
     });
     anonymous(true, true);
     authStore.setIntendedPath("/operations");
-    authStore.setIntendedSearch("view=ended");
+    authStore.setIntendedSearch("view=attention");
     const { router } = renderApp("/");
     await user.type(await screen.findByLabelText("一次性设置码"), "setup-code");
     await user.type(screen.getByLabelText("账号"), "admin");
@@ -806,7 +806,7 @@ describe("EntryPage", () => {
     });
     anonymous(true, true);
     authStore.setIntendedPath("/operations");
-    authStore.setIntendedSearch("view=ended");
+    authStore.setIntendedSearch("view=attention");
     const { router } = renderApp("/");
     await user.type(await screen.findByLabelText("一次性设置码"), "setup-code");
     await user.type(screen.getByLabelText("账号"), "admin");

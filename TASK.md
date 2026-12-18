@@ -1,4 +1,51 @@
-# PATCH-20261218-5 — 移除自动化执行记录 Web 筛选
+# PATCH-20261218-7 — 任务中心只保留全部任务和需要处理
+
+```text
+Task Type: STANDALONE MINOR BUG
+Parent Slice: NONE
+Status: READY FOR B REVIEW
+Task Base: 3d57791ca6c03cb24cbf6e9e1d290520e7c688da
+Difficulty: Medium
+Test Level: T3
+```
+
+main 上已有未提交的整理规则修复（TASK.md、styles.css、rules-readiness.spec.ts），保留原改动。
+用户授权删除 Web 任务中心的「进行中」「已结束」页签和专属呈现，不留兼容页、别名或专用跳转。
+保留「全部任务」「需要处理」、原任务状态、详情、续载和问题文件处理；后端查询不变。
+遵循既有的无效视图处理；验证两页签、真实任务详情、滚动、读取失败和权限（V2-OPS-009/014）。
+
+开发验证：Vitest 162 项、Chromium 任务中心／布局 41 项、真实 Python API Chromium 22 项通过。
+覆盖两页签和精确详情、问题文件、首读／失败恢复、轮询、登录续转、重启及窄屏；执行记录及状态数据未删。
+旧测试的结束页列定位及旧运行一次入口改为当前实际入口；账号会话序列按原初始化顺序执行通过。
+类型检查、受影响 ESLint／Prettier、生产构建、治理和差异空白检查通过。
+
+## 前一轮任务记录
+
+### PATCH-20261218-6 — 整理规则桌面添加按钮位置稳定
+
+```text
+Task Type: STANDALONE MINOR BUG
+Parent Slice: NONE
+Status: READY FOR B REVIEW
+Task Base: 3d57791ca6c03cb24cbf6e9e1d290520e7c688da
+Difficulty: Low
+Test Level: T2
+```
+
+从干净的 main 开始。桌面整理规则首读先绘制标题，确认添加权限后才挂载按钮；
+原自动宽度列在挂载后挤压标题，同时元数据按钮比其余页签宽 15px（1440px 下实测）。
+五个页签的标题右侧固定预留同宽的添加位置，获授权后原位显示，不加动画。
+不动窄屏布局、权限、缓存、弹卡、共享转场或其他页面（V2-UX-014/015）。
+开发验证与独立复核：真实入口冷读前后标题几何、五页签按钮尺寸、只读无按钮、窄屏与失败恢复回归。
+
+开发验证：改前 1440px 慢读门控确认标题和说明的可用宽度在按钮插入时由 1143px 变为约 987px，
+且五页签按钮不等宽。改后两项断言通过；Rules Chromium 14 项、真实 Python API Chromium 1 项通过，
+覆盖 1440／390px、冷读、只读无按钮和各页签实际打开添加卡。类型检查、测试 ESLint／Prettier、
+生产构建、治理及差异空白检查通过。
+
+## 前一轮任务记录
+
+### PATCH-20261218-5 — 移除自动化执行记录 Web 筛选
 
 ```text
 Task Type: STANDALONE MINOR BUG

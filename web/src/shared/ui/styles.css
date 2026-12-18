@@ -6557,7 +6557,8 @@ tr[aria-selected="true"] {
 
 .mf-rules-family-head {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  /* Reserve the Add column before the authorized action is available. */
+  grid-template-columns: minmax(0, 1fr) 11.5rem;
   align-items: center;
   column-gap: 10px;
 }
@@ -6580,6 +6581,12 @@ tr[aria-selected="true"] {
 
 .mf-rules-family-head > button {
   grid-area: 1 / 2 / 3 / 3;
+}
+
+@media (width > 680px) {
+  .mf-rules-family-head > button {
+    justify-content: center;
+  }
 }
 
 @media (max-width: 680px) {
@@ -7866,7 +7873,7 @@ tr[aria-selected="true"] {
    Tighten only the dense All view on desktop; the narrow layouts keep their
    touch-sized rows and their own page inset. */
 @media (min-width: 761px) {
-  .mf-operations-inventory .mf-run-table-all td {
+  .mf-operations-inventory .mf-run-table td {
     padding: 8px;
   }
 }
@@ -7885,14 +7892,6 @@ tr[aria-selected="true"] {
 
 .mf-operations-inventory .mf-run-table-wrap .mf-run-col-time {
   width: 29%;
-}
-
-.mf-operations-inventory .mf-run-table-ended .mf-run-col-result {
-  width: 22%;
-}
-
-.mf-operations-inventory .mf-run-table-ended .mf-run-col-time {
-  width: 23%;
 }
 
 .mf-operations-inventory .mf-run-name-cell .mf-run-select {

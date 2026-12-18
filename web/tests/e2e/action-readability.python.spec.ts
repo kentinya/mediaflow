@@ -1374,7 +1374,7 @@ test.describe("readable V2 actions", () => {
         body: JSON.stringify({ error: { code: "service_unavailable" } }),
       }),
     );
-    await page.goto("/operations?view=ended");
+    await page.goto("/operations");
     await connect(page);
     await expect(
       page.getByRole("heading", { name: /unavailable/i }).first(),

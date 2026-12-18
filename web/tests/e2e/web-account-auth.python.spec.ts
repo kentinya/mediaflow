@@ -363,7 +363,7 @@ test("a deep link, refresh and same-version restart restore the session without 
     }
   });
 
-  await page.goto(`${BASE}/operations?view=ended`);
+  await page.goto(`${BASE}/operations?view=attention`);
   await expect(page).toHaveURL(`${BASE}/`);
   // [Task60.3] The ordinary login shows only the brand, title, form and
   // actions: neither the cookie mechanics nor the recorded target address
@@ -375,22 +375,22 @@ test("a deep link, refresh and same-version restart restore the session without 
   await expect(page.getByText(/HttpOnly|server-issued cookie/)).toHaveCount(0);
   const entryCardText = await page.locator(".mf-entry-card").innerText();
   expect(entryCardText).not.toContain("/operations");
-  expect(entryCardText).not.toContain("view=ended");
+  expect(entryCardText).not.toContain("view=attention");
   await submitSignIn(page, "admin", INITIAL_PASSWORD);
-  await expect(page).toHaveURL(`${BASE}/operations?view=ended`);
+  await expect(page).toHaveURL(`${BASE}/operations?view=attention`);
   await expect(
     page.getByRole("button", { name: "Account menu" }),
   ).toBeVisible();
 
   await page.reload();
-  await expect(page).toHaveURL(`${BASE}/operations?view=ended`);
+  await expect(page).toHaveURL(`${BASE}/operations?view=attention`);
   await expect(page.getByRole("heading", { name: "登录" })).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "Account menu" }),
   ).toBeVisible();
 
   const newTab = await page.context().newPage();
-  await newTab.goto(`${BASE}/operations?view=ended`);
+  await newTab.goto(`${BASE}/operations?view=attention`);
   await expect(newTab.getByRole("heading", { name: "登录" })).toHaveCount(0);
   await expect(
     newTab.getByRole("button", { name: "Account menu" }),
@@ -400,7 +400,7 @@ test("a deep link, refresh and same-version restart restore the session without 
   const restart = await request.post(`${BASE}/__harness__/restart`);
   expect(restart.ok()).toBe(true);
   await page.reload();
-  await expect(page).toHaveURL(`${BASE}/operations?view=ended`);
+  await expect(page).toHaveURL(`${BASE}/operations?view=attention`);
   await expect(
     page.getByRole("button", { name: "Account menu" }),
   ).toBeVisible();
@@ -640,14 +640,14 @@ test("a proxy 504 on a committed sign-in is reconciled through the delivered ses
   page,
   request,
 }) => {
-  await page.goto(`${BASE}/operations?view=ended`);
+  await page.goto(`${BASE}/operations?view=attention`);
   await expect(page).toHaveURL(`${BASE}/`);
   const lost = await loseReplyAfterUpstream(page, request, "/api/auth/login", {
     deliverCookies: true,
     gateway: true,
   });
   await submitSignIn(page, "admin", RESET_LOST_PASSWORD);
-  await expect(page).toHaveURL(`${BASE}/operations?view=ended`);
+  await expect(page).toHaveURL(`${BASE}/operations?view=attention`);
   await expect(
     page.getByRole("button", { name: "Account menu" }),
   ).toBeVisible();

@@ -126,14 +126,8 @@ export const RUN_VIEWS = [
 ] as const;
 export type RunView = (typeof RUN_VIEWS)[number];
 
-/** The four first-level Task Center views. The four recovery views remain
- * valid management API query tokens, not Web views. */
-export const PRIMARY_RUN_VIEWS = [
-  "all",
-  "running",
-  "attention",
-  "ended",
-] as const;
+/** The first-level Web views; management API query tokens remain separate. */
+export const PRIMARY_RUN_VIEWS = ["all", "attention"] as const;
 export type PrimaryRunView = (typeof PRIMARY_RUN_VIEWS)[number];
 
 /** The four cross-Task recovery problem types, in display order. */

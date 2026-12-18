@@ -825,7 +825,7 @@ automatic continuation at every crash point or adding technical/attachment-only 
 
 Queries use Task identity across authoritative organizing lists/counts/cursors, local Files readback,
 Automation inventory/records/metrics, bounded scoped logs/audit and JSON exports.
-Task Center's four main views/four-type union and technical-history restriction remain. Original
+Task Center's two Web views, four-type union and technical-history restriction remain. Original
 Automation execution outcome/time/effects are retained independently of current handling, including
 no-work/pre-start failures and attachment evidence. A recovery never creates another original
 execution. Under accepted Slice48, legal continuation can change the current Task flow result;
@@ -929,7 +929,7 @@ Unchanged foundation contracts below remain current; this section owns the affec
 - **Work queries:** scope supported organizing admissions and durable Task links before grouping,
   paging, counts or detail. All Task Center views and pending counts share that authorized population;
   browsers cannot filter mixed pages locally. Attention is the distinct four-type union and its
-  required human recovery steps. Normal manual WaitingConfirm stays in Running/All, not Attention.
+  required human recovery steps. Normal manual WaitingConfirm stays in All, not Attention.
   Exact verified recovery may project Completed without rewriting attempts or double-counting runs.
   Other terminal failures retain factual read-only history; shared administrative recovery remains.
 - **Local readback:** use existing durable Tasks/results/claims/audit, bound to principal/library kind/
@@ -1570,7 +1570,7 @@ this section applies the accepted47 Task-owned continuation and accepted48 flow/
 Contract own complete page/journey acceptance. Compose existing authorities:
 
 ```text
-four organizing views → typed query/command boundary
+two Web views → typed query/command boundary
 → authorized admitted-organizing Task/item/problem/checkpoint projection
 → bounded preparation → exact in-context summary → separate confirmation
 → atomic admission → resident Worker → OrganizerExecutor
@@ -1600,7 +1600,7 @@ center membership is proved by persisted organizing admission, not a command lab
 A Task counts once across its own discovery, analysis, confirmation and execution. Analysis-only
 work stays outside the center's admitted organizing population. Four-type lineage remains until the
 required decision/analysis/summary/confirmation is resolved; plain queued/running is not human
-Attention. A technical failure leaves four-type Attention and stays factual read-only All/Ended
+Attention. A technical failure leaves four-type Attention and stays factual read-only All
 history. Under Slice48, completed is the durable flow outcome regardless of file failures;
 recovered display additionally requires verified success of every necessary item and durable completed
 flow, preserving original attempts/results. A failed flow is never overridden by file success. Saved batches apply the same per-item classification. Task management reads remain;
@@ -1861,7 +1861,7 @@ read still checks the original submission.
 The Files entry starts deliberate new work under the existing source-history contract.
 
 The retired generic new-organize address is an ordinary not-found; ResourceLibrary Files remains the
-only new-work entry. Ordinary initial summary confirmation stays in Running/All outside Attention.
+only new-work entry. Ordinary initial summary confirmation stays in All outside Attention.
 The center uses only the admitted organizing population and four-type lineage described above.
 
 Shell return context comes from the router's committed validated search, preserving bounded

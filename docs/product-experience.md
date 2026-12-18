@@ -648,7 +648,7 @@ through one Task identity; historical Job-based acceptance remains in Git.
   admitted Task, with each file's source/version, decisions, attempts and results traceable through
   durable relations. Internal item IDs may change without losing history/links or duplicating files.
   Other siblings and original attempt evidence remain preserved.
-  Save/analysis never executes media. Technical failures remain factual All/Ended history under
+  Save/analysis never executes media. Technical failures remain factual All history under
   the existing V2 restriction; uncertain effects remain inspection-only. No fifth flow, generic
   retry promise, successful-sibling replay or implicit authority refresh is introduced.
 - **Controls:** cancellation and four-type continuation remain cooperative and backend-authoritative.
@@ -673,7 +673,7 @@ through one Task identity; historical Job-based acceptance remains in Git.
   and four-type continuation. Retained links resolve read-only into proved same-version Task/history
   or explain unavailability/denial; they never start work or require an old-Job mapping layer.
   Restart grants no new authority and never automatically replays an uncertain file operation.
-- **Existing surfaces:** Task Center retains four organizing views and the four-type Attention
+- **Existing surfaces:** Task Center retains two Web views and the four-type Attention
   union; Files retains initial confirmation and the admitted Task Center detail reopens the same
   task/preparation readback. Both library
   kinds keep ordinary-operation progress/recovery locally. Automation keeps definition lifecycle,
@@ -1123,7 +1123,7 @@ results and audit; no existing runtime data or media is cleared.
   intent when necessary; completed/ignored/uncertain siblings are not re-executed.
 
 Task Center offers `继续整理` only while the linked Files work remains continuable. A healthy
-unconfirmed summary stays reachable from Running/All after leaving, reload or re-authentication.
+unconfirmed summary stays reachable from All after leaving, reload or re-authentication.
 Ended work has no 文件整理准备 section, ending notice, `查看只读摘要` or `从文件页重新发起`
 entry. The operator reads actual flow, independent file results and inline evidence in the same
 Task detail above its preserved list; new organizing still starts from ResourceLibrary Files.
@@ -1369,15 +1369,15 @@ Closing returns to the same loaded list, position and available focus target.
 原先前往该页的入口改为打开准确关联的任务详情。旧执行页地址使用普通未找到／认证
 边界，不提供兼容跳转；后台执行记录、核对及历史读取保持。
 
-Use All/Running/Attention/Ended, with one combined problem-file list under Attention, over the same
+Use All and Attention, with one combined problem-file list under Attention, over the same
 backend-authorized organizing population, before counts/paging/options/detail. Ordinary-file,
 notification and separate analysis-only work stay outside; no center new-task picker/global Worker/
 discovery/manual-operation blocks or their exclusive landing reads remain. Normal manual initial
-WaitingConfirm stays unfinished in Running/All with exact summary access, outside Attention.
+WaitingConfirm stays unfinished in All with exact summary access, outside Attention.
 Attention covers the four current business problem types; its file count deduplicates by exact Task/item. Required
 human decision→analysis→summary/confirmation steps retain their four-type lineage, while plain
 queued/running follow-ups do not invent a human blocker. Real resolution clears the problem; a new
-business blocker changes type, a solely technical follow-up failure becomes factual All/Ended history.
+business blocker changes type, a solely technical follow-up failure becomes factual All history.
 Only a durably completed Task plus verified exact linked success for every necessary item permits
 recovered display, without rewriting attempts or double-counting recovery. A failed Task stays failed
 even if every file succeeded. Mixed technical/ignored/uncertain siblings
@@ -1398,7 +1398,7 @@ center recovery guidance/actions. Administrative API recovery remains outside th
 - **Action:** inspect detail, source/target/policies, completed primary/attachment steps, relevant
   audit/logs and bounded secret-free JSON; use backend-advertised cancel or four-type continuation or enter the
   current task/type's recognition, Metadata, classification or conflict handling. Other technical/
-  uncertain failures remain factual read-only All/Ended history, with no generic center recovery.
+  uncertain failures remain factual read-only All history, with no generic center recovery.
 - **Success:** durable per-file Results and linked recovery attempts survive reload/reconnect/restart.
   File or recovery success cannot overwrite Task flow failure or unavailable state. Current Active cannot rename
   historical work or substitute its legitimate pinned context; unavailable totals never become zero.
@@ -1646,7 +1646,7 @@ background list in place while the dialog body scrolls. Closing returns to the o
 ### Task Center integration
 
 [Tasks, results and per-item recovery](#tasks-results-and-per-item-recovery) owns the organizing
-journey; [Task Center specification](task-center-page-spec.md) owns the four main views, exact
+journey; [Task Center specification](task-center-page-spec.md) owns the two main views, exact
 summary/confirmation and native four-type forms. Supported same-version Task links resolve into that
 exact organizing context or the proven ordinary-operation library page; missing/denied/unavailable
 identity stays a bounded read-only explanation, with no generic failure recovery or guessed work.
