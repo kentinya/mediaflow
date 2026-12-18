@@ -1,0 +1,75 @@
+/* Narrow task inventory: the document, not the cards, owns scrolling. */
+.mf-run-compact-list {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mf-run-compact-card {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  overflow-wrap: anywhere;
+}
+
+.mf-run-compact-card.mf-run-selected {
+  border-color: var(--accent);
+}
+
+.mf-run-compact-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 36%);
+  gap: 8px;
+  align-items: start;
+}
+
+.mf-run-compact-identity .mf-run-select {
+  display: -webkit-box;
+  max-inline-size: 100%;
+  overflow: hidden;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.mf-run-compact-card .mf-run-kind {
+  display: block;
+}
+
+.mf-run-compact-status {
+  text-align: end;
+}
+
+.mf-run-compact-facts {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.mf-run-compact-facts > div {
+  display: grid;
+  grid-template-columns: 4.5em minmax(0, 1fr);
+  gap: 6px;
+}
+
+.mf-run-compact-facts dt {
+  color: var(--muted);
+}
+
+.mf-run-compact-facts dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.mf-run-compact-pending {
+  min-block-size: 5rem;
+}

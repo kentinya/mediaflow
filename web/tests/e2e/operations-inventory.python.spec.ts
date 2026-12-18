@@ -909,25 +909,28 @@ test("the inventory renders real producer runs with truthful labels", async ({
   await connect(page);
   await openInventory(page);
 
-  // Two real API-admitted Jobs and two coordinator-created Tasks appear as
-  // four runs: pre-Task pending admissions and standalone Tasks both visible.
   await expectRunTotal(page, seededRunTotal);
-  // Both admitted Jobs are the one supported organize command; the rich detail
-  // Task records the manual organize command. The retired Scan/Preview work
-  // kinds no longer exist, so no run carries their labels.
-  await expect(page.getByRole("cell", { name: /^整理/ }).first()).toBeVisible();
+  const table = page.getByRole("table", { name: "运行清单" });
+  await expect(table.getByRole("columnheader")).toHaveText([
+    "任务",
+    "处理进度",
+    "状态",
+    "触发方式 / 创建时间",
+  ]);
+  // Operation labels live under the task title. Match their visible text
+  // exactly, not a removed operation column or the sidebar.
+  await expect(table.getByText("整理", { exact: true }).first()).toBeVisible();
   await expect(
-    page.getByRole("cell", { name: /^手动整理/ }).first(),
+    table.getByText("手动整理", { exact: true }).first(),
   ).toBeVisible();
-  await expect(page.getByText("预览", { exact: true })).toHaveCount(0);
-  await expect(page.getByText("扫描", { exact: true })).toHaveCount(0);
-  // The definition-pinned Job carries the scheduled trigger; the API-admitted
-  // Job carries the automation trigger; standalone Tasks are manual.
-  await expect(page.getByText("计划任务").first()).toBeVisible();
-  await expect(page.getByText("自动化").first()).toBeVisible();
-  await expect(page.getByText("手动").first()).toBeVisible();
-  // The four first-level views share one horizontal navigation row, and the
-  // summary is over the whole authorized population.
+  await expect(table.getByText("预览", { exact: true })).toHaveCount(0);
+  await expect(table.getByText("扫描", { exact: true })).toHaveCount(0);
+  await expect(
+    table.getByRole("cell", { name: /^计划任务 · / }).first(),
+  ).toBeVisible();
+  await expect(
+    table.getByRole("cell", { name: /^手动 · / }).first(),
+  ).toBeVisible();
   const views = page.getByRole("navigation", { name: "任务中心视图" });
   for (const label of ["全部任务", "进行中", "需要处理", "已结束"]) {
     await expect(
@@ -940,7 +943,7 @@ test("the inventory renders real producer runs with truthful labels", async ({
   await expect(
     views.getByRole("button", { name: "失败恢复", exact: true }),
   ).toHaveCount(0);
-  await expect(page.getByText("任务总数").first()).toBeVisible();
+  await expect(page.getByText("任务总数", { exact: true })).toHaveCount(0);
 
   // Slice46 RO-4: the retired global Worker/resident block and its exclusive
   // readiness reads are gone; the center still reads its own inventory.
@@ -953,6 +956,28 @@ test("the inventory renders real producer runs with truthful labels", async ({
   await expect(page.getByRole("heading", { name: "手动操作" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "整理发现" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "新建整理任务" })).toHaveCount(0);
+
+  await page.setViewportSize({ width: 390, height: 720 });
+  const list = page.getByRole("list", { name: "运行清单" });
+  await expect(list).toBeVisible();
+  await expect(table).toHaveCount(0);
+  const opener = list.getByRole("button", {
+    name: `${RICH_RUN_SCOPE}，手动整理详情`,
+  });
+  await expect(list.getByText("4 / 6 项", { exact: true })).toBeVisible();
+  await opener.click();
+  const detail = page.getByRole("dialog", { name: "运行详情" });
+  await expect(
+    detail.getByRole("region", { name: "状态与流程" }),
+  ).toBeVisible();
+  await detail.getByRole("button", { name: "关闭详情" }).click();
+  await expect(detail).toHaveCount(0);
+  await expect(opener).toBeFocused();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    ),
+  ).toBeLessThanOrEqual(1);
 
   // Privacy: neither the harness's host database path, an absolute host root
   // nor the throwaway token ever reaches the DOM.
@@ -3616,11 +3641,18 @@ test("task-center-scroll: the document appends the complete task list without ch
   const calls = recordApiCalls(page);
   await openInventory(page);
   const table = page.getByRole("table", { name: "运行清单" });
-  const actualRows = table
-    .locator("tbody tr")
-    .filter({ has: page.getByRole("button", { name: /整理详情/ }) });
+  const taskEntry = page.getByRole("button", { name: /整理详情/ });
+  await expect(
+    table.locator("tbody tr").filter({ has: taskEntry }),
+  ).toHaveCount(20);
+  const first = await table.getByRole("button").first().getAttribute("id");
+  expect(first).toBeTruthy();
+  await page.setViewportSize({ width: 390, height: 680 });
+  const actualRows = page
+    .getByRole("list", { name: "运行清单" })
+    .getByRole("listitem")
+    .filter({ has: taskEntry });
   await expect(actualRows).toHaveCount(20);
-  const first = await actualRows.first().textContent();
   const tail = page.locator(TASK_CENTER_TAIL);
   while ((await tail.count()) > 0) {
     const count = await actualRows.count();
@@ -3633,7 +3665,10 @@ test("task-center-scroll: the document appends the complete task list without ch
       .toBe(true);
   }
   await expect(actualRows).toHaveCount(total);
-  await expect(actualRows.first()).toHaveText(first!);
+  await expect(actualRows.first().getByRole("button")).toHaveAttribute(
+    "id",
+    first!,
+  );
   await expectRunTotal(page, total);
   await expect(page).toHaveURL(/\/operations$/);
   const reads = calls.filter(

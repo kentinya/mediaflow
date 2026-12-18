@@ -140,6 +140,14 @@ test("task center has one title, the Files content boundary and an earlier list"
 
   await page.getByRole("link", { name: "任务中心", exact: true }).click();
   await expect(page.getByRole("table", { name: "运行清单" })).toBeVisible();
+  await expect(page.locator(".mf-task-center-panel")).toHaveCSS(
+    "border-top-width",
+    "0px",
+  );
+  await expect(page.locator(".mf-run-inventory-frame")).toHaveCSS(
+    "border-top-width",
+    "1px",
+  );
   await page.screenshot({
     path: testInfo.outputPath("task-center-1536.png"),
     fullPage: false,
@@ -184,7 +192,7 @@ test("task center has one title, the Files content boundary and an earlier list"
   );
 });
 
-test("long scopes stay inside their columns and remain readable by hover or keyboard", async ({
+test("long task names fit one column and keep the full scope accessible", async ({
   page,
 }, testInfo) => {
   await installRepresentativeScopes(page);
@@ -200,56 +208,22 @@ test("long scopes stay inside their columns and remain readable by hover or keyb
   await expect(nameButton).toBeVisible();
   await expect(nameButton).toHaveAttribute("title", longScope);
 
-  const scopeCell = page.locator("td.mf-run-scope-cell", {
-    hasText: longScope,
-  });
-  await expect(scopeCell).toHaveCount(1);
-  await expect(scopeCell).toHaveAttribute("title", longScope);
-
-  const geometry = await page.evaluate((scope) => {
-    const row = Array.from(
-      document.querySelectorAll(".mf-run-table-wrap tbody tr"),
-    ).find((candidate) => candidate.textContent?.includes(scope));
-    if (!row) return null;
-    const cell = (selector: string) =>
-      row.querySelector(selector)?.getBoundingClientRect() ?? null;
-    const name = row.querySelector(".mf-run-select") as HTMLElement | null;
-    const scopeCellElement = row.querySelector(
-      ".mf-run-scope-cell",
-    ) as HTMLElement | null;
-    return {
-      name: cell(".mf-run-name-cell"),
-      scope: cell(".mf-run-scope-cell"),
-      stage: cell(".mf-run-stage-cell"),
-      progress: cell(".mf-run-progress-cell"),
-      status: cell(".mf-run-status-cell"),
-      time: cell(".mf-run-time-cell"),
-      nameTruncated:
-        name !== null ? name.scrollWidth > name.clientWidth + 1 : false,
-      scopeTruncated:
-        scopeCellElement !== null
-          ? scopeCellElement.scrollWidth > scopeCellElement.clientWidth + 1
-          : false,
-    };
-  }, longScope);
-
-  expect(geometry).not.toBeNull();
-  const measured = geometry as NonNullable<typeof geometry>;
-  for (const column of [
-    measured.name,
-    measured.scope,
-    measured.stage,
-    measured.progress,
-    measured.status,
-    measured.time,
-  ]) {
-    expect(column).not.toBeNull();
-    expect((column as DOMRect).width).toBeGreaterThan(70);
-  }
-  // Constrained identity columns use ellipsis while the operational columns
-  // keep stable space; the full source remains in the title and detail.
-  expect(measured.nameTruncated).toBe(true);
-  expect(measured.scopeTruncated).toBe(true);
+  const table = page.getByRole("table", { name: "运行清单" });
+  await expect(table.getByRole("columnheader")).toHaveText([
+    "任务",
+    "处理进度",
+    "状态",
+    "触发方式 / 创建时间",
+  ]);
+  const row = table.getByRole("row").filter({ has: nameButton });
+  await expect(row.getByRole("cell")).toHaveCount(4);
+  await expect(row.getByText(longScope, { exact: true })).toHaveCount(1);
+  await expect(row.getByText("整理", { exact: true })).toHaveCount(1);
+  expect(
+    await nameButton.evaluate(
+      (button) => button.scrollWidth > button.clientWidth + 1,
+    ),
+  ).toBe(true);
 
   await nameButton.focus();
   await expect(nameButton).toBeFocused();
@@ -358,6 +332,9 @@ test("task center stays usable and keyboard reachable at 1280 and 390", async ({
     path: testInfo.outputPath("task-center-390.png"),
     fullPage: false,
   });
+  const cards = page.getByRole("list", { name: "运行清单" });
+  await expect(cards).toBeVisible();
+  await expect(page.getByRole("table", { name: "运行清单" })).toHaveCount(0);
   const search = page.locator("#run-search");
   await expect(search).toHaveCount(0);
   await expect(page.getByLabel("状态", { exact: true })).toHaveCount(0);
@@ -369,6 +346,21 @@ test("task center stays usable and keyboard reachable at 1280 and 390", async ({
     await expect(tab).toBeInViewport();
     await page.keyboard.press("Enter");
     await expect(tab).toHaveAttribute("aria-current", "page");
+    if (viewName === "需要处理") {
+      await expect(cards).toHaveCount(0);
+      await expect(
+        page.getByRole("region", { name: "问题文件" }),
+      ).toBeVisible();
+    } else {
+      await expect(
+        cards
+          .getByText(viewName === "已结束" ? "结果摘要" : "处理进度", {
+            exact: true,
+          })
+          .first(),
+      ).toBeVisible();
+      await expect(cards.getByText("当前阶段", { exact: true })).toHaveCount(0);
+    }
     await expect(
       page.getByRole("main").getByText("任务中心", { exact: true }),
     ).toHaveCount(1);
@@ -380,9 +372,8 @@ test("task center stays usable and keyboard reachable at 1280 and 390", async ({
   await page.keyboard.press("Enter");
   await expect(all).toHaveAttribute("aria-current", "page");
 
-  const inventory = page.getByRole("table", { name: "运行清单" });
-  await expect(inventory).toBeVisible();
-  const firstRun = inventory.getByRole("button").first();
+  await expect(cards).toBeVisible();
+  const firstRun = cards.getByRole("button").first();
   await firstRun.focus();
   await page.keyboard.press("Enter");
   const detail = page.getByRole("dialog", { name: "运行详情" });
@@ -397,6 +388,19 @@ test("task center stays usable and keyboard reachable at 1280 and 390", async ({
   await page.keyboard.press("Escape");
   await expect(detail).toHaveCount(0);
   await expect(firstRun).toBeFocused();
+
+  // A resize while the detail is open still returns focus to the exact task.
+  const invokerId = (await firstRun.getAttribute("id"))!;
+  await firstRun.press("Enter");
+  await expect(detail).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.keyboard.press("Escape");
+  await expect(detail).toHaveCount(0);
+  await expect(
+    page
+      .getByRole("table", { name: "运行清单" })
+      .locator(`[id="${invokerId}"]`),
+  ).toBeFocused();
 });
 
 for (const viewport of [
@@ -422,7 +426,9 @@ for (const viewport of [
       expect(await pageHorizontalOverflow(page)).toBe(0);
     }
     await views.getByRole("button", { name: "全部任务", exact: true }).click();
-    const table = page.getByRole("table", { name: "运行清单" });
+    const table = page.getByRole(viewport.width <= 760 ? "list" : "table", {
+      name: "运行清单",
+    });
     await expect(table).toBeVisible();
     const focus = views.getByRole("button", { name: "全部任务", exact: true });
     await focus.focus();
@@ -475,7 +481,9 @@ for (const viewport of [
     await page.setViewportSize(viewport);
     await connect(page);
     await openOperations(page);
-    const table = page.getByRole("table", { name: "运行清单" });
+    const table = page.getByRole(viewport.width <= 760 ? "list" : "table", {
+      name: "运行清单",
+    });
     await expect(table).toBeVisible();
     expect(await pageHorizontalOverflow(page)).toBeLessThanOrEqual(1);
     await page.screenshot({
@@ -497,6 +505,39 @@ for (const viewport of [
     await expect(detail).toHaveCount(0);
   });
 }
+
+test("a cold narrow inventory keeps one frame and swaps its skeleton for cards", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 600 });
+  await connect(page);
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/operations/runs?*", async (route) => {
+    await held;
+    await route.continue();
+  });
+  try {
+    await openOperations(page);
+    const pending = page.locator(".mf-run-compact-pending");
+    await expect(pending).toBeVisible();
+    await expect(pending.locator(".mf-workspace-read-skeleton")).toBeVisible();
+    await expect(page.getByRole("table", { name: "运行清单" })).toHaveCount(0);
+    release();
+    await expect(
+      page
+        .getByRole("list", { name: "运行清单" })
+        .getByRole("listitem")
+        .first(),
+    ).toBeVisible();
+    await expect(pending).toHaveCount(0);
+    expect(await pageHorizontalOverflow(page)).toBe(0);
+  } finally {
+    release();
+  }
+});
 
 /**
  * Slice 59 A59-03 regression: the compact file row must keep a long file

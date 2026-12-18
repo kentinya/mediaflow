@@ -14,6 +14,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
@@ -43,7 +44,6 @@ import {
 import {
   PRIMARY_RUN_VIEWS,
   RUN_PROBLEM_LABELS,
-  RUN_CURRENT_STAGE_LABELS,
   RUN_STATUS_LABELS,
   RUN_TRIGGER_LABELS,
   RUN_VIEW_LABELS,
@@ -52,7 +52,6 @@ import {
   type RunInventoryPage,
   type RunProblemType,
   type RunSummary,
-  type RunView,
 } from "../../entities/operations/run";
 import {
   RUN_REFETCH_INTERVAL,
@@ -108,6 +107,7 @@ import {
 import { TaskCenterListTail } from "./TaskCenterListTail";
 import { canShowRetainedRange } from "./task-center-range";
 import { formatRunDateTime } from "./run-time";
+import "./task-center-list.css";
 
 /** The bounded page size submitted to the server on every read. */
 const RUN_PAGE_LIMIT = 20;
@@ -790,7 +790,7 @@ export function OperationsLanding() {
                         {(waitStatus) => (
                           <>
                             {query.data?.ok !== false && (
-                              <RunTable
+                              <RunInventoryList
                                 page={query.data?.ok === true ? page : null}
                                 pending={
                                   query.data === undefined && !query.isError
@@ -882,7 +882,12 @@ export function OperationsLanding() {
                       : "mf-operations-heading"
                   }
                   fallbackFocus={
-                    problemSurface ? resolveProblemReturn : undefined
+                    problemSurface
+                      ? resolveProblemReturn
+                      : () =>
+                          document.getElementById(
+                            runInventoryEntryId(selectedId),
+                          )
                   }
                   // The hosted organizer is the topmost card: the run detail
                   // keeps its content and state but must not keep its own focus
@@ -1223,7 +1228,48 @@ function ProblemInbox({
   );
 }
 
-function RunTable({
+const COMPACT_RUN_INVENTORY = "(max-width: 760px)";
+
+function subscribeRunInventoryLayout(onChange: () => void) {
+  const query = window.matchMedia?.(COMPACT_RUN_INVENTORY);
+  query?.addEventListener?.("change", onChange);
+  return () => query?.removeEventListener?.("change", onChange);
+}
+
+function isCompactRunInventory() {
+  return window.matchMedia?.(COMPACT_RUN_INVENTORY)?.matches ?? false;
+}
+
+function runInventoryEntryId(runId: string) {
+  return `mf-task-center-run-${encodeURIComponent(runId)}`;
+}
+
+function runInventoryResult(run: RunSummary): string {
+  const counts = run.fileResultCounts;
+  let result: string;
+  if (run.status === "cancelled") {
+    result = "已取消；已完成项保留";
+  } else if (run.totalItems === 0) {
+    result = "没有需要处理的文件";
+  } else {
+    // Raw status counts in older responses do not prove the attempt's outcome.
+    const parts: string[] = [];
+    if (counts?.success) parts.push(`成功 ${counts.success}`);
+    if (counts?.partial) parts.push(`部分成功 ${counts.partial}`);
+    if (counts?.failed) parts.push(`失败 ${counts.failed}`);
+    result =
+      parts.length > 0
+        ? parts.join("，")
+        : `已处理 ${run.processedItems ?? 0} / ${run.totalItems ?? "不可用"} 项`;
+  }
+  if ((counts?.uncertain ?? run.uncertainEffectItems ?? 0) > 0)
+    result += "；有文件效果尚不清楚";
+  if ((counts?.missing ?? run.missingResultItems ?? 0) > 0)
+    result += "；有文件结果未记录";
+  return result;
+}
+
+function RunInventoryList({
   page,
   pending,
   waitStatus,
@@ -1241,170 +1287,174 @@ function RunTable({
   readonly selectedId: string;
   readonly manualPaging: boolean;
   readonly direction: "forward" | "backward";
-  readonly view: RunView;
+  readonly view: Exclude<PrimaryRunView, "attention">;
   readonly onSelect: (runId: string) => void;
   readonly onForward: () => void;
   readonly onBackward: () => void;
 }) {
-  const running = view === "running";
-  const showProgress = view === "all" || running;
+  const compact = useSyncExternalStore(
+    subscribeRunInventoryLayout,
+    isCompactRunInventory,
+    () => false,
+  );
   const ended = view === "ended";
   const hasRows = page !== null && page.items.length > 0;
+  const timeLabel = ended ? "更新时间" : "触发方式 / 创建时间";
+  const resultLabel = ended ? "结果摘要" : "处理进度";
+  const entries = page?.items.map((run) => {
+    const operation = commandLabelOf(run);
+    const taskName = run.sourceScope ?? operation;
+    const showOperation = taskName !== operation;
+    const selected = run.runId === selectedId;
+    const identity = (
+      <>
+        <button
+          type="button"
+          id={runInventoryEntryId(run.runId)}
+          className="mf-run-select"
+          title={taskName}
+          aria-label={
+            showOperation ? `${taskName}，${operation}详情` : `${taskName}详情`
+          }
+          onClick={() => onSelect(run.runId)}
+        >
+          {taskName}
+        </button>
+        {showOperation && <span className="mf-run-kind">{operation}</span>}
+        {!run.recognizedCommand && (
+          <span className="mf-run-kind">（未识别的历史命令）</span>
+        )}
+        {detailLinkOf(run) === null && (
+          <span className="mf-run-kind">（无原生详情）</span>
+        )}
+      </>
+    );
+    const status = (
+      <>
+        <span className={run.attention ? "mf-run-attention" : undefined}>
+          {run.recoveredCompletion ? "已完成（恢复成功）" : runStatusLabel(run)}
+        </span>
+        {run.status === "unknown" && "（证据不足）"}
+        {view === "all" && run.problemTypes.length > 0 && (
+          <span className="mf-run-kind">
+            {" "}
+            {run.problemTypes
+              .map((problem) => RUN_PROBLEM_LABELS[problem])
+              .join("、")}
+          </span>
+        )}
+      </>
+    );
+    const result = ended
+      ? runInventoryResult(run)
+      : run.processedItems === null || run.totalItems === null
+        ? "不可用"
+        : `${run.processedItems} / ${run.totalItems} 项`;
+    const time = ended
+      ? formatDate(run.updatedAt)
+      : `${RUN_TRIGGER_LABELS[run.trigger]} · ${formatDate(run.createdAt)}`;
+    if (compact) {
+      return (
+        <li
+          key={run.runId}
+          className={
+            selected
+              ? "mf-run-compact-card mf-run-selected"
+              : "mf-run-compact-card"
+          }
+        >
+          <div className="mf-run-compact-head">
+            <div className="mf-run-compact-identity">{identity}</div>
+            <div className="mf-run-compact-status">{status}</div>
+          </div>
+          <dl className="mf-run-compact-facts">
+            <div>
+              <dt>{resultLabel}</dt>
+              <dd>{result}</dd>
+            </div>
+            <div>
+              <dt>{ended ? "更新时间" : "创建时间"}</dt>
+              <dd>{time}</dd>
+            </div>
+          </dl>
+        </li>
+      );
+    }
+    return (
+      <tr
+        key={run.runId}
+        className={selected ? "mf-run-selected" : undefined}
+        aria-selected={selected}
+      >
+        <td className="mf-run-name-cell">{identity}</td>
+        <td className={ended ? undefined : "mf-run-progress-cell"}>{result}</td>
+        <td className="mf-run-status-cell">{status}</td>
+        <td className="mf-run-time-cell">{time}</td>
+      </tr>
+    );
+  });
+
   return (
     <>
-      <ScrollRegion
-        className="mf-run-table-wrap"
-        frameClassName={hasRows ? "mf-workspace-list-surface" : undefined}
-        label="运行清单，可横向滚动"
-        focusable
-      >
-        <table
-          className={`mf-run-table mf-run-table-${view}`}
-          aria-busy={pending || undefined}
+      {compact ? (
+        pending ? (
+          <div className="mf-run-inventory-frame mf-run-compact-pending">
+            {waitStatus}
+          </div>
+        ) : hasRows ? (
+          <ul
+            className="mf-run-compact-list mf-workspace-list-surface"
+            aria-label="运行清单"
+            role="list"
+          >
+            {entries}
+          </ul>
+        ) : null
+      ) : (
+        <ScrollRegion
+          className="mf-run-table-wrap"
+          frameClassName={
+            hasRows
+              ? "mf-run-inventory-frame mf-workspace-list-surface"
+              : "mf-run-inventory-frame"
+          }
+          label="运行清单，可横向滚动"
+          focusable
         >
-          <caption className="mf-visually-hidden">运行清单</caption>
-          <thead>
-            <tr>
-              <th className="mf-run-col-name">业务名称</th>
-              <th className="mf-run-col-command">操作类型</th>
-              <th className="mf-run-col-scope">范围</th>
-              {showProgress && <th className="mf-run-col-stage">当前阶段</th>}
-              {showProgress && (
-                <th className="mf-run-col-progress">处理进度</th>
-              )}
-              {ended && <th className="mf-run-col-result">结果摘要</th>}
-              <th className="mf-run-col-status">状态</th>
-              <th className="mf-run-col-time">
-                {ended ? "更新时间" : "触发方式 / 创建时间"}
-              </th>
-            </tr>
-          </thead>
-          {pending && (
-            <tbody className="mf-run-table-wait">
+          <table
+            className={`mf-run-table mf-run-table-${view}`}
+            aria-busy={pending || undefined}
+          >
+            <caption className="mf-visually-hidden">运行清单</caption>
+            <thead>
               <tr>
-                <td colSpan={5 + (showProgress ? 2 : 0) + (ended ? 1 : 0)}>
-                  <div className="mf-run-table-pending-space">{waitStatus}</div>
-                </td>
-              </tr>
-            </tbody>
-          )}
-          <tbody>
-            {page?.items.map((run) => {
-              const detail = detailLinkOf(run);
-              const selected = run.runId === selectedId;
-              const counts = run.fileResultCounts;
-              const uncertain =
-                counts?.uncertain ?? run.uncertainEffectItems ?? 0;
-              const missing = counts?.missing ?? run.missingResultItems ?? 0;
-              return (
-                <tr
-                  key={run.runId}
-                  className={selected ? "mf-run-selected" : undefined}
-                  aria-selected={selected}
+                <th className="mf-run-col-name">任务</th>
+                <th
+                  className={
+                    ended ? "mf-run-col-result" : "mf-run-col-progress"
+                  }
                 >
-                  <td className="mf-run-name-cell">
-                    <button
-                      type="button"
-                      className="mf-run-select"
-                      title={run.sourceScope ?? commandLabelOf(run)}
-                      aria-label={`${run.sourceScope ?? commandLabelOf(run)}，${commandLabelOf(run)}详情`}
-                      onClick={() => onSelect(run.runId)}
-                    >
-                      {run.sourceScope ?? commandLabelOf(run)}
-                    </button>
-                    <span className="mf-run-kind">{commandLabelOf(run)}</span>
-                    {detail === null && (
-                      <span className="mf-run-kind">（无原生详情）</span>
-                    )}
-                  </td>
-                  <td className="mf-run-command-cell">
-                    {commandLabelOf(run)}
-                    {run.libraryKind !== null && (
-                      <span className="mf-run-kind">
-                        {" "}
-                        ({run.libraryKind === "media" ? "媒体库" : "资源库"})
-                      </span>
-                    )}
-                    {!run.recognizedCommand && (
-                      <span className="mf-run-kind">（未识别的历史命令）</span>
-                    )}
-                  </td>
-                  <td
-                    className="mf-run-scope-cell"
-                    title={run.sourceScope ?? undefined}
-                  >
-                    {run.sourceScope ?? "不可用"}
-                  </td>
-                  {showProgress && (
-                    <td className="mf-run-stage-cell">
-                      {run.currentStage === null
-                        ? "不可用"
-                        : RUN_CURRENT_STAGE_LABELS[run.currentStage]}
-                    </td>
-                  )}
-                  {showProgress && (
-                    <td className="mf-run-progress-cell">
-                      {run.processedItems === null || run.totalItems === null
-                        ? "不可用"
-                        : `${run.processedItems} / ${run.totalItems} 项`}
-                    </td>
-                  )}
-                  {ended && (
-                    <td>
-                      {run.status === "cancelled"
-                        ? "已取消；已完成项保留"
-                        : run.totalItems === 0
-                          ? "没有需要处理的文件"
-                          : (() => {
-                              const parts: string[] = [];
-                              // Raw status counts in older responses do not
-                              // prove the outcome of the recorded attempt.
-                              if (counts?.success)
-                                parts.push(`成功 ${counts.success}`);
-                              if (counts?.partial)
-                                parts.push(`部分成功 ${counts.partial}`);
-                              if (counts?.failed)
-                                parts.push(`失败 ${counts.failed}`);
-                              if (!parts.length) {
-                                parts.push(
-                                  `已处理 ${run.processedItems ?? 0} / ${run.totalItems ?? "不可用"} 项`,
-                                );
-                              }
-                              return parts.join("，");
-                            })()}
-                      {uncertain > 0 && "；有文件效果尚不清楚"}
-                      {missing > 0 && "；有文件结果未记录"}
-                    </td>
-                  )}
-                  <td className="mf-run-status-cell">
-                    <span
-                      className={run.attention ? "mf-run-attention" : undefined}
-                    >
-                      {run.recoveredCompletion
-                        ? "已完成（恢复成功）"
-                        : runStatusLabel(run)}
-                    </span>
-                    {run.status === "unknown" && "（证据不足）"}
-                    {!running && !ended && run.problemTypes.length > 0 && (
-                      <span className="mf-run-kind">
-                        {" "}
-                        {run.problemTypes
-                          .map((problem) => RUN_PROBLEM_LABELS[problem])
-                          .join("、")}
-                      </span>
-                    )}
-                  </td>
-                  <td className="mf-run-time-cell">
-                    {ended
-                      ? formatDate(run.updatedAt)
-                      : `${RUN_TRIGGER_LABELS[run.trigger]} · ${formatDate(run.createdAt)}`}
+                  {resultLabel}
+                </th>
+                <th className="mf-run-col-status">状态</th>
+                <th className="mf-run-col-time">{timeLabel}</th>
+              </tr>
+            </thead>
+            {pending && (
+              <tbody className="mf-run-table-wait">
+                <tr>
+                  <td colSpan={4}>
+                    <div className="mf-run-table-pending-space">
+                      {waitStatus}
+                    </div>
                   </td>
                 </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </ScrollRegion>
+              </tbody>
+            )}
+            <tbody>{entries}</tbody>
+          </table>
+        </ScrollRegion>
+      )}
       {hasRows && (
         <div className="mf-actions">
           {manualPaging && (

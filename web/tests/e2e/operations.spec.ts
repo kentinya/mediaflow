@@ -504,16 +504,20 @@ test("opening and closing the centered detail keeps the scrolled list position a
 }) => {
   await connect(page);
   await openOperations(page);
-  const table = page.getByRole("table", { name: "运行清单" });
-  const opener = table.getByRole("button", {
+  const opener = page.getByRole("button", {
     name: "Movies，手动整理详情",
     exact: true,
   });
   for (const viewport of [
-    { width: 1536, height: 600 },
+    { width: 1536, height: 420 },
     { width: 390, height: 844 },
   ]) {
     await page.setViewportSize(viewport);
+    await expect(
+      page.getByRole(viewport.width <= 760 ? "list" : "table", {
+        name: "运行清单",
+      }),
+    ).toBeVisible();
     await opener.scrollIntoViewIfNeeded();
     await opener.focus();
     const before = await page.evaluate(() => window.scrollY);

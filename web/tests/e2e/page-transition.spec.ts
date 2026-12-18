@@ -640,7 +640,16 @@ for (const destination of DESTINATIONS.filter(
       const tableHeadNode = await tableHead?.elementHandle();
       const tableHeadBox = await tableHead?.boundingBox();
       if (tableHead) {
-        await expect(tableHead.getByText("业务名称")).toBeVisible();
+        await expect(tableHead.getByRole("columnheader")).toHaveText([
+          "任务",
+          "处理进度",
+          "状态",
+          "触发方式 / 创建时间",
+        ]);
+        await expect(list.locator(".mf-run-table-wait td")).toHaveAttribute(
+          "colspan",
+          "4",
+        );
         await expect(
           list.locator("tbody:not(.mf-run-table-wait) tr"),
         ).toHaveCount(0);

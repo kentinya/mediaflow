@@ -377,8 +377,14 @@ describe("Operations run inventory landing", () => {
     expect(screen.getAllByText("元数据问题").length).toBeGreaterThan(0);
     // The unknown legacy command stays honest.
     expect(screen.getByText(/未识别的历史命令/)).toBeVisible();
-    // Missing historical scope evidence is explicitly unavailable.
-    expect(screen.getByText("不可用")).toBeVisible();
+    // With no scope, the operation is the title and isn't repeated below it.
+    const unnamed = screen.getByRole("button", {
+      name: "整理详情",
+    });
+    expect(unnamed.parentElement).toBeInTheDocument();
+    expect(
+      within(unnamed.parentElement!).getAllByText("整理", { exact: true }),
+    ).toHaveLength(1);
     // The four first-level views are present on one navigation row; the four
     // recovery types are filters inside Attention and the retired Failure
     // Recovery view is gone.
@@ -416,7 +422,7 @@ describe("Operations run inventory landing", () => {
     );
   });
 
-  it("shows stage, result, and recovery guidance in their matching views", async () => {
+  it("shows compact progress, results and recovery guidance in their matching views", async () => {
     const user = userEvent.setup();
     stubInventoryJourney(
       pageDocument({
@@ -473,26 +479,23 @@ describe("Operations run inventory landing", () => {
     const views = await screen.findByRole("navigation", {
       name: "任务中心视图",
     });
-    expect(
-      await screen.findByRole("columnheader", { name: "当前阶段" }),
-    ).toBeVisible();
-    expect(
-      screen.getByRole("columnheader", { name: "处理进度" }),
-    ).toBeVisible();
-    expect(screen.getByText("分析媒体")).toBeVisible();
-    expect(screen.getAllByText("2 / 4 项")).toHaveLength(1);
+    const table = await screen.findByRole("table", { name: "运行清单" });
+    const headers = () =>
+      within(table)
+        .getAllByRole("columnheader")
+        .map((th) => th.textContent);
+    const progressHeaders = ["任务", "处理进度", "状态", "触发方式 / 创建时间"];
+    expect(headers()).toEqual(progressHeaders);
+    expect(within(table).queryByText("分析媒体")).toBeNull();
+    expect(within(table).getAllByText("2 / 4 项")).toHaveLength(1);
 
     await user.click(within(views).getByRole("button", { name: "进行中" }));
-    expect(
-      await screen.findByRole("columnheader", { name: "当前阶段" }),
-    ).toBeVisible();
-    expect(screen.getByText("分析媒体")).toBeVisible();
-    expect(screen.getAllByText("2 / 4 项")).toHaveLength(1);
+    expect(headers()).toEqual(progressHeaders);
+    expect(within(table).queryByText("分析媒体")).toBeNull();
+    expect(await within(table).findByText("2 / 4 项")).toBeVisible();
 
     await user.click(within(views).getByRole("button", { name: "已结束" }));
-    expect(
-      await screen.findByRole("columnheader", { name: "结果摘要" }),
-    ).toBeVisible();
+    expect(headers()).toEqual(["任务", "结果摘要", "状态", "更新时间"]);
     expect(screen.getByText(/成功 4/)).toBeVisible();
 
     await user.click(within(views).getByRole("button", { name: "需要处理" }));

@@ -5030,11 +5030,7 @@ button.mf-grid-button {
   opacity: 1;
 }
 .mf-task-center-panel {
-  margin-top: 18px;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  overflow: hidden;
+  min-width: 0;
 }
 .mf-task-center-panel .mf-run-view-context {
   gap: 0;
@@ -5089,9 +5085,6 @@ button.mf-grid-button {
   border-bottom-color: var(--accent);
   font-weight: 600;
   background: none;
-}
-.mf-task-center-panel .mf-run-layout {
-  padding: 0 20px 20px;
 }
 .mf-operations-inventory .mf-run-search-field {
   flex: 1 1 240px;
@@ -7847,10 +7840,6 @@ tr[aria-selected="true"] {
   line-height: 22px;
 }
 
-.mf-operations-inventory .mf-task-center-panel {
-  margin-top: 0;
-}
-
 :is(
     .mf-task-center-panel,
     .mf-automation-workspace,
@@ -7875,23 +7864,31 @@ tr[aria-selected="true"] {
 }
 
 .mf-task-center-panel .mf-run-layout {
-  padding: 0 18px 8px;
+  margin-top: 8px;
 }
 
 .mf-operations-inventory .mf-run-search-field {
   flex: 1 1 220px;
 }
 
-/* Creation dates form one compact, wrapping group; native calendars keep
-   their intrinsic width rather than shrinking when the detail column opens. */
+/* The task list is the only framed surface below the view tabs. */
+.mf-run-inventory-frame {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+}
 
-/* A fixed table layout keeps the columns that carry business identity from
-   consuming the stage/progress/status/time reading space.  The table may
-   scroll inside its own bounded region on narrower viewports; the page itself
-   never grows horizontally. */
+.mf-run-inventory-frame > .mf-run-table-wrap {
+  border-radius: inherit;
+}
+
 .mf-operations-inventory .mf-run-table-wrap table {
   table-layout: fixed;
-  min-width: 900px;
+  min-width: 560px;
+}
+
+.mf-run-inventory-frame tbody:last-child > tr:last-child > td {
+  border-bottom: 0;
 }
 
 .mf-operations-inventory .mf-run-table-wrap th {
@@ -7923,90 +7920,30 @@ tr[aria-selected="true"] {
 }
 
 .mf-operations-inventory .mf-run-table-wrap .mf-run-col-name {
-  width: 18%;
+  width: 38%;
 }
 
-.mf-operations-inventory .mf-run-table-wrap .mf-run-col-command {
-  width: 10%;
-}
-
-.mf-operations-inventory .mf-run-table-wrap .mf-run-col-scope {
-  width: 20%;
-}
-
-.mf-operations-inventory .mf-run-table-wrap .mf-run-col-stage,
 .mf-operations-inventory .mf-run-table-wrap .mf-run-col-progress {
-  width: 8%;
-}
-
-.mf-operations-inventory .mf-run-table-wrap .mf-run-col-problem {
-  width: 12%;
-}
-
-.mf-operations-inventory .mf-run-table-wrap .mf-run-col-result {
-  width: 20%;
-}
-
-.mf-operations-inventory .mf-run-table-wrap .mf-run-col-description {
   width: 16%;
 }
 
 .mf-operations-inventory .mf-run-table-wrap .mf-run-col-status {
-  width: 12%;
+  width: 17%;
 }
 
 .mf-operations-inventory .mf-run-table-wrap .mf-run-col-time {
-  width: 24%;
+  width: 29%;
 }
 
-.mf-operations-inventory .mf-run-table-wrap .mf-run-col-files {
-  width: 8%;
+.mf-operations-inventory .mf-run-table-ended .mf-run-col-result {
+  width: 22%;
 }
 
-.mf-operations-inventory .mf-run-table-wrap .mf-run-col-actions {
-  width: 10%;
+.mf-operations-inventory .mf-run-table-ended .mf-run-col-time {
+  width: 23%;
 }
 
-.mf-run-table-ended .mf-run-col-time {
-  width: 20%;
-}
-
-.mf-run-table-attention .mf-run-col-time {
-  width: 18%;
-}
-
-.mf-run-table-recovery .mf-run-col-name {
-  width: 16%;
-}
-
-.mf-run-table-recovery .mf-run-col-command {
-  width: 8%;
-}
-
-.mf-run-table-recovery .mf-run-col-scope {
-  width: 16%;
-}
-
-.mf-run-table-recovery .mf-run-col-description {
-  width: 14%;
-}
-
-.mf-run-table-recovery .mf-run-col-status {
-  width: 10%;
-}
-
-.mf-run-table-recovery .mf-run-col-time {
-  width: 18%;
-}
-
-.mf-operations-inventory .mf-run-name-cell,
-.mf-operations-inventory .mf-run-scope-cell {
-  min-width: 0;
-  overflow: hidden;
-}
-
-.mf-operations-inventory .mf-run-name-cell .mf-run-select,
-.mf-operations-inventory .mf-run-scope-cell {
+.mf-operations-inventory .mf-run-name-cell .mf-run-select {
   display: block;
   max-width: 100%;
   overflow: hidden;
@@ -8014,27 +7951,9 @@ tr[aria-selected="true"] {
   white-space: nowrap;
 }
 
-.mf-operations-inventory .mf-run-stage-cell,
 .mf-operations-inventory .mf-run-progress-cell,
 .mf-operations-inventory .mf-run-time-cell {
   white-space: nowrap;
-}
-
-/* The selected-run column deliberately narrows the list; keep every value in
-   its own cell by allowing the short operational labels/time to wrap there
-   instead of forcing a second horizontal scrollbar. */
-.mf-run-layout.mf-run-has-detail .mf-run-table-wrap table {
-  min-width: 0;
-}
-
-.mf-run-layout.mf-run-has-detail .mf-run-stage-cell,
-.mf-run-layout.mf-run-has-detail .mf-run-progress-cell,
-.mf-run-layout.mf-run-has-detail .mf-run-time-cell {
-  white-space: normal;
-}
-
-.mf-operations-inventory .mf-run-command-cell {
-  overflow-wrap: anywhere;
 }
 
 @media (max-width: 760px) {
@@ -8059,10 +7978,6 @@ tr[aria-selected="true"] {
     overscroll-behavior-x: contain;
   }
 
-  .mf-task-center-panel .mf-run-layout {
-    padding-right: 12px;
-    padding-left: 12px;
-  }
 }
 
 /* Automation uses the same content start, field palette and flat tabs as the
