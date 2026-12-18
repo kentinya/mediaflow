@@ -41,7 +41,6 @@ import {
   sidebarReadId,
 } from "../../shared/navigation/sidebar-entry-read";
 import { newRequestId } from "../../shared/api/request-id";
-import { Icon } from "../../shared/ui/Icons";
 import { PageHeader } from "../../shared/ui/PageHeader";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 import {
@@ -480,7 +479,6 @@ function StateBadge({ enabled }: { readonly enabled: boolean }) {
 function StorageInventoryCards({
   items,
   canManage,
-  onOpenMore,
   updatedStorageId,
   onView,
   onEdit,
@@ -488,7 +486,6 @@ function StorageInventoryCards({
 }: {
   readonly items: readonly StorageRowItem[];
   readonly canManage: boolean;
-  readonly onOpenMore: (storageId: string) => boolean;
   /** The one row this page just published, as bound to the current Active. */
   readonly updatedStorageId: string | null;
   readonly onView: (storageId: string) => void;
@@ -522,10 +519,10 @@ function StorageInventoryCards({
           <div className="mf-workspace-card-state">
             <StateBadge enabled={item.enabled} />
           </div>
-          <div className="mf-storage-row-actions mf-workspace-card-actions">
+          <div className="mf-rules-actions mf-workspace-card-actions">
             <button
               type="button"
-              className="mf-link-button mf-card-opening-invoker"
+              className="mf-card-opening-invoker"
               id={`mf-view-storage-${item.id}`}
               aria-label={`查看 ${item.name}`}
               onClick={() => onView(item.id)}
@@ -534,7 +531,7 @@ function StorageInventoryCards({
             </button>
             <button
               type="button"
-              className="mf-link-button mf-card-opening-invoker"
+              className="mf-card-opening-invoker"
               id={`mf-edit-storage-${item.id}`}
               aria-label={`编辑 ${item.name}`}
               disabled={!canManage}
@@ -543,12 +540,26 @@ function StorageInventoryCards({
             >
               编辑
             </button>
-            <StorageMoreMenu
-              item={item}
-              canManage={canManage}
-              onOpen={() => onOpenMore(item.id)}
-              onAction={onAction}
-            />
+            {(
+              [
+                ["copy", "复制"],
+                ["toggle", item.enabled ? "停用" : "启用"],
+                ["remove", "移除配置"],
+              ] as const
+            ).map(([action, label]) => (
+              <button
+                key={action}
+                type="button"
+                className="mf-card-opening-invoker"
+                id={`mf-${action}-storage-${item.id}`}
+                aria-label={`${label} ${item.name}`}
+                disabled={!canManage}
+                title={canManage ? undefined : "当前账号没有管理存储的权限"}
+                onClick={(event) => onAction(action, item, event.currentTarget)}
+              >
+                {label}
+              </button>
+            ))}
           </div>
         </li>
       ))}
@@ -568,186 +579,6 @@ function captureRemovalMotion(storageId: string): (() => boolean) | null {
     animate();
     return true;
   };
-}
-
-function StorageMoreMenu({
-  item,
-  canManage,
-  onOpen,
-  onAction,
-}: {
-  readonly item: StorageRowItem;
-  readonly canManage: boolean;
-  readonly onOpen: () => boolean;
-  readonly onAction: (
-    action: "copy" | "toggle" | "remove",
-    item: StorageRowItem,
-    invoker: HTMLElement,
-  ) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [position, setPosition] = useState<{
-    readonly top: number;
-    readonly left: number;
-  } | null>(null);
-  const summaryRef = useRef<HTMLElement | null>(null);
-  const detailsRef = useRef<HTMLDetailsElement | null>(null);
-  const menuRef = useRef<HTMLDivElement | null>(null);
-  const ignoreToggleRef = useRef(false);
-
-  const closeAndRestoreFocus = useCallback(() => {
-    ignoreToggleRef.current = true;
-    detailsRef.current?.removeAttribute("open");
-    setOpen(false);
-    setPosition(null);
-    // Restore before starting another action. A delayed frame can steal focus
-    // from the copy drawer (or its input) after the authority read completes.
-    summaryRef.current?.focus({ preventScroll: true });
-  }, []);
-
-  // A row-anchored menu is positioned in viewport coordinates and clamped to
-  // the viewport, so a narrow window, the table's horizontal scroller or the
-  // last row's edge cannot clip it. Scrolling/resizing dismisses it instead of
-  // leaving it detached from its row.
-  useLayoutEffect(() => {
-    if (!open) return undefined;
-    const summary = summaryRef.current;
-    if (summary === null) return undefined;
-    const rect = summary.getBoundingClientRect();
-    const width = 196;
-    const height = 132;
-    const left = Math.max(
-      8,
-      Math.min(rect.right - width, window.innerWidth - width - 8),
-    );
-    const below = rect.bottom + 6;
-    const top =
-      below + height > window.innerHeight - 8
-        ? Math.max(8, rect.top - height - 6)
-        : below;
-    setPosition({ top, left });
-    const dismiss = () => closeAndRestoreFocus();
-    const handlePointerDown = (event: PointerEvent) => {
-      const target = event.target;
-      if (
-        target instanceof Node &&
-        detailsRef.current !== null &&
-        !detailsRef.current.contains(target)
-      ) {
-        closeAndRestoreFocus();
-      }
-    };
-    document.addEventListener("pointerdown", handlePointerDown, true);
-    window.addEventListener("scroll", dismiss, true);
-    window.addEventListener("resize", dismiss);
-    return () => {
-      document.removeEventListener("pointerdown", handlePointerDown, true);
-      window.removeEventListener("scroll", dismiss, true);
-      window.removeEventListener("resize", dismiss);
-    };
-  }, [open, closeAndRestoreFocus]);
-
-  // Once the positioned menu exists, its first enabled action receives focus so
-  // Enter/Space from the summary and the mouse path both land on the same item.
-  useLayoutEffect(() => {
-    if (!open || position === null) return;
-    menuRef.current
-      ?.querySelector<HTMLButtonElement>("button:not(:disabled)")
-      ?.focus({ preventScroll: true });
-  }, [open, position]);
-
-  return (
-    <details
-      ref={detailsRef}
-      className="mf-storage-more"
-      open={open}
-      onToggle={(event) => {
-        if (ignoreToggleRef.current) {
-          ignoreToggleRef.current = false;
-          return;
-        }
-        const nextOpen = event.currentTarget.open;
-        setOpen(nextOpen);
-        if (!nextOpen) {
-          setPosition(null);
-          summaryRef.current?.focus({ preventScroll: true });
-        }
-      }}
-      onKeyDown={(event) => {
-        if (event.key === "Escape" && open) {
-          event.preventDefault();
-          event.stopPropagation();
-          closeAndRestoreFocus();
-        }
-      }}
-    >
-      <summary
-        ref={summaryRef}
-        id={`mf-more-storage-${item.id}`}
-        className="mf-link-button mf-card-opening-invoker"
-        aria-label={`更多操作 ${item.name}`}
-        onClick={(event) => {
-          if (!open && !onOpen()) event.preventDefault();
-        }}
-      >
-        更多
-      </summary>
-      {open && position !== null && (
-        <div
-          ref={menuRef}
-          className="mf-storage-more-menu"
-          role="menu"
-          style={{
-            position: "fixed",
-            top: `${position.top}px`,
-            left: `${position.left}px`,
-            zIndex: 120,
-          }}
-        >
-          <button
-            type="button"
-            role="menuitem"
-            disabled={!canManage}
-            onClick={() => {
-              closeAndRestoreFocus();
-              if (summaryRef.current !== null)
-                onAction("copy", item, summaryRef.current);
-            }}
-          >
-            <Icon name="action" />
-            复制
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            disabled={!canManage}
-            onClick={() => {
-              closeAndRestoreFocus();
-              if (summaryRef.current !== null)
-                onAction("toggle", item, summaryRef.current);
-            }}
-          >
-            <Icon name="refresh" />
-            {item.enabled ? "停用" : "启用"}
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className="mf-storage-more-danger"
-            disabled={!canManage}
-            onClick={() => {
-              closeAndRestoreFocus();
-              if (summaryRef.current !== null)
-                onAction("remove", item, summaryRef.current);
-            }}
-          >
-            <Icon name="trash" />
-            移除配置
-          </button>
-        </div>
-      )}
-    </details>
-  );
 }
 
 type StorageLifecycleConfirmationAction = "toggle" | "remove";
@@ -934,7 +765,6 @@ function StorageLifecycleConfirmCard({
 }: {
   readonly action: StorageLifecycleConfirmationAction;
   readonly item: StorageRowItem;
-  /** The 更多 entry this card belongs to, kept for every stage of the card. */
   readonly entryId: string;
   readonly detail: StorageDetailModel | null;
   readonly opening: {
@@ -956,9 +786,6 @@ function StorageLifecycleConfirmCard({
 }) {
   const closing = cancelling || onExitFinished !== null;
   const subject = detail?.storage ?? item;
-  // Every lifecycle stage returns to the 更多 the operator used: the cancel,
-  // failure and reference-block cards are the same opening, and the row is
-  // still there until a successful removal rereads the list.
   const layer = useModalLayer({
     onEscape: onClose,
     escapeDisabled: () => busy || closing,
@@ -1874,7 +1701,6 @@ export function StorageManagementPage() {
     readonly action: StorageLifecycleConfirmationAction;
     readonly target: StorageLifecycleTarget;
     readonly item: StorageRowItem;
-    /** The 更多 entry this confirmation was invoked from. */
     readonly entryId: string;
     readonly detail: StorageDetailModel | null;
     readonly authority: StorageSaveAuthority | null;
@@ -2892,7 +2718,7 @@ export function StorageManagementPage() {
       const invokerId = editing
         ? `mf-edit-storage-${storageId}`
         : copying
-          ? `mf-more-storage-${storageId}`
+          ? `mf-copy-storage-${storageId}`
           : "mf-add-storage-button";
       const pending = drawerOpening;
       if (
@@ -3099,7 +2925,11 @@ export function StorageManagementPage() {
       item: StorageRowItem,
       invoker: HTMLElement,
     ) => {
-      if (token === null) return;
+      if (
+        token === null ||
+        (lifecycle?.reading && lifecycle.entryId === invoker.id)
+      )
+        return;
       abandonDrawerPreflight();
       const requestId = ++lifecycleRequestRef.current;
       lifecycleInvokerRef.current = invoker;
@@ -3113,7 +2943,7 @@ export function StorageManagementPage() {
         action,
         target,
         item,
-        entryId: `mf-more-storage-${item.id}`,
+        entryId: invoker.id,
         detail: null,
         authority: null,
         reading: true,
@@ -3126,6 +2956,7 @@ export function StorageManagementPage() {
     [
       abandonDrawerPreflight,
       loadLifecycleConfirmation,
+      lifecycle,
       discardDetailIntent,
       token,
     ],
@@ -3144,7 +2975,7 @@ export function StorageManagementPage() {
       const entries =
         action === "remove" && removing
           ? neighbors
-          : [`mf-more-storage-${item.id}`, ...neighbors];
+          : [`mf-${action}-storage-${item.id}`, ...neighbors];
       return () => {
         focusAvailableEntry([...entries, "mf-add-storage-button"]);
       };
@@ -3817,7 +3648,6 @@ export function StorageManagementPage() {
                     <StorageInventoryCards
                       items={rows}
                       canManage={data.canManage}
-                      onOpenMore={() => true}
                       updatedStorageId={null}
                       onView={() => {}}
                       onEdit={() => {}}
@@ -3833,20 +3663,6 @@ export function StorageManagementPage() {
                   <StorageInventoryCards
                     items={rows}
                     canManage={data.canManage}
-                    onOpenMore={(id) => {
-                      if (
-                        (drawerOpening !== null &&
-                          drawerOpening.entryId === `mf-more-storage-${id}` &&
-                          (drawerOpening.phase === "reading" ||
-                            drawerOpening.phase === "loading")) ||
-                        (lifecycle?.reading && lifecycle.item.id === id)
-                      )
-                        return false;
-                      abandonDrawerPreflight();
-                      abandonLifecyclePreflight();
-                      discardDetailIntent();
-                      return true;
-                    }}
                     updatedStorageId={revealedRowId}
                     onView={(id) => {
                       if (data.active === null || token === null) return;

@@ -25,7 +25,7 @@ import {
  * a production V2 build served by the real MediaFlow API over one temporary
  * SQLite runtime and temporary Local roots. It proves the three real entries
  * (查看/添加/编辑), exact checked Save readback, a rejected duplicate that keeps
- * the card and input, and that opening/viewing/more-menu interaction performs
+ * the card and input, and that opening a card from the row performs
  * no configuration or media command. It also proves the shared coordinated
  * exit of the three cards from their real close controls (normal motion and
  * reduced motion) with zero extra configuration or media command.
@@ -741,8 +741,7 @@ test("[Task64.2] verifies the original Add, Edit and Copy when HTTP replies are 
   await editReply;
   await expect(page.getByText(`已保存存储「${edited}」。`)).toHaveCount(0);
 
-  await page.getByLabel(`更多操作 ${edited}`).click();
-  await page.getByRole("menuitem", { name: "复制" }).click();
+  await page.getByLabel(`复制 ${edited}`).click();
   const copying = card(page, "复制存储");
   await copying.getByLabel("名称 *").fill(copyName);
   for (let step = 1; step <= 3; step += 1) {
@@ -782,7 +781,6 @@ for (const slow of [false, true]) {
       .click();
     await expect(card(page, "添加存储")).toHaveCount(0);
     const row = page.getByRole("listitem").filter({ hasText: id });
-    const more = row.getByLabel(`更多操作 ${name}`);
     const writes: string[] = [];
     page.on("request", (request) => {
       if (!["POST", "DELETE"].includes(request.method())) return;
@@ -802,8 +800,7 @@ for (const slow of [false, true]) {
         expect((await route.fetch()).ok()).toBe(true);
         await route.abort("connectionreset");
       });
-      await more.click();
-      await row.getByRole("menuitem", { name: action }).click();
+      await row.getByLabel(`${action} ${name}`).click();
       const confirmation = card(page, `${action}存储 ${name}`);
       await confirmation.getByRole("button", { name: `确认${action}` }).click();
       await expect(
@@ -820,8 +817,7 @@ for (const slow of [false, true]) {
       expect(response.ok()).toBe(true);
       await route.abort("connectionreset");
     });
-    await more.click();
-    await row.getByRole("menuitem", { name: "移除配置" }).click();
+    await row.getByLabel(`移除配置 ${name}`).click();
     const remove = page.getByRole("alertdialog", {
       name: `移除存储配置 ${name}`,
     });
@@ -910,9 +906,7 @@ for (const recovery of [
       .getByRole("button", { name: "保存", exact: true })
       .click();
     const row = page.getByRole("listitem").filter({ hasText: id });
-    const more = row.getByLabel(`更多操作 ${name}`);
-    await more.click();
-    await row.getByRole("menuitem", { name: "移除配置" }).click();
+    await row.getByLabel(`移除配置 ${name}`).click();
     const remove = page.getByRole("alertdialog", {
       name: `移除存储配置 ${name}`,
     });
@@ -1005,8 +999,7 @@ for (const recovery of [
         (response) =>
           new URL(response.url()).pathname === `/api/storages/${id}/edit`,
       );
-      await more.click();
-      await row.getByRole("menuitem", { name: "移除配置" }).click();
+      await row.getByLabel(`移除配置 ${name}`).click();
       const missing = await projection;
       expect(missing.status()).toBe(404);
       expect((await missing.json()).error.code).toBe("storage_not_found");
@@ -1081,8 +1074,7 @@ test("[Task64.3] the first reopen after a timed-out removal uses the peer's Acti
     });
     const confirm = remove.getByRole("button", { name: "确认移除" });
     const openRemove = async () => {
-      await row.getByLabel(`更多操作 ${name}`).click();
-      await row.getByRole("menuitem", { name: "移除配置" }).click();
+      await row.getByLabel(`移除配置 ${name}`).click();
       await expect(remove).toBeVisible();
     };
     await openRemove();
@@ -1276,7 +1268,7 @@ test("[Task64.3] SQLite publication rollback closes Remove with the known failur
       .getByRole("button", { name: "保存", exact: true })
       .click();
     const row = page.getByRole("listitem").filter({ hasText: id });
-    const more = row.getByLabel(`更多操作 ${name}`);
+    const actionEntry = row.getByLabel(`移除配置 ${name}`);
     await expect(row).toBeVisible();
 
     // Fail the real SQLite audit INSERT, not the HTTP write or its response.
@@ -1297,8 +1289,7 @@ test("[Task64.3] SQLite publication rollback closes Remove with the known failur
     });
     const confirm = remove.getByRole("button", { name: "确认移除" });
     const openRemove = async () => {
-      await more.click();
-      await page.getByRole("menuitem", { name: "移除配置" }).click();
+      await row.getByLabel(`移除配置 ${name}`).click();
       await expect(confirm).toBeEnabled();
     };
 
@@ -1323,7 +1314,7 @@ test("[Task64.3] SQLite publication rollback closes Remove with the known failur
     ).toBeVisible();
     await expect(remove).toHaveCount(0);
     await expect(page.getByText("操作超时，请以实际页面为准")).toHaveCount(0);
-    await expect(more).toBeFocused();
+    await expect(actionEntry).toBeFocused();
     await expect(row.getByText("已启用", { exact: true })).toBeVisible();
     expect(await active()).toEqual(before);
     expect(await readFile(marker, "utf8")).toBe("unchanged media");
@@ -1398,8 +1389,7 @@ for (const operation of ["add", "edit", "copy"] as const) {
       if (adding) {
         await page.getByRole("button", { name: "+ 添加存储" }).click();
       } else if (copying) {
-        await sourceRow.getByLabel("更多操作 Source").click();
-        await sourceRow.getByRole("menuitem", { name: "复制" }).click();
+        await sourceRow.getByLabel("复制 Source").click();
       } else {
         await sourceRow.getByRole("button", { name: "编辑 Source" }).click();
       }
@@ -1576,13 +1566,12 @@ test("[Task64.3] lifecycle feedback opens only the reference card for real refer
       writes.push(path);
     }
   });
-  const more = page.getByLabel("更多操作 Source");
   for (const [action, confirmation, command] of [
     ["停用", "停用存储", "确认停用"],
     ["移除配置", "移除存储配置", "确认移除"],
   ]) {
-    await more.click();
-    await page.getByRole("menuitem", { name: action }).click();
+    const actionEntry = page.getByLabel(`${action} Source`);
+    await actionEntry.click();
     const blocked = page.getByRole("alertdialog", {
       name: "仍有启用的库引用 Source",
     });
@@ -1603,10 +1592,9 @@ test("[Task64.3] lifecycle feedback opens only the reference card for real refer
     await expect(blocked.getByRole("alert")).toHaveCount(0);
     await blocked.getByRole("button", { name: "关闭", exact: true }).click();
     await expect(blocked).toHaveCount(0);
-    await expect(more).toBeFocused();
+    await expect(actionEntry).toBeFocused();
     // The focused entry opens the same card again from the keyboard.
     await page.keyboard.press("Enter");
-    await page.getByRole("menuitem", { name: action }).click();
     await expect(
       page.getByRole("alertdialog", { name: "仍有启用的库引用 Source" }),
     ).toBeVisible();
@@ -1615,7 +1603,7 @@ test("[Task64.3] lifecycle feedback opens only the reference card for real refer
       .getByRole("button", { name: "关闭", exact: true })
       .click();
     await expect(blocked).toHaveCount(0);
-    await expect(more).toBeFocused();
+    await expect(actionEntry).toBeFocused();
   }
   expect(writes).toEqual([]);
 });
@@ -1638,8 +1626,7 @@ test("[PATCH-20261215-1] [Task64.3] lifecycle feedback finishes the backdrop fad
   const row = page.locator("[data-storage-row]").filter({
     has: page.locator(`[id="mf-view-storage-${id}"]`),
   });
-  await row.getByLabel(`更多操作 ${name}`).click();
-  await row.getByRole("menuitem", { name: "移除配置" }).click();
+  await row.getByLabel(`移除配置 ${name}`).click();
   const remove = page.getByRole("alertdialog", {
     name: `移除存储配置 ${name}`,
   });
@@ -1771,9 +1758,7 @@ for (const race of [
           "dark",
         );
       }
-      const more = page.getByLabel(`更多操作 ${name}`);
-      await more.click();
-      await page.getByRole("menuitem", { name: "移除配置" }).click();
+      await page.getByLabel(`移除配置 ${name}`).click();
       const remove = page.getByRole("alertdialog", {
         name: `移除存储配置 ${name}`,
       });
@@ -1928,9 +1913,8 @@ test("[Task64.3] a rejected lifecycle write returns to the list after signing in
   await card(page, "添加存储")
     .getByRole("button", { name: "保存", exact: true })
     .click();
-  const more = page.getByLabel(`更多操作 ${name}`);
-  await more.click();
-  await page.getByRole("menuitem", { name: "停用" }).click();
+  const actionEntry = page.getByLabel(`停用 ${name}`);
+  await page.getByLabel(`停用 ${name}`).click();
   const disable = card(page, `停用存储 ${name}`);
   const revision = (await (await page.request.get("/api/storages")).json())
     .active.revisionId;
@@ -1953,9 +1937,8 @@ test("[Task64.3] a rejected lifecycle write returns to the list after signing in
   await expect(page.getByText("本次未执行。")).toBeVisible();
   await submitSignIn(page, "admin");
   await expect(disable).toHaveCount(0);
-  await expect(more).toBeVisible();
-  await more.click();
-  await page.getByRole("menuitem", { name: "停用" }).click();
+  await expect(actionEntry).toBeVisible();
+  await page.getByLabel(`停用 ${name}`).click();
   await expect(disable.getByRole("button", { name: "确认停用" })).toBeEnabled();
   expect(writes).toBe(1);
   expect(
@@ -1969,7 +1952,7 @@ test("[Task64.1] opens complete Add, Edit and Copy forms after closing a failed 
   await openStorage(page);
   const add = page.getByRole("button", { name: "+ 添加存储" });
   const edit = page.getByRole("button", { name: "编辑 Source" });
-  const more = page.getByLabel("更多操作 Source");
+  const actionEntry = page.getByLabel("复制 Source");
   const layer = page.locator(".mf-modal-layer");
   const table = page.locator('.mf-workspace-card-list[aria-label="存储清单"]');
   const background = () =>
@@ -2006,7 +1989,7 @@ test("[Task64.1] opens complete Add, Edit and Copy forms after closing a failed 
     },
     {
       path: /\/api\/operations\/storage-management\/inventory\?q=source-storage-copy/,
-      entry: more,
+      entry: actionEntry,
       name: "复制存储",
       openingName: "复制存储",
       expectedName: "Source（副本）",
@@ -2025,9 +2008,6 @@ test("[Task64.1] opens complete Add, Edit and Copy forms after closing a failed 
     });
     const open = async () => {
       await attempt.entry.click();
-      if (attempt.entry === more) {
-        await page.getByRole("menuitem", { name: "复制" }).click();
-      }
     };
     await attempt.entry.scrollIntoViewIfNeeded();
     const before = await background();
@@ -2058,7 +2038,7 @@ test("[Task64.1] opens complete Add, Edit and Copy forms after closing a failed 
       timeout: 5_000,
     });
     await expect(layer).toHaveCount(1);
-    if (attempt.entry === more) {
+    if (attempt.entry === actionEntry) {
       await expect(form.getByLabel("存储 ID *")).toHaveValue(
         /^source-storage-copy/,
       );
@@ -2126,30 +2106,34 @@ test("[Task64.1] opens a complete detail after the read and discards a cancelled
   await expect(view).toBeFocused();
 });
 
-test("More is keyboard reachable, row-anchored and returns focus on Escape", async ({
+test("Storage row actions fit a narrow viewport and Copy returns keyboard focus", async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
   await openStorage(page);
-  const invoker = page.getByLabel("更多操作 Source");
-  await invoker.focus();
+  const row = page.getByRole("listitem", { name: "Source · source-storage" });
+  const actions = row.getByRole("button");
+  await expect(actions).toHaveText([
+    "查看",
+    "编辑",
+    "复制",
+    "停用",
+    "移除配置",
+  ]);
+  for (const action of await actions.all()) {
+    const box = (await action.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(320);
+  }
+  await row.getByLabel("编辑 Source").focus();
+  await page.keyboard.press("Tab");
+  const copy = row.getByLabel("复制 Source");
+  await expect(copy).toBeFocused();
   await page.keyboard.press("Enter");
-  const menu = page.getByRole("menu");
-  await expect(menu).toBeVisible();
-  await expect(menu.getByRole("menuitem", { name: "复制" })).toBeFocused();
-  const menuBox = await menu.boundingBox();
-  const viewport = page.viewportSize();
-  expect(menuBox).not.toBeNull();
-  expect(menuBox?.x ?? -1).toBeGreaterThanOrEqual(0);
-  expect(menuBox?.y ?? -1).toBeGreaterThanOrEqual(0);
-  expect((menuBox?.x ?? 0) + (menuBox?.width ?? 0)).toBeLessThanOrEqual(
-    viewport?.width ?? 0,
-  );
-  expect((menuBox?.y ?? 0) + (menuBox?.height ?? 0)).toBeLessThanOrEqual(
-    viewport?.height ?? 0,
-  );
+  await expect(card(page, "复制存储")).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(menu).toHaveCount(0);
-  await expect(invoker).toBeFocused();
+  await waitCardDetached(page);
+  await expect(copy).toBeFocused();
 });
 
 interface ExitFrameSample {
@@ -2509,7 +2493,7 @@ test("a slow copy shares one eight-second opening deadline across its reads", as
   const projection = /\/api\/storages\/source-storage\/edit$/;
   const lookup =
     /\/api\/operations\/storage-management\/inventory\?q=source-storage-copy/;
-  const more = page.getByLabel("更多操作 Source");
+  const actionEntry = page.getByLabel("复制 Source");
   const layers = page.locator(".mf-modal-layer");
   const compact = card(page, "复制存储");
   let releaseProjection!: () => void;
@@ -2540,17 +2524,16 @@ test("a slow copy shares one eight-second opening deadline across its reads", as
 
   try {
     const started = page.waitForRequest(projection);
-    await more.click();
-    await page.getByRole("menuitem", { name: "复制" }).click();
+    await actionEntry.click();
     await started;
-    const box = await more.boundingBox();
+    const box = await actionEntry.boundingBox();
     await page.clock.fastForward(450);
     // The first half second painted nothing at all.
     await expect(layers).toHaveCount(0);
     await page.clock.fastForward(4_500);
     // A slow read paints the same entry's compact loading card once.
     await expect(compact.getByRole("status")).toHaveText("加载中");
-    expect(await more.boundingBox()).toEqual(box);
+    expect(await actionEntry.boundingBox()).toEqual(box);
     const next = page.waitForRequest(lookup);
     releaseProjection();
     await next;
@@ -2561,7 +2544,7 @@ test("a slow copy shares one eight-second opening deadline across its reads", as
     await expect(compact.getByRole("alert")).toHaveText("加载超时");
     await compact.getByRole("button", { name: "关闭", exact: true }).click();
     await expect(layers).toHaveCount(0);
-    await expect(more).toBeFocused();
+    await expect(actionEntry).toBeFocused();
   } finally {
     releaseProjection();
     releaseLookup();
@@ -2792,25 +2775,10 @@ test("[Task64.1] keeps the compact opening card readable on narrow, short and li
   await page.unroute(path);
 });
 
-async function chooseLifecycleAction(
-  page: Page,
-  more: Locator,
-  action: "停用" | "移除配置",
-): Promise<void> {
-  await more.focus();
-  await page.keyboard.press("Enter");
-  const menu = page.getByRole("menu");
-  await expect(menu.getByRole("menuitem", { name: "复制" })).toBeFocused();
-  await page.keyboard.press("Tab");
-  if (action === "移除配置") await page.keyboard.press("Tab");
-  await expect(menu.getByRole("menuitem", { name: action })).toBeFocused();
-  await page.keyboard.press("Enter");
-}
-
-async function escapeToMore(page: Page, more: Locator): Promise<void> {
+async function escapeToInvoker(page: Page, invoker: Locator): Promise<void> {
   await page.keyboard.press("Escape");
   await waitCardDetached(page);
-  await expect(more).toBeFocused();
+  await expect(invoker).toBeFocused();
 }
 
 test("[PATCH-20261215-1] [Task64.1] keeps the keyboard inside the referenced lifecycle card across opening outcomes", async ({
@@ -2818,7 +2786,7 @@ test("[PATCH-20261215-1] [Task64.1] keeps the keyboard inside the referenced lif
 }) => {
   await openStorage(page);
   const path = /\/api\/storages\/source-storage\/edit$/;
-  const more = page.getByLabel("更多操作 Source");
+  const invoker = page.getByLabel("停用 Source");
   const compact = card(page, "停用存储 Source");
   const dismiss = compact.getByRole("button", { name: "关闭", exact: true });
   const blocked = page.getByRole("alertdialog", {
@@ -2846,7 +2814,7 @@ test("[PATCH-20261215-1] [Task64.1] keeps the keyboard inside the referenced lif
   );
 
   const started = Date.now();
-  await chooseLifecycleAction(page, more, "停用");
+  await invoker.press("Enter");
   await expect(compact.getByRole("status")).toHaveText("加载中");
   expect(Date.now() - started).toBeGreaterThanOrEqual(400);
   await expect(
@@ -2861,7 +2829,7 @@ test("[PATCH-20261215-1] [Task64.1] keeps the keyboard inside the referenced lif
   await expect(
     blocked.getByRole("button", { name: "关闭", exact: true }),
   ).toBeFocused();
-  await escapeToMore(page, more);
+  await escapeToInvoker(page, invoker);
 
   await page.route(
     path,
@@ -2872,12 +2840,12 @@ test("[PATCH-20261215-1] [Task64.1] keeps the keyboard inside the referenced lif
       }),
     { times: 1 },
   );
-  await chooseLifecycleAction(page, more, "停用");
+  await invoker.press("Enter");
   await expect(compact.getByRole("alert")).toHaveText("加载失败");
   await expect(
     compact.getByRole("button", { name: "关闭停用存储" }),
   ).toBeFocused();
-  await escapeToMore(page, more);
+  await escapeToInvoker(page, invoker);
 
   await page.clock.install();
   let releaseLate = () => {};
@@ -2894,7 +2862,7 @@ test("[PATCH-20261215-1] [Task64.1] keeps the keyboard inside the referenced lif
     { times: 1 },
   );
   const requested = page.waitForRequest(path);
-  await chooseLifecycleAction(page, more, "停用");
+  await invoker.press("Enter");
   await requested;
   await page.clock.fastForward(8_100);
   await expect(compact.getByRole("alert")).toHaveText("加载超时");
@@ -2902,17 +2870,17 @@ test("[PATCH-20261215-1] [Task64.1] keeps the keyboard inside the referenced lif
     compact.getByRole("button", { name: "关闭停用存储" }),
   ).toBeFocused();
   releaseLate();
-  await escapeToMore(page, more);
+  await escapeToInvoker(page, invoker);
 
   // Reopen from the returned keyboard focus and let the fresh read finish fast.
-  await chooseLifecycleAction(page, more, "停用");
+  await invoker.press("Enter");
   await expect(
     blocked.getByRole("button", { name: "关闭仍有启用的库引用" }),
   ).toBeFocused();
   await expect(blocked.getByRole("button", { name: "确认停用" })).toHaveCount(
     0,
   );
-  await escapeToMore(page, more);
+  await escapeToInvoker(page, invoker);
   expect(writes).toEqual([]);
 });
 
@@ -3104,8 +3072,7 @@ test("[Task64.1] hands the Add, Edit and Copy forms over inside one growing card
     {
       path: /\/api\/operations\/storage-management\/inventory\?q=source-storage-copy/,
       open: async () => {
-        await page.getByLabel("更多操作 Source").click();
-        await page.getByRole("menuitem", { name: "复制" }).click();
+        await page.getByLabel("复制 Source").click();
       },
       name: "复制存储",
       opening: "复制存储",
@@ -3185,8 +3152,7 @@ test("[Task64.1] lets a later entry replace a lifecycle opening that painted not
     },
     { times: 1 },
   );
-  await page.getByLabel("更多操作 Source").click();
-  await page.getByRole("menuitem", { name: "停用" }).click();
+  await page.getByLabel("停用 Source").click();
   await page.getByRole("button", { name: "+ 添加存储" }).click();
   const add = card(page, "添加存储");
   await expect(add.getByLabel("名称 *")).toBeVisible();
@@ -3704,7 +3670,7 @@ test("[Task64.1] aligns View and Lifecycle card surfaces to the reference across
         file: "blocked",
       },
     ] as const) {
-      const more = page.getByLabel(`更多操作 ${decision.row}`);
+      const invoker = page.getByLabel(`${decision.menu} ${decision.row}`);
       const dialog = page.getByRole(decision.role, { name: decision.name });
       const close = dialog.locator(".mf-modal-close");
       if (decision.file === "disable") {
@@ -3723,7 +3689,7 @@ test("[Task64.1] aligns View and Lifecycle card surfaces to the reference across
           },
           { times: 1 },
         );
-        await chooseLifecycleAction(page, more, decision.menu);
+        await invoker.press("Enter");
         await expect(dialog.getByRole("status")).toHaveText("加载中");
         await expect(close).toBeFocused();
         // Leave focus on the header in one run, and focus the footer in the
@@ -3760,7 +3726,7 @@ test("[Task64.1] aligns View and Lifecycle card surfaces to the reference across
         });
       } else {
         await page.setViewportSize(desktop);
-        await chooseLifecycleAction(page, more, decision.menu);
+        await invoker.press("Enter");
         await expect(close).toBeFocused();
       }
       await expect(
@@ -3805,12 +3771,12 @@ test("[Task64.1] aligns View and Lifecycle card surfaces to the reference across
           await expect(confirm).toHaveCSS("color", ink);
         }
       }
-      await escapeToMore(page, more);
+      await escapeToInvoker(page, invoker);
       if (decision.file === "disable") {
-        await chooseLifecycleAction(page, more, decision.menu);
+        await invoker.press("Enter");
         await expect(dialog.getByText("当前位置")).toBeVisible();
         await expect(close).toBeFocused();
-        await escapeToMore(page, more);
+        await escapeToInvoker(page, invoker);
       }
     }
   }
@@ -4030,8 +3996,7 @@ async function finishStorageForm(form: Locator, name: string) {
 
 async function removeUnreferencedStorage(page: Page, id: string, name: string) {
   const row = page.getByRole("listitem").filter({ hasText: id });
-  await row.getByLabel(`更多操作 ${name}`).click();
-  await row.getByRole("menuitem", { name: "移除配置" }).click();
+  await row.getByLabel(`移除配置 ${name}`).click();
   const removed = page.waitForResponse(
     (response) =>
       response.request().method() === "DELETE" &&
@@ -4060,8 +4025,7 @@ for (const operation of ["edit", "copy"] as const) {
       await prepareStorageForConcurrentChange(page, other, id, name);
       const row = page.getByRole("listitem").filter({ hasText: id });
       if (copying) {
-        await row.getByLabel(`更多操作 ${name}`).click();
-        await row.getByRole("menuitem", { name: "复制" }).click();
+        await row.getByLabel(`复制 ${name}`).click();
       } else {
         await row.getByRole("button", { name: `编辑 ${name}` }).click();
       }
@@ -4231,8 +4195,7 @@ test("[Task64.2] a Copy reread refills the other session's OpenList settings wit
   try {
     const other = await second.newPage();
     await prepareStorageForConcurrentChange(page, other, sourceId, sourceName);
-    await page.getByLabel(`更多操作 ${sourceName}`).click();
-    await page.getByRole("menuitem", { name: "复制" }).click();
+    await page.getByLabel(`复制 ${sourceName}`).click();
     const copy = card(page, "复制存储");
     await copy.getByLabel("名称 *").fill(copyName);
     await copy.getByLabel("存储 ID *").fill(copyId);

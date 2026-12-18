@@ -1179,13 +1179,12 @@ test.describe("Storage management", () => {
     await acceptedPromise;
 
     // A second tab removes the unreferenced Storage through the real row
-    // menu while this check is in flight.
+    // action while this check is in flight.
     const second = await context.newPage();
     await second.goto("/");
     await submitSignIn(second, accountForToken(VIEWER_TOKEN));
     await openStorageManagement(second);
-    await second.getByLabel("更多操作 OpenList 媒体").click();
-    await second.getByRole("menuitem", { name: "移除配置" }).click();
+    await second.getByLabel("移除配置 OpenList 媒体").click();
     const remove = second.getByRole("alertdialog", {
       name: "移除存储配置 OpenList 媒体",
     });
@@ -1258,8 +1257,7 @@ test.describe("Storage management", () => {
 
     // Copy reuses the full Storage form geometry rather than the retired
     // two-field detail card.
-    await page.getByLabel("更多操作 本地媒体").click();
-    await page.getByRole("menuitem", { name: "复制" }).click();
+    await page.getByLabel("复制 本地媒体").click();
     const copy = page.getByRole("dialog", { name: "复制存储" });
     await expect(copy.getByLabel("存储 ID *")).toHaveValue("local-media-copy");
     await expect
@@ -1508,8 +1506,7 @@ test.describe("Storage management", () => {
     await connect(page);
     await openStorageManagement(page);
     const row = page.getByRole("listitem").filter({ hasText: "本地媒体" });
-    await row.getByLabel(/更多操作/).click();
-    await row.getByRole("menuitem", { name: "复制" }).click();
+    await row.getByLabel(/^复制 /).click();
     const copy = page.getByRole("dialog", { name: "复制存储" });
     await fillCopy(copy, "local-media", "Retained Stale Copy");
     await copy.getByRole("button", { name: "保存", exact: true }).click();
@@ -1578,7 +1575,7 @@ test.describe("Storage management", () => {
     expect(writes).toEqual([]);
   });
 
-  test("Copy, Disable and Remove complete from the real More menu with short success messages", async ({
+  test("Copy, Disable and Remove complete from the row actions with short success messages", async ({
     page,
   }) => {
     await resetStorage(page);
@@ -1586,8 +1583,7 @@ test.describe("Storage management", () => {
     await openStorageManagement(page);
 
     const smbRow = page.getByRole("listitem").filter({ hasText: "NAS 媒体" });
-    await smbRow.getByLabel(/更多操作/).click();
-    await smbRow.getByRole("menuitem", { name: "复制" }).click();
+    await smbRow.getByLabel(/^复制 /).click();
     const copy = page.getByRole("dialog", { name: "复制存储" });
     await fillCopy(copy, "nas-disabled-copy", "NAS 停用副本");
     await copy.getByRole("button", { name: "保存", exact: true }).click();
@@ -1607,8 +1603,7 @@ test.describe("Storage management", () => {
     const openListRow = page
       .getByRole("listitem")
       .filter({ hasText: "OpenList 媒体" });
-    await openListRow.getByLabel(/更多操作/).click();
-    await openListRow.getByRole("menuitem", { name: "停用" }).click();
+    await openListRow.getByLabel(/^停用 /).click();
     const disable = page.getByRole("dialog", {
       name: "停用存储 OpenList 媒体",
     });
@@ -1621,8 +1616,7 @@ test.describe("Storage management", () => {
     await expect(disableToast).toBeVisible();
     await expectWithinViewport(page, disableToast);
 
-    await openListRow.getByLabel(/更多操作/).click();
-    await openListRow.getByRole("menuitem", { name: "移除配置" }).click();
+    await openListRow.getByLabel(/^移除配置 /).click();
     const remove = page.getByRole("alertdialog", {
       name: "移除存储配置 OpenList 媒体",
     });
@@ -1671,8 +1665,7 @@ test.describe("Storage management", () => {
 
     for (const decision of decisions) {
       const row = page.getByRole("listitem").filter({ hasText: decision.row });
-      await row.getByLabel(`更多操作 ${decision.row}`).click();
-      await row.getByRole("menuitem", { name: decision.menuItem }).click();
+      await row.getByLabel(`${decision.menuItem} ${decision.row}`).click();
       const card = page.getByRole(decision.role, { name: decision.card });
       await expect(card).toBeVisible();
       await expect(card.getByRole("button", { name: "取消" })).toBeEnabled();
@@ -1727,7 +1720,6 @@ test.describe("Storage management", () => {
       const row = page
         .getByRole("listitem")
         .filter({ hasText: "OpenList 媒体" });
-      const more = row.getByLabel("更多操作 OpenList 媒体");
       const detailPath =
         /\/api\/operations\/storage-management\/storage\/openlist-media$/;
       const listPath = /\/api\/operations\/storage-management\/inventory.*$/;
@@ -1843,13 +1835,17 @@ test.describe("Storage management", () => {
           await route.continue();
         });
         try {
-          await more.click();
-          const entry = row.getByRole("menuitem", { name: decision.menu });
+          const entry = row.getByLabel(`${decision.menu} OpenList 媒体`);
+          const invoker = row.locator(
+            decision.menu === "移除配置"
+              ? "#mf-remove-storage-openlist-media"
+              : "#mf-toggle-storage-openlist-media",
+          );
           await entry.press("Enter");
           await expect.poll(() => readingDetail).toBe(true);
           await expect(card).toHaveCount(0);
-          await expect(more).toHaveText("更多");
-          await expect(more).not.toHaveAttribute("aria-disabled");
+          await expect(invoker).toHaveText(decision.menu);
+          await expect(invoker).not.toHaveAttribute("aria-disabled");
           await expect(page.locator(".mf-modal-layer")).toHaveCount(0);
           expect(writes).toBe(0);
           detail.release();
@@ -1870,8 +1866,8 @@ test.describe("Storage management", () => {
           await expect(confirm).toHaveAccessibleName(pendingLabel);
           await expect(confirm).toHaveAttribute("aria-busy", "true");
           expect(await snapshot()).toEqual(ready);
-          await expect(more).toHaveText("更多");
-          await expect(more).not.toHaveAttribute("aria-disabled");
+          await expect(invoker).toHaveText(decision.menu);
+          await expect(invoker).not.toHaveAttribute("aria-disabled");
           await page.keyboard.press("Enter");
           await page.keyboard.press("Escape");
           await expect(card).toBeVisible();
@@ -1879,7 +1875,7 @@ test.describe("Storage management", () => {
 
           const toast = page.getByText(decision.toast, { exact: true });
           await expect(card).toHaveCount(0);
-          if (decision.after !== null) await expect(more).toBeFocused();
+          if (decision.after !== null) await expect(invoker).toBeFocused();
           await expect.poll(() => readingList).toBe(true);
           await expect(
             row.getByText(decision.before, { exact: true }),
@@ -1947,9 +1943,8 @@ test.describe("Storage management", () => {
     const neighbor = page
       .getByRole("listitem")
       .filter({ hasText: "OpenList 根" });
-    const more = row.getByLabel("更多操作 OpenList 媒体");
-    await more.click();
-    await row.getByRole("menuitem", { name: "移除配置" }).click();
+    const invoker = row.getByLabel("移除配置 OpenList 媒体");
+    await invoker.click();
     const remove = page.getByRole("alertdialog", {
       name: "移除存储配置 OpenList 媒体",
     });
@@ -2003,7 +1998,7 @@ test.describe("Storage management", () => {
     await expect(remove).toHaveCount(0);
     await expect(warning).toBeVisible();
     await expectWithinViewport(page, warning);
-    await expect(more).toBeFocused();
+    await expect(invoker).toBeFocused();
     await expect(row.getByText("已启用", { exact: true })).toBeVisible();
     await expect(page.getByRole("list", { name: "存储清单" })).toBeVisible();
     expect((await neighbor.boundingBox())!.y).toBe(neighborTop);
@@ -2025,8 +2020,7 @@ test.describe("Storage management", () => {
     const row = page.locator("[data-storage-row]").filter({
       hasText: "OpenList 媒体",
     });
-    await row.getByLabel("更多操作 OpenList 媒体").click();
-    await row.getByRole("menuitem", { name: "停用" }).click();
+    await row.getByLabel("停用 OpenList 媒体").click();
     const card = page.getByRole("dialog", { name: "停用存储 OpenList 媒体" });
     const paused = await page.addStyleTag({
       content:
@@ -2091,8 +2085,7 @@ test.describe("Storage management", () => {
       const row = page
         .getByRole("listitem")
         .filter({ hasText: "OpenList 媒体" });
-      await row.getByLabel("更多操作 OpenList 媒体").click();
-      await row.getByRole("menuitem", { name: "移除配置" }).click();
+      await row.getByLabel("移除配置 OpenList 媒体").click();
       const remove = page.getByRole("alertdialog", {
         name: "移除存储配置 OpenList 媒体",
       });
@@ -2202,8 +2195,7 @@ test.describe("Storage management", () => {
 
       const row = page.getByRole("listitem").filter({ hasText: "本地媒体" });
       const openAction = async (menuItem: "停用" | "移除配置") => {
-        await row.getByLabel(/更多操作/).click();
-        await row.getByRole("menuitem", { name: menuItem }).click();
+        await row.getByLabel(new RegExp(`^${menuItem} `)).click();
       };
       const assertBlockedReferences = async (
         card: Locator,
@@ -2373,8 +2365,7 @@ test.describe("Storage management", () => {
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
     const row = page.getByRole("listitem").filter({ hasText: "NAS 后续页" });
     await expect(row).toBeVisible();
-    await row.getByLabel(/更多操作/).click();
-    await row.getByRole("menuitem", { name: "复制" }).click();
+    await row.getByLabel(/^复制 /).click();
     const copy = page.getByRole("dialog", { name: "复制存储" });
     await fillCopy(copy, "bounded-copy", "Bounded Copy");
     await page.evaluate(async () => {
@@ -3113,8 +3104,7 @@ test.describe("Storage management", () => {
         await page.getByRole("button", { name: "+ 添加存储" }).click();
         await fillLocalAdd(drawer, "smooth-add", "/media/stable", name);
       } else if (copying) {
-        await source.getByLabel(/更多操作/).click();
-        await source.getByRole("menuitem", { name: "复制" }).click();
+        await source.getByLabel(/^复制 /).click();
         await fillCopy(drawer, "smooth-copy", name);
       } else {
         await editRow(page, "本地媒体").click();

@@ -1443,7 +1443,7 @@ body {
   font: inherit;
 }
 
-/* Storage View and lifecycle footers use the shared modal button styles. */
+/* Storage card footers use the shared modal button styles. */
 .mf-files-page
   .mf-button:not(:where(.mf-storage-card-actions > *, .mf-offline-feedback *)) {
   border: 1px solid var(--files-line);
@@ -4481,17 +4481,6 @@ button.mf-grid-button {
     grid-template-columns: minmax(0, 1fr);
     gap: 6px;
   }
-}
-
-/* Storage Add/Edit drawer (Slice 39, Task 39.2): the four-step typed provider
-   form keeps its error, verification and reference-note presentation inside
-   the right-side drawer so a rejected Save stays legible beside the correctable
-   input, and row actions keep 查看 / 编辑 in one stable cell. */
-.mf-storage-row-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
 }
 
 /* Shared in-card recovery block for a stored-library Save; the Storage Add/Edit
@@ -10029,90 +10018,6 @@ tr[aria-selected="true"] {
     height: calc(100dvh - 8px);
     max-height: calc(100dvh - 8px);
   }
-}
-
-/* Storage row "More" menu: a row-anchored, viewport-clamped overlay. */
-.mf-storage-more {
-  position: relative;
-  display: inline-flex;
-}
-
-.mf-storage-more > summary {
-  list-style: none;
-}
-
-.mf-storage-more > summary::-webkit-details-marker {
-  display: none;
-}
-
-.mf-storage-more[open] > summary {
-  color: var(--accent-strong, var(--theme-accent-ink));
-}
-
-.mf-storage-more-menu {
-  min-width: 196px;
-  padding: 6px;
-  border: 1px solid var(--theme-edge);
-  border-radius: 10px;
-  background: var(--theme-panel);
-  box-shadow: 0 16px 40px
-    color-mix(in srgb, var(--theme-primary) 18%, transparent);
-}
-
-.mf-storage-more-menu button {
-  display: flex;
-  width: 100%;
-  align-items: center;
-  gap: 9px;
-  min-height: 36px;
-  padding: 7px 10px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--theme-ink);
-  font: inherit;
-  font-size: 14px;
-  line-height: 20px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.mf-storage-more-menu button svg {
-  width: 17px;
-  height: 17px;
-  flex: 0 0 17px;
-  color: var(--theme-muted);
-}
-
-.mf-storage-more-menu button:hover,
-.mf-storage-more-menu button:focus-visible {
-  background: var(--theme-field);
-  outline: none;
-}
-
-.mf-storage-more-menu button:disabled {
-  color: var(--theme-muted);
-  cursor: not-allowed;
-}
-
-.mf-storage-more-menu button:disabled svg {
-  color: var(--theme-muted);
-}
-
-.mf-storage-more-menu button.mf-storage-more-danger {
-  margin-top: 4px;
-  border-top: 1px solid var(--theme-edge);
-  border-radius: 0 0 7px 7px;
-  color: var(--theme-bad);
-}
-
-.mf-storage-more-menu button.mf-storage-more-danger svg {
-  color: var(--theme-bad);
-}
-
-.mf-storage-more-menu button.mf-storage-more-danger:disabled,
-.mf-storage-more-menu button.mf-storage-more-danger:disabled svg {
-  color: var(--theme-muted);
 }
 
 .mf-storage-success-feedback {

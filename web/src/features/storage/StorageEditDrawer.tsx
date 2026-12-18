@@ -674,6 +674,7 @@ function StorageEditCardBody({
       ]
         .filter((value) => value !== "")
         .join(" ")}
+      footerClassName="mf-storage-card-actions"
       footer={
         openingPhase !== "ready" ? (
           <button

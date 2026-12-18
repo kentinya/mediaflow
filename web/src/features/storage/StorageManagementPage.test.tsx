@@ -2181,33 +2181,17 @@ describe("Storage lifecycle actions", () => {
     authStore.setToken(TOKEN);
     renderApp("/storage");
 
-    const invoker = await screen.findByLabelText("更多操作 NAS 媒体");
-    await userEvent.click(invoker);
-    const menu = screen.getByRole("menu");
+    const invoker = await screen.findByLabelText("复制 NAS 媒体");
+    const row = screen.getByRole("listitem", { name: "NAS 媒体 · nas-media" });
     expect(
-      within(menu)
-        .getAllByRole("menuitem")
+      within(row)
+        .getAllByRole("button")
         .map((item) => item.textContent),
-    ).toEqual(["复制", "停用", "移除配置"]);
+    ).toEqual(["查看", "编辑", "复制", "停用", "移除配置"]);
     expect(
-      within(menu).queryByRole("menuitem", { name: "运行只读检查" }),
+      within(row).queryByRole("button", { name: /运行只读检查/ }),
     ).toBeNull();
-    expect(
-      fetchMock.mock.calls.filter(
-        ([url, init]) =>
-          String(url).endsWith("/storage/local-source/check") &&
-          (init as RequestInit | undefined)?.method === "POST",
-      ),
-    ).toHaveLength(0);
-    await userEvent.keyboard("{Escape}");
-
     await userEvent.click(invoker);
-    await userEvent.keyboard("{Escape}");
-    expect(screen.queryByRole("menu")).toBeNull();
-    await waitFor(() => expect(document.activeElement).toBe(invoker));
-
-    await userEvent.click(invoker);
-    await userEvent.click(screen.getByRole("menuitem", { name: "复制" }));
     const copy = await screen.findByRole("dialog", { name: "复制存储" });
     expect(await within(copy).findByLabelText("存储 ID *")).toHaveValue(
       "nas-media-copy",
@@ -2275,8 +2259,7 @@ describe("Storage lifecycle actions", () => {
     authStore.setToken(TOKEN);
     renderApp("/storage");
 
-    await userEvent.click(await screen.findByLabelText("更多操作 NAS 媒体"));
-    await userEvent.click(screen.getByRole("menuitem", { name: "复制" }));
+    await userEvent.click(await screen.findByLabelText("复制 NAS 媒体"));
     const copy = await screen.findByRole("dialog", { name: "复制存储" });
 
     expect(await within(copy).findByLabelText("存储 ID *")).toHaveValue(
@@ -2307,8 +2290,7 @@ describe("Storage lifecycle actions", () => {
     });
     authStore.setToken(TOKEN);
     renderApp("/storage");
-    await userEvent.click(await screen.findByLabelText("更多操作 NAS 媒体"));
-    await userEvent.click(screen.getByRole("menuitem", { name: "复制" }));
+    await userEvent.click(await screen.findByLabelText("复制 NAS 媒体"));
     const copy = await screen.findByRole("dialog", { name: "复制存储" });
     await finishCopySteps(copy, "nas-copy", "NAS Copy");
     await userEvent.click(within(copy).getByRole("button", { name: "保存" }));
@@ -2452,8 +2434,7 @@ describe("Storage lifecycle actions", () => {
     });
     authStore.setToken(TOKEN);
     renderApp("/storage");
-    await userEvent.click(await screen.findByLabelText("更多操作 NAS 媒体"));
-    await userEvent.click(screen.getByRole("menuitem", { name: "复制" }));
+    await userEvent.click(await screen.findByLabelText("复制 NAS 媒体"));
     const copy = await screen.findByRole("dialog", { name: "复制存储" });
     await finishCopySteps(copy, "nas-copy-unknown", "NAS Copy Unknown");
     vi.useFakeTimers();
@@ -3215,8 +3196,7 @@ describe("Storage lifecycle actions", () => {
     authStore.setToken(TOKEN);
     renderApp("/storage");
 
-    await userEvent.click(await screen.findByLabelText("更多操作 NAS 媒体"));
-    await userEvent.click(screen.getByRole("menuitem", { name: "复制" }));
+    await userEvent.click(await screen.findByLabelText("复制 NAS 媒体"));
     const copy = await screen.findByRole("dialog", { name: "复制存储" });
     await finishCopySteps(copy, "nas-copy-unknown", "NAS Copy Unknown");
     await userEvent.click(within(copy).getByRole("button", { name: "保存" }));
@@ -3331,10 +3311,7 @@ describe("Storage lifecycle actions", () => {
     authStore.setToken(TOKEN);
     renderApp("/storage");
 
-    await userEvent.click(
-      await screen.findByLabelText("更多操作 OpenList root"),
-    );
-    await userEvent.click(screen.getByRole("menuitem", { name: "复制" }));
+    await userEvent.click(await screen.findByLabelText("复制 OpenList root"));
     const copy = await screen.findByRole("dialog", { name: "复制存储" });
     await finishCopySteps(copy, "openlist-copy", "OpenList copy");
     await userEvent.click(
@@ -3386,8 +3363,7 @@ describe("Storage lifecycle actions", () => {
     authStore.setToken(TOKEN);
     renderApp("/storage");
 
-    await userEvent.click(await screen.findByLabelText("更多操作 R2 media"));
-    await userEvent.click(screen.getByRole("menuitem", { name: "停用" }));
+    await userEvent.click(await screen.findByLabelText("停用 R2 media"));
     const card = await screen.findByRole("dialog", {
       name: "停用存储 R2 media",
     });
@@ -3434,8 +3410,7 @@ describe("Storage lifecycle actions", () => {
     authStore.setToken(TOKEN);
     renderApp("/storage");
 
-    await userEvent.click(await screen.findByLabelText("更多操作 R2 media"));
-    await userEvent.click(screen.getByRole("menuitem", { name: "启用" }));
+    await userEvent.click(await screen.findByLabelText("启用 R2 media"));
     const card = await screen.findByRole("dialog", {
       name: "启用存储 R2 media",
     });
@@ -3464,10 +3439,7 @@ describe("Storage lifecycle actions", () => {
     authStore.setToken(TOKEN);
     renderApp("/storage");
 
-    await userEvent.click(
-      await screen.findByLabelText("更多操作 Local source"),
-    );
-    await userEvent.click(screen.getByRole("menuitem", { name: "停用" }));
+    await userEvent.click(await screen.findByLabelText("停用 Local source"));
     const disable = await screen.findByRole("alertdialog", {
       name: "仍有启用的库引用 Local source",
     });
@@ -3482,9 +3454,8 @@ describe("Storage lifecycle actions", () => {
     );
     await waitFor(() => expect(disable).not.toBeInTheDocument());
 
-    const row = await screen.findByLabelText("更多操作 Local source");
+    const row = await screen.findByLabelText("移除配置 Local source");
     await userEvent.click(row);
-    await userEvent.click(screen.getByRole("menuitem", { name: "移除配置" }));
     const remove = await screen.findByRole("alertdialog", {
       name: "仍有启用的库引用 Local source",
     });
@@ -3537,9 +3508,8 @@ describe("Storage lifecycle actions", () => {
       authStore.setToken(TOKEN);
       renderApp("/storage");
       await userEvent.click(
-        await screen.findByLabelText("更多操作 Local source"),
+        await screen.findByLabelText("移除配置 Local source"),
       );
-      await userEvent.click(screen.getByRole("menuitem", { name: "移除配置" }));
       const card = await screen.findByRole("alertdialog", {
         name: `${title} Local source`,
       });
@@ -3555,8 +3525,7 @@ describe("Storage lifecycle actions", () => {
         within(card).getByRole("button", { name: /^关闭$/ }),
       );
       await waitFor(() => expect(card).not.toBeInTheDocument());
-      await userEvent.click(screen.getByLabelText("更多操作 Local source"));
-      await userEvent.click(screen.getByRole("menuitem", { name: "停用" }));
+      await userEvent.click(await screen.findByLabelText("停用 Local source"));
       if (references.truncated) {
         const blocked = await screen.findByRole("alertdialog", {
           name: "库引用尚未核清 Local source",
@@ -3655,9 +3624,8 @@ describe("Storage lifecycle actions", () => {
     authStore.setToken(TOKEN);
     renderApp("/storage");
 
-    const more = await screen.findByLabelText("更多操作 R2 media");
-    await userEvent.click(more);
-    await userEvent.click(screen.getByRole("menuitem", { name: "启用" }));
+    const actionEntry = await screen.findByLabelText("启用 R2 media");
+    await userEvent.click(actionEntry);
     const failed = await screen.findByRole("dialog", {
       name: "启用存储 R2 media",
     });
@@ -3669,12 +3637,11 @@ describe("Storage lifecycle actions", () => {
     expect(within(failed).getByRole("alert")).toHaveTextContent("加载失败");
     await userEvent.click(close);
     await waitFor(() => expect(failed).not.toBeInTheDocument());
-    expect(more).toHaveFocus();
+    expect(actionEntry).toHaveFocus();
     expect(enablePosts).toBe(0);
     expect(authorityAttempts).toBe(1);
 
-    await userEvent.click(more);
-    await userEvent.click(screen.getByRole("menuitem", { name: "启用" }));
+    await userEvent.click(actionEntry);
     const enabled = await screen.findByRole("dialog", {
       name: "启用存储 R2 media",
     });
@@ -3728,9 +3695,8 @@ describe("Storage lifecycle actions", () => {
     authStore.setToken(TOKEN);
     renderApp("/storage");
 
-    const more = await screen.findByLabelText("更多操作 R2 media");
-    await userEvent.click(more);
-    await userEvent.click(screen.getByRole("menuitem", { name: "移除配置" }));
+    const actionEntry = await screen.findByLabelText("移除配置 R2 media");
+    await userEvent.click(actionEntry);
     const loading = await screen.findByRole("dialog", {
       name: "移除存储配置 R2 media",
     });
@@ -3840,8 +3806,7 @@ describe("Storage lifecycle actions", () => {
       authStore.setToken(TOKEN);
       renderApp("/storage");
 
-      await userEvent.click(await screen.findByLabelText("更多操作 NAS 媒体"));
-      await userEvent.click(screen.getByRole("menuitem", { name: "停用" }));
+      await userEvent.click(await screen.findByLabelText("停用 NAS 媒体"));
       if (scenario === "referenced") {
         const block = await screen.findByRole("alertdialog", {
           name: "仍有启用的库引用 当前媒体存储",
@@ -3913,8 +3878,7 @@ describe("Storage lifecycle actions", () => {
     authStore.setToken(TOKEN);
     renderApp("/storage");
 
-    await userEvent.click(await screen.findByLabelText("更多操作 R2 media"));
-    await userEvent.click(screen.getByRole("menuitem", { name: "停用" }));
+    await userEvent.click(await screen.findByLabelText("停用 R2 media"));
     const card = await screen.findByRole("dialog", {
       name: "停用存储 R2 media",
     });
@@ -4023,11 +3987,10 @@ describe("Storage lifecycle actions", () => {
       authStore.setToken(TOKEN);
       renderApp("/storage");
 
-      await userEvent.click(await screen.findByLabelText("更多操作 R2 media"));
       await userEvent.click(
-        screen.getByRole("menuitem", {
-          name: target === "enable" ? "启用" : "停用",
-        }),
+        await screen.findByLabelText(
+          `${target === "enable" ? "启用" : "停用"} R2 media`,
+        ),
       );
       const card = await screen.findByRole("dialog", {
         name: `${target === "enable" ? "启用" : "停用"}存储 R2 media`,
@@ -4127,8 +4090,7 @@ describe("Storage lifecycle actions", () => {
     authStore.setToken(TOKEN);
     renderApp("/storage");
 
-    await userEvent.click(await screen.findByLabelText("更多操作 R2 media"));
-    await userEvent.click(screen.getByRole("menuitem", { name: "移除配置" }));
+    await userEvent.click(await screen.findByLabelText("移除配置 R2 media"));
     const remove = await screen.findByRole("alertdialog", {
       name: "移除存储配置 R2 media",
     });
@@ -4144,7 +4106,7 @@ describe("Storage lifecycle actions", () => {
     }
     await waitFor(() => {
       expect(remove).not.toBeInTheDocument();
-      expect(screen.queryByLabelText("更多操作 R2 media")).toBeNull();
+      expect(screen.queryByLabelText("移除配置 R2 media")).toBeNull();
     });
     expect(screen.queryByText("移除待确认")).toBeNull();
     expect(deletePosts).toBe(1);
@@ -4201,8 +4163,7 @@ describe("Storage lifecycle actions", () => {
     authStore.setToken(TOKEN);
     renderApp("/storage");
 
-    await userEvent.click(await screen.findByLabelText("更多操作 R2 media"));
-    await userEvent.click(screen.getByRole("menuitem", { name: "移除配置" }));
+    await userEvent.click(await screen.findByLabelText("移除配置 R2 media"));
     const remove = await screen.findByRole("alertdialog", {
       name: "移除存储配置 R2 media",
     });
@@ -4252,9 +4213,8 @@ describe("Storage lifecycle actions", () => {
     });
     authStore.setToken(TOKEN);
     renderApp("/storage");
-    const more = await screen.findByLabelText("更多操作 R2 media");
-    await userEvent.click(more);
-    await userEvent.click(screen.getByRole("menuitem", { name: "移除配置" }));
+    const actionEntry = await screen.findByLabelText("移除配置 R2 media");
+    await userEvent.click(actionEntry);
     const remove = await screen.findByRole("alertdialog", {
       name: "移除存储配置 R2 media",
     });
@@ -4936,7 +4896,7 @@ describe("Storage Add/Edit drawer", () => {
     expect(within(failed).getByRole("alert")).toHaveTextContent("加载失败");
     await userEvent.click(close);
     await waitFor(() => expect(failed).not.toBeInTheDocument());
-    expect(entry).toHaveFocus();
+    await waitFor(() => expect(entry).toHaveFocus());
     expect(commandCalls(fetchMock, "PUT")).toHaveLength(0);
   });
 
@@ -4988,8 +4948,7 @@ describe("Storage Add/Edit drawer", () => {
     expect(inventoryReads).toBe(2);
 
     remove = "r2-media";
-    await userEvent.click(screen.getByLabelText("更多操作 R2 media"));
-    await userEvent.click(screen.getByRole("menuitem", { name: "复制" }));
+    await userEvent.click(await screen.findByLabelText("复制 R2 media"));
     const copyFailed = await screen.findByRole("dialog", { name: "复制存储" });
     expect(
       within(copyFailed).getByText("复制源已不在当前配置中"),
@@ -5051,9 +5010,9 @@ describe("Storage Add/Edit drawer", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Task 50.1 — centered cards, late-read fencing and row menu ergonomics.
+// Task 50.1 — centered cards, late-read fencing and row actions.
 
-describe("Storage centered cards and More menu", () => {
+describe("Storage centered cards and row actions", () => {
   it("cancels a pending detail with Escape without opening a loading card or posting a check", async () => {
     let resolveDetail: (response: Response) => void = () => {};
     const detail = new Promise<Response>((resolve) => {
@@ -5399,18 +5358,23 @@ describe("Storage centered cards and More menu", () => {
     ).toBeNull();
   });
 
-  it("focuses the first More item and returns to the row entry on Escape", async () => {
+  it("opens the row Copy action from the keyboard and restores its focus on Escape", async () => {
     stubWorkspace({ items: [STORAGE_LOCAL] });
     authStore.setToken(TOKEN);
     renderApp("/storage");
 
-    const invoker = await screen.findByLabelText("更多操作 Local source");
-    await userEvent.click(invoker);
-    const menu = await screen.findByRole("menu");
-    expect(within(menu).getByRole("menuitem", { name: "复制" })).toHaveFocus();
+    const edit = await screen.findByRole("button", {
+      name: "编辑 Local source",
+    });
+    const copy = screen.getByRole("button", { name: "复制 Local source" });
+    edit.focus();
+    await userEvent.tab();
+    expect(copy).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    const form = await screen.findByRole("dialog", { name: "复制存储" });
     await userEvent.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
-    expect(invoker).toHaveFocus();
+    await waitFor(() => expect(form).not.toBeInTheDocument());
+    expect(copy).toHaveFocus();
   });
 
   it("closes the detail card through the shared exit and returns to the invoker", async () => {
@@ -5591,12 +5555,13 @@ describe("Storage centered cards and More menu", () => {
   });
 });
 
-describe("Storage More command boundary", () => {
+describe("Storage row command boundary", () => {
   it("keeps the row visually unchanged during one explicit lifecycle command", async () => {
     const pending = deferredSave();
     let togglePosts = 0;
+    const items = [{ ...STORAGE_R2 }];
     stubWorkspace({
-      items: [STORAGE_R2],
+      items,
       editProjection: {
         ...SMB_EDIT_PROJECTION,
         storage: {
@@ -5627,8 +5592,7 @@ describe("Storage More command boundary", () => {
     authStore.setToken(TOKEN);
     renderApp("/storage");
 
-    await userEvent.click(await screen.findByLabelText("更多操作 R2 media"));
-    await userEvent.click(screen.getByRole("menuitem", { name: "停用" }));
+    await userEvent.click(await screen.findByLabelText("停用 R2 media"));
     const card = await screen.findByRole("dialog", {
       name: "停用存储 R2 media",
     });
@@ -5636,18 +5600,19 @@ describe("Storage More command boundary", () => {
     await waitFor(() => expect(confirm).toBeEnabled());
     await userEvent.click(confirm);
     await waitFor(() => expect(togglePosts).toBe(1));
-    const summary = await screen.findByLabelText("更多操作 R2 media");
-    expect(summary).toHaveTextContent("更多");
+    const toggle = await screen.findByLabelText("停用 R2 media");
+    expect(toggle).toHaveTextContent("停用");
     expect(confirm).toHaveTextContent("确认停用");
     expect(confirm).toHaveAttribute("aria-disabled", "true");
     expect(card).not.toHaveTextContent("提交中");
-    expect(summary).not.toHaveAttribute("aria-disabled");
-    expect(summary.closest("[inert]")).not.toBeNull();
+    expect(toggle).not.toHaveAttribute("aria-disabled");
+    expect(toggle.closest("[inert]")).not.toBeNull();
     await userEvent.click(confirm);
     await userEvent.keyboard("{Escape}");
     expect(card).toBeVisible();
     expect(togglePosts).toBe(1);
 
+    items[0].enabled = false;
     pending.release([
       200,
       saveResponsePayload({
@@ -5658,7 +5623,9 @@ describe("Storage More command boundary", () => {
       }),
     ]);
     expect(await screen.findByText("已停用「R2 media」。")).toBeVisible();
-    expect(summary).toHaveTextContent("更多");
+    expect(await screen.findByLabelText("启用 R2 media")).toHaveTextContent(
+      "启用",
+    );
     expect(togglePosts).toBe(1);
   });
 
@@ -5671,9 +5638,8 @@ describe("Storage More command boundary", () => {
     authStore.setToken(TOKEN);
     renderApp("/storage");
 
-    const more = await screen.findByLabelText("更多操作 R2 media");
-    await userEvent.click(more);
-    await userEvent.click(screen.getByRole("menuitem", { name: "停用" }));
+    const actionEntry = await screen.findByLabelText("停用 R2 media");
+    await userEvent.click(actionEntry);
     const card = await screen.findByRole("dialog", {
       name: "停用存储 R2 media",
     });
@@ -5685,7 +5651,7 @@ describe("Storage More command boundary", () => {
       await screen.findByText(/未停用：仍有启用的库引用此存储/),
     ).toBeVisible();
     expect(card).not.toBeInTheDocument();
-    expect(more).toHaveFocus();
+    expect(actionEntry).toHaveFocus();
     expect(
       fetchMock.mock.calls.filter(
         ([url, init]) =>
@@ -5724,9 +5690,8 @@ describe("Storage opening feedback", () => {
     authStore.setToken(TOKEN);
     renderApp("/storage");
 
-    const more = await screen.findByLabelText("更多操作 R2 media");
-    await userEvent.click(more);
-    await userEvent.click(screen.getByRole("menuitem", { name: "停用" }));
+    const actionEntry = await screen.findByLabelText("停用 R2 media");
+    await userEvent.click(actionEntry);
     // Nothing is painted during the silent first half second.
     expect(screen.queryByRole("dialog")).toBeNull();
 
@@ -5772,9 +5737,8 @@ describe("Storage opening feedback", () => {
     authStore.setToken(TOKEN);
     renderApp("/storage");
 
-    const more = await screen.findByLabelText("更多操作 R2 media");
-    await userEvent.click(more);
-    await userEvent.click(screen.getByRole("menuitem", { name: "停用" }));
+    const actionEntry = await screen.findByLabelText("停用 R2 media");
+    await userEvent.click(actionEntry);
     // The silent stage mounts nothing, so the next entry can still replace it.
     expect(screen.queryByRole("dialog")).toBeNull();
     const add = await screen.findByRole("button", { name: "+ 添加存储" });
@@ -5859,9 +5823,8 @@ describe("Storage opening feedback", () => {
       );
       authStore.setToken(TOKEN);
       renderApp("/storage");
-      const more = await screen.findByLabelText("更多操作 R2 media");
-      await user.click(more);
-      await user.click(screen.getByRole("menuitem", { name: "停用" }));
+      const actionEntry = await screen.findByLabelText("停用 R2 media");
+      await user.click(actionEntry);
       await waitFor(
         () =>
           expect(
@@ -5879,19 +5842,18 @@ describe("Storage opening feedback", () => {
         within(compact).getByRole("button", { name: "关闭" }),
       );
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-      expect(more).toHaveFocus();
+      expect(actionEntry).toHaveFocus();
       expect(commandCalls(fetchMock, "POST")).toHaveLength(0);
     }
   }, 15_000);
 
-  it("returns the reference block of a removal to the More entry it came from", async () => {
+  it("returns the reference block of a removal to the removal button", async () => {
     const fetchMock = stubWorkspace({ items: [STORAGE_LOCAL] });
     authStore.setToken(TOKEN);
     renderApp("/storage");
 
-    const more = await screen.findByLabelText("更多操作 Local source");
-    await userEvent.click(more);
-    await userEvent.click(screen.getByRole("menuitem", { name: "移除配置" }));
+    const actionEntry = await screen.findByLabelText("移除配置 Local source");
+    await userEvent.click(actionEntry);
     const blocked = await screen.findByRole("alertdialog", {
       name: "仍有启用的库引用 Local source",
     });
@@ -5900,9 +5862,9 @@ describe("Storage opening feedback", () => {
       within(blocked).getByRole("button", { name: /^关闭$/ }),
     );
     await waitFor(() => expect(blocked).not.toBeInTheDocument());
-    // The card is the removal opening, so the entry is the 更多 that started
+    // The card is the removal opening, so focus returns to the action that started
     // it even though this row's removal never confirms.
-    expect(more).toHaveFocus();
+    expect(actionEntry).toHaveFocus();
     expect(
       screen.getByRole("button", { name: "查看 Local source" }),
     ).not.toHaveFocus();
@@ -5917,7 +5879,7 @@ describe("Storage opening feedback", () => {
     ).toBe(false);
   });
 
-  it("returns a cancelled and a failed lifecycle card to its More entry", async () => {
+  it("returns a cancelled and a failed lifecycle card to its row action", async () => {
     let authorityAttempts = 0;
     const fetchMock = stubWorkspace({
       items: [UNREFERENCED],
@@ -5940,18 +5902,16 @@ describe("Storage opening feedback", () => {
     authStore.setToken(TOKEN);
     renderApp("/storage");
 
-    const more = await screen.findByLabelText("更多操作 R2 media");
-    await userEvent.click(more);
-    await userEvent.click(screen.getByRole("menuitem", { name: "停用" }));
+    const actionEntry = await screen.findByLabelText("停用 R2 media");
+    await userEvent.click(actionEntry);
     const card = await screen.findByRole("dialog", {
       name: "停用存储 R2 media",
     });
     await userEvent.click(within(card).getByRole("button", { name: "取消" }));
     await waitFor(() => expect(card).not.toBeInTheDocument());
-    expect(more).toHaveFocus();
+    expect(actionEntry).toHaveFocus();
 
-    await userEvent.click(more);
-    await userEvent.click(screen.getByRole("menuitem", { name: "停用" }));
+    await userEvent.click(actionEntry);
     const failed = await screen.findByRole("dialog", {
       name: "停用存储 R2 media",
     });
@@ -5959,7 +5919,7 @@ describe("Storage opening feedback", () => {
     expect(within(failed).getByRole("alert")).toHaveTextContent("加载失败");
     await userEvent.click(within(failed).getByRole("button", { name: "关闭" }));
     await waitFor(() => expect(failed).not.toBeInTheDocument());
-    expect(more).toHaveFocus();
+    expect(actionEntry).toHaveFocus();
   });
 
   it("keeps the closing Add card on its loading mark when the answer arrives", async () => {
@@ -6145,8 +6105,7 @@ describe("Storage opening feedback", () => {
     );
     await waitFor(() => expect(settledView).not.toBeInTheDocument());
 
-    await userEvent.click(await screen.findByLabelText("更多操作 R2 media"));
-    await userEvent.click(screen.getByRole("menuitem", { name: "停用" }));
+    await userEvent.click(await screen.findByLabelText("停用 R2 media"));
     const disableCard = await screen.findByRole("dialog", {
       name: "停用存储 R2 media",
     });
@@ -6161,8 +6120,7 @@ describe("Storage opening feedback", () => {
     await userEvent.click(disableFooterButtons[0] as HTMLElement);
     await waitFor(() => expect(disableCard).not.toBeInTheDocument());
 
-    await userEvent.click(screen.getByLabelText("更多操作 R2 media"));
-    await userEvent.click(screen.getByRole("menuitem", { name: "移除配置" }));
+    await userEvent.click(await screen.findByLabelText("移除配置 R2 media"));
     const removeCard = await screen.findByRole("alertdialog", {
       name: "移除存储配置 R2 media",
     });
@@ -6178,8 +6136,7 @@ describe("Storage opening feedback", () => {
     await userEvent.click(removeFooterButtons[0] as HTMLElement);
     await waitFor(() => expect(removeCard).not.toBeInTheDocument());
 
-    await userEvent.click(screen.getByLabelText("更多操作 Local source"));
-    await userEvent.click(screen.getByRole("menuitem", { name: "停用" }));
+    await userEvent.click(await screen.findByLabelText("停用 Local source"));
     const blocked = await screen.findByRole("alertdialog", {
       name: "仍有启用的库引用 Local source",
     });

@@ -320,8 +320,8 @@ Dashboard API／CLI 也按用户明确要求完全退出：正常配置／合法
   返回当前页后再迁回行内；同文件正在编辑的决定输入在筛选／位置迁移时保留。
   完整位置与返回规则见[任务正文与文件证据](task-center-page-spec.md#current--任务正文与文件证据)及其中的固定 B 验收。
 
-**存储卡片与更多菜单（用户 3、4）：** [现行存储旅程](#storage-management-and-root-recovery)
-以 Slice 64 的清单、卡片与操作反馈为准；原验收保留在 Git。
+**存储卡片与条目操作（用户 3、4）：** [现行存储旅程](#storage-management-and-root-recovery)
+保留 Slice 64 的卡片和操作反馈。复制、启停和移除配置与查看、编辑并排显示。
 
 **两种库布局与配置卡片（用户 5、6、7）：**
 
@@ -842,7 +842,7 @@ read/check.
   and reopen View if safe. Reopening during the check shares it. After a lost or unsafe result,
   reopening only reads newer evidence for the same Storage and Active without a new POST.
   Old, missing or unreadable evidence cannot settle the result.
-- **Form and More actions:** Add, Edit and Copy use four steps for the six provider choices and
+- **Forms and lifecycle actions:** Add, Edit and Copy use four steps for the six provider choices and
   use `保存` in the last step.
   Edit keeps its ID; Copy prefills the source and suggests an editable ID, then saves disabled.
   OpenList empty root and `/` both display as `提供商根目录` and keep their exact saved form.
