@@ -116,7 +116,9 @@ async function startNavigationSampler(
         opacity: style === null ? 1 : Number(style.opacity),
         content: body === null ? null : Number(getComputedStyle(body).opacity),
         transform: style?.transform ?? "",
-        slideOffset: Number.parseFloat(style?.insetBlockStart ?? "") || 0,
+        slideOffset:
+          (Number.parseFloat(style?.insetBlockStart ?? "") || 0) +
+          (Number.parseFloat(style?.translate.split(" ")[1] ?? "") || 0),
         listOffset: Number.parseFloat(listStyle?.insetBlockStart ?? "") || 0,
         listOpacity: listStyle?.opacity ?? null,
         listFrame:
@@ -261,7 +263,8 @@ async function expectSurfaceSettled(page: Page, pageId: string): Promise<void> {
           element.classList.contains("mf-page-surface-enter-start") ||
           element.classList.contains("mf-page-surface-slide-start") ||
           (Number.parseFloat(getComputedStyle(element).insetBlockStart) ||
-            0) !== 0,
+            0) !== 0 ||
+          getComputedStyle(element).translate !== "none",
       ),
     )
     .toBe(false);
@@ -792,6 +795,80 @@ for (const [destination, slow] of [
     ).toHaveCount(slow ? 1 : 0);
   });
 }
+
+test.describe("touch menu motion", () => {
+  test.use({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
+
+  test("touch menu holds its colors and the page enters with a single translation", async ({
+    page,
+  }) => {
+    await connect(page);
+    const menu = page.locator(".mf-menu-toggle");
+    await expect(menu).toHaveCSS(
+      "-webkit-tap-highlight-color",
+      "rgba(0, 0, 0, 0)",
+    );
+    await menu.tap();
+    const target = page.getByRole("link", {
+      name: "Organizing rules",
+      exact: true,
+    });
+    await expect(target).toHaveCSS(
+      "-webkit-tap-highlight-color",
+      "rgba(0, 0, 0, 0)",
+    );
+    const idleBackground = await target.evaluate(
+      (element) => getComputedStyle(element).backgroundColor,
+    );
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(
+      (url) => url.pathname === WORKSPACE_HEADER_READS.rules,
+      async (route) => {
+        await held;
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    try {
+      await target.tap();
+      await expect(target).toHaveAttribute("data-page-requested", "");
+      await expect(
+        page.locator(".mf-shell-page-wait .mf-workspace-tab-wait"),
+      ).toBeVisible();
+      await expect(target).toHaveCSS("background-color", idleBackground);
+      await expect(menu).toHaveAttribute("aria-expanded", "true");
+
+      await startNavigationSampler(page);
+      release();
+      await expectSurfaceSettled(page, "rules");
+      await expect(menu).toHaveAttribute("aria-expanded", "false");
+      const frames = (await stopNavigationSampler(page)).filter(
+        ({ mainPage }) => mainPage === "rules",
+      );
+      const offsets = frames.map(({ slideOffset }) => slideOffset);
+      expect(Math.max(...offsets)).toBeCloseTo(12, 0);
+      expect(offsets.some((offset) => offset > 0 && offset < 12)).toBe(true);
+      expect(offsets.at(-1)).toBe(0);
+      expect(
+        offsets.every(
+          (offset, index) => index === 0 || offset <= offsets[index - 1]!,
+        ),
+      ).toBe(true);
+      const surface = page.locator('[data-main-page="rules"]');
+      await expect(surface).toHaveCSS("transition-property", "translate");
+      await expect(surface).toHaveCSS("inset-block-start", "0px");
+    } finally {
+      release();
+    }
+  });
+});
 
 test("a prepared Rules read failure opens the target recovery without replaying", async ({
   page,

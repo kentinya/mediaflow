@@ -62,7 +62,6 @@
   white-space: nowrap;
 }
 
-.mf-nav-link:hover,
 .mf-nav-link[aria-current="page"] {
   color: var(--ink);
   border-bottom-color: var(--accent);
@@ -231,7 +230,6 @@
   stroke-width: 1.8;
 }
 
-.mf-nav-link:hover,
 .mf-nav-link:focus-visible,
 .mf-nav-link.is-active {
   border: 0;
@@ -240,9 +238,20 @@
 }
 
 .mf-nav-link.is-active svg,
-.mf-nav-link:hover svg,
 .mf-nav-link:focus-visible svg {
   color: var(--accent-strong);
+}
+
+@media (hover: hover) {
+  .mf-nav-link:hover {
+    border: 0;
+    background: var(--theme-field);
+    color: var(--accent-strong);
+  }
+
+  .mf-nav-link:hover svg {
+    color: var(--accent-strong);
+  }
 }
 
 /* A quiet, consistently reachable attribution entry at the sidebar bottom. */
@@ -393,6 +402,11 @@
 }
 
 @media (max-width: 850px) {
+  .mf-menu-toggle,
+  .mf-shell-sidebar .mf-nav-link {
+    -webkit-tap-highlight-color: transparent;
+  }
+
   .mf-shell-content:has(.mf-primary-nav-open) .mf-shell-page-wait {
     position: fixed;
     inset: var(--mf-mobile-topbar-height) 0 auto;
@@ -400,6 +414,8 @@
   }
 }
 
-.mf-nav-link[data-page-requested]:not(.is-active) {
-  background: color-mix(in srgb, var(--theme-primary) 16%, transparent);
+@media (hover: hover) {
+  .mf-nav-link[data-page-requested]:not(.is-active) {
+    background: color-mix(in srgb, var(--theme-primary) 16%, transparent);
+  }
 }

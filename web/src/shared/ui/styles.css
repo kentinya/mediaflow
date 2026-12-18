@@ -15683,10 +15683,17 @@ html[data-appearance-scheme] .mf-nav-link {
   border-radius: 10px;
 }
 html[data-appearance-scheme]
-  .mf-nav-link:is(:hover, :focus-visible, .is-active) {
+  .mf-nav-link:is(:focus-visible, .is-active) {
   background: var(--theme-accent-soft);
   color: var(--theme-accent-ink);
   box-shadow: inset 0 0 0 1px #9682d12b;
+}
+@media (hover: hover) {
+  html[data-appearance-scheme] .mf-nav-link:hover {
+    background: var(--theme-accent-soft);
+    color: var(--theme-accent-ink);
+    box-shadow: inset 0 0 0 1px #9682d12b;
+  }
 }
 html[data-appearance-scheme]
   :is(
@@ -16702,7 +16709,6 @@ html[data-appearance-scheme="dark"] .mf-nav-link svg {
   color: #a9b6d6;
 }
 
-html[data-appearance-scheme="dark"] .mf-nav-link:hover,
 html[data-appearance-scheme="dark"] .mf-nav-link:focus-visible,
 html[data-appearance-scheme="dark"] .mf-nav-link.is-active {
   background: var(--theme-accent-soft);
@@ -16710,12 +16716,14 @@ html[data-appearance-scheme="dark"] .mf-nav-link.is-active {
 }
 
 html[data-appearance-scheme="dark"]
-  :is(
-    .mf-nav-link.is-active svg,
-    .mf-nav-link:hover svg,
-    .mf-nav-link:focus-visible svg
-  ) {
+  :is(.mf-nav-link.is-active svg, .mf-nav-link:focus-visible svg) {
   color: var(--theme-accent-ink);
+}
+
+@media (hover: hover) {
+  html[data-appearance-scheme="dark"] .mf-nav-link:hover svg {
+    color: var(--theme-accent-ink);
+  }
 }
 
 html[data-appearance-scheme="dark"] .mf-auth-state,
