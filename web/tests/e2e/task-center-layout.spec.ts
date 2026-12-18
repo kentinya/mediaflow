@@ -148,6 +148,12 @@ test("task center has one title, the Files content boundary and an earlier list"
     "border-top-width",
     "1px",
   );
+  await expect(
+    page
+      .getByRole("table", { name: "运行清单" })
+      .locator("tbody:not(.mf-run-table-wait) tr")
+      .first(),
+  ).toBeVisible();
   await page.screenshot({
     path: testInfo.outputPath("task-center-1536.png"),
     fullPage: false,
@@ -163,9 +169,7 @@ test("task center has one title, the Files content boundary and an earlier list"
     const firstRow = document.querySelector(
       ".mf-run-table-wrap tbody tr",
     ) as HTMLElement | null;
-    const title = document.querySelector(
-      ".mf-operations-inventory .mf-dashboard-head h2",
-    ) as HTMLElement | null;
+    const title = document.getElementById("mf-operations-heading");
     return {
       tableTop: table?.getBoundingClientRect().top ?? null,
       firstRowBottom: firstRow?.getBoundingClientRect().bottom ?? null,

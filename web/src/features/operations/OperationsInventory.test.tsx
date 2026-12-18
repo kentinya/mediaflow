@@ -1875,7 +1875,7 @@ describe("Operations run inventory landing", () => {
       await screen.findByRole("button", { name: "需要处理" }),
     ).toHaveAttribute("aria-current", "page");
     expect(
-      await screen.findByRole("heading", { name: "问题文件" }),
+      await screen.findByRole("region", { name: "问题文件" }),
     ).toBeVisible();
     expect(screen.queryByRole("table")).toBeNull();
     // The four statistics already state the attention population; the list
@@ -2060,11 +2060,11 @@ describe("Operations run inventory landing", () => {
     );
 
     expect(
-      await screen.findByRole("heading", { name: "问题文件" }),
+      await screen.findByRole("region", { name: "问题文件" }),
     ).toBeVisible();
     expect(await screen.findByText("metadata.mkv")).toBeVisible();
     expect(screen.getByText("conflict.mkv")).toBeVisible();
-    expect(screen.getByText("2 个文件", { exact: true })).toBeVisible();
+    expect(screen.queryByText("2 个文件", { exact: true })).toBeNull();
     expect(screen.queryByRole("group", { name: "问题类型" })).toBeNull();
     await waitFor(() =>
       expect(router.history.location.search).toBe("?view=attention"),
@@ -2266,9 +2266,7 @@ describe("Operations run inventory landing", () => {
 
     const inbox = await screen.findByRole("region", { name: "问题文件" });
     expect(await within(inbox).findByText("Metadata01.mkv")).toBeVisible();
-    // The list head states the current filter's file count; the aggregate
-    // task count stays in the task statistics cards where it is scoped.
-    expect(within(inbox).getByText("21 个文件", { exact: true })).toBeVisible();
+    expect(within(inbox).queryByText("21 个文件", { exact: true })).toBeNull();
     expect(within(inbox).queryByText(/个任务/)).toBeNull();
     const next = () => within(inbox).getByRole("button", { name: "下一页" });
     const previous = () =>
@@ -2305,7 +2303,7 @@ describe("Operations run inventory landing", () => {
     expect(previous()).toBeEnabled();
   });
 
-  it("keeps problem counts visibly unknown until the read succeeds", async () => {
+  it("distinguishes a pending problem read, a failure and a confirmed empty result", async () => {
     const user = userEvent.setup();
     const pendingReads: ((response: Response) => void)[] = [];
     let reads = 0;
@@ -2369,21 +2367,26 @@ describe("Operations run inventory landing", () => {
     renderApp("/operations?view=attention");
 
     const inbox = await screen.findByRole("region", { name: "问题文件" });
-    expect(within(inbox).getByText("读取中")).toBeVisible();
+    expect(await within(inbox).findByRole("status")).toHaveTextContent(
+      "正在加载问题文件",
+    );
+    expect(within(inbox).queryByText("读取中")).toBeNull();
     expect(within(inbox).queryByRole("group", { name: "问题类型" })).toBeNull();
     const resolveFirst = pendingReads[0];
     if (resolveFirst === undefined) throw new Error("the read did not start");
     resolveFirst(jsonResponse({ error: { code: "internal_error" } }, 500));
-    await waitFor(() =>
-      expect(within(inbox).getByText("计数未知")).toBeVisible(),
-    );
+    expect(
+      await within(inbox).findByRole("heading", {
+        name: "问题文件暂时不可用",
+      }),
+    ).toBeVisible();
     await user.click(within(inbox).getByRole("button", { name: "刷新" }));
-    await waitFor(() =>
-      expect(
-        within(inbox).getByText("0 个文件", { exact: true }),
-      ).toBeVisible(),
-    );
-    expect(within(inbox).getByText("当前没有问题文件")).toBeVisible();
+    expect(
+      await within(inbox).findByRole("heading", {
+        name: "当前没有问题文件",
+      }),
+    ).toBeVisible();
+    expect(within(inbox).queryByText("0 个文件", { exact: true })).toBeNull();
   });
 
   it("returns to the nearest remaining file row when the opener settled", async () => {
@@ -2493,7 +2496,7 @@ describe("Operations run inventory landing", () => {
     await waitFor(() =>
       expect(within(currentInbox).queryByText("two.mkv")).toBeNull(),
     );
-    expect(within(currentInbox).getByText("2 个文件")).toBeVisible();
+    expect(within(currentInbox).getAllByRole("listitem")).toHaveLength(2);
     const neighbor = within(
       within(currentInbox).getByText("three.mkv").closest("li") ?? currentInbox,
     ).getByRole("button");

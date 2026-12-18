@@ -3504,7 +3504,6 @@ test("Task59.5 / Attention opens the exact problem file", async ({
       readonly run: { readonly run_id: string };
       readonly item: { readonly item_id: string; readonly source_path: string };
     }[];
-    readonly problem_file_total: number;
   };
   expect(problemPage.items.length).toBeGreaterThan(0);
   const first = problemPage.items[0]!;
@@ -3517,11 +3516,7 @@ test("Task59.5 / Attention opens the exact problem file", async ({
   const inbox = page.getByRole("region", { name: "问题文件" });
   await expect(inbox).toBeVisible();
   await expect(inbox.getByRole("group", { name: "问题类型" })).toHaveCount(0);
-  await expect(
-    inbox.getByText(`${problemPage.problem_file_total} 个文件`, {
-      exact: true,
-    }),
-  ).toBeVisible();
+  await expect(inbox.getByText(/^\d+ 个文件$/)).toHaveCount(0);
   await expect(inbox.getByText(fileName).first()).toBeVisible();
   const row = inbox
     .getByRole("listitem")
@@ -3814,7 +3809,7 @@ test("the two views survive authentication continuation and a real restart", asy
   await expect(
     page
       .getByRole("region", { name: "问题文件" })
-      .getByText(/^\d+ 个文件$/)
+      .getByText(conflictName, { exact: true })
       .first(),
   ).toBeVisible();
 });

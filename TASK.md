@@ -1,4 +1,50 @@
-# PATCH-20261218-7 — 任务中心只保留全部任务和需要处理
+# PATCH-20261218-9 — 修复共享外壳切页右侧闪条
+
+```text
+Task Type: STANDALONE MINOR BUG
+Parent Slice: NONE
+Status: READY FOR B REVIEW
+Task Base: f7fb2b3875e955e9f9e8f2fb92074593afbe069d
+Difficulty: Medium
+Test Level: T3
+```
+
+main 含未提交的「需要处理」标题行修订，保留其全部改动。桌面 Chrome 1026×731 由短的自动化切入
+长任务清单时，共享外壳的横向 hidden 使纵向成为 auto，入场期间原生滚动条占 15px。
+将基础外壳、侧栏、顶栏和响应式布局抽到 app-shell.css，裁剪外壳边缘的转场溢出，不形成内层滚动容器；正常内容仍由文档滚动。
+不改业务页、主题、共享滑入轨迹／时长或读取。覆盖长短页换入、九页切换、窄屏、减动与开关卡（V2-UX-014/015）。
+
+开发验证：1026×731 的 Chromium 回归在改前测出顶栏两种宽度，改后通过。仅裁剪横向时，
+短页入场的 16px 仍会进入文档滚动范围，因此最终裁剪外壳两轴溢出，实测长页仍由文档正常滚动。
+Chromium 转场／布局／弹卡 41 项及修正旧 h2 测试定位后的单项复验通过；桌面 Chrome 3 项、
+真实 Python API 3 项、外壳／弹卡／滚动 Vitest 41 项通过。类型检查、局部 ESLint／Prettier、
+生产构建、治理与差异空白检查通过。
+
+## 前一轮任务记录
+
+### PATCH-20261218-8 — 需要处理清单去掉标题行
+
+```text
+Task Type: STANDALONE MINOR BUG
+Parent Slice: NONE
+Status: READY FOR B REVIEW
+Task Base: ef5e01650d84696b9d2931575eadfb1f251e0a33
+Difficulty: Low
+Test Level: T2
+```
+
+从干净的 main 开始。仅删除「任务中心 → 需要处理」下的「问题文件」标题和同一行的计数，
+让任务分组直接接在页签下。区域仍有读屏名称，详情关闭后仍恢复行焦点或回到清单。
+不变更读取、分组、续载、空态、失败恢复或后端计数（V2-OPS-022）。
+验证桌面和窄屏、慢读／失败／空态、实际问题文件与详情回焦。
+
+开发验证：任务中心 Vitest 75 项、真实 Python API Chromium 4 项通过，覆盖慢读、失败与空态区分，
+以及桌面/窄屏无标题计数行、问题文件定位、详情关闭和恢复。类型检查、受影响 ESLint／Prettier、
+生产构建、治理及差异空白检查通过。
+
+## 前一轮任务记录
+
+### PATCH-20261218-7 — 任务中心只保留全部任务和需要处理
 
 ```text
 Task Type: STANDALONE MINOR BUG

@@ -1387,7 +1387,7 @@ center recovery guidance/actions. Administrative API recovery remains outside th
 
 - **Goal/entry:** find one admitted run from Task Center, Files, Automation or a Task
   deep link, then understand and safely resolve its actual files. Default list has no open detail.
-- **State:** Four main views read the complete authorized population without summary cards, date
+- **State:** Two main views read the complete authorized population without summary cards, date
   filters or problem-type selectors. Detail and problem-handling inputs retain their own scope.
   Approaching the end of the page or detail card appends the next server batch without replacing
   rows already read. Retry a failed continuation or reread the scope if its cursor expired.

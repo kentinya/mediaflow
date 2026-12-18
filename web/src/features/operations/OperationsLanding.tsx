@@ -872,7 +872,7 @@ export function OperationsLanding() {
                   preparationLinkSearch={preparationLinkSearch}
                   fallbackFocusId={
                     problemSurface
-                      ? "mf-problem-inbox-title"
+                      ? "mf-problem-inbox"
                       : "mf-operations-heading"
                   }
                   fallbackFocus={
@@ -1053,21 +1053,11 @@ function ProblemInbox({
     >
       {() => (
         <section
+          id="mf-problem-inbox"
           className="mf-problem-inbox"
-          aria-labelledby="mf-problem-inbox-title"
+          aria-label="问题文件"
+          tabIndex={-1}
         >
-          <header className="mf-problem-inbox-head">
-            <h3 id="mf-problem-inbox-title" tabIndex={-1}>
-              问题文件
-            </h3>
-            <span aria-live="polite">
-              {readFailed
-                ? "计数未知"
-                : page !== null
-                  ? `${page.total} 个文件`
-                  : "读取中"}
-            </span>
-          </header>
           <WorkspaceReadRegion
             pending={query.data === undefined && !query.isError}
             scope={readScope}
@@ -1077,7 +1067,7 @@ function ProblemInbox({
             {query.isError && !canShowRetainedRange(query) ? (
               <StatusBanner variant="error" title="问题文件暂时不可用">
                 <p>
-                  本次读取未完成，问题文件列表和计数保持未知。请重新读取；重读不会创建任务或修改媒体文件。
+                  本次读取未完成。请重新读取；重读不会创建任务或修改媒体文件。
                 </p>
                 <div className="mf-actions">
                   <RefreshControl

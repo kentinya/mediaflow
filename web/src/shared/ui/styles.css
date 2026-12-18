@@ -1,3 +1,5 @@
+@import "./app-shell.css";
+
 :root {
   color-scheme: light;
   --bg: #f5f7fb;
@@ -33,6 +35,11 @@
   box-sizing: border-box;
 }
 
+.mf-eyebrow {
+  letter-spacing: 0.25em;
+  color: var(--accent);
+}
+
 body {
   margin: 0;
   background: var(--bg);
@@ -42,94 +49,6 @@ body {
 :focus-visible {
   outline: 3px solid var(--accent);
   outline-offset: 3px;
-}
-
-.mf-skip-link {
-  position: absolute;
-  left: 12px;
-  top: -100px;
-  z-index: 42;
-  padding: 10px 14px;
-  background: var(--accent);
-  color: #ffffff;
-}
-
-.mf-skip-link:focus {
-  top: 12px;
-}
-
-.mf-shell-header {
-  padding: 24px 4vw;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 20px;
-  flex-wrap: wrap;
-  border-bottom: 1px solid var(--line);
-}
-
-.mf-eyebrow {
-  letter-spacing: 0.25em;
-  color: var(--accent);
-}
-
-.mf-shell-title {
-  margin: 6px 0 0;
-  font-size: 1.35rem;
-  font-weight: 650;
-}
-
-.mf-shell-auth {
-  margin-left: auto;
-}
-
-.mf-menu-toggle {
-  display: none;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--ink);
-  padding: 9px 12px;
-  cursor: pointer;
-}
-
-.mf-primary-nav {
-  display: flex;
-  gap: 4px;
-  padding: 10px 4vw;
-  border-bottom: 1px solid var(--line);
-  overflow-x: auto;
-}
-
-.mf-nav-link {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--muted);
-  padding: 9px 12px;
-  text-decoration: none;
-  border-bottom: 2px solid transparent;
-  white-space: nowrap;
-}
-
-.mf-nav-link:hover,
-.mf-nav-link[aria-current="page"] {
-  color: var(--ink);
-  border-bottom-color: var(--accent);
-}
-
-.mf-nav-status {
-  font-size: 0.72rem;
-  color: var(--warn);
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  padding: 2px 5px;
-}
-
-.mf-page-context {
-  color: var(--muted);
-  margin: 0 0 20px;
-  font-size: 0.9rem;
 }
 
 .mf-auth-controls {
@@ -145,11 +64,6 @@ body {
 
 .mf-auth-link {
   color: var(--accent);
-}
-
-.mf-shell-main {
-  padding: 24px 4vw 64px;
-  max-width: 1100px;
 }
 
 .mf-rules-page {
@@ -904,46 +818,6 @@ body {
   border-radius: 4px;
   background: var(--theme-field);
   font-size: 12.5px;
-}
-
-.mf-shell-main:focus {
-  outline: none;
-}
-
-@media (max-width: 700px) {
-  .mf-shell-header {
-    padding: 18px 5vw;
-  }
-
-  .mf-shell-auth {
-    width: 100%;
-    margin-left: 0;
-  }
-
-  .mf-menu-toggle {
-    display: block;
-    order: 2;
-  }
-
-  .mf-shell-auth {
-    order: 3;
-  }
-
-  .mf-primary-nav {
-    display: none;
-    padding: 8px 5vw 14px;
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .mf-primary-nav-open {
-    display: flex;
-  }
-
-  .mf-nav-link {
-    justify-content: space-between;
-    padding: 11px 8px;
-  }
 }
 
 .mf-button {
@@ -2427,159 +2301,9 @@ button.mf-grid-button {
   }
 }
 
-/* --- Slice 37 reference shell ------------------------------------------ */
-.mf-shell {
-  min-height: 100vh;
-  overflow-x: hidden;
-  background: var(--theme-panel);
-  color: var(--theme-ink);
-}
-
-.mf-shell-sidebar {
-  position: fixed;
-  z-index: 40;
-  inset: 0 auto 0 0;
-  display: flex;
-  width: 208px;
-  flex-direction: column;
-  background: linear-gradient(
-    180deg,
-    var(--theme-field) 0%,
-    var(--theme-field) 100%
-  );
-  border-right: 1px solid var(--theme-edge);
-}
-
-.mf-brand {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  min-height: 78px;
-  padding: 16px 20px 10px;
-}
-
-.mf-brand-mark {
-  display: inline-flex;
-  width: 31px;
-  height: 36px;
-  flex: 0 0 31px;
-  color: var(--theme-accent-ink);
-}
-
-.mf-brand-mark svg {
-  width: 31px;
-  height: 36px;
-  overflow: visible;
-  stroke: currentColor;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-width: 3.1;
-}
-
-.mf-brand .mf-eyebrow {
-  display: block;
-  color: var(--theme-ink);
-  font-size: 20px;
-  font-weight: 700;
-  letter-spacing: -0.045em;
-  line-height: 24px;
-}
-
-.mf-brand-subtitle {
-  display: block;
-  margin-top: 1px;
-  color: var(--theme-muted);
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 15px;
-  white-space: nowrap;
-}
-
-.mf-primary-nav {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 3px;
-  overflow-y: auto;
-  padding: 8px 9px 0;
-  border: 0;
-}
-
-.mf-nav-link {
-  display: flex;
-  min-height: 48px;
-  align-items: center;
-  gap: 16px;
-  padding: 9px 17px;
-  border: 0;
-  border-radius: 8px;
-  color: var(--theme-ink);
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 24px;
-  text-decoration: none;
-  white-space: nowrap;
-}
-
-.mf-nav-link svg {
-  width: 23px;
-  height: 23px;
-  flex: 0 0 23px;
-  color: var(--theme-accent-ink);
-  stroke-width: 1.8;
-}
-
-.mf-nav-link:hover,
-.mf-nav-link:focus-visible,
-.mf-nav-link.is-active {
-  border: 0;
-  background: var(--theme-field);
-  color: var(--accent-strong);
-}
-
-.mf-nav-link.is-active svg,
-.mf-nav-link:hover svg,
-.mf-nav-link:focus-visible svg {
-  color: var(--accent-strong);
-}
-
-/* A quiet, consistently reachable attribution entry at the sidebar bottom. */
-.mf-nav-about {
-  width: 100%;
-  margin-top: auto;
-  border: 0;
-  background: transparent;
-  font-family: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.mf-shell-content {
-  min-height: 100vh;
-  margin-left: 208px;
-}
-
-.mf-shell-topbar {
-  position: sticky;
-  z-index: 30;
-  top: 0;
-  display: flex;
-  height: 58px;
-  align-items: center;
-  justify-content: flex-end;
-  padding: 0 18px;
-  border-bottom: 1px solid var(--theme-edge);
-  background: var(--theme-panel);
-}
-
-.mf-shell-actions,
 .mf-auth-controls {
   display: flex;
   align-items: center;
-}
-
-.mf-shell-actions {
-  justify-content: flex-end;
 }
 
 .mf-auth-controls {
@@ -2634,13 +2358,6 @@ button.mf-grid-button {
 .mf-account-button svg {
   width: 15px;
   height: 15px;
-}
-
-.mf-shell-main {
-  max-width: none;
-  min-height: calc(100vh - 58px);
-  padding: 0 0 40px;
-  background: var(--theme-panel);
 }
 
 .mf-shell-main:has(.mf-files-page) .mf-page-context {
@@ -3736,84 +3453,6 @@ button.mf-grid-button {
 }
 
 @media (max-width: 850px) {
-  .mf-shell {
-    --mf-mobile-topbar-height: 58px;
-  }
-
-  .mf-shell-sidebar {
-    width: 100%;
-    height: 0;
-    inset: var(--mf-mobile-topbar-height) 0 auto;
-    border: 0;
-  }
-
-  .mf-brand {
-    display: none;
-  }
-
-  .mf-menu-toggle {
-    display: block;
-    order: 0;
-    flex: 0 0 auto;
-    min-height: 38px;
-    padding: 0 10px;
-    white-space: nowrap;
-    border-color: var(--theme-edge);
-    background: var(--theme-panel);
-    color: var(--theme-ink);
-  }
-
-  .mf-primary-nav {
-    position: absolute;
-    top: 0;
-    right: 0;
-    left: 0;
-    display: none;
-    height: auto;
-    max-height: calc(100dvh - var(--mf-mobile-topbar-height));
-    padding: 10px 12px 18px;
-    background: var(--theme-panel);
-    box-shadow: 0 12px 24px
-      color-mix(in srgb, var(--theme-primary) 16%, transparent);
-  }
-
-  .mf-primary-nav-open {
-    display: flex;
-  }
-
-  .mf-shell-content {
-    margin-left: 0;
-    padding-top: var(--mf-mobile-topbar-height);
-  }
-
-  .mf-shell-topbar {
-    position: fixed;
-    z-index: 41;
-    inset: 0 0 auto;
-    height: var(--mf-mobile-topbar-height);
-    justify-content: space-between;
-    gap: 10px;
-    padding: 0 14px;
-  }
-
-  .mf-shell-topbar :is(.mf-shell-actions, .mf-auth-controls, .mf-account-button) {
-    min-width: 0;
-  }
-
-  .mf-shell-topbar :is(.mf-account-avatar, .mf-account-button svg) {
-    flex-shrink: 0;
-  }
-
-  .mf-shell-topbar .mf-account-name {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .mf-auth-state {
-    display: none;
-  }
-
   .mf-files-page {
     padding: 18px 14px 24px;
   }
@@ -15470,24 +15109,6 @@ input.mf-notification-switch:disabled {
   gap: 10px;
   min-width: 0;
 }
-.mf-problem-inbox-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.mf-problem-inbox-head h3 {
-  margin: 0;
-  font-size: 1rem;
-  line-height: 20px;
-}
-.mf-problem-inbox-head > span {
-  color: var(--muted);
-  font-size: 0.88rem;
-}
-/* Five light filters stay on one line; a narrower viewport or a longer
-   count scrolls this strip instead of wrapping into a second row. */
 .mf-problem-groups {
   display: flex;
   flex-direction: column;
@@ -16321,11 +15942,6 @@ html[data-appearance-scheme] input[type="range"]::-moz-range-thumb {
    retained local image is painted on the canvas from decoded bytes, never
    through a `data:`/`blob:` image URL. The nine business content areas keep
    their existing light presentation in this Task. */
-.mf-shell {
-  position: relative;
-  z-index: 1;
-}
-
 .mf-scene-wall {
   position: fixed;
   z-index: 0;

@@ -99,18 +99,11 @@ test("capture the two task-center views and the problem-file states", async ({
   await expect(inbox.getByRole("group", { name: "问题类型" })).toHaveCount(0);
   await expect(page.getByLabel("开始日期")).toHaveCount(0);
   await expect(page.locator(".mf-task-center-summary")).toHaveCount(0);
-  const problemRead = await page.request.get(
-    `${BASE}/api/operations/problem-items?limit=100`,
-  );
-  expect(problemRead.ok()).toBeTruthy();
-  const problemBody = (await problemRead.json()) as {
-    problem_file_total: number;
-  };
+  await expect(inbox.locator("[data-problem-file-row]").first()).toBeVisible();
   await expect(
-    inbox.getByText(`${problemBody.problem_file_total} 个文件`, {
-      exact: true,
-    }),
-  ).toBeVisible();
+    inbox.getByRole("heading", { name: "问题文件", exact: true }),
+  ).toHaveCount(0);
+  await expect(inbox.getByText(/^\d+ 个文件$/)).toHaveCount(0);
   await page.screenshot({
     path: `${OUTPUT}/task-center-attention.png`,
     fullPage: false,
@@ -157,11 +150,7 @@ test("capture the two task-center views and the problem-file states", async ({
   });
 
   await expect(inbox.getByRole("group", { name: "问题类型" })).toHaveCount(0);
-  await expect(
-    inbox.getByText(`${problemBody.problem_file_total} 个文件`, {
-      exact: true,
-    }),
-  ).toBeVisible();
+  await expect(inbox.getByText(/^\d+ 个文件$/)).toHaveCount(0);
   const firstProblemRow = inbox.locator("[data-problem-file-row]").first();
   await expect(firstProblemRow).toBeVisible();
   const firstRowTop = await firstProblemRow.evaluate((row) =>

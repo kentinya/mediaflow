@@ -423,6 +423,69 @@ async function expectSweep(region: ReturnType<Page["locator"]>) {
   return animation;
 }
 
+// Keep classic scrollbars available so a transient shell gutter is measurable.
+test.use({ launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] } });
+
+test("a long Task Center does not briefly narrow the shell during entry", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1026, height: 731 });
+  await page.route(
+    (url) => url.pathname === "/api/operations/runs",
+    async (route) => {
+      const response = await route.fetch();
+      const inventory = await response.json();
+      const fixture = inventory.items[0];
+      expect(fixture).toBeDefined();
+      await route.fulfill({
+        response,
+        json: {
+          ...inventory,
+          items: Array.from({ length: 20 }, (_, index) => ({
+            ...fixture,
+            run_id: `task-entry-${index}`,
+          })),
+          total: 20,
+          next_cursor: null,
+          previous_cursor: null,
+          truncated: false,
+        },
+      });
+    },
+  );
+  await connect(page);
+  await openSidebarLink(page, "Automation");
+  await expect(page.getByRole("table", { name: "自动化任务" })).toBeVisible();
+  await expectSurfaceSettled(page, "automation");
+  expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(
+    731,
+  );
+
+  await startNavigationSampler(page);
+  await openSidebarLink(page, "任务中心");
+  const table = page.getByRole("table", { name: "运行清单" });
+  await expect(table.locator("tbody tr")).toHaveCount(20);
+  await expectSurfaceSettled(page, "operations");
+  const frames = await stopNavigationSampler(page);
+  expectWorkspaceSlide(
+    frames.filter((frame) => frame.mainPage === "operations"),
+    "任务中心",
+  );
+  expect(new Set(frames.map((frame) => frame.topbar)).size).toBe(1);
+  expect(frames.every((frame) => frame.overflow === 0)).toBe(true);
+
+  const outerShell = page.locator(".mf-shell");
+  await expect(outerShell).toHaveCSS("overflow-y", "clip");
+  await page.mouse.move(700, 500);
+  await page.mouse.wheel(0, 400);
+  await expect
+    .poll(() => page.evaluate(() => window.scrollY))
+    .toBeGreaterThan(0);
+  await expect
+    .poll(() => outerShell.evaluate((element) => element.scrollTop))
+    .toBe(0);
+});
+
 test("all nine sidebar destinations keep the shell stable through their page handoff", async ({
   page,
 }, testInfo) => {
