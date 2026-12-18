@@ -5137,29 +5137,33 @@ for (const width of [1440, 390]) {
     const session = await holdRead("**/api/auth/status");
     const recognition = await holdRead(`**${recognitionPath}?**`);
     const calls = recordApiCalls(page);
-    const assertWaitOnly = async () => {
+    const assertPendingList = async () => {
       await expect(
         page.getByRole("heading", { name: "整理规则", exact: true }),
-      ).toHaveCount(0);
+      ).toBeVisible();
       await expect(
         page.getByRole("navigation", { name: "规则分类" }),
-      ).toHaveCount(0);
+      ).toBeVisible();
+      await expect(
+        tabs.getByRole("button", { name: "命名规则" }),
+      ).toBeDisabled();
+      expect((await tabs.boundingBox())!.y).toBeCloseTo(settledTabs.y, 0);
       await expect(
         page.getByText("Not connected", { exact: true }),
       ).toHaveCount(0);
       await expect(page.getByText("暂无识别配置。")).toHaveCount(0);
       await expect(list).toHaveCount(0);
       await expect(
-        page.getByText("正在读取 Active 规则...", { exact: true }),
+        page.locator(".mf-workspace-read-region .mf-workspace-read-skeleton"),
       ).toBeVisible();
     };
     try {
       await page.reload({ waitUntil: "domcontentloaded" });
       await session.started;
       await expect(
-        page.getByText("正在读取 Active 规则...", { exact: true }),
+        page.locator(".mf-workspace-read-region .mf-workspace-read-skeleton"),
       ).toBeVisible();
-      await assertWaitOnly();
+      await assertPendingList();
       expect(
         calls.filter((call) => call.path.startsWith("/api/operations/rules/")),
       ).toEqual([]);
@@ -5167,9 +5171,9 @@ for (const width of [1440, 390]) {
       session.release();
       await recognition.started;
       await expect(
-        page.getByText("正在读取 Active 规则...", { exact: true }),
+        page.locator(".mf-workspace-read-region .mf-workspace-read-skeleton"),
       ).toBeVisible();
-      await assertWaitOnly();
+      await assertPendingList();
       recognition.release();
       await expect(list).toBeVisible();
       await expect(

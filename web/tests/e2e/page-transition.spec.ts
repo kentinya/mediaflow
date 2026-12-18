@@ -29,8 +29,7 @@ interface NavigationFrame {
   readonly listOffset: number;
   readonly listOpacity: string | null;
   readonly listFrame: boolean;
-  readonly tableHeaderY: number | null;
-  readonly tableBodyOffset: number;
+  readonly listSkeleton: boolean;
   readonly heading: string | null;
   readonly sidebar: string;
   readonly topbar: string;
@@ -73,8 +72,7 @@ async function startNavigationSampler(
       listOffset: number;
       listOpacity: string | null;
       listFrame: boolean;
-      tableHeaderY: number | null;
-      tableBodyOffset: number;
+      listSkeleton: boolean;
       heading: string | null;
       sidebar: string;
       topbar: string;
@@ -105,9 +103,6 @@ async function startNavigationSampler(
       const pendingStyle = pendingRegion
         ? getComputedStyle(pendingRegion)
         : null;
-      const header = list?.querySelector("thead");
-      const tableBody = list?.querySelector("tbody:not(.mf-run-table-wait)");
-      const pageY = surface?.getBoundingClientRect().top ?? 0;
       samples.push({
         at: performance.now() - started,
         mainPage: surface?.dataset.mainPage ?? null,
@@ -124,16 +119,14 @@ async function startNavigationSampler(
         listOpacity: listStyle?.opacity ?? null,
         listFrame:
           !!pendingRegion?.getBoundingClientRect().height &&
-          pendingStyle !== null &&
-          pendingStyle.boxShadow !== "none" &&
-          pendingStyle.backgroundColor !== "rgba(0, 0, 0, 0)" &&
-          pendingStyle.animationName === "none",
-        tableHeaderY: header
-          ? header.getBoundingClientRect().top - pageY
-          : null,
-        tableBodyOffset: tableBody
-          ? Number.parseFloat(getComputedStyle(tableBody).insetBlockStart) || 0
-          : 0,
+          (pendingRegion.hasAttribute("data-inline-wait")
+            ? !!pendingRegion.querySelector("thead")?.getBoundingClientRect()
+                .height
+            : pendingStyle !== null &&
+              pendingStyle.boxShadow !== "none" &&
+              pendingStyle.backgroundColor !== "rgba(0, 0, 0, 0)" &&
+              pendingStyle.animationName === "none"),
+        listSkeleton: !!surface?.querySelector(".mf-workspace-read-skeleton"),
         heading:
           surface?.querySelector(".mf-page-header :is(h1, h2)")?.textContent ??
           null,
@@ -390,45 +383,29 @@ function expectWorkspaceSlide(
   ).toBe(true);
 }
 
-async function expectListSettled(region: ReturnType<Page["locator"]>) {
-  const list = region.locator(".mf-workspace-list-surface");
-  await expect(list).toBeVisible();
-  await expect
-    .poll(() =>
-      list.evaluate((element) =>
-        element
-          .getAnimations()
-          .some((animation) => animation.id === "mf-workspace-list-enter"),
-      ),
-    )
-    .toBe(false);
+async function expectListReady(region: ReturnType<Page["locator"]>) {
+  await expect(region.locator(".mf-workspace-list-surface")).toBeVisible();
+  await expect(region.locator(".mf-workspace-read-skeleton")).toHaveCount(0);
 }
 
-function expectListSlide(frames: readonly NavigationFrame[]) {
-  const offsets = frames.map((frame) => frame.listOffset);
-  expect(Math.max(...offsets)).toBeGreaterThan(4);
-  expect(Math.max(...offsets)).toBeLessThanOrEqual(8);
-  expect(offsets.some((offset) => offset > 0 && offset < 4)).toBe(true);
-  expect(offsets.at(-1)).toBe(0);
-  expect(
-    frames.every(
-      (frame) =>
-        frame.listOffset === 0 ||
-        (frame.slideOffset === 0 && frame.listOpacity === "1"),
-    ),
-  ).toBe(true);
-  // A mounted table's header follows the same offset as its frame, while
-  // its body never gets a second independent movement.
-  const settledHeaderY = frames.at(-1)?.tableHeaderY;
-  if (settledHeaderY != null) {
-    for (const frame of frames.filter((sample) => sample.listOffset > 0)) {
-      expect(frame.tableHeaderY).not.toBeNull();
-      expect(
-        Math.abs(frame.tableHeaderY! - settledHeaderY - frame.listOffset),
-      ).toBeLessThanOrEqual(1);
-      expect(frame.tableBodyOffset).toBe(0);
-    }
-  }
+function expectNoListSlide(frames: readonly NavigationFrame[]) {
+  expect(frames.every((frame) => frame.listOffset === 0)).toBe(true);
+}
+
+async function expectSweep(region: ReturnType<Page["locator"]>) {
+  const skeleton = region.locator(".mf-workspace-read-skeleton");
+  await expect(skeleton).toBeVisible();
+  await expect(region.locator(".mf-visually-hidden[role=status]")).toHaveCSS(
+    "clip-path",
+    "inset(50%)",
+  );
+  const animation = () =>
+    skeleton
+      .locator("span")
+      .first()
+      .evaluate((bar) => getComputedStyle(bar, "::after").animationName);
+  expect(await animation()).toBe("mf-workspace-read-sweep");
+  return animation;
 }
 
 test("all nine sidebar destinations keep the shell stable through their page handoff", async ({
@@ -590,7 +567,7 @@ test("the five workspace lists paint content or a static frame on every sidebar 
           `[data-main-page="${destination.page}"] .mf-workspace-read-region`,
         )
         .first();
-      await expectListSettled(region);
+      await expectListReady(region);
       const frames = (await stopNavigationSampler(page)).filter(
         (frame) => frame.mainPage === destination.page,
       );
@@ -602,6 +579,11 @@ test("the five workspace lists paint content or a static frame on every sidebar 
         ),
         label,
       ).toEqual([]);
+      expect(
+        frames.every((frame) => !frame.listSkeleton),
+        label,
+      ).toBe(true);
+      expectNoListSlide(frames);
       await expect(region.getByText(WAITING_READ_MARKERS)).toHaveCount(0);
     }
   }
@@ -647,8 +629,12 @@ for (const destination of DESTINATIONS.filter(
       const tabsBefore = (await tabs.count()) ? await tabs.boundingBox() : null;
       const list = surface.locator(".mf-workspace-read-region").first();
       await expect(list).toHaveAttribute("data-initial-read", "pending");
-      await expect(list).not.toHaveCSS("box-shadow", "none");
-      await expect(list.getByRole("status")).toBeVisible();
+      const barAnimation = await expectSweep(list);
+      if (destination.page === "operations") {
+        await expect(list).toHaveCSS("box-shadow", "none");
+      } else {
+        await expect(list).not.toHaveCSS("box-shadow", "none");
+      }
       const tableHead =
         destination.page === "operations" ? list.locator("thead") : null;
       const tableHeadNode = await tableHead?.elementHandle();
@@ -659,8 +645,13 @@ for (const destination of DESTINATIONS.filter(
           list.locator("tbody:not(.mf-run-table-wait) tr"),
         ).toHaveCount(0);
         await expect(
-          list.locator(".mf-run-table-wait").getByRole("status"),
+          list.locator(".mf-run-table-wait .mf-workspace-read-skeleton"),
         ).toBeVisible();
+      }
+      if (destination.page === "storage") {
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        expect(await barAnimation()).toBe("none");
+        await expect(list.locator(".mf-workspace-read-skeleton")).toBeVisible();
       }
       await expect(
         surface.locator(".mf-workspace-read-region").first(),
@@ -682,7 +673,7 @@ for (const destination of DESTINATIONS.filter(
           Math.abs((await tabs.boundingBox())!.y - tabsBefore.y),
         ).toBeLessThanOrEqual(1);
       }
-      await expectListSettled(list);
+      await expectListReady(list);
       if (tableHead) {
         expect(
           await tableHead.evaluate(
@@ -696,7 +687,7 @@ for (const destination of DESTINATIONS.filter(
         (frame) => frame.mainPage === destination.page,
       );
       expectWorkspaceSlide(frames, destination.heading);
-      expectListSlide(frames);
+      expectNoListSlide(frames);
       expect(frames[0]?.listFrame).toBe(true);
       await expectNoHorizontalOverflow(page);
     } finally {
@@ -765,15 +756,15 @@ for (const section of [
       await expect(activeTab).toHaveAttribute("aria-current", "page");
       const list = page.locator(".mf-workspace-read-region");
       await expect(list).toHaveAttribute("data-initial-read", "pending");
-      await expect(list.getByRole("status")).toBeVisible();
+      await expectSweep(list);
       release();
       await expect(list).not.toHaveAttribute("data-initial-read", "pending");
       await expect(activeTab).toBeVisible();
-      await expectListSettled(list);
+      await expectListReady(list);
       const frames = (await stopNavigationSampler(page)).filter(
         (frame) => frame.mainPage === pageId,
       );
-      expectListSlide(frames);
+      expectNoListSlide(frames);
       expect(frames.every((frame) => frame.slideOffset === 0)).toBe(true);
     } finally {
       release();
@@ -1195,7 +1186,11 @@ test("sidebar handoff keeps the storage and both library bodies steady through f
     await expect.poll(() => currentPath(page)).toBe(destination.path);
     // Until the delayed read lands, this page presents its own stable
     // waiting state while the shell entry already completes.
-    await expect(page.getByText(waitingName, { exact: true })).toBeVisible();
+    if (pageId === "storage") {
+      await expectSweep(page.locator(".mf-workspace-read-region"));
+    } else {
+      await expect(page.getByText(waitingName, { exact: true })).toBeVisible();
+    }
     await expectSurfaceSettled(page, pageId);
     await expectDestinationReady(page, destination);
     await waitForSamplerWindowEnd(page);

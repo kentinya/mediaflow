@@ -6648,11 +6648,15 @@ test("Task52.2 the task center handoff waits on the real inventory read without 
   await expect(
     page.getByRole("navigation", { name: "任务中心视图" }),
   ).toBeVisible();
-  await expect(page.getByText("正在加载运行清单")).toBeVisible();
+  await expect(
+    page.locator(".mf-run-table-wait .mf-workspace-read-skeleton"),
+  ).toBeVisible();
 
   await expect(page.getByRole("table", { name: "运行清单" })).toBeVisible();
   await page.unroute(/\/api\/operations\/runs\?/);
-  await expect(page.getByText("正在加载运行清单")).toHaveCount(0);
+  await expect(
+    page.locator(".mf-run-table-wait .mf-workspace-read-skeleton"),
+  ).toHaveCount(0);
   await expect(page.locator("[data-main-page='operations']")).toHaveCount(1);
   expect(
     api.every((call) => call.method === "GET" || call.method === "HEAD"),

@@ -1,8 +1,58 @@
-/* Keep the list surface on the first frame of a cold read. This is the
-   container's background, not a second skeleton or waiting animation. */
-.mf-workspace-read-region[data-initial-read="pending"] {
+/* The task table already provides its own frame and pending row. */
+.mf-workspace-read-region[data-initial-read="pending"]:not([data-inline-wait]) {
   min-block-size: 5rem;
   border-radius: 0.75rem;
   background: var(--theme-panel);
   box-shadow: inset 0 0 0 1px var(--theme-edge);
+}
+
+.mf-workspace-read-skeleton {
+  display: grid;
+  align-content: center;
+  gap: 8px;
+  min-block-size: 5rem;
+  padding: 10px 16px;
+  pointer-events: none;
+}
+
+.mf-workspace-read-skeleton span {
+  position: relative;
+  overflow: hidden;
+  block-size: 8px;
+  inline-size: 85%;
+  border-radius: 4px;
+  background: var(--theme-edge);
+}
+
+.mf-workspace-read-skeleton span:nth-child(2) {
+  inline-size: 62%;
+}
+
+.mf-workspace-read-skeleton span:last-child {
+  inline-size: 74%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mf-workspace-read-skeleton span::after {
+    position: absolute;
+    inset: 0;
+    content: "";
+    background: linear-gradient(
+      100deg,
+      transparent 20%,
+      var(--theme-edge) 50%,
+      transparent 80%
+    );
+    animation: mf-workspace-read-sweep 1.5s linear infinite;
+  }
+}
+
+@keyframes mf-workspace-read-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+
+  to {
+    transform: translateX(100%);
+  }
 }

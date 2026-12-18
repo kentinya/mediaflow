@@ -20,11 +20,6 @@
   transition: none;
 }
 
-/* Move the entire list in place without changing flow or containing fixed cards. */
-.mf-workspace-read-region .mf-workspace-list-surface {
-  position: relative;
-}
-
 /* Slice52 RO-3: the handoff starts from a readable midtone instead of a nearly
    transparent frame and eases over a slightly longer stretch, so the switch
    between two normal pages never dips into a flash of background or a sudden

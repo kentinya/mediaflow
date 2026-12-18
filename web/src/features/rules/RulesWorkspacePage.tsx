@@ -1124,7 +1124,6 @@ export function RulesWorkspacePage({
           scope={`rules|${authGeneration}|${section}`}
           title="正在读取 Active 规则..."
           description="读取当前 Active 配置中的规则清单。"
-          hintClassName="mf-rules-entry-wait"
         >
           <AuthorizedReadBoundary
             query={boundaryQuery}

@@ -1279,17 +1279,11 @@ function RunTable({
               </th>
             </tr>
           </thead>
-          {(pending || waitStatus !== null) && (
+          {pending && (
             <tbody className="mf-run-table-wait">
               <tr>
                 <td colSpan={5 + (showProgress ? 2 : 0) + (ended ? 1 : 0)}>
-                  <div
-                    className={
-                      pending ? "mf-run-table-pending-space" : undefined
-                    }
-                  >
-                    {waitStatus}
-                  </div>
+                  <div className="mf-run-table-pending-space">{waitStatus}</div>
                 </td>
               </tr>
             </tbody>
