@@ -1,21 +1,12 @@
-# PATCH-20261218-11 — 存储卡片按钮与行内操作对齐
+# NO ACTIVE IMPLEMENTATION TASK
 
-```text
-Task Type: STANDALONE MINOR BUG
-Parent Slice: NONE
-Status: READY FOR B REVIEW
-Task Base: 758983f6243c7c0f07ba32715cf6e4015fc7ae78
-Difficulty: Medium
-Test Level: T3
-```
+## PATCH-20261218-11 — 存储卡片按钮与行内操作对齐
 
-从干净的 main 开始。用户授权将存储管理卡片内按钮对齐整理规则，并将「更多」内的复制、
+按用户授权直接实施和验证，沿用不走三角色开发流程的决定。本轮已完成，
+实现提交为 `0c9db8ac`。用户授权将存储管理卡片内按钮对齐整理规则，并将「更多」内的复制、
 启停和移除配置直接放到条目上。复用整理规则的条目按钮和共享弹卡按钮；保留权限、原开卡读取、
 引用保护、确认、结果和恢复。取消或失败回焦本次动作，移除成功回焦相邻条目或添加入口。
 本地模拟站使用既有五条虚拟存储。
-
-Developer 验证：存储页面 Vitest、两个存储浏览器规格的受影响用例、类型、构建和变更文件检查。
-B 验收：复核变更范围，运行存储浏览器两组回归，检查桌面/窄屏、只读权限和操作后回焦。
 
 开发验证：存储 Vitest 120 项、模拟 Chromium 70 项、真实 Python API Chromium 定向 24 项通过。
 按实际整理规则卡核对危险按钮和取消按钮后，最终构建的确认和行内动作 Chromium 10 项通过。
