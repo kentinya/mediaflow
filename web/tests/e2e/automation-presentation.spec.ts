@@ -155,9 +155,7 @@ for (const width of [1536, 390]) {
       main.getByRole("button", { name: "全局设置", exact: true }),
     ).toHaveCount(0);
     if (width === 390) {
-      await page
-        .getByRole("button", { name: "Open menu", exact: true })
-        .click();
+      await page.getByRole("button", { name: "打开菜单", exact: true }).click();
     }
     await page
       .getByRole("link", { name: "Configuration", exact: true })

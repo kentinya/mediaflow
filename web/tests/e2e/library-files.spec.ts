@@ -81,7 +81,7 @@ test("shared shell keeps Files usable at the supported narrow viewport", async (
   await page.setViewportSize({ width: 760, height: 900 });
   await openFiles(page);
 
-  const menu = page.getByRole("button", { name: "Open menu" });
+  const menu = page.getByRole("button", { name: "打开菜单" });
   await expect(menu).toBeVisible();
   await menu.click();
   await expect(page.getByRole("link", { name: "Files" })).toBeVisible();
@@ -1602,7 +1602,7 @@ test("automation-only ResourceLibrary references open the current Automation man
     .click();
   await expect(page).toHaveURL(/\/operations\/automation$/);
   await expect(
-    page.getByRole("heading", { name: "自动化", exact: true, level: 2 }),
+    page.getByRole("heading", { name: "自动化", exact: true, level: 1 }),
   ).toBeVisible();
   const row = page.getByRole("row", { name: /Nightly automation/ });
   await expect(row).toBeVisible();

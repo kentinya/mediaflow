@@ -90,11 +90,6 @@ export function ExploreDetailCard({
               {error.kind === "not_found" ? "作品不存在" : "详情读取失败"}
             </p>
             <p>{error.message}</p>
-            {error.nextAction !== null ? (
-              <p className="mf-explore-detail-next-action">
-                下一步:{error.nextAction}
-              </p>
-            ) : null}
             <div className="mf-actions">
               {error.kind === "not_found" ? null : (
                 <Button

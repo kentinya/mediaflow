@@ -250,9 +250,7 @@ test("规则入口退役：Settings content area has no rule link, object, readi
       exact: true,
     });
     if (!(await rulesLink.isVisible())) {
-      await page
-        .getByRole("button", { name: "Open menu", exact: true })
-        .click();
+      await page.getByRole("button", { name: "打开菜单", exact: true }).click();
     }
     await expect(rulesLink).toHaveAttribute("href", "/rules");
     await rulesLink.click();
@@ -1959,9 +1957,7 @@ test("[Task60.4] Explore and Rules keep one content edge on the configured fixtu
   const openPrimaryLink = async (name: string): Promise<void> => {
     const link = primary.getByRole("link", { name, exact: true });
     if (!(await link.isVisible())) {
-      await page
-        .getByRole("button", { name: "Open menu", exact: true })
-        .click();
+      await page.getByRole("button", { name: "打开菜单", exact: true }).click();
     }
     await link.click();
   };

@@ -128,7 +128,7 @@ test("a real deep link continues to that exact allowlisted route and survives re
   await expect(
     page.getByRole("heading", { name: "媒体库", exact: true }),
   ).toBeVisible();
-  await expect(page).toHaveTitle("MediaLibrary Files | MediaFlow");
+  await expect(page).toHaveTitle("媒体库 | MediaFlow");
   await expect(
     page.getByRole("link", { name: "Library", exact: true }),
   ).toHaveAttribute("aria-current", "page");
@@ -354,7 +354,7 @@ test("an unavailable read shows a bounded state and explicit retry recovers", as
   await expect(page.getByText(/没有产生任何媒体或任务效果/)).toBeVisible();
   await expect(page.getByText("gateway timeout")).toHaveCount(0);
 
-  await page.getByRole("button", { name: "Refresh" }).click();
+  await page.getByRole("button", { name: "刷新", exact: true }).click();
   await expect(
     page.getByRole("button", { name: /深空回声/ }).first(),
   ).toBeVisible();
@@ -387,7 +387,7 @@ test("a malformed read stays bounded and retry recovers without exposing payload
   await expect(page.getByText("接口返回内容与探索契约不符")).toBeVisible();
   await expect(page.getByText("payload shape")).toHaveCount(0);
 
-  await page.getByRole("button", { name: "Refresh" }).click();
+  await page.getByRole("button", { name: "刷新", exact: true }).click();
   await expect(
     page.getByRole("button", { name: /深空回声/ }).first(),
   ).toBeVisible();

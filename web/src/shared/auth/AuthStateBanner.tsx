@@ -47,6 +47,8 @@ export interface UnavailableBannerProps {
   readonly retrying: boolean;
   readonly title?: string;
   readonly description?: string;
+  readonly retryLabel?: string;
+  readonly retryingLabel?: string;
 }
 
 /**
@@ -61,12 +63,19 @@ export function UnavailableBanner({
   retrying,
   title = "Service unavailable",
   description = "The requested data could not be loaded right now. This is a read-only query; retrying repeats only that same request.",
+  retryLabel,
+  retryingLabel,
 }: UnavailableBannerProps) {
   return (
     <StatusBanner variant="error" title={title}>
       <p>{description}</p>
       <div className="mf-actions">
-        <RefreshControl onRefresh={onRetry} refreshing={retrying} />
+        <RefreshControl
+          onRefresh={onRetry}
+          refreshing={retrying}
+          label={retryLabel}
+          refreshingLabel={retryingLabel}
+        />
       </div>
     </StatusBanner>
   );

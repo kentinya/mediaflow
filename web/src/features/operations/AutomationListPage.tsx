@@ -2932,7 +2932,7 @@ export function AutomationListPage({
         <PageHeader
           className="mf-dashboard-head"
           title="自动化"
-          headingLevel={2}
+          headingLevel={1}
           description="配置和管理自动化任务，定时扫描、识别并整理媒体文件。"
           actionsClassName="mf-actions"
           actions={

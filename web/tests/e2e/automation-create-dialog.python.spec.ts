@@ -488,7 +488,7 @@ test("opening and cancelling the canonical create deep link creates nothing", as
   const api = recordApiCalls(page);
   await openCreateCard(page);
   await expect(
-    page.getByRole("heading", { name: "自动化", exact: true, level: 2 }),
+    page.getByRole("heading", { name: "自动化", exact: true, level: 1 }),
   ).toBeVisible();
   await page.getByRole("button", { name: "取消" }).click();
   await expect(page).toHaveURL(/\/operations\/automation$/);
@@ -1775,7 +1775,7 @@ test("[PATCH-20261215-1] opens create and edit cards from a scrolled list withou
   const heading = page.getByRole("heading", {
     name: "自动化",
     exact: true,
-    level: 2,
+    level: 1,
   });
   await expect(heading).toBeVisible();
   await expect(page.locator(".mf-page-context")).toHaveCount(0);

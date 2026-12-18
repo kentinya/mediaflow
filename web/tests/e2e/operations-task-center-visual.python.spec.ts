@@ -595,7 +595,7 @@ test("[Task60.3] both themes keep the metadata task detail entry readable at res
 async function openSidebarLink(page: Page, name: string): Promise<void> {
   const link = page.getByRole("link", { name, exact: true });
   if (!(await link.isVisible())) {
-    await page.getByRole("button", { name: "Open menu", exact: true }).click();
+    await page.getByRole("button", { name: "打开菜单", exact: true }).click();
   }
   await link.click();
 }
@@ -623,9 +623,9 @@ test("[PATCH-20261215-1] [Task60.4] short menus and the automation form use the 
       };
     });
 
-  // The narrow menu is a real short-window scroll region under the 64px rail.
+  // The narrow menu scrolls below the shared topbar in a short viewport.
   await page.setViewportSize({ width: 390, height: 400 });
-  await page.getByRole("button", { name: "Open menu", exact: true }).click();
+  await page.getByRole("button", { name: "打开菜单", exact: true }).click();
   await expect(nav).toBeVisible();
   const narrowBefore = await readNav();
   expect(narrowBefore.range).toBeGreaterThan(0);
@@ -633,6 +633,8 @@ test("[PATCH-20261215-1] [Task60.4] short menus and the automation form use the 
   expect(narrowBefore.cueDisplay).not.toBe("none");
   const navBox = await nav.boundingBox();
   expect(navBox).not.toBeNull();
+  const topbarBox = (await page.locator(".mf-shell-topbar").boundingBox())!;
+  expect(navBox!.y).toBeCloseTo(topbarBox.y + topbarBox.height, 0);
   await page.mouse.move(
     navBox!.x + navBox!.width / 2,
     navBox!.y + navBox!.height / 2,
@@ -646,7 +648,7 @@ test("[PATCH-20261215-1] [Task60.4] short menus and the automation form use the 
   expect(forced.scrollbar).toBe("auto");
   expect(forced.cueDisplay).toBe("none");
   await page.emulateMedia({ forcedColors: "none" });
-  await page.getByRole("button", { name: "Close menu", exact: true }).click();
+  await page.getByRole("button", { name: "关闭菜单", exact: true }).click();
 
   // The desktop short sidebar uses the same rail, not a native scrollbar.
   await page.setViewportSize({ width: 1200, height: 400 });

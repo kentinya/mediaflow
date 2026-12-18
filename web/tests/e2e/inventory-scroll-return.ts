@@ -49,7 +49,7 @@ export async function applyInventoryScrollViewport(
 }
 
 export async function enterSettingsFromInventory(page: Page): Promise<void> {
-  const menu = page.getByRole("button", { name: "Open menu" });
+  const menu = page.getByRole("button", { name: "打开菜单" });
   if (await menu.isVisible()) await menu.click();
   await page.getByRole("link", { name: "Configuration", exact: true }).click();
   await expect(

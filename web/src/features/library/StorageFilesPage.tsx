@@ -1723,7 +1723,7 @@ function FilesHeader({
       title="文件"
       titleId="mf-files-title"
       tabIndex={-1}
-      headingLevel={2}
+      headingLevel={1}
       description="浏览资源库中的文件，选择需要整理的文件。"
       actionsClassName="mf-files-header-actions"
       actions={

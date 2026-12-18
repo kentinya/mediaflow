@@ -41,7 +41,7 @@ const destinationData = [
     id: "library",
     label: "Library",
     path: "/medialib/files",
-    title: "MediaLibrary Files | MediaFlow",
+    title: "媒体库 | MediaFlow",
     availability: "implemented" as const,
     description:
       "Browse live Storage files inside enabled MediaLibrary boundaries in V2.",
@@ -67,7 +67,7 @@ const destinationData = [
     id: "rules",
     label: "Organizing Rules",
     path: "/rules",
-    title: "Organizing Rules | MediaFlow",
+    title: "整理规则 | MediaFlow",
     availability: "implemented" as const,
     description: "Inspect the exact Active recognition-to-policy graph.",
   },
@@ -75,7 +75,7 @@ const destinationData = [
     id: "storage-management",
     label: "Storage Management",
     path: "/storage",
-    title: "Storage Management | MediaFlow",
+    title: "存储管理 | MediaFlow",
     availability: "implemented" as const,
     description:
       "Inspect configured Storage locations, their library references and run bounded read-only diagnostics.",
@@ -95,7 +95,7 @@ const childDestinationData = [
     id: "library-files",
     label: "Files",
     path: "/resourcelib/files",
-    title: "Files | MediaFlow",
+    title: "文件 | MediaFlow",
     availability: "implemented" as const,
     description: "Browse live Storage through ResourceLibrary boundaries.",
   },
@@ -141,7 +141,7 @@ const childDestinationData = [
     id: "operations-automation",
     label: "Automation",
     path: "/operations/automation",
-    title: "Automation | MediaFlow",
+    title: "自动化 | MediaFlow",
     availability: "implemented" as const,
     description:
       "Scheduled Automation Task Definitions, unattended authority and occurrences.",
@@ -150,7 +150,7 @@ const childDestinationData = [
     id: "operations-automation-lifecycle-new",
     label: "New Automation definition",
     path: "/operations/automation/lifecycle",
-    title: "New Automation definition | MediaFlow",
+    title: "新建自动化任务 | MediaFlow",
     availability: "implemented" as const,
     description:
       "One checked Save publishes a focused Automation definition successor.",
@@ -159,7 +159,7 @@ const childDestinationData = [
     id: "operations-automation-lifecycle",
     label: "Automation lifecycle",
     path: "/operations/automation/lifecycle/$definitionId",
-    title: "Edit Automation definition | MediaFlow",
+    title: "编辑自动化任务 | MediaFlow",
     availability: "implemented" as const,
     description:
       "Typed definition form, zero-mutation schedule preview and lifecycle commands.",
@@ -169,7 +169,7 @@ const childDestinationData = [
     id: "operations-automation-occurrences",
     label: "Automation occurrences",
     path: "/operations/automation/occurrences/$definitionId",
-    title: "Automation occurrences | MediaFlow",
+    title: "自动化执行记录 | MediaFlow",
     availability: "implemented" as const,
     description:
       "Bounded occurrence history with pinned snapshots and linked work.",
@@ -179,7 +179,7 @@ const childDestinationData = [
     id: "operations-automation-run-once",
     label: "Automation Run once",
     path: "/operations/automation/run-once/$discoveryId",
-    title: "Automation Run once | MediaFlow",
+    title: "运行一次 | MediaFlow",
     availability: "implemented" as const,
     description:
       "Automatic discovery and frozen manifest of one published definition, with durable progress and exact Preview.",

@@ -137,7 +137,7 @@ async function enableDefinitionFromEdit(page: Page): Promise<void> {
 async function runOnceFromList(page: Page, name: string): Promise<string> {
   await connectOn(page, "/operations/automation");
   await expect(
-    page.getByRole("heading", { name: "自动化", exact: true, level: 2 }),
+    page.getByRole("heading", { name: "自动化", exact: true, level: 1 }),
   ).toBeVisible();
   const row = page.getByRole("row").filter({ hasText: name });
   const admission = page.waitForResponse(
@@ -179,7 +179,7 @@ test("[PATCH-20261215-1] the inventory ignores retired Web filters and reads rea
     "/operations/automation?q=no-match&enabled=true&library=other&sort=latest&cursor=old-page";
   await connectOn(page, oldLink);
   await expect(
-    page.getByRole("heading", { name: "自动化", exact: true, level: 2 }),
+    page.getByRole("heading", { name: "自动化", exact: true, level: 1 }),
   ).toBeVisible();
   // A previously executed Run once in this shared harness leaves its own
   // admitted records behind, so the inventory read is the exact population

@@ -297,7 +297,7 @@ async function openLifecycleEdit(page: Page): Promise<void> {
 async function openAutomationList(page: Page): Promise<void> {
   await connectOn(page, "/operations/automation");
   await expect(
-    page.getByRole("heading", { name: "自动化", exact: true, level: 2 }),
+    page.getByRole("heading", { name: "自动化", exact: true, level: 1 }),
   ).toBeVisible();
   await expect(
     page.getByRole("table", { name: "自动化任务", exact: true }),

@@ -400,7 +400,7 @@ test("the read-only page stays usable at the supported narrow viewport", async (
   await page.setViewportSize({ width: 760, height: 900 });
   await openMediaLibrary(page);
 
-  const menu = page.getByRole("button", { name: "Open menu" });
+  const menu = page.getByRole("button", { name: "打开菜单" });
   await expect(menu).toBeVisible();
   await menu.click();
   await expect(page.getByRole("link", { name: "Library" })).toBeVisible();

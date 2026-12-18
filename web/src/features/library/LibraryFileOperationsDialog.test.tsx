@@ -1265,7 +1265,7 @@ describe("current page operation status", () => {
     ).toBeVisible();
     // The read stayed scoped to that origin: no live library was rebound.
     expect(
-      screen.getByRole("heading", { name: "文件", level: 2 }),
+      screen.getByRole("heading", { name: "文件", level: 1 }),
     ).toBeVisible();
   });
 });

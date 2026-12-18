@@ -728,7 +728,7 @@ export function OperationsLanding() {
           className="mf-dashboard-head"
           title="任务中心"
           titleId="mf-operations-heading"
-          headingLevel={2}
+          headingLevel={1}
           description="跟踪整理进度，集中处理问题，查看每个文件的结果。"
         />
         {automationReturn !== null && (

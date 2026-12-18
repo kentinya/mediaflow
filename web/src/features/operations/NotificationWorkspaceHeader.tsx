@@ -15,7 +15,7 @@ export function NotificationWorkspaceHeader({
       <PageHeader
         className="mf-dashboard-head"
         title="通知"
-        headingLevel={2}
+        headingLevel={1}
         description="管理 Webhook，查看通知投递记录。"
         actionsClassName="mf-actions"
         actions={children}

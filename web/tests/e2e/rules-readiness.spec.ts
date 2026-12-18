@@ -494,14 +494,25 @@ test.describe("Rules reference-aligned workspace presentation", () => {
         height: width === 390 ? 844 : 1024,
       });
       await expect(topbar.locator('button[aria-label="通知"]')).toHaveCount(0);
-      // Rules keeps only the account control in the
-      // topbar, so nothing hidden precedes the actual focus target.
-      await expect(topbar.locator("button, a, input, [tabindex]")).toHaveCount(
-        1,
-      );
+      const menu = topbar.getByRole("button", { name: "打开菜单" });
+      await expect(menu).toHaveCount(width === 390 ? 1 : 0);
+      await expect(topbar.locator("a, input, [tabindex]")).toHaveCount(0);
       await expect(page.getByRole("searchbox")).toHaveCount(0);
       const account = topbar.getByRole("button", { name: "Account menu" });
       await expect(account).toBeVisible();
+      if (width === 390) {
+        const menuBox = (await menu.boundingBox())!;
+        const accountBox = (await account.boundingBox())!;
+        expect(
+          Math.abs(
+            menuBox.y +
+              menuBox.height / 2 -
+              accountBox.y -
+              accountBox.height / 2,
+          ),
+        ).toBeLessThanOrEqual(1);
+        expect(await topbar.boundingBox()).toMatchObject({ y: 0, height: 58 });
+      }
       const accountBox = await account.boundingBox();
       const topbarBox = await topbar.boundingBox();
       expect(accountBox).not.toBeNull();

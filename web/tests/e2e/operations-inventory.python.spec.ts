@@ -4185,7 +4185,7 @@ test("Task55.1 tab=settings is an ordinary unknown Automation tab", async ({
   await reconnectAtCurrentRoute(page, ADMIN_TOKEN);
   const api = recordApiCalls(page);
   await expect(
-    page.getByRole("heading", { name: "自动化", exact: true, level: 2 }),
+    page.getByRole("heading", { name: "自动化", exact: true, level: 1 }),
   ).toBeVisible();
   // The retired tab has no dedicated recognition, allowlist or redirect: the
   // ordinary Automation list fallback stays on its own route, the unknown tab
@@ -4296,7 +4296,7 @@ test("Task55.1 mixed ResourceLibrary references open their current management en
     .click();
   await expect(page).toHaveURL(/\/operations\/automation$/);
   await expect(
-    page.getByRole("heading", { name: "自动化", exact: true, level: 2 }),
+    page.getByRole("heading", { name: "自动化", exact: true, level: 1 }),
   ).toBeVisible();
   const definitionRow = page.getByRole("row", {
     name: /Harness scheduled review/,
@@ -5107,7 +5107,7 @@ test("[PATCH-20261215-1] [Task63.5] Notifications creates, edits and enables a W
   };
   await page.setViewportSize({ width: 390, height: 844 });
   await connect(page, ADMIN_TOKEN);
-  await page.getByRole("button", { name: "Open menu" }).click();
+  await page.getByRole("button", { name: "打开菜单" }).click();
   await page.getByRole("link", { name: "Notifications", exact: true }).click();
   await expect(page).toHaveURL(/\/operations\/notifications$/);
   const before = await readActive();
@@ -6329,7 +6329,7 @@ test("[PATCH-20261215-1] [Task63.3] recovers a concurrent Webhook creation confl
     // in-card recovery at the same 390px width.
     await page.setViewportSize({ width: 390, height: 844 });
     await connect(page, ADMIN_TOKEN);
-    await page.getByRole("button", { name: "Open menu" }).click();
+    await page.getByRole("button", { name: "打开菜单" }).click();
     await page
       .getByRole("link", { name: "Notifications", exact: true })
       .click();
@@ -10743,7 +10743,7 @@ test("[PATCH-20261215-1] [PATCH-20261214-2][Task65.1] read-only cards keep their
     await page.setViewportSize(viewport);
     await connect(page, ADMIN_TOKEN);
     const calls = recordApiCalls(page);
-    const menu = page.getByRole("button", { name: "Open menu" });
+    const menu = page.getByRole("button", { name: "打开菜单" });
     if (await menu.isVisible()) await menu.click();
     await page
       .getByRole("link", { name: "Notifications", exact: true })
@@ -11094,7 +11094,7 @@ async function openWebhooks(page: Page) {
 }
 
 async function enterWebhooks(page: Page) {
-  const menu = page.getByRole("button", { name: "Open menu" });
+  const menu = page.getByRole("button", { name: "打开菜单" });
   if (await menu.isVisible()) await menu.click();
   await page.getByRole("link", { name: "Notifications", exact: true }).click();
   await expect(page).toHaveURL(/\/operations\/notifications$/);

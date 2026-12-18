@@ -143,7 +143,7 @@ async function selectScheme(
 
 /** Open one existing sidebar destination, including the narrow menu. */
 async function openSidebarDestination(page: Page, name: string): Promise<void> {
-  const menu = page.getByRole("button", { name: "Open menu", exact: true });
+  const menu = page.getByRole("button", { name: "打开菜单", exact: true });
   if (await menu.isVisible()) await menu.click();
   await page.getByRole("link", { name, exact: true }).click();
 }

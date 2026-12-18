@@ -216,7 +216,7 @@ for (const width of [1440, 390]) {
       }
     });
     if (width === 390) {
-      await page.getByRole("button", { name: "Open menu" }).click();
+      await page.getByRole("button", { name: "打开菜单" }).click();
       await page
         .getByRole("link", { name: "Notifications", exact: true })
         .click();

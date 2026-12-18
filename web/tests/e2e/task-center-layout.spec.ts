@@ -88,7 +88,7 @@ async function connect(page: Page): Promise<void> {
 }
 
 async function openOperations(page: Page): Promise<void> {
-  const menu = page.getByRole("button", { name: "Open menu", exact: true });
+  const menu = page.getByRole("button", { name: "打开菜单", exact: true });
   if (await menu.isVisible()) await menu.click();
   await page.getByRole("link", { name: "任务中心", exact: true }).click();
   await expect(page).toHaveURL(/\/operations$/);

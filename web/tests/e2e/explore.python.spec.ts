@@ -314,7 +314,7 @@ test("390px: two readable columns without horizontal overflow", async ({
   expect(layout.columns).toBe(2);
   expect(layout.scrollWidth).toBeLessThanOrEqual(layout.innerWidth);
   // The narrow sidebar still reaches the one static attribution card.
-  await page.getByRole("button", { name: "Open menu" }).click();
+  await page.getByRole("button", { name: "打开菜单" }).click();
   await page.getByRole("button", { name: "关于与鸣谢" }).click();
   const about = page.getByRole("dialog");
   await expect(
@@ -332,7 +332,7 @@ test("390px: two readable columns without horizontal overflow", async ({
   });
   await about.getByRole("button", { name: "关闭关于与鸣谢" }).click();
   await expect(about).toHaveCount(0);
-  await page.getByRole("button", { name: "Close menu" }).click();
+  await page.getByRole("button", { name: "关闭菜单" }).click();
 
   // A long title stays inside its card; the detail card must not overflow.
   const opener = page.getByRole("button", { name: /第十二个夏天/ }).first();
@@ -364,9 +364,15 @@ test("provider credential rejection keeps the connected principal, then recovers
   await expect(
     page.getByRole("heading", { name: "探索读取失败" }),
   ).toBeVisible();
-  await expect(
-    page.getByRole("alert").filter({ hasText: "探索读取失败" }),
-  ).toContainText("数据源拒绝了服务配置的凭据");
+  const failures = page.getByRole("alert").filter({
+    hasText: /探索读取失败|筛选选项读取失败/,
+  });
+  await expect(failures).toHaveCount(2);
+  for (const failure of await failures.all()) {
+    await expect(failure).toContainText("数据源拒绝了服务配置的凭据");
+    await expect(failure).toContainText("更新后重启服务，再刷新探索。");
+    await expect(failure).not.toContainText("in the deployment environment");
+  }
   // The rejected credential is the provider's, never this browser's: the real
   // account menu still names the signed-in operator and offers sign-out.
   const accountMenu = page.getByRole("button", { name: "Account menu" });
@@ -391,7 +397,7 @@ test("provider credential rejection keeps the connected principal, then recovers
 
   // The stage heals; the same page's own refresh reaches the real read again.
   await setFailure(page, "none");
-  await page.getByRole("button", { name: "Refresh" }).click();
+  await page.getByRole("button", { name: "刷新", exact: true }).click();
   await expect(page.getByRole("button", { name: "剧集" })).toHaveAttribute(
     "aria-pressed",
     "true",
@@ -416,7 +422,7 @@ test("an upstream 500 on search stays bounded and explicit retry recovers", asyn
   await expect(page.getByText(/没有产生任何媒体或任务效果/)).toBeVisible();
 
   await setFailure(page, "none");
-  await page.getByRole("button", { name: "Refresh" }).click();
+  await page.getByRole("button", { name: "刷新", exact: true }).click();
   await expect(page.getByText(/当前关键词「午夜法庭」/)).toBeVisible();
   await expect(
     page.getByRole("button", { name: "午夜法庭 (2007)" }),
@@ -1286,7 +1292,7 @@ test("the detail body really scrolls to its end while the background stays still
 
   // The same shared body region owns the other self-scrolling modal: the
   // compact attribution card keeps no rail until its content really overflows.
-  await page.getByRole("button", { name: "Open menu", exact: true }).click();
+  await page.getByRole("button", { name: "打开菜单", exact: true }).click();
   const aboutEntry = page.getByRole("button", { name: "关于与鸣谢" });
   await aboutEntry.click();
   const about = page.getByRole("dialog");

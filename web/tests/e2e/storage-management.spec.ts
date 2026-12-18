@@ -45,7 +45,7 @@ async function resetStorage(page: Page, query = "") {
  * entry test below proves separately.
  */
 async function openStorageManagement(page: Page) {
-  const menuButton = page.getByRole("button", { name: "Open menu" });
+  const menuButton = page.getByRole("button", { name: "打开菜单" });
   if (await menuButton.isVisible()) {
     await menuButton.click();
   }

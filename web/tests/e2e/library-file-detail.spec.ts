@@ -233,7 +233,7 @@ test("Files remains keyboard-usable at a narrow viewport with no horizontal acti
   await resetResourceLibrary(page);
   await openFiles(page);
 
-  const menu = page.getByRole("button", { name: "Open menu" });
+  const menu = page.getByRole("button", { name: "打开菜单" });
   await expect(menu).toBeVisible();
   await menu.focus();
   await expect(menu).toBeFocused();

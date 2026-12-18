@@ -53,7 +53,7 @@ async function openAutomation(page: Page) {
   // The workspace heading is the retained Chinese section title; the shell
   // navigation uses its own English route label.
   await expect(
-    page.getByRole("heading", { name: "自动化", exact: true, level: 2 }),
+    page.getByRole("heading", { name: "自动化", exact: true, level: 1 }),
   ).toBeVisible();
 }
 

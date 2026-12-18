@@ -2195,7 +2195,7 @@ function MediaLibraryHeader({
     <PageHeader
       className="mf-files-header"
       title="媒体库"
-      headingLevel={2}
+      headingLevel={1}
       description="选择媒体库，浏览其中的文件。媒体库用于存放已整理的媒体文件，支持文件的常规操作。"
       actionsClassName="mf-files-header-actions"
       actions={

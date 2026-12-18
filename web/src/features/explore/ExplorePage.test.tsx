@@ -51,7 +51,7 @@ function providerEnvelope(code: string, status: number): Response {
         code,
         message: "上游细节不应外泄 details=secret-upstream",
         retryable: true,
-        details: { nextAction: "恢复数据源后重试同一页" },
+        details: { nextAction: "Retry the same read" },
       },
     },
     status,
@@ -481,7 +481,8 @@ describe("Explore homepage journey", () => {
 
     const failed = await screen.findByText("探索读取失败");
     expect(failed).toBeVisible();
-    expect(screen.getByText(/恢复数据源后重试同一页/)).toBeVisible();
+    expect(screen.getByText(/稍后可重试同一页/)).toBeVisible();
+    expect(screen.queryByText(/Retry the same read/)).toBeNull();
     expect(screen.getByText(/没有产生任何媒体或任务效果/)).toBeVisible();
     // A provider family failure never clears the working authority.
     expect(authStore.getToken()).toBe(TOKEN);
@@ -489,7 +490,7 @@ describe("Explore homepage journey", () => {
 
     // Same entry, now answering with the real page: retry reaches the live read.
     stub.browse = null;
-    await user.click(screen.getByRole("button", { name: "Refresh" }));
+    await user.click(screen.getByRole("button", { name: "刷新" }));
 
     expect(
       await screen.findByRole("button", { name: "Inception (2019)" }),

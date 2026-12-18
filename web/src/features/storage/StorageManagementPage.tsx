@@ -322,7 +322,7 @@ function InventoryHeader({
     <PageHeader
       className="mf-files-header"
       title="存储管理"
-      headingLevel={2}
+      headingLevel={1}
       description="管理系统中的存储位置,用于访问本地文件或者各类云存储服务。"
       actionsClassName="mf-files-header-actions"
       actions={

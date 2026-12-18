@@ -164,7 +164,7 @@ describe("response handling", () => {
             code,
             message: "raw upstream detail secret=abc",
             retryable: true,
-            details: { kind, nextAction: "稍后重试同一页" },
+            details: { kind, nextAction: "raw recovery hint" },
           },
         },
         status,
@@ -178,7 +178,7 @@ describe("response handling", () => {
     // Fixed copy only: the raw upstream envelope never becomes the message.
     expect(error.message).not.toContain("secret");
     expect(error.message).not.toMatch(/token=|Bearer|secret/i);
-    expect(error.nextAction).toBe("稍后重试同一页");
+    expect(error.message).not.toContain("raw recovery hint");
   });
 
   it("fails one malformed document read as malformed", async () => {

@@ -3715,7 +3715,7 @@ test("识别配置写入：编辑已有描述，默认折叠并读回已保存�
       scheme,
     );
     if (width === 390) {
-      await page.getByRole("button", { name: "Open menu" }).click();
+      await page.getByRole("button", { name: "打开菜单" }).click();
     }
     await page.getByRole("link", { name: "Organizing rules" }).click();
     await edit.click();

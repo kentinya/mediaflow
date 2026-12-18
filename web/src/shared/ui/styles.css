@@ -48,7 +48,7 @@ body {
   position: absolute;
   left: 12px;
   top: -100px;
-  z-index: 10;
+  z-index: 42;
   padding: 10px 14px;
   background: var(--accent);
   color: #ffffff;
@@ -1090,7 +1090,7 @@ body {
   flex-wrap: wrap;
 }
 
-.mf-dashboard-head h2 {
+.mf-dashboard-head :is(h1, h2) {
   margin: 0;
 }
 
@@ -1537,7 +1537,7 @@ body {
   flex-wrap: wrap;
 }
 
-.mf-files-header h2 {
+.mf-files-header :is(h1, h2) {
   margin: 0;
   font-size: 1.6rem;
 }
@@ -2733,7 +2733,7 @@ button.mf-grid-button {
   min-width: 0;
 }
 
-.mf-files-header h2 {
+.mf-files-header :is(h1, h2) {
   margin: 0;
   color: var(--theme-ink);
   font-size: 30px;
@@ -3736,13 +3736,15 @@ button.mf-grid-button {
 }
 
 @media (max-width: 850px) {
+  .mf-shell {
+    --mf-mobile-topbar-height: 58px;
+  }
+
   .mf-shell-sidebar {
-    position: fixed;
     width: 100%;
-    height: 64px;
-    inset: 0 0 auto;
-    border-right: 0;
-    border-bottom: 1px solid var(--theme-edge);
+    height: 0;
+    inset: var(--mf-mobile-topbar-height) 0 auto;
+    border: 0;
   }
 
   .mf-brand {
@@ -3751,10 +3753,11 @@ button.mf-grid-button {
 
   .mf-menu-toggle {
     display: block;
-    width: 42px;
-    height: 38px;
-    margin: 13px 0 0 14px;
-    padding: 0;
+    order: 0;
+    flex: 0 0 auto;
+    min-height: 38px;
+    padding: 0 10px;
+    white-space: nowrap;
     border-color: var(--theme-edge);
     background: var(--theme-panel);
     color: var(--theme-ink);
@@ -3762,12 +3765,12 @@ button.mf-grid-button {
 
   .mf-primary-nav {
     position: absolute;
-    top: 64px;
+    top: 0;
     right: 0;
     left: 0;
     display: none;
     height: auto;
-    max-height: calc(100vh - 64px);
+    max-height: calc(100dvh - var(--mf-mobile-topbar-height));
     padding: 10px 12px 18px;
     background: var(--theme-panel);
     box-shadow: 0 12px 24px
@@ -3780,13 +3783,31 @@ button.mf-grid-button {
 
   .mf-shell-content {
     margin-left: 0;
-    padding-top: 64px;
+    padding-top: var(--mf-mobile-topbar-height);
   }
 
   .mf-shell-topbar {
-    position: sticky;
-    height: 58px;
-    padding: 0 14px 0 72px;
+    position: fixed;
+    z-index: 41;
+    inset: 0 0 auto;
+    height: var(--mf-mobile-topbar-height);
+    justify-content: space-between;
+    gap: 10px;
+    padding: 0 14px;
+  }
+
+  .mf-shell-topbar :is(.mf-shell-actions, .mf-auth-controls, .mf-account-button) {
+    min-width: 0;
+  }
+
+  .mf-shell-topbar :is(.mf-account-avatar, .mf-account-button svg) {
+    flex-shrink: 0;
+  }
+
+  .mf-shell-topbar .mf-account-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .mf-auth-state {
@@ -11179,10 +11200,6 @@ html[data-appearance-scheme="light"]
   font-weight: 600;
 }
 
-.mf-explore-detail-next-action {
-  color: var(--muted);
-}
-
 @media (prefers-reduced-motion: reduce) {
   .mf-explore-card {
     transition: none;
@@ -17213,10 +17230,6 @@ html[data-appearance-scheme="dark"] .mf-skip-link {
 }
 
 @media (max-width: 850px) {
-  html[data-appearance-scheme="dark"] .mf-shell-sidebar {
-    border-bottom: 1px solid var(--theme-edge);
-  }
-
   html[data-appearance-scheme="dark"] .mf-menu-toggle {
     border-color: var(--theme-edge);
     background: var(--theme-panel);
@@ -18251,15 +18264,6 @@ html:has(
     position: static;
     display: block;
     flex: 0 0 auto;
-  }
-
-  /* The narrow menu is an absolutely positioned popup under the 64px rail.
-     Its measured rail is fixed to that real viewport, so it neither depends
-     on the static frame's zero height nor falls back to a native scrollbar. */
-  .mf-sidebar-nav-frame > .mf-scroll-cue-y {
-    position: fixed;
-    top: calc(64px + var(--mf-cue-offset));
-    right: 3px;
   }
 }
 

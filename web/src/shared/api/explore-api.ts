@@ -47,19 +47,15 @@ const EXPLORE_FAILURE_MESSAGES: Readonly<Record<ExploreFailureKind, string>> = {
   invalid: "本次请求的参数不被探索接口接受,请调整筛选或关键词后重试。",
   not_found: "该作品在数据源中不存在,可返回列表选择其他作品。",
   provider_auth:
-    "数据源拒绝了服务配置的凭据,读取未产生任何媒体或任务效果。服务端修复凭据前请稍后重试。",
+    "数据源拒绝了服务配置的凭据。请让管理员检查部署环境中的 TMDB_ACCESS_TOKEN，更新后重启服务，再刷新探索。",
   provider_permission:
-    "数据源拒绝了服务配置凭据的访问权限,读取未产生任何媒体或任务效果。",
-  provider_rate_limited:
-    "数据源正在限流,本次读取未产生任何媒体或任务效果。稍等片刻后可重试同一页。",
-  provider_timeout:
-    "数据源超时未响应,已保留当前列表,读取未产生任何媒体或任务效果。可重试同一页。",
-  provider_unavailable:
-    "数据源暂时不可用,已保留当前列表,读取未产生任何媒体或任务效果。稍后可重试同一页。",
-  provider_malformed:
-    "数据源返回了无法使用的内容,已保留当前列表。可重试同一次读取。",
+    "数据源拒绝了服务配置凭据的访问权限。请让管理员检查 TMDB 凭据权限，更新后重启服务，再刷新探索。",
+  provider_rate_limited: "数据源正在限流。稍等片刻后可重试同一页。",
+  provider_timeout: "数据源响应超时。可重试同一页。",
+  provider_unavailable: "数据源暂时不可用。稍后可重试同一页。",
+  provider_malformed: "数据源返回了无法使用的内容。可重试同一次读取。",
   provider_not_configured:
-    "此部署尚未配置探索读取所需的数据源,请按下一步提示完成后重试。",
+    "此部署尚未配置探索所需的数据源。请让管理员在部署环境中配置 TMDB 凭据，重启服务后再刷新探索。",
   network: "无法连接到 MediaFlow 接口。确认服务运行后可重试本次读取。",
   malformed: "接口返回内容与探索契约不符,未据此渲染任何数据。",
 };
@@ -84,38 +80,23 @@ function categoryFor(kind: ExploreFailureKind): ApiReadErrorCategory {
 
 export class ExploreApiError extends ApiReadError {
   readonly kind: ExploreFailureKind;
-  /** The backend's own bounded next action, when it sent one. */
-  readonly nextAction: string | null;
 
-  constructor(kind: ExploreFailureKind, nextAction?: string | null) {
+  constructor(kind: ExploreFailureKind) {
     super(categoryFor(kind), EXPLORE_FAILURE_MESSAGES[kind]);
     this.name = "ExploreApiError";
     this.kind = kind;
-    this.nextAction = nextAction ?? null;
   }
 }
 
-interface ExploreErrorEnvelope {
-  readonly code?: string;
-  readonly nextAction?: string;
-}
-
-async function readExploreEnvelope(
+async function readExploreErrorCode(
   response: Response,
-): Promise<ExploreErrorEnvelope> {
+): Promise<string | undefined> {
   try {
-    const body = (await response.clone().json()) as {
-      error?: { code?: unknown; details?: { nextAction?: unknown } };
-    };
-    const error = body?.error;
-    const code = typeof error?.code === "string" ? error.code : undefined;
-    const nextAction =
-      typeof error?.details?.nextAction === "string"
-        ? error.details.nextAction
-        : undefined;
-    return { code, nextAction };
+    const body = (await response.json()) as { error?: { code?: unknown } };
+    const code = body?.error?.code;
+    return typeof code === "string" ? code : undefined;
   } catch {
-    return {};
+    return undefined;
   }
 }
 
@@ -179,11 +160,8 @@ async function exploreRead(
     throw new ExploreApiError("network");
   }
   if (!response.ok) {
-    const envelope = await readExploreEnvelope(response);
-    throw new ExploreApiError(
-      exploreKindForCode(envelope.code, response.status),
-      envelope.nextAction ?? null,
-    );
+    const code = await readExploreErrorCode(response);
+    throw new ExploreApiError(exploreKindForCode(code, response.status));
   }
   try {
     return await response.json();

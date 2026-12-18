@@ -257,9 +257,7 @@ function ExploreWorkspace() {
   const optionsError: unknown = optionsFailed ? optionsQuery.error : null;
   const optionsErrorText =
     optionsError instanceof ExploreApiError
-      ? optionsError.nextAction === null
-        ? optionsError.message
-        : `${optionsError.message} 下一步:${optionsError.nextAction}`
+      ? optionsError.message
       : "筛选选项读取未能完成,作品列表不受影响,本次读取没有产生任何媒体或任务效果。可重新读取当前类型的筛选选项。";
   const firstPage = shown.pages[0];
   const lastBatch = shown.pages.at(-1);
@@ -833,26 +831,18 @@ function firstLoadErrorPanel(
   retry: () => void,
   retrying: boolean,
 ): ReactNode {
-  if (error instanceof ExploreApiError) {
-    const description =
-      error.nextAction === null
-        ? error.message
-        : `${error.message} 下一步:${error.nextAction}`;
-    return (
-      <UnavailableBanner
-        title="探索读取失败"
-        description={`${description}(本次读取没有产生任何媒体或任务效果。)`}
-        onRetry={retry}
-        retrying={retrying}
-      />
-    );
-  }
+  const description =
+    error instanceof ExploreApiError
+      ? error.message
+      : "读取未能完成，可刷新并重读当前结果。";
   return (
     <UnavailableBanner
       title="探索读取失败"
-      description="读取未能完成,没有产生任何媒体或任务效果,可重试同一次读取。"
+      description={`${description}本次读取没有产生任何媒体或任务效果。`}
       onRetry={retry}
       retrying={retrying}
+      retryLabel="刷新"
+      retryingLabel="正在刷新…"
     />
   );
 }

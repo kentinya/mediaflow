@@ -268,7 +268,7 @@ async function expectSurfaceSettled(page: Page, pageId: string): Promise<void> {
 }
 
 async function openSidebarLink(page: Page, name: string): Promise<void> {
-  const menu = page.getByRole("button", { name: "Open menu", exact: true });
+  const menu = page.getByRole("button", { name: "打开菜单", exact: true });
   if (await menu.isVisible()) await menu.click();
   await page.getByRole("link", { name, exact: true }).click();
 }
@@ -455,6 +455,15 @@ test("all nine sidebar destinations keep the shell stable through their page han
     await openSidebarLink(page, destination.name);
     await expect.poll(() => currentPath(page)).toBe(destination.path);
     await expectDestinationReady(page, destination);
+    await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
+    await expect(page).toHaveTitle(`${destination.heading} | MediaFlow`);
+    const mainHeadings = page
+      .getByRole("main")
+      .getByRole("heading", { level: 1 });
+    await expect(mainHeadings).toHaveCount(destination.page === "home" ? 0 : 1);
+    if (destination.page !== "home") {
+      await expect(mainHeadings).toHaveText(destination.heading);
+    }
     const surface = page.locator(`[data-main-page="${destination.page}"]`);
     await expect(surface).toHaveCount(1);
     await expect(surface).toHaveAttribute("data-page-transition", "slide");
@@ -553,7 +562,7 @@ test("all nine sidebar destinations keep the shell stable through their page han
     ).toHaveCount(1);
     await expectNoHorizontalOverflow(page);
     await expect(
-      page.getByRole("button", { name: "Open menu", exact: true }),
+      page.getByRole("button", { name: "打开菜单", exact: true }),
     ).toBeVisible();
   }
   await page.screenshot({
@@ -1002,7 +1011,7 @@ test("[PATCH-20261215-1] idle Back discards automation input while explicit clos
   await page.goForward();
   await expect.poll(() => currentPath(page)).toBe("/operations/automation");
   await expect(
-    page.getByRole("heading", { name: "自动化", exact: true, level: 2 }),
+    page.getByRole("heading", { name: "自动化", exact: true, level: 1 }),
   ).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
@@ -1035,7 +1044,7 @@ test("[PATCH-20261215-1] idle Back discards automation input while explicit clos
   await choice.getByRole("button", { name: "放弃并关闭" }).click();
   await expect(page).toHaveURL(/\/operations\/automation$/);
   await expect(
-    page.getByRole("heading", { name: "自动化", exact: true, level: 2 }),
+    page.getByRole("heading", { name: "自动化", exact: true, level: 1 }),
   ).toBeVisible();
   await expect(page.locator('[data-main-page="automation"]')).toHaveCount(1);
   await openSidebarLink(page, "Storage management");
@@ -1073,7 +1082,7 @@ test("[PATCH-20261215-1] same-page card open and close never replays the main-pa
   await connect(page);
   await openSidebarLink(page, "Automation");
   await expect(
-    page.getByRole("heading", { name: "自动化", exact: true, level: 2 }),
+    page.getByRole("heading", { name: "自动化", exact: true, level: 1 }),
   ).toBeVisible();
   await expectSurfaceSettled(page, "automation");
 
@@ -1168,7 +1177,7 @@ test("authentication continuation, narrow keyboard and reduced motion land on th
 
   // Narrow keyboard navigation uses the existing menu and lands directly.
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole("button", { name: "Open menu", exact: true }).click();
+  await page.getByRole("button", { name: "打开菜单", exact: true }).click();
   const storage = page.getByRole("link", {
     name: "Storage management",
     exact: true,
@@ -1179,12 +1188,12 @@ test("authentication continuation, narrow keyboard and reduced motion land on th
   await expect(
     page.getByRole("heading", { name: "存储管理", exact: true }),
   ).toBeVisible();
-  await expect(page.getByRole("button", { name: "Open menu" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "打开菜单" })).toBeVisible();
   await expectNoHorizontalOverflow(page);
 
   // Reduced motion keeps the target page immediately readable and operable.
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.getByRole("button", { name: "Open menu", exact: true }).click();
+  await page.getByRole("button", { name: "打开菜单", exact: true }).click();
   await page.getByRole("link", { name: "Library", exact: true }).click();
   await expect.poll(() => currentPath(page)).toBe("/medialib/files");
   // The shared transition never leaks the previous page's search into the

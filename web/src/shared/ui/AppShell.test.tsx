@@ -67,7 +67,7 @@ describe("AppShell", () => {
       "page",
     );
     expect(screen.getByRole("heading", { name: "媒体库" })).toBeVisible();
-    expect(document.title).toBe("MediaLibrary Files | MediaFlow");
+    expect(document.title).toBe("媒体库 | MediaFlow");
     expect(screen.getByRole("link", { name: "跳到主要内容" })).toHaveAttribute(
       "href",
       "#main-content",
@@ -82,7 +82,7 @@ describe("AppShell", () => {
       "aria-current",
       "page",
     );
-    expect(document.title).toBe("Files | MediaFlow");
+    expect(document.title).toBe("文件 | MediaFlow");
     expect(screen.getByRole("heading", { name: "文件" })).toBeVisible();
   });
 
@@ -239,14 +239,14 @@ describe("AppShell", () => {
     stubShellReads();
     authStore.setToken("shell-test-token");
     renderApp("/explore");
-    const toggle = await screen.findByRole("button", { name: "Open menu" });
+    const toggle = await screen.findByRole("button", { name: "打开菜单" });
     const topbar = expectNoTopbarNotificationControl();
     expect(
       within(topbar).getByRole("button", { name: "Account menu" }),
     ).toBeVisible();
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     await userEvent.setup().click(toggle);
-    expect(screen.getByRole("button", { name: "Close menu" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "关闭菜单" })).toHaveAttribute(
       "aria-expanded",
       "true",
     );
@@ -273,7 +273,7 @@ describe("AppShell", () => {
     expect(skipLink).toHaveAttribute("href", "#main-content");
     expect(skipLink).not.toHaveAttribute("hidden");
     expect(screen.queryByRole("navigation", { name: "Primary" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Open menu" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "打开菜单" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Account menu" })).toBeNull();
   });
 
