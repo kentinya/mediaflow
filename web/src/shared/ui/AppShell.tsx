@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { AboutAttributionCard } from "../../features/about/AboutAttribution";
@@ -42,6 +42,9 @@ function isAutomationListSurface(pathname: string): boolean {
   );
 }
 
+const PAGE_OVERLAY_SELECTOR =
+  ".mf-modal-layer, .mf-automation-create-layer:not([hidden]), .mf-dialog-overlay";
+
 /**
  * The one persistent main-content surface that plays the shared page
  * transition.
@@ -69,13 +72,65 @@ function ShellPageSurface({
   readonly children: ReactNode;
 }) {
   const slide = identity !== undefined;
+  const mobileSlide =
+    slide &&
+    typeof window !== "undefined" &&
+    window.matchMedia?.("(max-width: 850px)").matches;
   const surfaceRef = useRef<HTMLDivElement>(null);
   const [startedVersion, setStartedVersion] = useState(entryVersion);
   const [starting, setStarting] = useState(false);
   if (startedVersion !== entryVersion) {
     setStartedVersion(entryVersion);
-    setStarting(true);
+    setStarting(!mobileSlide);
   }
+
+  const observedEntry = useRef(entryVersion);
+  useLayoutEffect(() => {
+    if (observedEntry.current === entryVersion) return;
+    observedEntry.current = entryVersion;
+    const surface = surfaceRef.current;
+    if (
+      !mobileSlide ||
+      entryVersion === 0 ||
+      surface === null ||
+      surface.querySelector(PAGE_OVERLAY_SELECTOR) !== null ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    )
+      return;
+
+    // Start on the arrival commit. A new surface no longer waits a frame for
+    // React to remove the desktop start class and force its layout.
+    const animation = surface.animate(
+      [{ translate: "0 12px" }, { translate: "none" }],
+      {
+        duration: 180,
+        easing: "cubic-bezier(0.25, 0.25, 0.25, 1)",
+        fill: "backwards",
+      },
+    );
+    animation.startTime = performance.now();
+
+    // Cancel the effect itself when a fixed card opens. Overriding translate
+    // alone can still leave the running effect as its containing block.
+    const overlays = new MutationObserver(() => {
+      if (surface.querySelector(PAGE_OVERLAY_SELECTOR) === null) return;
+      overlays.disconnect();
+      animation.cancel();
+    });
+    overlays.observe(surface, {
+      childList: true,
+      subtree: true,
+      attributeFilter: ["hidden"],
+    });
+    animation.addEventListener("finish", () => overlays.disconnect(), {
+      once: true,
+    });
+    return () => {
+      overlays.disconnect();
+      animation.cancel();
+    };
+  }, [mobileSlide, entryVersion]);
+
   useEffect(() => {
     if (!starting) return;
     const frame = window.requestAnimationFrame(() => {
@@ -244,6 +299,7 @@ export function AppShell({
               id="primary-navigation"
               className={`mf-primary-nav mf-scroll-native-hidden${menuOpen ? " mf-primary-nav-open" : ""}`}
               aria-label="Primary"
+              data-page-pending={pageSwitch.pending !== null || undefined}
             >
               {shellDestinations.map((item) => {
                 const active = item.isActive(pathname);

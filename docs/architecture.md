@@ -88,9 +88,10 @@ Task Center also shares the initial list presentation. On a browser reload, a de
 its body until the first list settles; the shared 200 ms line appears at the content edge during slow reads.
 A non-default tab keeps its header and list frame visible and uses the same line at the list edge.
 Both presentations use the destination's existing first read.
-All nine sidebar destinations slide in at full opacity on main-page arrival. The desktop offset is
-16 px over 280 ms. Narrow layouts use a 12 px compositor translation over 180 ms. Touch menu
-entries keep their selected styling stable while the destination loads.
+Sidebar arrivals keep full opacity. Desktop slides 16 px over 280 ms. On narrow layouts the 12 px
+slide starts in the arrival commit and uses compositor translation over 180 ms. The mobile menu
+immediately highlights the requested destination with its settled colors and keeps the current
+route's accessibility state until arrival.
 An open overlay or reduced-motion preference skips the slide. Each feature owns its query,
 authorization and result semantics. A cold list has a one-row static slot; ready content replaces
 it at the same start without a second entrance. Valid cached content is shown directly.

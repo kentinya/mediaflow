@@ -20,18 +20,12 @@
   transition: none;
 }
 
-/* Narrow layouts animate on the compositor. The settled surface has no
-   translate, so viewport-positioned controls keep their normal anchor. */
+/* The mobile slide starts in the arrival commit. Keep the desktop inset
+   transition out of the way of the compositor animation. */
 @media (max-width: 850px) {
-  .mf-page-surface[data-page-transition="slide"] {
-    inset-block-start: 0;
-    translate: none;
-    transition: translate 180ms cubic-bezier(0.22, 1, 0.36, 1);
-  }
-
+  .mf-page-surface[data-page-transition="slide"],
   .mf-page-surface[data-page-transition="slide"].mf-page-surface-slide-start {
     inset-block-start: 0;
-    translate: 0 12px;
     transition: none;
   }
 }
@@ -75,7 +69,7 @@
     .mf-dialog-overlay
   ) {
   inset-block-start: 0;
-  translate: none;
+  translate: none !important;
   transition: none;
 }
 
@@ -83,7 +77,7 @@
   .mf-page-surface[data-page-transition="slide"],
   .mf-page-surface[data-page-transition="slide"].mf-page-surface-slide-start {
     inset-block-start: 0;
-    translate: none;
+    translate: none !important;
     transition: none;
   }
 

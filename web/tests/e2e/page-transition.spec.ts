@@ -803,33 +803,47 @@ test.describe("touch menu motion", () => {
     hasTouch: true,
   });
 
-  test("touch menu holds its colors and the page enters with a single translation", async ({
+  test("touch highlights Automation once while Rules still owns the current page", async ({
     page,
   }) => {
     await connect(page);
+    await openSidebarLink(page, "Organizing rules");
+    await expectListReady(
+      page.locator('[data-main-page="rules"] .mf-workspace-read-region'),
+    );
     const menu = page.locator(".mf-menu-toggle");
     await expect(menu).toHaveCSS(
       "-webkit-tap-highlight-color",
       "rgba(0, 0, 0, 0)",
     );
     await menu.tap();
-    const target = page.getByRole("link", {
+    const rules = page.getByRole("link", {
       name: "Organizing rules",
       exact: true,
     });
-    await expect(target).toHaveCSS(
+    const automation = page.getByRole("link", {
+      name: "Automation",
+      exact: true,
+    });
+    await expect(automation).toHaveCSS(
       "-webkit-tap-highlight-color",
       "rgba(0, 0, 0, 0)",
     );
-    const idleBackground = await target.evaluate(
-      (element) => getComputedStyle(element).backgroundColor,
-    );
+    const style = (link: ReturnType<Page["locator"]>) =>
+      link.evaluate((element) => {
+        const { backgroundColor, color, boxShadow } = getComputedStyle(element);
+        return { backgroundColor, color, boxShadow };
+      });
+    const selected = await style(rules);
+    const idle = await style(automation);
+    expect(selected).not.toEqual(idle);
+
     let release!: () => void;
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
     await page.route(
-      (url) => url.pathname === WORKSPACE_HEADER_READS.rules,
+      (url) => url.pathname === WORKSPACE_HEADER_READS.automation,
       async (route) => {
         await held;
         await route.continue();
@@ -837,35 +851,63 @@ test.describe("touch menu motion", () => {
       { times: 1 },
     );
     try {
-      await target.tap();
-      await expect(target).toHaveAttribute("data-page-requested", "");
+      await automation.tap();
+      await expect(automation).toHaveAttribute("data-page-requested", "");
+      expect(await style(automation)).toEqual(selected);
+      expect(await style(rules)).toEqual(idle);
+      await expect(rules).toHaveAttribute("aria-current", "page");
+      await expect(automation).not.toHaveAttribute("aria-current", "page");
       await expect(
         page.locator(".mf-shell-page-wait .mf-workspace-tab-wait"),
       ).toBeVisible();
-      await expect(target).toHaveCSS("background-color", idleBackground);
       await expect(menu).toHaveAttribute("aria-expanded", "true");
+      expect(await style(automation)).toEqual(selected);
 
-      await startNavigationSampler(page);
       release();
-      await expectSurfaceSettled(page, "rules");
-      await expect(menu).toHaveAttribute("aria-expanded", "false");
-      const frames = (await stopNavigationSampler(page)).filter(
-        ({ mainPage }) => mainPage === "rules",
+      await expectListReady(
+        page.locator('[data-main-page="automation"] .mf-workspace-read-region'),
       );
-      const offsets = frames.map(({ slideOffset }) => slideOffset);
-      expect(Math.max(...offsets)).toBeCloseTo(12, 0);
-      expect(offsets.some((offset) => offset > 0 && offset < 12)).toBe(true);
-      expect(offsets.at(-1)).toBe(0);
-      expect(
-        offsets.every(
-          (offset, index) => index === 0 || offset <= offsets[index - 1]!,
-        ),
-      ).toBe(true);
-      const surface = page.locator('[data-main-page="rules"]');
-      await expect(surface).toHaveCSS("transition-property", "translate");
-      await expect(surface).toHaveCSS("inset-block-start", "0px");
+      await expect(menu).toHaveAttribute("aria-expanded", "false");
+      await menu.tap();
+      await expect(automation).toHaveAttribute("aria-current", "page");
+      await expect(automation).not.toHaveAttribute("data-page-requested", "");
+      expect(await style(automation)).toEqual(selected);
+      expect(await style(rules)).toEqual(idle);
     } finally {
       release();
+    }
+  });
+
+  test("four mobile workspaces keep their slide and start it with the arriving page", async ({
+    page,
+  }) => {
+    await connect(page);
+    for (const destination of DESTINATIONS.filter(({ page }) =>
+      ["notifications", "automation", "rules", "operations"].includes(page),
+    )) {
+      await startNavigationSampler(page);
+      await openSidebarLink(page, destination.name);
+      const surface = page.locator(`[data-main-page="${destination.page}"]`);
+      await expectListReady(
+        surface.locator(".mf-workspace-read-region").first(),
+      );
+      await expectSurfaceSettled(page, destination.page);
+      const frames = (await stopNavigationSampler(page)).filter(
+        ({ mainPage }) => mainPage === destination.page,
+      );
+      const offsets = frames.map(({ slideOffset }) => slideOffset);
+      expect(Math.max(...offsets), destination.heading).toBeGreaterThan(0);
+      expect(offsets.at(-1), destination.heading).toBe(0);
+      expect(
+        frames.every(
+          ({ opacity, transitionDuration }) =>
+            opacity === 1 && transitionDuration === "0s",
+        ),
+      ).toBe(true);
+      await expect(page.locator(".mf-menu-toggle")).toHaveAttribute(
+        "aria-expanded",
+        "false",
+      );
     }
   });
 });
@@ -1553,64 +1595,69 @@ test("Automation cancels a pending tab when the current tab is reselected", asyn
   }
 });
 
-test("a forwarded detail card keeps its viewport overlay while the page enters", async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 1536, height: 1024 });
-  await connect(page);
-  await openSidebarLink(page, "任务中心");
-  const table = page.getByRole("table", { name: "运行清单" });
-  await expect(table).toBeVisible();
-  await table.getByRole("button").first().click();
-  const detail = page.getByRole("dialog", { name: "运行详情" });
-  await expect(detail).toBeVisible();
-  await expect(page).toHaveURL(/run=/);
-  const operationsSurface = page.locator('[data-main-page="operations"]');
-  await expect(operationsSurface).toHaveCount(1);
+for (const width of [1536, 390]) {
+  test(`a forwarded detail card keeps its viewport overlay at ${width}px while the page enters`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1536, height: 1024 });
+    await connect(page);
+    await openSidebarLink(page, "任务中心");
+    const table = page.getByRole("table", { name: "运行清单" });
+    await expect(table).toBeVisible();
+    await table.getByRole("button").first().click();
+    const detail = page.getByRole("dialog", { name: "运行详情" });
+    await expect(detail).toBeVisible();
+    await expect(page).toHaveURL(/run=/);
+    const operationsSurface = page.locator('[data-main-page="operations"]');
+    await expect(operationsSurface).toHaveCount(1);
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 1024 });
 
-  // The same-page detail is an overlay child, not a new main page.
-  await page.goBack();
-  await expect(detail).toHaveCount(0);
-  await expect(operationsSurface).toHaveCount(1);
+    // The same-page detail is an overlay child, not a new main page.
+    await page.goBack();
+    await expect(detail).toHaveCount(0);
+    await expect(operationsSurface).toHaveCount(1);
 
-  // Go back to the Explore homepage without discarding the forward entries,
-  // then use real browser Forward twice. The second Forward re-enters the
-  // exact selected-run URL, so the new page surface and its detail card exist
-  // in the the same frame; the fixed card/backdrop must not be transformed,
-  // clipped or confined by the page-entry transition.
-  await page.goBack();
-  await expect(page).toHaveURL(/\/explore$/);
-  await page.goForward();
-  await expect(table).toBeVisible();
-  await startNavigationSampler(page);
-  await page.goForward();
-  await expect(detail).toBeVisible();
-  await expect(page).toHaveURL(/run=/);
-  await page.waitForTimeout(260);
-  const samples = await readNavigationSamples(page);
-  const withDetail = samples.filter((sample) => sample.modal !== null);
-  expect(withDetail.length).toBeGreaterThan(2);
-  expect(
-    withDetail.every(
-      (sample) => sample.transform === "none" && sample.slideOffset === 0,
-    ),
-  ).toBe(true);
-  expect(withDetail.every((sample) => sample.opacity === 1)).toBe(true);
-  expect(withDetail.every((sample) => sample.transitionDuration === "0s")).toBe(
-    true,
-  );
-  const viewport = page.viewportSize();
-  expect(viewport).not.toBeNull();
-  for (const sample of withDetail) {
-    const [width, height] = (sample.modal as string).split(":").map(Number);
-    expect(width).toBe(viewport?.width);
-    expect(height).toBe(viewport?.height);
-  }
-  await expect(detail).toBeVisible();
-  await detail.getByRole("button", { name: "关闭详情" }).click();
-  await expect(detail).toHaveCount(0);
-  await page.locator('[data-main-page="operations"]').waitFor();
-});
+    // Go back to the Explore homepage without discarding the forward entries,
+    // then use real browser Forward twice. The second Forward re-enters the
+    // exact selected-run URL, so the new page surface and its detail card exist
+    // in the the same frame; the fixed card/backdrop must not be transformed,
+    // clipped or confined by the page-entry transition.
+    await page.goBack();
+    await expect(page).toHaveURL(/\/explore$/);
+    await page.goForward();
+    await expect(
+      operationsSurface.locator(".mf-workspace-list-surface").first(),
+    ).toBeVisible();
+    await startNavigationSampler(page);
+    await page.goForward();
+    await expect(detail).toBeVisible();
+    await expect(page).toHaveURL(/run=/);
+    await page.waitForTimeout(260);
+    const samples = await readNavigationSamples(page);
+    const withDetail = samples.filter((sample) => sample.modal !== null);
+    expect(withDetail.length).toBeGreaterThan(2);
+    expect(
+      withDetail.every(
+        (sample) => sample.transform === "none" && sample.slideOffset === 0,
+      ),
+    ).toBe(true);
+    expect(withDetail.every((sample) => sample.opacity === 1)).toBe(true);
+    expect(
+      withDetail.every((sample) => sample.transitionDuration === "0s"),
+    ).toBe(true);
+    const viewport = page.viewportSize();
+    expect(viewport).not.toBeNull();
+    for (const sample of withDetail) {
+      const [width, height] = (sample.modal as string).split(":").map(Number);
+      expect(width).toBe(viewport?.width);
+      expect(height).toBe(viewport?.height);
+    }
+    await expect(detail).toBeVisible();
+    await detail.getByRole("button", { name: "关闭详情" }).click();
+    await expect(detail).toHaveCount(0);
+    await page.locator('[data-main-page="operations"]').waitFor();
+  });
+}
 
 test("[PATCH-20261215-1] idle Back discards automation input while explicit close confirms and keeps the wrapper", async ({
   page,
@@ -1867,6 +1914,13 @@ test("authentication continuation, narrow keyboard and reduced motion land on th
   await startNavigationSampler(page);
   await openSidebarLink(page, "Storage management");
   await expectSurfaceSettled(page, "storage");
+  await expect
+    .poll(async () =>
+      (await readNavigationSamples(page)).some(
+        (frame) => frame.mainPage === "storage",
+      ),
+    )
+    .toBe(true);
   const frames = (await stopNavigationSampler(page)).filter(
     (frame) => frame.mainPage === "storage",
   );
