@@ -60,7 +60,11 @@ import {
   rowHighlightClass,
 } from "../../shared/ui/inventory-row-feedback";
 import { Button } from "../../shared/ui/Button";
-import { NotificationWorkspaceHeader } from "./NotificationWorkspaceHeader";
+import {
+  NotificationWorkspaceHeader,
+  useNotificationTabSwitch,
+} from "./NotificationWorkspaceHeader";
+import { notificationTabRead } from "./notification-tab-entry";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { WorkspaceReadRegion } from "../../shared/ui/workspace-read-region";
 import { useInventoryReadback } from "../../shared/ui/inventory-readback";
@@ -264,7 +268,22 @@ export function NotificationListPage() {
   } | null>(null);
   const returnToSignIn = useNotificationFormSignIn();
 
-  const query = useInfiniteQuery(notificationListQueryOptions(token));
+  const tabs = useNotificationTabSwitch("webhooks");
+  const definitionsOptions = notificationListQueryOptions(token);
+  const [prepared] = useState(
+    () =>
+      notificationTabRead(
+        location.state,
+        location.pathname,
+        authStore.getGeneration(),
+      )?.epoch === null &&
+      queryClient.getQueryState(definitionsOptions.queryKey) !== undefined,
+  );
+  const query = useInfiniteQuery({
+    ...definitionsOptions,
+    refetchOnMount: prepared ? false : definitionsOptions.refetchOnMount,
+    retryOnMount: !prepared,
+  });
   const readPages: readonly NotificationDefinitionsRead[] = useMemo(
     () => query.data?.pages ?? [],
     [query.data],
@@ -589,6 +608,7 @@ export function NotificationListPage() {
     webhookId: string | undefined,
     trigger: HTMLElement | null,
   ) => {
+    tabs.cancel();
     dismissNotice();
     openedCardTrigger.current = trigger;
     setOpenedCard({
@@ -1199,7 +1219,7 @@ export function NotificationListPage() {
                 : undefined
             }
           >
-            <NotificationWorkspaceHeader section="webhooks">
+            <NotificationWorkspaceHeader section="webhooks" tabs={tabs}>
               {stale || (page === null && firstRead?.ok === false) ? (
                 disabledCreate
               ) : create?.available ? (
@@ -1216,11 +1236,12 @@ export function NotificationListPage() {
               ) : null}
             </NotificationWorkspaceHeader>
             <WorkspaceReadRegion
+              tabWaiting={tabs.waiting !== null}
               pending={
                 page === null && firstRead?.ok !== false && !query.isError
               }
               scope={loadingWaitScope}
-              cardList
+              cardList="placeholder"
               title="正在读取通知定义"
               description="读取当前已生效的 Webhook 定义。"
             >
@@ -1362,6 +1383,7 @@ export function NotificationListPage() {
                           const openAction = (
                             action: NotificationListActionKind,
                           ) => {
+                            tabs.cancel();
                             if (!actionable || actionBaseline === null) return;
                             dismissNotice();
                             actionRowIndex.current = rowIndex;

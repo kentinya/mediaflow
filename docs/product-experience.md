@@ -119,14 +119,16 @@ progress and four business recovery types; Automation owns saved-definition sche
 
 | 操作 | 页面反馈 | 可采取的操作 |
 | --- | --- | --- |
-| 首次进入或刷新整页 | 五页切入不淡化正文。页头和适用页签先出现；没有可用清单时只在清单区等待，满 200 毫秒才显示提示。 | 内容一出现就能操作。读取失败时点「重新读取」。 |
+| 首次进入或刷新整页 | 五页切入不淡化正文。页头和适用页签先出现；没有可用清单时只在清单区等待，满 200 毫秒才显示提示；这五页整页刷新时用清单上沿细线，不显示灰条扫光。 | 内容一出现就能操作。读取失败时点「重新读取」。 |
+| 从侧栏进入存储管理、整理规则、自动化、任务中心或通知 | 首批未就绪时保留当前页面，慢读在内容区上沿显示细条；首批就绪后整页一起切入。直接打开或刷新仍保留首读外框。 | 可改选其他入口；目标读取失败时在目标页恢复。 |
 | 同一条件下后台刷新 | 保留正在阅读的内容和位置。 | 可继续浏览和操作。 |
+| 整理规则／自动化／任务中心／通知切换主清单页签 | 点击后页签等待时不变底色；慢读才在当前清单上沿显示不占空间的细进度条，不改变清单亮度。期间保留当前选中页签和清单，目标结果到达后一起切换；缓存直接切。 | 可改选其他页签或点当前页签取消；目标读取失败后在目标页签重新读取。 |
 | 向下滚动 | 接近底部时追加下一批，读完最后一批后停止。 | 续载失败时，已读内容和位置保留。在清单底部重试即可重读失败的批次。 |
 | 配置已保存 | 收卡后提示保存结果。若仍在更新清单，原清单暂时不可操作，收卡满 200 毫秒后显示「正在读回清单」。 | 看到「清单读取失败」时，页面会在 1 秒后自动重读一次。也可立即点「重新读取」，只读清单，不重复保存。 |
 | 保存结果未知 | 提交 8 秒后仍无法确认时提示「操作超时，请以实际页面为准」。 | 刷新清单核对当前配置，再决定是否重新操作。刷新不会重发原请求。 |
 
 配置清单按原始 ID 升序排列。正常保存并读回后，新建项暂时置顶，副本紧跟可见的源项，编辑项留在原位。
-整页刷新后恢复 ID 顺序。投递记录和执行记录保留各自的顺序。
+整页刷新后恢复 ID 顺序。投递记录和执行记录保留各自的顺序。自动化执行记录底部不另列总数，续载和重试保留。
 
 同一账号从系统设置后退到原历史条目和页签时，整理规则、自动化任务列表和投递记录先显示已读范围，
 同时从头重读并恢复阅读位置。执行记录从第一批重读。重新登录后重新读取当前账号的清单。
@@ -188,8 +190,9 @@ progress and four business recovery types; Automation owns saved-definition sche
   突兀闪灭或挤动列表；仅把文案移到固定位置后仍突兀闪现不算修复。
   存储管理、整理规则、自动化、任务中心和通知的页头与清单随整页一起上滑，清单就绪不再单独滑入。
   已有合法清单首帧直出；冷读先显示单行高的静态底框，慢读才在同一位置显示一条扫光，不显示可见等待文字。
-  任务中心桌面保留表头、在表内等待；窄屏在清单中预留一个卡位。数据到达即换入，后续行向下展开；
-  减少动态效果时灰条保持静态，续载和后台刷新不重播。
+  任务中心桌面保留表头、在表内等待；窄屏在清单中预留一个卡位。数据到达即换入并可操作，后续行向下展开；
+  已显示的灰条在原位淡出，不占布局空间、不挡操作，空态或失败不保留灰条。
+  减少动态效果时静态灰条直接撤下；续载和后台刷新不重播。
   关闭／返回、选择和合法上下文保留；只调整必要呈现，不重设计其他页业务，不强制采用同一种骨架。
 - 失败／恢复：未返回不冒充空态；真实空、无Active、权限、目录错误与读取失败保留原
   合法纠正／重读入口。新库／路径不显示错属旧数据，命令进度／独立结果不受动画影响，
@@ -815,7 +818,9 @@ read/check.
   Type, location and references are available from View, not repeated in the inventory.
   Near the bottom it appends the next bounded batch from the stable ID cursor, keeps every
   read row in place and ends after the last batch. If a continuation fails, the read rows stay
-  visible and `重新加载` retries the same batch. A slow first read shows `正在读取存储清单`.
+  visible and `重新加载` retries the same batch. The first read reserves one row in the same frame
+  as the ready list. Only a slow read shows a sweeping bar; ready rows are usable immediately
+  while that bar fades in place. Reduced motion replaces it without a fade.
   A healthy empty Active shows `没有存储` with the Add entry. An unavailable or unreadable Active shows
   the configuration-unavailable state with the configuration troubleshooting entry; the
   API publishes the default empty configuration before it serves. An explicit main-list read

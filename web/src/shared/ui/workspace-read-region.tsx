@@ -1,5 +1,7 @@
-import { type ReactNode } from "react";
-import { READ_REVEAL_LIST_DELAY_MS, useReadReveal } from "./read-reveal";
+import { useContext, type ReactNode } from "react";
+import { READ_REVEAL_LIST_DELAY_MS, useReadHint } from "./read-reveal";
+import { WorkspaceReloadContext } from "./workspace-reload";
+import { WorkspaceTabWait } from "./workspace-tab-wait";
 import "./workspace-read-frame.css";
 import "./workspace-card-list.css";
 
@@ -9,47 +11,62 @@ export function WorkspaceReadRegion({
   scope,
   title,
   description,
-  cardList = false,
+  cardList,
+  tabWaiting = false,
   children,
 }: {
   readonly pending: boolean;
   readonly scope: string;
   readonly title: string;
-  readonly description: string;
-  readonly cardList?: boolean;
+  readonly description?: string;
+  readonly tabWaiting?: boolean;
+  readonly cardList?: "placeholder" | "frame";
   readonly children?: ReactNode | ((waitStatus: ReactNode) => ReactNode);
 }) {
   const inline = typeof children === "function";
-  const showSkeleton = useReadReveal(
-    pending,
-    READ_REVEAL_LIST_DELAY_MS,
-    0,
-    scope,
-  );
-  const waitStatus = showSkeleton ? (
-    <>
-      <span className="mf-visually-hidden" role="status">
-        {title} {description}
-      </span>
-      <div className="mf-workspace-read-skeleton" aria-hidden="true">
-        <span />
-      </div>
-    </>
-  ) : null;
+  const reload = useContext(WorkspaceReloadContext);
+  const hint = useReadHint(pending, READ_REVEAL_LIST_DELAY_MS, 0, scope);
+  const waitStatus =
+    !reload && hint.visible ? (
+      <>
+        {pending && (
+          <span className="mf-visually-hidden" role="status">
+            {title} {description}
+          </span>
+        )}
+        <div
+          className={
+            pending
+              ? "mf-workspace-read-skeleton"
+              : "mf-workspace-read-skeleton mf-wait-reveal-leaving"
+          }
+          aria-hidden="true"
+        >
+          <span />
+        </div>
+      </>
+    ) : null;
   return (
     <div
-      className="mf-workspace-read-region"
+      className={
+        cardList === "frame"
+          ? "mf-workspace-read-region mf-workspace-card-read-frame"
+          : "mf-workspace-read-region"
+      }
       data-initial-read={pending ? "pending" : undefined}
       data-inline-wait={inline || undefined}
-      data-card-list={cardList || undefined}
+      data-card-list={cardList === "placeholder" || undefined}
     >
       {inline ? (
         children(waitStatus)
       ) : (
         <>
-          {waitStatus}
           {children}
+          {waitStatus}
         </>
+      )}
+      {(tabWaiting || (reload && pending && hint.visible)) && (
+        <WorkspaceTabWait />
       )}
     </div>
   );

@@ -16,11 +16,13 @@ import {
   useRef,
   useState,
 } from "react";
+import { queryOptions, useQueryClient } from "@tanstack/react-query";
 import {
   fetchRecognitionConfiguration,
   fetchRecognitionConfigurations,
   fetchRulesInventory,
 } from "../../shared/api/api-client";
+import { isFreshSidebarRead } from "../../shared/navigation/sidebar-entry-read";
 import { ApiReadError } from "../../shared/api/api-errors";
 import { authStore } from "../../shared/api/auth-store";
 import type { RecognitionConfigurationRow } from "../../entities/rules/recognition-configuration";
@@ -302,13 +304,48 @@ export function rulesRowEntrySelector(
   return section === "recognition" ? `view:${id}` : `edit:${id}`;
 }
 
+async function readRecognitionFirst(ownerToken: string | null) {
+  const response = await fetchRecognitionConfigurations(ownerToken, {
+    limit: RULES_PAGE_LIMIT,
+  });
+  if (!response.ok) {
+    throw new RulesCatalogError(
+      response.status === 401
+        ? "unauthorized"
+        : response.status === 403
+          ? "forbidden"
+          : "unavailable",
+      response.status,
+      response.code,
+    );
+  }
+  const model = response.model;
+  return {
+    active: activeOf(model.active),
+    rows: dedupeRows(model.items),
+    canManage: model.canManage === true,
+    hasMore: model.hasMore === true,
+    nextAfter: model.nextAfter ?? null,
+  };
+}
+
+export function rulesSidebarReadOptions(token: string | null, id: string) {
+  return queryOptions({
+    queryKey: ["rules.recognition-sidebar", token, id] as const,
+    queryFn: () => readRecognitionFirst(token),
+    retry: false,
+  });
+}
+
 export function useRulesCatalog(
   token: string | null,
   section: RulesSection,
   generation: number,
   historyEntryKey: string | null = null,
+  preparedId: string | null = null,
 ): {
   readonly tabs: Readonly<Record<RulesSection, RulesTabView>>;
+  readonly prepareSection: (section: RulesSection) => void;
   readonly retryMain: (section: RulesSection) => void;
   readonly continueSection: (section: RulesSection) => void;
   readonly retryTail: (section: RulesSection) => void;
@@ -329,6 +366,7 @@ export function useRulesCatalog(
   ) => string | undefined;
   readonly rowHighlighted: (section: RulesSection, id: string) => string | null;
 } {
+  const queryClient = useQueryClient();
   const emptyTab = <T extends RulesSection>(kind: T): RulesTabView =>
     kind === "recognition"
       ? {
@@ -384,7 +422,31 @@ export function useRulesCatalog(
     };
     const key = rulesReturnKey(token, generation, historyEntryKey);
     const saved = key === null ? undefined : returnSnapshots.get(key);
-    if (saved === undefined || saved.section !== section) return empty;
+    if (saved === undefined || saved.section !== section) {
+      if (section === "recognition" && preparedId !== null) {
+        const prepared = queryClient.getQueryState(
+          rulesSidebarReadOptions(token, preparedId).queryKey,
+        );
+        if (isFreshSidebarRead(prepared) && prepared?.status === "success") {
+          empty.recognition = {
+            ...empty.recognition,
+            ...prepared.data,
+            phase: "ready",
+            loadedPages: 1,
+          };
+        } else if (
+          isFreshSidebarRead(prepared) &&
+          prepared?.status === "error"
+        ) {
+          empty.recognition = {
+            ...empty.recognition,
+            phase: "error",
+            error: readError(prepared.error),
+          };
+        }
+      }
+      return empty;
+    }
     const hydrated: Record<RulesSection, RulesTabView> = { ...empty };
     const pending = new Set<RulesSection>();
     for (const family of RULES_SECTIONS) {
@@ -417,7 +479,7 @@ export function useRulesCatalog(
   });
   const initialObserved =
     restoredPendingRef.current === null
-      ? null
+      ? tabs.recognition.active
       : ((): RulesActive | null => {
           const key = rulesReturnKey(token, generation, historyEntryKey);
           const saved = key === null ? undefined : returnSnapshots.get(key);
@@ -869,34 +931,6 @@ export function useRulesCatalog(
     [],
   );
 
-  const readRecognitionFirst = useCallback(
-    async (ownerToken: string | null) => {
-      const response = await fetchRecognitionConfigurations(ownerToken, {
-        limit: RULES_PAGE_LIMIT,
-      });
-      if (!response.ok) {
-        throw new RulesCatalogError(
-          response.status === 401
-            ? "unauthorized"
-            : response.status === 403
-              ? "forbidden"
-              : "unavailable",
-          response.status,
-          response.code,
-        );
-      }
-      const model = response.model;
-      return {
-        active: activeOf(model.active),
-        rows: dedupeRows(model.items),
-        canManage: model.canManage === true,
-        hasMore: model.hasMore === true,
-        nextAfter: model.nextAfter ?? null,
-      };
-    },
-    [],
-  );
-
   const readRecognitionAfter = useCallback(
     async (ownerToken: string | null, after: string) => {
       const response = await fetchRecognitionConfigurations(ownerToken, {
@@ -983,6 +1017,9 @@ export function useRulesCatalog(
     ) => {
       const run = ++runRef.current[targetSection];
       const owner = readbackOwnerRef.current;
+      const isCurrent = () =>
+        runRef.current[targetSection] === run &&
+        owns(ownerToken, ownerGeneration);
       if (!retry) {
         updateTab<RulesTabView>(targetSection, (previous) => ({
           ...previous,
@@ -1001,11 +1038,7 @@ export function useRulesCatalog(
           targetSection === "recognition"
             ? await readRecognitionFirst(ownerToken)
             : await readPolicyFirst(ownerToken, targetSection);
-        if (
-          runRef.current[targetSection] !== run ||
-          !owns(ownerToken, ownerGeneration) ||
-          readbackOwnerRef.current !== owner
-        ) {
+        if (!isCurrent() || readbackOwnerRef.current !== owner) {
           return;
         }
         const currentObserved = observedRef.current;
@@ -1041,10 +1074,7 @@ export function useRulesCatalog(
             }) as unknown as RulesTabView,
         );
       } catch (error) {
-        if (
-          runRef.current[targetSection] !== run ||
-          !owns(ownerToken, ownerGeneration)
-        ) {
+        if (!isCurrent() || readbackOwnerRef.current !== owner) {
           return;
         }
         updateTab<RulesTabView>(targetSection, (previous) => ({
@@ -1053,9 +1083,17 @@ export function useRulesCatalog(
           error: readError(error),
           retrying: false,
         }));
+      } finally {
+        if (isCurrent() && readbackOwnerRef.current !== owner) {
+          updateTab<RulesTabView>(targetSection, (previous) => ({
+            ...previous,
+            phase: retry ? previous.phase : "idle",
+            retrying: false,
+          }));
+        }
       }
     },
-    [owns, readPolicyFirst, readRecognitionFirst, rememberActive, updateTab],
+    [owns, readPolicyFirst, rememberActive, updateTab],
   );
 
   const rebuildSection = useCallback(
@@ -1399,7 +1437,6 @@ export function useRulesCatalog(
       readPolicyAfter,
       readPolicyFirst,
       readRecognitionAfter,
-      readRecognitionFirst,
       rememberActive,
       updateTab,
     ],
@@ -1735,6 +1772,19 @@ export function useRulesCatalog(
     [rebuildSection, updateTab],
   );
 
+  const prepareSection = useCallback(
+    (targetSection: RulesSection) => {
+      const ownerToken = tokenRef.current;
+      if (
+        ownerToken !== null &&
+        tabsRef.current[targetSection].phase === "idle"
+      ) {
+        void loadInitial(targetSection, ownerToken, generationRef.current);
+      }
+    },
+    [loadInitial],
+  );
+
   const retryMain = useCallback(
     (targetSection: RulesSection) => {
       const tab = tabsRef.current[targetSection];
@@ -1849,6 +1899,7 @@ export function useRulesCatalog(
   const tabsMemo = useMemo(() => tabs, [tabs]);
   return {
     tabs: tabsMemo,
+    prepareSection,
     retryMain,
     continueSection: (target) => void continueSection(target),
     retryTail,

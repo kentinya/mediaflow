@@ -22,7 +22,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Link,
   useLocation,
@@ -46,7 +46,14 @@ import type {
 } from "../../entities/operations/notification";
 import { AuthorizedReadBoundary } from "../../shared/auth/AuthorizedReadBoundary";
 import { Button } from "../../shared/ui/Button";
-import { NotificationWorkspaceHeader } from "./NotificationWorkspaceHeader";
+import {
+  NotificationWorkspaceHeader,
+  useNotificationTabSwitch,
+} from "./NotificationWorkspaceHeader";
+import {
+  nextDeliveryEpoch,
+  notificationTabRead,
+} from "./notification-tab-entry";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { NotificationShortNotice } from "./NotificationShortNotice";
 import { DeliveryDetailWorkspace } from "./DeliveryDetailPage";
@@ -101,11 +108,6 @@ const EMPTY_COLLECTION: DeliveryCollection = {
   batches: 0,
 };
 
-let deliveryEpochCounter = 0;
-function nextDeliveryEpoch(): number {
-  return (deliveryEpochCounter += 1);
-}
-
 /** One recovery read-back rebuilding the browsed range. */
 interface DeliveryReadbackMeta {
   readonly outcome: DeliveryRecoveryOutcome;
@@ -154,6 +156,8 @@ function DeliveryListPageSession() {
   const navigate = useNavigate();
   const location = useLocation();
   const historyEntryKey = historyEntryKeyFromState(location.state);
+  const queryClient = useQueryClient();
+  const tabs = useNotificationTabSwitch("deliveries");
   const searchParams = useSearch({ strict: false }) as Record<string, unknown>;
   const hasLegacySearch = Object.prototype.hasOwnProperty.call(
     searchParams,
@@ -183,19 +187,40 @@ function DeliveryListPageSession() {
   ]);
 
   const [batchCursor, setBatchCursor] = useState<string | null>(null);
-  const [readEpoch, setReadEpoch] = useState(() => nextDeliveryEpoch());
   const [initialReturn] = useState(() =>
     readDeliveryReturnSnapshot(token, authGeneration, historyEntryKey),
   );
-  const [collection, setCollection] = useState<DeliveryCollection>(() =>
-    initialReturn === null
-      ? EMPTY_COLLECTION
-      : {
-          items: initialReturn.items,
-          nextCursor: initialReturn.nextCursor,
-          batches: initialReturn.batches,
-        },
+  const [prepared] = useState(() => {
+    if (initialReturn !== null) return null;
+    const entry = notificationTabRead(
+      location.state,
+      location.pathname,
+      authGeneration,
+    );
+    const epoch = entry?.epoch;
+    if (epoch === undefined || epoch === null) return null;
+    const state = queryClient.getQueryState(
+      notificationDeliveriesQueryOptions(token, null, true, epoch).queryKey,
+    );
+    return state?.status === "success" || state?.status === "error"
+      ? { epoch, data: state.data, updatedAt: state.dataUpdatedAt }
+      : null;
+  });
+  const [readEpoch, setReadEpoch] = useState(
+    () => prepared?.epoch ?? nextDeliveryEpoch(),
   );
+  const [collection, setCollection] = useState<DeliveryCollection>(() => {
+    if (initialReturn !== null) {
+      return {
+        items: initialReturn.items,
+        nextCursor: initialReturn.nextCursor,
+        batches: initialReturn.batches,
+      };
+    }
+    return prepared?.data?.ok === true
+      ? appendBatch(EMPTY_COLLECTION, prepared.data.model, null)
+      : EMPTY_COLLECTION;
+  });
   const presentedState = useRef<unknown>(null);
   const collectionRef = useRef(collection);
   const tokenRef = useRef(token);
@@ -376,7 +401,7 @@ function DeliveryListPageSession() {
   }, []);
 
   const [mainFailure, setMainFailure] = useState<OperationsFailure | null>(
-    null,
+    () => (prepared?.data?.ok === false ? prepared.data.failure : null),
   );
   const [tailFailure, setTailFailure] = useState<{
     readonly cursor: string | null;
@@ -393,7 +418,11 @@ function DeliveryListPageSession() {
   const [mergedIdentity, setMergedIdentity] = useState<{
     readonly cursor: string | null;
     readonly dataUpdatedAt: number;
-  } | null>(null);
+  } | null>(() =>
+    prepared?.data === undefined
+      ? null
+      : { cursor: null, dataUpdatedAt: prepared.updatedAt },
+  );
   const [restoring, setRestoring] = useState(initialReturn !== null);
   const restoreTargetRef = useRef(Math.max(1, initialReturn?.batches ?? 1));
   const restoreFreshRef = useRef<DeliveryCollection | null>(null);
@@ -484,14 +513,15 @@ function DeliveryListPageSession() {
     (restoring ||
       (batchCursor !== null && mainFailure === null && tailFailure === null) ||
       (collection.batches === 0 && mainFailure === null));
-  const query = useQuery(
-    notificationDeliveriesQueryOptions(
+  const query = useQuery({
+    ...notificationDeliveriesQueryOptions(
       token,
       batchCursor,
       queryEnabled,
       readEpoch,
     ),
-  );
+    retryOnMount: prepared?.epoch !== readEpoch,
+  });
 
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
@@ -851,8 +881,9 @@ function DeliveryListPageSession() {
                   : undefined
               }
             >
-              <NotificationWorkspaceHeader section="deliveries" />
+              <NotificationWorkspaceHeader section="deliveries" tabs={tabs} />
               <WorkspaceReadRegion
+                tabWaiting={tabs.waiting !== null}
                 pending={initialPending}
                 scope={`delivery|${readEpoch}`}
                 title="正在读取投递记录"
@@ -981,9 +1012,10 @@ function DeliveryListPageSession() {
                                     type="button"
                                     className="mf-button mf-button-secondary mf-card-opening-invoker"
                                     id={`notification-delivery-view-${item.deliveryId}`}
-                                    onClick={() =>
-                                      setSelectedDeliveryId(item.deliveryId)
-                                    }
+                                    onClick={() => {
+                                      tabs.cancel();
+                                      setSelectedDeliveryId(item.deliveryId);
+                                    }}
                                   >
                                     查看投递
                                   </button>

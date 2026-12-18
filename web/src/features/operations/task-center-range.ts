@@ -38,6 +38,7 @@ export function taskCenterRangeOptions<P extends CursorPage>({
     initialPageParam: cursor,
     enabled,
     retry: false,
+    retryOnMount: false,
     staleTime: 10_000,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,

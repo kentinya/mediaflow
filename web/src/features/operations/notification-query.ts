@@ -197,7 +197,7 @@ export function notificationDeliveriesQueryOptions(
   epoch = 0,
 ) {
   return queryOptions({
-    queryKey: [notificationDeliveriesQueryKey, cursor, epoch],
+    queryKey: [notificationDeliveriesQueryKey, cursor, epoch, token],
     queryFn: () =>
       fetchNotificationDeliveries(token, {
         limit: 20,

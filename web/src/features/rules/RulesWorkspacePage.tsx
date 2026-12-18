@@ -74,7 +74,12 @@ import {
   READ_REVEAL_MINIMUM_MS,
   useReadReveal,
 } from "../../shared/ui/read-reveal";
+import {
+  useWorkspaceSwitchIntent,
+  useWorkspaceSwitchWait,
+} from "../../shared/ui/use-workspace-tab-switch";
 import { WorkspaceReadRegion } from "../../shared/ui/workspace-read-region";
+import { sidebarReadId } from "../../shared/navigation/sidebar-entry-read";
 import { historyEntryKeyFromState } from "../../shared/navigation/history-entry";
 import { rowHighlightClass } from "../../shared/ui/inventory-row-feedback";
 import {
@@ -120,10 +125,12 @@ function sectionLabel(section: Section): string {
 function FamilyNavigation({
   section,
   disabled = false,
+  requestedSection,
   onSelect,
 }: {
   readonly section: Section;
   readonly disabled?: boolean;
+  readonly requestedSection: Section | null;
   readonly onSelect: (next: Section) => void;
 }) {
   return (
@@ -135,10 +142,11 @@ function FamilyNavigation({
           <button
             key={family}
             type="button"
-            className={`mf-rules-card${section === family ? " is-active" : ""}`}
+            className={`mf-rules-card mf-workspace-tab-target${section === family ? " is-active" : ""}`}
             aria-label={label}
             aria-describedby={`mf-rules-card-${family}-desc`}
             aria-current={section === family ? "page" : undefined}
+            data-tab-requested={requestedSection === family ? "" : undefined}
             disabled={disabled}
             onClick={() => onSelect(family)}
           >
@@ -530,10 +538,22 @@ export function RulesWorkspacePage({
         ? historyEntryKeyFromState(location.state)
         : null,
   });
+  const preparedId = useLocation({
+    select: ({ pathname, state }) =>
+      pathname === "/rules"
+        ? sidebarReadId(state, "/rules", authGeneration)
+        : null,
+  });
   const initialSection: Section = isRulesPolicyFamily(editSession?.family)
     ? editSession.family
     : readRulesSection(searchParams);
   const [section, setSection] = useState<Section>(initialSection);
+  const {
+    pending: requestedSection,
+    requestTarget,
+    cancel: cancelSwitch,
+    isCurrentLocation,
+  } = useWorkspaceSwitchIntent<Section>(!restoring);
   const previousSectionRef = useRef(initialSection);
   const cardGuardRef = useRef({ busy: false, confirming: false });
   const principalId = principal.resolved ? principal.principalId : null;
@@ -542,6 +562,7 @@ export function RulesWorkspacePage({
     section,
     authGeneration,
     historyEntryKey,
+    preparedId,
   );
   const activeTab = catalog.tabs[section];
   const [initialDirect] = useState<RulesDirectCard | null>(() => {
@@ -716,20 +737,63 @@ export function RulesWorkspacePage({
 
   const dismissNotice = useCallback(() => setRecognitionNotice(null), []);
 
+  const finishSectionSwitch = useCallback(
+    (next: Section) => {
+      cancelSwitch();
+      clearRulesList();
+      clearRulesDirectCard();
+      setPolicyCard(null);
+      setRecognitionCard(null);
+      setRecognitionViewId(null);
+      setRecognitionNotice(null);
+      setSection(next);
+      void navigate({
+        to: "/rules",
+        search: rulesSectionSearch(next),
+        resetScroll: false,
+      });
+    },
+    [cancelSwitch, navigate],
+  );
+
   const goToSection = (next: Section) => {
-    clearRulesList();
-    clearRulesDirectCard();
-    setPolicyCard(null);
-    setRecognitionCard(null);
-    setRecognitionViewId(null);
-    setRecognitionNotice(null);
-    setSection(next);
-    void navigate({
-      to: "/rules",
-      search: rulesSectionSearch(next),
-      resetScroll: false,
-    });
+    if (requestedSection !== null && next === section) {
+      cancelSwitch();
+      return;
+    }
+    const phase = catalog.tabs[next].phase;
+    if (next !== section && (phase === "idle" || phase === "loading")) {
+      requestTarget(next);
+      return;
+    }
+    finishSectionSwitch(next);
   };
+
+  const requestedPhase =
+    requestedSection === null ? null : catalog.tabs[requestedSection].phase;
+  const { prepareSection } = catalog;
+  useEffect(() => {
+    if (requestedSection === null || !isCurrentLocation()) return;
+    if (requestedPhase === "idle") {
+      prepareSection(requestedSection);
+    } else if (requestedPhase === "ready" || requestedPhase === "error") {
+      // A settled read can switch selection and its content together.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      finishSectionSwitch(requestedSection);
+    }
+  }, [
+    prepareSection,
+    finishSectionSwitch,
+    requestedPhase,
+    requestedSection,
+    isCurrentLocation,
+  ]);
+
+  const showTabWait = useWorkspaceSwitchWait(
+    requestedPhase === "idle" || requestedPhase === "loading"
+      ? requestedSection
+      : null,
+  );
 
   const openPolicy = (entry: RulePolicyAction) => {
     dismissNotice();
@@ -1035,9 +1099,25 @@ export function RulesWorkspacePage({
       <FamilyNavigation
         section={section}
         disabled={navigationLocked}
+        requestedSection={requestedSection}
         onSelect={goToSection}
       />
-      <section className="mf-rules-family" aria-labelledby="rules-family-title">
+      <section
+        className="mf-rules-family"
+        aria-labelledby="rules-family-title"
+        onClickCapture={
+          requestedSection === null
+            ? undefined
+            : (event) => {
+                if (
+                  event.target instanceof Element &&
+                  event.target.closest("button, a, summary")
+                ) {
+                  cancelSwitch();
+                }
+              }
+        }
+      >
         <FamilyHeading section={section}>
           {token !== null &&
           !authorityError &&
@@ -1070,102 +1150,95 @@ export function RulesWorkspacePage({
             </button>
           ) : null}
         </FamilyHeading>
-        <WorkspaceReadRegion
-          pending={restoring || initialPending}
-          scope={`rules|${authGeneration}|${section}`}
-          cardList
-          title="正在读取 Active 规则..."
-          description="读取当前 Active 配置中的规则清单。"
+        <AuthorizedReadBoundary
+          query={boundaryQuery}
+          unavailableTitle="整理规则暂不可用"
         >
-          <AuthorizedReadBoundary
-            query={boundaryQuery}
-            unavailableTitle="整理规则暂不可用"
-          >
-            {() => {
-              if (restoring || initialPending) return null;
-              if (unavailableReason !== null) {
-                return (
-                  <Availability
-                    reason={unavailableReason}
-                    onRefresh={() => catalog.retryMain(section)}
-                    refreshing={activeTab.retrying}
-                  />
-                );
-              }
-              if (mainFailure) {
-                return (
-                  <div className="mf-rules-state" role="alert">
-                    <p>暂时无法读取{label}清单。</p>
-                    <button
-                      type="button"
-                      className="mf-button mf-button-secondary"
-                      disabled={activeTab.retrying}
-                      onClick={() => catalog.retryMain(section)}
-                    >
-                      重新读取
-                    </button>
-                  </div>
-                );
-              }
+          {() => {
+            const pending = restoring || initialPending;
+            if (!pending && unavailableReason !== null) {
               return (
-                <>
-                  {listReadbackRegion ? (
+                <Availability
+                  reason={unavailableReason}
+                  onRefresh={() => catalog.retryMain(section)}
+                  refreshing={activeTab.retrying}
+                />
+              );
+            }
+            if (!pending && mainFailure) {
+              return (
+                <div className="mf-rules-state" role="alert">
+                  <p>暂时无法读取{label}清单。</p>
+                  <button
+                    type="button"
+                    className="mf-button mf-button-secondary"
+                    disabled={activeTab.retrying}
+                    onClick={() => catalog.retryMain(section)}
+                  >
+                    重新读取
+                  </button>
+                </div>
+              );
+            }
+            return (
+              <>
+                <WorkspaceReadRegion
+                  tabWaiting={showTabWait}
+                  pending={pending}
+                  scope={`rules|${authGeneration}|${section}`}
+                  cardList="frame"
+                  title="正在读取 Active 规则..."
+                  description="读取当前 Active 配置中的规则清单。"
+                >
+                  {pending ? null : listReadbackRegion ? (
                     listReadbackRegion
                   ) : activeTab.kind === "recognition" ? (
-                    <>
-                      <RecognitionInventory
-                        rows={
-                          displayRows as readonly RecognitionConfigurationRow[]
-                        }
-                        canManage={canManage}
-                        highlightedId={highlightedId}
-                        onView={openView}
-                        onAction={
-                          canManage && principalId !== null
-                            ? openRecognition
-                            : undefined
-                        }
-                      />
-                      <RulesContinuation
-                        tab={activeTab}
-                        onContinue={() => catalog.continueSection(section)}
-                        onRetryTail={() => catalog.retryTail(section)}
-                        onRetryRebuild={() => catalog.retryRebuild(section)}
-                      />
-                    </>
+                    <RecognitionInventory
+                      rows={
+                        displayRows as readonly RecognitionConfigurationRow[]
+                      }
+                      canManage={canManage}
+                      highlightedId={highlightedId}
+                      onView={openView}
+                      onAction={
+                        canManage && principalId !== null
+                          ? openRecognition
+                          : undefined
+                      }
+                    />
                   ) : (
-                    <>
-                      <Inventory
-                        family={section as RulesPolicyFamily}
-                        items={
-                          displayRows as unknown as readonly RuleInventoryItem[]
-                        }
-                        model={
-                          activeTab.model ??
-                          ({
-                            actions: {},
-                          } as unknown as RulesWorkspaceModel)
-                        }
-                        canManage={canManage}
-                        highlightedId={highlightedId}
-                        onAdd={openCreate}
-                        onCopy={openCopy}
-                        onEdit={openEdit}
-                        onLifecycle={openPolicy}
-                      />
-                      <RulesContinuation
-                        tab={activeTab}
-                        onContinue={() => catalog.continueSection(section)}
-                        onRetryTail={() => catalog.retryTail(section)}
-                        onRetryRebuild={() => catalog.retryRebuild(section)}
-                      />
-                    </>
+                    <Inventory
+                      family={section as RulesPolicyFamily}
+                      items={
+                        displayRows as unknown as readonly RuleInventoryItem[]
+                      }
+                      model={
+                        activeTab.model ??
+                        ({
+                          actions: {},
+                        } as unknown as RulesWorkspaceModel)
+                      }
+                      canManage={canManage}
+                      highlightedId={highlightedId}
+                      onAdd={openCreate}
+                      onCopy={openCopy}
+                      onEdit={openEdit}
+                      onLifecycle={openPolicy}
+                    />
                   )}
-                </>
-              );
-            }}
-          </AuthorizedReadBoundary>
-        </WorkspaceReadRegion>
+                </WorkspaceReadRegion>
+                {!pending && !listReadbackRegion && (
+                  <RulesContinuation
+                    tab={activeTab}
+                    onContinue={() => catalog.continueSection(section)}
+                    onRetryTail={() => catalog.retryTail(section)}
+                    onRetryRebuild={() => catalog.retryRebuild(section)}
+                  />
+                )}
+              </>
+            );
+          }}
+        </AuthorizedReadBoundary>
       </section>
       {recognitionViewId !== null && (
         <RecognitionConfigurationView

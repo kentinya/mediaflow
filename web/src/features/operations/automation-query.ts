@@ -14,11 +14,61 @@ import {
   fetchAutomationOccurrences,
   fetchAutomationRecords,
   type AutomationInventoryQueryOptions,
+  type AutomationDefinitionsRead,
   type AutomationRecordsRead,
 } from "../../shared/api/api-client";
 import type { OperationsFailure } from "../../shared/api/api-client";
 
 export const automationListQueryKey = "operations.automation-list" as const;
+
+export function automationDefinitionRangeOptions(
+  token: string | null,
+  visitId: string,
+) {
+  const definitionsQueryKey = [
+    automationListQueryKey,
+    "id",
+    token,
+    visitId,
+  ] as const;
+  return infiniteQueryOptions({
+    queryKey: definitionsQueryKey,
+    initialPageParam: null as string | null,
+    queryFn: async ({ pageParam, client }) => {
+      const page = await fetchAutomationDefinitions(token, {
+        sort: "id",
+        limit: 20,
+        cursor: pageParam,
+      });
+      if (!page.ok) {
+        const previous = client.getQueryData<{
+          readonly pages?: readonly AutomationDefinitionsRead[];
+        }>(definitionsQueryKey);
+        const hasSnapshot = previous?.pages?.some((value) => value.ok) === true;
+        // A later same-condition read keeps the last readable snapshot:
+        // throwing lets TanStack Query retain its data while the page shows
+        // the readback notice. The first read still publishes its bounded
+        // failure document.
+        if (pageParam !== null || hasSnapshot) {
+          const failure = new Error(page.failure.title);
+          failure.name = page.failure.code ?? page.failure.kind;
+          throw failure;
+        }
+      }
+      return page;
+    },
+    getNextPageParam: (last) =>
+      last.ok ? (last.model.nextCursor ?? undefined) : undefined,
+    // The first published page also supplies the header statistics and the
+    // create action. A direct records link reads it in parallel with the
+    // record page; scrolling still appends only in the task tab.
+    enabled: token !== null,
+    retry: false,
+    staleTime: 5_000,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+}
 
 /**
  * The bounded Automation inventory read.

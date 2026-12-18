@@ -10,6 +10,8 @@ import {
   useParams,
   type RouterHistory,
 } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
+import { workspaceEntryRead } from "./workspace-entry-reads";
 import { rememberDirectCard } from "../shared/navigation/direct-card";
 import { EntryPage } from "../features/entry/EntryPage";
 import { ChangePasswordPage } from "../features/entry/ChangePasswordPage";
@@ -32,7 +34,11 @@ import { DeliveryListPage } from "../features/operations/DeliveryListPage";
 import { readOperationsDialog } from "../shared/navigation/operations-organize";
 import { AppShell } from "../shared/ui/AppShell";
 import { AuthBoundary } from "../shared/auth/AuthBoundary";
-import { useAuthToken, useSessionEpoch } from "../shared/api/auth-context";
+import {
+  useAuthGeneration,
+  useAuthToken,
+  useSessionEpoch,
+} from "../shared/api/auth-context";
 import { StatusBanner } from "../shared/ui/StatusBanner";
 
 /**
@@ -49,8 +55,16 @@ function SessionScope({ children }: { readonly children: ReactNode }) {
 }
 
 function RootRoute() {
+  const token = useAuthToken();
+  const generation = useAuthGeneration();
+  const client = useQueryClient();
+
   return (
-    <AppShell>
+    <AppShell
+      prepareDestination={(path) =>
+        workspaceEntryRead(client, token, generation, path)
+      }
+    >
       <AuthBoundary />
       <SessionScope>
         <Outlet />

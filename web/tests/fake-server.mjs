@@ -17,6 +17,29 @@ import { fileURLToPath } from "node:url";
 
 const HOST = "127.0.0.1";
 const PORT = Number(process.env.FAKE_PORT ?? 4173);
+const WORKSPACE_DEMO_DELAY_MS = Number(
+  process.env.FAKE_WORKSPACE_DELAY_MS ?? 0,
+);
+const WORKSPACE_DEMO = process.env.FAKE_WORKSPACE_DEMO === "1";
+const WORKSPACE_DEMO_FIRST_READS = new Set([
+  "/api/operations/storage-management/inventory",
+  "/api/operations/rules/inventory",
+  "/api/operations/rules/recognition-configurations",
+  "/api/operations/automation/task-definitions",
+  "/api/operations/automation/records",
+  "/api/operations/runs",
+  "/api/operations/problem-items",
+  "/api/operations/notifications/webhooks",
+  "/api/notifications",
+]);
+const WORKSPACE_DEMO_RECORDS = WORKSPACE_DEMO
+  ? JSON.parse(
+      await readFile(
+        new URL("./fixtures/automation-records-prestart.json", import.meta.url),
+        "utf8",
+      ),
+    )
+  : null;
 const DIST = fileURLToPath(new URL("../dist", import.meta.url));
 
 /**
@@ -7924,6 +7947,17 @@ function storageDetailDocument(storage, state, canManage) {
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, `http://${HOST}:${PORT}`);
   const token = bearerToken(req) || sessionToken(req);
+  if (
+    WORKSPACE_DEMO_DELAY_MS > 0 &&
+    req.method === "GET" &&
+    WORKSPACE_DEMO_FIRST_READS.has(url.pathname) &&
+    !url.searchParams.has("after") &&
+    !url.searchParams.has("cursor")
+  ) {
+    await new Promise((resolve) =>
+      setTimeout(resolve, WORKSPACE_DEMO_DELAY_MS),
+    );
+  }
   // Account/session endpoints of the real product. The browser uses only the
   // HttpOnly session cookie; the cookie value is a fixture identity, not a
   // user-visible credential.
@@ -13941,6 +13975,48 @@ const server = createServer(async (req, res) => {
   // status-partitions from one consistent read basis. The fake derives the
   // population from the same FAKE_TASKS/FAKE_JOBS the Task/Job lists read,
   // so the inventory can never disagree with the deeper detail surfaces.
+  if (
+    WORKSPACE_DEMO &&
+    url.pathname === "/api/problem-items" &&
+    req.method === "GET"
+  ) {
+    if (!operationsGuard(res)) return;
+    const counts = {
+      recognition: 0,
+      metadata: 0,
+      classification: 0,
+      conflict: 0,
+    };
+    const items = buildRunInventory().flatMap((run) =>
+      run.attention && run.task_id
+        ? runItemsPopulation(run.task_id).flatMap((item) => {
+            const problemTypes = Object.keys(counts).filter((type) =>
+              runItemMatchesProblem(item, type),
+            );
+            for (const type of problemTypes) counts[type] += 1;
+            return problemTypes.length
+              ? [{ run, item, problem_types: problemTypes }]
+              : [];
+          })
+        : [],
+    );
+    sendJson(res, 200, {
+      problem: null,
+      limit: 20,
+      items,
+      total: items.length,
+      problem_file_total: items.length,
+      task_total: new Set(items.map(({ run }) => run.task_id)).size,
+      problem_file_counts: counts,
+      from: null,
+      to: null,
+      truncated: false,
+      previous_cursor: null,
+      next_cursor: null,
+      sideEffects: "none",
+    });
+    return;
+  }
   const runsMatch = url.pathname.match(/^\/api\/operations\/runs\/([^/]+)$/);
   if (url.pathname === "/api/operations/runs" && req.method === "GET") {
     if (!operationsGuard(res)) {
@@ -15407,9 +15483,8 @@ const server = createServer(async (req, res) => {
     if (!operationsGuard(res)) {
       return;
     }
-    // This fake population has admitted no original Automation run, so the
-    // truthful answer is an empty page of records — never a fabricated row and
-    // never an unavailable error.
+    // The ordinary test population admits no original Automation run. Only
+    // the local visual demo opts in to the recorded pre-start contract fixture.
     recordManualRequestForSession({
       method: "GET",
       objectId: null,
@@ -15417,6 +15492,10 @@ const server = createServer(async (req, res) => {
       path: "/api/operations/automation/records",
       body: null,
     });
+    if (WORKSPACE_DEMO_RECORDS !== null) {
+      sendJson(res, 200, WORKSPACE_DEMO_RECORDS);
+      return;
+    }
     sendJson(res, 200, {
       items: [],
       limit: 20,

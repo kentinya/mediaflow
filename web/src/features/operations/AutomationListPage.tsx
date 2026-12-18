@@ -32,12 +32,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import {
-  Link,
-  useLocation,
-  useNavigate,
-  useSearch,
-} from "@tanstack/react-router";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import {
   AUTOMATION_RETURN_KEY,
   automationReturnSearch,
@@ -76,6 +71,7 @@ import { clearCopyIntent, readCopySession } from "./automation-copy-session";
 import {
   AutomationRecordsReadError,
   automationListQueryKey,
+  automationDefinitionRangeOptions,
   automationRecordsInfiniteQueryKey,
   automationRecordsQueryOptions,
 } from "./automation-query";
@@ -98,7 +94,15 @@ import {
   READ_REVEAL_MINIMUM_MS,
   useReadReveal,
 } from "../../shared/ui/read-reveal";
+import {
+  useWorkspaceSwitchIntent,
+  useWorkspaceSwitchWait,
+} from "../../shared/ui/use-workspace-tab-switch";
 import { WorkspaceReadRegion } from "../../shared/ui/workspace-read-region";
+import {
+  isFreshSidebarRead,
+  sidebarReadId,
+} from "../../shared/navigation/sidebar-entry-read";
 import { historyEntryKeyFromState } from "../../shared/navigation/history-entry";
 import {
   beginUserScrollIntent,
@@ -316,8 +320,8 @@ export function AutomationListPage({
   const authGeneration = useAuthGeneration();
   const navigate = useNavigate();
   const location = useLocation();
-  // The route search selects the tab; execution records have no Web filters.
-  const searchParams = useSearch({ strict: false }) as Record<string, unknown>;
+  // Use the same location snapshot for the tab and its pending switch.
+  const searchParams: Record<string, unknown> = location.search;
   const queryClient = useQueryClient();
   const listKey = listSearchKey(searchParams);
   const historyEntryKey = historyEntryKeyFromState(location.state);
@@ -326,8 +330,29 @@ export function AutomationListPage({
     historyEntryKeyRef.current = historyEntryKey;
   }
   const tab = tabFromSearch(searchText(searchParams, "tab"));
+  const {
+    pending: requestedTab,
+    requestTarget,
+    cancel: cancelSwitch,
+    isCurrentLocation,
+  } = useWorkspaceSwitchIntent<AutomationTab>(token !== null);
+  const pendingTab = requestedTab === tab ? null : requestedTab;
+
   const [listVisit] = useState(() => {
-    const id = nextAutomationListVisit();
+    const prepared = sidebarReadId(
+      location.state,
+      "/operations/automation",
+      authGeneration,
+    );
+    const keyFor = (id: string) =>
+      [automationListQueryKey, "id", token, id] as const;
+    const preparedState =
+      prepared === null
+        ? undefined
+        : queryClient.getQueryState(keyFor(prepared));
+    const reusePrepared =
+      prepared !== null && isFreshSidebarRead(preparedState);
+    const id = reusePrepared ? prepared : nextAutomationListVisit();
     const stored =
       token === null
         ? null
@@ -353,7 +378,7 @@ export function AutomationListPage({
         }),
       });
     }
-    return { id, snapshot: usable };
+    return { id, snapshot: usable, prepared: reusePrepared };
   });
   const definitionsQueryKey = useMemo(
     () => [automationListQueryKey, "id", token, listVisit.id] as const,
@@ -467,6 +492,21 @@ export function AutomationListPage({
   const readbackBaselineActiveRef =
     useRef<AutomationActiveConfigurationModel | null>(null);
   const runOnceReadStarted = useRef(false);
+  const abandonOpening = useCallback(() => {
+    cancelSwitch();
+    setLocalCreateOpen(false);
+    setLocalEditId(undefined);
+    runOnceOpening.current = null;
+    runOnceWaitingId.current = null;
+    runOnceConflictId.current = null;
+    runOnceConflictBaseline.current = 0;
+    runOnceFocusPending.current = false;
+    setRunOnceSource(null);
+    setRunOnceWaitPromise(null);
+    setCopySourceId(null);
+    setRemovalSource(null);
+  }, [cancelSwitch]);
+
   /* eslint-disable react-hooks/set-state-in-effect -- A one-shot direct URL handoff opens the requested session card once after navigation. */
   useEffect(() => {
     if (location.pathname !== "/operations/automation" || token === null)
@@ -503,7 +543,7 @@ export function AutomationListPage({
       abandonOpening();
       setCopySourceId(value.sourceId);
     }
-  }, [location.pathname, token]);
+  }, [abandonOpening, location.pathname, token]);
   /* eslint-enable react-hooks/set-state-in-effect */
   const saveHandoffSequenceRef = useRef(0);
   const [pagedSaveReadback, setPagedSaveReadback] = useState<{
@@ -544,41 +584,8 @@ export function AutomationListPage({
   } | null>(null);
 
   const definitionsQuery = useInfiniteQuery({
-    queryKey: definitionsQueryKey,
-    initialPageParam: null as string | null,
-    queryFn: async ({ pageParam }) => {
-      const page = await fetchAutomationDefinitions(token, {
-        sort: "id",
-        limit: 20,
-        cursor: pageParam,
-      });
-      if (!page.ok) {
-        const previous = queryClient.getQueryData<{
-          readonly pages?: readonly AutomationDefinitionsRead[];
-        }>(definitionsQueryKey);
-        const hasSnapshot = previous?.pages?.some((value) => value.ok) === true;
-        // A later same-condition read keeps the last readable snapshot:
-        // throwing lets TanStack Query retain its data while the page shows
-        // the readback notice. The first read still publishes its bounded
-        // failure document.
-        if (pageParam !== null || hasSnapshot) {
-          const failure = new Error(page.failure.title);
-          failure.name = page.failure.code ?? page.failure.kind;
-          throw failure;
-        }
-      }
-      return page;
-    },
-    getNextPageParam: (last) =>
-      last.ok ? (last.model.nextCursor ?? undefined) : undefined,
-    // The first published page also supplies the header statistics and the
-    // create action. A direct records link reads it in parallel with the
-    // record page; scrolling still appends only in the task tab.
-    enabled: token !== null,
-    retry: false,
-    staleTime: 5_000,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
+    ...automationDefinitionRangeOptions(token, listVisit.id),
+    retryOnMount: !listVisit.prepared,
   });
   const definitionsReadSettled =
     definitionsQuery.data !== undefined || definitionsQuery.isError;
@@ -1476,6 +1483,10 @@ export function AutomationListPage({
   } | null>(null);
   const recordRebuildRunRef = useRef(0);
   const rebuiltRecordFailureRef = useRef<unknown>(null);
+  // The prepared records read becomes the active tab's read without changing
+  // its epoch or asking for the same first batch again.
+  const recordsScopeTab =
+    tab === "records" || pendingTab === "records" ? "records" : "definitions";
   const [recordsScope, setRecordsScope] = useState<{
     readonly tab: AutomationTab;
     readonly epoch: number;
@@ -1484,7 +1495,7 @@ export function AutomationListPage({
       readonly pages: number;
     } | null;
   }>(() => ({
-    tab,
+    tab: recordsScopeTab,
     epoch: nextAutomationRecordsEpoch(),
     retained: null,
   }));
@@ -1492,11 +1503,11 @@ export function AutomationListPage({
     readonly targetPages: number;
     readonly mode: "restoring" | "failed";
   } | null>(null);
-  if (recordsScope.tab !== tab) {
+  if (recordsScope.tab !== recordsScopeTab) {
     const retained = retainedRecordsRef.current;
-    const nextRetained = tab === "records" ? retained : null;
+    const nextRetained = recordsScopeTab === "records" ? retained : null;
     setRecordsScope({
-      tab,
+      tab: recordsScopeTab,
       epoch: nextAutomationRecordsEpoch(),
       retained: nextRetained,
     });
@@ -1520,7 +1531,11 @@ export function AutomationListPage({
     recordsScope.epoch,
   );
   const recordsQuery = useInfiniteQuery(
-    automationRecordsQueryOptions(token, tab === "records", recordsScope.epoch),
+    automationRecordsQueryOptions(
+      token,
+      recordsScopeTab === "records",
+      recordsScope.epoch,
+    ),
   );
   const recordsPages = useMemo(
     () => recordsQuery.data?.pages ?? [],
@@ -1845,6 +1860,24 @@ export function AutomationListPage({
     recordWaitScope,
   );
 
+  const recordsReadSettled =
+    recordsQuery.data !== undefined || recordsQuery.isError;
+  const tabReadPending =
+    pendingTab === "records"
+      ? !recordsReadSettled && recordsScope.retained === null
+      : pendingTab === "definitions" && !definitionsReadSettled;
+  const showTabWait = useWorkspaceSwitchWait(
+    tabReadPending ? pendingTab : null,
+  );
+  useEffect(() => {
+    if (pendingTab === null || tabReadPending || !isCurrentLocation()) return;
+    void navigate({
+      to: "/operations/automation",
+      search: { tab: pendingTab },
+      replace: true,
+    });
+  }, [navigate, pendingTab, tabReadPending, isCurrentLocation]);
+
   // The reconciled row mark is bounded like the toast: it names the row while
   // the operator reads the reconciliation notice, then drops away.
   useEffect(() => {
@@ -1876,29 +1909,19 @@ export function AutomationListPage({
     };
   }
 
-  function abandonOpening() {
-    setLocalCreateOpen(false);
-    setLocalEditId(undefined);
-    runOnceOpening.current = null;
-    runOnceWaitingId.current = null;
-    runOnceConflictId.current = null;
-    runOnceConflictBaseline.current = 0;
-    runOnceFocusPending.current = false;
-    setRunOnceSource(null);
-    setRunOnceWaitPromise(null);
-    setCopySourceId(null);
-    setRemovalSource(null);
-  }
-
   function selectedTab(next: AutomationTab) {
+    if (next === pendingTab) return;
     abandonOpening();
-    if (next === "definitions") {
-      submitSearch(definitionState());
-    } else if (next === "records") {
-      submitSearch({ tab: "records" });
-    } else {
-      submitSearch({ tab: next });
+    if (next === tab && pendingTab !== null) return;
+    const needsRead =
+      next === "records"
+        ? retainedRecordsRef.current === null
+        : !definitionsReadSettled;
+    if (next !== tab && needsRead && token !== null) {
+      requestTarget(next);
+      return;
     }
+    submitSearch({ tab: next });
   }
 
   function rememberListReturn() {
@@ -3025,6 +3048,9 @@ export function AutomationListPage({
               key={value}
               type="button"
               aria-current={tab === value ? "page" : undefined}
+              aria-label={AUTOMATION_TAB_LABELS[value]}
+              className="mf-workspace-tab-target"
+              data-tab-requested={pendingTab === value ? "" : undefined}
               onClick={() => selectedTab(value)}
             >
               {AUTOMATION_TAB_LABELS[value]}
@@ -3033,6 +3059,7 @@ export function AutomationListPage({
         </ScrollRegion>
 
         <WorkspaceReadRegion
+          tabWaiting={showTabWait}
           pending={
             tab === "records"
               ? recordsInlinePending
@@ -3216,7 +3243,8 @@ export function AutomationListPage({
                     page={data.model}
                     scrollMemoryKey={listKey}
                     expandedRecordIds={expandedRecordIds}
-                    onToggleRecord={(recordId) =>
+                    onToggleRecord={(recordId) => {
+                      cancelSwitch();
                       setRecordExpansion((current) => {
                         const ids = new Set(current?.ids);
                         let last = current?.last ?? null;
@@ -3228,8 +3256,8 @@ export function AutomationListPage({
                           last = recordId;
                         }
                         return { ids, last };
-                      })
-                    }
+                      });
+                    }}
                     loadMoreRef={recordsLoadMoreRef}
                     hasMore={recordsHasNextPage}
                     loadingMore={
@@ -3544,8 +3572,6 @@ function RecordsTab({
   readonly onToggleRecord: (recordId: string) => void;
   readonly page: {
     readonly items: readonly AutomationRecordModel[];
-    readonly total: number;
-    readonly historyBasis: string;
   } | null;
   readonly loadMoreRef: React.RefObject<HTMLDivElement | null>;
   readonly hasMore: boolean;
@@ -3596,9 +3622,6 @@ function RecordsTab({
               </tbody>
             </table>
           </ScrollRegion>
-          <p className="mf-dashboard-meta" role="status">
-            共 {page.total} 条执行记录
-          </p>
           {tailError !== null && (
             <div className="mf-actions mf-automation-records-tail">
               <p className="mf-dashboard-meta">{tailError}</p>

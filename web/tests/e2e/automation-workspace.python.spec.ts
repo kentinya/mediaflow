@@ -588,9 +588,7 @@ test("[PATCH-20261215-1] execution records scroll through three real batches and
     await expect(region).toBeVisible();
     const rows = region.locator("tbody tr.mf-automation-record-row");
     await expect(rows).toHaveCount(20);
-    await expect(
-      region.getByText(`共 ${expectedTotal} 条执行记录`),
-    ).toBeVisible();
+    await expect(region.getByText(/共 \d+ 条执行记录/)).toHaveCount(0);
     await expect(
       region.getByRole("button", { name: /上一页|下一页/ }),
     ).toHaveCount(0);
@@ -726,7 +724,7 @@ test("a technical record preserves original results without a generic retry entr
     exact: true,
   });
   await expect(region).toBeVisible();
-  await expect(region.getByText(/共 \d+ 条执行记录/)).toBeVisible();
+  await expect(region.getByText(/共 \d+ 条执行记录/)).toHaveCount(0);
   const initial = await evidence();
   expect(initial.available, JSON.stringify(initial)).toBe(true);
   // The baseline is this spec's own filtered population: the shared harness

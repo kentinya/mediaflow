@@ -1,5 +1,6 @@
 /* The task inventory provides its own frame and pending row. */
 .mf-workspace-read-region {
+  position: relative;
   --mf-workspace-read-row: 3rem;
   --mf-workspace-read-inset: 12px;
 }
@@ -26,6 +27,30 @@
   inline-size: min(60%, 17rem);
   border-radius: 4px;
   background: var(--theme-edge);
+}
+
+/* The settling bar stays over the old slot, never in the layout or input flow. */
+.mf-workspace-read-region > .mf-workspace-read-skeleton {
+  position: absolute;
+  inset: 0 0 auto;
+}
+
+.mf-workspace-read-region:not(
+    [data-initial-read],
+    :has(.mf-workspace-list-surface)
+  )
+  > .mf-workspace-read-skeleton,
+.mf-workspace-read-region:not([data-initial-read])
+  .mf-workspace-read-skeleton
+  span::after {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mf-workspace-read-region:not([data-initial-read])
+    .mf-workspace-read-skeleton {
+    display: none;
+  }
 }
 
 @media (prefers-reduced-motion: no-preference) {

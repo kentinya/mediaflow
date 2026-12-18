@@ -24,9 +24,9 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { Link, useBlocker } from "@tanstack/react-router";
+import { Link, useBlocker, useLocation } from "@tanstack/react-router";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
-import { useAuthToken } from "../../shared/api/auth-context";
+import { useAuthGeneration, useAuthToken } from "../../shared/api/auth-context";
 import type { FetchLike } from "../../shared/api/api-client";
 import { authStore } from "../../shared/api/auth-store";
 import { ApiReadError } from "../../shared/api/api-errors";
@@ -36,6 +36,10 @@ import {
   useExpiredSignIn,
   useNotificationFormSignIn,
 } from "../../shared/auth/form-sign-in";
+import {
+  isFreshSidebarRead,
+  sidebarReadId,
+} from "../../shared/navigation/sidebar-entry-read";
 import { newRequestId } from "../../shared/api/request-id";
 import { Icon } from "../../shared/ui/Icons";
 import { PageHeader } from "../../shared/ui/PageHeader";
@@ -481,13 +485,10 @@ function StorageInventoryCards({
   onView,
   onEdit,
   onAction,
-  continuation,
 }: {
   readonly items: readonly StorageRowItem[];
   readonly canManage: boolean;
   readonly onOpenMore: (storageId: string) => boolean;
-  /** The in-scroll continuation edge after the last read row. */
-  readonly continuation: ReactNode;
   /** The one row this page just published, as bound to the current Active. */
   readonly updatedStorageId: string | null;
   readonly onView: (storageId: string) => void;
@@ -499,62 +500,59 @@ function StorageInventoryCards({
   ) => void;
 }) {
   return (
-    <>
-      <ul
-        className="mf-workspace-card-list mf-workspace-list-surface"
-        aria-label="存储清单"
-      >
-        {items.map((item) => (
-          <li
-            key={item.id}
-            aria-label={`${item.name} · ${item.id}`}
-            className={rowHighlightClass(
-              "mf-workspace-card-row",
-              item.id === updatedStorageId,
-            )}
-            data-storage-row={item.id}
-            data-updated={item.id === updatedStorageId ? "true" : undefined}
-          >
-            <div className="mf-workspace-card-identity">
-              <h3 title={item.name}>{item.name}</h3>
-              <code title={item.id}>{item.id}</code>
-            </div>
-            <div className="mf-workspace-card-state">
-              <StateBadge enabled={item.enabled} />
-            </div>
-            <div className="mf-storage-row-actions mf-workspace-card-actions">
-              <button
-                type="button"
-                className="mf-link-button mf-card-opening-invoker"
-                id={`mf-view-storage-${item.id}`}
-                aria-label={`查看 ${item.name}`}
-                onClick={() => onView(item.id)}
-              >
-                查看
-              </button>
-              <button
-                type="button"
-                className="mf-link-button mf-card-opening-invoker"
-                id={`mf-edit-storage-${item.id}`}
-                aria-label={`编辑 ${item.name}`}
-                disabled={!canManage}
-                title={canManage ? undefined : "当前账号没有管理存储的权限"}
-                onClick={() => onEdit(item.id)}
-              >
-                编辑
-              </button>
-              <StorageMoreMenu
-                item={item}
-                canManage={canManage}
-                onOpen={() => onOpenMore(item.id)}
-                onAction={onAction}
-              />
-            </div>
-          </li>
-        ))}
-      </ul>
-      {continuation}
-    </>
+    <ul
+      className="mf-workspace-card-list mf-workspace-list-surface"
+      aria-label="存储清单"
+    >
+      {items.map((item) => (
+        <li
+          key={item.id}
+          aria-label={`${item.name} · ${item.id}`}
+          className={rowHighlightClass(
+            "mf-workspace-card-row",
+            item.id === updatedStorageId,
+          )}
+          data-storage-row={item.id}
+          data-updated={item.id === updatedStorageId ? "true" : undefined}
+        >
+          <div className="mf-workspace-card-identity">
+            <h3 title={item.name}>{item.name}</h3>
+            <code title={item.id}>{item.id}</code>
+          </div>
+          <div className="mf-workspace-card-state">
+            <StateBadge enabled={item.enabled} />
+          </div>
+          <div className="mf-storage-row-actions mf-workspace-card-actions">
+            <button
+              type="button"
+              className="mf-link-button mf-card-opening-invoker"
+              id={`mf-view-storage-${item.id}`}
+              aria-label={`查看 ${item.name}`}
+              onClick={() => onView(item.id)}
+            >
+              查看
+            </button>
+            <button
+              type="button"
+              className="mf-link-button mf-card-opening-invoker"
+              id={`mf-edit-storage-${item.id}`}
+              aria-label={`编辑 ${item.name}`}
+              disabled={!canManage}
+              title={canManage ? undefined : "当前账号没有管理存储的权限"}
+              onClick={() => onEdit(item.id)}
+            >
+              编辑
+            </button>
+            <StorageMoreMenu
+              item={item}
+              canManage={canManage}
+              onOpen={() => onOpenMore(item.id)}
+              onAction={onAction}
+            />
+          </div>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -1976,7 +1974,21 @@ export function StorageManagementPage() {
   // The Web workspace appends the complete Active object set one bounded batch
   // at a time. The principal is the only cache identity; each batch continues
   // from the stable cursor its predecessor returned.
-  const inventoryQuery = useInfiniteQuery(storageInventoryQueryOptions(token));
+  const generation = useAuthGeneration();
+  const entryRead = useLocation({
+    select: ({ pathname, state }) => sidebarReadId(state, pathname, generation),
+  });
+  const options = storageInventoryQueryOptions(token);
+  const [prepared] = useState(
+    () =>
+      entryRead !== null &&
+      isFreshSidebarRead(queryClient.getQueryState(options.queryKey)),
+  );
+  const inventoryQuery = useInfiniteQuery({
+    ...options,
+    refetchOnMount: !prepared,
+    retryOnMount: !prepared,
+  });
   const inventoryPages = useMemo(
     () => inventoryQuery.data?.pages ?? [],
     [inventoryQuery.data],
@@ -3729,12 +3741,39 @@ export function StorageManagementPage() {
                 }
                 onAdd={() => void openDrawer({ kind: "add" })}
               />
+              {data?.available && lifecycleVisible && lifecycle !== null && (
+                <StorageLifecycleCard
+                  action={lifecycle.action}
+                  item={lifecycle.item}
+                  entryId={lifecycle.entryId}
+                  detail={lifecycle.detail}
+                  opening={{
+                    phase: lifecycleOpeningPhase,
+                    shown: lifecycleRevealed,
+                    painted:
+                      lifecycleOpeningPhase !== "loading" || lifecycleRevealed,
+                  }}
+                  reading={lifecycle.reading}
+                  error={lifecycle.error}
+                  needsVerify={lifecycle.needsVerify}
+                  busy={lifecycle.busy}
+                  progress={lifecycleProgress}
+                  closing={lifecycleExit.closing}
+                  onExitFinished={lifecyclePresentation?.complete ?? null}
+                  onConfirm={() => {
+                    void confirmLifecycle();
+                  }}
+                  onVerify={() => {
+                    void verifyLifecycle();
+                  }}
+                  onClose={closeLifecycle}
+                />
+              )}
               <WorkspaceReadRegion
+                cardList="frame"
                 pending={data === null && inventoryPending}
                 scope={inventoryWaitScope}
-                cardList
                 title="正在读取存储清单"
-                description="读取当前 Active 配置中的存储。"
               >
                 {data === null ? (
                   showInventoryReadFailure ? (
@@ -3749,220 +3788,188 @@ export function StorageManagementPage() {
                     isFetching={isFetching}
                     onRefresh={refresh}
                   />
-                ) : (
-                  <>
-                    {lifecycleVisible && lifecycle !== null && (
-                      <StorageLifecycleCard
-                        action={lifecycle.action}
-                        item={lifecycle.item}
-                        entryId={lifecycle.entryId}
-                        detail={lifecycle.detail}
+                ) : readbackActive ? (
+                  readbackFailed || revealWaiting ? (
+                    <div className="mf-rules-state" role="status">
+                      <StatusBanner
+                        variant={readbackFailed ? "error" : "info"}
+                        title={readbackFailed ? "清单读取失败" : "正在读回清单"}
+                      >
+                        <p>
+                          {readbackFailed
+                            ? "本次操作结果已确认；当前清单没有读回。"
+                            : "正在读取本次操作后的当前存储清单。"}
+                        </p>
+                        {readbackFailed && (
+                          <div className="mf-actions">
+                            <button
+                              type="button"
+                              className="mf-button mf-button-secondary"
+                              onClick={readbackRetry}
+                            >
+                              重新读取
+                            </button>
+                          </div>
+                        )}
+                      </StatusBanner>
+                    </div>
+                  ) : (
+                    <StorageInventoryCards
+                      items={rows}
+                      canManage={data.canManage}
+                      onOpenMore={() => true}
+                      updatedStorageId={null}
+                      onView={() => {}}
+                      onEdit={() => {}}
+                      onAction={() => {}}
+                    />
+                  )
+                ) : showInventoryReadFailure ? (
+                  <StorageInventoryReadFailure
+                    isFetching={inventoryQuery.isFetching}
+                    onRetry={() => void refetchInventory()}
+                  />
+                ) : rows.length > 0 ? (
+                  <StorageInventoryCards
+                    items={rows}
+                    canManage={data.canManage}
+                    onOpenMore={(id) => {
+                      if (
+                        (drawerOpening !== null &&
+                          drawerOpening.entryId === `mf-more-storage-${id}` &&
+                          (drawerOpening.phase === "reading" ||
+                            drawerOpening.phase === "loading")) ||
+                        (lifecycle?.reading && lifecycle.item.id === id)
+                      )
+                        return false;
+                      abandonDrawerPreflight();
+                      abandonLifecyclePreflight();
+                      discardDetailIntent();
+                      return true;
+                    }}
+                    updatedStorageId={revealedRowId}
+                    onView={(id) => {
+                      if (data.active === null || token === null) return;
+                      if (activeDetailIntent?.storageId === id) return;
+                      setStorageToast(null);
+                      abandonDrawerPreflight();
+                      abandonLifecyclePreflight();
+                      withdrawDetail();
+                      setDetailIntent({
+                        intentId: ++detailIntentIdRef.current,
+                        principalId: token,
+                        storageId: id,
+                        entryId: `mf-view-storage-${id}`,
+                        active: data.active,
+                      });
+                    }}
+                    onEdit={(id) =>
+                      void openDrawer({ kind: "edit", storageId: id })
+                    }
+                    onAction={(action, item, invoker) => {
+                      if (action === "copy") {
+                        void openDrawer({ kind: "copy", item });
+                        return;
+                      }
+                      openLifecycleConfirmation(action, item, invoker);
+                    }}
+                  />
+                ) : data.total === 0 ? (
+                  // Only a configuration with no Storage at all offers the Add
+                  // guidance. A later page emptied by its own removals keeps its
+                  // return-to-first-page control instead.
+                  <StatusBanner variant="info" title="没有存储">
+                    <p>当前 Active 配置中没有存储对象。可以添加一个存储。</p>
+                  </StatusBanner>
+                ) : null}
+              </WorkspaceReadRegion>
+              {data?.available &&
+                !readbackActive &&
+                !showInventoryReadFailure &&
+                rows.length > 0 && (
+                  <InventoryContinuation
+                    data={data}
+                    failed={inventoryQuery.isFetchNextPageError}
+                    waiting={showNextPageWait}
+                    rebuilding={rebuildingInventory}
+                    rebuildFailed={rebuildFailed}
+                    onContinue={() => {
+                      if (rebuildFailed) {
+                        void rebuildInventory();
+                        return;
+                      }
+                      if (inventoryQuery.isFetchingNextPage) return;
+                      void inventoryFetchNextRef.current();
+                    }}
+                  />
+                )}
+              {data?.available && (
+                <>
+                  {detailVisible ? (
+                    <StorageDetailEntry
+                      detail={detailRead.detail}
+                      entryId={
+                        detailRead.entryId ??
+                        `mf-view-storage-${activeDetailIntent.storageId}`
+                      }
+                      notice={detailRead.notice}
+                      openingDetail={
+                        detailRead.missing ? "存储已不在当前配置中" : null
+                      }
+                      opening={{
+                        phase: detailOpeningPhase,
+                        shown: detailRead.shown,
+                        painted: detailRead.phase !== "reading",
+                      }}
+                      onClose={closeDetailCard}
+                      closing={detailExit.closing}
+                    />
+                  ) : null}
+                  {drawerOpening?.principalId === token &&
+                    (drawer.open || drawerOpening !== null) && (
+                      <StorageEditCard
+                        open={drawer.open}
                         opening={{
-                          phase: lifecycleOpeningPhase,
-                          shown: lifecycleRevealed,
-                          painted:
-                            lifecycleOpeningPhase !== "loading" ||
-                            lifecycleRevealed,
+                          phase: drawerOpeningPhase,
+                          shown: drawerOpening?.shown ?? false,
+                          kind: drawerOpeningKind,
+                          detail: drawerOpening?.failureDetail ?? null,
                         }}
-                        reading={lifecycle.reading}
-                        error={lifecycle.error}
-                        needsVerify={lifecycle.needsVerify}
-                        busy={lifecycle.busy}
-                        progress={lifecycleProgress}
-                        closing={lifecycleExit.closing}
-                        onExitFinished={lifecyclePresentation?.complete ?? null}
-                        onConfirm={() => {
-                          void confirmLifecycle();
+                        editing={drawer.editing}
+                        copying={drawer.copying}
+                        invokerId={
+                          savePresentation?.subjectRemoved
+                            ? "mf-add-storage-button"
+                            : drawer.open
+                              ? drawer.invokerId
+                              : (drawerOpening?.entryId ??
+                                "mf-add-storage-button")
+                        }
+                        copySourceName={
+                          drawer.copying
+                            ? drawer.subject?.values.name
+                            : undefined
+                        }
+                        content={drawer.content}
+                        originalOptions={drawer.originalOptions}
+                        saving={savingDrawer}
+                        saveProgress={saveProgress}
+                        restoredValues={drawer.restoredValues}
+                        saveError={saveError}
+                        authorityRefreshRequired={authorityRefreshRequired}
+                        onRefreshAuthority={() => {
+                          void rereadSaveAuthority();
                         }}
-                        onVerify={() => {
-                          void verifyLifecycle();
-                        }}
-                        onClose={closeLifecycle}
+                        onDismissSaveError={dismissSaveError}
+                        onClose={beginDrawerExit}
+                        onClosed={closeDrawer}
+                        closing={editExit.closing || confirmedSaveExit}
+                        confirmedSaveExit={confirmedSaveExit}
+                        onSave={submitDrawer}
                       />
                     )}
-                    {readbackActive ? (
-                      readbackFailed || revealWaiting ? (
-                        <div className="mf-rules-state" role="status">
-                          <StatusBanner
-                            variant={readbackFailed ? "error" : "info"}
-                            title={
-                              readbackFailed ? "清单读取失败" : "正在读回清单"
-                            }
-                          >
-                            <p>
-                              {readbackFailed
-                                ? "本次操作结果已确认；当前清单没有读回。"
-                                : "正在读取本次操作后的当前存储清单。"}
-                            </p>
-                            {readbackFailed && (
-                              <div className="mf-actions">
-                                <button
-                                  type="button"
-                                  className="mf-button mf-button-secondary"
-                                  onClick={readbackRetry}
-                                >
-                                  重新读取
-                                </button>
-                              </div>
-                            )}
-                          </StatusBanner>
-                        </div>
-                      ) : (
-                        <StorageInventoryCards
-                          items={rows}
-                          canManage={data.canManage}
-                          continuation={null}
-                          onOpenMore={() => true}
-                          updatedStorageId={null}
-                          onView={() => {}}
-                          onEdit={() => {}}
-                          onAction={() => {}}
-                        />
-                      )
-                    ) : showInventoryReadFailure ? (
-                      <StorageInventoryReadFailure
-                        isFetching={inventoryQuery.isFetching}
-                        onRetry={() => void refetchInventory()}
-                      />
-                    ) : rows.length > 0 ? (
-                      <StorageInventoryCards
-                        items={rows}
-                        canManage={data.canManage}
-                        continuation={
-                          <InventoryContinuation
-                            data={data}
-                            failed={inventoryQuery.isFetchNextPageError}
-                            waiting={showNextPageWait}
-                            rebuilding={rebuildingInventory}
-                            rebuildFailed={rebuildFailed}
-                            onContinue={() => {
-                              if (rebuildFailed) {
-                                void rebuildInventory();
-                                return;
-                              }
-                              if (inventoryQuery.isFetchingNextPage) return;
-                              void inventoryFetchNextRef.current();
-                            }}
-                          />
-                        }
-                        onOpenMore={(id) => {
-                          if (
-                            (drawerOpening !== null &&
-                              drawerOpening.entryId ===
-                                `mf-more-storage-${id}` &&
-                              (drawerOpening.phase === "reading" ||
-                                drawerOpening.phase === "loading")) ||
-                            (lifecycle?.reading && lifecycle.item.id === id)
-                          )
-                            return false;
-                          abandonDrawerPreflight();
-                          abandonLifecyclePreflight();
-                          discardDetailIntent();
-                          return true;
-                        }}
-                        updatedStorageId={revealedRowId}
-                        onView={(id) => {
-                          if (data.active === null || token === null) return;
-                          if (activeDetailIntent?.storageId === id) return;
-                          setStorageToast(null);
-                          abandonDrawerPreflight();
-                          abandonLifecyclePreflight();
-                          withdrawDetail();
-                          setDetailIntent({
-                            intentId: ++detailIntentIdRef.current,
-                            principalId: token,
-                            storageId: id,
-                            entryId: `mf-view-storage-${id}`,
-                            active: data.active,
-                          });
-                        }}
-                        onEdit={(id) =>
-                          void openDrawer({ kind: "edit", storageId: id })
-                        }
-                        onAction={(action, item, invoker) => {
-                          if (action === "copy") {
-                            void openDrawer({ kind: "copy", item });
-                            return;
-                          }
-                          openLifecycleConfirmation(action, item, invoker);
-                        }}
-                      />
-                    ) : data.total === 0 ? (
-                      // Only a configuration with no Storage at all offers the Add
-                      // guidance. A later page emptied by its own removals keeps its
-                      // return-to-first-page control instead.
-                      <StatusBanner variant="info" title="没有存储">
-                        <p>
-                          当前 Active 配置中没有存储对象。可以添加一个存储。
-                        </p>
-                      </StatusBanner>
-                    ) : null}
-                    {detailVisible ? (
-                      <StorageDetailEntry
-                        detail={detailRead.detail}
-                        entryId={
-                          detailRead.entryId ??
-                          `mf-view-storage-${activeDetailIntent.storageId}`
-                        }
-                        notice={detailRead.notice}
-                        openingDetail={
-                          detailRead.missing ? "存储已不在当前配置中" : null
-                        }
-                        opening={{
-                          phase: detailOpeningPhase,
-                          shown: detailRead.shown,
-                          painted: detailRead.phase !== "reading",
-                        }}
-                        onClose={closeDetailCard}
-                        closing={detailExit.closing}
-                      />
-                    ) : null}
-                    {drawerOpening?.principalId === token &&
-                      (drawer.open || drawerOpening !== null) && (
-                        <StorageEditCard
-                          open={drawer.open}
-                          opening={{
-                            phase: drawerOpeningPhase,
-                            shown: drawerOpening?.shown ?? false,
-                            kind: drawerOpeningKind,
-                            detail: drawerOpening?.failureDetail ?? null,
-                          }}
-                          editing={drawer.editing}
-                          copying={drawer.copying}
-                          invokerId={
-                            savePresentation?.subjectRemoved
-                              ? "mf-add-storage-button"
-                              : drawer.open
-                                ? drawer.invokerId
-                                : (drawerOpening?.entryId ??
-                                  "mf-add-storage-button")
-                          }
-                          copySourceName={
-                            drawer.copying
-                              ? drawer.subject?.values.name
-                              : undefined
-                          }
-                          content={drawer.content}
-                          originalOptions={drawer.originalOptions}
-                          saving={savingDrawer}
-                          saveProgress={saveProgress}
-                          restoredValues={drawer.restoredValues}
-                          saveError={saveError}
-                          authorityRefreshRequired={authorityRefreshRequired}
-                          onRefreshAuthority={() => {
-                            void rereadSaveAuthority();
-                          }}
-                          onDismissSaveError={dismissSaveError}
-                          onClose={beginDrawerExit}
-                          onClosed={closeDrawer}
-                          closing={editExit.closing || confirmedSaveExit}
-                          confirmedSaveExit={confirmedSaveExit}
-                          onSave={submitDrawer}
-                        />
-                      )}
-                  </>
-                )}
-              </WorkspaceReadRegion>
+                </>
+              )}
             </>
           );
         }}

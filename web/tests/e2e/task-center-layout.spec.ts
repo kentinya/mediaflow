@@ -524,7 +524,7 @@ test("a cold narrow inventory keeps one frame and swaps its skeleton for cards",
     await route.continue();
   });
   try {
-    await openOperations(page);
+    await page.goto("/operations");
     const pending = page.locator(".mf-run-compact-pending");
     await expect(pending).toBeVisible();
     await expect(pending.locator(".mf-workspace-read-skeleton")).toBeVisible();
@@ -536,6 +536,30 @@ test("a cold narrow inventory keeps one frame and swaps its skeleton for cards",
     const originalList = await list.elementHandle();
     const waitingBox = (await list.boundingBox())!;
     await expect(page.getByRole("table", { name: "运行清单" })).toHaveCount(0);
+    await list.evaluate((frame) => {
+      const bar = frame.querySelector(".mf-workspace-read-skeleton span")!;
+      const before = bar.getBoundingClientRect();
+      const observer = new MutationObserver(() => {
+        const exiting = frame.querySelector(".mf-wait-reveal-leaving");
+        if (frame.querySelector(".mf-run-compact-pending")) return;
+        const after = exiting?.firstElementChild?.getBoundingClientRect();
+        frame.setAttribute(
+          "data-handoff-test",
+          after &&
+            Math.abs(after.x - before.x) <= 2 &&
+            Math.abs(after.y - before.y) <= 2 &&
+            getComputedStyle(exiting!).pointerEvents === "none"
+            ? "ready-during-exit"
+            : "no-handoff",
+        );
+        observer.disconnect();
+      });
+      observer.observe(frame, {
+        attributes: true,
+        childList: true,
+        subtree: true,
+      });
+    });
     release();
     await expect(
       page
@@ -544,6 +568,10 @@ test("a cold narrow inventory keeps one frame and swaps its skeleton for cards",
         .first(),
     ).toBeVisible();
     await expect(pending).toHaveCount(0);
+    await expect(list).toHaveAttribute(
+      "data-handoff-test",
+      "ready-during-exit",
+    );
     expect(
       await list.evaluate((node, original) => node === original, originalList),
     ).toBe(true);

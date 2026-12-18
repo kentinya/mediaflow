@@ -23,6 +23,9 @@ import {
   type RunSummary,
 } from "../../entities/operations/run";
 
+/** First and subsequent Task Center batches share the same bounded size. */
+export const RUN_PAGE_LIMIT = 20;
+
 export const runInventoryQueryKey = "operations.run-inventory" as const;
 
 /** The bounded active-work polling interval shared by every run read. */

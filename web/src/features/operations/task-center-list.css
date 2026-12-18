@@ -81,3 +81,21 @@
   --mf-workspace-read-row: 5rem;
   min-block-size: var(--mf-workspace-read-row);
 }
+
+/* The first real task takes the waiting row's slot without adding another row. */
+.mf-run-table-entries,
+.mf-run-compact-card {
+  position: relative;
+}
+
+.mf-run-table-entries .mf-workspace-read-skeleton,
+.mf-run-compact-card > .mf-workspace-read-skeleton.mf-wait-reveal-leaving {
+  position: absolute;
+  inset: 0 0 auto;
+  --mf-workspace-read-row: 5rem;
+}
+
+.mf-run-compact-card > .mf-workspace-read-skeleton.mf-wait-reveal-leaving {
+  --mf-workspace-read-inset: 12px;
+  inset-block-start: 1px;
+}

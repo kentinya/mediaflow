@@ -406,23 +406,6 @@ function expectNoListSlide(frames: readonly NavigationFrame[]) {
   expect(frames.every((frame) => frame.listOffset === 0)).toBe(true);
 }
 
-async function expectSweep(region: ReturnType<Page["locator"]>) {
-  const skeleton = region.locator(".mf-workspace-read-skeleton");
-  await expect(skeleton).toBeVisible();
-  await expect(skeleton.locator("span")).toHaveCount(1);
-  await expect(region.locator(".mf-visually-hidden[role=status]")).toHaveCSS(
-    "clip-path",
-    "inset(50%)",
-  );
-  const animation = () =>
-    skeleton
-      .locator("span")
-      .first()
-      .evaluate((bar) => getComputedStyle(bar, "::after").animationName);
-  expect(await animation()).toBe("mf-workspace-read-sweep");
-  return animation;
-}
-
 // Keep classic scrollbars available so a transient shell gutter is measurable.
 test.use({ launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] } });
 
@@ -636,7 +619,7 @@ test("all nine sidebar destinations keep the shell stable through their page han
   expect(writes).toEqual([]);
 });
 
-test("the five workspace lists paint content or a static frame on every sidebar arrival", async ({
+test("the five workspace lists paint content without a blank frame on every sidebar arrival", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -662,7 +645,8 @@ test("the five workspace lists paint content or a static frame on every sidebar 
       expect(frames.length, label).toBeGreaterThan(2);
       expect(
         frames.filter(
-          (frame) => frame.listOpacity === null && !frame.listFrame,
+          (frame) =>
+            frame.listOpacity === null || frame.pendingRowHeight !== null,
         ),
         label,
       ).toEqual([]);
@@ -679,7 +663,7 @@ test("the five workspace lists paint content or a static frame on every sidebar 
 for (const destination of DESTINATIONS.filter(
   (entry) => entry.page in WORKSPACE_HEADER_READS,
 )) {
-  test(`${destination.heading} paints its header before a slow list and retains the shell through the handoff`, async ({
+  test(`${destination.heading} keeps the old page until a slow sidebar read settles`, async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1536, height: 1024 });
@@ -689,138 +673,119 @@ for (const destination of DESTINATIONS.filter(
       releaseRead = resolve;
     });
     const path = WORKSPACE_HEADER_READS[destination.page];
+    let reads = 0;
     await page.route(
       (url) => url.pathname === path,
       async (route) => {
+        reads += 1;
         await held;
         await route.continue();
       },
     );
     await startNavigationSampler(page);
     try {
-      const started = page.waitForRequest(
-        (request) => new URL(request.url()).pathname === path,
-      );
       await openSidebarLink(page, destination.name);
-      await started;
+      const link = page.getByRole("link", {
+        name: destination.name,
+        exact: true,
+      });
+      const progress = page.locator(
+        ".mf-shell-page-wait .mf-workspace-tab-wait",
+      );
+      await expect(link).toHaveAttribute("data-page-requested", "");
+      await expect(link).not.toHaveAttribute("aria-current", "page");
+      await expect(page.locator('[data-main-page="home"]')).toBeVisible();
+      await expect(progress).toBeVisible();
+      await expect(link.getByRole("status")).toHaveCount(0);
+      releaseRead();
       await expectDestinationReady(page, destination);
       const surface = page.locator(`[data-main-page="${destination.page}"]`);
-      await expect(surface).toHaveAttribute("data-page-transition", "slide");
-      await expectSurfaceSettled(page, destination.page);
-      const header = surface
-        .getByRole("heading", { name: destination.heading, exact: true })
-        .first();
-      const headingElement = await header.elementHandle();
-      const before = await header.boundingBox();
-      const tabs = surface.getByRole("navigation").first();
-      const tabsBefore = (await tabs.count()) ? await tabs.boundingBox() : null;
-      const list = surface.locator(".mf-workspace-read-region").first();
-      await expect(list).toHaveAttribute("data-initial-read", "pending");
-      const barAnimation = await expectSweep(list);
-      const compactConfig = ["storage", "rules", "notifications"].includes(
-        destination.page,
-      );
-      const pendingBox = await list.boundingBox();
-      if (destination.page === "operations") {
-        await expect(list).toHaveCSS("box-shadow", "none");
-      } else if (compactConfig) {
-        await expect(list).toHaveCSS("border-top-width", "1px");
-      } else {
-        await expect(list).not.toHaveCSS("box-shadow", "none");
-      }
-      const tableHead =
-        destination.page === "operations" ? list.locator("thead") : null;
-      const tableHeadNode = await tableHead?.elementHandle();
-      const tableHeadBox = await tableHead?.boundingBox();
-      if (tableHead) {
-        await expect(tableHead.getByRole("columnheader")).toHaveText([
-          "任务",
-          "处理进度",
-          "状态",
-          "触发方式 / 创建时间",
-        ]);
-        await expect(list.locator(".mf-run-table-wait td")).toHaveAttribute(
-          "colspan",
-          "4",
-        );
-        await expect(
-          list.locator("tbody:not(.mf-run-table-wait) tr"),
-        ).toHaveCount(0);
-        await expect(
-          list.locator(".mf-run-table-wait .mf-workspace-read-skeleton"),
-        ).toBeVisible();
-      }
-      if (destination.page === "storage") {
-        await page.emulateMedia({ reducedMotion: "reduce" });
-        expect(await barAnimation()).toBe("none");
-        await expect(list.locator(".mf-workspace-read-skeleton")).toBeVisible();
-      }
-      await expect(
+      await expectListReady(
         surface.locator(".mf-workspace-read-region").first(),
-      ).toBeVisible();
-      releaseRead();
-      await expect(list).not.toHaveAttribute("data-initial-read", "pending");
-      await expect(
-        list.getByRole("status").filter({ hasText: WAITING_READ_MARKERS }),
-      ).toHaveCount(0);
-      expect(
-        await header.evaluate(
-          (node, original) => node === original,
-          headingElement,
-        ),
-      ).toBe(true);
-      expect((await header.boundingBox())?.y).toBe(before?.y);
-      if (tabsBefore !== null) {
-        expect(
-          Math.abs((await tabs.boundingBox())!.y - tabsBefore.y),
-        ).toBeLessThanOrEqual(1);
-      }
-      await expectListReady(list);
-      if (compactConfig) {
-        const ready = list.locator(".mf-workspace-card-list");
-        const readyBox = (await ready.boundingBox())!;
-        expect(readyBox).toMatchObject({
-          x: pendingBox?.x,
-          y: pendingBox?.y,
-          width: pendingBox?.width,
-        });
-        expect(readyBox.height).toBeGreaterThanOrEqual(49);
-      }
-      if (tableHead) {
-        expect(
-          await tableHead.evaluate(
-            (node, original) => node === original,
-            tableHeadNode,
-          ),
-        ).toBe(true);
-        expect(await tableHead.boundingBox()).toEqual(tableHeadBox);
-      }
+      );
+      await expect(progress).toHaveCount(0);
+      expect(reads).toBe(1);
+      await expect(link).toHaveAttribute("aria-current", "page");
       const frames = (await stopNavigationSampler(page)).filter(
         (frame) => frame.mainPage === destination.page,
       );
-      expectWorkspaceSlide(frames, destination.heading);
-      expectNoListSlide(frames);
-      expect(frames[0]?.listFrame).toBe(true);
-      expect(frames[0]?.listSkeleton).toBe(false);
-      expect(frames.some((frame) => frame.listSkeleton)).toBe(true);
-      const expectedHeight =
-        destination.page === "operations" ? 70 : compactConfig ? 49 : 42;
-      const pendingFrames = frames.filter(
-        (frame) => frame.pendingRowHeight !== null,
-      );
-      expect(pendingFrames.length).toBeGreaterThan(1);
+      expect(frames.length).toBeGreaterThan(0);
       expect(
-        new Set(pendingFrames.map((frame) => frame.pendingRowHeight)),
-      ).toEqual(new Set([expectedHeight]));
-      await expectNoHorizontalOverflow(page);
+        frames.every(
+          (frame) =>
+            frame.listOpacity !== null &&
+            !frame.listSkeleton &&
+            frame.pendingRowHeight === null,
+        ),
+      ).toBe(true);
     } finally {
       releaseRead();
     }
   });
 }
 
+test("a prepared Rules read failure opens the target recovery without replaying", async ({
+  page,
+}) => {
+  await connect(page);
+  let failures = 0;
+  await page.route(
+    (url) => url.pathname === WORKSPACE_HEADER_READS.rules,
+    (route) => {
+      failures += 1;
+      return route.fulfill({
+        status: 503,
+        json: { error: { code: "service_unavailable" } },
+      });
+    },
+    { times: 1 },
+  );
+  await openSidebarLink(page, "Organizing rules");
+  const surface = page.locator('[data-main-page="rules"]');
+  await expect(surface.getByText("暂时无法读取识别配置清单。")).toBeVisible();
+  await expect(surface.locator(".mf-workspace-list-surface")).toHaveCount(0);
+  expect(failures).toBe(1);
+  await surface.getByRole("button", { name: "重新读取", exact: true }).click();
+  await expectListReady(surface.locator(".mf-workspace-read-region"));
+});
+
+test("a later sidebar choice cancels a prepared arrival", async ({ page }) => {
+  await connect(page);
+  const isRuns = (url: URL) => url.pathname === "/api/operations/runs";
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    isRuns,
+    async (route) => {
+      await held;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  try {
+    await openSidebarLink(page, "任务中心");
+    const progress = page.locator(".mf-shell-page-wait .mf-workspace-tab-wait");
+    await expect(progress).toBeVisible();
+    await openSidebarLink(page, "Organizing rules");
+    await expect(
+      page.locator('[data-main-page="rules"] .mf-workspace-list-surface'),
+    ).toBeVisible();
+    const late = page.waitForResponse((response) =>
+      isRuns(new URL(response.url())),
+    );
+    release();
+    await (await late).finished();
+    await expect(page).toHaveURL(/\/rules$/);
+    await expect(progress).toHaveCount(0);
+  } finally {
+    release();
+  }
+});
+
 for (const width of [1440, 390]) {
-  test(`storage reload at ${width}px replaces the one-row placeholder in place`, async ({
+  test(`storage reload at ${width}px replaces its progress line in place`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 900 });
@@ -859,15 +824,50 @@ for (const width of [1440, 390]) {
     try {
       await page.reload();
       await expect(list).toHaveAttribute("data-initial-read", "pending");
-      await expectSweep(list);
+      const progress = list.locator(".mf-workspace-tab-wait");
+      await expect(progress).toBeVisible();
+      await expect(progress).toHaveCSS("height", "2px");
+      await expect(list.locator(".mf-workspace-read-skeleton")).toHaveCount(0);
       await expectSurfaceSettled(page, "storage");
+      const originalFrame = await list.elementHandle();
       const pendingBox = (await list.boundingBox())!;
+      await list.evaluate((frame) => {
+        const observer = new MutationObserver(() => {
+          if (!frame.querySelector(".mf-workspace-card-list")) return;
+          const waiting = frame.querySelector(".mf-workspace-tab-wait");
+          frame.setAttribute(
+            "data-handoff-test",
+            !waiting &&
+              frame.querySelector(
+                ".mf-workspace-card-row button:not(:disabled)",
+              )
+              ? "ready-without-wait"
+              : "no-handoff",
+          );
+          observer.disconnect();
+        });
+        observer.observe(frame, {
+          attributes: true,
+          childList: true,
+          subtree: true,
+        });
+      });
       expect(pendingBox.height).toBe(width > 680 ? 49 : 45);
       release();
       const ready = list.locator(".mf-workspace-card-list");
       await expect(ready.locator(".mf-workspace-card-row")).toHaveCount(1);
       await expectListReady(list);
-      const readyBox = (await ready.boundingBox())!;
+      expect(
+        await list.evaluate(
+          (node, original) => node === original,
+          originalFrame,
+        ),
+      ).toBe(true);
+      await expect(list).toHaveAttribute(
+        "data-handoff-test",
+        "ready-without-wait",
+      );
+      const readyBox = (await list.boundingBox())!;
       expect(readyBox).toMatchObject({
         x: pendingBox.x,
         y: pendingBox.y,
@@ -880,6 +880,72 @@ for (const width of [1440, 390]) {
         expect(readyBox.height).toBeGreaterThanOrEqual(pendingBox.height);
       }
       await expectNoHorizontalOverflow(page);
+    } finally {
+      release();
+    }
+  });
+}
+
+for (const destination of DESTINATIONS.filter(
+  (entry) => entry.page !== "storage" && entry.page in WORKSPACE_HEADER_READS,
+)) {
+  test(`${destination.heading} reload uses a thin line only for a slow read`, async ({
+    page,
+  }) => {
+    await connect(page);
+    await openSidebarLink(page, destination.name);
+    const region = page
+      .locator(
+        `[data-main-page="${destination.page}"] .mf-workspace-read-region`,
+      )
+      .first();
+    const progress = region.locator(".mf-workspace-tab-wait");
+    await expectListReady(region);
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const match = (url: URL) =>
+      url.pathname === WORKSPACE_HEADER_READS[destination.page];
+    await page.route(
+      match,
+      async (route) => {
+        await held;
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    try {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.reload();
+      await expect(region).toHaveAttribute("data-initial-read", "pending");
+      await expect(progress).toBeVisible();
+      await expect(region.locator(".mf-workspace-read-skeleton")).toHaveCount(
+        0,
+      );
+      expect(
+        await progress.evaluate(
+          (bar) => getComputedStyle(bar, "::before").animationName,
+        ),
+      ).toBe("none");
+      release();
+      await expectListReady(region);
+      await expect(progress).toHaveCount(0);
+
+      await page.addInitScript(() => {
+        new MutationObserver(() => {
+          if (
+            document.querySelector(
+              ".mf-workspace-tab-wait, .mf-workspace-read-skeleton",
+            )
+          ) {
+            document.documentElement.setAttribute("data-reload-wait-flash", "");
+          }
+        }).observe(document, { childList: true, subtree: true });
+      });
+      await page.reload();
+      await expectListReady(region);
+      await expect(page.locator("html[data-reload-wait-flash]")).toHaveCount(0);
     } finally {
       release();
     }
@@ -903,11 +969,18 @@ for (const section of [
   test(`${section.tab} keeps the workspace tabs while only the list waits`, async ({
     page,
   }) => {
+    if (section.workspace === "Automation") {
+      await page.setViewportSize({ width: 320, height: 900 });
+    }
     await connect(page);
     await openSidebarLink(page, section.workspace);
     const pageId = section.workspace.toLowerCase();
     await expectSurfaceSettled(page, pageId);
     await startNavigationSampler(page);
+    let targetReads = 0;
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname === section.path) targetReads += 1;
+    });
     const started = page.waitForRequest(
       (request) => new URL(request.url()).pathname === section.path,
     );
@@ -934,6 +1007,14 @@ for (const section of [
         }
       },
     );
+    const tab = page.getByRole(section.role, {
+      name: section.tab,
+      exact: true,
+    });
+    await tab.hover();
+    const idleBackground = await tab.evaluate(
+      (button) => getComputedStyle(button).backgroundColor,
+    );
     try {
       await page
         .getByRole(section.role, { name: section.tab, exact: true })
@@ -943,15 +1024,57 @@ for (const section of [
         name: section.tab,
         exact: true,
       });
-      await expect(activeTab).toHaveAttribute("aria-current", "page");
       const list = page.locator(".mf-workspace-read-region");
-      await expect(list).toHaveAttribute("data-initial-read", "pending");
-      await expectSweep(list);
-      await expect(list).toHaveCSS("height", "42px");
-      release();
-      await expect(list).not.toHaveAttribute("data-initial-read", "pending");
-      await expect(activeTab).toBeVisible();
-      await expectListReady(list);
+      await expect(activeTab).toHaveCSS("background-color", idleBackground);
+      await expect(activeTab).not.toHaveAttribute("aria-current", "page");
+      if (section.workspace === "Automation") {
+        const definitions = page.getByRole("button", {
+          name: "任务列表",
+          exact: true,
+        });
+        await expect(definitions).toHaveAttribute("aria-current", "page");
+        const progress = list.locator(".mf-workspace-tab-wait");
+        await expect(progress).toBeVisible();
+        await expect(progress).toHaveText("读取中");
+        await expect(progress).toHaveCSS("position", "absolute");
+        await expect(progress).toHaveCSS("pointer-events", "none");
+        await expect(progress).toHaveCSS("height", "2px");
+        await expect(activeTab.getByRole("status")).toHaveCount(0);
+        await expect(
+          list.getByRole("table", { name: "自动化任务" }),
+        ).toBeVisible();
+        await expect(list.locator(".mf-workspace-read-skeleton")).toHaveCount(
+          0,
+        );
+        release();
+        await expect(activeTab).toHaveAttribute("aria-current", "page");
+        await expect(
+          list.getByRole("table", { name: "自动化执行记录" }),
+        ).toBeVisible();
+        await expect(activeTab.getByRole("status")).toHaveCount(0);
+        await expect(list.locator(".mf-workspace-tab-wait")).toHaveCount(0);
+        await expect(list.getByText(/共 .* 条执行记录/)).toHaveCount(0);
+      } else {
+        const webhooks = page.getByRole("link", {
+          name: "Webhook",
+          exact: true,
+        });
+        await expect(webhooks).toHaveAttribute("aria-current", "page");
+        await expect(list.locator(".mf-workspace-tab-wait")).toBeVisible();
+        await expect(activeTab.getByRole("status")).toHaveCount(0);
+        await expect(
+          list.getByRole("list", { name: "Webhook 清单" }),
+        ).toBeVisible();
+        await expect(list.locator(".mf-workspace-read-skeleton")).toHaveCount(
+          0,
+        );
+        release();
+        await expect(activeTab).toHaveAttribute("aria-current", "page");
+        await expectListReady(list);
+        expect(targetReads).toBe(1);
+        await expect(list.locator(".mf-workspace-tab-wait")).toHaveCount(0);
+        await expect(activeTab.getByRole("status")).toHaveCount(0);
+      }
       const frames = (await stopNavigationSampler(page)).filter(
         (frame) => frame.mainPage === pageId,
       );
@@ -962,6 +1085,207 @@ for (const section of [
     }
   });
 }
+
+test("Notifications switches cold lists without an empty frame in either direction", async ({
+  page,
+}) => {
+  await connect(page);
+  await page.goto("/operations/notifications/deliveries");
+  const tabs = page.getByRole("navigation", { name: "通知分区" });
+  const definitions = tabs.getByRole("link", { name: "Webhook", exact: true });
+  const deliveries = tabs.getByRole("link", { name: "投递记录", exact: true });
+  await expect(page.locator(".mf-notification-cards")).toBeVisible();
+
+  for (const [target, path] of [
+    [definitions, "/api/operations/notifications/webhooks"],
+    [deliveries, "/api/notifications"],
+  ] as const) {
+    let reads = 0;
+    const match = (url: URL) => url.pathname === path;
+    await page.route(match, async (route) => {
+      reads += 1;
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      await route.continue();
+    });
+    await page.evaluate(() => {
+      const currentTab = () =>
+        document
+          .querySelector(
+            '[role="navigation"][aria-label="通知分区"] [aria-current="page"]',
+          )
+          ?.getAttribute("aria-label");
+      const from = currentTab();
+      const root = document.documentElement;
+      const started = performance.now();
+      let stable = true;
+      root.removeAttribute("data-tab-handoff-test");
+      const sample = () => {
+        const current = currentTab();
+        const list =
+          current === "Webhook"
+            ? '[aria-label="Webhook 清单"]'
+            : ".mf-notification-cards";
+        stable &&= Boolean(current && document.querySelector(list));
+        if (current && current !== from) {
+          root.setAttribute(
+            "data-tab-handoff-test",
+            stable ? "atomic" : "flashed",
+          );
+        } else if (performance.now() - started < 3000) {
+          requestAnimationFrame(sample);
+        }
+      };
+      requestAnimationFrame(sample);
+    });
+    await target.click();
+    await expect(target).toHaveAttribute("aria-current", "page");
+    await expect(page.locator("html")).toHaveAttribute(
+      "data-tab-handoff-test",
+      "atomic",
+    );
+    expect(reads).toBe(1);
+    await page.unroute(match);
+  }
+});
+
+for (const width of [1440, 390]) {
+  test(`Automation fast tab handoff has no empty list at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await connect(page);
+    await openSidebarLink(page, "Automation");
+    const tabs = page.getByRole("navigation", { name: "自动化分区" });
+    const records = tabs.getByRole("button", { name: "执行记录", exact: true });
+    const definitions = tabs.getByRole("button", {
+      name: "任务列表",
+      exact: true,
+    });
+    const list = page.locator(".mf-workspace-read-region");
+    await expect(list.getByRole("table", { name: "自动化任务" })).toBeVisible();
+
+    let firstRead = 0;
+    await page.route(
+      (url) => url.pathname === "/api/operations/automation/records",
+      async (route) => {
+        firstRead += 1;
+        await new Promise((resolve) => setTimeout(resolve, 85));
+        await route.fulfill({
+          contentType: "application/json",
+          body: readFileSync(
+            new URL(
+              "../fixtures/automation-records-prestart.json",
+              import.meta.url,
+            ),
+          ),
+        });
+      },
+    );
+
+    await page.locator(".mf-automation-workspace").evaluate((workspace) => {
+      const target = workspace.querySelector('button[aria-label="执行记录"]')!;
+      const idleBackground = getComputedStyle(target).backgroundColor;
+      let stable = true;
+      const observer = new MutationObserver(() => {
+        const tab = workspace.querySelector(
+          'nav [aria-current="page"], [role="navigation"] [aria-current="page"]',
+        );
+        const toRecords = tab?.getAttribute("aria-label") === "执行记录";
+        const table = workspace.querySelector(
+          ".mf-workspace-read-region table",
+        );
+        stable &&=
+          table?.getAttribute("aria-label") ===
+            (toRecords ? "自动化执行记录" : "自动化任务") &&
+          !workspace.querySelector(
+            ".mf-workspace-tab-wait, .mf-workspace-read-skeleton",
+          );
+        if (!toRecords) {
+          stable &&=
+            getComputedStyle(target).backgroundColor === idleBackground;
+          return;
+        }
+        observer.disconnect();
+        workspace.setAttribute(
+          "data-tab-handoff-test",
+          stable ? "atomic" : "flashed",
+        );
+      });
+      observer.observe(workspace, {
+        attributes: true,
+        childList: true,
+        subtree: true,
+      });
+    });
+    await records.click();
+    await expect(records).toHaveAttribute("aria-current", "page");
+    await expect(
+      list.getByRole("table", { name: "自动化执行记录" }),
+    ).toBeVisible();
+    await expect(page.locator(".mf-automation-workspace")).toHaveAttribute(
+      "data-tab-handoff-test",
+      "atomic",
+    );
+    expect(firstRead).toBe(1);
+    await definitions.click();
+    await expect(list.getByRole("table", { name: "自动化任务" })).toBeVisible();
+    await records.click();
+    await expect(
+      list.getByRole("table", { name: "自动化执行记录" }),
+    ).toBeVisible();
+    await expect(records.getByRole("status")).toHaveCount(0);
+    await expect(list.getByText(/共 .* 条执行记录/)).toHaveCount(0);
+  });
+}
+
+test("Automation cancels a pending tab when the current tab is reselected", async ({
+  page,
+}) => {
+  await connect(page);
+  await openSidebarLink(page, "Automation");
+  const tabs = page.getByRole("navigation", { name: "自动化分区" });
+  const tasks = tabs.getByRole("button", { name: "任务列表", exact: true });
+  const records = tabs.getByRole("button", { name: "执行记录", exact: true });
+  const table = page.getByRole("table", { name: "自动化任务", exact: true });
+  await expect(table).toBeVisible();
+  const isRecords = (url: URL) =>
+    url.pathname === "/api/operations/automation/records";
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    isRecords,
+    async (route) => {
+      await held;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  try {
+    await records.click();
+    const progress = page.locator(
+      ".mf-workspace-read-region .mf-workspace-tab-wait",
+    );
+    await expect(progress).toBeVisible();
+    await tasks.click();
+    await expect(progress).toHaveCount(0);
+    const late = page.waitForResponse((response) =>
+      isRecords(new URL(response.url())),
+    );
+    release();
+    await (await late).finished();
+    await expect(tasks).toHaveAttribute("aria-current", "page");
+    await expect(table).toBeVisible();
+    await records.click();
+    await expect(records).toHaveAttribute("aria-current", "page");
+    await expect(
+      page.getByText("还没有执行记录", { exact: true }),
+    ).toBeVisible();
+  } finally {
+    release();
+  }
+});
 
 test("a forwarded detail card keeps its viewport overlay while the page enters", async ({
   page,
@@ -1374,12 +1698,14 @@ test("sidebar handoff keeps the storage and both library bodies steady through f
     const destination = byPage(pageId);
     await startNavigationSampler(page, 3_400);
     await openSidebarLink(page, destination.name);
-    await expect.poll(() => currentPath(page)).toBe(destination.path);
-    // Until the delayed read lands, this page presents its own stable
-    // waiting state while the shell entry already completes.
     if (pageId === "storage") {
-      await expectSweep(page.locator(".mf-workspace-read-region"));
+      await expect(
+        page.locator(".mf-shell-page-wait .mf-workspace-tab-wait"),
+      ).toBeVisible();
+      await expect(page.getByRole("region", { name: "探索" })).toBeVisible();
+      await expect.poll(() => currentPath(page)).toBe(destination.path);
     } else {
+      await expect.poll(() => currentPath(page)).toBe(destination.path);
       await expect(page.getByText(waitingName, { exact: true })).toBeVisible();
     }
     await expectSurfaceSettled(page, pageId);

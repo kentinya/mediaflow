@@ -217,6 +217,164 @@ test.describe("Rules readiness and Settings handoff", () => {
   });
 
   for (const width of [1440, 390]) {
+    test(`a fast uncached Rules tab switches selection and rows together at ${width}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await resetRules(page);
+      await openRules(page);
+      const frame = page.locator(".mf-workspace-card-read-frame");
+      const tabs = page.getByRole("navigation", { name: "规则分类" });
+      const add = page.getByRole("button", {
+        name: "添加识别配置",
+        exact: true,
+      });
+      await expect(add).toBeEnabled();
+      await expect(frame.locator(".mf-workspace-card-list")).toBeVisible();
+
+      await page.locator(".mf-rules-workspace").evaluate((workspace) => {
+        const selected = () =>
+          workspace
+            .querySelector('.mf-rules-nav [aria-current="page"]')
+            ?.getAttribute("aria-label");
+        const heading = () =>
+          workspace.querySelector("#rules-family-title")?.textContent;
+        let stable = true;
+        const observer = new MutationObserver(() => {
+          const list = workspace.querySelector(".mf-workspace-card-list");
+          stable &&=
+            selected() === heading() &&
+            list?.getAttribute("aria-label") === `${selected()}清单` &&
+            Boolean(list?.querySelector("[data-rule-row]")) &&
+            !workspace.querySelector(
+              ".mf-rules-tab-wait, .mf-workspace-read-skeleton",
+            );
+          if (selected() !== "元数据策略") return;
+          observer.disconnect();
+          workspace.setAttribute(
+            "data-tab-handoff-test",
+            stable ? "atomic" : "flashed",
+          );
+        });
+        observer.observe(workspace, {
+          attributes: true,
+          childList: true,
+          characterData: true,
+          subtree: true,
+        });
+      });
+      let metadataReads = 0;
+      await page.route(
+        (url) =>
+          url.pathname === "/api/operations/rules/inventory" &&
+          url.searchParams.get("family") === "metadataPolicies",
+        async (route) => {
+          metadataReads += 1;
+          await new Promise((resolve) => setTimeout(resolve, 95));
+          await route.continue();
+        },
+      );
+      const metadata = tabs.getByRole("button", {
+        name: "元数据策略",
+        exact: true,
+      });
+      await metadata.click();
+      await expect(metadata).toHaveAttribute("aria-current", "page");
+      await expect(page.locator(".mf-rules-workspace")).toHaveAttribute(
+        "data-tab-handoff-test",
+        "atomic",
+      );
+
+      await tabs.getByRole("button", { name: "识别配置", exact: true }).click();
+      await expect(add).toBeEnabled();
+      await metadata.click();
+      await expect(metadata).toHaveAttribute("aria-current", "page");
+      expect(metadataReads).toBe(1);
+    });
+  }
+
+  test("a slow Rules tab waits on the target card and a later selection wins", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 900 });
+    await resetRules(page);
+    await openRules(page);
+    const tabs = page.getByRole("navigation", { name: "规则分类" });
+    const recognition = tabs.getByRole("button", {
+      name: "识别配置",
+      exact: true,
+    });
+    const metadata = tabs.getByRole("button", {
+      name: "元数据策略",
+      exact: true,
+    });
+    const naming = tabs.getByRole("button", { name: "命名规则", exact: true });
+    const frame = page.locator(".mf-workspace-card-read-frame");
+    await expect(frame.locator(".mf-workspace-card-list")).toBeVisible();
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const isMetadata = (url: URL) =>
+      url.pathname === "/api/operations/rules/inventory" &&
+      url.searchParams.get("family") === "metadataPolicies";
+    await page.route(isMetadata, async (route) => {
+      await held;
+      await route.continue();
+    });
+    try {
+      await metadata.click();
+      await expect(metadata.getByRole("status")).toHaveCount(0);
+      const progress = frame.locator(".mf-workspace-tab-wait");
+      await expect(progress).toBeVisible();
+      await expect(progress).toHaveText("读取中");
+      await expect(recognition).toHaveAttribute("aria-current", "page");
+      await expect(frame.locator(".mf-workspace-card-list")).toBeVisible();
+      await expect(frame.locator(".mf-workspace-read-skeleton")).toHaveCount(0);
+      await naming.click();
+      await expect(naming).toHaveAttribute("aria-current", "page");
+      const late = page.waitForResponse((response) =>
+        isMetadata(new URL(response.url())),
+      );
+      release();
+      await (await late).finished();
+      await expect(metadata.getByRole("status")).toHaveCount(0);
+      await expect(progress).toHaveCount(0);
+      await expect(naming).toHaveAttribute("aria-current", "page");
+    } finally {
+      release();
+    }
+  });
+
+  test("an unread Rules tab settles to its own failure and can retry", async ({
+    page,
+  }) => {
+    await resetRules(page);
+    await openRules(page);
+    await expect(page.locator(".mf-workspace-card-list")).toBeVisible();
+    await page.route(
+      (url) =>
+        url.pathname === "/api/operations/rules/inventory" &&
+        url.searchParams.get("family") === "metadataPolicies",
+      (route) =>
+        route.fulfill({
+          status: 503,
+          json: { error: { code: "service_unavailable" } },
+        }),
+      { times: 1 },
+    );
+    const metadata = page.getByRole("button", {
+      name: "元数据策略",
+      exact: true,
+    });
+    await metadata.click();
+    await expect(metadata).toHaveAttribute("aria-current", "page");
+    await expect(page.locator(".mf-workspace-card-list")).toHaveCount(0);
+    await page.getByRole("button", { name: "重新读取", exact: true }).click();
+    await expect(page.locator(".mf-workspace-card-list")).toBeVisible();
+  });
+
+  for (const width of [1440, 390]) {
     test(`all five empty inventories share the same layout at ${width}px`, async ({
       page,
     }) => {

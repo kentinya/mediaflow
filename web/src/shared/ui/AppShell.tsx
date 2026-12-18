@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { Link, useRouterState } from "@tanstack/react-router";
+import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { AboutAttributionCard } from "../../features/about/AboutAttribution";
 import { AuthControls } from "../auth/AuthControls";
 import {
@@ -9,11 +9,16 @@ import {
   shellPageForPath,
   type ShellPageId,
 } from "../navigation/destination-model";
+import type { PrepareWorkspaceDestination } from "../navigation/prepared-entry";
 import { Icon } from "./Icons";
+import { WorkspaceReloadContext } from "./workspace-reload";
+import { WorkspaceTabWait } from "./workspace-tab-wait";
+import { useWorkspaceTabSwitch } from "./use-workspace-tab-switch";
 import { DocumentScrollCue, ScrollCue, useScrollMetrics } from "./scroll-area";
 
 export interface AppShellProps {
   readonly children: ReactNode;
+  readonly prepareDestination?: PrepareWorkspaceDestination;
 }
 
 /**
@@ -98,7 +103,21 @@ function ShellPageSurface({
 }
 
 /** Shared feature-independent V2 shell and operator-goal navigation. */
-export function AppShell({ children }: AppShellProps) {
+export function AppShell({ children, prepareDestination }: AppShellProps) {
+  const navigate = useNavigate();
+  const pageSwitch = useWorkspaceTabSwitch<string>();
+  const href = useRouterState({ select: (state) => state.location.href });
+  const [reloadEntry, setReloadEntry] = useState<string | null>(() =>
+    typeof performance !== "undefined" &&
+    (
+      performance.getEntriesByType("navigation")[0] as
+        PerformanceNavigationTiming | undefined
+    )?.type === "reload"
+      ? href
+      : null,
+  );
+  if (reloadEntry !== null && reloadEntry !== href) setReloadEntry(null);
+
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
   });
@@ -226,7 +245,41 @@ export function AppShell({ children }: AppShellProps) {
                     aria-label={item.ariaLabel}
                     aria-current={active ? "page" : undefined}
                     className={`mf-nav-link${active ? " is-active" : ""}`}
-                    onClick={() => setMenuOpen(false)}
+                    data-page-requested={
+                      pageSwitch.pending === item.path ? "" : undefined
+                    }
+                    onClick={(event) => {
+                      if (
+                        event.defaultPrevented ||
+                        event.button !== 0 ||
+                        event.metaKey ||
+                        event.ctrlKey ||
+                        event.shiftKey ||
+                        event.altKey
+                      )
+                        return;
+                      setMenuOpen(false);
+                      if (active && pageSwitch.pending !== null) {
+                        event.preventDefault();
+                        pageSwitch.cancel();
+                        return;
+                      }
+                      const prepare = active
+                        ? undefined
+                        : prepareDestination?.(item.path);
+                      if (prepare === undefined) {
+                        if (pageSwitch.pending !== null) pageSwitch.cancel();
+                        return;
+                      }
+                      event.preventDefault();
+                      pageSwitch.switchTo(item.path, prepare.read, () =>
+                        navigate({
+                          to: item.path as string,
+                          search: {},
+                          state: () => ({ ...prepare.entryState }),
+                        }),
+                      );
+                    }}
                   >
                     <Icon name={item.icon} />
                     <span>{item.label}</span>
@@ -249,6 +302,11 @@ export function AppShell({ children }: AppShellProps) {
           </div>
         </aside>
         <main id="main-content" className="mf-shell-main" tabIndex={-1}>
+          {pageSwitch.waiting !== null && (
+            <div className="mf-shell-page-wait">
+              <WorkspaceTabWait />
+            </div>
+          )}
           <ShellPageSurface
             identity={pageIdentity}
             entryVersion={pageSurfaceState.entryVersion}
@@ -262,7 +320,9 @@ export function AppShell({ children }: AppShellProps) {
             !isSettingsSurface ? (
               <p className="mf-page-context">{destination.label}</p>
             ) : null}
-            {children}
+            <WorkspaceReloadContext.Provider value={reloadEntry === href}>
+              {children}
+            </WorkspaceReloadContext.Provider>
           </ShellPageSurface>
         </main>
       </div>

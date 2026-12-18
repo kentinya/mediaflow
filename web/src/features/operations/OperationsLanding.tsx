@@ -33,6 +33,7 @@ import { TaskRefreshControl as RefreshControl } from "./TaskRefreshControl";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { Button } from "../../shared/ui/Button";
 import { WorkspaceReadRegion } from "../../shared/ui/workspace-read-region";
+import { useWorkspaceTabSwitch } from "../../shared/ui/use-workspace-tab-switch";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
 import { PageHeader } from "../../shared/ui/PageHeader";
 import {
@@ -55,6 +56,7 @@ import {
 } from "../../entities/operations/run";
 import {
   RUN_REFETCH_INTERVAL,
+  RUN_PAGE_LIMIT,
   runInventoryRangeOptions,
   runOverviewQueryKey,
   runOverviewQueryOptions,
@@ -108,9 +110,6 @@ import { TaskCenterListTail } from "./TaskCenterListTail";
 import { canShowRetainedRange } from "./task-center-range";
 import { formatRunDateTime } from "./run-time";
 import "./task-center-list.css";
-
-/** The bounded page size submitted to the server on every read. */
-const RUN_PAGE_LIMIT = 20;
 
 /** The server cursor page, reflected in the URL so paging survives reload. */
 interface RunPageState {
@@ -317,6 +316,7 @@ export function OperationsLanding() {
   const returnContext = readOperationsReturnContext(searchParams);
   const navigate = useNavigate();
   const view = readView(searchParams);
+  const viewSwitch = useWorkspaceTabSwitch<PrimaryRunView>();
   const selectedId = readSafeSearchValue(searchParams, "run");
   // The one closed hosted-card marker. It names no preparation: the exact
   // discovery is read from the selected Task's own backend association below.
@@ -428,14 +428,41 @@ export function OperationsLanding() {
 
   /** Switch to one of the two first-level views, always from page one. */
   const selectView = (next: PrimaryRunView) => {
-    void navigate({
-      to: "/operations",
-      search: listStateSearch(next),
-      replace: true,
+    if (next === view && viewSwitch.pending !== null) {
+      viewSwitch.cancel();
+      return;
+    }
+    const runs = runInventoryRangeOptions(token, {
+      view: null,
+      limit: RUN_PAGE_LIMIT,
+      cursor: null,
     });
+    const problems = runProblemFilesRangeOptions(
+      token,
+      { limit: RUN_PAGE_LIMIT, cursor: null },
+      true,
+    );
+    const targetKey = next === "attention" ? problems.queryKey : runs.queryKey;
+    const prepare =
+      token !== null &&
+      next !== view &&
+      queryClient.getQueryData(targetKey) === undefined
+        ? () =>
+            next === "attention"
+              ? queryClient.fetchInfiniteQuery(problems)
+              : queryClient.fetchInfiniteQuery(runs)
+        : undefined;
+    viewSwitch.switchTo(next, prepare, () =>
+      navigate({
+        to: "/operations",
+        search: listStateSearch(next),
+        replace: true,
+      }),
+    );
   };
 
   const selectRun = (runId: string) => {
+    if (viewSwitch.pending !== null) viewSwitch.cancel();
     // A pushed history entry carrying the full list state: browser Back
     // after selecting returns to this exact list entry instead of leaving
     // the route, and closing (replace) still drops only the selection.
@@ -760,12 +787,17 @@ export function OperationsLanding() {
           {() => (
             <>
               <div className="mf-task-center-panel">
-                <ViewNavigation view={view} onSelectView={selectView} />
+                <ViewNavigation
+                  view={view}
+                  pending={viewSwitch.pending}
+                  onSelectView={selectView}
+                />
                 <div className="mf-run-layout">
                   <div className="mf-run-main">
                     {problemSurface ? (
                       <ProblemInbox
                         query={problemQuery}
+                        tabWaiting={viewSwitch.waiting !== null}
                         paused={selectedId !== "" || organizeLayerOpen}
                         manualPaging={manualPaging}
                         readScope={JSON.stringify([token, problemPage.cursor])}
@@ -777,6 +809,7 @@ export function OperationsLanding() {
                       />
                     ) : (
                       <WorkspaceReadRegion
+                        tabWaiting={viewSwitch.waiting !== null}
                         pending={query.data === undefined && !query.isError}
                         scope={JSON.stringify([token, view, cursor])}
                         title="正在加载运行清单"
@@ -912,9 +945,11 @@ export function OperationsLanding() {
 
 function ViewNavigation({
   view,
+  pending,
   onSelectView,
 }: {
   readonly view: PrimaryRunView;
+  readonly pending: PrimaryRunView | null;
   readonly onSelectView: (next: PrimaryRunView) => void;
 }) {
   return (
@@ -929,7 +964,10 @@ function ViewNavigation({
           <button
             key={candidate}
             type="button"
+            aria-label={RUN_VIEW_LABELS[candidate]}
             aria-current={view === candidate ? "page" : undefined}
+            className="mf-workspace-tab-target"
+            data-tab-requested={pending === candidate ? "" : undefined}
             onFocus={(event) =>
               event.currentTarget.scrollIntoView?.({
                 block: "nearest",
@@ -980,6 +1018,7 @@ function problemReason(entry: {
 
 function ProblemInbox({
   query,
+  tabWaiting,
   paused,
   manualPaging,
   readScope,
@@ -992,6 +1031,7 @@ function ProblemInbox({
   readonly query: UseInfiniteQueryResult<RunProblemFilesRead, Error>;
   readonly paused: boolean;
   readonly manualPaging: boolean;
+  readonly tabWaiting: boolean;
   readonly readScope: string;
   readonly onOpenTask: (runId: string) => void;
   readonly onOpenItem: (
@@ -1059,6 +1099,7 @@ function ProblemInbox({
           tabIndex={-1}
         >
           <WorkspaceReadRegion
+            tabWaiting={tabWaiting}
             pending={query.data === undefined && !query.isError}
             scope={readScope}
             title="正在加载问题文件"
@@ -1255,7 +1296,7 @@ function RunInventoryList({
     () => false,
   );
   const hasRows = page !== null && page.items.length > 0;
-  const entries = page?.items.map((run) => {
+  const entries = page?.items.map((run, index) => {
     const operation = commandLabelOf(run);
     const taskName = run.sourceScope ?? operation;
     const showOperation = taskName !== operation;
@@ -1314,6 +1355,7 @@ function RunInventoryList({
               : "mf-run-compact-card"
           }
         >
+          {index === 0 && waitStatus}
           <div className="mf-run-compact-head">
             <div className="mf-run-compact-identity">{identity}</div>
             <div className="mf-run-compact-status">{status}</div>
@@ -1337,7 +1379,10 @@ function RunInventoryList({
         className={selected ? "mf-run-selected" : undefined}
         aria-selected={selected}
       >
-        <td className="mf-run-name-cell">{identity}</td>
+        <td className="mf-run-name-cell">
+          {index === 0 && waitStatus}
+          {identity}
+        </td>
         <td className="mf-run-progress-cell">{result}</td>
         <td className="mf-run-status-cell">{status}</td>
         <td className="mf-run-time-cell">{time}</td>
@@ -1402,7 +1447,7 @@ function RunInventoryList({
                 </tr>
               </tbody>
             )}
-            <tbody>{entries}</tbody>
+            <tbody className="mf-run-table-entries">{entries}</tbody>
           </table>
         </ScrollRegion>
       )}

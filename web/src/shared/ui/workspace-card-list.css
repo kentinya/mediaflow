@@ -1,14 +1,18 @@
 .mf-workspace-card-list,
+.mf-workspace-card-read-frame,
 .mf-workspace-read-region[data-card-list] {
   --mf-workspace-card-row: 47px;
   --mf-workspace-card-inset: 12px;
 }
 
+.mf-workspace-read-region[data-card-list] {
+  --mf-workspace-read-row: var(--mf-workspace-card-row);
+  --mf-workspace-read-inset: var(--mf-workspace-card-inset);
+}
+
 .mf-workspace-read-region[data-card-list][data-initial-read="pending"]:not(
     [data-inline-wait]
   ) {
-  --mf-workspace-read-row: var(--mf-workspace-card-row);
-  --mf-workspace-read-inset: var(--mf-workspace-card-inset);
   min-block-size: calc(var(--mf-workspace-card-row) + 2px);
   box-shadow: none;
 }
@@ -94,6 +98,7 @@
 
 @media (max-width: 680px) {
   .mf-workspace-card-list,
+  .mf-workspace-card-read-frame,
   .mf-workspace-read-region[data-card-list] {
     --mf-workspace-card-row: 43px;
     --mf-workspace-card-inset: 8px;
@@ -120,4 +125,32 @@
     white-space: normal;
     font-size: 13px;
   }
+}
+
+/* The outer frame survives the first read; the list and tail keep their own semantics. */
+.mf-workspace-card-read-frame {
+  --mf-workspace-read-row: var(--mf-workspace-card-row);
+  --mf-workspace-read-inset: var(--mf-workspace-card-inset);
+}
+
+.mf-workspace-card-read-frame[data-initial-read="pending"]:not(
+    [data-inline-wait]
+  ),
+.mf-workspace-card-read-frame:has(> .mf-workspace-card-list) {
+  border: 1px solid var(--theme-edge);
+  border-radius: 9px;
+  background: var(--theme-panel);
+  box-shadow: none;
+}
+
+.mf-workspace-card-read-frame[data-initial-read="pending"]:not(
+    [data-inline-wait]
+  ) {
+  min-block-size: calc(var(--mf-workspace-card-row) + 2px);
+}
+
+.mf-workspace-card-read-frame > .mf-workspace-card-list {
+  border: 0;
+  border-radius: inherit;
+  background: none;
 }

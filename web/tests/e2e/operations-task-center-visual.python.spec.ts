@@ -78,6 +78,42 @@ test("capture the two task-center views and the problem-file states", async ({
   const views = page.getByRole("navigation", { name: "任务中心视图" });
   await expect(views).toBeVisible();
 
+  // A cold Attention read keeps the All table until its real grouped result is ready.
+  await expect(page.getByRole("table", { name: "运行清单" })).toBeVisible();
+  let releaseProblems!: () => void;
+  const heldProblems = new Promise<void>((resolve) => {
+    releaseProblems = resolve;
+  });
+  await page.route(
+    "**/api/operations/problem-items?*",
+    async (route) => {
+      await heldProblems;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  const attention = views.getByRole("button", {
+    name: "需要处理",
+    exact: true,
+  });
+  try {
+    await attention.click();
+    await expect(attention.getByRole("status")).toHaveCount(0);
+    await expect(
+      page.locator(".mf-workspace-read-region .mf-workspace-tab-wait"),
+    ).toBeVisible();
+    await expect(
+      views.getByRole("button", { name: "全部任务", exact: true }),
+    ).toHaveAttribute("aria-current", "page");
+    await expect(page.getByRole("table", { name: "运行清单" })).toBeVisible();
+  } finally {
+    releaseProblems();
+  }
+  await expect(attention).toHaveAttribute("aria-current", "page");
+  await expect(
+    page.locator("#mf-problem-inbox [data-problem-file-row]").first(),
+  ).toBeVisible();
+
   // The two first-level views are reached through in-app navigation (the
   // token is memory-only) and captured against the real durable population.
   for (const { view, label } of VIEWS.slice(0, 4)) {

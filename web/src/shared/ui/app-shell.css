@@ -367,3 +367,19 @@
     display: none;
   }
 }
+
+/* Hold the current page; the slow navigation cue belongs to the content. */
+.mf-shell-main {
+  position: relative;
+}
+
+.mf-shell-page-wait {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.mf-nav-link[data-page-requested]:not(.is-active) {
+  background: color-mix(in srgb, var(--theme-primary) 16%, transparent);
+}

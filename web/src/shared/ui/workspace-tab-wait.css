@@ -1,0 +1,43 @@
+/* Keep text feedback without flashing a temporary background. */
+:is(
+    .mf-run-tabs.mf-view-tabs[role="navigation"],
+    .mf-rules-nav.mf-rules-five-sections
+  )
+  > .mf-workspace-tab-target[data-tab-requested]:not([aria-current]) {
+  color: var(--accent-strong);
+}
+
+.mf-workspace-tab-wait {
+  position: absolute;
+  inset: 0 0 auto;
+  block-size: 2px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--theme-primary) 25%, transparent);
+  pointer-events: none;
+}
+
+.mf-workspace-tab-wait::before {
+  display: block;
+  content: "";
+  inline-size: 32%;
+  block-size: 100%;
+  border-radius: inherit;
+  background: var(--theme-primary);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mf-workspace-tab-wait::before {
+    animation: mf-workspace-tab-progress 1.2s linear infinite;
+  }
+}
+
+@keyframes mf-workspace-tab-progress {
+  from {
+    transform: translateX(-100%);
+  }
+
+  to {
+    transform: translateX(315%);
+  }
+}
