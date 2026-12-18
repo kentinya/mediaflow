@@ -187,15 +187,15 @@ export function RecognitionConfigurationInventory({
       />
     );
   return (
-    <ul className="mf-recognition-inventory" aria-label="识别配置清单">
+    <ul className="mf-workspace-card-list" aria-label="识别配置清单">
       {rows.map((item) => (
-        <li className="mf-recognition-row" key={item.id}>
-          <div className="mf-recognition-row-identity">
+        <li className="mf-workspace-card-row" key={item.id}>
+          <div className="mf-workspace-card-identity">
             <h3 title={item.name}>{item.name}</h3>
             <code title={item.id}>{item.id}</code>
           </div>
           <EnabledState enabled={item.enabled} />
-          <div className="mf-rules-actions">
+          <div className="mf-rules-actions mf-workspace-card-actions">
             <button
               type="button"
               aria-label={`查看 ${item.name} · ${item.id}`}

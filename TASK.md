@@ -1,4 +1,28 @@
-# PATCH-20261218-1 — 五页面整块清单滑入
+# PATCH-20261218-2 — 三处配置主清单精简
+
+```text
+Task Type: STANDALONE MINOR BUG
+Parent Slice: NONE
+Status: READY FOR B REVIEW
+Task Base: 25914507b34e55b97ef2a2ba0c08cb12c3b6ad79
+Difficulty: Medium
+Test Level: T3
+```
+
+从干净的 main 开始。只将整理规则、存储管理及 Webhook 定义主清单统一为识别配置式紧凑行卡。
+保留名称／ID、已有状态、操作及 Webhook 折叠诊断入口。存储类型、路径和引用移出清单，查看详情不变；
+规则摘要与引用计数移出清单，保留引用拦截；Webhook 地址和订阅事件由原查看卡呈现。
+沿用共享慢读骨架和原空态、续载、失败恢复、权限及开关卡回焦。投递记录、任务中心、自动化和后端不变。
+验证桌面与窄屏、现有动作、列表锚定和读失败；待独立复核。
+
+开发验证：受影响 Vitest 264 项、真实 Python API Chromium 17 项通过；覆盖 320／390px、存储详情与引用阻止、
+规则回访与发布、Webhook 续载重试和回焦。切页逐帧及慢读 Chromium 6 项通过。
+Node 清单回归首轮 86 项通过、9 项失败；4 项依赖旧表格或详情定位，更新后逐项通过。剩余 5 项存储保存退场的
+背景 inert 断言在 `25914507` 原源码构建上逐项复现，本轮不改弹窗边界。类型检查、ESLint、生产构建和治理检查通过。
+
+## 前一轮任务记录
+
+### PATCH-20261218-1 — 五页面整块清单滑入
 
 ```text
 Task Type: STANDALONE MINOR BUG

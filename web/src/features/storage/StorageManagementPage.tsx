@@ -256,10 +256,6 @@ interface StorageRowItem {
   readonly enabled: boolean;
   readonly readOnly: boolean;
   readonly location: StorageDetailSafeLocation;
-  readonly referencesTotal: number;
-  readonly referencesResource: number;
-  readonly referencesMedia: number;
-  readonly referencesTruncated: boolean;
 }
 
 function toRowItem(
@@ -272,10 +268,6 @@ function toRowItem(
     enabled: item.enabled,
     readOnly: item.readOnly,
     location: item.location,
-    referencesTotal: item.references.total,
-    referencesResource: item.references.resourceLibraries,
-    referencesMedia: item.references.mediaLibraries,
-    referencesTruncated: item.references.truncated,
   }));
 }
 interface StorageReadbackPlan {
@@ -481,19 +473,7 @@ function StateBadge({ enabled }: { readonly enabled: boolean }) {
   );
 }
 
-function ReferencesCell({ item }: { readonly item: StorageRowItem }) {
-  return (
-    <div className="mf-storage-references">
-      <span>资源库 {item.referencesResource}</span>
-      <span>媒体库 {item.referencesMedia}</span>
-      {item.referencesTruncated && (
-        <span className="mf-storage-ref-truncated">引用已截断</span>
-      )}
-    </div>
-  );
-}
-
-function InventoryTable({
+function StorageInventoryCards({
   items,
   canManage,
   onOpenMore,
@@ -519,102 +499,69 @@ function InventoryTable({
   ) => void;
 }) {
   return (
-    <ScrollRegion
-      className="mf-files-table-scroll"
-      frameClassName={
-        items.length > 0 ? "mf-workspace-list-surface" : undefined
-      }
-      label="存储表格，可横向滚动"
-      focusable
-    >
-      <table className="mf-files-table mf-storage-table">
-        <thead>
-          <tr>
-            <th scope="col">名称</th>
-            <th scope="col">类型</th>
-            <th scope="col">根路径 / 位置</th>
-            <th scope="col">状态</th>
-            <th scope="col">引用情况</th>
-            <th scope="col">操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          {items.map((item) => (
-            <tr
-              key={item.id}
-              className={rowHighlightClass(
-                undefined,
-                item.id === updatedStorageId,
-              )}
-              data-updated={item.id === updatedStorageId ? "true" : undefined}
-            >
-              <td>
-                <div className="mf-storage-name-cell">
-                  <span className="mf-storage-type-icon" aria-hidden="true">
-                    <Icon name="storage" />
-                  </span>
-                  <div>
-                    <div className="mf-storage-name">{item.name}</div>
-                    <div className="mf-storage-id">{item.id}</div>
-                  </div>
-                </div>
-              </td>
-              <td>{providerTypeLabel(item.type)}</td>
-              <td className="mf-storage-location">
-                {locationLabel(item.type, item.location)}
-              </td>
-              <td>
-                <StateBadge enabled={item.enabled} />
-                {item.readOnly && (
-                  <div className="mf-storage-readonly-tag">只读</div>
-                )}
-              </td>
-              <td>
-                <ReferencesCell item={item} />
-              </td>
-              <td>
-                <div className="mf-storage-row-actions">
-                  <button
-                    type="button"
-                    className="mf-link-button mf-card-opening-invoker"
-                    id={`mf-view-storage-${item.id}`}
-                    aria-label={`查看 ${item.name}`}
-                    onClick={() => onView(item.id)}
-                  >
-                    查看
-                  </button>
-                  <button
-                    type="button"
-                    className="mf-link-button mf-card-opening-invoker"
-                    id={`mf-edit-storage-${item.id}`}
-                    aria-label={`编辑 ${item.name}`}
-                    disabled={!canManage}
-                    title={canManage ? undefined : "当前账号没有管理存储的权限"}
-                    onClick={() => onEdit(item.id)}
-                  >
-                    编辑
-                  </button>
-                  <StorageMoreMenu
-                    item={item}
-                    canManage={canManage}
-                    onOpen={() => onOpenMore(item.id)}
-                    onAction={onAction}
-                  />
-                </div>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <>
+      <ul
+        className="mf-workspace-card-list mf-workspace-list-surface"
+        aria-label="存储清单"
+      >
+        {items.map((item) => (
+          <li
+            key={item.id}
+            aria-label={`${item.name} · ${item.id}`}
+            className={rowHighlightClass(
+              "mf-workspace-card-row",
+              item.id === updatedStorageId,
+            )}
+            data-storage-row={item.id}
+            data-updated={item.id === updatedStorageId ? "true" : undefined}
+          >
+            <div className="mf-workspace-card-identity">
+              <h3 title={item.name}>{item.name}</h3>
+              <code title={item.id}>{item.id}</code>
+            </div>
+            <div className="mf-workspace-card-state">
+              <StateBadge enabled={item.enabled} />
+            </div>
+            <div className="mf-storage-row-actions mf-workspace-card-actions">
+              <button
+                type="button"
+                className="mf-link-button mf-card-opening-invoker"
+                id={`mf-view-storage-${item.id}`}
+                aria-label={`查看 ${item.name}`}
+                onClick={() => onView(item.id)}
+              >
+                查看
+              </button>
+              <button
+                type="button"
+                className="mf-link-button mf-card-opening-invoker"
+                id={`mf-edit-storage-${item.id}`}
+                aria-label={`编辑 ${item.name}`}
+                disabled={!canManage}
+                title={canManage ? undefined : "当前账号没有管理存储的权限"}
+                onClick={() => onEdit(item.id)}
+              >
+                编辑
+              </button>
+              <StorageMoreMenu
+                item={item}
+                canManage={canManage}
+                onOpen={() => onOpenMore(item.id)}
+                onAction={onAction}
+              />
+            </div>
+          </li>
+        ))}
+      </ul>
       {continuation}
-    </ScrollRegion>
+    </>
   );
 }
 
 function captureRemovalMotion(storageId: string): (() => boolean) | null {
   const removed = document
     .getElementById(`mf-view-storage-${storageId}`)
-    ?.closest("tr");
+    ?.closest("[data-storage-row]");
   if (removed === null || removed === undefined) return null;
   const animate = captureRowRemoval(removed);
   if (animate === null) return null;
@@ -2503,7 +2450,7 @@ export function StorageManagementPage() {
       window.requestAnimationFrame(() => {
         const target = document.getElementById(`mf-view-storage-${targetId}`);
         if (target !== null) {
-          locateInventoryRow(target.closest("tr"), target);
+          locateInventoryRow(target.closest("[data-storage-row]"), target);
         } else {
           const first = document.querySelector<HTMLElement>(
             "[id^='mf-view-storage-']",
@@ -3180,7 +3127,7 @@ export function StorageManagementPage() {
     ) => {
       const row = document
         .getElementById(`mf-view-storage-${item.id}`)
-        ?.closest("tr");
+        ?.closest("[data-storage-row]");
       const neighbors = neighboringRowEntryIds(row, "[id^='mf-view-storage-']");
       const entries =
         action === "remove" && removing
@@ -3785,6 +3732,7 @@ export function StorageManagementPage() {
               <WorkspaceReadRegion
                 pending={data === null && inventoryPending}
                 scope={inventoryWaitScope}
+                cardList
                 title="正在读取存储清单"
                 description="读取当前 Active 配置中的存储。"
               >
@@ -3860,7 +3808,7 @@ export function StorageManagementPage() {
                           </StatusBanner>
                         </div>
                       ) : (
-                        <InventoryTable
+                        <StorageInventoryCards
                           items={rows}
                           canManage={data.canManage}
                           continuation={null}
@@ -3877,7 +3825,7 @@ export function StorageManagementPage() {
                         onRetry={() => void refetchInventory()}
                       />
                     ) : rows.length > 0 ? (
-                      <InventoryTable
+                      <StorageInventoryCards
                         items={rows}
                         canManage={data.canManage}
                         continuation={

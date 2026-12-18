@@ -174,7 +174,7 @@ describe("RulesWorkspacePage", () => {
     const { mock, calls } = stubRules();
     authStore.setToken("rules-token");
     renderApp("/rules?section=namingPolicies");
-    await screen.findByRole("row", { name: /Movie naming/ });
+    await screen.findByRole("listitem", { name: /Movie naming/ });
     const before = mock.mock.calls.filter(([input]) =>
       String(input).split("?")[0].endsWith("/operations/rules/inventory"),
     ).length;
@@ -185,7 +185,9 @@ describe("RulesWorkspacePage", () => {
       String(input).split("?")[0].endsWith("/operations/rules/inventory"),
     ).length;
     expect(after).toBe(before);
-    expect(screen.getByRole("row", { name: /Movie naming/ })).toBeVisible();
+    expect(
+      screen.getByRole("listitem", { name: /Movie naming/ }),
+    ).toBeVisible();
     expect(calls.every((call) => call.method === "GET")).toBe(true);
   });
 
@@ -244,14 +246,16 @@ describe("RulesWorkspacePage", () => {
     authStore.setToken("rules-token");
     renderApp("/rules?section=namingPolicies");
     expect(await screen.findByText("暂时无法读取命名规则清单。")).toBeVisible();
-    expect(screen.queryByRole("row", { name: /Movie naming/ })).toBeNull();
+    expect(screen.queryByRole("listitem", { name: /Movie naming/ })).toBeNull();
     fail = false;
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "重新读取" }));
-    await screen.findByRole("row", { name: /Movie naming/ });
+    await screen.findByRole("listitem", { name: /Movie naming/ });
     expect(reads).toBe(2);
     // A successful manual read restores the current list, not a stale label.
-    expect(screen.getByRole("row", { name: /Movie naming/ })).toBeVisible();
+    expect(
+      screen.getByRole("listitem", { name: /Movie naming/ }),
+    ).toBeVisible();
   });
 
   it("row selection and an automatic reread never open an editor or write", async () => {
@@ -540,7 +544,9 @@ describe("RulesWorkspacePage", () => {
       await screen.findByRole("dialog", { name: "添加命名规则" }),
     );
 
-    const editRow = await screen.findByRole("row", { name: /Movie naming/ });
+    const editRow = await screen.findByRole("listitem", {
+      name: /Movie naming/,
+    });
     await user.click(within(editRow).getByRole("button", { name: "编辑" }));
     await revertAndClose(
       await screen.findByRole("dialog", {
@@ -548,7 +554,9 @@ describe("RulesWorkspacePage", () => {
       }),
     );
 
-    const copyRow = await screen.findByRole("row", { name: /Movie naming/ });
+    const copyRow = await screen.findByRole("listitem", {
+      name: /Movie naming/,
+    });
     await user.click(within(copyRow).getByRole("button", { name: "复制" }));
     await revertAndClose(
       await screen.findByRole("dialog", {
@@ -565,7 +573,7 @@ describe("RulesWorkspacePage", () => {
     expect(screen.getByRole("heading", { name: "整理规则" })).toBeVisible();
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "命名规则" }));
-    const row = await screen.findByRole("row", { name: /Movie naming/ });
+    const row = await screen.findByRole("listitem", { name: /Movie naming/ });
     await user.click(within(row).getByRole("button", { name: "编辑" }));
     const dialog = await screen.findByRole("dialog", {
       name: "编辑命名规则 · Movie naming",
@@ -649,7 +657,7 @@ describe("RulesWorkspacePage", () => {
     authStore.setToken("rules-token");
     renderApp("/rules?section=namingPolicies");
     const user = userEvent.setup();
-    const row = await screen.findByRole("row", { name: /Movie naming/ });
+    const row = await screen.findByRole("listitem", { name: /Movie naming/ });
     await user.click(within(row).getByRole("button", { name: /^停用$/ }));
     const dialog = await screen.findByRole("dialog", { name: "停用命名规则" });
     await user.click(
@@ -688,7 +696,7 @@ describe("RulesWorkspacePage", () => {
     authStore.setToken("rules-token");
     renderApp("/rules?section=namingPolicies");
     const user = userEvent.setup();
-    const row = await screen.findByRole("row", { name: /Movie naming/ });
+    const row = await screen.findByRole("listitem", { name: /Movie naming/ });
     const remove = within(row).getByRole("button", {
       name: /^移除$/,
     });
@@ -719,10 +727,10 @@ describe("RulesWorkspacePage", () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "命名规则" }));
     expect(
-      await screen.findByRole("row", { name: /Movie naming/ }),
+      await screen.findByRole("listitem", { name: /Movie naming/ }),
     ).toBeVisible();
     expect(screen.queryByRole("button", { name: "添加命名规则" })).toBeNull();
-    const row = screen.getByRole("row", { name: /Movie naming/ });
+    const row = screen.getByRole("listitem", { name: /Movie naming/ });
     expect(within(row).queryByRole("button", { name: "编辑" })).toBeNull();
     expect(within(row).getByText("只读")).toBeVisible();
     expect(calls.every((call) => call.method === "GET")).toBe(true);
@@ -1016,7 +1024,9 @@ describe("RulesWorkspacePage section state", () => {
     // The family route is the complete full-width inventory: no drawer, no
     // editor and no command beyond the one inventory read.
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.getByRole("row", { name: /Movie naming/ })).toBeVisible();
+    expect(
+      screen.getByRole("listitem", { name: /Movie naming/ }),
+    ).toBeVisible();
     expect(calls.every((call) => call.method === "GET")).toBe(true);
     expect(screen.getByRole("button", { name: "命名规则" })).toHaveAttribute(
       "aria-current",
@@ -1115,7 +1125,7 @@ describe("RulesWorkspacePage section state", () => {
     renderApp("/rules?section=namingPolicies");
     expect(await screen.findByText("暂无命名规则。")).toBeVisible();
     expect(screen.queryByRole("button", { name: /^添加/ })).toBeNull();
-    expect(screen.queryByRole("row")).toBeNull();
+    expect(screen.queryByRole("list", { name: "命名规则清单" })).toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
@@ -1152,21 +1162,19 @@ describe("RulesWorkspacePage section state", () => {
 });
 
 describe("RulesWorkspacePage inventory identities", () => {
-  it("renders the name, slash and ID in the real row content", async () => {
+  it("renders the name and ID together in the card identity", async () => {
     stubRules();
     authStore.setToken("rules-token");
     renderApp("/rules?section=classificationPolicies");
-    await screen.findByRole("heading", { name: "分类规则" });
-    const row = screen.getByRole("row", { name: /Movie classification/ });
-    const identity = row.querySelector(".mf-rules-identity") as HTMLElement;
-    expect(identity.textContent?.replace(/\s+/g, " ").trim()).toBe(
-      "Movie classification / A",
+    const row = await screen.findByRole("listitem", {
+      name: /Movie classification/,
+    });
+    const identity = row.querySelector(
+      ".mf-workspace-card-identity",
+    ) as HTMLElement;
+    expect(within(identity).getByRole("heading")).toHaveTextContent(
+      "Movie classification",
     );
-    expect(
-      identity
-        .querySelector(".mf-rules-identity-separator")
-        ?.textContent?.trim(),
-    ).toBe("/");
     expect(identity.querySelector("code")?.textContent).toBe("A");
   });
 });
@@ -1199,46 +1207,33 @@ describe("RulesWorkspacePage reference-aligned workspace", () => {
     ).not.toHaveAttribute("aria-current");
   });
 
-  it("places Add in the inventory heading and keeps the table without filters", async () => {
+  it("places Add in the inventory heading and shows only the naming card fields", async () => {
     stubRules();
     authStore.setToken("rules-token");
     renderApp("/rules?section=namingPolicies");
-    await screen.findByRole("heading", { name: "命名规则" });
-
-    const title = screen.getByRole("heading", { name: "命名规则" });
-    const heading = title.closest(".mf-rules-family-head");
-    expect(heading).not.toBeNull();
-    const add = screen.getByRole("button", { name: "添加命名规则" });
-    expect(add.parentElement).toBe(heading);
-    expect(screen.queryByRole("searchbox")).toBeNull();
-    expect(screen.queryByRole("combobox", { name: "筛选状态" })).toBeNull();
-    // A full-width table follows, with the real per-family columns.
-    const table = screen.getByRole("table");
-    expect(table.className).toContain("mf-rules-table");
+    const list = await screen.findByRole("list", { name: "命名规则清单" });
+    const row = within(list).getByRole("listitem", { name: /Movie naming/ });
+    expect(within(row).getByText("已启用")).toBeVisible();
+    expect(within(row).getByRole("button", { name: "编辑" })).toBeVisible();
+    const heading = screen
+      .getByRole("heading", { name: "命名规则" })
+      .closest(".mf-rules-family-head");
     expect(
-      within(table)
-        .getAllByRole("columnheader")
-        .map((header) => header.textContent),
-    ).toEqual(["名称 / ID", "摘要", "状态", "引用影响", "操作"]);
+      screen.getByRole("button", { name: "添加命名规则" }).parentElement,
+    ).toBe(heading);
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.queryByRole("searchbox")).toBeNull();
   });
 
-  it("keeps four aligned OrganizePolicy columns without a fabricated state", async () => {
+  it("does not fabricate a state for organize policy cards", async () => {
     stubRules();
     authStore.setToken("rules-token");
     renderApp("/rules?section=organizePolicies");
-    await screen.findByRole("heading", { name: "整理策略" });
-    expect(screen.queryByRole("combobox", { name: "筛选状态" })).toBeNull();
+    const list = await screen.findByRole("list", { name: "整理策略清单" });
+    expect(within(list).getAllByRole("listitem").length).toBeGreaterThan(0);
     expect(
-      screen.getByRole("row", { name: /MOVE · conflict manual/ }),
-    ).toBeVisible();
-    const table = screen.getByRole("table");
-    expect(table.className).toContain("mf-rules-table-organize");
-    expect(
-      within(table)
-        .getAllByRole("columnheader")
-        .map((header) => header.textContent),
-    ).toEqual(["名称 / ID", "摘要", "引用影响", "操作"]);
-    expect(screen.queryByRole("searchbox")).toBeNull();
+      within(list).queryByText(/已启用|已停用|MOVE · conflict manual/),
+    ).toBeNull();
   });
 
   it("gives every family a purpose-built form with a multiline description and an applicable enable switch", async () => {
@@ -1826,7 +1821,7 @@ describe("RulesWorkspacePage form navigation", () => {
     const { router } = renderApp("/rules?section=namingPolicies");
     await screen.findByRole("navigation", { name: "规则分类" });
     const user = userEvent.setup();
-    const row = await screen.findByRole("row", { name: /Movie naming/ });
+    const row = await screen.findByRole("listitem", { name: /Movie naming/ });
     await user.click(within(row).getByRole("button", { name: "编辑" }));
     const dialog = await screen.findByRole("dialog", {
       name: "编辑命名规则 · Movie naming",

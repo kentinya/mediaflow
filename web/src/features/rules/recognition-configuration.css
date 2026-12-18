@@ -16,82 +16,13 @@
   border-right: 0;
 }
 
-.mf-recognition-inventory,
-.mf-recognition-inventory-wait {
-  --mf-recognition-row-height: 47px;
-}
-
 .mf-recognition-inventory-wait {
   min-block-size: max(
     42px,
-    calc(
-      var(--mf-recognition-row-height) * var(--mf-recognition-expected-rows) +
-        2px
-    )
+    calc(47px * var(--mf-recognition-expected-rows) + 2px)
   );
   color: var(--theme-muted);
   font-size: 12px;
-}
-
-.mf-recognition-inventory {
-  display: grid;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 1px solid var(--theme-edge);
-  border-radius: 9px;
-  background: var(--theme-panel);
-  list-style: none;
-}
-
-.mf-recognition-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-  min-height: var(--mf-recognition-row-height);
-  padding: 6px 12px;
-}
-
-.mf-recognition-row + .mf-recognition-row {
-  border-top: 1px solid var(--theme-edge);
-}
-
-.mf-recognition-row-identity {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  min-width: 0;
-}
-
-.mf-recognition-row-identity :is(h3, code) {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.mf-recognition-row-identity h3 {
-  flex: 0 0 auto;
-  max-width: 76%;
-  margin: 0;
-  font-size: 14px;
-  font-weight: 650;
-}
-
-.mf-recognition-row-identity code {
-  color: var(--theme-muted);
-  font-size: 12px;
-}
-
-.mf-recognition-row .mf-rules-actions {
-  flex-wrap: nowrap;
-  white-space: nowrap;
-}
-
-.mf-recognition-row .mf-rules-actions button:hover {
-  background: var(--theme-raise);
 }
 
 /* --- The read-only 查看 card: the approved Rules design ------------------- */
@@ -408,52 +339,8 @@
 }
 
 @media (max-width: 680px) {
-  .mf-recognition-inventory,
-  .mf-recognition-inventory-wait {
-    --mf-recognition-row-height: 43px;
-  }
-
-  .mf-recognition-row {
-    gap: 6px;
-    padding: 4px 6px;
-  }
-
-  .mf-recognition-row-identity {
-    gap: 4px;
-  }
-
-  .mf-recognition-row-identity h3 {
-    font-size: 13px;
-  }
-
-  .mf-recognition-row :is(.mf-rule-enabled, .mf-rule-disabled) {
-    padding: 2px 4px;
-    font-size: 11px;
-  }
-
-  .mf-recognition-row .mf-rules-actions {
-    gap: 3px;
-  }
-
-  .mf-recognition-row .mf-rules-actions button {
-    padding: 0 4px;
-    font-size: 12px;
-  }
-}
-
-@media (max-width: 680px) {
   .mf-recognition-policy-grid {
     grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-@media (max-width: 350px) {
-  .mf-recognition-inventory {
-    overflow-x: auto;
-  }
-
-  .mf-recognition-row {
-    min-width: 290px;
   }
 }
 

@@ -259,7 +259,12 @@ test("规则入口退役：Settings content area has no rule link, object, readi
     await expect(
       page.getByRole("navigation", { name: "规则分类" }),
     ).toBeVisible();
-    await expect(page.locator(".mf-recognition-row").first()).toBeVisible();
+    await expect(
+      page
+        .getByRole("list", { name: "识别配置清单" })
+        .getByRole("listitem")
+        .first(),
+    ).toBeVisible();
   }
 });
 

@@ -5039,7 +5039,7 @@ test("[PATCH-20261215-1] [Task63.3] Notifications saves and reads back a changed
   ).toHaveLength(1);
 
   const card = page
-    .locator(".mf-notification-list-card")
+    .locator(":is(.mf-notification-list-card, [data-webhook-row])")
     .filter({ hasText: "operations-webhook" })
     .first();
   await card.locator("summary", { hasText: "诊断信息" }).click();
@@ -5241,7 +5241,7 @@ test("[PATCH-20261215-1] [Task63.3] the Notification editor verifies a lost appl
   expect(reconcileReads).toBeGreaterThanOrEqual(2);
   expect(publishRequests).toBe(1);
   const card = page
-    .locator(".mf-notification-list-card")
+    .locator(":is(.mf-notification-list-card, [data-webhook-row])")
     .filter({ hasText: "operations-webhook" })
     .first();
   await card.locator("summary", { hasText: "诊断信息" }).click();
@@ -5314,9 +5314,9 @@ test("[PATCH-20261215-1] [Task65.2] a lost creation receipt is reconciled by its
   await expect(
     page.locator(`#notification-definition-${webhookId}`),
   ).toHaveClass(/mf-inventory-row-updated/);
-  await expect(page.locator(".mf-notification-list-card").first()).toHaveId(
-    `notification-definition-${webhookId}`,
-  );
+  await expect(
+    page.locator(":is(.mf-notification-list-card, [data-webhook-row])").first(),
+  ).toHaveId(`notification-definition-${webhookId}`);
   expect(reconcileReads).toBeGreaterThanOrEqual(2);
   expect(publishRequests).toBe(1);
 
@@ -6454,7 +6454,9 @@ test("[PATCH-20261215-1] [Task63.3] recovers a concurrent Webhook creation confl
       page.getByText(`已新建 Webhook「${webhookId}」。`, { exact: true }),
     ).toBeVisible();
     await expect(
-      page.locator(".mf-notification-list-card").filter({ hasText: webhookId }),
+      page
+        .locator(":is(.mf-notification-list-card, [data-webhook-row])")
+        .filter({ hasText: webhookId }),
     ).toHaveCount(1);
     const publishedList = await page.request.get(
       "/api/operations/notifications/webhooks",
@@ -7733,6 +7735,16 @@ test("[PATCH-20261215-1] [Task65.1] the Notification inventory opens a definitio
   ).toHaveCount(2);
   const entry = page.locator("#notification-definition-operations-webhook");
   await expect(entry).toBeVisible();
+  await expect(
+    entry.locator(".mf-notification-endpoint, .mf-notification-events"),
+  ).toHaveCount(0);
+  for (const width of [1440, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(
+      await entry.evaluate((node) => node.scrollWidth - node.clientWidth),
+    ).toBeLessThanOrEqual(1);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
 
   // A fast read opens the complete card directly: no compact mark flashes.
   const detailRead = page.waitForResponse(
@@ -7749,6 +7761,8 @@ test("[PATCH-20261215-1] [Task65.1] the Notification inventory opens a definitio
   });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByText("加载中")).toHaveCount(0);
+  await expect(dialog.getByText("HTTPS 接收地址")).toBeVisible();
+  await expect(dialog.getByText("订阅事件")).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "通知", exact: true }),
   ).toBeVisible();
@@ -12818,12 +12832,20 @@ test("[PATCH-20261214-2][Task65.2] the definition list continues its bounded bat
   }
   const calls = recordApiCalls(page);
   await openWebhooks(page);
-  await expect(page.locator(".mf-notification-list-card")).toHaveCount(100);
+  await expect(
+    page.locator(":is(.mf-notification-list-card, [data-webhook-row])"),
+  ).toHaveCount(100);
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
   await expect
-    .poll(() => page.locator(".mf-notification-list-card").count(), {
-      timeout: 10_000,
-    })
+    .poll(
+      () =>
+        page
+          .locator(":is(.mf-notification-list-card, [data-webhook-row])")
+          .count(),
+      {
+        timeout: 10_000,
+      },
+    )
     .toBeGreaterThanOrEqual(105);
   await expect(webhookRow(page, "paged-webhook-104")).toBeVisible();
   expect(
@@ -12839,7 +12861,7 @@ test("[PATCH-20261214-2][Task65.2] the definition list continues its bounded bat
       .length,
   ).toBeLessThanOrEqual(2);
   const ids = await page
-    .locator(".mf-notification-list-card")
+    .locator(":is(.mf-notification-list-card, [data-webhook-row])")
     .evaluateAll((nodes) => nodes.map((node) => node.id));
   expect(new Set(ids).size).toBe(ids.length);
 });
@@ -12881,7 +12903,9 @@ test("[PATCH-20261215-1] [Task65.2] readback locates the saved copy even when th
   await expect(
     webhookRow(page, target).getByRole("button", { name: "查看定义" }),
   ).toBeFocused();
-  await expect(page.locator(".mf-notification-list-card")).toHaveCount(100);
+  await expect(
+    page.locator(":is(.mf-notification-list-card, [data-webhook-row])"),
+  ).toHaveCount(100);
   expect(
     calls.filter(
       (call) =>
@@ -12936,7 +12960,9 @@ test("[PATCH-20261215-1] [Task65.2] readback locates the saved copy even when th
   ).toBeVisible();
   expect((await currentRead).status()).toBe(404);
   await expect(webhookRow(page, removedBeforeRead)).toHaveCount(0);
-  await expect(page.locator(".mf-notification-list-card")).toHaveCount(100);
+  await expect(
+    page.locator(":is(.mf-notification-list-card, [data-webhook-row])"),
+  ).toHaveCount(100);
 });
 
 test("[PATCH-20261215-1] [Task65.3] Notifications enables, disables and deletes one Webhook from its own row", async ({
@@ -14178,7 +14204,9 @@ test("[PATCH-20261214-2] a failed definition continuation keeps read rows and re
   }
   const calls = recordApiCalls(page);
   await openWebhooks(page);
-  await expect(page.locator(".mf-notification-list-card")).toHaveCount(100);
+  await expect(
+    page.locator(":is(.mf-notification-list-card, [data-webhook-row])"),
+  ).toHaveCount(100);
   let failed = false;
   const cursors: string[] = [];
   await page.route(
@@ -14200,13 +14228,17 @@ test("[PATCH-20261214-2] a failed definition continuation keeps read rows and re
   await expect(
     page.getByRole("button", { name: "重新加载", exact: true }),
   ).toBeVisible();
-  await expect(page.locator(".mf-notification-list-card")).toHaveCount(100);
+  await expect(
+    page.locator(":is(.mf-notification-list-card, [data-webhook-row])"),
+  ).toHaveCount(100);
   await page.getByRole("button", { name: "重新加载", exact: true }).click();
-  await expect(page.locator(".mf-notification-list-card")).toHaveCount(102);
+  await expect(
+    page.locator(":is(.mf-notification-list-card, [data-webhook-row])"),
+  ).toHaveCount(102);
   expect(cursors.length).toBeGreaterThanOrEqual(2);
   expect(cursors[1]).toBe(cursors[0]);
   const ids = await page
-    .locator(".mf-notification-list-card")
+    .locator(":is(.mf-notification-list-card, [data-webhook-row])")
     .evaluateAll((rows) => rows.map((row) => row.id));
   expect(new Set(ids).size).toBe(102);
   expect(

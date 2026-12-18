@@ -4499,32 +4499,6 @@ button.mf-grid-button {
 /* Storage management workspace (Slice 39)                             */
 /* ------------------------------------------------------------------ */
 
-.mf-storage-name-cell {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.mf-storage-type-icon svg {
-  width: 18px;
-  height: 18px;
-  color: var(--muted);
-}
-
-.mf-storage-name {
-  font-weight: 600;
-}
-
-.mf-storage-id {
-  color: var(--muted);
-  font-size: 0.8rem;
-}
-
-.mf-storage-location {
-  font-family: monospace;
-  font-size: 0.85rem;
-}
-
 .mf-storage-state {
   display: inline-flex;
   align-items: center;
@@ -4559,12 +4533,6 @@ button.mf-grid-button {
   border-radius: 10px;
   font-size: 0.72rem;
   color: var(--muted);
-}
-
-.mf-storage-references {
-  display: grid;
-  gap: 2px;
-  font-size: 0.85rem;
 }
 
 .mf-storage-ref-truncated {
@@ -4922,43 +4890,6 @@ button.mf-grid-button {
   }
 }
 
-/* Storage has six data columns, unlike the Files checkbox/name table. */
-.mf-storage-table {
-  min-width: 760px;
-}
-.mf-storage-table th:nth-child(1),
-.mf-storage-table td:nth-child(1) {
-  width: 22%;
-}
-.mf-storage-table th:nth-child(2),
-.mf-storage-table td:nth-child(2) {
-  width: 11%;
-}
-.mf-storage-table th:nth-child(3),
-.mf-storage-table td:nth-child(3) {
-  width: 23%;
-}
-.mf-storage-table th:nth-child(4),
-.mf-storage-table td:nth-child(4) {
-  width: 12%;
-}
-.mf-storage-table th:nth-child(5),
-.mf-storage-table td:nth-child(5) {
-  width: 14%;
-  text-align: left;
-}
-.mf-storage-table th:nth-child(6),
-.mf-storage-table td:nth-child(6) {
-  width: 18%;
-}
-.mf-storage-name-cell > div {
-  min-width: 0;
-}
-.mf-storage-name,
-.mf-storage-id {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 .mf-storage-provider-choices {
   display: grid;
   gap: 8px;

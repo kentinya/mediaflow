@@ -93,7 +93,7 @@ async function startNavigationSampler(
       const style = surface === null ? null : getComputedStyle(surface);
       const modal = document.querySelector<HTMLElement>(".mf-modal-layer");
       const body = document.querySelector<HTMLElement>(
-        "[data-main-page] .mf-content-settle, [data-main-page=storage] .mf-storage-table",
+        "[data-main-page] .mf-content-settle, [data-main-page=storage] .mf-workspace-card-list",
       );
       const list = surface?.querySelector(".mf-workspace-list-surface");
       const listStyle = list ? getComputedStyle(list) : null;

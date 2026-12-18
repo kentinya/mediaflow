@@ -102,7 +102,7 @@ test("[Task63.2][Task63.5] views, adds and edits a missing mount through centere
     "POST /api/operations/storage-management/storage/source-storage/check",
   ]);
   // The background list is not narrowed and the locked scrollbar is reserved.
-  await expect(page.getByRole("table")).toBeVisible();
+  await expect(page.getByRole("list", { name: "存储清单" })).toBeVisible();
   const paddingWhileOpen = await page.evaluate(
     () => document.body.style.paddingRight,
   );
@@ -138,7 +138,7 @@ test("[Task63.2][Task63.5] views, adds and edits a missing mount through centere
   await expect(save).toBeEnabled();
   await save.click();
   await expect(card(page, "添加存储")).toHaveCount(0);
-  const row = page.getByRole("row").filter({ hasText: createdName });
+  const row = page.getByRole("listitem").filter({ hasText: createdName });
   await expect(row).toBeVisible();
   await expect(row.getByText(storageId, { exact: true })).toBeVisible();
   const createCommands = mutations.filter((entry) =>
@@ -170,7 +170,7 @@ test("[Task63.2][Task63.5] views, adds and edits a missing mount through centere
   await edit.getByRole("button", { name: "保存", exact: true }).click();
   await expect(edit).toHaveCount(0);
   await expect(
-    page.getByRole("row").filter({ hasText: "浏览器存储卡已编辑" }),
+    page.getByRole("listitem").filter({ hasText: "浏览器存储卡已编辑" }),
   ).toBeVisible();
   expect(
     mutations.filter((entry) => entry.startsWith("PUT /api/storages")).length,
@@ -178,7 +178,7 @@ test("[Task63.2][Task63.5] views, adds and edits a missing mount through centere
 
   // Reopening reads the durable successor rather than reusing form memory.
   await page
-    .getByRole("row")
+    .getByRole("listitem")
     .filter({ hasText: "浏览器存储卡已编辑" })
     .getByRole("button", { name: "编辑 浏览器存储卡已编辑" })
     .click();
@@ -223,7 +223,7 @@ test("[Task63.4][Task63.5] adds OpenList without a token and reads back its read
   ).toBeVisible();
   await form.getByRole("button", { name: "保存", exact: true }).click();
   await expect(form).toHaveCount(0);
-  const row = page.getByRole("row", { name: /offline-openlist/ });
+  const row = page.getByRole("listitem", { name: /offline-openlist/ });
   await expect(row).toContainText(name);
   await row.getByRole("button", { name: `编辑 ${name}` }).click();
   const edit = card(page, "编辑存储 offline-openlist");
@@ -282,7 +282,7 @@ test("[Task63.5][Task64.2] SMB saves without credentials and View reports their 
     revisionId: expect.any(String),
   });
   await expect(form).toHaveCount(0);
-  const row = page.getByRole("row", { name: /offline-smb/ });
+  const row = page.getByRole("listitem", { name: /offline-smb/ });
   await expect(row).toContainText("缺凭据的 SMB");
   await expect(row.getByText("已启用", { exact: true })).toBeVisible();
 
@@ -461,7 +461,7 @@ test("[Task64.2] keeps in-flight Add and Edit cards open on backdrop clicks", as
   releaseAdd();
   await expect(addCard).toHaveCount(0);
   await expect(
-    page.getByRole("row").filter({ hasText: createdName }),
+    page.getByRole("listitem").filter({ hasText: createdName }),
   ).toBeVisible();
   expect(commands.filter((method) => method === "POST")).toHaveLength(1);
   await page.unroute(/\/api\/storages$/);
@@ -469,7 +469,7 @@ test("[Task64.2] keeps in-flight Add and Edit cards open on backdrop clicks", as
   // The narrow viewport keeps the same in-flight protection; the click lands
   // on the tiny real gutter around the full-width card.
   await page.setViewportSize({ width: 390, height: 844 });
-  const row = page.getByRole("row").filter({ hasText: createdName });
+  const row = page.getByRole("listitem").filter({ hasText: createdName });
   await row.getByRole("button", { name: `编辑 ${createdName}` }).click();
   const editCard = card(page, `编辑存储 ${storageId}`);
   await expect(editCard.getByLabel("名称 *")).toHaveValue(createdName);
@@ -516,7 +516,7 @@ test("[Task64.2] keeps in-flight Add and Edit cards open on backdrop clicks", as
   releaseEdit();
   await expect(editCard).toHaveCount(0);
   await expect(
-    page.getByRole("row").filter({ hasText: "保存中存储已编辑" }),
+    page.getByRole("listitem").filter({ hasText: "保存中存储已编辑" }),
   ).toBeVisible();
   expect(commands.filter((method) => method === "PUT")).toHaveLength(1);
   await page.unroute(/\/api\/storages\/ui-pending-save$/);
@@ -598,10 +598,12 @@ test("[Task64.2] storage feedback keeps a duplicate rejection inside the card an
   // The published row is read back from the durable Active and highlighted
   // once; the short message is independent of that read.
   await expect(page.getByText("已添加存储「重复源」。")).toBeVisible();
-  const publishedRow = page.getByRole("row").filter({ hasText: "重复源" });
+  const publishedRow = page.getByRole("listitem").filter({ hasText: "重复源" });
   await expect(publishedRow).toBeVisible();
   await expect(publishedRow).toHaveAttribute("data-updated", "true");
-  await expect(page.locator("tr[data-updated='true']")).toHaveCount(1);
+  await expect(
+    page.locator("[data-storage-row][data-updated='true']"),
+  ).toHaveCount(1);
 
   await page.getByRole("button", { name: "+ 添加存储" }).click();
   await fillLocalCard(page, {
@@ -626,7 +628,9 @@ test("[Task64.2] storage feedback keeps a duplicate rejection inside the card an
   await expect(form).toHaveCount(0);
 
   // The earlier row settled and no longer carries the mark.
-  await expect(page.locator("tr[data-updated='true']")).toHaveCount(0);
+  await expect(
+    page.locator("[data-storage-row][data-updated='true']"),
+  ).toHaveCount(0);
 });
 
 test("unfiltered inventory continues near the bottom and starts no family read", async ({
@@ -647,13 +651,13 @@ test("unfiltered inventory continues near the bottom and starts no family read",
   await expect(page.getByRole("button", { name: "继续显示更多" })).toHaveCount(
     0,
   );
-  await expect(page.getByRole("table")).toBeVisible();
+  await expect(page.getByRole("list", { name: "存储清单" })).toBeVisible();
 
   // Bringing the end into view continues a longer inventory in place; the
   // workspace never introduces a paging block, and a short list ends without
   // an extra batch.
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-  await expect(page.getByRole("table")).toBeVisible();
+  await expect(page.getByRole("list", { name: "存储清单" })).toBeVisible();
   await expect(page.getByRole("button", { name: "返回第一页" })).toHaveCount(0);
   await expect(page.getByText(/正在加载更多存储/)).toHaveCount(0);
 
@@ -706,7 +710,9 @@ test("[Task64.2] verifies the original Add, Edit and Copy when HTTP replies are 
   await expect(
     page.getByText(`已添加存储「${name}」。`, { exact: true }),
   ).toBeVisible();
-  await expect(page.getByRole("row").filter({ hasText: name })).toBeVisible();
+  await expect(
+    page.getByRole("listitem").filter({ hasText: name }),
+  ).toBeVisible();
   await expect(adding).toHaveCount(0);
 
   await page.getByRole("button", { name: `编辑 ${name}` }).click();
@@ -726,7 +732,7 @@ test("[Task64.2] verifies the original Add, Edit and Copy when HTTP replies are 
       page.getByText(`已保存存储「${edited}」。`, { exact: true }),
     ).toBeVisible();
     await expect(
-      page.getByRole("row").filter({ hasText: edited }),
+      page.getByRole("listitem").filter({ hasText: edited }),
     ).toBeVisible();
     await expect(editing).toHaveCount(0);
   } finally {
@@ -747,11 +753,11 @@ test("[Task64.2] verifies the original Add, Edit and Copy when HTTP replies are 
     page.getByText(`已复制存储「${copyName}」。`, { exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByRole("row").filter({ hasText: copyName }),
+    page.getByRole("listitem").filter({ hasText: copyName }),
   ).toBeVisible();
   await expect(copying).toHaveCount(0);
   await expect(
-    page.getByRole("row").filter({ hasText: copyName }),
+    page.getByRole("listitem").filter({ hasText: copyName }),
   ).toContainText("已停用");
   expect(writes).toEqual([
     "POST /api/storages",
@@ -775,7 +781,7 @@ for (const slow of [false, true]) {
       .getByRole("button", { name: "保存", exact: true })
       .click();
     await expect(card(page, "添加存储")).toHaveCount(0);
-    const row = page.getByRole("row").filter({ hasText: id });
+    const row = page.getByRole("listitem").filter({ hasText: id });
     const more = row.getByLabel(`更多操作 ${name}`);
     const writes: string[] = [];
     page.on("request", (request) => {
@@ -824,7 +830,7 @@ for (const slow of [false, true]) {
       exact: true,
     });
     await expect(confirm).toBeEnabled();
-    const table = page.getByRole("table");
+    const table = page.getByRole("list", { name: "存储清单" });
     const tableTop = (await table.boundingBox())!.y;
     const body = remove.getByRole("region", { name: "存储操作确认正文" });
     const confirmationFacts = await body.textContent();
@@ -903,7 +909,7 @@ for (const recovery of [
     await card(page, "添加存储")
       .getByRole("button", { name: "保存", exact: true })
       .click();
-    const row = page.getByRole("row").filter({ hasText: id });
+    const row = page.getByRole("listitem").filter({ hasText: id });
     const more = row.getByLabel(`更多操作 ${name}`);
     await more.click();
     await row.getByRole("menuitem", { name: "移除配置" }).click();
@@ -1068,8 +1074,8 @@ test("[Task64.3] the first reopen after a timed-out removal uses the peer's Acti
     const other = await secondary.newPage();
     await page.emulateMedia({ reducedMotion: "reduce" });
     await prepareStorageForConcurrentChange(page, other, id, name);
-    const row = page.getByRole("row").filter({ hasText: id });
-    const peer = page.getByRole("row").filter({ hasText: peerId });
+    const row = page.getByRole("listitem").filter({ hasText: id });
+    const peer = page.getByRole("listitem").filter({ hasText: peerId });
     const remove = page.getByRole("alertdialog", {
       name: `移除存储配置 ${name}`,
     });
@@ -1126,7 +1132,7 @@ test("[Task64.3] the first reopen after a timed-out removal uses the peer's Acti
       .getByRole("button", { name: "保存", exact: true })
       .click();
     await expect(
-      other.getByRole("row").filter({ hasText: peerId }),
+      other.getByRole("listitem").filter({ hasText: peerId }),
     ).toBeVisible();
     const { active } = await (await other.request.get("/api/storages")).json();
     expect(active.revisionId).not.toBe(writes[0].expectedRevisionId);
@@ -1269,7 +1275,7 @@ test("[Task64.3] SQLite publication rollback closes Remove with the known failur
     await card(page, "添加存储")
       .getByRole("button", { name: "保存", exact: true })
       .click();
-    const row = page.getByRole("row").filter({ hasText: id });
+    const row = page.getByRole("listitem").filter({ hasText: id });
     const more = row.getByLabel(`更多操作 ${name}`);
     await expect(row).toBeVisible();
 
@@ -1382,7 +1388,9 @@ for (const operation of ["add", "edit", "copy"] as const) {
         name: `保留输入 ${operation}`,
         rootPath: media,
       };
-      const sourceRow = page.getByRole("row").filter({ hasText: sourceId });
+      const sourceRow = page
+        .getByRole("listitem")
+        .filter({ hasText: sourceId });
       const form = card(
         page,
         adding ? "添加存储" : copying ? "复制存储" : `编辑存储 ${sourceId}`,
@@ -1506,7 +1514,7 @@ for (const operation of ["add", "edit", "copy"] as const) {
       await expect(success).toHaveCount(0);
       await expect(page.getByText("操作超时，请以实际页面为准")).toHaveCount(0);
       await expect(
-        page.getByRole("row").filter({ hasText: input.name }),
+        page.getByRole("listitem").filter({ hasText: input.name }),
       ).toHaveCount(0);
       await expect(
         sourceRow.getByText("Source", { exact: true }),
@@ -1531,9 +1539,18 @@ for (const operation of ["add", "edit", "copy"] as const) {
       await save.click();
       await expect(form).toHaveCount(0);
       await expect(success).toBeVisible();
-      const savedRow = page.getByRole("row").filter({ hasText: targetId });
+      const savedRow = page.getByRole("listitem").filter({ hasText: targetId });
       await expect(savedRow).toContainText(input.name);
-      await expect(savedRow).toContainText(input.rootPath);
+      await expect(savedRow).not.toContainText(input.rootPath);
+      await savedRow
+        .getByRole("button", { name: `查看 ${input.name}` })
+        .click();
+      const details = card(page, `存储详情 ${input.name}`);
+      await expect(
+        details.getByText(input.rootPath, { exact: true }),
+      ).toBeVisible();
+      await details.getByRole("button", { name: "关闭存储详情" }).click();
+      await expect(details).toHaveCount(0);
       if (copying) await expect(savedRow).toContainText("已停用");
       expect(writes).toHaveLength(2);
       expect(writes[1]).not.toBe(writes[0]);
@@ -1618,7 +1635,7 @@ test("[PATCH-20261215-1] [Task64.3] lifecycle feedback finishes the backdrop fad
     .click();
   await waitCardDetached(page);
 
-  const row = page.locator(".mf-storage-table tbody tr").filter({
+  const row = page.locator("[data-storage-row]").filter({
     has: page.locator(`[id="mf-view-storage-${id}"]`),
   });
   await row.getByLabel(`更多操作 ${name}`).click();
@@ -1661,7 +1678,7 @@ test("[PATCH-20261215-1] [Task64.3] lifecycle feedback finishes the backdrop fad
         element.nextElementSibling ?? element.previousElementSibling
       )?.querySelector("[id^='mf-view-storage-']")?.id,
   );
-  const following = page.locator(".mf-storage-table tr").filter({
+  const following = page.locator("[data-storage-row]").filter({
     has: page.locator(`[id="${neighbor}"]`),
   });
   const firstTop = (await following.boundingBox())!.y;
@@ -1817,7 +1834,7 @@ for (const race of [
               .getByRole("button", { name: "保存", exact: true })
               .click();
             await expect(
-              other.getByRole("row").filter({ hasText: peerId }),
+              other.getByRole("listitem").filter({ hasText: peerId }),
             ).toBeVisible();
           }
           const rejected = await route.fetch();
@@ -1856,13 +1873,13 @@ for (const race of [
       expect(await presentation.evaluate((state) => state.shownWithCard)).toBe(
         false,
       );
-      const row = page.getByRole("row").filter({ hasText: id });
+      const row = page.getByRole("listitem").filter({ hasText: id });
       if (beforeRead || missing) {
         await expect(row).toHaveCount(0);
       } else {
         await expect(row).toBeVisible();
         await expect(
-          page.getByRole("row").filter({ hasText: peerId }),
+          page.getByRole("listitem").filter({ hasText: peerId }),
         ).toBeVisible();
       }
       await expect(page.getByText(/^已核对：|^已移除/)).toHaveCount(0);
@@ -1954,7 +1971,7 @@ test("[Task64.1] opens complete Add, Edit and Copy forms after closing a failed 
   const edit = page.getByRole("button", { name: "编辑 Source" });
   const more = page.getByLabel("更多操作 Source");
   const layer = page.locator(".mf-modal-layer");
-  const table = page.locator(".mf-storage-table");
+  const table = page.locator('.mf-workspace-card-list[aria-label="存储清单"]');
   const background = () =>
     table.evaluate((element) => {
       const rect = element.getBoundingClientRect();
@@ -2182,7 +2199,7 @@ async function startExitSampler(
                 ) !== null,
               followingRowTop: document
                 .getElementById(movement.followingActionId)
-                ?.closest("tr")
+                ?.closest("[data-storage-row]")
                 ?.getBoundingClientRect().top,
             }),
       });
@@ -3050,22 +3067,13 @@ test("[Task64.1] hands one detail card over in place inside the 390x520 list", a
   await expect(details.getByText(/Source · 本地存储/)).toBeVisible();
   const footer = details.getByRole("button", { name: "关闭", exact: true });
   await expect(footer).toBeVisible();
-  await expect(page.getByRole("table")).toBeVisible();
-  const columnWidths = await page.evaluate(() =>
-    Array.from(document.querySelectorAll("thead th")).map((cell) =>
-      Math.round(cell.getBoundingClientRect().width),
-    ),
-  );
-
+  await expect(page.getByRole("list", { name: "存储清单" })).toBeVisible();
+  const inventory = page.getByRole("list", { name: "存储清单" });
+  const width = (await inventory.boundingBox())!.width;
   await footer.click();
   await page.locator(".mf-modal-layer").waitFor({ state: "detached" });
   await expect(view).toBeFocused();
-  const reopenedWidths = await page.evaluate(() =>
-    Array.from(document.querySelectorAll("thead th")).map((cell) =>
-      Math.round(cell.getBoundingClientRect().width),
-    ),
-  );
-  expect(reopenedWidths).toEqual(columnWidths);
+  expect((await inventory.boundingBox())!.width).toBe(width);
 });
 
 test("[Task64.1] hands the Add, Edit and Copy forms over inside one growing card", async ({
@@ -3311,14 +3319,18 @@ test("[Task64.1] shows both OpenList service-root spellings as the provider root
     created.push(id);
   };
 
-  // Both writes publish, and the list labels each as the one service root.
+  // Both writes publish without exposing the provider root in the inventory.
   await save("offline-openlist-empty", "OpenList 空根", "");
-  const emptyRow = page.getByRole("row", { name: /offline-openlist-empty/ });
-  await expect(emptyRow).toContainText("提供商根目录");
+  const emptyRow = page.getByRole("listitem", {
+    name: /offline-openlist-empty/,
+  });
+  await expect(emptyRow).not.toContainText("提供商根目录");
 
   await save("offline-openlist-slash", "OpenList 斜杠根", "/");
-  const slashRow = page.getByRole("row", { name: /offline-openlist-slash/ });
-  await expect(slashRow).toContainText("提供商根目录");
+  const slashRow = page.getByRole("listitem", {
+    name: /offline-openlist-slash/,
+  });
+  await expect(slashRow).not.toContainText("提供商根目录");
 
   // The Edit form keeps each stored value exactly, so a save round-trip never
   // rewrites the operator's input.
@@ -3485,7 +3497,7 @@ test("[Task64.1] aligns View and Lifecycle card surfaces to the reference across
   await add.getByRole("button", { name: "下一步" }).click();
   await add.getByRole("button", { name: "保存", exact: true }).click();
   await waitCardDetached(page);
-  const s3 = page.getByRole("row").filter({ hasText: "S3 周转区" });
+  const s3 = page.getByRole("listitem").filter({ hasText: "S3 周转区" });
   await expect(s3).toBeVisible();
   // Keep the fixture-creation toast out of the visual comparisons.
   await expect(page.getByText("已添加存储「S3 周转区」。")).toHaveCount(0, {
@@ -3835,7 +3847,7 @@ test("[PATCH-20261214-2][Task64.2] a missing duplicate reply retains the origina
   await form.getByRole("button", { name: "关闭保存提示" }).click();
   await expect(form.getByLabel("存储 ID *")).toBeFocused();
   await expect(
-    page.getByRole("row").filter({ hasText: "未发布的重复存储" }),
+    page.getByRole("listitem").filter({ hasText: "未发布的重复存储" }),
   ).toHaveCount(0);
   expect(dispatched).toBe(1);
 });
@@ -3874,7 +3886,7 @@ for (const { scheme, size, successTop, successRight } of [
     await page.setViewportSize(size);
     const id = `native-timeout-race-${scheme}`;
     const savedName = "保存反馈复核";
-    const savedRow = page.getByRole("row").filter({ hasText: id });
+    const savedRow = page.getByRole("listitem").filter({ hasText: id });
     const openAdd = async (name: string) => {
       await page.getByRole("button", { name: "+ 添加存储" }).click();
       await fillLocalCard(page, { id, name, rootPath: "/tmp" });
@@ -3936,7 +3948,7 @@ for (const { scheme, size, successTop, successRight } of [
     }
     await expect.poll(() => oldStatus).toBe(409);
     await expect(
-      page.getByRole("row").filter({ hasText: "旧在途提交" }),
+      page.getByRole("listitem").filter({ hasText: "旧在途提交" }),
     ).toHaveCount(0);
     await page.reload();
     await expect(savedRow).toContainText(savedName);
@@ -3986,7 +3998,7 @@ test("[PATCH-20261214-2][Task64.2] real signed-out Save restores only the same a
   expect(writes).toBe(1);
   await save.click();
   await expect(
-    page.getByRole("row").filter({ hasText: "登录恢复输入" }),
+    page.getByRole("listitem").filter({ hasText: "登录恢复输入" }),
   ).toBeVisible();
   expect(writes).toBe(2);
 });
@@ -4017,7 +4029,7 @@ async function finishStorageForm(form: Locator, name: string) {
 }
 
 async function removeUnreferencedStorage(page: Page, id: string, name: string) {
-  const row = page.getByRole("row").filter({ hasText: id });
+  const row = page.getByRole("listitem").filter({ hasText: id });
   await row.getByLabel(`更多操作 ${name}`).click();
   await row.getByRole("menuitem", { name: "移除配置" }).click();
   const removed = page.waitForResponse(
@@ -4046,7 +4058,7 @@ for (const operation of ["edit", "copy"] as const) {
     try {
       const other = await second.newPage();
       await prepareStorageForConcurrentChange(page, other, id, name);
-      const row = page.getByRole("row").filter({ hasText: id });
+      const row = page.getByRole("listitem").filter({ hasText: id });
       if (copying) {
         await row.getByLabel(`更多操作 ${name}`).click();
         await row.getByRole("menuitem", { name: "复制" }).click();
@@ -4123,7 +4135,9 @@ for (const operation of ["edit", "copy"] as const) {
         await expect(page.getByText(/清单未更新，显示上次结果/)).toHaveCount(0);
       }
       await expect(page.getByText(input, { exact: true })).toHaveCount(0);
-      await expect(page.locator("tr[data-updated='true']")).toHaveCount(0);
+      await expect(
+        page.locator("[data-storage-row][data-updated='true']"),
+      ).toHaveCount(0);
       expect(writes).toEqual([`${writeMethod} ${writePath}`]);
       expect(submissionId).toBeTruthy();
       if (copying) expect(receiptReads).toContain(submissionId);
@@ -4301,7 +4315,7 @@ test("[Task64.2] a Copy reread refills the other session's OpenList settings wit
       enabled: false,
       options: { maxConcurrency: 17 },
     });
-    const row = page.getByRole("row").filter({ hasText: copyId });
+    const row = page.getByRole("listitem").filter({ hasText: copyId });
     await expect(row).toContainText("已停用");
     await row.getByRole("button", { name: `编辑 ${copyName}` }).click();
     const saved = card(page, `编辑存储 ${copyId}`);

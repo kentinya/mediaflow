@@ -98,9 +98,7 @@ test.describe("Rules readiness and Settings handoff", () => {
     await expect(
       page.getByRole("heading", { name: "命名规则", exact: true }),
     ).toBeVisible();
-    await expect(
-      page.locator(".mf-rules-table tbody tr").first(),
-    ).toBeVisible();
+    await expect(page.locator("[data-rule-row]").first()).toBeVisible();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     // The create action is the only way into the drawer; the deep link itself
     // never opened a form or selected an object.
@@ -229,7 +227,7 @@ test.describe("Rules readiness and Settings handoff", () => {
           Math.max(p.y + p.height, add.y + add.height),
         );
         expect(first.x + first.width).toBeLessThan(width);
-        await expect(inventory.getByRole("row")).toHaveCount(0);
+        await expect(inventory.getByRole("listitem")).toHaveCount(0);
         await expect(
           inventory.getByText(/访问本页不会创建|供识别配置选择/),
         ).toHaveCount(0);
@@ -414,7 +412,7 @@ test.describe("Rules reference-aligned workspace presentation", () => {
     await expect(
       page.getByRole("button", { name: "添加命名规则" }),
     ).toBeVisible();
-    await expect(page.getByRole("table")).toBeVisible();
+    await expect(page.getByRole("list", { name: /清单/ })).toBeVisible();
     await expect(page.getByRole("searchbox")).toHaveCount(0);
     await expect(page.getByRole("combobox", { name: "筛选状态" })).toHaveCount(
       0,

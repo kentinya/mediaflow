@@ -65,7 +65,6 @@ import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { WorkspaceReadRegion } from "../../shared/ui/workspace-read-region";
 import { useInventoryReadback } from "../../shared/ui/inventory-readback";
 import {
-  notificationEventLabel,
   notificationReasonLabel,
   sameWebhookForm,
   secretReadinessDetail,
@@ -935,7 +934,7 @@ export function NotificationListPage() {
     if (focusAfterRead.action === "view" || focusAfterRead.action === "entry") {
       const rows = Array.from(
         document.querySelectorAll<HTMLElement>(
-          ".mf-notifications-page .mf-notification-list-card",
+          ".mf-notifications-page [data-webhook-row]",
         ),
       );
       if (rows.length === 0) {
@@ -1221,6 +1220,7 @@ export function NotificationListPage() {
                 page === null && firstRead?.ok !== false && !query.isError
               }
               scope={loadingWaitScope}
+              cardList
               title="正在读取通知定义"
               description="读取当前已生效的 Webhook 定义。"
             >
@@ -1338,7 +1338,10 @@ export function NotificationListPage() {
                         <p>还没有 Webhook 定义。</p>
                       </div>
                     ) : (
-                      <ul className="mf-notification-cards mf-workspace-list-surface">
+                      <ul
+                        className="mf-workspace-card-list mf-workspace-list-surface"
+                        aria-label="Webhook 清单"
+                      >
                         {rows.map((item, rowIndex) => {
                           const document = item.document;
                           const entryId = `notification-definition-${document.id}`;
@@ -1378,7 +1381,7 @@ export function NotificationListPage() {
                           return (
                             <li
                               className={rowHighlightClass(
-                                "mf-notification-list-card",
+                                "mf-workspace-card-row",
                                 highlightReady &&
                                   verified === document.id &&
                                   (saved.evidence === undefined ||
@@ -1400,55 +1403,31 @@ export function NotificationListPage() {
                                   ? "true"
                                   : undefined
                               }
+                              data-webhook-row={document.id}
                               id={entryId}
                             >
-                              <div className="mf-notification-list-info">
-                                <div className="mf-notification-card-head">
-                                  <div className="mf-notification-id-row">
-                                    <strong className="mf-notification-webhook-name">
-                                      {document.id}
-                                    </strong>
-                                    <span
-                                      className={
-                                        document.enabled
-                                          ? "mf-notification-badge mf-notification-badge-active"
-                                          : "mf-notification-badge"
-                                      }
-                                    >
-                                      {document.enabled ? "已启用" : "已停用"}
-                                    </span>
-                                    {!document.structuralValid && (
-                                      <span className="mf-notification-badge mf-notification-badge-danger">
-                                        定义无效
-                                      </span>
-                                    )}
-                                  </div>
-                                </div>
-                                <p
-                                  className="mf-notification-endpoint"
-                                  title={document.url}
+                              <div className="mf-workspace-card-identity">
+                                <h3 title={document.id}>{document.id}</h3>
+                              </div>
+                              <div className="mf-workspace-card-state">
+                                <span
+                                  className={
+                                    document.enabled
+                                      ? "mf-notification-badge mf-notification-badge-active"
+                                      : "mf-notification-badge"
+                                  }
                                 >
-                                  {document.url}
-                                </p>
-                                <p className="mf-notification-events">
-                                  {document.events.map((event) => (
-                                    <span
-                                      className="mf-notification-event"
-                                      key={event}
-                                    >
-                                      {notificationEventLabel(event)}
-                                    </span>
-                                  ))}
-                                </p>
-                                {document.validationError !== null && (
-                                  <p className="mf-notification-card-error">
-                                    {document.validationError}
-                                  </p>
+                                  {document.enabled ? "已启用" : "已停用"}
+                                </span>
+                                {!document.structuralValid && (
+                                  <span className="mf-notification-badge mf-notification-badge-danger">
+                                    定义无效
+                                  </span>
                                 )}
                               </div>
                               {!stale && (
                                 <div
-                                  className="mf-notification-actions"
+                                  className="mf-notification-actions mf-workspace-card-actions"
                                   role="group"
                                   aria-label={`${document.id} 的操作`}
                                 >
@@ -1659,7 +1638,7 @@ export function NotificationListPage() {
                                   )}
                                 </div>
                               )}
-                              <details className="mf-notification-diagnostics">
+                              <details className="mf-notification-diagnostics mf-workspace-card-diagnostics">
                                 <summary>诊断信息</summary>
                                 <dl>
                                   <dt>事件标识</dt>

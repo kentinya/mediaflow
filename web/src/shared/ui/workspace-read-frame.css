@@ -56,3 +56,57 @@
     transform: translateX(100%);
   }
 }
+
+/* Keep the same footprint before and after the slow-read bars appear. */
+.mf-workspace-read-region[data-card-list][data-initial-read="pending"] {
+  --mf-workspace-card-placeholder-row: 47px;
+  min-block-size: calc(3 * var(--mf-workspace-card-placeholder-row) + 2px);
+  border-radius: 9px;
+}
+
+@media (max-width: 680px) {
+  .mf-workspace-read-region[data-card-list][data-initial-read="pending"] {
+    --mf-workspace-card-placeholder-row: 43px;
+  }
+}
+
+.mf-workspace-read-region[data-card-list] .mf-workspace-read-skeleton {
+  gap: 0;
+  padding: 0;
+}
+
+.mf-workspace-read-region[data-card-list] .mf-workspace-read-skeleton span {
+  box-sizing: content-box;
+  inline-size: 100%;
+  block-size: var(--mf-workspace-card-placeholder-row);
+  border-radius: 0;
+  background: none;
+}
+
+.mf-workspace-read-region[data-card-list]
+  .mf-workspace-read-skeleton
+  span
+  + span {
+  border-top: 1px solid var(--theme-edge);
+}
+
+.mf-workspace-read-region[data-card-list]
+  .mf-workspace-read-skeleton
+  span::before {
+  position: absolute;
+  inset-block-start: calc(50% - 4px);
+  inset-inline-start: 12px;
+  inline-size: min(60%, 17rem);
+  block-size: 8px;
+  border-radius: 4px;
+  background: var(--theme-edge);
+  content: "";
+}
+
+.mf-workspace-read-region[data-card-list]
+  .mf-workspace-read-skeleton
+  span::after {
+  inset-block: calc(50% - 4px);
+  inset-inline-start: 12px;
+  inline-size: min(60%, 17rem);
+}

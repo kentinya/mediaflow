@@ -480,26 +480,13 @@ describe("Storage management journey", () => {
     expect(screen.queryByRole("list", { name: "存储类型汇总" })).toBeNull();
     expect(screen.queryByRole("button", { name: "全部类型" })).toBeNull();
 
-    // Six columns in Contract order, with name above ID in the first cell.
-    const table = await screen.findByRole("table");
-    const headers = within(table).getAllByRole("columnheader");
-    expect(headers.map((header) => header.textContent)).toEqual([
-      "名称",
-      "类型",
-      "根路径 / 位置",
-      "状态",
-      "引用情况",
-      "操作",
-    ]);
-    const firstRow = within(table).getAllByRole("row")[1];
+    const table = await screen.findByRole("list", { name: "存储清单" });
+    const firstRow = within(table).getAllByRole("listitem")[0];
     expect(within(firstRow).getByText("Local source")).toBeVisible();
     expect(within(firstRow).getByText("local-source")).toBeVisible();
-    // The type column still carries the provider identity.
-    expect(within(firstRow).getByText("本地存储")).toBeVisible();
-    // Enabled state is shown but the write probe note is honest.
     expect(within(firstRow).getByText("已启用")).toBeVisible();
-    expect(within(firstRow).getByText("资源库 1")).toBeVisible();
-    expect(within(firstRow).getByText("媒体库 1")).toBeVisible();
+    expect(within(firstRow).queryByText("本地存储")).toBeNull();
+    expect(within(firstRow).queryByText(/资源库 1|媒体库 1/)).toBeNull();
     expect(within(firstRow).getByRole("button", { name: "查看 Local source" }));
   });
 
@@ -509,9 +496,9 @@ describe("Storage management journey", () => {
     renderApp("/storage");
 
     await screen.findByRole("heading", { name: "存储管理" });
-    const table = await screen.findByRole("table");
+    const table = await screen.findByRole("list", { name: "存储清单" });
     expect(screen.queryByRole("searchbox")).toBeNull();
-    expect(screen.getAllByRole("row")).toHaveLength(3);
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);
     expect(within(table).getByText("Local source")).toBeVisible();
     expect(within(table).getByText("R2 media")).toBeVisible();
     expect(lastInventoryUrl(fetchMock)).toBe(INVENTORY_PATH);
@@ -546,7 +533,7 @@ describe("Storage management journey", () => {
     renderApp("/storage");
 
     await screen.findByRole("heading", { name: "存储管理" });
-    await screen.findByRole("table");
+    await screen.findByRole("list", { name: "存储清单" });
 
     // No provider summary, type filter or explicit paging control remains.
     expect(screen.queryByRole("list", { name: "存储类型汇总" })).toBeNull();
@@ -585,17 +572,17 @@ describe("Storage management journey", () => {
     renderApp("/storage");
 
     await screen.findByRole("heading", { name: "存储管理" });
-    await screen.findByRole("table");
+    await screen.findByRole("list", { name: "存储清单" });
 
     // No provider summary, pressed control, keyboard stop or "all types" entry
     // exists, while both rows stay managed from the table.
     expect(screen.queryByRole("list", { name: "存储类型汇总" })).toBeNull();
     expect(screen.queryByRole("button", { name: "全部类型" })).toBeNull();
     expect(
-      within(screen.getAllByRole("row")[1]).getByText("Local source"),
+      within(screen.getAllByRole("listitem")[0]).getByText("Local source"),
     ).toBeVisible();
     expect(
-      within(screen.getAllByRole("row")[2]).getByText("R2 media"),
+      within(screen.getAllByRole("listitem")[1]).getByText("R2 media"),
     ).toBeVisible();
     expect(screen.getByRole("button", { name: "编辑 R2 media" })).toBeVisible();
 
@@ -643,7 +630,7 @@ describe("Storage management journey", () => {
     renderApp("/storage");
 
     await screen.findByRole("heading", { name: "存储管理" });
-    await screen.findByRole("table");
+    await screen.findByRole("list", { name: "存储清单" });
 
     await triggerContinuation();
     await waitFor(() =>
@@ -686,7 +673,7 @@ describe("Storage management journey", () => {
     authStore.setToken(TOKEN);
     renderApp("/storage");
 
-    await screen.findByRole("table");
+    await screen.findByRole("list", { name: "存储清单" });
     await triggerContinuation();
     await waitFor(() =>
       expect(lastInventoryUrl(fetchMock)).toContain("after=local-3"),
@@ -730,7 +717,7 @@ describe("Storage management journey", () => {
     authStore.setToken(TOKEN);
     renderApp("/storage");
 
-    await screen.findByRole("table");
+    await screen.findByRole("list", { name: "存储清单" });
     await triggerContinuation();
     // A failed batch keeps every read row and offers that batch's own retry;
     // the page never falls back to the shared unavailable boundary.
@@ -789,16 +776,14 @@ describe("Storage management journey", () => {
     renderApp("/storage");
 
     await screen.findByRole("heading", { name: "存储管理" });
-    await screen.findByRole("table");
+    await screen.findByRole("list", { name: "存储清单" });
     // The valid Local row is still listed: the empty root hid nothing.
     expect(screen.getByText("Local source")).toBeVisible();
     expect(screen.getByText("OpenList root")).toBeVisible();
-    // An empty root and a stored `/` name the same OpenList service root, so
-    // the list shows that one truth for both entries instead of repeating a
-    // `/` that reads like a subdirectory.
     expect(
-      screen.getAllByText("https://openlist.example / 提供商根目录"),
-    ).toHaveLength(2);
+      screen.getByRole("list", { name: "存储清单" }),
+    ).not.toHaveTextContent(/openlist\.example|提供商根目录/);
+    expect(screen.getAllByRole("listitem")).toHaveLength(3);
     // No malformed-inventory banner anywhere on the page.
     expect(screen.queryByText("存储管理不可用")).toBeNull();
   });
@@ -843,7 +828,7 @@ describe("Storage management journey", () => {
     authStore.setToken(TOKEN);
     renderApp("/storage");
 
-    await screen.findByRole("table");
+    await screen.findByRole("list", { name: "存储清单" });
     await userEvent.click(
       screen.getByRole("button", { name: "编辑 OpenList root" }),
     );
@@ -900,7 +885,7 @@ describe("Storage management journey", () => {
     authStore.setToken(TOKEN);
     renderApp("/storage");
 
-    await screen.findByRole("table");
+    await screen.findByRole("list", { name: "存储清单" });
     await userEvent.click(
       screen.getByRole("button", { name: "编辑 OpenList slash" }),
     );
@@ -1071,7 +1056,7 @@ describe("Storage management journey", () => {
     authStore.setToken(TOKEN);
     renderApp("/storage");
 
-    await screen.findByRole("table");
+    await screen.findByRole("list", { name: "存储清单" });
     await userEvent.click(
       screen.getByRole("button", { name: "查看 Local source" }),
     );
@@ -1147,7 +1132,7 @@ describe("Storage management journey", () => {
     const fetchMock = stubInventory([STORAGE_LOCAL]);
     authStore.setToken(TOKEN);
     renderApp("/storage");
-    await screen.findByRole("table");
+    await screen.findByRole("list", { name: "存储清单" });
     fetchMock.mockImplementation(async (input: string) => {
       const url = String(input);
       if (url.endsWith("/check")) {
@@ -1897,7 +1882,7 @@ describe("Storage management journey", () => {
     authStore.setToken(TOKEN);
     renderApp("/storage");
 
-    await screen.findByRole("table");
+    await screen.findByRole("list", { name: "存储清单" });
     // No provider summary block stands between the header and the table, while
     // the table's 查看 action stays operable and the topbar keeps no keyword
     // input.
@@ -2553,7 +2538,7 @@ describe("Storage lifecycle actions", () => {
     // Only after the reread returns the successor is the one changed row
     // marked; no optimistic row was inserted and no other row carries a mark.
     const updated = await screen.findByText("NAS 媒体已更名");
-    const row = updated.closest("tr");
+    const row = updated.closest("[data-storage-row]");
     expect(row).not.toBeNull();
     expect(row).toHaveAttribute("data-updated", "true");
     expect(document.querySelectorAll("[data-updated='true']")).toHaveLength(1);
@@ -2655,7 +2640,10 @@ describe("Storage lifecycle actions", () => {
 
       releaseReadback();
       const updated = await screen.findByText("NAS 媒体慢读名称");
-      expect(updated.closest("tr")).toHaveAttribute("data-updated", "true");
+      expect(updated.closest("[data-storage-row]")).toHaveAttribute(
+        "data-updated",
+        "true",
+      );
       expect(document.querySelectorAll("[data-updated='true']")).toHaveLength(
         1,
       );
@@ -2882,7 +2870,7 @@ describe("Storage lifecycle actions", () => {
     authStore.setToken(TOKEN);
     renderApp("/storage");
 
-    await screen.findByRole("table");
+    await screen.findByRole("list", { name: "存储清单" });
     await triggerContinuation();
     await waitFor(
       () => {
@@ -2897,7 +2885,7 @@ describe("Storage lifecycle actions", () => {
     ).toBeGreaterThan(0);
     expect(screen.queryAllByText("Active rev-1 row")).toHaveLength(0);
     expect(screen.queryAllByText("Active rev-2 row")).toHaveLength(0);
-    expect(screen.getByRole("table")).toBeVisible();
+    expect(screen.getByRole("list", { name: "存储清单" })).toBeVisible();
   });
 
   it("keeps the retained table and offers one rebuild retry after its first batch fails", async () => {
@@ -2952,7 +2940,7 @@ describe("Storage lifecycle actions", () => {
     authStore.setToken(TOKEN);
     renderApp("/storage");
 
-    await screen.findByRole("table");
+    await screen.findByRole("list", { name: "存储清单" });
     await triggerContinuation();
     // The changed second batch starts a rebuild; its first page fails, so the
     // retained table stays and the failed stage offers one explicit reread.
@@ -2968,7 +2956,7 @@ describe("Storage lifecycle actions", () => {
       (await screen.findAllByText("Retained rev-2 row")).length,
     ).toBeGreaterThan(0);
     expect(screen.queryByText("Retained rev-1 row")).toBeNull();
-    expect(screen.getByRole("table")).toBeVisible();
+    expect(screen.getByRole("list", { name: "存储清单" })).toBeVisible();
     expect(firstPageReads).toBeGreaterThanOrEqual(3);
     expect(continuationReads).toBeGreaterThanOrEqual(2);
   });
@@ -3056,7 +3044,10 @@ describe("Storage lifecycle actions", () => {
 
     releaseRead();
     const updated = await screen.findByText("慢读后已保存");
-    expect(updated.closest("tr")).toHaveAttribute("data-updated", "true");
+    expect(updated.closest("[data-storage-row]")).toHaveAttribute(
+      "data-updated",
+      "true",
+    );
     expect(
       fetchMock.mock.calls.filter(
         ([url, init]) =>
@@ -4052,7 +4043,7 @@ describe("Storage lifecycle actions", () => {
         ),
       ).toBeVisible();
       expect(card).not.toBeInTheDocument();
-      const rowAfter = screen.getByRole("row", { name: /R2 media/ });
+      const rowAfter = screen.getByRole("listitem", { name: /R2 media/ });
       expect(rowAfter).toHaveTextContent(from ? "已停用" : "已启用");
       expect(screen.queryByText(/^已核对：/)).toBeNull();
       expect(posts).toBe(1);
@@ -4228,9 +4219,9 @@ describe("Storage lifecycle actions", () => {
     await waitFor(() => expect(remove).not.toBeInTheDocument());
     expect(screen.queryByText(/^已核对：/)).toBeNull();
     expect(screen.queryByText("移除待确认")).toBeNull();
-    expect(screen.getByRole("row", { name: /R2 media/ })).toHaveTextContent(
-      "已启用",
-    );
+    expect(
+      screen.getByRole("listitem", { name: /R2 media/ }),
+    ).toHaveTextContent("已启用");
     expect(commandCalls(fetchMock, "DELETE")).toHaveLength(1);
   });
 
@@ -4383,7 +4374,7 @@ describe("Storage Add/Edit drawer", () => {
     renderApp("/storage");
     const form = within(await openAddDrawer());
     // The inventory stays visible as context beside the drawer.
-    expect(screen.getByRole("table")).toBeVisible();
+    expect(screen.getByRole("list", { name: "存储清单" })).toBeVisible();
 
     await userEvent.click(form.getByRole("button", { name: "取消" }));
     await waitFor(() =>
@@ -5021,7 +5012,7 @@ describe("Storage Add/Edit drawer", () => {
     stubWorkspace({ canManage: false });
     authStore.setToken(TOKEN);
     renderApp("/storage");
-    await screen.findByRole("table");
+    await screen.findByRole("list", { name: "存储清单" });
     const addButton = screen.getByRole("button", { name: "+ 添加存储" });
     expect(addButton).toBeDisabled();
     expect(addButton.getAttribute("title")).toMatch(/没有管理存储的权限/);
@@ -5036,7 +5027,7 @@ describe("Storage Add/Edit drawer", () => {
     stubWorkspace({});
     authStore.setToken(TOKEN);
     renderApp("/storage");
-    await screen.findByRole("table");
+    await screen.findByRole("list", { name: "存储清单" });
     const editButton = screen.getByRole("button", { name: "编辑 NAS 媒体" });
     expect(editButton.tagName).toBe("BUTTON");
     expect(editButton).not.toHaveAttribute("tabindex", "-1");

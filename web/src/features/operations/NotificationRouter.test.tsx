@@ -327,8 +327,11 @@ describe("V2 Notification direct publication", () => {
     authStore.setToken(TOKEN);
     renderApp("/operations/notifications");
     expect(
-      await screen.findByText(/https:\/\/example\.invalid\/hooks\/mediaflow/),
+      await screen.findByRole("heading", { name: WEBHOOK_ID }),
     ).toBeVisible();
+    expect(
+      screen.queryByText("https://example.invalid/hooks/mediaflow"),
+    ).toBeNull();
     expect(screen.queryByRole("button", { name: /创建后继草稿/ })).toBeNull();
     expect(screen.getByRole("link", { name: /^Webhook$/ })).toHaveAttribute(
       "aria-current",
@@ -1940,7 +1943,7 @@ describe("[Task65.2] Notification outcome handoff", () => {
       });
       authStore.setToken(TOKEN);
       renderApp("/operations/notifications");
-      await screen.findByText(/https:\/\/example\.invalid\/hooks\/mediaflow/);
+      await screen.findByRole("heading", { name: WEBHOOK_ID });
       await userEvent.click(screen.getByRole("button", { name: "编辑定义" }));
       const editView = within(await dialog());
       const address = await editView.findByLabelText("HTTPS 接收地址");
@@ -3155,7 +3158,7 @@ describe("[Task65.1] Notification inventory read states", () => {
     );
     const rows = Array.from(
       document.querySelectorAll(
-        ".mf-notification-list-section .mf-notification-list-card",
+        ".mf-notification-list-section :is(.mf-notification-list-card, [data-webhook-row])",
       ),
     ).map((row) => row.id);
     expect(rows).toEqual([
@@ -4968,7 +4971,9 @@ describe("[PATCH-20261215-1] list shell failure and settings return", () => {
     const { router } = renderApp("/operations/notifications/deliveries");
     const rowIds = () =>
       Array.from(
-        document.querySelectorAll<HTMLElement>("li.mf-notification-list-card"),
+        document.querySelectorAll<HTMLElement>(
+          "li:is(.mf-notification-list-card, [data-webhook-row])",
+        ),
       ).map((row) => row.id);
     await screen.findByRole("region", { name: "投递记录" });
     await waitFor(() => expect(rowIds()).toHaveLength(2));
@@ -5121,7 +5126,7 @@ describe("[PATCH-20261215-1] list shell failure and settings return", () => {
       const rowIds = () =>
         Array.from(
           document.querySelectorAll<HTMLElement>(
-            "li.mf-notification-list-card",
+            "li:is(.mf-notification-list-card, [data-webhook-row])",
           ),
         ).map((row) => row.id);
       await screen.findByRole("region", { name: "投递记录" });

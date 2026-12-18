@@ -72,108 +72,44 @@ async function addNamingPolicy(page: Page, id: string, name: string) {
   await card.getByRole("button", { name: "保存", exact: true }).click();
   await expect(card).toHaveCount(0);
   return page
-    .getByRole("row")
+    .getByRole("listitem")
     .filter({ has: page.locator(`code[title="ID ${id}"]`) });
 }
 
 test.describe("Rules workspace experience (real Python)", () => {
-  test("name, slash and ID stay in one complete policy identity cell at every viewport", async ({
+  test("policy card identities and actions fit at desktop and narrow widths", async ({
     page,
   }) => {
     await connectOn(page, "/rules");
-    const families = [
-      "?section=metadataPolicies",
-      "?section=namingPolicies",
-      "?section=classificationPolicies",
-      "?section=organizePolicies",
-    ];
-    for (const viewport of [
-      { width: 1440, height: 900 },
-      { width: 390, height: 520 },
-      { width: 390, height: 300 },
-    ]) {
-      await page.setViewportSize(viewport);
-      for (const search of families) {
-        await page.goto(`/rules${search}`);
+    for (const width of [1440, 390, 320]) {
+      await page.setViewportSize({ width, height: 520 });
+      for (const section of [
+        "metadataPolicies",
+        "namingPolicies",
+        "classificationPolicies",
+        "organizePolicies",
+      ]) {
+        await page.goto(`/rules?section=${section}`);
+        const row = page.locator("[data-rule-row]").first();
         await expect(
-          page.getByRole("heading", { name: "整理规则", exact: true }),
+          row.locator(".mf-workspace-card-identity h3"),
         ).toBeVisible();
-        const identity = page.locator(".mf-rules-identity").first();
-        await expect(identity).toContainText(" / ");
-        const facts = await identity.evaluate((element) => {
-          const name = element.querySelector("strong");
-          const id = element.querySelector("code");
-          const cell = element.closest("td");
-          return {
-            name: name?.textContent?.trim() ?? "",
-            id: id?.textContent?.trim() ?? "",
-            cellText: cell?.textContent?.trim() ?? "",
-            sameCell: cell !== null && cell.contains(element),
-          };
-        });
-        expect(facts.name.length).toBeGreaterThan(0);
-        expect(facts.id.length).toBeGreaterThan(0);
-        expect(facts.sameCell).toBe(true);
-        expect(facts.cellText).toContain(facts.name);
-        expect(facts.cellText).toContain(facts.id);
-        // The fixed table can be scrolled horizontally instead of hiding the
-        // identity behind a clipped column.
-        const frame = page.locator(".mf-rules-table-wrap").first();
-        expect(await frame.evaluate((element) => element.scrollWidth > 0)).toBe(
-          true,
-        );
+        await expect(
+          row.locator(".mf-workspace-card-identity code"),
+        ).toBeVisible();
+        await expect(row.getByRole("button", { name: "编辑" })).toBeVisible();
+        expect(
+          await row.evaluate((node) => node.scrollWidth - node.clientWidth),
+        ).toBeLessThanOrEqual(1);
       }
     }
   });
 
-  test("organize policies keep four aligned columns without a fabricated state", async ({
-    page,
-  }) => {
+  test("organize policy cards have no fabricated state", async ({ page }) => {
     await connectOn(page, "/rules?section=organizePolicies");
-    await expect(
-      page.getByRole("heading", { name: "整理策略", exact: true }),
-    ).toBeVisible();
-    await expect(page.getByRole("combobox", { name: "筛选状态" })).toHaveCount(
-      0,
-    );
-    const organizeRow = page
-      .getByRole("row")
-      .filter({ has: page.locator('code[title="ID A"]') });
-    await expect(organizeRow).toBeVisible();
-    await expect(page.getByRole("columnheader", { name: "状态" })).toHaveCount(
-      0,
-    );
-
-    for (const viewport of [
-      { width: 1440, height: 900 },
-      { width: 390, height: 520 },
-      { width: 390, height: 300 },
-    ]) {
-      await page.setViewportSize(viewport);
-      const headers = page.locator(".mf-rules-table thead th");
-      await expect(headers).toHaveCount(4);
-      await expect(headers.nth(0)).toHaveText("名称 / ID");
-      await expect(headers.nth(1)).toHaveText("摘要");
-      await expect(headers.nth(2)).toHaveText("引用影响");
-      await expect(headers.nth(3)).toHaveText("操作");
-      const firstRowCells = page
-        .locator(".mf-rules-table tbody tr")
-        .first()
-        .locator("td");
-      await expect(firstRowCells).toHaveCount(4);
-      const headerXs = await headers.evaluateAll((elements) =>
-        elements.map((element) =>
-          Math.round(element.getBoundingClientRect().x),
-        ),
-      );
-      const cellXs = await firstRowCells.evaluateAll((elements) =>
-        elements.map((element) =>
-          Math.round(element.getBoundingClientRect().x),
-        ),
-      );
-      expect(cellXs).toEqual(headerXs);
-    }
-
+    const list = page.getByRole("list", { name: "整理策略清单" });
+    await expect(list.getByRole("listitem").first()).toBeVisible();
+    await expect(list.getByText(/已启用|已停用|暂无引用/)).toHaveCount(0);
     await expect(page.getByRole("searchbox")).toHaveCount(0);
   });
 
@@ -298,22 +234,27 @@ test.describe("Rules workspace experience (real Python)", () => {
     await page.screenshot({
       path: testInfo.outputPath("policy-390-completed.png"),
     });
-    const row = page.getByRole("row", { name: /lost-policy-receipt/ });
+    const row = page.getByRole("listitem", { name: /lost-policy-receipt/ });
     await expect(row).toBeVisible();
     const editEntry = row.getByRole("button", { name: "编辑", exact: true });
-    const list = page.getByRole("region", { name: "规则表格，可横向滚动" });
+    const list = page.getByRole("list", { name: "命名规则清单" });
     await editEntry.scrollIntoViewIfNeeded();
-    const offset = await list.evaluate((element) => element.scrollLeft);
-    expect(offset).toBeGreaterThan(0);
+    expect(
+      await list.evaluate(
+        (element) => element.scrollWidth - element.clientWidth,
+      ),
+    ).toBeLessThanOrEqual(1);
     await editEntry.click();
     const edit = page.getByRole("dialog", { name: /编辑命名规则/ });
     await edit.getByLabel(/^名称/).fill("后续已修改");
     await edit.getByRole("button", { name: "保存", exact: true }).click();
     await expect(row).toContainText("后续已修改");
     await expect(editEntry).toBeFocused();
-    await expect
-      .poll(() => list.evaluate((element) => element.scrollLeft))
-      .toBe(offset);
+    expect(
+      await list.evaluate(
+        (element) => element.scrollWidth - element.clientWidth,
+      ),
+    ).toBeLessThanOrEqual(1);
     const receipts = calls.filter((call) =>
       call.path.endsWith("/objects/submission"),
     );
@@ -461,7 +402,7 @@ test.describe("Rules workspace experience (real Python)", () => {
           await tab.setViewportSize({ width: 390, height: 520 });
           const calls = recordApiCalls(tab);
           const { verb, method, endpoint, form } = action;
-          const row = tab.getByRole("row", {
+          const row = tab.getByRole("listitem", {
             name:
               verb === "启用"
                 ? /policy-timeout-disabled/
@@ -669,7 +610,7 @@ test.describe("Rules workspace experience (real Python)", () => {
       calls.filter((call) => call.method === "POST" && call.path === endpoint),
     ).toHaveLength(2);
     await expect(
-      page.getByRole("row", { name: /policy-expired-/ }),
+      page.getByRole("listitem", { name: /policy-expired-/ }),
     ).toHaveCount(0);
   });
 
@@ -857,7 +798,7 @@ test.describe("Rules workspace experience (real Python)", () => {
     await copyId.fill("policy-copy-corrected");
     await save.click();
     await expect(copy).toHaveCount(0);
-    const corrected = page.getByRole("row").filter({
+    const corrected = page.getByRole("listitem").filter({
       has: page.locator('code[title="ID policy-copy-corrected"]'),
     });
     await expect(corrected).toContainText("待修正副本");
@@ -869,7 +810,7 @@ test.describe("Rules workspace experience (real Python)", () => {
     try {
       const other = await otherContext.newPage();
       await connectOn(other, path);
-      const otherRow = other.getByRole("row").filter({
+      const otherRow = other.getByRole("listitem").filter({
         has: other.locator(`code[title="ID ${source}"]`),
       });
       await otherRow.getByRole("button", { name: "移除", exact: true }).click();
@@ -883,7 +824,7 @@ test.describe("Rules workspace experience (real Python)", () => {
         page.getByText(/本次未保存：.*对象已被其他操作移除/),
       ).toBeVisible();
       await expect(
-        page.getByRole("row", { name: /policy-copy-new-proof/ }),
+        page.getByRole("listitem", { name: /policy-copy-new-proof/ }),
       ).toHaveCount(0);
       expect(
         calls.filter(
@@ -924,7 +865,7 @@ test.describe("Rules workspace experience (real Python)", () => {
     const name = card.getByLabel(/^名称/);
     const save = card.getByRole("button", { name: "保存", exact: true });
     const row = (id: string) =>
-      page.getByRole("row").filter({
+      page.getByRole("listitem").filter({
         has: page.locator(`code[title="ID ${id}"]`),
       });
     const other = await browser.newContext();
@@ -1133,7 +1074,7 @@ test.describe("Rules workspace experience (real Python)", () => {
     await card.getByRole("combobox", { name: "整理操作" }).selectOption("copy");
     await card.getByRole("button", { name: "保存", exact: true }).click();
     await expect(card).toHaveCount(0);
-    const row = page.getByRole("row", { name: /policy-organize-proof/ });
+    const row = page.getByRole("listitem", { name: /policy-organize-proof/ });
     await expect(row).toBeVisible();
     await row.getByRole("button", { name: "编辑", exact: true }).click();
     await expect(
@@ -1156,7 +1097,7 @@ test.describe("Rules workspace experience (real Python)", () => {
     const save = dialog.getByRole("button", { name: "保存", exact: true });
     await save.click();
     await expect(dialog).toHaveCount(0);
-    const row = page.getByRole("row", { name: /offline-metadata-policy/ });
+    const row = page.getByRole("listitem", { name: /offline-metadata-policy/ });
     await expect(row).toContainText(name);
     await expect(row).toContainText("已启用");
     await row.getByRole("button", { name: "停用", exact: true }).click();
@@ -1242,7 +1183,7 @@ test.describe("Rules workspace experience (real Python)", () => {
     const openMetadataEdit = async (target: Page) => {
       await connectOn(target, "/rules?section=metadataPolicies");
       const row = target
-        .getByRole("row")
+        .getByRole("listitem")
         .filter({ has: target.locator('code[title="ID C"]') });
       await expect(row).toBeVisible();
       await row.getByRole("button", { name: "编辑", exact: true }).click();
@@ -1640,7 +1581,7 @@ test.describe("Rules workspace experience (real Python)", () => {
       await expect(dialog).toHaveCount(0);
 
       await page
-        .getByRole("row", { name })
+        .getByRole("listitem", { name })
         .getByRole("button", { name: "编辑", exact: true })
         .click();
       const reopened = page.getByRole("dialog", {
@@ -1927,7 +1868,7 @@ test.describe("Rules workspace experience (real Python)", () => {
       await expect(dialog).toHaveCount(0);
       expect(writes()).toHaveLength(1);
 
-      const row = page.getByRole("row", { name: new RegExp(name) });
+      const row = page.getByRole("listitem", { name: new RegExp(name) });
       await expect(row).toBeVisible();
       await row.getByRole("button", { name: "编辑", exact: true }).click();
       const reopened = page.getByRole("dialog", {
@@ -2058,7 +1999,7 @@ test.describe("Rules workspace experience (real Python)", () => {
         await page.getByRole("button", { name: family.add }).click();
       } else {
         const row = page
-          .getByRole("row")
+          .getByRole("listitem")
           .filter({
             has: page.getByRole("button", { name: "编辑", exact: true }),
           })
@@ -2183,7 +2124,7 @@ test.describe("Rules workspace experience (real Python)", () => {
     const calls = recordApiCalls(page);
     await connectOn(page, "/rules?section=classificationPolicies");
     const row = page
-      .getByRole("row")
+      .getByRole("listitem")
       .filter({ has: page.locator('code[title="ID A"]') });
     await row.getByRole("button", { name: "编辑", exact: true }).click();
     const card = page.getByRole("dialog", { name: /编辑分类规则/ });
@@ -2202,7 +2143,7 @@ test.describe("Rules workspace experience (real Python)", () => {
       const naming = second.getByRole("dialog", { name: "添加命名规则" });
       await naming.getByLabel(/^ID/).fill("stale-classification-naming");
       await naming.getByLabel(/^名称/).fill("另一会话的命名规则");
-      const namingRow = second.getByRole("row").filter({
+      const namingRow = second.getByRole("listitem").filter({
         has: second.locator('code[title="ID stale-classification-naming"]'),
       });
       await naming.getByRole("button", { name: "保存", exact: true }).click();
@@ -2275,7 +2216,7 @@ test.describe("Rules workspace experience (real Python)", () => {
               .click();
           } else {
             const row = page
-              .getByRole("row")
+              .getByRole("listitem")
               .filter({
                 has: page.getByRole("button", { name: "编辑", exact: true }),
               })
@@ -2358,7 +2299,7 @@ test.describe("Rules workspace experience (real Python)", () => {
     await add.getByRole("button", { name: "保存", exact: true }).click();
     await expect(add).toHaveCount(0);
 
-    const savedRow = page.getByRole("row", {
+    const savedRow = page.getByRole("listitem", {
       name: /patch-switch-readback/,
     });
     await savedRow.getByRole("button", { name: "编辑", exact: true }).click();
@@ -2569,9 +2510,9 @@ test.describe("新版整理规则 (real Python)", () => {
       }
       const index = await page.request.get(recognitionPath);
       expect(index.ok()).toBe(true);
-      await expect(page.locator(".mf-recognition-row")).toHaveCount(
-        (await index.json()).items.length,
-      );
+      await expect(
+        page.getByRole("list", { name: "识别配置清单" }).getByRole("listitem"),
+      ).toHaveCount((await index.json()).items.length);
       expect(
         await row.evaluate(
           (element) => element.scrollWidth <= element.clientWidth,
@@ -3152,9 +3093,9 @@ test.describe("新版整理规则 (real Python)", () => {
           .getByRole("button", { name: "识别配置" }),
       ).toHaveAttribute("aria-current", "page");
       await expect(page.getByRole("alert")).toHaveCount(0);
-      await expect(page.locator(".mf-recognition-row")).toHaveCount(
-        afterIndex.items.length,
-      );
+      await expect(
+        page.getByRole("list", { name: "识别配置清单" }).getByRole("listitem"),
+      ).toHaveCount(afterIndex.items.length);
       for (const item of targetRows) {
         await expect(
           page.getByRole("button", {
@@ -3167,7 +3108,9 @@ test.describe("新版整理规则 (real Python)", () => {
           }),
         ).toBeVisible();
       }
-      await page.locator(".mf-recognition-inventory").scrollIntoViewIfNeeded();
+      await page
+        .getByRole("list", { name: "识别配置清单" })
+        .scrollIntoViewIfNeeded();
       await page.screenshot({
         path: testInfo.outputPath("recognition-list-special-ids-390.png"),
       });
@@ -3643,7 +3586,7 @@ test.describe("新版整理规则 (real Python)", () => {
       const second = await secondContext.newPage();
       await connectOn(second, "/rules?section=metadataPolicies");
       const metadataRow = second
-        .getByRole("row")
+        .getByRole("listitem")
         .filter({ has: second.locator('code[title="ID C"]') });
       await expect(metadataRow).toContainText("C");
       await metadataRow
@@ -4121,7 +4064,7 @@ test("[PATCH-20261215-1] 识别配置写入：六个按钮、真实条件及引�
     .getByRole("button", { name: "命名规则" })
     .click();
   await page
-    .getByRole("row")
+    .getByRole("listitem")
     .filter({ has: page.locator('code[title="ID A"]') })
     .getByRole("button", { name: "移除", exact: true })
     .click();
@@ -5380,7 +5323,7 @@ test("[PATCH-20261215-1] 命名规则失败重试保留操作员最后读到的�
   const visibleAnchor = () =>
     page.evaluate(() => {
       const nodes = Array.from(
-        document.querySelectorAll<HTMLElement>("tr[data-rule-row]"),
+        document.querySelectorAll<HTMLElement>("[data-rule-row]"),
       );
       for (const node of nodes) {
         const rect = node.getBoundingClientRect();
@@ -5428,7 +5371,7 @@ test("[PATCH-20261215-1] 命名规则失败重试保留操作员最后读到的�
       hold = undefined;
       releaseHold = undefined;
       await page.goto("/rules?section=namingPolicies");
-      const rows = page.locator("tr[data-rule-row]");
+      const rows = page.locator("[data-rule-row]");
       await expect(rows).toHaveCount(100);
       await page.evaluate(() => {
         const scroller = document.scrollingElement ?? document.documentElement;
@@ -5554,7 +5497,7 @@ test("[PATCH-20261215-1] 命名规则失败重试保留操作员最后读到的�
         await expect
           .poll(() => requests.slice(beforeRetry).map((item) => item.after))
           .toEqual([null, "rule-096"]);
-        const restored = page.locator(`tr[data-rule-row="${userAnchor!.id}"]`);
+        const restored = page.locator(`[data-rule-row="${userAnchor!.id}"]`);
         await expect(restored).toBeVisible();
         await expect
           .poll(async () =>
@@ -5580,7 +5523,7 @@ test("[PATCH-20261215-1] 命名规则失败重试保留操作员最后读到的�
         phase = "retry";
         await page.keyboard.press("Space");
         await expect(rows).toHaveCount(200, { timeout: 8_000 });
-        const restored = page.locator(`tr[data-rule-row="${anchorId}"]`);
+        const restored = page.locator(`[data-rule-row="${anchorId}"]`);
         await expect(restored).toBeVisible();
         await expect
           .poll(async () =>
@@ -5616,7 +5559,7 @@ test("[PATCH-20261215-1] 命名规则失败重试保留操作员最后读到的�
         await expect
           .poll(() => requests.slice(beforeRetry).map((item) => item.after))
           .toEqual([null, "rule-096"]);
-        const restored = page.locator(`tr[data-rule-row="${anchorId}"]`);
+        const restored = page.locator(`[data-rule-row="${anchorId}"]`);
         await expect(restored).toBeVisible();
         await expect
           .poll(async () =>
@@ -6561,7 +6504,7 @@ test("[PATCH-20261215-1] 命名规则恢复定位保留滚动（桌面与窄屏�
       listUrl: "/rules?section=namingPolicies",
       endpointPath: "/api/operations/rules/inventory",
       matches: (url) => url.searchParams.get("family") === "namingPolicies",
-      rowSelector: "tr[data-rule-row]",
+      rowSelector: "[data-rule-row]",
       idAttribute: "data-rule-row",
       firstBatchSize: 100,
       totalRows: 200,
@@ -6937,7 +6880,7 @@ test("[PATCH-20261215-1] 规则复制读回在副本行渲染完成后回焦（�
           mutations.length = 0;
           const copyId = `${copyCase.source}-copy`;
           await page.goto(family.path);
-          const rows = page.locator("tr[data-rule-row]");
+          const rows = page.locator("[data-rule-row]");
           await expect(rows).toHaveCount(100);
           await page.evaluate(() => {
             const scroller =
@@ -6946,7 +6889,7 @@ test("[PATCH-20261215-1] 规则复制读回在副本行渲染完成后回焦（�
           });
           await expect(rows).toHaveCount(200, { timeout: 8_000 });
           const sourceRow = page.locator(
-            `tr[data-rule-row="${copyCase.source}"]`,
+            `[data-rule-row="${copyCase.source}"]`,
           );
           await expect(sourceRow).toHaveCount(1);
           await sourceRow.scrollIntoViewIfNeeded();
@@ -6974,8 +6917,7 @@ test("[PATCH-20261215-1] 规则复制读回在副本行渲染完成后回焦（�
               appearedAt: null as number | null,
             };
             const copyExists = () =>
-              document.querySelector(`tr[data-rule-row="${targetId}"]`) !==
-              null;
+              document.querySelector(`[data-rule-row="${targetId}"]`) !== null;
             if (copyExists()) tracker.appearedAt = performance.now();
             const observer = new MutationObserver(() => {
               if (copyExists() && tracker.appearedAt === null) {
@@ -7025,7 +6967,7 @@ test("[PATCH-20261215-1] 规则复制读回在副本行渲染完成后回焦（�
                   "[role='dialog'], [role='alertdialog']",
                 ) !== null;
               const hasCopy = () =>
-                document.querySelector(`tr[data-rule-row="${targetId}"]`) !==
+                document.querySelector(`[data-rule-row="${targetId}"]`) !==
                 null;
               win.__copySyncFrameFired = false;
               win.__copySyncFrameAt = null;
@@ -7057,7 +6999,7 @@ test("[PATCH-20261215-1] 规则复制读回在副本行渲染完成后回焦（�
             await save.click();
             await expect(card).toHaveCount(0);
           }
-          const copyRow = page.locator(`tr[data-rule-row="${copyId}"]`);
+          const copyRow = page.locator(`[data-rule-row="${copyId}"]`);
           await expect(copyRow).toBeVisible({ timeout: 8_000 });
           await expect
             .poll(() =>

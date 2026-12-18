@@ -20,7 +20,6 @@ import {
 } from "../../shared/api/auth-context";
 import { ApiReadError } from "../../shared/api/api-errors";
 import { AuthorizedReadBoundary } from "../../shared/auth/AuthorizedReadBoundary";
-import { ScrollRegion } from "../../shared/ui/scroll-area";
 import {
   isRulesPolicyFamily,
   RULES_POLICY_FAMILIES,
@@ -257,138 +256,90 @@ function Inventory({
     );
   }
   return (
-    <ScrollRegion
-      className="mf-rules-table-wrap"
-      frameClassName="mf-workspace-list-surface"
-      scrollMemoryKey={`rules-inventory:${family}`}
-      label="规则表格，可横向滚动"
-      focusable
+    <ul
+      className="mf-workspace-card-list mf-workspace-list-surface"
+      aria-label={`${LABELS[family]}清单`}
     >
-      <table
-        className={
-          showState
-            ? "mf-rules-table"
-            : "mf-rules-table mf-rules-table-organize"
-        }
-      >
-        <colgroup>
-          <col className="name-col" />
-          <col className="summary-col" />
-          {showState ? <col className="state-col" /> : null}
-          <col className="reference-col" />
-          <col className="actions-col" />
-        </colgroup>
-        <thead>
-          <tr>
-            <th>名称 / ID</th>
-            <th>摘要</th>
-            {showState ? <th>状态</th> : null}
-            <th>引用影响</th>
-            <th>操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          {items.map((item) => (
-            <tr
-              key={item.id}
-              data-rule-row={item.id}
-              className={rowHighlightClass(
-                undefined,
-                item.id === highlightedId,
-              )}
-              data-updated={item.id === highlightedId ? "true" : undefined}
+      {items.map((item) => (
+        <li
+          key={item.id}
+          aria-label={`${item.name} · ${item.id}`}
+          data-rule-row={item.id}
+          className={rowHighlightClass(
+            "mf-workspace-card-row",
+            item.id === highlightedId,
+          )}
+          data-updated={item.id === highlightedId ? "true" : undefined}
+        >
+          <div className="mf-workspace-card-identity">
+            <h3 title={item.name}>{item.name}</h3>
+            <code title={`ID ${item.id}`}>{item.id}</code>
+          </div>
+          {showState && (
+            <span
+              className={item.enabled ? "mf-rule-enabled" : "mf-rule-disabled"}
             >
-              <td>
-                <span className="mf-rules-identity">
-                  <strong>{item.name}</strong>
-                  <span
-                    className="mf-rules-identity-separator"
-                    aria-hidden="true"
-                  >
-                    {" / "}
-                  </span>
-                  <code title={`ID ${item.id}`}>{item.id}</code>
-                </span>
-              </td>
-              <td>{item.summary}</td>
-              {showState ? (
-                <td>
-                  <span
-                    className={
-                      item.enabled ? "mf-rule-enabled" : "mf-rule-disabled"
-                    }
-                  >
-                    {item.enabled ? "已启用" : "已停用"}
-                  </span>
-                </td>
-              ) : null}
-              <td>
-                {item.references.incoming > 0
-                  ? `${item.references.incoming} 个引用`
-                  : "暂无引用"}
-              </td>
-              <td>
-                <div className="mf-rules-actions">
-                  {canManage && authored ? (
-                    <button
-                      type="button"
-                      data-edit-entry={item.id}
-                      data-rules-list-entry={`edit:${item.id}`}
-                      onClick={() => onEdit(family, item.id)}
-                    >
-                      编辑
-                    </button>
-                  ) : null}
-                  {canManage && actions.copy ? (
-                    <button
-                      type="button"
-                      data-rules-list-entry={`copy:${item.id}`}
-                      onClick={() => onCopy(family, item.id)}
-                    >
-                      复制
-                    </button>
-                  ) : null}
-                  {canManage && actions.toggle ? (
-                    <button
-                      type="button"
-                      id={`rules-toggle:${item.id}`}
-                      data-rules-list-entry={`toggle:${item.id}`}
-                      onClick={() =>
-                        onLifecycle({
-                          mode: item.enabled ? "disable" : "enable",
-                          family,
-                          objectId: item.id,
-                          rowName: item.name,
-                        })
-                      }
-                    >
-                      {item.enabled ? "停用" : "启用"}
-                    </button>
-                  ) : null}
-                  {canManage && actions.remove ? (
-                    <button
-                      type="button"
-                      data-rules-list-entry={`remove:${item.id}`}
-                      onClick={() =>
-                        onLifecycle({
-                          mode: "remove",
-                          family,
-                          objectId: item.id,
-                          rowName: item.name,
-                        })
-                      }
-                    >
-                      移除
-                    </button>
-                  ) : null}
-                  {!canManage ? <small>只读</small> : null}
-                </div>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </ScrollRegion>
+              {item.enabled ? "已启用" : "已停用"}
+            </span>
+          )}
+          <div className="mf-rules-actions mf-workspace-card-actions">
+            {canManage && authored ? (
+              <button
+                type="button"
+                data-edit-entry={item.id}
+                data-rules-list-entry={`edit:${item.id}`}
+                onClick={() => onEdit(family, item.id)}
+              >
+                编辑
+              </button>
+            ) : null}
+            {canManage && actions.copy ? (
+              <button
+                type="button"
+                data-rules-list-entry={`copy:${item.id}`}
+                onClick={() => onCopy(family, item.id)}
+              >
+                复制
+              </button>
+            ) : null}
+            {canManage && actions.toggle ? (
+              <button
+                type="button"
+                id={`rules-toggle:${item.id}`}
+                data-rules-list-entry={`toggle:${item.id}`}
+                onClick={() =>
+                  onLifecycle({
+                    mode: item.enabled ? "disable" : "enable",
+                    family,
+                    objectId: item.id,
+                    rowName: item.name,
+                  })
+                }
+              >
+                {item.enabled ? "停用" : "启用"}
+              </button>
+            ) : null}
+            {canManage && actions.remove ? (
+              <button
+                type="button"
+                data-rules-list-entry={`remove:${item.id}`}
+                onClick={() =>
+                  onLifecycle({
+                    mode: "remove",
+                    family,
+                    objectId: item.id,
+                    rowName: item.name,
+                  })
+                }
+              >
+                移除
+              </button>
+            ) : null}
+            {!canManage ? <small>只读</small> : null}
+          </div>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -416,20 +367,20 @@ function RecognitionInventory({
   }
   return (
     <ul
-      className="mf-recognition-inventory mf-workspace-list-surface"
+      className="mf-workspace-card-list mf-workspace-list-surface"
       aria-label="识别配置清单"
     >
       {rows.map((item) => (
         <li
           className={rowHighlightClass(
-            "mf-recognition-row",
+            "mf-workspace-card-row",
             item.id === highlightedId,
           )}
           key={item.id}
           data-rule-row={item.id}
           data-updated={item.id === highlightedId ? "true" : undefined}
         >
-          <div className="mf-recognition-row-identity">
+          <div className="mf-workspace-card-identity">
             <h3 title={item.name}>{item.name}</h3>
             <code title={item.id}>{item.id}</code>
           </div>
@@ -438,7 +389,7 @@ function RecognitionInventory({
           >
             {item.enabled ? "已启用" : "已停用"}
           </span>
-          <div className="mf-rules-actions">
+          <div className="mf-rules-actions mf-workspace-card-actions">
             <button
               type="button"
               aria-label={`查看 ${item.name} · ${item.id}`}
@@ -1122,6 +1073,7 @@ export function RulesWorkspacePage({
         <WorkspaceReadRegion
           pending={restoring || initialPending}
           scope={`rules|${authGeneration}|${section}`}
+          cardList
           title="正在读取 Active 规则..."
           description="读取当前 Active 配置中的规则清单。"
         >
