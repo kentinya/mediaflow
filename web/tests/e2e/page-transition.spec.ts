@@ -724,6 +724,75 @@ for (const destination of DESTINATIONS.filter(
   });
 }
 
+for (const [destination, slow] of [
+  [DESTINATIONS.find(({ page }) => page === "rules")!, false],
+  [DESTINATIONS.find(({ page }) => page === "automation")!, true],
+] as const) {
+  test(`mobile menu closes with ${destination.heading} on a ${slow ? "slow" : "fast"} read`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await connect(page);
+    const menu = page.locator(".mf-menu-toggle");
+    const progress = page.locator(".mf-shell-page-wait .mf-workspace-tab-wait");
+    await page.route(
+      (url) => url.pathname === WORKSPACE_HEADER_READS[destination.page],
+      async (route) => {
+        await new Promise((resolve) => setTimeout(resolve, slow ? 650 : 65));
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    await menu.click();
+    await page.locator("#main-content").evaluate((main) => {
+      const toggle = document.querySelector(".mf-menu-toggle")!;
+      const observe = () => {
+        const oldPage = main.querySelector('[data-main-page="home"]');
+        if (
+          oldPage &&
+          toggle.getAttribute("aria-expanded") === "false" &&
+          !main.hasAttribute("data-exposed-old-page")
+        ) {
+          main.setAttribute("data-exposed-old-page", "");
+        }
+        if (
+          main.querySelector(".mf-shell-page-wait") &&
+          !main.hasAttribute("data-painted-sidebar-wait")
+        ) {
+          main.setAttribute("data-painted-sidebar-wait", "");
+        }
+      };
+      new MutationObserver(observe).observe(main.parentElement!, {
+        attributes: true,
+        childList: true,
+        subtree: true,
+      });
+    });
+    await page
+      .getByRole("link", { name: destination.name, exact: true })
+      .click();
+    if (slow) {
+      await expect(progress).toBeVisible();
+      await expect(menu).toHaveAttribute("aria-expanded", "true");
+      const bar = (await progress.boundingBox())!;
+      const nav = (await page
+        .getByRole("navigation", { name: "Primary" })
+        .boundingBox())!;
+      expect(bar.y).toBe(nav.y);
+    }
+    const surface = page.locator(`[data-main-page="${destination.page}"]`);
+    await expectListReady(surface.locator(".mf-workspace-read-region").first());
+    await expect(menu).toHaveAttribute("aria-expanded", "false");
+    await expect(progress).toHaveCount(0);
+    await expect(
+      page.locator("#main-content[data-exposed-old-page]"),
+    ).toHaveCount(0);
+    await expect(
+      page.locator("#main-content[data-painted-sidebar-wait]"),
+    ).toHaveCount(slow ? 1 : 0);
+  });
+}
+
 test("a prepared Rules read failure opens the target recovery without replaying", async ({
   page,
 }) => {

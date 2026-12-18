@@ -380,6 +380,14 @@
   pointer-events: none;
 }
 
+@media (max-width: 850px) {
+  .mf-shell-content:has(.mf-primary-nav-open) .mf-shell-page-wait {
+    position: fixed;
+    inset: var(--mf-mobile-topbar-height) 0 auto;
+    z-index: 41;
+  }
+}
+
 .mf-nav-link[data-page-requested]:not(.is-active) {
   background: color-mix(in srgb, var(--theme-primary) 16%, transparent);
 }

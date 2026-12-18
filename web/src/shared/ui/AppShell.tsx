@@ -137,8 +137,10 @@ export function AppShell({ children, prepareDestination }: AppShellProps) {
     identity: pageIdentity,
     entryVersion: 0,
   });
+  const [menuOpen, setMenuOpen] = useState(false);
   const previousPathname = useRef(pathname);
   if (pageSurfaceState.identity !== pageIdentity) {
+    if (menuOpen) setMenuOpen(false);
     // Leaving the root entry is a direct handoff from the authentication card
     // to the real page. The entry already painted a stable dark scene, so an
     // opacity entry over the light shell would look like a white flash.
@@ -157,7 +159,6 @@ export function AppShell({ children, prepareDestination }: AppShellProps) {
   useEffect(() => {
     previousPathname.current = pathname;
   }, [pathname]);
-  const [menuOpen, setMenuOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const navigationRef = useRef<HTMLElement | null>(null);
   const navigationMetrics = useScrollMetrics(navigationRef, "y");
@@ -258,9 +259,9 @@ export function AppShell({ children, prepareDestination }: AppShellProps) {
                         event.altKey
                       )
                         return;
-                      setMenuOpen(false);
                       if (active && pageSwitch.pending !== null) {
                         event.preventDefault();
+                        setMenuOpen(false);
                         pageSwitch.cancel();
                         return;
                       }
@@ -268,6 +269,7 @@ export function AppShell({ children, prepareDestination }: AppShellProps) {
                         ? undefined
                         : prepareDestination?.(item.path);
                       if (prepare === undefined) {
+                        setMenuOpen(false);
                         if (pageSwitch.pending !== null) pageSwitch.cancel();
                         return;
                       }
