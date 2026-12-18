@@ -792,33 +792,14 @@ describe("V2 Automation workspace read model", () => {
     expect(within(healthyRow[0]).getByText("已完成")).toBeVisible();
     expect(within(healthyRow[0]).getByText(/无工作完成/)).toBeVisible();
 
-    // Records stay read-only: refresh repeats the same GET reads and never
-    // creates an execution/mutation request.
-    const recordsCalls = (): number =>
-      calls.filter((call) =>
-        call.url.startsWith("/api/operations/automation/records"),
-      ).length;
-    const beforeRefresh = recordsCalls();
-    // The header refresh entry is gone; the records outcome filter is the
-    // existing update path and still only issues GET requests.
-    await user.selectOptions(
-      within(region).getByLabelText("结果"),
-      "completed",
-    );
-    await waitFor(() => expect(recordsCalls()).toBeGreaterThan(beforeRefresh));
-    const filteredRegion = await screen.findByRole("region", {
-      name: "自动化执行记录",
-    });
-    await waitFor(() =>
-      expect(within(filteredRegion).getByText(/共 2 条执行记录/)).toBeVisible(),
-    );
+    // Expanding either record does not create execution or mutation requests.
     for (const call of calls.filter((call) =>
       call.url.startsWith("/api/operations/automation/records"),
     )) {
       expect(call.method).toBe("GET");
     }
     expect(
-      within(filteredRegion).queryByRole("button", {
+      within(region).queryByRole("button", {
         name: /运行一次|重新分析|暂停|继续|取消|重试/,
       }),
     ).toBeNull();
@@ -991,57 +972,6 @@ describe("V2 Automation workspace read model", () => {
     ]);
   });
 
-  it("keeps the submitted tab, filters and page in the URL across a reload", async () => {
-    const user = userEvent.setup();
-    recordingFetch((call) => {
-      if (call.url.startsWith("/api/operations/automation/records")) {
-        return jsonResponse(
-          recordsDocument({
-            definition: "auto-task",
-            trigger: "scheduled",
-            status: "failed",
-          }),
-        );
-      }
-      if (call.url === LIST_URL) {
-        return jsonResponse(listDocument());
-      }
-      return undefined;
-    });
-    authStore.setToken(TOKEN);
-    const { router } = renderApp("/operations/automation?tab=records");
-    const searchOf = (): string =>
-      JSON.stringify(router.state.location.search ?? {});
-
-    const region = await screen.findByRole("region", {
-      name: "自动化执行记录",
-    });
-    await user.type(within(region).getByLabelText("定义"), "auto-task{Enter}");
-    // The route search is the single source of truth: the submitted filter is
-    // in the URL, so a reload/reconnect reads the same population.
-    await waitFor(() => expect(searchOf()).toContain("auto-task"));
-    const triggerSelect = document.getElementById(
-      "record-trigger",
-    ) as HTMLSelectElement;
-    await user.selectOptions(triggerSelect, "scheduled");
-    await waitFor(() => expect(searchOf()).toContain("scheduled"));
-    expect(searchOf()).toContain("records");
-
-    // Re-enter the preserved URL: the same surface and filters are restored
-    // rather than the workspace default.
-    cleanup();
-    renderApp(
-      `/operations/automation?tab=records&rdefinition=auto-task` +
-        "&rtrigger=scheduled",
-    );
-    const restored = await screen.findByRole("region", {
-      name: "自动化执行记录",
-    });
-    expect(within(restored).getByLabelText("定义")).toHaveValue("auto-task");
-    expect(
-      document.getElementById("record-trigger") as HTMLSelectElement,
-    ).toHaveValue("scheduled");
-  });
   it.each([
     ["completed", "已完成", null, "本次无需修复；不代表来源文件已全部处理"],
     [
@@ -1137,92 +1067,30 @@ describe("V2 Automation workspace read model", () => {
     },
   );
 
-  it("uses the records outcome filter and ignores old cursor/dir page parameters", async () => {
-    const user = userEvent.setup();
-    const { calls } = recordingFetch((call) => {
-      if (call.url.startsWith("/api/operations/automation/records"))
-        return jsonResponse(recordsDocument({ outcome: "failed" }));
-      if (call.url === LIST_URL) return jsonResponse(listDocument());
-      return undefined;
-    });
-    authStore.setToken(TOKEN);
-    const { router } = renderApp(
-      "/operations/automation?tab=records&rstatus=failed&cursor=original&dir=previous",
-    );
-    const region = await screen.findByRole("region", {
-      name: "自动化执行记录",
-    });
-    expect(within(region).getByLabelText("结果")).toHaveValue("failed");
-    await waitFor(() =>
-      expect(
-        calls.some(
-          (c) =>
-            c.url.includes("outcome=failed") &&
-            c.url.includes("direction=next") &&
-            !c.url.includes("cursor="),
-        ),
-      ).toBe(true),
-    );
-    expect(
-      calls
-        .filter((c) => c.url.includes("automation/records"))
-        .every(
-          (c) => !new URL(c.url, "http://test").searchParams.has("cursor"),
-        ),
-    ).toBe(true);
-    expect(
-      calls
-        .filter((c) => c.url.includes("automation/records"))
-        .every(
-          (c) => !new URL(c.url, "http://test").searchParams.has("status"),
-        ),
-    ).toBe(true);
-    expect(
-      within(region).queryByRole("option", { name: "部分成功" }),
-    ).toBeNull();
-    // Slice 48 RO-4: an acknowledged cancellation is its own flow outcome in
-    // the records, so the filter offers the closed "已取消" value.
-    expect(
-      within(region).getByRole("option", { name: "已取消" }),
-    ).toBeVisible();
-    await user.selectOptions(
-      within(region).getByLabelText("结果"),
-      "completed",
-    );
-    await waitFor(() =>
-      expect(router.state.location.searchStr).toContain("completed"),
-    );
-    expect(router.state.location.searchStr).not.toContain("cursor");
-    expect(router.state.location.searchStr).not.toContain("previous");
-    await waitFor(() =>
-      expect(
-        calls.some(
-          (c) =>
-            c.url.includes("outcome=completed") && !c.url.includes("cursor="),
-        ),
-      ).toBe(true),
-    );
-  });
-
-  it("rejects an old unsupported result URL and lets the operator clear it", async () => {
+  it("reads the unfiltered first batch without rewriting an old records URL", async () => {
     const { calls } = recordingFetch((call) => {
       if (call.url.startsWith("/api/operations/automation/records")) {
-        return call.url.includes("outcome=partial_success")
-          ? jsonResponse({ error: { code: "invalid_request" } }, 400)
-          : jsonResponse(recordsDocument());
+        return jsonResponse(recordsDocument());
       }
       if (call.url === LIST_URL) return jsonResponse(listDocument());
       return undefined;
     });
     authStore.setToken(TOKEN);
-    renderApp("/operations/automation?tab=records&rstatus=partial_success");
-    const clear = await screen.findByRole("button", { name: "清除筛选" });
-    expect(screen.queryByRole("table", { name: "自动化执行记录" })).toBeNull();
-    await userEvent.setup().click(clear);
-    await screen.findByRole("table", { name: "自动化执行记录" });
+    const url =
+      "/operations/automation?tab=records&rdefinition=missing&rtrigger=manual&rstatus=paused&rfrom=2026-12-18&rto=2026-12-18&cursor=old&dir=previous";
+    const { router } = renderApp(url);
+    const table = await screen.findByRole("table", { name: "自动化执行记录" });
+    expect(table).toBeVisible();
+    expect(screen.queryByLabelText("定义")).toBeNull();
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.queryByRole("button", { name: "清除筛选" })).toBeNull();
+    expect(router.state.location.href).toBe(url);
+    expect(router.history.length).toBe(1);
     expect(
-      calls.filter((c) => c.url.includes("automation/records")).at(-1)?.url,
-    ).not.toContain("outcome=");
+      calls
+        .filter((call) => call.url.includes("automation/records"))
+        .map((call) => call.url),
+    ).toEqual(["/api/operations/automation/records?direction=next&limit=20"]);
   });
 
   it("reads the header statistics and create entry beside a direct records link", async () => {
@@ -1281,37 +1149,6 @@ describe("V2 Automation workspace read model", () => {
       screen.getByRole("region", { name: "自动化执行记录" }),
     ).toBeVisible();
     expect(screen.queryByRole("button", { name: "新建自动化任务" })).toBeNull();
-  });
-
-  it("no longer offers the paused result filter and clears its retired link", async () => {
-    const { calls } = recordingFetch((call) => {
-      if (call.url === LIST_URL) return jsonResponse(listDocument());
-      if (call.url.startsWith("/api/operations/automation/records")) {
-        return call.url.includes("outcome=paused")
-          ? jsonResponse({ error: { code: "invalid_request" } }, 400)
-          : jsonResponse(recordsDocument());
-      }
-      return undefined;
-    });
-    authStore.setToken(TOKEN);
-    renderApp("/operations/automation?tab=records&rstatus=paused");
-
-    expect(await screen.findByText("结果筛选已退役")).toBeVisible();
-    await userEvent
-      .setup()
-      .click(screen.getByRole("button", { name: "清除筛选" }));
-    const region = await screen.findByRole("region", {
-      name: "自动化执行记录",
-    });
-    expect(within(region).queryByRole("option", { name: "已暂停" })).toBeNull();
-    await screen.findByRole("table", { name: "自动化执行记录" });
-    expect(
-      calls
-        .filter((call) =>
-          call.url.startsWith("/api/operations/automation/records"),
-        )
-        .at(-1)?.url,
-    ).not.toContain("outcome=");
   });
 
   it("shows a completed flow with failed files, a cancellation and unavailable evidence by their real meaning", async () => {
@@ -1429,7 +1266,7 @@ describe("V2 Automation workspace read model", () => {
     ).toBeVisible();
   });
 
-  it("restarts from the first cursor when a filter is cleared and isolates a late continuation answer", async () => {
+  it("restarts from the first cursor when returning to the tab and isolates a late continuation answer", async () => {
     const user = userEvent.setup();
     const observer = stubIntersectionObserver();
     let releaseLate = (): void => {};
@@ -1440,14 +1277,6 @@ describe("V2 Automation workspace read model", () => {
     const { calls } = recordingFetch((call) => {
       if (call.url.startsWith("/api/operations/automation/records")) {
         const params = new URL(call.url, "http://localhost").searchParams;
-        if (params.get("definition") === "auto-task") {
-          return jsonResponse(
-            recordsDocument({
-              items: [recordDocument({ recordId: "run-filtered" })],
-              total: 1,
-            }),
-          );
-        }
         if (params.get("cursor") === "page-2") {
           if (!held) {
             held = true;
@@ -1485,35 +1314,35 @@ describe("V2 Automation workspace read model", () => {
     });
     authStore.setToken(TOKEN);
     renderApp("/operations/automation?tab=records");
+    await screen.findByRole("table", { name: "自动化执行记录" });
+    await waitFor(() => expect(observer.current()).toBeDefined());
+    // The continuation batch is still in flight when the operator leaves the tab.
+    observer.intersect();
+    await waitFor(() => expect(held).toBe(true));
+    await user.click(screen.getByRole("button", { name: "任务列表" }));
+    expect(screen.queryByRole("region", { name: "自动化执行记录" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "执行记录" }));
     const region = await screen.findByRole("region", {
       name: "自动化执行记录",
     });
-    await waitFor(() => expect(observer.current()).toBeDefined());
-    // The continuation batch is still in flight when the condition changes.
-    observer.intersect();
-    await waitFor(() => expect(held).toBe(true));
-    await user.type(screen.getByLabelText("定义"), "auto-task{Enter}");
     await waitFor(() =>
-      expect(screen.getByText(/共 1 条执行记录/)).toBeVisible(),
+      expect(
+        calls.filter(
+          (call) =>
+            call.url ===
+            "/api/operations/automation/records?direction=next&limit=20",
+        ),
+      ).toHaveLength(2),
     );
     expect(
       region.querySelectorAll("tbody tr.mf-automation-record-row"),
     ).toHaveLength(1);
-    await user.click(screen.getByRole("button", { name: "清除筛选" }));
-    await waitFor(() =>
-      expect(screen.getByText(/共 3 条执行记录/)).toBeVisible(),
-    );
-    // A cursorless first read is required even inside the five second cache
-    // window; the old filtered-to-unfiltered cached range is not reused.
-    expect(
-      region.querySelectorAll("tbody tr.mf-automation-record-row"),
-    ).toHaveLength(1);
-    const afterClear = calls
+    const afterReturn = calls
       .filter((call) =>
         call.url.startsWith("/api/operations/automation/records"),
       )
       .at(-1)!;
-    expect(afterClear.url).not.toContain("cursor=");
+    expect(afterReturn.url).not.toContain("cursor=");
     // The late answer for the previous unfiltered continuation must not mix in.
     releaseLate();
     await new Promise((resolve) => setTimeout(resolve, 30));

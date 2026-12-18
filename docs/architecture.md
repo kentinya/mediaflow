@@ -85,7 +85,7 @@ are not converted. [Combined acceptance](https://github.com/kentinya/mediaflow/b
 
 Rules, Storage, Notifications and Automation share [one Web feedback policy](v2-requirements.md#current--unified-four-workspace-card-readback-and-list-feedback-patch-20261215-1).
 Task Center also shares the initial list presentation. These five destinations show their header immediately.
-All nine sidebar destinations slide up from 16 px over 220 ms at full opacity on main-page arrival.
+All nine sidebar destinations slide up from 16 px over 280 ms at full opacity on main-page arrival.
 An open overlay or reduced-motion preference skips the slide. Each feature owns its query,
 authorization and result semantics. A cold list has a one-row static slot; ready content replaces
 it at the same start without a second entrance. Valid cached content is shown directly.
@@ -2071,14 +2071,14 @@ Frozen original-stage times/attempts/effects remain historical evidence, never a
 
 The optional `outcome` records filter consumes this same SQL classification over the mandatory
 original-Automation population, before counts, page windows and bidirectional cursors. Principal,
-definition/trigger/raw-status/outcome/time/direction scope and query keys bind the actual conditions.
+definition/trigger/raw-status/outcome/time/direction scope binds the API cursor to the actual conditions.
 Raw `status`, records-only outcome filtering/counts, the API bidirectional cursor contract, the Web
 scroll-append range, the run envelope, Task Center and metrics share the same current Task flow
-authority. The API keeps scope/direction-bound cursors and rejects mismatches; the Web keeps the
-server order, appends one bounded batch at a time, deduplicates by record identity and rebuilds
-from the first batch on an invalid continuation cursor. Each condition/tab/settings return gets a
-fresh cursorless visit scope, so old continuations and rebuilds cannot merge into it; a same-condition
-reread failure retains valid rows, expanded details and its retry entry. File results and historical
+authority. The API keeps scope/direction-bound cursors and rejects mismatches; the Web sends no
+filters, keeps the server order, appends one bounded batch at a time, deduplicates by record identity
+and rebuilds from the first batch on an invalid continuation cursor. Each tab/settings return gets a
+fresh cursorless visit scope, so old continuations and rebuilds cannot merge into it. A reread failure
+retains valid rows, expanded details and its retry entry. File results and historical
 handling/handoff evidence remain independent. No client-side page filtering, unbounded record
 loading, new history store or execution authority is introduced.
 

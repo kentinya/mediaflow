@@ -129,7 +129,7 @@ progress and four business recovery types; Automation owns saved-definition sche
 整页刷新后恢复 ID 顺序。投递记录和执行记录保留各自的顺序。
 
 同一账号从系统设置后退到原历史条目和页签时，整理规则、自动化任务列表和投递记录先显示已读范围，
-同时从头重读并恢复阅读位置。执行记录保留合法筛选，从第一批重读。重新登录后重新读取当前账号的清单。
+同时从头重读并恢复阅读位置。执行记录从第一批重读。重新登录后重新读取当前账号的清单。
 
 ## CURRENT — Form discard confirmation
 
@@ -1512,17 +1512,14 @@ rate follow accepted48, and creation/editing/list Run once follow accepted49 abo
   local decisions/execution controls appear in records. Those workspaces retain their independent
   entries and responsibilities. Legal continuation changes current flow result and statistics without
   adding a run or rewriting original times/attempts/file effects.
-- **Read/failure recovery:** the same Task-flow outcome filter is applied server-side to the
-  whole authorized population before count and bounded batches. Changing or clearing a filter
-  restarts the list from the first batch. Refresh and reconnect also start at the first batch
-  with the current valid filters. Old `cursor/dir` Web parameters no longer select a page.
-  Scrolling appends each server batch in order
-  with one cursor in flight, keeps expanded rows, focus and reading position, and stops at the end.
-  A failed continuation keeps the read range and offers `重新加载` for only that batch; an invalid
-  cursor rebuilds the loaded range from the first batch under the same filters, while ordinary
-  same-condition reread failures retain valid rows and expanded details. The API keeps its
-  bidirectional cursor and rejects mismatched scope/direction. A failed first read offers refresh
-  and filtered reads can clear conditions. Expanding/collapsing and reads create no work, Provider
+- **Read/failure recovery:** the Web list reads all authorized execution records without filters.
+  Refresh and reconnect start from the first batch. Retired Web filter and paging parameters do not
+  affect the list and do not trigger navigation. Scrolling appends each server batch in order with one
+  cursor in flight, keeps expanded rows, focus and reading position, and stops at the end.
+  A failed continuation keeps the read range and offers `重新加载` for that batch; an invalid cursor
+  rebuilds the loaded range from the first batch. A failed reread retains valid rows and expanded
+  details; a failed first read offers retry. The API retains its filters and bidirectional cursors
+  and rejects mismatched scope/direction. Expanding/collapsing and reads create no work, Provider
   or Storage effects. Pre-Task failures and unknown handoff remain truthful; missing Task linkage
   never authorizes replay. Raw API outcomes, independent recovery evidence, latest outcomes and
   metrics retain their existing semantics.

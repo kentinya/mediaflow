@@ -32,22 +32,9 @@ export function AutomationOccurrencesPage() {
   const searchParams = useSearch({ strict: false }) as Record<string, unknown>;
   const [cursor, setCursor] = useState<string | null>(null);
   const [direction, setDirection] = useState<"previous" | "next">("next");
-  // The old definition detail page used to own this entry. The bounded list
-  // return context it carried is still honoured, but the ordinary exit is the
-  // execution records tab filtered to this exact definition.
   const retainedReturn = readAutomationListReturn(searchParams).search;
-  // A definitions-tab return is preserved as-is. A records-tab return keeps
-  // its own filters but always carries this definition when it omitted one;
-  // any other value degrades to the ordinary definition-filtered records tab.
-  const backSearch: Record<string, string> =
-    retainedReturn?.tab === "definitions"
-      ? retainedReturn
-      : retainedReturn?.tab === "records"
-        ? {
-            ...retainedReturn,
-            rdefinition: retainedReturn["rdefinition"] ?? definitionId,
-          }
-        : { tab: "records", rdefinition: definitionId };
+  const backSearch =
+    retainedReturn?.tab === "definitions" ? retainedReturn : { tab: "records" };
   const backLabel =
     backSearch["tab"] === "definitions"
       ? "Back to the Automation list"

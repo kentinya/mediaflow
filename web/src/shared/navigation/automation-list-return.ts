@@ -4,7 +4,7 @@
  *
  * A lifecycle/occurrence page opened from the workspace list carries that
  * list's own bounded state (`returnTab` plus the closed filter keys). The page
- * therefore offers a back link that restores the exact tab and filters the
+ * therefore offers a back link that restores the tab and list context the
  * operator left instead of dropping them at the workspace default; execution
  * records append on scroll so old cursor/dir page keys are not restored, and
  * an out-of-contract value degrades to the plain workspace entry.
@@ -18,18 +18,7 @@ export interface AutomationListReturn {
 }
 
 const TAB_TOKENS = new Set(["definitions", "records", "settings"]);
-const KEYS = [
-  "q",
-  "enabled",
-  "state",
-  "library",
-  "sort",
-  "rstatus",
-  "rtrigger",
-  "rdefinition",
-  "rfrom",
-  "rto",
-] as const;
+const KEYS = ["q", "enabled", "state", "library", "sort"] as const;
 
 /** Read the preserved list context from a route search projection. */
 export function readAutomationListReturn(

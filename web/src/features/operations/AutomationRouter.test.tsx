@@ -642,7 +642,7 @@ describe("V2 Automation journey", () => {
     },
   );
 
-  it("returns from occurrence history to the definition-filtered execution records", async () => {
+  it("returns from occurrence history to the unfiltered execution records", async () => {
     const user = userEvent.setup();
     const { calls } = recordingFetch((call) => {
       if (
@@ -668,17 +668,14 @@ describe("V2 Automation journey", () => {
     await waitFor(() =>
       expect(router.state.location.pathname).toBe("/operations/automation"),
     );
-    expect(router.state.location.search).toMatchObject({
-      tab: "records",
-      rdefinition: "auto-task",
-    });
+    expect(router.state.location.search).toEqual({ tab: "records" });
     await screen.findByRole("region", { name: "自动化执行记录" });
     expect(
       calls.some(
         (call) =>
           call.method === "GET" &&
-          call.url.startsWith("/api/operations/automation/records?") &&
-          call.url.includes("definition=auto-task"),
+          call.url ===
+            "/api/operations/automation/records?direction=next&limit=20",
       ),
     ).toBe(true);
   });
@@ -709,10 +706,7 @@ describe("V2 Automation journey", () => {
     await waitFor(() =>
       expect(router.state.location.pathname).toBe("/operations/automation"),
     );
-    expect(router.state.location.search).toMatchObject({
-      tab: "records",
-      rdefinition: "auto-task",
-    });
+    expect(router.state.location.search).toEqual({ tab: "records" });
   });
 
   it("answers the retired Automation create address with the ordinary not-found page", async () => {

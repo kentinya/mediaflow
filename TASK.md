@@ -1,4 +1,34 @@
-# PATCH-20261218-4 — 五页清单首读占位收紧
+# PATCH-20261218-5 — 移除自动化执行记录 Web 筛选
+
+```text
+Task Type: STANDALONE MINOR BUG
+Parent Slice: NONE
+Status: READY FOR B REVIEW
+Task Base: 6ad79b300b7859008d95abfcb443b7797c9d5b56
+Difficulty: Medium
+Test Level: T3
+```
+
+从干净的 main 开始。用户授权移除「自动化 → 执行记录」的定义、触发方式、结果和时间筛选。
+删除筛选栏、筛选请求和返回状态；旧参数不生效、不主动重写地址或跳转。保留页签、授权范围、
+顺序、首批和续载、记录展开、原位置恢复、空态与失败重试。后端执行记录 API、权限和自动化任务列表不变。
+以 Web 模块、浏览器和真实 API 旅程验证未筛选首读、续载、迟到响应及返回。
+
+开发验证：Vitest 85 项、Chromium 自动化／转场 19 项、真实 Python API Chromium 11 项通过。
+覆盖旧参数不改地址且不随请求发送、返回执行记录、首批／多批续载、迟到批次隔离、窄屏展开、
+空态和失败恢复。真实 API 回归改用唯一测试任务名定位无筛选清单中的记录，保留原结果与停止原因断言。
+类型检查、改动 TS／TSX 的 ESLint 和 Prettier、生产构建、治理及差异空白检查通过。
+
+### 整页滑入时长补充（用户已授权）
+
+在 `main @ 6ad79b30` 保留未提交的执行记录筛选改动。仅将九个侧栏主页面共用的整页滑入从
+220 ms 调至 280 ms，保留 16 px、缓动、首帧和减少动态效果；不改请求、同页内容换入或弹卡动画
+（V2-UX-014/015）。Chromium 切页／开关卡 27 项、AppShell Vitest 24 项通过，覆盖九页逐帧、
+同页不重播和减动。类型检查、受影响 ESLint／Prettier、生产构建与治理检查通过。
+
+## 前一轮任务记录
+
+### PATCH-20261218-4 — 五页清单首读占位收紧
 
 ```text
 Task Type: STANDALONE MINOR BUG

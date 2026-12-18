@@ -728,13 +728,13 @@ describe("destination model", () => {
       ).toBe("tab=records&returnTab=records");
     });
 
-    it("drops old execution-record cursor/dir page keys while keeping filters", () => {
+    it("drops retired execution-record page keys and filters", () => {
       expect(
         allowlistedDestinationSearch(
           "/operations/automation",
           "tab=records&cursor=page-2&dir=previous&rdefinition=auto-task&rstatus=failed",
         ),
-      ).toBe("tab=records&rstatus=failed&rdefinition=auto-task");
+      ).toBe("tab=records");
     });
 
     it("does not carry any retired Task/Job collection state", () => {

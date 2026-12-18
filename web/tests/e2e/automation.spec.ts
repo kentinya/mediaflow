@@ -366,7 +366,7 @@ test("the retired definition and editor addresses are ordinary not-found pages",
   ).toHaveLength(0);
 });
 
-test("occurrence history returns to the definition-filtered execution records", async ({
+test("occurrence history returns to the unfiltered execution records", async ({
   page,
 }) => {
   await connectOn(page, `/operations/automation/occurrences/${DEFINITION_ID}`);
@@ -378,9 +378,7 @@ test("occurrence history returns to the definition-filtered execution records", 
   await expect
     .poll(() => new URL(page.url()).searchParams.get("tab"))
     .toBe("records");
-  await expect
-    .poll(() => new URL(page.url()).searchParams.get("rdefinition"))
-    .toBe(DEFINITION_ID);
+  expect(new URL(page.url()).search).toBe("?tab=records");
   await expect(
     page.getByRole("navigation", { name: "自动化分区" }).getByRole("button", {
       name: "执行记录",

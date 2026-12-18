@@ -382,7 +382,13 @@ function expectWorkspaceSlide(
   const offsets = frames.map((frame) => frame.slideOffset);
   expect(Math.max(...offsets)).toBeGreaterThanOrEqual(14);
   expect(Math.max(...offsets)).toBeLessThanOrEqual(16);
-  expect(offsets.some((offset) => offset > 0 && offset < 14)).toBe(true);
+  const movingFrames = frames.filter(
+    ({ slideOffset }) => slideOffset > 0 && slideOffset < 14,
+  );
+  expect(movingFrames.length).toBeGreaterThan(0);
+  expect(
+    new Set(movingFrames.map((frame) => frame.transitionDuration)),
+  ).toEqual(new Set(["0.28s"]));
   expect(offsets.at(-1)).toBe(0);
   expect(
     offsets.every(

@@ -24,12 +24,10 @@ import {
  * and a synthetic metadata provider. Every assertion therefore reads durable
  * truth produced by the real application authority.
  *
- * Proven journey: the operator lands on `自动化`, reads four full-population
- * cards from the backend metrics document, filters/sorts/pages the definition
- * table through real server queries, switches to the read-only `执行记录` tab,
- * filters admitted runs by definition/trigger/records-only outcome and reads
- * concise Chinese result/reason/next steps — with no later handling or file-decision
- * form, no re-analysis and no execution control anywhere in the records.
+ * Proven journey: the operator lands on `自动化`, reads the backend metrics
+ * and switches to the read-only `执行记录` tab. The list appends admitted
+ * runs without filters and shows concise Chinese result/reason/next steps
+ * without execution or recovery controls.
  *
  * No production media, credential, external Storage or Provider is involved;
  * the token is a throwaway harness value.
@@ -293,16 +291,10 @@ test("the records tab reports this execution only, without recovery details", as
       .first(),
   ).toBeVisible();
 
-  // Scope every further assertion to this spec's own definition: the shared
-  // harness also carries other journeys' admitted runs, and a page-wide match
-  // would conflate unrelated records.
-  await page.getByLabel("定义").fill(DEFINITION_ID);
-  await page.getByLabel("定义").press("Enter");
   const ownRegion = page.getByRole("region", {
     name: "自动化执行记录",
     exact: true,
   });
-  await expect(ownRegion.getByText(/共 1 条执行记录/)).toBeVisible();
 
   // No file-decision form, plan generation, re-analysis or execution control
   // is embedded in the records surface: recovery belongs to Task Center.
@@ -352,12 +344,6 @@ test("the records tab reports this execution only, without recovery details", as
   await expect(ownDetails.getByText("本次正在等待执行")).toBeVisible();
   await resultCell.click();
   await expect(ownDetails).toBeHidden();
-
-  // A non-matching definition reports an honest empty population instead of a
-  // dropped row.
-  await page.getByLabel("定义").fill("no-such-definition");
-  await page.getByLabel("定义").press("Enter");
-  await expect(page.getByText(/没有匹配的执行记录/)).toBeVisible();
 });
 
 test("[Task66.1] a failed records reread keeps the same expanded record and entry", async ({
@@ -482,18 +468,9 @@ test("[PATCH-20261215-1] [Task66.1] a direct records link reads the header stati
         call.path === "/api/operations/automation/records",
     ).length,
   ).toBeGreaterThan(0);
-
-  // The retired "paused" outcome link names its own recovery instead of
-  // pretending to be an ordinary empty or failed read.
-  await connectOn(page, "/operations/automation?tab=records&rstatus=paused");
-  await expect(page.getByText("结果筛选已退役")).toBeVisible();
-  await page.getByRole("button", { name: "清除筛选" }).click();
-  await expect(
-    page.getByRole("region", { name: "自动化执行记录", exact: true }),
-  ).toBeVisible();
 });
 
-test("[PATCH-20261215-1] the records page appends beyond one batch and keeps its filters", async ({
+test("[PATCH-20261215-1] the records page ignores old filter parameters without navigation and appends all records", async ({
   page,
 }) => {
   await publishDefinition(page, {
@@ -533,74 +510,50 @@ test("[PATCH-20261215-1] the records page appends beyond one batch and keeps its
   }
 
   await connectOn(page, "/operations/automation");
-  await page.getByRole("button", { name: "执行记录" }).click();
+  await page.setViewportSize({ width: 1280, height: 700 });
+  const original =
+    "/operations/automation?tab=records&rdefinition=missing&rstatus=paused";
+  const reads = recordApiCalls(page);
+  await page.goto(original);
   const region = page.getByRole("region", {
     name: "自动化执行记录",
     exact: true,
   });
-  await expect(region).toBeVisible();
-  await expect(region.getByText(/共 \d+ 条执行记录/)).toBeVisible();
-
-  // Filter by the exact definition: the server keeps only its own records.
-  await page.getByLabel("定义").fill(DEFINITION_ID);
-  await page.getByLabel("定义").press("Enter");
-  await expect(page).toHaveURL(new RegExp(`rdefinition=${DEFINITION_ID}`));
-
-  // First page -> next page -> previous page through the real controls. The
-  // backward turn submits `direction=previous`, which the backend requires.
-  // Slice 48 RO-4: an acknowledged cancellation is its own flow outcome in
-  // the records, so the cancelled cohort filters by "已取消" — never a
-  // file-derived failure label.
-  await page.getByLabel("结果", { exact: true }).selectOption("cancelled");
+  const rows = region.locator(".mf-automation-record-row");
+  await expect(rows).toHaveCount(20);
   await expect(
-    region.getByText(`共 ${seededBody.emitted.length - 2} 条执行记录`, {
-      exact: false,
-    }),
+    region.getByRole("cell", { name: "已取消", exact: true }).first(),
   ).toBeVisible();
-  const cancelledTotal = seededBody.emitted.length - 2;
-  await expect(
-    region.getByText(`共 ${cancelledTotal} 条执行记录`, { exact: false }),
-  ).toBeVisible();
-  await expect(
-    region.getByRole("cell", { name: "已取消", exact: true }),
-  ).toHaveCount(20);
-  const filteredUrl = page.url();
-  expect(filteredUrl).toContain(`rdefinition=${DEFINITION_ID}`);
+  await expect(region.getByRole("combobox")).toHaveCount(0);
   await expect(
     region.getByRole("button", { name: /上一页|下一页/ }),
   ).toHaveCount(0);
-  // Scrolling to the end appends the next bounded batch in server order
-  // without changing the filtered URL or history.
   const sentinel = region.locator(".mf-automation-load-sentinel");
-  await sentinel.scrollIntoViewIfNeeded();
+  while (await sentinel.count()) {
+    const count = await rows.count();
+    await sentinel.scrollIntoViewIfNeeded();
+    await expect.poll(() => rows.count()).toBeGreaterThan(count);
+  }
+  await expect(rows).toHaveCount(seededBody.recordTotal!);
   await expect(
     region.getByRole("cell", { name: "已取消", exact: true }),
-  ).toHaveCount(cancelledTotal);
-  await expect(sentinel).toHaveCount(0);
-  await expect(page).toHaveURL(/rdefinition=/);
-  expect(page.url()).not.toContain("cursor=");
-  expect(page.url()).toBe(filteredUrl);
-  // The submitted filter remains in effect after the append.
-  await expect(page.getByLabel("定义")).toHaveValue(DEFINITION_ID);
-  await expect(page.getByLabel("结果", { exact: true })).toHaveValue(
-    "cancelled",
+  ).toHaveCount(seededBody.emitted.length - 2);
+  expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe(
+    original,
   );
-
-  // A reload of the exact URL keeps the tab and the filter and starts from
-  // the first bounded batch again.
-  await connectOn(page, page.url());
-  const reloaded = page.getByRole("region", {
-    name: "自动化执行记录",
-    exact: true,
-  });
-  await expect(reloaded).toBeVisible();
-  await expect(page.getByLabel("定义")).toHaveValue(DEFINITION_ID);
-  await expect(page.getByLabel("结果", { exact: true })).toHaveValue(
-    "cancelled",
+  const recordReads = reads.filter(
+    ({ path }) => path === "/api/operations/automation/records",
   );
-  await expect(
-    reloaded.getByRole("cell", { name: "已取消", exact: true }),
-  ).toHaveCount(20);
+  expect(recordReads.length).toBeGreaterThan(1);
+  for (const read of recordReads) {
+    expect(
+      [...new URL(read.url).searchParams.keys()].every((key) =>
+        ["direction", "limit", "cursor"].includes(key),
+      ),
+    ).toBe(true);
+  }
+  await page.reload();
+  await expect(rows).toHaveCount(20);
 });
 
 test("[PATCH-20261215-1] execution records scroll through three real batches and keep expanded rows on desktop and narrow", async ({
@@ -773,8 +726,6 @@ test("a technical record preserves original results without a generic retry entr
     exact: true,
   });
   await expect(region).toBeVisible();
-  await page.getByLabel("定义").fill(DEFINITION_ID);
-  await page.getByLabel("定义").press("Enter");
   await expect(region.getByText(/共 \d+ 条执行记录/)).toBeVisible();
   const initial = await evidence();
   expect(initial.available, JSON.stringify(initial)).toBe(true);
@@ -936,8 +887,6 @@ test("two technical failures retain independent evidence without false resolutio
     exact: true,
   });
   await expect(region).toBeVisible();
-  await page.getByLabel("定义").fill(DEFINITION_ID);
-  await page.getByLabel("定义").press("Enter");
   const ownRow = region
     .getByRole("row")
     .filter({ hasText: "Subset records workspace" });

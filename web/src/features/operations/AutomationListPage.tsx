@@ -9,9 +9,8 @@
  * comes from a backend read; nothing is filtered, aggregated or authorized in
  * the browser.
  *
- * The submitted tab, record filters and server page cursor live in
- * the route search, so a reload, a reconnect and a return from an edit card
- * re-read the same population instead of resetting to a local default.
+ * The route search selects the tab. Both lists read their authorized
+ * population in bounded batches; continuation cursors stay off the URL.
  *
  * Reading never creates a Draft, a Job, a Task, a grant or a Storage/Provider
  * effect, and no record row offers a recovery command: after a durable formal
@@ -160,29 +159,6 @@ function nextAutomationRecordsEpoch(): number {
   return (automationRecordsEpochCounter += 1);
 }
 
-const RECORD_STATUS_OPTIONS = [
-  ["", "全部结果"],
-  // Slice 48 RO-4: the outcome is the Task flow status — "已完成" says the
-  // flow ended, never that every file succeeded; a cancellation is its own
-  // flow outcome in the records.
-  ["completed", "已完成"],
-  ["failed", "失败"],
-  ["cancelled", "已取消"],
-  ["running", "进行中"],
-  ["pending", "等待执行"],
-  ["waiting", "等待中"],
-  ["unknown", "状态未知"],
-] as const;
-
-const RECORD_TRIGGER_OPTIONS = [
-  ["", "全部触发方式"],
-  ["scheduled", "定时触发"],
-  ["manual", "手动运行一次"],
-] as const;
-
-/** The bounded weekday-free date/time input values the backend accepts (UTC). */
-const RECORD_TIME_TOKEN = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?)?$/;
-
 function tabFromSearch(value: unknown): AutomationTab {
   return typeof value === "string" &&
     (AUTOMATION_TABS as readonly string[]).includes(value)
@@ -199,35 +175,8 @@ function searchText(
   return typeof value === "string" ? value : "";
 }
 
-/**
- * Normalize a date/datetime input into the UTC instant the records API accepts.
- *
- * The operator's browser `datetime-local` value has no timezone; it is read as
- * UTC (the metric calendar is the *system* timezone, separately published) so
- * the submitted window is unambiguous and the backend's UTC-only grammar is
- * satisfied. An out-of-grammar value is not submitted at all.
- */
-function utcBoundary(value: string): string | null {
-  const trimmed = value.trim();
-  if (trimmed === "" || !RECORD_TIME_TOKEN.test(trimmed)) {
-    return null;
-  }
-  const normalized = trimmed.includes("T") ? trimmed : `${trimmed}T00:00`;
-  const withSeconds =
-    normalized.length === 16 ? `${normalized}:00` : normalized;
-  return `${withSeconds}+00:00`;
-}
-
 /** The list search keys a create dialog may preserve on open/close. */
-const LIST_SEARCH_KEYS = [
-  "tab",
-  "sort",
-  "rstatus",
-  "rtrigger",
-  "rdefinition",
-  "rfrom",
-  "rto",
-] as const;
+const LIST_SEARCH_KEYS = ["tab", "sort"] as const;
 
 /**
  * Values that describe the ordinary list even when they are written into the
@@ -367,9 +316,7 @@ export function AutomationListPage({
   const authGeneration = useAuthGeneration();
   const navigate = useNavigate();
   const location = useLocation();
-  // The route search is the single source of truth for the submitted tab,
-  // record filters and server page cursor, so a deep entry, a
-  // reload and a reconnect always read the same population.
+  // The route search selects the tab; execution records have no Web filters.
   const searchParams = useSearch({ strict: false }) as Record<string, unknown>;
   const queryClient = useQueryClient();
   const listKey = listSearchKey(searchParams);
@@ -585,48 +532,16 @@ export function AutomationListPage({
     // Restore only on the transition into a context-bearing URL.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams[AUTOMATION_RETURN_KEY]]);
-  const recordStatus = searchText(searchParams, "rstatus");
-  const recordTrigger = searchText(searchParams, "rtrigger");
-  const recordDefinition = searchText(searchParams, "rdefinition");
-  const recordFrom = searchText(searchParams, "rfrom");
-  const recordTo = searchText(searchParams, "rto");
   const [recordExpansion, setRecordExpansion] = useState<{
-    readonly key: string;
     readonly ids: ReadonlySet<string>;
     readonly last: string | null;
   } | null>(null);
-  const recordsViewKey = JSON.stringify({
-    definition: recordDefinition.trim(),
-    trigger: recordTrigger,
-    status: recordStatus,
-    from: recordFrom,
-    to: recordTo,
-  });
-  const expandedRecordIds =
-    recordExpansion?.key === recordsViewKey
-      ? recordExpansion.ids
-      : EMPTY_RECORD_IDS;
-  const lastExpandedRecordId =
-    recordExpansion?.key === recordsViewKey ? recordExpansion.last : null;
-  const previousRecordsFilterRef = useRef(recordsViewKey);
+  const expandedRecordIds = recordExpansion?.ids ?? EMPTY_RECORD_IDS;
+  const lastExpandedRecordId = recordExpansion?.last ?? null;
   const retainedRecordsRef = useRef<{
-    readonly filterKey: string;
     readonly model: AutomationRecordsPage;
     readonly pages: number;
   } | null>(null);
-  useEffect(() => {
-    if (previousRecordsFilterRef.current === recordsViewKey) return;
-    previousRecordsFilterRef.current = recordsViewKey;
-    setRecordExpansion(null);
-  }, [recordsViewKey]);
-
-  const [definitionDraft, setDefinitionDraft] = useState(recordDefinition);
-  const [lastSubmittedDefinition, setLastSubmittedDefinition] =
-    useState(recordDefinition);
-  if (lastSubmittedDefinition !== recordDefinition) {
-    setLastSubmittedDefinition(recordDefinition);
-    setDefinitionDraft(recordDefinition);
-  }
 
   const definitionsQuery = useInfiniteQuery({
     queryKey: definitionsQueryKey,
@@ -1554,28 +1469,6 @@ export function AutomationListPage({
     }
   }, [principalId, token, authGeneration]);
 
-  const recordQueryDefinition =
-    recordDefinition.trim() === "" ? null : recordDefinition.trim();
-  const recordQueryFrom = utcBoundary(recordFrom);
-  const recordQueryTo = utcBoundary(recordTo);
-  const recordQueryOptions = useMemo(
-    () => ({
-      definition: recordQueryDefinition,
-      trigger: recordTrigger === "" ? null : recordTrigger,
-      outcome: recordStatus === "" ? null : recordStatus,
-      from: recordQueryFrom,
-      to: recordQueryTo,
-      limit: 20,
-    }),
-    [
-      recordQueryDefinition,
-      recordQueryFrom,
-      recordQueryTo,
-      recordStatus,
-      recordTrigger,
-    ],
-  );
-  const recordsConditionKey = `${tab}|${recordsViewKey}`;
   const [recordRange, setRecordRange] = useState<{
     readonly key: string;
     readonly rebuilding: boolean;
@@ -1584,41 +1477,26 @@ export function AutomationListPage({
   const recordRebuildRunRef = useRef(0);
   const rebuiltRecordFailureRef = useRef<unknown>(null);
   const [recordsScope, setRecordsScope] = useState<{
-    readonly key: string;
     readonly tab: AutomationTab;
-    readonly filterKey: string;
     readonly epoch: number;
     readonly retained: {
       readonly model: AutomationRecordsPage;
       readonly pages: number;
     } | null;
   }>(() => ({
-    key: recordsConditionKey,
     tab,
-    filterKey: recordsViewKey,
     epoch: nextAutomationRecordsEpoch(),
     retained: null,
   }));
   const [recordsRestore, setRecordsRestore] = useState<{
-    readonly key: string;
     readonly targetPages: number;
     readonly mode: "restoring" | "failed";
   } | null>(null);
-  if (recordsScope.key !== recordsConditionKey) {
+  if (recordsScope.tab !== tab) {
     const retained = retainedRecordsRef.current;
-    const keep =
-      tab === "records" &&
-      recordsScope.tab === "definitions" &&
-      retained !== null &&
-      retained.filterKey === recordsViewKey;
-    const nextRetained =
-      keep && retained !== null
-        ? { model: retained.model, pages: retained.pages }
-        : null;
+    const nextRetained = tab === "records" ? retained : null;
     setRecordsScope({
-      key: recordsConditionKey,
       tab,
-      filterKey: recordsViewKey,
       epoch: nextAutomationRecordsEpoch(),
       retained: nextRetained,
     });
@@ -1626,7 +1504,6 @@ export function AutomationListPage({
       nextRetained === null
         ? null
         : {
-            key: recordsConditionKey,
             targetPages: Math.max(1, nextRetained.pages),
             mode: "restoring",
           },
@@ -1635,21 +1512,15 @@ export function AutomationListPage({
     setRecordRange(null);
     rebuiltRecordFailureRef.current = null;
   }
-  const recordsScopeKey = `${recordsScope.key}|${recordsScope.epoch}`;
+  const recordsScopeKey = `${recordsScope.tab}|${recordsScope.epoch}`;
   const recordsScopeRef = useRef(recordsScope.epoch);
   recordsScopeRef.current = recordsScope.epoch;
   const recordsQueryKey = automationRecordsInfiniteQueryKey(
     token,
-    recordQueryOptions,
     recordsScope.epoch,
   );
   const recordsQuery = useInfiniteQuery(
-    automationRecordsQueryOptions(
-      token,
-      recordQueryOptions,
-      tab === "records",
-      recordsScope.epoch,
-    ),
+    automationRecordsQueryOptions(token, tab === "records", recordsScope.epoch),
   );
   const recordsPages = useMemo(
     () => recordsQuery.data?.pages ?? [],
@@ -1674,10 +1545,7 @@ export function AutomationListPage({
       nextCursor: pages.at(-1)?.model.nextCursor ?? null,
     };
   }, [recordsPages]);
-  const recordsRestoreActive =
-    recordsRestore !== null &&
-    recordsRestore.key === recordsScope.key &&
-    tab === "records";
+  const recordsRestoreActive = recordsRestore !== null && tab === "records";
   const recordsAuthorityRejected =
     recordsQuery.isError &&
     recordsQuery.error instanceof ApiReadError &&
@@ -1719,7 +1587,6 @@ export function AutomationListPage({
     recordsQuery.data.pages.every((page) => page.ok)
   ) {
     retainedRecordsRef.current = {
-      filterKey: recordsViewKey,
       model: recordsModel,
       pages: recordsPages.length,
     };
@@ -1744,16 +1611,7 @@ export function AutomationListPage({
   const recordsFetchingNextPage = recordsQuery.isFetchingNextPage;
   const recordsFailure = recordsQuery.error;
 
-  const recordWaitScope = JSON.stringify([
-    tab,
-    token,
-    recordQueryDefinition,
-    recordTrigger,
-    recordStatus,
-    recordQueryFrom,
-    recordQueryTo,
-    recordsScope.epoch,
-  ]);
+  const recordWaitScope = JSON.stringify([tab, token, recordsScope.epoch]);
   const recordsInlinePending =
     tab === "records" &&
     recordsDisplayModel === null &&
@@ -1789,7 +1647,7 @@ export function AutomationListPage({
     }
     setRecordsRestore(null);
     setRecordsScope((previous) =>
-      previous.key === recordsScope.key && previous.retained !== null
+      previous.epoch === recordsScope.epoch && previous.retained !== null
         ? { ...previous, retained: null }
         : previous,
     );
@@ -1804,7 +1662,7 @@ export function AutomationListPage({
     recordsQuery.isFetching,
     recordsRestore,
     recordsRestoreActive,
-    recordsScope.key,
+    recordsScope.epoch,
   ]);
 
   useNearListEnd({
@@ -1847,8 +1705,8 @@ export function AutomationListPage({
           let restart = false;
           while (pages.length < required) {
             const result = await fetchAutomationRecords(ownerToken, {
-              ...recordQueryOptions,
               direction: "next",
+              limit: 20,
               cursor,
             });
             if (
@@ -1915,14 +1773,7 @@ export function AutomationListPage({
         });
       }
     },
-    [
-      queryClient,
-      recordQueryOptions,
-      recordsQueryKey,
-      recordsScope.epoch,
-      recordsScopeKey,
-      token,
-    ],
+    [queryClient, recordsQueryKey, recordsScope.epoch, recordsScopeKey, token],
   );
   useEffect(() => {
     if (
@@ -1972,14 +1823,13 @@ export function AutomationListPage({
           }
         : null);
     setRecordsRestore({
-      key: recordsScope.key,
       targetPages: Math.max(1, retained?.pages ?? 1),
       mode: "failed",
     });
     setRecordsScope((previous) => ({
       ...previous,
       epoch:
-        previous.key === recordsConditionKey
+        previous.tab === "records"
           ? nextAutomationRecordsEpoch()
           : previous.epoch,
       retained: retained ?? previous.retained,
@@ -2005,14 +1855,6 @@ export function AutomationListPage({
     return () => window.clearTimeout(timer);
   }, [highlightedDefinitionId]);
 
-  /**
-   * Write one submitted surface state into the route search.
-   *
-   * Every setter goes through here, so a filter change, a page turn, a tab
-   * switch and a return from an edit card all produce a repeatable URL. A new
-   * filter always drops the cursor: a cursor minted for another population is
-   * never submitted.
-   */
   function submitSearch(values: Record<string, string>, replace = true) {
     const next: Record<string, string> = {};
     for (const [key, value] of Object.entries(values)) {
@@ -2030,25 +1872,6 @@ export function AutomationListPage({
   function definitionState(overrides: Record<string, string> = {}) {
     return {
       tab: "definitions",
-      // The record filters belong to the other tab, but they stay in the URL
-      // while that tab is left so returning restores the same record query.
-      rstatus: recordStatus,
-      rtrigger: recordTrigger,
-      rdefinition: recordDefinition,
-      rfrom: recordFrom,
-      rto: recordTo,
-      ...overrides,
-    };
-  }
-
-  function recordState(overrides: Record<string, string> = {}) {
-    return {
-      tab: "records",
-      rstatus: recordStatus,
-      rtrigger: recordTrigger,
-      rdefinition: recordDefinition,
-      rfrom: recordFrom,
-      rto: recordTo,
       ...overrides,
     };
   }
@@ -2072,7 +1895,7 @@ export function AutomationListPage({
     if (next === "definitions") {
       submitSearch(definitionState());
     } else if (next === "records") {
-      submitSearch(recordState());
+      submitSearch({ tab: "records" });
     } else {
       submitSearch({ tab: next });
     }
@@ -2823,7 +2646,9 @@ export function AutomationListPage({
       context?.key === listKey
         ? context.search
         : listSearchForClose(searchParams);
-    const currentKeys = Object.entries(searchParams)
+    const currentSearch =
+      tab === "records" ? listSearchForClose(searchParams) : searchParams;
+    const currentKeys = Object.entries(currentSearch)
       .filter(([, value]) => typeof value === "string" && value !== "")
       .map(([key, value]) => [key, value as string] as const)
       .sort(([left], [right]) => left.localeCompare(right));
@@ -3059,9 +2884,6 @@ export function AutomationListPage({
     }
     refreshDefinitionRead();
   };
-  const retiredRecordStatus =
-    recordStatus !== "" &&
-    !RECORD_STATUS_OPTIONS.some(([value]) => value === recordStatus);
   // Creation is offered only when this exact principal's backend projection
   // advertises it and a current list read confirms the eligibility.
   const createAvailable =
@@ -3075,13 +2897,6 @@ export function AutomationListPage({
   // over the complete authorized population.
   const inventoryCounts = definitionsPage?.inventoryCounts ?? null;
   const headerRefreshing = listQuery.isFetching || definitionRefreshRunning;
-  const recordFiltered =
-    recordStatus !== "" ||
-    recordTrigger !== "" ||
-    recordDefinition.trim() !== "" ||
-    recordFrom !== "" ||
-    recordTo !== "";
-
   // The latest admitted run per definition, merged from all durable evidence.
   const latestRuns = (definitionsPage?.latestAdmittedRuns ?? {}) as Readonly<
     Record<string, AutomationLatestRunModel>
@@ -3381,29 +3196,9 @@ export function AutomationListPage({
                 if (data === undefined) return null;
                 if (!data.ok) {
                   return (
-                    <StatusBanner
-                      variant="error"
-                      title={
-                        retiredRecordStatus
-                          ? "结果筛选已退役"
-                          : data.failure.title
-                      }
-                    >
-                      <p>
-                        {retiredRecordStatus
-                          ? "当前结果筛选已不再提供；清除筛选可查看全部记录。"
-                          : data.failure.nextAction}
-                      </p>
+                    <StatusBanner variant="error" title={data.failure.title}>
+                      <p>{data.failure.nextAction}</p>
                       <div className="mf-actions">
-                        {recordFiltered && (
-                          <button
-                            type="button"
-                            className="mf-button mf-button-secondary"
-                            onClick={() => submitSearch({ tab: "records" })}
-                          >
-                            清除筛选
-                          </button>
-                        )}
                         <button
                           type="button"
                           className="mf-button mf-button-secondary"
@@ -3423,11 +3218,8 @@ export function AutomationListPage({
                     expandedRecordIds={expandedRecordIds}
                     onToggleRecord={(recordId) =>
                       setRecordExpansion((current) => {
-                        const ids = new Set(
-                          current?.key === recordsViewKey ? current.ids : [],
-                        );
-                        let last =
-                          current?.key === recordsViewKey ? current.last : null;
+                        const ids = new Set(current?.ids);
+                        let last = current?.last ?? null;
                         if (ids.has(recordId)) {
                           ids.delete(recordId);
                           if (last === recordId) last = null;
@@ -3435,15 +3227,9 @@ export function AutomationListPage({
                           ids.add(recordId);
                           last = recordId;
                         }
-                        return { key: recordsViewKey, ids, last };
+                        return { ids, last };
                       })
                     }
-                    status={recordStatus}
-                    trigger={recordTrigger}
-                    definition={definitionDraft}
-                    from={recordFrom}
-                    to={recordTo}
-                    filtered={recordFiltered}
                     loadMoreRef={recordsLoadMoreRef}
                     hasMore={recordsHasNextPage}
                     loadingMore={
@@ -3463,23 +3249,6 @@ export function AutomationListPage({
                           : null
                     }
                     onRetryTail={retryRecordTail}
-                    onStatus={(value) =>
-                      submitSearch(recordState({ rstatus: value }))
-                    }
-                    onTrigger={(value) =>
-                      submitSearch(recordState({ rtrigger: value }))
-                    }
-                    onDefinitionChange={setDefinitionDraft}
-                    onDefinitionSubmit={(value) => {
-                      setDefinitionDraft(value);
-                      setLastSubmittedDefinition(value);
-                      submitSearch(recordState({ rdefinition: value }));
-                    }}
-                    onFrom={(value) =>
-                      submitSearch(recordState({ rfrom: value }))
-                    }
-                    onTo={(value) => submitSearch(recordState({ rto: value }))}
-                    onReset={() => submitSearch({ tab: "records" })}
                   />
                 );
               }}
@@ -3594,7 +3363,7 @@ export function AutomationListPage({
       {recordsReadbackPending && (
         <AutomationReadbackNotice
           title="执行记录读回待核对"
-          message="当前显示上次同条件成功读取的执行记录；请重新读取后核对。"
+          message="当前显示上次成功读取的执行记录；请重新读取后核对。"
           retryLabel="重新读取执行记录"
           refreshing={
             recordsQuery.isFetching ||
@@ -3763,25 +3532,12 @@ function RecordsTab({
   scrollMemoryKey,
   expandedRecordIds,
   onToggleRecord,
-  status,
-  trigger,
-  definition,
-  from,
-  to,
-  filtered,
   loadMoreRef,
   hasMore,
   loadingMore,
   rebuilding,
   tailError,
   onRetryTail,
-  onStatus,
-  onTrigger,
-  onDefinitionChange,
-  onDefinitionSubmit,
-  onFrom,
-  onTo,
-  onReset,
 }: {
   readonly scrollMemoryKey: string;
   readonly expandedRecordIds: ReadonlySet<string>;
@@ -3791,117 +3547,22 @@ function RecordsTab({
     readonly total: number;
     readonly historyBasis: string;
   } | null;
-  readonly status: string;
-  readonly trigger: string;
-  readonly definition: string;
-  readonly from: string;
-  readonly to: string;
-  readonly filtered: boolean;
   readonly loadMoreRef: React.RefObject<HTMLDivElement | null>;
   readonly hasMore: boolean;
   readonly loadingMore: boolean;
   readonly rebuilding: boolean;
   readonly tailError: string | null;
   readonly onRetryTail: () => void;
-  readonly onStatus: (value: string) => void;
-  readonly onTrigger: (value: string) => void;
-  readonly onDefinitionChange: (value: string) => void;
-  readonly onDefinitionSubmit: (value: string) => void;
-  readonly onFrom: (value: string) => void;
-  readonly onTo: (value: string) => void;
-  readonly onReset: () => void;
 }) {
   if (page === null) {
     return null;
   }
   return (
     <section className="mf-count-section" aria-label="自动化执行记录">
-      <div className="mf-actions mf-automation-filters">
-        <div className="mf-automation-filter-field">
-          <label htmlFor="record-definition">定义</label>
-          <input
-            id="record-definition"
-            type="text"
-            value={definition}
-            onChange={(event) => onDefinitionChange(event.target.value)}
-            onBlur={(event) => onDefinitionSubmit(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault();
-                onDefinitionSubmit(event.currentTarget.value);
-              }
-            }}
-          />
-        </div>
-        <div className="mf-automation-filter-field">
-          <label htmlFor="record-trigger">触发方式</label>
-          <select
-            id="record-trigger"
-            value={trigger}
-            onChange={(event) => onTrigger(event.target.value)}
-          >
-            {RECORD_TRIGGER_OPTIONS.map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="mf-automation-filter-field">
-          <label htmlFor="record-status">结果</label>
-          <select
-            id="record-status"
-            value={status}
-            onChange={(event) => onStatus(event.target.value)}
-          >
-            {status !== "" &&
-              !RECORD_STATUS_OPTIONS.some(([value]) => value === status) && (
-                <option value={status}>无效结果筛选</option>
-              )}
-            {RECORD_STATUS_OPTIONS.map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="mf-automation-filter-field">
-          <label htmlFor="record-from">起始时间（UTC）</label>
-          <input
-            id="record-from"
-            type="datetime-local"
-            value={from}
-            onChange={(event) => onFrom(event.target.value)}
-          />
-        </div>
-        <div className="mf-automation-filter-field">
-          <label htmlFor="record-to">结束时间（UTC）</label>
-          <input
-            id="record-to"
-            type="datetime-local"
-            value={to}
-            onChange={(event) => onTo(event.target.value)}
-          />
-        </div>
-        {filtered && (
-          <button
-            type="button"
-            className="mf-button mf-button-secondary"
-            onClick={onReset}
-          >
-            清除筛选
-          </button>
-        )}
-      </div>
       {page.items.length === 0 ? (
-        <StatusBanner
-          variant="info"
-          title={filtered ? "没有匹配的执行记录" : "还没有执行记录"}
-        >
+        <StatusBanner variant="info" title="还没有执行记录">
           <p>
-            {filtered
-              ? "当前筛选条件下没有执行记录。清除定义、触发方式、结果与时间筛选可查看全部记录。"
-              : "定时任务尚未到达执行时间，也没有手动运行一次；执行后会在这里显示原始结果。"}
+            定时任务尚未到达执行时间，也没有手动运行一次；执行后会在这里显示原始结果。
           </p>
         </StatusBanner>
       ) : (

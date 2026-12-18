@@ -553,8 +553,7 @@ export function allowlistedDestinationSearch(
   /**
    * The Automation workspace list context (`任务列表` / `执行记录`) that must
    * survive authentication continuation and a definition / Task Center round
-   * trip: one closed tab, the bounded inventory filters and the record
-   * definition/trigger/status/time filters. Execution records use scroll
+   * trip: one closed tab, and bounded list context. Execution records use scroll
    * continuation in their own list state, so old cursor/dir page parameters
    * are not replayed; anything outside these grammars is dropped.
    */
@@ -576,32 +575,6 @@ export function allowlistedDestinationSearch(
       current.get("library"),
       /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/,
     );
-    setFilterToken(
-      allowed,
-      "rstatus",
-      current.get("rstatus"),
-      /^[a-z_]{0,32}$/,
-    );
-    setFilterToken(
-      allowed,
-      "rtrigger",
-      current.get("rtrigger"),
-      /^[a-z]{0,32}$/,
-    );
-    setFilterToken(
-      allowed,
-      "rdefinition",
-      current.get("rdefinition"),
-      /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/,
-    );
-    for (const key of ["rfrom", "rto"] as const) {
-      setFilterToken(
-        allowed,
-        key,
-        current.get(key),
-        /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?)?$/,
-      );
-    }
   };
   const setRunDetailTokens = (
     allowed: URLSearchParams,

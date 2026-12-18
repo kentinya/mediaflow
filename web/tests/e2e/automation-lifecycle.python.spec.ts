@@ -126,9 +126,9 @@ async function openLifecycle(page: Page, definitionId: string): Promise<void> {
 
 async function fillCreateForm(
   page: Page,
-  options: { readonly sourceScope?: string } = {},
+  options: { readonly sourceScope?: string; readonly name?: string } = {},
 ): Promise<void> {
-  await page.getByLabel(/任务名称/).fill("Harness automation");
+  await page.getByLabel(/任务名称/).fill(options.name ?? "Harness automation");
   await page.getByLabel(/资源库/).selectOption({ index: 1 });
   if (options.sourceScope !== undefined) {
     await page.getByLabel("来源范围").selectOption("subdirectory");
@@ -142,9 +142,14 @@ async function fillCreateForm(
  * identity from durable truth. The backlog of lifecycle tests must use the real
  * ID the backend published, not a client-made guess.
  */
-async function saveCreatedDefinition(page: Page): Promise<void> {
+async function saveCreatedDefinition(
+  page: Page,
+  name = "Harness automation",
+): Promise<void> {
   await page.getByRole("button", { name: "创建任务" }).click();
-  await expect(page.getByText(/已创建「Harness automation」/)).toBeVisible();
+  await expect(
+    page.getByText(`已创建「${name}」`, { exact: false }),
+  ).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "新建自动化任务" }),
   ).toHaveCount(0);
@@ -157,11 +162,11 @@ async function saveCreatedDefinition(page: Page): Promise<void> {
 
 async function publishNewDefinition(
   page: Page,
-  options: { readonly sourceScope?: string } = {},
+  options: { readonly sourceScope?: string; readonly name?: string } = {},
 ): Promise<void> {
   await openLifecycleNew(page);
   await fillCreateForm(page, options);
-  await saveCreatedDefinition(page);
+  await saveCreatedDefinition(page, options.name);
 }
 
 /**
@@ -640,7 +645,8 @@ test("disabling a plan stops new and queued work with a readable reason", async 
   // enabled plan first emits one real Scheduler occurrence; disabling then
   // stops further admission and lets the production Worker stop that already
   // queued occurrence at its execution boundary.
-  await publishNewDefinition(page);
+  const name = "Stopped schedule record";
+  await publishNewDefinition(page, { name });
   await openLifecycle(page, DEFINITION_ID);
   await saveEnabledChoice(page, true);
   const firstTick = await page.request.post(
@@ -661,7 +667,7 @@ test("disabling a plan stops new and queued work with a readable reason", async 
   await connectOn(page, "/operations/automation");
   const row = page
     .getByRole("row")
-    .filter({ has: page.getByText("Harness automation", { exact: true }) });
+    .filter({ has: page.getByText(name, { exact: true }) });
   // The state cell carries the state alone; the long explanation that used to
   // stack under it no longer squeezes the neighbouring columns.
   await expect(
@@ -697,13 +703,11 @@ test("disabling a plan stops new and queued work with a readable reason", async 
     name: "自动化执行记录",
     exact: true,
   });
-  await page.getByLabel("定义").fill(DEFINITION_ID);
-  await page.getByLabel("定义").press("Enter");
   const recordRow = region
     .getByRole("row")
-    .filter({ hasText: /Harness automation/ });
+    .filter({ has: page.getByRole("button", { name, exact: true }) });
   const detailToggle = recordRow.getByRole("button", {
-    name: "Harness automation",
+    name,
     exact: true,
   });
   const detailId = await detailToggle.getAttribute("aria-controls");
@@ -738,11 +742,16 @@ test("disabling a plan stops new and queued work with a readable reason", async 
   expect(thirdBody.emitted).toContain(DEFINITION_ID);
   expect(thirdBody.occurrenceTotal).toBe(2);
   await connectOn(page, "/operations/automation?tab=records");
-  await page.getByLabel("定义").fill(DEFINITION_ID);
-  await page.getByLabel("定义").press("Enter");
   await expect(
     page
       .getByRole("region", { name: "自动化执行记录", exact: true })
+      .getByRole("row")
+      .filter({
+        has: page.getByRole("button", {
+          name,
+          exact: true,
+        }),
+      })
       .getByRole("cell", { name: "失败", exact: true }),
   ).toBeVisible();
 });
@@ -754,7 +763,8 @@ test("re-enabling before the queued worker keeps the stop reason on the original
   // re-enables it before the Worker claims that original Task. The published
   // disabled revision is still the reason the original Task stops; the current
   // Enabled plan only admits a separate new occurrence.
-  await publishNewDefinition(page);
+  const name = "Re-enabled schedule record";
+  await publishNewDefinition(page, { name });
   await openLifecycle(page, DEFINITION_ID);
   await saveEnabledChoice(page, true);
   const firstTick = await page.request.post(
@@ -841,13 +851,11 @@ test("re-enabling before the queued worker keeps the stop reason on the original
     name: "自动化执行记录",
     exact: true,
   });
-  await page.getByLabel("定义").fill(DEFINITION_ID);
-  await page.getByLabel("定义").press("Enter");
   const recordRow = region
     .getByRole("row")
-    .filter({ hasText: /Harness automation/ });
+    .filter({ has: page.getByRole("button", { name, exact: true }) });
   const detailToggle = recordRow.getByRole("button", {
-    name: "Harness automation",
+    name,
     exact: true,
   });
   const detailId = await detailToggle.getAttribute("aria-controls");
@@ -916,7 +924,7 @@ test("re-enabling before the queued worker keeps the stop reason on the original
   await connectOn(page, "/operations/automation");
   const planRow = page
     .getByRole("row")
-    .filter({ has: page.getByText("Harness automation", { exact: true }) });
+    .filter({ has: page.getByText(name, { exact: true }) });
   await planRow.getByRole("button", { name: "编辑", exact: true }).click();
   await expect(
     page.getByRole("heading", { name: "编辑自动化任务" }),
@@ -945,14 +953,18 @@ test("re-enabling before the queued worker keeps the stop reason on the original
     name: "自动化执行记录",
     exact: true,
   });
-  await page.getByLabel("定义").fill(DEFINITION_ID);
-  await page.getByLabel("定义").press("Enter");
   const failedRecordRow = recordsRegion
     .getByRole("row")
-    .filter({ has: page.getByText("失败", { exact: true }) });
+    .filter({
+      has: page.getByRole("button", {
+        name,
+        exact: true,
+      }),
+    })
+    .filter({ has: page.getByRole("cell", { name: "失败", exact: true }) });
   await expect(failedRecordRow).toHaveCount(1);
   const oldDetailToggle = failedRecordRow.getByRole("button", {
-    name: "Harness automation",
+    name,
     exact: true,
   });
   const oldDetailId = await oldDetailToggle.getAttribute("aria-controls");
@@ -1024,12 +1036,7 @@ test("[PATCH-20261215-1] retained occurrence history stays readable after remova
   await expect(page.getByText("Pinned revision")).toBeVisible();
   await expect(
     page.getByRole("link", { name: "Back to execution records" }),
-  ).toHaveAttribute(
-    "href",
-    new RegExp(
-      `/operations/automation\\?.*tab=records.*rdefinition=${DEFINITION_ID}`,
-    ),
-  );
+  ).toHaveAttribute("href", "/operations/automation?tab=records");
   state = await harnessState(page, DEFINITION_ID);
   expect(state.definitions).toEqual([]);
   expect(state.occurrenceTotal).toBe(1);
@@ -5015,8 +5022,6 @@ test("token admitted work and enabled plans survive revocation from Settings", a
     name: "自动化执行记录",
     exact: true,
   });
-  await page.getByLabel("定义").fill(definitionId);
-  await page.getByLabel("定义").press("Enter");
   await expect(
     records
       .getByRole("row")

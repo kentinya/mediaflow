@@ -14,7 +14,6 @@ import {
   fetchAutomationOccurrences,
   fetchAutomationRecords,
   type AutomationInventoryQueryOptions,
-  type AutomationRecordsQueryOptions,
   type AutomationRecordsRead,
 } from "../../shared/api/api-client";
 import type { OperationsFailure } from "../../shared/api/api-client";
@@ -98,35 +97,22 @@ export class AutomationRecordsReadError extends Error {
 
 export function automationRecordsInfiniteQueryKey(
   token: string | null,
-  options: AutomationRecordsQueryOptions = {},
   scope: string | number = "default",
 ) {
-  return [
-    automationRecordsQueryKey,
-    token,
-    options.definition ?? null,
-    options.trigger ?? null,
-    options.outcome ?? null,
-    options.from ?? null,
-    options.to ?? null,
-    options.limit ?? 20,
-    scope,
-  ] as const;
+  return [automationRecordsQueryKey, token, scope] as const;
 }
 
 export function automationRecordsQueryOptions(
   token: string | null,
-  options: AutomationRecordsQueryOptions = {},
   enabled = true,
   scope: string | number = "default",
 ) {
-  const queryKey = automationRecordsInfiniteQueryKey(token, options, scope);
+  const queryKey = automationRecordsInfiniteQueryKey(token, scope);
   return infiniteQueryOptions({
     queryKey,
     initialPageParam: null as string | null,
     queryFn: async ({ client, pageParam }) => {
       const result = await fetchAutomationRecords(token, {
-        ...options,
         direction: "next",
         limit: 20,
         cursor: pageParam,
