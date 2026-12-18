@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { AboutAttributionCard } from "../../features/about/AboutAttribution";
+import { useSessionStatus } from "../api/auth-context";
 import { AuthControls } from "../auth/AuthControls";
 import {
   destinationForPath,
@@ -11,7 +12,10 @@ import {
 } from "../navigation/destination-model";
 import type { PrepareWorkspaceDestination } from "../navigation/prepared-entry";
 import { Icon } from "./Icons";
-import { WorkspaceReloadContext } from "./workspace-reload";
+import {
+  WorkspaceReloadContext,
+  type WorkspaceReloadPresentation,
+} from "./workspace-reload";
 import { WorkspaceTabWait } from "./workspace-tab-wait";
 import { useWorkspaceTabSwitch } from "./use-workspace-tab-switch";
 import { DocumentScrollCue, ScrollCue, useScrollMetrics } from "./scroll-area";
@@ -19,6 +23,7 @@ import { DocumentScrollCue, ScrollCue, useScrollMetrics } from "./scroll-area";
 export interface AppShellProps {
   readonly children: ReactNode;
   readonly prepareDestination?: PrepareWorkspaceDestination;
+  readonly reloadPresentation?: WorkspaceReloadPresentation;
 }
 
 /**
@@ -55,10 +60,12 @@ function isAutomationListSurface(pathname: string): boolean {
 function ShellPageSurface({
   identity,
   entryVersion,
+  restoringReload,
   children,
 }: {
   readonly identity: ShellPageId | undefined;
   readonly entryVersion: number;
+  readonly restoringReload: boolean;
   readonly children: ReactNode;
 }) {
   const slide = identity !== undefined;
@@ -95,6 +102,7 @@ function ShellPageSurface({
         .filter((value) => value !== "")
         .join(" ")}
       data-main-page={identity ?? "outside"}
+      data-reload-restoring={restoringReload || undefined}
       data-page-transition={entering ? (slide ? "slide" : "enter") : "initial"}
     >
       {children}
@@ -103,7 +111,11 @@ function ShellPageSurface({
 }
 
 /** Shared feature-independent V2 shell and operator-goal navigation. */
-export function AppShell({ children, prepareDestination }: AppShellProps) {
+export function AppShell({
+  children,
+  prepareDestination,
+  reloadPresentation = "tab",
+}: AppShellProps) {
   const navigate = useNavigate();
   const pageSwitch = useWorkspaceTabSwitch<string>();
   const href = useRouterState({ select: (state) => state.location.href });
@@ -117,6 +129,9 @@ export function AppShell({ children, prepareDestination }: AppShellProps) {
       : null,
   );
   if (reloadEntry !== null && reloadEntry !== href) setReloadEntry(null);
+  const reload = reloadEntry === href ? reloadPresentation : null;
+  const restoringReload =
+    useSessionStatus() === "restoring" && reload === "page";
 
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
@@ -303,15 +318,36 @@ export function AppShell({ children, prepareDestination }: AppShellProps) {
             <ScrollCue metrics={navigationMetrics.y} axis="y" />
           </div>
         </aside>
-        <main id="main-content" className="mf-shell-main" tabIndex={-1}>
-          {pageSwitch.waiting !== null && (
-            <div className="mf-shell-page-wait">
+        <main
+          id="main-content"
+          className="mf-shell-main"
+          tabIndex={-1}
+          onClickCapture={
+            reload === "page"
+              ? ({ target }) => {
+                  // A recovery action starts a normal read after the initial reload.
+                  if (
+                    target instanceof Element &&
+                    target.closest("button, a")
+                  ) {
+                    setReloadEntry(null);
+                  }
+                }
+              : undefined
+          }
+        >
+          {(pageSwitch.waiting !== null || reload === "page") && (
+            <div
+              className="mf-shell-page-wait"
+              data-reload={pageSwitch.waiting === null || undefined}
+            >
               <WorkspaceTabWait />
             </div>
           )}
           <ShellPageSurface
             identity={pageIdentity}
             entryVersion={pageSurfaceState.entryVersion}
+            restoringReload={restoringReload}
           >
             {destination !== undefined &&
             destination.id !== "operations" &&
@@ -322,7 +358,7 @@ export function AppShell({ children, prepareDestination }: AppShellProps) {
             !isSettingsSurface ? (
               <p className="mf-page-context">{destination.label}</p>
             ) : null}
-            <WorkspaceReloadContext.Provider value={reloadEntry === href}>
+            <WorkspaceReloadContext.Provider value={reload}>
               {children}
             </WorkspaceReloadContext.Provider>
           </ShellPageSurface>

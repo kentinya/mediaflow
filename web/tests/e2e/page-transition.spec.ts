@@ -854,7 +854,7 @@ test("a later sidebar choice cancels a prepared arrival", async ({ page }) => {
 });
 
 for (const width of [1440, 390]) {
-  test(`storage reload at ${width}px replaces its progress line in place`, async ({
+  test(`storage default reload at ${width}px reveals the workspace together`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 900 });
@@ -893,49 +893,36 @@ for (const width of [1440, 390]) {
     try {
       await page.reload();
       await expect(list).toHaveAttribute("data-initial-read", "pending");
-      const progress = list.locator(".mf-workspace-tab-wait");
+      const progress = page.locator(
+        ".mf-shell-page-wait .mf-workspace-tab-wait",
+      );
       await expect(progress).toBeVisible();
       await expect(progress).toHaveCSS("height", "2px");
-      await expect(list.locator(".mf-workspace-read-skeleton")).toHaveCount(0);
-      await expectSurfaceSettled(page, "storage");
+      await expect(
+        list.locator(".mf-workspace-tab-wait, .mf-workspace-read-skeleton"),
+      ).toHaveCount(0);
+      const heading = page
+        .locator('[data-main-page="storage"] h1, [data-main-page="storage"] h2')
+        .first();
+      await expect(heading).toBeHidden();
       const originalFrame = await list.elementHandle();
-      const pendingBox = (await list.boundingBox())!;
-      await list.evaluate((frame) => {
-        const observer = new MutationObserver(() => {
-          if (!frame.querySelector(".mf-workspace-card-list")) return;
-          const waiting = frame.querySelector(".mf-workspace-tab-wait");
-          frame.setAttribute(
-            "data-handoff-test",
-            !waiting &&
-              frame.querySelector(
-                ".mf-workspace-card-row button:not(:disabled)",
-              )
-              ? "ready-without-wait"
-              : "no-handoff",
-          );
-          observer.disconnect();
-        });
-        observer.observe(frame, {
-          attributes: true,
-          childList: true,
-          subtree: true,
-        });
+      const pendingBox = await list.evaluate((element) => {
+        const { x, y, width, height } = element.getBoundingClientRect();
+        return { x, y, width, height };
       });
       expect(pendingBox.height).toBe(width > 680 ? 49 : 45);
       release();
       const ready = list.locator(".mf-workspace-card-list");
       await expect(ready.locator(".mf-workspace-card-row")).toHaveCount(1);
       await expectListReady(list);
+      await expect(heading).toBeVisible();
+      await expect(progress).toBeHidden();
       expect(
         await list.evaluate(
           (node, original) => node === original,
           originalFrame,
         ),
       ).toBe(true);
-      await expect(list).toHaveAttribute(
-        "data-handoff-test",
-        "ready-without-wait",
-      );
       const readyBox = (await list.boundingBox())!;
       expect(readyBox).toMatchObject({
         x: pendingBox.x,
@@ -958,26 +945,28 @@ for (const width of [1440, 390]) {
 for (const destination of DESTINATIONS.filter(
   (entry) => entry.page !== "storage" && entry.page in WORKSPACE_HEADER_READS,
 )) {
-  test(`${destination.heading} reload uses a thin line only for a slow read`, async ({
+  test(`${destination.heading} default reload reveals the workspace with its first read`, async ({
     page,
   }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
     await connect(page);
     await openSidebarLink(page, destination.name);
-    const region = page
-      .locator(
-        `[data-main-page="${destination.page}"] .mf-workspace-read-region`,
-      )
+    const surface = page.locator(`[data-main-page="${destination.page}"]`);
+    const region = surface.locator(".mf-workspace-read-region").first();
+    const heading = surface
+      .locator("h1, h2")
+      .filter({ hasText: destination.heading })
       .first();
-    const progress = region.locator(".mf-workspace-tab-wait");
+    const progress = page.locator(".mf-shell-page-wait .mf-workspace-tab-wait");
     await expectListReady(region);
+    const firstRead = (url: URL) =>
+      url.pathname === WORKSPACE_HEADER_READS[destination.page];
     let release!: () => void;
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const match = (url: URL) =>
-      url.pathname === WORKSPACE_HEADER_READS[destination.page];
     await page.route(
-      match,
+      firstRead,
       async (route) => {
         await held;
         await route.continue();
@@ -988,10 +977,11 @@ for (const destination of DESTINATIONS.filter(
       await page.emulateMedia({ reducedMotion: "reduce" });
       await page.reload();
       await expect(region).toHaveAttribute("data-initial-read", "pending");
+      await expect(heading).toBeHidden();
       await expect(progress).toBeVisible();
-      await expect(region.locator(".mf-workspace-read-skeleton")).toHaveCount(
-        0,
-      );
+      await expect(
+        region.locator(".mf-workspace-read-skeleton, .mf-workspace-tab-wait"),
+      ).toHaveCount(0);
       expect(
         await progress.evaluate(
           (bar) => getComputedStyle(bar, "::before").animationName,
@@ -999,22 +989,152 @@ for (const destination of DESTINATIONS.filter(
       ).toBe("none");
       release();
       await expectListReady(region);
-      await expect(progress).toHaveCount(0);
+      await expect(heading).toBeVisible();
+      await expect(progress).toBeHidden();
 
-      await page.addInitScript(() => {
-        new MutationObserver(() => {
+      await page.addInitScript((workspace) => {
+        function sample() {
+          const target = document.querySelector(
+            `[data-main-page="${workspace}"]`,
+          );
+          const title = target?.querySelector("h1, h2");
           if (
-            document.querySelector(
-              ".mf-workspace-tab-wait, .mf-workspace-read-skeleton",
+            title &&
+            getComputedStyle(title).visibility === "visible" &&
+            target?.querySelector('[data-initial-read="pending"]')
+          ) {
+            document.documentElement.setAttribute(
+              "data-early-reload-title",
+              "",
+            );
+          }
+          if (
+            Array.from(
+              document.querySelectorAll(
+                ".mf-workspace-tab-wait, .mf-workspace-read-skeleton",
+              ),
+            ).some(
+              (wait) =>
+                wait.getBoundingClientRect().height > 0 &&
+                getComputedStyle(wait).visibility === "visible",
             )
           ) {
             document.documentElement.setAttribute("data-reload-wait-flash", "");
           }
-        }).observe(document, { childList: true, subtree: true });
-      });
+          requestAnimationFrame(sample);
+        }
+        requestAnimationFrame(sample);
+      }, destination.page);
       await page.reload();
       await expectListReady(region);
-      await expect(page.locator("html[data-reload-wait-flash]")).toHaveCount(0);
+      await expect(
+        page.locator(
+          "html[data-early-reload-title], html[data-reload-wait-flash]",
+        ),
+      ).toHaveCount(0);
+    } finally {
+      release();
+    }
+  });
+}
+
+for (const entry of [
+  {
+    path: "/rules?section=metadataPolicies",
+    page: "rules",
+    api: "/api/operations/rules/inventory",
+    tab: "元数据策略",
+  },
+  {
+    path: "/operations/automation?tab=records",
+    page: "automation",
+    api: "/api/operations/automation/records",
+    tab: "执行记录",
+    emptyTitle: "还没有执行记录",
+  },
+  {
+    path: "/operations?view=attention",
+    page: "operations",
+    api: "/api/operations/problem-items",
+    tab: "需要处理",
+    emptyTitle: "当前没有问题文件",
+  },
+  {
+    path: "/operations/notifications/deliveries",
+    page: "notifications",
+    api: "/api/notifications",
+    tab: "投递记录",
+  },
+]) {
+  test(`${entry.tab} business tab reload keeps its header while the list waits`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await connect(page);
+    if (entry.page === "operations") {
+      await page.route(
+        (url) => url.pathname === entry.api,
+        (route) =>
+          route.fulfill({
+            json: {
+              problem: null,
+              limit: 20,
+              items: [],
+              total: 0,
+              problem_file_total: 0,
+              task_total: 0,
+              problem_file_counts: {
+                recognition: 0,
+                metadata: 0,
+                classification: 0,
+                conflict: 0,
+              },
+              from: null,
+              to: null,
+              truncated: false,
+              previous_cursor: null,
+              next_cursor: null,
+              sideEffects: "none",
+            },
+          }),
+      );
+    }
+    await page.goto(entry.path);
+    const surface = page.locator(`[data-main-page="${entry.page}"]`);
+    const region = surface.locator(".mf-workspace-read-region").first();
+    const current = surface
+      .locator('[aria-current="page"]')
+      .filter({ hasText: entry.tab });
+    const result = entry.emptyTitle
+      ? region.getByRole("heading", { name: entry.emptyTitle, exact: true })
+      : region.locator(".mf-workspace-list-surface");
+    await expect(result).toBeVisible();
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(
+      (url) => url.pathname === entry.api,
+      async (route) => {
+        await held;
+        await route.fallback();
+      },
+      { times: 1 },
+    );
+    try {
+      await page.reload();
+      await expect(region).toHaveAttribute("data-initial-read", "pending");
+      await expect(current).toBeVisible();
+      const progress = region.locator(".mf-workspace-tab-wait");
+      await expect(progress).toBeVisible();
+      await expect(surface.locator(".mf-workspace-read-skeleton")).toHaveCount(
+        0,
+      );
+      await expect(page.locator(".mf-shell-page-wait")).toBeHidden();
+      release();
+      await expect(result).toBeVisible();
+      await expect(progress).toHaveCount(0);
+      await expect(current).toBeVisible();
     } finally {
       release();
     }

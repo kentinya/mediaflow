@@ -84,7 +84,10 @@ are not converted. [Combined acceptance](https://github.com/kentinya/mediaflow/b
 ## Shared workspace feedback
 
 Rules, Storage, Notifications and Automation share [one Web feedback policy](v2-requirements.md#current--unified-four-workspace-card-readback-and-list-feedback-patch-20261215-1).
-Task Center also shares the initial list presentation. These five destinations show their header immediately.
+Task Center also shares the initial list presentation. On a browser reload, a default workspace waits to display
+its body until the first list settles; the shared 200 ms line appears at the content edge during slow reads.
+A non-default tab keeps its header and list frame visible and uses the same line at the list edge.
+Both presentations use the destination's existing first read.
 All nine sidebar destinations slide up from 16 px over 280 ms at full opacity on main-page arrival.
 An open overlay or reduced-motion preference skips the slide. Each feature owns its query,
 authorization and result semantics. A cold list has a one-row static slot; ready content replaces

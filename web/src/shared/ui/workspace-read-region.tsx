@@ -1,4 +1,4 @@
-import { useContext, type ReactNode } from "react";
+import { useContext, useState, type ReactNode } from "react";
 import { READ_REVEAL_LIST_DELAY_MS, useReadHint } from "./read-reveal";
 import { WorkspaceReloadContext } from "./workspace-reload";
 import { WorkspaceTabWait } from "./workspace-tab-wait";
@@ -26,6 +26,10 @@ export function WorkspaceReadRegion({
   const inline = typeof children === "function";
   const reload = useContext(WorkspaceReloadContext);
   const hint = useReadHint(pending, READ_REVEAL_LIST_DELAY_MS, 0, scope);
+  const [firstReadSettled, setFirstReadSettled] = useState(!pending);
+  if (reload === "page" && !pending && !firstReadSettled)
+    setFirstReadSettled(true);
+  const pageReloadPending = reload === "page" && pending && !firstReadSettled;
   const waitStatus =
     !reload && hint.visible ? (
       <>
@@ -54,6 +58,9 @@ export function WorkspaceReadRegion({
           : "mf-workspace-read-region"
       }
       data-initial-read={pending ? "pending" : undefined}
+      data-page-reload={
+        pageReloadPending ? (hint.visible ? "waiting" : "pending") : undefined
+      }
       data-inline-wait={inline || undefined}
       data-card-list={cardList === "placeholder" || undefined}
     >
@@ -65,7 +72,7 @@ export function WorkspaceReadRegion({
           {waitStatus}
         </>
       )}
-      {(tabWaiting || (reload && pending && hint.visible)) && (
+      {(tabWaiting || (reload === "tab" && pending && hint.visible)) && (
         <WorkspaceTabWait />
       )}
     </div>

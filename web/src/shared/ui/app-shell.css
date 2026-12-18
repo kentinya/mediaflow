@@ -380,6 +380,18 @@
   pointer-events: none;
 }
 
+/* Browser reloads have no previous pane to display. Keep the shell visible
+   until the initial workspace is ready and put slow feedback at its edge. */
+.mf-page-surface[data-reload-restoring],
+.mf-page-surface:has([data-page-reload]) {
+  visibility: hidden;
+}
+
+.mf-shell-main:not(:has([data-page-reload="waiting"]))
+  > .mf-shell-page-wait[data-reload] {
+  display: none;
+}
+
 @media (max-width: 850px) {
   .mf-shell-content:has(.mf-primary-nav-open) .mf-shell-page-wait {
     position: fixed;

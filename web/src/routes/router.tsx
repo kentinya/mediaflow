@@ -7,11 +7,15 @@ import {
   Link,
   Outlet,
   useNavigate,
+  useLocation,
   useParams,
   type RouterHistory,
 } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { workspaceEntryRead } from "./workspace-entry-reads";
+import {
+  workspaceEntryRead,
+  workspaceReloadPresentation,
+} from "./workspace-entry-reads";
 import { rememberDirectCard } from "../shared/navigation/direct-card";
 import { EntryPage } from "../features/entry/EntryPage";
 import { ChangePasswordPage } from "../features/entry/ChangePasswordPage";
@@ -58,9 +62,11 @@ function RootRoute() {
   const token = useAuthToken();
   const generation = useAuthGeneration();
   const client = useQueryClient();
+  const { pathname, search } = useLocation();
 
   return (
     <AppShell
+      reloadPresentation={workspaceReloadPresentation(pathname, search)}
       prepareDestination={(path) =>
         workspaceEntryRead(client, token, generation, path)
       }

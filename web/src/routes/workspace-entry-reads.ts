@@ -1,4 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
+import { isRulesPolicyFamily } from "../entities/rules/rules-workspace";
+import type { WorkspaceReloadPresentation } from "../shared/ui/workspace-reload";
 import type { PrepareWorkspaceDestination } from "../shared/navigation/prepared-entry";
 import { notificationTabEntryState } from "../features/operations/notification-tab-entry";
 import {
@@ -66,4 +68,27 @@ export function workspaceEntryRead(
         };
   }
   return undefined;
+}
+
+/** Show the default workspace as one arrival; keep the frame for a deep view. */
+export function workspaceReloadPresentation(
+  pathname: string,
+  search: Record<string, unknown>,
+): WorkspaceReloadPresentation {
+  const path = pathname.replace(/\/$/, "");
+  if (path === "/rules")
+    return isRulesPolicyFamily(search.section) ||
+      search.recognitionEdit !== undefined ||
+      search.view !== undefined
+      ? "tab"
+      : "page";
+  if (path === "/operations/automation")
+    return search.tab === "records" ? "tab" : "page";
+  if (path === "/operations")
+    return search.view === "attention" || search.run !== undefined
+      ? "tab"
+      : "page";
+  return path === "/storage" || path === "/operations/notifications"
+    ? "page"
+    : "tab";
 }
