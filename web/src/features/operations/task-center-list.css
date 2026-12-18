@@ -71,5 +71,13 @@
 }
 
 .mf-run-compact-pending {
+  --mf-workspace-read-inset: 0px;
+  align-items: center;
   min-block-size: 5rem;
+  padding-block: 0;
+}
+
+.mf-run-table-pending-space {
+  --mf-workspace-read-row: 5rem;
+  min-block-size: var(--mf-workspace-read-row);
 }

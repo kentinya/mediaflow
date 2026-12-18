@@ -524,6 +524,13 @@ test("a cold narrow inventory keeps one frame and swaps its skeleton for cards",
     const pending = page.locator(".mf-run-compact-pending");
     await expect(pending).toBeVisible();
     await expect(pending.locator(".mf-workspace-read-skeleton")).toBeVisible();
+    await expect(
+      pending.locator(".mf-workspace-read-skeleton span"),
+    ).toHaveCount(1);
+    await expect(pending).toHaveCSS("height", "70px");
+    const list = page.getByRole("list", { name: "运行清单" });
+    const originalList = await list.elementHandle();
+    const waitingBox = (await list.boundingBox())!;
     await expect(page.getByRole("table", { name: "运行清单" })).toHaveCount(0);
     release();
     await expect(
@@ -533,6 +540,16 @@ test("a cold narrow inventory keeps one frame and swaps its skeleton for cards",
         .first(),
     ).toBeVisible();
     await expect(pending).toHaveCount(0);
+    expect(
+      await list.evaluate((node, original) => node === original, originalList),
+    ).toBe(true);
+    expect(
+      await list.getByRole("listitem").first().boundingBox(),
+    ).toMatchObject({
+      x: waitingBox.x,
+      y: waitingBox.y,
+      width: waitingBox.width,
+    });
     expect(await pageHorizontalOverflow(page)).toBe(0);
   } finally {
     release();

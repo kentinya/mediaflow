@@ -1397,19 +1397,28 @@ function RunInventoryList({
   return (
     <>
       {compact ? (
-        pending ? (
-          <div className="mf-run-inventory-frame mf-run-compact-pending">
-            {waitStatus}
-          </div>
-        ) : hasRows ? (
+        (pending || hasRows) && (
           <ul
-            className="mf-run-compact-list mf-workspace-list-surface"
+            className={
+              pending
+                ? "mf-run-compact-list"
+                : "mf-run-compact-list mf-workspace-list-surface"
+            }
             aria-label="运行清单"
             role="list"
           >
-            {entries}
+            {pending ? (
+              <li
+                className="mf-run-compact-card mf-run-compact-pending"
+                role="presentation"
+              >
+                {waitStatus}
+              </li>
+            ) : (
+              entries
+            )}
           </ul>
-        ) : null
+        )
       ) : (
         <ScrollRegion
           className="mf-run-table-wrap"

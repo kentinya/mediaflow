@@ -87,15 +87,14 @@ Rules, Storage, Notifications and Automation share [one Web feedback policy](v2-
 Task Center also shares the initial list presentation. These five destinations show their header immediately.
 All nine sidebar destinations slide up from 16 px over 220 ms at full opacity on main-page arrival.
 An open overlay or reduced-motion preference skips the slide. Each feature owns its query,
-authorization and result semantics. If the first pending list read delivers rows after the page
-has settled, only those rows slide up from 8 px over 150 ms at full opacity. Cached content, refreshes,
-append reads and reduced motion skip this second entrance.
+authorization and result semantics. A cold list has a one-row static slot; ready content replaces
+it at the same start without a second entrance. Valid cached content is shown directly.
 The [shared UI modules](../web/src/shared/ui/) keep presentation timing separate from request dispatch
 and business state.
 
 | Module | Responsibility |
 | --- | --- |
-| [Workspace read region](../web/src/shared/ui/workspace-read-region.tsx) and [read hints](../web/src/shared/ui/read-reveal.ts) | With no usable list, reveal the hint at 200 ms. Its 400 ms minimum includes a 180 ms fade-in. Ready content is usable immediately. The hint leaves independently in its measured space. A background read keeps valid content available. |
+| [Workspace read region](../web/src/shared/ui/workspace-read-region.tsx) | Reuse the [shared 200 ms reveal](../web/src/shared/ui/read-reveal.ts) to show a single sweeping bar within the existing slot, static in reduced motion. The slot does not resize when the bar appears, and ready content replaces it immediately. A background read keeps valid content available. |
 | [Card opening](../web/src/shared/ui/card-opening.ts) | Show a pending card after 500 ms, keep it visible for at least 500 ms once shown, and bound the read at eight seconds. |
 | [Submission](../web/src/shared/ui/command-submission.ts) | Lock and send immediately. The primary button uses a 500 ms delay and a 500 ms visible minimum. The first confirmed outcome can start the necessary read before the visual handoff. |
 | [Inventory readback](../web/src/shared/ui/inventory-readback.ts) | Join card exit and the current read result. Block actions on the retained list until handoff. Reveal a pending read 200 ms after exit. On failure schedule one read-only retry after one second. Manual retry supersedes the scheduled or in-flight attempt. |

@@ -33,8 +33,6 @@ export function WorkspaceReadRegion({
       </span>
       <div className="mf-workspace-read-skeleton" aria-hidden="true">
         <span />
-        <span />
-        <span />
       </div>
     </>
   ) : null;

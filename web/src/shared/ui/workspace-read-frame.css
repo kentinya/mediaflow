@@ -1,6 +1,11 @@
-/* The task table already provides its own frame and pending row. */
+/* The task inventory provides its own frame and pending row. */
+.mf-workspace-read-region {
+  --mf-workspace-read-row: 3rem;
+  --mf-workspace-read-inset: 12px;
+}
+
 .mf-workspace-read-region[data-initial-read="pending"]:not([data-inline-wait]) {
-  min-block-size: 5rem;
+  min-block-size: var(--mf-workspace-read-row);
   border-radius: 0.75rem;
   background: var(--theme-panel);
   box-shadow: inset 0 0 0 1px var(--theme-edge);
@@ -8,10 +13,9 @@
 
 .mf-workspace-read-skeleton {
   display: grid;
-  align-content: center;
-  gap: 8px;
-  min-block-size: 5rem;
-  padding: 10px 16px;
+  align-items: center;
+  min-block-size: var(--mf-workspace-read-row);
+  padding-inline: var(--mf-workspace-read-inset);
   pointer-events: none;
 }
 
@@ -19,17 +23,9 @@
   position: relative;
   overflow: hidden;
   block-size: 8px;
-  inline-size: 85%;
+  inline-size: min(60%, 17rem);
   border-radius: 4px;
   background: var(--theme-edge);
-}
-
-.mf-workspace-read-skeleton span:nth-child(2) {
-  inline-size: 62%;
-}
-
-.mf-workspace-read-skeleton span:last-child {
-  inline-size: 74%;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -40,7 +36,7 @@
     background: linear-gradient(
       100deg,
       transparent 20%,
-      var(--theme-edge) 50%,
+      color-mix(in srgb, var(--theme-panel) 75%, var(--theme-edge)) 50%,
       transparent 80%
     );
     animation: mf-workspace-read-sweep 1.5s linear infinite;
@@ -55,58 +51,4 @@
   to {
     transform: translateX(100%);
   }
-}
-
-/* Keep the same footprint before and after the slow-read bars appear. */
-.mf-workspace-read-region[data-card-list][data-initial-read="pending"] {
-  --mf-workspace-card-placeholder-row: 47px;
-  min-block-size: calc(3 * var(--mf-workspace-card-placeholder-row) + 2px);
-  border-radius: 9px;
-}
-
-@media (max-width: 680px) {
-  .mf-workspace-read-region[data-card-list][data-initial-read="pending"] {
-    --mf-workspace-card-placeholder-row: 43px;
-  }
-}
-
-.mf-workspace-read-region[data-card-list] .mf-workspace-read-skeleton {
-  gap: 0;
-  padding: 0;
-}
-
-.mf-workspace-read-region[data-card-list] .mf-workspace-read-skeleton span {
-  box-sizing: content-box;
-  inline-size: 100%;
-  block-size: var(--mf-workspace-card-placeholder-row);
-  border-radius: 0;
-  background: none;
-}
-
-.mf-workspace-read-region[data-card-list]
-  .mf-workspace-read-skeleton
-  span
-  + span {
-  border-top: 1px solid var(--theme-edge);
-}
-
-.mf-workspace-read-region[data-card-list]
-  .mf-workspace-read-skeleton
-  span::before {
-  position: absolute;
-  inset-block-start: calc(50% - 4px);
-  inset-inline-start: 12px;
-  inline-size: min(60%, 17rem);
-  block-size: 8px;
-  border-radius: 4px;
-  background: var(--theme-edge);
-  content: "";
-}
-
-.mf-workspace-read-region[data-card-list]
-  .mf-workspace-read-skeleton
-  span::after {
-  inset-block: calc(50% - 4px);
-  inset-inline-start: 12px;
-  inline-size: min(60%, 17rem);
 }

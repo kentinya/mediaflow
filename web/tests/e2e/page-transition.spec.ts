@@ -29,6 +29,7 @@ interface NavigationFrame {
   readonly listOffset: number;
   readonly listOpacity: string | null;
   readonly listFrame: boolean;
+  readonly pendingRowHeight: number | null;
   readonly listSkeleton: boolean;
   readonly heading: string | null;
   readonly sidebar: string;
@@ -72,6 +73,7 @@ async function startNavigationSampler(
       listOffset: number;
       listOpacity: string | null;
       listFrame: boolean;
+      pendingRowHeight: number | null;
       listSkeleton: boolean;
       heading: string | null;
       sidebar: string;
@@ -123,9 +125,15 @@ async function startNavigationSampler(
             ? !!pendingRegion.querySelector("thead")?.getBoundingClientRect()
                 .height
             : pendingStyle !== null &&
-              pendingStyle.boxShadow !== "none" &&
+              (pendingStyle.boxShadow !== "none" ||
+                pendingStyle.borderTopStyle === "solid") &&
               pendingStyle.backgroundColor !== "rgba(0, 0, 0, 0)" &&
               pendingStyle.animationName === "none"),
+        pendingRowHeight:
+          (pendingRegion?.hasAttribute("data-inline-wait")
+            ? pendingRegion.querySelector(".mf-run-table-pending-space")
+            : pendingRegion
+          )?.getBoundingClientRect().height ?? null,
         listSkeleton: !!surface?.querySelector(".mf-workspace-read-skeleton"),
         heading:
           surface?.querySelector(".mf-page-header :is(h1, h2)")?.textContent ??
@@ -395,6 +403,7 @@ function expectNoListSlide(frames: readonly NavigationFrame[]) {
 async function expectSweep(region: ReturnType<Page["locator"]>) {
   const skeleton = region.locator(".mf-workspace-read-skeleton");
   await expect(skeleton).toBeVisible();
+  await expect(skeleton.locator("span")).toHaveCount(1);
   await expect(region.locator(".mf-visually-hidden[role=status]")).toHaveCSS(
     "clip-path",
     "inset(50%)",
@@ -630,8 +639,14 @@ for (const destination of DESTINATIONS.filter(
       const list = surface.locator(".mf-workspace-read-region").first();
       await expect(list).toHaveAttribute("data-initial-read", "pending");
       const barAnimation = await expectSweep(list);
+      const compactConfig = ["storage", "rules", "notifications"].includes(
+        destination.page,
+      );
+      const pendingBox = await list.boundingBox();
       if (destination.page === "operations") {
         await expect(list).toHaveCSS("box-shadow", "none");
+      } else if (compactConfig) {
+        await expect(list).toHaveCSS("border-top-width", "1px");
       } else {
         await expect(list).not.toHaveCSS("box-shadow", "none");
       }
@@ -683,6 +698,16 @@ for (const destination of DESTINATIONS.filter(
         ).toBeLessThanOrEqual(1);
       }
       await expectListReady(list);
+      if (compactConfig) {
+        const ready = list.locator(".mf-workspace-card-list");
+        const readyBox = (await ready.boundingBox())!;
+        expect(readyBox).toMatchObject({
+          x: pendingBox?.x,
+          y: pendingBox?.y,
+          width: pendingBox?.width,
+        });
+        expect(readyBox.height).toBeGreaterThanOrEqual(49);
+      }
       if (tableHead) {
         expect(
           await tableHead.evaluate(
@@ -698,9 +723,87 @@ for (const destination of DESTINATIONS.filter(
       expectWorkspaceSlide(frames, destination.heading);
       expectNoListSlide(frames);
       expect(frames[0]?.listFrame).toBe(true);
+      expect(frames[0]?.listSkeleton).toBe(false);
+      expect(frames.some((frame) => frame.listSkeleton)).toBe(true);
+      const expectedHeight =
+        destination.page === "operations" ? 70 : compactConfig ? 49 : 42;
+      const pendingFrames = frames.filter(
+        (frame) => frame.pendingRowHeight !== null,
+      );
+      expect(pendingFrames.length).toBeGreaterThan(1);
+      expect(
+        new Set(pendingFrames.map((frame) => frame.pendingRowHeight)),
+      ).toEqual(new Set([expectedHeight]));
       await expectNoHorizontalOverflow(page);
     } finally {
       releaseRead();
+    }
+  });
+}
+
+for (const width of [1440, 390]) {
+  test(`storage reload at ${width}px replaces the one-row placeholder in place`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await connect(page);
+    await openSidebarLink(page, "Storage management");
+    const list = page.locator(
+      "[data-main-page=storage] .mf-workspace-read-region",
+    );
+    await expectListReady(list);
+
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(
+      (url) => url.pathname === WORKSPACE_HEADER_READS.storage,
+      async (route) => {
+        await held;
+        const response = await route.fetch();
+        const inventory = await response.json();
+        await route.fulfill({
+          response,
+          json: {
+            ...inventory,
+            items: inventory.items.slice(0, 1),
+            total: 1,
+            matched: 1,
+            returned: 1,
+            truncated: false,
+            hasMore: false,
+            nextAfter: null,
+          },
+        });
+      },
+    );
+    try {
+      await page.reload();
+      await expect(list).toHaveAttribute("data-initial-read", "pending");
+      await expectSweep(list);
+      await expectSurfaceSettled(page, "storage");
+      const pendingBox = (await list.boundingBox())!;
+      expect(pendingBox.height).toBe(width > 680 ? 49 : 45);
+      release();
+      const ready = list.locator(".mf-workspace-card-list");
+      await expect(ready.locator(".mf-workspace-card-row")).toHaveCount(1);
+      await expectListReady(list);
+      const readyBox = (await ready.boundingBox())!;
+      expect(readyBox).toMatchObject({
+        x: pendingBox.x,
+        y: pendingBox.y,
+        width: pendingBox.width,
+      });
+      if (width > 680) {
+        expect(readyBox.height).toBe(pendingBox.height);
+      } else {
+        // Narrow actions can wrap under the identity; a real row can grow.
+        expect(readyBox.height).toBeGreaterThanOrEqual(pendingBox.height);
+      }
+      await expectNoHorizontalOverflow(page);
+    } finally {
+      release();
     }
   });
 }
@@ -766,6 +869,7 @@ for (const section of [
       const list = page.locator(".mf-workspace-read-region");
       await expect(list).toHaveAttribute("data-initial-read", "pending");
       await expectSweep(list);
+      await expect(list).toHaveCSS("height", "42px");
       release();
       await expect(list).not.toHaveAttribute("data-initial-read", "pending");
       await expect(activeTab).toBeVisible();
