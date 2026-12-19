@@ -1552,7 +1552,7 @@ Actions share RBAC/audit/validation and preserve prior Active/correctable input 
 ### Notification definitions and deliveries
 
 从侧栏「通知」进入 Webhook 清单或切到「投递记录」。Webhook 紧凑卡片显示 ID、启停与定义有效性，
-HTTPS 地址和事件在「查看」中展示。每行依次提供查看、编辑、发送测试、复制、启用或停用、删除。
+HTTPS 地址和事件在「查看」中展示。每行沿用整理规则的紧凑文字按钮，依次提供查看、编辑、发送测试、复制、启用或停用、删除。
 查看、新建、编辑和复制都在 Webhook 清单内打开。投递详情和恢复确认在投递记录内打开，关闭后回到原位置。
 旧详情路径显示未找到，旧的查看参数不会自动打开卡片。
 

@@ -198,6 +198,24 @@ for (const width of [1440, 390]) {
   }, testInfo) => {
     await page.setViewportSize({ width, height: 600 });
     await connect(page);
+    const buttonStyle = (element: Element) => {
+      const style = getComputedStyle(element);
+      return [
+        style.minHeight,
+        style.padding,
+        style.borderRadius,
+        style.borderColor,
+        style.backgroundColor,
+        style.color,
+        style.fontSize,
+        style.fontWeight,
+      ];
+    };
+    await page.goto("/rules");
+    const reference = page.locator('[data-rules-list-entry^="view:"]').first();
+    await expect(reference).toBeVisible();
+    const ruleButtonStyle = await reference.evaluate(buttonStyle);
+    await page.goto("/explore");
     const writes: string[] = [];
     page.on("request", (request) => {
       if (
@@ -229,6 +247,24 @@ for (const width of [1440, 390]) {
     await expect(create).toBeInViewport({ ratio: 1 });
     await expect(deliveries).toBeInViewport({ ratio: 1 });
     await expect(webhooks).toHaveAttribute("aria-current", "page");
+    const actions = page.getByRole("group", { name: `${WEBHOOK_ID} 的操作` });
+    const buttons = actions.getByRole("button");
+    await expect(buttons).toHaveText([
+      "查看定义",
+      "编辑定义",
+      "发送测试",
+      "复制",
+      "停用",
+      "删除",
+    ]);
+    const styles = await Promise.all(
+      (await buttons.all()).map((button) => button.evaluate(buttonStyle)),
+    );
+    expect(styles).toEqual(Array.from({ length: 6 }, () => ruleButtonStyle));
+    await expect(actions.locator("svg")).toHaveCount(0);
+    expect(
+      await actions.evaluate((group) => group.scrollWidth <= group.clientWidth),
+    ).toBe(true);
     await page.screenshot({
       path: testInfo.outputPath("notifications-entry.png"),
     });

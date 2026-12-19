@@ -1,5 +1,15 @@
 # NO ACTIVE IMPLEMENTATION TASK
 
+## PATCH-20261218-17 — Webhook 清单按钮对齐整理规则
+
+按用户授权直接实施和验证，本轮已完成。起点为干净的 `main @ a170d857`。Webhook 清单六个行内操作复用整理规则的
+紧凑文字按钮样式。1440px 和 390px 比对六个按钮的实际样式、顺序及可用宽度。
+通知 Chromium 12 项和真实 Python API Chromium 6 项通过。类型、变更文件 lint、构建和治理通过。
+
+## 上一任务记录
+
+# NO ACTIVE IMPLEMENTATION TASK
+
 ## PATCH-20261218-16 — 移除通知页诊断折叠区
 
 按用户授权直接实施和验证，本轮已完成。起点为干净的 `main @ b25b9a41`。移除通知两张清单和通知卡片里的「诊断信息」

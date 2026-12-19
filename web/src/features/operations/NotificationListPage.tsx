@@ -88,7 +88,6 @@ import { NOTIFICATION_TIMEOUT_MESSAGE } from "./notification-submission";
 import { NOTIFICATION_TEST_UNKNOWN_MESSAGE } from "./notification-test-result";
 import { AutomationSuccessToast } from "./AutomationSuccessToast";
 import { NotificationShortNotice } from "./NotificationShortNotice";
-import { Icon } from "../../shared/ui/Icons";
 import { useNotificationFormSignIn } from "../../shared/auth/form-sign-in";
 import { authStore } from "../../shared/api/auth-store";
 import {
@@ -1447,13 +1446,13 @@ export function NotificationListPage() {
                               </div>
                               {!stale && (
                                 <div
-                                  className="mf-notification-actions mf-workspace-card-actions"
+                                  className="mf-rules-actions mf-workspace-card-actions"
                                   role="group"
                                   aria-label={`${document.id} 的操作`}
                                 >
                                   <button
                                     type="button"
-                                    className="mf-button mf-button-secondary mf-card-opening-invoker"
+                                    className="mf-card-opening-invoker"
                                     id={`notification-view-${document.id}`}
                                     onClick={(event) => {
                                       openCard(
@@ -1463,16 +1462,12 @@ export function NotificationListPage() {
                                       );
                                     }}
                                   >
-                                    <Icon
-                                      className="mf-notification-action-icon"
-                                      name="view"
-                                    />
                                     查看定义
                                   </button>
                                   {item.actions.edit.available ? (
                                     <button
                                       type="button"
-                                      className="mf-button mf-button-secondary mf-card-opening-invoker"
+                                      className="mf-card-opening-invoker"
                                       id={`notification-edit-${document.id}`}
                                       onClick={(event) => {
                                         openCard(
@@ -1482,46 +1477,31 @@ export function NotificationListPage() {
                                         );
                                       }}
                                     >
-                                      <Icon
-                                        className="mf-notification-action-icon"
-                                        name="edit"
-                                      />
                                       编辑定义
                                     </button>
                                   ) : (
                                     <button
                                       type="button"
-                                      className="mf-button mf-button-secondary"
                                       disabled
                                       title={notificationReasonLabel(
                                         item.actions.edit.reason,
                                         "当前没有可编辑的定义",
                                       )}
                                     >
-                                      <Icon
-                                        className="mf-notification-action-icon"
-                                        name="edit"
-                                      />
                                       编辑定义（不可用）
                                     </button>
                                   )}
                                   {item.actions.test.available && actionable ? (
                                     <button
                                       type="button"
-                                      className="mf-button mf-button-secondary"
                                       id={`notification-test-${document.id}`}
                                       onClick={() => openAction("test")}
                                     >
-                                      <Icon
-                                        className="mf-notification-action-icon"
-                                        name="test"
-                                      />
                                       发送测试
                                     </button>
                                   ) : (
                                     <button
                                       type="button"
-                                      className="mf-button mf-button-secondary"
                                       disabled
                                       title={
                                         actionable
@@ -1532,17 +1512,13 @@ export function NotificationListPage() {
                                           : "当前清单没有已生效配置，无法发送测试"
                                       }
                                     >
-                                      <Icon
-                                        className="mf-notification-action-icon"
-                                        name="test"
-                                      />
                                       发送测试（不可用）
                                     </button>
                                   )}
                                   {item.actions.copy.available ? (
                                     <button
                                       type="button"
-                                      className="mf-button mf-button-secondary mf-card-opening-invoker"
+                                      className="mf-card-opening-invoker"
                                       id={`notification-copy-${document.id}`}
                                       onClick={(event) => {
                                         openCard(
@@ -1552,44 +1528,26 @@ export function NotificationListPage() {
                                         );
                                       }}
                                     >
-                                      <Icon
-                                        className="mf-notification-action-icon"
-                                        name="copy"
-                                      />
                                       复制
                                     </button>
                                   ) : (
                                     <button
                                       type="button"
-                                      className="mf-button mf-button-secondary"
                                       disabled
                                       title={notificationReasonLabel(
                                         item.actions.copy.reason,
                                         "当前没有可复制的定义",
                                       )}
                                     >
-                                      <Icon
-                                        className="mf-notification-action-icon"
-                                        name="copy"
-                                      />
                                       复制（不可用）
                                     </button>
                                   )}
                                   {toggleProjection.available && actionable ? (
                                     <button
                                       type="button"
-                                      className="mf-button mf-button-secondary"
                                       id={`notification-${toggleAction}-${document.id}`}
                                       onClick={() => openAction(toggleAction)}
                                     >
-                                      <Icon
-                                        className="mf-notification-action-icon"
-                                        name={
-                                          toggleAction === "enable"
-                                            ? "play"
-                                            : "pause"
-                                        }
-                                      />
                                       {toggleAction === "enable"
                                         ? "启用"
                                         : "停用"}
@@ -1597,7 +1555,6 @@ export function NotificationListPage() {
                                   ) : (
                                     <button
                                       type="button"
-                                      className="mf-button mf-button-secondary"
                                       disabled
                                       title={
                                         actionable
@@ -1608,14 +1565,6 @@ export function NotificationListPage() {
                                           : "当前清单没有已生效配置，无法更改启用状态"
                                       }
                                     >
-                                      <Icon
-                                        className="mf-notification-action-icon"
-                                        name={
-                                          toggleAction === "enable"
-                                            ? "play"
-                                            : "pause"
-                                        }
-                                      />
                                       {toggleAction === "enable"
                                         ? "启用（不可用）"
                                         : "停用（不可用）"}
@@ -1625,20 +1574,14 @@ export function NotificationListPage() {
                                   actionable ? (
                                     <button
                                       type="button"
-                                      className="mf-button mf-button-secondary mf-notification-danger-text"
                                       id={`notification-delete-${document.id}`}
                                       onClick={() => openAction("delete")}
                                     >
-                                      <Icon
-                                        className="mf-notification-action-icon"
-                                        name="trash"
-                                      />
                                       删除
                                     </button>
                                   ) : (
                                     <button
                                       type="button"
-                                      className="mf-button mf-button-secondary mf-notification-danger-text"
                                       disabled
                                       title={
                                         actionable
@@ -1649,10 +1592,6 @@ export function NotificationListPage() {
                                           : "当前清单没有已生效配置，无法删除定义"
                                       }
                                     >
-                                      <Icon
-                                        className="mf-notification-action-icon"
-                                        name="trash"
-                                      />
                                       删除（不可用）
                                     </button>
                                   )}

@@ -13209,23 +13209,6 @@ html[data-appearance-scheme="light"]
   font-size: 13px;
 }
 
-.mf-notification-action-icon {
-  width: 15px;
-  height: 15px;
-  margin-right: 6px;
-  flex: none;
-}
-
-/* The fixed design keeps the six row entries as two rows of three equal
-   buttons at every width and drops their icons on narrower layouts. */
-@media (max-width: 1060px) {
-  .mf-notification-list-card
-    > .mf-notification-actions
-    .mf-notification-action-icon {
-    display: none;
-  }
-}
-
 @media (max-width: 780px) {
   .mf-notification-list-card > .mf-notification-actions {
     width: 100%;
@@ -20766,10 +20749,6 @@ html[data-appearance-scheme="dark"]
   color: var(--theme-muted);
   font-size: 13px;
   line-height: 1.55;
-}
-
-.mf-notification-danger-text {
-  color: var(--theme-bad);
 }
 
 /* The design's destructive confirmation button keeps its danger colours over
