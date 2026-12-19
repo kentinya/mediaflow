@@ -12,7 +12,6 @@ import {
   notificationEventLabel,
   notificationReasonLabel,
   sameWebhookForm,
-  secretReadinessLabel,
   webhookFormFromDocument,
   webhookFormIssueFor,
   webhookFormIssues,
@@ -60,19 +59,6 @@ describe("notification presentation helpers", () => {
     expect(failureCategoryLabel("transport")).toBe("网络传输失败");
     expect(failureCategoryLabel("vendor_specific")).toBe("vendor_specific");
     expect(failureCategoryLabel(null)).toBeNull();
-  });
-
-  it("describes secret readiness without ever including a secret value", () => {
-    expect(
-      secretReadinessLabel([
-        {
-          field: "secretEnv",
-          env: "MEDIAFLOW_WEBHOOK_SECRET",
-          state: "SET",
-        },
-      ]),
-    ).toBe("已就绪");
-    expect(secretReadinessLabel([])).toBe("未声明密钥引用");
   });
 
   it("states the durable known receive effect without promising delivery", () => {

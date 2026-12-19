@@ -163,25 +163,14 @@ test.beforeEach(async ({ page }) => {
   await page.request.post("/__test__/reset-notifications");
 });
 
-test("[PATCH-20261215-1] the Operations landing links the Notification workspace with the exact Active definition", async ({
+test("[PATCH-20261215-1] the Notification workspace shows the Active definition and keeps row actions available", async ({
   page,
 }) => {
   await connect(page);
   await openNotifications(page);
-  await page.locator("summary").filter({ hasText: "诊断信息" }).click();
-  await expect(
-    page.getByText(`${ACTIVE_REVISION} · 版本 3`, { exact: true }),
-  ).toBeVisible();
   await expect(page.getByText(WEBHOOK_ID)).toBeVisible();
   await expect(page.getByText("已启用", { exact: true })).toBeVisible();
-  // Readiness is an operator fact under the collapsed diagnostics, never a
-  // second badge competing with the definition's own enabled state.
-  await expect(page.getByText("密钥引用：已就绪", { exact: true })).toHaveCount(
-    0,
-  );
-  await expect(
-    page.getByText(/MEDIAFLOW_WEBHOOK_SECRET: 已设置/),
-  ).toBeVisible();
+  await expect(page.getByText("诊断信息", { exact: true })).toHaveCount(0);
   // Definitions publish directly: the create entry is available without a
   // Draft, and the list still links the durable delivery history.
   await expect(
@@ -194,7 +183,10 @@ test("[PATCH-20261215-1] the Operations landing links the Notification workspace
   // coordinated card over the still-visible list.
   await page.getByRole("button", { name: "查看定义" }).click();
   await expect(page).toHaveURL(/\/operations\/notifications$/);
-  await expect(page.getByRole("dialog")).toBeVisible();
+  const view = page.getByRole("dialog");
+  await expect(view.getByText("HTTPS 接收地址", { exact: true })).toBeVisible();
+  await expect(view.getByText("订阅事件", { exact: true })).toBeVisible();
+  await expect(view.getByText("诊断信息", { exact: true })).toHaveCount(0);
   await expect(
     page.getByRole("heading", { name: "通知", exact: true }),
   ).toBeVisible();
@@ -558,6 +550,7 @@ test("[PATCH-20261215-1] the unified delivery list requeues with explicit confir
     page.getByRole("listitem").filter({ hasText: "死信" }).first(),
   ).toBeVisible();
 
+  await expect(page.getByText("诊断信息", { exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "查看投递" }).first().click();
   await expect(page).toHaveURL(/\/operations\/notifications\/deliveries$/);
   await expect(page.getByRole("dialog")).toBeVisible();

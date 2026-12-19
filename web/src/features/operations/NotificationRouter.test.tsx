@@ -2987,7 +2987,7 @@ describe("[Task65.1] Notification card opening", () => {
     ).toBeVisible();
     // The delivery card no longer carries a diagnostics block or its manual
     // reread; the identity row and facts are the whole first screen.
-    expect(card.querySelector(".mf-notification-diagnostics")).toBeNull();
+    expect(view.queryByText("诊断信息", { exact: true })).toBeNull();
     const identity = card.querySelector(".mf-notification-identity");
     if (identity === null) throw new Error("no identity row");
     expect(identity.textContent).not.toContain(DELIVERY_ID);
@@ -3332,7 +3332,7 @@ describe("[Task65.1] Notification inventory read states", () => {
     expect(view.getByText("重试间隔")).toBeVisible();
     // The diagnostics block and its manual reread are retired; only the
     // definition facts remain.
-    expect(card.querySelector(".mf-notification-diagnostics")).toBeNull();
+    expect(view.queryByText("诊断信息", { exact: true })).toBeNull();
     expect(view.queryByText("读取最新定义", { exact: true })).toBeNull();
     expect(view.queryByText("密钥环境变量", { exact: true })).toBeNull();
   });
@@ -3944,8 +3944,10 @@ describe("[Task65.3] Webhook in-list removal and its recovery", () => {
     expect(destructive).toBeEnabled();
     expect(destructive).not.toHaveFocus();
     await userEvent.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-    expect(removal).toHaveFocus();
+    await waitFor(() => {
+      expect(card).not.toBeInTheDocument();
+      expect(removal).toHaveFocus();
+    });
     // The same keyboard reopen starts on the non-destructive entry again.
     await userEvent.keyboard("{Enter}");
     const reopened = await screen.findByRole("alertdialog");

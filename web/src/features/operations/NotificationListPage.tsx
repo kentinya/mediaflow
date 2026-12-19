@@ -71,8 +71,6 @@ import { useInventoryReadback } from "../../shared/ui/inventory-readback";
 import {
   notificationReasonLabel,
   sameWebhookForm,
-  secretReadinessDetail,
-  secretReadinessLabel,
   webhookFormFromDocument,
 } from "./notification-presentation";
 import {
@@ -1660,38 +1658,6 @@ export function NotificationListPage() {
                                   )}
                                 </div>
                               )}
-                              <details className="mf-notification-diagnostics mf-workspace-card-diagnostics">
-                                <summary>诊断信息</summary>
-                                <dl>
-                                  <dt>事件标识</dt>
-                                  <dd>{document.events.join(", ")}</dd>
-                                  <dt>密钥引用</dt>
-                                  <dd>
-                                    {secretReadinessDetail(
-                                      document.secretReadiness,
-                                    )}
-                                  </dd>
-                                  <dt>密钥就绪状态</dt>
-                                  <dd>
-                                    {secretReadinessLabel(
-                                      document.secretReadiness,
-                                    )}
-                                  </dd>
-                                  <dt>已生效修订</dt>
-                                  <dd>
-                                    {item.activeConfiguration === null
-                                      ? "无"
-                                      : `${item.activeConfiguration.revisionId} · 版本 ${item.activeConfiguration.version}`}
-                                  </dd>
-                                  <dt>投递边界</dt>
-                                  <dd>
-                                    超时 {document.timeoutSeconds} 秒 · 最大尝试{" "}
-                                    {document.maxAttempts} 次 · 重试{" "}
-                                    {document.baseRetrySeconds}–
-                                    {document.maxRetrySeconds} 秒
-                                  </dd>
-                                </dl>
-                              </details>
                             </li>
                           );
                         })}

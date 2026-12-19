@@ -12,7 +12,6 @@ import type {
   NotificationActiveConfigurationModel,
   NotificationDeliveryStatus,
   WebhookDefinitionDocumentModel,
-  WebhookSecretReadinessModel,
 } from "../../entities/operations/notification";
 
 export const NOTIFICATION_EVENT_LABELS: Readonly<Record<string, string>> = {
@@ -93,27 +92,6 @@ export function deliveryLatestResultLabel(
   // No attempt has recorded a receiver response yet: the card and the list
   // then say nothing rather than inventing one.
   return null;
-}
-
-export function secretReadinessLabel(
-  readiness: readonly WebhookSecretReadinessModel[],
-): string {
-  if (readiness.length === 0) {
-    return "未声明密钥引用";
-  }
-  const states = readiness.map((item) =>
-    item.state === "SET" ? "已就绪" : "未设置",
-  );
-  return Array.from(new Set(states)).join(" / ");
-}
-
-export function secretReadinessDetail(
-  readiness: readonly WebhookSecretReadinessModel[],
-): string {
-  if (readiness.length === 0) return "API 未发布密钥引用";
-  return readiness
-    .map((item) => `${item.env}: ${item.state === "SET" ? "已设置" : "未设置"}`)
-    .join(" · ");
 }
 
 /** Local, human-readable time while the exact ISO value stays reachable. */

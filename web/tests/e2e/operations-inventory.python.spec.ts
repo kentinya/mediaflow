@@ -6556,17 +6556,14 @@ test("[PATCH-20261215-1] a settled Task publishes one outbox delivery the delive
     page.getByRole("region", { name: "投递记录", exact: true }),
   ).toBeVisible();
   await expect(page.getByText("通知投递记录暂时不可用")).toHaveCount(0);
-  // The technical event identity stays available on the same row's
-  // diagnostics while the detail card carries the durable delivery state.
   const deliveryRow = page.locator(
     `#notification-delivery-${delivery.deliveryId}`,
   );
-  await deliveryRow.locator("summary", { hasText: "诊断信息" }).click();
-  await expect(
-    deliveryRow.getByText(`task.completed（${eventId}）`, {
-      exact: true,
-    }),
-  ).toBeVisible();
+  await expect(deliveryRow).toContainText("operations-webhook");
+  await expect(deliveryRow).toContainText("待投递");
+  await expect(deliveryRow.getByText("诊断信息", { exact: true })).toHaveCount(
+    0,
+  );
   await deliveryRow
     .getByRole("button", { name: "查看投递", exact: true })
     .click();

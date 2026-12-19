@@ -935,19 +935,6 @@ export function NotificationEditorPage({
                   秒
                 </dd>
               </dl>
-              <details className="mf-notification-diagnostics">
-                <summary>诊断信息</summary>
-                <dl>
-                  <dt>Webhook 标识</dt>
-                  <dd>{definition.document.id}</dd>
-                  <dt>当前定义修订</dt>
-                  <dd>{activeConfiguration?.revisionId ?? "未知"}</dd>
-                  <dt>当前定义版本</dt>
-                  <dd>{activeConfiguration?.version ?? "未知"}</dd>
-                  <dt>事件标识</dt>
-                  <dd>{serverValues.events.join(", ")}</dd>
-                </dl>
-              </details>
             </section>
           </ScrollRegion>
         )}

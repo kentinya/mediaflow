@@ -13185,11 +13185,6 @@ html[data-appearance-scheme="light"]
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 7px;
   }
-
-  .mf-notification-list-card > .mf-notification-diagnostics {
-    grid-column: 1 / -1;
-    grid-row: 2;
-  }
 }
 
 .mf-notification-list-info {
@@ -13377,50 +13372,6 @@ html[data-appearance-scheme="light"]
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
-}
-
-.mf-notification-diagnostics {
-  border-top: 1px dashed var(--theme-edge);
-  padding-top: 6px;
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.mf-notification-diagnostics summary {
-  cursor: pointer;
-  width: fit-content;
-  padding: 2px 0;
-}
-
-.mf-notification-diagnostics summary:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-  border-radius: 4px;
-}
-
-.mf-notification-diagnostics dl {
-  display: grid;
-  grid-template-columns: minmax(110px, max-content) minmax(0, 1fr);
-  gap: 4px 14px;
-  margin: 6px 0 2px;
-}
-
-.mf-notification-diagnostics dt {
-  color: var(--theme-muted);
-}
-
-.mf-notification-diagnostics dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
-/* The manual read of an already open card belongs to the diagnostics: the
-   ordinary first screen carries identity, status and the fact column only. */
-.mf-notification-diagnostics-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 10px;
 }
 
 /* ---- inside the shared modal card --------------------------------- */
@@ -14161,14 +14112,12 @@ input.mf-notification-switch:disabled {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .mf-notification-facts,
-  .mf-notification-diagnostics dl {
+  .mf-notification-facts {
     grid-template-columns: minmax(0, 1fr);
     gap: 2px;
   }
 
-  .mf-notification-facts dt,
-  .mf-notification-diagnostics dt {
+  .mf-notification-facts dt {
     margin-top: 6px;
   }
 
@@ -21045,10 +20994,6 @@ html[data-appearance-scheme]
   gap: 8px;
   flex-wrap: wrap;
   min-width: 0;
-}
-
-.mf-notification-list-card .mf-notification-diagnostics {
-  margin-top: 2px;
 }
 
 .mf-notification-secondary-list-link,

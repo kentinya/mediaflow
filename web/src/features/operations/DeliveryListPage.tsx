@@ -1020,25 +1020,6 @@ function DeliveryListPageSession() {
                                     查看投递
                                   </button>
                                 </div>
-                                <details className="mf-notification-diagnostics">
-                                  <summary>诊断信息</summary>
-                                  <dl>
-                                    <dt>投递标识</dt>
-                                    <dd>{item.deliveryId}</dd>
-                                    <dt>Webhook</dt>
-                                    <dd>{item.webhookId}</dd>
-                                    <dt>事件标识</dt>
-                                    <dd>
-                                      {item.eventType}（{item.eventId}）
-                                    </dd>
-                                    <dt>上次更新</dt>
-                                    <dd>{item.updatedAt}</dd>
-                                    <dt>下次自动尝试</dt>
-                                    <dd>{item.nextAttemptAt}</dd>
-                                    <dt>失败类别</dt>
-                                    <dd>{item.failureCategory ?? "无"}</dd>
-                                  </dl>
-                                </details>
                               </li>
                             );
                           })}
