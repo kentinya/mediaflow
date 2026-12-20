@@ -36,17 +36,13 @@ import json
 import os
 import shutil
 import subprocess
+import tempfile
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from docker_files_transfer_impact_smoke_test import (
-    build_candidate_image,
-    image_exists,
-    run_docker,
-)
 from docker_harness import (
     activate_runtime,
     bootstrap_account_session,
@@ -499,6 +495,79 @@ try {
   await browser.close();
 }
 """
+
+
+def run_docker(
+    command: list[str],
+    *,
+    environment: dict[str, str],
+    check: bool = True,
+) -> subprocess.CompletedProcess:
+    result = subprocess.run(
+        command,
+        cwd=ROOT,
+        env=environment,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    if check and result.returncode != 0:
+        raise RuntimeError(
+            f"docker command failed ({result.returncode}): {command}\n"
+            f"{result.stdout[-2000:]}\n{result.stderr[-2000:]}"
+        )
+    return result
+
+
+def image_exists(image: str) -> bool:
+    result = subprocess.run(
+        ["docker", "image", "inspect", image],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return result.returncode == 0
+
+
+def build_candidate_image(image: str) -> None:
+    """Build the candidate image from the exact committed checkout only."""
+
+    with tempfile.TemporaryDirectory(prefix="mediaflow-candidate-image-") as directory:
+        context = Path(directory)
+        archive = subprocess.run(
+            ["git", "archive", "HEAD"],
+            cwd=ROOT,
+            check=True,
+            capture_output=True,
+        )
+        subprocess.run(
+            ["tar", "-x", "-C", str(context)],
+            input=archive.stdout,
+            check=True,
+        )
+        result = subprocess.run(
+            [
+                "docker",
+                "build",
+                "--no-cache",
+                "--progress",
+                "plain",
+                "--file",
+                str(context / "Dockerfile"),
+                "--tag",
+                image,
+                str(context),
+            ],
+            cwd=ROOT,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        if result.returncode != 0:
+            raise RuntimeError(
+                f"candidate image build failed: {result.stdout[-2000:]}\n{result.stderr[-2000:]}"
+            )
 
 
 def route_cases() -> list[dict]:

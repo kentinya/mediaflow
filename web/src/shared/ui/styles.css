@@ -3921,19 +3921,6 @@ button.mf-grid-button {
   grid-template-rows: auto 1fr auto;
 }
 
-.mf-dialog-wide {
-  width: min(960px, 100%);
-  max-height: min(90vh, 860px);
-}
-
-@media (max-width: 720px) {
-  /* A narrow viewport keeps the ordinary centered modal, never a clipped one. */
-  .mf-dialog-wide {
-    width: min(520px, 100%);
-    max-height: min(84vh, 720px);
-  }
-}
-
 .mf-dialog-header {
   display: flex;
   align-items: center;
@@ -4031,38 +4018,6 @@ button.mf-grid-button {
     border-color: var(--theme-bad);
     color: var(--theme-bad);
   }
-}
-
-.mf-text-editor {
-  width: 100%;
-  min-height: 320px;
-  resize: vertical;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 10px 12px;
-  font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
-  font-size: 13px;
-  color: var(--ink);
-}
-
-.mf-impact-list {
-  list-style: none;
-  margin: 0;
-  padding: 8px 12px;
-  background: var(--theme-panel);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  max-height: 200px;
-  overflow-y: auto;
-  display: grid;
-  gap: 4px;
-  font-size: 13px;
-}
-
-.mf-impact-list li {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
 }
 
 /* ResourceLibrary removal confirmation */
@@ -6292,147 +6247,15 @@ tr[aria-selected="true"] {
   }
 }
 
-/* ------------------------------------------------------------------ */
-/* Library: current-page ordinary operation status                     */
-/* ------------------------------------------------------------------ */
-
 .mf-files-header-actions {
   display: flex;
   align-items: center;
   gap: 10px;
 }
 
-.mf-operation-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 8px;
-  max-height: 280px;
-  overflow-y: auto;
-}
-
-.mf-operation-entry {
-  display: grid;
-  gap: 4px;
-  width: 100%;
-  padding: 10px 12px;
-  border: 1px solid var(--theme-edge);
-  border-radius: 8px;
-  background: var(--theme-panel);
-  color: var(--theme-ink);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.mf-operation-entry:hover,
-.mf-operation-entry:focus-visible {
-  border-color: var(--files-accent);
-  background: var(--theme-panel);
-}
-
-.mf-operation-entry-selected,
-.mf-operation-entry-selected:hover,
-.mf-operation-entry-selected:focus-visible {
-  border-color: var(--files-accent);
-  background: var(--theme-field);
-}
-
-.mf-operation-entry-title {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.mf-operation-entry-meta {
-  color: var(--theme-muted);
-  font-size: 13px;
-}
-
-.mf-operation-pager {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.mf-operation-detail {
-  display: grid;
-  gap: 10px;
-  padding: 12px;
-  border: 1px solid var(--theme-edge);
-  border-radius: 8px;
-  background: var(--theme-panel);
-}
-
-.mf-operation-detail h4 {
-  margin: 0;
-  font-size: 15px;
-}
-
-.mf-operation-facts {
-  display: grid;
-  grid-template-columns: minmax(84px, max-content) 1fr;
-  gap: 6px 14px;
-  margin: 0;
-  font-size: 14px;
-}
-
-.mf-operation-facts > div {
-  display: contents;
-}
-
-.mf-operation-facts dt {
-  color: var(--theme-muted);
-}
-
-.mf-operation-facts dd {
-  margin: 0;
-  color: var(--theme-ink);
-  overflow-wrap: anywhere;
-}
-
-.mf-operation-items {
-  display: grid;
-  gap: 8px;
-}
-
-.mf-operation-items h5 {
-  margin: 0;
-  font-size: 14px;
-}
-
-.mf-operation-item-list {
-  display: grid;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.mf-operation-item {
-  display: grid;
-  gap: 4px;
-  padding: 10px 12px;
-  border: 1px solid var(--theme-edge);
-  border-radius: 8px;
-  background: var(--theme-panel);
-}
-
-.mf-operation-item-failure {
-  color: var(--theme-bad);
-  font-size: 13px;
-}
-
 @media (max-width: 640px) {
   .mf-files-header-actions {
     flex-wrap: wrap;
-  }
-
-  .mf-operation-facts {
-    grid-template-columns: 1fr;
   }
 }
 
@@ -6642,7 +6465,6 @@ tr[aria-selected="true"] {
     overflow-x: auto;
     overscroll-behavior-x: contain;
   }
-
 }
 
 /* Automation uses the same content start, field palette and flat tabs as the
@@ -15515,46 +15337,6 @@ html[data-appearance-scheme] .mf-page-header-actions > .mf-button {
 .mf-crumb-frame > .mf-scroll-cue-x {
   bottom: 1px;
   height: 3px;
-}
-
-/* A fixed dialog: title and footer stay put while one measured body scrolls.
-   Inner impact/operation lists expand into that body instead of adding a
-   second vertical scroll area. */
-.mf-dialog-fixed {
-  max-height: min(84dvh, calc(100dvh - 48px), 720px);
-  overflow: hidden;
-  grid-template-rows: auto minmax(0, 1fr) auto;
-}
-
-.mf-dialog-fixed.mf-dialog-wide {
-  max-height: min(90dvh, calc(100dvh - 48px), 860px);
-}
-
-.mf-dialog-scroll-frame {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-}
-
-.mf-dialog-scroll-body {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-  align-content: start;
-}
-
-.mf-dialog-fixed .mf-operation-list,
-.mf-dialog-fixed .mf-impact-list {
-  max-height: none;
-  overflow: visible;
-}
-
-@media (max-width: 720px) {
-  .mf-dialog-fixed.mf-dialog-wide {
-    max-height: min(84dvh, calc(100dvh - 48px), 720px);
-  }
 }
 
 /* Rules add/edit keeps the whole form column as the one measured scroll. */

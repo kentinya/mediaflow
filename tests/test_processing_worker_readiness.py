@@ -300,7 +300,7 @@ class TestProcessingWorkerReadiness(unittest.TestCase):
                 self.assertEqual(workers[0].configuration_snapshot_digest, active.digest)
                 self.assertEqual(workers[0].runtime_schema_version, SCHEMA_VERSION)
 
-    def test_cli_worker_registers_transfer_consumers_before_first_active(self) -> None:
+    def test_cli_worker_registers_organizing_consumer_before_first_active(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             runtime = root / "runtime.sqlite3"
@@ -315,8 +315,9 @@ class TestProcessingWorkerReadiness(unittest.TestCase):
                 workers = repository.list_workers()
                 self.assertEqual(len(workers), 1)
                 self.assertIsNone(workers[0].configuration_snapshot_id)
-                self.assertIn("files_transfer", workers[0].supported_commands)
-                self.assertIn("media_files_transfer", workers[0].supported_commands)
+                self.assertIn("organize", workers[0].supported_commands)
+                self.assertNotIn("files_transfer", workers[0].supported_commands)
+                self.assertNotIn("media_files_transfer", workers[0].supported_commands)
                 self.assertEqual(workers[0].runtime_schema_version, SCHEMA_VERSION)
 
     # AC2: Liveness and readiness
@@ -385,7 +386,7 @@ class TestProcessingWorkerReadiness(unittest.TestCase):
         self.assertIn("schema", readiness["durableState"])
         self.assertEqual(readiness["expectedSchemaVersion"], SCHEMA_VERSION)
 
-    def test_transfer_readiness_is_command_specific_and_snapshot_independent(self) -> None:
+    def test_command_readiness_is_command_specific_and_snapshot_independent(self) -> None:
         now = datetime.now(UTC)
         self.service.register_worker(
             worker_id="automation-only",
@@ -398,23 +399,23 @@ class TestProcessingWorkerReadiness(unittest.TestCase):
             now=now,
         )
         unsupported = self.service.evaluate_command_readiness(
-            ("files_transfer",), now=now, runtime_schema_version=SCHEMA_VERSION
+            ("organize",), now=now, runtime_schema_version=SCHEMA_VERSION
         )
         self.assertFalse(unsupported["ready"])
         self.assertEqual(unsupported["condition"], "unsupported_command")
 
         self.service.register_worker(
-            worker_id="transfer-worker",
-            label="transfer-worker",
+            worker_id="organizing-worker",
+            label="organizing-worker",
             heartbeat_interval_seconds=5.0,
-            supported_commands=("files_transfer", "media_files_transfer"),
+            supported_commands=("organize",),
             configuration_snapshot_id=None,
             configuration_snapshot_digest=None,
             runtime_schema_version=SCHEMA_VERSION,
             now=now,
         )
         ready = self.service.evaluate_command_readiness(
-            ("files_transfer",), now=now, runtime_schema_version=SCHEMA_VERSION
+            ("organize",), now=now, runtime_schema_version=SCHEMA_VERSION
         )
         self.assertTrue(ready["ready"])
         self.assertEqual(ready["condition"], "ready")
@@ -424,8 +425,7 @@ class TestProcessingWorkerReadiness(unittest.TestCase):
         self.assertTrue(document["processAlive"])
         self.assertTrue(document["baseReadiness"]["registered"])
         self.assertFalse(document["currentActiveAvailable"])
-        self.assertTrue(document["workReadiness"]["resourceFilesTransfer"]["ready"])
-        self.assertTrue(document["workReadiness"]["mediaFilesTransfer"]["ready"])
+        self.assertNotIn("workReadiness", document)
 
     def test_stopped_worker_is_not_reported_as_never_registered(self) -> None:
         self.service.register_worker(

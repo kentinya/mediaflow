@@ -37,10 +37,6 @@ from mediaflow.container_entrypoint import (
     container_preflight_errors,
     load_environment_file,
 )
-from mediaflow.domain.task_persistence import (
-    FILES_TRANSFER_TASK_COMMAND,
-    direct_command_task_command,
-)
 from mediaflow.infrastructure.runtime_configuration import load_management_bootstrap
 from mediaflow.infrastructure.sqlite_runtime import SCHEMA_VERSION, SQLiteTaskRepository
 
@@ -141,7 +137,7 @@ def worker_readiness_error(*, environ: Mapping[str, str] | None = None) -> str |
     This reads only the shared runtime database.  It never loads an Active
     configuration, creates a Storage adapter or calls a provider, so a Worker
     can be healthy before first activation while still proving that the real
-    resident process registered both transfer consumers.
+    resident process registered the organizing consumer.
     """
 
     environment = probe_environment(environ)
@@ -154,20 +150,14 @@ def worker_readiness_error(*, environ: Mapping[str, str] | None = None) -> str |
             if repository.schema_version != SCHEMA_VERSION:
                 return "worker runtime schema is incompatible; run the explicit upgrade workflow"
             service = ProcessingWorkerService(repository, runtime_schema_version=SCHEMA_VERSION)
-            commands = (
-                direct_command_task_command(FILES_TRANSFER_TASK_COMMAND, media_library=False),
-                direct_command_task_command(FILES_TRANSFER_TASK_COMMAND, media_library=True),
-            )
             readiness = service.evaluate_command_readiness(
-                commands, runtime_schema_version=SCHEMA_VERSION
+                ("organize",), runtime_schema_version=SCHEMA_VERSION
             )
     except (OSError, ValueError, RuntimeError, sqlite3.Error):
-        return (
-            "worker is not transfer-ready: registration database or runtime schema is unavailable"
-        )
+        return "worker is not ready: registration database or runtime schema is unavailable"
     if not readiness.get("ready"):
         condition = str(readiness.get("condition", "unavailable"))[:64]
-        return f"resident worker is not transfer-ready ({condition})"
+        return f"resident worker is not ready ({condition})"
     return None
 
 

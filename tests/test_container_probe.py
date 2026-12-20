@@ -135,19 +135,19 @@ class ContainerProbeTests(unittest.TestCase):
             self.assertIn("MEDIAFLOW_API_PORT", joined)
             self.assertIn("always listens on port 8080", joined)
 
-    def test_worker_probe_requires_live_schema_compatible_transfer_commands(self) -> None:
+    def test_worker_probe_requires_live_schema_compatible_organizing_command(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             config = _configuration(root)
             environment = _environment(config, root / "data")
-            self.assertIn("not transfer-ready", worker_readiness_error(environ=environment))
+            self.assertIn("not ready", worker_readiness_error(environ=environment))
             runtime = root / "data" / "mediaflow.sqlite3"
             with SQLiteTaskRepository(runtime) as repository:
                 repository.register_worker(
                     worker_id="worker-probe",
                     label="worker-probe",
                     heartbeat_interval_seconds=5.0,
-                    supported_commands=("files_transfer", "media_files_transfer"),
+                    supported_commands=("organize",),
                     configuration_snapshot_id=None,
                     configuration_snapshot_digest=None,
                     runtime_schema_version=SCHEMA_VERSION,

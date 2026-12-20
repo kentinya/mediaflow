@@ -32,7 +32,7 @@ Original revision/delivery notes are retained at
   自动化新建/编辑为基准。按库业务安排字段/步骤，保留准确回填、全部现有字段/隐藏配置、
   checked Active Save、输入/错误/未知核对；原三步侧抽屉的几何不再约束目标布局。
 - 两页库编辑/移除菜单及相应确认清楚、美观，含编辑/删除媒体库。普通/危险动作可辨，
-  移除配置说明文件保留，现有确认、权限及引用保护不变；不重做条目文件 Delete 业务。
+  移除配置说明文件保留，现有确认、权限及引用保护不变。
 - 两种库都区分库信息加载与选库后的目录读取，使用协调的占位/动画和内容接入；加载未
   返回不显示“未添加/空目录”，真实空/错误/权限/无 Active 可辨。同条件刷新保留内容，
   快速切库/目录不串响应，尊重 reduced-motion。共享切页仅覆盖现有 V2 左侧侧栏入口对应的
@@ -74,7 +74,7 @@ status text and its colored border. New organizing starts from ResourceLibrary F
 A failed file can be selected again without cancelling the failed Task; healthy waiting siblings
 retain their old confirmation.
 The [manual journey](product-experience.md#manual-organize) owns history read recovery and explicit
-new confirmation; original results remain factual. Ordinary-operation status keeps its local modal.
+new confirmation; original results remain factual.
 
 ## Shared Library Selector Presentation — 2026-09-24 A Revision
 
@@ -133,7 +133,7 @@ do not impose pixel-identical CSS geometry:
 | Top bar | Begins after the left rail, approximately `58 px` high, with the account control on the right |
 | Main page content | Starts below the top bar within the shared content area |
 | Page title block | Upper-left of the main content: `文件` followed by the subtitle |
-| Header actions | Upper-right: `当前页面操作状态` immediately left of `+ 添加资源库`, with the same style |
+| Header actions | Upper-right: `+ 添加资源库` |
 | Library selector/context | Shared card strip showing the library name, with separate labeled path and state below |
 | Directory pane | Removed by accepted Slice50; no tree or blank placeholder |
 | File pane | Full available workarea width, containing breadcrumb, toolbar and table |
@@ -141,9 +141,9 @@ do not impose pixel-identical CSS geometry:
 | Add/Edit library card | Centered bounded overlay with header, three-step form and reachable footer |
 
 Verify the title card, controls, action states and selected-library fields in cinema dark and
-translucent light. Scroll the Add/Edit and operation-status bodies with their header and footer in
-view. In a long grid, scroll to the last item and use its selection control. In Copy and Move, scroll
-the dialog body and verify the underlying list stays in place and focus returns on close.
+translucent light. Scroll the Add/Edit bodies with their header and footer in view. In a long grid,
+scroll to the last item and use its selection control. Verify focus returns to the listing after
+closing the entry menu.
 [Shared appearance and scroll behavior](product-experience.md#web-entry-and-local-appearance)
 
 ## Visible Elements
@@ -248,38 +248,9 @@ The first row is checked. Its type icon and selection retain the reference group
 alignment. Exact icon artwork and cell measurements may differ. The closed table has no action
 button; command styling appears only inside the controlled context menu.
 
-For an authorized eligible entry, the controlled context menu exposes applicable `打开`,
-`重命名`, `复制`, `移动`, `删除` and, for an allowlisted bounded text file, `编辑` actions.
-Folder entries include `打开`, `重命名`, `复制`, `移动` and `删除`; ResourceLibrary media entries
-may include `整理`, while MediaLibrary entries never include Organize. Unsupported operations are
-omitted or disabled with a reason. Opening a folder by left click remains available without an
-inline button.
-Opening a direct-action dialog must not disturb the underlying listing context when the menu is
-closed. Unsupported operations are omitted or disabled with a reason.
-
-### Common File Actions
-
-- `新建文件夹` creates one valid directory in the selected ResourceLibrary-relative location and
-  never replaces an existing entry.
-- `新建文本文件` creates one bounded allowlisted text file and enters the same stale-safe text
-  editing flow; it cannot create arbitrary binary/media content.
-- `重命名` edits one basename within the same ResourceLibrary/Storage. It rejects path separators,
-  root rename and existing-target overwrite, then refreshes the live listing on known success.
-- `复制` and `移动` accept one item or a bounded selection and open a ResourceLibrary-confined
-  destination picker. Same-Storage actions use advertised native capability. Cross-Storage Move is
-  explicitly shown as Copy, verify, then source Delete; failed verification preserves the source and
-  partial outcomes remain visible per item.
-- `删除` accepts one item or a bounded selection. Non-empty directories receive a lightweight
-  bounded item/size impact summary and one explicit permanent-effect confirmation; ResourceLibrary
-  roots and unbounded recursion are never deletable.
-- `编辑` supports only size-bounded, allowlisted text files. Save is the explicit overwrite
-  intent for the exact loaded version; binary, oversized, invalid-encoding or stale content fails
-  without writing.
-- These actions use a direct backend command rather than Recognition/Metadata/Naming/
-  Classification/Organize Preview ceremony. They still enforce RBAC, selected Active
-  ResourceLibrary confinement, Storage capability, limits, stale/conflict checks and audit. Every
-  mutation goes through `OrganizerExecutor`. No uncertain mutation is
-  automatically retried and no operation silently falls back.
+The entry menu offers `打开` for browsable folders and `整理` for eligible ResourceLibrary
+entries with the required permission. Left click opens a folder directly. Entries with no action
+have no page menu.
 
 ### Selection Footer
 
@@ -340,20 +311,17 @@ The current page completes one vertical journey:
 
 | Stage | Files page contract |
 |---|---|
-| Goal | Browse and fully manage common file operations in configured ResourceLibraries, create a ResourceLibrary, or choose media to organize |
+| Goal | Browse a ResourceLibrary, configure a library, or choose media to organize |
 | Entry | Select `文件` from the shell or open `/resourcelib/files` |
-| Visible state | Shared shell, ResourceLibrary cards, exact breadcrumbs and full-width file table, common commands/progress, selection footer and explicit Add/Edit card; truthful library/directory loading |
-| Action | Browse, select, refresh, switch view, Create Folder/Text File, Rename/Copy/Move/Delete/Edit eligible content, organize selected media or complete the local add-library flow |
-| Success | Common actions refresh from live Storage with independent outcomes, selected organize action remains clear, a saved ResourceLibrary is Active/browseable, and the page follows the current written composition |
-| Failure | Read, permission, capability, path, limit, stale/conflict, partial transfer, malformed-data or activation failure is shown on the affected item without fabricated success or uncertain replay |
-| Recovery | Retry safe reads, return to root, correct input/destination, reload stale text, inspect partial items, reconfirm a current delete/replace, select another library or correct and resubmit a failed ResourceLibrary save |
+| Visible state | Shared shell, ResourceLibrary cards, exact breadcrumbs and full-width file table, entry menu, selection footer and explicit Add/Edit card; truthful library/directory loading |
+| Action | Browse, select, refresh, switch view, organize selected media or add a ResourceLibrary |
+| Success | Refresh reads live Storage, organizing follows its Task, and a saved ResourceLibrary is Active and browseable |
+| Failure | Read, permission, capability, path, limit, stale/conflict, malformed-data or activation failure is shown on the affected item without fabricated success or uncertain replay |
+| Recovery | Retry a read, return to root, select another library or correct and resubmit a failed ResourceLibrary save |
 
-Viewing, refreshing, browsing and selecting are read-only. Common mutation commands are
-explicit and do not start merely by viewing or selecting. Any organize action continues
+Viewing, refreshing, browsing and selecting are read-only. Any organize action continues
 through its admitted task's analysis/plan summary, explicit selected execution and backend authority
-boundaries. Ordinary operation history/results/controls reopen in the centered `当前页面操作状态`
-modal after close/reload/reconnect/service restart, scoped to the originating library and kind;
-closing neither cancels nor replays work. The Files page must
+boundaries. The Files page must
 never use FileIndex to enumerate physical entries, resolve a selected path, construct source
 authority, expose credentials or grant execution authority, and it does not present
 recognition/business-status feedback. After a terminal Organize or direct file-operation result,
@@ -381,11 +349,10 @@ Upload/Download delivery facts remain in the original Git closures; neither is a
       activation as one user action; any error rejects the save and preserves the previous Active.
 6. Live Storage supplies the file list; FileIndex/automatic index sync are absent. Explicit Files
    organizing creates a task before business resolution, with exact summary/selected confirmation
-   before mutation. Ordinary operation status/results reopen locally without a center handoff or replay.
-7. Create Folder/Text File, Rename, Copy, Move, Delete and bounded text Edit
-   complete through direct, low-friction backend-authoritative commands with explicit destructive/
-   overwrite intent, bounded selection/recursion, partial-outcome recovery and
-   `OrganizerExecutor`-only mutation. No browser Upload/Download is offered.
+   before mutation.
+7. Create Folder/Text File, Copy, Move, Delete, Rename, text Edit and current-page status
+   are absent from the toolbar, selection, menus and dialogs.
+   Former operation selection links open the same directory without a dialog.
 8. Non-Files V2 journeys work inside the shared shell. See [current Web routing](product-experience.md#v2-operator-web).
 9. The implementation contains no unrelated provider, Storage-adapter or identity-system change;
       focused direct-file, ResourceLibrary activation and post-mutation reconciliation behavior

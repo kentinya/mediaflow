@@ -711,7 +711,7 @@ read-only and free of new execution/recovery controls. No second history/metric 
 required. This amends `V2-AUTO-006` result/filter semantics while retaining scoped zero-write reads.
 
 **Consumers/persistence:** audit Task settlement producers, Task/run API and Web models/filters,
-Task Center views/counts/progress, Files local ordinary status, Automation metrics/readback and existing
+Task Center views/counts/progress, ordinary-file service APIs, Automation metrics/readback and existing
 export/log/notification Task-status consumers. Unavailable reads do not invent a sixth
 state or coerce corrupted facts into pending/completed/failed. Fresh/new work and same-version
 reopen/restart must preserve five-state flow, independent results and fences. Old-task/status
@@ -920,8 +920,9 @@ same-version persistence, audit, idempotency, pins and permission checks remain 
 and `V2-AUTO-010/011` identify the accepted amendments after A final review on 2026-10-29.
 Unchanged foundation contracts below remain current; this section owns the affected layer boundaries.
 
-- **Presentation:** shared action components supply readable states. Files owns ordinary-command
-  results and durable local reopening; Task Center owns organizing progress and four-type recovery.
+- **Presentation:** shared action components supply readable states. The two library pages browse live Storage.
+  Ordinary file commands and their records are retired under V2-FILES-007.
+  Task Center owns organizing progress and four-type recovery.
   Exact preparation/unknown-request readback remains accessible without the global discovery block.
 - **Navigation context:** shared sidebar destinations are ordinary page navigation. Files does not
   derive or carry `returnOps` from a task-center list or an earlier Files visit. Explicit task,
@@ -2233,7 +2234,7 @@ normalizer refuses a document whose collective flag contradicts its instance
 evidence, whose `instanceCount` disagrees with the rows it carries, or that mixes
 a live row into history.
 
-The shared Task kernel owns organizing capacity; ordinary-file queues retain their admission rules.
+The shared Task kernel owns organizing capacity.
 No process supervisor or execution parallelism is added. A poll override is never rewritten by Web
 Save, and `maximumActiveJobs` counts queued/claimed organizing Tasks rather than threads or files.
 
@@ -2441,7 +2442,9 @@ or fingerprints as authority. `create_current_from_storage` derives evidence fro
 FileIndex. Index feedback/sync is removed; result/display failure cannot replay media.
 The current Files page shows no recognition/organize-status feedback.
 
-## UI-V2 direct file-management authority update — 2026-09-14
+## Historical UI-V2 direct file-management authority — 2026-09-14
+
+V2-FILES-007 retires the routes, worker and records described in this section.
 
 Ordinary create-folder/text, rename, Copy/Move/Delete and allowlisted text Edit use shared confined
 application commands and OrganizerExecutor without media recognition/metadata/naming/planning/

@@ -1255,18 +1255,6 @@ def accept_media_stack(image: str, keep: bool, receiver: WebhookReceiver) -> Non
             )
         print("   populated Active reports Storage and ResourceLibrary as configured")
 
-        wait_until(
-            lambda: (
-                stack.json_api("/api/workers/readiness")
-                .get("workReadiness", {})
-                .get("resourceFilesTransfer", {})
-                .get("ready")
-                is True
-            ),
-            timeout=90.0,
-            description="the resident Worker reporting transfer readiness",
-        )
-        print("   resident Worker reports ResourceLibrary transfer readiness")
         # The organize journey runs through the production Files admission: the
         # API pins the Active snapshot and admits one durable intent, the
         # resident Worker runs the zero-mutation analysis and links the exact

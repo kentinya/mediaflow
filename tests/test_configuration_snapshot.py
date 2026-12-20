@@ -1639,21 +1639,9 @@ class ManagedConfigurationSnapshotTests(unittest.TestCase):
                 status, first = publish_document(api, document)
                 self.assertEqual(status, 200)
                 first_active = service.require(first["revisionId"])
-                files_endpoint = "/api/resource-libraries/source/files/commands"
-
-                def create_directory(name):
-                    status, admitted = request(
-                        api,
-                        files_endpoint,
-                        method="POST",
-                        body=json.dumps(
-                            {"operation": "create_directory", "parentPath": "", "name": name}
-                        ).encode(),
-                    )
-                    self.assertEqual(status, 200, admitted)
-                    return runtime_repository.get_task(admitted["taskId"])
-
-                old_task = create_directory("before-publication")
+                status, admitted = submit_organize_job(api)
+                self.assertEqual(status, 200, admitted)
+                old_task = runtime_repository.list_tasks()[0]
                 self.assertEqual(old_task.configuration_snapshot_id, first_active.revision_id)
                 with patch.object(
                     configuration_repository, "_insert_audit", side_effect=sqlite3.OperationalError
@@ -1675,7 +1663,13 @@ class ManagedConfigurationSnapshotTests(unittest.TestCase):
                 self.assertEqual(status, 200)
                 second_active = service.require(second["revisionId"])
                 self.assertEqual(runtime_repository.list_tasks(), (old_task,))
-                new_task = create_directory("after-publication")
+                status, admitted = submit_organize_job(api)
+                self.assertEqual(status, 200, admitted)
+                new_task = next(
+                    task
+                    for task in runtime_repository.list_tasks()
+                    if task.task_id != old_task.task_id
+                )
                 self.assertEqual(new_task.configuration_snapshot_id, second_active.revision_id)
                 self.assertEqual(new_task.configuration_snapshot_digest, second_active.digest)
                 old_pin = runtime_repository.get_task(old_task.task_id)

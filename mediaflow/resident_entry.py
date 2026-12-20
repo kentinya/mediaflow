@@ -19,8 +19,6 @@ import threading
 import time
 from collections.abc import Callable
 from contextlib import contextmanager
-from dataclasses import replace
-from datetime import UTC, datetime
 from typing import TextIO
 
 from mediaflow.application.accounts import AccountService
@@ -52,16 +50,10 @@ from mediaflow.domain.automation import SchedulerConfigurationSnapshot
 from mediaflow.domain.automation_settings import engine_values_from_document
 from mediaflow.domain.configuration_input import reject_retired_configuration_input
 from mediaflow.domain.configuration_management import (
-    ManagedConfigurationStatus,
     RuntimeSnapshotUnavailable,
 )
 from mediaflow.domain.resident_services import ResidentServiceWaiting
 from mediaflow.domain.security import ApiPermission
-from mediaflow.domain.task_persistence import (
-    FILES_DELETE_TASK_COMMAND,
-    FILES_TRANSFER_TASK_COMMAND,
-    direct_command_task_command,
-)
 from mediaflow.infrastructure.json_history import JsonLinesOperationHistoryRepository
 from mediaflow.infrastructure.metadata_provider_bootstrap import (
     LazyMetadataProviderRegistryFactory,
@@ -625,8 +617,6 @@ def _run_worker(
             try:
                 return _managed_snapshot_reference(configured_path) or (None, None)
             except Exception:
-                # Current Active does not authorize previously admitted transfers;
-                # their independent consumers reconstruct their own durable pins.
                 return (None, None)
 
         with _media_discovery_service_context(
@@ -635,135 +625,130 @@ def _run_worker(
             with _manual_organize_service_context(
                 configuration, configured_path, repository
             ) as execution_service:
-                with _files_transfer_worker_context(
-                    configuration, configured_path, repository
-                ) as files_transfer_worker:
-                    register_resident_process(
-                        runtime,
-                        "worker",
-                        instance_id,
-                        heartbeat_interval_seconds=5.0,
-                        snapshot_id=resident_id,
-                    )
-                    # The resident Worker records its own presence through the same
-                    # heartbeat the resident registry reads, so a slow provider call
-                    # or a long claim never makes the deployment look stopped.
-                    worker_service = ResidentProcessingWorker(
-                        repository,
-                        configuration_snapshot_resolver=pending_snapshot,
-                        runtime_schema_version=SCHEMA_VERSION,
-                        files_transfer_worker=files_transfer_worker,
-                    )
-                    from mediaflow.application.manual_task_engine import (
-                        ManualTaskEngineWorker,
-                    )
-                    from mediaflow.application.task_scheduling import TaskSchedulingService
+                register_resident_process(
+                    runtime,
+                    "worker",
+                    instance_id,
+                    heartbeat_interval_seconds=5.0,
+                    snapshot_id=resident_id,
+                )
+                # The resident Worker records its own presence through the same
+                # heartbeat the resident registry reads, so a slow provider call
+                # or a long claim never makes the deployment look stopped.
+                worker_service = ResidentProcessingWorker(
+                    repository,
+                    configuration_snapshot_resolver=pending_snapshot,
+                    runtime_schema_version=SCHEMA_VERSION,
+                )
+                from mediaflow.application.manual_task_engine import (
+                    ManualTaskEngineWorker,
+                )
+                from mediaflow.application.task_scheduling import TaskSchedulingService
 
-                    def current_scheduling_capacity() -> int:
-                        # The resident Worker re-resolves the published allowance
-                        # for each admission/re-entry, so a new System Settings
-                        # value applies to new work without a restart.
-                        resolved = _resolve_resident_configuration(configured_path)
-                        return getattr(
-                            resolved or configuration,
-                            "automation_maximum_active_jobs",
-                            100,
-                        )
-
-                    scheduling_service = TaskSchedulingService(
-                        repository,
-                        capacity=current_scheduling_capacity,
-                        locks=repository,
+                def current_scheduling_capacity() -> int:
+                    # The resident Worker re-resolves the published allowance
+                    # for each admission/re-entry, so a new System Settings
+                    # value applies to new work without a restart.
+                    resolved = _resolve_resident_configuration(configured_path)
+                    return getattr(
+                        resolved or configuration,
+                        "automation_maximum_active_jobs",
+                        100,
                     )
-                    manual_task_worker = ManualTaskEngineWorker(
-                        repository,
-                        scheduling_service,
-                        discovery_service,
-                        execution_service,
-                        worker_id=worker_service.worker_id,
-                    )
-                    manual_task_worker.set_automatic_runner(
-                        _automatic_task_runner(repository, configured_path, scheduling_service)
-                    )
-                    worker_service.set_manual_task_worker(manual_task_worker)
-                    poll = getattr(configuration, "worker_poll_seconds", default_poll)
-                    # Engine settings adoption: the Worker consumes
-                    # ``automation.workerPollSeconds`` from the current Active.
-                    cadence_resolver, cadence_reporter = resident_cadence_adoption(
-                        runtime,
-                        "worker",
-                        instance_id,
-                        field_path="automation.workerPollSeconds",
-                        published_resolver=_resident_published_cadence_resolver(
-                            configured_path, "worker"
-                        ),
-                    )
-                    cadence_adoption = {
-                        "cadence_resolver": cadence_resolver,
-                        "adoption_reporter": cadence_reporter,
-                    }
-                    original_heartbeat = worker_service.heartbeat
 
-                    def heartbeat(now=None) -> bool:
-                        kept = original_heartbeat(now)
-                        _resident_worker_heartbeat(runtime, instance_id)
-                        return kept
+                scheduling_service = TaskSchedulingService(
+                    repository,
+                    capacity=current_scheduling_capacity,
+                    locks=repository,
+                )
+                manual_task_worker = ManualTaskEngineWorker(
+                    repository,
+                    scheduling_service,
+                    discovery_service,
+                    execution_service,
+                    worker_id=worker_service.worker_id,
+                )
+                manual_task_worker.set_automatic_runner(
+                    _automatic_task_runner(repository, configured_path, scheduling_service)
+                )
+                worker_service.set_manual_task_worker(manual_task_worker)
+                poll = getattr(configuration, "worker_poll_seconds", default_poll)
+                # Engine settings adoption: the Worker consumes
+                # ``automation.workerPollSeconds`` from the current Active.
+                cadence_resolver, cadence_reporter = resident_cadence_adoption(
+                    runtime,
+                    "worker",
+                    instance_id,
+                    field_path="automation.workerPollSeconds",
+                    published_resolver=_resident_published_cadence_resolver(
+                        configured_path, "worker"
+                    ),
+                )
+                cadence_adoption = {
+                    "cadence_resolver": cadence_resolver,
+                    "adoption_reporter": cadence_reporter,
+                }
+                original_heartbeat = worker_service.heartbeat
 
-                    worker_service.heartbeat = heartbeat
-                    files_transfer_worker.set_worker_heartbeat(heartbeat)
-                    # Every other runner sharing this loop keeps the same
-                    # wrapped liveness evidence (processing-Worker row plus
-                    # resident-presence row) fresh across its own long
-                    # claim, exactly like the Files transfer consumer.
-                    manual_task_worker.set_worker_heartbeat(heartbeat)
+                def heartbeat(now=None) -> bool:
+                    kept = original_heartbeat(now)
+                    _resident_worker_heartbeat(runtime, instance_id)
+                    return kept
 
-                    def step(loop: ResidentLoop) -> int:
-                        # A fresh consumer owns no registration row yet, so a
-                        # heartbeat can only fail before the first lawful
-                        # registration.  Register through the same snapshot
-                        # resolver/supported-command boundary first; otherwise a
-                        # newly started Worker would wait forever and never
-                        # reach the consumer that claims admitted work.
-                        if not worker_service.registered:
-                            worker_service.ensure_registration()
-                        if not worker_service.heartbeat():
-                            raise RuntimeError("worker registration unavailable")
-                        worked = worker_service.run_next() is not None
-                        if worked:
-                            loop.clear_waiting()
+                worker_service.heartbeat = heartbeat
+                # Every other runner sharing this loop keeps the same
+                # wrapped liveness evidence (processing-Worker row plus
+                # resident-presence row) fresh across its own long
+                # claim.
+                manual_task_worker.set_worker_heartbeat(heartbeat)
+
+                def step(loop: ResidentLoop) -> int:
+                    # A fresh consumer owns no registration row yet, so a
+                    # heartbeat can only fail before the first lawful
+                    # registration.  Register through the same snapshot
+                    # resolver/supported-command boundary first; otherwise a
+                    # newly started Worker would wait forever and never
+                    # reach the consumer that claims admitted work.
+                    if not worker_service.registered:
+                        worker_service.ensure_registration()
+                    if not worker_service.heartbeat():
+                        raise RuntimeError("worker registration unavailable")
+                    worked = worker_service.run_next() is not None
+                    if worked:
+                        loop.clear_waiting()
+                    else:
+                        current = _resolve_resident_configuration(configured_path)
+                        if current is None:
+                            loop.note(
+                                "unconfigured",
+                                "waiting for published business configuration",
+                            )
                         else:
-                            current = _resolve_resident_configuration(configured_path)
-                            if current is None:
-                                loop.note(
-                                    "unconfigured",
-                                    "waiting for published business configuration",
-                                )
-                            else:
-                                loop.clear_waiting()
-                        return int(worked)
+                            loop.clear_waiting()
+                    return int(worked)
 
-                    loop = ResidentLoop(
-                        runtime,
-                        "worker",
-                        instance_id,
-                        heartbeat_interval_seconds=5.0,
-                        poll_seconds=poll,
-                        stdout=stdout,
-                        step=step,
-                        describe=_resident_failure_reason,
-                        **cadence_adoption,
+                loop = ResidentLoop(
+                    runtime,
+                    "worker",
+                    instance_id,
+                    heartbeat_interval_seconds=5.0,
+                    poll_seconds=poll,
+                    stdout=stdout,
+                    step=step,
+                    describe=_resident_failure_reason,
+                    **cadence_adoption,
+                )
+                try:
+                    processed = _run_resident(
+                        lambda stop: loop.run(stop, lambda seconds: _wait(stop, seconds))
                     )
+                finally:
                     try:
-                        processed = _run_resident(
-                            lambda stop: loop.run(stop, lambda seconds: _wait(stop, seconds))
-                        )
-                    finally:
-                        try:
-                            worker_service.stop()
-                        except Exception:
-                            pass
-                    stdout.write(f"Worker stopped; processed={processed}\n")
-                    return 0
+                        worker_service.stop()
+                    except Exception:
+                        pass
+                stdout.write(f"Worker stopped; processed={processed}\n")
+                return 0
 
 
 def _resident_worker_heartbeat(runtime, instance_id) -> None:
@@ -1267,121 +1252,6 @@ def _media_discovery_service_context(configuration, configured_path: str | None,
             preview_service=previews,
         )
         yield discovery
-
-
-@contextmanager
-def _files_transfer_worker_context(configuration, configured_path: str | None, repository):
-    """Yield the resident Worker's admitted Files Copy/Move transfer runner.
-
-    The runner reconstructs the pinned Active revision, the runtime snapshot
-    and the configured Storage adapters from durable state, so it never shares
-    in-memory authority with the API request that admitted the transfer.  The
-    admitting request performs zero Storage mutation; this Worker context is
-    the only place an admitted transfer becomes ``OrganizerExecutor`` work.
-    """
-
-    from mediaflow.application.direct_file_commands import DirectFileCommandService
-    from mediaflow.application.direct_file_transfers import DirectFileTransferService
-    from mediaflow.application.files_transfer_worker import FilesTransferWorker
-    from mediaflow.domain.direct_files import LibraryKind
-
-    def reconstruct(revision_id: str, revision_digest: str, *, media_library: bool = False):
-        """Rebuild the exact persisted revision a claimed transfer pinned.
-
-        A resident Worker may outlive an activation, so it must execute each
-        claimed transfer under that transfer's own immutable revision rather
-        than under whatever Active snapshot the process started with.  A
-        revision this process cannot lawfully reconstruct returns ``None`` and
-        leaves the transfer claimable instead of consuming it as a failure.
-
-        ``media_library`` selects the library kind of the rebuilt runtime: one
-        kind's reconstructor never returns a service of the other kind, so the
-        persisted kind of a claimed transfer is always honored.
-        """
-
-        with SQLiteConfigurationRepository(configuration.database_path) as pinned_repository:
-            pinned = pinned_repository.get_revision(revision_id)
-        if pinned is None:
-            return None
-
-        if pinned.status is ManagedConfigurationStatus.DRAFT:
-            return None
-        if revision_digest and pinned.digest != revision_digest:
-            return None
-        try:
-            pinned_runtime = _configuration(
-                configured_path,
-                snapshot_id=pinned.revision_id,
-                snapshot_digest=pinned.digest,
-            )
-        except Exception:
-            return None
-        published = replace(
-            pinned,
-            status=ManagedConfigurationStatus.ACTIVE,
-            activated_at=pinned.activated_at or datetime.now(UTC),
-        )
-        return DirectFileCommandService(
-            active_revision=published,
-            runtime_configuration=pinned_runtime,
-            task_repository=repository,
-            storage_adapters=None,
-            revision_rebuilder=reconstruct,
-            library_kind=(LibraryKind.MEDIA if media_library else LibraryKind.RESOURCE),
-        )
-
-    resource_command = direct_command_task_command(FILES_TRANSFER_TASK_COMMAND, media_library=False)
-    media_command = direct_command_task_command(FILES_TRANSFER_TASK_COMMAND, media_library=True)
-    resource_delete_command = direct_command_task_command(
-        FILES_DELETE_TASK_COMMAND, media_library=False
-    )
-    media_delete_command = direct_command_task_command(
-        FILES_DELETE_TASK_COMMAND, media_library=True
-    )
-
-    def service_for(command: str, transfer):
-        """Build one attempt boundary from the claimed transfer's durable pin."""
-
-        media_library = command in {media_command, media_delete_command}
-        if command not in {
-            resource_command,
-            media_command,
-            resource_delete_command,
-            media_delete_command,
-        }:
-            return None
-        direct = reconstruct(
-            transfer.configuration_snapshot_id,
-            transfer.configuration_snapshot_digest,
-            media_library=media_library,
-        )
-        if direct is None:
-            return None
-        return DirectFileTransferService(direct_files=direct)
-
-    # The resident consumer exists before the first Active configuration and
-    # throughout later Active outages.  It opens no provider here: each claim
-    # is reconstructed from its own immutable revision/digest after ownership
-    # has been acquired, and all Storage adapters remain attempt-scoped.
-    yield FilesTransferWorker(
-        None,
-        repository,
-        service_factory=service_for,
-        supported_commands=(
-            resource_command,
-            media_command,
-            resource_delete_command,
-            media_delete_command,
-        ),
-    )
-
-
-class _NullFilesTransferWorker:
-    """A no-op transfer runner for Workers without an Active configuration."""
-
-    @staticmethod
-    def run_next():
-        return None
 
 
 def _run_resident(run: Callable[[Callable[[], bool]], int]) -> int:

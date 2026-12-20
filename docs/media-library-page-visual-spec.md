@@ -44,14 +44,14 @@ path only. Reuse the shared shell; this visual specification adds no unrelated F
 | Region | Required content and behavior |
 |---|---|
 | Shared shell | Existing left rail/top bar; `媒体库` active; `文件` selects ResourceLibrary Files; shared navigation/authentication. |
-| Header | `媒体库`; subtitle `选择媒体库，浏览其中的文件。媒体库用于存放已整理的媒体文件，支持文件的常规操作。`; `当前页面操作状态` immediately left of `+ 添加媒体库`, with the same button style. |
+| Header | `媒体库`; subtitle `浏览媒体库中已整理的文件。`, with `+ 添加媒体库`. |
 | Card strip | Libraries by name, with a selected state and independent action menu. Responsive overflow follows ResourceLibrary Files. |
 | Selected-library context | Immediately below the cards, show the exact configured `路径` and the current `状态`. The root path is `/`. |
 | Directory navigation | No page-local tree/placeholder; folders, exact breadcrumbs and parent/root navigation retain browsing. |
 | File toolbar | Relative breadcrumbs, `刷新` and list/grid controls; the shared top bar keeps no keyword field. |
-| Selection bar | Above rows: selected count/known size and bounded batch Copy/Move/Delete; ResourceLibrary batch Organize remains available. Single-entry commands are not duplicated here. |
+| Selection bar | Above rows: selected count and known size. |
 | Table | `选择 \| 名称 \| 类型 \| 大小 \| 修改时间`; type icons, directory navigation and selection. Name/size sort only the loaded current page; the toolbar keeps a compact `当前页排序：…` status and a `显示设置` menu whose `恢复默认顺序` resets only the order. Four data columns have discoverable drag/keyboard width handles, and the same menu exposes a session-only `恢复默认列宽` entry in list view only; order and width recovery are disabled at their own default and reset independently. User-set widths are realized by a table exactly as wide as its columns, so the visible boundary follows the announced width; leftover pane space stays outside the table and the default layout still fills it. No persistent operation column. |
-| Entry context menu | Right-click, Context Menu key or `Shift+F10` opens the applicable single-entry commands. Folder left click opens directly; no inline Open button. |
+| Entry context menu | Right-click, Context Menu key or `Shift+F10` offers `打开` for browsable folders. Folder left click opens directly. |
 | Grid | Same entries, exact path selection, select-all/clear, commands and current-page order using type icons, without thumbnails/artwork. |
 | Paging | Existing supported bounded previous/next/cursor behavior; accurately labelled loaded/visible count, no fabricated full totals. |
 | Add/Edit card | Centered bounded overlay, close button, step rail, form and footer; `基本信息 → 存储位置 → 确认`. |
@@ -124,13 +124,7 @@ unavailable Storage, stale path/cursor, malformed response, invalid form and fai
 states. Each supplies a concrete next action. Refresh reconciles live entries and selection;
 it never fabricates removed entries or a directory tree.
 
-Common commands follow existing short dialogs and backend capabilities. Text is allowlisted/bounded;
-Delete is explicit; conflicts default to no overwrite. Copy/Move selects a MediaLibrary and confined
-directory. Durable progress, independent partial/uncertain outcomes and supported continuation remain
-available through this library page's centered `当前页面操作状态` modal after close/reload/reconnect/
-service restart. Its durable history, independent item evidence and existing permitted controls stay
-MediaLibrary-scoped; it never hands normal progress to Task Center or mixes ResourceLibrary work.
-Empty/loading/read-error and keyboard dismissal remain usable; closing neither cancels nor replays work.
+File entries are browsed and selected. ResourceLibrary organizing remains available from Files.
 
 ## Visual Acceptance
 

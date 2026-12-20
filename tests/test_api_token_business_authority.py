@@ -23,7 +23,6 @@ from mediaflow.domain.security import ApiPermission
 from mediaflow.infrastructure.sqlite_configuration_management import SQLiteConfigurationRepository
 from mediaflow.infrastructure.sqlite_runtime import SQLiteTaskRepository
 from mediaflow.interfaces.service_api import MediaFlowApi
-from mediaflow.resident_entry import _files_transfer_worker_context
 from tests.test_sqlite_restore import run_host
 from tests.test_v2_automation_operations import _document, _provider_registry_factory
 from tests.test_web_account_auth import ORIGIN, request, set_cookie
@@ -615,99 +614,6 @@ class ApiTokenBusinessAuthorityTests(ApiTokenFixture):
             for token in (admin, reader):
                 self.assertNotIn(token["token"], json.dumps(audit))
                 self.assertIn(token["tokenId"], {item["principal_id"] for item in audit["items"]})
-
-    def test_files_transfer_and_delete_keep_admission_after_revocation(self):
-        with self._open(self.database) as (api, runtime, managed, accounts):
-            reader, admin = self._start(api, accounts)
-            alternate = self._call(api, "POST", TOKENS, 201, {"name": "other", "scope": "admin"})
-            source_dir = self.root / "source" / "Media"
-            destination = source_dir / "Copied"
-            destination.mkdir()
-            trash = source_dir / "remove.txt"
-            trash.write_text("confirmed for deletion", encoding="utf-8")
-            active = managed.active()
-            transfer = f"{FILES}/transfers"
-            impact = self._call(
-                api,
-                "GET",
-                f"{FILES}/transfer-impact?path={SOURCE_PATH}&to=source&toPath=Copied"
-                "&operation=copy&conflict=fail",
-                200,
-                token=admin,
-            )
-            copy_id = str(uuid4())
-            payload = {
-                "operation": "copy",
-                "paths": [SOURCE_PATH],
-                "destinationResourceLibraryId": "source",
-                "destinationDirectory": "Copied",
-                "conflictMode": "fail",
-                "manifestDigest": impact["manifestDigest"],
-                "requestId": copy_id,
-            }
-            self._call(api, "POST", transfer, 403, payload, token=reader)
-            # Revoke through the real HTTP command just before the normal write.
-            doomed = self._call(api, "POST", TOKENS, 201, {"name": "doomed", "scope": "admin"})
-            admit = runtime.admit_files_transfer
-
-            def revoke_then_admit(*args, **kwargs):
-                self._call(api, "POST", f"{TOKENS}/{doomed['tokenId']}/revoke", 200, {})
-                return admit(*args, **kwargs)
-
-            with patch.object(runtime, "admit_files_transfer", revoke_then_admit):
-                self._call(api, "POST", transfer, 401, payload, token=doomed)
-            self._call(api, "GET", f"{transfer}/{copy_id}", 404)
-            self.assertEqual((), runtime.list_tasks())
-            self._call(api, "POST", transfer, 202, payload, token=admin)
-            copied = self._call(api, "GET", f"{transfer}/{copy_id}", 200)
-            self.assertEqual(copy_id, copied["taskId"])
-            self.assertEqual("QUEUED", copied["status"])
-
-            delete_id = str(uuid4())
-            impact = self._call(
-                api, "GET", f"{FILES}/delete-impact?path=remove.txt", 200, token=admin
-            )
-            command = {
-                "operation": "delete",
-                "paths": ["remove.txt"],
-                "confirmationDigest": impact["scopeDigest"],
-                "requestId": delete_id,
-            }
-            self._call(api, "POST", f"{FILES}/commands", 202, command, token=admin)
-            self._call(api, "POST", f"{FILES}/commands", 409, command, token=alternate)
-            self.assertTrue(trash.exists())
-            self.assertEqual([], list(destination.iterdir()))
-            for task_id in (copy_id, delete_id):
-                task = runtime.get_task(task_id)
-                self.assertEqual(active.revision_id, task.configuration_snapshot_id)
-                row = runtime.get_files_transfer_for_task(task_id)
-                evidence = json.loads(row.authority_json)
-                self.assertEqual(admin["tokenId"], evidence["apiTokenId"])
-                self.assertEqual(task_id, evidence["requestId"])
-                self.assertNotIn(admin["token"], row.authority_json)
-            self._call(api, "POST", f"{TOKENS}/{admin['tokenId']}/revoke", 200, {})
-            self._call(api, "POST", f"{FILES}/commands", 401, command, token=admin)
-
-        bootstrap = self.root / "worker-bootstrap.json"
-        bootstrap.write_text(json.dumps(self._bootstrap(self.database)), encoding="utf-8")
-        with (
-            self._open(self.database) as (api, runtime, managed, _),
-            SQLiteTaskRepository(self.database) as worker_repository,
-            _files_transfer_worker_context(
-                managed.load_published_runtime(active.document), str(bootstrap), worker_repository
-            ) as worker,
-        ):
-            finished = [worker.run_next(), worker.run_next()]
-            self.assertEqual({copy_id, delete_id}, {transfer.task_id for transfer in finished})
-            self.assertIsNone(worker.run_next())
-            self.assertTrue(self.source.exists())
-            self.assertEqual(MEDIA_BYTES, (destination / self.source.name).read_bytes())
-            self.assertFalse(trash.exists())
-            copied = self._call(api, "GET", f"{FILES}/transfers/{copy_id}", 200)
-            deleted = self._call(api, "GET", f"{FILES}/deletes/{delete_id}", 200)
-            self.assertEqual("SUCCESS", copied["status"])
-            self.assertEqual("SUCCESS", deleted["status"])
-            self.assertEqual(2, len(runtime.list_tasks()))
 
     def test_reopen_and_host_restore_preserve_token_permissions_active_and_audit(self):
         with self._open(self.database) as (api, runtime, managed, accounts):

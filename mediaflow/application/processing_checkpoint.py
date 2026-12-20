@@ -7,8 +7,8 @@ import json
 from collections.abc import Callable
 
 from mediaflow.domain.configuration_management import RuntimeSnapshotUnavailable
-from mediaflow.domain.direct_files import LibraryKind, split_library_identity
 from mediaflow.domain.failure import decode_failure_explanation
+from mediaflow.domain.library import LibraryKind, split_library_identity
 from mediaflow.domain.manual_safety import redact_evidence_text
 from mediaflow.domain.processing_checkpoint import (
     CheckpointAction,

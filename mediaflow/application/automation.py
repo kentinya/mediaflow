@@ -464,7 +464,6 @@ class ResidentProcessingWorker:
         repository,
         *,
         manual_task_worker=None,
-        files_transfer_worker=None,
         worker_id: str | None = None,
         label: str | None = None,
         heartbeat_interval_seconds: float = 5.0,
@@ -476,7 +475,6 @@ class ResidentProcessingWorker:
     ) -> None:
         self._repository = repository
         self._manual_task_worker = manual_task_worker
-        self._files_transfer_worker = files_transfer_worker
         self._worker_id = validate_worker_id(worker_id or f"worker-{uuid4().hex[:12]}")
         self._label = validate_worker_label(label or f"worker-{self._worker_id[-6:]}")
         self._heartbeat_interval_seconds = max(0.1, float(heartbeat_interval_seconds))
@@ -490,7 +488,6 @@ class ResidentProcessingWorker:
                 # claim: readiness must not report an idle Worker as unable to
                 # run the preparation it is about to accept.
                 *(("media_discovery",) if manual_task_worker is not None else ()),
-                *tuple(getattr(files_transfer_worker, "commands", ())),
             )
         else:
             raw_commands = supported_commands
@@ -500,13 +497,9 @@ class ResidentProcessingWorker:
         self._configuration_snapshot_resolver = configuration_snapshot_resolver
         self._runtime_schema_version = runtime_schema_version
         self._registered = False
-        for runner in (
-            manual_task_worker,
-            files_transfer_worker,
-        ):
-            binder = getattr(runner, "set_worker_heartbeat", None)
-            if callable(binder):
-                binder(self.heartbeat)
+        binder = getattr(manual_task_worker, "set_worker_heartbeat", None)
+        if callable(binder):
+            binder(self.heartbeat)
 
     @property
     def worker_id(self) -> str:
@@ -585,19 +578,12 @@ class ResidentProcessingWorker:
 
     def run_next(self):
         self.ensure_registration()
-        for runner in (
-            self._manual_task_worker,
-            self._files_transfer_worker,
-        ):
-            if runner is None:
-                continue
-            try:
-                value = runner.run_next()
-            except Exception:
-                continue
-            if value is not None:
-                return value
-        return None
+        if self._manual_task_worker is None:
+            return None
+        try:
+            return self._manual_task_worker.run_next()
+        except Exception:
+            return None
 
     def run(
         self,

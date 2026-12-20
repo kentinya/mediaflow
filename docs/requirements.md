@@ -59,7 +59,7 @@ For Rules, Storage, Notifications and Automation, see the [current list, card an
 | 2026-10-18, `V2-OPS-011` | Treat Scan as absent on first deployment, including definition modes: remove routes/aliases/help, work/schema/execution/recovery and dedicated retirement/history/migration layers. Ordinary authenticated not-found/argument/shared unsupported-type validation stops before discovery/admission/authority; no automatic conversion. Preserve shared filtering/real elapsed stability/planning, zero-mutation analysis (standalone Preview is separately superseded by V2-OPS-013), supported-work restart/pins/results/audit/permissions and completed/uncertain non-replay. No data/media clearing or V1-wide removal. |
 | 2026-10-18, `V2-FILES-005/006` | Replace global `REQ-SCAN-004` indexing, `REQ-ORG-012` result sync and indexed `REQ-WEB-003`/`REQ-SAFE-009` exceptions with shared library/live-Storage CLI/Web lists and complete FileIndex exit. Browsing records no catalog/observations/work/authority or Provider/Hash/media effects; explicit work retains exact scoped evidence. No global stand-in, dual write, old FileID/API migration/compatibility or data clearing. `REQ-SCAN-006` source identity/safety remains. |
 | 2026-10-18, `V2-OPS-013` | Retire the standalone Preview product with the same first-deployment standard as Scan: remove Web/API/CLI/Job/scheduled/definition-bound entry, execution/continuation, dedicated schema/composition and compatibility layers. Old inputs ordinarily fail before discovery/Provider/admission/authority, with no conversion, retirement page/410/guard, old-work migration/takeover/history or V1-parity obligation. `REQ-ORG-004/011` zero-mutation analysis, `REQ-SCHED-001` shared planning and `REQ-WEB-004` checks continue through organizing summaries/DryRun and shared Rules/configuration/authorization checks. Exact plans/pins/permissions/results and non-replay remain; no data/media clearing or unrelated Automation redesign. |
-| 2026-10-24, `V2-UX-004`, `V2-OPS-014/015`, `V2-FILES-007` — CURRENT / Slice46 | Make shared V2 actions readable; restrict Task Center to admitted organizing work and its recovery; remove center creation/global Worker/discovery/manual-operation blocks; start new file-selection-based manual organizing only from ResourceLibrary Files. Ordinary-file progress/results/recovery stay on the originating library page, through 当前页面操作状态 immediately left of the corresponding 添加资源库 / 添加媒体库 button with the same style, opening a centered modal. Durable Tasks, audit, pinned execution and safety remain. This narrows prior all-command center discoverability/entry, not task durability or command authority. Definition-bound Automation intent is subsequently amended by V2-AUTO-010/011. |
+| 2026-10-24, `V2-UX-004`, `V2-OPS-014/015`, `V2-FILES-007` — CURRENT / Slice46 | Make shared V2 actions readable; restrict Task Center to admitted organizing work and its recovery; remove center creation/global Worker/discovery/manual-operation blocks; start new file-selection-based manual organizing only from ResourceLibrary Files. V2-FILES-001/007 subsequently retire ordinary-file commands, status, APIs and records. Organizing Tasks, security audit, pinned execution and safety remain. Definition-bound Automation intent is subsequently amended by V2-AUTO-010/011. |
 | 2026-10-24, `V2-OPS-016` — CURRENT / Slice46 | Only Recognition/Metadata/Classification/Conflict problems and their required human recovery steps enter Task Center Attention and pending-task statistics; remove Failure Recovery, leaving eight views. Other terminal failures are factual read-only history in All/Ended, with no separate failure statistics or recovery guidance/actions. This narrows the V2 presentation/recovery realization of `UX-002`, `REQ-TASK-004`, `REQ-RECOVERY-002/006/008/009` and earlier V2 task-center obligations; it does not erase failure/effect evidence, relabel success, remove administrative API/CLI recovery, weaken authority/non-replay or change ordinary-file/Automation ownership. |
 | 2026-10-24, `V2-OPS-017` — CURRENT / Slice46, folder-type behavior clarified 2026-10-25 | Explicit ResourceLibrary Files manual organizing creates durable work before full business-rule resolution. Direct-file business checks remain same-source unfinished organizing work and explicit extension exclusion; folder/mixed-folder discovery retains configured media-type filtering, default video, and existing attachments without promoting default images/subtitles/NFO into independent Recognition/Attention items. Rule/include misses cannot demand a ready plan first; a merely unlisted suffix does not veto direct file selection. This narrows the earlier46 blanket folder-extension override while superseding plan-ready task-admission ordering, not `UX-006`/`REQ-RECOVERY-007/009` exact planning, decision/analysis separation or explicit authority before mutation. Four business problems use task-native recovery; RBAC/confinement/bounds/pins, stability, capabilities, atomic ownership and completed/uncertain non-replay remain. Browsing/DryRun/analysis-only work stays separate; Automation intent is subsequently amended by V2-AUTO-010/011. |
 | 2026-10-24, `V2-AUTO-010/011` — CURRENT / Slice46 | Enablement authorizes scoped future scheduled execution; remove independent unattended grants and mandatory pre-analysis. Run once directly admits and executes the saved organizing definition once before business-rule readiness, without a second normal initial summary/execute confirmation; four business problems use task-native recovery. This supersedes the earlier46 pending-grant journey, the separate-grant V2 realization of `UX-006`, `REQ-SCHED-006/007`, `REQ-SAFE-008`, and prior Run once analysis-then-confirm ordering. Keep explicit checked enable/Run once intent, execution permissions, bounds/pins, exact backend plans, live disable/permission/effect checks and no destructive default or historical/uncertain replay. Files manual summary/confirmation remains. |
@@ -2526,12 +2526,11 @@ V2 媒体库页以[媒体库现行规范](media-library-page-visual-spec.md)为�
 
 按用户 2026-09-23 明确决定：**媒体库卡片不显示文件总量、容量统计或“未统计”等占位；文件
 列表和网格不提供缩略图，统一使用文件类型图标。** 不为此统计全库、读取封面或生成缩略图。
-单个文件大小、所选项数量/已知大小及有界操作影响/进度仍属于文件操作信息，继续保留。
+文件区继续显示单个文件大小、所选项数量和已知大小。
 
-常规操作对齐已交付文件页：新建文件夹/受支持文本、单项重命名、复制、移动、删除和受支持的
-有界文本编辑；适用操作支持有界多选/目录处理。媒体库页不提供整理、批量整理、Scan/Preview、
-识别/整理状态列或浏览器上传/下载。复制/移动可在同一或另一启用媒体库中选择目标，包括不同
-已支持 Storage；资源库与媒体库之间的普通直接传输不属于本次范围。
+新建文件夹/文件、复制、移动、删除文件、重命名、文本编辑及当前页面操作状态从媒体库和文件页
+退役（V2-FILES-001/007）。媒体库的整理、扫描、上传和下载
+入口仍不提供。
 
 添加媒体库的保存由后端完整执行配置校验、引用保护、适用只读检查、原子激活与运行时绑定。
 仅成功后才显示为实际 Active；失败保留原 Active 和可修正输入。停用库从浏览卡片中隐藏，
@@ -3786,12 +3785,10 @@ Manual Organize Web choice editor 以 RecognitionType 作为操作员选择来�
 自动投影 NamingPolicy、ClassificationPolicy 和 OrganizePolicy；RecognitionType C 的身份保持为
 C，即使复用 A 的下游策略，映射不可用时 fail closed 并提供重新加载恢复。
 
-V2 Files 常用文件管理要求（Slice 37 PASS / CLOSED，2026-09-23）：
+V2 Files 直接文件命令（Slice 37 历史验收，现已按 V2-FILES-001/007 退役）：
 
-- 当前 Slice 37 Files 页面提供新建文件夹/受支持文本文件、重命名、复制、移动、删除和受支持文本编辑；
-  适用操作支持有界多选，长时间/批量 mutation 使用现有 Task 并逐项保留进度、成功、失败和恢复。
- 直接浏览器 Upload/Download 控件、路由、服务和投影已从当前垂直旅程移除；通用 Storage Read/Write、
-  provider transfer primitive 与 Copy/Move 能力仍保留给支持的后端流程。
+- 历史普通文件命令中，长时间/批量 mutation 使用现有 Task 并保留逐项进度、成功、失败和恢复。通用 Storage Read/Write、
+  provider transfer primitive 与 Copy/Move 能力仍由支持的后端流程使用。
 - Rename 只提交合法 basename；Create/Rename/Copy/Move 的冲突默认不覆盖，可明确选择跳过、
   保留两者/重命名或 Replace，Replace 另行确认并复核精确目标。
 - Copy/Move 使用明确选择的 Active source/destination ResourceLibrary。相同 Storage 使用 adapter

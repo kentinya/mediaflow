@@ -1,7 +1,10 @@
 import { useNavigate } from "@tanstack/react-router";
 import { Icon } from "../../shared/ui/Icons";
-import type { RemovalPreviewModel } from "../../entities/library/direct-files";
-import { ModalDialog, SAFETY_NOTE } from "./FileCommandDialogs";
+import type { RemovalPreviewModel } from "../../entities/library/resource-library-removal";
+import { LibraryRemovalDialog } from "./LibraryRemovalDialog";
+
+const SAFETY_NOTE =
+  "只会删除 MediaFlow 中的资源库配置。不会删除 Storage 中的任何文件或文件夹。";
 
 const REFERENCE_SECTIONS = [
   "recognitionConfigurations",
@@ -86,7 +89,7 @@ export function DeleteResourceLibraryDialog({
     ? [...REFERENCE_SECTIONS]
     : REFERENCE_SECTIONS.filter((section) => referenceSections.has(section));
   return (
-    <ModalDialog
+    <LibraryRemovalDialog
       title="删除资源库"
       onClose={onCancel}
       busy={removing}
@@ -224,6 +227,6 @@ export function DeleteResourceLibraryDialog({
           </button>
         </p>
       )}
-    </ModalDialog>
+    </LibraryRemovalDialog>
   );
 }

@@ -61,11 +61,7 @@ import type {
   SystemResourceLibrary,
   SystemStorage,
 } from "../../entities/library/system-status";
-import {
-  isTextFileName,
-  type DirectFileCommandResult,
-  type RemovalPreviewModel,
-} from "../../entities/library/direct-files";
+import type { RemovalPreviewModel } from "../../entities/library/resource-library-removal";
 import { systemStatusQueryOptions } from "./system-status-query";
 import { storageFilesQueryOptions } from "./storage-files-query";
 import { LibraryCardStrip } from "./LibraryCardStrip";
@@ -78,14 +74,6 @@ import {
   type LibrarySaveRecoveryView,
 } from "./library-save-recovery";
 import { DeleteResourceLibraryDialog } from "./DeleteResourceLibraryDialog";
-import {
-  DeleteImpactDialog,
-  NamePromptDialog,
-  TextEditorDialog,
-  type TextEditorState,
-} from "./FileCommandDialogs";
-import { TransferDialog } from "./TransferDialog";
-import { LibraryFileOperationsDialog } from "./LibraryFileOperationsDialog";
 import { RowActionMenu } from "./RowActionMenu";
 import {
   FilesColumnResizeHandle,
@@ -100,94 +88,30 @@ import {
   type FilesSortState,
 } from "./files-browse-presentation";
 import {
-  fetchDeleteImpact,
-  fetchDeleteStatus,
-  fetchRenameEvidence,
   fetchResourceLibraryRemovalPreview,
-  fetchTextFile,
   removeResourceLibrary,
   saveResourceLibrary,
   fetchResourceLibraryEdit,
   editResourceLibrary,
-  submitDirectFileCommand,
   submitFilesDiscovery,
-  submitTransfer,
   type AutomationMutationFailureDetails,
-  type DirectFileCommandOptions,
   type ResourceLibraryScanRule,
   type ResourceLibraryStabilityPolicy,
   type SaveResourceLibraryOptions,
 } from "../../shared/api/api-client";
-import {
-  clearDeleteAdmission,
-  newDeleteRequestId,
-  readDeleteAdmission,
-  saveDeleteAdmission,
-  type SavedDeleteAdmission,
-} from "./delete-admission-session";
 import { newRequestId } from "../../shared/api/request-id";
-import type {
-  TransferConflictMode,
-  TransferImpactModel,
-  TransferProjectionModel,
-} from "../../entities/library/direct-files";
 
 type FilesView = "list" | "grid";
-
-type DeleteAdmissionPhase =
-  "submitting" | "checking" | "not_found" | "unavailable" | "admitted";
-
-interface PendingDeleteAdmission extends SavedDeleteAdmission {
-  readonly libraryId: string;
-  readonly phase: DeleteAdmissionPhase;
-}
 
 interface EntryMenuState {
   readonly path: string;
   readonly point?: { readonly x: number; readonly y: number };
 }
 
-type FilesDialog =
-  | { readonly kind: "create_folder" }
-  | { readonly kind: "create_text" }
-  | {
-      readonly kind: "rename";
-      readonly path: string;
-      readonly name: string;
-      readonly expected: { readonly size: number; readonly modifiedAt: string };
-    }
-  | { readonly kind: "delete"; readonly paths: readonly string[] }
-  | {
-      readonly kind: "transfer";
-      readonly operation: "copy" | "move";
-      readonly paths: readonly string[];
-    }
-  | { readonly kind: "editor"; readonly path: string }
-  | { readonly kind: "remove_library"; readonly id: string }
-  | {
-      readonly kind: "operations";
-      /**
-       * The exact durable origin being inspected.
-       *
-       * It is normally the browsed library, but the status dialog may select a
-       * historical origin that today's Active no longer enables — that origin's
-       * work must stay inspectable without re-enabling it or silently inspecting
-       * another enabled library.
-       */
-      readonly originId?: string;
-    }
-  | null;
-
-interface EntryVersionEvidenceVm {
-  readonly size: number;
-  readonly modifiedAt: string;
-}
-
 interface FilesRowVm {
   readonly name: string;
   readonly path: string;
   readonly size: number;
-  readonly modifiedAt: string;
   readonly isDirectory: boolean;
   readonly traversable: boolean;
   readonly selectable: boolean;
@@ -204,16 +128,10 @@ interface InitialBrowseState {
   readonly path: string;
   readonly invalidPath: boolean;
   readonly requestedLibraryId: string;
-  /**
-   * An exact ordinary operation Task a Tasks/run deep link proved belongs to
-   * this library.  It only pre-selects the local status entry; the read still
-   * resolves the durable document under this library's own authority.
-   */
-  readonly requestedOperationTaskId: string | null;
 }
 
 /** One Task identifier usable as a local selection hint, or nothing. */
-function readOperationTaskHint(value: string | null): string | null {
+function readOrganizeRunHint(value: string | null): string | null {
   if (value === null || value.length === 0 || value.length > 128) return null;
   return /^[A-Za-z0-9][A-Za-z0-9._:-]*$/.test(value) ? value : null;
 }
@@ -481,7 +399,6 @@ function readInitialBrowseState(): InitialBrowseState {
       path: "",
       invalidPath: false,
       requestedLibraryId: "",
-      requestedOperationTaskId: null,
     };
   }
   const search = new URLSearchParams(window.location.search);
@@ -491,9 +408,6 @@ function readInitialBrowseState(): InitialBrowseState {
     path: isSafeRelativePath(value) ? value : "",
     invalidPath: value !== "" && !isSafeRelativePath(value),
     requestedLibraryId,
-    requestedOperationTaskId: readOperationTaskHint(
-      search.get("operationTaskId"),
-    ),
   };
 }
 
@@ -562,15 +476,11 @@ function updateOrganizeRouteState(discoveryId: string | null): void {
 function readFilesRun() {
   if (typeof window === "undefined") return null;
   const search = new URLSearchParams(window.location.search);
-  // A deep link only opens one Files card. Existing preparation and local
-  // file-operation links own their explicit selection.
-  if (
-    readOrganizeSessionSearch() !== null ||
-    readOperationTaskHint(search.get("operationTaskId")) !== null
-  ) {
+  // An exact organizing preparation takes precedence over Task detail.
+  if (readOrganizeSessionSearch() !== null) {
     return null;
   }
-  const id = readOperationTaskHint(search.get("run"));
+  const id = readOrganizeRunHint(search.get("run"));
   return id === null
     ? null
     : {
@@ -583,7 +493,6 @@ function readFilesRun() {
 function updateFilesRunRoute(id: string | null, detail?: RunDetailState) {
   replaceFilesRouteSearch((search) => {
     search.delete("organizeDiscovery");
-    search.delete("operationTaskId");
     for (const key of RUN_DETAIL_SEARCH_KEYS) search.delete(key);
     if (id === null) search.delete("run");
     else search.set("run", id);
@@ -692,119 +601,6 @@ function discoveryAdmissionFailureMessage(
   }
 }
 
-function directFileCommandFailure(
-  code: string,
-  details?: AutomationMutationFailureDetails,
-): string {
-  if (details?.durableState === "mutation_effect_uncertain") {
-    return "操作结果不确定，未自动重试；请刷新目录查看实际状态并在任务详情中核查。";
-  }
-  switch (code) {
-    case "files_direct_target_exists":
-      return "目标已存在，未替换任何内容；请换一个名称或刷新目录后重试。";
-    case "files_direct_stale_content":
-      return "文件在打开后已发生变化，本次编辑未保存；请重新加载最新内容后再保存。";
-    case "files_direct_stale_source":
-    case "source_changed":
-      return "目标在操作前已发生变化，未做任何修改；请刷新目录后重试。";
-    case "files_direct_stale_confirmation":
-      return "删除范围已变化，本次未执行；请重新确认最新影响摘要后再删除。";
-    case "files_direct_invalid_name":
-      return "名称不是单个安全文件名；请去除路径分隔符、保留字或结尾的点/空格后重试。";
-    case "files_direct_invalid_path":
-      return "路径不是安全的资源库相对路径，未做任何修改。";
-    case "files_direct_root_protected":
-      return "资源库根目录不能被重命名或删除。";
-    case "files_direct_capability_denied":
-      return "该资源库使用的存储为只读，不能执行该操作。";
-    case "files_direct_entry_identity_unavailable":
-      return "当前存储无法校验该条目的版本身份，为避免重命名或删除被替换的目标，本次操作未执行；请刷新目录后改用支持该能力的存储。";
-    case "unsupported_capability":
-      return "当前存储不支持该操作，未做任何修改；请改用支持该能力的存储后重试。";
-    case "files_direct_unsupported_text_type":
-      return "该扩展名不在可编辑的文本类型内。";
-    case "files_direct_text_too_large":
-      return "文本超过可编辑大小上限（512 KB），未保存。";
-    case "files_direct_text_not_decodable":
-      return "文件不是有效的 UTF-8 文本，无法在编辑器中打开。";
-    case "files_direct_symlink_not_supported":
-      return "链接文件不支持该操作。";
-    case "files_direct_resource_library_not_found":
-      return "所选资源库在当前 Active 配置中不可用；请选择其他已启用的资源库。";
-    case "files_direct_not_found":
-      return "目标不存在，可能已被删除或移动；请刷新目录后重试。";
-    case "files_direct_is_a_directory":
-      return "目标是一个文件夹，不能作为文本打开。";
-    case "files_direct_not_a_directory":
-      return "目标父目录不存在或不是文件夹；请选择现有目录后重试。";
-    case "files_direct_impact_entry_limit_exceeded":
-    case "files_direct_impact_depth_limit_exceeded":
-    case "files_direct_impact_size_limit_exceeded":
-      return "删除范围超出限制，未执行任何删除；请选择更小的范围分批删除。";
-    case "files_direct_invalid_confirmation":
-      return "缺少有效的影响确认证据；请重新获取影响摘要后再确认删除。";
-    case "files_direct_path_locked":
-      return "目标正被其他任务占用，未做修改；请稍后重试。";
-    case "files_direct_storage_unavailable":
-    case "files_direct_connection_failed":
-    case "files_direct_timeout":
-    case "files_direct_authentication_failed":
-    case "files_direct_rate_limited":
-    case "files_direct_storage_failure":
-      return "存储暂不可用或读取失败，未做任何修改；请等待存储恢复后重试。";
-    case "forbidden":
-      return "当前账号没有执行该操作所需权限，请切换有权限的账号。";
-    default:
-      return "命令未执行，当前数据未被修改；请根据原因修正后重试或刷新目录。";
-  }
-}
-
-function transferFailureMessage(
-  code: string,
-  details?: AutomationMutationFailureDetails,
-): string {
-  if (details?.durableState === "mutation_effect_uncertain") {
-    return "传输结果不确定，未自动重试；请刷新来源与目标目录核实实际状态。";
-  }
-  switch (code) {
-    case "files_transfer_stale_manifest":
-      return "传输范围已变化，本次未执行；请重新确认最新的影响摘要后再试。";
-    case "files_transfer_invalid_manifest":
-      return "缺少有效的传输确认证据；请重新获取影响摘要后再试。";
-    case "files_transfer_overlap":
-      return "目标不能是来源本身或其子目录；请选择范围之外的目标。";
-    case "files_transfer_not_a_directory":
-      return "目标目录不存在或不是文件夹；请选择现有目录后重试。";
-    case "files_transfer_capability_denied":
-      return "目标存储为只读，不能执行该操作；请选择可写的目标资源库。";
-    case "files_transfer_unsupported_capability":
-      return "当前存储不支持该传输操作；请改用支持该能力的存储。";
-    case "files_transfer_unsupported_entry":
-      return "所选内容包含不受支持的条目类型（如符号链接），未执行任何修改。";
-    case "files_transfer_entry_limit_exceeded":
-    case "files_transfer_depth_limit_exceeded":
-    case "files_transfer_size_limit_exceeded":
-      return "传输范围超出限制，未执行任何修改；请选择更小的范围分批传输。";
-    case "files_transfer_root_protected":
-      return "资源库根目录不能被传输；请选择内部的文件或文件夹。";
-    case "files_transfer_invalid_request":
-    case "invalid_request":
-      return "传输请求无效，未执行任何修改；请检查所选内容和目标后重试。";
-    case "files_direct_storage_unavailable":
-    case "files_transfer_storage_unavailable":
-    case "files_transfer_connection_failed":
-    case "files_transfer_timeout":
-    case "files_transfer_authentication_failed":
-    case "files_transfer_rate_limited":
-    case "files_transfer_storage_failure":
-      return "存储暂不可用，未做任何修改；请等待存储恢复后重试。";
-    case "forbidden":
-      return "当前账号没有执行传输所需权限，请切换有权限的账号。";
-    default:
-      return "传输未执行，来源与目标均未被修改；请修正原因后重试或刷新目录。";
-  }
-}
-
 function formatBytes(value: number): string {
   const render = (bytes: number, unit: string, divisor: number) => {
     const rendered = (bytes / divisor).toFixed(1);
@@ -862,7 +658,6 @@ function buildRows(
       name: entry.name,
       path: entry.path,
       size: entry.size,
-      modifiedAt: entry.modifiedAt,
       isDirectory: entry.isDirectory,
       traversable: entry.traversable,
       // General selection is intentionally independent from the backend
@@ -1110,7 +905,6 @@ function FileBrowseView({
   onColumnWidthsChange,
   previewing,
   canPrepareOrganize,
-  canChangeFiles,
   refreshing,
   previewError,
   page,
@@ -1120,12 +914,6 @@ function FileBrowseView({
   onLibraryChange,
   onRemoveLibraryRequest,
   onEditLibraryRequest,
-  onCreateFolder,
-  onCreateText,
-  onRename,
-  onEdit,
-  onDelete,
-  onTransfer,
   onToggle,
   onToggleAll,
   onPreviewOne,
@@ -1148,7 +936,6 @@ function FileBrowseView({
   readonly onColumnWidthsChange: (widths: FilesColumnWidths | null) => void;
   readonly previewing: boolean;
   readonly canPrepareOrganize: boolean;
-  readonly canChangeFiles: boolean;
   /** A same-context re-read keeps the rendered rows and states it explicitly. */
   readonly refreshing: boolean;
   readonly previewError: string | null;
@@ -1159,19 +946,6 @@ function FileBrowseView({
   readonly onLibraryChange: (id: string) => void;
   readonly onRemoveLibraryRequest: (id: string) => void;
   readonly onEditLibraryRequest: (id: string) => void;
-  readonly onCreateFolder: () => void;
-  readonly onCreateText: () => void;
-  readonly onRename: (
-    path: string,
-    name: string,
-    expected: EntryVersionEvidenceVm,
-  ) => void;
-  readonly onEdit: (path: string) => void;
-  readonly onDelete: (paths: readonly string[]) => void;
-  readonly onTransfer: (
-    operation: "copy" | "move",
-    paths: readonly string[],
-  ) => void;
   readonly onToggle: (path: string) => void;
   readonly onToggleAll: () => void;
   readonly onPreviewOne: (path: string, discovery: boolean) => void;
@@ -1206,17 +980,15 @@ function FileBrowseView({
   ).length;
   const allChecked =
     rows.length > 0 && rows.every((row) => selected.has(row.path));
-  const fileWriteRestriction = canChangeFiles
-    ? undefined
-    : "当前账号没有修改文件的权限";
   const library = model.resourceLibrary;
   const hasNext = model.hasNext && model.nextCursor !== null;
-  const selectedPaths = model.entries
-    .filter((entry) => selected.has(entry.path))
-    .map((entry) => entry.path);
   const openEntryMenu = useCallback(
     (row: FilesRowVm, event: ReactMouseEvent | ReactKeyboardEvent) => {
-      if (!canPrepareOrganize && !canChangeFiles) return;
+      if (
+        !(row.isDirectory && row.traversable) &&
+        !(canPrepareOrganize && row.organizeEligible)
+      )
+        return;
       event.preventDefault();
       event.stopPropagation();
       const point =
@@ -1225,10 +997,12 @@ function FileBrowseView({
           : undefined;
       setRowMenu({ path: row.path, point });
     },
-    [canPrepareOrganize, canChangeFiles],
+    [canPrepareOrganize],
   );
   const renderEntryMenu = (row: FilesRowVm) =>
-    (canPrepareOrganize || canChangeFiles) && rowMenu?.path === row.path ? (
+    rowMenu?.path === row.path &&
+    ((row.isDirectory && row.traversable) ||
+      (canPrepareOrganize && row.organizeEligible)) ? (
       <RowActionMenu
         path={row.path}
         label={`条目操作 ${identityAccessibleName(row.name)}`}
@@ -1248,19 +1022,6 @@ function FileBrowseView({
             打开
           </button>
         )}
-        {canChangeFiles && !row.isDirectory && isTextFileName(row.name) && (
-          <button
-            type="button"
-            role="menuitem"
-            className="mf-card-menu-item"
-            onClick={() => {
-              setRowMenu(null);
-              onEdit(row.path);
-            }}
-          >
-            编辑
-          </button>
-        )}
         {canPrepareOrganize && row.organizeEligible && (
           <button
             type="button"
@@ -1274,57 +1035,6 @@ function FileBrowseView({
           >
             整理
           </button>
-        )}
-        {canChangeFiles && (
-          <>
-            <button
-              type="button"
-              role="menuitem"
-              className="mf-card-menu-item"
-              onClick={() => {
-                setRowMenu(null);
-                onRename(row.path, row.name, {
-                  size: row.size,
-                  modifiedAt: row.modifiedAt,
-                });
-              }}
-            >
-              重命名
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              className="mf-card-menu-item"
-              onClick={() => {
-                setRowMenu(null);
-                onTransfer("copy", [row.path]);
-              }}
-            >
-              复制
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              className="mf-card-menu-item"
-              onClick={() => {
-                setRowMenu(null);
-                onTransfer("move", [row.path]);
-              }}
-            >
-              移动
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              className="mf-card-menu-item mf-card-menu-danger"
-              onClick={() => {
-                setRowMenu(null);
-                onDelete([row.path]);
-              }}
-            >
-              删除
-            </button>
-          </>
         )}
       </RowActionMenu>
     ) : null;
@@ -1351,24 +1061,6 @@ function FileBrowseView({
               onOpenPath={onOpenPath}
             />
             <div className="mf-toolbar-controls">
-              <button
-                className="mf-button mf-button-secondary"
-                type="button"
-                onClick={onCreateFolder}
-                disabled={!canChangeFiles}
-                title={fileWriteRestriction}
-              >
-                新建文件夹
-              </button>
-              <button
-                className="mf-button mf-button-secondary"
-                type="button"
-                onClick={onCreateText}
-                disabled={!canChangeFiles}
-                title={fileWriteRestriction}
-              >
-                新建文本文件
-              </button>
               <button
                 className="mf-button mf-button-secondary"
                 type="button"
@@ -1617,7 +1309,7 @@ function FileBrowseView({
         </span>
         {selectedCount > 0 && organizeCount !== selectedCount ? (
           <span className="mf-selection-hint">
-            可进入整理分析 {organizeCount} 个；其余选择保留给文件管理操作。
+            可进入整理分析 {organizeCount} 个。
           </span>
         ) : null}
         <button
@@ -1628,48 +1320,6 @@ function FileBrowseView({
           title={canPrepareOrganize ? undefined : "当前账号没有整理权限"}
         >
           批量整理
-        </button>
-        <button
-          className="mf-button mf-button-secondary"
-          type="button"
-          onClick={() => onTransfer("copy", selectedPaths)}
-          disabled={
-            !canChangeFiles || selectedCount === 0 || selectedPaths.length > 50
-          }
-          title={
-            fileWriteRestriction ??
-            (selectedPaths.length > 50 ? "单次复制最多选择 50 项" : undefined)
-          }
-        >
-          复制
-        </button>
-        <button
-          className="mf-button mf-button-secondary"
-          type="button"
-          onClick={() => onTransfer("move", selectedPaths)}
-          disabled={
-            !canChangeFiles || selectedCount === 0 || selectedPaths.length > 50
-          }
-          title={
-            fileWriteRestriction ??
-            (selectedPaths.length > 50 ? "单次移动最多选择 50 项" : undefined)
-          }
-        >
-          移动
-        </button>
-        <button
-          className="mf-button mf-button-danger"
-          type="button"
-          onClick={() => onDelete(selectedPaths)}
-          disabled={
-            !canChangeFiles || selectedCount === 0 || selectedPaths.length > 50
-          }
-          title={
-            fileWriteRestriction ??
-            (selectedPaths.length > 50 ? "单次删除最多选择 50 项" : undefined)
-          }
-        >
-          删除
         </button>
         <button
           className="mf-button mf-button-secondary"
@@ -1710,12 +1360,10 @@ function FilesHeader({
   canAddResourceLibrary,
   addDisabledReason,
   onOpenDrawer,
-  onOpenOperations,
 }: {
   readonly canAddResourceLibrary: boolean;
   readonly addDisabledReason: string | null;
   readonly onOpenDrawer: () => void;
-  readonly onOpenOperations: () => void;
 }) {
   return (
     <PageHeader
@@ -1727,28 +1375,16 @@ function FilesHeader({
       description="浏览资源库中的文件，选择需要整理的文件。"
       actionsClassName="mf-files-header-actions"
       actions={
-        <>
-          {/* Reading this library's own durable operation status never depends on
-              the Add permission or on a resolvable Storage: a viewer keeps it. */}
-          <button
-            id="mf-files-operation-status-button"
-            className="mf-button mf-button-primary"
-            type="button"
-            onClick={onOpenOperations}
-          >
-            当前页面操作状态
-          </button>
-          <button
-            id="mf-add-resource-library-button"
-            className="mf-button mf-button-primary"
-            type="button"
-            onClick={onOpenDrawer}
-            disabled={!canAddResourceLibrary}
-            title={addDisabledReason ?? undefined}
-          >
-            + 添加资源库
-          </button>
-        </>
+        <button
+          id="mf-add-resource-library-button"
+          className="mf-button mf-button-primary"
+          type="button"
+          onClick={onOpenDrawer}
+          disabled={!canAddResourceLibrary}
+          title={addDisabledReason ?? undefined}
+        >
+          + 添加资源库
+        </button>
       }
     />
   );
@@ -2549,8 +2185,6 @@ export function StorageFilesPage() {
   const account = useAuthAccount();
   const canPrepareOrganize =
     account === null || account.permissions.includes("submit_dry_run");
-  const canChangeFiles =
-    account === null || account.permissions.includes("execute_manual_organize");
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const searchParams = useSearch({ strict: false }) as Record<string, unknown>;
@@ -2633,40 +2267,7 @@ export function StorageFilesPage() {
     readonly storageId: string;
     readonly storagePath: string;
   } | null>(null);
-  // A proven Tasks/run deep link pre-selects the exact local operation *and*
-  // its exact originating library.  The browser hint only selects; the durable
-  // read under that library's own authority still decides whether the operation
-  // is readable and what it says.  Using the URL's proven identity (rather than
-  // today's first enabled library) keeps the journey correct when the
-  // originating library has since been disabled or removed.
-  const [dialog, setDialog] = useState<FilesDialog>(() =>
-    initialBrowse.requestedOperationTaskId === null
-      ? null
-      : {
-          kind: "operations",
-          ...(initialBrowse.requestedLibraryId === ""
-            ? {}
-            : { originId: initialBrowse.requestedLibraryId }),
-        },
-  );
-  const [operationSelection, setOperationSelection] = useState<string | null>(
-    initialBrowse.requestedOperationTaskId,
-  );
-  const [commandError, setCommandError] = useState<string | null>(null);
-  const [commandResult, setCommandResult] =
-    useState<DirectFileCommandResult | null>(null);
-  const [pendingDelete, setPendingDelete] =
-    useState<PendingDeleteAdmission | null>(null);
-  const [deleteSessionAvailable, setDeleteSessionAvailable] = useState(true);
-  const restoredDeleteSessionRef = useRef("");
-  const [transferError, setTransferError] = useState<string | null>(null);
-  // The durable identity of the admitted transfer the dialog follows; the
-  // projection polling and lifecycle actions live inside the dialog.
-  const [admittedTransferId, setAdmittedTransferId] = useState<string | null>(
-    null,
-  );
-  const [editorStale, setEditorStale] = useState(false);
-  const [editorSaved, setEditorSaved] = useState(false);
+  const [removalTargetId, setRemovalTargetId] = useState<string | null>(null);
   const [removalError, setRemovalError] = useState<string | null>(null);
   const statusQuery = useQuery(systemStatusQueryOptions(token));
   const status = statusQuery.data;
@@ -2688,27 +2289,6 @@ export function StorageFilesPage() {
   const activeLibrary =
     libraries.find((item) => item.id === effectiveLibraryId) ?? null;
   const activeLibraryId = activeLibrary?.id ?? "";
-  useEffect(() => {
-    if (token === null || activeLibraryId === "") return;
-    const restoreKey = `${token}:${activeLibraryId}`;
-    if (restoredDeleteSessionRef.current === restoreKey) return;
-    restoredDeleteSessionRef.current = restoreKey;
-    const saved = readDeleteAdmission("resource", activeLibraryId);
-    const restore = window.setTimeout(() => {
-      setPendingDelete(null);
-      setCommandResult(null);
-      setDeleteSessionAvailable(saved.available);
-      if (!saved.available || saved.value === null) return;
-      setPendingDelete({
-        ...saved.value,
-        libraryId: activeLibraryId,
-        phase: "checking",
-      });
-      setCommandError("正在读取上次删除请求的持久状态；不会重新提交删除。");
-      setDialog({ kind: "delete", paths: saved.value.paths });
-    }, 0);
-    return () => window.clearTimeout(restore);
-  }, [activeLibraryId, token]);
   const effectivePath = invalidPath ? "" : path;
   const filesQuery = useQuery(
     storageFilesQueryOptions(
@@ -3264,527 +2844,6 @@ export function StorageFilesPage() {
     });
   };
 
-  // Rename/Delete success must clear or remap exactly the affected selection;
-  // unrelated sibling selections stay independent.
-  const pruneAffectedBrowseState = useCallback(
-    (
-      removedPaths: readonly string[],
-      renameRemap: { readonly from: string; readonly to: string } | null,
-    ) => {
-      if (renameRemap !== null) {
-        const { from, to } = renameRemap;
-        setSelectedFiles((current) => {
-          if (!current.has(from)) return current;
-          const next = new Set(current);
-          next.delete(from);
-          next.add(to);
-          return next;
-        });
-        return;
-      }
-      if (removedPaths.length === 0) return;
-      const isRemoved = (value: string) =>
-        removedPaths.some(
-          (path) => value === path || value.startsWith(path + "/"),
-        );
-      setSelectedFiles((current) => {
-        const next = new Set([...current].filter((path) => !isRemoved(path)));
-        return next.size === current.size ? current : next;
-      });
-    },
-    [setSelectedFiles],
-  );
-
-  const commandMutation = useMutation({
-    mutationFn: ({ options }: { readonly options: DirectFileCommandOptions }) =>
-      submitDirectFileCommand(token, activeLibraryId, options),
-    retry: false,
-    onSuccess: (result, variables) => {
-      if (!result.ok) {
-        if (variables.options.operation === "delete") {
-          const requestId = variables.options.requestId;
-          const unknown =
-            result.status === 0 ||
-            result.status >= 500 ||
-            result.code === "malformed_response";
-          if (requestId !== undefined && unknown) {
-            setPendingDelete((current) =>
-              current !== null && current.requestId === requestId
-                ? { ...current, phase: "checking" }
-                : current,
-            );
-            setCommandError(
-              "删除请求响应未确认；正在读取同一请求的持久状态。不会新建另一个删除请求。",
-            );
-            return;
-          }
-          if (requestId !== undefined) {
-            clearDeleteAdmission("resource", activeLibraryId);
-            setPendingDelete(null);
-          }
-        }
-        if (
-          result.code === "files_direct_stale_content" &&
-          dialog?.kind === "editor"
-        ) {
-          // A stale save keeps the local edits and explicitly enters the
-          // reloadable editor state instead of a generic failure.
-          setCommandError(
-            directFileCommandFailure(result.code, result.details),
-          );
-          setEditorStale(true);
-          return;
-        }
-        setCommandError(directFileCommandFailure(result.code, result.details));
-        return;
-      }
-      setCommandResult(result.model);
-      const knownEffectFailed =
-        result.model.status === "FAILED" ||
-        result.model.durableState === "mutation_effect_uncertain";
-      if (variables.options.operation === "delete") {
-        const requestId = variables.options.requestId;
-        if (requestId !== undefined && result.model.taskId !== requestId) {
-          setCommandResult(null);
-          setPendingDelete((current) =>
-            current !== null && current.requestId === requestId
-              ? { ...current, phase: "checking" }
-              : current,
-          );
-          setCommandError(
-            "删除受理响应与原请求不匹配；正在读取原请求状态，没有重发删除。",
-          );
-          return;
-        }
-        // Admission is durable but has no Storage effect yet. The status
-        // query owns final refresh/pruning after the Worker records terminal
-        // per-item outcomes.
-        setPendingDelete((current) =>
-          current !== null && current.requestId === requestId
-            ? { ...current, phase: "admitted" }
-            : current,
-        );
-        setCommandError(null);
-        return;
-      }
-      if (knownEffectFailed) {
-        setCommandError(
-          directFileCommandFailure(result.model.errorCategory ?? "", {
-            durableState: result.model.durableState,
-          }),
-        );
-        return;
-      }
-      setCommandError(null);
-      void queryClient.invalidateQueries({ queryKey: ["storage-files"] });
-      void queryClient.invalidateQueries({ queryKey: ["system-status"] });
-      if (dialog?.kind === "editor") {
-        setEditorStale(false);
-        if (variables.options.operation === "save_text") {
-          // The exact saved version is now authoritative: refresh the editor
-          // evidence so the next Save submits the current version, and keep
-          // the editor open for consecutive saves.
-          setEditorSaved(true);
-          void queryClient
-            .refetchQueries({
-              queryKey: ["files-text", activeLibraryId, dialog.path],
-              exact: true,
-            })
-            .then(() => {
-              const refreshed = queryClient.getQueryData<{
-                readonly ok: boolean;
-              }>(["files-text", activeLibraryId, dialog.path]);
-              if (!refreshed || !refreshed.ok) {
-                // Without fresh evidence the next Save would fail stale;
-                // surface the explicit reload path instead.
-                setEditorStale(true);
-                setEditorSaved(false);
-              }
-            });
-          return;
-        }
-      }
-      if (dialog?.kind === "delete") {
-        // Keep the impact dialog open: it now shows the durable per-item
-        // outcome and recovery path.
-        return;
-      }
-      if (dialog?.kind === "rename") {
-        // Remap the renamed path so no stale selection survives.
-        const renamePath =
-          variables.options.operation === "rename"
-            ? variables.options.path
-            : null;
-        const renameTarget =
-          variables.options.operation === "rename"
-            ? (result.model.target ?? variables.options.path)
-            : null;
-        if (renamePath !== null && renameTarget !== null) {
-          pruneAffectedBrowseState([], { from: renamePath, to: renameTarget });
-        }
-      }
-      const createdFile =
-        dialog?.kind === "create_text" && result.model.target
-          ? {
-              path: result.model.target,
-              name: result.model.target.split("/").pop() ?? result.model.target,
-            }
-          : null;
-      setDialog(null);
-      if (createdFile !== null) {
-        setDialog({ kind: "editor", path: createdFile.path });
-      }
-    },
-    onError: (_error, variables) => {
-      if (variables.options.operation === "delete") {
-        const requestId = variables.options.requestId;
-        setPendingDelete((current) =>
-          current !== null && current.requestId === requestId
-            ? { ...current, phase: "checking" }
-            : current,
-        );
-        setCommandError(
-          "删除请求响应未确认；正在读取同一请求的持久状态。不会新建另一个删除请求。",
-        );
-        return;
-      }
-      setCommandError(
-        "命令结果未知，未自动重试；请刷新目录核实当前状态后再决定下一步。",
-      );
-    },
-  });
-
-  const editorPath = dialog?.kind === "editor" ? dialog.path : null;
-  const editorQuery = useQuery({
-    queryKey: ["files-text", activeLibraryId, editorPath],
-    queryFn: () => {
-      if (editorPath === null) throw new Error("unreachable");
-      return fetchTextFile(token, activeLibraryId, editorPath);
-    },
-    enabled: editorPath !== null && token !== null,
-    retry: false,
-  });
-  const editorState: TextEditorState = {
-    loading: editorQuery.isFetching,
-    loadError:
-      editorQuery.data !== undefined && !editorQuery.data.ok
-        ? directFileCommandFailure(editorQuery.data.code)
-        : null,
-    document:
-      editorQuery.data !== undefined && editorQuery.data.ok
-        ? editorQuery.data.model
-        : null,
-    saveError:
-      dialog?.kind === "editor"
-        ? (commandError ??
-          (commandResult !== null &&
-          commandResult.status !== "SUCCESS" &&
-          commandResult.status !== "PARTIAL"
-            ? directFileCommandFailure(commandResult.errorCategory ?? "", {
-                durableState: commandResult.durableState,
-              })
-            : null))
-        : null,
-    stale: editorStale,
-    saved: editorSaved,
-  };
-
-  const deletePaths =
-    dialog?.kind === "delete" &&
-    pendingDelete === null &&
-    commandResult?.operation !== "delete"
-      ? dialog.paths
-      : null;
-  const deletePathsKey = deletePaths === null ? "" : deletePaths.join("\n");
-  const impactQuery = useQuery({
-    queryKey: ["files-delete-impact", activeLibraryId, deletePathsKey],
-    queryFn: () => {
-      if (deletePaths === null) throw new Error("unreachable");
-      return fetchDeleteImpact(token, activeLibraryId, deletePaths);
-    },
-    enabled: deletePaths !== null && token !== null,
-    retry: false,
-  });
-  const deleteTaskId =
-    pendingDelete?.libraryId === activeLibraryId
-      ? pendingDelete.requestId
-      : null;
-  const deleteStatusQuery = useQuery({
-    queryKey: ["files-delete-status", activeLibraryId, deleteTaskId],
-    queryFn: () => {
-      if (deleteTaskId === null) throw new Error("unreachable");
-      return fetchDeleteStatus(token, activeLibraryId, deleteTaskId);
-    },
-    enabled:
-      deleteTaskId !== null &&
-      pendingDelete?.phase !== "submitting" &&
-      token !== null,
-    refetchInterval: (query) =>
-      query.state.data?.ok && query.state.data.model.terminal === true
-        ? false
-        : query.state.data?.ok
-          ? 1_000
-          : false,
-    retry: false,
-  });
-  const deleteStatusModel =
-    deleteStatusQuery.data?.ok === true ? deleteStatusQuery.data.model : null;
-  const deleteStatusError =
-    pendingDelete === null &&
-    deleteStatusQuery.data !== undefined &&
-    !deleteStatusQuery.data.ok
-      ? directFileCommandFailure(deleteStatusQuery.data.code)
-      : null;
-  useEffect(() => {
-    if (pendingDelete === null || pendingDelete.libraryId !== activeLibraryId)
-      return;
-    if (pendingDelete.phase === "submitting" || deleteStatusQuery.isFetching)
-      return;
-    const readback = deleteStatusQuery.data;
-    if (readback === undefined) return;
-    const update = window.setTimeout(() => {
-      if (readback.ok) {
-        setPendingDelete((current) =>
-          current !== null && current.requestId === pendingDelete.requestId
-            ? current.phase === "admitted"
-              ? current
-              : { ...current, phase: "admitted" }
-            : current,
-        );
-        setCommandResult(readback.model);
-        setCommandError(null);
-        return;
-      }
-      if (
-        readback.status === 404 ||
-        readback.code === "files_direct_delete_not_found"
-      ) {
-        setPendingDelete((current) =>
-          current !== null && current.requestId === pendingDelete.requestId
-            ? current.phase === "not_found"
-              ? current
-              : { ...current, phase: "not_found" }
-            : current,
-        );
-        setCommandError(
-          "按原请求尚未读到持久 Task。此读取不证明原请求没有完成；可再次核对，或使用原确认范围和同一请求安全续交。",
-        );
-        return;
-      }
-      setPendingDelete((current) =>
-        current !== null && current.requestId === pendingDelete.requestId
-          ? current.phase === "unavailable"
-            ? current
-            : { ...current, phase: "unavailable" }
-          : current,
-      );
-      setCommandError(
-        "暂时无法读取删除请求状态。保留原确认范围；恢复读取前不会允许新建删除请求。",
-      );
-    }, 0);
-    return () => window.clearTimeout(update);
-  }, [
-    activeLibraryId,
-    deleteStatusQuery.data,
-    deleteStatusQuery.isFetching,
-    pendingDelete,
-    queryClient,
-  ]);
-  useEffect(() => {
-    if (deleteStatusModel?.terminal !== true) return;
-    const completion = window.setTimeout(() => {
-      void queryClient.invalidateQueries({ queryKey: ["storage-files"] });
-      void queryClient.invalidateQueries({ queryKey: ["system-status"] });
-      const deletedTargets = (deleteStatusModel.knownEffects ?? [])
-        .filter((effect) => effect.effect === "deleted")
-        .map((effect) => effect.path);
-      pruneAffectedBrowseState(deletedTargets, null);
-      setCommandResult(deleteStatusModel);
-      setCommandError(
-        (deleteStatusModel.failedItems ?? 0) > 0 ||
-          deleteStatusModel.durableState === "mutation_effect_uncertain"
-          ? "部分项目失败或结果待核实；未自动重试。刷新目录并检查逐项结果后，再明确选择剩余操作。"
-          : null,
-      );
-      clearDeleteAdmission("resource", activeLibraryId);
-      setPendingDelete(null);
-    }, 0);
-    return () => window.clearTimeout(completion);
-  }, [
-    activeLibraryId,
-    deleteStatusModel,
-    pruneAffectedBrowseState,
-    queryClient,
-  ]);
-
-  const checkPendingDelete = () => {
-    if (pendingDelete === null) return;
-    setPendingDelete({ ...pendingDelete, phase: "checking" });
-    setCommandError("正在读取原删除请求的持久状态；不会重新提交删除。");
-    void deleteStatusQuery.refetch();
-  };
-
-  const continuePendingDelete = () => {
-    if (
-      pendingDelete === null ||
-      pendingDelete.libraryId !== activeLibraryId ||
-      pendingDelete.phase !== "not_found"
-    ) {
-      return;
-    }
-    setPendingDelete({ ...pendingDelete, phase: "submitting" });
-    setCommandResult(null);
-    setCommandError(null);
-    commandMutation.mutate({
-      options: {
-        operation: "delete",
-        paths: pendingDelete.paths,
-        confirmationDigest: pendingDelete.confirmationDigest,
-        requestId: pendingDelete.requestId,
-      },
-    });
-  };
-
-  const confirmDelete = (
-    paths: readonly string[],
-    confirmationDigest: string,
-  ) => {
-    if (pendingDelete !== null) {
-      if (pendingDelete.libraryId === activeLibraryId) {
-        setDialog({ kind: "delete", paths: pendingDelete.paths });
-        void deleteStatusQuery.refetch();
-      }
-      return;
-    }
-    if (!deleteSessionAvailable) {
-      setCommandError(
-        "浏览器会话无法保存删除请求核对记录；未发送删除。请重新连接或使用可用的浏览器会话存储后再试。",
-      );
-      return;
-    }
-    const requestId = newDeleteRequestId();
-    if (requestId === null) {
-      setCommandError(
-        "无法生成删除请求核对记录；未发送删除。请刷新页面后重试。",
-      );
-      return;
-    }
-    const saved: SavedDeleteAdmission = {
-      requestId,
-      paths,
-      confirmationDigest,
-    };
-    if (!saveDeleteAdmission("resource", activeLibraryId, saved)) {
-      setDeleteSessionAvailable(false);
-      setCommandError(
-        "无法保存删除请求核对记录；未发送删除。请检查浏览器会话存储后重试。",
-      );
-      return;
-    }
-    setPendingDelete({
-      ...saved,
-      libraryId: activeLibraryId,
-      phase: "submitting",
-    });
-    setCommandResult(null);
-    setCommandError(null);
-    commandMutation.mutate({
-      options: { operation: "delete", paths, confirmationDigest, requestId },
-    });
-  };
-
-  const openDeleteDialog = (paths: readonly string[]) => {
-    setCommandError(null);
-    if (pendingDelete?.libraryId === activeLibraryId) {
-      setDialog({ kind: "delete", paths: pendingDelete.paths });
-      void deleteStatusQuery.refetch();
-      return;
-    }
-    setCommandResult(null);
-    setDialog({ kind: "delete", paths });
-  };
-
-  // The Rename command must return the version evidence the backend issues for
-  // this exact entry, so the dialog loads it before the operator can submit.
-  const renamePath = dialog?.kind === "rename" ? dialog.path : null;
-  const renameEvidenceQuery = useQuery({
-    queryKey: ["files-rename-evidence", activeLibraryId, renamePath],
-    queryFn: () => {
-      if (renamePath === null) throw new Error("unreachable");
-      return fetchRenameEvidence(token, activeLibraryId, renamePath);
-    },
-    enabled: renamePath !== null && token !== null,
-    retry: false,
-  });
-  const renameEvidence =
-    renameEvidenceQuery.data !== undefined && renameEvidenceQuery.data.ok
-      ? renameEvidenceQuery.data.model
-      : null;
-
-  const transferMutation = useMutation({
-    mutationFn: (input: {
-      readonly operation: "copy" | "move";
-      readonly paths: readonly string[];
-      readonly destinationResourceLibraryId: string;
-      readonly destinationDirectory: string;
-      readonly conflictMode: TransferConflictMode;
-      readonly manifestDigest: string;
-    }) =>
-      submitTransfer(token, activeLibraryId, {
-        operation: input.operation,
-        paths: input.paths,
-        destinationResourceLibraryId: input.destinationResourceLibraryId,
-        destinationDirectory: input.destinationDirectory,
-        conflictMode: input.conflictMode,
-        manifestDigest: input.manifestDigest,
-      }),
-    retry: false,
-    onSuccess: (result) => {
-      if (!result.ok) {
-        setTransferError(
-          transferFailureMessage(result.code, {
-            durableState: result.details?.durableState,
-          }),
-        );
-        return;
-      }
-      setTransferError(null);
-      // Admission only: the response is the durable queued identity.  The
-      // dialog follows the bounded projection from here; live source and
-      // destination truth is refreshed when the terminal projection arrives.
-      setAdmittedTransferId(result.model.taskId);
-    },
-    onError: () => {
-      setTransferError(
-        "传输结果未知，未自动重试；请刷新来源与目标目录核实当前状态后再决定下一步。",
-      );
-      void queryClient.invalidateQueries({ queryKey: ["storage-files"] });
-    },
-  });
-
-  // Terminal projection: refresh authoritative source/destination truth and
-  // prune only selection whose physical truth changed.  A Copy leaves the
-  // source present, so only a Move whose known effect proves the source no
-  // longer exists may prune the selection; skipped, partial and uncertain
-  // sources keep their selection.
-  const handleTransferTerminal = useCallback(
-    (projection: TransferProjectionModel) => {
-      void queryClient.invalidateQueries({ queryKey: ["storage-files"] });
-      void queryClient.invalidateQueries({ queryKey: ["system-status"] });
-      if (
-        projection.operation === "move" &&
-        (projection.status === "SUCCESS" || projection.status === "PARTIAL")
-      ) {
-        const removed = projection.knownEffects
-          .filter((effect) => effect.effect === "transferred")
-          .map((effect) => effect.path);
-        pruneAffectedBrowseState(removed, null);
-      }
-    },
-    [queryClient, pruneAffectedBrowseState],
-  );
-
-  const removalTargetId = dialog?.kind === "remove_library" ? dialog.id : null;
   const removalPreviewQuery = useQuery({
     queryKey: ["resource-library-removal", removalTargetId],
     queryFn: () => {
@@ -3830,7 +2889,7 @@ export function StorageFilesPage() {
         return;
       }
       setRemovalError(null);
-      setDialog(null);
+      setRemovalTargetId(null);
       setSelectedLibraryId("");
       setInvalidPath(false);
       setPath("");
@@ -3884,10 +2943,6 @@ export function StorageFilesPage() {
               : "当前 Active 配置没有可用的已启用 Storage，请先启用 Storage"
         }
         onOpenDrawer={() => openDrawer("mf-add-resource-library-button")}
-        onOpenOperations={() => {
-          setOperationSelection(null);
-          setDialog({ kind: "operations" });
-        }}
       />
       {saveNotice !== null && (
         <div className="mf-files-banner" role="status">
@@ -4009,7 +3064,7 @@ export function StorageFilesPage() {
           }
           const requestRemoval = (id: string) => {
             setRemovalError(null);
-            setDialog({ kind: "remove_library", id });
+            setRemovalTargetId(id);
           };
           const renderLibraryHeader = () => (
             <LibraryCardStrip
@@ -4050,26 +3105,6 @@ export function StorageFilesPage() {
           }
           return (
             <div className="mf-files-layout">
-              {pendingDelete?.libraryId === activeLibraryId &&
-                dialog?.kind !== "delete" && (
-                  <div className="mf-files-banner" role="status">
-                    <span className="mf-banner-icon" aria-hidden="true">
-                      <Icon name="info" />
-                    </span>
-                    <span className="mf-banner-text">
-                      上次删除请求仍需核对或正在处理；不会自动重新提交。
-                    </span>
-                    <span className="mf-banner-actions">
-                      <button
-                        type="button"
-                        className="mf-link-button"
-                        onClick={() => openDeleteDialog(pendingDelete.paths)}
-                      >
-                        查看删除状态
-                      </button>
-                    </span>
-                  </div>
-                )}
               {filesQuery.data === undefined && !filesQuery.isError ? (
                 <>
                   {renderBrowseContext()}
@@ -4159,7 +3194,6 @@ export function StorageFilesPage() {
                           statusFetching
                         }
                         canPrepareOrganize={canPrepareOrganize}
-                        canChangeFiles={canChangeFiles}
                         refreshing={isFetching}
                         previewError={previewError}
                         page={cursorHistory.length + 1}
@@ -4171,39 +3205,6 @@ export function StorageFilesPage() {
                         onEditLibraryRequest={(id) =>
                           void openResourceLibraryEdit(id)
                         }
-                        onCreateFolder={() => {
-                          setCommandError(null);
-                          setDialog({ kind: "create_folder" });
-                        }}
-                        onCreateText={() => {
-                          setCommandError(null);
-                          setDialog({ kind: "create_text" });
-                        }}
-                        onRename={(entryPath, name, expected) => {
-                          setCommandError(null);
-                          setCommandResult(null);
-                          setDialog({
-                            kind: "rename",
-                            path: entryPath,
-                            name,
-                            expected,
-                          });
-                        }}
-                        onEdit={(entryPath) => {
-                          setCommandError(null);
-                          setCommandResult(null);
-                          setEditorStale(false);
-                          setEditorSaved(false);
-                          setDialog({ kind: "editor", path: entryPath });
-                        }}
-                        onDelete={(paths) => {
-                          openDeleteDialog(paths);
-                        }}
-                        onTransfer={(operation, paths) => {
-                          setTransferError(null);
-                          setAdmittedTransferId(null);
-                          setDialog({ kind: "transfer", operation, paths });
-                        }}
                         onToggle={(entryPath) => {
                           setSelectedFiles((current) => {
                             const next = new Set(current);
@@ -4338,279 +3339,13 @@ export function StorageFilesPage() {
           verifiedNotice={verifiedNotice}
         />
       )}
-      {dialog?.kind === "create_folder" && (
-        <NamePromptDialog
-          kind="create_folder"
-          initialValue=""
-          busy={commandMutation.isPending}
-          error={commandError}
-          onClose={() => {
-            setCommandError(null);
-            setDialog(null);
-          }}
-          onSubmit={(name) => {
-            setCommandError(null);
-            commandMutation.mutate({
-              options: {
-                operation: "create_directory",
-                parentPath: effectivePath,
-                name,
-              },
-            });
-          }}
-        />
-      )}
-      {dialog?.kind === "create_text" && (
-        <NamePromptDialog
-          kind="create_text"
-          initialValue=""
-          busy={commandMutation.isPending}
-          error={commandError}
-          onClose={() => {
-            setCommandError(null);
-            setDialog(null);
-          }}
-          onSubmit={(name) => {
-            setCommandError(null);
-            commandMutation.mutate({
-              options: {
-                operation: "create_text",
-                parentPath: effectivePath,
-                name,
-                content: "",
-              },
-            });
-          }}
-        />
-      )}
-      {dialog?.kind === "rename" && (
-        <NamePromptDialog
-          kind="rename"
-          initialValue={dialog.name}
-          busy={commandMutation.isPending || renameEvidenceQuery.isFetching}
-          submitDisabled={
-            renameEvidenceQuery.data !== undefined &&
-            !renameEvidenceQuery.data.ok
-          }
-          error={
-            commandError ??
-            (renameEvidenceQuery.data !== undefined &&
-            !renameEvidenceQuery.data.ok
-              ? directFileCommandFailure(renameEvidenceQuery.data.code)
-              : null)
-          }
-          onClose={() => {
-            setCommandError(null);
-            setDialog(null);
-          }}
-          onSubmit={(name) => {
-            if (renameEvidence === null) {
-              setCommandError(
-                "尚未取得该条目的服务器版本证据，未执行重命名；请刷新目录后重新打开重命名。",
-              );
-              return;
-            }
-            setCommandError(null);
-            commandMutation.mutate({
-              options: {
-                operation: "rename",
-                path: dialog.path,
-                name,
-                expected: {
-                  size: dialog.expected.size,
-                  modifiedAt: dialog.expected.modifiedAt,
-                  evidence: renameEvidence.evidence,
-                },
-              },
-            });
-          }}
-        />
-      )}
-      {dialog?.kind === "editor" && (
-        <TextEditorDialog
-          fileName={dialog.path.split("/").pop() ?? dialog.path}
-          state={editorState}
-          saving={commandMutation.isPending}
-          onClose={() => {
-            setCommandError(null);
-            setCommandResult(null);
-            setEditorStale(false);
-            setEditorSaved(false);
-            setDialog(null);
-          }}
-          onReload={() => {
-            setCommandError(null);
-            setCommandResult(null);
-            setEditorStale(false);
-            setEditorSaved(false);
-            void queryClient.invalidateQueries({
-              queryKey: ["files-text", activeLibraryId, dialog.path],
-            });
-          }}
-          onSave={(content, evidence) => {
-            setCommandError(null);
-            setCommandResult(null);
-            setEditorSaved(false);
-            commandMutation.mutate({
-              options: {
-                operation: "save_text",
-                path: dialog.path,
-                content,
-                expected: { size: evidence.size, digest: evidence.digest },
-              },
-            });
-          }}
-        />
-      )}
-      {dialog?.kind === "delete" && (
-        <DeleteImpactDialog
-          impact={
-            impactQuery.data !== undefined && impactQuery.data.ok
-              ? impactQuery.data.model
-              : null
-          }
-          loading={impactQuery.isFetching}
-          error={
-            deleteStatusError ??
-            (impactQuery.data !== undefined && !impactQuery.data.ok
-              ? directFileCommandFailure(impactQuery.data.code)
-              : (commandError ??
-                (!deleteSessionAvailable
-                  ? "浏览器会话无法保存删除请求核对记录；未发送删除。"
-                  : null)))
-          }
-          confirming={commandMutation.isPending}
-          confirmDisabled={!deleteSessionAvailable}
-          admissionUnknown={
-            pendingDelete?.libraryId === activeLibraryId &&
-            pendingDelete.phase !== "admitted"
-          }
-          admissionReadbackMissing={
-            pendingDelete?.libraryId === activeLibraryId &&
-            pendingDelete.phase === "not_found"
-          }
-          admissionChecking={
-            pendingDelete?.libraryId === activeLibraryId &&
-            (pendingDelete.phase === "submitting" ||
-              pendingDelete.phase === "checking" ||
-              deleteStatusQuery.isFetching)
-          }
-          result={
-            deleteStatusModel ??
-            (commandResult !== null && commandResult.operation === "delete"
-              ? commandResult
-              : null)
-          }
-          onCheckAdmission={checkPendingDelete}
-          onRepeatAdmission={continuePendingDelete}
-          onRefreshImpact={() => void impactQuery.refetch()}
-          onConfirm={() => {
-            const impact =
-              impactQuery.data !== undefined && impactQuery.data.ok
-                ? impactQuery.data.model
-                : null;
-            if (impact === null) return;
-            confirmDelete(dialog.paths, impact.scopeDigest);
-          }}
-          onInspectOperation={() => {
-            // The Delete result stays visible in its own dialog; the local
-            // status entry reads the same durable Task in this library.
-            setCommandError(null);
-            setCommandResult(null);
-            setPendingDelete(null);
-            setOperationSelection(
-              commandResult?.taskId ?? deleteStatusModel?.taskId ?? null,
-            );
-            setDialog({ kind: "operations" });
-            void queryClient.invalidateQueries({ queryKey: ["storage-files"] });
-          }}
-          onClose={() => {
-            setCommandError(null);
-            setCommandResult(null);
-            setDialog(null);
-            void queryClient.invalidateQueries({ queryKey: ["storage-files"] });
-          }}
-        />
-      )}
-      {dialog?.kind === "transfer" && (
-        <TransferDialog
-          state={{
-            operation: dialog.operation,
-            paths: dialog.paths,
-          }}
-          libraries={libraries}
-          currentLibraryId={activeLibraryId}
-          token={token}
-          submitting={transferMutation.isPending}
-          admittedTaskId={admittedTransferId}
-          error={transferError}
-          onTerminal={handleTransferTerminal}
-          onInspectOperation={(taskId) => {
-            setTransferError(null);
-            setOperationSelection(taskId);
-            setDialog({ kind: "operations" });
-            void queryClient.invalidateQueries({ queryKey: ["storage-files"] });
-          }}
-          onSubmit={({
-            impact,
-            conflictMode,
-          }: {
-            readonly impact: TransferImpactModel;
-            readonly conflictMode: TransferConflictMode;
-          }) => {
-            setTransferError(null);
-            transferMutation.mutate({
-              operation: dialog.operation,
-              paths: dialog.paths,
-              destinationResourceLibraryId: impact.destinationResourceLibraryId,
-              destinationDirectory: impact.destinationDirectory,
-              conflictMode,
-              manifestDigest: impact.manifestDigest,
-            });
-          }}
-          onImpactFailure={(message: string) => {
-            setTransferError(message);
-          }}
-          onClose={() => {
-            setTransferError(null);
-            setAdmittedTransferId(null);
-            setDialog(null);
-            void queryClient.invalidateQueries({ queryKey: ["storage-files"] });
-            void queryClient.invalidateQueries({ queryKey: ["system-status"] });
-          }}
-        />
-      )}
-      {dialog?.kind === "operations" && (
-        <LibraryFileOperationsDialog
-          kind="resource"
-          libraryId={dialog.originId ?? activeLibraryId}
-          libraryName={
-            (dialog.originId ?? activeLibraryId) === activeLibraryId
-              ? (activeLibrary?.name ?? null)
-              : null
-          }
-          initialTaskId={operationSelection}
-          onSelectOrigin={(originId) => {
-            // A historical origin is only a read scope: the dialog keeps
-            // listing that exact library's work and the page's live browse
-            // location is not rebound to it.
-            setOperationSelection(null);
-            setDialog({ kind: "operations", originId });
-          }}
-          onClose={() => {
-            setDialog(null);
-            setOperationSelection(null);
-            void queryClient.invalidateQueries({ queryKey: ["storage-files"] });
-          }}
-        />
-      )}
-      {dialog?.kind === "remove_library" && (
+      {removalTargetId !== null && (
         <DeleteResourceLibraryDialog
           preview={removalPreview}
           loading={removalPreviewQuery.isFetching}
           mismatched={
             removalPreview !== null &&
-            removalPreview.resourceLibrary.id !== dialog.id
+            removalPreview.resourceLibrary.id !== removalTargetId
           }
           error={
             removalError ??
@@ -4625,7 +3360,7 @@ export function StorageFilesPage() {
           removing={removalMutation.isPending}
           onCancel={() => {
             setRemovalError(null);
-            setDialog(null);
+            setRemovalTargetId(null);
           }}
           onRefreshPreview={() => {
             setRemovalError(null);
@@ -4635,12 +3370,12 @@ export function StorageFilesPage() {
             setRemovalError(null);
             if (removalPreview === null) return;
             removalMutation.mutate({
-              id: dialog.id,
+              id: removalTargetId,
               expected: {
                 revisionId: removalPreview.active.revisionId,
                 version: removalPreview.active.version,
                 digest: removalPreview.active.digest,
-                libraryId: dialog.id,
+                libraryId: removalTargetId,
               },
             });
           }}

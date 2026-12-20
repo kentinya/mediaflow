@@ -4040,42 +4040,12 @@ test("unknown routes and fresh organization retain real elapsed stability and ex
  * Task55.1 / Slice55 RO-1: the retired V1 static product and the old V2
  * Library/Task/Job/Automation addresses are ordinary unknown routes against
  * the real Python application. The current library and System Settings entries
- * remain the only continuation, and an ordinary file Task still opens through
- * its own library page without replay.
+ * remain reachable. The retired file-operation links open the library browser.
  */
 test("Task55.1 retired Web addresses are ordinary not-found while current entries stay reachable", async ({
   page,
   request,
 }) => {
-  const command = await request.post(
-    BASE + "/api/resource-libraries/source/files/commands",
-    {
-      headers: { Authorization: `Bearer ${ADMIN_TOKEN}` },
-      data: {
-        operation: "create_directory",
-        parentPath: "",
-        name: "legacy-origin-proof",
-      },
-    },
-  );
-  expect(command.status()).toBeLessThan(300);
-  const admitted = (await command.json()) as { taskId?: string };
-  expect(typeof admitted.taskId).toBe("string");
-  const ordinaryTaskId = admitted.taskId as string;
-
-  const origin = await request.get(
-    BASE + `/api/files/operation-origin/${encodeURIComponent(ordinaryTaskId)}`,
-    { headers: { Authorization: `Bearer ${ADMIN_TOKEN}` } },
-  );
-  expect(origin.status()).toBe(200);
-  expect(await origin.json()).toMatchObject({
-    matched: true,
-    taskId: ordinaryTaskId,
-    libraryKind: "resource",
-    libraryId: "source",
-    sideEffects: "none",
-  });
-
   // The retired navigation addresses serve the current entry document so the
   // browser renders its ordinary not-found view. Old V1 asset paths stay
   // missing, and all static requests remain GET-only.
@@ -4099,7 +4069,7 @@ test("Task55.1 retired Web addresses are ordinary not-found while current entrie
     "/review?returnTab=definitions",
     "/library",
     "/library/files",
-    `/operations/tasks/${ordinaryTaskId}`,
+    `/operations/tasks/retired-operation`,
     "/operations/tasks",
     "/operations/jobs",
     "/operations/jobs/job-005",
@@ -4149,20 +4119,19 @@ test("Task55.1 retired Web addresses are ordinary not-found while current entrie
     page.getByRole("heading", { name: "任务中心", exact: true }),
   ).toBeVisible();
 
-  // The real ordinary Task remains inspectable through its current owning
-  // library page, carrying only its exact selected operation identity.
+  // The former page-local operation selection does not open a dialog.
   await page.goto(
-    `/resourcelib/files?resourceLibraryId=source&operationTaskId=${ordinaryTaskId}`,
+    `/resourcelib/files?resourceLibraryId=source&operationTaskId=retired-operation`,
   );
   await reconnectAtCurrentRoute(page, ADMIN_TOKEN);
   await expect(
     page.getByRole("heading", { name: "文件", exact: true }),
   ).toBeVisible();
   const operations = page.getByRole("dialog", { name: /当前页面操作状态/ });
-  await expect(operations).toBeVisible();
+  await expect(operations).toHaveCount(0);
   await expect(
-    operations.getByRole("heading", { name: "所选操作" }),
-  ).toBeVisible();
+    page.getByRole("button", { name: "当前页面操作状态" }),
+  ).toHaveCount(0);
 
   // System Settings is the formal current configuration entry.
   await page.goto("/configuration");

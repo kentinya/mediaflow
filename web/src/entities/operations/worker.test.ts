@@ -21,20 +21,6 @@ const READY = {
     condition: "ready",
   },
   currentActiveAvailable: false,
-  workReadiness: {
-    resourceFilesTransfer: {
-      ready: true,
-      condition: "ready",
-      durableState: "a live worker supports the command",
-      nextAction: "none",
-    },
-    mediaFilesTransfer: {
-      ready: false,
-      condition: "unsupported_command",
-      durableState: "live workers do not advertise the command",
-      nextAction: "upgrade the resident worker",
-    },
-  },
 };
 
 describe("normalizeWorkerReadiness", () => {
@@ -45,8 +31,6 @@ describe("normalizeWorkerReadiness", () => {
     expect(model.category).toBeNull();
     expect(model.processAlive).toBe(true);
     expect(model.currentActiveAvailable).toBe(false);
-    expect(model.resourceFilesTransfer?.ready).toBe(true);
-    expect(model.mediaFilesTransfer?.condition).toBe("unsupported_command");
   });
 
   it("never models an Active snapshot digest", () => {

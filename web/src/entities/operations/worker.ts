@@ -45,15 +45,6 @@ export interface WorkerReadinessModel {
   readonly processAlive: boolean | null;
   readonly baseReady: boolean | null;
   readonly currentActiveAvailable: boolean | null;
-  readonly resourceFilesTransfer: WorkerCommandReadiness | null;
-  readonly mediaFilesTransfer: WorkerCommandReadiness | null;
-}
-
-export interface WorkerCommandReadiness {
-  readonly ready: boolean;
-  readonly condition: string;
-  readonly durableState: string;
-  readonly nextAction: string | null;
 }
 
 export interface WorkerSummary {
@@ -145,17 +136,6 @@ function optionalFlag(
   return flag(source, field);
 }
 
-function commandReadiness(value: unknown): WorkerCommandReadiness | null {
-  if (value === null || value === undefined) return null;
-  const source = readRecord(value, "worker_command_readiness");
-  return {
-    ready: flag(source, "ready"),
-    condition: text(source, "condition"),
-    durableState: text(source, "durableState"),
-    nextAction: optionalText(source, "nextAction"),
-  };
-}
-
 export function normalizeWorkerReadiness(
   payload: unknown,
 ): WorkerReadinessModel {
@@ -191,10 +171,6 @@ export function normalizeWorkerReadiness(
     source["baseReadiness"] === undefined
       ? null
       : readRecord(source["baseReadiness"], "baseReadiness");
-  const work =
-    source["workReadiness"] === undefined
-      ? null
-      : readRecord(source["workReadiness"], "workReadiness");
   return {
     ready,
     condition,
@@ -211,8 +187,6 @@ export function normalizeWorkerReadiness(
     processAlive: optionalFlag(source, "processAlive"),
     baseReady: base === null ? null : optionalFlag(base, "ready"),
     currentActiveAvailable: optionalFlag(source, "currentActiveAvailable"),
-    resourceFilesTransfer: commandReadiness(work?.["resourceFilesTransfer"]),
-    mediaFilesTransfer: commandReadiness(work?.["mediaFilesTransfer"]),
   };
 }
 

@@ -175,11 +175,7 @@ describe("MediaLibrary Files journey", () => {
     expect(
       await screen.findByRole("heading", { name: "媒体库" }),
     ).toBeVisible();
-    expect(
-      screen.getByText(
-        "选择媒体库，浏览其中的文件。媒体库用于存放已整理的媒体文件，支持文件的常规操作。",
-      ),
-    ).toBeVisible();
+    expect(screen.getByText("浏览媒体库中已整理的文件。")).toBeVisible();
     // Cards carry identity only; the shared context carries enabled state and
     // the exact configured root, without exposing Storage facts.
     const summary = (await screen.findByText("已启用")).closest(

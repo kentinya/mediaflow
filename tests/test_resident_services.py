@@ -312,7 +312,7 @@ class ManagementOnlyStartupTests(ResidentDeploymentFixture):
         with SQLiteTaskRepository(self.database) as repository:
             self.assertEqual(repository.list_deliveries(limit=10), ())
 
-    def test_worker_starts_and_registers_its_transfer_consumers(self) -> None:
+    def test_worker_starts_and_registers_its_organizing_consumer(self) -> None:
         """The Worker keeps its pre-existing management-only bootstrap behavior."""
 
         code, out = run_resident_step("worker", self.config)
@@ -320,8 +320,9 @@ class ManagementOnlyStartupTests(ResidentDeploymentFixture):
         self.assertIn("Worker stopped", out)
         with SQLiteTaskRepository(self.database) as repository:
             worker = repository.list_workers()[0]
-            self.assertIn("files_transfer", worker.supported_commands)
-            self.assertIn("media_files_transfer", worker.supported_commands)
+            self.assertIn("organize", worker.supported_commands)
+            self.assertNotIn("files_transfer", worker.supported_commands)
+            self.assertNotIn("media_files_transfer", worker.supported_commands)
 
     def test_reads_and_empty_activation_create_no_media_work_or_delivery(self) -> None:
         """Safety invariant: first setup and empty activation start nothing.

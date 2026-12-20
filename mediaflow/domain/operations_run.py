@@ -1,15 +1,12 @@
 """The shared read contracts of the unified Operations run inventory.
 
 One "run" is one bounded operator-visible unit of admitted work.  The
-inventory joins three durable families through their *explicit* persisted
+inventory joins durable records through their *explicit* persisted
 relationships only:
 
 - an Automation Job (the admission record) and, when it has one, its linked
   Task through its own durable admission and display evidence;
-- a standalone Task (created by a producer that admits its own Task, e.g. a
-  an exact manual organize execution);
-- a Files transfer Task whose separate ``files_transfers`` row is the Worker
-  claim authority.
+- a standalone Task, such as one admitted for an exact manual organize execution.
 
 The projection is a read boundary, never a new lifecycle or execution
 authority: it derives one honest aggregate state and bounded display evidence
@@ -28,7 +25,7 @@ from datetime import datetime
 from enum import StrEnum
 from types import MappingProxyType
 
-from mediaflow.domain.direct_files import LibraryKind
+from mediaflow.domain.library import LibraryKind
 from mediaflow.domain.task_persistence import (
     FILES_DELETE_TASK_COMMAND,
     FILES_DIRECT_COMMAND_TASK,

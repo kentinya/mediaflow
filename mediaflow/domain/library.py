@@ -19,6 +19,32 @@ DEFAULT_EXCLUDE_RULES = (
 )
 
 
+class LibraryKind(StrEnum):
+    """The kind of library recorded on a file item."""
+
+    RESOURCE = "resource"
+    MEDIA = "media"
+
+
+_MEDIA_IDENTITY_PREFIX = f"{LibraryKind.MEDIA.value}:"
+
+
+def split_library_identity(persisted: object) -> tuple[LibraryKind, str]:
+    """Split one persisted library identity into ``(kind, configured ID)``.
+
+    A bare value — every row written before the MediaLibrary journey existed, and
+    every ResourceLibrary row since — is resource work.  Only the explicit
+    ``media:`` namespace names a MediaLibrary.
+    """
+
+    value = persisted if isinstance(persisted, str) else ""
+    if value.startswith(_MEDIA_IDENTITY_PREFIX):
+        remainder = value[len(_MEDIA_IDENTITY_PREFIX) :]
+        if remainder:
+            return LibraryKind.MEDIA, remainder
+    return LibraryKind.RESOURCE, value
+
+
 class ScanMode(StrEnum):
     FULL = "full"
     INCREMENTAL = "incremental"

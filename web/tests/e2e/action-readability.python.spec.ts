@@ -431,7 +431,7 @@ test.describe("readable V2 actions", () => {
     ).toBe(true);
   });
 
-  test("Entry and representative business/dialog actions are readable at desktop and narrow widths", async ({
+  test("Entry and representative business/dialog actions are readable on desktop", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1536, height: 1024 });
@@ -502,8 +502,12 @@ test.describe("readable V2 actions", () => {
     expect(counts["Task Center"]).toBeGreaterThan(10);
     expect(counts.Storage).toBeGreaterThan(3);
     expect(counts.Rules).toBeGreaterThan(3);
+  });
 
-    // Both library kinds' primary/secondary/danger dialog actions.
+  test("Files refresh stays readable on desktop and narrow widths", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1536, height: 1024 });
     for (const kind of ["resource", "media"] as const) {
       await openSurface(
         page,
@@ -511,59 +515,9 @@ test.describe("readable V2 actions", () => {
           ? "/resourcelib/files?resourceLibraryId=source"
           : "/medialib/files?mediaLibraryId=movies",
       );
-      const dialog = page.getByRole("dialog");
-      const createFolder = page.getByRole("button", {
-        name: "新建文件夹",
-        exact: true,
-      });
-      await expect(createFolder).toBeVisible();
-      const command = await measure(
-        page,
-        ".mf-files-page .mf-files-toolbar .mf-button",
-      );
-      expectReadable(`${kind} toolbar command`, command);
-      await createFolder.click();
-      await expect(dialog).toBeVisible();
-      const dialogTitle = (
-        (await dialog.getAttribute("aria-label")) ?? ""
-      ).trim();
-      expect(dialogTitle.length).toBeGreaterThan(0);
-      for (const selector of [
-        ".mf-dialog-footer .mf-button-primary",
-        ".mf-dialog-footer .mf-button-secondary",
-        ".mf-dialog-close",
-      ]) {
-        const action = await measure(page, selector);
-        expectReadable(`${kind} dialog ${selector}`, action);
-      }
-      const dialogField = await measure(page, ".mf-dialog-body input");
-      expectReadable(`${kind} dialog name field`, dialogField);
-      await page.screenshot({
-        path: `${OUTPUT}/${kind}-dialog-desktop.png`,
-      });
-      await page.keyboard.press("Escape");
-      await expect(dialog).toHaveCount(0);
+      const refresh = page.getByRole("button", { name: "刷新", exact: true });
+      await expectActionStates(refresh, `${kind} toolbar refresh`);
     }
-
-    // A real danger action: the MediaLibrary delete confirmation.
-    await openSurface(page, "/medialib/files?mediaLibraryId=movies");
-    const tile = page.getByLabel(/^文件条目 /).first();
-    await tile.focus();
-    await page.keyboard.press("Shift+F10");
-    const menu = page.getByRole("menu");
-    await expect(menu).toBeVisible();
-    await expectSurfaceReadable(page, "Files row action menu");
-    await menu.getByRole("menuitem", { name: "删除" }).click();
-    const confirmation = page.getByRole("dialog", { name: "删除确认" });
-    await expect(confirmation).toBeVisible();
-    const danger = await measure(page, ".mf-dialog-footer .mf-button-danger");
-    expectReadable("MediaLibrary delete confirmation danger action", danger);
-    expect(danger.color).not.toBe(danger.backdrop);
-    await page.screenshot({ path: `${OUTPUT}/medialibrary-delete-danger.png` });
-    await confirmation
-      .getByRole("button", { name: "取消", exact: true })
-      .click();
-    await expect(confirmation).toHaveCount(0);
 
     // Narrow viewport: labels stay readable and no action is clipped.
     await page.setViewportSize({ width: 390, height: 844 });
@@ -579,218 +533,10 @@ test.describe("readable V2 actions", () => {
     expect(overflow, "narrow Files must not clip action labels").toBe(true);
     await page.screenshot({ path: `${OUTPUT}/files-narrow.png` });
 
-    await page.getByRole("button", { name: "新建文件夹", exact: true }).click();
-    await expect(page.getByRole("dialog")).toBeVisible();
-    const narrowPrimary = await measure(
-      page,
-      ".mf-dialog-footer .mf-button-primary",
+    await expectActionStates(
+      page.getByRole("button", { name: "刷新", exact: true }),
+      "narrow Files toolbar refresh",
     );
-    expectReadable("narrow dialog primary action", narrowPrimary);
-    const narrowBackdrop = narrowPrimary.backdrop;
-    expect(narrowBackdrop.length).toBeGreaterThan(0);
-    await page.screenshot({ path: `${OUTPUT}/files-dialog-narrow.png` });
-  });
-
-  test("both library kinds expose readable Rename, text, Delete and transfer dialogs without submitting", async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 1536, height: 1024 });
-    const writes: string[] = [];
-    page.on("request", (request) => {
-      // Authentication establishes the fixture identity; the assertion below
-      // covers business commands opened, hovered and dismissed.
-      if (
-        request.url().includes("/api/") &&
-        !request.url().includes("/api/auth/") &&
-        request.method() !== "GET"
-      )
-        writes.push(request.url());
-    });
-    for (const kind of ["resource", "media"] as const) {
-      await openSurface(
-        page,
-        kind === "resource"
-          ? "/resourcelib/files?resourceLibraryId=source&path=Live"
-          : "/medialib/files?mediaLibraryId=movies&path=Live",
-      );
-      await page.getByRole("button", { name: "网格视图", exact: true }).click();
-      const tile = page.getByLabel("文件条目 Beta.txt", { exact: true });
-      await expect(tile).toBeVisible();
-      for (const [command, title] of [
-        ["重命名", "重命名"],
-        ["编辑", "编辑文本 — Beta.txt"],
-        ["删除", "删除确认"],
-        ["复制", "复制到…"],
-        ["移动", "移动到…"],
-      ]) {
-        let releaseImpact: (() => void) | undefined;
-        const impactPattern = `**/api/${kind === "resource" ? "resource-libraries/source" : "media-libraries/movies"}/files/delete-impact*`;
-        if (command === "删除") {
-          const held = new Promise<void>((resolve) => {
-            releaseImpact = resolve;
-          });
-          await page.route(impactPattern, async (route) => {
-            await held;
-            await route.continue();
-          });
-        }
-        await tile.focus();
-        await page.keyboard.press("Shift+F10");
-        await page
-          .getByRole("menu")
-          .getByRole("menuitem", { name: command, exact: true })
-          .click();
-        const dialog = page.getByRole("dialog", { name: title, exact: true });
-        await expect(dialog).toBeVisible();
-        if (command === "编辑")
-          await expect(dialog.getByRole("textbox")).toHaveValue(
-            "live beta text",
-          );
-        if (command === "删除") {
-          const danger = dialog.getByRole("button", {
-            name: "删除",
-            exact: true,
-          });
-          await expect(danger).toBeDisabled();
-          expectReadable(
-            `${kind} disabled danger while impact read is held`,
-            await measure(page, ".mf-dialog-footer .mf-button-danger"),
-          );
-          releaseImpact?.();
-          await expect(danger).toBeEnabled();
-          await page.unroute(impactPattern);
-          const cancel = await measure(
-            page,
-            ".mf-dialog-footer .mf-button-secondary",
-          );
-          const destructive = await measure(
-            page,
-            ".mf-dialog-footer .mf-button-danger",
-          );
-          expect(
-            destructive.backdrop,
-            `${kind} Delete must differ from Cancel`,
-          ).not.toBe(cancel.backdrop);
-          expect(destructive.color).not.toBe(cancel.color);
-        }
-        await expectSurfaceReadable(page, `${kind} ${title}`);
-        for (const action of await dialog
-          .locator(".mf-dialog-footer button, .mf-dialog-close")
-          .all()) {
-          await expectActionStates(
-            action,
-            `${kind} ${title} ${await action.textContent()}`,
-          );
-        }
-        await page.screenshot({
-          path: `${OUTPUT}/${kind}-${command}-dialog.png`,
-        });
-        await page.keyboard.press("Escape");
-        await expect(dialog).toHaveCount(0);
-      }
-    }
-    expect(
-      writes,
-      "opening, hover, focus and dismissal must not submit commands",
-    ).toEqual([]);
-  });
-
-  test("[Task60.3] both themes keep the shared Delete confirmation readable through impact read, hover and keyboard focus", async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 1536, height: 1024 });
-    const writes: string[] = [];
-    page.on("request", (request) => {
-      if (
-        request.url().includes("/api/") &&
-        !request.url().includes("/api/auth/") &&
-        request.method() !== "GET"
-      )
-        writes.push(request.url());
-    });
-    for (const scheme of ["dark", "light"] as const) {
-      await selectScheme(page, scheme);
-      for (const kind of ["resource", "media"] as const) {
-        await openSurface(
-          page,
-          kind === "resource"
-            ? "/resourcelib/files?resourceLibraryId=source&path=Live"
-            : "/medialib/files?mediaLibraryId=movies&path=Live",
-        );
-        await page
-          .getByRole("button", { name: "网格视图", exact: true })
-          .click();
-        const tile = page.getByLabel("文件条目 Beta.txt", { exact: true });
-        await expect(tile).toBeVisible();
-
-        const impactPattern = `**/api/${kind === "resource" ? "resource-libraries/source" : "media-libraries/movies"}/files/delete-impact*`;
-        let releaseImpact: (() => void) | undefined;
-        let impactSeen = false;
-        const held = new Promise<void>((resolve) => {
-          releaseImpact = resolve;
-        });
-        await page.route(impactPattern, async (route) => {
-          impactSeen = true;
-          await held;
-          await route.continue();
-        });
-
-        await tile.focus();
-        await page.keyboard.press("Shift+F10");
-        await page
-          .getByRole("menu")
-          .getByRole("menuitem", { name: "删除", exact: true })
-          .click();
-        const dialog = page.getByRole("dialog", {
-          name: "删除确认",
-          exact: true,
-        });
-        await expect(dialog).toBeVisible();
-        const danger = dialog.getByRole("button", {
-          name: "删除",
-          exact: true,
-        });
-        await expect(danger).toBeDisabled();
-        await expect
-          .poll(() => impactSeen, {
-            message: "the held delete-impact read was requested",
-          })
-          .toBe(true);
-        expectReadable(
-          `${scheme} ${kind} disabled danger while impact read is held`,
-          await measure(page, ".mf-dialog-footer .mf-button-danger"),
-        );
-
-        releaseImpact?.();
-        await expect(danger).toBeEnabled();
-        await page.unroute(impactPattern);
-        const cancel = await measure(
-          page,
-          ".mf-dialog-footer .mf-button-secondary",
-        );
-        const destructive = await measure(
-          page,
-          ".mf-dialog-footer .mf-button-danger",
-        );
-        expect(
-          destructive.backdrop,
-          `${scheme} ${kind} Delete must differ from Cancel`,
-        ).not.toBe(cancel.backdrop);
-        expect(destructive.color).not.toBe(cancel.color);
-        await expectActionStates(danger, `${scheme} ${kind} Delete`);
-        await page.screenshot({
-          path: `${OUTPUT}/${scheme}-${kind}-delete-danger.png`,
-        });
-
-        await dialog.getByRole("button", { name: "取消", exact: true }).click();
-        await expect(dialog).toHaveCount(0);
-        await expect(tile).toBeVisible();
-      }
-    }
-    expect(
-      writes,
-      "theme selection, Delete impact reads, hover, focus and cancel must not write",
-    ).toEqual([]);
   });
 
   test("[Task60.3] page-level descriptions, labels, library status and section tabs stay readable over every scene", async ({
@@ -1095,7 +841,7 @@ test.describe("readable V2 actions", () => {
     });
   });
 
-  test("[Task60.3] pointer-clicked search and library create actions keep an AA fill in both themes", async ({
+  test("[Task60.3] pointer-clicked search stays readable in both themes", async ({
     page,
   }) => {
     test.setTimeout(120_000);
@@ -1138,39 +884,9 @@ test.describe("readable V2 actions", () => {
         searchMeasured.backdrop,
         `${scheme} Search must not keep the pale accent-ink fill after click`,
       ).not.toBe("rgb(210, 198, 255)");
-
-      for (const kind of ["resource", "media"] as const) {
-        await openSurface(
-          page,
-          kind === "resource"
-            ? "/resourcelib/files?resourceLibraryId=source"
-            : "/medialib/files?mediaLibraryId=movies",
-        );
-        await page
-          .getByRole("button", { name: "新建文件夹", exact: true })
-          .click();
-        const dialog = page.getByRole("dialog");
-        await expect(dialog).toBeVisible();
-        const create = dialog.getByRole("button", {
-          name: "创建",
-          exact: true,
-        });
-        await create.click();
-        await page.mouse.move(0, 0);
-        await expect(dialog.locator(".mf-dialog-error")).toBeVisible();
-        await measureFocused(
-          create,
-          `${scheme} ${kind} Create after empty-name validation and pointer away`,
-        );
-        await dialog.getByRole("button", { name: "取消", exact: true }).click();
-        await expect(dialog).toHaveCount(0);
-      }
     }
 
-    expect(
-      writes,
-      "mouse-clicked search and empty-name validation must not submit commands",
-    ).toEqual([]);
+    expect(writes, "mouse-clicked search must not submit commands").toEqual([]);
   });
 
   test("primary, secondary and danger stay distinguishable with visible focus", async ({
@@ -1236,7 +952,7 @@ test.describe("readable V2 actions", () => {
     expect(linkPrimary.text.length).toBeGreaterThan(0);
   });
 
-  test("disabled and busy actions stay legible, unavailable and single-shot", async ({
+  test("disabled actions stay legible and unavailable in Files", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1536, height: 1024 });
@@ -1268,51 +984,6 @@ test.describe("readable V2 actions", () => {
     expect(pageDisabled.backdrop).not.toBe(enabledSecondary.backdrop);
     await page.screenshot({ path: `${OUTPUT}/files-disabled.png` });
 
-    // In-flight submit: hold the real command response, then confirm the
-    // submit control reports busy, is disabled and cannot submit twice.
-    let submissions = 0;
-    const hold: { release: (() => void) | undefined } = { release: undefined };
-    const held = new Promise<void>((resolve) => {
-      hold.release = resolve;
-    });
-    await page.route(
-      "**/api/resource-libraries/*/files/commands",
-      async (route) => {
-        submissions += 1;
-        await held;
-        await route.continue();
-      },
-    );
-
-    await page.getByRole("button", { name: "新建文件夹", exact: true }).click();
-    const dialog = page.getByRole("dialog");
-    await expect(dialog).toBeVisible();
-    await dialog.getByLabel("名称").fill("Readability-Held-Folder");
-    await dialog.getByRole("button", { name: "创建", exact: true }).click();
-    await expect
-      .poll(() => submissions, { message: "the held command was submitted" })
-      .toBe(1);
-    const submitControl = page.locator(".mf-dialog-footer .mf-button-primary");
-    await expect(submitControl).toHaveAttribute("aria-busy", "true");
-    await expect(submitControl).toBeDisabled();
-    const busy = await measure(page, ".mf-dialog-footer .mf-button-primary");
-    expect(busy.ariaBusy).toBe("true");
-    expect(busy.disabled).toBe(true);
-    expect(busy.text).toContain("提交中");
-    expectReadable("busy submit label", busy);
-    // A second activation cannot reach the backend while busy.
-    await page
-      .locator(".mf-dialog-footer .mf-button-primary")
-      .dispatchEvent("click");
-    await page.keyboard.press("Enter");
-    expect(submissions).toBe(1);
-    await page.screenshot({ path: `${OUTPUT}/files-submitting.png` });
-
-    hold.release?.();
-    await expect(dialog).toHaveCount(0);
-    expect(submissions).toBe(1);
-    await page.unroute("**/api/resource-libraries/*/files/commands");
-
     // A read-only principal keeps its permission guards: no new command
     // authority appears merely because actions became readable.
     await signInThenOpen(
@@ -1321,34 +992,9 @@ test.describe("readable V2 actions", () => {
       "readonly",
     );
     await page.waitForTimeout(600);
-    // The visible create-folder action is unavailable to this read-only
-    // principal, with its reason kept readable. The same session is still
-    // refused by the real command endpoint when the UI guard is bypassed.
-    const createFolder = page.getByRole("button", {
-      name: "新建文件夹",
-      exact: true,
-    });
-    await expect(createFolder).toBeDisabled();
-    await expect(createFolder).toHaveAttribute(
-      "title",
-      "当前账号没有修改文件的权限",
-    );
-    const refusedStatus = await page.evaluate(async () => {
-      const response = await fetch(
-        "/api/resource-libraries/source/files/commands",
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            operation: "create_directory",
-            parentPath: "",
-            name: "Viewer-Must-Not-Create",
-          }),
-        },
-      );
-      return response.status;
-    });
-    expect(refusedStatus).toBe(403);
+    await expect(
+      page.getByRole("button", { name: "新建文件夹", exact: true }),
+    ).toHaveCount(0);
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expectSurfaceReadable(page, "read-only files");
     const body = (await page.textContent("body")) ?? "";

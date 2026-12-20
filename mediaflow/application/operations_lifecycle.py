@@ -28,8 +28,8 @@ from enum import StrEnum
 
 from mediaflow.application.failure_explanation import classify_failure
 from mediaflow.application.task_runtime import PersistentTaskCoordinator
-from mediaflow.domain.direct_files import split_library_identity
 from mediaflow.domain.failure import failure_document
+from mediaflow.domain.library import split_library_identity
 from mediaflow.domain.manual_safety import (
     bounded_identity_path as _domain_bounded_identity_path,
 )
@@ -57,39 +57,6 @@ from mediaflow.domain.task_persistence import (
     PersistentTaskStatus,
 )
 from mediaflow.domain.task_scheduling import TaskControl, TaskControlRejected
-
-#: The durable transfer Task command of one library kind.  Both kinds reuse a
-#: single transfer lifecycle (Slice 38 RO-6), so their resume eligibility is
-#: decided by this set rather than by one kind's literal command.
-_TRANSFER_TASK_COMMANDS = frozenset(
-    {
-        FILES_TRANSFER_TASK_COMMAND,
-        f"{MEDIA_LIBRARY_TASK_COMMAND_PREFIX}{FILES_TRANSFER_TASK_COMMAND}",
-    }
-)
-_FILES_WORKER_TASK_COMMANDS = _TRANSFER_TASK_COMMANDS | frozenset(
-    {
-        FILES_DELETE_TASK_COMMAND,
-        f"{MEDIA_LIBRARY_TASK_COMMAND_PREFIX}{FILES_DELETE_TASK_COMMAND}",
-    }
-)
-
-
-def is_files_transfer_task_command(command: object) -> bool:
-    """Whether one durable Task command is a bounded Copy/Move transfer.
-
-    The ResourceLibrary transfer command and its ``media_``-prefixed twin are
-    both transfers; every other Task command is not.
-    """
-
-    return command in _TRANSFER_TASK_COMMANDS
-
-
-def is_files_worker_task_command(command: object) -> bool:
-    """Whether a Files transfer or durable Delete is owned by the Files Worker."""
-
-    return command in _FILES_WORKER_TASK_COMMANDS
-
 
 TASK_TERMINAL_STATUSES = frozenset(
     {
@@ -2386,8 +2353,6 @@ __all__ = [
     "TaskLifecycleService",
     "bounded_failure_document",
     "bounded_identity_path",
-    "is_files_worker_task_command",
-    "is_files_transfer_task_command",
     "manual_execution_plan_evidence_operator",
     "require_cancellable",
     "run_accounting_basis",

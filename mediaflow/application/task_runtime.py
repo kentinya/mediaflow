@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 from dataclasses import replace
 from datetime import UTC, datetime
 from uuid import NAMESPACE_URL, uuid4, uuid5
@@ -39,10 +38,6 @@ from mediaflow.domain.task_scheduling import TaskSourceOwnedError
 
 class TaskLockError(RuntimeError):
     pass
-
-
-class TaskClaimLost(RuntimeError):
-    """A guarded Task publication found the Worker's claim no longer current."""
 
 
 class PersistentTaskCoordinator:
@@ -94,48 +89,6 @@ class PersistentTaskCoordinator:
         self.repository.create_task(task, display=display)
         return task
 
-    def begin_queued(
-        self,
-        task_id: str,
-        *,
-        transfer_fence: tuple[str, str, datetime] | None = None,
-    ) -> PersistentTask:
-        """Publish the running boundary of one admitted (queued) Task.
-
-        The resident Worker calls this after a successful claim, immediately
-        before the first OrganizerExecutor call: a queued transfer Task only
-        becomes running under the Worker's claim fence, never inside the
-        admitting HTTP request.  When a fence is supplied the publish is
-        compare-and-set against the live claim, so a Worker that already lost
-        ownership cannot mark the Task running.
-        """
-
-        task = self.require(task_id)
-        if task.status is PersistentTaskStatus.RUNNING:
-            return task
-        if task.status is not PersistentTaskStatus.PENDING:
-            raise RuntimeError(f"task {task_id!r} is not queued")
-        now = datetime.now(UTC)
-        running = replace(
-            task,
-            status=PersistentTaskStatus.RUNNING,
-            updated_at=now,
-            started_at=now,
-        )
-        if transfer_fence is not None:
-            transfer_id, claim_token, claim_now = transfer_fence
-            guarded = getattr(self.repository, "update_task_guarded", None)
-            if callable(guarded) and not guarded(
-                running,
-                transfer_id=transfer_id,
-                claim_token=claim_token,
-                now=claim_now,
-            ):
-                raise TaskClaimLost()
-            return running
-        self.repository.update_task(running)
-        return running
-
     def reopen(self, task_id: str, *, execute: bool) -> PersistentTask:
         task = self.require(task_id)
         if execute and not task.execute_authorized:
@@ -168,8 +121,6 @@ class PersistentTaskCoordinator:
         source_path: str,
         source_display: str,
         *,
-        transfer_fence: tuple[str, str, datetime] | None = None,
-        adopt_existing: bool = False,
         source_occurrence_id: str | None = None,
         source_fingerprint: str | None = None,
         source_fingerprint_state: str = "unverified",
@@ -215,49 +166,10 @@ class PersistentTaskCoordinator:
         item_id = str(uuid5(NAMESPACE_URL, f"{task_id}:{storage_id}:{source_path}"))
         previous = self.repository.get_item(item_id)
         now = datetime.now(UTC)
-        # A transfer continuation is one claim-fenced ownership boundary: this
-        # frame must own the live claim *and* its exact lock generation before
-        # any TaskItem write.  Publishing the started row first would let a
-        # frame that already lost its claim erase the live owner's durable
-        # recovery checkpoint and consume an attempt.
-        fenced = transfer_fence if (adopt_existing and transfer_fence is not None) else None
-        # The generation is minted per acquisition and never persisted on the
-        # item, published in an operator document or logged.
         lock_owner_token = f"{task_id}:{uuid4().hex}"
-        # A continuation of a takeover must hand the exclusion over *without*
-        # ever deleting it: the row is rotated in place, so a competing Task can
-        # never acquire the normalized path in the gap between a blanket
-        # reclaim and this acquisition.  A fresh item still inserts normally.
-        acquirer = getattr(self.locks, "adopt_or_acquire", None) if adopt_existing else None
-        if callable(acquirer):
-            acquired = bool(
-                acquirer(
-                    storage_id,
-                    source_path,
-                    task_id,
-                    now,
-                    owner_token=lock_owner_token,
-                    transfer_fence=transfer_fence,
-                )
-            )
-        else:
-            acquired = self.locks.acquire(
-                storage_id, source_path, task_id, now, owner_token=lock_owner_token
-            )
-        if not acquired:
-            if fenced is not None and not self._claim_is_current(fenced):
-                # The lease lapsed before the boundary was crossed.  Stop with
-                # *zero* writes, so the current owner's TaskItem, Result,
-                # transfer mutation boundary and replacement lock generation
-                # stay exactly as they were: no attempt is consumed and no
-                # user-visible business failure is fabricated.
-                raise TaskClaimLost()
-            # A conflict against a live claim is a real refusal, and it is
-            # published under that same fence so a claim lost between the
-            # acquisition attempt and this write can never surface as a stale
-            # failure.  The bounded lock failure is terminal, so the row carries
-            # no resume checkpoint; a frame whose claim already lapsed raises
-            # TaskClaimLost above and writes nothing at all.
+        if not self.locks.acquire(
+            storage_id, source_path, task_id, now, owner_token=lock_owner_token
+        ):
             conflict = PersistentTaskItem(
                 item_id,
                 task_id,
@@ -272,60 +184,27 @@ class PersistentTaskCoordinator:
                 datetime.now(UTC),
                 error="source is locked by another active task",
             )
-            if not self._publish_item_start(conflict, fenced):
-                raise TaskClaimLost()
+            self.repository.upsert_item(conflict)
             raise TaskLockError(conflict.error)
-        if fenced is not None and previous is not None:
-            # A valid continuation keeps the predecessor's durable recovery
-            # checkpoint.  That row is the only authority a crash between this
-            # boundary and the first new progress write leaves behind, so it
-            # survives `begin_item` intact and is superseded only by a later
-            # claim-guarded progress or terminal publication.
-            started = replace(
-                previous,
-                resource_library_id=resource_library_id,
-                source_display=source_display,
-                status=TaskItemStatus.PROCESSING,
-                stage="pipeline",
-                attempts=previous.attempts + 1,
-                updated_at=now,
-                error=None,
-                source_occurrence_id=(source_occurrence_id or previous.source_occurrence_id),
-                source_fingerprint=(source_fingerprint or previous.source_fingerprint),
-                source_fingerprint_state=(
-                    source_fingerprint_state
-                    if source_occurrence_id
-                    else previous.source_fingerprint_state
-                ),
-                source_observed_at=(
-                    source_observed_at if source_occurrence_id else previous.source_observed_at
-                ),
-                # The exact Storage-relative identity this attempt is admitted
-                # under.  It is what makes ownership comparable across library
-                # bindings; a caller that cannot prove it keeps the predecessor's
-                # value instead of inventing one.
-                source_storage_path=(source_storage_path or previous.source_storage_path),
-            )
-        else:
-            started = PersistentTaskItem(
-                item_id,
-                task_id,
-                storage_id,
-                resource_library_id,
-                source_path,
-                source_display,
-                TaskItemStatus.PROCESSING,
-                "pipeline",
-                (previous.attempts if previous else 0) + 1,
-                previous.created_at if previous else now,
-                now,
-                source_occurrence_id=source_occurrence_id,
-                source_fingerprint=source_fingerprint,
-                source_fingerprint_state=source_fingerprint_state,
-                source_observed_at=source_observed_at,
-                source_storage_path=source_storage_path,
-            )
-        if callable(claimant) and fenced is None:
+        started = PersistentTaskItem(
+            item_id,
+            task_id,
+            storage_id,
+            resource_library_id,
+            source_path,
+            source_display,
+            TaskItemStatus.PROCESSING,
+            "pipeline",
+            (previous.attempts if previous else 0) + 1,
+            previous.created_at if previous else now,
+            now,
+            source_occurrence_id=source_occurrence_id,
+            source_fingerprint=source_fingerprint,
+            source_fingerprint_state=source_fingerprint_state,
+            source_observed_at=source_observed_at,
+            source_storage_path=source_storage_path,
+        )
+        if callable(claimant):
             # The deciding boundary: the ownership answer and this item's own
             # admission are one transaction, so a competing work admitted in the
             # gap is never lost to this attempt.
@@ -340,64 +219,13 @@ class PersistentTaskCoordinator:
             if persisted_item is not None:
                 started = persisted_item
             return replace(started, lock_owner_token=lock_owner_token)
-        if not self._publish_item_start(started, fenced):
-            # The claim lapsed between the acquisition and this publication.
-            # Release **only** this frame's exact generation and stop: if a
-            # replacement owner has already rotated this Task's rows, this
-            # delete matches nothing and its row is untouched, and the
-            # exclusion invariant still arbitrates because whichever Task holds
-            # the row makes every other acquisition fail closed.  No
-            # compensating TaskItem write is ever performed.
-            self.locks.release(storage_id, source_path, task_id, owner_token=lock_owner_token)
-            raise TaskClaimLost()
+        self.repository.upsert_item(started)
         persisted_item = self.repository.get_item(item_id)
         if persisted_item is not None:
             started = persisted_item
         # The generation travels with the execution frame for the whole item
         # lifetime: every terminal/publication path releases exactly it.
         return replace(started, lock_owner_token=lock_owner_token)
-
-    def _claim_is_current(self, fence: tuple[str, str, datetime]) -> bool:
-        """Whether the exact live Worker claim named by ``fence`` still holds.
-
-        A repository that cannot answer the question fails closed, so an
-        unprovable ownership boundary is always treated as lost.
-        """
-
-        check = getattr(self.repository, "transfer_claim_is_current", None)
-        if not callable(check):
-            return False
-        return bool(check(fence[0], fence[1], fence[2]))
-
-    def _publish_item_start(
-        self,
-        item: PersistentTaskItem,
-        fence: tuple[str, str, datetime] | None,
-    ) -> bool:
-        """Publish one transfer start under the claim fence when one applies.
-
-        The guarded write is compare-and-set against the live claim, so a frame
-        that lost ownership writes nothing at all.  It can be reused here
-        because the transfer path resolves any recorded ``mutation_in_flight``
-        boundary *before* executing items, so the boundary is already clear and
-        the guard's atomic clear is a no-op.  An unfenced caller (Organize, the
-        manual execution path) keeps the historical unguarded write.
-        """
-
-        if fence is not None:
-            guarded = getattr(self.repository, "upsert_item_guarded", None)
-            if callable(guarded):
-                transfer_id, claim_token, claim_now = fence
-                return bool(
-                    guarded(
-                        item,
-                        transfer_id=transfer_id,
-                        claim_token=claim_token,
-                        now=claim_now,
-                    )
-                )
-        self.repository.upsert_item(item)
-        return True
 
     def release_item_lock(self, item: PersistentTaskItem) -> None:
         """Release exactly the acquisition generation this frame owns.
@@ -576,192 +404,6 @@ class PersistentTaskCoordinator:
         if callable(append):
             append(evidence)
 
-    def complete_direct_item(
-        self,
-        item: PersistentTaskItem,
-        *,
-        status: TaskItemStatus,
-        operation: str,
-        target_path: str | None = None,
-        error: str | None = None,
-        effect_certainty: str = "none",
-        uncertain_effects: tuple[str, ...] = (),
-        destination_storage_id: str | None = None,
-        completed_operations: tuple[str, ...] = (),
-        execution_status: str | None = None,
-        stage: str | None = None,
-        transfer_fence: tuple[str, str, datetime] | None = None,
-    ) -> bool:
-        """Persist one direct Files command outcome and release its lock.
-
-        Direct commands carry no media identity or policy evidence: the
-        durable record is the bounded operation, status and executor-owned
-        effect evidence only.  The persisted source/target identity is the
-        bounded logical ResourceLibrary-relative path, never the host root.
-        A transfer item persists its exact destination Storage identity and
-        its executor-owned completed checkpoints, so reloading the Task or
-        Result detail reproduces the truthful known state without the original
-        HTTP response.
-
-        ``transfer_fence`` is the Worker-side claim comparison
-        ``(transfer_id, claim_token, now)``: when supplied, the TaskItem and
-        its Result commit only while this Worker still owns the live claim, and
-        a lost claim returns ``False`` without writing anything.
-        """
-
-        now = datetime.now(UTC)
-        source_display = item.source_display if item.source_display else item.source_path
-        target_display = (
-            target_path if isinstance(target_path, str) and target_path else source_display
-        )
-        completed = replace(
-            item,
-            status=status,
-            stage=stage or ("completed" if not status.retryable else "failed"),
-            updated_at=now,
-            destination_storage_id=destination_storage_id or item.storage_id,
-            destination_path=target_display,
-            execution_status=(
-                execution_status
-                if execution_status is not None
-                else (ExecutionStatus.SUCCESS.value if status is TaskItemStatus.SUCCESS else None)
-            ),
-            error=error,
-            # The in-flight progress marker is consumed by the terminal outcome.
-            progress=None,
-        )
-        record = PersistentResultRecord(
-            f"{item.item_id}:{item.attempts}",
-            item.task_id,
-            item.item_id,
-            item.storage_id,
-            source_display,
-            completed.destination_storage_id,
-            target_display,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            operation,
-            status.value,
-            now,
-            error=error,
-            completed_operations=tuple(completed_operations),
-            effect_certainty=effect_certainty,
-            uncertain_effects=uncertain_effects,
-        )
-        try:
-            if transfer_fence is not None:
-                transfer_id, claim_token, claim_now = transfer_fence
-                guarded = getattr(self.repository, "complete_item_with_evidence_guarded", None)
-                if callable(guarded):
-                    return bool(
-                        guarded(
-                            completed,
-                            record,
-                            None,
-                            transfer_id=transfer_id,
-                            claim_token=claim_token,
-                            now=claim_now,
-                        )
-                    )
-            atomic = getattr(self.repository, "complete_item_with_evidence", None)
-            if callable(atomic):
-                atomic(completed, record, None)
-            else:
-                self.repository.append_result(record)
-                self.repository.upsert_item(completed)
-        finally:
-            # This unconditional cleanup is exactly the stale-owner race B
-            # reproduced: the guarded CAS above may have returned False after a
-            # replacement Worker re-acquired the same Task/path.  The release is
-            # therefore bound to this frame's own acquisition generation, so it
-            # deletes nothing when the row now belongs to the replacement owner.
-            self.release_item_lock(item)
-        return True
-
-    def record_transfer_progress(
-        self,
-        item: PersistentTaskItem,
-        *,
-        destination_storage_id: str,
-        destination_resource_library_id: str,
-        destination_path: str,
-        operation: str,
-        conflict_mode: str,
-        status: TaskItemStatus,
-        confirmed_entries: tuple[tuple[str, str, str], ...],
-        confirmed_truncated: bool,
-        entries: tuple[dict[str, object], ...],
-        completed_entries: int,
-        failed_entries: int,
-        skipped_entries: int,
-        truncated: bool,
-        transfer_fence: tuple[str, str, datetime] | None = None,
-    ) -> bool:
-        """Persist the bounded in-flight progress of one transfer item.
-
-        The snapshot is the process-interruption authority: a TaskItem left
-        ``PROCESSING`` keeps its confirmed per-entry scope, its endpoint
-        identities and its recorded per-entry outcomes durable, so recovery
-        continues only from the recorded known-safe state instead of guessing
-        or re-enumerating a possibly changed source.  Both lists are bounded;
-        the aggregate counters stay exact even when a list is truncated.
-
-        ``transfer_fence`` is the Worker-side claim comparison
-        ``(transfer_id, claim_token, now)``: when supplied, progress is
-        published only while this Worker still owns the live claim, and a lost
-        claim returns ``False`` without writing a stale snapshot.
-        """
-
-        payload = json.dumps(
-            {
-                "version": 1,
-                "status": status.value,
-                "operation": operation,
-                "conflictMode": conflict_mode,
-                "destinationStorageId": destination_storage_id,
-                "destinationResourceLibraryId": destination_resource_library_id,
-                "destinationPath": destination_path,
-                "confirmedEntries": [list(entry) for entry in confirmed_entries],
-                "confirmedTruncated": confirmed_truncated,
-                "completedEntries": completed_entries,
-                "failedEntries": failed_entries,
-                "skippedEntries": skipped_entries,
-                "truncated": truncated,
-                "entries": entries,
-            },
-            ensure_ascii=False,
-            sort_keys=True,
-            separators=(",", ":"),
-        )
-        snapshot = replace(
-            item,
-            status=status,
-            stage=item.stage,
-            updated_at=datetime.now(UTC),
-            destination_storage_id=destination_storage_id,
-            destination_path=destination_path,
-            progress=payload,
-        )
-        if transfer_fence is not None:
-            transfer_id, claim_token, claim_now = transfer_fence
-            guarded = getattr(self.repository, "upsert_item_guarded", None)
-            if callable(guarded):
-                return bool(
-                    guarded(
-                        snapshot,
-                        transfer_id=transfer_id,
-                        claim_token=claim_token,
-                        now=claim_now,
-                    )
-                )
-        self.repository.upsert_item(snapshot)
-        return True
-
     def wait_for_confirmation(
         self,
         item: PersistentTaskItem,
@@ -862,8 +504,6 @@ class PersistentTaskCoordinator:
         self,
         task_id: str,
         batch: MediaOrganizerBatchResult,
-        *,
-        transfer_fence: tuple[str, str, datetime] | None = None,
     ) -> PersistentTask:
         task = self.require(task_id)
         if task.status is PersistentTaskStatus.CANCELLED:
@@ -924,20 +564,6 @@ class PersistentTaskCoordinator:
             failed_items=failed,
             error=scope_failure.encode() if scope_failure is not None else None,
         )
-        if transfer_fence is not None:
-            transfer_id, claim_token, claim_now = transfer_fence
-            guarded = getattr(self.repository, "update_task_guarded", None)
-            if callable(guarded):
-                # A Worker that lost its claim must not publish the aggregate:
-                # the replacement owner owns the Task's terminal state.
-                if not guarded(
-                    final,
-                    transfer_id=transfer_id,
-                    claim_token=claim_token,
-                    now=claim_now,
-                ):
-                    return self.require(task_id)
-                return final
         self.repository.update_task(final)
         return final
 
@@ -1109,8 +735,6 @@ class KernelTaskCoordinator(PersistentTaskCoordinator):
         source_path: str,
         source_display: str,
         *,
-        transfer_fence: tuple[str, str, datetime] | None = None,
-        adopt_existing: bool = False,
         source_occurrence_id: str | None = None,
         source_fingerprint: str | None = None,
         source_fingerprint_state: str = "unverified",
@@ -1245,8 +869,6 @@ class KernelTaskCoordinator(PersistentTaskCoordinator):
         self,
         task_id: str,
         batch: MediaOrganizerBatchResult,
-        *,
-        transfer_fence: tuple[str, str, datetime] | None = None,
     ) -> PersistentTask:
         """Publish the aggregate progress without settling the shared slot.
 

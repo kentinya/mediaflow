@@ -117,19 +117,47 @@ def compose_destination(
     )
 
 
+@dataclass(frozen=True)
+class SourceCleanupProjection:
+    """Read-only evidence of one OrganizePolicy ``sourceDirectoryCleanup``.
+
+    This explains the already-pinned destructive policy exactly: the configured
+    mode/patterns/bounds, the currently matched regular files, every blocking
+    entry and the expected directory/prefix outcome.  It is explanatory evidence
+    for the pinned OrganizePolicy, never a reusable direct Delete token.
+    """
+
+    parent: str
+    mode: str
+    ignore_patterns: tuple[str, ...]
+    max_parent_directories: int
+    max_entries: int
+    matched_files: tuple[str, ...]
+    blocking_entries: tuple[str, ...]
+    expected_directory_outcome: str
+
+    def document(self) -> dict[str, object]:
+        return {
+            "parent": self.parent,
+            "mode": self.mode,
+            "ignorePatterns": list(self.ignore_patterns),
+            "maxParentDirectories": self.max_parent_directories,
+            "maxEntries": self.max_entries,
+            "matchedFiles": list(self.matched_files),
+            "blockingEntries": list(self.blocking_entries),
+            "expectedDirectoryOutcome": self.expected_directory_outcome,
+            "permanentDelete": self.mode == "ignorable",
+            "sideEffects": "none",
+            "retrySafe": True,
+        }
+
+
 class PlanOperation(StrEnum):
     MOVE = "MOVE"
     COPY = "COPY"
     LINK = "LINK"
     NOOP = "NOOP"
     SKIP = "SKIP"
-    # Direct Files commands executed by the same mutation boundary.  They
-    # never appear in organize plans; the planner keeps producing only the
-    # five operations above.
-    CREATE_DIRECTORY = "CREATE_DIRECTORY"
-    WRITE = "WRITE"
-    RENAME = "RENAME"
-    DELETE = "DELETE"
 
 
 class PlanStatus(StrEnum):

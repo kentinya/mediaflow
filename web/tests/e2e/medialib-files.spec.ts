@@ -59,11 +59,7 @@ test("both new routes are distinct, sidebar-owned and reach live files", async (
   await expect(
     page.getByRole("heading", { name: "媒体库", exact: true }),
   ).toBeVisible();
-  await expect(
-    page.getByText(
-      "选择媒体库，浏览其中的文件。媒体库用于存放已整理的媒体文件，支持文件的常规操作。",
-    ),
-  ).toBeVisible();
+  await expect(page.getByText("浏览媒体库中已整理的文件。")).toBeVisible();
   await expect(
     page.getByRole("link", { name: "Library", exact: true }),
   ).toHaveAttribute("aria-current", "page");

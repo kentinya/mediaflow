@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import datetime
 from enum import StrEnum
 from typing import Protocol
 
@@ -63,12 +63,6 @@ RETRYABLE_TASK_COMMANDS = frozenset(
         "metadata-correction-continuation",
         "recovery-continuation",
         "file-metadata-correction",
-        FILES_DIRECT_COMMAND_TASK,
-        FILES_DELETE_TASK_COMMAND,
-        FILES_TRANSFER_TASK_COMMAND,
-        "media_files_direct_command",
-        "media_files_delete",
-        "media_files_transfer",
     }
 )
 
@@ -77,99 +71,6 @@ def require_retryable_task_command(command: str) -> None:
     """Unknown Task kinds cannot obtain generic retry admission."""
     if command.split(":", 1)[0] not in RETRYABLE_TASK_COMMANDS:
         raise ValueError("unsupported Task command for retry")
-
-
-def direct_command_task_command(operation: str, *, media_library: bool) -> str:
-    """The durable Task command of one bounded direct file command.
-
-    ``operation`` is the command name of the shape the Task already records
-    (the single-item command or the bounded Delete).  MediaLibrary work never
-    shares a command name with ResourceLibrary work, so a persisted media Task
-    cannot be reconstructed, filtered or replayed as resource work just because
-    a MediaLibrary ID happens to equal a ResourceLibrary ID.
-    """
-
-    return f"{MEDIA_LIBRARY_TASK_COMMAND_PREFIX}{operation}" if media_library else operation
-
-
-#: The durable admission/claim status of one bounded Files transfer.  The
-#: transfer row — not the Task row — is the Worker claim authority: only an
-#: ``admitted`` transfer (or one whose previous lease expired) can be claimed,
-#: and only the current claim owner may advance its progress or publish a
-#: terminal status.
-class FilesTransferStatus(StrEnum):
-    ADMITTED = "admitted"
-    RUNNING = "running"
-    COMPLETED = "completed"
-    PARTIAL_SUCCESS = "partial_success"
-    FAILED = "failed"
-    CANCELLED = "cancelled"
-
-    @property
-    def terminal(self) -> bool:
-        return self in {
-            FilesTransferStatus.COMPLETED,
-            FilesTransferStatus.PARTIAL_SUCCESS,
-            FilesTransferStatus.FAILED,
-            FilesTransferStatus.CANCELLED,
-        }
-
-
-#: The files_transfers row: the bounded, claimable admission record of one
-#: Copy/Move transfer.  ``authority_json`` pins the exact confirmed operation
-#: (pinned configuration revision/digest, endpoint ResourceLibrary/Storage
-#: identities, normalized logical paths, operation, conflict choice, confirmed
-#: entry scope and pinned keep-both destinations) so a Worker reconstructs the
-#: exact confirmed work after a process restart.  It never carries host roots,
-#: credentials, provider payloads or content.
-@dataclass(frozen=True)
-class PersistentFilesTransfer:
-    transfer_id: str
-    task_id: str
-    status: FilesTransferStatus
-    authority_json: str
-    configuration_snapshot_id: str
-    configuration_snapshot_digest: str
-    worker_id: str | None = None
-    claim_token: str | None = None
-    claimed_at: datetime | None = None
-    claim_expires_at: datetime | None = None
-    attempts: int = 0
-    error: str | None = None
-    next_action: str | None = None
-    created_at: datetime = datetime.min.replace(tzinfo=UTC)
-    updated_at: datetime = datetime.min.replace(tzinfo=UTC)
-    completed_at: datetime | None = None
-    #: The durable in-flight mutation fence.  ``mutation_state`` is
-    #: ``"mutation_in_flight"`` exactly while the claim owner has published the
-    #: boundary immediately before an ``OrganizerExecutor`` mutation and has not
-    #: yet returned the entry to a continuation-safe state.  A transfer in this
-    #: state is never handed to another Worker by the ordinary claim query, no
-    #: matter how long ago its lease elapsed, so a blocked or stalled provider
-    #: call can never become replayable work.  ``in_flight_item_id``,
-    #: ``in_flight_entry_path`` and ``in_flight_action`` name the exact bounded
-    #: logical entry the owner entered; they never carry host roots or
-    #: credentials.
-    mutation_state: str | None = None
-    in_flight_item_id: str | None = None
-    in_flight_entry_path: str | None = None
-    in_flight_action: str | None = None
-
-
-#: Task-item stage recorded for a transfer item the running process never
-#: completed: the process ended (or lost the item) between admission and the
-#: final per-item outcome record.  The recorded entry progress before the
-#: marker stays the only known-safe evidence; the item is an explicit
-#: interrupted/investigation state and is never silently retried.
-TRANSFER_INTERRUPTED_STAGE = "transfer_interrupted"
-
-#: The one durable value of ``PersistentFilesTransfer.mutation_state`` while a
-#: claim owner has entered a Storage mutation whose effect is not yet verified
-#: and recorded.  It is the explicit, durable distinction between a claim that
-#: has not entered a Storage mutation (reclaimable when its lease elapses) and
-#: an operation that may currently be in flight (never reclaimable by the
-#: ordinary claim query merely because its lease elapsed).
-TRANSFER_MUTATION_IN_FLIGHT = "mutation_in_flight"
 
 
 class PersistentTaskStatus(StrEnum):
@@ -805,44 +706,6 @@ class PersistentTaskRepository(Protocol):
         display: RunDisplayContext | None = None,
     ) -> None: ...
     def update_task(self, task: PersistentTask) -> None: ...
-    def admit_files_transfer(
-        self,
-        task: PersistentTask,
-        items: tuple[PersistentTaskItem, ...],
-        transfer: PersistentFilesTransfer,
-        *,
-        display: RunDisplayContext | None = None,
-        api_token_id: str | None = None,
-    ) -> None: ...
-    def get_files_transfer(self, transfer_id: str) -> PersistentFilesTransfer | None: ...
-    def get_files_transfer_for_task(self, task_id: str) -> PersistentFilesTransfer | None: ...
-    def claim_next_files_transfer(
-        self,
-        now: datetime,
-        *,
-        worker_id: str,
-        claim_token: str,
-        lease_seconds: float,
-        supported_commands: tuple[str, ...] | None = None,
-    ) -> PersistentFilesTransfer | None: ...
-    def begin_files_transfer(self, transfer_id: str, claim_token: str, now: datetime) -> bool: ...
-    def heartbeat_files_transfer_claim(
-        self,
-        transfer_id: str,
-        claim_token: str,
-        now: datetime,
-        lease_seconds: float,
-    ) -> bool: ...
-    def finish_files_transfer(
-        self,
-        transfer: PersistentFilesTransfer,
-        *,
-        claim_token: str,
-        now: datetime,
-    ) -> bool: ...
-    def transfer_claim_is_current(
-        self, transfer_id: str, claim_token: str, now: datetime
-    ) -> bool: ...
     def cancel_task_if_current(
         self,
         task_id: str,
@@ -932,53 +795,6 @@ class FileOperationLockRepository(Protocol):
         *,
         owner_token: str | None = None,
     ) -> bool: ...
-    def adopt_or_acquire(
-        self,
-        storage_id: str,
-        path: str,
-        task_id: str,
-        acquired_at: datetime,
-        *,
-        owner_token: str,
-        transfer_fence: tuple[str, str, datetime] | None = None,
-    ) -> bool:
-        """Atomically give this owner the exclusion for one Task/path.
-
-        The gap-free replacement for "retire this Task's locks, then insert
-        later": when a row already exists for this same Task the generation is
-        *rotated in place* rather than deleted and re-inserted, so no
-        interleaving can observe the normalized path unowned and a competing
-        Task is denied before, during and after the handoff.  A row that belongs
-        to a different Task fails closed (``False``) and is left completely
-        untouched, so a takeover can never steal an unrelated Task's exclusion.
-        When no row exists one is inserted, which is the ordinary acquisition.
-
-        With ``transfer_fence`` the rotation is compare-and-set against the live
-        Worker claim, so an owner whose lease already lapsed can never rotate a
-        replacement owner's row.
-        """
-        ...
-
-    def rotate_task_locks(
-        self,
-        task_id: str,
-        owner_token: str,
-        *,
-        transfer_fence: tuple[str, str, datetime] | None = None,
-    ) -> int:
-        """Atomically re-generate every source lock one Task currently holds.
-
-        This is the same-Task handoff applied to the whole Task in one
-        statement.  The rows are rewritten in place — never deleted — so a
-        competing Task can never acquire a path between a predecessor's release
-        and the replacement owner's acquisition.  Every predecessor generation
-        disappears with the update, so a predecessor's late release is an exact
-        no-op against a row it no longer owns.  With ``transfer_fence`` the
-        rotation is compare-and-set against the live Worker claim, so an owner
-        whose lease already lapsed can never rotate a replacement's rows.
-        """
-        ...
-
     def lock_owned(
         self,
         storage_id: str,

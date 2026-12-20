@@ -702,13 +702,7 @@ export function allowlistedDestinationSearch(
       OPERATION_TASK_TOKEN,
     );
     setJourneyOperationsContext(allowed, current);
-    setFilterToken(
-      allowed,
-      "operationTaskId",
-      current.get("operationTaskId"),
-      OPERATION_TASK_TOKEN,
-    );
-    if (!allowed.has("organizeDiscovery") && !allowed.has("operationTaskId")) {
+    if (!allowed.has("organizeDiscovery")) {
       setFilterToken(allowed, "run", current.get("run"), OPERATION_TASK_TOKEN);
       if (allowed.has("run")) setRunDetailTokens(allowed, current);
     }
@@ -724,14 +718,6 @@ export function allowlistedDestinationSearch(
       const value = current.get(key);
       setSafe(allowed, key, value);
     }
-    // The exact local operation a proven deep link selected must survive a
-    // reconnect too, so reconnecting never silently drops local inspection.
-    setFilterToken(
-      allowed,
-      "operationTaskId",
-      current.get("operationTaskId"),
-      OPERATION_TASK_TOKEN,
-    );
     return allowed.toString().length > 0 ? allowed.toString() : null;
   }
   if (path === "/operations/automation") {

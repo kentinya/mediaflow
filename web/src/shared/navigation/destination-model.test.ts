@@ -226,9 +226,7 @@ describe("destination model", () => {
       ).toBe("mediaLibraryId=movies");
     });
 
-    it("keeps an exact bounded ordinary-operation selection through reconnect", () => {
-      // An existing local-work deep link must not lose its operation on a 401
-      // continuation: otherwise reconnecting drops local inspection entirely.
+    it("drops the retired operation selection through reconnect", () => {
       for (const path of ["/resourcelib/files", "/medialib/files"] as const) {
         const identity =
           path === "/medialib/files"
@@ -239,9 +237,7 @@ describe("destination model", () => {
             path,
             `${identity}&path=shows&operationTaskId=f93a7d0c-744c-43da-9432-c0f59d36744c`,
           ),
-        ).toBe(
-          `${identity}&path=shows&operationTaskId=f93a7d0c-744c-43da-9432-c0f59d36744c`,
-        );
+        ).toBe(`${identity}&path=shows`);
         // A tampered or credential-shaped value is dropped, never replayed.
         expect(
           allowlistedDestinationSearch(
@@ -636,7 +632,7 @@ describe("destination model", () => {
           "/resourcelib/files",
           "operationTaskId=file-transfer&run=other-task&tab=records",
         ),
-      ).toBe("operationTaskId=file-transfer");
+      ).toBe("run=other-task&tab=records");
       // Only the literal marker survives; a foreign `organize` value drops it.
       expect(
         allowlistedDestinationSearch("/resourcelib/files", "organize=execute"),

@@ -338,8 +338,7 @@ Dashboard API／CLI 也按用户明确要求完全退出：正常配置／合法
   正确根，禁用仍可经现有配置入口恢复。原有配置移除确认/引用保护保留；关闭/返回不丢失
   合法浏览上下文、不取消或重放工作。
 - 失败/恢复：无效/重复输入、并发冲突、保存失败/未知、引用阻塞保持真实状态/输入和现有
-  安全下一步。路径错误指引使用仍存在的导航，不再要求目录树。普通操作状态与资源库整理
-  保持原归属，资源库/媒体库身份与结果不混用，配置操作不迁移或删除内容。
+  安全下一步。路径错误指引使用文件区导航。资源库整理从文件页发起，配置操作不迁移或删除内容。
 
 **侧栏主页面切换与一致加载（用户 8）：**
 
@@ -1043,37 +1042,14 @@ with the same sort/width settings; if reading fails, use the existing bounded-re
 These controls do not start work, publish configuration or mutate media. The accepted correction and
 actual desktop/narrow/short-window validation are linked from the [documentation guide](README.md).
 
-### Common file maintenance
+### File browsing and selection
 
-Use toolbar/selection bar or an accessible entry context menu to create folder/text, rename one
-entry, Copy/Move/Delete or edit allowlisted bounded text. Folders open on left click; no inline Open
-button. No browser Upload/Download, arbitrary binary/media editing, host paths, root delete or
-unbounded recursion. These commands do not run media recognition/metadata/naming/planning/Preview or
-require raw execution tokens; backend confinement, capabilities, authority and audit still apply.
-
-Show exact source/destination/library kind, operation, current evidence, bounded impact, per-item
-progress/conflict/partial effects and explicit Delete/Replace/Save intent. Transfer byte totals are
-impact/progress, not an admission ceiling; selection/entry/depth/path/manifest/control projections
-remain bounded. Cross-Storage Move explicitly Copy→digest-verify→Delete-source; failed verification
-preserves source. Same-Storage requires advertised native capability and no silent fallback.
-
-Rename/Delete use kind/library/Storage/root/pin/path/type/size/mtime evidence without reading media
-bytes; provider fingerprints are optional but remain binding once observed. Text Edit binds its own
-loaded-content digest. External replacement/check-to-write windows remain provider observation
-limits. Delete asks once after current bounded scope/impact. Long/batch commands persist independent
-Task/results and cooperative controls; unknown admission is read back by exact request. Correct a
-name/destination, refresh/reopen changed input or explicitly continue only known-safe remaining work.
-Uncertain effects are investigated; result persistence or display failure never replays a mutation.
-
-“当前页面操作状态” sits immediately left of 添加资源库 / 添加媒体库 with the same button style.
-It opens a centered modal for that library kind/source's multiple ordinary operations, progress,
-independent item results and existing backend-permitted controls/recovery. Close/reload/reconnect/
-service restart can reopen durable work; browser memory or one overwritable hint is not the only
-index. Hints remain principal-isolated and non-authoritative. Missing/removed/pin-restricted history
-explains its restriction instead of rebinding to current Active. Empty/loading/read-error states and
-keyboard dismissal stay usable; closing neither cancels nor replays. Unknown effects stay inspection-
-only, success refreshes live Storage without discarding unaffected selection/siblings, and no global
-ordinary-operation center or new retry/undo authority is introduced.
+Use the toolbar and selection bar to browse and select entries. Folder menus offer Open, and
+eligible ResourceLibrary entries also offer Organize. Both pages retire Create Folder, Create Text
+File, Copy, Move, Delete, Rename, text Edit and the current-page operation dialog and URL selection.
+Library configuration Add/Edit/removal continues from the library cards. The corresponding service
+APIs and background execution are retired. Opening an existing runtime database for writing removes
+the retired operations and related records without touching media files.
 
 ### Library Add/Edit/removal
 
@@ -1092,17 +1068,15 @@ correctable fields; refresh stale authority and verify unknown outcomes before a
 
 ## CURRENT — MediaLibrary files and separate ResourceLibrary navigation
 
-- **Goal/entry:** maintain destination files at `媒体库` (`/medialib/files`). Old `/library`
+- **Goal/entry:** browse destination files at `媒体库` (`/medialib/files`). Old `/library`
   and `/library/files` provide explicit recovery links without automatic work or redirect.
-- **State/action:** the shared cards/exact breadcrumbs/list-grid/selection/paging, without a page-local directory tree, ordinary
-  maintenance and Add/Edit/removal above. No library-card statistics/placeholders/thumbnails or
-  thumbnail collection. Per-file size, selected count/known size and bounded impact remain visible.
+- **State/action:** shared cards, exact breadcrumbs, list/grid, selection, paging and library configuration actions. No library-card statistics/placeholders/thumbnails or
+  thumbnail collection. Per-file size and selected count/known size remain visible.
 - **Success:** live entries are independent of prior organization/index membership, and enabled Save
-  publishes actual Active. Copy/Move uses MediaLibrary endpoints for both sides on same/across Storage;
-  equal IDs never exchange ResourceLibrary/MediaLibrary scope or evidence.
-- **Failure/recovery:** missing Active/library, unavailable root, denied/unsupported action, conflict,
-  stale input, partial or unknown effect stays per-item. Use Web configuration/re-enable, choose another
-  library/root, refresh/revalidate or inspect durable Task/results. No replay on refresh/reconnect.
+  publishes actual Active. Equal IDs never exchange ResourceLibrary/MediaLibrary scope or evidence.
+- **Failure/recovery:** use Web configuration to re-enable a disabled library, choose another library
+  when its root is unavailable, or refresh the directory after restoring Storage access. Unknown writes are not
+  replayed on refresh or reconnect.
 
 No MediaLibrary Organize/Scan/Preview, general cross-kind direct transfer, browser Upload/Download or
 arbitrary media edit. Source Files retains its separate organization and return context.

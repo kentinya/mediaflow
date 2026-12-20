@@ -229,8 +229,8 @@ Each Compose service also declares a bounded healthcheck. The healthcheck runs
 `python -m mediaflow.container_probe check --service <name>` inside the same
 container and repeats the read-only preflight. The API additionally requests
 the loopback `/health` endpoint. The Worker additionally reads the shared runtime
-database and requires a live, schema-compatible registration advertising both
-ResourceLibrary and MediaLibrary transfer commands.
+database and requires a live, schema-compatible registration advertising
+organizing work.
 
 Published Storage roots are deliberately not part of this probe: the
 deployment configuration is a management-only bootstrap, so the probe never
@@ -353,13 +353,17 @@ prove current adoption. With no fresh live instance, check that the service is r
 the shared database. Unreadable registration/adoption evidence remains unproven; restore database
 health/permissions and refresh. Do not delete history or restart an obsolete identity to clear a status.
 
-## CURRENT — Worker startup and transfer readiness (Slice 39)
+## Worker startup and readiness
 
-The resident Worker advertises both library-kind transfer families before Active, then reconstructs
-each admitted revision/digest and scope under its claim/lease/mutation fence. It consumes later
-eligible transfers without restart. Container readiness verifies live schema-compatible registration
-and supported commands, not current-Active equality or external Storage/Provider probes. Bounded
-Task projections explain waiting; restart never replays completed/uncertain effects.
+The resident Worker advertises organizing support before Active. Container readiness verifies
+live schema-compatible registration for organizing. Business readiness separately evaluates the
+current Active context.
+
+To deploy the ordinary file-operation retirement, stop the previous API and Worker before starting
+the replacement services on the same database. On writable open, the runtime store removes the
+retired file-operation tasks and their results, progress and locks in one transaction. It drops
+the former `files_transfers` table. New databases omit that table. Media contents, library
+configuration, organizing history and security audit are kept.
 
 ## Health and readiness signals
 
@@ -402,9 +406,8 @@ implies the other signals.
    Compatibility fields still report `ready`, `condition`,
    `activeWorkersCount`, the Active snapshot identity and expected runtime
    schema for Automation work. `processAlive`, `baseReadiness`,
-   `currentActiveAvailable` and `workReadiness` separately report process,
-   registration/schema, new-admission authority and Resource/Media transfer
-   command readiness. `no_worker`, `stale_worker`, `snapshot_mismatch`,
+   and `currentActiveAvailable` separately report process, registration/schema
+   and Active availability. `no_worker`, `stale_worker`, `snapshot_mismatch`,
    `schema_mismatch` and `unsupported_command` are bounded, actionable
    conditions. A valid older task pin does not need to match current Active.
 
@@ -625,12 +628,9 @@ revisions, notification rows, audit and operational state remain durable.
 
 `docker compose ps` health state is service-process liveness plus the bounded
 deployment-boundary recheck. For the Worker it also proves live registration,
-runtime-schema compatibility and both transfer command declarations. Detailed
-per-command and task-pin readiness is observed from the authenticated API/Web
-projections above. The Worker can be `healthy` before setup while
-`management/readiness` says setup is required and new transfer admission is
-unavailable. A specific admitted transfer can still wait for repair of its own
-pinned context; those are distinct signals, not hidden failures.
+runtime-schema compatibility and organizing support. The Worker can be
+`healthy` before setup while `management/readiness` reports that business
+setup is still required.
 
 ## Failure and recovery
 
