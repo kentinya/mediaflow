@@ -1333,6 +1333,7 @@ function ResourceLibraryConfigCard({
             <label htmlFor="mf-library-storage">Storage *</label>
             <select
               id="mf-library-storage"
+              className="mf-select"
               value={selectedStorageId}
               disabled={fieldsDisabled}
               onChange={(event) => {

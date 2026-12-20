@@ -2010,8 +2010,7 @@ body {
   font-weight: 600;
 }
 
-.mf-files-drawer-panel input,
-.mf-files-drawer-panel select {
+.mf-files-drawer-panel input {
   width: 100%;
   box-sizing: border-box;
   border: 1px solid var(--files-line);
@@ -3002,8 +3001,7 @@ body {
   line-height: 20px;
 }
 
-.mf-files-drawer-panel input,
-.mf-files-drawer-panel select {
+.mf-files-drawer-panel input {
   height: 37px;
   padding: 7px 10px;
   border-color: var(--theme-edge);

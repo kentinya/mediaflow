@@ -1,0 +1,98 @@
+select.mf-select {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 10px;
+  background: var(--theme-field);
+  color: var(--theme-ink);
+  font: inherit;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  select.mf-select:not(:disabled):hover {
+    border-color: var(--theme-edge-strong);
+  }
+}
+
+select.mf-select:focus-visible {
+  outline: 2px solid var(--theme-accent-ink);
+  outline-offset: 2px;
+}
+
+select.mf-select:disabled {
+  background: var(--theme-raise);
+  color: var(--theme-muted);
+  cursor: not-allowed;
+}
+
+@supports (appearance: base-select) and selector(::picker(select)) {
+  select.mf-select,
+  select.mf-select::picker(select) {
+    appearance: base-select;
+  }
+
+  select.mf-select {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  select.mf-select::picker-icon {
+    content: "";
+    flex: none;
+    inline-size: 12px;
+    block-size: 6px;
+    margin-inline-end: 2px;
+    color: var(--theme-muted);
+    background: currentColor;
+    clip-path: polygon(0 17%, 10% 0, 50% 64%, 90% 0, 100% 17%, 50% 100%);
+  }
+
+  select.mf-select:open {
+    border-color: var(--theme-primary);
+  }
+
+  select.mf-select:open::picker-icon {
+    rotate: 180deg;
+  }
+
+  select.mf-select::picker(select) {
+    box-sizing: border-box;
+    inline-size: anchor-size(width);
+    min-inline-size: 0;
+    max-inline-size: calc(100vw - 24px);
+    max-block-size: min(20rem, 45dvh);
+    margin-block: 6px;
+    padding: 4px;
+    overflow: auto;
+    border: 1px solid var(--theme-edge-strong);
+    border-radius: 10px;
+    background: var(--theme-pop);
+    color: var(--theme-ink);
+    box-shadow: 0 12px 28px var(--theme-shadow);
+  }
+
+  select.mf-select option {
+    min-block-size: 40px;
+    padding: 8px;
+    border-radius: 6px;
+    overflow-wrap: anywhere;
+  }
+
+  select.mf-select option:focus-visible,
+  select.mf-select option:not(:disabled):hover {
+    outline: 1px solid var(--theme-edge-strong);
+    outline-offset: -1px;
+    background: var(--theme-raise);
+  }
+
+  select.mf-select option:checked {
+    background: var(--theme-accent-soft);
+    color: var(--theme-accent-ink);
+  }
+}

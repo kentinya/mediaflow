@@ -100,6 +100,49 @@ test.beforeEach(async ({ page }) => {
   await resetMediaLibrary(page);
 });
 
+test("the Storage picker can be dismissed inside the narrow library form", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openMediaLibrary(page);
+  await page.getByRole("button", { name: "+ 添加媒体库", exact: true }).click();
+  const drawer = page.getByRole("dialog", { name: "添加媒体库" });
+  await drawer.getByLabel("名称 *").fill("选择 Storage");
+  await drawer.getByLabel("媒体库 ID *").fill("storage-picker");
+  await drawer.getByRole("button", { name: "下一步" }).click();
+  const storage = drawer.getByRole("combobox", { name: "Storage *" });
+  const root = drawer.getByRole("textbox", { name: "媒体库根路径 *" });
+  await expect(storage).toBeVisible();
+  expect((await storage.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+
+  const customPicker = await storage.evaluate(
+    (element) => getComputedStyle(element).appearance === "base-select",
+  );
+  if (customPicker) {
+    const openPicker = drawer.locator("select:open");
+    await storage.focus();
+    await page.keyboard.press("Space");
+    await expect(openPicker).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await expect(openPicker).toHaveCount(0);
+    await expect(drawer).toBeVisible();
+    await expect(storage).toBeFocused();
+    await expect(storage).toHaveValue("local-media");
+
+    await storage.click();
+    await drawer.getByRole("option", { name: /^Remote media/ }).click();
+    await expect(openPicker).toHaveCount(0);
+  } else {
+    await storage.selectOption("remote-media");
+  }
+  await expect(storage).toHaveValue("remote-media");
+  await expect(root).toBeVisible();
+  await root.fill("Collection");
+  await drawer.getByRole("button", { name: "下一步" }).click();
+  await expect(drawer.getByRole("heading", { name: "确认" })).toBeVisible();
+  await expect(drawer.getByText(/Remote media/)).toBeVisible();
+});
+
 test("the Add drawer stays closed on normal entry and reload", async ({
   page,
 }) => {

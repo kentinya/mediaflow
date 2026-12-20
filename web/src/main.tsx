@@ -5,6 +5,7 @@ import "./shared/ui/modal-card-motion.css";
 import "./shared/ui/page-surface-motion.css";
 import "./shared/ui/reference-block-card.css";
 import "./shared/ui/styles.css";
+import "./shared/ui/select.css";
 
 const rootElement = document.getElementById("root");
 if (rootElement === null) {

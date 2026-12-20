@@ -264,6 +264,13 @@ export function useModalLayer(options: ModalLayerOptions): ModalLayer {
       ).filter((element) => element.offsetParent !== null);
     const handleKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
+        // Let an open select picker close before Escape can dismiss the card.
+        if (
+          event.target instanceof Element &&
+          globalThis.CSS?.supports?.("selector(:open)") &&
+          event.target.closest("select:open")
+        )
+          return;
         if (escapeDisabledRef.current?.() === true) return;
         event.preventDefault();
         event.stopPropagation();
