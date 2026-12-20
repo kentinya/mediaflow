@@ -13439,48 +13439,6 @@ input.mf-notification-switch:disabled {
   color: var(--theme-ink);
 }
 
-.mf-settings-token-list {
-  margin-top: 22px;
-}
-
-.mf-settings-token-list-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  margin-bottom: 10px;
-}
-
-.mf-settings-token-list-head h3 {
-  margin: 0;
-}
-
-.mf-settings-token-table-wrap {
-  max-width: 100%;
-  overflow-x: auto;
-}
-
-.mf-settings-token-table {
-  width: 100%;
-  min-width: 860px;
-  border-collapse: collapse;
-}
-
-.mf-settings-token-table th,
-.mf-settings-token-table td {
-  padding: 9px 10px;
-  border-bottom: 1px solid var(--line);
-  text-align: left;
-  vertical-align: top;
-}
-
-.mf-settings-token-table th {
-  color: var(--muted);
-  font-size: 12.5px;
-  font-weight: 600;
-}
-
 .mf-settings-boundary {
   color: var(--muted);
   font-size: 12.5px;
@@ -16976,28 +16934,6 @@ html[data-appearance-scheme]
 .mf-settings-page .mf-settings-sections.mf-run-tabs.mf-view-tabs {
   flex-wrap: wrap;
   overflow: visible;
-}
-
-/* API tokens: the issue form and the issued list are separate cards. */
-.mf-token-panels {
-  display: grid;
-  gap: 14px;
-  min-width: 0;
-}
-
-.mf-token-panels > * {
-  min-width: 0;
-  margin: 0;
-}
-
-.mf-settings-token-list-head h2 {
-  margin: 0;
-  font-size: 18px;
-  line-height: 24px;
-}
-
-.mf-token-panels .mf-settings-token-list {
-  margin-top: 0;
 }
 
 /* The drawer's real form body is the one measured viewport; the frame keeps

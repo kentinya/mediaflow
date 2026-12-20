@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { Button } from "../../shared/ui/Button";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
@@ -17,7 +17,12 @@ import {
   useAuthorizedReadAuthorityRecovery,
   useRejectedAuthorityEntry,
 } from "../../shared/auth/AuthorizedReadBoundary";
+import {
+  AutomationSuccessToast,
+  type AutomationSuccessToastModel,
+} from "../operations/AutomationSuccessToast";
 import "./api-token-issue.css";
+import "./api-token-list.css";
 
 const DEFAULT_SCOPE: ApiTokenScope = "read_only";
 const DEFAULT_DAYS = 90;
@@ -154,23 +159,25 @@ function TokenRow({
   const revoking = busy?.kind === "revoke" && busy.tokenId === item.tokenId;
   return (
     <tr>
-      <td>
+      <th scope="row" className="mf-token-identity">
         <strong>{item.name}</strong>
-        <span className="mf-dashboard-meta"> {item.tokenId.slice(0, 8)}</span>
-      </td>
+        <small>{item.tokenId.slice(0, 8)}</small>
+      </th>
       <td>{SCOPE_LABELS[item.scope]}</td>
-      <td>{timeLabel(item.createdAt)}</td>
-      <td>{timeLabel(item.expiresAt)}</td>
-      <td>{timeLabel(item.lastUsedAt)}</td>
       <td>
         <span
-          className={`mf-settings-badge mf-settings-badge-${item.status}`}
+          className={`mf-settings-badge mf-token-status mf-settings-badge-${item.status}`}
           aria-label={`令牌状态 ${STATUS_LABELS[item.status]}`}
         >
           {STATUS_LABELS[item.status]}
         </span>
       </td>
-      <td>
+      <td className="mf-token-dates">
+        <span>{timeLabel(item.expiresAt)}</span>
+        <small>签发 {timeLabel(item.createdAt)}</small>
+      </td>
+      <td className="mf-token-last-used">{timeLabel(item.lastUsedAt)}</td>
+      <td className="mf-token-row-action">
         {item.status === "revoked" ? (
           <span className="mf-dashboard-meta">{timeLabel(item.revokedAt)}</span>
         ) : confirming ? (
@@ -178,6 +185,7 @@ function TokenRow({
             <Button
               type="button"
               variant="secondary"
+              className="mf-token-action"
               aria-label={`确认吊销 ${item.name}`}
               disabled={busy !== null}
               onClick={onConfirmRevoke}
@@ -187,6 +195,7 @@ function TokenRow({
             <Button
               type="button"
               variant="secondary"
+              className="mf-token-action"
               aria-label={`取消吊销 ${item.name}`}
               disabled={busy !== null}
               onClick={onCancelRevoke}
@@ -198,6 +207,7 @@ function TokenRow({
           <Button
             type="button"
             variant="secondary"
+            className="mf-token-action"
             aria-label={`吊销令牌 ${item.name}`}
             disabled={busy !== null}
             onClick={onAskRevoke}
@@ -221,6 +231,9 @@ export function ApiTokensPanel({
   const [days, setDays] = useState(String(DEFAULT_DAYS));
   const [busy, setBusy] = useState<Busy | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
+  const toastSequence = useRef(0);
+  const [issueToast, setIssueToast] =
+    useState<AutomationSuccessToastModel | null>(null);
   const [issued, setIssued] = useState<IssuedApiToken | null>(null);
   const [copyState, setCopyState] = useState<string | null>(null);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
@@ -259,6 +272,7 @@ export function ApiTokensPanel({
     if (!canIssue) return;
     setBusy({ kind: "issue" });
     setNotice(null);
+    setIssueToast(null);
     setCopyState(null);
     try {
       const result = await issueApiToken({
@@ -271,12 +285,12 @@ export function ApiTokensPanel({
       setNameEdited(false);
       setScope(DEFAULT_SCOPE);
       setDays(String(DEFAULT_DAYS));
-      await refresh();
-      setNotice({
-        tone: "success",
-        title: "令牌已签发",
-        text: "明文只在本页当前状态显示一次；复制后妥善保存。刷新或重新打开页面后只能看到非秘密状态。",
+      setIssueToast({
+        sequence: ++toastSequence.current,
+        message: "令牌已签发",
+        variant: "save",
       });
+      await refresh();
     } catch (error) {
       let listReconciled: boolean | null = null;
       if (error instanceof ApiTokensUnknownOutcomeError) {
@@ -341,6 +355,13 @@ export function ApiTokensPanel({
 
   return (
     <div className="mf-token-panels" role="region" aria-label="API 令牌">
+      {issueToast !== null && (
+        <AutomationSuccessToast
+          key={issueToast.sequence}
+          toast={issueToast}
+          onClose={() => setIssueToast(null)}
+        />
+      )}
       <section
         className="mf-panel mf-settings-tokens"
         aria-labelledby="settings-issue-token-title"
@@ -451,7 +472,7 @@ export function ApiTokensPanel({
           </StatusBanner>
         )}
         {issued !== null && (
-          <div className="mf-settings-token-secret" role="status">
+          <div className="mf-settings-token-secret">
             <h3>新令牌明文：{issued.name}</h3>
             <p>
               关闭、刷新或重新打开页面后不再显示这串明文。请现在复制并保存。
@@ -486,6 +507,7 @@ export function ApiTokensPanel({
           <Button
             type="button"
             variant="secondary"
+            className="mf-token-action"
             disabled={query.isFetching || busy !== null}
             onClick={() => void retryListRead()}
           >
@@ -493,7 +515,7 @@ export function ApiTokensPanel({
           </Button>
         </div>
         {query.isPending ? (
-          <p className="mf-settings-loading" role="status">
+          <p className="mf-settings-token-empty" role="status">
             正在读取令牌状态…
           </p>
         ) : query.isError ? (
@@ -510,12 +532,13 @@ export function ApiTokensPanel({
             </div>
           </StatusBanner>
         ) : items.length === 0 ? (
-          <p className="mf-settings-loading" role="status">
+          <p className="mf-settings-token-empty" role="status">
             尚未签发 API 令牌。
           </p>
         ) : (
           <ScrollRegion
             className="mf-settings-token-table-wrap"
+            frameClassName="mf-settings-token-table-frame"
             axis="x"
             label="已签发令牌表格"
             focusable
@@ -525,10 +548,9 @@ export function ApiTokensPanel({
                 <tr>
                   <th scope="col">名称</th>
                   <th scope="col">权限</th>
-                  <th scope="col">签发时间</th>
+                  <th scope="col">状态</th>
                   <th scope="col">到期时间</th>
                   <th scope="col">最近使用</th>
-                  <th scope="col">状态</th>
                   <th scope="col">操作</th>
                 </tr>
               </thead>

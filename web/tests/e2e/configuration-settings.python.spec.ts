@@ -759,7 +759,10 @@ test("desktop Settings issues scoped tokens, reconciles a lost answer and revoke
 
   await panel.getByLabel("令牌名称").fill("browser-monitor");
   await panel.getByRole("button", { name: "签发令牌" }).click();
-  await expect(panel.getByText("令牌已签发", { exact: true })).toBeVisible();
+  const toast = panel.locator(".mf-automation-success-feedback.is-save");
+  await expect(toast.getByText("令牌已签发", { exact: true })).toBeVisible();
+  await expect(toast).toHaveCSS("position", "fixed");
+  await expect(panel.locator(".mf-status-success")).toHaveCount(0);
   const monitorPlaintext = (
     await panel.getByLabel("新令牌明文").innerText()
   ).trim();
@@ -776,6 +779,8 @@ test("desktop Settings issues scoped tokens, reconciles a lost answer and revoke
   await expect(
     monitorRow.getByRole("cell", { name: "只读", exact: true }),
   ).toBeVisible();
+  await expect(toast).toHaveCount(0, { timeout: 6_000 });
+  await expect(panel.getByLabel("新令牌明文")).toBeVisible();
   await panel.getByRole("button", { name: "我已保存" }).click();
   await expect(panel.getByLabel("新令牌明文")).toHaveCount(0);
 
