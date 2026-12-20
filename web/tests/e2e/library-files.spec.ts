@@ -864,7 +864,7 @@ test("the same-page preparation links the summary and confirms one exact subset"
   const feedback = await submitFeedback.jsonValue();
   expect(feedback.spinnerStart).toBeGreaterThan(0);
   expect(feedback.spinnerEnd - feedback.spinnerStart).toBeGreaterThanOrEqual(
-    200,
+    500,
   );
   expect(feedback.showedInterimPage).toBe(false);
   expect(feedback.hidReview).toBe(false);

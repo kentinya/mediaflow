@@ -483,7 +483,7 @@ const FILES_ANALYSIS_RETURN_MS = 460;
 const FILES_REANALYSIS_DETAIL =
   "决定已保存。新方案就绪后可继续复核，期间不会修改文件。";
 const FILES_PREPARATION_STAGE_MINIMUM_MS = 700;
-const FILES_CONFIRM_PROGRESS_MINIMUM_MS = 200;
+const FILES_CONFIRM_PROGRESS_MINIMUM_MS = 500;
 const ORGANIZE_PLAN_READING_MS = 900;
 
 type FilesStatusTone = "blue" | "green" | "amber" | "red" | "neutral";
