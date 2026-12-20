@@ -97,18 +97,10 @@ test("system runtime settings render the three fields and states publication apa
 
   const before = await settingsDocument(page);
   expect(before.target).not.toBeNull();
-  // The published version and revision are available under diagnostics.
-  const diagnostics = panel.getByText("诊断标识", { exact: true });
-  await expect(diagnostics).toBeVisible();
-  await expect(panel.getByText("已发布目标")).toBeHidden();
-  await diagnostics.click();
-  await expect(panel.getByText("已发布目标")).toBeVisible();
+  await expect(panel.getByText("诊断标识", { exact: true })).toHaveCount(0);
   await expect(
-    panel.getByText(`版本 ${before.target!.revisionVersion}`, { exact: true }),
-  ).toBeVisible();
-  await expect(
-    panel.getByText(new RegExp(before.target!.revisionId)),
-  ).toBeVisible();
+    panel.getByText(before.target!.revisionId, { exact: true }),
+  ).toHaveCount(0);
   // Before any consumer has adopted this publication, the page says so.
   await expect(
     panel.getByText(/尚未确认全部服务已使用当前设置/).first(),
@@ -123,7 +115,7 @@ test("system runtime settings render the three fields and states publication apa
     await expect(panel.getByLabel(label)).toBeVisible();
   }
 
-  // Sign-in is the only write. Opening Settings and diagnostics stays read-only.
+  // Sign-in is the only write. Opening Settings stays read-only.
   expect(api.filter((call) => call.method !== "GET")).toEqual([
     { method: "POST", path: "/api/auth/login" },
   ]);
@@ -287,9 +279,7 @@ test("a graceful resident restart restores current adoption and keeps the predec
   ]);
   expect(history.history?.[0]?.liveness).toBe("stopped");
 
-  // The page shows the same truth: the live replacement adopted, and the
-  // retained identity is folded into history rather than presented as a
-  // current consumer to "start up".
+  // The page shows adoption for the live replacement; the API retains history.
   await connectOn(page, "/configuration");
   const panel = page.getByRole("region", { name: "系统运行设置" });
   await expect(panel).toBeVisible();
@@ -306,14 +296,8 @@ test("a graceful resident restart restores current adoption and keeps the predec
   await expect(
     schedulerAdoption.getByText("已采用当前发布值").first(),
   ).toBeVisible({ timeout: 20_000 });
-  // History is folded diagnosis: expanding it is how the operator reads it, and
-  // the retained identity appears there rather than as a current consumer.
-  const historySummary = schedulerAdoption.getByText(/历史注册/);
-  await expect(historySummary).toBeVisible();
-  await historySummary.click();
-  await expect(schedulerAdoption.getByText(predecessor)).toBeVisible({
-    timeout: 20_000,
-  });
+  await expect(schedulerAdoption.getByText("实例诊断")).toHaveCount(0);
+  await expect(schedulerAdoption.getByText(predecessor)).toHaveCount(0);
   await expect(panel.getByText(/运行设置已生效/)).toBeVisible({
     timeout: 20_000,
   });
@@ -939,24 +923,43 @@ test("a lost invalid-input rejection reconciles into a correctable integer", asy
 test("system runtime settings use the System Settings page as the one ordinary editor", async ({
   page,
 }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await connectOn(page, "/configuration");
   const panel = page.getByRole("region", { name: "系统运行设置" });
   await expect(panel).toBeVisible();
-  const document = await settingsDocument(page);
-  await panel.getByText("诊断标识").click();
-  await expect(
-    panel.getByText(`版本 ${document.target!.revisionVersion}`, {
-      exact: true,
-    }),
-  ).toBeVisible();
-  const activeRevision = panel
-    .getByText("Active 修订", { exact: true })
-    .locator("xpath=following-sibling::dd[1]");
-  await expect(activeRevision).toBeVisible();
-  await expect(activeRevision).toHaveText(document.target!.revisionId);
-  // It is the same three-field form, not a second settings store.
-  await expect(panel.getByLabel(/整理任务队列上限|并行任务上限/)).toBeVisible();
-  await expect(panel.getByLabel(/调度器轮询间隔/)).toBeVisible();
+  const current = await settingsDocument(page);
+  const fields = [
+    {
+      label: /整理任务队列上限|并行任务上限/,
+      key: "automation.maximumActiveJobs",
+    },
+    { label: /Worker 轮询间隔/, key: "automation.workerPollSeconds" },
+    { label: /调度器轮询间隔/, key: "automation.schedulerPollSeconds" },
+  ] as const;
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    const positions = [];
+    for (const { label, key } of fields) {
+      const input = panel.getByLabel(label);
+      await expect(input).toBeVisible();
+      await expect(input).toHaveValue(String(current.target!.values[key]));
+      positions.push((await input.boundingBox())!);
+    }
+    const [capacity, worker, scheduler] = positions;
+    if (width === 1440) {
+      expect(worker.y).toBeCloseTo(capacity.y, 0);
+      expect(scheduler.x).toBeGreaterThan(worker.x);
+    } else {
+      expect(worker.x).toBeCloseTo(capacity.x, 0);
+      expect(scheduler.y).toBeGreaterThan(worker.y);
+    }
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+    await expect(
+      panel.getByRole("button", { name: "保存设置" }),
+    ).toBeDisabled();
+  }
 });
 
 /**

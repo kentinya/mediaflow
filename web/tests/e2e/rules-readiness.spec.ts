@@ -63,9 +63,9 @@ async function openSettings(page: Page, search = ""): Promise<void> {
 }
 
 /** Diagnostics stays secondary; the readiness evidence lives inside it. */
-async function openDiagnostics(page: Page): Promise<void> {
+async function openConfigurationTools(page: Page): Promise<void> {
   await page.getByRole("button", { name: "配置工具", exact: true }).click();
-  await page.getByText("诊断", { exact: true }).click();
+  await expect(page.getByText("诊断", { exact: true })).toHaveCount(0);
 }
 
 /**
@@ -444,7 +444,7 @@ test.describe("Rules readiness and Settings handoff", () => {
   }) => {
     await resetRules(page, "?gaps=recognitionConfigurations");
     await openSettings(page);
-    await openDiagnostics(page);
+    await openConfigurationTools(page);
 
     // The rule-family readiness panel, its per-family counts and its gaps are
     // the rules workspace's own surface; Settings no longer renders them.
@@ -459,12 +459,7 @@ test.describe("Rules readiness and Settings handoff", () => {
     await expect(
       page.getByRole("link", { name: "打开整理规则工作区" }),
     ).toHaveCount(0);
-    // General diagnostics stay readable. Command readiness has its own
-    // real-API proof in the configuration-settings automation spec.
-    await expect(page.getByRole("heading", { name: "配置身份" })).toBeVisible();
-    await expect(
-      page.getByRole("heading", { name: "运行时消费证据" }),
-    ).toBeVisible();
+    await expect(page.getByRole("region", { name: "配置内容" })).toBeVisible();
     // The shared sidebar still opens the workspace directly.
     await page.getByRole("link", { name: "Organizing rules" }).click();
     await expect(
@@ -472,12 +467,12 @@ test.describe("Rules readiness and Settings handoff", () => {
     ).toBeVisible();
   });
 
-  test("a no-Active Settings shows diagnostics without a manual initialization action", async ({
+  test("a no-Active Settings has no manual initialization action", async ({
     page,
   }) => {
     await resetRules(page, "?noActive=1");
     await openSettings(page);
-    await openDiagnostics(page);
+    await openConfigurationTools(page);
     await expect(
       page.getByRole("heading", { name: "整理规则就绪状态" }),
     ).toHaveCount(0);
@@ -485,7 +480,6 @@ test.describe("Rules readiness and Settings handoff", () => {
     await expect(
       page.getByRole("button", { name: "初始化为空配置" }),
     ).toHaveCount(0);
-    await expect(page.getByRole("heading", { name: "配置身份" })).toBeVisible();
   });
 
   test("normal sidebar Settings keeps no rule-family navigation or return parameter", async ({
@@ -506,7 +500,7 @@ test.describe("Rules readiness and Settings handoff", () => {
     expect(page.url()).not.toContain("digest");
 
     // Settings provides no rule-family links at all.
-    await openDiagnostics(page);
+    await openConfigurationTools(page);
     await expect(page.getByRole("link", { name: /查看分类规则/ })).toHaveCount(
       0,
     );
@@ -539,8 +533,7 @@ test.describe("Rules readiness and Settings handoff", () => {
     await expect(
       page.getByRole("button", { name: "初始化为空配置" }),
     ).toHaveCount(0);
-    await page.getByText("诊断", { exact: true }).click();
-    await expect(page.getByRole("heading", { name: "配置身份" })).toBeVisible();
+    await expect(page.getByText("诊断", { exact: true })).toHaveCount(0);
     await expect(page.getByText(/配置已激活，媒体业务尚未配置/)).toHaveCount(0);
     await expect(
       page.getByRole("link", { name: "查看元数据策略" }),

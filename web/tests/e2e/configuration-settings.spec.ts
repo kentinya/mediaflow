@@ -57,13 +57,16 @@ async function expectActiveSequence(
   sequence: number,
 ): Promise<void> {
   await openSection(page, "配置工具");
-  await page
-    .locator("summary")
-    .filter({ hasText: /^诊断$/ })
-    .click();
+  await page.getByRole("button", { name: "配置 JSON", exact: true }).click();
   await expect(
-    page.getByText(`配置序号 ${sequence}`, { exact: true }),
+    page.getByText(
+      `内容：系统配置字段 · 来源：生效配置（配置序号 ${sequence}）`,
+      {
+        exact: true,
+      },
+    ),
   ).toBeVisible();
+  await page.getByRole("button", { name: "收起配置内容" }).click();
 }
 
 async function openLogging(page: Page): Promise<void> {

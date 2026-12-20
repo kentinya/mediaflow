@@ -118,17 +118,16 @@ async function openSection(page: Page, name: string) {
 
 async function expectActiveSequence(page: Page, sequence: number) {
   await openSection(page, "配置工具");
-  await page
-    .locator("summary")
-    .filter({ hasText: /^诊断$/ })
-    .click();
+  await page.getByRole("button", { name: "配置 JSON", exact: true }).click();
   await expect(
-    page.getByText(`配置序号 ${sequence}`, { exact: true }),
+    page.getByText(
+      `内容：系统配置字段 · 来源：生效配置（配置序号 ${sequence}）`,
+      {
+        exact: true,
+      },
+    ),
   ).toBeVisible();
-  await page
-    .locator("summary")
-    .filter({ hasText: /^诊断$/ })
-    .click();
+  await page.getByRole("button", { name: "收起配置内容" }).click();
   await openSection(page, "常规设置");
 }
 
@@ -232,10 +231,14 @@ test("规则入口退役：Settings content area has no rule link, object, readi
     await expect(
       page.getByRole("heading", { name: "系统设置", exact: true }),
     ).toBeVisible();
-    await page
-      .locator("summary")
-      .filter({ hasText: /^诊断$/ })
-      .click();
+    const importPanel = page.getByRole("region", { name: "导入配置" });
+    await expect(
+      importPanel.getByRole("button", { name: "选择 JSON 文件" }),
+    ).toBeVisible();
+    await expect(
+      importPanel.getByRole("button", { name: "核对并应用" }),
+    ).toBeDisabled();
+    await expect(page.getByText("诊断", { exact: true })).toHaveCount(0);
     // No rule-family navigation, object row, readiness count or gap is part of
     // the Settings content area.
     await expect(
@@ -253,14 +256,6 @@ test("规则入口退役：Settings content area has no rule link, object, readi
         page.getByText(`ID ${item.id}`, { exact: true }),
       ).toHaveCount(0);
     }
-    // General diagnostics and configuration identity stay readable.
-    await expect(page.getByRole("heading", { name: "配置身份" })).toBeVisible();
-    await expect(
-      page.getByRole("heading", { name: "命令就绪状态" }),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("heading", { name: "运行时消费证据" }),
-    ).toBeVisible();
     // The shared sidebar still opens Rules directly; narrow viewports use the
     // same shell menu control the other journeys use.
     const rulesLink = page.getByRole("link", {
@@ -2425,7 +2420,15 @@ test("[A63-01][Task63.1] confirms an unchanged backup against exactly the review
       return response;
     };
 
-    await selectConfigurationFile(input, backup);
+    const backupName = `configuration-${"2026-final-".repeat(9)}.json`;
+    await selectConfigurationFile(input, backup, backupName);
+    const fileName = panel.getByText(backupName, { exact: true });
+    await expect(fileName).toBeVisible();
+    const panelBox = (await panel.boundingBox())!;
+    const fileBox = (await fileName.boundingBox())!;
+    expect(fileBox.x + fileBox.width).toBeLessThanOrEqual(
+      panelBox.x + panelBox.width,
+    );
     await expect(
       panel.getByRole("button", { name: "重新选择文件" }),
     ).toBeVisible();
@@ -2441,9 +2444,7 @@ test("[A63-01][Task63.1] confirms an unchanged backup against exactly the review
     await expect(
       importer.getByText("完整配置未发布", { exact: true }),
     ).toBeVisible();
-    await expect(
-      panel.getByText("configuration.json", { exact: true }),
-    ).toBeVisible();
+    await expect(fileName).toBeVisible();
     expect(writes).toEqual([
       { ...fence(before), document, submissionId: expect.any(String) },
     ]);
@@ -2470,9 +2471,7 @@ test("[A63-01][Task63.1] confirms an unchanged backup against exactly the review
     await expectDisplayedRetention(importer, secondWinner);
     await panel.getByRole("button", { name: "脱敏配置包" }).click();
     await panel.getByRole("button", { name: "完整配置 JSON" }).click();
-    await expect(
-      panel.getByText("configuration.json", { exact: true }),
-    ).toBeVisible();
+    await expect(fileName).toBeVisible();
     await expect(confirm).toBeEnabled();
     await expect(panel.getByRole("status")).toContainText(
       `整份覆盖配置序号 ${firstWinner.revisionVersion}，不会合并`,
@@ -2487,9 +2486,7 @@ test("[A63-01][Task63.1] confirms an unchanged backup against exactly the review
       document,
       submissionId: expect.any(String),
     });
-    await expect(
-      panel.getByText("configuration.json", { exact: true }),
-    ).toBeVisible();
+    await expect(fileName).toBeVisible();
     await expect(panel.getByRole("status")).toContainText(
       `整份覆盖配置序号 ${secondWinner.revisionVersion}，不会合并`,
     );
@@ -2512,9 +2509,7 @@ test("[A63-01][Task63.1] confirms an unchanged backup against exactly the review
     expect(final.revisionVersion).toBe(secondWinner.revisionVersion + 1);
     expect(retentionOf(final)).toBe(originalValue);
     expect(await activeDocument(request, final.revisionId)).toEqual(document);
-    await expect(
-      panel.getByText("configuration.json", { exact: true }),
-    ).toHaveCount(0);
+    await expect(fileName).toHaveCount(0);
     await expect(
       importer.getByText("完整配置已发布", { exact: true }),
     ).toBeVisible();

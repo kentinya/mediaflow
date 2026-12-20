@@ -32,28 +32,6 @@
   gap: 12px;
 }
 
-.mf-settings-section-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.mf-settings-section-head h2 {
-  margin: 0;
-  color: var(--theme-ink);
-  font-size: 20px;
-  line-height: 26px;
-}
-
-.mf-settings-section-head p {
-  margin: 4px 0 0;
-  max-width: 80ch;
-  color: var(--muted);
-  line-height: 1.5;
-}
-
 .mf-settings-badge {
   display: inline-block;
   padding: 2px 9px;
@@ -89,15 +67,13 @@
   min-width: 0;
 }
 
-.mf-settings-group-tabs,
-.mf-settings-inspector-tabs {
+.mf-settings-group-tabs {
   display: flex;
   gap: 6px;
   flex-wrap: wrap;
 }
 
-.mf-settings-group-tab,
-.mf-settings-inspector-tab {
+.mf-settings-group-tab {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -111,8 +87,7 @@
   cursor: pointer;
 }
 
-.mf-settings-group-tab[aria-pressed="true"],
-.mf-settings-inspector-tab[aria-pressed="true"] {
+.mf-settings-group-tab[aria-pressed="true"] {
   border-color: var(--theme-edge-strong);
   background: var(--theme-panel);
   color: var(--theme-accent-ink);
@@ -279,24 +254,112 @@
   flex-wrap: wrap;
 }
 
-.mf-settings-import {
+.mf-panel.mf-settings-import {
+  gap: 14px;
+  min-width: 0;
+}
+
+.mf-panel.mf-settings-import > h2 {
+  margin: 0;
+  font-size: 18px;
+  line-height: 24px;
+}
+
+.mf-settings-import-modes {
   display: grid;
-  gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: min(100%, 360px);
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 8px;
+  background: var(--theme-field);
+}
+
+.mf-settings-import-modes > button {
+  min-height: 32px;
+  padding: 4px 12px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--theme-muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.mf-settings-import-modes > button[aria-pressed="true"] {
+  border-color: var(--theme-edge);
+  background: var(--theme-panel);
+  color: var(--theme-accent-ink);
+  font-weight: 600;
+}
+
+.mf-settings-import-modes > button:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.mf-settings-import-file,
+.mf-settings-import-file-info,
+.mf-settings-import-file-actions {
+  display: flex;
+  align-items: center;
   min-width: 0;
 }
 
 .mf-settings-import-file {
-  display: flex;
-  align-items: center;
+  justify-content: space-between;
   flex-wrap: wrap;
-  gap: 8px 12px;
+  gap: 12px 20px;
+  padding: 14px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 8px;
+  background: var(--theme-field);
+}
+
+.mf-settings-import-file-info {
+  flex: 1 1 240px;
+  gap: 10px;
+}
+
+.mf-settings-import-file-info > svg {
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  color: var(--theme-accent-ink);
+}
+
+.mf-settings-import-file-info > div {
+  min-width: 0;
 }
 
 .mf-settings-import-filename {
-  min-width: 0;
-  overflow-wrap: anywhere;
+  margin: 0 0 3px;
   color: var(--theme-ink);
   font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.mf-settings-import-file-actions {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mf-settings-import-footer {
+  display: flex;
+  justify-content: flex-end;
+}
+
+@media (max-width: 600px) {
+  .mf-settings-import-modes {
+    width: 100%;
+  }
+
+  .mf-settings-import-footer > .mf-button {
+    width: 100%;
+  }
 }
 
 .mf-settings-json {
@@ -317,54 +380,6 @@
 
 .mf-settings-empty {
   align-items: flex-start;
-}
-
-.mf-settings-diagnostics {
-  gap: 16px;
-}
-
-.mf-settings-diagnostics > summary {
-  cursor: pointer;
-  color: var(--theme-accent-ink);
-  font-weight: 600;
-}
-
-.mf-settings-diagnostics[open] > summary {
-  margin-bottom: 6px;
-}
-
-.mf-settings-diagnostic-block {
-  display: grid;
-  gap: 10px;
-  min-width: 0;
-  padding-top: 14px;
-  border-top: 1px solid var(--line);
-}
-
-.mf-settings-diagnostic-block h3 {
-  margin: 0;
-  font-size: 14px;
-}
-
-.mf-settings-diagnostic-block h4 {
-  margin: 0 0 6px;
-  font-size: 13px;
-}
-
-.mf-settings-diagnostic-block code,
-.mf-settings-diagnostic-list code,
-.mf-settings-diagnostics dd {
-  overflow-wrap: anywhere;
-  word-break: break-word;
-}
-
-.mf-settings-diagnostic-list {
-  display: grid;
-  gap: 6px;
-  margin: 0;
-  padding-left: 18px;
-  font-size: 12.5px;
-  line-height: 1.5;
 }
 
 /* A plain button in a flex-column panel must keep its content width instead
@@ -594,51 +609,6 @@
   }
 }
 
-/* The Settings adoption evidence is one compact block, not three normal-state
-   cards below the runtime form. Each service keeps its own labelled region and
-   instance disclosure for pending/override/missing diagnosis. */
-.mf-settings-adoption {
-  gap: 8px;
-}
-.mf-settings-adoption .mf-automation-consumers {
-  gap: 0;
-}
-.mf-adoption-item {
-  display: grid;
-  gap: 6px;
-  min-width: 0;
-  padding: 10px 0;
-  border-top: 1px solid var(--line);
-}
-.mf-adoption-item h3 {
-  margin: 0;
-  font-size: 14px;
-}
-.mf-adoption-item details {
-  min-width: 0;
-}
-.mf-adoption-item .mf-automation-settings-table {
-  min-width: 0;
-}
-@media (max-width: 700px) {
-  .mf-settings-adoption .mf-automation-consumers {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-/* Each adoption service gets a full-width compact row so its instance table
-   never overlaps a neighbouring service at desktop widths. */
-.mf-settings-adoption .mf-automation-consumers {
-  grid-template-columns: minmax(0, 1fr);
-}
-.mf-settings-adoption .mf-automation-settings-table {
-  max-width: 100%;
-  overflow-x: auto;
-}
-.mf-settings-adoption .mf-table {
-  min-width: 720px;
-}
-
 /* Configuration textareas stay native editors; the shared rails measure the
    textarea's own scroll box. */
 .mf-settings-json-frame {
@@ -673,7 +643,6 @@ html[data-appearance-scheme] .mf-settings-page :is(h1, h2, h3, h4, dt) {
 }
 
 html[data-appearance-scheme] .mf-settings-page .mf-settings-page-header h1,
-html[data-appearance-scheme] .mf-settings-page .mf-settings-section-head h2,
 html[data-appearance-scheme] .mf-settings-page .mf-settings-checks-head h3 {
   color: var(--theme-ink);
 }
@@ -770,13 +739,6 @@ html[data-appearance-scheme]
   color: var(--theme-ink);
 }
 
-html[data-appearance-scheme]
-  .mf-settings-page
-  .mf-settings-diagnostics
-  > summary {
-  color: var(--theme-accent-ink);
-}
-
 html[data-appearance-scheme] .mf-settings-page .mf-settings-badge-draft {
   background: var(--theme-accent-soft);
   color: var(--theme-accent-ink);
@@ -790,14 +752,6 @@ html[data-appearance-scheme] .mf-settings-page .mf-settings-badge-expired {
 html[data-appearance-scheme] .mf-settings-page .mf-settings-badge-revoked {
   background: var(--theme-raise);
   color: var(--theme-bad);
-}
-
-html[data-appearance-scheme]
-  .mf-settings-page
-  .mf-settings-inspector-tab[aria-pressed="true"] {
-  border-color: var(--theme-accent-ink);
-  background: var(--theme-accent-soft);
-  color: var(--theme-accent-ink);
 }
 
 html[data-appearance-scheme]
@@ -884,17 +838,7 @@ html[data-appearance-scheme]
   color: var(--theme-bad);
 }
 
-/* Accent-coloured text and grouped-tab selection inside the themed System
-   Settings use the scheme's accent ink instead of the light-shell blue, so
-   notes such as "诊断标识" stay readable on both schemes. Button fills keep
-   their own explicit primary/secondary rules above. */
-html[data-appearance-scheme]
-  .mf-settings-page
-  :is(
-    a:not(.mf-button),
-    .mf-automation-settings-diagnostics summary,
-    .mf-automation-consumer-details summary
-  ) {
+html[data-appearance-scheme] .mf-settings-page a:not(.mf-button) {
   color: var(--theme-accent-ink);
 }
 

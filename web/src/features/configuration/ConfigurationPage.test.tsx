@@ -175,9 +175,12 @@ const baseFetch = () =>
 
 async function expectActiveSequence(sequence: number) {
   await userEvent.click(screen.getByRole("button", { name: "配置工具" }));
-  await userEvent.click(screen.getByText("诊断", { selector: "summary" }));
+  await userEvent.click(screen.getByRole("button", { name: /^配置 JSON$/ }));
   expect(
-    await screen.findByText(`配置序号 ${sequence}`, { exact: true }),
+    await screen.findByText(
+      `内容：系统配置字段 · 来源：生效配置（配置序号 ${sequence}）`,
+      { exact: true },
+    ),
   ).toBeVisible();
 }
 
@@ -450,8 +453,7 @@ describe("V2 configuration direct publication", () => {
     expect(
       await screen.findByRole("region", { name: "导入配置" }),
     ).toBeVisible();
-    await userEvent.click(screen.getByText("诊断", { exact: true }));
-    expect(screen.getByRole("heading", { name: "配置身份" })).toBeVisible();
+    expect(screen.queryByText("诊断", { exact: true })).toBeNull();
     expect(screen.queryByText("空配置已生效")).toBeNull();
     expect(screen.queryByText(/配置已激活，媒体业务尚未配置/)).toBeNull();
     expect(screen.queryByRole("button", { name: "初始化为空配置" })).toBeNull();

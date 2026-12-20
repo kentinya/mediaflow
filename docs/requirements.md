@@ -111,7 +111,7 @@ CURRENT；完整 B Closure Packet 保留于 `edef2b9dfb3726f8aca6b4d7c4a7ae233f9
 
 现行整理规则以 `V2-RULES-013` 的五标签旅程为准。识别配置统一管理匹配、四项策略及目标库；
 分类规则仅填写安全相对路径。规则完整流程检查已发布配置和路径推导，不检查 Storage 可达性。
-系统设置保留通用诊断与完整配置包，不展示规则对象。详见
+系统设置的配置工具提供系统配置 JSON 和完整配置包。规则对象由整理规则页管理。详见
 [现行规则旅程](product-experience.md#recognition-and-rules)。
 
 ## Accepted V2 homepage amendment — Slice51
@@ -634,7 +634,7 @@ Candidate
   只服务于对应操作，不构成可恢复的配置草稿。
 - 应用时后端绑定当前生效基线、依赖范围和权限，在本地校验后原子发布。独立诊断不是发布前置条件；
   校验、越权或基线过期失败时保留旧 Active 和可修正输入。
-- Active 只能指已经发布、且正被运行时消费的不可变快照。诊断显示版本、摘要和采用状态。
+- Active 只能指已经发布、且正被运行时消费的不可变快照。配置 JSON 显示版本和摘要，运行设置显示采用状态。
 - 发布失败时旧 Active 保持有效，不允许部分发布；持久化失败时 Active、审计和发布标记一起回滚。
 - JSON 长期保留用于 bootstrap、导入导出和支持包；持久配置修订只包含当前和历史已发布
   快照。JSON 不得与 Managed Configuration 同时成为互相竞争的 Active source of truth。
@@ -682,7 +682,7 @@ Slice 40 验收了合法的空业务基线；现行首发及发布规则见
 - Active 的 Storage、ResourceLibrary、MediaLibrary、识别配置、
   Metadata/Naming/Classification/Organize 策略、Automation 和 Webhook 可以全部没有业务对象。
   空业务图是合法配置状态，不是格式错误的文档，不填入开发示例或合成业务默认值。
-- 空业务 Active 不显示专用提示；通用命令就绪和配置身份可在诊断中查看。
+- 空业务 Active 不显示专用提示；配置 JSON 显示配置身份，授权的配置状态接口提供通用命令就绪信息。
   每个已填写对象仍通过结构、值、路径、唯一性和已声明依赖校验；非法引用不能借空区段绕过。
 - Active 存在后，各业务页面沿用精确 Active 基线、本地校验和原子发布；失败保留原 Active
   和可修正输入。Storage/库配置可先于媒体策略生效；不存在的能力报告未配置/未就绪，不能将

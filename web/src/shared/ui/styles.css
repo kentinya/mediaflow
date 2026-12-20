@@ -6145,24 +6145,6 @@ tr[aria-selected="true"] {
   }
 }
 
-/* V2 Automation engine settings (Task 43.4 RO-6/S1).
-   The form, its help column, the schedule/timezone explanation and the
-   per-consumer adoption readback are one composition: published target, the
-   operator's input and adopted values are visually separate, and diagnostic
-   identifiers stay folded inside a per-instance disclosure. */
-.mf-automation-settings {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.mf-automation-settings-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
-  align-items: start;
-}
-
 .mf-panel {
   background: var(--panel);
   border: 1px solid var(--line);
@@ -6261,15 +6243,6 @@ tr[aria-selected="true"] {
   overflow-wrap: anywhere;
 }
 
-.mf-automation-settings-target {
-  border-top: 1px solid var(--line);
-  padding-top: 12px;
-}
-
-.mf-automation-settings-table {
-  overflow-x: auto;
-}
-
 .mf-table {
   width: 100%;
   border-collapse: collapse;
@@ -6300,33 +6273,6 @@ tr[aria-selected="true"] {
   overflow-wrap: anywhere;
 }
 
-.mf-automation-settings-diagnostics summary {
-  cursor: pointer;
-  color: var(--accent-strong);
-  font-size: 0.85rem;
-}
-
-.mf-automation-settings-diagnostics dl {
-  margin: 6px 0 0;
-  font-size: 0.8rem;
-  color: var(--muted);
-}
-
-.mf-automation-settings-diagnostics dt {
-  font-weight: 600;
-}
-
-.mf-automation-settings-diagnostics dd {
-  margin: 0 0 4px;
-  overflow-wrap: anywhere;
-}
-
-@media (max-width: 900px) {
-  .mf-automation-settings-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
 @media (max-width: 480px) {
   .mf-panel {
     padding: 14px;
@@ -6344,92 +6290,6 @@ tr[aria-selected="true"] {
   .mf-table tbody td {
     min-width: 7rem;
   }
-}
-
-/* The shared form's primary/secondary buttons are scoped to the Automation
-   settings composition so a Save is legible against the panel surface without
-   redesigning any other settings page. */
-.mf-automation-settings .mf-button-primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #ffffff;
-}
-
-.mf-automation-settings .mf-button-primary:disabled {
-  background: var(--disabled-surface);
-  border-color: var(--disabled-line);
-  color: var(--disabled-ink);
-  opacity: 1;
-}
-
-.mf-automation-settings
-  .mf-button-primary:not(:disabled):is(:focus-visible, :active) {
-  background: var(--theme-primary);
-  border-color: var(--theme-primary);
-}
-
-@media (hover: hover) {
-  .mf-automation-settings .mf-button-primary:not(:disabled):hover {
-    background: var(--theme-primary);
-    border-color: var(--theme-primary);
-  }
-}
-
-.mf-automation-settings .mf-button-secondary {
-  background: var(--panel);
-  color: var(--ink);
-}
-
-.mf-automation-settings .mf-button-secondary:disabled {
-  background: var(--disabled-surface);
-  border-color: var(--disabled-line);
-  color: var(--disabled-ink);
-  opacity: 1;
-}
-
-.mf-automation-settings-refresh .mf-button {
-  background: var(--panel);
-  color: var(--muted);
-  padding: 6px 12px;
-}
-
-.mf-automation-settings-refresh
-  .mf-button:not(:disabled):is(:focus-visible, :active) {
-  background: var(--accent-soft);
-  color: var(--accent-strong);
-}
-
-@media (hover: hover) {
-  .mf-automation-settings-refresh .mf-button:not(:disabled):hover {
-    background: var(--accent-soft);
-    color: var(--accent-strong);
-  }
-}
-
-/*
- * A same-field merge conflict: the published value and the operator's value are
- * both stated with units, and Save stays refused until one is chosen.  It uses
- * the existing warn surface rather than introducing a new status colour.
- */
-.mf-field-conflict {
-  border: 1px solid var(--warn, var(--line));
-  border-radius: 8px;
-  padding: 8px 10px;
-  margin-top: 4px;
-  background: var(--panel);
-}
-
-.mf-field-conflict .mf-field-help {
-  margin: 0 0 6px;
-}
-
-.mf-field-conflict input[aria-invalid="true"] {
-  border-color: var(--warn, var(--line));
-}
-
-.mf-automation-settings .mf-dashboard-meta[role="list"] {
-  padding-left: 18px;
-  list-style: disc;
 }
 
 /* ------------------------------------------------------------------ */
@@ -6906,43 +6766,7 @@ tr[aria-selected="true"] {
   outline: 2px solid var(--theme-primary);
   outline-offset: 3px;
 }
-.mf-automation-settings .mf-form {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 20px 28px;
-}
-.mf-automation-settings .mf-form > .mf-actions {
-  grid-column: 1 / -1;
-}
-.mf-automation-settings .mf-panel-header {
-  align-items: center;
-}
-.mf-automation-consumers {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-}
-.mf-automation-consumers > .mf-panel {
-  min-width: 0;
-}
-.mf-automation-consumer-details summary {
-  color: var(--accent-strong);
-  cursor: pointer;
-  font-size: 0.9rem;
-}
-.mf-automation-consumer-details[open] summary {
-  margin-bottom: 12px;
-}
-.mf-automation-consumer-details .mf-table {
-  min-width: 560px;
-}
-@media (max-width: 1200px) {
-  .mf-automation-consumers {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
 @media (max-width: 700px) {
-  .mf-automation-settings .mf-form,
   .mf-automation-record-evidence {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -6977,17 +6801,6 @@ tr[aria-selected="true"] {
 }
 .mf-automation-workspace .mf-automation-table [hidden] {
   display: none;
-}
-
-.mf-automation-settings .mf-form-control {
-  flex-wrap: nowrap;
-}
-.mf-automation-settings .mf-form-control input {
-  width: 9rem;
-  min-width: 0;
-}
-.mf-automation-settings .mf-form-unit {
-  white-space: nowrap;
 }
 
 /* ------------------------------------------------------------------ */
@@ -15757,179 +15570,6 @@ html[data-appearance-scheme] .mf-page-header-actions > .mf-button {
   flex: 1 1 auto;
   flex-direction: column;
   min-height: 0;
-}
-
-/* One runtime-adoption card combines the published value, actual use and each
-   service's truthful status. The identity rows stay folded for diagnosis. */
-.mf-runtime-adoption {
-  gap: 0;
-  min-width: 0;
-}
-
-.mf-runtime-header {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 6px 16px;
-  padding: 1px 0 14px;
-}
-
-.mf-runtime-header h2 {
-  color: var(--theme-ink);
-  font-size: 20px;
-  line-height: 26px;
-}
-
-.mf-runtime-header p {
-  color: var(--theme-muted);
-  font-size: 13px;
-  line-height: 20px;
-}
-
-.mf-runtime-service {
-  display: grid;
-  gap: 8px;
-  min-width: 0;
-  padding: 13px 0;
-  border-top: 1px solid var(--theme-edge);
-}
-
-.mf-runtime-service:last-child {
-  padding-bottom: 2px;
-}
-
-.mf-runtime-service-row {
-  display: grid;
-  grid-template-columns:
-    minmax(10rem, 1fr) minmax(16rem, 1.45fr)
-    minmax(8.5rem, auto);
-  gap: 12px 20px;
-  align-items: start;
-}
-
-.mf-runtime-service-name h3 {
-  color: var(--theme-ink);
-  padding-top: 1px;
-}
-
-.mf-runtime-service-name p,
-.mf-runtime-service-values dt,
-.mf-runtime-service-note {
-  color: var(--theme-muted);
-  font-size: 13px;
-  line-height: 20px;
-}
-
-.mf-runtime-service-name p {
-  margin-top: 3px;
-}
-
-.mf-runtime-service-values {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
-  gap: 8px 16px;
-  margin: 0;
-}
-
-.mf-runtime-service-values dd {
-  margin: 3px 0 0;
-  color: var(--theme-ink);
-  font-weight: 620;
-  font-size: 14px;
-  line-height: 21px;
-}
-
-.mf-runtime-service-state {
-  justify-self: end;
-  align-self: start;
-  border-radius: 6px;
-  padding: 4px 8px;
-  font-size: 13px;
-  font-weight: 650;
-  line-height: 20px;
-}
-
-.mf-runtime-service-state[data-tone="confirmed"] {
-  color: var(--theme-accent-ink);
-  background: var(--theme-accent-soft);
-}
-
-.mf-runtime-service-state[data-tone="attention"] {
-  color: var(--theme-warn);
-  background: var(--theme-warn-bg);
-}
-
-.mf-runtime-service-note {
-  margin: 0;
-}
-
-.mf-runtime-service-details {
-  min-width: 0;
-  color: var(--theme-muted);
-  font-size: 13px;
-  line-height: 20px;
-}
-
-.mf-runtime-service-details summary {
-  width: fit-content;
-  min-height: 24px;
-  color: var(--theme-accent-ink);
-  cursor: pointer;
-}
-
-.mf-runtime-service-details summary:focus-visible {
-  outline: 2px solid var(--theme-primary);
-  outline-offset: 2px;
-}
-
-.mf-runtime-service-details ul {
-  list-style: none;
-  margin: 4px 0 0;
-  padding: 0;
-}
-
-.mf-runtime-service-details li {
-  margin: 6px 0;
-  padding: 10px 12px;
-  border: 1px solid var(--theme-edge);
-  border-radius: 8px;
-  overflow-wrap: anywhere;
-}
-
-.mf-runtime-service-details li p {
-  margin: 4px 0;
-}
-
-.mf-runtime-service-details dl {
-  margin: 4px 0 0;
-}
-
-.mf-runtime-service-details dd {
-  margin: 0 0 5px;
-  color: var(--theme-ink);
-}
-
-.mf-runtime-service-history {
-  margin-top: 8px;
-}
-
-@media (max-width: 780px) {
-  .mf-runtime-service-row {
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 9px 6px;
-  }
-
-  .mf-runtime-service-state {
-    grid-column: 2;
-    grid-row: 1;
-  }
-
-  .mf-runtime-service-values {
-    grid-column: 1 / -1;
-    grid-row: 2;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  }
 }
 
 /* ------------------------------------------------------------------ */

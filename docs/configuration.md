@@ -185,10 +185,13 @@ restart-only values; another snapshot's values cannot be labelled consumed.
 Open `系统设置` (`/configuration`) from the sidebar or a business page's recovery link. Choose `运行设置`, `常规设置`, `外观设置`, `API 令牌` or `配置工具` at the top of the page.
 A fresh deployment reads the Active published automatically at API startup, without a manual
 initialization action or a special empty-configuration notice. If prior Active is unusable, the page
-offers authorized replacement. In `运行设置`, the `运行参数生效状态` card shows
-published values, values currently used and adoption status side by side. Expand instance details
-for more evidence. Open `配置工具 → 诊断` for general command readiness, the current snapshot and runtime adoption evidence. Manage
-rule objects from the 「整理规则」 sidebar entry, not from Settings.
+offers authorized replacement. In `运行设置`, edit the three fields in the `运行参数` card.
+The `运行参数生效状态` card shows published values, values currently used and adoption status
+side by side. The instance details list current instances. Open `配置工具 → 配置 JSON` for
+the current snapshot identity. The authorized `GET /api/operations/automation/settings`
+endpoint retains revision, reporting time and instance history. The authorized
+`GET /api/configuration/status` endpoint reports general command readiness. Manage rule objects from
+the 「整理规则」 sidebar entry.
 
 `外观设置` applies themes and backgrounds immediately to this browser. It is available to a signed-in
 administrator while business configuration is unavailable. Changes are stored as browser preferences

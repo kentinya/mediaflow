@@ -2406,17 +2406,14 @@ test.describe("新版整理规则 (real Python)", () => {
         page.getByRole("button", { name: "初始化为空配置" }),
       ).toHaveCount(0);
       await page.getByRole("button", { name: "配置工具", exact: true }).click();
-      await page
-        .locator("summary")
-        .filter({ hasText: /^诊断$/ })
-        .click();
+      await expect(
+        page.getByRole("region", { name: "配置内容" }),
+      ).toBeVisible();
+      await expect(page.getByText("诊断", { exact: true })).toHaveCount(0);
       await expect(
         page.getByRole("heading", { name: "整理规则就绪状态" }),
       ).toHaveCount(0);
       await expect(page.getByRole("link", { name: /整理规则/ })).toHaveCount(0);
-      await expect(
-        page.getByRole("heading", { name: "配置身份" }),
-      ).toBeVisible();
       await expect(page.getByLabel("配置状态摘要")).toHaveCount(0);
       await expect(page.getByText(/配置已激活，媒体业务尚未配置/)).toHaveCount(
         0,

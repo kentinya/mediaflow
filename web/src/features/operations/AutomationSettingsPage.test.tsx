@@ -334,10 +334,8 @@ describe("Automation engine settings surface", () => {
     await connect("/configuration");
 
     const panel = await screen.findByRole("region", { name: "系统运行设置" });
-    // The published target is stated as such, with its exact identity.
-    expect(within(panel).getAllByText(TARGET_REVISION).length).toBeGreaterThan(
-      0,
-    );
+    expect(within(panel).queryByText(TARGET_REVISION)).toBeNull();
+    expect(within(panel).queryByText("诊断标识")).toBeNull();
     expect(
       within(panel).getAllByText(/尚未确认全部服务已使用当前设置/).length,
     ).toBeGreaterThan(0);
@@ -1581,14 +1579,11 @@ describe("Automation engine settings surface", () => {
         },
         { timeout: 9_000 },
       );
-      await waitFor(() => {
-        expect(within(panel).getByText("revision-published-2")).toBeTruthy();
-      });
       // The edit was merged deterministically: nothing needs confirming, and the
       // other writer's scheduler value is displayed (never silently replaced by
       // the value this operator read before).
       expect(
-        within(panel).getByText(/你改过的字段已合并到最新发布值上/),
+        await within(panel).findByText(/你改过的字段已合并到最新发布值上/),
       ).toBeTruthy();
       expect(jobs.value).toBe("70");
       expect(
@@ -2632,9 +2627,8 @@ describe("Automation engine settings surface", () => {
     expect(within(workerAdoption).getAllByText("已采用当前发布值").length).toBe(
       1,
     );
-    // The stopped predecessor appears only in the folded history section.
-    expect(within(workerAdoption).getByText(/历史注册/)).toBeTruthy();
-    expect(within(workerAdoption).getByText("worker-stopped-1")).toBeTruthy();
+    expect(within(workerAdoption).queryByText("worker-stopped-1")).toBeNull();
+    expect(within(workerAdoption).queryByText("实例诊断")).toBeNull();
     expect(within(workerAdoption).queryByText("进程已停止")).toBeNull();
     // A healthy replacement means the deployment-wide claim is true.
     expect(within(panel).getByText("运行设置已生效")).toBeTruthy();
@@ -2756,10 +2750,7 @@ describe("Automation engine settings surface", () => {
       ),
     ).toBeNull();
     expect(within(workerAdoption).getByText("未检测到运行实例")).toBeTruthy();
-    // The retained identity is offered as diagnosis only.
-    expect(
-      within(workerAdoption).getAllByText(/历史注册/).length,
-    ).toBeGreaterThan(0);
+    expect(within(workerAdoption).queryByText("worker-stopped-1")).toBeNull();
     expect(
       within(workerAdoption).queryByText(/该服务的全部当前实例/),
     ).toBeNull();
@@ -2899,9 +2890,7 @@ describe("engine settings read handoff on System Settings (Slice52 RO-3)", () =>
     const panel = await screen.findByRole("region", {
       name: "系统运行设置",
     });
-    expect(within(panel).getAllByText(TARGET_REVISION).length).toBeGreaterThan(
-      0,
-    );
+    expect(within(panel).getByLabelText(/Worker 轮询间隔/)).toHaveValue("2");
     expect(screen.queryByText("正在读取引擎设置")).toBeNull();
     expect(sections).toBeVisible();
     expect(heldRead.calls.filter((call) => call.method !== "GET")).toHaveLength(
@@ -2932,9 +2921,7 @@ describe("engine settings read handoff on System Settings (Slice52 RO-3)", () =>
     const panel = await screen.findByRole("region", {
       name: "系统运行设置",
     });
-    expect(within(panel).getAllByText(TARGET_REVISION).length).toBeGreaterThan(
-      0,
-    );
+    expect(within(panel).getByLabelText(/Worker 轮询间隔/)).toHaveValue("2");
     expect(screen.queryByText("正在读取引擎设置")).toBeNull();
     expect(sections).toBeVisible();
     expect(heldRead.calls.filter((call) => call.method !== "GET")).toHaveLength(

@@ -182,8 +182,10 @@ test("system runtime settings render three fields and an honest adoption readbac
   const panel = page.getByRole("region", { name: "系统运行设置" });
   await expect(panel).toBeVisible();
   // The published target is labelled as such; it is never presented as adopted.
-  await panel.getByText("诊断标识", { exact: true }).click();
-  await expect(panel.getByText("已发布目标")).toBeVisible();
+  await expect(panel.getByText("诊断标识", { exact: true })).toHaveCount(0);
+  await expect(
+    panel.getByRole("region", { name: "运行参数生效状态" }),
+  ).toBeVisible();
   await expect(
     panel.getByText(/尚未确认全部服务已使用当前设置/).first(),
   ).toBeVisible();

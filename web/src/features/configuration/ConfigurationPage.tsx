@@ -21,6 +21,7 @@ import { AppearancePanel } from "../appearance/AppearancePanel";
 import { ApiTokensPanel } from "./ApiTokensPanel";
 import { AuthorizedReadBoundary } from "../../shared/auth/AuthorizedReadBoundary";
 import { Button } from "../../shared/ui/Button";
+import { Icon } from "../../shared/ui/Icons";
 import { ModalCardShell, useModalLayer } from "../../shared/ui/modal-card";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { PageHeader } from "../../shared/ui/PageHeader";
@@ -245,49 +246,11 @@ const asRecord = (value: unknown): Record<string, unknown> | null =>
     ? (value as Record<string, unknown>)
     : null;
 
-const stringList = (value: unknown): readonly string[] =>
-  Array.isArray(value)
-    ? value.filter((item): item is string => typeof item === "string")
-    : [];
-
 const numberValue = (value: unknown): number | null =>
   typeof value === "number" && Number.isFinite(value) ? value : null;
 
 const revisionIdOf = (value: unknown) =>
   configurationRevisionId(asRecord(value));
-
-/** Why the runtime has not consumed the Active settings snapshot. */
-const CONSUMPTION_REASONS: Readonly<Record<string, string>> = {
-  no_active: "尚无已激活的配置，激活后才会被运行时消费",
-  active_corrupt: "Active 配置损坏，需要先执行恢复",
-  runtime_binding_unavailable: "运行时绑定不可用，请刷新就绪状态",
-  runtime_snapshot_mismatch: "运行时快照与 Active 不一致，请重新加载 Active",
-  runtime_settings_mismatch:
-    "运行时设置与 Active 不一致，请重新加载 Active 快照",
-};
-
-/** The bounded command scopes Settings may explain. */
-const COMMAND_LABELS: Readonly<Record<string, string>> = {
-  storageConfiguration: "存储配置",
-  libraryConfiguration: "资源库配置",
-  storageAccess: "存储访问",
-  libraryBrowse: "文件浏览",
-  directTransfer: "直接传输",
-  organize: "整理",
-  scheduling: "自动化调度",
-  notification: "通知投递",
-};
-
-const READINESS_LABELS: Readonly<Record<string, string>> = {
-  ready: "可用",
-  missing: "未配置",
-  disabled: "已停用",
-  unavailable: "暂不可用",
-  unauthorized: "无权限",
-  admission_ready: "可提交，连接将在命令执行时验证",
-  no_active_configuration: "未配置",
-  active_unavailable: "暂不可用",
-};
 
 type MutationAction = "save-settings" | "export" | "import";
 
@@ -481,8 +444,6 @@ interface StatusModel {
   readonly activeHealthy: boolean;
   readonly activeUnavailable: boolean;
   readonly setupRequired: boolean;
-  readonly emptyActive: boolean;
-  readonly authority: string;
   readonly canManage: boolean;
   readonly canActivate: boolean;
 }
@@ -532,8 +493,6 @@ function readStatusModel(data: ConfigurationStatus | undefined): StatusModel {
     activeHealthy,
     activeUnavailable,
     setupRequired: data?.setupRequired === true,
-    emptyActive: data?.emptyActive === true,
-    authority: text(data?.authority, "未提供"),
     canManage: data?.canManageConfiguration !== false,
     canActivate: data?.canActivateConfiguration !== false,
   };
@@ -2087,7 +2046,7 @@ export function ConfigurationPage() {
           typeof published.revisionId === "string"
             ? `（${published.revisionId}）`
             : ""
-        }；请核对上方表单和诊断中的真实状态。`,
+        }。可在「配置内容」查看生效配置。`,
       });
       await refreshAfterPublication();
     } catch (error) {
@@ -2205,7 +2164,7 @@ export function ConfigurationPage() {
             typeof revision?.revisionId === "string"
               ? `（${revision.revisionId}）`
               : ""
-          }；请核对上方表单和诊断中的真实状态。`,
+          }。可在「配置内容」查看生效配置。`,
         });
       } else {
         const published = await publishConfiguration(token, {
@@ -2221,7 +2180,7 @@ export function ConfigurationPage() {
             typeof published.revisionId === "string"
               ? `（${published.revisionId}）`
               : ""
-          }；请核对上方表单和诊断中的真实状态。`,
+          }。可在「配置内容」查看生效配置。`,
         });
       }
       setPendingApply(null);
@@ -2264,18 +2223,6 @@ export function ConfigurationPage() {
     }
   };
 
-  const consumption = asRecord(selectedView?.settings?.consumption);
-  const consumptionRevision = text(consumption?.revisionId, "");
-  const consumptionSummary = (() => {
-    if (!consumption) return "后端未提供消费证据";
-    if (consumption.consumed === true)
-      return `已消费 Active 快照 ${text(consumption.revisionId)}`;
-    const reason = text(consumption.reason, "");
-    return `未消费：${CONSUMPTION_REASONS[reason] ?? "原因未知"}`;
-  })();
-  const restartRequiredFields = stringList(consumption?.restartRequiredFields);
-  const hotConsumedFields = stringList(consumption?.hotConsumedFields);
-  const commandReadiness = asRecord(data?.commandReadiness);
   // The on-page preview is the system-settings projection the API already
   // returns. It never reconstructs or borrows the complete configuration
   // document, so rule objects cannot appear here.
@@ -2318,11 +2265,7 @@ export function ConfigurationPage() {
       className="mf-panel mf-settings-import"
       aria-labelledby="settings-import-title"
     >
-      <header className="mf-settings-section-head">
-        <div>
-          <h2 id="settings-import-title">导入配置</h2>
-        </div>
-      </header>
+      <h2 id="settings-import-title">导入配置</h2>
       {!showManage || !model.canActivate ? (
         <p className="mf-settings-readonly">
           当前账号没有管理并激活配置的权限，不能导入配置。
@@ -2330,13 +2273,12 @@ export function ConfigurationPage() {
       ) : (
         <>
           <div
-            className="mf-settings-inspector-tabs"
+            className="mf-settings-import-modes"
             role="group"
             aria-label="导入配置种类"
           >
             <button
               type="button"
-              className="mf-settings-inspector-tab"
               aria-pressed={importMode === "json"}
               onClick={() => {
                 setImportMode("json");
@@ -2347,7 +2289,6 @@ export function ConfigurationPage() {
             </button>
             <button
               type="button"
-              className="mf-settings-inspector-tab"
               aria-pressed={importMode === "package"}
               disabled={!model.activeHealthy || query.isError}
               onClick={() => {
@@ -2359,35 +2300,45 @@ export function ConfigurationPage() {
             </button>
           </div>
           <div className="mf-settings-import-file">
-            <Button
-              ref={chooseImportFileButton}
-              type="button"
-              variant="secondary"
-              disabled={busy !== null || awaitingVerification}
-              onClick={() => importFileInput.current?.click()}
-            >
-              {importFile === null ? "选择 JSON 文件" : "重新选择文件"}
-            </Button>
-            <input
-              ref={importFileInput}
-              type="file"
-              aria-label={
-                importMode === "json" ? "导入完整配置 JSON" : "导入脱敏配置包"
-              }
-              accept=".json,application/json"
-              disabled={busy !== null || awaitingVerification}
-              hidden
-              onChange={(event) => {
-                const file = event.currentTarget.files?.[0];
-                event.currentTarget.value = "";
-                if (file !== undefined) void selectImportFile(file);
-              }}
-            />
-            {importFile !== null && (
-              <>
-                <span className="mf-settings-import-filename">
-                  {importFile.name}
-                </span>
+            <div className="mf-settings-import-file-info">
+              <Icon name="file" />
+              <div>
+                <p className="mf-settings-import-filename">
+                  {importFile?.name ?? "未选择文件"}
+                </p>
+                <p className="mf-settings-group-note">
+                  {importMode === "json"
+                    ? "导入完整 JSON 会替换整份配置。"
+                    : "使用从配置工具下载的完整配置包。"}
+                </p>
+              </div>
+            </div>
+            <div className="mf-settings-import-file-actions">
+              <Button
+                ref={chooseImportFileButton}
+                type="button"
+                variant="secondary"
+                disabled={busy !== null || awaitingVerification}
+                onClick={() => importFileInput.current?.click()}
+              >
+                {importFile === null ? "选择 JSON 文件" : "重新选择文件"}
+              </Button>
+              <input
+                ref={importFileInput}
+                type="file"
+                aria-label={
+                  importMode === "json" ? "导入完整配置 JSON" : "导入脱敏配置包"
+                }
+                accept=".json,application/json"
+                disabled={busy !== null || awaitingVerification}
+                hidden
+                onChange={(event) => {
+                  const file = event.currentTarget.files?.[0];
+                  event.currentTarget.value = "";
+                  if (file !== undefined) void selectImportFile(file);
+                }}
+              />
+              {importFile !== null && (
                 <Button
                   type="button"
                   variant="secondary"
@@ -2400,8 +2351,8 @@ export function ConfigurationPage() {
                 >
                   移除文件
                 </Button>
-              </>
-            )}
+              )}
+            </div>
           </div>
           {importFile?.state === "failed" && (
             <p className="mf-settings-field-error" role="alert">
@@ -2427,7 +2378,7 @@ export function ConfigurationPage() {
                     : "生效配置已更新，请先读取当前配置。"}
               </p>
             )}
-          <div className="mf-actions">
+          <div className="mf-settings-import-footer">
             <Button
               type="button"
               disabled={
@@ -2453,11 +2404,6 @@ export function ConfigurationPage() {
                     : "核对并应用"}
             </Button>
           </div>
-          {importMode === "package" && (
-            <p className="mf-settings-group-note">
-              请使用从当前配置导出的备份包。
-            </p>
-          )}
         </>
       )}
     </section>
@@ -3132,113 +3078,6 @@ export function ConfigurationPage() {
                   )}
                   {(model.activeHealthy || showJsonImportRecovery) &&
                     configurationImport}
-                  <details className="mf-panel mf-settings-diagnostics">
-                    <summary>诊断</summary>
-                    {commandReadiness !== null && (
-                      <section
-                        className="mf-settings-diagnostic-block"
-                        aria-label="命令就绪状态"
-                      >
-                        <h3>命令就绪状态</h3>
-                        <dl className="mf-detail-grid">
-                          {Object.entries(COMMAND_LABELS).map(
-                            ([key, label]) => {
-                              const item = asRecord(commandReadiness[key]);
-                              const condition = text(
-                                item?.condition,
-                                "unavailable",
-                              );
-                              return (
-                                <div key={key}>
-                                  <dt>{label}</dt>
-                                  <dd>
-                                    {READINESS_LABELS[condition] ?? "暂不可用"}
-                                  </dd>
-                                </div>
-                              );
-                            },
-                          )}
-                        </dl>
-                      </section>
-                    )}
-                    <section className="mf-settings-diagnostic-block">
-                      <h3>配置身份</h3>
-                      <dl className="mf-detail-grid">
-                        <div>
-                          <dt>Authority</dt>
-                          <dd>{model.authority}</dd>
-                        </div>
-                        <div>
-                          <dt>生效修订</dt>
-                          <dd>
-                            <code>{model.activeId ?? "无"}</code>
-                          </dd>
-                        </div>
-                        <div>
-                          <dt>生效版本</dt>
-                          <dd>{model.activeVersion ?? "无"}</dd>
-                        </div>
-                        <div>
-                          <dt>生效摘要</dt>
-                          <dd>
-                            <code>
-                              {text(model.activeRecord?.digest, "无")}
-                            </code>
-                          </dd>
-                        </div>
-                        <div>
-                          <dt>当前查看修订</dt>
-                          <dd>
-                            <code>{selectionId ?? "未选择"}</code>
-                          </dd>
-                        </div>
-                        <div>
-                          <dt>当前查看版本</dt>
-                          <dd>配置序号 {selectedSequence ?? "未知"}</dd>
-                        </div>
-                        {!model.emptyActive && (
-                          <div>
-                            <dt>后端下一步</dt>
-                            <dd>{text(data.nextAction, "无")}</dd>
-                          </div>
-                        )}
-                        <div>
-                          <dt>不可用原因</dt>
-                          <dd>{text(data.unavailableReason, "无")}</dd>
-                        </div>
-                      </dl>
-                    </section>
-                    <section className="mf-settings-diagnostic-block">
-                      <h3>运行时消费证据</h3>
-                      <p className="mf-dashboard-meta">
-                        描述当前生效配置的消费情况。
-                      </p>
-                      <dl className="mf-detail-grid">
-                        <div>
-                          <dt>消费快照</dt>
-                          <dd>
-                            <code>{consumptionRevision || "无"}</code>
-                          </dd>
-                        </div>
-                        <div>
-                          <dt>消费结论</dt>
-                          <dd>{consumptionSummary}</dd>
-                        </div>
-                      </dl>
-                      {restartRequiredFields.length > 0 && (
-                        <p className="mf-dashboard-meta">
-                          需重启后生效：
-                          {restartRequiredFields.join("、")}
-                        </p>
-                      )}
-                      {hotConsumedFields.length > 0 && (
-                        <p className="mf-dashboard-meta">
-                          激活后即时生效：
-                          {hotConsumedFields.join("、")}
-                        </p>
-                      )}
-                    </section>
-                  </details>
                 </div>
               </>
             );

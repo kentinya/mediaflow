@@ -761,13 +761,13 @@ are reconciled from durable identity before another explicit attempt; reads neve
 - **Goal/entry:** change runtime behavior through Settings/Configuration or focused business forms.
   Open `运行设置`, `常规设置`, `API 令牌` or `配置工具` from the top of `系统设置`.
   Use `外观设置` for [browser-local appearance](#web-entry-and-local-appearance).
-  Account setup and configuration recovery appear when needed. Command readiness and snapshot
-  details are available under `配置工具` → `诊断`; view rules in the Rules workspace.
+  Account setup and configuration recovery appear when needed. Open `配置工具` to view the system
+  configuration JSON, download the complete package or import a file. View rules in the Rules workspace.
   Sidebar entry keeps the previous page until Settings can show its default content, then uses the
   shared slide. Tabs keep their current content during a slow read and show the shared line at
   200 ms. Returning to the runtime form preserves the input and shows it at full opacity.
 - **State:** production startup publishes default Active once on a fresh installation. Settings
-  shows the actual Active and its diagnostics; published history is retained separately.
+  shows the current published values and runtime adoption under `运行设置`; published history is retained separately.
   Only Active governs runtime. Settings synchronizes automatically, keeping edits in progress when published
   values change. Configuration drafts are retired. A configuration schema 11 or other
   previous-version store is refused before any write: keep the intact file for the version that
@@ -776,8 +776,9 @@ are reconciled from durable identity before another explicit attempt; reads neve
   exact Active baseline, validates locally and publishes atomically. Select a local JSON or
   portable-package file and choose `核对并应用`. Full JSON import replaces the entire document;
   portable-package import keeps its own applicability checks.
-  Other groups' unsaved input stays available. The three runtime fields keep their focused
-  one-Save publication. See the [page guide](configuration.md#system-settings-web).
+  Other groups' unsaved input stays available. In `运行设置`, edit the three runtime fields and
+  choose `保存设置`. The status card shows the published value, actual value and adoption for each
+  service. See the [page guide](configuration.md#system-settings-web).
 - **Success:** the validated candidate becomes runtime Active atomically; old work keeps its pin.
   Publication checks no credentials or connections and starts no media Task, scheduled occurrence,
   notification or Storage mutation. Run diagnostics separately when needed.
@@ -802,7 +803,7 @@ silently publish unrelated unsaved changes.
   generated Storage, recognition or policy defaults. Inspect system-settings JSON, download the
   complete package or explicitly import a replacement.
 - **Success:** go directly to the relevant business pages to add objects as needed. Settings
-  does not show a special empty-Active notice; `配置工具 → 诊断` still shows the Active identity.
+  shows the Active identity in `配置工具 → 配置 JSON` without a special empty-Active notice.
   Unavailable configuration remains a separate recovery state. Save validates declared references
   without probing readiness. Browsing/transfer need not require the media pipeline.
 - **Failure/recovery:** if startup publication fails, fix the reported cause and restart. Broken prior

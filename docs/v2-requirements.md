@@ -150,7 +150,7 @@ See the [Slice 63 acceptance](progress.md#latest-accepted-closure--slice-63).
 For a supported deployment that has never published configuration, production API startup
 automatically publishes the existing empty-business defaults once, with a system audit.
 Administrator setup is unchanged; Settings reads that Active without a manual initialization
-action or an empty-configuration notice. The Active identity remains available in diagnostics.
+action or an empty-configuration notice. Configuration JSON displays the Active identity.
 Full JSON import updates Active. Restarts reuse existing Active, and a
 missing or corrupt previously published Active requires explicit replacement. A failed first
 publication leaves no partial Active; fix the reported startup failure and restart.
@@ -994,7 +994,8 @@ and checks at work admission and execution remain unchanged. Prior database and 
 migration are excluded. System Settings removes rule-specific navigation, readiness
 and object displays, including rules in on-page configuration previews. The shared sidebar opens
 Rules directly. A fresh database gets an empty-business Active at production API startup after
-applicability and lease checks, replacing manual initialization. Account setup, general diagnostics,
-complete configuration-package transfer and explicit authorized recovery remain available.
+applicability and lease checks, replacing manual initialization. Settings provides account setup,
+complete configuration-package transfer and explicit authorized recovery. The configuration status
+API reports general command readiness, and runtime settings shows adoption evidence.
 See the [accepted contract](https://github.com/kentinya/mediaflow/blob/e553aae7c5723bd7e6182bc11dabee28db66330b/SLICE.md#a-final-review--pass--closed) and
 [operator journey](product-experience.md#recognition-and-rules).

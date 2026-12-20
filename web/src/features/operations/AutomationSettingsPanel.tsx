@@ -75,6 +75,7 @@ import {
 } from "./automation-settings-recovery";
 
 import { engineSettingsKey as QUERY_KEY } from "../configuration/settings-queries";
+import "./runtime-settings.css";
 const PRINCIPAL_QUERY_KEY = ["authenticated-principal"] as const;
 
 /** Which backend failure stage/reason copy the operator sees. */
@@ -88,11 +89,9 @@ const FAILURE_STAGE_LABELS: Readonly<Record<string, string>> = {
 };
 
 const FIELD_SUMMARIES: Readonly<Record<AutomationEngineField, string>> = {
-  "automation.maximumActiveJobs":
-    "系统整理队列中等待与运行中的整理 Task 总数上限，不是线程或文件并行数。",
-  "automation.workerPollSeconds":
-    "共享 Worker 检查整理与普通异步文件工作的间隔。",
-  "automation.schedulerPollSeconds": "Scheduler 检查自动化定义是否到期的间隔。",
+  "automation.maximumActiveJobs": "等待和运行中的整理任务总数上限。",
+  "automation.workerPollSeconds": "执行服务检查整理任务和文件操作的间隔。",
+  "automation.schedulerPollSeconds": "调度器检查自动化任务是否到期的间隔。",
 };
 
 type FormState = Readonly<Record<string, string>>;
@@ -463,86 +462,46 @@ function RuntimeService({
         </span>
       </div>
       {note === null ? null : <p className="mf-runtime-service-note">{note}</p>}
-      {instances.length > 0 || consumer.historyCount > 0 ? (
+      {instances.length > 0 && (
         <details className="mf-runtime-service-details">
-          <summary>
-            {instances.length > 0
-              ? `实例详情（${consumer.instanceCount}）`
-              : `历史实例（${consumer.historyCount}）`}
-          </summary>
-          {instances.length > 0 ? (
-            <ul>
-              {instances.map((instance) => {
-                const override =
-                  instance.overrideSource === "cli"
-                    ? "命令行覆盖"
-                    : instance.overrideSource === "deployment"
-                      ? "部署覆盖"
-                      : null;
-                const statusLabel =
-                  statuses.size === 1 && instance.status !== "adopted"
-                    ? ""
-                    : ADOPTION_STATUS_LABELS[instance.status];
-                const guidance = runtimeNextAction(
-                  instance.status,
-                  consumer.service,
-                  instance.overrideSource,
-                  instance.durableState,
-                );
-                return (
-                  <li key={instance.instanceId}>
-                    <code>{instance.instanceId}</code>
-                    <p>
-                      {statusLabel === "" ? null : (
-                        <>
-                          <span>{statusLabel}</span>
-                          <span> · </span>
-                        </>
-                      )}
-                      <span>{`实际使用 ${withUnit(instance.effectiveValue)}${override === null ? "" : ` · ${override}`}`}</span>
-                    </p>
-                    {guidance === null ? null : <p>{guidance}</p>}
-                    <details>
-                      <summary>实例诊断</summary>
-                      <dl>
-                        <dt>发布的修订</dt>
-                        <dd>{instance.publishedRevisionId ?? "—"}</dd>
-                        <dt>进程报告的修订</dt>
-                        <dd>{instance.reportedRevisionId ?? "—"}</dd>
-                        <dt>报告时间</dt>
-                        <dd>{instance.reportedAt ?? "—"}</dd>
-                        <dt>状态代码</dt>
-                        <dd>{instance.durableState || "—"}</dd>
-                      </dl>
-                    </details>
-                  </li>
-                );
-              })}
-            </ul>
-          ) : null}
-          {consumer.historyCount > 0 ? (
-            <div className="mf-runtime-service-history">
-              <p>历史注册（{consumer.historyCount}）</p>
-              <ul>
-                {consumer.history.map((entry) => (
-                  <li key={entry.instanceId}>
-                    <code>{entry.instanceId}</code>
-                    <span>
-                      {entry.liveness === "stopped" ? "已停止" : "心跳过期"}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              {consumer.historyCount > consumer.history.length ? (
-                <p>
-                  仅显示最近的 {consumer.history.length} 个历史身份，共{" "}
-                  {consumer.historyCount} 个。
-                </p>
-              ) : null}
-            </div>
-          ) : null}
+          <summary>实例详情（{consumer.instanceCount}）</summary>
+          <ul>
+            {instances.map((instance) => {
+              const override =
+                instance.overrideSource === "cli"
+                  ? "命令行覆盖"
+                  : instance.overrideSource === "deployment"
+                    ? "部署覆盖"
+                    : null;
+              const statusLabel =
+                statuses.size === 1 && instance.status !== "adopted"
+                  ? ""
+                  : ADOPTION_STATUS_LABELS[instance.status];
+              const guidance = runtimeNextAction(
+                instance.status,
+                consumer.service,
+                instance.overrideSource,
+                instance.durableState,
+              );
+              return (
+                <li key={instance.instanceId}>
+                  <code>{instance.instanceId}</code>
+                  <p>
+                    {statusLabel === "" ? null : (
+                      <>
+                        <span>{statusLabel}</span>
+                        <span> · </span>
+                      </>
+                    )}
+                    <span>{`实际使用 ${withUnit(instance.effectiveValue)}${override === null ? "" : ` · ${override}`}`}</span>
+                  </p>
+                  {guidance === null ? null : <p>{guidance}</p>}
+                </li>
+              );
+            })}
+          </ul>
         </details>
-      ) : null}
+      )}
     </section>
   );
 }
@@ -569,15 +528,17 @@ function RuntimeAdoptionCard({
             : `尚未确认全部服务已使用当前设置；${model.adoption.adoptedConsumers} / ${model.adoption.consumers} 项服务设置已确认生效。`}
         </p>
       </header>
-      {RUNTIME_ORDER.filter((service) => byService.has(service)).map(
-        (service) => (
-          <RuntimeService
-            key={service}
-            consumer={byService.get(service) as ConsumerAdoptionView}
-            fields={model.fields}
-          />
-        ),
-      )}
+      <div className="mf-runtime-services">
+        {RUNTIME_ORDER.filter((service) => byService.has(service)).map(
+          (service) => (
+            <RuntimeService
+              key={service}
+              consumer={byService.get(service) as ConsumerAdoptionView}
+              fields={model.fields}
+            />
+          ),
+        )}
+      </div>
     </section>
   );
 }
@@ -663,11 +624,6 @@ export function AutomationSettingsPanel({
   // reload.  Either way it blocks further saves until it is reconciled.
   const [unresolved, setUnresolved] =
     useState<RetainedEngineSettingsSubmission | null>(null);
-  const [lastPublished, setLastPublished] = useState<{
-    readonly revisionId: string;
-    readonly revisionVersion: number | null;
-    readonly values: FormState;
-  } | null>(null);
   // An explicit choice the operator made for a *same-field* conflict, together
   // with the published value it was made against. It only decides what this form
   // will submit; it never publishes on its own.
@@ -885,17 +841,12 @@ export function AutomationSettingsPanel({
         }
         applyEdit(nextEdit);
         setResolutions({});
-        setLastPublished({
-          revisionId: result.revisionId ?? checkedAgainst.revisionId,
-          revisionVersion: result.readback.target?.revisionVersion ?? null,
-          values: submitInput,
-        });
         setMessage(
           rebased !== null
             ? "已发布新的目标值;保存期间输入的其他值已保留在表单中,尚未保存。请核对后再次保存。"
             : result.unchanged
               ? "提交值与已发布目标相同,未产生新的发布。"
-              : "已发布新的目标值。常驻进程会在各自的安全边界采用;下方逐实例显示真实采用情况。",
+              : "已发布新的目标值。可在下方查看各项设置的生效状态。",
         );
         // Make the form show the returned publication before the cache settles;
         // the awaited refetch below then keeps every other reader consistent.
@@ -1145,240 +1096,215 @@ export function AutomationSettingsPanel({
           }
           const target = model.target;
           return (
-            <div className="mf-automation-settings">
-              <section
-                className="mf-automation-settings-grid"
-                aria-label="系统运行设置"
-              >
-                <section className="mf-panel">
-                  {!model.canManage && (
-                    <StatusBanner variant="info" title="只读">
-                      <p>
-                        当前账号没有管理配置的权限,只能查看发布值与采用情况。
+            <section className="mf-runtime-settings" aria-label="系统运行设置">
+              <section className="mf-panel mf-runtime-editor">
+                <h2>运行参数</h2>
+                {!model.canManage && (
+                  <StatusBanner variant="info" title="只读">
+                    <p>当前账号没有管理配置的权限,只能查看发布值与采用情况。</p>
+                  </StatusBanner>
+                )}
+                {(pendingSubmission !== null ||
+                  reloadedSubmission !== null) && (
+                  <StatusBanner variant="error" title="上一次保存结果未知">
+                    <p>
+                      请求未收到服务器确认,本次保存可能已生效也可能未生效。系统不会自动重试;
+                      请先核实该次提交的持久化结果,再决定下一步。
+                    </p>
+                    <div className="mf-actions">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={submitting || principalId === null}
+                        onClick={() => void reconcile()}
+                      >
+                        核实上次提交
+                      </Button>
+                    </div>
+                  </StatusBanner>
+                )}
+                <form
+                  className="mf-runtime-form"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void submit();
+                  }}
+                >
+                  {model.fields.map((field) => (
+                    <div className="mf-runtime-field" key={field.fieldPath}>
+                      <label htmlFor={`automation-setting-${field.fieldPath}`}>
+                        {field.label}
+                      </label>
+                      <div className="mf-form-control">
+                        <input
+                          id={`automation-setting-${field.fieldPath}`}
+                          name={field.fieldPath}
+                          inputMode="decimal"
+                          aria-describedby={
+                            field.unit
+                              ? `automation-unit-${field.fieldPath} automation-help-${field.fieldPath}`
+                              : `automation-help-${field.fieldPath}`
+                          }
+                          value={
+                            submitInput[field.fieldPath] ??
+                            publishedValues[field.fieldPath] ??
+                            ""
+                          }
+                          disabled={
+                            !model.canManage ||
+                            pendingSubmission !== null ||
+                            submitting
+                          }
+                          aria-invalid={
+                            recovery?.conflicts.includes(field.fieldPath)
+                              ? true
+                              : undefined
+                          }
+                          onChange={(event) => {
+                            const base = edit ?? {
+                              baseline: baselineOf(target),
+                              baselineValues: publishValues(target),
+                              input: publishedValues,
+                            };
+                            const input = {
+                              ...(recovery !== null ? submitInput : base.input),
+                              [field.fieldPath]: event.target.value,
+                            };
+                            applyEdit({ ...base, input });
+                            // Only this field's previous conflict decision is
+                            // dropped (its typed value just changed); other
+                            // fields keep the choice the operator already made.
+                            setResolutions((previous) => {
+                              const next = { ...previous };
+                              delete next[field.fieldPath];
+                              return next;
+                            });
+                            setMessage(null);
+                          }}
+                        />
+                        {field.unit && (
+                          <span
+                            className="mf-form-unit"
+                            id={`automation-unit-${field.fieldPath}`}
+                          >
+                            {field.unit}
+                          </span>
+                        )}
+                      </div>
+                      {recovery?.conflicts.includes(field.fieldPath) ? (
+                        <div className="mf-field-conflict" role="group">
+                          <p className="mf-field-help">
+                            当前发布值为
+                            {publishedValues[field.fieldPath] ?? "—"}
+                            {field.unit ? ` ${field.unit}` : ""},你输入的值是
+                            {submitInput[field.fieldPath] ?? "—"}
+                            {field.unit ? ` ${field.unit}` : ""}。请选择:
+                          </p>
+                          <div className="mf-actions">
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              onClick={() =>
+                                setResolutions((previous) => ({
+                                  ...previous,
+                                  [field.fieldPath]: {
+                                    choice: "current",
+                                    // Bind the decision to the value it reviewed:
+                                    // a later change to this field is a new
+                                    // conflict, not an inherited choice.
+                                    current:
+                                      publishedValues[field.fieldPath] ?? "",
+                                  },
+                                }))
+                              }
+                            >
+                              采用当前值
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              onClick={() =>
+                                setResolutions((previous) => ({
+                                  ...previous,
+                                  [field.fieldPath]: {
+                                    choice: "mine",
+                                    current:
+                                      publishedValues[field.fieldPath] ?? "",
+                                  },
+                                }))
+                              }
+                            >
+                              保留我的修改
+                            </Button>
+                          </div>
+                        </div>
+                      ) : null}
+                      <p
+                        className="mf-field-help"
+                        id={`automation-help-${field.fieldPath}`}
+                      >
+                        {FIELD_SUMMARIES[field.fieldPath]}
+                        {field.minimum !== null && field.maximum !== null
+                          ? ` 允许范围 ${field.minimum}–${field.maximum}。`
+                          : " 必须是有限正数。"}
                       </p>
-                    </StatusBanner>
-                  )}
-                  {(pendingSubmission !== null ||
-                    reloadedSubmission !== null) && (
-                    <StatusBanner variant="error" title="上一次保存结果未知">
-                      <p>
-                        请求未收到服务器确认,本次保存可能已生效也可能未生效。系统不会自动重试;
-                        请先核实该次提交的持久化结果,再决定下一步。
-                      </p>
-                      <div className="mf-actions">
+                    </div>
+                  ))}
+                  <div className="mf-runtime-form-actions">
+                    <Button type="submit" disabled={!canSave}>
+                      {submitting ? "保存中…" : "保存设置"}
+                    </Button>
+                    {edit !== null &&
+                      !submitting &&
+                      pendingSubmission === null && (
                         <Button
                           type="button"
                           variant="secondary"
-                          disabled={submitting || principalId === null}
-                          onClick={() => void reconcile()}
+                          onClick={() => {
+                            applyEdit(null);
+                            setResolutions({});
+                            setMessage(null);
+                            setFailure(null);
+                          }}
                         >
-                          核实上次提交
+                          {staleBaseline
+                            ? "放弃修改并采用最新发布值"
+                            : "放弃修改"}
                         </Button>
-                      </div>
-                    </StatusBanner>
-                  )}
-                  <form
-                    className="mf-form"
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      void submit();
-                    }}
-                  >
-                    {model.fields.map((field) => (
-                      <div className="mf-form-field" key={field.fieldPath}>
-                        <label
-                          htmlFor={`automation-setting-${field.fieldPath}`}
-                        >
-                          {field.label}
-                          {field.unit ? `(${field.unit})` : ""}
-                        </label>
-                        <div className="mf-form-control">
-                          <input
-                            id={`automation-setting-${field.fieldPath}`}
-                            name={field.fieldPath}
-                            inputMode="decimal"
-                            value={
-                              submitInput[field.fieldPath] ??
-                              publishedValues[field.fieldPath] ??
-                              ""
-                            }
-                            disabled={
-                              !model.canManage ||
-                              pendingSubmission !== null ||
-                              submitting
-                            }
-                            aria-invalid={
-                              recovery?.conflicts.includes(field.fieldPath)
-                                ? true
-                                : undefined
-                            }
-                            onChange={(event) => {
-                              const base = edit ?? {
-                                baseline: baselineOf(target),
-                                baselineValues: publishValues(target),
-                                input: publishedValues,
-                              };
-                              const input = {
-                                ...(recovery !== null
-                                  ? submitInput
-                                  : base.input),
-                                [field.fieldPath]: event.target.value,
-                              };
-                              applyEdit({ ...base, input });
-                              // Only this field's previous conflict decision is
-                              // dropped (its typed value just changed); other
-                              // fields keep the choice the operator already made.
-                              setResolutions((previous) => {
-                                const next = { ...previous };
-                                delete next[field.fieldPath];
-                                return next;
-                              });
-                              setMessage(null);
-                            }}
-                          />
-                          <span className="mf-form-unit">{field.unit}</span>
-                        </div>
-                        {recovery?.conflicts.includes(field.fieldPath) ? (
-                          <div className="mf-field-conflict" role="group">
-                            <p className="mf-field-help">
-                              当前发布值为
-                              {publishedValues[field.fieldPath] ?? "—"}
-                              {field.unit ? ` ${field.unit}` : ""},你输入的值是
-                              {submitInput[field.fieldPath] ?? "—"}
-                              {field.unit ? ` ${field.unit}` : ""}。请选择:
-                            </p>
-                            <div className="mf-actions">
-                              <Button
-                                type="button"
-                                variant="secondary"
-                                onClick={() =>
-                                  setResolutions((previous) => ({
-                                    ...previous,
-                                    [field.fieldPath]: {
-                                      choice: "current",
-                                      // Bind the decision to the value it reviewed:
-                                      // a later change to this field is a new
-                                      // conflict, not an inherited choice.
-                                      current:
-                                        publishedValues[field.fieldPath] ?? "",
-                                    },
-                                  }))
-                                }
-                              >
-                                采用当前值
-                              </Button>
-                              <Button
-                                type="button"
-                                variant="secondary"
-                                onClick={() =>
-                                  setResolutions((previous) => ({
-                                    ...previous,
-                                    [field.fieldPath]: {
-                                      choice: "mine",
-                                      current:
-                                        publishedValues[field.fieldPath] ?? "",
-                                    },
-                                  }))
-                                }
-                              >
-                                保留我的修改
-                              </Button>
-                            </div>
-                          </div>
-                        ) : null}
-                        <p className="mf-field-help">
-                          {FIELD_SUMMARIES[field.fieldPath]}
-                          {field.minimum !== null && field.maximum !== null
-                            ? ` 允许范围 ${field.minimum}–${field.maximum}。`
-                            : " 必须是有限正数。"}
-                        </p>
-                      </div>
+                      )}
+                  </div>
+                </form>
+                {visibleMessage !== null && (
+                  <p className="mf-dashboard-meta" role="status">
+                    {visibleMessage}
+                  </p>
+                )}
+                {recovery !== null && recovery.notes.length > 0 && (
+                  <ul className="mf-dashboard-meta" role="list">
+                    {recovery.notes.map((note) => (
+                      <li key={note}>{note}</li>
                     ))}
-                    <div className="mf-actions">
-                      <Button type="submit" disabled={!canSave}>
-                        {submitting ? "保存中…" : "保存设置"}
-                      </Button>
-                      {edit !== null &&
-                        !submitting &&
-                        pendingSubmission === null && (
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            onClick={() => {
-                              applyEdit(null);
-                              setResolutions({});
-                              setMessage(null);
-                              setFailure(null);
-                            }}
-                          >
-                            {staleBaseline
-                              ? "放弃修改并采用最新发布值"
-                              : "放弃修改"}
-                          </Button>
-                        )}
-                    </div>
-                  </form>
-                  {visibleMessage !== null && (
-                    <p className="mf-dashboard-meta" role="status">
-                      {visibleMessage}
-                    </p>
-                  )}
-                  {recovery !== null && recovery.notes.length > 0 && (
-                    <ul className="mf-dashboard-meta" role="list">
-                      {recovery.notes.map((note) => (
-                        <li key={note}>{note}</li>
-                      ))}
-                    </ul>
-                  )}
-                  {failure !== null && (
-                    <StatusBanner variant="error" title="保存未生效">
-                      {failure.fieldError !== null ? (
-                        <p>
-                          字段错误:{failure.fieldError}。Active
-                          未改变,本次请求没有发布。
-                        </p>
-                      ) : (
-                        <p>
-                          失败阶段:{failure.stage || "未知"};持久化状态:
-                          {failure.durableState || "上一份 Active 保持不变"}。
-                        </p>
-                      )}
-                      <p>下一步:{failure.nextAction}</p>
-                    </StatusBanner>
-                  )}
-                  {/* Diagnostic identities stay folded: they are for diagnosis,
-                    not the primary content of an operator decision. */}
-                  <details className="mf-automation-settings-diagnostics">
-                    <summary>诊断标识</summary>
-                    <dl>
-                      <dt>精确读取时间</dt>
-                      <dd>{model.asOf ?? "—"}</dd>
-                      <dt>已发布目标</dt>
-                      <dd>版本 {target.revisionVersion ?? "—"}</dd>
-                      <dt>配置复检上限</dt>
-                      <dd>{model.configRecheckSeconds} 秒</dd>
-                      <dt>Active 修订</dt>
-                      <dd>
-                        <code>{target.revisionId}</code>
-                      </dd>
-                      <dt>Active 摘要</dt>
-                      <dd>
-                        <code>{target.digest}</code>
-                      </dd>
-                      {lastPublished !== null && (
-                        <>
-                          <dt>最近一次成功发布的修订</dt>
-                          <dd>
-                            <code>{lastPublished.revisionId}</code>
-                          </dd>
-                        </>
-                      )}
-                    </dl>
-                  </details>
-                </section>
-                <RuntimeAdoptionCard model={model} />
+                  </ul>
+                )}
+                {failure !== null && (
+                  <StatusBanner variant="error" title="保存未生效">
+                    {failure.fieldError !== null ? (
+                      <p>
+                        字段错误:{failure.fieldError}。Active
+                        未改变,本次请求没有发布。
+                      </p>
+                    ) : (
+                      <p>
+                        失败阶段:{failure.stage || "未知"};持久化状态:
+                        {failure.durableState || "上一份 Active 保持不变"}。
+                      </p>
+                    )}
+                    <p>下一步:{failure.nextAction}</p>
+                  </StatusBanner>
+                )}
               </section>
-            </div>
+              <RuntimeAdoptionCard model={model} />
+            </section>
           );
         }}
       </AuthorizedReadBoundary>
