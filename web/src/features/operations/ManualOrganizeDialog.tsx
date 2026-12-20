@@ -6644,7 +6644,9 @@ export function ManualOrganizeDialog({
             </p>
           </StatusBanner>
         ) : null}
-        {selectionOverlapsAdmitted && confirmationNotice === null ? (
+        {!confirmationInProgress &&
+        selectionOverlapsAdmitted &&
+        confirmationNotice === null ? (
           <StatusBanner variant="warning" title="所选范围包含已受理条目">
             <p>
               已受理项不会重复执行。请取消选择已受理项(或在逐项复核中将其标为暂不纳入)

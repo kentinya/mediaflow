@@ -826,6 +826,7 @@ test("the same-page preparation links the summary and confirms one exact subset"
       spinnerEnd: 0,
       showedInterimPage: false,
       hidReview: false,
+      showedAlreadyAdmittedWarning: false,
     };
     const observer = new MutationObserver(() => {
       if (document.querySelector(".mf-organize-handoff") !== null) {
@@ -838,6 +839,12 @@ test("the same-page preparation links the summary and confirms one exact subset"
         feedback.spinnerStart ||= performance.now();
         if (document.querySelector(".mf-organize-batch-review") === null) {
           feedback.hidReview = true;
+        }
+        const stage = spinner
+          .closest(".mf-organize-dialog")
+          ?.querySelector(".mf-organize-stage");
+        if (stage?.textContent?.includes("所选范围包含已受理条目")) {
+          feedback.showedAlreadyAdmittedWarning = true;
         }
       } else if (feedback.spinnerStart > 0) {
         feedback.spinnerEnd = performance.now();
@@ -868,6 +875,7 @@ test("the same-page preparation links the summary and confirms one exact subset"
   );
   expect(feedback.showedInterimPage).toBe(false);
   expect(feedback.hidReview).toBe(false);
+  expect(feedback.showedAlreadyAdmittedWarning).toBe(false);
   await expect(
     page.getByRole("heading", { name: "文件", exact: true }),
   ).toBeVisible();
