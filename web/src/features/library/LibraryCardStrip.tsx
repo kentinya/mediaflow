@@ -56,11 +56,12 @@ function useVisibleCardCount(): {
   return { containerRef, visibleCount };
 }
 
-function useDismiss(onDismiss: () => void): {
+function useDismiss(open: boolean, onDismiss: () => void): {
   readonly popoverRef: React.RefObject<HTMLDivElement | null>;
 } {
   const popoverRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
+    if (!open) return;
     const handleKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.stopPropagation();
@@ -84,7 +85,7 @@ function useDismiss(onDismiss: () => void): {
       document.removeEventListener("keydown", handleKey, true);
       document.removeEventListener("pointerdown", handlePointer, true);
     };
-  }, [onDismiss]);
+  }, [open, onDismiss]);
   return { popoverRef };
 }
 
@@ -116,7 +117,7 @@ export function CardActionMenu({
 }) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
-  const { popoverRef } = useDismiss(() => setOpen(false));
+  const { popoverRef } = useDismiss(open, () => setOpen(false));
   const close = () => {
     setOpen(false);
     triggerRef.current?.focus();
@@ -277,7 +278,7 @@ export function LibraryCardStrip({
   const [moreOpen, setMoreOpen] = useState(false);
   const [overflowQuery, setOverflowQuery] = useState("");
   const moreTriggerRef = useRef<HTMLButtonElement | null>(null);
-  const { popoverRef } = useDismiss(() => setMoreOpen(false));
+  const { popoverRef } = useDismiss(moreOpen, () => setMoreOpen(false));
   const overflowMode = libraries.length > visibleCount;
   const cardSlots = overflowMode
     ? Math.max(1, visibleCount - 1)

@@ -8,7 +8,7 @@ Route: `/medialib/files`
 Work authority: [SLICE.md](../SLICE.md) / [TASK.md](../TASK.md) under the
 [workflow](development-workflow.md); large-Slice acceptance: [Progress](progress.md).
 The [accepted browse correction](https://github.com/kentinya/mediaflow/blob/53bcc0a3d6e6506bec23dfa92aa35e27cc1864f5/TASK.md#patch-20261113-2--b-pass)
-records shared list/grid feedback, current-page sorting and session column widths specified below.
+records the earlier shared list/grid and column-width behavior.
 
 The written composition below defines hierarchy: no card statistics or thumbnails;
 both library selectors share cards with name/selection/menu and selected context with enabled state/
@@ -18,7 +18,7 @@ path only. Reuse the shared shell; this visual specification adds no unrelated F
 
 [Slice50](https://github.com/kentinya/mediaflow/blob/214b69b1e64b24fc22068c2e1760cd1b0c6ac787/SLICE.md) / `V2-UX-009–012` 已于 2026-11-07 通过独立 A 终审。
 已删除本页与资源库文件页的页内左侧目录树及占位，浏览区利用释放宽度；保留全局侧栏、
-面包屑、上一级/根目录、文件夹、视图、选择、刷新与滚动加载，共享顶栏仅保留账户入口，
+面包屑、上一级/根目录、文件夹与滚动加载，共享顶栏仅保留账户入口，
 不新增替代树或顶栏关键词入口。
 
 添加/编辑媒体库与资源库四个入口都改为与自动化新建/编辑协调的居中弹卡，保留字段/值、
@@ -48,21 +48,30 @@ path only. Reuse the shared shell; this visual specification adds no unrelated F
 | Card strip | Libraries by name, with a selected state and independent action menu. Responsive overflow follows ResourceLibrary Files. |
 | Selected-library context | Immediately below the cards, show the exact configured `路径` and the current `状态`. The root path is `/`. |
 | Directory navigation | No page-local tree/placeholder; folders, exact breadcrumbs and parent/root navigation retain browsing. |
-| File toolbar | Relative breadcrumbs, `刷新` and list/grid controls; the shared top bar keeps no keyword field. |
-| Table | `选择 \| 名称 \| 类型 \| 大小 \| 修改时间`; type icons, directory navigation and selection. Name/size sort only the loaded entries; the toolbar keeps a compact `排序：…` status and a `显示设置` menu whose `恢复默认顺序` resets only the order. Four data columns have discoverable drag/keyboard width handles, and the same menu exposes a session-only `恢复默认列宽` entry in list view only; order and width recovery are disabled at their own default and reset independently. User-set widths are realized by a table exactly as wide as its columns, so the visible boundary follows the announced width; leftover pane space stays outside the table and the default layout still fills it. No persistent operation column. |
+| File toolbar | The root and current directory stay visible in one line. Deeper paths collapse intermediate directories behind the ellipsis. The path can expand to show the full names and navigate to an ancestor. The current directory updates every 30 seconds in the foreground, when the tab becomes visible again and when the connection returns. |
+| Table | `名称 \| 类型 \| 大小 \| 修改时间`, with fixed column widths. Each header cycles the loaded entries through ascending, descending and the original directory order. Type uses the displayed labels. Modified time uses the actual timestamp, with unavailable times last in both directions. |
 | Entry context menu | Right-click, Context Menu key or `Shift+F10` offers `打开` for browsable folders. Folder left click opens directly. |
-| Grid | Same entries, exact path selection, select-all/clear, commands and loaded-entry order using type icons, without thumbnails/artwork. |
-| Continuation | Scroll to append the next batch to the same directory using its cursor. Both views share loaded rows and selections. The pane ends at the entries or the continuation feedback. Keep loaded rows on continuation failure. |
+| Continuation | Scroll to append the next batch to the same directory using its cursor. Keep loaded rows on continuation failure and offer a scoped retry. |
 | Add/Edit card | Centered bounded overlay, close button, step rail, form and footer; `基本信息 → 存储位置 → 确认`. |
 
 The desktop reference has an approximately `208 px` left rail and `58 px` top bar. These guide
 composition. Library cards sit above the full-width browse area. Add/Edit uses a bounded centered
 overlay. Verify readable actions and hover, focus, pressed and selected states in both themes.
+The list emphasizes names, uses distinct type icons and identifies openable folders with a chevron.
+Short directories end at the last row. A narrow listing uses one column with type, file size and
+modified time below the name. All four sort buttons fit above the entries and long names wrap
+within the list.
+On browser reload, the shell stays visible and a quick first directory read shows the page
+directly. A slower read uses the shared thin line at the top of the content area, covering
+both the library list and the selected directory read.
+On entry from the sidebar, the prior page stays visible until the library list and the first
+directory read are ready. When changing libraries or opening a directory, the current list
+stays visible until the destination read finishes. Slow reads use the shared thin line.
 Selected items stay distinguishable while hovered, and reduced motion keeps the feedback immediate.
 In a short window, scroll the Add/Edit and operation-status bodies and reach their last controls.
 In Copy and Move, the dialog body scrolls while the list stays in place. Closing returns to the
 original button. [Shared appearance and scroll behavior](product-experience.md#web-entry-and-local-appearance)
-Column widths and loaded-entry order are presentation session state, not durable preferences.
+The selected sort lasts for the page session.
 
 ## Explicit Image Overrides
 
@@ -70,7 +79,7 @@ Column widths and loaded-entry order are presentation session state, not durable
   `未统计`, dash placeholder or loading-statistics row, and no collection for these values.
 - Replace movie/poster/fanart thumbnails with folder/video/image/text/other type icons. No content
   image requests, artwork lookup, thumbnail generation or FFmpeg/FFprobe.
-- Keep per-file size in the table and selection on the entries.
+- Keep per-file size in the table.
 - No page `整理`/`批量整理`, recognition/status column, organize banner, Scan/Preview action or
   retired Library landing content. Shared `整理规则` navigation remains.
 - No browser Upload/Download in the More menu.
@@ -87,7 +96,7 @@ Use deterministic fake/local data to reproduce the structural state:
 - relative directory `Breaking Bad` inside the second library; `TV Shows` may label its configured
   root but must not be duplicated in the relative request;
 - three season directories, three `Breaking.Bad.S01E0*.mkv` files, `poster.jpg`, `fanart.jpg` and
-  `logo.png`; two videos selected by their checkboxes;
+  `logo.png`;
 - type icons in every row, no card totals, enabled badges and Add step 1 open.
 
 These are synthetic library labels, not new provider requirements or authorization for production
@@ -120,7 +129,7 @@ policy rewrite.
 
 Provide truthful loading, no libraries, empty directory, 401/403, missing/disabled library,
 unavailable Storage, stale path/cursor, malformed response, invalid form and failed activation
-states. Each supplies a concrete next action. Refresh reconciles live entries and selection;
+states. Each supplies a concrete next action. Background reads display up-to-date entries;
 it never fabricates removed entries or a directory tree.
 
 File entries are browsed and selected. ResourceLibrary organizing remains available from Files.
@@ -129,7 +138,7 @@ File entries are browsed and selected. ResourceLibrary organizing remains availa
 
 Capture Add/Edit card-open step 1 and card-closed states at `1536 x 1024`, zoom `100%`, scale `1`
 with deterministic entries, plus narrow-screen and keyboard/focus evidence. Verify hierarchy,
-entry selection, five columns, context-menu entry, card and required functional states
+four columns, context-menu entry, card and required functional states
 against the current written composition. No comparison with the retired image is required.
 Tree/drawer geometry, statistics and artwork remain absent under the current presentation contract.
 Verify readable spacing, actual interaction and the existing business/safety rules.

@@ -2016,13 +2016,14 @@ test("sidebar handoff keeps the storage and both library bodies steady through f
 
   const sampleSlowHandoff = async (pageId: string, waitingName: string) => {
     const destination = byPage(pageId);
+    const source = await currentPath(page);
     await startNavigationSampler(page, 3_400);
     await openSidebarLink(page, destination.name);
-    if (pageId === "storage") {
+    if (pageId === "storage" || pageId === "library") {
       await expect(
         page.locator(".mf-shell-page-wait .mf-workspace-tab-wait"),
       ).toBeVisible();
-      await expect(page.getByRole("region", { name: "探索" })).toBeVisible();
+      expect(await currentPath(page)).toBe(source);
       await expect.poll(() => currentPath(page)).toBe(destination.path);
     } else {
       await expect.poll(() => currentPath(page)).toBe(destination.path);

@@ -1112,6 +1112,8 @@ const MEDIA_LIBRARIES = [
   },
 ];
 
+const LONG_MEDIA_DIRECTORY = "幕后花絮".repeat(15);
+
 /** One MediaLibrary-relative directory listing, keyed by library and path. */
 function mediaLibraryEntries(libraryId, path) {
   if (libraryId === "movies") {
@@ -1164,6 +1166,11 @@ function mediaLibraryEntries(libraryId, path) {
     }
     if (path === "Breaking Bad/Season 1") {
       return [
+        directoryEntry(
+          LONG_MEDIA_DIRECTORY,
+          `Breaking Bad/Season 1/${LONG_MEDIA_DIRECTORY}`,
+          REFERENCE_MODIFIED_LATEST,
+        ),
         fileEntry(
           "Breaking.Bad.S01E01.mkv",
           "Breaking Bad/Season 1/Breaking.Bad.S01E01.mkv",
@@ -1176,6 +1183,11 @@ function mediaLibraryEntries(libraryId, path) {
           1_073_742_848,
           REFERENCE_MODIFIED_LATEST,
         ),
+      ];
+    }
+    if (path === `Breaking Bad/Season 1/${LONG_MEDIA_DIRECTORY}`) {
+      return [
+        fileEntry("notes.txt", `${path}/notes.txt`, 512, REFERENCE_MODIFIED_LATEST),
       ];
     }
     return [];

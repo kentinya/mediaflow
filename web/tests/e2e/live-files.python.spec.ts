@@ -230,6 +230,29 @@ test("the API and the Web MediaLibrary page list the same live directory", async
   await expect(
     page.getByLabel("文件条目 Alpha.2001.mkv", { exact: true }),
   ).toBeVisible();
+
+  await page.setViewportSize({ width: 320, height: 844 });
+  const longName = page
+    .getByRole("row", { name: `文件条目 ${LONG_NAME}`, exact: true })
+    .locator(".mf-media-file-name");
+  await expect(longName).toHaveText(LONG_NAME);
+  await expect
+    .poll(() =>
+      longName.evaluate((element) => {
+        return (
+          element.clientHeight /
+          Number.parseFloat(getComputedStyle(element).lineHeight)
+        );
+      }),
+    )
+    .toBeGreaterThan(1);
+  await expect
+    .poll(() =>
+      page
+        .getByRole("region", { name: "媒体库文件列表", exact: true })
+        .evaluate((element) => element.scrollWidth - element.clientWidth),
+    )
+    .toBeLessThanOrEqual(1);
 });
 
 test("cursor pagination binds library kind/id/root and reaches every entry", async ({
@@ -344,14 +367,14 @@ test("the live read is strictly read-only on the server", async ({ page }) => {
   expect(mutations).toEqual([]);
 });
 
-test("sorted and selected live folders open the same real entry on both pages", async ({
+test("sorted live folders open the same real entry on both pages", async ({
   page,
 }) => {
   for (const kind of ["resource", "media"] as const) {
     const library = kind === "resource" ? "source" : "movies";
     await openWebFiles(page, kind, library, LIVE_PATH);
 
-    const nameHeader = page.locator('th[data-column-width="name"]');
+    const nameHeader = page.getByRole("columnheader", { name: "名称" });
     const nameSort = nameHeader.getByRole("button", { name: "名称" });
     await nameSort.click();
     await expect(nameHeader).toHaveAttribute("aria-sort", "ascending");
@@ -363,33 +386,39 @@ test("sorted and selected live folders open the same real entry on both pages", 
     const nameResize = page.getByRole("separator", {
       name: "调整名称列宽",
     });
-    const widthBefore = Number(await nameResize.getAttribute("aria-valuenow"));
-    await nameResize.focus();
-    await page.keyboard.press("ArrowRight");
-    await expect
-      .poll(async () => Number(await nameResize.getAttribute("aria-valuenow")))
-      .toBe(widthBefore + 16);
+    const widthBefore =
+      kind === "resource"
+        ? Number(await nameResize.getAttribute("aria-valuenow"))
+        : 0;
+    if (kind === "resource") {
+      await nameResize.focus();
+      await page.keyboard.press("ArrowRight");
+      await expect
+        .poll(async () =>
+          Number(await nameResize.getAttribute("aria-valuenow")),
+        )
+        .toBe(widthBefore + 16);
+    }
 
-    // The selected path is the real directory, not a re-ordered display index.
-    await page.getByRole("checkbox", { name: "选择 Gamma-Directory" }).check();
-    await expect(
-      page.getByRole("checkbox", { name: "选择 Gamma-Directory" }),
-    ).toBeChecked();
+    if (kind === "resource") {
+      await page
+        .getByRole("checkbox", { name: "选择 Gamma-Directory" })
+        .check();
+      // The same exact selection follows the grid/list switch before opening.
+      await page.getByRole("button", { name: "网格视图" }).click();
+      await expect(
+        page.getByRole("checkbox", { name: "选择 Gamma-Directory" }),
+      ).toBeChecked();
+      await expect(
+        page.getByLabel("文件条目 Gamma-Directory", { exact: true }),
+      ).toHaveClass(/is-selected/);
+      await page.getByRole("button", { name: "列表视图" }).click();
+      await expect(
+        page.getByRole("checkbox", { name: "选择 Gamma-Directory" }),
+      ).toBeChecked();
+    }
 
-    // The same exact selection follows the grid/list switch before opening.
-    await page.getByRole("button", { name: "网格视图" }).click();
-    await expect(
-      page.getByRole("checkbox", { name: "选择 Gamma-Directory" }),
-    ).toBeChecked();
-    await expect(
-      page.getByLabel("文件条目 Gamma-Directory", { exact: true }),
-    ).toHaveClass(/is-selected/);
-    await page.getByRole("button", { name: "列表视图" }).click();
-    await expect(
-      page.getByRole("checkbox", { name: "选择 Gamma-Directory" }),
-    ).toBeChecked();
-
-    // Opening the sorted/selected row performs the real Storage read.
+    // Opening the sorted row performs the real Storage read.
     await page
       .getByRole("row", { name: "文件条目 Gamma-Directory" })
       .getByRole("button", { name: "Gamma-Directory" })
@@ -400,10 +429,12 @@ test("sorted and selected live folders open the same real entry on both pages", 
     await expect(page.getByText(/Gamma-Directory/).first()).toBeVisible();
     // The new real directory keeps the same order and column width.
     await expect(nameHeader).toHaveAttribute("aria-sort", "descending");
-    await expect(nameResize).toHaveAttribute(
-      "aria-valuenow",
-      String(widthBefore + 16),
-    );
+    if (kind === "resource") {
+      await expect(nameResize).toHaveAttribute(
+        "aria-valuenow",
+        String(widthBefore + 16),
+      );
+    }
   }
 });
 
@@ -534,15 +565,7 @@ test("[Task60.3] a finished narrow MediaLibrary root keeps its place without a f
   await swipeUp(page);
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
 
-  const live = page.getByRole("checkbox", {
-    name: "选择 Live",
-    exact: true,
-  });
-  await live.check();
-  await expect(live).toBeChecked();
-  await expect(page.locator(".mf-files-footer")).toHaveCount(0);
-  await live.uncheck();
-  await expect(live).not.toBeChecked();
+  await expect(page.getByRole("table").getByRole("checkbox")).toHaveCount(0);
 
   // A shorter window still scrolls to the final entry.
   await page.setViewportSize({ width: 390, height: 460 });

@@ -23,8 +23,8 @@ import { Icon } from "../../shared/ui/Icons";
 export type FilesSortField = "name" | "size";
 export type FilesSortDirection = "asc" | "desc";
 
-export interface FilesSortState {
-  readonly field: FilesSortField;
+export interface FilesSortState<Field extends FilesColumnKey = FilesSortField> {
+  readonly field: Field;
   readonly direction: FilesSortDirection;
 }
 
@@ -131,10 +131,10 @@ export function sortFilesRows<T extends FilesSortableRow>(
 }
 
 /** First selection of a field is ascending; a repeated selection reverses it. */
-export function nextFilesSort(
-  current: FilesSortState | null,
-  field: FilesSortField,
-): FilesSortState {
+export function nextFilesSort<Field extends FilesColumnKey>(
+  current: FilesSortState<Field> | null,
+  field: Field,
+): FilesSortState<Field> {
   if (current?.field !== field) return { field, direction: "asc" };
   return {
     field,
@@ -148,16 +148,16 @@ export function filesSortLabel(sort: FilesSortState | null): string {
   return field + (sort.direction === "asc" ? "升序" : "降序");
 }
 
-export function FilesSortButton({
+export function FilesSortButton<Field extends FilesColumnKey>({
   field,
   label,
   sort,
   onSort,
 }: {
-  readonly field: FilesSortField;
+  readonly field: Field;
   readonly label: string;
-  readonly sort: FilesSortState | null;
-  readonly onSort: (field: FilesSortField) => void;
+  readonly sort: FilesSortState<Field> | null;
+  readonly onSort: (field: Field) => void;
 }) {
   const active = sort !== null && sort.field === field;
   const indicator =

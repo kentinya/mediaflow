@@ -21,9 +21,12 @@ async function openFiles(
       exact: true,
     }),
   ).toBeVisible();
-  await expect(page.getByRole("button", { name: "网格视图" })).toBeVisible();
-  await page.getByRole("button", { name: "网格视图" }).click();
-  await expect(page.locator(".mf-files-grid")).toBeVisible();
+  if (kind === "resource") {
+    await page.getByRole("button", { name: "网格视图" }).click();
+    await expect(page.locator(".mf-files-grid")).toBeVisible();
+  } else {
+    await expect(page.getByRole("table")).toBeVisible();
+  }
   if (origin === undefined) {
     const localCrypto = await page.evaluate(() => ({
       secureContext: window.isSecureContext,
@@ -71,21 +74,25 @@ for (const kind of ["resource", "media"] as const) {
     await page.goto(url + "&operationTaskId=retired-task");
     await submitSignIn(page, accountForToken(ADMIN_TOKEN));
 
-    for (const view of ["列表视图", "网格视图"]) {
-      await page.getByRole("button", { name: view }).click();
+    for (const view of kind === "resource"
+      ? ["列表视图", "网格视图"]
+      : [null]) {
+      if (view !== null) await page.getByRole("button", { name: view }).click();
       const browse = page.getByRole("region", {
         name: kind === "resource" ? "文件浏览" : "媒体库文件浏览",
         exact: true,
       });
-      const selection = browse
-        .getByRole("checkbox", { name: /^选择 Browser-Rename-/ })
-        .first();
-      await selection.check();
-      await expect(selection).toBeChecked();
       if (kind === "resource") {
+        const selection = browse
+          .getByRole("checkbox", { name: /^选择 Browser-Rename-/ })
+          .first();
+        await selection.check();
+        await expect(selection).toBeChecked();
         await expect(
           browse.getByRole("button", { name: "批量整理" }),
         ).toBeEnabled();
+      } else {
+        await expect(browse.getByRole("checkbox")).toHaveCount(0);
       }
       for (const label of [
         "新建文件夹",
@@ -183,45 +190,44 @@ for (const kind of ["resource", "media"] as const) {
       `${resource ? "/resourcelib/files?resourceLibraryId=source" : "/medialib/files?mediaLibraryId=movies"}&path=${path}`,
     );
     await submitSignIn(page, accountForToken(ADMIN_TOKEN));
-    if (!resource) await page.getByRole("button", { name: "网格视图" }).click();
 
     const first = page.getByRole("checkbox", { name: "选择 scroll-000.mkv" });
-    await first.check();
-    await expect(
-      page.getByRole("checkbox", { name: /^选择 scroll-/ }),
-    ).toHaveCount(50);
+    const rows = page.getByRole("row", { name: /^文件条目 scroll-/ });
+    if (resource) await first.check();
+    await expect(rows).toHaveCount(50);
     expect(cursors).toEqual([]);
     const end = page.locator("[data-files-list-end]");
     await end.scrollIntoViewIfNeeded();
     const retry = page.getByRole("button", { name: "重试加载" });
     await expect(retry).toBeVisible();
-    await expect(first).toBeChecked();
+    if (resource) await expect(first).toBeChecked();
     await retry.click();
-    await expect(
-      page.getByRole("checkbox", { name: /^选择 scroll-/ }),
-    ).toHaveCount(100);
+    await expect(rows).toHaveCount(100);
     expect(cursors).toHaveLength(2);
     expect(cursors[1]).toBe(cursors[0]);
     await end.scrollIntoViewIfNeeded();
-    await expect(
-      page.getByRole("checkbox", { name: /^选择 scroll-/ }),
-    ).toHaveCount(112);
-    await expect(first).toBeChecked();
+    await expect(rows).toHaveCount(112);
+    if (resource) await expect(first).toBeChecked();
     await expect(end).toHaveCount(0);
     expect(cursors).toHaveLength(3);
     await expect(
       page.getByRole("button", { name: /^(上一页|下一页)$/ }),
     ).toHaveCount(0);
     await expect(
-      page.getByRole("checkbox", { name: "选择 scroll-111.mkv" }),
+      page.getByRole("row", { name: "文件条目 scroll-111.mkv" }),
     ).toHaveCount(1);
-    await page.getByRole("button", { name: "刷新" }).click();
-    await expect.poll(() => cursors.length).toBe(5);
-    await expect(
-      page.getByRole("checkbox", { name: /^选择 scroll-/ }),
-    ).toHaveCount(112);
-    await expect(first).not.toBeChecked();
     if (resource) {
+      await page.getByRole("button", { name: "刷新" }).click();
+    } else {
+      await page.evaluate(() => {
+        window.dispatchEvent(new Event("offline"));
+        window.dispatchEvent(new Event("online"));
+      });
+    }
+    await expect.poll(() => cursors.length).toBe(5);
+    await expect(rows).toHaveCount(112);
+    if (resource) {
+      await expect(first).not.toBeChecked();
       await page.getByRole("checkbox", { name: "选择全部" }).check();
       await expect(
         page.getByRole("button", { name: "批量整理" }),
@@ -229,18 +235,21 @@ for (const kind of ["resource", "media"] as const) {
       await expect(
         page.getByText("每次最多整理 100 个项目，请减少选择。"),
       ).toBeVisible();
+    } else {
+      await expect(page.getByRole("table").getByRole("checkbox")).toHaveCount(
+        0,
+      );
     }
   });
 }
 
-async function gridViewportJourney(
-  page: Page,
-  kind: "resource" | "media",
-): Promise<void> {
-  await openFiles(page, kind);
+test("ResourceLibrary Files keeps a long grid inside one viewport", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await openFiles(page, "resource");
   await page.setViewportSize({ width: 1024, height: 600 });
-  const prefix = kind === "resource" ? "Resource" : "Media";
-  const folder = `Browser-Grid-${prefix}-Directory`;
+  const folder = `Browser-Grid-Resource-Directory`;
   await page.getByRole("button", { name: folder, exact: true }).click();
 
   const grid = page.locator(".mf-files-grid-scroll");
@@ -329,12 +338,12 @@ async function gridViewportJourney(
   // A short directory at 1440x900 does not create an unnecessary rail.
   await page
     .getByRole("button", {
-      name: kind === "resource" ? "返回资源库根目录" : "返回媒体库根目录",
+      name: "返回资源库根目录",
     })
     .click();
   await page
     .getByRole("button", {
-      name: `Browser-Grid-${prefix}-Short-Directory`,
+      name: `Browser-Grid-Resource-Short-Directory`,
       exact: true,
     })
     .click();
@@ -363,20 +372,114 @@ async function gridViewportJourney(
   await expect(page.locator("footer.mf-files-footer")).toHaveCount(0);
   await item.uncheck();
   await expect(item).not.toBeChecked();
-}
-
-test("ResourceLibrary Files keeps a long grid inside one viewport", async ({
-  page,
-}) => {
-  test.setTimeout(120_000);
-  await gridViewportJourney(page, "resource");
 });
 
-test("MediaLibrary Files keeps a long grid inside one viewport without a footer", async ({
+test("MediaLibrary sidebar entry waits for the real default directory", async ({
   page,
 }) => {
-  test.setTimeout(120_000);
-  await gridViewportJourney(page, "media");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await submitSignIn(page, accountForToken(ADMIN_TOKEN));
+  const explore = page.getByRole("region", { name: "探索" });
+  await expect(explore).toBeVisible();
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let reads = 0;
+  await page.route("**/api/media-libraries/archive/files", async (route) => {
+    reads += 1;
+    await held;
+    await route.continue();
+  });
+  const line = page.locator(".mf-shell-page-wait .mf-workspace-tab-wait");
+  try {
+    await page.getByRole("link", { name: "Library", exact: true }).click();
+    await expect(line).toBeVisible();
+    await expect(explore).toBeVisible();
+    expect(reads).toBe(1);
+    release();
+    await expect(page.getByText(/此目录为空/)).toBeVisible();
+    await expect(page).toHaveURL(/\/medialib\/files\?mediaLibraryId=archive$/);
+    await expect(line).toHaveCount(0);
+    expect(reads).toBe(1);
+  } finally {
+    release();
+  }
+});
+
+test("MediaLibrary browser reload waits for the real root listing", async ({
+  page,
+}) => {
+  await openFiles(page, "media");
+  // A browser can reload the library landing URL before it has an explicit ID.
+  await page.evaluate(() =>
+    window.history.replaceState(window.history.state, "", "/medialib/files"),
+  );
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const isRootRead = (url: URL) =>
+    url.pathname === "/api/media-libraries/archive/files" &&
+    !url.searchParams.has("path");
+  await page.route(
+    isRootRead,
+    async (route) => {
+      await held;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  const rootRead = page.waitForRequest((request) =>
+    isRootRead(new URL(request.url())),
+  );
+  const line = page.locator(".mf-shell-page-wait .mf-workspace-tab-wait");
+  try {
+    await page.reload();
+    await rootRead;
+    await expect(line).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "媒体库", exact: true }),
+    ).toBeHidden();
+    release();
+    await expect(page.getByText(/此目录为空/)).toBeVisible();
+    await expect(line).toBeHidden();
+    await expect(page).toHaveURL(/\/medialib\/files\?mediaLibraryId=archive$/);
+  } finally {
+    release();
+  }
+});
+
+test("MediaLibrary keeps a long list inside one viewport", async ({ page }) => {
+  await openFiles(page, "media");
+  await page.setViewportSize({ width: 1024, height: 600 });
+  await page
+    .getByRole("button", { name: "Browser-Grid-Media-Directory", exact: true })
+    .click();
+  const table = page.locator(".mf-files-table-scroll");
+  const firstRow = page.getByRole("row", { name: "文件条目 grid-000.txt" });
+  await firstRow.focus();
+  await page.keyboard.press("PageDown");
+  await expect
+    .poll(() => table.evaluate((element) => element.scrollTop))
+    .toBeGreaterThan(0);
+  // Let native PageDown scrolling settle before measuring wheel input.
+  await expect
+    .poll(async () => {
+      const before = await table.evaluate((element) => element.scrollTop);
+      await page.waitForTimeout(80);
+      return before === (await table.evaluate((element) => element.scrollTop));
+    })
+    .toBe(true);
+  const pageScroll = await page.evaluate(() => window.scrollY);
+  await table.hover({ position: { x: 40, y: 40 } });
+  await page.mouse.wheel(0, 5000);
+  const lastRow = page.getByRole("row", { name: "文件条目 grid-049.txt" });
+  await expect(lastRow).toBeInViewport();
+  await lastRow.focus();
+  await expect(lastRow).toBeFocused();
+  expect(await page.evaluate(() => window.scrollY)).toBe(pageScroll);
 });
 
 async function libraryFileNames(
@@ -880,54 +983,51 @@ for (const kind of ["resource", "media"] as const) {
   });
 }
 
-test("Task52.2 both Files pages keep one reserved refresh state over real reads", async ({
+test("Task52.2 ResourceLibrary Files keeps one reserved refresh state over real reads", async ({
   page,
 }) => {
-  const DELAY =
-    /\/api\/(?:resource-libraries\/[^/]+|media-libraries\/[^/]+)\/files(?:\?|$)/;
+  const DELAY = /\/api\/resource-libraries\/[^/]+\/files(?:\?|$)/;
 
-  for (const kind of ["resource", "media"] as const) {
-    await openFiles(page, kind);
-    const slot = page.locator(".mf-files-refresh-slot");
-    await expect(slot).toBeVisible();
-    const content = page.locator(".mf-files-grid");
-    await expect(content).toBeVisible();
-    const contentBefore = await content.boundingBox();
-    const slotBefore = await slot.boundingBox();
-    expect(contentBefore).not.toBeNull();
+  await openFiles(page, "resource");
+  const slot = page.locator(".mf-files-refresh-slot");
+  await expect(slot).toBeVisible();
+  const content = page.locator(".mf-files-grid");
+  await expect(content).toBeVisible();
+  const contentBefore = await content.boundingBox();
+  const slotBefore = await slot.boundingBox();
+  expect(contentBefore).not.toBeNull();
 
-    // The quick real refresh really repeats, yet no transient busy line is
-    // inserted and nothing in the list moves.
-    await page.getByRole("button", { name: /刷新/ }).click();
-    await expect(content).toBeVisible();
-    await expect(page.getByText("正在刷新当前目录...")).toHaveCount(0);
-    expect((await content.boundingBox())?.y).toBeCloseTo(
-      contentBefore?.y ?? 0,
-      1,
-    );
+  // The quick real refresh really repeats, yet no transient busy line is
+  // inserted and nothing in the list moves.
+  await page.getByRole("button", { name: /刷新/ }).click();
+  await expect(content).toBeVisible();
+  await expect(page.getByText("正在刷新当前目录...")).toHaveCount(0);
+  expect((await content.boundingBox())?.y).toBeCloseTo(
+    contentBefore?.y ?? 0,
+    1,
+  );
 
-    // The slow real refresh (delayed through interception of the page's own
-    // list read) shows one stable busy line in the reserved slot while the
-    // current directory stays readable and stationary; it clears when the
-    // read lands.
-    await page.route(DELAY, async (route) => {
-      const response = await route.fetch();
-      await new Promise((resolve) => setTimeout(resolve, 1_300));
-      await route.fulfill({ response });
-    });
-    await page.getByRole("button", { name: /刷新/ }).click();
-    await expect(page.getByText("正在刷新当前目录...")).toBeVisible();
-    await expect(content).toBeVisible();
-    expect((await content.boundingBox())?.y).toBeCloseTo(
-      contentBefore?.y ?? 0,
-      1,
-    );
-    expect((await slot.boundingBox())?.y).toBeCloseTo(slotBefore?.y ?? 0, 1);
-    await expect(page.getByText("正在刷新当前目录...")).toHaveCount(0);
-    expect((await content.boundingBox())?.y).toBeCloseTo(
-      contentBefore?.y ?? 0,
-      1,
-    );
-    await page.unroute(DELAY);
-  }
+  // The slow real refresh (delayed through interception of the page's own
+  // list read) shows one stable busy line in the reserved slot while the
+  // current directory stays readable and stationary; it clears when the
+  // read lands.
+  await page.route(DELAY, async (route) => {
+    const response = await route.fetch();
+    await new Promise((resolve) => setTimeout(resolve, 1_300));
+    await route.fulfill({ response });
+  });
+  await page.getByRole("button", { name: /刷新/ }).click();
+  await expect(page.getByText("正在刷新当前目录...")).toBeVisible();
+  await expect(content).toBeVisible();
+  expect((await content.boundingBox())?.y).toBeCloseTo(
+    contentBefore?.y ?? 0,
+    1,
+  );
+  expect((await slot.boundingBox())?.y).toBeCloseTo(slotBefore?.y ?? 0, 1);
+  await expect(page.getByText("正在刷新当前目录...")).toHaveCount(0);
+  expect((await content.boundingBox())?.y).toBeCloseTo(
+    contentBefore?.y ?? 0,
+    1,
+  );
+  await page.unroute(DELAY);
 });

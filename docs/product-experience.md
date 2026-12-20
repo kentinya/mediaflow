@@ -1018,13 +1018,13 @@ Hash checks and streamed transfers read content according to the selected operat
 
 ### Browse feedback, selection and table controls
 
-Both library pages show light hover/pressed feedback, a clear keyboard focus and persistent selected
-states for files/folders in list and grid. A checkbox selects the exact path without opening a folder;
+Both library pages show hover and keyboard focus states for entries. In ResourceLibrary Files,
+list and grid also show selected states. A checkbox selects the exact path without opening a folder;
 Space toggles a focused checkbox. List/grid changes preserve the same selection. The select-all
 checkbox selects or clears the loaded entries. Directory/page/library changes keep the existing selection
 lifecycle. Folder clicks still open that folder; ordinary file clicks add no new operation.
 
-Name/size headers sort only the loaded current page. A compact toolbar status reads
+In ResourceLibrary Files, name/size headers sort only the loaded entries. A compact toolbar status reads
 `当前页排序：…` (the initial state is `默认顺序`), and its `显示设置` menu offers `恢复默认顺序`;
 list and grid share that order, and sorting neither fetches more pages nor changes command targets.
 Four data-column handles support dragging and left/right keys; the same menu offers
@@ -1044,7 +1044,7 @@ actual desktop/narrow/short-window validation are linked from the [documentation
 
 ### File browsing and selection
 
-Use the toolbar to browse and entry checkboxes to select. Folder menus offer Open, and
+Use the toolbar to browse and Files entry checkboxes to select. Folder menus offer Open, and
 eligible ResourceLibrary entries also offer Organize. Both pages retire Create Folder, Create Text
 File, Copy, Move, Delete, Rename, text Edit and the current-page operation dialog and URL selection.
 Library configuration Add/Edit/removal continues from the library cards. The corresponding service
@@ -1060,7 +1060,7 @@ configuration. One Save/`保存并激活` validates structure and references loc
 atomically; no ordinary Draft/Validate/Activate ceremony.
 
 Success makes an enabled library selectable. A MediaLibrary Storage/root change reads the new
-root; if it is unreadable, fix access and use `刷新` to retry only the read. A name-only edit preserves
+root; if it is unreadable, fix access and use `重试` to retry only the read. A name-only edit preserves
 a valid directory. Disabled results remain labelled/recoverable. Configuration changes never create,
 move, migrate or delete physical contents. Reference-protected removal differs from Delete of
 interior entries. Invalid/duplicate/stale input or failed publication preserves prior Active and
@@ -1070,12 +1070,16 @@ correctable fields; refresh stale authority and verify unknown outcomes before a
 
 - **Goal/entry:** browse destination files at `媒体库` (`/medialib/files`). Old `/library`
   and `/library/files` provide explicit recovery links without automatic work or redirect.
-- **State/action:** shared cards, exact breadcrumbs, list/grid, selection, scroll continuation and library configuration actions. No library-card statistics/placeholders/thumbnails or
-  thumbnail collection. The list shows per-file size and uses checkboxes for selection. The browse area ends at the entries or the continuation feedback.
+- **State/action:** shared cards, exact breadcrumbs, a fixed-width-column list, scroll
+  continuation and library configuration actions. All four column headers cycle through ascending,
+  descending and the original order for loaded entries. On narrow screens the file attributes
+  appear below the name, with all four sort options above the single-column list.
+  The current directory updates every
+  30 seconds in the foreground, on return to the tab, and on reconnection.
 - **Success:** live entries are independent of prior organization/index membership, and enabled Save
   publishes actual Active. Equal IDs never exchange ResourceLibrary/MediaLibrary scope or evidence.
 - **Failure/recovery:** use Web configuration to re-enable a disabled library, choose another library
-  when its root is unavailable, or refresh the directory after restoring Storage access. Unknown writes are not
+  when its root is unavailable, or retry the read after restoring Storage access. Unknown writes are not
   replayed on refresh or reconnect.
 
 No MediaLibrary Organize/Scan/Preview, general cross-kind direct transfer, browser Upload/Download or

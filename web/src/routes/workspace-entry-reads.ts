@@ -8,7 +8,15 @@ import {
   runInventoryRangeOptions,
 } from "../features/operations/run-query";
 import { notificationListQueryOptions } from "../features/operations/notification-query";
-import { nextSidebarReadId } from "../shared/navigation/sidebar-entry-read";
+import {
+  nextSidebarReadId,
+  SIDEBAR_READ_FRESH_MS,
+} from "../shared/navigation/sidebar-entry-read";
+import { authStore } from "../shared/api/auth-store";
+import {
+  mediaLibraryFilesQueryOptions,
+  mediaLibraryListQueryOptions,
+} from "../features/library/media-library-query";
 import { rulesSidebarReadOptions } from "../features/rules/rules-inventory-data";
 import { automationDefinitionRangeOptions } from "../features/operations/automation-query";
 import { storageInventoryQueryOptions } from "../features/storage/storage-management-query";
@@ -26,6 +34,33 @@ export function workspaceEntryRead(
   path: string,
 ): ReturnType<PrepareWorkspaceDestination> {
   if (token === null) return undefined;
+  if (path === "/medialib/files") {
+    return {
+      entryState: {
+        sidebarRead: { path, generation, id: nextSidebarReadId() },
+      },
+      read: async () => {
+        const { items } = await client.fetchQuery({
+          ...mediaLibraryListQueryOptions(token),
+          staleTime: SIDEBAR_READ_FRESH_MS,
+        });
+        const firstLibrary = items[0];
+        if (
+          firstLibrary === undefined ||
+          authStore.getGeneration() !== generation
+        )
+          return;
+        await client.fetchInfiniteQuery({
+          ...mediaLibraryFilesQueryOptions(
+            token,
+            { mediaLibraryId: firstLibrary.id, path: "" },
+            true,
+          ),
+          staleTime: SIDEBAR_READ_FRESH_MS,
+        });
+      },
+    };
+  }
   if (path === "/configuration") {
     const status = configurationStatusOptions(token);
     const engine = engineSettingsOptions(token);
@@ -114,7 +149,9 @@ export function workspaceReloadPresentation(
       : "page";
   if (path === "/configuration")
     return search.panel === undefined ? "page" : "tab";
-  return path === "/storage" || path === "/operations/notifications"
+  return path === "/storage" ||
+    path === "/operations/notifications" ||
+    path === "/medialib/files"
     ? "page"
     : "tab";
 }

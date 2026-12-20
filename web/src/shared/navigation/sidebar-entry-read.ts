@@ -1,5 +1,7 @@
 import { readPreparedEntry } from "./prepared-entry";
 
+export const SIDEBAR_READ_FRESH_MS = 5_000;
+
 /** The URL history carries only the identity of a prepared read, never its data. */
 export function sidebarReadId(
   state: unknown,
@@ -26,6 +28,7 @@ export function isFreshSidebarRead(
 ): boolean {
   return (
     state !== undefined &&
-    Date.now() - Math.max(state.dataUpdatedAt, state.errorUpdatedAt) < 5_000
+    Date.now() - Math.max(state.dataUpdatedAt, state.errorUpdatedAt) <
+      SIDEBAR_READ_FRESH_MS
   );
 }

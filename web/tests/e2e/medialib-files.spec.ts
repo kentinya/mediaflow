@@ -94,6 +94,111 @@ test("both new routes are distinct, sidebar-owned and reach live files", async (
   ).toHaveAttribute("aria-current", "page");
 });
 
+test("MediaLibrary sidebar entry waits for both first reads and uses each response once", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await connectAs(page);
+  const explore = page.getByRole("region", { name: "探索" });
+  await expect(explore).toBeVisible();
+  const requests = apiRequestsOf(page);
+  let releaseLibraries!: () => void;
+  let releaseFiles!: () => void;
+  const waitForLibraries = new Promise<void>((resolve) => {
+    releaseLibraries = resolve;
+  });
+  const waitForFiles = new Promise<void>((resolve) => {
+    releaseFiles = resolve;
+  });
+  await page.route(
+    "**/api/media-libraries",
+    async (route) => {
+      await waitForLibraries;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  await page.route(
+    "**/api/media-libraries/movies/files",
+    async (route) => {
+      await waitForFiles;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  const readsOf = (path: string) =>
+    requests.filter(({ url }) => {
+      const read = new URL(url);
+      return read.pathname === path && !read.searchParams.has("cursor");
+    }).length;
+  const line = page.locator(".mf-shell-page-wait .mf-workspace-tab-wait");
+  const heading = page.getByRole("heading", { name: "媒体库", exact: true });
+  const row = page.getByRole("row", { name: "文件条目 Breaking Bad" });
+  try {
+    await page.getByRole("button", { name: "打开菜单" }).click();
+    await page.getByRole("link", { name: "Library", exact: true }).click();
+    await expect(line).toBeVisible();
+    await expect(explore).toBeVisible();
+    await expect(heading).toHaveCount(0);
+    expect(readsOf("/api/media-libraries/movies/files")).toBe(0);
+
+    releaseLibraries();
+    await expect
+      .poll(() => readsOf("/api/media-libraries/movies/files"))
+      .toBe(1);
+    await expect(line).toBeVisible();
+    await expect(explore).toBeVisible();
+    await expect(heading).toHaveCount(0);
+
+    releaseFiles();
+    await expect(heading).toBeVisible();
+    await expect(row).toBeVisible();
+    await expect(line).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "打开菜单" })).toBeVisible();
+    expect(readsOf("/api/media-libraries")).toBe(1);
+    expect(readsOf("/api/media-libraries/movies/files")).toBe(1);
+  } finally {
+    releaseLibraries();
+    releaseFiles();
+  }
+});
+
+test("MediaLibrary sidebar entry shows a failed first directory read with its existing retry", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await connectAs(page);
+  await expect(page.getByRole("region", { name: "探索" })).toBeVisible();
+  let failedReads = 0;
+  await page.route(
+    "**/api/media-libraries/movies/files",
+    (route) => {
+      failedReads += 1;
+      return route.fulfill({
+        status: 503,
+        json: {
+          error: {
+            code: "storage_browser_connection_failed",
+            details: { category: "connection_failed" },
+          },
+        },
+      });
+    },
+    { times: 1 },
+  );
+  await page.getByRole("link", { name: "Library", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Storage read failed" }),
+  ).toBeVisible();
+  await expect(page.locator(".mf-shell-page-wait")).toHaveCount(0);
+  expect(failedReads).toBe(1);
+  await page.getByRole("button", { name: "重试", exact: true }).click();
+  await expect(
+    page.getByRole("row", { name: "文件条目 Breaking Bad" }),
+  ).toBeVisible();
+});
+
 test("the reference hierarchy renders without statistics, thumbnails or organize controls", async ({
   page,
 }) => {
@@ -102,8 +207,8 @@ test("the reference hierarchy renders without statistics, thumbnails or organize
   // The in-page directory tree is gone; the file pane owns the full width.
   await expect(page.getByRole("heading", { name: "目录" })).toHaveCount(0);
   await expect(page.getByRole("table")).toBeVisible();
-  // Six-column table structure with type icons.
-  await expect(page.getByRole("columnheader")).toHaveCount(5);
+  // Four-column table structure with type icons.
+  await expect(page.getByRole("columnheader")).toHaveCount(4);
   for (const column of ["名称", "类型", "大小", "修改时间"]) {
     await expect(
       page.getByRole("columnheader", { name: new RegExp(column) }),
@@ -111,10 +216,17 @@ test("the reference hierarchy renders without statistics, thumbnails or organize
   }
   await expect(page.getByRole("row", { name: /Breaking Bad/ })).toBeVisible();
   await expect(page.getByRole("row", { name: /Dune \(2021\)/ })).toBeVisible();
+  const lastRow = page.getByRole("row", { name: "文件条目 fanart.jpg" });
+  await expect(lastRow).toBeVisible();
+  const pane = page.locator(".mf-files-pane");
+  const rowBox = (await lastRow.boundingBox())!;
+  const paneBox = (await pane.boundingBox())!;
+  expect(paneBox.y + paneBox.height - rowBox.y - rowBox.height).toBeLessThan(
+    24,
+  );
 
   // The explicitly removed presentation must be absent everywhere.
-  // Card statistics are absent; the only count-like fact allowed is the
-  // bounded selection/visible-row summary, never a library total.
+  // Cards show no library totals.
   await expect(
     page.locator(".mf-library-card").getByText(/个文件/),
   ).toHaveCount(0);
@@ -195,6 +307,261 @@ test("directory navigation, return to root and library switching keep the route 
   await expect(page).toHaveURL(/\/medialib\/files\?mediaLibraryId=tv$/);
 });
 
+test("a slow subfolder read keeps the current list and fetches the new directory once", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openMediaLibrary(page);
+  const oldRow = page.getByRole("row", { name: "文件条目 Breaking Bad" });
+  const newRow = page.getByRole("row", { name: "文件条目 Season 1" });
+  const line = page.locator(".mf-media-directory-wait .mf-workspace-tab-wait");
+  let release!: () => void;
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let reads = 0;
+  await page.route(
+    (url) =>
+      url.pathname === "/api/media-libraries/movies/files" &&
+      url.searchParams.get("path") === "Breaking Bad",
+    async (route) => {
+      reads += 1;
+      await waiting;
+      await route.continue();
+    },
+  );
+  const position = (await oldRow.boundingBox())!.y;
+  try {
+    await oldRow
+      .getByRole("button", { name: "Breaking Bad", exact: true })
+      .click();
+    await expect(line).toBeVisible();
+    await expect(line).toHaveCSS("height", "2px");
+    await expect(oldRow).toBeVisible();
+    await expect(newRow).toHaveCount(0);
+    expect((await oldRow.boundingBox())!.y).toBeCloseTo(position, 1);
+    expect(new URL(page.url()).searchParams.has("path")).toBe(false);
+    release();
+    await expect(newRow).toBeVisible();
+    await expect(line).toHaveCount(0);
+    await expect(oldRow).toHaveCount(0);
+    await expect(page).toHaveURL(/path=Breaking\+Bad$/);
+    expect(reads).toBe(1);
+  } finally {
+    release();
+  }
+});
+
+test("a slow library switch keeps the current library and ignores an earlier folder response", async ({
+  page,
+}) => {
+  await openMediaLibrary(page);
+  let releaseFolder!: () => void;
+  let releaseLibrary!: () => void;
+  const folderWait = new Promise<void>((resolve) => {
+    releaseFolder = resolve;
+  });
+  const libraryWait = new Promise<void>((resolve) => {
+    releaseLibrary = resolve;
+  });
+  const isFolderRead = (url: URL) =>
+    url.pathname === "/api/media-libraries/movies/files" &&
+    url.searchParams.get("path") === "Breaking Bad";
+  let libraryReads = 0;
+  await page.route(isFolderRead, async (route) => {
+    await folderWait;
+    await route.continue();
+  });
+  await page.route("**/api/media-libraries/tv/files", async (route) => {
+    libraryReads += 1;
+    await libraryWait;
+    await route.continue();
+  });
+  const folderRequested = page.waitForRequest((request) =>
+    isFolderRead(new URL(request.url())),
+  );
+  const original = page.getByRole("button", { name: "115网盘", exact: true });
+  const target = page.getByRole("button", { name: "夸克网盘", exact: true });
+  const line = page.locator(".mf-media-directory-wait .mf-workspace-tab-wait");
+  try {
+    await page
+      .getByRole("button", { name: "Breaking Bad", exact: true })
+      .click();
+    await folderRequested;
+    await target.click();
+    await expect.poll(() => libraryReads).toBe(1);
+    await expect(line).toBeVisible();
+    await expect(original).toHaveAttribute("aria-pressed", "true");
+    await expect(target).toHaveAttribute("aria-pressed", "false");
+    await expect(
+      page.getByRole("row", { name: "文件条目 Breaking Bad" }),
+    ).toBeVisible();
+    await expect(page).toHaveURL(/mediaLibraryId=movies$/);
+    releaseLibrary();
+    await expect(
+      page.getByRole("row", { name: "文件条目 电影" }),
+    ).toBeVisible();
+    await expect(line).toHaveCount(0);
+    await expect(target).toHaveAttribute("aria-pressed", "true");
+    const folderResponse = page.waitForResponse((response) =>
+      isFolderRead(new URL(response.url())),
+    );
+    releaseFolder();
+    await folderResponse;
+    await expect(page).toHaveURL(/mediaLibraryId=tv$/);
+    await expect(
+      page.getByRole("row", { name: "文件条目 Season 1" }),
+    ).toHaveCount(0);
+    expect(libraryReads).toBe(1);
+  } finally {
+    releaseFolder();
+    releaseLibrary();
+  }
+});
+
+test("a failed subfolder read waits for an explicit retry of the target", async ({
+  page,
+}) => {
+  await openMediaLibrary(page);
+  let reads = 0;
+  await page.route(
+    (url) =>
+      url.pathname === "/api/media-libraries/movies/files" &&
+      url.searchParams.get("path") === "Breaking Bad",
+    (route) => {
+      reads += 1;
+      return reads === 1 ? route.abort("failed") : route.continue();
+    },
+  );
+  await page.getByRole("button", { name: "Breaking Bad", exact: true }).click();
+  const retry = page.getByRole("button", { name: "Refresh", exact: true });
+  await expect(retry).toBeVisible();
+  await expect(page).toHaveURL(/path=Breaking\+Bad$/);
+  expect(reads).toBe(1);
+
+  await retry.click();
+  await expect(
+    page.getByRole("row", { name: "文件条目 Season 1" }),
+  ).toBeVisible();
+  expect(reads).toBe(2);
+});
+
+test("MediaLibrary browser reload covers both reads with the shared wait line", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const directory = "Breaking Bad";
+  await openMediaLibrary(page, "?mediaLibraryId=movies&path=Breaking%20Bad");
+  const heading = page.getByRole("heading", { name: "媒体库", exact: true });
+  const row = page.getByRole("row", { name: "文件条目 Season 1" });
+  await expect(row).toBeVisible();
+
+  let releaseLibraries!: () => void;
+  let releaseDirectory!: () => void;
+  const librariesWait = new Promise<void>((resolve) => {
+    releaseLibraries = resolve;
+  });
+  const directoryWait = new Promise<void>((resolve) => {
+    releaseDirectory = resolve;
+  });
+  await page.route(
+    "**/api/media-libraries",
+    async (route) => {
+      await librariesWait;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  const isDirectoryRead = (url: URL) =>
+    url.pathname === "/api/media-libraries/movies/files" &&
+    url.searchParams.get("path") === directory;
+  await page.route(
+    isDirectoryRead,
+    async (route) => {
+      await directoryWait;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  const requestedDirectory = page.waitForRequest((request) =>
+    isDirectoryRead(new URL(request.url())),
+  );
+
+  const line = page.locator(".mf-shell-page-wait .mf-workspace-tab-wait");
+  try {
+    await page.reload();
+    await expect(
+      page.getByRole("button", { name: "Account menu" }),
+    ).toBeVisible();
+    await expect(line).toBeVisible();
+    await expect(line).toHaveCSS("height", "2px");
+    expect(
+      await line.evaluate(
+        (element) => getComputedStyle(element, "::before").animationName,
+      ),
+    ).toBe("none");
+    await expect(heading).toBeHidden();
+    releaseLibraries();
+    await requestedDirectory;
+    await expect(line).toBeVisible();
+    await expect(heading).toBeHidden();
+    await expect(row).toBeHidden();
+    await expect(page.locator(".mf-library-loading")).toHaveCount(0);
+    releaseDirectory();
+    await expect(heading).toBeVisible();
+    await expect(row).toBeVisible();
+    await expect(line).toBeHidden();
+    expect(new URL(page.url()).searchParams.get("path")).toBe(directory);
+  } finally {
+    releaseLibraries();
+    releaseDirectory();
+  }
+});
+
+test("MediaLibrary quick reload skips the line and failed reload exposes retry", async ({
+  page,
+}) => {
+  await openMediaLibrary(page, "?mediaLibraryId=movies&path=Breaking%20Bad");
+  const row = page.getByRole("row", { name: "文件条目 Season 1" });
+  await expect(row).toBeVisible();
+  await page.addInitScript(() => {
+    const track = () => {
+      const line = document.querySelector(".mf-shell-page-wait");
+      if (line?.getClientRects().length)
+        document.documentElement.dataset.reloadLineSeen = "true";
+      requestAnimationFrame(track);
+    };
+    requestAnimationFrame(track);
+  });
+  await page.reload();
+  await expect(row).toBeVisible();
+  await expect(page.locator("html[data-reload-line-seen]")).toHaveCount(0);
+
+  await page.route(
+    /\/api\/media-libraries\/movies\/files\?/,
+    (route) =>
+      route.fulfill({
+        status: 503,
+        json: {
+          error: {
+            code: "storage_browser_connection_failed",
+            details: { category: "connection_failed" },
+          },
+        },
+      }),
+    { times: 1 },
+  );
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: "Storage read failed" }),
+  ).toBeVisible();
+  await expect(page.locator(".mf-shell-page-wait")).toBeHidden();
+  await page.getByRole("button", { name: "重试", exact: true }).click();
+  await expect(row).toBeVisible();
+  expect(new URL(page.url()).searchParams.get("path")).toBe("Breaking Bad");
+});
+
 test("focused MediaLibrary folder activation enters the folder instead of opening its row menu", async ({
   page,
 }) => {
@@ -269,7 +636,10 @@ test("library selection, lazy navigation, breadcrumbs and refresh", async ({
   const before = requests.filter((request) =>
     request.url.includes("/api/media-libraries/tv/files"),
   ).length;
-  await page.getByRole("button", { name: /刷新/ }).click();
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("offline"));
+    window.dispatchEvent(new Event("online"));
+  });
   await expect
     .poll(
       () =>
@@ -301,7 +671,9 @@ test("boundary whitespace identity survives projection and navigation", async ({
   await expect(breadcrumbs.getByRole("button", { name: /SSH/ })).toBeVisible();
 });
 
-test("scroll loading and selection work without a footer", async ({ page }) => {
+test("scroll loading works with no selection column or footer", async ({
+  page,
+}) => {
   await openMediaLibrary(page);
   await expect(
     page.getByRole("row", { name: "文件条目 fanart.jpg" }),
@@ -310,17 +682,12 @@ test("scroll loading and selection work without a footer", async ({ page }) => {
   await expect(
     page.getByRole("button", { name: /^(上一页|下一页)$/ }),
   ).toHaveCount(0);
-  await page.getByRole("checkbox", { name: "选择 Breaking Bad" }).check();
-
-  // Grid/list both render type icons without artwork.
-  await page.getByRole("button", { name: "网格视图" }).click();
-  await expect(page.locator(".mf-files-grid")).toBeVisible();
+  await expect(page.getByRole("table").getByRole("checkbox")).toHaveCount(0);
   await expect(
-    page.getByRole("checkbox", { name: "选择 Breaking Bad" }),
-  ).toBeChecked();
-  await expect(page.locator(".mf-files-footer")).toHaveCount(0);
-  await page.getByRole("button", { name: "列表视图" }).click();
-  await expect(page.locator(".mf-files-table")).toBeVisible();
+    page.getByRole("button", { name: /^(刷新|列表视图|网格视图|显示设置)$/ }),
+  ).toHaveCount(0);
+  await expect(page.getByRole("separator", { name: /列宽/ })).toHaveCount(0);
+  await expect(page.locator(".mf-files-grid")).toHaveCount(0);
 });
 
 test("missing directory, stale cursor and unavailable Storage offer scoped recovery", async ({
@@ -388,12 +755,112 @@ test("a limited principal is denied without leaking the token", async ({
   expect(requests.every((request) => request.method === "GET")).toBe(true);
 });
 
+test("the media path bar fits a deep path on a phone and opens hidden ancestors", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 844 });
+  const name = "幕后花絮".repeat(15);
+  const parent = "Breaking Bad/Season 1";
+  const path = `${parent}/${name}`;
+  await openMediaLibrary(
+    page,
+    `?mediaLibraryId=movies&path=${encodeURIComponent(path)}`,
+  );
+  await expect(
+    page.getByRole("row", { name: "文件条目 notes.txt" }),
+  ).toBeVisible();
+  const address = page.getByRole("navigation", { name: "媒体库面包屑" });
+  const expand = address.getByRole("button", { name: "展开路径" });
+  await expect(
+    address.getByRole("button", { name: "返回媒体库根目录" }),
+  ).toBeInViewport();
+  const current = address.getByRole("button", { name, exact: true });
+  await expect(current).toHaveAttribute("aria-current", "location");
+  const track = address.locator(".mf-crumb-track");
+  await expect
+    .poll(() => track.evaluate((node) => node.scrollWidth - node.clientWidth))
+    .toBeLessThanOrEqual(1);
+  await expect(
+    address.getByRole("button", { name: "Season 1", exact: true }),
+  ).toHaveCount(0);
+  await expand.focus();
+  await page.keyboard.press("Enter");
+  const fullPath = address.getByRole("list", { name: "完整路径" });
+  await expect(fullPath).toContainText(name);
+  await expect(
+    address.getByRole("button", { name: "收起路径" }),
+  ).toBeInViewport();
+  await expect(current).toBeInViewport();
+  await expect
+    .poll(() =>
+      fullPath.evaluate((node) => node.scrollWidth - node.clientWidth),
+    )
+    .toBeLessThanOrEqual(1);
+  await page.keyboard.press("Escape");
+  await expect(fullPath).toHaveCount(0);
+  await expect(expand).toBeFocused();
+  await expand.click();
+  await fullPath.getByRole("button", { name: "Season 1", exact: true }).click();
+  await expect(
+    page.getByRole("row", { name: "文件条目 Breaking.Bad.S01E01.mkv" }),
+  ).toBeVisible();
+  expect(new URL(page.url()).searchParams.get("path")).toBe(parent);
+  await expect(fullPath).toHaveCount(0);
+});
+
 test("the read-only page stays usable at the supported narrow viewport", async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 760, height: 900 });
+  await page.setViewportSize({ width: 390, height: 844 });
   await openMediaLibrary(page);
+  const imageRow = page.getByRole("row", { name: "文件条目 fanart.jpg" });
+  const details = imageRow.locator(".mf-media-file-details");
+  await expect(details).toHaveText(/图片 · 1\.5 MB · 2024-01-14/);
+  await expect(details).toBeInViewport();
+  const detailBox = (await details.boundingBox())!;
+  expect(detailBox.x + detailBox.width).toBeLessThan(390);
+  await expect(imageRow.getByRole("checkbox")).toHaveCount(0);
 
+  const sort = page.getByRole("group", { name: "文件排序" });
+  const list = page.getByRole("region", {
+    name: "媒体库文件列表",
+    exact: true,
+  });
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect
+      .poll(() =>
+        list.evaluate((element) => element.scrollWidth - element.clientWidth),
+      )
+      .toBeLessThanOrEqual(1);
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+      .toBeLessThanOrEqual(width);
+    for (const label of ["名称", "类型", "大小", "修改时间"]) {
+      await expect(sort.getByRole("button", { name: label })).toBeInViewport();
+    }
+    const firstSort = (await sort
+      .getByRole("button", { name: "名称" })
+      .boundingBox())!;
+    const lastSort = (await sort
+      .getByRole("button", { name: "修改时间" })
+      .boundingBox())!;
+    expect(lastSort.y).toBe(firstSort.y);
+  }
+  const modified = sort.getByRole("button", { name: "修改时间" });
+  await modified.click();
+  await expect(sort.getByRole("status")).toHaveText("修改时间升序");
+  await expect(
+    page.locator(".mf-media-files-table tbody tr").first(),
+  ).toHaveAttribute("aria-label", /jpg$/);
+  await modified.click();
+  await expect(sort.getByRole("status")).toHaveText("修改时间降序");
+
+  await page.setViewportSize({ width: 760, height: 900 });
+  await expect(sort).toHaveCount(0);
+  await expect(
+    page.getByRole("columnheader", { name: "修改时间" }),
+  ).toHaveAttribute("aria-sort", "descending");
   const menu = page.getByRole("button", { name: "打开菜单" });
   await expect(menu).toBeVisible();
   await menu.click();
@@ -441,52 +908,55 @@ test("MediaLibrary and ResourceLibrary reads never share request authority", asy
   ).toBe(true);
 });
 
-test("Task52.2 MediaLibrary refresh keeps one reserved busy state without pushing the rows", async ({
+test("MediaLibrary updates the current list in the background", async ({
   page,
 }) => {
-  const requests = apiRequestsOf(page);
+  await page.clock.install();
   await openMediaLibrary(page);
   const table = page.getByRole("table");
-  await expect(table).toBeVisible();
-  const slot = page.locator(".mf-files-refresh-slot");
-  await expect(slot).toBeVisible();
-  const rowsBefore = await table.boundingBox();
-  const slotBefore = await slot.boundingBox();
-  expect(rowsBefore).not.toBeNull();
-  const filesReads = () =>
-    requests.filter((request) => request.url.includes("/api/media-libraries/"))
-      .length;
-
-  // A fast real re-read never flashes the transient busy line and never
-  // moves the list.
-  const readsBefore = filesReads();
-  await page.getByRole("button", { name: /刷新/ }).click();
-  await expect.poll(filesReads).toBeGreaterThan(readsBefore);
-  await expect(page.getByText("正在刷新当前目录...")).toHaveCount(0);
-  expect((await table.boundingBox())?.y).toBeCloseTo(rowsBefore?.y ?? 0, 1);
-
-  // A slow real re-read: the reserved row carries one stable busy line while
-  // the current directory stays readable and stationary.
+  const rowsBefore = (await table.boundingBox())!.y;
+  let release!: () => void;
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let requested = false;
   await page.route(
-    /\/api\/media-libraries\/[^/]+\/files(?:\?|$)/,
+    /\/api\/media-libraries\/movies\/files(?:\?|$)/,
     async (route) => {
+      requested = true;
       const response = await route.fetch();
-      await new Promise((resolve) => setTimeout(resolve, 1_300));
-      await route.fulfill({ response });
+      const document = await response.json();
+      await waiting;
+      const entries = document.entries.map(
+        (entry: { name: string; path: string }) =>
+          entry.name === "poster.jpg"
+            ? { ...entry, name: "updated.jpg", path: "updated.jpg" }
+            : entry,
+      );
+      await route.fulfill({ response, json: { ...document, entries } });
     },
   );
-  await page.getByRole("button", { name: /刷新/ }).click();
-  await expect(page.getByText("正在刷新当前目录...")).toBeVisible();
-  await expect(page.getByRole("table")).toBeVisible();
-  expect((await table.boundingBox())?.y).toBeCloseTo(rowsBefore?.y ?? 0, 1);
-  const slotDuringSlow = await slot.boundingBox();
-  expect(slotDuringSlow?.y).toBeCloseTo(slotBefore?.y ?? 0, 1);
-
-  await expect(page.getByText("正在刷新当前目录...")).toHaveCount(0);
-  expect((await table.boundingBox())?.y).toBeCloseTo(rowsBefore?.y ?? 0, 1);
-  expect(
-    requests.every(
-      (request) => request.method === "GET" || request.method === "HEAD",
-    ),
-  ).toBe(true);
+  try {
+    await page.clock.fastForward(30_000);
+    await expect.poll(() => requested).toBe(true);
+    await expect(
+      page.getByRole("row", { name: "文件条目 poster.jpg" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("row", { name: "文件条目 Breaking Bad" }),
+    ).toBeVisible();
+    expect((await table.boundingBox())!.y).toBeCloseTo(rowsBefore, 1);
+    await expect(page.locator(".mf-files-refresh-slot")).toHaveCount(0);
+  } finally {
+    release();
+  }
+  await expect(
+    page.getByRole("row", { name: "文件条目 updated.jpg" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("row", { name: "文件条目 poster.jpg" }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("row", { name: "文件条目 Breaking Bad" }),
+  ).toBeVisible();
 });

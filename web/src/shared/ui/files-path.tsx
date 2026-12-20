@@ -8,7 +8,7 @@
  * navigation callback receives the exact raw relative path.
  */
 
-import { useLayoutEffect, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "./Icons";
 import { ScrollCue, useScrollMetrics } from "./scroll-area";
@@ -278,6 +278,8 @@ export interface FilesPathCrumb {
  * segment is marked and brought into view after navigation without scrolling
  * the page.  The combined path scrolls inside this region only, so path
  * overflow can never push the toolbar controls or widen the page.
+ * Compact mode keeps the visible path on one line and expands a separate
+ * list for reaching hidden ancestors and reading complete names.
  *
  * `title` discloses the complete exact name on pointer hover, while the
  * explicit accessible name (which preserves boundary-whitespace
@@ -291,6 +293,7 @@ export function FilesBreadcrumbs({
   currentPath,
   onReturnRoot,
   onOpenPath,
+  compact = false,
 }: {
   readonly label: string;
   readonly homeLabel: string;
@@ -298,6 +301,7 @@ export function FilesBreadcrumbs({
   readonly currentPath: string;
   readonly onReturnRoot: () => void;
   readonly onOpenPath: (path: string) => void;
+  readonly compact?: boolean;
 }) {
   const trackRef = useRef<HTMLOListElement | null>(null);
   const currentRef = useRef<HTMLLIElement | null>(null);
@@ -307,8 +311,17 @@ export function FilesBreadcrumbs({
     readonly anchor: HTMLElement;
     readonly value: string;
   } | null>(null);
+  const pathCrumbs = crumbs.filter((crumb) => !crumb.isRoot);
+  const hasCollapsedAncestors = compact && pathCrumbs.length > 2;
+  const visibleCrumbs = hasCollapsedAncestors
+    ? pathCrumbs.slice(-1)
+    : pathCrumbs;
+  const [expanded, setExpanded] = useState(false);
+  const pathId = useId();
+  const expanderRef = useRef<HTMLButtonElement | null>(null);
 
   useLayoutEffect(() => {
+    if (compact) return;
     const track = trackRef.current;
     const current = currentRef.current;
     if (track === null || current === null) return;
@@ -322,15 +335,34 @@ export function FilesBreadcrumbs({
       // This automatic reveal must not consume the first-use horizontal rail.
       programmaticScrollRef.current = track.scrollLeft;
     }
-  }, [currentPath, crumbs]);
+  }, [compact, currentPath, crumbs]);
+
+  const togglePath = (button: HTMLButtonElement) => {
+    setDisclosed(null);
+    expanderRef.current = button;
+    setExpanded((current) => !current);
+  };
 
   const disclosure =
-    disclosed === null ? null : (
+    expanded || disclosed === null ? null : (
       <CrumbDisclosure anchor={disclosed.anchor} value={disclosed.value} />
     );
 
   return (
-    <nav aria-label={label} className="mf-breadcrumbs">
+    <nav
+      aria-label={label}
+      className={
+        compact ? "mf-breadcrumbs mf-breadcrumbs-compact" : "mf-breadcrumbs"
+      }
+      onKeyDown={(event) => {
+        if (expanded && event.key === "Escape") {
+          event.stopPropagation();
+          expanderRef.current?.focus();
+          setDisclosed(null);
+          setExpanded(false);
+        }
+      }}
+    >
       {disclosure}
       <button
         type="button"
@@ -345,14 +377,33 @@ export function FilesBreadcrumbs({
         <ol
           className="mf-crumb-track mf-scroll-native-hidden"
           ref={trackRef}
-          tabIndex={0}
+          tabIndex={compact ? undefined : 0}
         >
-          {crumbs.map((crumb) =>
-            crumb.isRoot ? null : (
+          {hasCollapsedAncestors && (
+            <li className="mf-crumb mf-crumb-overflow">
+              <span className="mf-crumb-separator" aria-hidden="true">
+                /
+              </span>
+              <button
+                type="button"
+                className="mf-link-button mf-crumb-toggle"
+                aria-label={expanded ? "收起路径" : "展开路径"}
+                aria-expanded={expanded}
+                aria-controls={expanded ? pathId : undefined}
+                onClick={(event) => togglePath(event.currentTarget)}
+              >
+                …
+              </button>
+            </li>
+          )}
+          {visibleCrumbs.map((crumb) => {
+            const isCurrent = crumb.path === currentPath;
+            const expandsPath = compact && isCurrent && !hasCollapsedAncestors;
+            return (
               <li
                 key={crumb.path}
                 className="mf-crumb"
-                ref={crumb.path === currentPath ? currentRef : undefined}
+                ref={isCurrent ? currentRef : undefined}
               >
                 <span className="mf-crumb-separator" aria-hidden="true">
                   /
@@ -360,13 +411,13 @@ export function FilesBreadcrumbs({
                 <button
                   type="button"
                   className={
-                    crumb.path === currentPath
+                    isCurrent
                       ? "mf-link-button mf-crumb-link is-current"
                       : "mf-link-button mf-crumb-link"
                   }
-                  aria-current={
-                    crumb.path === currentPath ? "location" : undefined
-                  }
+                  aria-current={isCurrent ? "location" : undefined}
+                  aria-expanded={expandsPath ? expanded : undefined}
+                  aria-controls={expandsPath && expanded ? pathId : undefined}
                   aria-label={identityAccessibleName(crumb.name)}
                   title={identityAccessibleName(crumb.name)}
                   onPointerEnter={(event) =>
@@ -383,16 +434,49 @@ export function FilesBreadcrumbs({
                     })
                   }
                   onBlur={() => setDisclosed(null)}
-                  onClick={() => onOpenPath(crumb.path)}
+                  onClick={(event) => {
+                    if (expandsPath) togglePath(event.currentTarget);
+                    else onOpenPath(crumb.path);
+                  }}
+                >
+                  {compact ? (
+                    <span className="mf-crumb-text">
+                      <IdentityLabel value={crumb.name} />
+                    </span>
+                  ) : (
+                    <IdentityLabel value={crumb.name} />
+                  )}
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+        {!compact && <ScrollCue metrics={metrics.x} axis="x" />}
+      </div>
+      {expanded && (
+        <ol id={pathId} className="mf-crumb-expanded" aria-label="完整路径">
+          {pathCrumbs.map((crumb) => (
+            <li key={crumb.path}>
+              {crumb.path === currentPath ? (
+                <span aria-current="location">
+                  <IdentityLabel value={crumb.name} />
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  className="mf-link-button"
+                  onClick={() => {
+                    setExpanded(false);
+                    onOpenPath(crumb.path);
+                  }}
                 >
                   <IdentityLabel value={crumb.name} />
                 </button>
-              </li>
-            ),
-          )}
+              )}
+            </li>
+          ))}
         </ol>
-        <ScrollCue metrics={metrics.x} axis="x" />
-      </div>
+      )}
     </nav>
   );
 }

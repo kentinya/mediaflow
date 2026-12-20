@@ -1,3 +1,4 @@
+import { focusManager } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -197,14 +198,9 @@ describe("MediaLibrary Files journey", () => {
     expect(screen.queryByText("未统计")).toBeNull();
     expect(screen.queryByText(/TB/)).toBeNull();
 
-    // Live rows with the five-column table structure and type icons.
-    expect(await screen.findByRole("table")).toBeVisible();
-    await waitFor(() =>
-      expect(
-        screen.getByRole("columnheader", { name: "选择全部" }),
-      ).toBeVisible(),
-    );
-    expect(screen.getAllByRole("columnheader")).toHaveLength(5);
+    const table = await screen.findByRole("table");
+    expect(within(table).getAllByRole("columnheader")).toHaveLength(4);
+    expect(within(table).queryByRole("checkbox")).toBeNull();
     expect(screen.getByRole("row", { name: /Breaking Bad/ })).toBeVisible();
     expect(screen.getByRole("row", { name: /poster\.jpg/ })).toBeVisible();
     // No organize/scan/preview/page command exists on the MediaLibrary page.
@@ -255,7 +251,7 @@ describe("MediaLibrary Files journey", () => {
     ).toBeNull();
   });
 
-  it("navigates lazily, keeps exact breadcrumbs and refreshes the live read", async () => {
+  it("navigates lazily and automatically refreshes the same live directory on return", async () => {
     const calls: string[] = [];
     stubFetch(async (input) => {
       const url = String(input);
@@ -305,7 +301,11 @@ describe("MediaLibrary Files journey", () => {
     const readsBefore = calls.filter((url) =>
       url.includes("path=Breaking"),
     ).length;
-    await user.click(screen.getByRole("button", { name: /刷新/ }));
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      focusManager.setFocused(undefined);
+    });
     await waitFor(() =>
       expect(
         calls.filter((url) => url.includes("path=Breaking")).length,
@@ -453,16 +453,22 @@ describe("MediaLibrary Files journey", () => {
     expect(screen.queryByRole("heading", { name: "路径无效" })).toBeNull();
   });
 
-  it("orders the current page, shares exact selection with the grid and keeps column widths across views", async () => {
+  it("cycles each sortable header from ascending to descending to the original order", async () => {
     stubFetch(async (input) => {
       const url = String(input);
       if (url === "/api/media-libraries") return jsonResponse(LIBRARIES);
       if (url.startsWith("/api/media-libraries/movies/files")) {
         return jsonResponse(
           filesDocument("movies", "", [
-            entry("Zeta.txt", "Zeta.txt", { size: 100 }),
-            entry("alpha.mkv", "alpha.mkv", { size: 300 }),
-            entry("Bravo", "Bravo", { directory: true }),
+            entry("Zeta.txt", "Zeta.txt", { size: 100, modifiedAt: "未知" }),
+            entry("alpha.mkv", "alpha.mkv", {
+              size: 300,
+              modifiedAt: "2024-01-15T18:30:12+08:00",
+            }),
+            entry("Bravo", "Bravo", {
+              directory: true,
+              modifiedAt: "2024-01-15T10:30:48Z",
+            }),
           ]),
         );
       }
@@ -473,84 +479,84 @@ describe("MediaLibrary Files journey", () => {
     renderApp("/medialib/files");
 
     await screen.findByRole("table");
+    const names = () =>
+      screen
+        .getAllByRole("row")
+        .slice(1)
+        .map((row) => row.getAttribute("aria-label"));
+    const original = names();
     const nameHeader = screen.getByRole("columnheader", { name: /名称/ });
     const nameSort = within(nameHeader).getByRole("button", { name: "名称" });
     await user.click(nameSort);
     expect(nameHeader).toHaveAttribute("aria-sort", "ascending");
-    expect(screen.getByText(/排序：名称升序/)).toBeVisible();
+    expect(names()).toEqual([
+      "文件条目 alpha.mkv",
+      "文件条目 Bravo",
+      "文件条目 Zeta.txt",
+    ]);
+    await user.click(nameSort);
+    expect(nameHeader).toHaveAttribute("aria-sort", "descending");
+    expect(names()).toEqual([
+      "文件条目 Zeta.txt",
+      "文件条目 Bravo",
+      "文件条目 alpha.mkv",
+    ]);
+    await user.click(nameSort);
+    expect(nameHeader).not.toHaveAttribute("aria-sort");
+    expect(names()).toEqual(original);
 
     const sizeHeader = screen.getByRole("columnheader", { name: /大小/ });
-    await user.click(within(sizeHeader).getByRole("button", { name: "大小" }));
+    const sizeSort = within(sizeHeader).getByRole("button", { name: "大小" });
+    await user.click(sizeSort);
     expect(sizeHeader).toHaveAttribute("aria-sort", "ascending");
-    const sizeRows = screen.getAllByRole("row").slice(1);
-    expect(sizeRows[0]).toHaveAccessibleName("文件条目 Zeta.txt");
-    expect(sizeRows[1]).toHaveAccessibleName("文件条目 alpha.mkv");
-    expect(sizeRows[2]).toHaveAccessibleName("文件条目 Bravo");
+    expect(names()).toEqual(original);
+    await user.click(sizeSort);
+    expect(sizeHeader).toHaveAttribute("aria-sort", "descending");
+    expect(names()).toEqual([
+      "文件条目 alpha.mkv",
+      "文件条目 Zeta.txt",
+      "文件条目 Bravo",
+    ]);
+    await user.click(sizeSort);
+    expect(sizeHeader).not.toHaveAttribute("aria-sort");
+    expect(names()).toEqual(original);
 
-    const resizeHandle = screen.getByRole("separator", {
-      name: "调整名称列宽",
-    });
-    const widthBefore = Number(resizeHandle.getAttribute("aria-valuenow"));
-    resizeHandle.focus();
-    await user.keyboard("{ArrowRight}");
+    for (const { label, ascending, descending } of [
+      {
+        label: "类型",
+        ascending: ["alpha.mkv", "Zeta.txt", "Bravo"],
+        descending: ["Bravo", "Zeta.txt", "alpha.mkv"],
+      },
+      {
+        label: "修改时间",
+        ascending: ["alpha.mkv", "Bravo", "Zeta.txt"],
+        descending: ["Bravo", "alpha.mkv", "Zeta.txt"],
+      },
+    ]) {
+      const header = screen.getByRole("columnheader", { name: label });
+      const button = within(header).getByRole("button", { name: label });
+      await user.click(button);
+      expect(header).toHaveAttribute("aria-sort", "ascending");
+      expect(names()).toEqual(ascending.map((name) => `文件条目 ${name}`));
+      await user.click(button);
+      expect(header).toHaveAttribute("aria-sort", "descending");
+      expect(names()).toEqual(descending.map((name) => `文件条目 ${name}`));
+      await user.click(button);
+      expect(header).not.toHaveAttribute("aria-sort");
+      expect(names()).toEqual(original);
+    }
 
-    await user.click(screen.getByRole("checkbox", { name: "选择 alpha.mkv" }));
-    await user.click(screen.getByRole("button", { name: "网格视图" }));
-    const displayTrigger = screen.getByRole("button", { name: "显示设置" });
-    await user.click(displayTrigger);
-    expect(screen.queryByRole("menuitem", { name: "恢复默认列宽" })).toBeNull();
     expect(
-      screen.getByRole("menuitem", { name: "恢复默认顺序" }),
-    ).toBeEnabled();
-    await user.keyboard("{Escape}");
-    const gridSelection = screen.getByRole("checkbox", {
-      name: "选择 alpha.mkv",
-    });
-    expect(gridSelection).toBeChecked();
-    expect(gridSelection.closest(".mf-grid-cell")).toHaveClass("is-selected");
-    const selectAll = screen.getByRole("checkbox", { name: "选择全部" });
-    await user.click(selectAll);
-    expect(selectAll).toBeChecked();
-    await user.click(selectAll);
-    expect(gridSelection).not.toBeChecked();
-
-    await user.click(screen.getByRole("button", { name: "列表视图" }));
-    expect(
-      screen.getByRole("separator", { name: "调整名称列宽" }),
-    ).toHaveAttribute("aria-valuenow", String(widthBefore + 16));
-    expect(
-      screen.getByRole("columnheader", { name: /名称/ }),
-    ).not.toHaveAttribute("aria-sort");
-    expect(screen.getByRole("columnheader", { name: /大小/ })).toHaveAttribute(
-      "aria-sort",
-      "ascending",
-    );
-
-    expect(screen.getByText("排序：大小升序")).toBeVisible();
-    await user.click(displayTrigger);
-    await user.click(screen.getByRole("menuitem", { name: "恢复默认列宽" }));
-    expect(
-      screen.getByRole("separator", { name: "调整名称列宽" }),
-    ).toHaveAttribute("aria-valuenow", String(widthBefore));
-    expect(screen.getByRole("columnheader", { name: /大小/ })).toHaveAttribute(
-      "aria-sort",
-      "ascending",
-    );
-    expect(displayTrigger).toHaveFocus();
-    await user.click(displayTrigger);
-    await user.click(screen.getByRole("menuitem", { name: "恢复默认顺序" }));
-    expect(
-      screen.getByRole("columnheader", { name: /大小/ }),
-    ).not.toHaveAttribute("aria-sort");
-    expect(screen.getByText("排序：默认顺序")).toBeVisible();
-    expect(
-      screen.getByRole("separator", { name: "调整名称列宽" }),
-    ).toHaveAttribute("aria-valuenow", String(widthBefore));
+      screen.queryByRole("button", {
+        name: /^(刷新|网格视图|列表视图|显示设置)$/,
+      }),
+    ).toBeNull();
+    expect(screen.queryByRole("separator", { name: /列宽/ })).toBeNull();
   });
 
-  it("keeps current-page order and exact widths through a first directory read, retry and paging", async () => {
+  it("keeps the sort through directory navigation, retry and continuation", async () => {
     // The browse body unmounts while a new directory is first read; its order
-    // and user widths must survive because they belong to the page session.
+    // must survive because it belongs to the page session.
     let failBravo = false;
     stubFetch(async (input) => {
       const url = String(input);
@@ -617,16 +623,6 @@ describe("MediaLibrary Files journey", () => {
         .map((row) => row.getAttribute("aria-label")),
     ).toEqual(["文件条目 alpha.mkv", "文件条目 Bravo", "文件条目 zeta.txt"]);
 
-    const resize = screen.getByRole("separator", { name: "调整名称列宽" });
-    const widthBefore = Number(resize.getAttribute("aria-valuenow"));
-    resize.focus();
-    await user.keyboard("{ArrowRight}");
-    const sessionWidth = widthBefore + 16;
-    expect(resize).toHaveAttribute("aria-valuenow", String(sessionWidth));
-    expect(screen.getByRole("table")).toHaveStyle({
-      width: String(34 + sessionWidth + 76 + 92 + 128) + "px",
-    });
-
     await user.click(
       within(screen.getByRole("row", { name: "文件条目 Bravo" })).getByRole(
         "button",
@@ -639,15 +635,12 @@ describe("MediaLibrary Files journey", () => {
         screen.getByRole("columnheader", { name: /名称/ }),
       ).toHaveAttribute("aria-sort", "ascending"),
     );
-    expect(
-      screen.getByRole("separator", { name: "调整名称列宽" }),
-    ).toHaveAttribute("aria-valuenow", String(sessionWidth));
     expect(screen.getAllByRole("row").slice(1)[0]).toHaveAccessibleName(
       "文件条目 inner-a.mkv",
     );
 
     // The existing read failure keeps its retry; the retried body returns with
-    // the page-session order and widths rather than defaults.
+    // the page-session order.
     await user.click(screen.getByRole("button", { name: "返回媒体库根目录" }));
     await screen.findByRole("row", { name: "文件条目 alpha.mkv" });
     failBravo = true;
@@ -667,9 +660,6 @@ describe("MediaLibrary Files journey", () => {
         screen.getByRole("columnheader", { name: /名称/ }),
       ).toHaveAttribute("aria-sort", "ascending"),
     );
-    expect(
-      screen.getByRole("separator", { name: "调整名称列宽" }),
-    ).toHaveAttribute("aria-valuenow", String(sessionWidth));
 
     await user.click(screen.getByRole("button", { name: "返回媒体库根目录" }));
     await screen.findByRole("row", { name: "文件条目 alpha.mkv" });
@@ -679,12 +669,9 @@ describe("MediaLibrary Files journey", () => {
       "aria-sort",
       "ascending",
     );
-    expect(
-      screen.getByRole("separator", { name: "调整名称列宽" }),
-    ).toHaveAttribute("aria-valuenow", String(sessionWidth));
   });
 
-  it("deduplicates an appended batch and stops a repeated cursor without losing selection", async () => {
+  it("deduplicates an appended batch and stops a repeated cursor", async () => {
     stubFetch(async (input) => {
       const url = String(input);
       if (url === "/api/media-libraries") return jsonResponse(LIBRARIES);
@@ -721,19 +708,12 @@ describe("MediaLibrary Files journey", () => {
     expect(screen.queryByRole("button", { name: "上一页" })).toBeNull();
     expect(document.querySelector(".mf-files-footer")).toBeNull();
 
-    await user.click(screen.getByRole("checkbox", { name: "选择 first.mkv" }));
-
     await user.click(screen.getByRole("button", { name: "加载更多" }));
     expect(await screen.findByText("second.mkv")).toBeVisible();
     expect(
-      screen.getByRole("checkbox", { name: "选择 first.mkv" }),
-    ).toBeChecked();
+      screen.getAllByRole("row", { name: "文件条目 first.mkv" }),
+    ).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "加载更多" })).toBeNull();
-
-    await user.click(screen.getByRole("button", { name: "网格视图" }));
-    expect(document.querySelector(".mf-files-grid")).not.toBeNull();
-    await user.click(screen.getByRole("button", { name: "列表视图" }));
-    expect(document.querySelector(".mf-files-table")).not.toBeNull();
   });
 
   it("shows truthful recovery for a missing directory and a cross-kind cursor", async () => {
@@ -875,7 +855,7 @@ describe("MediaLibrary Files journey", () => {
     ).toBeNull();
   });
 
-  it("keeps the previous context out of a slow directory read and ignores its late response after returning", async () => {
+  it("retains the current directory during a slow read and ignores its late response after switching libraries", async () => {
     const user = userEvent.setup();
     let resolveFolder!: (response: Response) => void;
     const folderResponse = new Promise<Response>((resolve) => {
@@ -911,15 +891,13 @@ describe("MediaLibrary Files journey", () => {
       within(folderRow).getByRole("button", { name: "Breaking Bad" }),
     );
 
-    const loading = await screen.findByRole("status", {
-      name: "正在读取文件",
-    });
-    expect(loading).toBeVisible();
-    // The root listing is not presented as the new directory, and the real
-    // empty-directory text is never shown while the read is still outstanding.
-    expect(
-      screen.queryByRole("row", { name: "文件条目 Breaking Bad" }),
-    ).toBeNull();
+    expect(await screen.findByText("读取中")).toBeInTheDocument();
+    expect(folderRow).toBeVisible();
+    expect(screen.getByRole("button", { name: "115网盘" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.queryByRole("row", { name: /Season 1/ })).toBeNull();
     expect(screen.queryByText(/此目录为空/)).toBeNull();
 
     // Switching to another library stays responsive while the abandoned read
