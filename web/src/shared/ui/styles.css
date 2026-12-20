@@ -3251,6 +3251,25 @@ button.mf-grid-button {
   gap: 6px;
   max-width: calc(100% - 32px);
   pointer-events: none;
+  visibility: hidden;
+  translate: 0 calc(100% + 20px + env(safe-area-inset-bottom, 0px));
+  transition:
+    translate 180ms ease-in,
+    visibility 0s linear 180ms;
+}
+
+.mf-files-batch-action[data-visible="true"] {
+  visibility: visible;
+  translate: 0 0;
+  transition: translate 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mf-files-batch-action,
+  .mf-files-batch-action[data-visible="true"] {
+    translate: none;
+    transition: none;
+  }
 }
 
 .mf-files-batch-action > span {
@@ -3262,11 +3281,50 @@ button.mf-grid-button {
   font-size: 13px;
 }
 
-.mf-files-batch-action .mf-button {
+.mf-files-page .mf-files-batch-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   min-height: 44px;
-  padding-inline: 20px;
-  box-shadow: 0 3px 12px rgb(12 19 40 / 24%);
+  padding: 0 16px 0 13px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 999px;
+  background: var(--theme-pop);
+  color: var(--theme-ink);
+  box-shadow: 0 4px 12px rgb(12 19 40 / 16%);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.mf-files-batch-action[data-visible="true"] .mf-files-batch-button {
   pointer-events: auto;
+}
+
+.mf-files-batch-button svg {
+  width: 19px;
+  height: 19px;
+  color: var(--theme-accent-ink);
+}
+
+.mf-files-page .mf-files-batch-button:not(:disabled):active {
+  background: var(--theme-raise);
+}
+
+@media (hover: hover) {
+  .mf-files-page .mf-files-batch-button:not(:disabled):hover {
+    border-color: var(--theme-accent-ink);
+  }
+}
+
+.mf-files-page .mf-files-batch-button:focus-visible {
+  outline: 2px solid var(--theme-accent-ink);
+  outline-offset: 3px;
+}
+
+.mf-files-batch-button:disabled svg {
+  color: inherit;
 }
 
 /* The drawer is part of the reference state, not a second page shell. */
@@ -14909,7 +14967,7 @@ html[data-appearance-scheme="light"] .mf-entry-command pre {
     padding: 18px 14px 28px;
   }
 
-  .mf-files-page:has(.mf-files-batch-action) {
+  .mf-files-page:has(.mf-files-batch-action[data-visible="true"]) {
     padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px));
   }
 
@@ -14956,7 +15014,7 @@ html[data-appearance-scheme="light"] .mf-entry-command pre {
     height: auto;
     min-height: 0;
   }
-  .mf-files:has(.mf-files-batch-action)
+  .mf-files:has(.mf-files-batch-action[data-visible="true"])
     :is(.mf-files-table-scroll, .mf-files-grid-scroll) {
     padding-bottom: 44px;
   }

@@ -635,23 +635,42 @@ test("[Task60.3] both themes keep default, selected and selected-hover grid stat
 
 test("Files shows the floating batch action at the lower right only while selected", async ({
   page,
-}) => {
+}, testInfo) => {
   const api = apiRequestsOf(page);
   const batch = page.getByRole("button", { name: "批量整理" });
-  for (const viewport of [
-    { width: 1536, height: 1024 },
-    { width: 390, height: 640 },
-  ]) {
+  const floating = page.locator(".mf-files-batch-action");
+  for (const { viewport, scheme } of [
+    { viewport: { width: 1536, height: 1024 }, scheme: "dark" },
+    { viewport: { width: 390, height: 640 }, scheme: "light" },
+  ] as const) {
     await page.setViewportSize(viewport);
+    await selectScheme(page, scheme);
     await openFiles(page, false);
     await expect(batch).toHaveCount(0);
     await expect(page.locator(".mf-files-footer")).toHaveCount(0);
+    await floating.evaluate((element) => {
+      element.addEventListener("transitionrun", (event) => {
+        if ((event as TransitionEvent).propertyName !== "translate") return;
+        const state =
+          element.getAttribute("data-visible") === "true" ? "entry" : "exit";
+        element.setAttribute(
+          `data-${state}-motion`,
+          String(element.getBoundingClientRect().top),
+        );
+      });
+    });
     const item = page.getByRole("checkbox", {
       name: "选择 Movies",
       exact: true,
     });
     await item.check();
     await expect(batch).toBeEnabled();
+    await expect(floating).toHaveAttribute("data-entry-motion", /\d/);
+    expect(
+      Number(await floating.getAttribute("data-entry-motion")),
+    ).toBeGreaterThanOrEqual(viewport.height);
+    await expect(floating).toHaveCSS("translate", "0px");
+    await expect(floating).toHaveCSS("transition-property", "translate");
     for (const view of ["网格视图", "列表视图"]) {
       await page.getByRole("button", { name: view }).click();
       await expect(item).toBeChecked();
@@ -660,8 +679,24 @@ test("Files shows the floating batch action at the lower right only while select
       expect(viewport.width - box.x - box.width).toBeCloseTo(16, 0);
       expect(viewport.height - box.y - box.height).toBeCloseTo(16, 0);
     }
+    await page.screenshot({ path: testInfo.outputPath(`batch-${scheme}.png`) });
     await item.uncheck();
     await expect(batch).toHaveCount(0);
+    await expect(floating).toHaveAttribute("data-exit-motion", /\d/);
+    expect(
+      Number(await floating.getAttribute("data-exit-motion")),
+    ).toBeLessThan(viewport.height);
+    await expect(floating).toHaveCSS("visibility", "hidden");
+    expect(
+      await floating.evaluate((element) => element.getBoundingClientRect().top),
+    ).toBeGreaterThanOrEqual(viewport.height);
   }
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page
+    .getByRole("checkbox", { name: "选择 Movies", exact: true })
+    .check();
+  await expect(batch).toBeVisible();
+  await expect(floating).toHaveCSS("translate", "none");
+  await expect(floating).toHaveCSS("transition-duration", "0s");
   expect(api.every((entry) => entry.method === "GET")).toBe(true);
 });

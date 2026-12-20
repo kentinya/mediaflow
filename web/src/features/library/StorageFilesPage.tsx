@@ -1301,31 +1301,37 @@ function FileBrowseView({
           )}
         </div>
       </div>
-      {selectedCount > 0 && (
-        <div className="mf-files-batch-action">
-          {organizeHint !== null && (
-            <span id="files-batch-organize-hint" role="status">
-              {organizeHint}
-            </span>
-          )}
-          <button
-            className="mf-button mf-button-primary"
-            type="button"
-            onClick={onPreviewSelected}
-            aria-describedby={
-              organizeHint === null ? undefined : "files-batch-organize-hint"
-            }
-            disabled={
-              !canPrepareOrganize ||
-              organizeCount === 0 ||
-              exceedsOrganizeLimit ||
-              previewing
-            }
-          >
-            批量整理
-          </button>
-        </div>
-      )}
+      <div
+        className="mf-files-batch-action"
+        data-visible={selectedCount > 0}
+        aria-hidden={selectedCount === 0 ? true : undefined}
+        inert={selectedCount === 0}
+      >
+        {selectedCount > 0 && organizeHint !== null && (
+          <span id="files-batch-organize-hint" role="status">
+            {organizeHint}
+          </span>
+        )}
+        <button
+          className="mf-button mf-files-batch-button"
+          type="button"
+          onClick={onPreviewSelected}
+          aria-describedby={
+            selectedCount === 0 || organizeHint === null
+              ? undefined
+              : "files-batch-organize-hint"
+          }
+          disabled={
+            !canPrepareOrganize ||
+            organizeCount === 0 ||
+            exceedsOrganizeLimit ||
+            previewing
+          }
+        >
+          <Icon name="operations" />
+          <span>批量整理</span>
+        </button>
+      </div>
     </section>
   );
 }

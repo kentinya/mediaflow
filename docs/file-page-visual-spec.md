@@ -254,9 +254,10 @@ have no page menu.
 
 ### Batch Organize
 
-Selecting an entry in the list or grid shows the floating `批量整理` button at the lower right.
-The button disappears when the selection is cleared. Permission, eligibility and the 100-entry
-limit determine whether the action can be used. The button opens the existing organize flow.
+Selecting an entry in the list or grid slides the floating `批量整理` button up from the bottom edge.
+Clearing the selection slides it down. Reduced-motion mode switches immediately. Permission,
+eligibility and the 100-entry limit determine whether the action can be used. The button opens
+the existing organize flow.
 
 In both views, reaching the end requests the next batch with the server cursor. Append distinct
 paths, preserve selection, and stop when Storage has no continuation. A failed continuation leaves
