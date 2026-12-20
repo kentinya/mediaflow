@@ -249,7 +249,7 @@ describe("Files column resizing", () => {
 });
 
 describe("Files display settings", () => {
-  it("shows the current-page scope and disables default recovery entries", () => {
+  it("shows the sort status and disables default recovery entries", () => {
     render(
       <FilesDisplaySettings
         sort={null}
@@ -259,7 +259,7 @@ describe("Files display settings", () => {
       />,
     );
 
-    expect(screen.getByText("当前页排序：默认顺序")).toBeVisible();
+    expect(screen.getByText("排序：默认顺序")).toBeVisible();
     const trigger = screen.getByRole("button", { name: "显示设置" });
     expect(trigger).toHaveAttribute("aria-haspopup", "menu");
     fireEvent.click(trigger);
@@ -285,7 +285,7 @@ describe("Files display settings", () => {
       />,
     );
 
-    expect(screen.getByText("当前页排序：名称升序")).toBeVisible();
+    expect(screen.getByText("排序：名称升序")).toBeVisible();
     const trigger = screen.getByRole("button", { name: "显示设置" });
     fireEvent.click(trigger);
     const order = screen.getByRole("menuitem", { name: "恢复默认顺序" });
@@ -324,6 +324,6 @@ describe("Files display settings", () => {
     expect(screen.queryByRole("menuitem", { name: "恢复默认列宽" })).toBeNull();
     fireEvent.pointerDown(document.body);
     expect(screen.queryByRole("menu")).toBeNull();
-    expect(screen.getByText("当前页排序：大小降序")).toBeVisible();
+    expect(screen.getByText("排序：大小降序")).toBeVisible();
   });
 });

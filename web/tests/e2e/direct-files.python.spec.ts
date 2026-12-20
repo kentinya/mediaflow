@@ -143,6 +143,85 @@ for (const kind of ["resource", "media"] as const) {
   });
 }
 
+for (const kind of ["resource", "media"] as const) {
+  test(`${kind} directory scroll appends and retries against live Storage`, async ({
+    page,
+  }) => {
+    const resource = kind === "resource";
+    await page.setViewportSize(
+      resource ? { width: 1440, height: 900 } : { width: 390, height: 844 },
+    );
+    const path = resource ? "Browser-Scroll-Resource" : "Browser-Scroll-Media";
+    const api = resource
+      ? "/api/resource-libraries/source/files"
+      : "/api/media-libraries/movies/files";
+    const cursors: string[] = [];
+    await page.route(`**${api}?*`, async (route) => {
+      const query = new URL(route.request().url()).searchParams;
+      const cursor = query.get("cursor");
+      if (query.get("path") === path && cursor !== null) {
+        cursors.push(cursor);
+        if (cursors.length === 1) {
+          await route.fulfill({
+            status: 503,
+            json: {
+              error: {
+                code: "storage_browser_connection_failed",
+                details: { category: "connection_failed" },
+              },
+            },
+          });
+          return;
+        }
+      }
+      await route.continue();
+    });
+    await page.goto(
+      `${resource ? "/resourcelib/files?resourceLibraryId=source" : "/medialib/files?mediaLibraryId=movies"}&path=${path}`,
+    );
+    await submitSignIn(page, accountForToken(ADMIN_TOKEN));
+    if (!resource) await page.getByRole("button", { name: "网格视图" }).click();
+
+    const first = page.getByRole("checkbox", { name: "选择 scroll-000.mkv" });
+    await first.check();
+    await expect(page.getByText("已加载 50 个项目")).toBeAttached();
+    expect(cursors).toEqual([]);
+    const end = page.locator("[data-files-list-end]");
+    await end.scrollIntoViewIfNeeded();
+    const retry = page.getByRole("button", { name: "重试加载" });
+    await expect(retry).toBeVisible();
+    await expect(first).toBeChecked();
+    await retry.click();
+    await expect(page.getByText("已加载 100 个项目")).toBeAttached();
+    expect(cursors).toHaveLength(2);
+    expect(cursors[1]).toBe(cursors[0]);
+    await end.scrollIntoViewIfNeeded();
+    await expect(page.getByText("已加载 112 个项目")).toBeAttached();
+    await expect(first).toBeChecked();
+    await expect(end).toHaveCount(0);
+    expect(cursors).toHaveLength(3);
+    await expect(
+      page.getByRole("button", { name: /^(上一页|下一页)$/ }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("checkbox", { name: "选择 scroll-111.mkv" }),
+    ).toHaveCount(1);
+    await page.getByRole("button", { name: "刷新" }).click();
+    await expect.poll(() => cursors.length).toBe(5);
+    await expect(page.getByText("已加载 112 个项目")).toBeAttached();
+    await expect(first).not.toBeChecked();
+    if (resource) {
+      await page.getByRole("checkbox", { name: "选择全部" }).check();
+      await expect(
+        page.getByRole("button", { name: "批量整理" }),
+      ).toBeDisabled();
+      await expect(
+        page.getByText("每次最多整理 100 个项目，请减少选择。"),
+      ).toBeVisible();
+    }
+  });
+}
+
 async function gridViewportJourney(
   page: Page,
   kind: "resource" | "media",

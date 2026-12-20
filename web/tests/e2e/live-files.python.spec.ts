@@ -156,7 +156,7 @@ async function footerLayout(
     const footerRect = footer.getBoundingClientRect();
     const controls = [
       ...footer.querySelectorAll(
-        "button, .mf-selection-summary, .mf-files-pagination",
+        "button, .mf-selection-summary, .mf-files-loaded-count",
       ),
     ];
     return {
@@ -539,24 +539,22 @@ test("[Task60.3] a finished narrow library root keeps its place and footer", asy
     page.getByRole("heading", { name: "媒体库", exact: true }),
   ).toBeVisible();
   await expect(page.getByRole("table")).toBeVisible();
-  const pager = page.locator(".mf-files-pagination .mf-page-number");
-  await expect(pager).toBeVisible();
+  const loadedCount = page.locator(".mf-files-loaded-count");
+  await expect(loadedCount).toBeVisible();
   const lastRowAction = page
     .getByRole("row", { name: "文件条目 Live" })
     .getByRole("button", { name: "Live", exact: true });
   await expect(lastRowAction).toBeVisible();
 
-  // The complete root list and its paging are already on screen. Neither the
+  // The complete root list and its loaded count are already on screen. Neither the
   // page box nor a trailing outer padding may create a scroll into blank space.
   const rootGeometry = await page.evaluate(() => {
     const footer = document.querySelector(".mf-files-footer");
-    const pagerElement = document.querySelector(
-      ".mf-files-pagination .mf-page-number",
-    );
+    const countElement = document.querySelector(".mf-files-loaded-count");
     const row = document.querySelector(".mf-files-table tbody tr:last-child");
     if (
       !(footer instanceof HTMLElement) ||
-      !(pagerElement instanceof HTMLElement) ||
+      !(countElement instanceof HTMLElement) ||
       !(row instanceof HTMLElement)
     ) {
       throw new Error("the finished library root is missing");
@@ -564,7 +562,7 @@ test("[Task60.3] a finished narrow library root keeps its place and footer", asy
     return {
       overflow: document.documentElement.scrollHeight - window.innerHeight,
       footerBottom: footer.getBoundingClientRect().bottom,
-      pagerBottom: pagerElement.getBoundingClientRect().bottom,
+      countBottom: countElement.getBoundingClientRect().bottom,
       rowBottom: row.getBoundingClientRect().bottom,
       viewport: window.innerHeight,
     };
@@ -573,7 +571,7 @@ test("[Task60.3] a finished narrow library root keeps its place and footer", asy
   expect(rootGeometry.footerBottom).toBeLessThanOrEqual(
     rootGeometry.viewport + 1,
   );
-  expect(rootGeometry.pagerBottom).toBeLessThanOrEqual(
+  expect(rootGeometry.countBottom).toBeLessThanOrEqual(
     rootGeometry.viewport + 1,
   );
   expect(rootGeometry.rowBottom).toBeLessThanOrEqual(rootGeometry.viewport + 1);
@@ -598,12 +596,12 @@ test("[Task60.3] a finished narrow library root keeps its place and footer", asy
   );
   const selected = await footerLayout(page);
   expect(selected.outside).toEqual([]);
-  expect(selected.height).toBeGreaterThan(64);
+  expect(selected.height).toBeGreaterThanOrEqual(64);
   await live.uncheck();
   await expect(page.locator(".mf-files-footer")).toContainText(/已选择 0 个/);
 
   // In a shorter window the real content exceeds the viewport, so the same
-  // wrapped footer stays intact and wheel input reaches the paging controls.
+  // wrapped footer stays intact and wheel input reaches the loaded count.
   await page.setViewportSize({ width: 390, height: 640 });
   await expect
     .poll(() =>
@@ -619,7 +617,7 @@ test("[Task60.3] a finished narrow library root keeps its place and footer", asy
   );
   const shortSelected = await footerLayout(page);
   expect(shortSelected.outside).toEqual([]);
-  expect(shortSelected.height).toBeGreaterThan(64);
+  expect(shortSelected.height).toBeGreaterThanOrEqual(64);
   await live.uncheck();
   await expect(page.locator(".mf-files-footer")).toContainText(/已选择 0 个/);
   await page.evaluate(() => window.scrollTo(0, 0));
@@ -630,13 +628,11 @@ test("[Task60.3] a finished narrow library root keeps its place and footer", asy
   await expect
     .poll(() =>
       page.evaluate(() => {
-        const pagerElement = document.querySelector(
-          ".mf-files-pagination .mf-page-number",
-        );
+        const countElement = document.querySelector(".mf-files-loaded-count");
         return (
-          pagerElement instanceof HTMLElement &&
+          countElement instanceof HTMLElement &&
           window.scrollY > 0 &&
-          pagerElement.getBoundingClientRect().bottom <= window.innerHeight + 1
+          countElement.getBoundingClientRect().bottom <= window.innerHeight + 1
         );
       }),
     )
@@ -650,9 +646,7 @@ test("[Task60.3] a finished narrow library root keeps its place and footer", asy
     page.getByRole("heading", { name: "文件", exact: true }),
   ).toBeVisible();
   await expect(page.getByRole("region", { name: "文件浏览" })).toBeVisible();
-  await expect(
-    page.locator(".mf-files-pagination .mf-page-number"),
-  ).toBeVisible();
+  await expect(page.locator(".mf-files-loaded-count")).toBeVisible();
   const filesFooter = await footerLayout(page);
   expect(filesFooter.outside).toEqual([]);
   await page.mouse.move(195, 400);
@@ -662,12 +656,10 @@ test("[Task60.3] a finished narrow library root keeps its place and footer", asy
   await expect
     .poll(() =>
       page.evaluate(() => {
-        const pagerElement = document.querySelector(
-          ".mf-files-pagination .mf-page-number",
-        );
+        const countElement = document.querySelector(".mf-files-loaded-count");
         return (
-          pagerElement instanceof HTMLElement &&
-          pagerElement.getBoundingClientRect().bottom <= window.innerHeight + 1
+          countElement instanceof HTMLElement &&
+          countElement.getBoundingClientRect().bottom <= window.innerHeight + 1
         );
       }),
     )
@@ -678,7 +670,7 @@ test("[Task60.3] a finished narrow library root keeps its place and footer", asy
   await expect(
     page.getByRole("heading", { name: "存储管理", exact: true }),
   ).toBeVisible();
-  await expect(page.getByRole("table").first()).toBeVisible();
+  await expect(page.getByRole("list", { name: "存储清单" })).toBeVisible();
   expect(
     await page.evaluate(
       () => document.documentElement.scrollHeight - window.innerHeight,

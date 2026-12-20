@@ -26,7 +26,7 @@ Original revision/delivery notes are retained at
 不要求保留与现行约定冲突的树/抽屉布局。
 
 - 文件与媒体库页都删除**页内**左侧目录树及占位，浏览区利用释放宽度；共享 Shell 的
-  全局侧栏保留。文件夹、面包屑、上一级/根目录、视图、选择、刷新与分页继续可用，
+  全局侧栏保留。文件夹、面包屑、上一级/根目录、视图、选择、刷新与滚动加载继续可用，
   共享顶栏仅保留账户入口；错误指引使用仍存在的入口，不新增替代树或顶栏关键词入口。
 - 添加/编辑资源库和媒体库均为居中弹卡，遮罩、卡片层级、留白、操作和进出效果以现有
   自动化新建/编辑为基准。按库业务安排字段/步骤，保留准确回填、全部现有字段/隐藏配置、
@@ -179,7 +179,7 @@ The main content shows:
 
 Slice50 removes the page-local directory tree and its placeholder. Open folders from the live
 listing and use exact breadcrumbs, parent/root navigation, search, view switching, refresh and
-bounded paging. The global navigation rail remains. Old tree geometry belongs only to the
+scroll continuation. The global navigation rail remains. Old tree geometry belongs only to the
 historical Git record and is not current acceptance.
 
 ### File Pane
@@ -208,20 +208,20 @@ The table columns are exactly (current presentation boundary — see above):
 The header uses one quiet pale surface with a soft bottom edge; the name column stays flexible and
 the other columns keep readable spacing without an arbitrary maximum table width.
 
-Name and size headers are buttons that order only the already loaded page. The toolbar keeps a
-compact `当前页排序：…` status and a `显示设置` menu whose `恢复默认顺序` entry resets only the order;
+Name and size headers are buttons that order only the already loaded entries. The toolbar keeps a
+compact `排序：…` status and a `显示设置` menu whose `恢复默认顺序` entry resets only the order;
 the initial state reads `默认顺序` without naming an implementation. Clicking a field starts
 ascending and the next click reverses it; the active direction stays beside the label, while an
 inactive direction appears on hover or keyboard focus. Equal values keep an exact-path tie-break,
 directories do not pretend to have a zero-byte size and appear after real files in size order.
-Sorting never requests another page or changes the cursor, selection or a row's command path. The
+Sorting uses the loaded entries and preserves the cursor, selection and exact command paths. The
 same order is used by list and grid views.
 
 The four data columns expose a focusable boundary handle for pointer dragging, `ArrowLeft`/
 `ArrowRight` keyboard adjustment, and the same `显示设置` menu's `恢复默认列宽` entry (double-click a
 handle also resets the widths). The order and width entries are disabled at their own default and
 reset independently; the width entry is absent in grid view. Widths
-are session-only and survive directory, paging, refresh and list/grid changes. Once widths are
+are session-only and survive directory changes, scroll continuation, refresh and list/grid changes. Once widths are
 user-set the table is exactly as wide as its five columns, so the visible boundary follows the
 announced width and leftover pane space stays outside the table (the default layout still fills the
 pane). Dragging never sorts, selects or opens an entry; narrow screens keep any horizontal overflow
@@ -259,11 +259,13 @@ The footer shows, from left to right:
 - `已选择 1 个文件（12.4 GB）`;
 - primary button `批量整理`;
 - secondary button `取消选择`;
-- right-aligned `共 7 个项目`;
-- previous-page control, page `1`, next-page control.
+- right-aligned loaded count, for example `已加载 7 个项目`.
 
-The footer remains visible in the reference state and must not collapse, wrap or move the
-pagination into a second row at the reference viewport.
+In both views, reaching the end requests the next batch with the server cursor. Append distinct
+paths, preserve selection, and stop when Storage has no continuation. A failed continuation leaves
+the loaded rows available for retry. A stale cursor offers a fresh directory read. Desktop uses the
+file viewport and narrow layouts follow document scrolling. A browser without an intersection
+observer offers `加载更多`. Select all selects the entries loaded at that moment.
 
 ### Add/Edit ResourceLibrary Card
 

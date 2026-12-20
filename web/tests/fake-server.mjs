@@ -1280,8 +1280,7 @@ function mediaLibraryFilesDocument(libraryId, path, cursor, state) {
         ]
       : mediaLibraryEntries(libraryId, path);
   // Deterministic bounded paging: the movies root is one entry longer than a
-  // page, so the browser proof can exercise truthful next/previous paging and
-  // the selection reset that follows a page change.
+  // batch, so the browser proof can exercise scroll continuation.
   const pageSize = libraryId === "movies" && path === "" ? 3 : all.length;
   const start = cursor === null ? 0 : pageSize;
   const pageEntries =
@@ -2018,7 +2017,6 @@ function referenceDirectoryEntries(path, whitespaceDirectory = false) {
 
 function filesDocument(
   path,
-  cursor,
   storageId,
   resourceLibraryId = null,
   savedCandidate = null,
@@ -2068,8 +2066,6 @@ function filesDocument(
         : []
       : referenceDirectoryEntries(path, whitespaceDirectory)
   ).filter((entry) => !isRemoved(entry.path));
-  const hasNext =
-    storage.id !== "remote-media" && (path === "" || Boolean(cursor));
   return {
     revisionId: snapshotId,
     revision: {
@@ -2118,12 +2114,12 @@ function filesDocument(
     breadcrumbs,
     entries,
     limit: 50,
-    nextCursor: hasNext ? "cursor-page-2" : null,
-    hasNext,
-    exhausted: !hasNext,
+    nextCursor: null,
+    hasNext: false,
+    exhausted: true,
     continuation: {
-      hasNext,
-      exhausted: !hasNext,
+      hasNext: false,
+      exhausted: true,
       cursorBoundTo: "revision/storage/path/limit",
     },
     sideEffects: "none",
@@ -10491,7 +10487,6 @@ const server = createServer(async (req, res) => {
       200,
       filesDocument(
         path,
-        cursor,
         extraLibrary ? extraLibrary.storage_id : storageId,
         resourceLibraryId,
         resourceLibraryState(session).candidate,

@@ -4,6 +4,7 @@ import {
   fetchMediaLibraryList,
   type MediaLibraryFilesQueryOptions,
 } from "../../shared/api/api-client";
+import { filesDirectoryQueryOptions } from "./files-directory-query";
 
 /**
  * Query key for one MediaLibrary-relative live Storage read. The key is fully
@@ -14,15 +15,17 @@ export const MEDIA_LIBRARY_FILES_QUERY_KEY = "media-library-files" as const;
 
 export function mediaLibraryFilesQueryOptions(
   token: string | null,
-  options: MediaLibraryFilesQueryOptions,
+  options: Omit<MediaLibraryFilesQueryOptions, "cursor">,
   statusReady = false,
 ) {
-  return queryOptions({
-    queryKey: [MEDIA_LIBRARY_FILES_QUERY_KEY, options] as const,
-    queryFn: () => fetchMediaLibraryFiles(token, options),
-    enabled: token !== null && options.mediaLibraryId !== "" && statusReady,
-    retry: false,
-  });
+  return filesDirectoryQueryOptions(
+    [MEDIA_LIBRARY_FILES_QUERY_KEY, options],
+    (cursor, signal) =>
+      fetchMediaLibraryFiles(token, { ...options, cursor }, (input, init) =>
+        fetch(input, { ...init, signal }),
+      ),
+    token !== null && options.mediaLibraryId !== "" && statusReady,
+  );
 }
 
 /** Read-only list of enabled MediaLibraries in the Active runtime. */

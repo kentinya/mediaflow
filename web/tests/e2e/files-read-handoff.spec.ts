@@ -116,7 +116,7 @@ test("a failed directory read offers its own retry and no organizing history", a
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
   await expect(page.getByRole("table")).toBeVisible();
   await expect(page.getByText("整理记录")).toHaveCount(0);
-  await expect(page.getByText("当前页排序：默认顺序")).toBeVisible();
+  await expect(page.getByText("排序：默认顺序")).toBeVisible();
   await page.getByRole("button", { name: "显示设置" }).click();
   await expect(page.getByRole("menu")).toBeVisible();
   await page.keyboard.press("Escape");
@@ -134,7 +134,7 @@ test("the narrow viewport keeps the same page without horizontal overflow", asyn
 
   await expect(page.getByRole("table")).toBeVisible();
   await expect(page.getByText("整理记录")).toHaveCount(0);
-  await expect(page.getByText("当前页排序：默认顺序")).toBeVisible();
+  await expect(page.getByText("排序：默认顺序")).toBeVisible();
   const displaySettings = page.getByRole("button", { name: "显示设置" });
   await displaySettings.click();
   const menuBox = await page.getByRole("menu").boundingBox();

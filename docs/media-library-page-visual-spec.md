@@ -18,7 +18,7 @@ path only. Reuse the shared shell; this visual specification adds no unrelated F
 
 [Slice50](https://github.com/kentinya/mediaflow/blob/214b69b1e64b24fc22068c2e1760cd1b0c6ac787/SLICE.md) / `V2-UX-009–012` 已于 2026-11-07 通过独立 A 终审。
 已删除本页与资源库文件页的页内左侧目录树及占位，浏览区利用释放宽度；保留全局侧栏、
-面包屑、上一级/根目录、文件夹、视图、选择、刷新与分页，共享顶栏仅保留账户入口，
+面包屑、上一级/根目录、文件夹、视图、选择、刷新与滚动加载，共享顶栏仅保留账户入口，
 不新增替代树或顶栏关键词入口。
 
 添加/编辑媒体库与资源库四个入口都改为与自动化新建/编辑协调的居中弹卡，保留字段/值、
@@ -50,10 +50,10 @@ path only. Reuse the shared shell; this visual specification adds no unrelated F
 | Directory navigation | No page-local tree/placeholder; folders, exact breadcrumbs and parent/root navigation retain browsing. |
 | File toolbar | Relative breadcrumbs, `刷新` and list/grid controls; the shared top bar keeps no keyword field. |
 | Selection bar | Above rows: selected count and known size. |
-| Table | `选择 \| 名称 \| 类型 \| 大小 \| 修改时间`; type icons, directory navigation and selection. Name/size sort only the loaded current page; the toolbar keeps a compact `当前页排序：…` status and a `显示设置` menu whose `恢复默认顺序` resets only the order. Four data columns have discoverable drag/keyboard width handles, and the same menu exposes a session-only `恢复默认列宽` entry in list view only; order and width recovery are disabled at their own default and reset independently. User-set widths are realized by a table exactly as wide as its columns, so the visible boundary follows the announced width; leftover pane space stays outside the table and the default layout still fills it. No persistent operation column. |
+| Table | `选择 \| 名称 \| 类型 \| 大小 \| 修改时间`; type icons, directory navigation and selection. Name/size sort only the loaded entries; the toolbar keeps a compact `排序：…` status and a `显示设置` menu whose `恢复默认顺序` resets only the order. Four data columns have discoverable drag/keyboard width handles, and the same menu exposes a session-only `恢复默认列宽` entry in list view only; order and width recovery are disabled at their own default and reset independently. User-set widths are realized by a table exactly as wide as its columns, so the visible boundary follows the announced width; leftover pane space stays outside the table and the default layout still fills it. No persistent operation column. |
 | Entry context menu | Right-click, Context Menu key or `Shift+F10` offers `打开` for browsable folders. Folder left click opens directly. |
-| Grid | Same entries, exact path selection, select-all/clear, commands and current-page order using type icons, without thumbnails/artwork. |
-| Paging | Existing supported bounded previous/next/cursor behavior; accurately labelled loaded/visible count, no fabricated full totals. |
+| Grid | Same entries, exact path selection, select-all/clear, commands and loaded-entry order using type icons, without thumbnails/artwork. |
+| Continuation | Scroll to append the next batch to the same directory using its cursor. Both views share loaded rows and selections. Show the loaded count and keep loaded rows on continuation failure. |
 | Add/Edit card | Centered bounded overlay, close button, step rail, form and footer; `基本信息 → 存储位置 → 确认`. |
 
 The desktop reference has an approximately `208 px` left rail and `58 px` top bar. These guide
@@ -63,7 +63,7 @@ Selected items stay distinguishable while hovered, and reduced motion keeps the 
 In a short window, scroll the Add/Edit and operation-status bodies and reach their last controls.
 In Copy and Move, the dialog body scrolls while the list stays in place. Closing returns to the
 original button. [Shared appearance and scroll behavior](product-experience.md#web-entry-and-local-appearance)
-Column widths and current-page order are presentation session state, not durable preferences.
+Column widths and loaded-entry order are presentation session state, not durable preferences.
 
 ## Explicit Image Overrides
 
@@ -75,7 +75,7 @@ Column widths and current-page order are presentation session state, not durable
 - No page `整理`/`批量整理`, recognition/status column, organize banner, Scan/Preview action or
   retired Library landing content. Shared `整理规则` navigation remains.
 - No browser Upload/Download in the More menu.
-- Use actual cursor paging rather than fabricated numbered pages.
+- Use the server cursor for scroll continuation.
 
 ## Reference Fixture
 

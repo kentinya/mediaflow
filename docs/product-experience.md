@@ -331,7 +331,7 @@ Dashboard API／CLI 也按用户明确要求完全退出：正常配置／合法
 - 目标/入口：从文件或媒体库页浏览目录，通过库菜单编辑/移除配置，或添加库。两页删除
   页内左侧目录树及其空白占位；应用全局侧栏保留。
 - 可见状态/动作：文件区利用释放宽度，原有文件夹、面包屑、上一级/根目录、视图、选择、
-  刷新/分页完成浏览；共享顶栏仅保留账户入口。编辑/移除菜单和确认呈现清楚美观，包含用户点名的媒体库操作，
+  刷新和滚动加载完成浏览；共享顶栏仅保留账户入口。编辑/移除菜单和确认呈现清楚美观，包含用户点名的媒体库操作，
   危险动作可辨；移除配置明确保留物理文件。添加/编辑两种库四个入口全部使用协调弹卡，
   保留既有字段、精确回填、编辑 ID 不变及隐藏配置。
 - 成功/退出：一次界面 Save 仍发布真实 Active；名称编辑保留合法目录，Storage/根变更回到
@@ -1032,7 +1032,7 @@ Four data-column handles support dragging and left/right keys; the same menu off
 disabled at their own default and reset independently; the inactive sort direction appears on
 hover/focus while an active column keeps its direction visible. The visible boundary matches the
 chosen width, with horizontal overflow inside the table scroller. Sort and widths survive directory
-changes, paging, refresh and read-failure retry within that page session; full page reload restores
+changes, scroll continuation, refresh and read-failure retry within that page session; full page reload restores
 defaults. Reduced-motion keeps immediate feedback. The Files fixed blue browse explanation is
 removed; meaningful errors/results remain.
 
@@ -1070,7 +1070,7 @@ correctable fields; refresh stale authority and verify unknown outcomes before a
 
 - **Goal/entry:** browse destination files at `媒体库` (`/medialib/files`). Old `/library`
   and `/library/files` provide explicit recovery links without automatic work or redirect.
-- **State/action:** shared cards, exact breadcrumbs, list/grid, selection, paging and library configuration actions. No library-card statistics/placeholders/thumbnails or
+- **State/action:** shared cards, exact breadcrumbs, list/grid, selection, scroll continuation and library configuration actions. No library-card statistics/placeholders/thumbnails or
   thumbnail collection. Per-file size and selected count/known size remain visible.
 - **Success:** live entries are independent of prior organization/index membership, and enabled Save
   publishes actual Active. Equal IDs never exchange ResourceLibrary/MediaLibrary scope or evidence.

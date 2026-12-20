@@ -5181,11 +5181,10 @@ test("Task59.1 a 101-file directory settles as a failed preparation and the same
   );
   await submitSignIn(page, accountForToken(ADMIN_TOKEN));
   await expect(page.getByRole("table")).toBeVisible({ timeout: 30_000 });
-  // The real directory holds 101 entries and the Files page is bounded to 50,
-  // so the named source is on the final page.
-  for (const expectedPage of ["2", "3"]) {
-    await page.getByRole("button", { name: "下一页" }).click();
-    await expect(page.locator(".mf-page-number")).toHaveText(expectedPage);
+  // The retained source is in the last batch of the live directory.
+  for (const loaded of [100, 101]) {
+    await page.locator("[data-files-list-end]").scrollIntoViewIfNeeded();
+    await expect(page.getByText(`已加载 ${loaded} 个项目`)).toBeAttached();
   }
   await page
     .getByRole("checkbox", { name: `选择 ${PRIMARY_LIMIT_FILE}` })

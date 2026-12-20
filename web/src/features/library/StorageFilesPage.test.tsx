@@ -1062,14 +1062,14 @@ describe("Files entry state and ResourceLibrary strip", () => {
 
     await user.click(nameSort);
     expect(nameHeader).toHaveAttribute("aria-sort", "ascending");
-    expect(screen.getByText(/当前页排序：名称升序/)).toBeVisible();
+    expect(screen.getByText(/排序：名称升序/)).toBeVisible();
     expect(screen.getAllByRole("row").slice(1)[0]).toHaveAccessibleName(
       "文件条目 alpha.mkv",
     );
 
     await user.click(nameSort);
     expect(nameHeader).toHaveAttribute("aria-sort", "descending");
-    expect(screen.getByText(/当前页排序：名称降序/)).toBeVisible();
+    expect(screen.getByText(/排序：名称降序/)).toBeVisible();
     expect(screen.getAllByRole("row").slice(1)[0]).toHaveAccessibleName(
       "文件条目 zeta.txt",
     );
@@ -1141,7 +1141,7 @@ describe("Files entry state and ResourceLibrary strip", () => {
     expect(screen.getByText("已选择 0 个文件", { exact: true })).toBeVisible();
 
     await user.click(screen.getByRole("button", { name: "列表视图" }));
-    expect(screen.getByText("当前页排序：大小升序")).toBeVisible();
+    expect(screen.getByText("排序：大小升序")).toBeVisible();
     await user.click(displayTrigger);
     await user.click(screen.getByRole("menuitem", { name: "恢复默认列宽" }));
     expect(
@@ -1157,7 +1157,7 @@ describe("Files entry state and ResourceLibrary strip", () => {
     expect(
       screen.getByRole("columnheader", { name: /大小/ }),
     ).not.toHaveAttribute("aria-sort");
-    expect(screen.getByText("当前页排序：默认顺序")).toBeVisible();
+    expect(screen.getByText("排序：默认顺序")).toBeVisible();
     expect(
       screen.getByRole("separator", { name: "调整名称列宽" }),
     ).toHaveAttribute("aria-valuenow", String(widthBefore));
@@ -1337,7 +1337,7 @@ describe("Files entry state and ResourceLibrary strip", () => {
       screen.getByRole("separator", { name: "调整名称列宽" }),
     ).toHaveAttribute("aria-valuenow", String(sessionWidth));
 
-    await user.click(screen.getByRole("button", { name: "下一页" }));
+    await user.click(screen.getByRole("button", { name: "加载更多" }));
     await screen.findByRole("row", { name: "文件条目 page2.mkv" });
     expect(screen.getByRole("columnheader", { name: /名称/ })).toHaveAttribute(
       "aria-sort",
@@ -2254,7 +2254,7 @@ describe("Files entry state and ResourceLibrary strip", () => {
     authStore.setToken("test-token");
     renderWithProviders(<StorageFilesPage />);
 
-    expect(await screen.findByText("共 12 个项目")).toBeVisible();
+    expect(await screen.findByText("已加载 12 个项目")).toBeVisible();
     const viewport = document.querySelector(
       ".mf-files-table-scroll",
     ) as HTMLElement;

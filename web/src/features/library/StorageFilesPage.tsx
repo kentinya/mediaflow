@@ -8,7 +8,12 @@ import {
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useAuthAccount, useAuthToken } from "../../shared/api/auth-context";
 import { AuthorizedReadBoundary } from "../../shared/auth/AuthorizedReadBoundary";
@@ -66,6 +71,8 @@ import { systemStatusQueryOptions } from "./system-status-query";
 import { storageFilesQueryOptions } from "./storage-files-query";
 import { LibraryCardStrip } from "./LibraryCardStrip";
 import { LibraryLoadingPanel } from "./library-loading";
+import { FilesListEnd, type FilesListEndProps } from "./FilesListEnd";
+import { directoryReadBoundary } from "./files-directory-query";
 import { FilesRefreshState } from "./FilesRefreshState";
 import {
   LibrarySaveRecoveryPanel,
@@ -739,6 +746,7 @@ function GridView({
   onToggleAll,
   onOpenPath,
   onOpenMenu,
+  listEnd,
   renderMenu,
 }: {
   readonly rows: readonly FilesRowVm[];
@@ -750,6 +758,7 @@ function GridView({
     row: FilesRowVm,
     event: ReactMouseEvent | ReactKeyboardEvent,
   ) => void;
+  readonly listEnd: FilesListEndProps;
   readonly renderMenu: (row: FilesRowVm) => ReactNode;
 }) {
   return (
@@ -825,6 +834,7 @@ function GridView({
             </li>
           ))}
         </ul>
+        <FilesListEnd {...listEnd} />
       </ScrollRegion>
     </>
   );
@@ -907,8 +917,6 @@ function FileBrowseView({
   canPrepareOrganize,
   refreshing,
   previewError,
-  page,
-  canPrev,
   removalBusy,
   onViewChange,
   onLibraryChange,
@@ -921,8 +929,7 @@ function FileBrowseView({
   onClearSelection,
   onRefresh,
   onOpenPath,
-  onNextPage,
-  onPrevPage,
+  listEnd,
   onReturnRoot,
 }: {
   readonly model: StorageFilesModel;
@@ -939,8 +946,6 @@ function FileBrowseView({
   /** A same-context re-read keeps the rendered rows and states it explicitly. */
   readonly refreshing: boolean;
   readonly previewError: string | null;
-  readonly page: number;
-  readonly canPrev: boolean;
   readonly removalBusy: boolean;
   readonly onViewChange: (view: FilesView) => void;
   readonly onLibraryChange: (id: string) => void;
@@ -953,8 +958,7 @@ function FileBrowseView({
   readonly onClearSelection: () => void;
   readonly onRefresh: () => void;
   readonly onOpenPath: (path: string) => void;
-  readonly onNextPage: () => void;
-  readonly onPrevPage: () => void;
+  readonly listEnd: FilesListEndProps;
   readonly onReturnRoot: () => void;
 }) {
   const [rowMenu, setRowMenu] = useState<EntryMenuState | null>(null);
@@ -978,10 +982,11 @@ function FileBrowseView({
   const organizeCount = selectedRows.filter(
     (row) => row.organizeEligible,
   ).length;
+  // Both existing Files admission routes accept at most 100 selected scopes.
+  const exceedsOrganizeLimit = organizeCount > 100;
   const allChecked =
     rows.length > 0 && rows.every((row) => selected.has(row.path));
   const library = model.resourceLibrary;
-  const hasNext = model.hasNext && model.nextCursor !== null;
   const openEntryMenu = useCallback(
     (row: FilesRowVm, event: ReactMouseEvent | ReactKeyboardEvent) => {
       if (
@@ -1116,11 +1121,16 @@ function FileBrowseView({
             </p>
           )}
           {rows.length === 0 ? (
-            <p className="mf-files-state">
-              此目录为空。可以刷新或返回上一级目录。
-            </p>
+            listEnd.query.hasNextPage ? (
+              <FilesListEnd {...listEnd} />
+            ) : (
+              <p className="mf-files-state">
+                此目录为空。可以刷新或返回上一级目录。
+              </p>
+            )
           ) : view === "grid" ? (
             <GridView
+              key={JSON.stringify([selectedLibraryId, model.path])}
               rows={rows}
               allChecked={allChecked}
               onToggle={onToggle}
@@ -1128,9 +1138,11 @@ function FileBrowseView({
               onOpenPath={onOpenPath}
               onOpenMenu={openEntryMenu}
               renderMenu={renderEntryMenu}
+              listEnd={listEnd}
             />
           ) : (
             <ScrollRegion
+              key={JSON.stringify([selectedLibraryId, model.path])}
               className="mf-files-table-scroll"
               label="文件表格，可横向滚动"
               focusable
@@ -1291,6 +1303,7 @@ function FileBrowseView({
                   ))}
                 </tbody>
               </table>
+              <FilesListEnd {...listEnd} />
             </ScrollRegion>
           )}
         </div>
@@ -1307,7 +1320,11 @@ function FileBrowseView({
             ? "（" + formatSelectedSize(model, selected) + "）"
             : ""}
         </span>
-        {selectedCount > 0 && organizeCount !== selectedCount ? (
+        {exceedsOrganizeLimit ? (
+          <span className="mf-selection-hint">
+            每次最多整理 100 个项目，请减少选择。
+          </span>
+        ) : selectedCount > 0 && organizeCount !== selectedCount ? (
           <span className="mf-selection-hint">
             可进入整理分析 {organizeCount} 个。
           </span>
@@ -1316,7 +1333,12 @@ function FileBrowseView({
           className="mf-button mf-button-primary"
           type="button"
           onClick={onPreviewSelected}
-          disabled={!canPrepareOrganize || organizeCount === 0 || previewing}
+          disabled={
+            !canPrepareOrganize ||
+            organizeCount === 0 ||
+            exceedsOrganizeLimit ||
+            previewing
+          }
           title={canPrepareOrganize ? undefined : "当前账号没有整理权限"}
         >
           批量整理
@@ -1329,27 +1351,8 @@ function FileBrowseView({
         >
           取消选择
         </button>
-        <span className="mf-files-pagination">
-          <span>共 {model.entries.length.toLocaleString("en-US")} 个项目</span>
-          <button
-            type="button"
-            className="mf-page-button"
-            aria-label="上一页"
-            onClick={onPrevPage}
-            disabled={!canPrev}
-          >
-            ‹
-          </button>
-          <span className="mf-page-number">{page}</span>
-          <button
-            type="button"
-            className="mf-page-button"
-            aria-label="下一页"
-            onClick={onNextPage}
-            disabled={!hasNext}
-          >
-            ›
-          </button>
+        <span className="mf-files-loaded-count">
+          已加载 {model.entries.length.toLocaleString("en-US")} 个项目
         </span>
       </footer>
     </section>
@@ -2200,8 +2203,6 @@ export function StorageFilesPage() {
   );
   const [path, setPath] = useState(initialBrowse.path);
   const [invalidPath, setInvalidPath] = useState(initialBrowse.invalidPath);
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [cursorHistory, setCursorHistory] = useState<readonly string[]>([]);
   const [selectedFiles, setSelectedFiles] = useState<ReadonlySet<string>>(
     new Set(),
   );
@@ -2290,17 +2291,17 @@ export function StorageFilesPage() {
     libraries.find((item) => item.id === effectiveLibraryId) ?? null;
   const activeLibraryId = activeLibrary?.id ?? "";
   const effectivePath = invalidPath ? "" : path;
-  const filesQuery = useQuery(
+  const filesQuery = useInfiniteQuery(
     storageFilesQueryOptions(
       token,
       {
         resourceLibraryId: activeLibraryId,
         path: effectivePath,
-        cursor,
       },
       Boolean(status?.configurationActive && activeLibraryId && !invalidPath),
     ),
   );
+  const filesReadQuery = directoryReadBoundary(filesQuery);
   // Slice52 RO-3: distinguish the first library-information wait and the
   // first directory wait from everything faster. Each waiting branch below is
   // revealed only when that exact read stays slow; fast or cached returns show
@@ -2454,8 +2455,6 @@ export function StorageFilesPage() {
   const resetBrowseState = () => {
     setSelectedFiles(new Set());
     setPreviewError(null);
-    setCursor(null);
-    setCursorHistory([]);
   };
 
   // The refresh boundary.  A refresh drops the selection and repeats only the
@@ -3122,11 +3121,11 @@ export function StorageFilesPage() {
                     />
                   ) : null}
                 </>
-              ) : filesQuery.isError ? (
+              ) : filesReadQuery.isError ? (
                 <>
                   {renderBrowseContext()}
                   <AuthorizedReadBoundary
-                    query={filesQuery}
+                    query={filesReadQuery}
                     unavailableTitle="文件读取不可用"
                   >
                     {() => null}
@@ -3134,10 +3133,10 @@ export function StorageFilesPage() {
                 </>
               ) : (
                 <AuthorizedReadBoundary
-                  query={filesQuery}
+                  query={filesReadQuery}
                   unavailableTitle="文件读取不可用"
                 >
-                  {({ data: filesRead, isFetching, refresh }) => {
+                  {({ data: filesRead, refresh }) => {
                     if (filesRead === undefined) {
                       return showFilesWait ? (
                         <LibraryLoadingPanel
@@ -3190,14 +3189,12 @@ export function StorageFilesPage() {
                         onColumnWidthsChange={setFilesColumnWidths}
                         previewing={
                           organizeMutation.isPending ||
-                          isFetching ||
+                          filesQuery.isRefetching ||
                           statusFetching
                         }
                         canPrepareOrganize={canPrepareOrganize}
-                        refreshing={isFetching}
+                        refreshing={filesQuery.isRefetching}
                         previewError={previewError}
-                        page={cursorHistory.length + 1}
-                        canPrev={cursorHistory.length > 0}
                         removalBusy={removalMutation.isPending}
                         onViewChange={setView}
                         onLibraryChange={changeLibrary}
@@ -3272,27 +3269,11 @@ export function StorageFilesPage() {
                         onClearSelection={() => setSelectedFiles(new Set())}
                         onRefresh={() => refreshBrowse(refresh)}
                         onOpenPath={openPath}
-                        onNextPage={() => {
-                          if (model.nextCursor !== null) {
-                            setCursorHistory((current) => [
-                              ...current,
-                              model.nextCursor as string,
-                            ]);
-                            setCursor(model.nextCursor);
-                            setSelectedFiles(new Set());
-                          }
-                        }}
-                        onPrevPage={() => {
-                          setCursorHistory((current) => {
-                            const next = current.slice(0, -1);
-                            setCursor(
-                              next.length === 0
-                                ? null
-                                : (next[next.length - 1] ?? null),
-                            );
-                            setSelectedFiles(new Set());
-                            return next;
-                          });
+                        listEnd={{
+                          query: filesQuery,
+                          paused:
+                            organizeSession !== null || organizeRun !== null,
+                          onRefresh: () => refreshBrowse(refresh),
                         }}
                         onReturnRoot={() => openPath("")}
                       />

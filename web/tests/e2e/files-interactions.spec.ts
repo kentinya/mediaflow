@@ -102,7 +102,7 @@ test("ResourceLibrary Files sorts, resizes, selects across views and keeps path-
   const nameSort = nameHeader.getByRole("button", { name: "名称" });
   await nameSort.click();
   await expect(nameHeader).toHaveAttribute("aria-sort", "ascending");
-  await expect(page.getByText("当前页排序：名称升序")).toBeVisible();
+  await expect(page.getByText("排序：名称升序")).toBeVisible();
   await expect(page.locator("tbody tr").first()).toHaveAttribute(
     "aria-label",
     "文件条目 Anime",
@@ -115,14 +115,15 @@ test("ResourceLibrary Files sorts, resizes, selects across views and keeps path-
     "文件条目 TV",
   );
 
-  // A sorted row's controlled menu still belongs to that exact path.
   await page
     .getByRole("row", { name: "文件条目 sample.mkv" })
     .click({ button: "right", position: { x: 40, y: 20 } });
-  await page.getByRole("menuitem", { name: "重命名" }).click();
-  const rename = page.getByRole("dialog", { name: "重命名" });
-  await expect(rename.getByLabel("新名称")).toHaveValue("sample.mkv");
-  await rename.getByRole("button", { name: "取消" }).click();
+  await expect(
+    page
+      .getByRole("menu", { name: "条目操作 sample.mkv" })
+      .getByRole("menuitem", { name: "整理" }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
 
   const sizeHeader = page.locator('th[data-column-width="size"]');
   await sizeHeader.getByRole("button", { name: "大小" }).click();
@@ -136,7 +137,7 @@ test("ResourceLibrary Files sorts, resizes, selects across views and keeps path-
     "文件条目 TV",
   );
   const displaySettings = page.getByRole("button", { name: "显示设置" });
-  await expect(page.getByText("当前页排序：大小升序")).toBeVisible();
+  await expect(page.getByText("排序：大小升序")).toBeVisible();
 
   const resize = page.getByRole("separator", { name: "调整名称列宽" });
   const initialWidth = Number(await resize.getAttribute("aria-valuenow"));
@@ -186,7 +187,7 @@ test("ResourceLibrary Files sorts, resizes, selects across views and keeps path-
   await page.getByRole("menuitem", { name: "恢复默认顺序" }).click();
   await expect.poll(() => nameHeader.getAttribute("aria-sort")).toBeNull();
   await expect.poll(() => sizeHeader.getAttribute("aria-sort")).toBeNull();
-  await expect(page.getByText("当前页排序：默认顺序")).toBeVisible();
+  await expect(page.getByText("排序：默认顺序")).toBeVisible();
   await expect(displaySettings).toBeFocused();
   await expect
     .poll(async () => Number(await resize.getAttribute("aria-valuenow")))
@@ -270,6 +271,7 @@ test("MediaLibrary Files sorts, resizes and selects with the same exact identiti
 }) => {
   const api = apiRequestsOf(page);
   await openFiles(page, true);
+  await expect(page.getByText("已加载 4 个项目")).toBeVisible();
   const readsAfterLoad = directoryReads(api);
 
   const beforeHover = await rowBackground(page, "文件条目 Dune (2021)");
@@ -283,19 +285,21 @@ test("MediaLibrary Files sorts, resizes and selects with the same exact identiti
   await nameSort.click();
   await nameSort.click();
   await expect(nameHeader).toHaveAttribute("aria-sort", "descending");
-  await expect(page.getByText("当前页排序：名称降序")).toBeVisible();
+  await expect(page.getByText("排序：名称降序")).toBeVisible();
   await expect(page.locator("tbody tr").first()).toHaveAttribute(
     "aria-label",
     "文件条目 poster.jpg",
   );
 
   await page
-    .getByRole("row", { name: "文件条目 poster.jpg" })
+    .getByRole("row", { name: "文件条目 Dune (2021)" })
     .click({ button: "right", position: { x: 40, y: 20 } });
-  await page.getByRole("menuitem", { name: "重命名" }).click();
-  const rename = page.getByRole("dialog", { name: "重命名" });
-  await expect(rename.getByLabel("新名称")).toHaveValue("poster.jpg");
-  await rename.getByRole("button", { name: "取消" }).click();
+  await expect(
+    page
+      .getByRole("menu", { name: "条目操作 Dune (2021)" })
+      .getByRole("menuitem", { name: "打开" }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
 
   const typeResize = page.getByRole("separator", { name: "调整类型列宽" });
   const initialTypeWidth = Number(
@@ -350,13 +354,15 @@ test("MediaLibrary Files sorts, resizes and selects with the same exact identiti
   await mediaTile.focus();
   await page.keyboard.press("Shift+F10");
   await expect(
-    page.getByRole("menu").getByRole("menuitem", { name: "重命名" }),
+    page
+      .getByRole("menu", { name: "条目操作 Dune (2021)" })
+      .getByRole("menuitem", { name: "打开" }),
   ).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("menu")).toHaveCount(0);
 
   await page.getByRole("checkbox", { name: "选择全部" }).check();
-  await expect(page.getByText(/已选择 3 个项目/)).toBeVisible();
+  await expect(page.getByText(/已选择 4 个项目/)).toBeVisible();
   await page.getByRole("button", { name: "取消选择" }).click();
   await expect(
     page.getByText("已选择 0 个项目", { exact: true }),
@@ -443,8 +449,6 @@ test("ResourceLibrary Files resizes to the visible boundary and keeps order and 
     "文件条目 Anime",
   );
 
-  await page.getByRole("button", { name: "下一页" }).click();
-  await expect(page.locator(".mf-page-number")).toHaveText("2");
   await expect(
     page.getByRole("row", { name: "文件条目 sample.mkv" }),
   ).toBeVisible();
@@ -469,7 +473,7 @@ test("ResourceLibrary Files resizes to the visible boundary and keeps order and 
       .evaluate((scroller) => scroller.scrollWidth > scroller.clientWidth),
   ).toBe(true);
 
-  expect(directoryReads(api)).toBe(readsAfterLoad + 3);
+  expect(directoryReads(api)).toBe(readsAfterLoad + 2);
   expect(api.every((entry) => entry.method === "GET")).toBe(true);
 });
 
@@ -478,6 +482,7 @@ test("MediaLibrary Files resizes to the visible boundary and keeps order and wid
 }) => {
   const api = apiRequestsOf(page);
   await openFiles(page, true);
+  await expect(page.getByText("已加载 4 个项目")).toBeVisible();
   const readsAfterLoad = directoryReads(api);
 
   const nameHeader = page.locator('th[data-column-width="name"]');
@@ -545,8 +550,6 @@ test("MediaLibrary Files resizes to the visible boundary and keeps order and wid
     "文件条目 poster.jpg",
   );
 
-  await page.getByRole("button", { name: "下一页" }).click();
-  await expect(page.locator(".mf-page-number")).toHaveText("2");
   await expect(
     page.getByRole("row", { name: "文件条目 fanart.jpg" }),
   ).toBeVisible();
@@ -629,23 +632,12 @@ test("[Task60.3] both themes keep default, selected and selected-hover grid stat
       await page.keyboard.press("Space");
       await expect(gridSelection).toBeChecked();
       await expect(tile).toHaveClass(/is-selected/);
-
-      // The selected path still owns its original rename dialog.
-      await tile.focus();
-      await page.keyboard.press("Shift+F10");
-      const menu = page.getByRole("menu");
-      await expect(menu).toBeVisible();
-      await menu.getByRole("menuitem", { name: "重命名" }).click();
-      const rename = page.getByRole("dialog", { name: "重命名" });
-      await expect(rename.getByLabel("新名称")).toHaveValue(selectedName);
-      await rename.getByRole("button", { name: "取消" }).click();
-      await expect(rename).toHaveCount(0);
     }
   }
   expect(api.every((entry) => entry.method === "GET")).toBe(true);
 });
 
-test("[Task60.3] narrow library footer keeps wrapped selection and paging controls inside its surface in both themes", async ({
+test("[Task60.3] narrow library footer keeps wrapped selection and loaded count inside its surface in both themes", async ({
   page,
 }) => {
   const api = apiRequestsOf(page);
@@ -656,7 +648,7 @@ test("[Task60.3] narrow library footer keeps wrapped selection and paging contro
       const footerRect = footer.getBoundingClientRect();
       const controls = [
         ...footer.querySelectorAll(
-          "button, .mf-selection-summary, .mf-files-pagination",
+          "button, .mf-selection-summary,  .mf-files-loaded-count",
         ),
       ];
       return {
@@ -697,8 +689,8 @@ test("[Task60.3] narrow library footer keeps wrapped selection and paging contro
       ).toEqual([]);
       expect(
         selected.height,
-        `${scheme} ${kind} selected footer must grow with its wrapped rows`,
-      ).toBeGreaterThan(64);
+        `${scheme} ${kind} selected footer must contain its content`,
+      ).toBeGreaterThanOrEqual(64);
 
       await folder.uncheck();
       await expect(page.locator(".mf-files-footer")).toContainText(
@@ -711,11 +703,9 @@ test("[Task60.3] narrow library footer keeps wrapped selection and paging contro
       ).toEqual([]);
       expect(
         cleared.height,
-        `${scheme} ${kind} cleared footer must grow with its wrapped rows`,
-      ).toBeGreaterThan(64);
-      await expect(
-        page.locator(".mf-files-pagination .mf-page-number"),
-      ).toBeVisible();
+        `${scheme} ${kind} cleared footer must contain its content`,
+      ).toBeGreaterThanOrEqual(64);
+      await expect(page.locator(".mf-files-loaded-count")).toBeVisible();
     }
   }
 

@@ -117,7 +117,7 @@ function compareSize(
   return compareExactPath(left, right);
 }
 
-/** Order only the rows of the currently loaded page, leaving the input intact. */
+/** Order only the rows of the loaded list, leaving the input intact. */
 export function sortFilesRows<T extends FilesSortableRow>(
   rows: readonly T[],
   sort: FilesSortState | null,
@@ -170,7 +170,7 @@ export function FilesSortButton({
     <button
       type="button"
       className={active ? "mf-sort-button is-active" : "mf-sort-button"}
-      title={`按${label}排序（当前页）`}
+      title={`按${label}排序（已加载项目）`}
       onClick={() => onSort(field)}
     >
       <span>{label}</span>
@@ -182,7 +182,7 @@ export function FilesSortButton({
 }
 
 /**
- * The compact toolbar status for current-page ordering and its display
+ * The compact toolbar status for ordering of loaded entries and its display
  * settings menu. Sort and width recovery stay separate actions; the width
  * entry is absent for the grid, where no column geometry is on screen.
  */
@@ -337,9 +337,7 @@ export function FilesDisplaySettings({
 
   return (
     <div className="mf-files-display">
-      <span className="mf-files-sort-status">
-        当前页排序：{filesSortLabel(sort)}
-      </span>
+      <span className="mf-files-sort-status">排序：{filesSortLabel(sort)}</span>
       <button
         ref={triggerRef}
         type="button"
@@ -416,7 +414,7 @@ export function FilesGridSelectAll({
           checked={allChecked}
           onChange={onToggleAll}
         />
-        <span>全选当前页</span>
+        <span>全选已加载项目</span>
       </label>
     </div>
   );

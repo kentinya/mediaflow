@@ -8,7 +8,12 @@ import {
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useAuthToken } from "../../shared/api/auth-context";
 import { AuthorizedReadBoundary } from "../../shared/auth/AuthorizedReadBoundary";
@@ -70,6 +75,8 @@ import {
 } from "../../shared/api/api-client";
 import { LibraryCardStrip } from "./LibraryCardStrip";
 import { LibraryLoadingPanel } from "./library-loading";
+import { FilesListEnd, type FilesListEndProps } from "./FilesListEnd";
+import { directoryReadBoundary } from "./files-directory-query";
 import { FilesRefreshState } from "./FilesRefreshState";
 import {
   LibrarySaveRecoveryPanel,
@@ -289,6 +296,7 @@ function MediaGridView({
   onToggleAll,
   onOpenPath,
   onOpenMenu,
+  listEnd,
   renderMenu,
 }: {
   readonly rows: readonly MediaRowVm[];
@@ -300,6 +308,7 @@ function MediaGridView({
     row: MediaRowVm,
     event: ReactMouseEvent | ReactKeyboardEvent,
   ) => void;
+  readonly listEnd: FilesListEndProps;
   readonly renderMenu: (row: MediaRowVm) => ReactNode;
 }) {
   return (
@@ -375,6 +384,7 @@ function MediaGridView({
             </li>
           ))}
         </ul>
+        <FilesListEnd {...listEnd} />
       </ScrollRegion>
     </>
   );
@@ -446,8 +456,6 @@ function MediaBrowseView({
   onSortChange,
   columnWidths,
   onColumnWidthsChange,
-  page,
-  canPrev,
   refreshing,
   onViewChange,
   onToggle,
@@ -455,8 +463,7 @@ function MediaBrowseView({
   onClearSelection,
   onRefresh,
   onOpenPath,
-  onNextPage,
-  onPrevPage,
+  listEnd,
   onReturnRoot,
 }: {
   readonly model: MediaLibraryFilesModel;
@@ -466,8 +473,6 @@ function MediaBrowseView({
   readonly onSortChange: (sort: FilesSortState | null) => void;
   readonly columnWidths: FilesColumnWidths | null;
   readonly onColumnWidthsChange: (widths: FilesColumnWidths | null) => void;
-  readonly page: number;
-  readonly canPrev: boolean;
   /** A same-context re-read keeps the rendered rows and states it explicitly. */
   readonly refreshing: boolean;
   readonly onViewChange: (view: MediaView) => void;
@@ -476,8 +481,7 @@ function MediaBrowseView({
   readonly onClearSelection: () => void;
   readonly onRefresh: () => void;
   readonly onOpenPath: (path: string) => void;
-  readonly onNextPage: () => void;
-  readonly onPrevPage: () => void;
+  readonly listEnd: FilesListEndProps;
   readonly onReturnRoot: () => void;
 }) {
   const [rowMenu, setRowMenu] = useState<EntryMenuState | null>(null);
@@ -500,7 +504,6 @@ function MediaBrowseView({
   const selectedCount = selectedRows.length;
   const allChecked =
     rows.length > 0 && rows.every((row) => selected.has(row.path));
-  const hasNext = model.hasNext && model.nextCursor !== null;
   const openEntryMenu = useCallback(
     (row: MediaRowVm, event: ReactMouseEvent | ReactKeyboardEvent) => {
       if (!row.isDirectory || !row.traversable) return;
@@ -598,11 +601,16 @@ function MediaBrowseView({
           </div>
           <FilesRefreshState refreshing={refreshing} />
           {rows.length === 0 ? (
-            <p className="mf-files-state">
-              此目录为空。可以刷新或返回上一级目录。
-            </p>
+            listEnd.query.hasNextPage ? (
+              <FilesListEnd {...listEnd} />
+            ) : (
+              <p className="mf-files-state">
+                此目录为空。可以刷新或返回上一级目录。
+              </p>
+            )
           ) : view === "grid" ? (
             <MediaGridView
+              key={JSON.stringify([model.mediaLibrary?.id, model.path])}
               rows={rows}
               allChecked={allChecked}
               onToggle={onToggle}
@@ -610,9 +618,11 @@ function MediaBrowseView({
               onOpenPath={onOpenPath}
               onOpenMenu={openEntryMenu}
               renderMenu={renderEntryMenu}
+              listEnd={listEnd}
             />
           ) : (
             <ScrollRegion
+              key={JSON.stringify([model.mediaLibrary?.id, model.path])}
               className="mf-files-table-scroll"
               label="媒体库文件表格，可横向滚动"
               focusable
@@ -773,6 +783,7 @@ function MediaBrowseView({
                   ))}
                 </tbody>
               </table>
+              <FilesListEnd {...listEnd} />
             </ScrollRegion>
           )}
         </div>
@@ -799,27 +810,8 @@ function MediaBrowseView({
         >
           取消选择
         </button>
-        <span className="mf-files-pagination">
-          <span>共 {model.entries.length.toLocaleString("en-US")} 个项目</span>
-          <button
-            type="button"
-            className="mf-page-button"
-            aria-label="上一页"
-            onClick={onPrevPage}
-            disabled={!canPrev}
-          >
-            ‹
-          </button>
-          <span className="mf-page-number">{page}</span>
-          <button
-            type="button"
-            className="mf-page-button"
-            aria-label="下一页"
-            onClick={onNextPage}
-            disabled={!hasNext}
-          >
-            ›
-          </button>
+        <span className="mf-files-loaded-count">
+          已加载 {model.entries.length.toLocaleString("en-US")} 个项目
         </span>
       </footer>
     </section>
@@ -1838,8 +1830,6 @@ export function MediaLibraryFilesPage() {
   );
   const [path, setPath] = useState(initialBrowse.path);
   const [invalidPath, setInvalidPath] = useState(initialBrowse.invalidPath);
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [cursorHistory, setCursorHistory] = useState<readonly string[]>([]);
   const [selectedFiles, setSelectedFiles] = useState<ReadonlySet<string>>(
     new Set(),
   );
@@ -1946,17 +1936,17 @@ export function MediaLibraryFilesPage() {
   const activeLibraryId = activeLibrary?.id ?? "";
   const effectivePath = invalidPath ? "" : path;
   const statusReady = libraries.length > 0 && !invalidPath;
-  const filesQuery = useQuery(
+  const filesQuery = useInfiniteQuery(
     mediaLibraryFilesQueryOptions(
       token,
       {
         mediaLibraryId: activeLibraryId,
         path: effectivePath,
-        cursor,
       },
       statusReady,
     ),
   );
+  const filesReadQuery = directoryReadBoundary(filesQuery);
   // Slice52 RO-3: the first MediaLibrary-list wait and the first directory
   // wait are revealed only when that exact read is genuinely slow; a fast or
   // cached return shows its ready content directly, and an error branch is
@@ -1969,8 +1959,6 @@ export function MediaLibraryFilesPage() {
 
   const resetBrowseState = () => {
     setSelectedFiles(new Set());
-    setCursor(null);
-    setCursorHistory([]);
   };
 
   // Refresh boundary: a refresh drops the selection and repeats only the
@@ -2129,7 +2117,6 @@ export function MediaLibraryFilesPage() {
       const rootQueryKey = mediaLibraryFilesQueryOptions(token, {
         mediaLibraryId: savedId,
         path: "",
-        cursor: null,
       }).queryKey;
       const rootQuery = queryClient
         .getQueryCache()
@@ -2620,10 +2607,10 @@ export function MediaLibraryFilesPage() {
                 </p>
               )}
               <AuthorizedReadBoundary
-                query={filesQuery}
+                query={filesReadQuery}
                 unavailableTitle="媒体库文件读取不可用"
               >
-                {({ data: filesRead, isFetching, refresh }) => {
+                {({ data: filesRead, refresh }) => {
                   if (filesRead === undefined) {
                     return showFilesWait ? (
                       <LibraryLoadingPanel
@@ -2669,8 +2656,6 @@ export function MediaLibraryFilesPage() {
                       onSortChange={setFilesSort}
                       columnWidths={filesColumnWidths}
                       onColumnWidthsChange={setFilesColumnWidths}
-                      page={cursorHistory.length + 1}
-                      canPrev={cursorHistory.length > 0}
                       onViewChange={setView}
                       onToggle={(entryPath) => {
                         setSelectedFiles((current) => {
@@ -2691,31 +2676,13 @@ export function MediaLibraryFilesPage() {
                           return every ? new Set() : new Set(selectablePaths);
                         });
                       }}
-                      refreshing={isFetching}
+                      refreshing={filesQuery.isRefetching}
                       onClearSelection={() => setSelectedFiles(new Set())}
                       onRefresh={() => refreshBrowse(refresh)}
                       onOpenPath={openPath}
-                      onNextPage={() => {
-                        if (model.nextCursor !== null) {
-                          setCursorHistory((current) => [
-                            ...current,
-                            model.nextCursor as string,
-                          ]);
-                          setCursor(model.nextCursor);
-                          setSelectedFiles(new Set());
-                        }
-                      }}
-                      onPrevPage={() => {
-                        setCursorHistory((current) => {
-                          const next = current.slice(0, -1);
-                          setCursor(
-                            next.length === 0
-                              ? null
-                              : (next[next.length - 1] ?? null),
-                          );
-                          setSelectedFiles(new Set());
-                          return next;
-                        });
+                      listEnd={{
+                        query: filesQuery,
+                        onRefresh: () => refreshBrowse(refresh),
                       }}
                       onReturnRoot={() => openPath("")}
                     />

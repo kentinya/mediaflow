@@ -373,7 +373,7 @@ test("Files success state presents the reference composition with live Storage r
     page.getByRole("row", { name: "文件条目 Movies" }),
   ).toBeVisible();
   await expect(page.getByText(/sample\.mkv/)).toBeVisible();
-  await expect(page.getByText("共 7 个项目")).toBeVisible();
+  await expect(page.getByText("已加载 7 个项目")).toBeVisible();
   await expect(
     page.getByText("已选择 0 个文件", { exact: true }),
   ).toBeVisible();
@@ -920,9 +920,7 @@ test("a rejected Organize admission keeps Files context, selection and a safe re
   expect(admissionBodies[0]).toContain('"paths":["sample.mkv"]');
 });
 
-test("list and grid presentation switch and bounded pagination", async ({
-  page,
-}) => {
+test("list and grid share the loaded directory", async ({ page }) => {
   await openFiles(page);
 
   // Grid presentation renders the same live entries without a table.
@@ -931,13 +929,10 @@ test("list and grid presentation switch and bounded pagination", async ({
   await expect(page.getByText(/sample\.mkv/)).toBeVisible();
   await page.getByRole("button", { name: "列表视图" }).click();
   await expect(page.getByRole("table")).toBeVisible();
-  // Bounded pagination: next page uses the server cursor, previous returns.
-  await expect(page.getByText("共 7 个项目")).toBeVisible();
-  await expect(page.getByRole("button", { name: "上一页" })).toBeDisabled();
-  await page.getByRole("button", { name: "下一页" }).click();
-  await expect(page.getByText("共 7 个项目")).toBeVisible();
-  await page.getByRole("button", { name: "上一页" }).click();
-  await expect(page.getByRole("button", { name: "上一页" })).toBeDisabled();
+  await expect(page.getByText("已加载 7 个项目")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /^(上一页|下一页)$/ }),
+  ).toHaveCount(0);
 });
 
 test("empty and recoverable failure states preserve the Files context", async ({
@@ -1704,7 +1699,7 @@ test("a ten-row directory scrolls to the final row with an unclipped portal menu
   await openFiles(page);
 
   await openDirectory(page, "TV");
-  await expect(page.getByText("共 12 个项目")).toBeVisible();
+  await expect(page.getByText("已加载 12 个项目")).toBeVisible();
   const viewport = page.locator(".mf-files-table-scroll");
   await expect
     .poll(async () =>
@@ -1774,7 +1769,7 @@ test("a ten-row directory scrolls to the final row with an unclipped portal menu
       }),
     )
     .toBe(true);
-  await expect(page.getByText("共 12 个项目")).toBeVisible();
+  await expect(page.getByText("已加载 12 个项目")).toBeVisible();
 
   // The bottom-row menu renders through the portal layer above the clipping
   // context and every action is hit-testable on screen.

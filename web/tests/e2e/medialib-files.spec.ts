@@ -301,21 +301,14 @@ test("boundary whitespace identity survives projection and navigation", async ({
   await expect(breadcrumbs.getByRole("button", { name: /SSH/ })).toBeVisible();
 });
 
-test("honest paging and selection summary", async ({ page }) => {
+test("scroll loading and selection summary", async ({ page }) => {
   await openMediaLibrary(page);
-  // The loaded page reports its real visible count and has no fabricated total.
-  await expect(page.getByText("共 3 个项目")).toBeVisible();
-  await expect(page.getByRole("button", { name: "上一页" })).toBeDisabled();
-  await expect(page.getByRole("button", { name: "下一页" })).toBeEnabled();
-
+  await expect(page.getByText("已加载 4 个项目")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /^(上一页|下一页)$/ }),
+  ).toHaveCount(0);
   await page.getByRole("checkbox", { name: "选择 Breaking Bad" }).check();
   await expect(page.getByText(/已选择 1 个文件夹/)).toBeVisible();
-
-  await page.getByRole("button", { name: "下一页" }).click();
-  await expect(page.getByText("共 1 个项目")).toBeVisible();
-  await expect(page.getByRole("button", { name: "上一页" })).toBeEnabled();
-  // Paging clears the bounded selection.
-  await expect(page.getByText(/已选择 0 个/)).toBeVisible();
 
   // Grid/list both render type icons without artwork.
   await page.getByRole("button", { name: "网格视图" }).click();
@@ -336,18 +329,17 @@ test("missing directory, stale cursor and unavailable Storage offer scoped recov
   ).toBeVisible();
   await expect(page.getByRole("table")).toHaveCount(0);
 
-  // A ResourceLibrary cursor can never continue a MediaLibrary browse: the
-  // page's own Next action submits a cursor that belongs to the other kind and
-  // the bounded invalid-continuation state must appear.
+  // A ResourceLibrary cursor can never continue a MediaLibrary browse.
+  // The first batch stays on screen when its continuation is refused.
   await page.goto(
     "/medialib/files?mediaLibraryId=movies&path=cross-kind-cursor",
   );
   await connectAs(page);
-  await page.getByRole("button", { name: "下一页" }).click();
+  await expect(page.getByText("目录已变化，刷新后可继续浏览。")).toBeVisible();
+  await expect(page.getByText("已加载 1 个项目")).toBeVisible();
   await expect(
-    page.getByRole("heading", { name: "Page continuation no longer valid" }),
+    page.getByRole("button", { name: "重新读取目录" }),
   ).toBeVisible();
-  await expect(page.getByRole("button", { name: "重试" })).toBeVisible();
 
   // An unavailable provider read keeps the bounded retry inside the shell.
   await page.goto("/medialib/files?mediaLibraryId=movies&path=unavailable");

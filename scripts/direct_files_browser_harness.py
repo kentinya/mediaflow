@@ -60,6 +60,10 @@ def main(argv: list[str] | None = None) -> int:
         (grid_short / "grid-short.txt").write_text(
             f"{kind.lower()} grid short fixture", encoding="utf-8"
         )
+        scroll = library_root / f"Browser-Scroll-{kind}"
+        scroll.mkdir()
+        for index in range(112):
+            (scroll / f"scroll-{index:03d}.mkv").touch()
     (managed_root / "source" / "Browser-Rename-Resource.txt").write_text(
         "resource rename fixture", encoding="utf-8"
     )

@@ -961,8 +961,7 @@ test.describe("readable V2 actions", () => {
     await expect(page.locator("#main-content")).toBeVisible();
     await page.waitForTimeout(400);
 
-    // Real disabled controls: the batch footer with no selection, and the
-    // pagination edge on a single page.
+    // The batch and clear-selection actions are disabled without a selection.
     const footerDisabled = await measure(
       page,
       ".mf-files-footer .mf-button:disabled",
@@ -970,18 +969,18 @@ test.describe("readable V2 actions", () => {
     expectReadable("disabled batch action", footerDisabled);
     expect(footerDisabled.disabled).toBe(true);
     expect(footerDisabled.opacity).toBeGreaterThanOrEqual(0.5);
-    const pageDisabled = await measure(
+    const clearDisabled = await measure(
       page,
-      ".mf-files-pagination .mf-page-button:disabled",
+      ".mf-files-footer .mf-button-secondary:disabled",
     );
-    expectReadable("disabled pagination action", pageDisabled);
-    expect(pageDisabled.disabled).toBe(true);
+    expectReadable("disabled clear-selection action", clearDisabled);
+    expect(clearDisabled.disabled).toBe(true);
     // Disabled is visibly different from the enabled palette.
     const enabledSecondary = await measure(
       page,
       ".mf-files-toolbar .mf-button-secondary:not(:disabled)",
     );
-    expect(pageDisabled.backdrop).not.toBe(enabledSecondary.backdrop);
+    expect(clearDisabled.backdrop).not.toBe(enabledSecondary.backdrop);
     await page.screenshot({ path: `${OUTPUT}/files-disabled.png` });
 
     // A read-only principal keeps its permission guards: no new command

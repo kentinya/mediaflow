@@ -2046,38 +2046,24 @@ button.mf-grid-button {
   color: var(--files-ink);
 }
 
-.mf-files-pagination {
+.mf-files-loaded-count {
   margin-left: auto;
+  color: var(--files-muted);
+  font-size: 14px;
+}
+
+.mf-files-list-end {
+  min-height: 1px;
+  color: var(--files-muted);
+  font-size: 14px;
+}
+
+.mf-files-list-end:has(> *) {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
-  color: var(--files-muted);
-}
-
-.mf-page-button {
-  border: 1px solid var(--files-line);
-  border-radius: 6px;
-  background: var(--files-surface);
-  color: var(--files-ink);
-  padding: 4px 10px;
-  cursor: pointer;
-}
-
-.mf-page-button:disabled {
-  border-color: var(--files-disabled-line);
-  background: var(--files-disabled-surface);
-  color: var(--files-disabled-ink);
-  opacity: 1;
-  cursor: default;
-}
-
-.mf-page-number {
-  min-width: 28px;
-  text-align: center;
-  border: 1px solid var(--files-accent);
-  border-radius: 6px;
-  color: var(--files-accent-strong);
-  padding: 3px 6px;
+  padding: 8px 0;
 }
 
 @media (max-width: 700px) {
@@ -3302,35 +3288,6 @@ button.mf-grid-button {
 
 .mf-files-footer .mf-button {
   min-height: 40px;
-}
-
-.mf-files-pagination {
-  gap: 8px;
-  color: var(--files-muted);
-  font-size: 14px;
-}
-
-.mf-page-button {
-  display: inline-flex;
-  width: 36px;
-  height: 40px;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border-color: var(--theme-edge);
-  border-radius: 5px;
-  font-size: 22px;
-}
-
-.mf-page-number {
-  display: inline-flex;
-  min-width: 36px;
-  height: 40px;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border-radius: 5px;
-  font-size: 15px;
 }
 
 /* The drawer is part of the reference state, not a second page shell. */
@@ -15035,8 +14992,7 @@ html[data-appearance-scheme="light"] .mf-entry-command pre {
 }
 
 /* A footer that wraps controls keeps all rows inside its own surface: the
-   natural height replaces the former fixed 64px box, so Move/Deselect/Paging
-   cannot render below the border after a narrow selection change. */
+   natural height keeps controls inside the border after a narrow selection change. */
 .mf-files-footer {
   height: auto;
   min-height: 64px;

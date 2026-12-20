@@ -477,7 +477,7 @@ describe("MediaLibrary Files journey", () => {
     const nameSort = within(nameHeader).getByRole("button", { name: "名称" });
     await user.click(nameSort);
     expect(nameHeader).toHaveAttribute("aria-sort", "ascending");
-    expect(screen.getByText(/当前页排序：名称升序/)).toBeVisible();
+    expect(screen.getByText(/排序：名称升序/)).toBeVisible();
 
     const sizeHeader = screen.getByRole("columnheader", { name: /大小/ });
     await user.click(within(sizeHeader).getByRole("button", { name: "大小" }));
@@ -526,7 +526,7 @@ describe("MediaLibrary Files journey", () => {
       "ascending",
     );
 
-    expect(screen.getByText("当前页排序：大小升序")).toBeVisible();
+    expect(screen.getByText("排序：大小升序")).toBeVisible();
     await user.click(displayTrigger);
     await user.click(screen.getByRole("menuitem", { name: "恢复默认列宽" }));
     expect(
@@ -542,7 +542,7 @@ describe("MediaLibrary Files journey", () => {
     expect(
       screen.getByRole("columnheader", { name: /大小/ }),
     ).not.toHaveAttribute("aria-sort");
-    expect(screen.getByText("当前页排序：默认顺序")).toBeVisible();
+    expect(screen.getByText("排序：默认顺序")).toBeVisible();
     expect(
       screen.getByRole("separator", { name: "调整名称列宽" }),
     ).toHaveAttribute("aria-valuenow", String(widthBefore));
@@ -673,7 +673,7 @@ describe("MediaLibrary Files journey", () => {
 
     await user.click(screen.getByRole("button", { name: "返回媒体库根目录" }));
     await screen.findByRole("row", { name: "文件条目 alpha.mkv" });
-    await user.click(screen.getByRole("button", { name: "下一页" }));
+    await user.click(screen.getByRole("button", { name: "加载更多" }));
     await screen.findByRole("row", { name: "文件条目 page2.mkv" });
     expect(screen.getByRole("columnheader", { name: /名称/ })).toHaveAttribute(
       "aria-sort",
@@ -684,13 +684,21 @@ describe("MediaLibrary Files journey", () => {
     ).toHaveAttribute("aria-valuenow", String(sessionWidth));
   });
 
-  it("supports list/grid, selection summary and honest cursor paging", async () => {
+  it("deduplicates an appended batch and stops a repeated cursor without losing selection", async () => {
     stubFetch(async (input) => {
       const url = String(input);
       if (url === "/api/media-libraries") return jsonResponse(LIBRARIES);
       if (url.includes("cursor=page-2")) {
         return jsonResponse(
-          filesDocument("movies", "", [entry("second.mkv", "second.mkv")]),
+          filesDocument(
+            "movies",
+            "",
+            [
+              entry("first.mkv", "first.mkv", { size: 2048 }),
+              entry("second.mkv", "second.mkv"),
+            ],
+            { nextCursor: "page-2" },
+          ),
         );
       }
       return jsonResponse(
@@ -707,20 +715,23 @@ describe("MediaLibrary Files journey", () => {
     renderApp("/medialib/files");
 
     await screen.findByRole("table");
-    expect(await screen.findByRole("button", { name: "下一页" })).toBeEnabled();
-    // Page 1 has no previous page.
-    expect(screen.getByRole("button", { name: "上一页" })).toBeDisabled();
-    expect(screen.getByText("共 1 个项目")).toBeVisible();
+    expect(
+      await screen.findByRole("button", { name: "加载更多" }),
+    ).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "上一页" })).toBeNull();
+    expect(screen.getByText("已加载 1 个项目")).toBeVisible();
 
     await user.click(screen.getByRole("checkbox", { name: "选择 first.mkv" }));
     expect(screen.getByText(/已选择 1 个文件/)).toBeVisible();
     expect(screen.getByText(/已选择 1 个文件（2 KB）/)).toBeVisible();
 
-    await user.click(screen.getByRole("button", { name: "下一页" }));
+    await user.click(screen.getByRole("button", { name: "加载更多" }));
     expect(await screen.findByText("second.mkv")).toBeVisible();
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "上一页" })).toBeEnabled(),
-    );
+    expect(
+      screen.getByRole("checkbox", { name: "选择 first.mkv" }),
+    ).toBeChecked();
+    expect(screen.getByText("已加载 2 个项目")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "加载更多" })).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "网格视图" }));
     expect(document.querySelector(".mf-files-grid")).not.toBeNull();
