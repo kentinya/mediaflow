@@ -1,16 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { accountForToken, submitSignIn } from "./auth";
 
-/**
- * Browser proof for the two Files browse surfaces' presentation controls:
- * current-page sorting, column resizing, hover/selection feedback and the
- * exact grid/list selection handoff. It runs against the built V2 artifact and
- * the local fake API only; every value is throwaway fixture data.
- *
- * Sorting and resizing are presentation actions. They must not request another
- * directory page, change a cursor/selection/command target or touch Storage.
- */
-
 const VIEWER_TOKEN = "e2e-viewer-token";
 
 function apiRequestsOf(page: Page): Array<{ url: string; method: string }> {
@@ -78,189 +68,42 @@ async function rowBackground(page: Page, rowLabel: string): Promise<string> {
     .evaluate((cell) => getComputedStyle(cell).backgroundColor);
 }
 
-test("ResourceLibrary Files sorts, resizes, selects across views and keeps path-bound commands", async ({
+test("Files uses the same four sort cycles and keeps exact selection and row actions", async ({
   page,
 }) => {
   const api = apiRequestsOf(page);
   await openFiles(page);
-  const readsAfterLoad = directoryReads(api);
+  const reads = directoryReads(api);
+  const table = page.getByRole("table");
+  const firstRow = table.locator("tbody tr").first();
+  const original = await firstRow.getAttribute("aria-label");
+  const checkbox = table.getByRole("checkbox", { name: "选择 sample.mkv" });
+  await checkbox.check();
 
-  const moviesRow = page.getByRole("row", { name: "文件条目 Movies" });
-  const beforeHover = await rowBackground(page, "文件条目 Movies");
-  await moviesRow.hover();
-  await expect
-    .poll(() => rowBackground(page, "文件条目 Movies"))
-    .not.toBe(beforeHover);
-  expect(
-    await moviesRow.evaluate((row) => {
-      const cell = row.querySelector("td:nth-child(2)");
-      return cell === null ? "" : getComputedStyle(cell).backgroundColor;
-    }),
-  ).not.toBe("rgba(0, 0, 0, 0)");
-
-  const nameHeader = page.locator('th[data-column-width="name"]');
-  const nameSort = nameHeader.getByRole("button", { name: "名称" });
-  await nameSort.click();
-  await expect(nameHeader).toHaveAttribute("aria-sort", "ascending");
-  await expect(page.getByText("排序：名称升序")).toBeVisible();
-  await expect(page.locator("tbody tr").first()).toHaveAttribute(
-    "aria-label",
-    "文件条目 Anime",
-  );
-
-  await nameSort.click();
-  await expect(nameHeader).toHaveAttribute("aria-sort", "descending");
-  await expect(page.locator("tbody tr").first()).toHaveAttribute(
-    "aria-label",
-    "文件条目 TV",
-  );
-
-  await page
-    .getByRole("row", { name: "文件条目 sample.mkv" })
-    .click({ button: "right", position: { x: 40, y: 20 } });
+  for (const field of ["名称", "类型", "大小", "修改时间"]) {
+    const header = table.getByRole("columnheader", { name: field });
+    const button = header.getByRole("button", { name: field });
+    await button.click();
+    await expect(header).toHaveAttribute("aria-sort", "ascending");
+    await button.click();
+    await expect(header).toHaveAttribute("aria-sort", "descending");
+    await button.click();
+    await expect(header).not.toHaveAttribute("aria-sort");
+    await expect(firstRow).toHaveAttribute("aria-label", original!);
+    await expect(checkbox).toBeChecked();
+  }
   await expect(
-    page
-      .getByRole("menu", { name: "条目操作 sample.mkv" })
-      .getByRole("menuitem", { name: "整理" }),
-  ).toBeVisible();
-  await page.keyboard.press("Escape");
-
-  const sizeHeader = page.locator('th[data-column-width="size"]');
-  await sizeHeader.getByRole("button", { name: "大小" }).click();
-  await expect(sizeHeader).toHaveAttribute("aria-sort", "ascending");
-  await expect(page.locator("tbody tr").first()).toHaveAttribute(
-    "aria-label",
-    "文件条目 readme.txt",
-  );
-  await expect(page.locator("tbody tr").last()).toHaveAttribute(
-    "aria-label",
-    "文件条目 TV",
-  );
-  const displaySettings = page.getByRole("button", { name: "显示设置" });
-  await expect(page.getByText("排序：大小升序")).toBeVisible();
-
-  const resize = page.getByRole("separator", { name: "调整名称列宽" });
-  const initialWidth = Number(await resize.getAttribute("aria-valuenow"));
-  await resize.focus();
-  await page.keyboard.press("ArrowRight");
-  await expect
-    .poll(async () => Number(await resize.getAttribute("aria-valuenow")))
-    .toBe(initialWidth + 16);
-
-  const box = await resize.boundingBox();
-  expect(box).not.toBeNull();
-  const startX = (box?.x ?? 0) + (box?.width ?? 0) / 2;
-  const startY = (box?.y ?? 0) + (box?.height ?? 0) / 2;
-  await page.mouse.move(startX, startY);
-  await page.mouse.down();
-  await page.mouse.move(startX + 48, startY + 30);
-  await page.mouse.up();
-  const rightDragWidth = initialWidth + 16 + 48;
-  await expect
-    .poll(async () => Number(await resize.getAttribute("aria-valuenow")))
-    .toBe(rightDragWidth);
-  const headerWidth = async () => (await nameHeader.boundingBox())?.width ?? 0;
-  await expect
-    .poll(async () => Math.abs((await headerWidth()) - rightDragWidth))
-    .toBeLessThanOrEqual(1);
-
-  // The anchored display settings menu is keyboard reachable; both recovery
-  // actions are enabled because order and width differ from their defaults.
-  await displaySettings.focus();
-  await page.keyboard.press("Enter");
-  await expect(
-    page.getByRole("menuitem", { name: "恢复默认顺序" }),
-  ).toBeFocused();
-  await page.keyboard.press("ArrowDown");
-  await expect(
-    page.getByRole("menuitem", { name: "恢复默认列宽" }),
-  ).toBeFocused();
-  await page.keyboard.press("ArrowUp");
-  await expect(
-    page.getByRole("menuitem", { name: "恢复默认顺序" }),
-  ).toBeFocused();
-  await page.keyboard.press("Escape");
-  await expect(page.getByRole("menu")).toHaveCount(0);
-  await expect(displaySettings).toBeFocused();
-
-  await displaySettings.click();
-  await page.getByRole("menuitem", { name: "恢复默认顺序" }).click();
-  await expect.poll(() => nameHeader.getAttribute("aria-sort")).toBeNull();
-  await expect.poll(() => sizeHeader.getAttribute("aria-sort")).toBeNull();
-  await expect(page.getByText("排序：默认顺序")).toBeVisible();
-  await expect(displaySettings).toBeFocused();
-  await expect
-    .poll(async () => Number(await resize.getAttribute("aria-valuenow")))
-    .toBe(rightDragWidth);
-
-  await resize.dblclick();
-  await expect
-    .poll(async () => Number(await resize.getAttribute("aria-valuenow")))
-    .toBe(initialWidth);
-  await expect
-    .poll(async () => Math.abs((await headerWidth()) - initialWidth))
-    .toBeLessThanOrEqual(1);
-  await expect.poll(() => nameHeader.getAttribute("aria-sort")).toBeNull();
-
-  await page.getByRole("checkbox", { name: "选择 sample.mkv" }).check();
-  await expect(page.getByRole("button", { name: "批量整理" })).toBeEnabled();
-  await page.getByRole("button", { name: "网格视图" }).click();
-  await expect(page.getByRole("table")).toHaveCount(0);
-  await expect(page.locator(".mf-files-grid")).toBeVisible();
-  await displaySettings.click();
-  await expect(
-    page.getByRole("menuitem", { name: "恢复默认列宽" }),
+    page.getByRole("button", { name: /^(列表视图|网格视图|显示设置|刷新)$/ }),
   ).toHaveCount(0);
-  await expect(
-    page.getByRole("menuitem", { name: "恢复默认顺序" }),
-  ).toBeDisabled();
+  await expect(page.getByRole("separator", { name: /列宽/ })).toHaveCount(0);
+  await table
+    .getByRole("row", { name: "文件条目 Movies" })
+    .click({ button: "right" });
+  await expect(page.getByRole("menuitem", { name: "打开" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "整理" })).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(displaySettings).toBeFocused();
-  const gridSelection = page.getByRole("checkbox", {
-    name: "选择 sample.mkv",
-  });
-  await expect(gridSelection).toBeChecked();
-  const selectedTile = page.getByLabel("文件条目 sample.mkv", {
-    exact: true,
-  });
-  await expect(selectedTile).toHaveClass(/is-selected/);
-  const tileBackground = () =>
-    selectedTile
-      .locator(".mf-grid-button")
-      .evaluate((tile) => getComputedStyle(tile).backgroundColor);
-  const selectedBackground = await tileBackground();
-  await selectedTile.hover();
-  await expect.poll(tileBackground).not.toBe(selectedBackground);
-  await expect(selectedTile).toHaveClass(/is-selected/);
-  await page.mouse.move(0, 0);
-  await expect.poll(tileBackground).toBe(selectedBackground);
-  await expect(selectedTile).toHaveClass(/is-selected/);
-
-  // A focused grid checkbox keeps the native Space toggle.
-  await gridSelection.focus();
-  await page.keyboard.press("Space");
-  await expect(gridSelection).not.toBeChecked();
-  await expect(page.getByRole("button", { name: "批量整理" })).toHaveCount(0);
-  await page.keyboard.press("Space");
-  await expect(gridSelection).toBeChecked();
-
-  const selectAll = page.getByRole("checkbox", { name: "选择全部" });
-  await selectAll.check();
-  await expect(page.locator(".mf-grid-cell.is-selected")).toHaveCount(7);
-  await selectAll.uncheck();
-  await expect(gridSelection).not.toBeChecked();
-  await expect(page.getByRole("button", { name: "批量整理" })).toHaveCount(0);
-
-  await gridSelection.check();
-  await page.getByRole("button", { name: "列表视图" }).click();
-  await expect(
-    page.getByRole("checkbox", { name: "选择 sample.mkv" }),
-  ).toBeChecked();
-  await expect(page.getByRole("button", { name: "批量整理" })).toBeEnabled();
-
-  // Sorting/resizing/selecting re-present the loaded page: no extra directory
-  // read, cursor move or mutation request.
-  expect(directoryReads(api)).toBe(readsAfterLoad);
+  await expect(checkbox).toBeChecked();
+  expect(directoryReads(api)).toBe(reads);
   expect(api.every((entry) => entry.method === "GET")).toBe(true);
 });
 
@@ -318,179 +161,25 @@ test("MediaLibrary sorts in three steps and keeps the folder menu available", as
   expect(api.every((entry) => entry.method === "GET")).toBe(true);
 });
 
-test("ResourceLibrary Files resizes to the visible boundary and keeps order and widths through directory and page reads", async ({
+test("checked Files rows stay distinct in both themes, including while hovered", async ({
   page,
 }) => {
-  const api = apiRequestsOf(page);
-  await openFiles(page);
-  const readsAfterLoad = directoryReads(api);
-
-  const nameHeader = page.locator('th[data-column-width="name"]');
-  const nameSort = nameHeader.getByRole("button", { name: "名称" });
-  await nameSort.click();
-  await expect(nameHeader).toHaveAttribute("aria-sort", "ascending");
-
-  const resize = page.getByRole("separator", { name: "调整名称列宽" });
-  const initialWidth = Number(await resize.getAttribute("aria-valuenow"));
-  await resize.focus();
-  await page.keyboard.press("ArrowRight");
-  const keyboardWidth = initialWidth + 16;
-  await expect
-    .poll(async () => Number(await resize.getAttribute("aria-valuenow")))
-    .toBe(keyboardWidth);
-  const headerWidth = async () => (await nameHeader.boundingBox())?.width ?? 0;
-  // The visible boundary follows the same width value the handle announces.
-  await expect
-    .poll(async () => Math.abs((await headerWidth()) - keyboardWidth))
-    .toBeLessThanOrEqual(1);
-
-  // Dragging left must move the visible boundary by that distance, not just
-  // change the announced value while the browser redistributes spare width.
-  const box = await resize.boundingBox();
-  expect(box).not.toBeNull();
-  const startX = (box?.x ?? 0) + (box?.width ?? 0) / 2;
-  const startY = (box?.y ?? 0) + (box?.height ?? 0) / 2;
-  const dragDistance = 120;
-  await page.mouse.move(startX, startY);
-  await page.mouse.down();
-  await page.mouse.move(startX - dragDistance, startY, { steps: 5 });
-  await page.mouse.up();
-  const draggedWidth = keyboardWidth - dragDistance;
-  await expect
-    .poll(async () => Number(await resize.getAttribute("aria-valuenow")))
-    .toBe(draggedWidth);
-  await expect
-    .poll(async () => Math.abs((await headerWidth()) - draggedWidth))
-    .toBeLessThanOrEqual(1);
-  await expect(nameHeader).toHaveAttribute("aria-sort", "ascending");
-  expect(directoryReads(api)).toBe(readsAfterLoad);
-
-  // First read of an uncached directory: the browse body remounts with the
-  // page-session order and the exact width still applied.
-  await page
-    .getByRole("row", { name: "文件条目 Movies" })
-    .getByRole("button", { name: "Movies" })
-    .click();
-  await expect(
-    page.getByRole("row", { name: "文件条目 Avatar (2009)" }),
-  ).toBeVisible();
-  await expect(nameHeader).toHaveAttribute("aria-sort", "ascending");
-  await expect(resize).toHaveAttribute("aria-valuenow", String(draggedWidth));
-  await expect
-    .poll(async () => Math.abs((await headerWidth()) - draggedWidth))
-    .toBeLessThanOrEqual(1);
-  await expect(page.locator("tbody tr").first()).toHaveAttribute(
-    "aria-label",
-    "文件条目 Avatar (2009)",
-  );
-
-  await page.getByRole("button", { name: "返回资源库根目录" }).click();
-  await expect(
-    page.getByRole("row", { name: "文件条目 sample.mkv" }),
-  ).toBeVisible();
-  await expect(nameHeader).toHaveAttribute("aria-sort", "ascending");
-  await expect(resize).toHaveAttribute("aria-valuenow", String(draggedWidth));
-  await expect(page.locator("tbody tr").first()).toHaveAttribute(
-    "aria-label",
-    "文件条目 Anime",
-  );
-
-  await expect(
-    page.getByRole("row", { name: "文件条目 sample.mkv" }),
-  ).toBeVisible();
-  await expect(nameHeader).toHaveAttribute("aria-sort", "ascending");
-  await expect(resize).toHaveAttribute("aria-valuenow", String(draggedWidth));
-  await expect
-    .poll(async () => Math.abs((await headerWidth()) - draggedWidth))
-    .toBeLessThanOrEqual(1);
-
-  // Narrow screens keep the widened table inside the scroller, not the page.
-  await page.setViewportSize({ width: 390, height: 844 });
-  await expect
-    .poll(() =>
-      page.evaluate(
-        () => document.documentElement.scrollWidth <= window.innerWidth + 1,
-      ),
-    )
-    .toBe(true);
-  expect(
-    await page
-      .locator(".mf-files-table-scroll")
-      .evaluate((scroller) => scroller.scrollWidth > scroller.clientWidth),
-  ).toBe(true);
-
-  expect(directoryReads(api)).toBe(readsAfterLoad + 2);
-  expect(api.every((entry) => entry.method === "GET")).toBe(true);
-});
-
-test("[Task60.3] both themes keep Files grid selection states distinct", async ({
-  page,
-}) => {
-  const api = apiRequestsOf(page);
   for (const scheme of ["dark", "light"] as const) {
     await selectScheme(page, scheme);
-    await openFiles(page, false);
-    const selectedName = "sample.mkv";
-    const defaultName = "readme.txt";
-    await page.getByRole("checkbox", { name: `选择 ${selectedName}` }).check();
-    await page.getByRole("button", { name: "网格视图", exact: true }).click();
-    const tile = page.getByLabel(`文件条目 ${selectedName}`, {
-      exact: true,
-    });
-    const defaultTile = page.getByLabel(`文件条目 ${defaultName}`, {
-      exact: true,
-    });
-    await expect(tile).toHaveClass(/is-selected/);
-
-    const buttonBackground = (target: typeof tile) =>
-      target
-        .locator(".mf-grid-button")
-        .evaluate((element) => getComputedStyle(element).backgroundColor);
-    const cellBackground = (target: typeof tile) =>
-      target.evaluate((element) => getComputedStyle(element).backgroundColor);
+    await openFiles(page);
+    const rowName = "文件条目 sample.mkv";
+    const row = page.getByRole("row", { name: rowName });
+    const checkbox = row.getByRole("checkbox");
+    const normal = await rowBackground(page, rowName);
+    await checkbox.check();
     await page.mouse.move(0, 0);
-    const defaultButton = await buttonBackground(defaultTile);
-    const defaultCell = await cellBackground(defaultTile);
-    const selectedButton = await buttonBackground(tile);
-    const selectedCell = await cellBackground(tile);
-    expect(defaultButton).not.toBe(selectedButton);
-    expect(defaultCell).not.toBe(selectedCell);
-
-    // Hover must add its own feedback on the already selected state.
-    await tile.hover();
-    await expect.poll(() => buttonBackground(tile)).not.toBe(selectedButton);
-    // The cell itself eases its background; capture the settled hover state.
-    await expect.poll(() => cellBackground(tile)).not.toBe(selectedCell);
-    const hoverButton = await buttonBackground(tile);
-    const hoverCell = await cellBackground(tile);
-    expect(
-      new Set([defaultButton, selectedButton, hoverButton]).size,
-      JSON.stringify({ defaultButton, selectedButton, hoverButton }),
-    ).toBe(3);
-    expect(
-      new Set([defaultCell, selectedCell, hoverCell]).size,
-      JSON.stringify({ defaultCell, selectedCell, hoverCell }),
-    ).toBe(3);
-    await page.mouse.move(0, 0);
-    await expect.poll(() => buttonBackground(tile)).toBe(selectedButton);
-    await expect.poll(() => cellBackground(tile)).toBe(selectedCell);
-    await expect(tile).toHaveClass(/is-selected/);
-
-    // Native Space unchecks, and the same path can be selected again.
-    const gridSelection = page.getByRole("checkbox", {
-      name: `选择 ${selectedName}`,
-    });
-    await gridSelection.focus();
+    await expect.poll(() => rowBackground(page, rowName)).not.toBe(normal);
+    await row.hover();
+    await expect.poll(() => rowBackground(page, rowName)).not.toBe(normal);
+    await checkbox.focus();
     await page.keyboard.press("Space");
-    await expect(gridSelection).not.toBeChecked();
-    await expect(tile).not.toHaveClass(/is-selected/);
-    await expect.poll(() => buttonBackground(tile)).toBe(defaultButton);
-    await expect.poll(() => cellBackground(tile)).toBe(defaultCell);
-    await page.keyboard.press("Space");
-    await expect(gridSelection).toBeChecked();
-    await expect(tile).toHaveClass(/is-selected/);
+    await expect(checkbox).not.toBeChecked();
   }
-  expect(api.every((entry) => entry.method === "GET")).toBe(true);
 });
 
 test("Files shows the floating batch action at the lower right only while selected", async ({
@@ -531,14 +220,11 @@ test("Files shows the floating batch action at the lower right only while select
     ).toBeGreaterThanOrEqual(viewport.height);
     await expect(floating).toHaveCSS("translate", "0px");
     await expect(floating).toHaveCSS("transition-property", "translate");
-    for (const view of ["网格视图", "列表视图"]) {
-      await page.getByRole("button", { name: view }).click();
-      await expect(item).toBeChecked();
-      await expect(batch).toBeInViewport();
-      const box = (await batch.boundingBox())!;
-      expect(viewport.width - box.x - box.width).toBeCloseTo(16, 0);
-      expect(viewport.height - box.y - box.height).toBeCloseTo(16, 0);
-    }
+    await expect(item).toBeChecked();
+    await expect(batch).toBeInViewport();
+    const box = (await batch.boundingBox())!;
+    expect(viewport.width - box.x - box.width).toBeCloseTo(16, 0);
+    expect(viewport.height - box.y - box.height).toBeCloseTo(16, 0);
     await page.screenshot({ path: testInfo.outputPath(`batch-${scheme}.png`) });
     await item.uncheck();
     await expect(batch).toHaveCount(0);

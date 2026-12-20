@@ -115,32 +115,39 @@
   border-color: color-mix(in srgb, var(--theme-edge) 68%, transparent);
 }
 
+.mf-media-files-table :is(th, td).mf-col-check {
+  width: 36px;
+  padding-inline: 0;
+  text-align: center;
+  text-overflow: clip;
+}
+
 .mf-media-files-table tbody tr:last-child td {
   border-bottom: 0;
 }
 
-.mf-media-files-table tbody td:nth-child(n + 2) {
+.mf-media-files-table tbody td:not(.mf-cell-name, .mf-col-check) {
   color: var(--theme-muted);
   font-variant-numeric: tabular-nums;
 }
 
-.mf-files-table.mf-media-files-table :is(th, td):nth-child(1) {
+.mf-files-table.mf-media-files-table :is(th, td):nth-last-child(4) {
   width: auto;
 }
 
-.mf-files-table.mf-media-files-table :is(th, td):nth-child(2) {
+.mf-files-table.mf-media-files-table :is(th, td):nth-last-child(3) {
   width: 76px;
 }
 
-.mf-files-table.mf-media-files-table :is(th, td):nth-child(3) {
+.mf-files-table.mf-media-files-table :is(th, td):nth-last-child(2) {
   width: 92px;
 }
 
-.mf-files-table.mf-media-files-table :is(th, td):nth-child(4) {
+.mf-files-table.mf-media-files-table :is(th, td):last-child {
   width: 154px;
 }
 
-.mf-files-table.mf-media-files-table tbody tr:hover td {
+.mf-files-table.mf-media-files-table tbody tr:not(.is-selected):hover td {
   background: color-mix(in srgb, var(--theme-pop) 72%, transparent);
 }
 
@@ -233,9 +240,32 @@
     white-space: nowrap;
   }
 
+  .mf-media-files-sort:has(.mf-files-mobile-check) {
+    gap: 1px;
+  }
+
+  .mf-media-files-sort:has(.mf-files-mobile-check) .mf-sort-button {
+    gap: 3px;
+    padding-inline: 2px;
+  }
+
   .mf-media-files-table thead,
-  .mf-media-files-table tbody td:not(.mf-cell-name) {
+  .mf-media-files-table tbody td:not(.mf-cell-name, .mf-col-check) {
     display: none;
+  }
+
+  .mf-files-mobile-check {
+    display: grid;
+    align-items: center;
+    justify-items: center;
+    min-width: 28px;
+  }
+
+  .mf-files-mobile-check input {
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    accent-color: var(--theme-primary);
   }
 
   .mf-media-files-table tbody td.mf-cell-name {

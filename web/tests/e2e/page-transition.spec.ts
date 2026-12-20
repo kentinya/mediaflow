@@ -2014,21 +2014,15 @@ test("sidebar handoff keeps the storage and both library bodies steady through f
     slowContentRead,
   );
 
-  const sampleSlowHandoff = async (pageId: string, waitingName: string) => {
+  const sampleSlowHandoff = async (pageId: string) => {
     const destination = byPage(pageId);
     const source = await currentPath(page);
     await startNavigationSampler(page, 3_400);
     await openSidebarLink(page, destination.name);
-    if (pageId === "storage" || pageId === "library") {
-      await expect(
-        page.locator(".mf-shell-page-wait .mf-workspace-tab-wait"),
-      ).toBeVisible();
-      expect(await currentPath(page)).toBe(source);
-      await expect.poll(() => currentPath(page)).toBe(destination.path);
-    } else {
-      await expect.poll(() => currentPath(page)).toBe(destination.path);
-      await expect(page.getByText(waitingName, { exact: true })).toBeVisible();
-    }
+    const waitLine = page.locator(".mf-shell-page-wait .mf-workspace-tab-wait");
+    await expect(waitLine).toBeVisible();
+    expect(await currentPath(page)).toBe(source);
+    await expect.poll(() => currentPath(page)).toBe(destination.path);
     await expectSurfaceSettled(page, pageId);
     await expectDestinationReady(page, destination);
     await waitForSamplerWindowEnd(page);
@@ -2041,12 +2035,12 @@ test("sidebar handoff keeps the storage and both library bodies steady through f
     const firstBodyFrame = bodyFrames.at(0);
     expect(firstBodyFrame).toBeDefined();
     expect(firstBodyFrame?.at ?? 0).toBeGreaterThan(700);
-    await expect(page.getByText(waitingName, { exact: true })).toHaveCount(0);
+    await expect(waitLine).toBeHidden();
   };
 
-  await sampleSlowHandoff("storage", "正在读取存储清单");
-  await sampleSlowHandoff("files", "正在读取文件");
-  await sampleSlowHandoff("library", "正在读取文件");
+  await sampleSlowHandoff("storage");
+  await sampleSlowHandoff("files");
+  await sampleSlowHandoff("library");
 });
 
 interface SettingsFrame {

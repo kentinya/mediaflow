@@ -1,27 +1,18 @@
 import {
-  useCallback,
   useContext,
   useEffect,
   useRef,
   useMemo,
   useState,
-  type KeyboardEvent as ReactKeyboardEvent,
-  type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
-import {
-  useInfiniteQuery,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { useAuthGeneration, useAuthToken } from "../../shared/api/auth-context";
 import { AuthorizedReadBoundary } from "../../shared/auth/AuthorizedReadBoundary";
 import { settingsReturnSearch } from "../../shared/navigation/settings-return";
 import {
   isFreshSidebarRead,
-  SIDEBAR_READ_FRESH_MS,
   sidebarReadId,
 } from "../../shared/navigation/sidebar-entry-read";
 import {
@@ -36,35 +27,16 @@ import {
 import { sameFormValue } from "../../shared/ui/form-values";
 import { Icon } from "../../shared/ui/Icons";
 import { PageHeader } from "../../shared/ui/PageHeader";
+import { ScrollRegion } from "../../shared/ui/scroll-area";
 import { useReadReveal } from "../../shared/ui/read-reveal";
-import {
-  useWorkspaceSwitchWait,
-  useWorkspaceTabSwitch,
-} from "../../shared/ui/use-workspace-tab-switch";
+import { useWorkspaceSwitchWait } from "../../shared/ui/use-workspace-tab-switch";
 import { WorkspaceReloadContext } from "../../shared/ui/workspace-reload";
 import { WorkspaceTabWait } from "../../shared/ui/workspace-tab-wait";
-import { ScrollRegion } from "../../shared/ui/scroll-area";
-import {
-  FilesBreadcrumbs,
-  IdentityLabel,
-  identityAccessibleName,
-} from "../../shared/ui/files-path";
-import type {
-  MediaLibraryFilesEntry,
-  MediaLibraryFilesModel,
-} from "../../entities/library/media-library-files";
 import type { MediaLibraryRemovalPreviewModel } from "../../entities/library/media-library";
 import { rememberRulesDirectCard } from "../rules/rules-card-session";
 import type { SystemStorage } from "../../entities/library/system-status";
 import { LibraryRemovalDialog } from "./LibraryRemovalDialog";
-import { RowActionMenu } from "./RowActionMenu";
-import {
-  FILES_COLUMN_LABEL,
-  FilesSortButton,
-  nextFilesSort,
-  sortFilesRows,
-  type FilesSortState,
-} from "./files-browse-presentation";
+import { LibraryFileList, type LibrarySortState } from "./LibraryFileList";
 import {
   MEDIA_LIBRARY_FILES_QUERY_KEY,
   mediaLibraryFilesQueryOptions,
@@ -82,37 +54,14 @@ import {
 } from "../../shared/api/api-client";
 import { LibraryCardStrip } from "./LibraryCardStrip";
 import { LibraryLoadingPanel } from "./library-loading";
-import { FilesListEnd, type FilesListEndProps } from "./FilesListEnd";
+import { useLibraryDirectory } from "./use-library-directory";
 import { directoryReadBoundary } from "./files-directory-query";
-import "./media-library-files.css";
 import {
   LibrarySaveRecoveryPanel,
   classifyLibrarySaveFailure,
   type LibrarySaveOutcome,
   type LibrarySaveRecoveryView,
 } from "./library-save-recovery";
-
-interface EntryMenuState {
-  readonly path: string;
-  readonly point?: { readonly x: number; readonly y: number };
-}
-
-interface MediaRowVm {
-  readonly name: string;
-  readonly path: string;
-  readonly size: number;
-  readonly isDirectory: boolean;
-  readonly traversable: boolean;
-  readonly typeLabel: string;
-  readonly sizeLabel: string;
-  readonly modifiedLabel: string;
-  readonly modifiedTime: number;
-}
-
-const mediaSortFields = ["name", "type", "size", "modified"] as const;
-type MediaSortField = (typeof mediaSortFields)[number];
-type MediaSortState = FilesSortState<MediaSortField>;
-const mediaTypeCollator = new Intl.Collator("zh-CN");
 
 interface InitialBrowseState {
   readonly path: string;
@@ -183,97 +132,6 @@ function syncLibraryRouteState(libraryId: string, relativePath: string): void {
   );
 }
 
-function formatBytes(value: number): string {
-  const render = (bytes: number, unit: string, divisor: number) => {
-    const rendered = (bytes / divisor).toFixed(1);
-    return (
-      (rendered.endsWith(".0") ? rendered.slice(0, -2) : rendered) + " " + unit
-    );
-  };
-  if (value < 1024) return value + " B";
-  if (value < 1024 * 1024) return render(value, "KB", 1024);
-  if (value < 1024 * 1024 * 1024) {
-    return render(value, "MB", 1024 * 1024);
-  }
-  return render(value, "GB", 1024 * 1024 * 1024);
-}
-
-function formatModified(parsed: Date): string {
-  const pad = (part: number) => String(part).padStart(2, "0");
-  return (
-    parsed.getUTCFullYear() +
-    "-" +
-    pad(parsed.getUTCMonth() + 1) +
-    "-" +
-    pad(parsed.getUTCDate()) +
-    " " +
-    pad(parsed.getUTCHours()) +
-    ":" +
-    pad(parsed.getUTCMinutes())
-  );
-}
-
-function mediaTypeLabel(name: string): string {
-  const lower = name.toLowerCase();
-  if (/\.(mp4|mkv|avi|mov|wmv|flv|ts|m2ts)$/.test(lower)) return "视频";
-  if (/\.(mp3|flac|m4a|wav|aac|ogg)$/.test(lower)) return "音频";
-  if (/\.(jpg|jpeg|png|gif|webp|bmp)$/.test(lower)) return "图片";
-  if (/\.(srt|ass|ssa|vtt|sub|sup)$/.test(lower)) return "字幕";
-  if (/\.(nfo|txt|md|json|xml)$/.test(lower)) return "文本";
-  return "其他";
-}
-
-function entryTypeLabel(entry: MediaLibraryFilesEntry): string {
-  if (entry.isDirectory) return "文件夹";
-  if (entry.isSymlink || entry.type === "symlink") return "链接";
-  return mediaTypeLabel(entry.name);
-}
-
-function buildRows(model: MediaLibraryFilesModel): readonly MediaRowVm[] {
-  return model.entries.map((entry) => {
-    const modified = new Date(entry.modifiedAt);
-    const modifiedTime = modified.getTime();
-    return {
-      name: entry.name,
-      path: entry.path,
-      size: entry.size,
-      isDirectory: entry.isDirectory,
-      traversable: entry.traversable,
-      typeLabel: entryTypeLabel(entry),
-      sizeLabel: entry.isDirectory ? "-" : formatBytes(entry.size),
-      modifiedLabel: Number.isNaN(modifiedTime)
-        ? entry.modifiedAt
-        : formatModified(modified),
-      modifiedTime,
-    };
-  });
-}
-
-function sortMediaRows(
-  rows: readonly MediaRowVm[],
-  sort: MediaSortState | null,
-): readonly MediaRowVm[] {
-  if (sort === null) return rows;
-  const { field, direction } = sort;
-  if (field === "name" || field === "size") {
-    return sortFilesRows(rows, { field, direction });
-  }
-  const order = direction === "asc" ? 1 : -1;
-  if (field === "type") {
-    return [...rows].sort(
-      (left, right) =>
-        order * mediaTypeCollator.compare(left.typeLabel, right.typeLabel),
-    );
-  }
-  return [...rows].sort((left, right) => {
-    const leftUnknown = Number.isNaN(left.modifiedTime);
-    const rightUnknown = Number.isNaN(right.modifiedTime);
-    if (leftUnknown || rightUnknown)
-      return Number(leftUnknown) - Number(rightUnknown);
-    return order * (left.modifiedTime - right.modifiedTime);
-  });
-}
-
 function MediaState({
   title,
   children,
@@ -312,35 +170,6 @@ function MediaState({
 }
 
 /** Type icon for one MediaLibrary row. No thumbnail or artwork is fetched. */
-function MediaRowIcon({ row }: { readonly row: MediaRowVm }) {
-  if (row.isDirectory) {
-    return (
-      <span className="mf-file-icon mf-file-icon-folder" aria-hidden="true">
-        <Icon name="folder" />
-      </span>
-    );
-  }
-  if (row.typeLabel === "视频") {
-    return (
-      <span className="mf-file-icon" aria-hidden="true">
-        <Icon name="video" />
-      </span>
-    );
-  }
-  if (row.typeLabel === "图片") {
-    return (
-      <span className="mf-file-icon" aria-hidden="true">
-        <Icon name="image" />
-      </span>
-    );
-  }
-  return (
-    <span className="mf-file-icon mf-file-icon-document" aria-hidden="true">
-      <Icon name="file" />
-    </span>
-  );
-}
-
 function failureDetail(kind: string, path: string): string {
   const where = path === "" ? "媒体库根目录" : "“" + path + "”";
   switch (kind) {
@@ -367,221 +196,6 @@ function failureDetail(kind: string, path: string): string {
     default:
       return "文件读取被拒绝。未修改任何文件，可以安全地重试。";
   }
-}
-
-function MediaBrowseView({
-  model,
-  sort,
-  onSortChange,
-  onOpenPath,
-  listEnd,
-  onReturnRoot,
-}: {
-  readonly model: MediaLibraryFilesModel;
-  readonly sort: MediaSortState | null;
-  readonly onSortChange: (sort: MediaSortState | null) => void;
-  readonly onOpenPath: (path: string) => void;
-  readonly listEnd: FilesListEndProps;
-  readonly onReturnRoot: () => void;
-}) {
-  const [rowMenu, setRowMenu] = useState<EntryMenuState | null>(null);
-  const toggleSort = (field: MediaSortField) => {
-    onSortChange(
-      sort?.field === field && sort.direction === "desc"
-        ? null
-        : nextFilesSort(sort, field),
-    );
-  };
-  const rows = useMemo(
-    () => sortMediaRows(buildRows(model), sort),
-    [model, sort],
-  );
-  const openEntryMenu = useCallback(
-    (row: MediaRowVm, event: ReactMouseEvent | ReactKeyboardEvent) => {
-      if (!row.isDirectory || !row.traversable) return;
-      event.preventDefault();
-      event.stopPropagation();
-      const point =
-        "clientX" in event && event.clientX > 0
-          ? { x: event.clientX, y: event.clientY }
-          : undefined;
-      setRowMenu({ path: row.path, point });
-    },
-    [],
-  );
-  const renderEntryMenu = (row: MediaRowVm) =>
-    row.isDirectory && row.traversable && rowMenu?.path === row.path ? (
-      <RowActionMenu
-        path={row.path}
-        label={`条目操作 ${identityAccessibleName(row.name)}`}
-        anchorPoint={rowMenu.point}
-        onClose={() => setRowMenu(null)}
-      >
-        <button
-          type="button"
-          role="menuitem"
-          className="mf-card-menu-item"
-          onClick={() => {
-            setRowMenu(null);
-            onOpenPath(row.path);
-          }}
-        >
-          打开
-        </button>
-      </RowActionMenu>
-    ) : null;
-  return (
-    <section className="mf-files mf-content-settle" aria-label="媒体库文件浏览">
-      <div className="mf-files-workarea">
-        <div className="mf-files-pane">
-          <div className="mf-files-toolbar">
-            <FilesBreadcrumbs
-              key={JSON.stringify([model.mediaLibrary?.id, model.path])}
-              compact
-              label="媒体库面包屑"
-              homeLabel="返回媒体库根目录"
-              crumbs={model.breadcrumbs}
-              currentPath={model.path}
-              onReturnRoot={onReturnRoot}
-              onOpenPath={onOpenPath}
-            />
-          </div>
-          {rows.length === 0 ? (
-            listEnd.query.hasNextPage ? (
-              <FilesListEnd {...listEnd} />
-            ) : (
-              <p className="mf-files-state">此目录为空。可以返回上一级目录。</p>
-            )
-          ) : (
-            <ScrollRegion
-              key={JSON.stringify([model.mediaLibrary?.id, model.path])}
-              className="mf-files-table-scroll mf-media-files-scroll"
-              axis="y"
-              label="媒体库文件列表"
-              focusable
-            >
-              <div
-                className="mf-media-files-sort"
-                role="group"
-                aria-label="文件排序"
-              >
-                {mediaSortFields.map((field) => (
-                  <FilesSortButton
-                    key={field}
-                    field={field}
-                    label={FILES_COLUMN_LABEL[field]}
-                    sort={sort}
-                    onSort={toggleSort}
-                  />
-                ))}
-                <span className="mf-visually-hidden" role="status">
-                  {sort === null
-                    ? "默认顺序"
-                    : `${FILES_COLUMN_LABEL[sort.field]}${sort.direction === "asc" ? "升序" : "降序"}`}
-                </span>
-              </div>
-              <table className="mf-files-table mf-media-files-table">
-                <thead>
-                  <tr>
-                    {mediaSortFields.map((field) => (
-                      <th
-                        key={field}
-                        scope="col"
-                        aria-sort={
-                          sort?.field === field
-                            ? sort.direction === "asc"
-                              ? "ascending"
-                              : "descending"
-                            : undefined
-                        }
-                      >
-                        <FilesSortButton
-                          field={field}
-                          label={FILES_COLUMN_LABEL[field]}
-                          sort={sort}
-                          onSort={toggleSort}
-                        />
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((row) => (
-                    <tr
-                      key={row.path}
-                      tabIndex={0}
-                      data-row-menu={row.path}
-                      aria-label={`文件条目 ${identityAccessibleName(row.name)}`}
-                      onClick={(event) => {
-                        if (
-                          row.isDirectory &&
-                          row.traversable &&
-                          !(event.target as Element).closest("input, button, a")
-                        ) {
-                          onOpenPath(row.path);
-                        }
-                      }}
-                      onContextMenu={(event) => openEntryMenu(row, event)}
-                      onKeyDown={(event) => {
-                        if (
-                          event.key === "ContextMenu" ||
-                          (event.shiftKey && event.key === "F10") ||
-                          (event.key === "Enter" &&
-                            event.target === event.currentTarget)
-                        ) {
-                          openEntryMenu(row, event);
-                        }
-                      }}
-                    >
-                      <td className="mf-cell-name">
-                        <div className="mf-media-file">
-                          <MediaRowIcon row={row} />
-                          <div className="mf-media-file-text">
-                            {row.isDirectory && row.traversable ? (
-                              <button
-                                type="button"
-                                className="mf-link-button mf-media-file-link"
-                                onClick={() => onOpenPath(row.path)}
-                              >
-                                <span
-                                  className="mf-media-file-name"
-                                  title={row.name}
-                                >
-                                  <IdentityLabel value={row.name} />
-                                </span>
-                                <Icon name="chevron-right" />
-                              </button>
-                            ) : (
-                              <span
-                                className="mf-media-file-name"
-                                title={row.name}
-                              >
-                                <IdentityLabel value={row.name} />
-                              </span>
-                            )}
-                            <span className="mf-media-file-details">
-                              {row.typeLabel}
-                              {row.isDirectory ? "" : ` · ${row.sizeLabel}`}
-                              {` · ${row.modifiedLabel}`}
-                            </span>
-                          </div>
-                        </div>
-                        {renderEntryMenu(row)}
-                      </td>
-                      <td>{row.typeLabel}</td>
-                      <td>{row.sizeLabel}</td>
-                      <td>{row.modifiedLabel}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              <FilesListEnd {...listEnd} />
-            </ScrollRegion>
-          )}
-        </div>
-      </div>
-    </section>
-  );
 }
 
 /**
@@ -1602,14 +1216,9 @@ export function MediaLibraryFilesPage() {
   );
   const [path, setPath] = useState(initialBrowse.path);
   const [invalidPath, setInvalidPath] = useState(initialBrowse.invalidPath);
-  const directorySwitch = useWorkspaceTabSwitch(token !== null);
-  const [preparedLocation, setPreparedLocation] = useState<{
-    readonly key: string;
-    readonly error: Error | null;
-  } | null>(null);
   // Presentation state lives above the directory read: a first uncached read
   // unmounts the browse body, but the sort stays for the page session.
-  const [filesSort, setFilesSort] = useState<MediaSortState | null>(null);
+  const [filesSort, setFilesSort] = useState<LibrarySortState | null>(null);
   // Operator-invoked action state for the Add drawer and the removal dialog.
   // Mount, re-entry, reload and authentication reconnect all start with both
   // closed: neither survives as durable page state.
@@ -1731,26 +1340,17 @@ export function MediaLibraryFilesPage() {
   );
   const preparedSidebarDirectory =
     preparedRoot === activeLibraryId && effectivePath === "";
-  const locationKey = JSON.stringify([activeLibraryId, effectivePath]);
-  const preparedRead =
-    preparedLocation?.key === locationKey ? preparedLocation : null;
-  const preparedError = preparedRead?.error ?? null;
-  const preparedDirectory = preparedSidebarDirectory || preparedRead !== null;
-  const filesQuery = useInfiniteQuery({
-    ...filesOptions,
-    // A key change can fetch a stale query even with refetchOnMount disabled.
-    // Keep a prepared success fresh through the handoff and leave a prepared
-    // transport/auth failure to the read boundary's explicit recovery.
-    staleTime: preparedRead === null ? undefined : SIDEBAR_READ_FRESH_MS,
-    enabled:
-      filesOptions.enabled === true &&
-      ((query: { state: { error: Error | null } }) =>
-        preparedError === null || query.state.error !== preparedError),
-    refetchOnWindowFocus: "always",
-    refetchOnReconnect: "always",
-    refetchOnMount: !preparedDirectory,
-    retryOnMount: !preparedDirectory,
-  });
+  const directorySwitch = useLibraryDirectory(
+    activeLibraryId,
+    effectivePath,
+    invalidPath,
+    token !== null,
+    preparedSidebarDirectory,
+    (id, path, ready) =>
+      mediaLibraryFilesQueryOptions(token, { mediaLibraryId: id, path }, ready),
+    statusReady,
+  );
+  const filesQuery = directorySwitch.query;
   const filesReadQuery = directoryReadBoundary(filesQuery);
   // Slice52 RO-3: the first MediaLibrary-list wait and the first directory
   // wait are revealed only when that exact read is genuinely slow; a fast or
@@ -1792,38 +1392,11 @@ export function MediaLibraryFilesPage() {
     selectedLibraryId !== activeLibraryId;
 
   const switchDirectory = (libraryId: string, nextPath: string) => {
-    const target = JSON.stringify([libraryId, nextPath]);
-    const options = mediaLibraryFilesQueryOptions(
-      token,
-      { mediaLibraryId: libraryId, path: nextPath },
-      libraryId !== "",
-    );
-    const cached = queryClient.getQueryState(options.queryKey);
-    const needsRead =
-      token !== null &&
-      libraryId !== "" &&
-      (invalidPath || target !== locationKey) &&
-      (cached?.status !== "success" ||
-        cached.isInvalidated ||
-        !cached.data?.pages[0]?.ok);
-    directorySwitch.switchTo(
-      target,
-      needsRead ? () => queryClient.fetchInfiniteQuery(options) : undefined,
-      async () => {
-        setPreparedLocation(
-          needsRead
-            ? {
-                key: target,
-                error:
-                  queryClient.getQueryState(options.queryKey)?.error ?? null,
-              }
-            : null,
-        );
-        setSelectedLibraryId(libraryId);
-        setInvalidPath(false);
-        setPath(nextPath);
-      },
-    );
+    directorySwitch.open(libraryId, nextPath, () => {
+      setSelectedLibraryId(libraryId);
+      setInvalidPath(false);
+      setPath(nextPath);
+    });
   };
 
   const openPath = (nextPath: string) => {
@@ -1933,7 +1506,7 @@ export function MediaLibraryFilesPage() {
     } | null,
   ) => {
     directorySwitch.cancel();
-    setPreparedLocation(null);
+    directorySwitch.clearPreparedRead();
     const savedId = model.enabled ? model.id : "";
     setSelectedLibraryId(savedId);
     setInvalidPath(false);
@@ -2248,7 +1821,7 @@ export function MediaLibraryFilesPage() {
       setRemovalError(null);
       setRemovalDialogId(null);
       directorySwitch.cancel();
-      setPreparedLocation(null);
+      directorySwitch.clearPreparedRead();
       setSelectedLibraryId("");
       setInvalidPath(false);
       setPath("");
@@ -2497,7 +2070,9 @@ export function MediaLibraryFilesPage() {
                   }
                   const model = filesRead.model;
                   return (
-                    <MediaBrowseView
+                    <LibraryFileList
+                      label="媒体库"
+                      libraryId={activeLibraryId}
                       model={model}
                       sort={filesSort}
                       onSortChange={setFilesSort}

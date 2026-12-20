@@ -8,7 +8,7 @@ type DirectoryPage = {
   readonly nextCursor: string | null;
 };
 
-type PageRead =
+export type PageRead =
   | { readonly ok: true; readonly model: DirectoryPage }
   | { readonly ok: false; readonly failure: { readonly kind: string } };
 
@@ -17,6 +17,8 @@ export class FilesContinuationError extends Error {
     super("Directory continuation failed");
   }
 }
+
+export const DIRECTORY_REFRESH_MS = 30_000;
 
 export function filesDirectoryQueryOptions<T extends PageRead>(
   queryKey: readonly unknown[],
@@ -28,6 +30,10 @@ export function filesDirectoryQueryOptions<T extends PageRead>(
     enabled,
     initialPageParam: null as string | null,
     retry: false,
+    refetchInterval: DIRECTORY_REFRESH_MS,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: "always",
+    refetchOnReconnect: "always",
     queryFn: async ({ pageParam, signal }) => {
       try {
         const result = await read(pageParam, signal);

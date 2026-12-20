@@ -1689,23 +1689,6 @@ body {
   animation: mf-library-loading-shimmer 1.4s linear infinite;
 }
 
-/* Slice52 RO-3 / V2-UX-015: a background re-read of the current directory
-   gets one reserved row below the toolbar. The row always occupies the same
-   height, so a quick refresh that never reveals its text cannot insert or
-   remove a line and shove the list, while a slow refresh fades its one stable
-   status line into the reserved space. */
-.mf-files-refresh-slot {
-  min-height: 20px;
-  display: flex;
-  align-items: center;
-}
-
-.mf-files-refresh-state {
-  margin: 0;
-  color: var(--theme-muted);
-  font-size: 13px;
-}
-
 @keyframes mf-library-loading-pulse {
   0%,
   100% {
@@ -1777,42 +1760,6 @@ body {
   color: var(--files-accent);
 }
 
-.mf-toolbar-controls {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.mf-files-search {
-  border: 1px solid var(--files-line);
-  border-radius: 6px;
-  background: var(--files-surface);
-  color: var(--files-ink);
-  padding: 7px 12px;
-  min-width: 220px;
-  font: inherit;
-}
-
-.mf-view-toggle {
-  border: 1px solid var(--files-line);
-  border-radius: 6px;
-  background: var(--files-surface);
-  color: var(--files-muted);
-  padding: 6px 10px;
-  cursor: pointer;
-}
-
-.mf-view-toggle.is-active {
-  background: var(--files-accent-soft);
-  border-color: var(--files-accent);
-  color: var(--files-accent);
-}
-
-.mf-view-toggle:hover:not(:disabled) {
-  color: var(--files-accent-strong);
-}
-
 .mf-files-table {
   width: 100%;
   table-layout: fixed;
@@ -1874,8 +1821,7 @@ body {
   background: var(--files-accent-soft);
 }
 
-.mf-files-table tbody tr:focus-visible,
-.mf-grid-cell:focus-visible {
+.mf-files-table tbody tr:focus-visible {
   outline: 2px solid var(--files-accent);
   outline-offset: -2px;
 }
@@ -1907,128 +1853,6 @@ body {
   border: 1px solid var(--theme-edge-strong);
   border-radius: 6px;
   padding: 8px 12px;
-}
-
-.mf-files-grid {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 12px;
-}
-
-.mf-grid-cell {
-  position: relative;
-  min-width: 0;
-  border-radius: 8px;
-  transition: background-color 120ms ease;
-}
-
-.mf-grid-cell:hover {
-  background: var(--theme-panel);
-}
-
-.mf-grid-cell.is-selected {
-  background: var(--theme-field);
-}
-
-.mf-grid-cell.is-selected:hover {
-  background: var(--theme-raise);
-}
-
-.mf-grid-cell:not(.is-selected):active {
-  background: var(--theme-field);
-}
-
-.mf-grid-cell:hover:not(.is-selected) .mf-grid-button {
-  background: var(--theme-panel);
-  border-color: var(--theme-edge);
-}
-
-.mf-grid-cell.is-selected .mf-grid-button {
-  background: var(--theme-field);
-  border-color: var(--theme-edge);
-}
-
-.mf-grid-cell.is-selected:hover .mf-grid-button {
-  background: var(--theme-raise);
-  border-color: var(--theme-edge-strong);
-}
-
-.mf-grid-select {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  z-index: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 4px;
-  background: var(--files-surface);
-}
-
-.mf-grid-select input[type="checkbox"] {
-  width: 16px;
-  height: 16px;
-  margin: 0;
-  accent-color: var(--theme-primary);
-}
-
-.mf-grid-selection-bar {
-  display: flex;
-  align-items: center;
-  min-height: 30px;
-  padding: 4px 2px;
-}
-
-.mf-grid-select-all {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  color: var(--theme-accent-ink);
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.mf-grid-select-all input[type="checkbox"] {
-  width: 16px;
-  height: 16px;
-  margin: 0;
-  accent-color: var(--theme-primary);
-}
-
-.mf-grid-button {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  border: 1px solid var(--files-line);
-  border-radius: 8px;
-  background: var(--files-surface);
-  padding: 14px 8px;
-  width: 100%;
-  cursor: default;
-  color: var(--files-ink);
-  font: inherit;
-  overflow: hidden;
-}
-
-button.mf-grid-button {
-  cursor: pointer;
-}
-
-.mf-grid-icon {
-  font-size: 1.6rem;
-}
-
-.mf-grid-name {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .mf-files-list-end {
@@ -2733,14 +2557,6 @@ button.mf-grid-button {
   align-items: center;
 }
 
-.mf-files-page .mf-toolbar-controls {
-  gap: 6px;
-  /* The control group keeps its complete labels and usable targets: the path
-     region shrinks first, and once the pane genuinely cannot hold both the
-     group wraps inside its own row rather than overflowing the pane. */
-  flex: 0 1 auto;
-}
-
 .mf-files-pane .mf-button {
   min-height: 39px;
   padding: 8px 13px;
@@ -2752,45 +2568,12 @@ button.mf-grid-button {
   vertical-align: -4px;
 }
 
-.mf-view-toggle {
-  display: inline-flex;
-  width: 53px;
-  height: 39px;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border-color: var(--theme-edge);
-  border-radius: 5px;
-  color: var(--theme-accent-ink);
-}
-
-.mf-view-toggle svg {
-  width: 20px;
-  height: 20px;
-}
-
-.mf-view-toggle.is-active {
-  background: var(--theme-field);
-  border-color: var(--theme-edge);
-  color: var(--files-accent-strong);
-}
-
 .mf-files-table-scroll {
   /* The rows scroll inside the bounded pane below the toolbar. */
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
   overflow-x: auto;
-}
-
-.mf-files-grid-scroll {
-  /* The grid body owns the same bounded viewport below the fixed toolbar. The
-     Files grid keeps its select-all row inside this viewport so the last card
-     keeps its full card height. */
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
 }
 
 .mf-files-table thead th {
@@ -2820,10 +2603,6 @@ button.mf-grid-button {
   font-size: 12px;
   font-weight: 600;
   vertical-align: middle;
-}
-
-.mf-files-table th[data-column-width] {
-  padding-right: 16px;
 }
 
 .mf-files-table td {
@@ -2946,121 +2725,8 @@ button.mf-grid-button {
   color: var(--files-accent);
 }
 
-.mf-files-display {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 30px;
-  padding: 1px 2px 1px 9px;
-  border: 1px solid var(--theme-edge);
-  border-radius: 6px;
-  background: var(--theme-panel);
-  color: var(--theme-muted);
-  font-size: 12px;
-  white-space: nowrap;
-}
-
-.mf-files-sort-status {
-  color: var(--theme-muted);
-  line-height: 18px;
-}
-
-.mf-files-display-trigger {
-  display: inline-flex;
-  min-height: 26px;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 7px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--theme-accent-ink);
-  font: inherit;
-  font-size: 12px;
-  line-height: 18px;
-  cursor: pointer;
-}
-
-.mf-files-display-trigger svg {
-  width: 14px;
-  height: 14px;
-  stroke-width: 1.8;
-}
-
-.mf-files-display-trigger:hover,
-.mf-files-display-trigger:focus-visible {
-  background: var(--theme-field);
-  color: var(--files-accent-strong);
-}
-
-.mf-files-display-trigger[aria-expanded="true"] {
-  background: var(--theme-field);
-  color: var(--files-accent-strong);
-}
-
-.mf-files-display-menu {
-  z-index: 80;
-  min-width: 184px;
-}
-
-/* The menu is portaled outside .mf-files-page, so its disabled state uses
-   literal tokens instead of the page-scoped Files variables. */
-.mf-files-display-menu .mf-card-menu-item:disabled {
-  background: transparent;
-  color: var(--theme-muted);
-  opacity: 1;
-  cursor: default;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .mf-sort-indicator {
-    transition: none;
-  }
-}
-
-.mf-col-resize {
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: 8px;
-  cursor: col-resize;
-  touch-action: none;
-  z-index: 3;
-}
-
-.mf-col-resize::after {
-  content: "";
-  position: absolute;
-  top: 11px;
-  bottom: 11px;
-  left: 3px;
-  border-left: 1px solid var(--theme-edge);
-  opacity: 0.75;
-  transition:
-    border-color 120ms ease,
-    opacity 120ms ease;
-}
-
-.mf-col-resize:hover,
-.mf-col-resize.is-dragging {
-  background: color-mix(in srgb, var(--theme-primary) 6%, transparent);
-}
-
-.mf-col-resize:hover::after,
-.mf-col-resize:focus-visible::after,
-.mf-col-resize.is-dragging::after {
-  border-left-color: var(--files-accent);
-  opacity: 1;
-}
-
-.mf-col-resize:focus-visible {
-  outline: 2px solid var(--files-accent);
-  outline-offset: -2px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .mf-col-resize::after {
     transition: none;
   }
 }
@@ -3125,8 +2791,7 @@ button.mf-grid-button {
   white-space: nowrap;
 }
 
-.mf-file-icon,
-.mf-file-thumbnail {
+.mf-file-icon {
   display: inline-flex;
   width: 25px;
   height: 34px;
@@ -3150,61 +2815,6 @@ button.mf-grid-button {
 
 .mf-file-icon-document {
   color: var(--theme-muted);
-}
-
-.mf-file-thumbnail {
-  color: rgba(255, 255, 255, 0.9);
-}
-
-.mf-file-thumbnail svg {
-  width: 19px;
-  height: 22px;
-  stroke-width: 1.3;
-}
-
-.mf-file-thumbnail-avatar {
-  background: linear-gradient(
-    145deg,
-    #141f36 0%,
-    var(--theme-primary-hover) 50%,
-    #050a15 100%
-  );
-}
-
-.mf-file-thumbnail-behind {
-  background: linear-gradient(
-    145deg,
-    var(--theme-raise) 0%,
-    var(--theme-warn-bg) 48%,
-    var(--theme-raise) 100%
-  );
-}
-
-.mf-file-thumbnail-sample {
-  background: linear-gradient(
-    145deg,
-    var(--theme-primary) 0%,
-    var(--theme-primary) 48%,
-    var(--theme-ok-bg) 100%
-  );
-}
-
-.mf-file-thumbnail-poster {
-  background: linear-gradient(
-    145deg,
-    var(--theme-warn-bg) 0%,
-    var(--theme-bad-bg) 48%,
-    #462e31 100%
-  );
-}
-
-.mf-file-thumbnail-fanart {
-  background: linear-gradient(
-    145deg,
-    var(--theme-primary) 0%,
-    var(--theme-primary-hover) 52%,
-    var(--theme-primary-hover) 100%
-  );
 }
 
 .mf-files-table .mf-button-small {
@@ -11916,15 +11526,13 @@ html[data-appearance-scheme="light"]
   }
 }
 
-/* Current-page ordering, selection and column resizing are immediate feedback:
-   reduced motion keeps the state change but removes the transition. */
+/* Keep Files selection feedback immediate with reduced motion. */
 @media (prefers-reduced-motion: reduce) {
   .mf-organize-busy-dot {
     animation: none;
   }
 
-  .mf-files-table tbody td,
-  .mf-grid-cell {
+  .mf-files-table tbody td {
     transition: none;
   }
 }
@@ -15026,12 +14634,12 @@ html[data-appearance-scheme="light"] .mf-entry-command pre {
     min-height: 0;
   }
   .mf-files:has(.mf-files-batch-action[data-visible="true"])
-    :is(.mf-files-table-scroll, .mf-files-grid-scroll) {
+    .mf-files-table-scroll {
     padding-bottom: 44px;
   }
 
   .mf-files:has(.mf-files-batch-action > span)
-    :is(.mf-files-table-scroll, .mf-files-grid-scroll) {
+    .mf-files-table-scroll {
     padding-bottom: 78px;
   }
 }

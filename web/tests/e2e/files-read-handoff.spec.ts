@@ -116,35 +116,37 @@ test("a failed directory read offers its own retry and no organizing history", a
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
   await expect(page.getByRole("table")).toBeVisible();
   await expect(page.getByText("整理记录")).toHaveCount(0);
-  await expect(page.getByText("排序：默认顺序")).toBeVisible();
-  await page.getByRole("button", { name: "显示设置" }).click();
-  await expect(page.getByRole("menu")).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(page.getByRole("menu")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "显示设置" })).toBeFocused();
   expect(historyReads(api)).toHaveLength(0);
 });
 
 test("the narrow viewport keeps the same page without horizontal overflow", async ({
   page,
 }) => {
-  page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 320, height: 844 });
   const api = apiRequestsOf(page);
   await connectAndOpenFiles(page);
 
   await expect(page.getByRole("table")).toBeVisible();
   await expect(page.getByText("整理记录")).toHaveCount(0);
-  await expect(page.getByText("排序：默认顺序")).toBeVisible();
-  const displaySettings = page.getByRole("button", { name: "显示设置" });
-  await displaySettings.click();
-  const menuBox = await page.getByRole("menu").boundingBox();
-  expect(menuBox).not.toBeNull();
-  expect((menuBox?.x ?? 0) >= 0).toBe(true);
-  expect((menuBox?.y ?? 0) >= 0).toBe(true);
-  expect((menuBox?.x ?? 0) + (menuBox?.width ?? 0)).toBeLessThanOrEqual(390);
-  expect((menuBox?.y ?? 0) + (menuBox?.height ?? 0)).toBeLessThanOrEqual(844);
-  await page.keyboard.press("Escape");
-  await expect(displaySettings).toBeFocused();
+  const sort = page.getByRole("group", { name: "文件排序" });
+  await expect(sort.getByRole("button")).toHaveCount(4);
+  await expect(sort.getByRole("checkbox", { name: "选择全部" })).toBeVisible();
+  await expect(sort.getByRole("button", { name: "修改时间" })).toBeInViewport({
+    ratio: 1,
+  });
+  expect(
+    await sort
+      .getByRole("button")
+      .evaluateAll(
+        (buttons) =>
+          new Set(buttons.map((button) => button.getBoundingClientRect().top))
+            .size,
+      ),
+  ).toBe(1);
+  await expect(page.locator(".mf-files-table-scroll")).toHaveJSProperty(
+    "scrollLeft",
+    0,
+  );
   expect(historyReads(api)).toHaveLength(0);
   await expect
     .poll(() =>
@@ -153,4 +155,181 @@ test("the narrow viewport keeps the same page without horizontal overflow", asyn
       ),
     )
     .toBe(true);
+});
+
+test("sidebar entry keeps Explore until the Files list is ready", async ({
+  page,
+}) => {
+  const api = apiRequestsOf(page);
+  await page.goto("/");
+  await submitSignIn(page, accountForToken(VIEWER_TOKEN));
+  const explore = page.getByRole("region", { name: "探索" });
+  await expect(explore).toBeVisible();
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/resource-libraries/*/files", async (route) => {
+    await held;
+    await route.continue();
+  });
+  const line = page.locator(".mf-shell-page-wait .mf-workspace-tab-wait");
+  try {
+    await page.getByRole("link", { name: "Files", exact: true }).click();
+    await expect(line).toBeVisible();
+    await expect(explore).toBeVisible();
+    release();
+    await expect(page.getByRole("table")).toBeVisible();
+    await expect(line).toHaveCount(0);
+    expect(
+      api.filter(({ url }) => /resource-libraries\/[^/]+\/files$/.test(url)),
+    ).toHaveLength(1);
+  } finally {
+    release();
+  }
+});
+
+test("slow folder navigation retains the current selection until the new list arrives", async ({
+  page,
+}) => {
+  await connectAndOpenFiles(page);
+  const rootRow = page.getByRole("row", { name: "文件条目 sample.mkv" });
+  const check = rootRow.getByRole("checkbox");
+  await check.check();
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let reads = 0;
+  await page.route(
+    (url) =>
+      /resource-libraries\/[^/]+\/files$/.test(url.pathname) &&
+      url.searchParams.get("path") === "Movies",
+    async (route) => {
+      reads += 1;
+      await held;
+      await route.continue();
+    },
+  );
+  const line = page.locator(".mf-media-directory-wait .mf-workspace-tab-wait");
+  try {
+    const position = (await rootRow.boundingBox())!.y;
+    await page.getByRole("button", { name: "Movies", exact: true }).click();
+    await expect(line).toBeVisible();
+    await expect(check).toBeChecked();
+    expect((await rootRow.boundingBox())!.y).toBeCloseTo(position, 1);
+    expect(new URL(page.url()).searchParams.has("path")).toBe(false);
+    release();
+    await expect(
+      page.getByRole("row", { name: "文件条目 Avatar (2009)" }),
+    ).toBeVisible();
+    await expect(page).toHaveURL(/path=Movies$/);
+    await expect(line).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "批量整理" })).toHaveCount(0);
+    expect(reads).toBe(1);
+  } finally {
+    release();
+  }
+});
+
+test("browser reload waits for the selected directory", async ({ page }) => {
+  await connectAndOpenFiles(page);
+  await page.getByRole("button", { name: "Movies", exact: true }).click();
+  const row = page.getByRole("row", { name: "文件条目 Avatar (2009)" });
+  await expect(row).toBeVisible();
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    (url) =>
+      /resource-libraries\/[^/]+\/files$/.test(url.pathname) &&
+      url.searchParams.get("path") === "Movies",
+    async (route) => {
+      await held;
+      await route.continue();
+    },
+  );
+  try {
+    await page.reload();
+    await submitSignIn(page, accountForToken(VIEWER_TOKEN));
+    const line = page.locator(".mf-shell-page-wait .mf-workspace-tab-wait");
+    await expect(line).toBeVisible();
+    await expect(row).toBeHidden();
+    release();
+    await expect(row).toBeVisible();
+    await expect(line).toBeHidden();
+  } finally {
+    release();
+  }
+});
+
+test("background refresh keeps available rows and selection in place", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await connectAndOpenFiles(page);
+  const row = page.getByRole("row", { name: "文件条目 sample.mkv" });
+  const check = row.getByRole("checkbox");
+  await check.check();
+  const before = (await row.boundingBox())!.y;
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const rootRead = /\/api\/resource-libraries\/[^/]+\/files$/;
+  await page.route(rootRead, async (route) => {
+    await held;
+    await route.continue();
+  });
+  try {
+    const request = page.waitForRequest(rootRead);
+    await page.clock.fastForward(30_000);
+    await request;
+    await expect(check).toBeChecked();
+    await expect(page.locator(".mf-workspace-tab-wait")).toHaveCount(0);
+    expect((await row.boundingBox())!.y).toBeCloseTo(before, 1);
+    const response = page.waitForResponse(rootRead);
+    release();
+    await response;
+    await expect(check).toBeChecked();
+    await expect(page.getByRole("button", { name: "批量整理" })).toBeEnabled();
+  } finally {
+    release();
+  }
+});
+
+test("switching libraries keeps the old cards and directory until the new root is ready", async ({
+  page,
+}) => {
+  await connectAndOpenFiles(page);
+  await page.getByRole("button", { name: "Movies", exact: true }).click();
+  const oldRow = page.getByRole("row", { name: "文件条目 Avatar (2009)" });
+  await expect(oldRow).toBeVisible();
+  const previous = page.getByRole("button", { name: "Resources", exact: true });
+  const target = page.getByRole("button", { name: "source", exact: true });
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let reads = 0;
+  await page.route("**/api/resource-libraries/source/files", async (route) => {
+    reads += 1;
+    await held;
+    await route.continue();
+  });
+  const line = page.locator(".mf-media-directory-wait .mf-workspace-tab-wait");
+  try {
+    await target.click();
+    await expect(line).toBeVisible();
+    await expect(oldRow).toBeVisible();
+    await expect(previous).toHaveAttribute("aria-pressed", "true");
+    release();
+    await expect(target).toHaveAttribute("aria-pressed", "true");
+    await expect(page).toHaveURL(/resourceLibraryId=source$/);
+    await expect(line).toHaveCount(0);
+    expect(reads).toBe(1);
+  } finally {
+    release();
+  }
 });

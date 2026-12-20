@@ -1,27 +1,36 @@
 import {
-  useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
   useState,
-  type KeyboardEvent as ReactKeyboardEvent,
-  type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  useInfiniteQuery,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
-import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { useAuthAccount, useAuthToken } from "../../shared/api/auth-context";
+  Link,
+  useLocation,
+  useNavigate,
+  useSearch,
+} from "@tanstack/react-router";
+import {
+  useAuthAccount,
+  useAuthGeneration,
+  useAuthToken,
+} from "../../shared/api/auth-context";
 import { AuthorizedReadBoundary } from "../../shared/auth/AuthorizedReadBoundary";
 import { settingsReturnSearch } from "../../shared/navigation/settings-return";
 import { Icon } from "../../shared/ui/Icons";
 import { PageHeader } from "../../shared/ui/PageHeader";
-import { useReadReveal } from "../../shared/ui/read-reveal";
+import {
+  isFreshSidebarRead,
+  sidebarReadId,
+} from "../../shared/navigation/sidebar-entry-read";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
+import { WorkspaceReloadContext } from "../../shared/ui/workspace-reload";
+import { useWorkspaceSwitchWait } from "../../shared/ui/use-workspace-tab-switch";
+import { WorkspaceTabWait } from "../../shared/ui/workspace-tab-wait";
+import { useReadReveal } from "../../shared/ui/read-reveal";
 import {
   ModalCardShell,
   useModalCardExit,
@@ -32,11 +41,6 @@ import {
   useFormExitHandoff,
 } from "../../shared/ui/form-exit";
 import { sameFormValue } from "../../shared/ui/form-values";
-import {
-  FilesBreadcrumbs,
-  IdentityLabel,
-  identityAccessibleName,
-} from "../../shared/ui/files-path";
 import {
   operationsLandingSearch,
   readOperationsReturnContext,
@@ -58,22 +62,16 @@ import {
   type RunDetailState,
 } from "../operations/run-detail-state";
 import { runOverviewQueryOptions } from "../operations/run-query";
-import type {
-  StorageFilesEntry,
-  StorageFilesModel,
-} from "../../entities/library/storage-files";
-import type {
-  SystemResourceLibrary,
-  SystemStorage,
-} from "../../entities/library/system-status";
+import type { StorageFilesModel } from "../../entities/library/storage-files";
+import type { SystemStorage } from "../../entities/library/system-status";
 import type { RemovalPreviewModel } from "../../entities/library/resource-library-removal";
 import { systemStatusQueryOptions } from "./system-status-query";
 import { storageFilesQueryOptions } from "./storage-files-query";
 import { LibraryCardStrip } from "./LibraryCardStrip";
 import { LibraryLoadingPanel } from "./library-loading";
-import { FilesListEnd, type FilesListEndProps } from "./FilesListEnd";
+import { type FilesListEndProps } from "./FilesListEnd";
+import { useLibraryDirectory } from "./use-library-directory";
 import { directoryReadBoundary } from "./files-directory-query";
-import { FilesRefreshState } from "./FilesRefreshState";
 import {
   LibrarySaveRecoveryPanel,
   classifyLibrarySaveFailure,
@@ -81,19 +79,7 @@ import {
   type LibrarySaveRecoveryView,
 } from "./library-save-recovery";
 import { DeleteResourceLibraryDialog } from "./DeleteResourceLibraryDialog";
-import { RowActionMenu } from "./RowActionMenu";
-import {
-  FilesColumnResizeHandle,
-  FilesDisplaySettings,
-  FilesGridSelectAll,
-  FilesSortButton,
-  FilesTableColumnGroup,
-  nextFilesSort,
-  sortFilesRows,
-  useFilesColumnWidths,
-  type FilesColumnWidths,
-  type FilesSortState,
-} from "./files-browse-presentation";
+import { LibraryFileList, type LibrarySortState } from "./LibraryFileList";
 import {
   fetchResourceLibraryRemovalPreview,
   removeResourceLibrary,
@@ -107,29 +93,6 @@ import {
   type SaveResourceLibraryOptions,
 } from "../../shared/api/api-client";
 import { newRequestId } from "../../shared/api/request-id";
-
-type FilesView = "list" | "grid";
-
-interface EntryMenuState {
-  readonly path: string;
-  readonly point?: { readonly x: number; readonly y: number };
-}
-
-interface FilesRowVm {
-  readonly name: string;
-  readonly path: string;
-  readonly size: number;
-  readonly isDirectory: boolean;
-  readonly traversable: boolean;
-  readonly selectable: boolean;
-  readonly organizeEligible: boolean;
-  readonly organizeKind: "file" | "directory" | null;
-  readonly typeLabel: string;
-  readonly sizeLabel: string;
-  readonly modifiedLabel: string;
-  readonly organizeAction: "整理" | "查看" | "打开";
-  readonly checked: boolean;
-}
 
 interface InitialBrowseState {
   readonly path: string;
@@ -440,22 +403,12 @@ function replaceFilesRouteSearch(
   window.history.replaceState(window.history.state, "", next);
 }
 
-/**
- * Files-owned route state: keep the selected ResourceLibrary in the URL so an
- * in-app revisit, deep link or reload followed by normal authentication
- * recovery selects it again when it remains enabled.
- */
-function updateLibraryRouteState(libraryId: string): void {
+function syncFilesDirectory(libraryId: string, path: string): void {
   replaceFilesRouteSearch((search) => {
     if (libraryId === "") search.delete("resourceLibraryId");
     else search.set("resourceLibraryId", libraryId);
-  });
-}
-
-function updateDirectoryRouteState(relativePath: string): void {
-  replaceFilesRouteSearch((search) => {
-    if (relativePath === "") search.delete("path");
-    else search.set("path", relativePath);
+    if (path === "") search.delete("path");
+    else search.set("path", path);
   });
 }
 
@@ -608,86 +561,6 @@ function discoveryAdmissionFailureMessage(
   }
 }
 
-function formatBytes(value: number): string {
-  const render = (bytes: number, unit: string, divisor: number) => {
-    const rendered = (bytes / divisor).toFixed(1);
-    return (
-      (rendered.endsWith(".0") ? rendered.slice(0, -2) : rendered) + " " + unit
-    );
-  };
-  if (value < 1024) return value + " B";
-  if (value < 1024 * 1024) return render(value, "KB", 1024);
-  if (value < 1024 * 1024 * 1024) {
-    return render(value, "MB", 1024 * 1024);
-  }
-  return render(value, "GB", 1024 * 1024 * 1024);
-}
-
-function formatModified(value: string): string {
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return value;
-  const pad = (part: number) => String(part).padStart(2, "0");
-  return (
-    parsed.getUTCFullYear() +
-    "-" +
-    pad(parsed.getUTCMonth() + 1) +
-    "-" +
-    pad(parsed.getUTCDate()) +
-    " " +
-    pad(parsed.getUTCHours()) +
-    ":" +
-    pad(parsed.getUTCMinutes())
-  );
-}
-
-function mediaTypeLabel(name: string): string {
-  const lower = name.toLowerCase();
-  if (/\.(mp4|mkv|avi|mov|wmv|flv|ts|m2ts)$/.test(lower)) return "视频";
-  if (/\.(mp3|flac|m4a|wav|aac|ogg)$/.test(lower)) return "音频";
-  if (/\.(jpg|jpeg|png|gif|webp|bmp)$/.test(lower)) return "图片";
-  if (/\.(srt|ass|ssa|vtt|sub|sup)$/.test(lower)) return "字幕";
-  return "其他";
-}
-
-function entryTypeLabel(entry: StorageFilesEntry): string {
-  if (entry.isDirectory) return "文件夹";
-  if (entry.isSymlink || entry.type === "symlink") return "链接";
-  return mediaTypeLabel(entry.name);
-}
-
-function buildRows(
-  model: StorageFilesModel,
-  selected: ReadonlySet<string>,
-): readonly FilesRowVm[] {
-  return model.entries.map((entry) => {
-    const organizeEligible = entry.organizeEligible === true;
-    return {
-      name: entry.name,
-      path: entry.path,
-      size: entry.size,
-      isDirectory: entry.isDirectory,
-      traversable: entry.traversable,
-      // General selection is intentionally independent from the backend
-      // organize admission flag. Future direct-file commands can attach
-      // their own capability checks to this bounded local selection set.
-      selectable: true,
-      organizeEligible,
-      organizeKind: entry.organizeKind,
-      typeLabel: entryTypeLabel(entry),
-      sizeLabel: entry.isDirectory ? "-" : formatBytes(entry.size),
-      modifiedLabel: formatModified(entry.modifiedAt),
-      organizeAction: entry.isDirectory
-        ? organizeEligible
-          ? "整理"
-          : "打开"
-        : organizeEligible
-          ? "整理"
-          : "查看",
-      checked: selected.has(entry.path),
-    };
-  });
-}
-
 function FilesState({
   title,
   children,
@@ -725,142 +598,6 @@ function FilesState({
   );
 }
 
-function GridView({
-  rows,
-  allChecked,
-  onToggle,
-  onToggleAll,
-  onOpenPath,
-  onOpenMenu,
-  listEnd,
-  renderMenu,
-}: {
-  readonly rows: readonly FilesRowVm[];
-  readonly allChecked: boolean;
-  readonly onToggle: (path: string) => void;
-  readonly onToggleAll: () => void;
-  readonly onOpenPath: (path: string) => void;
-  readonly onOpenMenu: (
-    row: FilesRowVm,
-    event: ReactMouseEvent | ReactKeyboardEvent,
-  ) => void;
-  readonly listEnd: FilesListEndProps;
-  readonly renderMenu: (row: FilesRowVm) => ReactNode;
-}) {
-  return (
-    <>
-      <ScrollRegion
-        className="mf-files-grid-scroll"
-        axis="y"
-        label="文件网格，可纵向滚动"
-      >
-        <FilesGridSelectAll allChecked={allChecked} onToggleAll={onToggleAll} />
-        <ul className="mf-files-grid">
-          {rows.map((row) => (
-            <li
-              key={row.path}
-              className={
-                row.checked ? "mf-grid-cell is-selected" : "mf-grid-cell"
-              }
-              tabIndex={0}
-              data-row-menu={row.path}
-              aria-label={`文件条目 ${identityAccessibleName(row.name)}`}
-              onClick={(event) => {
-                if (
-                  row.isDirectory &&
-                  row.traversable &&
-                  !(event.target as Element).closest("input, button, a")
-                ) {
-                  onOpenPath(row.path);
-                }
-              }}
-              onContextMenu={(event) => onOpenMenu(row, event)}
-              onKeyDown={(event) => {
-                if (
-                  event.key === "ContextMenu" ||
-                  (event.shiftKey && event.key === "F10") ||
-                  (event.key === "Enter" &&
-                    event.target === event.currentTarget)
-                ) {
-                  onOpenMenu(row, event);
-                }
-              }}
-            >
-              <input
-                type="checkbox"
-                className="mf-grid-select"
-                aria-label={"选择 " + identityAccessibleName(row.name)}
-                checked={row.checked}
-                onChange={() => onToggle(row.path)}
-              />
-              {row.isDirectory && row.traversable ? (
-                <button
-                  type="button"
-                  className="mf-grid-button"
-                  onClick={() => onOpenPath(row.path)}
-                >
-                  <span className="mf-grid-icon" aria-hidden="true">
-                    📁
-                  </span>
-                  <span className="mf-grid-name">
-                    <IdentityLabel value={row.name} />
-                  </span>
-                </button>
-              ) : (
-                <span className="mf-grid-button">
-                  <span className="mf-grid-icon" aria-hidden="true">
-                    🎞
-                  </span>
-                  <span className="mf-grid-name">
-                    <IdentityLabel value={row.name} />
-                  </span>
-                </span>
-              )}
-              {renderMenu(row)}
-            </li>
-          ))}
-        </ul>
-        <FilesListEnd {...listEnd} />
-      </ScrollRegion>
-    </>
-  );
-}
-
-function FileRowIcon({ row }: { readonly row: FilesRowVm }) {
-  if (row.isDirectory) {
-    return (
-      <span className="mf-file-icon mf-file-icon-folder" aria-hidden="true">
-        <Icon name="folder" />
-      </span>
-    );
-  }
-  if (row.typeLabel === "视频") {
-    return (
-      <span
-        className={`mf-file-thumbnail mf-file-thumbnail-${row.name.toLowerCase().includes("behind") ? "behind" : "avatar"}`}
-        aria-hidden="true"
-      >
-        <Icon name="video" />
-      </span>
-    );
-  }
-  if (row.typeLabel === "图片") {
-    return (
-      <span
-        className={`mf-file-thumbnail mf-file-thumbnail-${row.name.toLowerCase().includes("poster") ? "poster" : row.name.toLowerCase().includes("fanart") ? "fanart" : "sample"}`}
-        aria-hidden="true"
-      >
-        <Icon name="image" />
-      </span>
-    );
-  }
-  return (
-    <span className="mf-file-icon mf-file-icon-document" aria-hidden="true">
-      <Icon name="file" />
-    </span>
-  );
-}
-
 function failureDetail(kind: string, path: string): string {
   const where = path === "" ? "资源库根目录" : "“" + path + "”";
   switch (kind) {
@@ -891,77 +628,36 @@ function failureDetail(kind: string, path: string): string {
 
 function FileBrowseView({
   model,
-  libraries,
-  selectedLibraryId,
   selected,
-  view,
   sort,
   onSortChange,
-  columnWidths,
-  onColumnWidthsChange,
   previewing,
   canPrepareOrganize,
-  refreshing,
   previewError,
-  removalBusy,
-  onViewChange,
-  onLibraryChange,
-  onRemoveLibraryRequest,
-  onEditLibraryRequest,
   onToggle,
   onToggleAll,
   onPreviewOne,
   onPreviewSelected,
-  onRefresh,
   onOpenPath,
   listEnd,
   onReturnRoot,
 }: {
   readonly model: StorageFilesModel;
-  readonly libraries: readonly SystemResourceLibrary[];
-  readonly selectedLibraryId: string;
   readonly selected: ReadonlySet<string>;
-  readonly view: FilesView;
-  readonly sort: FilesSortState | null;
-  readonly onSortChange: (sort: FilesSortState | null) => void;
-  readonly columnWidths: FilesColumnWidths | null;
-  readonly onColumnWidthsChange: (widths: FilesColumnWidths | null) => void;
+  readonly sort: LibrarySortState | null;
+  readonly onSortChange: (sort: LibrarySortState | null) => void;
   readonly previewing: boolean;
   readonly canPrepareOrganize: boolean;
-  /** A same-context re-read keeps the rendered rows and states it explicitly. */
-  readonly refreshing: boolean;
   readonly previewError: string | null;
-  readonly removalBusy: boolean;
-  readonly onViewChange: (view: FilesView) => void;
-  readonly onLibraryChange: (id: string) => void;
-  readonly onRemoveLibraryRequest: (id: string) => void;
-  readonly onEditLibraryRequest: (id: string) => void;
   readonly onToggle: (path: string) => void;
   readonly onToggleAll: () => void;
   readonly onPreviewOne: (path: string, discovery: boolean) => void;
   readonly onPreviewSelected: () => void;
-  readonly onRefresh: () => void;
   readonly onOpenPath: (path: string) => void;
   readonly listEnd: FilesListEndProps;
   readonly onReturnRoot: () => void;
 }) {
-  const [rowMenu, setRowMenu] = useState<EntryMenuState | null>(null);
-  const {
-    tableRef: columnTableRef,
-    values: columnWidthValues,
-    resizedWidths: columnResizedWidths,
-    tableStyle: columnWidthStyle,
-    setColumnWidth: setFilesColumnWidth,
-    resetWidths: resetFilesColumnWidths,
-  } = useFilesColumnWidths(view === "list", {
-    resized: columnWidths,
-    onResizedChange: onColumnWidthsChange,
-  });
-  const rows = useMemo(
-    () => sortFilesRows(buildRows(model, selected), sort),
-    [model, selected, sort],
-  );
-  const selectedRows = rows.filter((row) => selected.has(row.path));
+  const selectedRows = model.entries.filter((row) => selected.has(row.path));
   const selectedCount = selectedRows.length;
   const organizeCount = selectedRows.filter(
     (row) => row.organizeEligible,
@@ -977,362 +673,63 @@ function FileBrowseView({
         : organizeCount !== selectedCount
           ? `可进入整理分析 ${organizeCount} 个。`
           : null;
-  const allChecked =
-    rows.length > 0 && rows.every((row) => selected.has(row.path));
-  const library = model.resourceLibrary;
-  const openEntryMenu = useCallback(
-    (row: FilesRowVm, event: ReactMouseEvent | ReactKeyboardEvent) => {
-      if (
-        !(row.isDirectory && row.traversable) &&
-        !(canPrepareOrganize && row.organizeEligible)
-      )
-        return;
-      event.preventDefault();
-      event.stopPropagation();
-      const point =
-        "clientX" in event && event.clientX > 0
-          ? { x: event.clientX, y: event.clientY }
-          : undefined;
-      setRowMenu({ path: row.path, point });
-    },
-    [canPrepareOrganize],
-  );
-  const renderEntryMenu = (row: FilesRowVm) =>
-    rowMenu?.path === row.path &&
-    ((row.isDirectory && row.traversable) ||
-      (canPrepareOrganize && row.organizeEligible)) ? (
-      <RowActionMenu
-        path={row.path}
-        label={`条目操作 ${identityAccessibleName(row.name)}`}
-        anchorPoint={rowMenu.point}
-        onClose={() => setRowMenu(null)}
-      >
-        {row.isDirectory && row.traversable && (
-          <button
-            type="button"
-            role="menuitem"
-            className="mf-card-menu-item"
-            onClick={() => {
-              setRowMenu(null);
-              onOpenPath(row.path);
-            }}
-          >
-            打开
-          </button>
-        )}
-        {canPrepareOrganize && row.organizeEligible && (
-          <button
-            type="button"
-            role="menuitem"
-            className="mf-card-menu-item"
-            disabled={previewing}
-            onClick={() => {
-              setRowMenu(null);
-              onPreviewOne(row.path, row.organizeKind === "directory");
-            }}
-          >
-            整理
-          </button>
-        )}
-      </RowActionMenu>
-    ) : null;
   return (
-    <section className="mf-files mf-content-settle" aria-label="文件浏览">
-      <LibraryCardStrip
-        libraries={libraries}
-        selectedLibraryId={selectedLibraryId}
-        rootPath={library?.rootPath ?? ""}
-        onLibraryChange={onLibraryChange}
-        onRemoveRequest={onRemoveLibraryRequest}
-        onEditRequest={onEditLibraryRequest}
-        removalBusy={removalBusy}
-      />
-      <div className="mf-files-workarea">
-        <div className="mf-files-pane" aria-busy={refreshing}>
-          <div className="mf-files-toolbar">
-            <FilesBreadcrumbs
-              label="资源库面包屑"
-              homeLabel="返回资源库根目录"
-              crumbs={model.breadcrumbs}
-              currentPath={model.path}
-              onReturnRoot={onReturnRoot}
-              onOpenPath={onOpenPath}
-            />
-            <div className="mf-toolbar-controls">
-              <button
-                className="mf-button mf-button-secondary"
-                type="button"
-                onClick={onRefresh}
-                disabled={previewing}
-              >
-                <Icon name="refresh" /> 刷新
-              </button>
-              <button
-                className={
-                  view === "list"
-                    ? "mf-view-toggle is-active"
-                    : "mf-view-toggle"
-                }
-                type="button"
-                aria-pressed={view === "list"}
-                aria-label="列表视图"
-                onClick={() => onViewChange("list")}
-              >
-                <Icon name="list" />
-              </button>
-              <button
-                className={
-                  view === "grid"
-                    ? "mf-view-toggle is-active"
-                    : "mf-view-toggle"
-                }
-                type="button"
-                aria-pressed={view === "grid"}
-                aria-label="网格视图"
-                onClick={() => onViewChange("grid")}
-              >
-                <Icon name="grid" />
-              </button>
-              {rows.length > 0 && (
-                <FilesDisplaySettings
-                  sort={sort}
-                  onResetSort={() => onSortChange(null)}
-                  onResetWidths={
-                    view === "list" ? resetFilesColumnWidths : undefined
-                  }
-                  widthsResettable={
-                    view === "list" && columnResizedWidths !== null
-                  }
-                />
-              )}
-            </div>
-          </div>
-          <FilesRefreshState refreshing={refreshing} />
-          {previewError !== null && (
-            <p className="mf-error" role="status">
-              {previewError}
-            </p>
-          )}
-          {rows.length === 0 ? (
-            listEnd.query.hasNextPage ? (
-              <FilesListEnd {...listEnd} />
-            ) : (
-              <p className="mf-files-state">
-                此目录为空。可以刷新或返回上一级目录。
-              </p>
-            )
-          ) : view === "grid" ? (
-            <GridView
-              key={JSON.stringify([selectedLibraryId, model.path])}
-              rows={rows}
-              allChecked={allChecked}
-              onToggle={onToggle}
-              onToggleAll={onToggleAll}
-              onOpenPath={onOpenPath}
-              onOpenMenu={openEntryMenu}
-              renderMenu={renderEntryMenu}
-              listEnd={listEnd}
-            />
-          ) : (
-            <ScrollRegion
-              key={JSON.stringify([selectedLibraryId, model.path])}
-              className="mf-files-table-scroll"
-              label="文件表格，可横向滚动"
-              focusable
-            >
-              <table
-                ref={columnTableRef}
-                className="mf-files-table"
-                style={columnWidthStyle}
-              >
-                {columnResizedWidths !== null && (
-                  <FilesTableColumnGroup widths={columnResizedWidths} />
-                )}
-                <thead>
-                  <tr>
-                    <th scope="col" className="mf-col-check">
-                      <input
-                        type="checkbox"
-                        aria-label="选择全部"
-                        checked={allChecked}
-                        onChange={onToggleAll}
-                      />
-                    </th>
-                    <th
-                      scope="col"
-                      data-column-width="name"
-                      aria-sort={
-                        sort?.field === "name"
-                          ? sort.direction === "asc"
-                            ? "ascending"
-                            : "descending"
-                          : undefined
-                      }
-                    >
-                      <FilesSortButton
-                        field="name"
-                        label="名称"
-                        sort={sort}
-                        onSort={(field) =>
-                          onSortChange(nextFilesSort(sort, field))
-                        }
-                      />
-                      <FilesColumnResizeHandle
-                        column="name"
-                        width={columnWidthValues.name}
-                        onWidthChange={setFilesColumnWidth}
-                        onReset={resetFilesColumnWidths}
-                      />
-                    </th>
-                    <th scope="col" data-column-width="type">
-                      类型
-                      <FilesColumnResizeHandle
-                        column="type"
-                        width={columnWidthValues.type}
-                        onWidthChange={setFilesColumnWidth}
-                        onReset={resetFilesColumnWidths}
-                      />
-                    </th>
-                    <th
-                      scope="col"
-                      data-column-width="size"
-                      aria-sort={
-                        sort?.field === "size"
-                          ? sort.direction === "asc"
-                            ? "ascending"
-                            : "descending"
-                          : undefined
-                      }
-                    >
-                      <FilesSortButton
-                        field="size"
-                        label="大小"
-                        sort={sort}
-                        onSort={(field) =>
-                          onSortChange(nextFilesSort(sort, field))
-                        }
-                      />
-                      <FilesColumnResizeHandle
-                        column="size"
-                        width={columnWidthValues.size}
-                        onWidthChange={setFilesColumnWidth}
-                        onReset={resetFilesColumnWidths}
-                      />
-                    </th>
-                    <th scope="col" data-column-width="modified">
-                      修改时间
-                      <FilesColumnResizeHandle
-                        column="modified"
-                        width={columnWidthValues.modified}
-                        onWidthChange={setFilesColumnWidth}
-                        onReset={resetFilesColumnWidths}
-                      />
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((row) => (
-                    <tr
-                      key={row.path}
-                      className={row.checked ? "is-selected" : undefined}
-                      tabIndex={0}
-                      data-row-menu={row.path}
-                      aria-label={`文件条目 ${identityAccessibleName(row.name)}`}
-                      onClick={(event) => {
-                        if (
-                          row.isDirectory &&
-                          row.traversable &&
-                          !(event.target as Element).closest("input, button, a")
-                        ) {
-                          onOpenPath(row.path);
-                        }
-                      }}
-                      onContextMenu={(event) => openEntryMenu(row, event)}
-                      onKeyDown={(event) => {
-                        if (
-                          event.key === "ContextMenu" ||
-                          (event.shiftKey && event.key === "F10") ||
-                          (event.key === "Enter" &&
-                            event.target === event.currentTarget)
-                        ) {
-                          openEntryMenu(row, event);
-                        }
-                      }}
-                    >
-                      <td className="mf-col-check">
-                        <input
-                          type="checkbox"
-                          aria-label={
-                            "选择 " + identityAccessibleName(row.name)
-                          }
-                          checked={row.checked}
-                          onChange={() => onToggle(row.path)}
-                        />
-                      </td>
-                      <td className="mf-cell-name">
-                        {row.isDirectory && row.traversable ? (
-                          <button
-                            type="button"
-                            className="mf-link-button"
-                            onClick={() => onOpenPath(row.path)}
-                          >
-                            <FileRowIcon row={row} />{" "}
-                            <IdentityLabel value={row.name} />
-                          </button>
-                        ) : (
-                          <span>
-                            <FileRowIcon row={row} />{" "}
-                            <IdentityLabel value={row.name} />
-                          </span>
-                        )}
-                      </td>
-                      <td>{row.typeLabel}</td>
-                      <td>{row.sizeLabel}</td>
-                      <td>
-                        {row.modifiedLabel}
-                        {renderEntryMenu(row)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              <FilesListEnd {...listEnd} />
-            </ScrollRegion>
-          )}
-        </div>
-      </div>
-      <div
-        className="mf-files-batch-action"
-        data-visible={selectedCount > 0}
-        aria-hidden={selectedCount === 0 ? true : undefined}
-        inert={selectedCount === 0}
-      >
-        {selectedCount > 0 && organizeHint !== null && (
-          <span id="files-batch-organize-hint" role="status">
-            {organizeHint}
-          </span>
-        )}
-        <button
-          className="mf-button mf-files-batch-button"
-          type="button"
-          onClick={onPreviewSelected}
-          aria-describedby={
-            selectedCount === 0 || organizeHint === null
-              ? undefined
-              : "files-batch-organize-hint"
-          }
-          disabled={
-            !canPrepareOrganize ||
-            organizeCount === 0 ||
-            exceedsOrganizeLimit ||
-            previewing
-          }
+    <LibraryFileList
+      model={model}
+      label="资源库"
+      libraryId={model.resourceLibrary?.id ?? ""}
+      sort={sort}
+      onSortChange={onSortChange}
+      selection={{ paths: selected, onToggle, onToggleAll }}
+      organize={
+        canPrepareOrganize
+          ? { pending: previewing, onOpen: onPreviewOne }
+          : undefined
+      }
+      onOpenPath={onOpenPath}
+      listEnd={listEnd}
+      onReturnRoot={onReturnRoot}
+      beforeList={
+        previewError !== null && (
+          <p className="mf-error" role="status">
+            {previewError}
+          </p>
+        )
+      }
+      afterList={
+        <div
+          className="mf-files-batch-action"
+          data-visible={selectedCount > 0}
+          aria-hidden={selectedCount === 0 ? true : undefined}
+          inert={selectedCount === 0}
         >
-          <Icon name="operations" />
-          <span>批量整理</span>
-        </button>
-      </div>
-    </section>
+          {selectedCount > 0 && organizeHint !== null && (
+            <span id="files-batch-organize-hint" role="status">
+              {organizeHint}
+            </span>
+          )}
+          <button
+            className="mf-button mf-files-batch-button"
+            type="button"
+            onClick={onPreviewSelected}
+            aria-describedby={
+              selectedCount === 0 || organizeHint === null
+                ? undefined
+                : "files-batch-organize-hint"
+            }
+            disabled={
+              !canPrepareOrganize ||
+              organizeCount === 0 ||
+              exceedsOrganizeLimit ||
+              previewing
+            }
+          >
+            <Icon name="operations" />
+            <span>批量整理</span>
+          </button>
+        </div>
+      }
+    />
   );
 }
 
@@ -2162,6 +1559,12 @@ function ResourceLibraryConfigCard({
 
 export function StorageFilesPage() {
   const token = useAuthToken();
+  const generation = useAuthGeneration();
+  const entryRead = useLocation({
+    select: ({ pathname, state }) => sidebarReadId(state, pathname, generation),
+  });
+  const reloadPresentation = useContext(WorkspaceReloadContext);
+  const [reloadSettled, setReloadSettled] = useState(false);
   const account = useAuthAccount();
   const canPrepareOrganize =
     account === null || account.permissions.includes("submit_dry_run");
@@ -2184,13 +1587,7 @@ export function StorageFilesPage() {
     new Set(),
   );
   const [previewError, setPreviewError] = useState<string | null>(null);
-  const [view, setView] = useState<FilesView>("list");
-  // Presentation state lives above the directory read: a first uncached read
-  // unmounts the browse body, but the operator's current-page order and column
-  // widths stay for the same page session.
-  const [filesSort, setFilesSort] = useState<FilesSortState | null>(null);
-  const [filesColumnWidths, setFilesColumnWidths] =
-    useState<FilesColumnWidths | null>(null);
+  const [filesSort, setFilesSort] = useState<LibrarySortState | null>(null);
   // The Add ResourceLibrary drawer is an operator-invoked action state only:
   // mount, re-entry, refresh and authentication recovery keep it closed.
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -2247,7 +1644,17 @@ export function StorageFilesPage() {
   } | null>(null);
   const [removalTargetId, setRemovalTargetId] = useState<string | null>(null);
   const [removalError, setRemovalError] = useState<string | null>(null);
-  const statusQuery = useQuery(systemStatusQueryOptions(token));
+  const statusOptions = systemStatusQueryOptions(token);
+  const [preparedStatus] = useState(
+    () =>
+      entryRead !== null &&
+      isFreshSidebarRead(queryClient.getQueryState(statusOptions.queryKey)),
+  );
+  const statusQuery = useQuery({
+    ...statusOptions,
+    refetchOnMount: !preparedStatus,
+    retryOnMount: !preparedStatus,
+  });
   const status = statusQuery.data;
   const libraries = useMemo(
     () => status?.resourceLibraries.filter((item) => item.enabled) ?? [],
@@ -2267,30 +1674,71 @@ export function StorageFilesPage() {
   const activeLibrary =
     libraries.find((item) => item.id === effectiveLibraryId) ?? null;
   const activeLibraryId = activeLibrary?.id ?? "";
-  const effectivePath = invalidPath ? "" : path;
-  const filesQuery = useInfiniteQuery(
-    storageFilesQueryOptions(
-      token,
-      {
-        resourceLibraryId: activeLibraryId,
-        path: effectivePath,
-      },
-      Boolean(status?.configurationActive && activeLibraryId && !invalidPath),
-    ),
+  const requestedUnavailable =
+    activeLibraryId !== "" &&
+    selectedLibraryId !== "" &&
+    activeLibraryId !== selectedLibraryId;
+  const effectivePath = invalidPath || requestedUnavailable ? "" : path;
+  const statusReady = Boolean(
+    status?.configurationActive && activeLibraryId && !invalidPath,
   );
+  const directoryOptions = (id: string, path: string, ready: boolean) =>
+    storageFilesQueryOptions(token, { resourceLibraryId: id, path }, ready);
+  const [preparedRoot] = useState(() =>
+    entryRead !== null &&
+    effectivePath === "" &&
+    statusReady &&
+    isFreshSidebarRead(
+      queryClient.getQueryState(
+        directoryOptions(activeLibraryId, "", true).queryKey,
+      ),
+    )
+      ? activeLibraryId
+      : null,
+  );
+  const directorySwitch = useLibraryDirectory(
+    activeLibraryId,
+    effectivePath,
+    invalidPath,
+    token !== null,
+    preparedRoot === activeLibraryId && effectivePath === "",
+    directoryOptions,
+    statusReady,
+  );
+  const filesQuery = directorySwitch.query;
   const filesReadQuery = directoryReadBoundary(filesQuery);
-  // Slice52 RO-3: distinguish the first library-information wait and the
-  // first directory wait from everything faster. Each waiting branch below is
-  // revealed only when that exact read stays slow; fast or cached returns show
-  // the ready content directly. Error branches are excluded so a failure is
-  // never delayed behind the reveal window.
   const statusAwaiting = statusQuery.data === undefined && !statusQuery.isError;
-  const showStatusWait = useReadReveal(statusAwaiting);
   const filesAwaiting =
-    statusQuery.data !== undefined &&
-    filesQuery.data === undefined &&
-    !filesQuery.isError;
-  const showFilesWait = useReadReveal(filesAwaiting);
+    statusReady && filesQuery.data === undefined && !filesQuery.isError;
+  const reloading =
+    reloadPresentation === "page" && token !== null && !reloadSettled;
+  const reloadPending = reloading && (statusAwaiting || filesAwaiting);
+  if (reloading && !reloadPending) setReloadSettled(true);
+  const showReloadWait = useWorkspaceSwitchWait(reloadPending ? "files" : null);
+  const showStatusWait = useReadReveal(!reloadPending && statusAwaiting);
+  const showFilesWait = useReadReveal(!reloadPending && filesAwaiting);
+
+  const entries = filesQuery.data?.ok
+    ? filesQuery.data.model.entries
+    : undefined;
+  const selectionLocation = JSON.stringify([activeLibraryId, effectivePath]);
+  const [previousLocation, setPreviousLocation] = useState(selectionLocation);
+  const [previousEntries, setPreviousEntries] = useState(entries);
+  if (selectionLocation !== previousLocation) {
+    setPreviousLocation(selectionLocation);
+    setPreviousEntries(entries);
+    if (selectedFiles.size > 0) setSelectedFiles(new Set());
+  } else if (entries !== previousEntries) {
+    setPreviousEntries(entries);
+    if (entries !== undefined && selectedFiles.size > 0) {
+      const retained = new Set(
+        entries
+          .filter((entry) => selectedFiles.has(entry.path))
+          .map((entry) => entry.path),
+      );
+      if (retained.size < selectedFiles.size) setSelectedFiles(retained);
+    }
+  }
 
   /**
    * Slice53 RO-1: an admitted Files selection opens the one centered
@@ -2463,25 +1911,26 @@ export function StorageFilesPage() {
     libraries,
   ]);
 
+  const switchDirectory = (id: string, nextPath: string) => {
+    directorySwitch.open(id, nextPath, () => {
+      setSelectedLibraryId(id);
+      setInvalidPath(false);
+      setPath(nextPath);
+      resetBrowseState();
+      syncFilesDirectory(id, nextPath);
+    });
+  };
   const openPath = (nextPath: string) => {
     if (!isSafeRelativePath(nextPath)) {
+      directorySwitch.cancel();
       setInvalidPath(true);
       setPath("");
       resetBrowseState();
       return;
     }
-    setInvalidPath(false);
-    setPath(nextPath);
-    resetBrowseState();
+    switchDirectory(activeLibraryId, nextPath);
   };
-
-  const changeLibrary = (id: string) => {
-    setSelectedLibraryId(id);
-    setInvalidPath(false);
-    setPath("");
-    resetBrowseState();
-    updateLibraryRouteState(id);
-  };
+  const changeLibrary = (id: string) => switchDirectory(id, "");
 
   const updateSaveRecovery = (
     editing: boolean,
@@ -2507,6 +1956,7 @@ export function StorageFilesPage() {
   };
 
   const openDrawer = (invokerId: string) => {
+    directorySwitch.cancel();
     editRequestRef.current += 1;
     resetRecoveryPresentation();
     setDrawerInvokerId(invokerId);
@@ -2570,6 +2020,8 @@ export function StorageFilesPage() {
       readonly storagePath: string;
     } | null,
   ) => {
+    directorySwitch.cancel();
+    directorySwitch.clearPreparedRead();
     const savedId = model.enabled ? model.id : "";
     setSelectedLibraryId(savedId);
     setInvalidPath(false);
@@ -2580,8 +2032,7 @@ export function StorageFilesPage() {
     const nextPath = model.enabled && !bindingChanged ? path : "";
     setPath(nextPath);
     resetBrowseState();
-    updateLibraryRouteState(savedId);
-    updateDirectoryRouteState(nextPath);
+    syncFilesDirectory(savedId, nextPath);
     setSaveNotice(
       model.enabled
         ? null
@@ -2758,6 +2209,7 @@ export function StorageFilesPage() {
   };
 
   const openResourceLibraryEdit = async (id: string) => {
+    directorySwitch.cancel();
     const requestId = ++editRequestRef.current;
     editDrawerInvokerRef.current =
       document.activeElement instanceof HTMLElement
@@ -2870,7 +2322,9 @@ export function StorageFilesPage() {
       setInvalidPath(false);
       setPath("");
       resetBrowseState();
-      updateLibraryRouteState("");
+      directorySwitch.cancel();
+      directorySwitch.clearPreparedRead();
+      syncFilesDirectory("", "");
       void queryClient.invalidateQueries({ queryKey: ["system-status"] });
       void queryClient.invalidateQueries({ queryKey: ["storage-files"] });
     },
@@ -2895,7 +2349,12 @@ export function StorageFilesPage() {
       : { mode: cardSaveRecovery.mode, message: cardSaveRecovery.message };
 
   return (
-    <div className="mf-files-page">
+    <div
+      className="mf-files-page"
+      data-page-reload={
+        reloadPending ? (showReloadWait ? "waiting" : "pending") : undefined
+      }
+    >
       {operationsReturn !== null && (
         <nav className="mf-actions" aria-label="整理来源返回">
           <Link
@@ -2949,11 +2408,7 @@ export function StorageFilesPage() {
         query={statusQuery}
         unavailableTitle="文件页不可用"
       >
-        {({
-          data: currentStatus,
-          isFetching: statusFetching,
-          refresh: refreshStatus,
-        }) => {
+        {({ data: currentStatus, refresh: refreshStatus }) => {
           if (currentStatus === undefined) {
             // The header above stays put through the un-revealed first frame;
             // a genuinely slow read then shows one stable panel.
@@ -3039,6 +2494,7 @@ export function StorageFilesPage() {
             );
           }
           const requestRemoval = (id: string) => {
+            directorySwitch.cancel();
             setRemovalError(null);
             setRemovalTargetId(id);
           };
@@ -3081,182 +2537,139 @@ export function StorageFilesPage() {
           }
           return (
             <div className="mf-files-layout">
-              {filesQuery.data === undefined && !filesQuery.isError ? (
-                <>
-                  {renderBrowseContext()}
-                  {showFilesWait ? (
-                    <LibraryLoadingPanel
-                      variant="rows"
-                      title="正在读取文件"
-                      detail={
-                        "正在读取" +
-                        (effectivePath === ""
-                          ? "资源库根目录"
-                          : "“" + effectivePath + "”") +
-                        "的文件..."
-                      }
-                    />
-                  ) : null}
-                </>
-              ) : filesReadQuery.isError ? (
-                <>
-                  {renderBrowseContext()}
-                  <AuthorizedReadBoundary
-                    query={filesReadQuery}
-                    unavailableTitle="文件读取不可用"
-                  >
-                    {() => null}
-                  </AuthorizedReadBoundary>
-                </>
-              ) : (
-                <AuthorizedReadBoundary
-                  query={filesReadQuery}
-                  unavailableTitle="文件读取不可用"
-                >
-                  {({ data: filesRead, refresh }) => {
-                    if (filesRead === undefined) {
-                      return showFilesWait ? (
-                        <LibraryLoadingPanel
-                          variant="rows"
-                          title="正在读取文件"
-                          detail={
-                            "正在读取" +
-                            (effectivePath === ""
-                              ? "资源库根目录"
-                              : "“" + effectivePath + "”") +
-                            "的文件..."
-                          }
-                        />
-                      ) : null;
-                    }
-                    if (!filesRead.ok) {
-                      return (
-                        <FilesState
-                          title={filesRead.failure.title}
-                          onRetry={() => {
-                            refreshStatus();
-                            refreshBrowse(refresh);
-                          }}
-                          onRoot={
-                            effectivePath === ""
-                              ? undefined
-                              : () => openPath("")
-                          }
-                        >
-                          {failureDetail(
-                            filesRead.failure.kind,
-                            effectivePath,
-                          ) +
-                            " " +
-                            filesRead.failure.nextAction}
-                        </FilesState>
-                      );
-                    }
-                    const model = filesRead.model;
-                    return (
-                      <FileBrowseView
-                        model={model}
-                        libraries={currentLibraries}
-                        selectedLibraryId={activeLibraryId}
-                        selected={selectedFiles}
-                        view={view}
-                        sort={filesSort}
-                        onSortChange={setFilesSort}
-                        columnWidths={filesColumnWidths}
-                        onColumnWidthsChange={setFilesColumnWidths}
-                        previewing={
-                          organizeMutation.isPending ||
-                          filesQuery.isRefetching ||
-                          statusFetching
-                        }
-                        canPrepareOrganize={canPrepareOrganize}
-                        refreshing={filesQuery.isRefetching}
-                        previewError={previewError}
-                        removalBusy={removalMutation.isPending}
-                        onViewChange={setView}
-                        onLibraryChange={changeLibrary}
-                        onRemoveLibraryRequest={requestRemoval}
-                        onEditLibraryRequest={(id) =>
-                          void openResourceLibraryEdit(id)
-                        }
-                        onToggle={(entryPath) => {
-                          setSelectedFiles((current) => {
-                            const next = new Set(current);
-                            if (next.has(entryPath)) next.delete(entryPath);
-                            else next.add(entryPath);
-                            return next;
-                          });
-                        }}
-                        onToggleAll={() => {
-                          setSelectedFiles((current) => {
-                            const selectablePaths = model.entries.map(
-                              (entry) => entry.path,
-                            );
-                            const every = selectablePaths.every((entryPath) =>
-                              current.has(entryPath),
-                            );
-                            return every ? new Set() : new Set(selectablePaths);
-                          });
-                        }}
-                        onPreviewOne={(entryPath, discovery) => {
-                          setPreviewError(null);
-                          // A new admission supersedes any URL-recorded one:
-                          // this card's outcome decides what a refresh may
-                          // restore, never an older durable record.
-                          updateOrganizeRouteState(null);
-                          // The card opens immediately and shows the real
-                          // submitting state while the admission resolves.
-                          setOrganizeSession({
-                            phase: "submitting",
-                            resourceLibraryId: currentLibrary.id,
-                            paths: [entryPath],
-                          });
-                          organizeMutation.mutate({
-                            libraryId: currentLibrary.id,
-                            paths: [entryPath],
-                            returnPath: model.path,
-                            discovery,
-                          });
-                        }}
-                        onPreviewSelected={() => {
-                          const admitted = model.entries.filter(
-                            (entry) =>
-                              selectedFiles.has(entry.path) &&
-                              entry.organizeEligible === true,
-                          );
-                          setPreviewError(null);
-                          updateOrganizeRouteState(null);
-                          setOrganizeSession({
-                            phase: "submitting",
-                            resourceLibraryId: currentLibrary.id,
-                            paths: admitted.map((entry) => entry.path),
-                          });
-                          organizeMutation.mutate({
-                            libraryId: currentLibrary.id,
-                            paths: admitted.map((entry) => entry.path),
-                            returnPath: model.path,
-                            // Any admitted folder makes the whole selection a
-                            // bounded discovery; a file-only selection keeps
-                            // the existing direct intent admission.
-                            discovery: admitted.some(
-                              (entry) => entry.organizeKind === "directory",
-                            ),
-                          });
-                        }}
-                        onRefresh={() => refreshBrowse(refresh)}
-                        onOpenPath={openPath}
-                        listEnd={{
-                          query: filesQuery,
-                          paused:
-                            organizeSession !== null || organizeRun !== null,
-                          onRefresh: () => refreshBrowse(refresh),
-                        }}
-                        onReturnRoot={() => openPath("")}
-                      />
-                    );
-                  }}
-                </AuthorizedReadBoundary>
+              {renderBrowseContext()}
+              {directorySwitch.waiting !== null && (
+                <div className="mf-media-directory-wait">
+                  <WorkspaceTabWait />
+                </div>
               )}
+              <AuthorizedReadBoundary
+                query={filesReadQuery}
+                unavailableTitle="文件读取不可用"
+              >
+                {({ data: filesRead, refresh }) => {
+                  if (filesRead === undefined) {
+                    return showFilesWait ? (
+                      <LibraryLoadingPanel
+                        variant="rows"
+                        title="正在读取文件"
+                        detail={
+                          "正在读取" +
+                          (effectivePath === ""
+                            ? "资源库根目录"
+                            : "“" + effectivePath + "”") +
+                          "的文件..."
+                        }
+                      />
+                    ) : null;
+                  }
+                  if (!filesRead.ok) {
+                    return (
+                      <FilesState
+                        title={filesRead.failure.title}
+                        onRetry={() => {
+                          refreshStatus();
+                          refreshBrowse(refresh);
+                        }}
+                        onRoot={
+                          effectivePath === "" ? undefined : () => openPath("")
+                        }
+                      >
+                        {failureDetail(filesRead.failure.kind, effectivePath) +
+                          " " +
+                          filesRead.failure.nextAction}
+                      </FilesState>
+                    );
+                  }
+                  const model = filesRead.model;
+                  return (
+                    <FileBrowseView
+                      model={model}
+                      selected={selectedFiles}
+                      sort={filesSort}
+                      onSortChange={setFilesSort}
+                      previewing={
+                        organizeMutation.isPending ||
+                        directorySwitch.pending !== null
+                      }
+                      canPrepareOrganize={canPrepareOrganize}
+                      previewError={previewError}
+                      onToggle={(entryPath) => {
+                        setSelectedFiles((current) => {
+                          const next = new Set(current);
+                          if (next.has(entryPath)) next.delete(entryPath);
+                          else next.add(entryPath);
+                          return next;
+                        });
+                      }}
+                      onToggleAll={() => {
+                        setSelectedFiles((current) => {
+                          const selectablePaths = model.entries.map(
+                            (entry) => entry.path,
+                          );
+                          const every = selectablePaths.every((entryPath) =>
+                            current.has(entryPath),
+                          );
+                          return every ? new Set() : new Set(selectablePaths);
+                        });
+                      }}
+                      onPreviewOne={(entryPath, discovery) => {
+                        setPreviewError(null);
+                        // A new admission supersedes any URL-recorded one:
+                        // this card's outcome decides what a refresh may
+                        // restore, never an older durable record.
+                        updateOrganizeRouteState(null);
+                        // The card opens immediately and shows the real
+                        // submitting state while the admission resolves.
+                        setOrganizeSession({
+                          phase: "submitting",
+                          resourceLibraryId: currentLibrary.id,
+                          paths: [entryPath],
+                        });
+                        organizeMutation.mutate({
+                          libraryId: currentLibrary.id,
+                          paths: [entryPath],
+                          returnPath: model.path,
+                          discovery,
+                        });
+                      }}
+                      onPreviewSelected={() => {
+                        const admitted = model.entries.filter(
+                          (entry) =>
+                            selectedFiles.has(entry.path) &&
+                            entry.organizeEligible === true,
+                        );
+                        setPreviewError(null);
+                        updateOrganizeRouteState(null);
+                        setOrganizeSession({
+                          phase: "submitting",
+                          resourceLibraryId: currentLibrary.id,
+                          paths: admitted.map((entry) => entry.path),
+                        });
+                        organizeMutation.mutate({
+                          libraryId: currentLibrary.id,
+                          paths: admitted.map((entry) => entry.path),
+                          returnPath: model.path,
+                          // Any admitted folder makes the whole selection a
+                          // bounded discovery; a file-only selection keeps
+                          // the existing direct intent admission.
+                          discovery: admitted.some(
+                            (entry) => entry.organizeKind === "directory",
+                          ),
+                        });
+                      }}
+                      onOpenPath={openPath}
+                      listEnd={{
+                        query: filesQuery,
+                        paused:
+                          organizeSession !== null || organizeRun !== null,
+                        onRefresh: () => refreshBrowse(refresh),
+                      }}
+                      onReturnRoot={() => openPath("")}
+                    />
+                  );
+                }}
+              </AuthorizedReadBoundary>
             </div>
           );
         }}

@@ -1,24 +1,9 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
-import {
-  FILES_COLUMN_DEFAULT_WIDTH,
-  FILES_COLUMN_MIN_WIDTH,
-  FilesColumnResizeHandle,
-  FilesDisplaySettings,
-  filesSortLabel,
   nextFilesSort,
   sortFilesRows,
-  useFilesColumnWidths,
   type FilesSortableRow,
 } from "./files-browse-presentation";
-
-afterEach(() => cleanup());
 
 const ROWS: readonly FilesSortableRow[] = [
   {
@@ -107,223 +92,15 @@ describe("Files current-page ordering", () => {
     );
   });
 
-  it("selects ascending first, reverses on the same field and labels the scope", () => {
+  it("selects ascending first, reverses on the same field and restores the original order", () => {
     const first = nextFilesSort(null, "name");
     expect(first).toEqual({ field: "name", direction: "asc" });
-    expect(filesSortLabel(first)).toBe("名称升序");
     const second = nextFilesSort(first, "name");
     expect(second).toEqual({ field: "name", direction: "desc" });
-    expect(filesSortLabel(second)).toBe("名称降序");
     expect(nextFilesSort(second, "size")).toEqual({
       field: "size",
       direction: "asc",
     });
-    expect(filesSortLabel(null)).toBe("默认顺序");
-  });
-});
-
-function ResizeHarness() {
-  const widths = useFilesColumnWidths(false);
-  return (
-    <div>
-      <table>
-        <thead>
-          <tr>
-            <th data-column-width="name">
-              名称
-              <FilesColumnResizeHandle
-                column="name"
-                width={widths.values.name}
-                onWidthChange={widths.setColumnWidth}
-                onReset={widths.resetWidths}
-              />
-            </th>
-          </tr>
-        </thead>
-      </table>
-      <output data-testid="name-width">{widths.values.name}</output>
-      <output data-testid="resized">{String(widths.resized)}</output>
-    </div>
-  );
-}
-
-describe("Files column resizing", () => {
-  it("resizes with the keyboard, clamps at the minimum and resets by double click", () => {
-    render(<ResizeHarness />);
-    const handle = screen.getByRole("separator", {
-      name: "调整名称列宽",
-    });
-    expect(handle).toHaveAttribute(
-      "aria-valuenow",
-      String(FILES_COLUMN_DEFAULT_WIDTH.name),
-    );
-
-    fireEvent.keyDown(handle, { key: "ArrowRight" });
-    expect(handle).toHaveAttribute(
-      "aria-valuenow",
-      String(FILES_COLUMN_DEFAULT_WIDTH.name + 16),
-    );
-    expect(screen.getByTestId("resized")).toHaveTextContent("true");
-
-    fireEvent.keyDown(handle, { key: "ArrowLeft" });
-    expect(handle).toHaveAttribute(
-      "aria-valuenow",
-      String(FILES_COLUMN_DEFAULT_WIDTH.name),
-    );
-
-    fireEvent.pointerDown(handle, {
-      pointerId: 1,
-      clientX: 100,
-      button: 0,
-    });
-    expect(handle).toHaveClass("is-dragging");
-    fireEvent.pointerMove(handle, { pointerId: 1, clientX: -1000 });
-    fireEvent.pointerUp(handle, { pointerId: 1, clientX: -1000 });
-    expect(handle).not.toHaveClass("is-dragging");
-    expect(handle).toHaveAttribute(
-      "aria-valuenow",
-      String(FILES_COLUMN_MIN_WIDTH.name),
-    );
-
-    fireEvent.doubleClick(handle);
-    expect(handle).toHaveAttribute(
-      "aria-valuenow",
-      String(FILES_COLUMN_DEFAULT_WIDTH.name),
-    );
-    expect(screen.getByTestId("resized")).toHaveTextContent("false");
-  });
-
-  it("keeps dragging outside the handle through pointer capture and stops on cancel, blur or pointer up", () => {
-    render(<ResizeHarness />);
-    const handle = screen.getByRole("separator", {
-      name: "调整名称列宽",
-    });
-
-    fireEvent.pointerDown(handle, {
-      pointerId: 7,
-      clientX: 100,
-      button: 0,
-    });
-    fireEvent.pointerMove(handle, { pointerId: 7, clientX: 140 });
-    expect(handle).toHaveAttribute(
-      "aria-valuenow",
-      String(FILES_COLUMN_DEFAULT_WIDTH.name + 40),
-    );
-
-    // A move from another pointer cannot continue this drag.
-    fireEvent.pointerMove(handle, { pointerId: 8, clientX: 500 });
-    expect(handle).toHaveAttribute(
-      "aria-valuenow",
-      String(FILES_COLUMN_DEFAULT_WIDTH.name + 40),
-    );
-
-    fireEvent.pointerUp(handle, { pointerId: 7, clientX: 140 });
-    fireEvent.pointerMove(handle, { pointerId: 7, clientX: 500 });
-    expect(handle).toHaveAttribute(
-      "aria-valuenow",
-      String(FILES_COLUMN_DEFAULT_WIDTH.name + 40),
-    );
-
-    fireEvent.pointerDown(handle, {
-      pointerId: 9,
-      clientX: 200,
-      button: 0,
-    });
-    fireEvent.pointerMove(handle, { pointerId: 9, clientX: 220 });
-    fireEvent.pointerCancel(handle, { pointerId: 9, clientX: 220 });
-    const afterCancel = handle.getAttribute("aria-valuenow");
-    fireEvent.pointerMove(handle, { pointerId: 9, clientX: 400 });
-    expect(handle).toHaveAttribute("aria-valuenow", afterCancel as string);
-
-    fireEvent.pointerDown(handle, {
-      pointerId: 10,
-      clientX: 200,
-      button: 0,
-    });
-    fireEvent.pointerMove(handle, { pointerId: 10, clientX: 210 });
-    const beforeBlur = handle.getAttribute("aria-valuenow");
-    fireEvent.blur(handle);
-    fireEvent.pointerMove(handle, { pointerId: 10, clientX: 400 });
-    expect(handle).toHaveAttribute("aria-valuenow", beforeBlur as string);
-  });
-});
-
-describe("Files display settings", () => {
-  it("shows the sort status and disables default recovery entries", () => {
-    render(
-      <FilesDisplaySettings
-        sort={null}
-        onResetSort={() => {}}
-        onResetWidths={() => {}}
-        widthsResettable={false}
-      />,
-    );
-
-    expect(screen.getByText("排序：默认顺序")).toBeVisible();
-    const trigger = screen.getByRole("button", { name: "显示设置" });
-    expect(trigger).toHaveAttribute("aria-haspopup", "menu");
-    fireEvent.click(trigger);
-    expect(trigger).toHaveAttribute("aria-expanded", "true");
-    expect(trigger).toHaveAttribute("aria-controls");
-    expect(
-      screen.getByRole("menuitem", { name: "恢复默认顺序" }),
-    ).toBeDisabled();
-    expect(
-      screen.getByRole("menuitem", { name: "恢复默认列宽" }),
-    ).toBeDisabled();
-  });
-
-  it("runs each recovery independently, navigates by keyboard and restores focus on Escape", async () => {
-    const onResetSort = vi.fn();
-    const onResetWidths = vi.fn();
-    render(
-      <FilesDisplaySettings
-        sort={{ field: "name", direction: "asc" }}
-        onResetSort={onResetSort}
-        onResetWidths={onResetWidths}
-        widthsResettable
-      />,
-    );
-
-    expect(screen.getByText("排序：名称升序")).toBeVisible();
-    const trigger = screen.getByRole("button", { name: "显示设置" });
-    fireEvent.click(trigger);
-    const order = screen.getByRole("menuitem", { name: "恢复默认顺序" });
-    const widths = screen.getByRole("menuitem", { name: "恢复默认列宽" });
-    expect(order).toBeEnabled();
-    expect(widths).toBeEnabled();
-    await waitFor(() => expect(order).toHaveFocus());
-
-    fireEvent.keyDown(document, { key: "ArrowDown" });
-    expect(widths).toHaveFocus();
-    fireEvent.keyDown(document, { key: "ArrowUp" });
-    expect(order).toHaveFocus();
-
-    fireEvent.click(order);
-    expect(onResetSort).toHaveBeenCalledTimes(1);
-    expect(onResetWidths).not.toHaveBeenCalled();
-    expect(screen.queryByRole("menu")).toBeNull();
-    expect(trigger).toHaveFocus();
-
-    fireEvent.click(trigger);
-    fireEvent.keyDown(document, { key: "Escape" });
-    expect(screen.queryByRole("menu")).toBeNull();
-    expect(trigger).toHaveFocus();
-  });
-
-  it("closes on an outside pointer and keeps the readable status", () => {
-    render(
-      <FilesDisplaySettings
-        sort={{ field: "size", direction: "desc" }}
-        onResetSort={() => {}}
-      />,
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "显示设置" }));
-    expect(screen.getByRole("menu")).toBeVisible();
-    expect(screen.queryByRole("menuitem", { name: "恢复默认列宽" })).toBeNull();
-    fireEvent.pointerDown(document.body);
-    expect(screen.queryByRole("menu")).toBeNull();
-    expect(screen.getByText("排序：大小降序")).toBeVisible();
+    expect(nextFilesSort(second, "name")).toBeNull();
   });
 });

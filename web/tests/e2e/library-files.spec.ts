@@ -447,7 +447,10 @@ test("directory navigation, breadcrumb return, refresh and selection reset", asy
   await expect(page.getByText(/sample\.mkv/)).toBeVisible();
 
   // Refresh re-reads the same directory and keeps the read GET-only.
-  await page.getByRole("button", { name: /刷新/ }).click();
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("offline"));
+    window.dispatchEvent(new Event("online"));
+  });
   await expect(page.getByText(/sample\.mkv/)).toBeVisible();
   expect(apiRequests.every((request) => request.method === "GET")).toBe(true);
   expect(
@@ -932,21 +935,6 @@ test("a rejected Organize admission keeps Files context, selection and a safe re
   expect(admissionBodies[0]).toContain('"paths":["sample.mkv"]');
 });
 
-test("list and grid share the loaded directory", async ({ page }) => {
-  await openFiles(page);
-
-  // Grid presentation renders the same live entries without a table.
-  await page.getByRole("button", { name: "网格视图" }).click();
-  await expect(page.getByRole("table")).toHaveCount(0);
-  await expect(page.getByText(/sample\.mkv/)).toBeVisible();
-  await page.getByRole("button", { name: "列表视图" }).click();
-  await expect(page.getByRole("table")).toBeVisible();
-  await expect(page.locator(".mf-files-table tbody tr")).toHaveCount(7);
-  await expect(
-    page.getByRole("button", { name: /^(上一页|下一页)$/ }),
-  ).toHaveCount(0);
-});
-
 test("empty and recoverable failure states preserve the Files context", async ({
   page,
 }) => {
@@ -955,7 +943,7 @@ test("empty and recoverable failure states preserve the Files context", async ({
   // Enter a directory the fake Storage reports as empty.
   await openDirectory(page, "Others");
   await expect(
-    page.getByText(/此目录为空。可以刷新或返回上一级目录。/),
+    page.getByText(/此目录为空。可以返回上一级目录。/),
   ).toBeVisible();
 
   // Returning to the root keeps the page context and the read GET-only.
@@ -1142,7 +1130,10 @@ test("refresh stops presenting a directory removed outside MediaFlow", async ({
 
   // 刷新 re-reads live Storage: the removed directory is gone from the
   // listing, its stale selection is cleared, and surviving entries stay.
-  await page.getByRole("button", { name: /刷新/ }).click();
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("offline"));
+    window.dispatchEvent(new Event("online"));
+  });
   await expect(
     page.getByRole("row", { name: "文件条目 Avatar (2009)" }),
   ).toHaveCount(0);
@@ -1829,60 +1820,4 @@ test("a ten-row directory scrolls to the final row with an unclipped portal menu
   await expect(
     page.getByRole("row", { name: /文件条目 Show\.S01E12\.mkv/ }),
   ).toBeFocused();
-});
-
-test("Task52.2 ResourceLibrary refresh keeps one reserved busy state without pushing the rows", async ({
-  page,
-}) => {
-  const requests = apiRequestsOf(page);
-  await openFiles(page);
-  const table = page.getByRole("table");
-  await expect(table).toBeVisible();
-  const slot = page.locator(".mf-files-refresh-slot");
-  await expect(slot).toBeVisible();
-  const rowsBefore = await table.boundingBox();
-  const slotBefore = await slot.boundingBox();
-  expect(rowsBefore).not.toBeNull();
-  const filesReads = () =>
-    requests.filter((request) =>
-      request.url.includes("/api/resource-libraries/"),
-    ).length;
-
-  // A fast re-read: the refresh really repeats (read count grows), yet no
-  // transient busy line appears and the table never moves.
-  const readsBefore = filesReads();
-  await page.getByRole("button", { name: /刷新/ }).click();
-  await expect.poll(filesReads).toBeGreaterThan(readsBefore);
-  await expect(page.getByText("正在刷新当前目录...")).toHaveCount(0);
-  const rowsAfterQuick = await table.boundingBox();
-  expect(rowsAfterQuick?.y).toBeCloseTo(rowsBefore?.y ?? 0, 1);
-
-  // A slow re-read: one stable busy line fades into the reserved slot while
-  // the already-read rows stay readable and exactly where they were.
-  await page.route(
-    /\/api\/resource-libraries\/[^/]+\/files(?:\?|$)/,
-    async (route) => {
-      const response = await route.fetch();
-      await new Promise((resolve) => setTimeout(resolve, 1_300));
-      await route.fulfill({ response });
-    },
-  );
-  await page.getByRole("button", { name: /刷新/ }).click();
-  await expect(page.getByText("正在刷新当前目录...")).toBeVisible();
-  await expect(page.getByRole("row", { name: /sample\.mkv/ })).toBeVisible();
-  const rowsDuringSlow = await table.boundingBox();
-  expect(rowsDuringSlow?.y).toBeCloseTo(rowsBefore?.y ?? 0, 1);
-  const slotDuringSlow = await slot.boundingBox();
-  expect(slotDuringSlow?.y).toBeCloseTo(slotBefore?.y ?? 0, 1);
-
-  // When the read lands the line leaves for good — again without shifting a
-  // single row.
-  await expect(page.getByText("正在刷新当前目录...")).toHaveCount(0);
-  const rowsAfterSlow = await table.boundingBox();
-  expect(rowsAfterSlow?.y).toBeCloseTo(rowsBefore?.y ?? 0, 1);
-  expect(
-    requests.every(
-      (request) => request.method === "GET" || request.method === "HEAD",
-    ),
-  ).toBe(true);
 });

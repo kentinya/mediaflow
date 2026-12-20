@@ -17,6 +17,8 @@ import {
   mediaLibraryFilesQueryOptions,
   mediaLibraryListQueryOptions,
 } from "../features/library/media-library-query";
+import { systemStatusQueryOptions } from "../features/library/system-status-query";
+import { storageFilesQueryOptions } from "../features/library/storage-files-query";
 import { rulesSidebarReadOptions } from "../features/rules/rules-inventory-data";
 import { automationDefinitionRangeOptions } from "../features/operations/automation-query";
 import { storageInventoryQueryOptions } from "../features/storage/storage-management-query";
@@ -54,6 +56,36 @@ export function workspaceEntryRead(
           ...mediaLibraryFilesQueryOptions(
             token,
             { mediaLibraryId: firstLibrary.id, path: "" },
+            true,
+          ),
+          staleTime: SIDEBAR_READ_FRESH_MS,
+        });
+      },
+    };
+  }
+  if (path === "/resourcelib/files") {
+    return {
+      entryState: {
+        sidebarRead: { path, generation, id: nextSidebarReadId() },
+      },
+      read: async () => {
+        const status = await client.fetchQuery({
+          ...systemStatusQueryOptions(token),
+          staleTime: SIDEBAR_READ_FRESH_MS,
+        });
+        const firstLibrary = status.resourceLibraries.find(
+          (library) => library.enabled,
+        );
+        if (
+          !status.configurationActive ||
+          firstLibrary === undefined ||
+          authStore.getGeneration() !== generation
+        )
+          return;
+        await client.fetchInfiniteQuery({
+          ...storageFilesQueryOptions(
+            token,
+            { resourceLibraryId: firstLibrary.id, path: "" },
             true,
           ),
           staleTime: SIDEBAR_READ_FRESH_MS,
@@ -149,6 +181,10 @@ export function workspaceReloadPresentation(
       : "page";
   if (path === "/configuration")
     return search.panel === undefined ? "page" : "tab";
+  if (path === "/resourcelib/files")
+    return search.organizeDiscovery !== undefined || search.run !== undefined
+      ? "tab"
+      : "page";
   return path === "/storage" ||
     path === "/operations/notifications" ||
     path === "/medialib/files"

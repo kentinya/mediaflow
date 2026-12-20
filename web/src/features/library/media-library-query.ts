@@ -12,27 +12,20 @@ import { filesDirectoryQueryOptions } from "./files-directory-query";
  * the two kinds never share cache entries.
  */
 export const MEDIA_LIBRARY_FILES_QUERY_KEY = "media-library-files" as const;
-const MEDIA_LIBRARY_REFRESH_MS = 30_000;
 
 export function mediaLibraryFilesQueryOptions(
   token: string | null,
   options: Omit<MediaLibraryFilesQueryOptions, "cursor">,
   statusReady = false,
 ) {
-  return {
-    ...filesDirectoryQueryOptions(
-      [MEDIA_LIBRARY_FILES_QUERY_KEY, options],
-      (cursor, signal) =>
-        fetchMediaLibraryFiles(token, { ...options, cursor }, (input, init) =>
-          fetch(input, { ...init, signal }),
-        ),
-      token !== null && options.mediaLibraryId !== "" && statusReady,
-    ),
-    refetchInterval: MEDIA_LIBRARY_REFRESH_MS,
-    refetchIntervalInBackground: false,
-    refetchOnWindowFocus: true,
-    refetchOnReconnect: true,
-  };
+  return filesDirectoryQueryOptions(
+    [MEDIA_LIBRARY_FILES_QUERY_KEY, options],
+    (cursor, signal) =>
+      fetchMediaLibraryFiles(token, { ...options, cursor }, (input, init) =>
+        fetch(input, { ...init, signal }),
+      ),
+    token !== null && options.mediaLibraryId !== "" && statusReady,
+  );
 }
 
 /** Read-only list of enabled MediaLibraries in the Active runtime. */

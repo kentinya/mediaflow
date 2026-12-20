@@ -26,7 +26,7 @@ Original revision/delivery notes are retained at
 不要求保留与现行约定冲突的树/抽屉布局。
 
 - 文件与媒体库页都删除**页内**左侧目录树及占位，浏览区利用释放宽度；共享 Shell 的
-  全局侧栏保留。文件夹、面包屑、上一级/根目录、视图、选择、刷新与滚动加载继续可用，
+  全局侧栏保留。文件夹、面包屑、上一级/根目录、选择与滚动加载继续可用，
   共享顶栏仅保留账户入口；错误指引使用仍存在的入口，不新增替代树或顶栏关键词入口。
 - 添加/编辑资源库和媒体库均为居中弹卡，遮罩、卡片层级、留白、操作和进出效果以现有
   自动化新建/编辑为基准。按库业务安排字段/步骤，保留准确回填、全部现有字段/隐藏配置、
@@ -141,7 +141,7 @@ do not impose pixel-identical CSS geometry:
 | Add/Edit library card | Centered bounded overlay with header, three-step form and reachable footer |
 
 Verify the title card, controls, action states and selected-library fields in cinema dark and
-translucent light. Scroll the Add/Edit bodies with their header and footer in view. In a long grid,
+translucent light. Scroll the Add/Edit bodies with their header and footer in view. In a long list,
 scroll to the last item and use its selection control. Verify focus returns to the listing after
 closing the entry menu.
 [Shared appearance and scroll behavior](product-experience.md#web-entry-and-local-appearance)
@@ -178,18 +178,16 @@ The main content shows:
 ### Directory Navigation
 
 Slice50 removes the page-local directory tree and its placeholder. Open folders from the live
-listing and use exact breadcrumbs, parent/root navigation, search, view switching, refresh and
-scroll continuation. The global navigation rail remains. Old tree geometry belongs only to the
+listing and use exact breadcrumbs, parent/root navigation and scroll continuation. The global navigation rail remains. Old tree geometry belongs only to the
 historical Git record and is not current acceptance.
 
 ### File Pane
 
-The file pane shows the breadcrumb and controls:
-
-- breadcrumb: home icon, `/`, `Movies`, `Avatar (2009)`;
-- button `刷新`;
-- list view selected;
-- grid view available but not selected.
+The toolbar shows the exact breadcrumb. The root and current directory stay on one line;
+an ellipsis opens intermediate levels and shows complete names. Entering from the sidebar,
+reloading the browser, changing library and opening a folder reuse the MediaLibrary wait line.
+In-page navigation keeps the current context visible until the destination's first read settles.
+The directory updates every 30 seconds in the foreground, on return to the tab and on reconnection.
 
 The written composition applies to the closed, non-hover success state. Hover, focus, pressed and
 selected states use a light background change without moving the row, and selection remains
@@ -208,26 +206,12 @@ The table columns are exactly (current presentation boundary — see above):
 The header uses one quiet pale surface with a soft bottom edge; the name column stays flexible and
 the other columns keep readable spacing without an arbitrary maximum table width.
 
-Name and size headers are buttons that order only the already loaded entries. The toolbar keeps a
-compact `排序：…` status and a `显示设置` menu whose `恢复默认顺序` entry resets only the order;
-the initial state reads `默认顺序` without naming an implementation. Clicking a field starts
-ascending and the next click reverses it; the active direction stays beside the label, while an
-inactive direction appears on hover or keyboard focus. Equal values keep an exact-path tie-break,
-directories do not pretend to have a zero-byte size and appear after real files in size order.
-Sorting uses the loaded entries and preserves the cursor, selection and exact command paths. The
-same order is used by list and grid views.
-
-The four data columns expose a focusable boundary handle for pointer dragging, `ArrowLeft`/
-`ArrowRight` keyboard adjustment, and the same `显示设置` menu's `恢复默认列宽` entry (double-click a
-handle also resets the widths). The order and width entries are disabled at their own default and
-reset independently; the width entry is absent in grid view. Widths
-are session-only and survive directory changes, scroll continuation, refresh and list/grid changes. Once widths are
-user-set the table is exactly as wide as its five columns, so the visible boundary follows the
-announced width and leftover pane space stays outside the table (the default layout still fills the
-pane). Dragging never sorts, selects or opens an entry; narrow screens keep any horizontal overflow
-inside the table scroller.
-The selection checkbox and grid tile share the exact path selection, and the grid offers the same
-select-all/clear entries with a visible selected tile state.
+All four data headers sort loaded entries. Each cycles through ascending, descending and original
+order. The type uses the displayed label and modification time uses the underlying timestamp.
+The desktop columns use fixed rules with a flexible name column. On narrow screens the four
+sort buttons sit above the list, with file details under each name and checkboxes at the left.
+Selection targets exact paths, survives sorting, appended entries and a background refresh while
+the paths remain available, and clears on a change of library or directory.
 
 The historical sample rows (not fixed current acceptance data) are:
 
@@ -254,12 +238,12 @@ have no page menu.
 
 ### Batch Organize
 
-Selecting an entry in the list or grid slides the floating `批量整理` button up from the bottom edge.
+Selecting an entry in the list slides the floating `批量整理` button up from the bottom edge.
 Clearing the selection slides it down. Reduced-motion mode switches immediately. Permission,
 eligibility and the 100-entry limit determine whether the action can be used. The button opens
 the existing organize flow.
 
-In both views, reaching the end requests the next batch with the server cursor. Append distinct
+Reaching the end requests the next batch with the server cursor. Append distinct
 paths, preserve selection, and stop when Storage has no continuation. A failed continuation leaves
 the loaded rows available for retry. A stale cursor offers a fresh directory read. Desktop uses the
 file viewport and narrow layouts follow document scrolling. A browser without an intersection
@@ -314,8 +298,8 @@ The current page completes one vertical journey:
 | Goal | Browse a ResourceLibrary, configure a library, or choose media to organize |
 | Entry | Select `文件` from the shell or open `/resourcelib/files` |
 | Visible state | Shared shell, ResourceLibrary cards, exact breadcrumbs and full-width file table, entry menu, floating batch action and explicit Add/Edit card; truthful library/directory loading |
-| Action | Browse, select, refresh, switch view, organize selected media or add a ResourceLibrary |
-| Success | Refresh reads live Storage, organizing follows its Task, and a saved ResourceLibrary is Active and browseable |
+| Action | Browse, sort, select, organize selected media or add a ResourceLibrary |
+| Success | Background updates read live Storage, organizing follows its Task, and a saved ResourceLibrary is Active and browseable |
 | Failure | Read, permission, capability, path, limit, stale/conflict, malformed-data or activation failure is shown on the affected item without fabricated success or uncertain replay |
 | Recovery | Retry a read, return to root, select another library or correct and resubmit a failed ResourceLibrary save |
 

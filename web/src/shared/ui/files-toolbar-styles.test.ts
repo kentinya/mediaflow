@@ -67,10 +67,6 @@ describe("Files toolbar geometry CSS", () => {
     const link = declarationsFor(".mf-crumb-link").join("\n");
     expect(link).toContain("text-overflow: ellipsis");
     expect(link).toContain("max-width: 100%");
-    const controls = declarationsFor(
-      ".mf-files-page .mf-toolbar-controls",
-    ).join("\n");
-    expect(controls).toContain("flex: 0 1 auto");
   });
 
   it("renders the complete-name disclosure above every clipping ancestor", () => {
@@ -80,15 +76,7 @@ describe("Files toolbar geometry CSS", () => {
     expect(disclosure).toContain("z-index: 60");
   });
 
-  it("keeps the display settings in the toolbar and gives the header a quiet complete surface", () => {
-    expect(css).not.toContain(".mf-files-sortscope");
-    const display = declarationsFor(".mf-files-display").join("\n");
-    expect(display).toContain("border: 1px solid var(--theme-edge)");
-    expect(display).toContain("background: var(--theme-field)");
-    expect(display).toContain("white-space: nowrap");
-    const menu = declarationsFor(".mf-files-display-menu").join("\n");
-    expect(menu).toContain("z-index: 80");
-    expect(menu).toContain("min-width: 184px");
+  it("gives the header a complete surface", () => {
     const header = declarationsFor(".mf-files-table thead th").join("\n");
     expect(header).toContain("background: var(--theme-panel)");
     expect(header).toContain("border-bottom: 1px solid var(--theme-edge)");
@@ -104,18 +92,5 @@ describe("Files toolbar geometry CSS", () => {
       .concat(declarationsFor(".mf-sort-button.is-active .mf-sort-indicator"))
       .join("\n");
     expect(revealed).toContain("opacity: 1");
-  });
-
-  it("keeps a subtle resize boundary that strengthens without shrinking its hit area", () => {
-    const handle = declarationsFor(".mf-col-resize").join("\n");
-    expect(handle).toContain("width: 8px");
-    const boundary = declarationsFor(".mf-col-resize::after").join("\n");
-    expect(boundary).toContain("border-left: 1px solid var(--theme-edge)");
-    expect(boundary).toContain("opacity: 0.75");
-    const enhanced = declarationsFor(".mf-col-resize.is-dragging::after")
-      .concat(declarationsFor(".mf-col-resize:hover::after"))
-      .join("\n");
-    expect(enhanced).toContain("border-left-color: var(--files-accent)");
-    expect(enhanced).toContain("opacity: 1");
   });
 });

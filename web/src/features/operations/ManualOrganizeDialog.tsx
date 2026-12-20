@@ -861,7 +861,7 @@ export function ManualOrganizeDialog({
   host = "continuation",
   onClose,
   onHandoff,
-  fallbackFocusId = "mf-files-refresh",
+  fallbackFocusId = "mf-files-title",
   taskReadNotice = null,
 }: ManualOrganizeDialogProps) {
   const filesHost = host === "files";

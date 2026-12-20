@@ -10,7 +10,11 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ReactElement, useState } from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  focusManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import { renderApp, renderWithProviders } from "../../../tests/utils";
 import type { SystemStorage } from "../../entities/library/system-status";
 import { authStore } from "../../shared/api/auth-store";
@@ -22,6 +26,14 @@ import {
   resourceLibrarySaveFailure,
   StorageFilesPage,
 } from "./StorageFilesPage";
+
+async function refreshDirectoryOnFocus() {
+  await act(async () => {
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+  });
+  focusManager.setFocused(undefined);
+}
 
 function openEntryMenu(name: string): HTMLElement {
   const row = screen.getByRole("row", {
@@ -1006,7 +1018,7 @@ describe("Files entry state and ResourceLibrary strip", () => {
     ).toHaveLength(0);
   });
 
-  it("orders the current page, shares grid selection and keeps path-bound actions after presentation changes", async () => {
+  it("sorts the list in three steps and keeps selection tied to exact paths", async () => {
     const fetchMock = stripFetchMock({
       status: activeStatus([libraryItem("lib-a", "local-1")]),
       onFiles: () => {
@@ -1062,14 +1074,12 @@ describe("Files entry state and ResourceLibrary strip", () => {
 
     await user.click(nameSort);
     expect(nameHeader).toHaveAttribute("aria-sort", "ascending");
-    expect(screen.getByText(/排序：名称升序/)).toBeVisible();
     expect(screen.getAllByRole("row").slice(1)[0]).toHaveAccessibleName(
       "文件条目 alpha.mkv",
     );
 
     await user.click(nameSort);
     expect(nameHeader).toHaveAttribute("aria-sort", "descending");
-    expect(screen.getByText(/排序：名称降序/)).toBeVisible();
     expect(screen.getAllByRole("row").slice(1)[0]).toHaveAccessibleName(
       "文件条目 zeta.txt",
     );
@@ -1099,76 +1109,29 @@ describe("Files entry state and ResourceLibrary strip", () => {
     ).toBeVisible();
     await user.keyboard("{Escape}");
 
-    // Keyboard resizing uses the same session state and does not sort or select.
-    const resizeHandle = screen.getByRole("separator", {
-      name: "调整名称列宽",
-    });
-    const widthBefore = Number(resizeHandle.getAttribute("aria-valuenow"));
-    resizeHandle.focus();
-    await user.keyboard("{ArrowRight}");
-    expect(Number(resizeHandle.getAttribute("aria-valuenow"))).toBe(
-      widthBefore + 16,
-    );
-    expect(screen.getByRole("columnheader", { name: /大小/ })).toHaveAttribute(
-      "aria-sort",
-      "ascending",
-    );
-    expect(
-      screen.getByRole("columnheader", { name: /名称/ }),
-    ).not.toHaveAttribute("aria-sort");
-
     await user.click(screen.getByRole("checkbox", { name: "选择 alpha.mkv" }));
     expect(screen.getByRole("button", { name: "批量整理" })).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "网格视图" }));
-    expect(screen.queryByRole("table")).toBeNull();
-    const displayTrigger = screen.getByRole("button", { name: "显示设置" });
-    await user.click(displayTrigger);
-    expect(screen.queryByRole("menuitem", { name: "恢复默认列宽" })).toBeNull();
+    await user.click(nameSort);
+    await user.click(nameSort);
+    await user.click(nameSort);
+    expect(nameHeader).not.toHaveAttribute("aria-sort");
+    expect(screen.getAllByRole("row")[1]).toHaveAccessibleName(
+      "文件条目 zeta.txt",
+    );
     expect(
-      screen.getByRole("menuitem", { name: "恢复默认顺序" }),
-    ).toBeEnabled();
-    await user.keyboard("{Escape}");
-    expect(displayTrigger).toHaveFocus();
-    const gridSelection = screen.getByRole("checkbox", {
-      name: "选择 alpha.mkv",
+      screen.getByRole("checkbox", { name: "选择 alpha.mkv" }),
+    ).toBeChecked();
+    const selectAll = within(screen.getByRole("table")).getByRole("checkbox", {
+      name: "选择全部",
     });
-    expect(gridSelection).toBeChecked();
-    expect(gridSelection.closest(".mf-grid-cell")).toHaveClass("is-selected");
-    // The grid's select-all/clear entries operate on the same exact path set.
-    const selectAll = screen.getByRole("checkbox", { name: "选择全部" });
     await user.click(selectAll);
     expect(selectAll).toBeChecked();
     await user.click(selectAll);
-    expect(gridSelection).not.toBeChecked();
     expect(screen.queryByRole("button", { name: "批量整理" })).toBeNull();
-
-    await user.click(screen.getByRole("button", { name: "列表视图" }));
-    expect(screen.getByText("排序：大小升序")).toBeVisible();
-    await user.click(displayTrigger);
-    await user.click(screen.getByRole("menuitem", { name: "恢复默认列宽" }));
-    expect(
-      screen.getByRole("separator", { name: "调整名称列宽" }),
-    ).toHaveAttribute("aria-valuenow", String(widthBefore));
-    expect(screen.getByRole("columnheader", { name: /大小/ })).toHaveAttribute(
-      "aria-sort",
-      "ascending",
-    );
-    expect(displayTrigger).toHaveFocus();
-    await user.click(displayTrigger);
-    await user.click(screen.getByRole("menuitem", { name: "恢复默认顺序" }));
-    expect(
-      screen.getByRole("columnheader", { name: /大小/ }),
-    ).not.toHaveAttribute("aria-sort");
-    expect(screen.getByText("排序：默认顺序")).toBeVisible();
-    expect(
-      screen.getByRole("separator", { name: "调整名称列宽" }),
-    ).toHaveAttribute("aria-valuenow", String(widthBefore));
   });
 
-  it("keeps current-page order and exact widths through a first directory read, retry and paging", async () => {
+  it("keeps the sort through navigation, retry and scroll loading", async () => {
     const user = userEvent.setup();
-    // The browse body unmounts while a new directory is first read; its order
-    // and user widths must survive because they belong to the page session.
     let failBravo = false;
     const directory = (name: string) => ({
       name,
@@ -1285,35 +1248,8 @@ describe("Files entry state and ResourceLibrary strip", () => {
         .map((row) => row.getAttribute("aria-label")),
     ).toEqual(["文件条目 alpha.mkv", "文件条目 Bravo", "文件条目 zeta.txt"]);
 
-    const resize = screen.getByRole("separator", { name: "调整名称列宽" });
-    const widthBefore = Number(resize.getAttribute("aria-valuenow"));
-    resize.focus();
-    await user.keyboard("{ArrowRight}");
-    const sessionWidth = widthBefore + 16;
-    expect(resize).toHaveAttribute("aria-valuenow", String(sessionWidth));
-    // Explicit widths are realized by a table as wide as its five columns.
-    expect(screen.getByRole("table")).toHaveStyle({
-      width: String(34 + sessionWidth + 76 + 92 + 128) + "px",
-    });
-
-    await enterDirectory(user, "Bravo");
-    await screen.findByRole("row", { name: "文件条目 inner-a.mkv" });
-    await waitFor(() =>
-      expect(
-        screen.getByRole("columnheader", { name: /名称/ }),
-      ).toHaveAttribute("aria-sort", "ascending"),
-    );
-    expect(
-      screen.getByRole("separator", { name: "调整名称列宽" }),
-    ).toHaveAttribute("aria-valuenow", String(sessionWidth));
-    expect(screen.getAllByRole("row").slice(1)[0]).toHaveAccessibleName(
-      "文件条目 inner-a.mkv",
-    );
-
-    // A failed read unmounts the body; its retry returns with the same order
-    // and widths instead of silently restoring defaults.
     failBravo = true;
-    await user.click(screen.getByRole("button", { name: "刷新" }));
+    await enterDirectory(user, "Bravo");
     expect(
       await screen.findByRole("heading", { name: "Directory not found" }),
     ).toBeVisible();
@@ -1324,9 +1260,6 @@ describe("Files entry state and ResourceLibrary strip", () => {
         screen.getByRole("columnheader", { name: /名称/ }),
       ).toHaveAttribute("aria-sort", "ascending"),
     );
-    expect(
-      screen.getByRole("separator", { name: "调整名称列宽" }),
-    ).toHaveAttribute("aria-valuenow", String(sessionWidth));
 
     await user.click(screen.getByRole("button", { name: "返回资源库根目录" }));
     await screen.findByRole("row", { name: "文件条目 alpha.mkv" });
@@ -1335,9 +1268,6 @@ describe("Files entry state and ResourceLibrary strip", () => {
         screen.getByRole("columnheader", { name: /名称/ }),
       ).toHaveAttribute("aria-sort", "ascending"),
     );
-    expect(
-      screen.getByRole("separator", { name: "调整名称列宽" }),
-    ).toHaveAttribute("aria-valuenow", String(sessionWidth));
 
     await user.click(screen.getByRole("button", { name: "加载更多" }));
     await screen.findByRole("row", { name: "文件条目 page2.mkv" });
@@ -1345,9 +1275,6 @@ describe("Files entry state and ResourceLibrary strip", () => {
       "aria-sort",
       "ascending",
     );
-    expect(
-      screen.getByRole("separator", { name: "调整名称列宽" }),
-    ).toHaveAttribute("aria-valuenow", String(sessionWidth));
   });
 
   it("hands a slow directory read straight to the page without a temporary organize history", async () => {
@@ -1811,7 +1738,6 @@ describe("Files entry state and ResourceLibrary strip", () => {
   });
 
   it("drops an externally removed directory from the refreshed listing", async () => {
-    const user = userEvent.setup();
     // The directory is discovered by a live read, then removed outside
     // MediaFlow. After 刷新 the refreshed live listing is the sole authority:
     // the removed path must not survive as a directory-tree target, and the
@@ -1831,7 +1757,7 @@ describe("Files entry state and ResourceLibrary strip", () => {
 
     // External deletion: the next live read no longer contains the directory.
     removed = true;
-    await user.click(screen.getByRole("button", { name: "刷新" }));
+    await refreshDirectoryOnFocus();
 
     await waitFor(() =>
       expect(screen.queryByRole("row", { name: "文件条目 Season" })).toBeNull(),
@@ -1870,7 +1796,7 @@ describe("Files entry state and ResourceLibrary strip", () => {
     expect(screen.getByRole("checkbox", { name: "选择 Season" })).toBeChecked();
 
     removed = true;
-    await user.click(screen.getByRole("button", { name: "刷新" }));
+    await refreshDirectoryOnFocus();
 
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "批量整理" })).toBeNull(),
@@ -2072,7 +1998,7 @@ describe("Files entry state and ResourceLibrary strip", () => {
       ).toBe(true),
     );
 
-    await user.click(screen.getByRole("button", { name: "刷新" }));
+    await refreshDirectoryOnFocus();
 
     // The current directory context is preserved: the same library/path read
     // is repeated and the resolved library identity never changes.
@@ -2136,7 +2062,7 @@ describe("Files entry state and ResourceLibrary strip", () => {
     );
 
     removed = true;
-    await user.click(screen.getByRole("button", { name: "刷新" }));
+    await refreshDirectoryOnFocus();
 
     expect(
       await screen.findByRole("heading", { name: "Directory not found" }),
@@ -2751,9 +2677,11 @@ describe("Files entry state and ResourceLibrary strip", () => {
 
     await waitFor(() => expect(discoveryPosts).toHaveLength(1));
     await waitFor(() =>
-      expect(screen.getByRole("status")).toHaveTextContent(
-        /配置的扩展名排除规则/,
-      ),
+      expect(
+        screen.getByText(
+          /所选文件命中配置|所选条目超出资源库|所选文件已被其他操作员/,
+        ),
+      ).toHaveTextContent(/配置的扩展名排除规则/),
     );
     // The refusal created no work and is never silently resubmitted.
     expect(discoveryPosts).toHaveLength(1);
@@ -2806,9 +2734,17 @@ describe("Files entry state and ResourceLibrary strip", () => {
 
     await waitFor(() => expect(discoveryPosts).toHaveLength(1));
     await waitFor(() =>
-      expect(screen.getByRole("status")).toHaveTextContent(/深度上限/),
+      expect(
+        screen.getByText(
+          /所选文件命中配置|所选条目超出资源库|所选文件已被其他操作员/,
+        ),
+      ).toHaveTextContent(/深度上限/),
     );
-    expect(screen.getByRole("status")).not.toHaveTextContent(/临时/);
+    expect(
+      screen.getByText(
+        /所选文件命中配置|所选条目超出资源库|所选文件已被其他操作员/,
+      ),
+    ).not.toHaveTextContent(/临时/);
     expect(discoveryPosts).toHaveLength(1);
   });
 
@@ -2860,9 +2796,17 @@ describe("Files entry state and ResourceLibrary strip", () => {
 
     await waitFor(() => expect(discoveryPosts).toHaveLength(1));
     await waitFor(() =>
-      expect(screen.getByRole("status")).toHaveTextContent(/其他操作员/),
+      expect(
+        screen.getByText(
+          /所选文件命中配置|所选条目超出资源库|所选文件已被其他操作员/,
+        ),
+      ).toHaveTextContent(/其他操作员/),
     );
-    expect(screen.getByRole("status")).toHaveTextContent(/未创建重复任务/);
+    expect(
+      screen.getByText(
+        /所选文件命中配置|所选条目超出资源库|所选文件已被其他操作员/,
+      ),
+    ).toHaveTextContent(/未创建重复任务/);
     // No work was created and nothing was silently resubmitted or opened.
     expect(discoveryPosts).toHaveLength(1);
     expect(screen.queryByRole("heading", { name: "新建整理任务" })).toBeNull();

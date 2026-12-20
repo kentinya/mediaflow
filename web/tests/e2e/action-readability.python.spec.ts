@@ -515,10 +515,7 @@ test.describe("readable V2 actions", () => {
           ? "/resourcelib/files?resourceLibraryId=source"
           : "/medialib/files?mediaLibraryId=movies",
       );
-      const action =
-        kind === "resource"
-          ? page.getByRole("button", { name: "刷新", exact: true })
-          : page.getByRole("button", { name: "名称", exact: true });
+      const action = page.getByRole("button", { name: "名称", exact: true });
       await expectActionStates(action, `${kind} list action`);
     }
 
@@ -537,8 +534,8 @@ test.describe("readable V2 actions", () => {
     await page.screenshot({ path: `${OUTPUT}/files-narrow.png` });
 
     await expectActionStates(
-      page.getByRole("button", { name: "刷新", exact: true }),
-      "narrow Files toolbar refresh",
+      page.getByRole("button", { name: "名称", exact: true }),
+      "narrow Files sort action",
     );
   });
 

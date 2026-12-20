@@ -350,7 +350,10 @@ test("the live read is strictly read-only on the server", async ({ page }) => {
   ).counts;
 
   await openWebFiles(page, "resource", "source", LIVE_PATH);
-  await page.getByRole("button", { name: "刷新" }).click();
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("offline"));
+    window.dispatchEvent(new Event("online"));
+  });
   await expect(page.getByRole("table")).toBeVisible();
   const read = await libraryFiles(page, {
     kind: "resource",
@@ -381,41 +384,13 @@ test("sorted live folders open the same real entry on both pages", async ({
     await nameSort.click();
     await expect(nameHeader).toHaveAttribute("aria-sort", "descending");
 
-    // The page-session width must survive the real Storage read of a new
-    // directory, so the visible boundary is the same before and after.
-    const nameResize = page.getByRole("separator", {
-      name: "调整名称列宽",
-    });
-    const widthBefore =
-      kind === "resource"
-        ? Number(await nameResize.getAttribute("aria-valuenow"))
-        : 0;
-    if (kind === "resource") {
-      await nameResize.focus();
-      await page.keyboard.press("ArrowRight");
-      await expect
-        .poll(async () =>
-          Number(await nameResize.getAttribute("aria-valuenow")),
-        )
-        .toBe(widthBefore + 16);
-    }
-
     if (kind === "resource") {
       await page
         .getByRole("checkbox", { name: "选择 Gamma-Directory" })
         .check();
-      // The same exact selection follows the grid/list switch before opening.
-      await page.getByRole("button", { name: "网格视图" }).click();
       await expect(
-        page.getByRole("checkbox", { name: "选择 Gamma-Directory" }),
-      ).toBeChecked();
-      await expect(
-        page.getByLabel("文件条目 Gamma-Directory", { exact: true }),
+        page.getByRole("row", { name: "文件条目 Gamma-Directory" }),
       ).toHaveClass(/is-selected/);
-      await page.getByRole("button", { name: "列表视图" }).click();
-      await expect(
-        page.getByRole("checkbox", { name: "选择 Gamma-Directory" }),
-      ).toBeChecked();
     }
 
     // Opening the sorted row performs the real Storage read.
@@ -427,13 +402,13 @@ test("sorted live folders open the same real entry on both pages", async ({
       page.getByLabel("文件条目 child.txt", { exact: true }),
     ).toBeVisible();
     await expect(page.getByText(/Gamma-Directory/).first()).toBeVisible();
-    // The new real directory keeps the same order and column width.
     await expect(nameHeader).toHaveAttribute("aria-sort", "descending");
     if (kind === "resource") {
-      await expect(nameResize).toHaveAttribute(
-        "aria-valuenow",
-        String(widthBefore + 16),
-      );
+      await expect(
+        page
+          .getByRole("row", { name: "文件条目 child.txt" })
+          .getByRole("checkbox"),
+      ).not.toBeChecked();
     }
   }
 });

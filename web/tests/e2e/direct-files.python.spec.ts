@@ -21,12 +21,7 @@ async function openFiles(
       exact: true,
     }),
   ).toBeVisible();
-  if (kind === "resource") {
-    await page.getByRole("button", { name: "网格视图" }).click();
-    await expect(page.locator(".mf-files-grid")).toBeVisible();
-  } else {
-    await expect(page.getByRole("table")).toBeVisible();
-  }
+  await expect(page.getByRole("table")).toBeVisible();
   if (origin === undefined) {
     const localCrypto = await page.evaluate(() => ({
       secureContext: window.isSecureContext,
@@ -74,80 +69,73 @@ for (const kind of ["resource", "media"] as const) {
     await page.goto(url + "&operationTaskId=retired-task");
     await submitSignIn(page, accountForToken(ADMIN_TOKEN));
 
-    for (const view of kind === "resource"
-      ? ["列表视图", "网格视图"]
-      : [null]) {
-      if (view !== null) await page.getByRole("button", { name: view }).click();
-      const browse = page.getByRole("region", {
-        name: kind === "resource" ? "文件浏览" : "媒体库文件浏览",
-        exact: true,
-      });
-      if (kind === "resource") {
-        const selection = browse
-          .getByRole("checkbox", { name: /^选择 Browser-Rename-/ })
-          .first();
-        await selection.check();
-        await expect(selection).toBeChecked();
-        await expect(
-          browse.getByRole("button", { name: "批量整理" }),
-        ).toBeEnabled();
-      } else {
-        await expect(browse.getByRole("checkbox")).toHaveCount(0);
-      }
-      for (const label of [
-        "新建文件夹",
-        "新建文本文件",
-        "复制",
-        "移动",
-        "删除",
-        "重命名",
-        "编辑",
-        "当前页面操作状态",
-      ]) {
-        await expect(
-          page.getByRole("button", { name: label, exact: true }),
-        ).toHaveCount(0);
-      }
-      const suffix = kind === "resource" ? "Resource" : "Media";
-      const entry = browse.getByLabel(`文件条目 Browser-Rename-${suffix}.txt`, {
-        exact: true,
-      });
-      await entry.focus();
-      await page.keyboard.press("Shift+F10");
-      const fileMenu = page.getByRole("menu", {
-        name: `条目操作 Browser-Rename-${suffix}.txt`,
-        exact: true,
-      });
-      if (kind === "resource") {
-        await expect(
-          fileMenu.getByRole("menuitem", { name: "整理" }),
-        ).toBeVisible();
-        await expect(fileMenu.getByRole("menuitem")).toHaveCount(1);
-        await page.keyboard.press("Escape");
-      }
-      await expect(fileMenu).toHaveCount(0);
-
-      const folder = browse.getByLabel(
-        `文件条目 Browser-Rename-${suffix}-Directory`,
-        { exact: true },
-      );
-      await folder.focus();
-      await page.keyboard.press("Shift+F10");
-      const menu = page.getByRole("menu", {
-        name: /Browser-Rename-.*-Directory/,
-      });
-      await expect(menu.getByRole("menuitem", { name: "打开" })).toBeVisible();
-      if (kind === "resource") {
-        await expect(
-          menu.getByRole("menuitem", { name: "整理" }),
-        ).toBeVisible();
-      }
+    const browse = page.getByRole("region", {
+      name: kind === "resource" ? "文件浏览" : "媒体库文件浏览",
+      exact: true,
+    });
+    if (kind === "resource") {
+      const selection = browse
+        .getByRole("checkbox", { name: /^选择 Browser-Rename-/ })
+        .first();
+      await selection.check();
+      await expect(selection).toBeChecked();
       await expect(
-        menu.getByRole("menuitem", { name: /^(复制|移动|删除|重命名|编辑)$/ }),
-      ).toHaveCount(0);
-      await page.keyboard.press("Escape");
-      await expect(menu).toHaveCount(0);
+        browse.getByRole("button", { name: "批量整理" }),
+      ).toBeEnabled();
+    } else {
+      await expect(browse.getByRole("checkbox")).toHaveCount(0);
     }
+    for (const label of [
+      "新建文件夹",
+      "新建文本文件",
+      "复制",
+      "移动",
+      "删除",
+      "重命名",
+      "编辑",
+      "当前页面操作状态",
+    ]) {
+      await expect(
+        page.getByRole("button", { name: label, exact: true }),
+      ).toHaveCount(0);
+    }
+    const suffix = kind === "resource" ? "Resource" : "Media";
+    const entry = browse.getByLabel(`文件条目 Browser-Rename-${suffix}.txt`, {
+      exact: true,
+    });
+    await entry.focus();
+    await page.keyboard.press("Shift+F10");
+    const fileMenu = page.getByRole("menu", {
+      name: `条目操作 Browser-Rename-${suffix}.txt`,
+      exact: true,
+    });
+    if (kind === "resource") {
+      await expect(
+        fileMenu.getByRole("menuitem", { name: "整理" }),
+      ).toBeVisible();
+      await expect(fileMenu.getByRole("menuitem")).toHaveCount(1);
+      await page.keyboard.press("Escape");
+    }
+    await expect(fileMenu).toHaveCount(0);
+
+    const folder = browse.getByLabel(
+      `文件条目 Browser-Rename-${suffix}-Directory`,
+      { exact: true },
+    );
+    await folder.focus();
+    await page.keyboard.press("Shift+F10");
+    const menu = page.getByRole("menu", {
+      name: /Browser-Rename-.*-Directory/,
+    });
+    await expect(menu.getByRole("menuitem", { name: "打开" })).toBeVisible();
+    if (kind === "resource") {
+      await expect(menu.getByRole("menuitem", { name: "整理" })).toBeVisible();
+    }
+    await expect(
+      menu.getByRole("menuitem", { name: /^(复制|移动|删除|重命名|编辑)$/ }),
+    ).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
     await expect(page.getByRole("dialog")).toHaveCount(0);
     expect(businessRequests).toEqual([]);
   });
@@ -216,18 +204,14 @@ for (const kind of ["resource", "media"] as const) {
     await expect(
       page.getByRole("row", { name: "文件条目 scroll-111.mkv" }),
     ).toHaveCount(1);
-    if (resource) {
-      await page.getByRole("button", { name: "刷新" }).click();
-    } else {
-      await page.evaluate(() => {
-        window.dispatchEvent(new Event("offline"));
-        window.dispatchEvent(new Event("online"));
-      });
-    }
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event("offline"));
+      window.dispatchEvent(new Event("online"));
+    });
     await expect.poll(() => cursors.length).toBe(5);
     await expect(rows).toHaveCount(112);
     if (resource) {
-      await expect(first).not.toBeChecked();
+      await expect(first).toBeChecked();
       await page.getByRole("checkbox", { name: "选择全部" }).check();
       await expect(
         page.getByRole("button", { name: "批量整理" }),
@@ -243,7 +227,7 @@ for (const kind of ["resource", "media"] as const) {
   });
 }
 
-test("ResourceLibrary Files keeps a long grid inside one viewport", async ({
+test("ResourceLibrary Files keeps a long list inside one viewport", async ({
   page,
 }) => {
   test.setTimeout(120_000);
@@ -252,7 +236,7 @@ test("ResourceLibrary Files keeps a long grid inside one viewport", async ({
   const folder = `Browser-Grid-Resource-Directory`;
   await page.getByRole("button", { name: folder, exact: true }).click();
 
-  const grid = page.locator(".mf-files-grid-scroll");
+  const grid = page.locator(".mf-files-table-scroll");
   await expect(grid).toBeVisible();
   await expect(
     page.getByRole("checkbox", { name: "选择 grid-000.txt" }),
@@ -319,22 +303,6 @@ test("ResourceLibrary Files keeps a long grid inside one viewport", async ({
     checkboxBox!.y + checkboxBox!.height / 2,
   );
   await expect(lastCheckbox).toBeChecked();
-  // The table keeps its existing bounded viewport over the same 50 rows.
-  await page.getByRole("button", { name: "列表视图" }).click();
-  const table = page.locator(".mf-files-table-scroll");
-  await expect(table).toBeVisible();
-  expect(
-    await table.evaluate((element) => element.scrollHeight),
-  ).toBeGreaterThan(await table.evaluate((element) => element.clientHeight));
-  await table.hover({ position: { x: 40, y: 40 } });
-  await page.mouse.wheel(0, 5000);
-  await expect
-    .poll(() => table.evaluate((element) => element.scrollTop))
-    .toBeGreaterThan(0);
-  await expect(
-    page.getByRole("row", { name: `文件条目 ${lastFile}` }),
-  ).toBeInViewport();
-
   // A short directory at 1440x900 does not create an unnecessary rail.
   await page
     .getByRole("button", {
@@ -347,9 +315,8 @@ test("ResourceLibrary Files keeps a long grid inside one viewport", async ({
       exact: true,
     })
     .click();
-  await page.getByRole("button", { name: "网格视图" }).click();
   await page.setViewportSize({ width: 1440, height: 900 });
-  const shortGrid = page.locator(".mf-files-grid-scroll");
+  const shortGrid = page.locator(".mf-files-table-scroll");
   await expect(shortGrid).toBeVisible();
   await expect
     .poll(() =>
@@ -982,52 +949,3 @@ for (const kind of ["resource", "media"] as const) {
     await otherContext.close();
   });
 }
-
-test("Task52.2 ResourceLibrary Files keeps one reserved refresh state over real reads", async ({
-  page,
-}) => {
-  const DELAY = /\/api\/resource-libraries\/[^/]+\/files(?:\?|$)/;
-
-  await openFiles(page, "resource");
-  const slot = page.locator(".mf-files-refresh-slot");
-  await expect(slot).toBeVisible();
-  const content = page.locator(".mf-files-grid");
-  await expect(content).toBeVisible();
-  const contentBefore = await content.boundingBox();
-  const slotBefore = await slot.boundingBox();
-  expect(contentBefore).not.toBeNull();
-
-  // The quick real refresh really repeats, yet no transient busy line is
-  // inserted and nothing in the list moves.
-  await page.getByRole("button", { name: /刷新/ }).click();
-  await expect(content).toBeVisible();
-  await expect(page.getByText("正在刷新当前目录...")).toHaveCount(0);
-  expect((await content.boundingBox())?.y).toBeCloseTo(
-    contentBefore?.y ?? 0,
-    1,
-  );
-
-  // The slow real refresh (delayed through interception of the page's own
-  // list read) shows one stable busy line in the reserved slot while the
-  // current directory stays readable and stationary; it clears when the
-  // read lands.
-  await page.route(DELAY, async (route) => {
-    const response = await route.fetch();
-    await new Promise((resolve) => setTimeout(resolve, 1_300));
-    await route.fulfill({ response });
-  });
-  await page.getByRole("button", { name: /刷新/ }).click();
-  await expect(page.getByText("正在刷新当前目录...")).toBeVisible();
-  await expect(content).toBeVisible();
-  expect((await content.boundingBox())?.y).toBeCloseTo(
-    contentBefore?.y ?? 0,
-    1,
-  );
-  expect((await slot.boundingBox())?.y).toBeCloseTo(slotBefore?.y ?? 0, 1);
-  await expect(page.getByText("正在刷新当前目录...")).toHaveCount(0);
-  expect((await content.boundingBox())?.y).toBeCloseTo(
-    contentBefore?.y ?? 0,
-    1,
-  );
-  await page.unroute(DELAY);
-});

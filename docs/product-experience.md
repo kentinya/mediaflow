@@ -993,10 +993,9 @@ is retained where the [Slice 61 acceptance](https://github.com/kentinya/mediaflo
 - **Goal/entry:** browse physical sources at `文件` (`/resourcelib/files`) or a
   ResourceLibrary link; MediaLibrary has the separate destination journey below.
 - **State:** enabled ResourceLibrary cards, exact relative root/breadcrumb, bounded deterministic live
-  entries/list/grid, paging, selection and meaningful capability/error state. No FileIndex membership,
+  entries in a list, scroll continuation, selection and meaningful capability/error state. No FileIndex membership,
   FileID/occurrence/fingerprint authority, recognition-result or organize-status feedback.
-- **Action:** navigate/refresh/select a bounded file/folder scope, use ordinary maintenance or explicitly
-  submit organization into its durable task. Viewing is a bounded read, never recursive discovery,
+- **Action:** navigate and select a bounded file/folder scope, then explicitly submit organization into its durable task. Viewing is a bounded read, never recursive discovery,
   Provider lookup or work.
 - **Success:** exact names/paths survive normalization, hover/focus, breadcrumbs and long-name toolbar
   reflow. Boundary whitespace is visibly/assistively distinguished; shortening never changes identity.
@@ -1018,29 +1017,16 @@ Hash checks and streamed transfers read content according to the selected operat
 
 ### Browse feedback, selection and table controls
 
-Both library pages show hover and keyboard focus states for entries. In ResourceLibrary Files,
-list and grid also show selected states. A checkbox selects the exact path without opening a folder;
-Space toggles a focused checkbox. List/grid changes preserve the same selection. The select-all
-checkbox selects or clears the loaded entries. Directory/page/library changes keep the existing selection
-lifecycle. Folder clicks still open that folder; ordinary file clicks add no new operation.
+Both library pages share one responsive list, the compact path bar and scroll continuation.
+The four data headings cycle through ascending, descending and original order for loaded
+entries. Narrow layouts show each file's attributes under its name. Sidebar entry, browser
+reload and navigation use the shared slow-read line. Background directory reads preserve the
+displayed list while pending.
 
-In ResourceLibrary Files, name/size headers sort only the loaded entries. A compact toolbar status reads
-`当前页排序：…` (the initial state is `默认顺序`), and its `显示设置` menu offers `恢复默认顺序`;
-list and grid share that order, and sorting neither fetches more pages nor changes command targets.
-Four data-column handles support dragging and left/right keys; the same menu offers
-`恢复默认列宽` in list view, and double-click also resets the widths. Order and width recovery are
-disabled at their own default and reset independently; the inactive sort direction appears on
-hover/focus while an active column keeps its direction visible. The visible boundary matches the
-chosen width, with horizontal overflow inside the table scroller. Sort and widths survive directory
-changes, scroll continuation, refresh and read-failure retry within that page session; full page reload restores
-defaults. Reduced-motion keeps immediate feedback. The Files fixed blue browse explanation is
-removed; meaningful errors/results remain.
-
-For example: open a library → sort the current page by name → narrow the name column → select a file
-→ switch to grid to see the same selected item → return to list and open a folder. The folder loads
-with the same sort/width settings; if reading fails, use the existing bounded-read recovery above.
-These controls do not start work, publish configuration or mutate media. The accepted correction and
-actual desktop/narrow/short-window validation are linked from the [documentation guide](README.md).
+ResourceLibrary Files also keeps the checkbox column and the floating batch organize entry.
+Space toggles the focused checkbox. Select all applies to loaded entries. Sorting, scroll
+continuation and background updates preserve still-current selections. Moving to another
+library or directory clears them. Folder clicks open their exact paths.
 
 ### File browsing and selection
 
