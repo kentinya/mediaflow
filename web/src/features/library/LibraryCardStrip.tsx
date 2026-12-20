@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "../../shared/ui/Icons";
 import type { IconName } from "../../shared/ui/Icons";
+import "./library-cards.css";
 
 export interface LibrarySelectorItem {
   readonly id: string;

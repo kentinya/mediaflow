@@ -1,0 +1,364 @@
+.mf-library-strip-block {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.mf-library-strip {
+  display: flex;
+  gap: 16px;
+  align-items: stretch;
+}
+
+.mf-library-card {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: stretch;
+  /* The selection button owns the card geometry; the card itself only
+     positions the sibling action-menu overlay above that surface. */
+  padding: 0;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font: inherit;
+  color: var(--ink);
+  text-align: left;
+}
+
+.mf-library-card:hover {
+  border-color: var(--accent);
+}
+
+/* Paint the stronger selected edge inside the card to keep its size stable. */
+.mf-library-card.is-selected {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  background: var(--theme-panel);
+  color: var(--accent-strong);
+}
+
+/* The one selection control covers the full card, so a click on the padding,
+   border, icon or label selects the library exactly once. */
+.mf-library-card-select {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  background: transparent;
+  border: 0;
+  border-radius: inherit;
+  font: inherit;
+  line-height: 1.35;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.mf-library-card-select.is-selected {
+  color: var(--accent-strong);
+  font-weight: 700;
+}
+
+.mf-library-card-select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.mf-library-card-icon {
+  color: var(--accent);
+  display: inline-flex;
+}
+
+.mf-library-card-name {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mf-library-more-anchor,
+.mf-card-menu-anchor {
+  position: relative;
+  display: inline-flex;
+}
+
+/* The row action menu trigger sits inline in its cell; the menu itself renders
+   through the page-level portal layer above the clipping contexts. */
+.mf-row-menu-anchor {
+  position: relative;
+  display: inline-flex;
+}
+
+.mf-row-menu-portal {
+  z-index: 80;
+}
+
+/* The selected card's `…` action is a sibling overlay above the full-card
+   selection surface with its own z-index and event boundary. */
+.mf-card-menu-anchor {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 2;
+  flex: 0 0 auto;
+}
+
+.mf-library-more-anchor {
+  align-self: center;
+  flex: 0 0 auto;
+}
+
+.mf-library-more-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mf-library-more-trigger:hover,
+.mf-library-more-trigger[aria-expanded="true"] {
+  border-color: var(--accent);
+  background: var(--theme-panel);
+  color: var(--accent-strong);
+}
+
+.mf-library-more-trigger:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.mf-library-more-trigger svg {
+  width: 16px;
+  height: 16px;
+}
+
+.mf-library-more-trigger[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+.mf-card-more {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  border-radius: 8px;
+  padding: 4px;
+  cursor: pointer;
+  color: var(--ink);
+}
+
+.mf-card-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 60;
+  min-width: 168px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 12px 32px
+    color-mix(in srgb, var(--theme-primary) 16%, transparent);
+  padding: 6px;
+  display: grid;
+}
+
+.mf-card-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  font: inherit;
+  color: var(--ink);
+  cursor: pointer;
+  text-align: left;
+}
+
+.mf-card-menu-item:hover {
+  background: var(--theme-panel);
+}
+
+.mf-card-menu-item {
+  white-space: nowrap;
+}
+
+.mf-card-menu-item svg {
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+}
+
+.mf-card-menu-item:hover,
+.mf-card-menu-item:focus-visible {
+  background: var(--theme-panel);
+}
+
+.mf-card-menu-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.mf-card-menu-item:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.mf-card-menu-danger {
+  margin-top: 4px;
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 8px 8px;
+  color: var(--bad);
+}
+
+.mf-card-menu-danger:hover,
+.mf-card-menu-danger:focus-visible {
+  background: var(--theme-bad-bg);
+}
+
+/* The anchored menu never clips the card edge: it stays inside the viewport
+   and re-anchors near the right edge on narrow screens. */
+.mf-card-menu {
+  max-width: calc(100vw - 24px);
+}
+
+@media (max-width: 480px) {
+  .mf-card-menu {
+    right: -6px;
+    min-width: 156px;
+  }
+}
+
+.mf-library-more-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 70;
+  width: min(264px, calc(100vw - 32px));
+  background: var(--theme-pop, var(--panel));
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 16px 40px
+    color-mix(in srgb, var(--theme-primary) 18%, transparent);
+  padding: 6px;
+}
+
+.mf-more-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 264px;
+  overflow-y: auto;
+  display: grid;
+  gap: 2px;
+}
+
+.mf-more-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  border-radius: 8px;
+  padding: 9px 10px;
+  font: inherit;
+  color: var(--ink);
+  cursor: pointer;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.mf-more-item:hover,
+.mf-more-item:focus-visible {
+  background: var(--theme-panel);
+  color: var(--accent-strong);
+}
+
+.mf-more-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.mf-more-item-icon {
+  flex: 0 0 auto;
+  color: var(--accent);
+  display: inline-flex;
+}
+
+.mf-library-root-summary {
+  margin: 0;
+  color: var(--ink);
+  font-weight: 600;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 14px;
+  padding: 7px 10px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 8px;
+  background: var(--theme-panel);
+}
+
+.mf-library-root-summary > div {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 7px;
+  min-width: 0;
+}
+
+.mf-library-root-summary dt {
+  color: var(--theme-muted);
+  font-weight: 500;
+}
+
+.mf-library-root-summary dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.mf-library-enabled {
+  color: var(--theme-ok);
+  white-space: nowrap;
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: var(--theme-ok-bg, var(--theme-field));
+}
+
+.mf-library-disabled {
+  color: var(--theme-muted);
+  white-space: nowrap;
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: var(--theme-field);
+}
+
+@media (max-width: 960px) {
+  .mf-library-strip {
+    flex-wrap: wrap;
+  }
+  .mf-library-card {
+    flex: 1 1 46%;
+  }
+  .mf-library-strip:has(.mf-library-more-anchor) > .mf-library-card {
+    flex-basis: 0;
+  }
+}
+
+html[data-appearance-scheme] .mf-library-root-summary {
+  border-block: 1px solid var(--theme-edge);
+  background: var(--theme-panel);
+}

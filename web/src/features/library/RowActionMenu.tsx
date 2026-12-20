@@ -6,6 +6,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
+import "./library-cards.css";
 
 /**
  * The page-level row action menu.
