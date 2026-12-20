@@ -68,7 +68,12 @@ it("keeps read rows after a rejected cursor and continues from the rebuilt range
       "three",
     ]);
     expect(complete.hasNextPage).toBe(false);
-    expect(read.mock.calls).toEqual([[null], ["stale"], [null], ["fresh"]]);
+    expect(read.mock.calls.map(([cursor]) => cursor)).toEqual([
+      null,
+      "stale",
+      null,
+      "fresh",
+    ]);
   } finally {
     observer.destroy();
     client.clear();

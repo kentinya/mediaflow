@@ -1632,7 +1632,7 @@ describe("selected-run detail tabs", () => {
     await waitFor(() => expect(itemsReads).toBe(1), { timeout: 3_000 });
     // The first page has published no data while the overview's own 5s poll
     // reads the durable completion.
-    expect(within(items).getByText("正在加载条目")).toBeVisible();
+    expect(await within(items).findByText("读取中")).toBeVisible();
     await waitFor(
       () =>
         expect(
@@ -2048,7 +2048,11 @@ describe("selected-run detail tabs", () => {
     // its own exact region instead of a detached previous list.
     const items = () => within(detail).getByRole("region", { name: "主条目" });
     await within(detail).findByRole("region", { name: "主条目" });
-    expect(await within(items()).findByText("待处理")).toBeVisible();
+    expect(
+      await within(items()).findByRole("button", {
+        name: /a\.mkv，待处理；查看证据/,
+      }),
+    ).toBeVisible();
     expect(allReads).toBe(1);
 
     // The success filter is visited before settlement and is empty. Switching
@@ -3720,10 +3724,12 @@ describe("selected-run detail tabs", () => {
     await user.click(
       within(rows[0]!).getByRole("button", { name: /查看证据$/ }),
     );
-    const loading = await within(items).findByRole("region", {
-      name: "条目证据",
-    });
-    expect(within(loading).getByText(/正在加载条目证据/)).toBeVisible();
+    expect(await within(rows[0]!).findByRole("status")).toHaveTextContent(
+      "读取中",
+    );
+    expect(
+      within(items).queryByRole("region", { name: "条目证据" }),
+    ).toBeNull();
 
     await user.click(
       within(rows[1]!).getByRole("button", { name: /查看证据$/ }),

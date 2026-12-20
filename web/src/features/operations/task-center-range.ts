@@ -29,7 +29,10 @@ export function taskCenterRangeOptions<P extends CursorPage>({
   readonly queryKey: QueryKey;
   readonly cursor: string | null;
   readonly enabled: boolean;
-  readonly read: (cursor: string | null) => Promise<OperationsRead<P>>;
+  readonly read: (
+    cursor: string | null,
+    context: { readonly signal: AbortSignal },
+  ) => Promise<OperationsRead<P>>;
   readonly merge: (first: P, pages: readonly P[]) => P;
   readonly poll: (first: OperationsRead<P> | undefined) => number | false;
 }) {
@@ -43,8 +46,9 @@ export function taskCenterRangeOptions<P extends CursorPage>({
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
     refetchIntervalInBackground: false,
-    queryFn: async ({ pageParam, client }) => {
-      const result = await read(pageParam);
+    queryFn: async (context) => {
+      const { pageParam, client } = context;
+      const result = await read(pageParam, context);
       const previous =
         client.getQueryData<InfiniteData<OperationsRead<P>>>(queryKey);
       if (

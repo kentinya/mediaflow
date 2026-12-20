@@ -43,7 +43,8 @@ import {
 import { AuthorizedReadBoundary } from "../../shared/auth/AuthorizedReadBoundary";
 import { TaskRefreshControl as RefreshControl } from "./TaskRefreshControl";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
-import { useReadReveal } from "../../shared/ui/read-reveal";
+import { useReadHint, useReadReveal } from "../../shared/ui/read-reveal";
+import { WorkspaceTabWait } from "../../shared/ui/workspace-tab-wait";
 import { downloadJsonFile } from "../../shared/ui/json-download";
 import type {
   RunFileResultCounts,
@@ -1540,6 +1541,14 @@ function RunItemsSection({
     itemsPage.items.some((item) => item.itemId === evidenceItem);
   const showStandaloneEvidence =
     evidenceItem !== null && !evidenceOnCurrentPage;
+  const evidencePending =
+    token !== null && evidenceOnCurrentPage && evidenceQuery.isPending;
+  const evidenceWait = useReadHint(
+    evidencePending,
+    undefined,
+    0,
+    evidenceOnCurrentPage ? (evidenceItem ?? "") : "",
+  );
   // The cursor and filter do not expose an ordinal in the whole task.
   const evidencePosition =
     evidenceOnCurrentPage &&
@@ -1589,6 +1598,7 @@ function RunItemsSection({
         runId={runId}
         itemId={evidenceItem}
         query={evidenceQuery}
+        inline={evidenceOnCurrentPage}
         filePosition={evidencePosition}
         active={active}
         decisionDraft={evidenceDecisionDrafts[evidenceItem]}
@@ -1639,14 +1649,13 @@ function RunItemsSection({
           {evidence}
         </div>
       )}
+      <RunDetailListWait pending={token !== null && query.isPending} />
       <AuthorizedReadBoundary
         query={visibleRead}
         unavailableTitle="条目列表暂不可用"
       >
         {({ data }) => {
-          if (data === undefined) {
-            return <StatusBanner variant="info" title="正在加载条目" />;
-          }
+          if (data === undefined) return null;
           if (!data.ok) {
             return (
               <StatusBanner variant="error" title={data.failure.title}>
@@ -1710,39 +1719,54 @@ function RunItemsSection({
                         className={`mf-run-item-row mf-run-item-row-${reading.tone}${missingResult ? " mf-run-item-row-missing-result" : ""}${expanded ? " mf-run-item-row-open" : ""}`}
                         data-run-item={item.itemId}
                       >
-                        <button
-                          type="button"
-                          className="mf-run-item-row-button"
-                          data-evidence-item={item.itemId}
-                          aria-expanded={expanded}
-                          aria-controls={expanded ? evidencePanelId : undefined}
-                          aria-label={`${fileNameOf(item.sourcePath)}，${reading.disposition}；查看证据`}
-                          title={`${item.storageId}:${item.sourcePath} · ${item.itemId}`}
-                          onClick={() =>
-                            onInspectItem(expanded ? null : item.itemId)
-                          }
-                        >
-                          <span className="mf-run-item-tile" aria-hidden="true">
-                            ▷
-                          </span>
-                          <span className="mf-run-item-copy">
-                            <span className="mf-run-item-name">
-                              {fileNameOf(item.sourcePath)}
-                            </span>
-                            <span className="mf-run-item-summary">
-                              {summary}
-                            </span>
-                          </span>
-                          <span
-                            className={
-                              reading.tone === "normal"
-                                ? "mf-run-item-status"
-                                : `mf-run-item-status mf-run-outcome-${reading.tone}`
+                        <div className="mf-run-item-trigger">
+                          <button
+                            type="button"
+                            className="mf-run-item-row-button"
+                            data-evidence-item={item.itemId}
+                            aria-expanded={expanded}
+                            aria-controls={
+                              expanded ? evidencePanelId : undefined
+                            }
+                            aria-label={`${fileNameOf(item.sourcePath)}，${reading.disposition}；查看证据`}
+                            title={`${item.storageId}:${item.sourcePath} · ${item.itemId}`}
+                            onClick={() =>
+                              onInspectItem(expanded ? null : item.itemId)
                             }
                           >
-                            {reading.disposition}
-                          </span>
-                        </button>
+                            <span
+                              className="mf-run-item-tile"
+                              aria-hidden="true"
+                            >
+                              ▷
+                            </span>
+                            <span className="mf-run-item-copy">
+                              <span className="mf-run-item-name">
+                                {fileNameOf(item.sourcePath)}
+                              </span>
+                              <span className="mf-run-item-summary">
+                                {summary}
+                              </span>
+                            </span>
+                            <span
+                              className={
+                                reading.tone === "normal"
+                                  ? "mf-run-item-status"
+                                  : `mf-run-item-status mf-run-outcome-${reading.tone}`
+                              }
+                            >
+                              {reading.disposition}
+                            </span>
+                          </button>
+                          {expanded && evidenceWait.visible && (
+                            <div
+                              className={`mf-run-item-wait ${evidenceWait.className ?? ""}`}
+                              aria-hidden={!evidencePending || undefined}
+                            >
+                              <WorkspaceTabWait />
+                            </div>
+                          )}
+                        </div>
                         {expanded && evidence !== null && (
                           <div className="mf-run-item-evidence">{evidence}</div>
                         )}
@@ -2184,6 +2208,7 @@ function RunEvidenceSection({
   itemId,
   active,
   query,
+  inline,
   filePosition,
   decisionDraft,
   onDecisionDraftChange,
@@ -2193,6 +2218,7 @@ function RunEvidenceSection({
   readonly itemId: string;
   readonly active: boolean;
   readonly query: UseQueryResult<RunItemEvidenceRead>;
+  readonly inline: boolean;
   readonly filePosition?: { readonly index: number; readonly total: number };
   /** The same file's unsaved decision inputs, owned outside the paged list. */
   readonly decisionDraft?: TaskItemDecisionDraft;
@@ -2200,7 +2226,7 @@ function RunEvidenceSection({
 }) {
   const token = useAuthToken();
   const pending = token !== null && query.isPending;
-  const showWait = useReadReveal(pending);
+  const showWait = useReadReveal(pending && !inline);
   // The recovery form already reads the same TaskItem. Observe that read
   // without making another request: a durable skip/ignore can be displayed
   // before the separate evidence document has caught up.
@@ -2219,7 +2245,7 @@ function RunEvidenceSection({
       <AuthorizedReadBoundary query={query} unavailableTitle="条目证据暂不可用">
         {({ data }) => {
           if (data === undefined) {
-            return (
+            return inline ? null : (
               <p className="mf-dashboard-meta" role="status">
                 正在加载条目证据…
               </p>
@@ -2709,6 +2735,18 @@ function recordSummary(record: RunRecord): string {
     .join(" · ");
 }
 
+function RunDetailListWait({ pending }: { readonly pending: boolean }) {
+  const hint = useReadHint(pending, undefined, 0);
+  if (!hint.visible) return null;
+  return (
+    <div className="mf-run-list-wait" aria-hidden={!pending || undefined}>
+      <div className={`mf-run-list-wait-line ${hint.className ?? ""}`}>
+        <WorkspaceTabWait />
+      </div>
+    </div>
+  );
+}
+
 function RunRecordsSection({
   runId,
   state,
@@ -2797,14 +2835,16 @@ function RunRecordsSection({
           ))}
         </select>
       </div>
+      <RunDetailListWait
+        key={JSON.stringify([runId, state.recordKind, state.recordCursor])}
+        pending={token !== null && query.isPending}
+      />
       <AuthorizedReadBoundary
         query={visibleRead}
         unavailableTitle="操作记录暂不可用"
       >
         {({ data }) => {
-          if (data === undefined) {
-            return <StatusBanner variant="info" title="正在加载操作记录" />;
-          }
+          if (data === undefined) return null;
           if (!data.ok) {
             return (
               <StatusBanner variant="error" title={data.failure.title}>

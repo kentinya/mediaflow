@@ -807,6 +807,167 @@ test("one item's evidence opens through exact links and closes again", async ({
   await expect(evidenceTrigger).toBeFocused();
 });
 
+test.describe("mobile task detail opening", () => {
+  test.use({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  });
+
+  const runPath = /\/api\/operations\/runs\/job-001$/;
+  const itemsPath = /\/api\/operations\/runs\/job-001\/items(?:\?|$)/;
+  const evidencePath = /\/api\/operations\/runs\/job-001\/items\/item-001$/;
+
+  function holdResponse() {
+    let release!: () => void;
+    const promise = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return { promise, release };
+  }
+
+  test("fast reads slide the ready card in once and skip the item wait", async ({
+    page,
+  }) => {
+    await connect(page);
+    await page.goto("/operations");
+    await page.evaluate(() => {
+      const samples = document.createElement("div");
+      samples.id = "test-task-opening-samples";
+      samples.hidden = true;
+      document.body.append(samples);
+      const observer = new MutationObserver(() => {
+        for (const selector of [
+          ".mf-card-opening-compact",
+          ".mf-run-item-wait",
+        ]) {
+          if (document.querySelector(selector)) samples.append(selector);
+        }
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+    });
+
+    const itemRequested = page.waitForRequest(itemsPath);
+    await page.locator("#mf-task-center-run-job-001").tap();
+    await itemRequested;
+    const dialog = page.getByRole("dialog", { name: "运行详情" });
+    const item = dialog.locator('[data-evidence-item="item-001"]');
+    await expect(item).toBeVisible();
+    await expect(dialog).toHaveCSS("animation-duration", "0.22s");
+    await item.tap();
+    await expect(
+      dialog.getByRole("region", { name: "条目证据" }),
+    ).toBeVisible();
+    await expect(page.locator("#test-task-opening-samples")).toBeEmpty();
+  });
+
+  test("slow reads reuse one sliding card and the existing line without moving rows", async ({
+    page,
+  }) => {
+    const firstItems = holdResponse();
+    const overview = holdResponse();
+    const evidence = holdResponse();
+    await page.route(runPath, async (route) => {
+      await overview.promise;
+      await route.continue();
+    });
+    await page.route(itemsPath, async (route) => {
+      await firstItems.promise;
+      await route.continue();
+    });
+    await page.route(evidencePath, async (route) => {
+      await evidence.promise;
+      await route.continue();
+    });
+    await connect(page);
+    await page.goto("/operations");
+
+    try {
+      const itemRequested = page.waitForRequest(itemsPath);
+      await page.locator("#mf-task-center-run-job-001").tap();
+      // The item batch starts even while the overview response is held.
+      await itemRequested;
+      overview.release();
+      const dialog = page.getByRole("dialog", { name: "运行详情" });
+      await expect(dialog.getByText("加载中", { exact: true })).toBeVisible();
+      await expect(dialog).toHaveCSS("animation-duration", "0.22s");
+      await dialog.evaluate((element) => {
+        element.setAttribute("data-test-opening-card", "original");
+      });
+
+      firstItems.release();
+      const row = dialog.locator('[data-run-item="item-001"]');
+      const item = row.locator("button").first();
+      await expect(item).toBeVisible();
+      await expect(dialog).toHaveAttribute(
+        "data-test-opening-card",
+        "original",
+      );
+      await expect(dialog).not.toHaveClass(/mf-card-opening-compact/);
+      await expect(dialog.locator(".mf-card-opening-expanding")).toHaveCount(0);
+      const height = await row.evaluate(
+        (element) => element.getBoundingClientRect().height,
+      );
+      await item.tap();
+      await expect(item).toHaveAttribute("aria-expanded", "true");
+      const line = row.locator(".mf-workspace-tab-wait");
+      await expect(line).toBeVisible();
+      await expect(line).toHaveCSS("height", "2px");
+      expect(
+        await row.evaluate((element) => element.getBoundingClientRect().height),
+      ).toBe(height);
+      await expect(row.getByText("正在加载条目证据…")).toHaveCount(0);
+      evidence.release();
+      await expect(row.getByRole("region", { name: "条目证据" })).toBeVisible();
+      await expect(line).toHaveCount(0);
+    } finally {
+      overview.release();
+      firstItems.release();
+      evidence.release();
+    }
+  });
+
+  test("an overview timeout can retry the same run in place", async ({
+    page,
+  }) => {
+    await connect(page);
+    await page.goto("/operations");
+    const firstOverview = holdResponse();
+    let overviewReads = 0;
+    await page.route(runPath, async (route) => {
+      if (++overviewReads === 1) {
+        await firstOverview.promise;
+        await route.abort().catch(() => undefined);
+        return;
+      }
+      await route.continue();
+    });
+
+    try {
+      await page.locator("#mf-task-center-run-job-001").tap();
+      const dialog = page.getByRole("dialog", { name: "运行详情" });
+      await expect(dialog.getByText("加载超时", { exact: true })).toBeVisible({
+        timeout: 10_000,
+      });
+      expect(overviewReads).toBe(1);
+      await dialog.evaluate((element) => {
+        element.setAttribute("data-test-opening-card", "original");
+      });
+      await dialog.getByRole("button", { name: "重新读取任务" }).tap();
+      await expect(
+        dialog.locator('[data-evidence-item="item-001"]'),
+      ).toBeVisible();
+      await expect(dialog).toHaveAttribute(
+        "data-test-opening-card",
+        "original",
+      );
+      expect(overviewReads).toBe(2);
+    } finally {
+      firstOverview.release();
+    }
+  });
+});
+
 test("PATCH-20261107-1 keeps the mixed completed run and its independent file outcomes readable", async ({
   page,
 }, testInfo) => {

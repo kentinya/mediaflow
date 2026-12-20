@@ -281,13 +281,17 @@ export function runItemsRangeOptions(
     queryKey: runItemsRangeQueryKey(token, context),
     cursor: context.cursor,
     enabled: token !== null && context.runId !== "",
-    read: (cursor) =>
-      fetchRunItems(token, {
-        runId: context.runId,
-        status: context.status,
-        cursor,
-        limit: 20,
-      }),
+    read: (cursor, { signal }) =>
+      fetchRunItems(
+        token,
+        {
+          runId: context.runId,
+          status: context.status,
+          cursor,
+          limit: 20,
+        },
+        (url, init) => fetch(url, { ...init, signal }),
+      ),
     poll: (first) => detailRefetchInterval(first, context.active),
     merge: (first, pages) => ({
       ...first,
@@ -315,13 +319,17 @@ export function runRecordsRangeOptions(
     ],
     cursor: context.cursor,
     enabled: token !== null && context.runId !== "",
-    read: (cursor) =>
-      fetchRunRecords(token, {
-        runId: context.runId,
-        kind: context.kind,
-        cursor,
-        limit: 20,
-      }),
+    read: (cursor, { signal }) =>
+      fetchRunRecords(
+        token,
+        {
+          runId: context.runId,
+          kind: context.kind,
+          cursor,
+          limit: 20,
+        },
+        (url, init) => fetch(url, { ...init, signal }),
+      ),
     poll: (first) => detailRefetchInterval(first, context.active),
     merge: (first, pages) => ({
       ...first,

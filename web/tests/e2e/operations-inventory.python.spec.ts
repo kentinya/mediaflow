@@ -1073,7 +1073,8 @@ test("the selected run follows automatic reads and history navigation", async ({
     api.filter(
       (entry) =>
         entry.method === "GET" &&
-        entry.path.startsWith("/api/operations/runs/"),
+        entry.path ===
+          `/api/operations/runs/${encodeURIComponent(queued.taskId)}`,
     ).length;
 
   // Select a real non-terminal run: the seeded pending admission stays
@@ -1369,20 +1370,18 @@ test("the selected run detail reads progress, filtered items, evidence and recor
   expect(detailReads.length).toBeGreaterThan(0);
   expect(detailReads.filter((entry) => entry.method !== "GET")).toEqual([]);
 
-  // Browser Back returns to the filtered list with the run deselected: every
+  // Browser Back returns to the original list with the run deselected: every
   // detail-state change replaced the selected history entry instead of
   // adding one of its own.
   await page.goBack();
-  await expect(page).not.toHaveURL(/run=/);
+  await expect(page).toHaveURL(/\/operations$/);
   await expect(page.getByRole("dialog", { name: "运行详情" })).toHaveCount(0);
-  // The ended population is read from the same server the page reads, so an
-  // earlier real-Python spec's terminal runs are part of the truth.
-  const endedPopulation = (await (
-    await request.get(`${BASE}/api/operations/runs?view=ended`, {
+  const population = (await (
+    await request.get(`${BASE}/api/operations/runs`, {
       headers: { Authorization: `Bearer ${ADMIN_TOKEN}` },
     })
   ).json()) as { readonly total: number };
-  await expectRunTotal(page, endedPopulation.total);
+  await expectRunTotal(page, population.total);
 });
 
 test("the eligible run exports its bounded result package as a real download", async ({

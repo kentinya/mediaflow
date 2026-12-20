@@ -32,6 +32,7 @@ import { readAutomationReturnContext } from "../../shared/navigation/automation-
 import { TaskRefreshControl as RefreshControl } from "./TaskRefreshControl";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { Button } from "../../shared/ui/Button";
+import { CardOpeningSurface } from "../../shared/ui/CardOpening";
 import { WorkspaceReadRegion } from "../../shared/ui/workspace-read-region";
 import { useWorkspaceTabSwitch } from "../../shared/ui/use-workspace-tab-switch";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
@@ -109,7 +110,9 @@ import {
 import { TaskCenterListTail } from "./TaskCenterListTail";
 import { canShowRetainedRange } from "./task-center-range";
 import { formatRunDateTime } from "./run-time";
+import { useTaskCenterDetailOpening } from "./use-task-center-detail-opening";
 import "./task-center-list.css";
+import "./task-center-detail.css";
 
 /** The server cursor page, reflected in the URL so paging survives reload. */
 interface RunPageState {
@@ -891,6 +894,7 @@ export function OperationsLanding() {
                   // controls; the durable session store keeps each run's own
                   // unknown outcomes and confirmations isolated by run id.
                   key={selectedId}
+                  openingRunId={selectedId}
                   fromOrganizeHandoff={false}
                   query={overviewQuery}
                   onClose={closeRun}
@@ -1497,6 +1501,7 @@ function RunInventoryList({
  * context they came from.
  */
 export function RunDetailPanel({
+  openingRunId,
   fromOrganizeHandoff,
   query,
   onClose,
@@ -1509,6 +1514,7 @@ export function RunDetailPanel({
   fallbackFocus,
   suspended,
 }: {
+  readonly openingRunId?: string;
   readonly fromOrganizeHandoff: boolean;
   readonly query: UseQueryResult<RunOverviewRead, Error>;
   readonly onClose: () => void;
@@ -1546,6 +1552,15 @@ export function RunDetailPanel({
   // Search edits inside this mounted card (including opening evidence)
   // replace history state. The entrance mode belongs to the card's mount.
   const [handoffEntrance] = useState(fromOrganizeHandoff);
+  const { opening, cancel, retry } = useTaskCenterDetailOpening(
+    token,
+    openingRunId,
+    detailState,
+  );
+  const useOpening = openingRunId !== undefined;
+  const visible = !useOpening || opening.phase !== "pending";
+  const compact = useOpening && opening.phase !== "ready";
+  const timedOut = opening.phase === "timeout" || opening.phase === "retrying";
   const overview = query.data?.ok === true ? query.data.model : null;
   // The current plan is an independent bounded read of this exact Task's
   // linked Files preparation. It supplies the confirmable range only when the
@@ -1616,20 +1631,26 @@ export function RunDetailPanel({
   // deep link without an opener falls back to the page heading.
   const { pendingAction, result: controlResult, locked } = controlSession;
   const exit = useModalCardExit(WORKSPACE_CARD_EXIT_MS);
+  const requestClose = () => {
+    cancel();
+    exit.beginClose(onClose);
+  };
   const modal = useModalLayer({
-    onEscape: () => exit.beginClose(onClose),
+    onEscape: requestClose,
     fallbackFocusId,
     fallbackFocus,
-    active: !suspended,
+    active: visible && !suspended,
+    scrollLock: visible,
   });
 
   useEffect(() => {
+    if (!visible) return;
     // Move keyboard focus into the card on open, matching the V2 Storage and
     // Automation cards' stable first focus target.
     modal.layerRef.current
       ?.querySelector<HTMLElement>(".mf-modal-close")
       ?.focus({ preventScroll: true });
-  }, [modal.layerRef]);
+  }, [modal.layerRef, visible]);
 
   // Exactly one authenticated POST per deliberate click, carrying the version
   // of the projection that was rendered at click time. There is no retry
@@ -1731,116 +1752,94 @@ export function RunDetailPanel({
       </div>
     </section>
   );
-  return (
-    <ModalCardShell
-      workspaceExit
-      layerRef={modal.layerRef}
-      closing={exit.closing}
-      skipEntrance={handoffEntrance}
-      busy={query.isPending}
-      title={
-        overview === null
-          ? "运行详情"
-          : (overview.sourceScope ?? commandLabelOf(overview))
-      }
-      titleId="mf-run-detail-title"
-      accessibleName="运行详情"
-      description="该运行的流程状态、逐文件结果与操作记录。"
-      closeLabel="关闭详情"
-      closeDisabled={exit.closing}
-      closeButtonId="mf-run-detail-close"
-      onRequestClose={() => exit.beginClose(onClose)}
-      cardClassName="mf-run-detail-card"
-      bodyClassName="mf-modal-body-scroll"
+  if (!visible) return null;
+
+  const content = (
+    <AuthorizedReadBoundary
+      query={query}
+      unavailableTitle="运行详情暂不可用"
+      renderUnavailable={renderRunReadUnavailable}
     >
-      {/* The overview read shares the shell's read boundary, so 401/403/
-          unavailable/malformed overview failures stay distinct and actionable
-          instead of leaving the card stuck on its loading state. */}
-      <AuthorizedReadBoundary
-        query={query}
-        unavailableTitle="运行详情暂不可用"
-        renderUnavailable={renderRunReadUnavailable}
-      >
-        {({ data, refresh, isFetching }) => {
-          if (data === undefined) {
-            return (
-              <StatusBanner variant="info" title="正在加载运行详情">
-                <p>正在读取该运行的概览。</p>
-              </StatusBanner>
-            );
-          }
-          if (!data.ok) {
-            if (data.failure.kind === "unavailable")
-              return renderRunReadUnavailable(refresh, isFetching);
-            return (
-              <StatusBanner variant="warning" title={data.failure.title}>
-                <p>{data.failure.nextAction}</p>
-                <div className="mf-actions">
-                  <RefreshControl
-                    onRefresh={() => query.refetch({ cancelRefetch: false })}
-                  />
-                </div>
-              </StatusBanner>
-            );
-          }
-          const run = data.model;
-          const admitted = new Set(
-            run.manualOrganizeSubmissions.flatMap(
-              (entry) => entry.selectedItemIds,
-            ),
-          );
-          const waitingItems =
-            run.progress?.available === true
-              ? run.progress.dispositions.waiting
-              : 0;
-          const remainingPlanCount =
-            planCandidateCount !== null &&
-            linkedPreview !== null &&
-            admitted.size > 0
-              ? Math.min(
-                  waitingItems,
-                  linkedPreview.executionCandidateItemIds.filter(
-                    (id) => !admitted.has(id),
-                  ).length,
-                )
-              : planCandidateCount;
-          const lifecycleVisible =
-            run.lifecycle !== null &&
-            hasRunLifecycleContent({
-              projection: run.lifecycle,
-              pendingAction,
-              result: controlResult,
-              locked,
-            });
-          const headline = runStatusHeadline(
-            run,
-            remainingPlanCount,
-            preparationStage,
-            canConfirmOrganize,
-          );
-          const confirmableWaiting =
-            remainingPlanCount !== null
-              ? remainingPlanCount
-              : waitingConfirmationOpen(run)
-                ? run.progress?.available === true
-                  ? run.progress.dispositions.waiting
-                  : null
-                : null;
-          // The count's real stage: preparation/analysis while this Task's
-          // own Files plan does not exist yet, and the confirmation boundary
-          // while the current plan's candidates are still unconfirmed. Every
-          // other reading keeps the backend's own accounting basis.
-          const progressPhase: RunProgressPhase | null =
-            preparationStage !== null &&
-            preparationStage !== "reading" &&
-            preparationStage !== "unreadable"
-              ? "preparing"
-              : (confirmableWaiting ?? 0) > 0 && waitingItems > 0
-                ? "confirming"
-                : null;
+      {({ data, refresh, isFetching }) => {
+        if (data === undefined) {
           return (
-            <>
-              {/* The admitted preparation's first read and a failed read are
+            <StatusBanner variant="info" title="正在加载运行详情">
+              <p>正在读取该运行的概览。</p>
+            </StatusBanner>
+          );
+        }
+        if (!data.ok) {
+          if (data.failure.kind === "unavailable")
+            return renderRunReadUnavailable(refresh, isFetching);
+          return (
+            <StatusBanner variant="warning" title={data.failure.title}>
+              <p>{data.failure.nextAction}</p>
+              <div className="mf-actions">
+                <RefreshControl
+                  onRefresh={() => query.refetch({ cancelRefetch: false })}
+                />
+              </div>
+            </StatusBanner>
+          );
+        }
+        const run = data.model;
+        const admitted = new Set(
+          run.manualOrganizeSubmissions.flatMap(
+            (entry) => entry.selectedItemIds,
+          ),
+        );
+        const waitingItems =
+          run.progress?.available === true
+            ? run.progress.dispositions.waiting
+            : 0;
+        const remainingPlanCount =
+          planCandidateCount !== null &&
+          linkedPreview !== null &&
+          admitted.size > 0
+            ? Math.min(
+                waitingItems,
+                linkedPreview.executionCandidateItemIds.filter(
+                  (id) => !admitted.has(id),
+                ).length,
+              )
+            : planCandidateCount;
+        const lifecycleVisible =
+          run.lifecycle !== null &&
+          hasRunLifecycleContent({
+            projection: run.lifecycle,
+            pendingAction,
+            result: controlResult,
+            locked,
+          });
+        const headline = runStatusHeadline(
+          run,
+          remainingPlanCount,
+          preparationStage,
+          canConfirmOrganize,
+        );
+        const confirmableWaiting =
+          remainingPlanCount !== null
+            ? remainingPlanCount
+            : waitingConfirmationOpen(run)
+              ? run.progress?.available === true
+                ? run.progress.dispositions.waiting
+                : null
+              : null;
+        // The count's real stage: preparation/analysis while this Task's
+        // own Files plan does not exist yet, and the confirmation boundary
+        // while the current plan's candidates are still unconfirmed. Every
+        // other reading keeps the backend's own accounting basis.
+        const progressPhase: RunProgressPhase | null =
+          preparationStage !== null &&
+          preparationStage !== "reading" &&
+          preparationStage !== "unreadable"
+            ? "preparing"
+            : (confirmableWaiting ?? 0) > 0 && waitingItems > 0
+              ? "confirming"
+              : null;
+        return (
+          <>
+            {/* The admitted preparation's first read and a failed read are
                   explicit states, never an empty panel: the loading notice
                   says the preparation is admitted while its durable state is
                   being read, and the failure notice carries the stage, the
@@ -1848,77 +1847,124 @@ export function RunDetailPanel({
                   that the new state is unknown) and one explicit re-read
                   action — a GET of this same discovery id, never another
                   preparation POST. */}
-              <RunDetailTabs
-                runId={run.runId}
-                progress={run.progress}
-                status={run.status}
-                confirmableWaiting={confirmableWaiting}
-                remainingFilesReady={headline.remainingFilesReady}
-                progressPhase={progressPhase}
-                compactProgress={
-                  headline.compactProgress === true ||
-                  (TERMINAL_RUN_STATUSES.includes(run.status) &&
-                    run.progress?.available === true &&
-                    run.progress.kind === "organize")
-                }
-                state={detailState}
-                onStateChange={onDetailStateChange}
-                active={!TERMINAL_RUN_STATUSES.includes(run.status)}
-                statusTone={headline.tone ?? runStatusTone(run)}
-                flow={
-                  <>
-                    <RunFlowSummary headline={headline} />
-                    {!suspended && <RunRetainedSubmissionNotice run={run} />}
-                  </>
-                }
-                results={{
-                  success: run.successItems,
-                  partial: run.partialItems,
-                  failed: run.failedOnlyItems,
-                  uncertain: run.uncertainEffectItems,
-                  missingResult: run.missingResultItems,
-                  fileResultCounts: run.fileResultCounts,
-                }}
-                facts={<RunDetailFacts run={run} />}
-                taskActions={
-                  <>
-                    {headline.showContinue && (
-                      <Link
-                        // The exact Task names this entry, so a focus return
-                        // can find the same continuation after the detail body
-                        // was rebuilt by a failed then recovered read.
-                        id={`mf-run-continue-${run.runId}`}
-                        className="mf-button mf-button-primary"
-                        to="/operations"
-                        search={preparationLinkSearch}
-                        // Opening the card is not a list visit: the task
-                        // center background stays at its exact scroll
-                        // position behind it.
-                        resetScroll={false}
-                      >
-                        继续整理
-                      </Link>
-                    )}
-                    {lifecycleVisible && run.lifecycle !== null && (
-                      <RunLifecycleControls
-                        projection={run.lifecycle}
-                        pendingAction={pendingAction}
-                        result={controlResult}
-                        locked={locked}
-                        reconciling={reconciling}
-                        onReconcile={reconcile}
-                        onInvoke={(action, expectedVersion) =>
-                          void invokeLifecycle(action, expectedVersion)
-                        }
-                      />
-                    )}
-                  </>
-                }
-              />
-            </>
-          );
-        }}
-      </AuthorizedReadBoundary>
+            <RunDetailTabs
+              runId={run.runId}
+              progress={run.progress}
+              status={run.status}
+              confirmableWaiting={confirmableWaiting}
+              remainingFilesReady={headline.remainingFilesReady}
+              progressPhase={progressPhase}
+              compactProgress={
+                headline.compactProgress === true ||
+                (TERMINAL_RUN_STATUSES.includes(run.status) &&
+                  run.progress?.available === true &&
+                  run.progress.kind === "organize")
+              }
+              state={detailState}
+              onStateChange={onDetailStateChange}
+              active={!TERMINAL_RUN_STATUSES.includes(run.status)}
+              statusTone={headline.tone ?? runStatusTone(run)}
+              flow={
+                <>
+                  <RunFlowSummary headline={headline} />
+                  {!suspended && <RunRetainedSubmissionNotice run={run} />}
+                </>
+              }
+              results={{
+                success: run.successItems,
+                partial: run.partialItems,
+                failed: run.failedOnlyItems,
+                uncertain: run.uncertainEffectItems,
+                missingResult: run.missingResultItems,
+                fileResultCounts: run.fileResultCounts,
+              }}
+              facts={<RunDetailFacts run={run} />}
+              taskActions={
+                <>
+                  {headline.showContinue && (
+                    <Link
+                      // The exact Task names this entry, so a focus return
+                      // can find the same continuation after the detail body
+                      // was rebuilt by a failed then recovered read.
+                      id={`mf-run-continue-${run.runId}`}
+                      className="mf-button mf-button-primary"
+                      to="/operations"
+                      search={preparationLinkSearch}
+                      // Opening the card is not a list visit: the task
+                      // center background stays at its exact scroll
+                      // position behind it.
+                      resetScroll={false}
+                    >
+                      继续整理
+                    </Link>
+                  )}
+                  {lifecycleVisible && run.lifecycle !== null && (
+                    <RunLifecycleControls
+                      projection={run.lifecycle}
+                      pendingAction={pendingAction}
+                      result={controlResult}
+                      locked={locked}
+                      reconciling={reconciling}
+                      onReconcile={reconcile}
+                      onInvoke={(action, expectedVersion) =>
+                        void invokeLifecycle(action, expectedVersion)
+                      }
+                    />
+                  )}
+                </>
+              }
+            />
+          </>
+        );
+      }}
+    </AuthorizedReadBoundary>
+  );
+  return (
+    <ModalCardShell
+      workspaceExit
+      layerRef={modal.layerRef}
+      closing={exit.closing}
+      skipEntrance={handoffEntrance}
+      busy={compact ? opening.phase === "loading" : query.isPending}
+      title={
+        compact || overview === null
+          ? "运行详情"
+          : (overview.sourceScope ?? commandLabelOf(overview))
+      }
+      titleId="mf-run-detail-title"
+      accessibleName="运行详情"
+      description={
+        compact ? undefined : "该运行的流程状态、逐文件结果与操作记录。"
+      }
+      closeLabel="关闭详情"
+      closeDisabled={exit.closing}
+      closeButtonId="mf-run-detail-close"
+      onRequestClose={requestClose}
+      cardClassName={`mf-run-detail-card${compact ? " mf-card-opening-compact" : ""}${timedOut ? " mf-card-opening-answered" : ""}`}
+      bodyClassName="mf-modal-body-scroll"
+      footer={
+        timedOut ? (
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={retry}
+            disabled={opening.phase === "retrying" || exit.closing}
+          >
+            重新读取任务
+          </Button>
+        ) : undefined
+      }
+    >
+      {useOpening ? (
+        <CardOpeningSurface
+          phase={timedOut ? "timeout" : compact ? "loading" : "ready"}
+          shown={opening.shown}
+        >
+          {content}
+        </CardOpeningSurface>
+      ) : (
+        content
+      )}
     </ModalCardShell>
   );
 }

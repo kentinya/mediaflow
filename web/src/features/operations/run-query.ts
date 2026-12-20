@@ -119,7 +119,10 @@ export const runOverviewQueryKey = "operations.run-overview" as const;
 export function runOverviewQueryOptions(token: string | null, runId: string) {
   return queryOptions({
     queryKey: [runOverviewQueryKey, runId],
-    queryFn: (): Promise<RunOverviewRead> => fetchRunOverview(token, runId),
+    queryFn: ({ signal }): Promise<RunOverviewRead> =>
+      fetchRunOverview(token, runId, (url, init) =>
+        fetch(url, { ...init, signal }),
+      ),
     enabled: token !== null && runId.length > 0,
     retry: false,
     refetchOnWindowFocus: false,
