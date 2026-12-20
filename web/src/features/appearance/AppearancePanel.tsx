@@ -8,6 +8,7 @@ import {
   sceneOption,
   type BuiltInScene,
 } from "./appearance-model";
+import "./appearance-panel.css";
 
 /**
  * System Settings → Appearance.

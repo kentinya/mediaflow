@@ -78,6 +78,7 @@ import {
   configurationStatusOptions,
   engineSettingsOptions,
 } from "./settings-queries";
+import "./settings-page.css";
 import "./settings-navigation.css";
 
 const PENDING_APPLY_PREFIX = "mediaflow.configuration.apply-pending:v1:";
@@ -753,6 +754,10 @@ function verifiedPublicationNotice(
   };
 }
 
+type ImportFile =
+  | { name: string; state: "reading" | "failed" }
+  | { name: string; state: "ready"; text: string };
+
 interface BusyState {
   readonly kind:
     | "save"
@@ -929,13 +934,20 @@ export function ConfigurationPage() {
   const [replacementText, setReplacementText] = useState("");
   const [replacementError, setReplacementError] = useState<string | null>(null);
   const [importMode, setImportMode] = useState<"json" | "package">("json");
-  const [jsonImportText, setJsonImportText] = useState("");
+  const importFileInput = useRef<HTMLInputElement>(null);
+  const chooseImportFileButton = useRef<HTMLButtonElement>(null);
+  const [jsonImportFile, setJsonImportFile] = useState<ImportFile | null>(null);
   const [jsonImportBaseline, setJsonImportBaseline] =
     useState<DocumentImportBaseline>(null);
   const [jsonImportReview, setJsonImportReview] = useState<
     DocumentImportBaseline | "read"
   >(null);
-  const [packageImportText, setPackageImportText] = useState("");
+  const [packageImportFile, setPackageImportFile] = useState<ImportFile | null>(
+    null,
+  );
+  const importFile = importMode === "json" ? jsonImportFile : packageImportFile;
+  const setImportFile =
+    importMode === "json" ? setJsonImportFile : setPackageImportFile;
   const [importError, setImportError] = useState<string | null>(null);
   const [busy, setBusy] = useState<BusyState | null>(null);
   const busyRef = useRef<BusyState | null>(busy);
@@ -1754,8 +1766,28 @@ export function ConfigurationPage() {
     }
   };
 
+  const selectImportFile = async (file: File) => {
+    if (
+      importMode === "json" &&
+      importFile === null &&
+      !jsonImportNeedsReview
+    ) {
+      setJsonImportBaseline(activeImportBaseline);
+    }
+    const selection: ImportFile = { name: file.name, state: "reading" };
+    setImportFile(selection);
+    setImportError(null);
+    let result: ImportFile;
+    try {
+      result = { name: file.name, state: "ready", text: await file.text() };
+    } catch {
+      result = { name: file.name, state: "failed" };
+    }
+    setImportFile((current) => (current === selection ? result : current));
+  };
+
   const clearJsonImport = () => {
-    setJsonImportText("");
+    setJsonImportFile(null);
     setJsonImportBaseline(null);
     setJsonImportReview(null);
     setImportError(null);
@@ -1975,7 +2007,7 @@ export function ConfigurationPage() {
     }
   };
 
-  const importFailureMessage = (error: unknown): string => {
+  const importFailureMessage = (error: unknown, fromFile = false): string => {
     if (
       error instanceof ConfigurationApiError &&
       error.code === "invalid_request" &&
@@ -1983,7 +2015,12 @@ export function ConfigurationPage() {
       error.details.field === "secretEnv" &&
       error.details.reason === "invalid_environment_variable_name"
     ) {
-      return "Webhook 的 secretEnv 必须是合法的环境变量名：以英文字母或下划线开头，只含英文字母、数字和下划线。本次未发布，请在保留的 JSON 中修正后再次应用。";
+      return (
+        "Webhook 的 secretEnv 必须是合法的环境变量名：以英文字母或下划线开头，只含英文字母、数字和下划线。本次未发布，" +
+        (fromFile
+          ? "请修正文件后重新选择并应用。"
+          : "请在保留的 JSON 中修正后再次应用。")
+      );
     }
     const failure = configurationMutationFailure(error, "import");
     const nextAction =
@@ -2083,7 +2120,8 @@ export function ConfigurationPage() {
   };
 
   const applyConfigurationImport = async () => {
-    if (busy !== null || awaitingVerification) return;
+    if (busy !== null || awaitingVerification || importFile?.state !== "ready")
+      return;
     if (!model.canManage || !model.canActivate) {
       setImportError("当前账号没有管理并激活配置的权限；本次没有发布。");
       return;
@@ -2108,16 +2146,15 @@ export function ConfigurationPage() {
       (query.isError || !jsonImportMatchesActive)
     )
       return;
-    const importText =
-      importMode === "json" ? jsonImportText : packageImportText;
+    const importText = importFile.text;
     let parsed: unknown;
     try {
       parsed = JSON.parse(importText);
     } catch {
       setImportError(
         importMode === "package"
-          ? "配置包必须是合法 JSON；本次没有发送任何导入请求。"
-          : "完整配置必须是合法 JSON；本次没有发送任何发布请求。",
+          ? "配置包文件不是有效的 JSON，本次未导入。请选择修正后的文件。"
+          : "完整配置文件不是有效的 JSON，本次未发布。请选择修正后的文件。",
       );
       return;
     }
@@ -2128,8 +2165,8 @@ export function ConfigurationPage() {
     ) {
       setImportError(
         importMode === "package"
-          ? "配置包必须是一个 JSON 对象；本次没有导入。"
-          : "完整配置必须是一个 JSON 对象；本次没有发布。",
+          ? "配置包文件必须包含一个 JSON 对象。请选择修正后的文件。"
+          : "完整配置文件必须包含一个 JSON 对象。请选择修正后的文件。",
       );
       return;
     }
@@ -2160,7 +2197,7 @@ export function ConfigurationPage() {
           submissionId,
         );
         const revision = asRecord(imported.revision);
-        setPackageImportText("");
+        setPackageImportFile(null);
         setNotice({
           tone: "success",
           title: "脱敏配置包已导入并发布",
@@ -2197,7 +2234,7 @@ export function ConfigurationPage() {
         importMode === "json" && error instanceof ConfigurationConflictError;
       const message = jsonConflict
         ? "生效配置已更新，本次未发布。"
-        : importFailureMessage(error);
+        : importFailureMessage(error, true);
       setImportError(message);
       if (configurationMutationFailure(error, "import").verifyRequired) {
         setPendingApply(pending);
@@ -2284,7 +2321,6 @@ export function ConfigurationPage() {
       <header className="mf-settings-section-head">
         <div>
           <h2 id="settings-import-title">导入配置</h2>
-          <p>粘贴要导入的配置。</p>
         </div>
       </header>
       {!showManage || !model.canActivate ? (
@@ -2322,36 +2358,56 @@ export function ConfigurationPage() {
               脱敏配置包
             </button>
           </div>
-          <label className="mf-settings-import-label" htmlFor="settings-import">
-            {importMode === "json" ? "完整配置 JSON" : "脱敏配置包 JSON"}
-          </label>
-          <ScrollTextarea
-            id="settings-import"
-            className="mf-settings-json"
-            aria-label={
-              importMode === "json" ? "导入完整配置 JSON" : "导入脱敏配置包"
-            }
-            rows={12}
-            spellCheck={false}
-            value={importMode === "json" ? jsonImportText : packageImportText}
-            disabled={busy !== null || awaitingVerification}
-            onChange={(event) => {
-              if (importMode === "json") {
-                const value = event.target.value;
-                if (
-                  value.trim() !== "" &&
-                  jsonImportText.trim() === "" &&
-                  !jsonImportNeedsReview
-                ) {
-                  setJsonImportBaseline(activeImportBaseline);
-                }
-                setJsonImportText(value);
-              } else {
-                setPackageImportText(event.target.value);
+          <div className="mf-settings-import-file">
+            <Button
+              ref={chooseImportFileButton}
+              type="button"
+              variant="secondary"
+              disabled={busy !== null || awaitingVerification}
+              onClick={() => importFileInput.current?.click()}
+            >
+              {importFile === null ? "选择 JSON 文件" : "重新选择文件"}
+            </Button>
+            <input
+              ref={importFileInput}
+              type="file"
+              aria-label={
+                importMode === "json" ? "导入完整配置 JSON" : "导入脱敏配置包"
               }
-              setImportError(null);
-            }}
-          />
+              accept=".json,application/json"
+              disabled={busy !== null || awaitingVerification}
+              hidden
+              onChange={(event) => {
+                const file = event.currentTarget.files?.[0];
+                event.currentTarget.value = "";
+                if (file !== undefined) void selectImportFile(file);
+              }}
+            />
+            {importFile !== null && (
+              <>
+                <span className="mf-settings-import-filename">
+                  {importFile.name}
+                </span>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={busy !== null || awaitingVerification}
+                  onClick={() => {
+                    chooseImportFileButton.current?.focus();
+                    setImportFile(null);
+                    setImportError(null);
+                  }}
+                >
+                  移除文件
+                </Button>
+              </>
+            )}
+          </div>
+          {importFile?.state === "failed" && (
+            <p className="mf-settings-field-error" role="alert">
+              无法读取文件，请重新选择。
+            </p>
+          )}
           {importError !== null && (
             <p className="mf-settings-field-error" role="alert">
               {importError}
@@ -2377,10 +2433,10 @@ export function ConfigurationPage() {
               disabled={
                 busy !== null ||
                 awaitingVerification ||
-                (importMode === "json"
-                  ? jsonImportText.trim() === "" ||
-                    (!jsonImportNeedsReview && !jsonImportMatchesActive)
-                  : packageImportText.trim() === "")
+                importFile?.state !== "ready" ||
+                (importMode === "json" &&
+                  !jsonImportNeedsReview &&
+                  !jsonImportMatchesActive)
               }
               onClick={() => void applyConfigurationImport()}
             >
@@ -2610,7 +2666,10 @@ export function ConfigurationPage() {
                   <AutomationSettingsPanel query={engineQuery} />
                 </div>
                 <div id="settings-section-tokens" hidden={section !== "tokens"}>
-                  <ApiTokensPanel query={tokensQuery} />
+                  <ApiTokensPanel
+                    active={section === "tokens"}
+                    query={tokensQuery}
+                  />
                 </div>
                 <div
                   id="settings-section-general"

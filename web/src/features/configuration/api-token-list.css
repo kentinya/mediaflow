@@ -114,13 +114,41 @@
 }
 
 .mf-token-action {
-  padding: 4px 9px;
-  font-size: 12px;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--theme-accent-ink);
+  font: inherit;
+  font-size: 13px;
   line-height: 20px;
   white-space: nowrap;
+  cursor: pointer;
 }
 
-.mf-token-row-action .mf-actions {
-  flex-wrap: nowrap;
-  gap: 6px;
+.mf-token-action:disabled {
+  color: var(--theme-muted);
+  cursor: not-allowed;
+}
+
+@media (hover: hover) {
+  .mf-token-action:hover:not(:disabled) {
+    background: var(--theme-accent-soft);
+  }
+}
+
+.mf-modal-card.mf-token-revoke-card {
+  width: min(460px, 100%);
+  height: auto;
+}
+
+.mf-token-revoke-card .mf-modal-header p {
+  overflow-wrap: anywhere;
+}
+
+.mf-token-revoke-card .mf-modal-body p {
+  margin: 0;
+  color: var(--theme-ink);
+  line-height: 1.6;
 }

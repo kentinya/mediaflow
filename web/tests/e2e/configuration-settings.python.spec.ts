@@ -3,6 +3,7 @@ import {
   expect,
   test,
   type APIRequestContext,
+  type Locator,
   type Page,
 } from "@playwright/test";
 import { accountForToken, E2E_ACCOUNT_PASSWORD, submitSignIn } from "./auth";
@@ -25,6 +26,17 @@ const ADMIN_TOKEN = "harness-admin-token";
 const SETTINGS_PATH = "/api/system/settings";
 const PUBLISH_PATH = "/api/configuration/publish";
 const RETENTION_PATH = "operationalLogging.retentionDays";
+
+const selectConfigurationFile = (
+  input: Locator,
+  content: string,
+  name = "configuration.json",
+) =>
+  input.setInputFiles({
+    name,
+    mimeType: "application/json",
+    buffer: Buffer.from(content),
+  });
 
 interface SettingsProjection {
   readonly revisionId: string;
@@ -312,7 +324,18 @@ test("配置包往返：download the complete package, import it again and read 
   await importPanel
     .getByRole("button", { name: "脱敏配置包", exact: true })
     .click();
-  await importPanel.getByLabel("导入脱敏配置包").fill(downloadedText);
+  const chooser = page.waitForEvent("filechooser");
+  await importPanel.getByRole("button", { name: "选择 JSON 文件" }).click();
+  await (
+    await chooser
+  ).setFiles({
+    name: download.suggestedFilename(),
+    mimeType: "application/json",
+    buffer: Buffer.from(downloadedText),
+  });
+  await expect(
+    importPanel.getByText(download.suggestedFilename()),
+  ).toBeVisible();
   const importedResponse = page.waitForResponse(
     (response) =>
       new URL(response.url()).pathname === "/api/configuration/packages",
@@ -726,12 +749,22 @@ test("390px touch Settings keeps the token card in view and revokes from the scr
     // tall list; a real touch operator scrolls the page down to reach it.
     await revoke.scrollIntoViewIfNeeded();
     await expect(revoke).toBeInViewport();
+    const card = page.getByRole("alertdialog", { name: "吊销 API 令牌" });
     await revoke.tap();
-    const confirm = panel.getByRole("button", {
+    await expect(card.getByText("narrow-monitor · 只读")).toBeVisible();
+    await expect(card.getByRole("button", { name: "取消" })).toBeFocused();
+    await card.getByRole("button", { name: "取消" }).tap();
+    await expect(card).toHaveCount(0);
+    await expect(revoke).toBeFocused();
+    expect(revokes).toHaveLength(0);
+    await revoke.tap();
+    const confirm = card.getByRole("button", {
       name: "确认吊销 narrow-monitor",
     });
     await expect(confirm).toBeInViewport();
     await confirm.tap();
+    await expect(card).toHaveCount(0);
+    await expect(panel.getByRole("button", { name: "刷新列表" })).toBeFocused();
     await expect(
       panel.getByText("已吊销 narrow-monitor", { exact: true }),
     ).toBeVisible();
@@ -855,7 +888,10 @@ test("desktop Settings issues scoped tokens, reconciles a lost answer and revoke
     await route.abort();
   });
   await panel.getByRole("button", { name: "吊销令牌 browser-manager" }).click();
-  await panel.getByRole("button", { name: "确认吊销 browser-manager" }).click();
+  await page
+    .getByRole("alertdialog", { name: "吊销 API 令牌" })
+    .getByRole("button", { name: "确认吊销 browser-manager" })
+    .click();
   await expect(
     panel.getByText("吊销结果待核实", { exact: true }),
   ).toBeVisible();
@@ -941,7 +977,8 @@ test("a lost issuance with a failed list reread stays pending until the operator
   await panel
     .getByRole("button", { name: "吊销令牌 browser-lost-monitor" })
     .click();
-  await panel
+  await page
+    .getByRole("alertdialog", { name: "吊销 API 令牌" })
     .getByRole("button", { name: "确认吊销 browser-lost-monitor" })
     .click();
   await expect(
@@ -1023,7 +1060,8 @@ test("a proxy timeout on a committed issuance stays pending and the operator rev
   await panel
     .getByRole("button", { name: "吊销令牌 browser-proxy-timeout" })
     .click();
-  await panel
+  await page
+    .getByRole("alertdialog", { name: "吊销 API 令牌" })
     .getByRole("button", { name: "确认吊销 browser-proxy-timeout" })
     .click();
   await expect(
@@ -2102,7 +2140,7 @@ for (const timing of ["current", "superseded", "superseded between reads"]) {
     const input = page.getByLabel("导入完整配置 JSON");
     const apply = page.getByRole("button", { name: "核对并应用" });
 
-    await input.fill(refused);
+    await selectConfigurationFile(input, refused);
     const refusal = page.waitForResponse(
       (response) => new URL(response.url()).pathname === PUBLISH_PATH,
     );
@@ -2126,9 +2164,11 @@ for (const timing of ["current", "superseded", "superseded between reads"]) {
       .getByRole("alert")
       .filter({ hasText: /Webhook 的 secretEnv 必须是合法的环境变量名/ });
     await expect(alert).toContainText("本次未发布");
-    await expect(alert).toContainText("请在保留的 JSON 中修正后再次应用");
+    await expect(alert).toContainText("请修正文件后重新选择并应用");
     await expect(alert).not.toContainText(badReference);
-    await expect(input).toHaveValue(refused);
+    await expect(
+      page.getByText("configuration.json", { exact: true }),
+    ).toBeVisible();
     expect(await activeSettings(request)).toMatchObject({
       revisionId: initial.revisionId,
       revisionVersion: initial.revisionVersion,
@@ -2185,8 +2225,9 @@ for (const timing of ["current", "superseded", "superseded between reads"]) {
       await route.fulfill({ response: receipt });
     });
 
-    await input.fill(
-      (await input.inputValue()).replace(
+    await selectConfigurationFile(
+      input,
+      refused.replace(
         JSON.stringify(badReference),
         JSON.stringify(webhook.secretEnv),
       ),
@@ -2196,7 +2237,9 @@ for (const timing of ["current", "superseded", "superseded between reads"]) {
       page.getByText(/无法完成只读核实；写入保持阻止/),
     ).toBeVisible();
     await expect(apply).toBeDisabled();
-    await expect(input).not.toHaveValue("");
+    await expect(
+      page.getByText("configuration.json", { exact: true }),
+    ).toBeVisible();
     const committed = await activeSettings(request);
     expect(committed.revisionId).toBe(committedRevisionId);
     expect(committed.revisionVersion).toBe(initial.revisionVersion + 1);
@@ -2260,7 +2303,9 @@ for (const timing of ["current", "superseded", "superseded between reads"]) {
         ),
       ),
     ).toBeVisible();
-    await expect(input).toHaveValue("");
+    await expect(
+      page.getByText("configuration.json", { exact: true }),
+    ).toHaveCount(0);
     await expect(apply).toBeDisabled();
     await apply.press("Enter");
     expect(submissions).toHaveLength(1);
@@ -2310,7 +2355,9 @@ for (const timing of ["current", "superseded", "superseded between reads"]) {
       await expect(
         page.getByText(/本次发布是当前生效值|的结果：是当前生效值/),
       ).toHaveCount(0);
-      await expect(input).toHaveValue("");
+      await expect(
+        page.getByText("configuration.json", { exact: true }),
+      ).toHaveCount(0);
       await expect(apply).toBeDisabled();
       expect(submissions).toHaveLength(1);
       expect(verified).toHaveLength(finishedReads);
@@ -2347,6 +2394,7 @@ test("[A63-01][Task63.1] confirms an unchanged backup against exactly the review
   const other = await browser.newContext();
   try {
     const importer = await other.newPage();
+    await importer.setViewportSize({ width: 390, height: 844 });
     await connectOn(importer, "/configuration");
     await openSection(importer, "配置工具");
     const panel = importer.getByRole("region", { name: "导入配置" });
@@ -2370,7 +2418,14 @@ test("[A63-01][Task63.1] confirms an unchanged backup against exactly the review
       return response;
     };
 
-    await input.fill(backup);
+    await selectConfigurationFile(input, backup);
+    await expect(
+      panel.getByRole("button", { name: "重新选择文件" }),
+    ).toBeVisible();
+    await expect(
+      panel.getByRole("button", { name: "核对并应用" }),
+    ).toBeEnabled();
+    expect(writes).toHaveLength(0);
     await applyLogRetention(page, firstValue);
     const firstWinner = await activeSettings(request);
     expect(firstWinner.revisionVersion).toBe(before.revisionVersion + 1);
@@ -2379,7 +2434,9 @@ test("[A63-01][Task63.1] confirms an unchanged backup against exactly the review
     await expect(
       importer.getByText("完整配置未发布", { exact: true }),
     ).toBeVisible();
-    await expect(input).toHaveValue(backup);
+    await expect(
+      panel.getByText("configuration.json", { exact: true }),
+    ).toBeVisible();
     expect(writes).toEqual([
       { ...fence(before), document, submissionId: expect.any(String) },
     ]);
@@ -2406,7 +2463,9 @@ test("[A63-01][Task63.1] confirms an unchanged backup against exactly the review
     await expectDisplayedRetention(importer, secondWinner);
     await panel.getByRole("button", { name: "脱敏配置包" }).click();
     await panel.getByRole("button", { name: "完整配置 JSON" }).click();
-    await expect(input).toHaveValue(backup);
+    await expect(
+      panel.getByText("configuration.json", { exact: true }),
+    ).toBeVisible();
     await expect(confirm).toBeEnabled();
     await expect(panel.getByRole("status")).toContainText(
       `整份覆盖配置序号 ${firstWinner.revisionVersion}，不会合并`,
@@ -2421,7 +2480,9 @@ test("[A63-01][Task63.1] confirms an unchanged backup against exactly the review
       document,
       submissionId: expect.any(String),
     });
-    await expect(input).toHaveValue(backup);
+    await expect(
+      panel.getByText("configuration.json", { exact: true }),
+    ).toBeVisible();
     await expect(panel.getByRole("status")).toContainText(
       `整份覆盖配置序号 ${secondWinner.revisionVersion}，不会合并`,
     );
@@ -2444,7 +2505,9 @@ test("[A63-01][Task63.1] confirms an unchanged backup against exactly the review
     expect(final.revisionVersion).toBe(secondWinner.revisionVersion + 1);
     expect(retentionOf(final)).toBe(originalValue);
     expect(await activeDocument(request, final.revisionId)).toEqual(document);
-    await expect(input).toHaveValue("");
+    await expect(
+      panel.getByText("configuration.json", { exact: true }),
+    ).toHaveCount(0);
     await expect(
       importer.getByText("完整配置已发布", { exact: true }),
     ).toBeVisible();
@@ -2478,7 +2541,7 @@ for (const changed of [false, true]) {
     const input = page.getByLabel("导入完整配置 JSON");
     const apply = page.getByRole("button", { name: "核对并应用" });
     const refused = draft(changed ? retentionOf(before) : 0);
-    await input.fill(refused);
+    await selectConfigurationFile(input, refused);
 
     if (changed) {
       const winner = await request.post(PUBLISH_PATH, {
@@ -2511,7 +2574,9 @@ for (const changed of [false, true]) {
     await expect(
       page.getByText("完整配置导入未发布", { exact: true }),
     ).toBeVisible();
-    await expect(input).toHaveValue(refused);
+    await expect(
+      page.getByText("configuration.json", { exact: true }),
+    ).toBeVisible();
     expect(writes).toHaveLength(1);
     expect(writes[0]).toMatchObject(fence);
     expect(await activeSettings(request)).toMatchObject({
@@ -2541,10 +2606,12 @@ for (const changed of [false, true]) {
       const final = await activeSettings(request);
       expect(final.revisionVersion).toBe(latest.revisionVersion + 1);
       expect(retentionOf(final)).toBe(retentionOf(before));
-      await expect(input).toHaveValue("");
+      await expect(
+        page.getByText("configuration.json", { exact: true }),
+      ).toHaveCount(0);
     } else {
       await expect(apply).toBeEnabled();
-      await input.fill(draft(next));
+      await selectConfigurationFile(input, draft(next));
       await apply.click();
       await expect(
         page.getByText("完整配置已发布", { exact: true }),

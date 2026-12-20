@@ -44,7 +44,7 @@ Detailed superseded delivery notes are retained at
 - **脚本接入。** 从「系统设置 → API 令牌」填写名称、权限和有效期。默认只读、90 天；
   需要修改配置、确认文件操作或授权自动化的脚本可选择管理员令牌，但仍走原业务权限、
   范围和确认检查，不能管理凭证。签发成功在右上角短暂提示；在表单下方复制一次明文，
-  之后仅能查看状态和单独吊销。
+  之后可在「已签发令牌」查看状态，点击该行的「吊销」，核对弹卡中的令牌名称后确认。
   未收到签发结果时，先按名称和时间核对列表，吊销拿不到明文的原令牌再签发替代令牌。
   未收到吊销结果同样先读列表；轮换先验证新令牌。显式 Bearer 失效时不回退到登录会话。
 - **继续或停止脚本发起的工作。** 吊销、到期或权限变化只影响新请求。已受理任务继续
@@ -772,15 +772,17 @@ are reconciled from durable identity before another explicit attempt; reads neve
   previous-version store is refused before any write: keep the intact file for the version that
   created it when its data is still needed, or start this version with a new empty data directory.
 - **Action:** edit typed settings or business objects and explicitly apply. The backend binds the
-  exact Active baseline, validates locally and publishes atomically. Full JSON import replaces the
-  entire document; it does not merge. Portable-package import keeps its own applicability checks.
+  exact Active baseline, validates locally and publishes atomically. Select a local JSON or
+  portable-package file and choose `核对并应用`. Full JSON import replaces the entire document;
+  portable-package import keeps its own applicability checks.
   Other groups' unsaved input stays available. The three runtime fields keep their focused
   one-Save publication. See the [page guide](configuration.md#system-settings-web).
 - **Success:** the validated candidate becomes runtime Active atomically; old work keeps its pin.
   Publication checks no credentials or connections and starts no media Task, scheduled occurrence,
   notification or Storage mutation. Run diagnostics separately when needed.
-- **Failure/recovery:** rejection preserves prior Active and correctable input. After a full JSON
-  conflict the page keeps the original JSON, reads the actual Active and offers `确认整份覆盖并发布`
+- **Failure/recovery:** rejection preserves prior Active and the selected file. To correct file
+  contents, edit the file locally and select it again. After a full JSON conflict the page keeps
+  the selected file, reads the actual Active and offers `确认整份覆盖并发布`
   against the version just read. If the read fails, retry the read rather than publishing. A further
   change refuses the write again. A lost answer is verified from the original request without
   replay; its result and current Active are shown separately. Corrupt Active requires authorized

@@ -1,0 +1,317 @@
+.mf-look-section {
+  display: grid;
+  gap: 15px;
+}
+
+.mf-look-heading h2 {
+  margin: 0;
+  color: var(--theme-ink, #202843);
+  font-size: 20px;
+  line-height: 1.35;
+}
+
+.mf-look-heading p {
+  margin: 5px 0 0;
+  color: var(--theme-muted, #4c5777);
+  line-height: 1.55;
+}
+
+.mf-look-grid {
+  display: grid;
+  align-items: start;
+  grid-template-columns: minmax(0, 1.32fr) minmax(235px, 0.85fr);
+  gap: 14px;
+  max-width: 1050px;
+}
+
+.mf-look-options {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.mf-look-card {
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--theme-edge, #626e9c43);
+  border-radius: 12px;
+  background: var(--theme-panel, #fafaff);
+  color: var(--theme-ink, #202843);
+}
+
+.mf-look-card h3 {
+  margin: 0 0 10px;
+  color: var(--theme-ink, #202843);
+  font-size: 15px;
+}
+
+.mf-look-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.mf-look-schemes,
+.mf-look-wallpapers {
+  display: grid;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  gap: 7px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.mf-look-schemes label,
+.mf-look-wallpapers label {
+  min-width: 0;
+  align-items: start;
+  border: 1px solid var(--theme-edge, #626e9c43);
+  border-radius: 8px;
+  background: var(--theme-field, #f1f2fb);
+  color: var(--theme-ink, #202843);
+  cursor: pointer;
+}
+
+.mf-look-schemes label {
+  display: flex;
+  min-height: 50px;
+  padding: 7px 9px;
+  gap: 6px;
+}
+
+.mf-look-section label:has(:checked) {
+  border-color: var(--theme-accent-ink, #48349f);
+  background: var(--theme-accent-soft, #dcd4f8);
+}
+
+.mf-look-section label:has(:focus-visible) {
+  outline: 2px solid var(--theme-accent-ink, #48349f);
+  outline-offset: 2px;
+}
+
+.mf-look-section input[type="radio"] {
+  flex: none;
+  margin: 3px 0 0;
+  accent-color: var(--theme-primary, #6050cc);
+}
+
+.mf-look-schemes b,
+.mf-look-schemes small {
+  display: block;
+}
+
+.mf-look-schemes small,
+.mf-look-upload small,
+.mf-look-caption {
+  color: var(--theme-muted, #4c5777);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.mf-look-wallpapers label {
+  display: grid;
+  padding: 5px;
+  gap: 5px 6px;
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+.mf-look-wallpapers b {
+  font-size: 13px;
+}
+
+.mf-look-wallpapers small {
+  color: var(--theme-muted, #4c5777);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.mf-look-thumb {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: clamp(42px, 5.7vw, 74px);
+  overflow: hidden;
+  border: 1px solid var(--theme-edge, #626e9c43);
+  border-radius: 5px;
+  background: var(--scene-base, #0d1124) center / cover no-repeat;
+  grid-column: 1 / -1;
+}
+
+.mf-look-thumb canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.mf-look-wallpapers label[data-scene="snow"] .mf-look-thumb {
+  background-image: url("/appearance/snow-mountain-night.svg");
+}
+
+.mf-look-wallpapers label[data-scene="aurora"] .mf-look-thumb {
+  background-image: url("/appearance/aurora-bay.svg");
+}
+
+.mf-look-wallpapers label[data-scene="dusk"] .mf-look-thumb {
+  background-image: url("/appearance/dusk-coast.svg");
+}
+
+.mf-look-upload {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 11px;
+  gap: 6px 9px;
+}
+
+.mf-look-upload input[hidden] {
+  display: none;
+}
+
+.mf-look-message {
+  margin: 8px 0 0;
+  color: var(--theme-muted, #4c5777);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.mf-look-message[data-error="true"] {
+  color: var(--theme-bad, #8e283b);
+}
+
+.mf-look-preview {
+  position: relative;
+  display: grid;
+  min-height: 146px;
+  aspect-ratio: 1.75;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid var(--theme-edge, #626e9c43);
+  border-radius: 8px;
+  background: var(--scene-base, #0d1124);
+}
+
+.mf-look-preview-image,
+.mf-look-preview-local {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.mf-look-preview-image {
+  background: var(--scene-base, #0d1124) center / cover no-repeat;
+}
+
+.mf-look-preview[data-scene="snow"] .mf-look-preview-image {
+  background-image: url("/appearance/snow-mountain-night.svg");
+}
+
+.mf-look-preview[data-scene="aurora"] .mf-look-preview-image {
+  background-image: url("/appearance/aurora-bay.svg");
+}
+
+.mf-look-preview[data-scene="dusk"] .mf-look-preview-image {
+  background-image: url("/appearance/dusk-coast.svg");
+}
+
+.mf-look-preview[data-scene="local"] .mf-look-preview-image,
+.mf-look-preview[data-scene="plain"] .mf-look-preview-image {
+  display: none;
+}
+
+.mf-look-preview::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--scene-scrim);
+}
+
+.mf-look-preview[data-scene="plain"]::before {
+  background: none;
+}
+
+.mf-look-sample {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  width: min(60%, 136px);
+  padding: 11px;
+  place-items: center;
+  gap: 7px;
+  border: 1px solid var(--theme-edge, #626e9c43);
+  border-radius: 10px;
+  background: var(--theme-panel, #fafaff);
+  box-shadow: 0 8px 23px var(--theme-shadow, #2a305636);
+  color: var(--theme-ink, #202843);
+}
+
+.mf-look-mark {
+  display: grid;
+  width: 29px;
+  height: 29px;
+  place-items: center;
+  border-radius: 8px;
+  background: linear-gradient(152deg, #7b6ae8, #5544c0);
+  color: #ffffff;
+}
+
+.mf-look-mark svg {
+  width: 19px;
+  height: 19px;
+}
+
+.mf-look-sample i {
+  display: block;
+  width: 75%;
+  height: 4px;
+  border-radius: 12px;
+  background: var(--theme-dim, #626e8e);
+  opacity: 0.55;
+}
+
+.mf-look-sample i:nth-last-child(2) {
+  width: 56%;
+}
+
+.mf-look-sample i:last-child {
+  height: 8px;
+  background: var(--theme-primary, #6050cc);
+  opacity: 1;
+}
+
+.mf-look-active {
+  margin: 10px 0 4px;
+  color: var(--theme-ink, #202843);
+  font-weight: 700;
+}
+
+.mf-look-caption {
+  margin: 0;
+}
+
+.mf-look-card > .mf-button {
+  margin-top: 11px;
+}
+
+@media (max-width: 820px) {
+  .mf-look-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .mf-look-preview {
+    max-height: 191px;
+  }
+}
+
+@media (max-width: 600px) {
+  .mf-look-schemes label {
+    padding-inline: 6px;
+  }
+}

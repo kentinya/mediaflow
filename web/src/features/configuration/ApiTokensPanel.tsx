@@ -1,6 +1,12 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { Button } from "../../shared/ui/Button";
+import {
+  ModalCardShell,
+  useModalCardExit,
+  useModalLayer,
+} from "../../shared/ui/modal-card";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 import {
@@ -44,9 +50,7 @@ interface Notice {
   readonly text: string;
 }
 
-type Busy =
-  | { readonly kind: "issue" }
-  | { readonly kind: "revoke"; readonly tokenId: string };
+type Busy = { readonly kind: "issue" } | { readonly kind: "revoke" };
 
 function timeLabel(value: string | null): string {
   if (value === null) return "—";
@@ -143,20 +147,13 @@ function failureNotice(
 
 function TokenRow({
   item,
-  busy,
-  confirming,
+  disabled,
   onAskRevoke,
-  onCancelRevoke,
-  onConfirmRevoke,
 }: {
   readonly item: ApiTokenSummary;
-  readonly busy: Busy | null;
-  readonly confirming: boolean;
+  readonly disabled: boolean;
   readonly onAskRevoke: () => void;
-  readonly onCancelRevoke: () => void;
-  readonly onConfirmRevoke: () => void;
 }) {
-  const revoking = busy?.kind === "revoke" && busy.tokenId === item.tokenId;
   return (
     <tr>
       <th scope="row" className="mf-token-identity">
@@ -180,49 +177,97 @@ function TokenRow({
       <td className="mf-token-row-action">
         {item.status === "revoked" ? (
           <span className="mf-dashboard-meta">{timeLabel(item.revokedAt)}</span>
-        ) : confirming ? (
-          <div className="mf-actions">
-            <Button
-              type="button"
-              variant="secondary"
-              className="mf-token-action"
-              aria-label={`确认吊销 ${item.name}`}
-              disabled={busy !== null}
-              onClick={onConfirmRevoke}
-            >
-              {revoking ? "吊销中…" : "确认吊销"}
-            </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              className="mf-token-action"
-              aria-label={`取消吊销 ${item.name}`}
-              disabled={busy !== null}
-              onClick={onCancelRevoke}
-            >
-              取消
-            </Button>
-          </div>
         ) : (
-          <Button
+          <button
+            id={`api-token-revoke-${item.tokenId}`}
             type="button"
-            variant="secondary"
             className="mf-token-action"
             aria-label={`吊销令牌 ${item.name}`}
-            disabled={busy !== null}
+            disabled={disabled}
             onClick={onAskRevoke}
           >
             吊销
-          </Button>
+          </button>
         )}
       </td>
     </tr>
   );
 }
 
+function RevokeTokenCard({
+  item,
+  busy,
+  closing,
+  onCancel,
+  onConfirm,
+}: {
+  readonly item: ApiTokenSummary;
+  readonly busy: boolean;
+  readonly closing: boolean;
+  readonly onCancel: () => void;
+  readonly onConfirm: () => void;
+}) {
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const locked = busy || closing;
+  const { layerRef } = useModalLayer({
+    onEscape: onCancel,
+    escapeDisabled: () => locked,
+    invokerId: `api-token-revoke-${item.tokenId}`,
+    fallbackFocusId: "api-token-refresh",
+  });
+  useEffect(() => cancelRef.current?.focus(), []);
+
+  return createPortal(
+    <ModalCardShell
+      layerRef={layerRef}
+      closing={closing}
+      busy={busy}
+      title="吊销 API 令牌"
+      titleId="api-token-revoke-title"
+      description={`${item.name} · ${SCOPE_LABELS[item.scope]}`}
+      closeLabel="关闭吊销确认"
+      closeDisabled={locked}
+      onRequestClose={onCancel}
+      role="alertdialog"
+      size="detail"
+      cardClassName="mf-token-revoke-card"
+      bodyScroll
+      footer={
+        <>
+          <Button
+            ref={cancelRef}
+            type="button"
+            variant="secondary"
+            disabled={locked}
+            onClick={onCancel}
+          >
+            取消
+          </Button>
+          <Button
+            type="button"
+            variant="danger"
+            aria-label={`确认吊销 ${item.name}`}
+            disabled={locked}
+            onClick={onConfirm}
+          >
+            {busy ? "正在吊销…" : "确认吊销"}
+          </Button>
+        </>
+      }
+    >
+      <p>
+        吊销后，此令牌无法发起新请求。已受理任务保留原授权，已启用计划保持启用。
+      </p>
+    </ModalCardShell>,
+    document.body,
+  );
+}
+
 export function ApiTokensPanel({
+  active,
   query,
 }: {
+  readonly active: boolean;
   readonly query: UseQueryResult<readonly ApiTokenSummary[]>;
 }) {
   const [name, setName] = useState("");
@@ -231,12 +276,18 @@ export function ApiTokensPanel({
   const [days, setDays] = useState(String(DEFAULT_DAYS));
   const [busy, setBusy] = useState<Busy | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
+  const [revokeNotice, setRevokeNotice] = useState<Notice | null>(null);
   const toastSequence = useRef(0);
   const [issueToast, setIssueToast] =
     useState<AutomationSuccessToastModel | null>(null);
   const [issued, setIssued] = useState<IssuedApiToken | null>(null);
   const [copyState, setCopyState] = useState<string | null>(null);
-  const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  const [revokeTarget, setRevokeTarget] = useState<ApiTokenSummary | null>(
+    null,
+  );
+  const revokeInFlight = useRef(false);
+  const { closing, beginClose } = useModalCardExit();
+  if (!active && revokeTarget !== null) setRevokeTarget(null);
 
   // A rejected list read enters the same session-invalidating authority
   // transition as every other protected read in the shell; issuance and
@@ -263,7 +314,12 @@ export function ApiTokensPanel({
     if (!(await refresh())) return;
     setNotice((previous) =>
       previous !== null && previous.title.endsWith("结果待核实")
-        ? reconciledNotice(previous.title.startsWith("签发") ? "签发" : "吊销")
+        ? reconciledNotice("签发")
+        : previous,
+    );
+    setRevokeNotice((previous) =>
+      previous?.title === "吊销结果待核实"
+        ? reconciledNotice("吊销")
         : previous,
     );
   }
@@ -308,13 +364,15 @@ export function ApiTokensPanel({
   }
 
   async function submitRevoke(item: ApiTokenSummary): Promise<void> {
-    setBusy({ kind: "revoke", tokenId: item.tokenId });
-    setNotice(null);
+    if (busy !== null || closing || revokeInFlight.current) return;
+    revokeInFlight.current = true;
+    setBusy({ kind: "revoke" });
+    setRevokeNotice(null);
     try {
       const result = await revokeApiToken(item.tokenId);
       if (issued?.tokenId === item.tokenId) setIssued(null);
       const listReconciled = await refresh();
-      setNotice({
+      setRevokeNotice({
         tone: "success",
         title: `已吊销 ${result.name}`,
         text:
@@ -336,9 +394,10 @@ export function ApiTokensPanel({
       ) {
         enterRejectedAuthority();
       }
-      setNotice(failureNotice(error, "吊销", listReconciled));
+      setRevokeNotice(failureNotice(error, "吊销", listReconciled));
     } finally {
-      setConfirmingId(null);
+      beginClose(() => setRevokeTarget(null));
+      revokeInFlight.current = false;
       setBusy(null);
     }
   }
@@ -355,6 +414,18 @@ export function ApiTokensPanel({
 
   return (
     <div className="mf-token-panels" role="region" aria-label="API 令牌">
+      {revokeTarget !== null && (
+        <RevokeTokenCard
+          item={revokeTarget}
+          busy={busy?.kind === "revoke"}
+          closing={closing}
+          onCancel={() => {
+            if (!revokeInFlight.current)
+              beginClose(() => setRevokeTarget(null));
+          }}
+          onConfirm={() => void submitRevoke(revokeTarget)}
+        />
+      )}
       {issueToast !== null && (
         <AutomationSuccessToast
           key={issueToast.sequence}
@@ -504,16 +575,21 @@ export function ApiTokensPanel({
       >
         <div className="mf-settings-token-list-head">
           <h2 id="settings-issued-tokens-title">已签发令牌</h2>
-          <Button
+          <button
+            id="api-token-refresh"
             type="button"
-            variant="secondary"
             className="mf-token-action"
             disabled={query.isFetching || busy !== null}
             onClick={() => void retryListRead()}
           >
             {query.isFetching ? "读取中…" : "刷新列表"}
-          </Button>
+          </button>
         </div>
+        {revokeNotice !== null && (
+          <StatusBanner variant={revokeNotice.tone} title={revokeNotice.title}>
+            <p>{revokeNotice.text}</p>
+          </StatusBanner>
+        )}
         {query.isPending ? (
           <p className="mf-settings-token-empty" role="status">
             正在读取令牌状态…
@@ -559,14 +635,11 @@ export function ApiTokensPanel({
                   <TokenRow
                     key={item.tokenId}
                     item={item}
-                    busy={busy}
-                    confirming={confirmingId === item.tokenId}
+                    disabled={busy !== null || closing}
                     onAskRevoke={() => {
-                      setConfirmingId(item.tokenId);
-                      setNotice(null);
+                      setRevokeTarget(item);
+                      setRevokeNotice(null);
                     }}
-                    onCancelRevoke={() => setConfirmingId(null)}
-                    onConfirmRevoke={() => void submitRevoke(item)}
                   />
                 ))}
               </tbody>

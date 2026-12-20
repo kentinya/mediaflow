@@ -17,6 +17,16 @@ const response = (payload: unknown, status = 200) =>
     headers: { "Content-Type": "application/json" },
   });
 
+const uploadConfiguration = (
+  input: HTMLElement,
+  content: string,
+  name = "configuration.json",
+) =>
+  userEvent.upload(
+    input,
+    new File([content], name, { type: "application/json" }),
+  );
+
 const automationUnavailable = () =>
   response(
     {
@@ -904,9 +914,27 @@ describe("V2 configuration direct publication", () => {
     await userEvent.click(
       within(importPanel).getByRole("button", { name: "完整配置 JSON" }),
     );
-    fireEvent.change(within(importPanel).getByLabelText("导入完整配置 JSON"), {
-      target: { value: '{"locale":"zh-CN","storages":[]}' },
+    const input = within(importPanel).getByLabelText("导入完整配置 JSON");
+    const apply = within(importPanel).getByRole("button", {
+      name: "核对并应用",
     });
+    expect(apply).toBeDisabled();
+    for (const [content, message] of [
+      ["{", /文件不是有效的 JSON/],
+      ["[]", /文件必须包含一个 JSON 对象/],
+    ] as const) {
+      await uploadConfiguration(input, content);
+      await waitFor(() => expect(apply).toBeEnabled());
+      await userEvent.click(apply);
+      expect(await within(importPanel).findByRole("alert")).toHaveTextContent(
+        message,
+      );
+      expect(writes).toHaveLength(0);
+    }
+    await uploadConfiguration(
+      within(importPanel).getByLabelText("导入完整配置 JSON"),
+      '{"locale":"zh-CN","storages":[]}',
+    );
     await userEvent.click(
       within(importPanel).getByRole("button", { name: "核对并应用" }),
     );
@@ -921,9 +949,7 @@ describe("V2 configuration direct publication", () => {
       expectedActiveDigest: "digest-1",
     });
     expect(writes[0]?.body).not.toHaveProperty("replaceActive");
-    expect(within(importPanel).getByLabelText("导入完整配置 JSON")).toHaveValue(
-      "",
-    );
+    expect(within(importPanel).queryByText("configuration.json")).toBeNull();
   });
 
   it("keeps failed import input and imports a redacted package on apply", async () => {
@@ -979,7 +1005,7 @@ describe("V2 configuration direct publication", () => {
       name: "导入配置",
     });
     const fullJson = within(importPanel).getByLabelText("导入完整配置 JSON");
-    fireEvent.change(fullJson, { target: { value: '{"locale":"zh-CN"}' } });
+    await uploadConfiguration(fullJson, '{"locale":"zh-CN"}');
     await userEvent.click(
       within(importPanel).getByRole("button", { name: "核对并应用" }),
     );
@@ -988,7 +1014,7 @@ describe("V2 configuration direct publication", () => {
         exact: false,
       }),
     ).not.toHaveLength(0);
-    expect(fullJson).toHaveValue('{"locale":"zh-CN"}');
+    expect(within(importPanel).getByText("configuration.json")).toBeVisible();
     expect(writes).toHaveLength(1);
 
     rejectPublish = false;
@@ -996,12 +1022,11 @@ describe("V2 configuration direct publication", () => {
       within(importPanel).getByRole("button", { name: "脱敏配置包" }),
     );
     const packageJson = within(importPanel).getByLabelText("导入脱敏配置包");
-    fireEvent.change(packageJson, {
-      target: {
-        value:
-          '{"packageKind":"mediaflow.configuration.v1","document":{"locale":"zh-CN"}}',
-      },
-    });
+    await uploadConfiguration(
+      packageJson,
+      '{"packageKind":"mediaflow.configuration.v1","document":{"locale":"zh-CN"}}',
+      "backup.json",
+    );
     await userEvent.click(
       within(importPanel).getByRole("button", { name: "核对并应用" }),
     );
@@ -1045,9 +1070,10 @@ describe("V2 configuration direct publication", () => {
     const importPanel = await screen.findByRole("region", {
       name: "导入配置",
     });
-    fireEvent.change(within(importPanel).getByLabelText("导入完整配置 JSON"), {
-      target: { value: '{"locale":"zh-CN"}' },
-    });
+    await uploadConfiguration(
+      within(importPanel).getByLabelText("导入完整配置 JSON"),
+      '{"locale":"zh-CN"}',
+    );
     await userEvent.click(
       within(importPanel).getByRole("button", { name: "核对并应用" }),
     );
@@ -1117,7 +1143,7 @@ describe("V2 configuration direct publication", () => {
       const original =
         '{"locale":"zh-CN","operationalLogging":{"retentionDays":30}}';
       await screen.findByRole("region", { name: "导入配置" });
-      fireEvent.change(input(), { target: { value: original } });
+      await uploadConfiguration(input(), original);
 
       if (entry === "conflict") {
         await userEvent.click(
@@ -1153,7 +1179,7 @@ describe("V2 configuration direct publication", () => {
       ).toBeVisible();
       expect(statusReads).toBeGreaterThan(priorReads);
       expect(writes).toHaveLength(priorWrites);
-      expect(input()).toHaveValue(original);
+      expect(panel().getByText("configuration.json")).toBeVisible();
       expect(
         panel().queryByRole("button", { name: "确认整份覆盖并发布" }),
       ).toBeNull();
@@ -1163,7 +1189,7 @@ describe("V2 configuration direct publication", () => {
       expect(
         await screen.findByText(/整份覆盖配置序号 5，不会合并/),
       ).toBeVisible();
-      expect(input()).toHaveValue(original);
+      expect(panel().getByText("configuration.json")).toBeVisible();
       expect(writes).toHaveLength(priorWrites);
 
       await userEvent.click(
@@ -1172,11 +1198,11 @@ describe("V2 configuration direct publication", () => {
       await userEvent.click(
         panel().getByRole("button", { name: "完整配置 JSON" }),
       );
-      expect(input()).toHaveValue(original);
-      fireEvent.change(input(), { target: { value: "" } });
+      expect(panel().getByText("configuration.json")).toBeVisible();
+      await userEvent.click(panel().getByRole("button", { name: "移除文件" }));
       expect(confirm()).toBeDisabled();
       const edited = original.replace("30", "31");
-      fireEvent.change(input(), { target: { value: edited } });
+      await uploadConfiguration(input(), edited);
       expect(writes).toHaveLength(priorWrites);
 
       await userEvent.click(confirm());
@@ -1188,7 +1214,7 @@ describe("V2 configuration direct publication", () => {
         expectedActiveVersion: 5,
         expectedActiveDigest: "digest-2",
       });
-      expect(input()).toHaveValue("");
+      expect(panel().queryByText("configuration.json")).toBeNull();
     },
   );
 
@@ -1261,9 +1287,10 @@ describe("V2 configuration direct publication", () => {
     const importPanel = await screen.findByRole("region", {
       name: "导入配置",
     });
-    fireEvent.change(within(importPanel).getByLabelText("导入完整配置 JSON"), {
-      target: { value: '{"locale":"en-US"}' },
-    });
+    await uploadConfiguration(
+      within(importPanel).getByLabelText("导入完整配置 JSON"),
+      '{"locale":"en-US"}',
+    );
     await userEvent.click(
       within(importPanel).getByRole("button", { name: "核对并应用" }),
     );
@@ -1275,9 +1302,7 @@ describe("V2 configuration direct publication", () => {
       screen.getAllByText(/当前生效配置为 active-2/).length,
     ).toBeGreaterThan(0);
     expect(screen.getAllByText(/序号 5/).length).toBeGreaterThan(0);
-    expect(within(importPanel).getByLabelText("导入完整配置 JSON")).toHaveValue(
-      "",
-    );
+    expect(within(importPanel).queryByText("configuration.json")).toBeNull();
     const apply = within(importPanel).getByRole("button", {
       name: "核对并应用",
     });
@@ -1379,9 +1404,10 @@ describe("V2 configuration direct publication", () => {
     const importPanel = await screen.findByRole("region", {
       name: "导入配置",
     });
-    fireEvent.change(within(importPanel).getByLabelText("导入完整配置 JSON"), {
-      target: { value: '{"locale":"ja-JP"}' },
-    });
+    await uploadConfiguration(
+      within(importPanel).getByLabelText("导入完整配置 JSON"),
+      '{"locale":"ja-JP"}',
+    );
     await userEvent.click(
       within(importPanel).getByRole("button", { name: "核对并应用" }),
     );
@@ -1391,11 +1417,10 @@ describe("V2 configuration direct publication", () => {
     ).toBeVisible();
     expect(reconcileReads).toBe(1);
     expect(publishWrites).toBe(1);
-    const json = within(importPanel).getByLabelText("导入完整配置 JSON");
     const apply = within(importPanel).getByRole("button", {
       name: "核对并应用",
     });
-    expect(json).toHaveValue('{"locale":"ja-JP"}');
+    expect(within(importPanel).getByText("configuration.json")).toBeVisible();
     expect(apply).toBeDisabled();
 
     committed = true;
@@ -1406,9 +1431,7 @@ describe("V2 configuration direct publication", () => {
     expect(publishWrites).toBe(1);
     statusUnavailable = false;
     await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
-    expect(await screen.findByLabelText("导入完整配置 JSON")).toHaveValue(
-      '{"locale":"ja-JP"}',
-    );
+    expect(await screen.findByText("configuration.json")).toBeVisible();
     expect(screen.getByRole("button", { name: "核对并应用" })).toBeDisabled();
     await userEvent.click(screen.getByRole("button", { name: "核实当前状态" }));
 
@@ -1420,7 +1443,7 @@ describe("V2 configuration direct publication", () => {
     ).toBeGreaterThan(0);
     expect(screen.getAllByText(/序号 5/).length).toBeGreaterThan(0);
     expect(screen.queryByRole("button", { name: "核实当前状态" })).toBeNull();
-    expect(screen.getByLabelText("导入完整配置 JSON")).toHaveValue("");
+    expect(screen.queryByText("configuration.json")).toBeNull();
     expect(screen.getByRole("button", { name: "核对并应用" })).toBeDisabled();
     expect(reconcileReads).toBe(3);
     expect(publishWrites).toBe(1);
@@ -1519,7 +1542,9 @@ describe("V2 configuration direct publication", () => {
       within(panel).getByRole("button", { name: "吊销令牌 monitor" }),
     );
     await userEvent.click(
-      within(panel).getByRole("button", { name: "确认吊销 monitor" }),
+      within(
+        screen.getByRole("alertdialog", { name: "吊销 API 令牌" }),
+      ).getByRole("button", { name: "确认吊销 monitor" }),
     );
 
     expect(await screen.findByText("已吊销 monitor")).toBeVisible();
@@ -1609,7 +1634,9 @@ describe("V2 configuration direct publication", () => {
       within(panel).getByRole("button", { name: "吊销令牌 lost-monitor" }),
     );
     await userEvent.click(
-      within(panel).getByRole("button", { name: "确认吊销 lost-monitor" }),
+      within(
+        screen.getByRole("alertdialog", { name: "吊销 API 令牌" }),
+      ).getByRole("button", { name: "确认吊销 lost-monitor" }),
     );
     expect(await screen.findByText("已吊销 lost-monitor")).toBeVisible();
     expect(issueWrites).toBe(1);
@@ -1683,7 +1710,9 @@ describe("V2 configuration direct publication", () => {
       within(panel).getByRole("button", { name: "吊销令牌 timeout-monitor" }),
     );
     await userEvent.click(
-      within(panel).getByRole("button", { name: "确认吊销 timeout-monitor" }),
+      within(
+        screen.getByRole("alertdialog", { name: "吊销 API 令牌" }),
+      ).getByRole("button", { name: "确认吊销 timeout-monitor" }),
     );
     expect(await screen.findByText("已吊销 timeout-monitor")).toBeVisible();
     expect(within(panel).getByLabelText("令牌状态 已吊销")).toBeVisible();
@@ -1740,7 +1769,9 @@ describe("V2 configuration direct publication", () => {
       }),
     );
     await userEvent.click(
-      within(panel).getByRole("button", {
+      within(
+        screen.getByRole("alertdialog", { name: "吊销 API 令牌" }),
+      ).getByRole("button", {
         name: "确认吊销 revoke-timeout-monitor",
       }),
     );
@@ -1856,7 +1887,9 @@ describe("V2 configuration direct publication", () => {
       }),
     );
     await userEvent.click(
-      within(panel).getByRole("button", {
+      within(
+        screen.getByRole("alertdialog", { name: "吊销 API 令牌" }),
+      ).getByRole("button", {
         name: "确认吊销 revoke-rejected",
       }),
     );

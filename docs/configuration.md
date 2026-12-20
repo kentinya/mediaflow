@@ -55,8 +55,8 @@ generated input and update its settings. Set the library's `storageId` to the ne
 To use a new organize policy, set `organizePolicy` on the corresponding `recognitionConfigurations`
 entry to the policy ID.
 
-Open `系统设置` → `配置工具` → `导入配置` in the Web UI, paste the generated input (or an eligible
-redacted package) and choose `核对并应用`. The bootstrap named by `MEDIAFLOW_CONFIG` selects the
+Open `系统设置` → `配置工具` → `导入配置` in the Web UI, select the generated JSON file (or an eligible
+redacted package file) and choose `核对并应用`. The bootstrap named by `MEDIAFLOW_CONFIG` selects the
 database for publication; use the same deployment when you start the services. For the container
 layout, the default is `/data/mediaflow.sqlite3`.
 
@@ -65,7 +65,7 @@ check credentials, connections or whether a media directory exists. Check access
 Storage `查看`. After publication the page reads the new Active.
 
 Full JSON import replaces the entire configuration, without merging. If Active changes, the form
-keeps the original JSON and reads the current configuration. If the read fails, choose
+keeps the selected file and reads the current configuration. If the read fails, choose
 `读取当前配置`. To proceed, choose `确认整份覆盖并发布` against the version just reviewed; a further
 change refuses the write again. If the response is lost, the page checks the original request
 without resending it and shows its result separately from the current Active.
@@ -146,8 +146,8 @@ not a same-version restore source. `Usable by this version: YES` means this vers
 restore the file. [Backup and same-version recovery](deployment.md#backup-and-same-version-recovery)
 
 Web settings, business forms and `系统设置` → `配置工具` → `导入配置` share the same direct
-publication services. The import entry accepts either the complete configuration JSON or a
-previously exported redacted configuration package, binds it to the exact Active baseline
+publication services. The import entry accepts either a complete configuration JSON file or a
+previously exported redacted configuration package file, binds it to the exact Active baseline
 and publishes only after explicit submission. Package import requires both
 configuration-management and activation permission, exactly like complete JSON publication. The
 system JSON preview and complete redacted package download remain available. Imported packages/JSON are
