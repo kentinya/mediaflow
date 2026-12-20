@@ -761,6 +761,9 @@ are reconciled from durable identity before another explicit attempt; reads neve
   Use `外观设置` for [browser-local appearance](#web-entry-and-local-appearance).
   Account setup and configuration recovery appear when needed. Command readiness and snapshot
   details are available under `配置工具` → `诊断`; view rules in the Rules workspace.
+  Sidebar entry keeps the previous page until Settings can show its default content, then uses the
+  shared slide. Tabs keep their current content during a slow read and show the shared line at
+  200 ms. Returning to the runtime form preserves the input and shows it at full opacity.
 - **State:** production startup publishes default Active once on a fresh installation. Settings
   shows the actual Active and its diagnostics; published history is retained separately.
   Only Active governs runtime. Settings synchronizes automatically, keeping edits in progress when published

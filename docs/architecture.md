@@ -102,7 +102,7 @@ and business state.
 | --- | --- |
 | [Workspace read region](../web/src/shared/ui/workspace-read-region.tsx) | Reuse the [shared 200 ms reveal](../web/src/shared/ui/read-reveal.ts) to show a single sweeping bar within the existing slot, static in reduced motion. The slot does not resize when the bar appears. Populated content is usable immediately while the already visible bar fades in place without taking space or input; empty/error states and reduced motion remove it immediately. Compact lists can reuse their border, and Task Center keeps its existing table/card slot. Background reads keep valid content available. |
 | [Workspace tab wait](../web/src/shared/ui/workspace-tab-wait.tsx) | Keep the pending tab background stable and reveal a non-blocking progress line over the current list after the shared 200 ms threshold. The selected tab and list stay together until the destination read settles. [Tab switch guarding](../web/src/shared/ui/use-workspace-tab-switch.ts) keeps a late read from navigating away from a newer choice, account or history entry. The owning workspace supplies the query and its recovery. |
-| [Workspace entry reads](../web/src/routes/workspace-entry-reads.ts) | Map the five supported sidebar destinations to their existing first-batch queries. The shell controls presentation; [prepared entry validation](../web/src/shared/navigation/prepared-entry.ts) jointly checks route and authority generation for sidebar and Notification tab handoffs. Only the identity crosses the route boundary; each destination retains its own query, pagination and recovery. |
+| [Workspace entry reads](../web/src/routes/workspace-entry-reads.ts) | Map supported sidebar destinations to their existing first-batch queries. System Settings prepares configuration status and, for healthy Active, the default runtime form. The shell controls presentation; [prepared entry validation](../web/src/shared/navigation/prepared-entry.ts) jointly checks route and authority generation for sidebar and Notification tab handoffs. Only the identity crosses the route boundary; each destination retains its own query, pagination and recovery. |
 | [Card opening](../web/src/shared/ui/card-opening.ts) | Show a pending card after 500 ms, keep it visible for at least 500 ms once shown, and bound the read at eight seconds. |
 | [Submission](../web/src/shared/ui/command-submission.ts) | Lock and send immediately. The primary button uses a 500 ms delay and a 500 ms visible minimum. The first confirmed outcome can start the necessary read before the visual handoff. |
 | [Inventory readback](../web/src/shared/ui/inventory-readback.ts) | Join card exit and the current read result. Block actions on the retained list until handoff. Reveal a pending read 200 ms after exit. On failure schedule one read-only retry after one second. Manual retry supersedes the scheduled or in-flight attempt. |
@@ -293,8 +293,10 @@ Do not delete persisted configuration, definitions, Tasks, Results, records or a
 Implementation: pending feedback is revealed after a real read persists for 400ms; requests,
 errors and ready content are never delayed. The Shell slides the nine sidebar destinations at
 full opacity. Existing local content reveals never dim the entire page. Both library pages reserve
-a refresh-status slot. The System Settings engine-read region interpolates read-stage height changes
-over 300ms to move the already-visible block below smoothly; reduced motion settles statically. These are
+a refresh-status slot. In a direct Settings entry the engine-read region interpolates read-stage height
+changes over 300ms; sidebar entry prepares the default form before the shared slide. Settings tabs keep
+the current pane during a cold read and reuse the shared wait line. Returning to the runtime form
+leaves it at full opacity. Reduced motion settles statically. These are
 presentation choices, not numerical product acceptance requirements.
 
 No schema, execution engine, permission model, Storage mutation or new recovery state changed.

@@ -1,12 +1,11 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import type { UseQueryResult } from "@tanstack/react-query";
 import { Button } from "../../shared/ui/Button";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 import {
   ApiTokensApiError,
   ApiTokensUnknownOutcomeError,
-  fetchApiTokens,
   issueApiToken,
   revokeApiToken,
   type ApiTokenScope,
@@ -19,7 +18,6 @@ import {
   useRejectedAuthorityEntry,
 } from "../../shared/auth/AuthorizedReadBoundary";
 
-const QUERY_KEY = ["api-tokens"] as const;
 const DEFAULT_SCOPE: ApiTokenScope = "read_only";
 const DEFAULT_DAYS = 90;
 
@@ -211,11 +209,11 @@ function TokenRow({
   );
 }
 
-export function ApiTokensPanel() {
-  const query = useQuery({
-    queryKey: QUERY_KEY,
-    queryFn: () => fetchApiTokens(),
-  });
+export function ApiTokensPanel({
+  query,
+}: {
+  readonly query: UseQueryResult<readonly ApiTokenSummary[]>;
+}) {
   const [name, setName] = useState("");
   const [nameEdited, setNameEdited] = useState(false);
   const [scope, setScope] = useState<ApiTokenScope>(DEFAULT_SCOPE);

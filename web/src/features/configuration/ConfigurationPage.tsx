@@ -30,6 +30,11 @@ import {
   useScrollMetrics,
 } from "../../shared/ui/scroll-area";
 import { useReadReveal } from "../../shared/ui/read-reveal";
+import {
+  useWorkspaceSwitchIntent,
+  useWorkspaceSwitchWait,
+} from "../../shared/ui/use-workspace-tab-switch";
+import { WorkspaceTabWait } from "../../shared/ui/workspace-tab-wait";
 import { downloadJsonText } from "../../shared/ui/json-download";
 import {
   readSettingsReturnContext,
@@ -38,7 +43,6 @@ import {
 import { fetchAuthenticatedPrincipal } from "../../shared/api/api-client";
 import {
   exportConfigurationPackage,
-  fetchConfigurationStatus,
   fetchRevision,
   fetchRevisionObjects,
   fetchSystemSettings,
@@ -66,7 +70,15 @@ import {
   type RetainedSettingsSession,
 } from "./configuration-draft-session";
 
-const QUERY_KEY = ["configuration-status"] as const;
+import {
+  apiTokensOptions,
+  configurationActiveUnavailable,
+  configurationRevisionId,
+  configurationStatusKey as QUERY_KEY,
+  configurationStatusOptions,
+  engineSettingsOptions,
+} from "./settings-queries";
+import "./settings-navigation.css";
 
 const PENDING_APPLY_PREFIX = "mediaflow.configuration.apply-pending:v1:";
 
@@ -240,11 +252,8 @@ const stringList = (value: unknown): readonly string[] =>
 const numberValue = (value: unknown): number | null =>
   typeof value === "number" && Number.isFinite(value) ? value : null;
 
-const revisionIdOf = (value: unknown): string | null => {
-  const record = asRecord(value);
-  const id = text(record?.revisionId, "");
-  return id === "" || id === "-" ? null : id;
-};
+const revisionIdOf = (value: unknown) =>
+  configurationRevisionId(asRecord(value));
 
 /** Why the runtime has not consumed the Active settings snapshot. */
 const CONSUMPTION_REASONS: Readonly<Record<string, string>> = {
@@ -513,10 +522,7 @@ function readStatusModel(data: ConfigurationStatus | undefined): StatusModel {
   const activeVersion =
     numberValue(activeRecord?.revisionSequence) ??
     numberValue(activeRecord?.version);
-  const activeUnavailable =
-    Boolean(data?.unavailableReason) ||
-    data?.health === "UNAVAILABLE" ||
-    data?.recoveryRequired === true;
+  const activeUnavailable = configurationActiveUnavailable(data);
   const activeHealthy = activeId !== null && !activeUnavailable;
   return {
     activeId,
@@ -829,6 +835,7 @@ const SETTINGS_SECTIONS = [
   { id: "tokens", label: "API 令牌" },
   { id: "tools", label: "配置工具" },
 ] as const;
+type SettingsSection = (typeof SETTINGS_SECTIONS)[number]["id"];
 
 /**
  * The configuration textarea stays the real native editor: selection, typing,
@@ -867,12 +874,19 @@ export function ConfigurationPage() {
   const returnContext = readSettingsReturnContext(search);
   const navigate = useNavigate();
   const client = useQueryClient();
-  const query = useQuery({
-    queryKey: QUERY_KEY,
-    queryFn: () => fetchConfigurationStatus(token),
-    enabled: token !== null,
-    retry: false,
+  const query = useQuery(configurationStatusOptions(token));
+  const canReadSections = token !== null && query.isSuccess;
+  const engineQuery = useQuery({
+    ...engineSettingsOptions(token),
+    enabled: canReadSections,
   });
+  const tokensQuery = useQuery(apiTokensOptions(canReadSections));
+  const {
+    pending: pendingSection,
+    requestTarget: requestSection,
+    cancel: cancelSectionSwitch,
+    isCurrentLocation,
+  } = useWorkspaceSwitchIntent<SettingsSection>(token !== null);
   const showStatusWait = useReadReveal(
     query.data === undefined && !query.isError,
   );
@@ -1211,6 +1225,44 @@ export function ConfigurationPage() {
 
   const selectedView =
     selectionId === null ? null : (views[selectionId] ?? null);
+  const revisionReading =
+    selectionId !== null &&
+    (selectedView === null ||
+      selectedView.settingsState === "idle" ||
+      selectedView.settingsState === "loading" ||
+      selectedView.detailState === "idle" ||
+      selectedView.detailState === "loading" ||
+      selectedView.checksState === "idle" ||
+      selectedView.checksState === "loading");
+  function sectionNeedsRead(target: SettingsSection) {
+    if (target === "appearance" || query.isError) return false;
+    if (query.isPending) return true;
+    if (target === "runtime") return engineQuery.isPending;
+    if (target === "tokens") return tokensQuery.isPending;
+    return revisionReading;
+  }
+
+  const switchSection = useCallback(
+    (target: SettingsSection) =>
+      navigate({
+        to: "/configuration",
+        search: (previous) => ({ ...previous, panel: target }),
+        replace: true,
+        // The mounted sections keep their form input across a tab change.
+        ignoreBlocker: true,
+      }),
+    [navigate],
+  );
+  const sectionReadPending =
+    pendingSection !== null && sectionNeedsRead(pendingSection);
+  const showSectionWait = useWorkspaceSwitchWait(
+    sectionReadPending ? pendingSection : null,
+  );
+  useEffect(() => {
+    if (pendingSection === null || sectionReadPending || !isCurrentLocation())
+      return;
+    void switchSection(pendingSection);
+  }, [pendingSection, sectionReadPending, isCurrentLocation, switchSection]);
   // Follow the Active the status read actually names. A clean form adopts the
   // new snapshot; a form with typed input moves to the new Active while keeping
   // the exact input, focus target, and edit baseline that input was typed
@@ -2384,27 +2436,41 @@ export function ConfigurationPage() {
           <button
             key={id}
             type="button"
+            className="mf-workspace-tab-target"
             aria-current={section === id ? "page" : undefined}
             aria-controls={`settings-section-${id}`}
+            data-tab-requested={pendingSection === id || undefined}
             onClick={() => {
-              if (section === id) return;
-              void navigate({
-                to: "/configuration",
-                search: (previous) => ({ ...previous, panel: id }),
-                replace: true,
-                // Sections stay mounted so switching preserves form input.
-                ignoreBlocker: true,
-              });
+              if (section === id) {
+                cancelSectionSwitch();
+                return;
+              }
+              if (pendingSection === id) return;
+              if (token !== null && sectionNeedsRead(id)) {
+                requestSection(id);
+                return;
+              }
+              cancelSectionSwitch();
+              void switchSection(id);
             }}
           >
             {label}
           </button>
         ))}
       </ScrollRegion>
-      <div id="settings-section-appearance" hidden={section !== "appearance"}>
+      <div
+        id="settings-section-appearance"
+        className="mf-settings-tab-content"
+        hidden={section !== "appearance"}
+      >
+        {section === "appearance" && showSectionWait && <WorkspaceTabWait />}
         <AppearancePanel />
       </div>
-      <div hidden={section === "appearance"}>
+      <div
+        className="mf-settings-tab-content"
+        hidden={section === "appearance"}
+      >
+        {section !== "appearance" && showSectionWait && <WorkspaceTabWait />}
         <AuthorizedReadBoundary
           query={query}
           unavailableTitle="配置状态不可用"
@@ -2541,10 +2607,10 @@ export function ConfigurationPage() {
                   id="settings-section-runtime"
                   hidden={section !== "runtime"}
                 >
-                  <AutomationSettingsPanel />
+                  <AutomationSettingsPanel query={engineQuery} />
                 </div>
                 <div id="settings-section-tokens" hidden={section !== "tokens"}>
-                  <ApiTokensPanel />
+                  <ApiTokensPanel query={tokensQuery} />
                 </div>
                 <div
                   id="settings-section-general"

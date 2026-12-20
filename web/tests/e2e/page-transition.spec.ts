@@ -2056,6 +2056,8 @@ interface SettingsFrame {
   readonly form: boolean;
   /** The settings workspace is on screen. */
   readonly workspace: boolean;
+  readonly pageWait: boolean;
+  readonly slideOffset: number;
   /** The engine read's bounded failure banner is on screen. */
   readonly error: boolean;
   /** The section controls' document-absolute top once rendered. */
@@ -2088,15 +2090,17 @@ async function startSettingsProbe(page: Page, windowMs = 2_400): Promise<void> {
       );
       const surface = sections?.closest(".mf-page-surface");
       // Measure the tab layout independently of the shared page slide.
+      const surfaceStyle = surface ? getComputedStyle(surface) : null;
       const slideOffset =
-        surface === null || surface === undefined
-          ? 0
-          : Number.parseFloat(getComputedStyle(surface).insetBlockStart) || 0;
+        (Number.parseFloat(surfaceStyle?.insetBlockStart ?? "") || 0) +
+        (Number.parseFloat(surfaceStyle?.translate.split(" ")[1] ?? "") || 0);
       frames.push({
         at: performance.now() - started,
         banner: text.includes("正在读取引擎设置"),
         form: document.querySelector('[aria-label="系统运行设置"]') !== null,
         workspace: document.querySelector(".mf-settings-page") !== null,
+        pageWait: document.querySelector(".mf-shell-page-wait") !== null,
+        slideOffset,
         error: text.includes("引擎设置暂不可用"),
         sectionsTop:
           sections === null
@@ -2164,10 +2168,7 @@ test("settings handoff keeps the engine wait hidden through a fast read and a ca
       writes.push(`${request.method()} ${new URL(request.url()).pathname}`);
     }
   });
-  // Only the engine-settings read this page really issues is delayed, by less
-  // than a genuine-wait threshold: the configuration status answers first and
-  // the engine read lands a moment later — the observed B52.2-02 handoff.
-  const engineDelayMs = 220;
+  const engineDelayMs = 65;
   await page.route("**/api/operations/automation/settings*", async (route) => {
     const response = await route.fetch();
     if (engineDelayMs > 0) {
@@ -2187,9 +2188,10 @@ test("settings handoff keeps the engine wait hidden through a fast read and a ca
   await page.waitForTimeout(200);
   let frames = await stopSettingsProbe(page);
   expect(frames.length).toBeGreaterThan(10);
-  // The workspace was on screen before the form arrived, and the wait
-  // line never appeared in any frame of this handoff.
-  expect(frames.some((frame) => frame.workspace && !frame.form)).toBe(true);
+  // Settings and the ready form arrive together in the first page frame.
+  expect(frames.find((frame) => frame.workspace)?.form).toBe(true);
+  expect(frames.some((frame) => frame.pageWait)).toBe(false);
+  expect(frames.some((frame) => frame.slideOffset > 0)).toBe(true);
   expect(frames.filter((frame) => frame.banner)).toHaveLength(0);
   expect(frames.at(-1)?.form).toBe(true);
   expectSectionsStableThroughHandoff(frames);
@@ -2224,6 +2226,7 @@ test("settings handoff keeps the engine wait hidden through a fast read and a ca
   await page.waitForTimeout(250);
   frames = await stopSettingsProbe(page);
   expect(frames.filter((frame) => frame.banner)).toHaveLength(0);
+  expect(frames.some((frame) => frame.slideOffset > 0)).toBe(true);
   expect(frames.at(-1)?.form).toBe(true);
   expectSectionsStableThroughHandoff(frames);
 
@@ -2231,7 +2234,7 @@ test("settings handoff keeps the engine wait hidden through a fast read and a ca
   expect(writes).toEqual([]);
 });
 
-test("a slow engine read shows one stable waiting state before the form takes over", async ({
+test("a slow Settings entry keeps the source page and shows one shared wait line", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1536, height: 1024 });
@@ -2246,34 +2249,85 @@ test("a slow engine read shows one stable waiting state before the form takes ov
 
   await startSettingsProbe(page, 3_600);
   await openSidebarLink(page, "Configuration");
+  const line = page.locator(".mf-shell-page-wait .mf-workspace-tab-wait");
+  await expect(line).toBeVisible();
+  await expect(page.getByRole("region", { name: "探索" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "系统设置" })).toHaveCount(0);
   await expect.poll(() => currentPath(page)).toBe("/configuration");
-  await expect(page.getByText("正在读取引擎设置")).toBeVisible();
   await expect(
     page.getByRole("region", { name: "系统运行设置" }),
   ).toBeVisible();
   await page.waitForTimeout(200);
   const frames = await stopSettingsProbe(page);
-  // The section controls appeared first, without the wait line.
-  expect(
-    frames.some((frame) => frame.workspace && !frame.banner && !frame.form),
-  ).toBe(true);
-  // Then exactly one unbroken stretch of the waiting state, handed over
-  // directly to the form: no frame with both, no gap of removed banner before
-  // the form arrives, and no second flash after it.
-  const firstBanner = frames.findIndex((frame) => frame.banner);
-  const firstForm = frames.findIndex((frame) => frame.form);
-  expect(firstBanner).toBeGreaterThan(-1);
-  expect(firstForm).toBeGreaterThan(firstBanner);
-  for (const frame of frames.slice(firstBanner, firstForm)) {
-    expect(frame.banner).toBe(true);
-    expect(frame.form).toBe(false);
-  }
-  expect(frames.at(-1)?.banner).toBe(false);
+  expect(frames.some((frame) => frame.pageWait && !frame.workspace)).toBe(true);
+  expect(frames.find((frame) => frame.workspace)?.form).toBe(true);
+  expect(frames.some((frame) => frame.banner)).toBe(false);
   expect(frames.at(-1)?.form).toBe(true);
-  // The controls stay fixed through the waiting line and form handoff.
   expectSectionsStableThroughHandoff(frames);
-  await expect(page.getByText("正在读取引擎设置")).toHaveCount(0);
+  await expect(line).toHaveCount(0);
   await expectNoHorizontalOverflow(page);
+});
+
+test("Settings tab handoff keeps the current pane during a slow read and never replays the runtime fade", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await connect(page);
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/system/settings?revisionId=*", async (route) => {
+    await held;
+    await route.continue();
+  });
+  try {
+    await openSidebarLink(page, "Configuration");
+    const sections = page.getByRole("navigation", { name: "设置分区" });
+    const runtime = sections.getByRole("button", { name: "运行设置" });
+    const general = sections.getByRole("button", { name: "常规设置" });
+    const appearance = sections.getByRole("button", { name: "外观设置" });
+    const form = page.getByRole("region", { name: "系统运行设置" });
+    const wait = page.locator(
+      ".mf-settings-tab-content .mf-workspace-tab-wait",
+    );
+    await expect(form).toBeVisible();
+    await general.click();
+    await expect(wait).toBeVisible();
+    await expect(runtime).toHaveAttribute("aria-current", "page");
+    await expect(general).toHaveAttribute("data-tab-requested", "true");
+    await expect(form).toBeVisible();
+
+    await appearance.click();
+    await expect(appearance).toHaveAttribute("aria-current", "page");
+    await expect(wait).toHaveCount(0);
+    await general.click();
+    await expect(wait).toBeVisible();
+    release();
+    await expect(general).toHaveAttribute("aria-current", "page");
+    await expect(
+      page.getByRole("region", { name: "高级设置字段" }),
+    ).toBeVisible();
+    await expect(wait).toHaveCount(0);
+
+    await page.evaluate(() => {
+      const region = document.querySelector<HTMLElement>(
+        "#settings-section-runtime",
+      )!;
+      region.addEventListener("transitionrun", (event) => {
+        if (event.propertyName === "opacity") {
+          region.setAttribute("data-test-faded", "true");
+        }
+      });
+    });
+    await runtime.click();
+    await expect(form).toBeVisible();
+    await page.waitForTimeout(220);
+    await expect(page.locator("[data-test-faded]")).toHaveCount(0);
+    await expect(wait).toHaveCount(0);
+  } finally {
+    release();
+  }
 });
 
 test("a failed engine read lands on the existing recovery without a wait flash", async ({

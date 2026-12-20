@@ -12,6 +12,11 @@ import { nextSidebarReadId } from "../shared/navigation/sidebar-entry-read";
 import { rulesSidebarReadOptions } from "../features/rules/rules-inventory-data";
 import { automationDefinitionRangeOptions } from "../features/operations/automation-query";
 import { storageInventoryQueryOptions } from "../features/storage/storage-management-query";
+import {
+  configurationStatusOptions,
+  engineSettingsOptions,
+  hasHealthyConfiguration,
+} from "../features/configuration/settings-queries";
 
 /** Choose the existing destination query; the shell only runs the handoff. */
 export function workspaceEntryRead(
@@ -21,6 +26,25 @@ export function workspaceEntryRead(
   path: string,
 ): ReturnType<PrepareWorkspaceDestination> {
   if (token === null) return undefined;
+  if (path === "/configuration") {
+    const status = configurationStatusOptions(token);
+    const engine = engineSettingsOptions(token);
+    const cached = client.getQueryData(status.queryKey);
+    if (
+      cached !== undefined &&
+      (!hasHealthyConfiguration(cached) ||
+        client.getQueryData(engine.queryKey) !== undefined)
+    ) {
+      return undefined;
+    }
+    return {
+      read: async () => {
+        if (hasHealthyConfiguration(await client.ensureQueryData(status))) {
+          await client.ensureQueryData(engine);
+        }
+      },
+    };
+  }
   if (
     path === "/rules" ||
     path === "/operations/automation" ||

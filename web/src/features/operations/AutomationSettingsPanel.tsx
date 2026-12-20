@@ -33,14 +33,17 @@ import {
   useState,
   type RefObject,
 } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useQuery,
+  useQueryClient,
+  type UseQueryResult,
+} from "@tanstack/react-query";
 import { useAuthGeneration, useAuthToken } from "../../shared/api/auth-context";
 import { AuthorizedReadBoundary } from "../../shared/auth/AuthorizedReadBoundary";
 import { Button } from "../../shared/ui/Button";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { useReadReveal } from "../../shared/ui/read-reveal";
 import {
-  fetchAutomationSettings,
   fetchAuthenticatedPrincipal,
   reconcileAutomationSettings,
   saveAutomationSettings,
@@ -71,7 +74,7 @@ import {
   type FieldResolution,
 } from "./automation-settings-recovery";
 
-const QUERY_KEY = ["operations", "automation-engine-settings"] as const;
+import { engineSettingsKey as QUERY_KEY } from "../configuration/settings-queries";
 const PRINCIPAL_QUERY_KEY = ["authenticated-principal"] as const;
 
 /** Which backend failure stage/reason copy the operator sees. */
@@ -579,21 +582,14 @@ function RuntimeAdoptionCard({
   );
 }
 
-export function AutomationSettingsPanel() {
+export function AutomationSettingsPanel({
+  query,
+}: {
+  readonly query: UseQueryResult<AutomationSettingsRead>;
+}) {
   const token = useAuthToken();
   const authGeneration = useAuthGeneration();
   const queryClient = useQueryClient();
-  const query = useQuery({
-    queryKey: QUERY_KEY,
-    queryFn: () => fetchAutomationSettings(token),
-    enabled: token !== null,
-    retry: false,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-    // The readback must show real adoption movement, so it is re-read on a
-    // bounded interval while this surface is open.  A read has no side effect.
-    refetchInterval: 5_000,
-  });
   // The backend-authenticated identity scopes the retained unknown submission.
   // It is a read only; it never admits work or grants authority.
   const principalQuery = useQuery({
@@ -1137,10 +1133,7 @@ export function AutomationSettingsPanel() {
           }
           if (model.target === null) {
             return (
-              <section
-                className="mf-panel mf-content-settle"
-                aria-label="系统运行设置"
-              >
+              <section className="mf-panel" aria-label="系统运行设置">
                 <StatusBanner variant="info" title="尚无已发布的设置">
                   <p>
                     {model.unavailable?.nextAction ??
@@ -1152,11 +1145,7 @@ export function AutomationSettingsPanel() {
           }
           const target = model.target;
           return (
-            // The ready model takes over from the read's waiting region with the
-            // shared first-render settle, so the handoff eases in once instead of
-            // popping in; an ancestor class change (entry window closing, a card
-            // layer opening or closing) never replays or dims it again.
-            <div className="mf-automation-settings mf-content-settle">
+            <div className="mf-automation-settings">
               <section
                 className="mf-automation-settings-grid"
                 aria-label="系统运行设置"
