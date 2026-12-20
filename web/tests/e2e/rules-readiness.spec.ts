@@ -567,6 +567,32 @@ test.describe("Rules readiness and Settings handoff", () => {
 });
 
 test.describe("Rules reference-aligned workspace presentation", () => {
+  test("a long organize operation keeps the select at the same height on a narrow phone", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 844 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await resetRules(page);
+    await openRules(page, "?section=organizePolicies");
+    await page
+      .getByRole("button", { name: "添加整理策略", exact: true })
+      .click();
+    const card = page.getByRole("dialog", { name: "添加整理策略" });
+    const operation = card.getByRole("combobox", { name: "整理操作" });
+    await expect(operation).toBeVisible();
+    const height = await operation.evaluate((element) => element.offsetHeight);
+    await operation.selectOption("hard_link");
+    await expect(operation).toHaveValue("hard_link");
+    expect(await operation.evaluate((element) => element.offsetHeight)).toBe(
+      height,
+    );
+    expect(
+      await card.evaluate(
+        (element) => element.scrollWidth - element.clientWidth,
+      ),
+    ).toBeLessThanOrEqual(1);
+  });
+
   test("the content header has no refresh while five tabs have no local filters", async ({
     page,
   }) => {

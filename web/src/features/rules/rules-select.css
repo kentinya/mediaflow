@@ -1,0 +1,18 @@
+@media (max-width: 380px) {
+  .mf-rules-form-card
+    :is(
+      .mf-rules-section-body,
+      .mf-unified-grid,
+      .mf-rules-complete-flow-inputs
+    )
+    > :is(label, .mf-rules-field):has(> select) {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Read-only rule fields retain their form layout without inviting a click. */
+@supports (appearance: base-select) and selector(::picker(select)) {
+  .mf-rules-form-card select:disabled::picker-icon {
+    visibility: hidden;
+  }
+}

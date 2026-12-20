@@ -1,4 +1,5 @@
 import { useNearListEnd } from "../../shared/ui/use-near-list-end";
+import "./rules-select.css";
 import {
   useCallback,
   useEffect,
