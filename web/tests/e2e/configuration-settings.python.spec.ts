@@ -765,10 +765,17 @@ test("390px touch Settings keeps the token card in view and revokes from the scr
     await confirm.tap();
     await expect(card).toHaveCount(0);
     await expect(panel.getByRole("button", { name: "刷新列表" })).toBeFocused();
+    const revokeToast = panel.locator(
+      ".mf-automation-success-feedback.is-save",
+    );
     await expect(
-      panel.getByText("已吊销 narrow-monitor", { exact: true }),
+      revokeToast.getByText("已吊销 narrow-monitor", { exact: true }),
     ).toBeVisible();
+    await expect(revokeToast).toHaveCSS("position", "fixed");
+    await expect(panel.locator(".mf-status-success")).toHaveCount(0);
     expect(revokes).toHaveLength(1);
+    await expect(row.getByLabel("令牌状态 已吊销")).toBeVisible();
+    await expect(revokeToast).toHaveCount(0, { timeout: 6_000 });
     await expect(row.getByLabel("令牌状态 已吊销")).toBeVisible();
     const revoked = await request.get("/api/tasks", {
       headers: { Authorization: `Bearer ${plaintext}` },

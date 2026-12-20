@@ -278,7 +278,7 @@ export function ApiTokensPanel({
   const [notice, setNotice] = useState<Notice | null>(null);
   const [revokeNotice, setRevokeNotice] = useState<Notice | null>(null);
   const toastSequence = useRef(0);
-  const [issueToast, setIssueToast] =
+  const [successToast, setSuccessToast] =
     useState<AutomationSuccessToastModel | null>(null);
   const [issued, setIssued] = useState<IssuedApiToken | null>(null);
   const [copyState, setCopyState] = useState<string | null>(null);
@@ -328,7 +328,7 @@ export function ApiTokensPanel({
     if (!canIssue) return;
     setBusy({ kind: "issue" });
     setNotice(null);
-    setIssueToast(null);
+    setSuccessToast(null);
     setCopyState(null);
     try {
       const result = await issueApiToken({
@@ -341,7 +341,7 @@ export function ApiTokensPanel({
       setNameEdited(false);
       setScope(DEFAULT_SCOPE);
       setDays(String(DEFAULT_DAYS));
-      setIssueToast({
+      setSuccessToast({
         sequence: ++toastSequence.current,
         message: "令牌已签发",
         variant: "save",
@@ -368,21 +368,18 @@ export function ApiTokensPanel({
     revokeInFlight.current = true;
     setBusy({ kind: "revoke" });
     setRevokeNotice(null);
+    setSuccessToast(null);
     try {
       const result = await revokeApiToken(item.tokenId);
       if (issued?.tokenId === item.tokenId) setIssued(null);
-      const listReconciled = await refresh();
-      setRevokeNotice({
-        tone: "success",
-        title: `已吊销 ${result.name}`,
-        text:
-          result.revokedAt === null
-            ? "令牌已吊销，不能再发起请求。已受理任务和已启用计划不受影响。"
-            : `令牌自 ${timeLabel(result.revokedAt)} 起不能发起请求。已受理任务和已启用计划不受影响。${
-                listReconciled
-                  ? "列表已重新读取。"
-                  : "列表重读未成功，请重新读取核对状态。"
-              }`,
+      await refresh();
+      beginClose(() => {
+        setRevokeTarget(null);
+        setSuccessToast({
+          sequence: ++toastSequence.current,
+          message: `已吊销 ${result.name}`,
+          variant: "save",
+        });
       });
     } catch (error) {
       let listReconciled: boolean | null = null;
@@ -395,8 +392,8 @@ export function ApiTokensPanel({
         enterRejectedAuthority();
       }
       setRevokeNotice(failureNotice(error, "吊销", listReconciled));
-    } finally {
       beginClose(() => setRevokeTarget(null));
+    } finally {
       revokeInFlight.current = false;
       setBusy(null);
     }
@@ -426,11 +423,11 @@ export function ApiTokensPanel({
           onConfirm={() => void submitRevoke(revokeTarget)}
         />
       )}
-      {issueToast !== null && (
+      {successToast !== null && (
         <AutomationSuccessToast
-          key={issueToast.sequence}
-          toast={issueToast}
-          onClose={() => setIssueToast(null)}
+          key={successToast.sequence}
+          toast={successToast}
+          onClose={() => setSuccessToast(null)}
         />
       )}
       <section
