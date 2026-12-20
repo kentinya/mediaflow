@@ -42,7 +42,10 @@ import {
 } from "@tanstack/react-query";
 import { useBlocker } from "@tanstack/react-router";
 import { useAuthToken } from "../../shared/api/auth-context";
-import { useReadReveal } from "../../shared/ui/read-reveal";
+import {
+  useFirstProgressMinimum,
+  useReadReveal,
+} from "../../shared/ui/read-reveal";
 import { fetchAuthStatus } from "../../shared/api/auth-api";
 import type { OrganizeDiscoveryModel } from "../../entities/operations/discovery";
 import {
@@ -476,7 +479,7 @@ const OVERVIEW_STATUS_LABELS: Readonly<Record<OrganizeOverviewStatus, string>> =
 /** The Files footer slot that owns the current legal per-file save action. */
 const FILES_REVIEW_ACTION_ID = "mf-organize-files-review-action";
 const FILES_ANALYSIS_RETURN_MS = 460;
-const FILES_SUBMITTING_MINIMUM_MS = 200;
+const FILES_PREPARATION_STAGE_MINIMUM_MS = 500;
 const ORGANIZE_PLAN_READING_MS = 900;
 
 type FilesStatusTone = "blue" | "green" | "amber" | "red" | "neutral";
@@ -879,10 +882,13 @@ export function ManualOrganizeDialog({
           requestId: session.requestId,
         }
       : null;
+  const submittingFromFiles =
+    filesHost && session.phase === "submitting" && originalRequest === null;
+  const [initialFilesSubmission] = useState(submittingFromFiles);
   const submittingFeedback = useReadReveal(
-    filesHost && session.phase === "submitting" && originalRequest === null,
+    submittingFromFiles,
     0,
-    FILES_SUBMITTING_MINIMUM_MS,
+    FILES_PREPARATION_STAGE_MINIMUM_MS,
   );
   const originalRequestRead = useQuery({
     queryKey: ["files-organize-original-request", token, originalRequest],
@@ -1115,8 +1121,9 @@ export function ManualOrganizeDialog({
           const started = planReadingStarted.current;
           const remaining =
             (preparationSourceReadIncomplete ||
-              window.matchMedia?.("(prefers-reduced-motion: no-preference)")
-                .matches) &&
+              (!initialFilesSubmission &&
+                window.matchMedia?.("(prefers-reduced-motion: no-preference)")
+                  .matches)) &&
             started?.id === previewId
               ? ORGANIZE_PLAN_READING_MS - (performance.now() - started.time)
               : 0;
@@ -1139,6 +1146,7 @@ export function ManualOrganizeDialog({
     };
   }, [
     discoveryId,
+    initialFilesSubmission,
     organizeFlowEnded,
     preparation?.previewId,
     preparation?.status,
@@ -4137,8 +4145,31 @@ export function ManualOrganizeDialog({
           primaryLimitStopped ||
           preparationNoPrimarySources ||
           preparation?.progress.materialRefusal != null)));
+  const preparationFeedbackAvailable =
+    !organizeFlowEnded &&
+    originalRequest === null &&
+    !preparationUnavailable &&
+    !preparationHandoffReadFailed &&
+    !workerCheckRequired &&
+    !preparationSourceReadIncomplete &&
+    preparationStoppedTitle === null;
+  const showSubmittingFeedback =
+    submittingFeedback && preparationFeedbackAvailable;
+  // The plan can be verified while the submitting screen is still visible.
+  // Start this minimum only when the reading screen can take its place.
+  const holdPlanReadingFeedback = useFirstProgressMinimum(
+    initialFilesSubmission &&
+      preparationFeedbackAvailable &&
+      !showSubmittingFeedback &&
+      (preparation?.status === "completed" ||
+        preparation?.status === "partial_success") &&
+      preparation.previewId !== null,
+    FILES_PREPARATION_STAGE_MINIMUM_MS,
+  );
   const firstPlanPreparationView =
     session.phase === "submitting" ||
+    showSubmittingFeedback ||
+    holdPlanReadingFeedback ||
     (subsetRefresh === null &&
       (preparationUnavailable || preparation === undefined)) ||
     preparationTerminalFirstScreen ||
@@ -4153,15 +4184,6 @@ export function ManualOrganizeDialog({
    * stopped or its heartbeat expired after the result was published.
    */
   const preparationWorkerBlocking = workerCheckRequired;
-  const showSubmittingFeedback =
-    submittingFeedback &&
-    firstPlanPreparationView &&
-    originalRequest === null &&
-    !preparationUnavailable &&
-    !preparationHandoffReadFailed &&
-    !preparationWorkerBlocking &&
-    !preparationSourceReadIncomplete &&
-    preparationStoppedTitle === null;
   /**
    * The one preparation status region shared by the Files and Task Center
    * hosts. Both read the same admission, walk, plan association and summary
@@ -6638,6 +6660,8 @@ export function ManualOrganizeDialog({
 
   const renderBody = () =>
     session.phase === "submitting" ||
+    showSubmittingFeedback ||
+    holdPlanReadingFeedback ||
     (subsetRefresh === null &&
       analysisReadbackFile === null &&
       (preparationUnavailable || preparation === undefined)) ? (

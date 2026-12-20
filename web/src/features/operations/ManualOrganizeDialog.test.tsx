@@ -1963,7 +1963,11 @@ async function openDialog(
     );
   }
   if (entry === "overview") {
-    await screen.findByRole("region", { name: "本次整理概览" });
+    await screen.findByRole(
+      "region",
+      { name: "本次整理概览" },
+      { timeout: 5_000 },
+    );
   }
   return Object.assign(backend, { router });
 }

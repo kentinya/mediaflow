@@ -186,6 +186,28 @@ export function holdProgressMinimum(
   });
 }
 
+/** Keep the first appearance of a progress stage visible through its minimum. */
+export function useFirstProgressMinimum(
+  visible: boolean,
+  minimumMs: number,
+): boolean {
+  const [elapsed, setElapsed] = useState(false);
+
+  useEffect(() => {
+    if (!visible || elapsed) return undefined;
+    let timer: number | undefined;
+    const frame = window.requestAnimationFrame(() => {
+      timer = window.setTimeout(() => setElapsed(true), minimumMs);
+    });
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+    };
+  }, [elapsed, minimumMs, visible]);
+
+  return visible && !elapsed;
+}
+
 /**
  * The shared workspace list-hint timing.
  *

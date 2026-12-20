@@ -622,6 +622,58 @@ test("a folder selection starts the bounded discovery journey instead of a direc
   await expect(card.getByRole("button", { name: /整批复核/ })).toBeVisible();
 });
 
+test("both initial Organize stages stay visible for at least 500 ms", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await resetFakeOrganize(page);
+  await openFiles(page);
+  await page.getByRole("checkbox", { name: "选择 Movies" }).check();
+
+  const timing = await page.evaluateHandle(() => {
+    const times: {
+      submitting?: number;
+      submissionEnded?: number;
+      secondStep?: number;
+      secondStepEnded?: number;
+    } = {};
+    const observer = new MutationObserver(() => {
+      const heading = document.querySelector(".mf-organize-preparation-title");
+      if (heading?.textContent === "正在提交整理申请") {
+        times.submitting ??= performance.now();
+      } else if (times.submitting !== undefined) {
+        times.submissionEnded ??= performance.now();
+      }
+      if (heading?.textContent === "正在读取整理方案") {
+        times.secondStep ??= performance.now();
+      } else if (times.secondStep !== undefined) {
+        times.secondStepEnded ??= performance.now();
+      }
+      if (document.querySelector('[aria-label="本次整理概览"]') !== null) {
+        observer.disconnect();
+      }
+    });
+    observer.observe(document.body, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+    });
+    return times;
+  });
+  await page.getByRole("button", { name: "批量整理" }).click();
+  await expect(
+    page.getByRole("region", { name: "本次整理概览" }),
+  ).toBeVisible();
+  const { submitting, submissionEnded, secondStep, secondStepEnded } =
+    await timing.jsonValue();
+  expect(submitting).toBeDefined();
+  expect(submissionEnded).toBeDefined();
+  expect(secondStep).toBeDefined();
+  expect(secondStepEnded).toBeDefined();
+  expect(submissionEnded! - submitting!).toBeGreaterThanOrEqual(500);
+  expect(secondStepEnded! - secondStep!).toBeGreaterThanOrEqual(500);
+});
+
 test("a mixed folder and file selection enters one bounded discovery", async ({
   page,
 }) => {
