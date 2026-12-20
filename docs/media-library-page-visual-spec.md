@@ -45,7 +45,7 @@ path only. Reuse the shared shell; this visual specification adds no unrelated F
 |---|---|
 | Shared shell | Existing left rail/top bar; `媒体库` active; `文件` selects ResourceLibrary Files; shared navigation/authentication. |
 | Header | `媒体库`; subtitle `浏览媒体库中已整理的文件。`, with `+ 添加媒体库`. |
-| Card strip | Libraries by name, with a selected state and independent action menu. Responsive overflow follows ResourceLibrary Files. |
+| Card strip | Libraries by name, with a selected state and independent action menu. Both library pages use a compact `更多` button that opens directly to the remaining libraries. |
 | Selected-library context | Immediately below the cards, show the exact configured `路径` and the current `状态`. The root path is `/`. |
 | Directory navigation | No page-local tree/placeholder; folders, exact breadcrumbs and parent/root navigation retain browsing. |
 | File toolbar | The root and current directory stay visible in one line. Deeper paths collapse intermediate directories behind the ellipsis. The path can expand to show the full names and navigate to an ancestor. The current directory updates every 30 seconds in the foreground, when the tab becomes visible again and when the connection returns. |

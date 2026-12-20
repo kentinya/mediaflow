@@ -307,6 +307,41 @@ test("directory navigation, return to root and library switching keep the route 
   await expect(page).toHaveURL(/\/medialib\/files\?mediaLibraryId=tv$/);
 });
 
+test("the narrow media library selector opens directly to the remaining libraries", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openMediaLibrary(page);
+  await expect(
+    page.getByRole("button", { name: "115网盘", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  const more = page.getByRole("button", { name: "更多媒体库" });
+  const list = page.getByRole("dialog", { name: "更多媒体库" });
+  const otherLibrary = list.getByRole("button", { name: "夸克网盘" });
+
+  await more.click();
+  await expect(otherLibrary).toBeInViewport({ ratio: 1 });
+  await expect(list.getByRole("heading")).toHaveCount(0);
+  await expect(list.getByRole("searchbox")).toHaveCount(0);
+  await more.click();
+  await expect(list).toHaveCount(0);
+
+  await more.press("Enter");
+  await page.keyboard.press("Tab");
+  await expect(otherLibrary).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(list).toHaveCount(0);
+  await expect(more).toBeFocused();
+
+  await more.press("Enter");
+  await otherLibrary.click();
+  await expect(list).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "夸克网盘", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("row", { name: "文件条目 电影" })).toBeVisible();
+});
+
 test("a slow subfolder read keeps the current list and fetches the new directory once", async ({
   page,
 }) => {

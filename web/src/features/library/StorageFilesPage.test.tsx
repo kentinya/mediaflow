@@ -1522,7 +1522,7 @@ describe("Files entry state and ResourceLibrary strip", () => {
     expect(await screen.findAllByText("notes.txt")).not.toHaveLength(0);
   });
 
-  it("keeps every overflow library discoverable in the searchable 更多 list", async () => {
+  it("keeps every overflow library reachable in the 更多 list", async () => {
     const user = userEvent.setup();
     // Thirteen enabled libraries: two visible cards plus eleven overflow
     // entries — every one of them must remain reachable without pagination.
@@ -1552,13 +1552,15 @@ describe("Files entry state and ResourceLibrary strip", () => {
     const more = screen.getByRole("button", { name: "更多资源库" });
     await user.click(more);
     const popover = await screen.findByRole("dialog", { name: "更多资源库" });
+    expect(within(popover).queryByRole("searchbox")).toBeNull();
+    expect(within(popover).queryByRole("heading")).toBeNull();
     for (const name of ["资源库C", "资源库H", "资源库M"]) {
       expect(
         within(popover).getByRole("button", { name: new RegExp(name) }),
       ).toBeVisible();
     }
     // The thirteenth library (beyond the old hard-coded 12-item cap) is
-    // reachable, searchable and selectable.
+    // reachable and selectable.
     await user.click(within(popover).getByRole("button", { name: /资源库M/ }));
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "更多资源库" })).toBeNull(),

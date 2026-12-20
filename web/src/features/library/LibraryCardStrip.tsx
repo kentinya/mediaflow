@@ -10,12 +10,12 @@ export interface LibrarySelectorItem {
 }
 
 /**
- * The directly visible ResourceLibrary card strip.
+ * The directly visible library card strip.
  *
  * Complete cards fill the available width; one `更多` entry opens an anchored,
  * unclipped popover with the remaining libraries.  Selecting an overflow
  * library promotes it into the last visible card slot and returns the
- * previously promoted item to the searchable overflow list.
+ * previously promoted item to the overflow list.
  */
 
 const CARD_MIN_WIDTH = 232;
@@ -56,27 +56,30 @@ function useVisibleCardCount(): {
   return { containerRef, visibleCount };
 }
 
-function useDismiss(open: boolean, onDismiss: () => void): {
-  readonly popoverRef: React.RefObject<HTMLDivElement | null>;
+function useDismiss(
+  open: boolean,
+  onDismiss: (restoreFocus: boolean) => void,
+): {
+  readonly boundaryRef: React.RefObject<HTMLDivElement | null>;
 } {
-  const popoverRef = useRef<HTMLDivElement | null>(null);
+  const boundaryRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     if (!open) return;
     const handleKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.stopPropagation();
-        onDismiss();
+        onDismiss(true);
       }
     };
     const handlePointer = (event: PointerEvent) => {
-      const popover = popoverRef.current;
+      const boundary = boundaryRef.current;
       const target = event.target;
       if (
-        popover !== null &&
+        boundary !== null &&
         target instanceof Node &&
-        !popover.contains(target)
+        !boundary.contains(target)
       ) {
-        onDismiss();
+        onDismiss(false);
       }
     };
     document.addEventListener("keydown", handleKey, true);
@@ -86,7 +89,7 @@ function useDismiss(open: boolean, onDismiss: () => void): {
       document.removeEventListener("pointerdown", handlePointer, true);
     };
   }, [open, onDismiss]);
-  return { popoverRef };
+  return { boundaryRef };
 }
 
 /**
@@ -117,7 +120,7 @@ export function CardActionMenu({
 }) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
-  const { popoverRef } = useDismiss(open, () => setOpen(false));
+  const { boundaryRef } = useDismiss(open, () => setOpen(false));
   const close = () => {
     setOpen(false);
     triggerRef.current?.focus();
@@ -139,7 +142,7 @@ export function CardActionMenu({
       </button>
       {open && (
         <div
-          ref={popoverRef}
+          ref={boundaryRef}
           className="mf-card-menu"
           role="menu"
           aria-label={`${actionLabel}操作 ${libraryName}`}
@@ -276,9 +279,12 @@ export function LibraryCardStrip({
   const enabled = selectedLibrary?.enabled ?? true;
   const { containerRef, visibleCount } = useVisibleCardCount();
   const [moreOpen, setMoreOpen] = useState(false);
-  const [overflowQuery, setOverflowQuery] = useState("");
   const moreTriggerRef = useRef<HTMLButtonElement | null>(null);
-  const { popoverRef } = useDismiss(moreOpen, () => setMoreOpen(false));
+  const closeMore = (restoreFocus: boolean) => {
+    setMoreOpen(false);
+    if (restoreFocus) moreTriggerRef.current?.focus();
+  };
+  const { boundaryRef } = useDismiss(moreOpen, closeMore);
   const overflowMode = libraries.length > visibleCount;
   const cardSlots = overflowMode
     ? Math.max(1, visibleCount - 1)
@@ -308,18 +314,6 @@ export function LibraryCardStrip({
           !visibleLibraries.some((visible) => visible.id === library.id),
       )
     : [];
-  const needle = overflowQuery.trim().toLowerCase();
-  const filteredOverflow = overflowLibraries.filter(
-    (library) =>
-      needle === "" ||
-      libraryLabel(library).toLowerCase().includes(needle) ||
-      library.id.toLowerCase().includes(needle),
-  );
-  const closeMore = () => {
-    setMoreOpen(false);
-    setOverflowQuery("");
-    moreTriggerRef.current?.focus();
-  };
   return (
     <div className="mf-library-strip-block">
       <div className="mf-library-strip" ref={containerRef}>
@@ -330,7 +324,7 @@ export function LibraryCardStrip({
             selected={library.id === selectedLibraryId}
             onLibraryChange={(id) => {
               onLibraryChange(id);
-              closeMore();
+              closeMore(false);
             }}
             onRemoveRequest={onRemoveRequest}
             onEditRequest={onEditRequest}
@@ -342,71 +336,43 @@ export function LibraryCardStrip({
           />
         ))}
         {overflowMode && (
-          <div className="mf-library-more-anchor">
+          <div className="mf-library-more-anchor" ref={boundaryRef}>
             <button
               ref={moreTriggerRef}
               type="button"
-              className={
-                moreOpen
-                  ? "mf-library-card mf-more-card is-open"
-                  : "mf-library-card mf-more-card"
-              }
+              className="mf-library-more-trigger"
               aria-haspopup="dialog"
               aria-expanded={moreOpen}
               aria-label={`更多${menuLabel}`}
               onClick={() => setMoreOpen((current) => !current)}
             >
-              <span className="mf-library-card-icon" aria-hidden="true">
-                <Icon name={cardIcon} />
-              </span>
-              <span className="mf-library-card-name">更多</span>
-              <span className="mf-library-card-more" aria-hidden="true">
-                <Icon name="more" />
-              </span>
+              更多
+              <Icon name="chevron-down" />
             </button>
             {moreOpen && (
               <div
-                ref={popoverRef}
                 className="mf-library-more-popover"
                 role="dialog"
                 aria-label={`更多${menuLabel}`}
               >
-                <h3>更多{menuLabel}</h3>
-                <div className="mf-more-search">
-                  <Icon name="search" />
-                  <input
-                    type="search"
-                    placeholder={`搜索${menuLabel}`}
-                    aria-label={`搜索${menuLabel}`}
-                    value={overflowQuery}
-                    onChange={(event) => setOverflowQuery(event.target.value)}
-                  />
-                </div>
                 <ul className="mf-more-list">
-                  {filteredOverflow.map((library) => (
+                  {overflowLibraries.map((library) => (
                     <li key={library.id}>
                       <button
                         type="button"
-                        className={
-                          library.id === selectedLibraryId
-                            ? "mf-more-item is-selected"
-                            : "mf-more-item"
-                        }
+                        className="mf-more-item"
                         onClick={() => {
                           onLibraryChange(library.id);
-                          closeMore();
+                          closeMore(true);
                         }}
                       >
                         <span className="mf-more-item-icon" aria-hidden="true">
-                          <Icon name="folder" />
+                          <Icon name={cardIcon} />
                         </span>
                         {libraryLabel(library)}
                       </button>
                     </li>
                   ))}
-                  {filteredOverflow.length === 0 && (
-                    <li className="mf-more-empty">没有匹配的{menuLabel}。</li>
-                  )}
                 </ul>
               </div>
             )}
