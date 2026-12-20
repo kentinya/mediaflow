@@ -848,7 +848,7 @@ function MediaLibraryConfigCard({
             <label htmlFor="mf-media-library-storage">Storage *</label>
             <select
               id="mf-media-library-storage"
-              className="mf-select"
+              className="mf-select-full"
               value={selectedStorageId}
               disabled={fieldsDisabled}
               onChange={(event) => {

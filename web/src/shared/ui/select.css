@@ -1,11 +1,11 @@
-select.mf-select {
+select:where(:not([multiple], [size])) {
   box-sizing: border-box;
-  inline-size: 100%;
+  max-inline-size: 100%;
   min-inline-size: 0;
-  min-block-size: 44px;
-  padding: 8px 12px;
+  min-block-size: 36px;
+  padding: 6px 10px;
   border: 1px solid var(--theme-edge);
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--theme-field);
   color: var(--theme-ink);
   font: inherit;
@@ -13,36 +13,51 @@ select.mf-select {
   cursor: pointer;
 }
 
+select.mf-select-full {
+  inline-size: 100%;
+  min-block-size: 44px;
+  padding: 8px 12px;
+  border-radius: 10px;
+}
+
 @media (hover: hover) {
-  select.mf-select:not(:disabled):hover {
+  select:where(
+      :not(
+        [multiple],
+        [size],
+        :disabled,
+        [aria-invalid="true"],
+        .has-error select
+      )
+    ):hover {
     border-color: var(--theme-edge-strong);
   }
 }
 
-select.mf-select:focus-visible {
+select:where(:not([multiple], [size])):focus-visible {
   outline: 2px solid var(--theme-accent-ink);
   outline-offset: 2px;
 }
 
-select.mf-select:disabled {
+select:where(:not([multiple], [size])):disabled {
   background: var(--theme-raise);
   color: var(--theme-muted);
   cursor: not-allowed;
 }
 
 @supports (appearance: base-select) and selector(::picker(select)) {
-  select.mf-select,
-  select.mf-select::picker(select) {
+  select:where(:not([multiple], [size])),
+  select:where(:not([multiple], [size]))::picker(select) {
     appearance: base-select;
   }
 
-  select.mf-select {
+  select:where(:not([multiple], [size])) {
     display: flex;
     align-items: center;
     gap: 8px;
   }
 
-  select.mf-select::picker-icon {
+  select:where(:not([multiple], [size]))::picker-icon {
     content: "";
     flex: none;
     inline-size: 12px;
@@ -53,18 +68,20 @@ select.mf-select:disabled {
     clip-path: polygon(0 17%, 10% 0, 50% 64%, 90% 0, 100% 17%, 50% 100%);
   }
 
-  select.mf-select:open {
+  select:where(
+      :not([multiple], [size], [aria-invalid="true"], .has-error select)
+    ):open {
     border-color: var(--theme-primary);
   }
 
-  select.mf-select:open::picker-icon {
+  select:where(:not([multiple], [size])):open::picker-icon {
     rotate: 180deg;
   }
 
-  select.mf-select::picker(select) {
+  select:where(:not([multiple], [size]))::picker(select) {
     box-sizing: border-box;
-    inline-size: anchor-size(width);
-    min-inline-size: 0;
+    inline-size: max-content;
+    min-inline-size: anchor-size(width);
     max-inline-size: calc(100vw - 24px);
     max-block-size: min(20rem, 45dvh);
     margin-block: 6px;
@@ -77,21 +94,25 @@ select.mf-select:disabled {
     box-shadow: 0 12px 28px var(--theme-shadow);
   }
 
-  select.mf-select option {
+  select.mf-select-full::picker(select) {
+    inline-size: anchor-size(width);
+  }
+
+  select:where(:not([multiple], [size])) option {
     min-block-size: 40px;
     padding: 8px;
     border-radius: 6px;
     overflow-wrap: anywhere;
   }
 
-  select.mf-select option:focus-visible,
-  select.mf-select option:not(:disabled):hover {
+  select:where(:not([multiple], [size])) option:focus-visible,
+  select:where(:not([multiple], [size])) option:not(:disabled):hover {
     outline: 1px solid var(--theme-edge-strong);
     outline-offset: -1px;
     background: var(--theme-raise);
   }
 
-  select.mf-select option:checked {
+  select:where(:not([multiple], [size])) option:checked {
     background: var(--theme-accent-soft);
     color: var(--theme-accent-ink);
   }

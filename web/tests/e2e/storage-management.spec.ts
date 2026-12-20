@@ -2589,9 +2589,26 @@ test.describe("Storage management", () => {
       .allTextContents();
     expect(labels.slice(0, 3)).toEqual(["名称 *", "存储 ID *", "存储类型 *"]);
     // The prescribed provider choices are typed, not a JSON editor.
-    await expect(
-      drawer.getByRole("combobox", { name: "存储类型 *" }),
-    ).toBeVisible();
+    const provider = drawer.getByRole("combobox", { name: "存储类型 *" });
+    await expect(provider).toBeVisible();
+    if (
+      await provider.evaluate(
+        () =>
+          CSS.supports("appearance: base-select") &&
+          CSS.supports("selector(::picker(select))"),
+      )
+    ) {
+      await expect(provider).toHaveCSS("appearance", "base-select");
+      await provider.click();
+      const picker = drawer.locator("select:open");
+      await expect(picker).toHaveCount(1);
+      await expect(
+        picker.getByRole("option", { name: "SMB", exact: true }),
+      ).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(picker).toHaveCount(0);
+      await expect(drawer).toBeVisible();
+    }
     for (const choice of [
       "本地存储",
       "SMB",
@@ -2601,23 +2618,21 @@ test.describe("Storage management", () => {
       "S3 兼容",
     ]) {
       await expect(
-        drawer
-          .getByRole("combobox", { name: "存储类型 *" })
-          .locator(
-            `option[value="${
-              choice === "本地存储"
-                ? "local"
-                : choice === "SMB"
-                  ? "smb"
-                  : choice === "OpenList"
-                    ? "openlist"
-                    : choice === "AWS S3"
-                      ? "s3"
-                      : choice === "Cloudflare R2"
-                        ? "r2"
-                        : "s3-compatible"
-            }"]`,
-          ),
+        provider.locator(
+          `option[value="${
+            choice === "本地存储"
+              ? "local"
+              : choice === "SMB"
+                ? "smb"
+                : choice === "OpenList"
+                  ? "openlist"
+                  : choice === "AWS S3"
+                    ? "s3"
+                    : choice === "Cloudflare R2"
+                      ? "r2"
+                      : "s3-compatible"
+          }"]`,
+        ),
       ).toHaveCount(1);
     }
     // No notes input or notes copy anywhere in the form.
