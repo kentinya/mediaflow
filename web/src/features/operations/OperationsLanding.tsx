@@ -575,7 +575,7 @@ export function OperationsLanding() {
     ) {
       search["problemType"] = searchParams["problemType"];
     }
-    void navigate({
+    return navigate({
       to: "/operations",
       search,
       replace: true,
@@ -1519,7 +1519,9 @@ export function RunDetailPanel({
   readonly query: UseQueryResult<RunOverviewRead, Error>;
   readonly onClose: () => void;
   readonly detailState: RunDetailState;
-  readonly onDetailStateChange: (next: Partial<RunDetailState>) => void;
+  readonly onDetailStateChange: (
+    next: Partial<RunDetailState>,
+  ) => void | Promise<void>;
   /** This exact run's preserved lifecycle-control session. */
   readonly controlSession: RunControlSession;
   /** Persist one control-session change (submission outcome, lock) in the
@@ -1862,6 +1864,7 @@ export function RunDetailPanel({
               }
               state={detailState}
               onStateChange={onDetailStateChange}
+              tabSwitchEnabled={!exit.closing && !suspended}
               active={!TERMINAL_RUN_STATUSES.includes(run.status)}
               statusTone={headline.tone ?? runStatusTone(run)}
               flow={

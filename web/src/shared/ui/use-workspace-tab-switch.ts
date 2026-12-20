@@ -70,8 +70,9 @@ export function useWorkspaceSwitchWait(target: string | null): boolean {
 }
 
 /** Await a query before switching; observer-driven lists use the same intent. */
-export function useWorkspaceTabSwitch<T extends string>() {
-  const { pending, requestTarget, cancel } = useWorkspaceSwitchIntent<T>();
+export function useWorkspaceTabSwitch<T extends string>(enabled = true) {
+  const { pending, requestTarget, cancel } =
+    useWorkspaceSwitchIntent<T>(enabled);
   const waiting = useWorkspaceSwitchWait(pending);
 
   function switchTo(
@@ -79,7 +80,7 @@ export function useWorkspaceTabSwitch<T extends string>() {
     prepare: (() => Promise<unknown>) | undefined,
     commit: () => Promise<unknown>,
   ) {
-    if (pending === target) return;
+    if (!enabled || pending === target) return;
     if (prepare === undefined) {
       cancel();
       void commit();

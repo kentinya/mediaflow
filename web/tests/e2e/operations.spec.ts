@@ -817,6 +817,7 @@ test.describe("mobile task detail opening", () => {
   const runPath = /\/api\/operations\/runs\/job-001$/;
   const itemsPath = /\/api\/operations\/runs\/job-001\/items(?:\?|$)/;
   const evidencePath = /\/api\/operations\/runs\/job-001\/items\/item-001$/;
+  const recordsPath = /\/api\/operations\/runs\/job-001\/records(?:\?|$)/;
 
   function holdResponse() {
     let release!: () => void;
@@ -825,6 +826,55 @@ test.describe("mobile task detail opening", () => {
     });
     return { promise, release };
   }
+
+  test("keeps the current task tab visible through a cold record read", async ({
+    page,
+  }) => {
+    await connect(page);
+    await page.goto("/operations");
+    const batch = holdResponse();
+    await page.route(recordsPath, async (route) => {
+      await batch.promise;
+      await route.continue();
+    });
+
+    try {
+      await page.locator("#mf-task-center-run-job-001").tap();
+      const dialog = page.getByRole("dialog", { name: "运行详情" });
+      const tabs = dialog.getByRole("navigation", {
+        name: "运行详情与操作记录",
+      });
+      const detail = tabs.getByRole("button", { name: "任务详情" });
+      const records = tabs.getByRole("button", { name: "操作记录" });
+      const currentContent = dialog.getByRole("region", { name: "状态与流程" });
+      const recordList = dialog.getByRole("list", { name: "操作记录条目" });
+      const line = dialog.locator(".mf-run-tab-panel > .mf-workspace-tab-wait");
+      await expect(currentContent).toBeVisible();
+
+      await records.tap();
+      await expect(line).toBeVisible();
+      await expect(detail).toHaveAttribute("aria-current", "page");
+      await expect(currentContent).toBeVisible();
+      await expect(dialog.getByLabel("类型筛选", { exact: true })).toHaveCount(
+        0,
+      );
+
+      await detail.tap();
+      await expect(line).toHaveCount(0);
+      const response = page.waitForResponse(recordsPath);
+      batch.release();
+      await response;
+      await expect(detail).toHaveAttribute("aria-current", "page");
+      await expect(currentContent).toBeVisible();
+
+      await records.tap();
+      await expect(records).toHaveAttribute("aria-current", "page");
+      await expect(recordList).toBeVisible();
+      await expect(line).toHaveCount(0);
+    } finally {
+      batch.release();
+    }
+  });
 
   test("fast reads slide the ready card in once and skip the item wait", async ({
     page,

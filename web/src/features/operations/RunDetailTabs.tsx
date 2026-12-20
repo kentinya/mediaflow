@@ -44,6 +44,7 @@ import { AuthorizedReadBoundary } from "../../shared/auth/AuthorizedReadBoundary
 import { TaskRefreshControl as RefreshControl } from "./TaskRefreshControl";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { useReadHint, useReadReveal } from "../../shared/ui/read-reveal";
+import { useWorkspaceTabSwitch } from "../../shared/ui/use-workspace-tab-switch";
 import { WorkspaceTabWait } from "../../shared/ui/workspace-tab-wait";
 import { downloadJsonFile } from "../../shared/ui/json-download";
 import type {
@@ -821,7 +822,10 @@ export interface RunDetailTabsProps {
    * waiting files: preparation/analysis or the confirmation boundary. */
   readonly progressPhase?: RunProgressPhase | null;
   readonly state: RunDetailState;
-  readonly onStateChange: (next: Partial<RunDetailState>) => void;
+  readonly onStateChange: (
+    next: Partial<RunDetailState>,
+  ) => void | Promise<void>;
+  readonly tabSwitchEnabled?: boolean;
   /** Poll the detail reads while the selected run is non-terminal. */
   readonly active: boolean;
   /** The status card tone derived from this exact run's durable facts. */
@@ -851,6 +855,7 @@ export function RunDetailTabs({
   progressPhase = null,
   state,
   onStateChange,
+  tabSwitchEnabled = true,
   active,
   statusTone = "neutral",
   compactProgress = false,
@@ -861,6 +866,7 @@ export function RunDetailTabs({
 }: RunDetailTabsProps) {
   const authToken = useAuthToken();
   const queryClient = useQueryClient();
+  const tabSwitch = useWorkspaceTabSwitch<RunDetailTab>(tabSwitchEnabled);
   /** A filter change always starts from the first page: a cursor minted for
    * the previous filter state is never carried into a new one (the server
    * would refuse it anyway). */
@@ -879,7 +885,24 @@ export function RunDetailTabs({
     });
   };
   const changeTab = (tab: RunDetailTab) => {
-    onStateChange({ tab });
+    if (tab === state.tab) {
+      tabSwitch.cancel();
+      return;
+    }
+    let prepare: (() => Promise<unknown>) | undefined;
+    if (tab === "records" && authToken !== null) {
+      const options = runRecordsRangeOptions(authToken, {
+        runId,
+        kind: state.recordKind,
+        cursor: state.recordCursor,
+        active,
+      });
+      const cached = queryClient.getQueryState(options.queryKey);
+      if (cached?.data === undefined || cached.isInvalidated) {
+        prepare = () => queryClient.fetchInfiniteQuery(options);
+      }
+    }
+    tabSwitch.switchTo(tab, prepare, async () => onStateChange({ tab }));
   };
   // The item page is scoped to the 任务详情 tab, but the flow settles from
   // the overview read shared by both tabs. Every visited item page/filter
@@ -1029,6 +1052,7 @@ export function RunDetailTabs({
       />
       {state.tab === "detail" ? (
         <div className="mf-run-tab-panel">
+          {tabSwitch.waiting === "records" && <WorkspaceTabWait />}
           <section
             className={`mf-run-status-card mf-run-status-card-${statusTone}${compactProgress ? " mf-run-status-card-compact" : ""}`}
             aria-label="状态与流程"
