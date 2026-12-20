@@ -9,6 +9,8 @@ import {
 } from "../../shared/ui/modal-card";
 import { ScrollRegion } from "../../shared/ui/scroll-area";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
+import { useWorkspaceSwitchWait } from "../../shared/ui/use-workspace-tab-switch";
+import { WorkspaceTabWait } from "../../shared/ui/workspace-tab-wait";
 import {
   ApiTokensApiError,
   ApiTokensUnknownOutcomeError,
@@ -275,6 +277,10 @@ export function ApiTokensPanel({
   const [scope, setScope] = useState<ApiTokenScope>(DEFAULT_SCOPE);
   const [days, setDays] = useState(String(DEFAULT_DAYS));
   const [busy, setBusy] = useState<Busy | null>(null);
+  const [refreshingList, setRefreshingList] = useState(false);
+  const showListWait = useWorkspaceSwitchWait(
+    active && refreshingList ? "api-tokens" : null,
+  );
   const [notice, setNotice] = useState<Notice | null>(null);
   const [revokeNotice, setRevokeNotice] = useState<Notice | null>(null);
   const toastSequence = useRef(0);
@@ -311,17 +317,23 @@ export function ApiTokensPanel({
   }
 
   async function retryListRead(): Promise<void> {
-    if (!(await refresh())) return;
-    setNotice((previous) =>
-      previous !== null && previous.title.endsWith("结果待核实")
-        ? reconciledNotice("签发")
-        : previous,
-    );
-    setRevokeNotice((previous) =>
-      previous?.title === "吊销结果待核实"
-        ? reconciledNotice("吊销")
-        : previous,
-    );
+    if (refreshingList || busy !== null || query.isFetching) return;
+    setRefreshingList(true);
+    try {
+      if (!(await refresh())) return;
+      setNotice((previous) =>
+        previous !== null && previous.title.endsWith("结果待核实")
+          ? reconciledNotice("签发")
+          : previous,
+      );
+      setRevokeNotice((previous) =>
+        previous?.title === "吊销结果待核实"
+          ? reconciledNotice("吊销")
+          : previous,
+      );
+    } finally {
+      setRefreshingList(false);
+    }
   }
 
   async function submitIssue(): Promise<void> {
@@ -570,6 +582,7 @@ export function ApiTokensPanel({
         className="mf-panel mf-settings-token-list"
         aria-labelledby="settings-issued-tokens-title"
       >
+        {showListWait && <WorkspaceTabWait />}
         <div className="mf-settings-token-list-head">
           <h2 id="settings-issued-tokens-title">已签发令牌</h2>
           <button
@@ -579,7 +592,7 @@ export function ApiTokensPanel({
             disabled={query.isFetching || busy !== null}
             onClick={() => void retryListRead()}
           >
-            {query.isFetching ? "读取中…" : "刷新列表"}
+            刷新列表
           </button>
         </div>
         {revokeNotice !== null && (
@@ -598,6 +611,7 @@ export function ApiTokensPanel({
               <Button
                 type="button"
                 variant="secondary"
+                disabled={query.isFetching || busy !== null}
                 onClick={() => void retryListRead()}
               >
                 重新读取

@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -36,6 +37,7 @@ import {
   useWorkspaceSwitchWait,
 } from "../../shared/ui/use-workspace-tab-switch";
 import { WorkspaceTabWait } from "../../shared/ui/workspace-tab-wait";
+import { WorkspaceReloadContext } from "../../shared/ui/workspace-reload";
 import { downloadJsonText } from "../../shared/ui/json-download";
 import {
   readSettingsReturnContext,
@@ -834,6 +836,8 @@ function ScrollTextarea({
 
 export function ConfigurationPage() {
   const token = useAuthToken();
+  const reloadPresentation = useContext(WorkspaceReloadContext);
+  const [reloadSettled, setReloadSettled] = useState(false);
   const search = useSearch({ strict: false }) as Record<string, unknown>;
   const returnContext = readSettingsReturnContext(search);
   const navigate = useNavigate();
@@ -1212,6 +1216,13 @@ export function ConfigurationPage() {
     if (target === "tokens") return tokensQuery.isPending;
     return revisionReading;
   }
+  const reloading =
+    reloadPresentation !== null && token !== null && !reloadSettled;
+  const reloadPending = reloading && sectionNeedsRead(section);
+  if (reloading && !reloadPending) setReloadSettled(true);
+  const showReloadWait = useWorkspaceSwitchWait(
+    reloadPending ? "configuration" : null,
+  );
 
   const switchSection = useCallback(
     (target: SettingsSection) =>
@@ -2410,7 +2421,16 @@ export function ConfigurationPage() {
   );
 
   return (
-    <main className="mf-page mf-settings-page">
+    <main
+      className="mf-page mf-settings-page"
+      data-page-reload={
+        reloadPresentation === "page" && reloadPending
+          ? showReloadWait
+            ? "waiting"
+            : "pending"
+          : undefined
+      }
+    >
       <PageHeader
         className="mf-settings-page-header"
         title="系统设置"
@@ -2472,7 +2492,10 @@ export function ConfigurationPage() {
         className="mf-settings-tab-content"
         hidden={section === "appearance"}
       >
-        {section !== "appearance" && showSectionWait && <WorkspaceTabWait />}
+        {section !== "appearance" &&
+          (reloadPending
+            ? reloadPresentation === "tab" && showReloadWait
+            : showSectionWait) && <WorkspaceTabWait />}
         <AuthorizedReadBoundary
           query={query}
           unavailableTitle="配置状态不可用"
@@ -2481,6 +2504,7 @@ export function ConfigurationPage() {
           }
         >
           {({ isPending }) => {
+            if (reloadPending) return null;
             if (isPending || !data)
               return showStatusWait ? (
                 <StatusBanner variant="info" title="正在读取配置状态">

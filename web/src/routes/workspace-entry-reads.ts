@@ -112,6 +112,8 @@ export function workspaceReloadPresentation(
     return search.view === "attention" || search.run !== undefined
       ? "tab"
       : "page";
+  if (path === "/configuration")
+    return search.panel === undefined ? "page" : "tab";
   return path === "/storage" || path === "/operations/notifications"
     ? "page"
     : "tab";

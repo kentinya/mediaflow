@@ -603,6 +603,36 @@ test("390px touch Settings keeps the token card in view and revokes from the scr
     await panel.getByRole("button", { name: "刷新列表" }).tap();
     await refreshed;
 
+    const tokenList = panel.getByRole("region", { name: "已签发令牌" });
+    const refreshLine = tokenList.locator(".mf-workspace-tab-wait");
+    await expect(refreshLine).toHaveCount(0);
+    let releaseRefresh!: () => void;
+    const heldRefresh = new Promise<void>((resolve) => {
+      releaseRefresh = resolve;
+    });
+    await page.route(
+      "**/api/auth/tokens",
+      async (route) => {
+        await heldRefresh;
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    try {
+      const refreshList = tokenList.getByRole("button", { name: "刷新列表" });
+      await refreshList.tap();
+      await expect(refreshLine).toBeVisible();
+      await expect(refreshList).toBeDisabled();
+      await expect(
+        tokenList.getByRole("row", { name: /narrow-manager/ }),
+      ).toBeVisible();
+      releaseRefresh();
+      await expect(refreshLine).toHaveCount(0);
+      await expect(refreshList).toBeEnabled();
+    } finally {
+      releaseRefresh();
+    }
+
     // The wide table scrolls inside its own container; the settings card and
     // its refresh action stay inside the 390px viewport without page overflow.
     const layout = await page.evaluate(() => ({

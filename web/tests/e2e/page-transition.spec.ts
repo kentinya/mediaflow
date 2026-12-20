@@ -2330,6 +2330,181 @@ test("Settings tab handoff keeps the current pane during a slow read and never r
   }
 });
 
+const SETTINGS_RELOAD_CASES = [
+  {
+    panel: "",
+    tab: "运行设置",
+    region: "系统运行设置",
+    read: "/api/operations/automation/settings",
+  },
+  {
+    panel: "runtime",
+    tab: "运行设置",
+    region: "系统运行设置",
+    read: "/api/operations/automation/settings",
+  },
+  {
+    panel: "general",
+    tab: "常规设置",
+    region: "高级设置字段",
+    read: "/api/system/settings",
+  },
+  {
+    panel: "tokens",
+    tab: "API 令牌",
+    region: "已签发令牌",
+    read: "/api/auth/tokens",
+  },
+  {
+    panel: "tools",
+    tab: "配置工具",
+    region: "配置内容",
+    read: "/api/system/settings",
+  },
+  {
+    panel: "appearance",
+    tab: "外观设置",
+    region: "外观设置",
+    read: "/api/configuration/status",
+  },
+] as const;
+
+for (const entry of SETTINGS_RELOAD_CASES) {
+  test(`Settings browser reload uses shared feedback for ${entry.panel || "the default page"}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({
+      width: entry.panel ? 390 : 1440,
+      height: 844,
+    });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await connect(page);
+    const path = entry.panel
+      ? `/configuration?panel=${entry.panel}`
+      : "/configuration";
+    await page.goto(path);
+    const ready = page.getByRole("region", { name: entry.region, exact: true });
+    await expect(ready).toBeVisible();
+
+    const heading = page.locator(".mf-settings-page h1");
+    const tab = page.getByRole("button", { name: entry.tab, exact: true });
+    const pageLine = page.locator(".mf-shell-page-wait .mf-workspace-tab-wait");
+    const tabLine = page.locator(
+      ".mf-settings-tab-content > .mf-workspace-tab-wait",
+    );
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const reads = (url: URL) => url.pathname === entry.read;
+    await page.route(
+      reads,
+      async (route) => {
+        await held;
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    const requested = page.waitForRequest((request) =>
+      reads(new URL(request.url())),
+    );
+
+    try {
+      await page.reload();
+      await requested;
+      if (!entry.panel) {
+        await expect(pageLine).toBeVisible();
+        await expect(heading).toBeHidden();
+        await expect(tabLine).toHaveCount(0);
+        await expect(ready).toBeHidden();
+      } else if (entry.panel === "appearance") {
+        await expect(tab).toHaveAttribute("aria-current", "page");
+        await expect(ready).toBeVisible();
+        await expect(tabLine).toHaveCount(0);
+      } else {
+        await expect(heading).toBeVisible();
+        await expect(tab).toHaveAttribute("aria-current", "page");
+        await expect(tabLine).toBeVisible();
+        await expect(pageLine).toBeHidden();
+        await expect(ready).toBeHidden();
+      }
+      await expect(
+        page.getByText(/正在读取配置状态|正在读取引擎设置|正在读取令牌状态/),
+      ).toHaveCount(0);
+      if (entry.panel !== "appearance") {
+        const line = entry.panel ? tabLine : pageLine;
+        await expect(line).toHaveCSS("height", "2px");
+        expect(
+          await line.evaluate(
+            (element) => getComputedStyle(element, "::before").animationName,
+          ),
+        ).toBe("none");
+      }
+      release();
+      await expect(heading).toBeVisible();
+      await expect(ready).toBeVisible();
+      await expect(tab).toHaveAttribute("aria-current", "page");
+      await expect(pageLine).toBeHidden();
+      await expect(tabLine).toHaveCount(0);
+      await expectNoHorizontalOverflow(page);
+
+      await page.addInitScript(() => {
+        const track = () => {
+          const waits = document.querySelectorAll(".mf-workspace-tab-wait");
+          if (
+            Array.from(waits).some(
+              (wait) =>
+                wait.getClientRects().length &&
+                getComputedStyle(wait).visibility === "visible",
+            )
+          ) {
+            document.documentElement.setAttribute(
+              "data-settings-reload-flash",
+              "",
+            );
+          }
+          requestAnimationFrame(track);
+        };
+        requestAnimationFrame(track);
+      });
+      await page.reload();
+      await expect(ready).toBeVisible();
+      await expect(
+        page.locator("html[data-settings-reload-flash]"),
+      ).toHaveCount(0);
+    } finally {
+      release();
+    }
+  });
+}
+
+test("Settings browser reload releases the shared line for an engine read failure", async ({
+  page,
+}) => {
+  await connect(page);
+  await openSidebarLink(page, "Configuration");
+  await expect(
+    page.getByRole("region", { name: "系统运行设置" }),
+  ).toBeVisible();
+  await page.route(
+    "**/api/operations/automation/settings",
+    (route) =>
+      route.fulfill({
+        status: 500,
+        json: { error: { code: "internal_error" } },
+      }),
+    { times: 1 },
+  );
+  await page.reload();
+  await expect(page.getByText("引擎设置暂不可用")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "系统设置" })).toBeVisible();
+  await expect(page.locator(".mf-shell-page-wait")).toBeHidden();
+  await page.reload();
+  await expect(
+    page.getByRole("region", { name: "系统运行设置" }),
+  ).toBeVisible();
+});
+
 test("a failed engine read lands on the existing recovery without a wait flash", async ({
   page,
 }) => {

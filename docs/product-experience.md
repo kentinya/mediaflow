@@ -766,6 +766,10 @@ are reconciled from durable identity before another explicit attempt; reads neve
   Sidebar entry keeps the previous page until Settings can show its default content, then uses the
   shared slide. Tabs keep their current content during a slow read and show the shared line at
   200 ms. Returning to the runtime form preserves the input and shows it at full opacity.
+  Browser refresh of the default Settings URL reveals the page with its ready content. Refreshing
+  an explicit tab keeps the Settings header and selected tab visible while it reads. Both use the
+  same line after 200 ms. Appearance restores browser-local preferences after sign-in is confirmed.
+  Refreshing the issued-token list keeps the current rows visible during the read.
 - **State:** production startup publishes default Active once on a fresh installation. Settings
   shows the current published values and runtime adoption under `运行设置`; published history is retained separately.
   Only Active governs runtime. Settings synchronizes automatically, keeping edits in progress when published

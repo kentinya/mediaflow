@@ -17,6 +17,10 @@
   flex-wrap: wrap;
 }
 
+.mf-settings-token-list {
+  position: relative;
+}
+
 .mf-settings-token-list-head h2 {
   margin: 0;
   font-size: 18px;
