@@ -622,7 +622,7 @@ test("a folder selection starts the bounded discovery journey instead of a direc
   await expect(card.getByRole("button", { name: /整批复核/ })).toBeVisible();
 });
 
-test("both initial Organize stages stay visible for at least 500 ms", async ({
+test("both initial Organize stages stay visible for at least 700 ms", async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -636,11 +636,17 @@ test("both initial Organize stages stay visible for at least 500 ms", async ({
       submissionEnded?: number;
       secondStep?: number;
       secondStepEnded?: number;
-    } = {};
+      submittingFacts: string[];
+    } = { submittingFacts: [] };
     const observer = new MutationObserver(() => {
       const heading = document.querySelector(".mf-organize-preparation-title");
       if (heading?.textContent === "正在提交整理申请") {
         times.submitting ??= performance.now();
+        const facts = document.querySelector(".mf-organize-preparation-facts");
+        const factsText = facts?.textContent ?? "";
+        if (!times.submittingFacts.includes(factsText)) {
+          times.submittingFacts.push(factsText);
+        }
       } else if (times.submitting !== undefined) {
         times.submissionEnded ??= performance.now();
       }
@@ -664,14 +670,58 @@ test("both initial Organize stages stay visible for at least 500 ms", async ({
   await expect(
     page.getByRole("region", { name: "本次整理概览" }),
   ).toBeVisible();
-  const { submitting, submissionEnded, secondStep, secondStepEnded } =
-    await timing.jsonValue();
+  const {
+    submitting,
+    submissionEnded,
+    secondStep,
+    secondStepEnded,
+    submittingFacts,
+  } = await timing.jsonValue();
   expect(submitting).toBeDefined();
   expect(submissionEnded).toBeDefined();
   expect(secondStep).toBeDefined();
   expect(secondStepEnded).toBeDefined();
-  expect(submissionEnded! - submitting!).toBeGreaterThanOrEqual(500);
-  expect(secondStepEnded! - secondStep!).toBeGreaterThanOrEqual(500);
+  expect(submissionEnded! - submitting!).toBeGreaterThanOrEqual(700);
+  expect(secondStepEnded! - secondStep!).toBeGreaterThanOrEqual(700);
+  expect(submittingFacts).toHaveLength(1);
+  expect(submittingFacts[0]).toContain("等待受理结果");
+});
+
+test("the Organize scope stays visible while the first preparation read is pending", async ({
+  page,
+}) => {
+  await resetFakeOrganize(page);
+  await openFiles(page);
+  await page.getByRole("checkbox", { name: "选择 Movies" }).check();
+
+  let releasePreparation: () => void = () => {};
+  const preparationPending = new Promise<void>((resolve) => {
+    releasePreparation = resolve;
+  });
+  await page.route(
+    "**/api/operations/organize/discoveries/*",
+    async (route) => {
+      await preparationPending;
+      await route.continue();
+    },
+  );
+  try {
+    await page.getByRole("button", { name: "批量整理" }).click();
+    const dialog = page.getByRole("dialog", { name: "整理所选文件" });
+    await expect(
+      dialog.getByRole("heading", { name: "正在读取准备状态" }),
+    ).toBeVisible();
+    await expect(
+      dialog.getByText("1 个所选条目", { exact: true }),
+    ).toBeVisible();
+    await dialog.getByText("查看确切路径（1 项）").click();
+    await expect(dialog.getByText("Movies", { exact: true })).toBeVisible();
+  } finally {
+    releasePreparation();
+  }
+  await expect(
+    page.getByRole("region", { name: "本次整理概览" }),
+  ).toBeVisible();
 });
 
 test("a mixed folder and file selection enters one bounded discovery", async ({
@@ -770,6 +820,38 @@ test("the same-page preparation links the summary and confirms one exact subset"
   await expect(
     page.getByRole("button", { name: "确认整理 1 项" }),
   ).toBeVisible();
+  const submitFeedback = await page.evaluateHandle(() => {
+    const feedback = {
+      spinnerStart: 0,
+      spinnerEnd: 0,
+      showedInterimPage: false,
+      hidReview: false,
+    };
+    const observer = new MutationObserver(() => {
+      if (document.querySelector(".mf-organize-handoff") !== null) {
+        feedback.showedInterimPage = true;
+      }
+      const spinner = document.querySelector(
+        ".mf-organize-confirm-button[data-pending]",
+      );
+      if (spinner !== null) {
+        feedback.spinnerStart ||= performance.now();
+        if (document.querySelector(".mf-organize-batch-review") === null) {
+          feedback.hidReview = true;
+        }
+      } else if (feedback.spinnerStart > 0) {
+        feedback.spinnerEnd = performance.now();
+        observer.disconnect();
+      }
+    });
+    observer.observe(document.body, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ["data-pending"],
+    });
+    return feedback;
+  });
   await page.getByRole("button", { name: "确认整理 1 项" }).click();
 
   // The proved admission closes the preparation card and opens the shared
@@ -779,6 +861,13 @@ test("the same-page preparation links the summary and confirms one exact subset"
   );
   await expect(card).toHaveCount(0);
   await expect(page.getByRole("dialog", { name: "运行详情" })).toBeVisible();
+  const feedback = await submitFeedback.jsonValue();
+  expect(feedback.spinnerStart).toBeGreaterThan(0);
+  expect(feedback.spinnerEnd - feedback.spinnerStart).toBeGreaterThanOrEqual(
+    200,
+  );
+  expect(feedback.showedInterimPage).toBe(false);
+  expect(feedback.hidReview).toBe(false);
   await expect(
     page.getByRole("heading", { name: "文件", exact: true }),
   ).toBeVisible();
@@ -1071,8 +1160,16 @@ test("ResourceLibrary Save keeps the old Active on failure and retries once safe
   await openFiles(page);
 
   await page.getByRole("button", { name: "+ 添加资源库" }).click();
-  await page.getByLabel("名称 *").fill("E2E New Library");
+  const libraryName = page.getByLabel("名称 *", { exact: true });
+  await libraryName.click();
+  await libraryName.pressSequentially("E2E New Library");
+  await expect(libraryName).toBeFocused();
+  await expect(libraryName).toHaveCSS("outline-style", "none");
   await page.getByLabel("资源库 ID *").fill("new-e2e-library");
+  await page.keyboard.press("Shift+Tab");
+  await expect(libraryName).toBeFocused();
+  await expect(libraryName).toHaveCSS("outline-style", "solid");
+  await expect(libraryName).toHaveCSS("outline-width", "1px");
   await page.getByRole("button", { name: "下一步" }).click();
   await page.getByLabel("资源库根路径 *").fill("media/new");
   await page.getByRole("button", { name: "下一步" }).click();

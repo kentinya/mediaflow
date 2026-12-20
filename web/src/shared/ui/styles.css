@@ -6227,15 +6227,6 @@ tr[aria-selected="true"] {
   padding: 8px 11px;
 }
 
-.mf-automation-create-field input:focus-visible,
-.mf-automation-create-field select:focus-visible,
-.mf-automation-create-inline input:focus-visible,
-.mf-automation-create-inline select:focus-visible {
-  outline: 2px solid var(--theme-primary);
-  outline-offset: 1px;
-  border-color: var(--theme-primary);
-}
-
 .mf-automation-create-field input[aria-invalid="true"],
 .mf-automation-create-field select[aria-invalid="true"] {
   border-color: var(--theme-bad);
@@ -9161,6 +9152,20 @@ html[data-appearance-scheme="light"]
   margin-top: 4px;
 }
 
+.mf-organize-preparation-text,
+.mf-organize-preparation-text-track,
+.mf-organize-preparation-text-current {
+  display: block;
+}
+
+.mf-organize-preparation-text {
+  overflow: clip;
+}
+
+.mf-organize-preparation-text-track {
+  position: relative;
+}
+
 .mf-organize-preparation-scope-note {
   color: var(--theme-muted);
 }
@@ -9666,10 +9671,8 @@ html[data-appearance-scheme="light"]
   line-height: 28px;
 }
 
-.mf-organize-status-title:focus {
-  outline: 2px solid var(--theme-primary);
-  outline-offset: 3px;
-  border-radius: 4px;
+#mf-organize-overview-title:focus {
+  outline: none;
 }
 
 .mf-organize-status-text {
@@ -10207,13 +10210,6 @@ html[data-appearance-scheme="light"]
   font: inherit;
   font-size: 14px;
   padding: 8px 11px;
-}
-
-.mf-organize-decision-field input:focus-visible,
-.mf-organize-decision-field select:focus-visible {
-  outline: 2px solid var(--theme-primary);
-  outline-offset: 1px;
-  border-color: var(--theme-primary);
 }
 
 .mf-organize-decision-options {
@@ -11033,6 +11029,43 @@ html[data-appearance-scheme="light"]
 @media (prefers-reduced-motion: no-preference) {
   .mf-organize-stage[data-organize-arrival] {
     animation: mf-organize-arrival 420ms var(--mf-organize-arrival-ease);
+  }
+
+  .mf-organize-stage[data-organize-arrival="analysis-result"],
+  .mf-organize-stage[data-analysis-arrival] > .mf-organize-reanalysis {
+    animation: mf-organize-arrival 220ms var(--mf-organize-arrival-ease);
+  }
+
+  [data-slide-text] [data-outgoing-text]::before {
+    position: absolute;
+    inset: 0;
+    content: attr(data-outgoing-text) / "";
+    animation: mf-organize-text-exit 180ms var(--mf-organize-arrival-ease) both;
+  }
+
+  [data-slide-text]
+    [data-outgoing-text]
+    > .mf-organize-preparation-text-current {
+    animation: mf-organize-text-enter 180ms var(--mf-organize-arrival-ease) both;
+  }
+}
+
+@keyframes mf-organize-text-exit {
+  from {
+    translate: 0 0;
+  }
+  to {
+    translate: 0 -100%;
+    visibility: hidden;
+  }
+}
+
+@keyframes mf-organize-text-enter {
+  from {
+    translate: 0 100%;
+  }
+  to {
+    translate: 0 0;
   }
 }
 
@@ -12027,12 +12060,6 @@ input.mf-notification-switch:disabled {
 
 .mf-notification-form-fields .mf-notification-field input::placeholder {
   color: var(--theme-dim);
-}
-
-.mf-notification-field input:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-  border-color: var(--accent);
 }
 
 .mf-notification-field input[aria-invalid="true"],
@@ -13048,6 +13075,29 @@ html[data-appearance-scheme] .mf-account-button.mf-button {
 html[data-appearance-scheme] :focus-visible {
   outline-color: var(--theme-accent-ink);
 }
+
+html:root
+  :is(
+    input:where(
+      :not(
+        [type="checkbox"],
+        [type="radio"],
+        [type="range"],
+        [type="button"],
+        [type="submit"]
+      )
+    ),
+    textarea,
+    select
+  ):focus-visible {
+  outline: var(--form-focus-outline, 1px solid var(--theme-muted, var(--muted)));
+  outline-offset: 0;
+}
+
+html[data-focus-input="pointer"] {
+  --form-focus-outline: none;
+}
+
 @media (max-width: 759px) {
   html[data-appearance-scheme] .mf-menu-toggle {
     border-color: var(--theme-edge);
@@ -13393,12 +13443,6 @@ html[data-appearance-scheme] input[type="range"]::-moz-range-thumb {
 
 .mf-entry-form .mf-field input:hover {
   border-color: rgb(143 183 237 / 0.6);
-}
-
-.mf-entry-form .mf-field input:focus-visible {
-  border-color: transparent;
-  outline: 2px solid var(--entry-focus);
-  outline-offset: 1px;
 }
 
 .mf-entry-password-input {
@@ -17071,6 +17115,10 @@ html[data-appearance-scheme="dark"]
   gap: 6px;
   opacity: 0;
   transform: translateY(3px);
+}
+
+.mf-organize-confirm-button.mf-command-button .mf-command-labels > span {
+  transition: none;
 }
 
 .mf-command-button[data-pending] .mf-command-idle {

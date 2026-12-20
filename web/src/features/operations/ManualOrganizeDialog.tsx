@@ -43,6 +43,7 @@ import {
 import { useBlocker } from "@tanstack/react-router";
 import { useAuthToken } from "../../shared/api/auth-context";
 import {
+  holdProgressMinimum,
   useFirstProgressMinimum,
   useReadReveal,
 } from "../../shared/ui/read-reveal";
@@ -479,7 +480,10 @@ const OVERVIEW_STATUS_LABELS: Readonly<Record<OrganizeOverviewStatus, string>> =
 /** The Files footer slot that owns the current legal per-file save action. */
 const FILES_REVIEW_ACTION_ID = "mf-organize-files-review-action";
 const FILES_ANALYSIS_RETURN_MS = 460;
-const FILES_PREPARATION_STAGE_MINIMUM_MS = 500;
+const FILES_REANALYSIS_DETAIL =
+  "决定已保存。新方案就绪后可继续复核，期间不会修改文件。";
+const FILES_PREPARATION_STAGE_MINIMUM_MS = 700;
+const FILES_CONFIRM_PROGRESS_MINIMUM_MS = 200;
 const ORGANIZE_PLAN_READING_MS = 900;
 
 type FilesStatusTone = "blue" | "green" | "amber" | "red" | "neutral";
@@ -860,6 +864,39 @@ function waitsForUnavailableWorker(preparation: OrganizeDiscoveryModel) {
   );
 }
 
+function PreparationText({
+  text,
+  note,
+}: {
+  readonly text: string;
+  readonly note?: string;
+}) {
+  const value = text + (note ?? "");
+  const [transition, setTransition] = useState({
+    current: value,
+    outgoing: "",
+  });
+  if (transition.current !== value) {
+    setTransition({ current: value, outgoing: transition.current });
+  }
+  return (
+    <span className="mf-organize-preparation-text">
+      <span
+        key={value}
+        className="mf-organize-preparation-text-track"
+        data-outgoing-text={transition.outgoing || undefined}
+      >
+        <span className="mf-organize-preparation-text-current">
+          {text}
+          {note ? (
+            <span className="mf-organize-preparation-scope-note">{note}</span>
+          ) : null}
+        </span>
+      </span>
+    </span>
+  );
+}
+
 export function ManualOrganizeDialog({
   session,
   onPreparationFound,
@@ -884,7 +921,9 @@ export function ManualOrganizeDialog({
       : null;
   const submittingFromFiles =
     filesHost && session.phase === "submitting" && originalRequest === null;
-  const [initialFilesSubmission] = useState(submittingFromFiles);
+  const [initialFilesSubmission] = useState(
+    submittingFromFiles ? session : null,
+  );
   const submittingFeedback = useReadReveal(
     submittingFromFiles,
     0,
@@ -1121,7 +1160,7 @@ export function ManualOrganizeDialog({
           const started = planReadingStarted.current;
           const remaining =
             (preparationSourceReadIncomplete ||
-              (!initialFilesSubmission &&
+              (initialFilesSubmission === null &&
                 window.matchMedia?.("(prefers-reduced-motion: no-preference)")
                   .matches)) &&
             started?.id === previewId
@@ -2354,6 +2393,16 @@ export function ManualOrganizeDialog({
         return { kind: "duplicate" as const };
       }
       executeLockedRef.current = true;
+      const progressMinimum = filesHost
+        ? new Promise<void>((resolve) => {
+            window.requestAnimationFrame(() => {
+              void holdProgressMinimum(
+                performance.now(),
+                FILES_CONFIRM_PROGRESS_MINIMUM_MS,
+              ).then(resolve);
+            });
+          })
+        : undefined;
       try {
         const value = await executeOrganizePreview(token, {
           previewId: submission.previewId,
@@ -2362,7 +2411,7 @@ export function ManualOrganizeDialog({
           allowOverwrite: submission.allowOverwrite,
           allowSourceCleanup: submission.allowSourceCleanup,
         });
-        return { kind: "result" as const, value };
+        return { kind: "result" as const, value, progressMinimum };
       } finally {
         executeLockedRef.current = false;
       }
@@ -2386,16 +2435,19 @@ export function ManualOrganizeDialog({
         });
         const taskId = value.model.taskId;
         if (taskId !== "") {
-          handleHandoff(taskId, () => {
-            if (principalId !== null) {
-              clearOrganizeConfirmation(
-                principalId,
-                confirmationWork,
-                submission,
-              );
-            }
-          });
-          return;
+          return handleHandoff(
+            taskId,
+            () => {
+              if (principalId !== null) {
+                clearOrganizeConfirmation(
+                  principalId,
+                  confirmationWork,
+                  submission,
+                );
+              }
+            },
+            outcome.progressMinimum,
+          );
         }
         // The execution was admitted but its task identity is not provable
         // from this response. Keep the exact submission and let the bounded
@@ -2453,7 +2505,11 @@ export function ManualOrganizeDialog({
   });
 
   /** One deliberate handoff to the Task named by the admission evidence. */
-  const handleHandoff = (taskId: string, clearConfirmation: () => void) => {
+  const handleHandoff = (
+    taskId: string,
+    clearConfirmation: () => void,
+    progressMinimum?: Promise<void>,
+  ) => {
     if (
       handoffDoneRef.current ||
       (filesHost && layer.layerRef.current === null)
@@ -2488,10 +2544,15 @@ export function ManualOrganizeDialog({
           // The detail owns read errors and retry.
         });
     }
-    clearConfirmation();
-    refreshRetained();
-    handoffBypassRef.current = true;
-    onHandoff(taskId);
+    const openDetail = () => {
+      if (filesHost && !layer.layerRef.current?.isConnected) return;
+      clearConfirmation();
+      refreshRetained();
+      handoffBypassRef.current = true;
+      onHandoff(taskId);
+    };
+    if (progressMinimum === undefined) openDetail();
+    else return progressMinimum.then(openDetail);
   };
 
   const latestRetained =
@@ -2800,7 +2861,11 @@ export function ManualOrganizeDialog({
         nextAction: preview.executeAction.nextAction ?? "",
       };
     }
-    if (retained.length > 0) {
+    if (
+      retained.length > 0 &&
+      !executeMutation.isPending &&
+      !openingTaskDetail
+    ) {
       return {
         reason: "原整理提交仍在校对，当前不会重发。",
         nextAction: "等待核对结果，或恢复连接后继续。",
@@ -2825,7 +2890,8 @@ export function ManualOrganizeDialog({
   })();
   /** The dominant current reason a confirmation cannot be sent, with its legal next step. */
   const confirmationBlocker = (() => {
-    if (preview === undefined || executeMutation.isPending) return null;
+    if (preview === undefined || executeMutation.isPending || openingTaskDetail)
+      return null;
     if (summaryConfirmationBlocker !== null) {
       return summaryConfirmationBlocker;
     }
@@ -4046,49 +4112,10 @@ export function ManualOrganizeDialog({
     );
 
   // ---- body -----------------------------------------------------------
-  const submittingPaths = session.phase === "submitting" ? session.paths : [];
-  const preparationResourceLibraryId =
-    preparation?.resourceLibraryId ??
-    (session.phase === "submitting" ? session.resourceLibraryId : null);
-  const preparationScopeFolders =
-    preparation?.selection.scopes.filter((scope) => scope.kind === "directory")
-      .length ?? 0;
-  const preparationScopeFiles =
-    preparation?.selection.scopes.filter((scope) => scope.kind === "file")
-      .length ?? 0;
-  const preparationScopeSummary = (() => {
-    if (preparation !== undefined) {
-      const parts: string[] = [];
-      if (preparationScopeFolders > 0) {
-        parts.push(`${preparationScopeFolders} 个文件夹`);
-      }
-      if (preparationScopeFiles > 0) {
-        parts.push(`${preparationScopeFiles} 个文件`);
-      }
-      return parts.length === 0 ? "没有已受理条目" : parts.join("、");
-    }
-    if (session.phase === "submitting") {
-      return originalRequest !== null
-        ? `${submittingPaths.length} 个所选条目`
-        : `${submittingPaths.length} 项待受理`;
-    }
-    return "—";
-  })();
-  const preparationScopeDetailCount =
-    preparation === undefined
-      ? submittingPaths.length
-      : preparation.selection.scopes.length +
-        preparation.selection.existing.length +
-        preparation.selection.refused.length;
   const preparationPrimarySourceCount =
     preparation?.progress.primarySources ?? 0;
   const preparationWorkerUnavailable =
     preparation !== undefined && preparation.worker.ready !== true;
-  const preparationExcludedCount =
-    preparation?.progress.reasons.reduce(
-      (total, item) => total + item.count,
-      0,
-    ) ?? 0;
   const preparationSummaryReadFailed =
     preparation !== undefined &&
     summaryPreviewId !== "" &&
@@ -4155,10 +4182,60 @@ export function ManualOrganizeDialog({
     preparationStoppedTitle === null;
   const showSubmittingFeedback =
     submittingFeedback && preparationFeedbackAvailable;
+  // Keep the submitted scope on screen until the submitting view leaves.
+  const displayedPreparation = showSubmittingFeedback ? undefined : preparation;
+  const displayedSubmission =
+    session.phase === "submitting"
+      ? session
+      : displayedPreparation === undefined
+        ? initialFilesSubmission
+        : null;
+  const showingOriginalScope =
+    originalRequest !== null ||
+    (session.phase === "admitted" &&
+      displayedSubmission !== null &&
+      !showSubmittingFeedback);
+  const submittingPaths = displayedSubmission?.paths ?? [];
+  const preparationResourceLibraryId =
+    displayedPreparation?.resourceLibraryId ??
+    displayedSubmission?.resourceLibraryId;
+  const preparationResourceLibraryName =
+    filesSystemStatusQuery.data?.resourceLibraries.find(
+      (library) => library.id === preparationResourceLibraryId,
+    )?.name ??
+    preparationResourceLibraryId ??
+    "—";
+  const [initialResourceLibraryName] = useState(preparationResourceLibraryName);
+  const preparationSelection = displayedPreparation?.selection;
+  const preparationExclusions = displayedPreparation?.progress.reasons ?? [];
+  const preparationScopeSummary = (() => {
+    if (preparationSelection !== undefined) {
+      const folders = preparationSelection.scopes.filter(
+        (scope) => scope.kind === "directory",
+      ).length;
+      const files = preparationSelection.scopes.length - folders;
+      const parts: string[] = [];
+      if (folders > 0) parts.push(`${folders} 个文件夹`);
+      if (files > 0) parts.push(`${files} 个文件`);
+      return parts.length === 0 ? "没有已受理条目" : parts.join("、");
+    }
+    if (displayedSubmission !== null) {
+      return showingOriginalScope
+        ? `${submittingPaths.length} 个所选条目`
+        : `${submittingPaths.length} 项待受理`;
+    }
+    return "—";
+  })();
+  const preparationScopeDetailCount =
+    preparationSelection === undefined
+      ? submittingPaths.length
+      : preparationSelection.scopes.length +
+        preparationSelection.existing.length +
+        preparationSelection.refused.length;
   // The plan can be verified while the submitting screen is still visible.
   // Start this minimum only when the reading screen can take its place.
   const holdPlanReadingFeedback = useFirstProgressMinimum(
-    initialFilesSubmission &&
+    initialFilesSubmission !== null &&
       preparationFeedbackAvailable &&
       !showSubmittingFeedback &&
       (preparation?.status === "completed" ||
@@ -4361,6 +4438,7 @@ export function ManualOrganizeDialog({
     }
   })();
   const preparationProgressText = (() => {
+    if (showSubmittingFeedback) return "等待受理结果";
     if (preparationWorkerBlocking) return "当前等待后台恢复";
     if (preparation === undefined) {
       return originalRequest !== null
@@ -4426,7 +4504,9 @@ export function ManualOrganizeDialog({
     // needs Worker progress stops when the Worker is gone.
     const canProgress =
       preparationStoppedTitle === null &&
-      (!preparationWorkerUnavailable || preparation?.previewId != null);
+      (showSubmittingFeedback ||
+        !preparationWorkerUnavailable ||
+        preparation?.previewId != null);
     const statusView = preparationStatusView;
     const parityPreparation =
       originalRequest !== null ||
@@ -4441,6 +4521,9 @@ export function ManualOrganizeDialog({
         className={
           "mf-organize-preparation mf-organize-files-preparation" +
           (parityPreparation ? " mf-organize-preparation-recovery" : "")
+        }
+        data-slide-text={
+          filesHost && preparationFeedbackAvailable ? "" : undefined
         }
       >
         {statusView !== null ? (
@@ -4471,13 +4554,15 @@ export function ManualOrganizeDialog({
             <div className="mf-organize-preparation-caption">
               {preparationStep !== null ? (
                 <p className="mf-organize-preparation-step">
-                  第 {preparationStep} 步，共 2 步
+                  <PreparationText text={`第 ${preparationStep} 步，共 2 步`} />
                 </p>
               ) : null}
               <h3 className="mf-organize-preparation-title">
-                {statusView.title}
+                <PreparationText text={statusView.title} />
               </h3>
-              <p className="mf-organize-preparation-copy">{statusView.copy}</p>
+              <p className="mf-organize-preparation-copy">
+                <PreparationText text={statusView.copy} />
+              </p>
             </div>
           </div>
         ) : null}
@@ -4485,24 +4570,23 @@ export function ManualOrganizeDialog({
           <div>
             <dt>来源资源库</dt>
             <dd>
-              {filesSystemStatusQuery.data?.resourceLibraries.find(
-                (library) => library.id === preparationResourceLibraryId,
-              )?.name ??
-                preparationResourceLibraryId ??
-                "—"}
+              {showSubmittingFeedback
+                ? initialResourceLibraryName
+                : preparationResourceLibraryName}
             </dd>
           </div>
           <div>
-            <dt>{originalRequest !== null ? "所选范围" : "受理范围"}</dt>
+            <dt>{showingOriginalScope ? "所选范围" : "受理范围"}</dt>
             <dd>
-              <span>{preparationScopeSummary}</span>
-              {preparation !== undefined &&
-              preparation.selection.refused.length > 0 ? (
-                <span className="mf-organize-preparation-scope-note">
-                  {" "}
-                  · 未受理 {preparation.selection.refused.length} 项
-                </span>
-              ) : null}
+              <PreparationText
+                text={preparationScopeSummary}
+                note={
+                  preparationSelection &&
+                  preparationSelection.refused.length > 0
+                    ? ` · 未受理 ${preparationSelection.refused.length} 项`
+                    : undefined
+                }
+              />
               {preparationScopeDetailCount > 0 ? (
                 <details className="mf-organize-scope-details">
                   <summary>
@@ -4513,7 +4597,7 @@ export function ManualOrganizeDialog({
                         : `查看确切路径（${preparationScopeDetailCount} 项）`}
                   </summary>
                   <ul>
-                    {preparation === undefined ? (
+                    {preparationSelection === undefined ? (
                       submittingPaths.map((path) => (
                         <li key={`submitting:${path}`}>
                           所选 <span className="mf-exact-identity">{path}</span>
@@ -4521,7 +4605,7 @@ export function ManualOrganizeDialog({
                       ))
                     ) : (
                       <>
-                        {preparation.selection.scopes.map((scope) => (
+                        {preparationSelection.scopes.map((scope) => (
                           <li key={`admitted:${scope.kind}:${scope.path}`}>
                             {scope.kind === "directory" ? "文件夹" : "文件"}{" "}
                             <span className="mf-exact-identity">
@@ -4529,7 +4613,7 @@ export function ManualOrganizeDialog({
                             </span>
                           </li>
                         ))}
-                        {preparation.selection.existing.map((scope) => (
+                        {preparationSelection.existing.map((scope) => (
                           <li key={`existing:${scope.kind}:${scope.path}`}>
                             已由同一整理工作受理 ·{" "}
                             {scope.kind === "directory" ? "文件夹" : "文件"}{" "}
@@ -4538,7 +4622,7 @@ export function ManualOrganizeDialog({
                             </span>
                           </li>
                         ))}
-                        {preparation.selection.refused.map((refused) => (
+                        {preparationSelection.refused.map((refused) => (
                           <li key={`refused:${refused.kind}:${refused.path}`}>
                             未受理 ·{" "}
                             {refused.kind === "directory" ? "文件夹" : "文件"}{" "}
@@ -4561,7 +4645,9 @@ export function ManualOrganizeDialog({
           </div>
           <div>
             <dt>准备进度</dt>
-            <dd>{preparationProgressText}</dd>
+            <dd>
+              <PreparationText text={preparationProgressText} />
+            </dd>
           </div>
         </dl>
         {preparationHandoffReadFailed ? (
@@ -4585,14 +4671,18 @@ export function ManualOrganizeDialog({
             </div>
           </div>
         ) : null}
-        {preparation !== undefined &&
-        !preparationSourceReadIncomplete &&
+        {!preparationSourceReadIncomplete &&
         (preparationStoppedTitle === null || preparationNoPrimarySources) &&
-        preparation.progress.reasons.length > 0 ? (
+        preparationExclusions.length > 0 ? (
           <div className="mf-organize-preparation-note" role="status">
             <p>
-              已排除 {preparationExcludedCount} 个条目：
-              {preparation.progress.reasons
+              已排除{" "}
+              {preparationExclusions.reduce(
+                (total, item) => total + item.count,
+                0,
+              )}{" "}
+              个条目：
+              {preparationExclusions
                 .map(
                   (item) =>
                     `${label(REASON_LABELS, item.reason)} × ${item.count}`,
@@ -4605,11 +4695,11 @@ export function ManualOrganizeDialog({
             ) : null}
           </div>
         ) : null}
-        {preparation !== undefined &&
-        preparation.selection.refused.length > 0 ? (
+        {preparationSelection !== undefined &&
+        preparationSelection.refused.length > 0 ? (
           <div className="mf-organize-preparation-note" role="status">
             <p>
-              未受理 {preparation.selection.refused.length}{" "}
+              未受理 {preparationSelection.refused.length}{" "}
               项；其余已受理的文件会继续准备，其方案可照常复核。
             </p>
             <p>展开「受理范围」可核对每项原因和下一步。</p>
@@ -5335,6 +5425,7 @@ export function ManualOrganizeDialog({
             : reviewHeader()}
           <OrganizeReanalysis
             phase={filesCorrectionStarting === null ? "waiting" : "starting"}
+            detail={FILES_REANALYSIS_DETAIL}
             savedChoice={
               filesCorrectionStarting?.savedChoice ??
               notice?.acceptedAnalysis?.savedChoice
@@ -6164,16 +6255,36 @@ export function ManualOrganizeDialog({
     );
   };
 
+  const confirmationInProgress =
+    filesHost &&
+    step === "confirm" &&
+    (executeMutation.isPending || openingTaskDetail);
+  const confirmButtonLabel = `确认整理 ${
+    confirmationInProgress
+      ? (executeMutation.variables?.itemIds.length ?? activeSelection.length)
+      : activeSelection.length
+  } 项`;
   const renderConfirm = () => {
     if (preview === undefined) return null;
-    const selection = latestRetained?.submission.itemIds ?? activeSelection;
+    const reviewedRetained = confirmationInProgress ? null : latestRetained;
+    const reviewBlocker = confirmationInProgress
+      ? null
+      : summaryConfirmationBlocker;
+    const pendingSelection = confirmationInProgress
+      ? executeMutation.variables?.itemIds
+      : undefined;
+    const selection =
+      pendingSelection ??
+      reviewedRetained?.submission.itemIds ??
+      activeSelection;
     const displayItems =
-      latestRetained === null ? items : (retainedPlan?.items ?? []);
+      reviewedRetained === null ? items : (retainedPlan?.items ?? []);
     const selectedItems = displayItems.filter((item) =>
       selection.includes(item.itemId),
     );
     const rejected = confirmationRejection !== null;
-    const checksLocked = latestRetained !== null || rejected;
+    const checksLocked =
+      confirmationInProgress || reviewedRetained !== null || rejected;
     const overwriteCount = selectedItems.filter(
       (item) => item.destructiveImplications?.overwriteRequired === true,
     ).length;
@@ -6181,7 +6292,7 @@ export function ManualOrganizeDialog({
       (item) => item.destructiveImplications?.sourceCleanupRequired === true,
     );
     const confirmationNotice =
-      latestRetained !== null
+      reviewedRetained !== null
         ? canResubmitRetained
           ? {
               title: "原请求尚未受理",
@@ -6239,7 +6350,7 @@ export function ManualOrganizeDialog({
       (item) => !items.some((row) => row.itemId === item.itemId),
     );
     const omittedCount =
-      latestRetained !== null && retainedPlan !== undefined
+      reviewedRetained !== null && retainedPlan !== undefined
         ? retainedPlan.items.filter((item) => !selection.includes(item.itemId))
             .length
         : omittedRows.length + completedOmitted.length;
@@ -6308,19 +6419,18 @@ export function ManualOrganizeDialog({
                 ? subsetRefused || subsetReadFailed || subsetAnalysisStopped
                   ? "暂不能确认"
                   : "正在更新方案"
-                : summaryConfirmationBlocker !== null &&
-                    confirmationNotice === null
+                : reviewBlocker !== null && confirmationNotice === null
                   ? "暂不能确认"
                   : "等待明确确认"
             }
             title="整批复核"
             copy={
-              summaryConfirmationBlocker !== null && confirmationNotice === null
-                ? `${summaryConfirmationBlocker.reason} ${summaryConfirmationBlocker.nextAction}`
+              reviewBlocker !== null && confirmationNotice === null
+                ? `${reviewBlocker.reason} ${reviewBlocker.nextAction}`
                 : "确认后只提交下列已选文件。目标路径、操作和对来源的影响以本页所示方案为准。"
             }
             tone={
-              summaryConfirmationBlocker !== null && confirmationNotice === null
+              reviewBlocker !== null && confirmationNotice === null
                 ? "amber"
                 : "blue"
             }
@@ -6370,7 +6480,7 @@ export function ManualOrganizeDialog({
           <div className="mf-organize-section-head">
             <h4>来源与目标</h4>
             <span className="mf-organize-section-note">
-              {latestRetained === null ? "按当前方案" : "按原批次方案"}
+              {reviewedRetained === null ? "按当前方案" : "按原批次方案"}
             </span>
           </div>
           <ul className="mf-organize-review-list mf-organize-batch-list mf-organize-files-batch-list">
@@ -6425,14 +6535,14 @@ export function ManualOrganizeDialog({
               );
             })}
           </ul>
-          {latestRetained !== null && retainedPlan === undefined && (
+          {reviewedRetained !== null && retainedPlan === undefined && (
             <p role="status">
               原方案暂不可读，已保留本次提交的文件范围与授权选项。
             </p>
           )}
         </section>
 
-        {omittedCount > 0 && latestRetained === null ? (
+        {omittedCount > 0 && reviewedRetained === null ? (
           <details className="mf-organize-skipped mf-organize-overview-group">
             <summary>未纳入本次确认的文件 · {omittedCount} 项</summary>
             <ul className="mf-organize-overview-list">
@@ -6474,7 +6584,7 @@ export function ManualOrganizeDialog({
         ) : null}
 
         {confirmationNotice === null && filesReanalysisAction()}
-        {summaryConfirmationBlocker !== null &&
+        {reviewBlocker !== null &&
           !subsetRefreshPending &&
           confirmationNotice === null &&
           planDiagnostics}
@@ -6548,14 +6658,14 @@ export function ManualOrganizeDialog({
           </p>
         ) : null}
         {overwriteCount > 0 ||
-        latestRetained?.submission.allowOverwrite === true ? (
+        reviewedRetained?.submission.allowOverwrite === true ? (
           <label className="mf-organize-confirm-authorization">
             <input
               type="checkbox"
               aria-label="我确认允许按已审阅方案替换现有目标文件"
               disabled={checksLocked}
               checked={
-                latestRetained?.submission.allowOverwrite ??
+                reviewedRetained?.submission.allowOverwrite ??
                 effectiveAllowOverwrite
               }
               onChange={(event) => {
@@ -6569,14 +6679,14 @@ export function ManualOrganizeDialog({
           </label>
         ) : null}
         {showCleanup ||
-        latestRetained?.submission.allowSourceCleanup === true ? (
+        reviewedRetained?.submission.allowSourceCleanup === true ? (
           <label className="mf-organize-confirm-authorization">
             <input
               type="checkbox"
               aria-label="我确认允许删除整理后为空的来源目录"
               disabled={checksLocked}
               checked={
-                latestRetained?.submission.allowSourceCleanup ??
+                reviewedRetained?.submission.allowSourceCleanup ??
                 effectiveAllowSourceCleanup
               }
               onChange={(event) => {
@@ -6616,21 +6726,29 @@ export function ManualOrganizeDialog({
   const analysisPagePosition = analysisReadbackFile?.pagePosition ?? pageInfo;
   const analysisPageItemIds =
     analysisReadbackFile?.pageItemIds ?? items.map((item) => item.itemId);
+  const showAnalysisArrival =
+    analysisReadbackFile !== null &&
+    !preparationSummaryReadFailed &&
+    analysisReadbackFile.analysisPhase !== "unknown" &&
+    analysisReadbackFile.analysisPhase !== "refused";
   const reviewFile = analysisReadbackFile?.itemId ?? currentItemId ?? "";
-  const handoffPending = executeMutation.isPending || openingTaskDetail;
-  const stageTransitionKey = handoffPending
-    ? "handoff"
-    : firstPlanPreparationView && analysisReadbackFile === null
-      ? `preparation:${preparationStep ?? preparationStatusView?.title ?? "loading"}`
-      : organizeFlowEnded && !filesSettledOverview
-        ? "ended"
-        : filesRecordDetail !== null
-          ? `record:${filesRecordDetail.taskItemId}`
-          : filesHost && filesOverviewVisible
-            ? "overview"
-            : step === "confirm"
-              ? "confirm"
-              : `review:${reviewFile}${filesReanalysisView || analysisReadbackFile !== null ? ":analysis" : ""}`;
+  const handoffPending =
+    !filesHost && (executeMutation.isPending || openingTaskDetail);
+  const stageTransitionKey = confirmationInProgress
+    ? "confirm"
+    : handoffPending
+      ? "handoff"
+      : firstPlanPreparationView && analysisReadbackFile === null
+        ? `preparation:${preparationStep ?? preparationStatusView?.title ?? "loading"}`
+        : organizeFlowEnded && !filesSettledOverview
+          ? "ended"
+          : filesRecordDetail !== null
+            ? `record:${filesRecordDetail.taskItemId}`
+            : filesHost && filesOverviewVisible
+              ? "overview"
+              : step === "confirm"
+                ? "confirm"
+                : `review:${reviewFile}${filesReanalysisView || analysisReadbackFile !== null ? ":analysis" : ""}`;
   const stageRef = useRef<HTMLDivElement | null>(null);
   const renderedStageKey = useRef<string | null>(null);
   useLayoutEffect(() => {
@@ -6639,15 +6757,21 @@ export function ManualOrganizeDialog({
     const stage = stageRef.current;
     if (previous === null || previous === stageTransitionKey || stage === null)
       return;
+    stage.removeAttribute("data-organize-arrival");
+    if (
+      filesHost &&
+      previous.startsWith("preparation:") &&
+      stageTransitionKey.startsWith("preparation:")
+    ) {
+      return;
+    }
     // Commit the new content and its actions together. Animate just this live
     // stage in the stable card, without retaining a second copy of the form.
     const scroller = stage.closest<HTMLElement>(".mf-organize-dialog-body");
     if (scroller !== null) scroller.scrollTop = 0;
     if (document.activeElement === document.body)
       stage.focus({ preventScroll: true });
-    stage.removeAttribute("data-organize-arrival");
-    // The waiting screen replaces the form immediately. All later arrivals
-    // move only the current stage, without fading it over another screen.
+    // The analysis panel animates independently of the file header.
     if (
       stageTransitionKey === "handoff" ||
       (previous === "handoff" && stageTransitionKey === "confirm") ||
@@ -6655,16 +6779,25 @@ export function ManualOrganizeDialog({
     )
       return;
     stage.getBoundingClientRect();
-    stage.setAttribute("data-organize-arrival", "");
-  }, [stageTransitionKey]);
+    stage.setAttribute(
+      "data-organize-arrival",
+      previous.endsWith(":analysis") &&
+        (stageTransitionKey === "overview" ||
+          stageTransitionKey === previous.slice(0, -":analysis".length))
+        ? "analysis-result"
+        : "",
+    );
+  }, [filesHost, stageTransitionKey]);
 
   const renderBody = () =>
-    session.phase === "submitting" ||
-    showSubmittingFeedback ||
-    holdPlanReadingFeedback ||
-    (subsetRefresh === null &&
-      analysisReadbackFile === null &&
-      (preparationUnavailable || preparation === undefined)) ? (
+    confirmationInProgress && preview !== undefined ? (
+      renderConfirm()
+    ) : session.phase === "submitting" ||
+      showSubmittingFeedback ||
+      holdPlanReadingFeedback ||
+      (subsetRefresh === null &&
+        analysisReadbackFile === null &&
+        (preparationUnavailable || preparation === undefined)) ? (
       renderPreparationContent()
     ) : filesSettledOverview ? (
       filesRecordDetail !== null ? (
@@ -6703,7 +6836,11 @@ export function ManualOrganizeDialog({
               analysisReadbackFile.analysisPhase === "unknown" &&
               analysisReadback?.phase === "unreadable"
                 ? "这次读取失败。原决定保留，分析是否受理仍待核对。"
-                : undefined
+                : analysisReadbackFile.analysisPhase == null ||
+                    analysisReadbackFile.analysisPhase === "starting" ||
+                    analysisReadbackFile.analysisPhase === "waiting"
+                  ? FILES_REANALYSIS_DETAIL
+                  : undefined
             }
             savedChoice={
               analysisReadbackFile.savedChoice ??
@@ -6859,6 +6996,162 @@ export function ManualOrganizeDialog({
   const filesSettlementFooter =
     singleFileDecisionResult ||
     (filesSettledOverview && (filesOverviewVisible || step !== "review"));
+  const renderConfirmFooter = () => (
+    <>
+      <Button
+        type="button"
+        className="mf-organize-return-overview"
+        variant="secondary"
+        disabled={
+          confirmationInProgress ||
+          openingTaskDetail ||
+          (subsetRefreshPending && !subsetRefused)
+        }
+        onClick={() => {
+          if (filesHost) returnToFilesOverview();
+          else {
+            setSubsetRefresh(null);
+            setStep("review");
+          }
+        }}
+      >
+        {filesHost ? "返回整理概览" : "返回逐项复核"}
+      </Button>
+      <span className="mf-modal-footer-spacer" />
+      <div
+        className={`mf-organize-confirm-submit${
+          confirmationBlocker === null
+            ? " mf-organize-confirm-submit-inline"
+            : ""
+        }`}
+      >
+        {!subsetRefreshPending &&
+        confirmationBlocker !== null &&
+        confirmationRejection === null ? (
+          <span className="mf-organize-confirm-blocker" role="status">
+            暂不能确认：{confirmationBlocker.reason}
+            {confirmationBlocker.nextAction === ""
+              ? ""
+              : ` ${confirmationBlocker.nextAction}`}
+          </span>
+        ) : null}
+        {subsetReadFailed && subsetRefresh !== null ? (
+          <Button
+            type="button"
+            disabled={
+              preparationQuery.isFetching ||
+              previewQuery.isFetching ||
+              refreshSubsetMutation.isPending
+            }
+            onClick={() =>
+              void readSubsetRefresh(
+                subsetRefresh.preparation,
+                subsetRefresh.accepted === true,
+              )
+            }
+          >
+            重新读取方案
+          </Button>
+        ) : subsetRefused && canRefreshContinuedSubset ? (
+          <Button
+            type="button"
+            disabled={refreshSubsetMutation.isPending}
+            onClick={beginSubsetRefresh}
+          >
+            重新更新方案
+          </Button>
+        ) : confirmationRejection === "stale" ? (
+          preparation?.actions.prepare.available === true ? (
+            <Button
+              type="button"
+              disabled={saveMutation.isPending}
+              onClick={() => {
+                if (filesHost && preview !== undefined) {
+                  setRangeReanalysisFrom(preview);
+                  returnToFilesOverview();
+                }
+                saveMutation.mutate({ itemId: "", onlyAnalysis: true });
+              }}
+            >
+              重新分析当前范围
+            </Button>
+          ) : (
+            <Button type="button" onClick={() => void previewQuery.refetch()}>
+              重新读取原计划
+            </Button>
+          )
+        ) : confirmationRejection === "permission" ? (
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={permissionRead.isPending}
+            aria-busy={permissionRead.isPending}
+            onClick={() => permissionRead.mutate()}
+          >
+            重新读取权限
+          </Button>
+        ) : (
+          <Button
+            type="button"
+            disabled={executeDisabled || confirmationBlocker !== null}
+            className={filesHost ? "mf-organize-confirm-button" : undefined}
+            progress={
+              filesHost
+                ? {
+                    shown: confirmationInProgress,
+                    label: "正在提交…",
+                    idleLabel: confirmButtonLabel,
+                  }
+                : undefined
+            }
+            onClick={() => {
+              if (preview === undefined) return;
+              if (preview.intentVersion === null) {
+                setResult(
+                  "当前方案缺少可核对的版本，本次确认没有提交；没有修改任何文件。请重新读取摘要后再确认。",
+                );
+                return;
+              }
+              if (principalId === null) {
+                setResult(
+                  "当前账号身份尚未读取完成，本次确认没有提交；也没有修改任何文件。身份读取完成后再确认，响应丢失时才能核对原请求。",
+                );
+                return;
+              }
+              // One identity captured here serves both the request and any later
+              // reconciliation of this exact confirmation.
+              const submission: OrganizeSubmissionIdentity = {
+                previewId: preview.previewId,
+                itemIds: [...activeSelection],
+                expectedIntentVersion: preview.intentVersion,
+                allowOverwrite: requiresOverwrite && effectiveAllowOverwrite,
+                allowSourceCleanup:
+                  requiresCleanup && effectiveAllowSourceCleanup,
+              };
+              const retention = beginOrganizeConfirmationRetention(
+                principalId,
+                confirmationWork,
+                submission,
+              );
+              if (!retention.ok) {
+                setResult(
+                  "本次确认无法保存可核对的请求身份，已取消提交；没有发出整理请求，也没有修改任何文件。请重新打开本次整理后再试。",
+                );
+                return;
+              }
+              setSubmittingKey(
+                organizeConfirmationKey(confirmationWork, submission),
+              );
+              refreshRetained();
+              executeMutation.mutate(submission);
+            }}
+          >
+            {confirmButtonLabel}
+          </Button>
+        )}
+      </div>
+    </>
+  );
   const defaultFooter = filesSettlementFooter ? (
     <>
       {!filesOverviewVisible && (
@@ -7072,7 +7365,9 @@ export function ManualOrganizeDialog({
         </Button>
       </div>
     </>
-  ) : step === "confirm" && latestRetained !== null ? (
+  ) : step === "confirm" &&
+    latestRetained !== null &&
+    !confirmationInProgress ? (
     <>
       {retainedHasEditableSibling ? (
         <Button
@@ -7138,222 +7433,81 @@ export function ManualOrganizeDialog({
       </Button>
     </>
   ) : (
-    <>
-      <Button
-        type="button"
-        className="mf-organize-return-overview"
-        variant="secondary"
-        disabled={openingTaskDetail || (subsetRefreshPending && !subsetRefused)}
-        onClick={() => {
-          if (filesHost) returnToFilesOverview();
-          else {
-            setSubsetRefresh(null);
-            setStep("review");
-          }
-        }}
-      >
-        {filesHost ? "返回整理概览" : "返回逐项复核"}
-      </Button>
-      <span className="mf-modal-footer-spacer" />
-      <div
-        className={`mf-organize-confirm-submit${
-          confirmationBlocker === null
-            ? " mf-organize-confirm-submit-inline"
-            : ""
-        }`}
-      >
-        {!subsetRefreshPending &&
-        confirmationBlocker !== null &&
-        confirmationRejection === null ? (
-          <span className="mf-organize-confirm-blocker" role="status">
-            暂不能确认：{confirmationBlocker.reason}
-            {confirmationBlocker.nextAction === ""
-              ? ""
-              : ` ${confirmationBlocker.nextAction}`}
-          </span>
-        ) : null}
-        {subsetReadFailed && subsetRefresh !== null ? (
-          <Button
-            type="button"
-            disabled={
-              preparationQuery.isFetching ||
-              previewQuery.isFetching ||
-              refreshSubsetMutation.isPending
-            }
-            onClick={() =>
-              void readSubsetRefresh(
-                subsetRefresh.preparation,
-                subsetRefresh.accepted === true,
-              )
-            }
-          >
-            重新读取方案
-          </Button>
-        ) : subsetRefused && canRefreshContinuedSubset ? (
-          <Button
-            type="button"
-            disabled={refreshSubsetMutation.isPending}
-            onClick={beginSubsetRefresh}
-          >
-            重新更新方案
-          </Button>
-        ) : confirmationRejection === "stale" ? (
-          preparation?.actions.prepare.available === true ? (
-            <Button
-              type="button"
-              disabled={saveMutation.isPending}
-              onClick={() => {
-                if (filesHost && preview !== undefined) {
-                  setRangeReanalysisFrom(preview);
-                  returnToFilesOverview();
-                }
-                saveMutation.mutate({ itemId: "", onlyAnalysis: true });
-              }}
-            >
-              重新分析当前范围
-            </Button>
-          ) : (
-            <Button type="button" onClick={() => void previewQuery.refetch()}>
-              重新读取原计划
-            </Button>
-          )
-        ) : confirmationRejection === "permission" ? (
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={permissionRead.isPending}
-            aria-busy={permissionRead.isPending}
-            onClick={() => permissionRead.mutate()}
-          >
-            重新读取权限
-          </Button>
-        ) : (
-          <Button
-            type="button"
-            disabled={executeDisabled || confirmationBlocker !== null}
-            aria-busy={executeMutation.isPending}
-            onClick={() => {
-              if (preview === undefined) return;
-              if (preview.intentVersion === null) {
-                setResult(
-                  "当前方案缺少可核对的版本，本次确认没有提交；没有修改任何文件。请重新读取摘要后再确认。",
-                );
-                return;
-              }
-              if (principalId === null) {
-                setResult(
-                  "当前账号身份尚未读取完成，本次确认没有提交；也没有修改任何文件。身份读取完成后再确认，响应丢失时才能核对原请求。",
-                );
-                return;
-              }
-              // One identity captured here serves both the request and any later
-              // reconciliation of this exact confirmation.
-              const submission: OrganizeSubmissionIdentity = {
-                previewId: preview.previewId,
-                itemIds: [...activeSelection],
-                expectedIntentVersion: preview.intentVersion,
-                allowOverwrite: requiresOverwrite && effectiveAllowOverwrite,
-                allowSourceCleanup:
-                  requiresCleanup && effectiveAllowSourceCleanup,
-              };
-              const retention = beginOrganizeConfirmationRetention(
-                principalId,
-                confirmationWork,
-                submission,
-              );
-              if (!retention.ok) {
-                setResult(
-                  "本次确认无法保存可核对的请求身份，已取消提交；没有发出整理请求，也没有修改任何文件。请重新打开本次整理后再试。",
-                );
-                return;
-              }
-              setSubmittingKey(
-                organizeConfirmationKey(confirmationWork, submission),
-              );
-              refreshRetained();
-              executeMutation.mutate(submission);
-            }}
-          >
-            {executeMutation.isPending
-              ? "正在提交..."
-              : `确认整理 ${activeSelection.length} 项`}
-          </Button>
-        )}
-      </div>
-    </>
+    renderConfirmFooter()
   );
-  const footer =
-    originalRequest !== null ||
+  const footer = confirmationInProgress ? (
+    renderConfirmFooter()
+  ) : originalRequest !== null ||
     ((preparationSummaryReadFailed || preparationWorkerBlocking) &&
       firstPlanPreparationView &&
       !organizeFlowEnded) ? (
-      <>
-        <span className="mf-dashboard-meta">
-          {originalRequest !== null ? "正在核对原请求" : "此阶段无媒体变更"}
-        </span>
-        <span className="mf-modal-footer-spacer" />
-        <Button type="button" variant="secondary" onClick={attemptClose}>
-          关闭
+    <>
+      <span className="mf-dashboard-meta">
+        {originalRequest !== null ? "正在核对原请求" : "此阶段无媒体变更"}
+      </span>
+      <span className="mf-modal-footer-spacer" />
+      <Button type="button" variant="secondary" onClick={attemptClose}>
+        关闭
+      </Button>
+      <Button
+        type="button"
+        aria-busy={preparationWorkerBlocking && workerRead.isPending}
+        disabled={
+          originalRequest !== null
+            ? originalRequestRead.isFetching
+            : preparationWorkerBlocking
+              ? workerRead.isPending
+              : previewQuery.isFetching
+        }
+        onClick={() => {
+          if (originalRequest !== null) void originalRequestRead.refetch();
+          else if (preparationWorkerBlocking) workerRead.mutate();
+          else void previewQuery.refetch();
+        }}
+      >
+        {originalRequest !== null || preparationWorkerBlocking
+          ? "核对原请求"
+          : "重新读取原计划"}
+      </Button>
+    </>
+  ) : preparationTerminalFirstScreenFooter ? (
+    <>
+      <span className="mf-dashboard-meta">此阶段无媒体变更</span>
+      <span className="mf-modal-footer-spacer" />
+      {filesHost ? (
+        <Button type="button" disabled={closeLocked} onClick={attemptClose}>
+          返回文件页
         </Button>
+      ) : (
         <Button
           type="button"
-          aria-busy={preparationWorkerBlocking && workerRead.isPending}
-          disabled={
-            originalRequest !== null
-              ? originalRequestRead.isFetching
-              : preparationWorkerBlocking
-                ? workerRead.isPending
-                : previewQuery.isFetching
-          }
-          onClick={() => {
-            if (originalRequest !== null) void originalRequestRead.refetch();
-            else if (preparationWorkerBlocking) workerRead.mutate();
-            else void previewQuery.refetch();
-          }}
+          variant="secondary"
+          disabled={closeLocked}
+          onClick={attemptClose}
         >
-          {originalRequest !== null || preparationWorkerBlocking
-            ? "核对原请求"
-            : "重新读取原计划"}
+          关闭
         </Button>
-      </>
-    ) : preparationTerminalFirstScreenFooter ? (
-      <>
-        <span className="mf-dashboard-meta">此阶段无媒体变更</span>
-        <span className="mf-modal-footer-spacer" />
-        {filesHost ? (
-          <Button type="button" disabled={closeLocked} onClick={attemptClose}>
-            返回文件页
-          </Button>
-        ) : (
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={closeLocked}
-            onClick={attemptClose}
-          >
-            关闭
-          </Button>
-        )}
-      </>
-    ) : organizeFlowEnded && !filesSettledOverview ? (
-      <>
-        <span className="mf-modal-footer-spacer" />
-        <Button type="button" variant="secondary" onClick={attemptClose}>
-          {filesHost ? "返回文件页" : "关闭"}
+      )}
+    </>
+  ) : organizeFlowEnded && !filesSettledOverview ? (
+    <>
+      <span className="mf-modal-footer-spacer" />
+      <Button type="button" variant="secondary" onClick={attemptClose}>
+        {filesHost ? "返回文件页" : "关闭"}
+      </Button>
+      {filesHost && filesOrganizeTaskId !== null && (
+        <Button
+          type="button"
+          disabled={openingTaskDetail}
+          onClick={() => void handleHandoff(filesOrganizeTaskId, () => {})}
+        >
+          查看任务结果
         </Button>
-        {filesHost && filesOrganizeTaskId !== null && (
-          <Button
-            type="button"
-            disabled={openingTaskDetail}
-            onClick={() => void handleHandoff(filesOrganizeTaskId, () => {})}
-          >
-            查看任务结果
-          </Button>
-        )}
-      </>
-    ) : (
-      defaultFooter
-    );
+      )}
+    </>
+  ) : (
+    defaultFooter
+  );
 
   return (
     <>
@@ -7402,6 +7556,7 @@ export function ManualOrganizeDialog({
         <div
           ref={stageRef}
           className="mf-organize-stage"
+          data-analysis-arrival={showAnalysisArrival ? "" : undefined}
           role="group"
           aria-label="整理内容"
           tabIndex={-1}

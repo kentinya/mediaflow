@@ -12,6 +12,23 @@ if (rootElement === null) {
   throw new Error("MediaFlow V2 root element is missing");
 }
 
+document.addEventListener(
+  "pointerdown",
+  () => {
+    document.documentElement.dataset.focusInput = "pointer";
+  },
+  true,
+);
+document.addEventListener(
+  "keydown",
+  (event) => {
+    if (event.key === "Tab") {
+      delete document.documentElement.dataset.focusInput;
+    }
+  },
+  true,
+);
+
 createRoot(rootElement).render(
   <StrictMode>
     <App />

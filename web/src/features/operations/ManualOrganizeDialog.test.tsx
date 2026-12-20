@@ -2089,8 +2089,10 @@ describe("ManualOrganizeDialog", () => {
     backend.holdExecute();
     fireEvent.click(confirm);
     fireEvent.click(confirm);
-    expect(await screen.findByText("正在提交整理…")).toBeVisible();
-    expect(screen.queryByRole("region", { name: "整批复核" })).toBeNull();
+    expect(
+      await screen.findByRole("button", { name: "正在提交…" }),
+    ).toBeDisabled();
+    expect(screen.getByRole("region", { name: "整批复核" })).toBeVisible();
     expect(screen.queryByRole("button", { name: /确认整理/ })).toBeNull();
     await waitFor(() => expect(backend.calls.executePosts).toHaveLength(1));
     expect(backend.calls.executePosts[0]?.["itemIds"]).toHaveLength(FILE_COUNT);
@@ -4769,9 +4771,11 @@ describe("ManualOrganizeDialog", () => {
     await user.click(screen.getByRole("button", { name: "确认整理 1 项" }));
     // Read-only reconciliation starts after a transport outcome, not while
     // an ordinary POST is still in flight and absence would be premature.
-    expect(await screen.findByText("正在提交整理…")).toBeVisible();
+    expect(
+      await screen.findByRole("button", { name: "正在提交…" }),
+    ).toBeDisabled();
     expect(backend.calls.admissionReads).toBe(0);
-    expect(screen.queryByRole("region", { name: "整批复核" })).toBeNull();
+    expect(screen.getByRole("region", { name: "整批复核" })).toBeVisible();
     expect(screen.queryByRole("button", { name: /核对提交结果/ })).toBeNull();
     expect(executeAttempts).toBe(1);
 

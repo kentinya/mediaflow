@@ -34,11 +34,6 @@ select.mf-select-full {
   }
 }
 
-select:where(:not([multiple], [size])):focus-visible {
-  outline: 2px solid var(--theme-accent-ink);
-  outline-offset: 2px;
-}
-
 select:where(:not([multiple], [size])):disabled {
   background: var(--theme-raise);
   color: var(--theme-muted);

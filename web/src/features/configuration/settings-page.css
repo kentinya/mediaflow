@@ -716,10 +716,6 @@ html[data-appearance-scheme]
   }
 }
 
-html[data-appearance-scheme] .mf-settings-page :focus-visible {
-  outline-color: var(--theme-accent-ink);
-}
-
 html[data-appearance-scheme] .mf-settings-page .mf-status {
   border-color: var(--theme-edge);
   background: var(--theme-panel);

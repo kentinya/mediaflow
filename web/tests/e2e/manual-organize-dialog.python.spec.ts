@@ -249,6 +249,10 @@ async function saveNativeDecision(
       }),
     );
   const footerBefore = checkTransition ? await footerLayout() : null;
+  const analysisDetail = card.getByText(
+    "决定已保存。新方案就绪后可继续复核，期间不会修改文件。",
+    { exact: true },
+  );
   try {
     await save.click();
     if (identity !== null) {
@@ -266,7 +270,7 @@ async function saveNativeDecision(
       await expect(
         card.getByText("正在请求重新分析", { exact: true }),
       ).toHaveCount(0);
-      await expect(card.getByText(/正在请求原任务重新分析/)).toBeVisible();
+      await expect(analysisDetail).toBeVisible();
       await expect(fileName).toHaveText(identity.name);
       await expect(icon).toHaveText(identity.icon);
     }
@@ -284,6 +288,7 @@ async function saveNativeDecision(
   // state.  The old retry-shaped checkpoint may still advertise `retry`, but
   // the same save/analyse button must not reappear as a second command.
   await expect(card.getByText("正在重新分析")).toBeVisible();
+  if (checkTransition) await expect(analysisDetail).toBeVisible();
   await expect(
     card.getByRole("button", { name: "保存并重新分析" }),
   ).toHaveCount(0);
@@ -884,9 +889,11 @@ test("Task59.1 ten per-file candidate decisions lead to one exact ten-item Task 
       await expect(card.locator(".mf-organize-stage")).not.toHaveAttribute(
         "data-reanalysis-residue",
       );
-      await expect(
-        overview.getByRole("heading", { name: "整理方案已更新" }),
-      ).toBeVisible();
+      const updatedHeading = overview.getByRole("heading", {
+        name: "整理方案已更新",
+      });
+      await expect(updatedHeading).toBeFocused();
+      await expect(updatedHeading).toHaveCSS("outline-style", "none");
       await expect(card.getByRole("radio", { name: /候选 2/ })).toHaveCount(0);
     }
     // The exact file's new summary is read back before the card returns here;
