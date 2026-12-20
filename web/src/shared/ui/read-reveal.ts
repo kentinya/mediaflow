@@ -1,6 +1,7 @@
 import {
   useEffect,
   useLayoutEffect,
+  useRef,
   useState,
   type CSSProperties,
   type RefObject,
@@ -24,8 +25,9 @@ export const PROGRESS_MINIMUM_MS = 500;
  * Gate one bounded read's waiting feedback by its actual duration
  * (Slice52 RO-3 / V2-UX-015).
  *
- * Returns `false` while `pending` is first asserted, `true` only after the
- * pending state has survived `delayMs`, and re-arms the moment the read
+ * With a delay, returns `true` only after the pending state has survived
+ * `delayMs`. A zero delay with a minimum reveals on the first render.
+ * The hook re-arms the moment the read
  * settles so the next read starts closed again. A quick refresh therefore
  * never flashes a busy line, while a slow one stays visibly busy; callers keep
  * their existing request enablement, cache identity and error branches
@@ -37,47 +39,74 @@ export function useReadReveal(
   minimumMs: number = 0,
   resetKey: string = "",
 ): boolean {
-  const [revealed, setRevealed] = useState(false);
+  const immediate = delayMs === 0 && minimumMs > 0;
+  const [revealed, setRevealed] = useState(immediate && pending);
   const [wasPending, setWasPending] = useState(pending);
   const [wasResetKey, setWasResetKey] = useState(resetKey);
   const [shownAt, setShownAt] = useState<number | null>(null);
-  // A new read or a new scope starts closed: an old lingering hint is never
-  // inherited by a fast read. With an explicit minimum, a settled read keeps
+  const immediateShownAt = useRef<number | null>(null);
+  // A new read or scope resets the hint. With an explicit minimum, a settled read keeps
   // only the already revealed hint until its own minimum elapses; the ready
   // content itself is never held back.
   if (wasResetKey !== resetKey) {
     setWasResetKey(resetKey);
     setShownAt(null);
-    setRevealed(false);
+    setRevealed(immediate && pending);
   }
   if (wasPending !== pending) {
     setWasPending(pending);
     if (pending) {
       setShownAt(null);
-      setRevealed(false);
+      setRevealed(immediate);
     } else if (minimumMs <= 0) {
       setShownAt(null);
       setRevealed(false);
     }
   }
+  useLayoutEffect(() => {
+    if (!immediate || !pending) return undefined;
+    immediateShownAt.current = null;
+    // A commit may precede the feedback's first frame by several milliseconds.
+    const frame = window.requestAnimationFrame(() => {
+      immediateShownAt.current = performance.now();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [immediate, pending, resetKey]);
   useEffect(() => {
-    if (!pending || revealed) return undefined;
+    if (!pending || revealed || immediate) return undefined;
     const timer = window.setTimeout(() => {
       setShownAt(performance.now());
       setRevealed(true);
     }, delayMs);
     return () => window.clearTimeout(timer);
-  }, [delayMs, pending, revealed, resetKey]);
+  }, [delayMs, immediate, pending, revealed, resetKey]);
   useEffect(() => {
     if (minimumMs <= 0 || pending || !revealed) return undefined;
-    const elapsed = performance.now() - (shownAt ?? 0);
-    const remaining = Math.max(0, minimumMs - elapsed);
-    const timer = window.setTimeout(() => {
-      setShownAt(null);
-      setRevealed(false);
-    }, remaining);
+    const hideAfterMinimum = (startedAt: number) => {
+      const remaining = Math.max(
+        0,
+        Math.ceil(startedAt + minimumMs - performance.now()),
+      );
+      return window.setTimeout(() => {
+        setShownAt(null);
+        setRevealed(false);
+      }, remaining);
+    };
+    const startedAt = immediate ? immediateShownAt.current : shownAt;
+    if (immediate && startedAt === null) {
+      // The request settled before the first frame. Start the minimum on it.
+      let timer: number | undefined;
+      const frame = window.requestAnimationFrame(() => {
+        timer = hideAfterMinimum(performance.now());
+      });
+      return () => {
+        window.cancelAnimationFrame(frame);
+        window.clearTimeout(timer);
+      };
+    }
+    const timer = hideAfterMinimum(startedAt ?? 0);
     return () => window.clearTimeout(timer);
-  }, [minimumMs, pending, revealed, shownAt]);
+  }, [immediate, minimumMs, pending, revealed, shownAt]);
   if (minimumMs <= 0) return pending && revealed;
   return revealed;
 }

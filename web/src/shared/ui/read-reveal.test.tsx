@@ -5,13 +5,15 @@ import { useReadHint, useReadReveal } from "./read-reveal";
 function Probe({
   pending,
   label,
+  delayMs = 400,
   minimumMs = 0,
 }: {
   readonly pending: boolean;
   readonly label: string;
+  readonly delayMs?: number;
   readonly minimumMs?: number;
 }) {
-  const revealed = useReadReveal(pending, 400, minimumMs);
+  const revealed = useReadReveal(pending, delayMs, minimumMs);
   return revealed ? (
     <p role="status">{label}</p>
   ) : (
@@ -25,6 +27,22 @@ afterEach(() => {
 });
 
 describe("useReadReveal", () => {
+  it("holds immediate feedback for 200 ms even when the request settles at once", () => {
+    vi.useFakeTimers();
+    const view = render(
+      <Probe pending label="submitting" delayMs={0} minimumMs={200} />,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent("submitting");
+    view.rerender(
+      <Probe pending={false} label="submitting" delayMs={0} minimumMs={200} />,
+    );
+    act(() => vi.advanceTimersToNextFrame());
+    act(() => vi.advanceTimersByTime(199));
+    expect(screen.getByRole("status")).toHaveTextContent("submitting");
+    act(() => vi.advanceTimersByTime(1));
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
   it("never reveals the waiting feedback when the read settles first", () => {
     vi.useFakeTimers();
     const view = render(<Probe pending label="slow read" />);

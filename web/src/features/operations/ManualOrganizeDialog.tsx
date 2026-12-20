@@ -42,6 +42,7 @@ import {
 } from "@tanstack/react-query";
 import { useBlocker } from "@tanstack/react-router";
 import { useAuthToken } from "../../shared/api/auth-context";
+import { useReadReveal } from "../../shared/ui/read-reveal";
 import { fetchAuthStatus } from "../../shared/api/auth-api";
 import type { OrganizeDiscoveryModel } from "../../entities/operations/discovery";
 import {
@@ -475,6 +476,7 @@ const OVERVIEW_STATUS_LABELS: Readonly<Record<OrganizeOverviewStatus, string>> =
 /** The Files footer slot that owns the current legal per-file save action. */
 const FILES_REVIEW_ACTION_ID = "mf-organize-files-review-action";
 const FILES_ANALYSIS_RETURN_MS = 460;
+const FILES_SUBMITTING_MINIMUM_MS = 200;
 const ORGANIZE_PLAN_READING_MS = 900;
 
 type FilesStatusTone = "blue" | "green" | "amber" | "red" | "neutral";
@@ -877,6 +879,11 @@ export function ManualOrganizeDialog({
           requestId: session.requestId,
         }
       : null;
+  const submittingFeedback = useReadReveal(
+    filesHost && session.phase === "submitting" && originalRequest === null,
+    0,
+    FILES_SUBMITTING_MINIMUM_MS,
+  );
   const originalRequestRead = useQuery({
     queryKey: ["files-organize-original-request", token, originalRequest],
     queryFn: () => fetchFilesOrganizeWork(token, originalRequest!),
@@ -4146,6 +4153,15 @@ export function ManualOrganizeDialog({
    * stopped or its heartbeat expired after the result was published.
    */
   const preparationWorkerBlocking = workerCheckRequired;
+  const showSubmittingFeedback =
+    submittingFeedback &&
+    firstPlanPreparationView &&
+    originalRequest === null &&
+    !preparationUnavailable &&
+    !preparationHandoffReadFailed &&
+    !preparationWorkerBlocking &&
+    !preparationSourceReadIncomplete &&
+    preparationStoppedTitle === null;
   /**
    * The one preparation status region shared by the Files and Task Center
    * hosts. Both read the same admission, walk, plan association and summary
@@ -4163,7 +4179,8 @@ export function ManualOrganizeDialog({
     ) {
       return null;
     }
-    if (session.phase === "submitting") return 1 as const;
+    if (showSubmittingFeedback || session.phase === "submitting")
+      return 1 as const;
     if (preparation === undefined) return 1 as const;
     switch (preparation.status) {
       case "queued":
@@ -4239,7 +4256,7 @@ export function ManualOrganizeDialog({
         busy: true,
       };
     }
-    if (session.phase === "submitting") {
+    if (showSubmittingFeedback || session.phase === "submitting") {
       return {
         title: "正在提交整理申请",
         copy: "提交后读取持久准备状态；此阶段不会修改任何文件。",
