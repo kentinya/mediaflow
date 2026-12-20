@@ -1701,6 +1701,43 @@ test("every non-menu point of a ResourceLibrary card selects it and the menu nev
   await expect(selection).toHaveAttribute("aria-pressed", "true");
 });
 
+test("selecting a resource library keeps the card row and card dimensions stable", async ({
+  page,
+}) => {
+  const strip = page.locator(".mf-library-strip");
+  const dimensions = () =>
+    strip.evaluate((element) => ({
+      height: element.getBoundingClientRect().height,
+      cards: Array.from(
+        element.querySelectorAll(".mf-library-card"),
+        (card) => {
+          const { width, height } = card.getBoundingClientRect();
+          return { width, height };
+        },
+      ),
+    }));
+
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await openFiles(page);
+    const previous = strip.getByRole("button", {
+      name: "Resources",
+      exact: true,
+    });
+    const target = page.getByRole("button", { name: "source", exact: true });
+    await expect(previous).toHaveAttribute("aria-pressed", "true");
+    const before = await dimensions();
+    if (width === 390) {
+      await strip.getByRole("button", { name: "更多资源库" }).click();
+    }
+    await target.click();
+    await expect(
+      strip.getByRole("button", { name: "source", exact: true }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(await dimensions()).toEqual(before);
+  }
+});
+
 test("a ten-row directory scrolls to the final row with an unclipped portal menu", async ({
   page,
 }) => {
