@@ -2631,7 +2631,13 @@ test.describe("新版整理规则 (real Python)", () => {
       });
       const toggle = group.locator(":scope > summary");
       await expect(toggle).toContainText("/SeasonProbe/");
+      const arrowRotation = () =>
+        toggle.evaluate(
+          (element) => getComputedStyle(element, "::before").rotate,
+        );
+      expect(await arrowRotation()).toBe("-90deg");
       await toggle.press("Enter");
+      expect(await arrowRotation()).toBe("0deg");
       const combination = group.getByRole("combobox", {
         name: "组合方式",
         exact: true,

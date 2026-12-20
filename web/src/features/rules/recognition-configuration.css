@@ -41,7 +41,7 @@
    opened body is the typed condition evidence with its own settings. */
 .mf-recognition-match-list .mf-unified-rule-toggle {
   display: grid;
-  grid-template-columns: 8px minmax(0, 1fr);
+  grid-template-columns: 12px minmax(0, 1fr);
   align-items: center;
   gap: 2px 7px;
   width: 100%;
@@ -56,18 +56,56 @@
   cursor: pointer;
 }
 
-.mf-recognition-match-list .mf-unified-rule-toggle::before {
-  grid-area: 1 / 1;
-  width: 5px;
-  height: 5px;
-  border-top: 1.5px solid var(--theme-muted);
-  border-right: 1.5px solid var(--theme-muted);
+.mf-recognition-form
+  :is(
+    .mf-unified-rule-toggle,
+    .mf-unified-description > summary,
+    .mf-recognition-match-settings > summary
+  )::before {
   content: "";
-  transform: rotate(45deg);
+  display: inline-block;
+  inline-size: 12px;
+  block-size: 6px;
+  background: var(--theme-muted);
+  clip-path: polygon(0 17%, 10% 0, 50% 64%, 90% 0, 100% 17%, 50% 100%);
+  rotate: -90deg;
 }
 
-.mf-recognition-match-list details[open] > .mf-unified-rule-toggle::before {
-  transform: rotate(135deg);
+.mf-recognition-match-list .mf-unified-rule-toggle::before {
+  grid-area: 1 / 1;
+}
+
+.mf-recognition-form
+  :is(
+    details[open] > summary,
+    .mf-unified-rule-toggle[aria-expanded="true"]
+  )::before {
+  rotate: 0deg;
+}
+
+.mf-recognition-form
+  :is(.mf-unified-description, .mf-recognition-match-settings)
+  > summary {
+  list-style: none;
+}
+
+.mf-recognition-form
+  :is(.mf-unified-description, .mf-recognition-match-settings)
+  > summary::-webkit-details-marker {
+  display: none;
+}
+
+.mf-recognition-form
+  :is(.mf-unified-description, .mf-recognition-match-settings)
+  > summary::before {
+  margin-inline-end: 7px;
+  vertical-align: 0.13em;
+}
+
+@media (max-width: 480px) {
+  .mf-recognition-form .mf-recognition-policy-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .mf-recognition-match-list .mf-unified-rule-toggle > * {
@@ -457,11 +495,6 @@
   justify-content: space-between;
   gap: 6px;
   padding-inline-end: 8px;
-}
-
-.mf-recognition-editor-fields
-  .mf-unified-rule-toggle[aria-expanded="true"]::before {
-  transform: rotate(135deg);
 }
 
 .mf-recognition-order {
