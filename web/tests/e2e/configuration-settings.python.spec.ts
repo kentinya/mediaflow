@@ -126,8 +126,14 @@ async function openLogging(page: Page): Promise<void> {
     page.getByRole("heading", { name: "系统设置", exact: true }),
   ).toBeVisible();
   await openSection(page, "常规设置");
-  await page.getByRole("button", { name: "日志", exact: true }).click();
-  await expect(page.getByLabel("日志保留天数")).toBeVisible();
+  const loggingTab = page.getByRole("button", { name: "日志", exact: true });
+  await loggingTab.click();
+  await expect(loggingTab).toHaveAttribute("aria-pressed", "true");
+  const logging = page.getByRole("group", { name: "日志设置", exact: true });
+  await expect(logging.getByLabel("日志保留天数")).toBeVisible();
+  await expect(
+    logging.getByRole("heading", { name: "日志", exact: true }),
+  ).toHaveCount(0);
 }
 
 async function applyLogRetention(page: Page, value: number): Promise<void> {

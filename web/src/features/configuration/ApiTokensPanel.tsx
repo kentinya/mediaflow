@@ -17,6 +17,7 @@ import {
   useAuthorizedReadAuthorityRecovery,
   useRejectedAuthorityEntry,
 } from "../../shared/auth/AuthorizedReadBoundary";
+import "./api-token-issue.css";
 
 const DEFAULT_SCOPE: ApiTokenScope = "read_only";
 const DEFAULT_DAYS = 90;
@@ -340,7 +341,110 @@ export function ApiTokensPanel({
 
   return (
     <div className="mf-token-panels" role="region" aria-label="API 令牌">
-      <section className="mf-panel mf-settings-tokens" aria-label="签发令牌">
+      <section
+        className="mf-panel mf-settings-tokens"
+        aria-labelledby="settings-issue-token-title"
+      >
+        <h2 id="settings-issue-token-title">签发令牌</h2>
+        <form
+          className="mf-settings-token-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void submitIssue();
+          }}
+        >
+          <div className="mf-settings-field">
+            <label htmlFor="api-token-name">令牌名称</label>
+            <div className="mf-settings-control">
+              <input
+                id="api-token-name"
+                name="api-token-name"
+                type="text"
+                value={name}
+                autoComplete="off"
+                disabled={busy !== null}
+                aria-invalid={visibleNameError !== null || undefined}
+                aria-describedby={
+                  visibleNameError !== null ? "api-token-name-error" : undefined
+                }
+                onChange={(event) => {
+                  setName(event.target.value);
+                  setNameEdited(true);
+                }}
+              />
+            </div>
+            {visibleNameError !== null && (
+              <p
+                id="api-token-name-error"
+                className="mf-settings-field-error"
+                role="alert"
+              >
+                {visibleNameError}
+              </p>
+            )}
+          </div>
+          <div className="mf-settings-field">
+            <label htmlFor="api-token-scope">权限</label>
+            <div className="mf-settings-control">
+              <select
+                id="api-token-scope"
+                value={scope}
+                aria-describedby={
+                  scope === "admin" ? "api-token-scope-help" : undefined
+                }
+                disabled={busy !== null}
+                onChange={(event) =>
+                  setScope(event.target.value as ApiTokenScope)
+                }
+              >
+                <option value="read_only">只读</option>
+                <option value="admin">管理员</option>
+              </select>
+            </div>
+          </div>
+          <div className="mf-settings-field">
+            <label htmlFor="api-token-days">有效期（天）</label>
+            <div className="mf-settings-control">
+              <input
+                id="api-token-days"
+                name="api-token-days"
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={365}
+                step={1}
+                value={days}
+                disabled={busy !== null}
+                aria-invalid={daysError !== null || undefined}
+                aria-describedby={
+                  daysError !== null ? "api-token-days-error" : undefined
+                }
+                onChange={(event) => setDays(event.target.value)}
+              />
+            </div>
+            {daysError !== null && (
+              <p
+                id="api-token-days-error"
+                className="mf-settings-field-error"
+                role="alert"
+              >
+                {daysError}
+              </p>
+            )}
+          </div>
+          {scope === "admin" && (
+            <p id="api-token-scope-help" className="mf-settings-field-help">
+              可修改业务配置、确认并执行文件操作、启用定时计划和运行一次。
+            </p>
+          )}
+          <Button
+            type="submit"
+            className="mf-settings-token-submit"
+            disabled={!canIssue}
+          >
+            {busy?.kind === "issue" ? "签发中…" : "签发令牌"}
+          </Button>
+        </form>
         {notice !== null && (
           <StatusBanner variant={notice.tone} title={notice.title}>
             <p>{notice.text}</p>
@@ -372,96 +476,6 @@ export function ApiTokensPanel({
             {copyState !== null && <p role="status">{copyState}</p>}
           </div>
         )}
-        <form
-          className="mf-settings-token-form"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void submitIssue();
-          }}
-        >
-          <div className="mf-settings-field">
-            <label htmlFor="api-token-name">令牌名称</label>
-            <input
-              id="api-token-name"
-              name="api-token-name"
-              type="text"
-              value={name}
-              autoComplete="off"
-              disabled={busy !== null}
-              aria-invalid={visibleNameError !== null || undefined}
-              aria-describedby={
-                visibleNameError !== null ? "api-token-name-error" : undefined
-              }
-              onChange={(event) => {
-                setName(event.target.value);
-                setNameEdited(true);
-              }}
-            />
-            {visibleNameError !== null && (
-              <p
-                id="api-token-name-error"
-                className="mf-settings-field-error"
-                role="alert"
-              >
-                {visibleNameError}
-              </p>
-            )}
-          </div>
-          <div className="mf-settings-field">
-            <label htmlFor="api-token-scope">权限</label>
-            <select
-              id="api-token-scope"
-              value={scope}
-              aria-describedby={
-                scope === "admin" ? "api-token-scope-help" : undefined
-              }
-              disabled={busy !== null}
-              onChange={(event) =>
-                setScope(event.target.value as ApiTokenScope)
-              }
-            >
-              <option value="read_only">只读</option>
-              <option value="admin">管理员</option>
-            </select>
-            {scope === "admin" && (
-              <p id="api-token-scope-help" className="mf-dashboard-meta">
-                可修改业务配置、确认并执行文件操作、启用定时计划和运行一次。
-              </p>
-            )}
-          </div>
-          <div className="mf-settings-field">
-            <label htmlFor="api-token-days">有效期（天）</label>
-            <input
-              id="api-token-days"
-              name="api-token-days"
-              type="number"
-              min={1}
-              max={365}
-              step={1}
-              value={days}
-              disabled={busy !== null}
-              aria-invalid={daysError !== null || undefined}
-              aria-describedby={
-                daysError !== null ? "api-token-days-error" : undefined
-              }
-              onChange={(event) => setDays(event.target.value)}
-            />
-            {daysError !== null && (
-              <p
-                id="api-token-days-error"
-                className="mf-settings-field-error"
-                role="alert"
-              >
-                {daysError}
-              </p>
-            )}
-          </div>
-          <div className="mf-actions">
-            <Button type="submit" disabled={!canIssue}>
-              {busy?.kind === "issue" ? "签发中…" : "签发令牌"}
-            </Button>
-          </div>
-        </form>
       </section>
       <section
         className="mf-panel mf-settings-token-list"

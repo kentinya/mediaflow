@@ -1,0 +1,99 @@
+.mf-settings-tokens {
+  container-type: inline-size;
+  gap: 14px;
+}
+
+.mf-settings-tokens > h2 {
+  margin: 0;
+  font-size: 18px;
+  line-height: 24px;
+}
+
+.mf-settings-token-form {
+  --mf-token-label-height: 20px;
+  --mf-token-field-gap: 6px;
+  --mf-token-control-height: 40px;
+  display: grid;
+  max-inline-size: 54rem;
+  grid-template-columns:
+    minmax(0, 1fr) minmax(8rem, 12rem) minmax(7rem, 9rem)
+    max-content;
+  align-items: start;
+  gap: 12px 14px;
+}
+
+.mf-settings-token-form .mf-settings-field {
+  min-width: 0;
+  gap: var(--mf-token-field-gap);
+}
+
+.mf-settings-token-form .mf-settings-field > label {
+  line-height: var(--mf-token-label-height);
+}
+
+.mf-settings-token-form .mf-settings-control > :is(input, select) {
+  box-sizing: border-box;
+  block-size: var(--mf-token-control-height);
+  padding-block: 0;
+  font-size: 14px;
+}
+
+.mf-settings-token-form
+  .mf-settings-control
+  > :is(input, select):not(:disabled) {
+  background: var(--theme-field);
+  color: var(--theme-ink);
+}
+
+.mf-settings-token-form > .mf-settings-field-help {
+  grid-column: 1 / -1;
+}
+
+.mf-settings-token-submit {
+  grid-column: 4;
+  grid-row: 1;
+  min-inline-size: 6.5rem;
+  block-size: var(--mf-token-control-height);
+  margin-block-start: calc(
+    var(--mf-token-label-height) + var(--mf-token-field-gap)
+  );
+  white-space: nowrap;
+}
+
+@container (max-width: 620px) {
+  .mf-settings-token-form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .mf-settings-token-form > .mf-settings-field:first-child,
+  .mf-settings-token-submit {
+    grid-column: 1 / -1;
+  }
+
+  .mf-settings-token-submit {
+    grid-row: auto;
+    margin-block-start: 0;
+  }
+}
+
+.mf-settings-token-secret {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 10px;
+  background: var(--theme-panel);
+}
+
+.mf-settings-token-secret :is(h3, p) {
+  margin: 0;
+}
+
+.mf-settings-token-secret code {
+  overflow-wrap: anywhere;
+  padding: 8px 10px;
+  border: 1px solid var(--theme-edge-strong);
+  border-radius: 8px;
+  background: var(--theme-panel);
+  font-size: 13px;
+}

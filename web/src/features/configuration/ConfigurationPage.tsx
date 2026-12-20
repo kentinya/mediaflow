@@ -2678,11 +2678,6 @@ export function ConfigurationPage() {
                               role="group"
                               aria-label={`${startGroup.title}设置`}
                             >
-                              <header className="mf-settings-group-head">
-                                <div>
-                                  <h3>{startGroup.title}</h3>
-                                </div>
-                              </header>
                               <div className="mf-settings-field-grid">
                                 {startGroup.fields.map((field) => {
                                   const fieldError =
