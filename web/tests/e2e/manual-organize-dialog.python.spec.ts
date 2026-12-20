@@ -5184,7 +5184,7 @@ test("Task59.1 a 101-file directory settles as a failed preparation and the same
   // The retained source is in the last batch of the live directory.
   for (const loaded of [100, 101]) {
     await page.locator("[data-files-list-end]").scrollIntoViewIfNeeded();
-    await expect(page.getByText(`已加载 ${loaded} 个项目`)).toBeAttached();
+    await expect(page.locator(".mf-files-table tbody tr")).toHaveCount(loaded);
   }
   await page
     .getByRole("checkbox", { name: `选择 ${PRIMARY_LIMIT_FILE}` })

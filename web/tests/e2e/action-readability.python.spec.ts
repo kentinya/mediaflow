@@ -956,41 +956,27 @@ test.describe("readable V2 actions", () => {
     page,
   }) => {
     await page.setViewportSize({ width: 1536, height: 1024 });
-    await page.goto("/resourcelib/files?resourceLibraryId=source");
-    await connect(page);
-    await expect(page.locator("#main-content")).toBeVisible();
-    await page.waitForTimeout(400);
-
-    // The batch and clear-selection actions are disabled without a selection.
-    const footerDisabled = await measure(
-      page,
-      ".mf-files-footer .mf-button:disabled",
-    );
-    expectReadable("disabled batch action", footerDisabled);
-    expect(footerDisabled.disabled).toBe(true);
-    expect(footerDisabled.opacity).toBeGreaterThanOrEqual(0.5);
-    const clearDisabled = await measure(
-      page,
-      ".mf-files-footer .mf-button-secondary:disabled",
-    );
-    expectReadable("disabled clear-selection action", clearDisabled);
-    expect(clearDisabled.disabled).toBe(true);
-    // Disabled is visibly different from the enabled palette.
-    const enabledSecondary = await measure(
-      page,
-      ".mf-files-toolbar .mf-button-secondary:not(:disabled)",
-    );
-    expect(clearDisabled.backdrop).not.toBe(enabledSecondary.backdrop);
-    await page.screenshot({ path: `${OUTPUT}/files-disabled.png` });
-
-    // A read-only principal keeps its permission guards: no new command
-    // authority appears merely because actions became readable.
     await signInThenOpen(
       page,
-      "/resourcelib/files?resourceLibraryId=source",
+      "/resourcelib/files?resourceLibraryId=source&path=Live",
       "readonly",
     );
-    await page.waitForTimeout(600);
+    const batch = page.getByRole("button", { name: "批量整理" });
+    await expect(batch).toHaveCount(0);
+    await page
+      .getByRole("checkbox", { name: "选择 Alpha.2001.mkv", exact: true })
+      .check();
+    await expect(batch).toBeDisabled();
+    await expect(page.getByText("当前账号没有整理权限")).toBeVisible();
+    const disabledBatch = await measure(
+      page,
+      ".mf-files-batch-action .mf-button:disabled",
+    );
+    expectReadable("disabled batch action", disabledBatch);
+    expect(disabledBatch.disabled).toBe(true);
+    expect(disabledBatch.opacity).toBeGreaterThanOrEqual(0.5);
+    await page.screenshot({ path: `${OUTPUT}/files-disabled.png` });
+
     await expect(
       page.getByRole("button", { name: "新建文件夹", exact: true }),
     ).toHaveCount(0);

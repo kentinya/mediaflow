@@ -495,7 +495,6 @@ describe("MediaLibrary Files journey", () => {
     await user.keyboard("{ArrowRight}");
 
     await user.click(screen.getByRole("checkbox", { name: "选择 alpha.mkv" }));
-    expect(screen.getByText(/已选择 1 个文件/)).toBeVisible();
     await user.click(screen.getByRole("button", { name: "网格视图" }));
     const displayTrigger = screen.getByRole("button", { name: "显示设置" });
     await user.click(displayTrigger);
@@ -509,10 +508,11 @@ describe("MediaLibrary Files journey", () => {
     });
     expect(gridSelection).toBeChecked();
     expect(gridSelection.closest(".mf-grid-cell")).toHaveClass("is-selected");
-    await user.click(screen.getByRole("checkbox", { name: "选择全部" }));
-    expect(screen.getByText(/已选择 3 个项目/)).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "取消选择" }));
-    expect(screen.getByText("已选择 0 个项目", { exact: true })).toBeVisible();
+    const selectAll = screen.getByRole("checkbox", { name: "选择全部" });
+    await user.click(selectAll);
+    expect(selectAll).toBeChecked();
+    await user.click(selectAll);
+    expect(gridSelection).not.toBeChecked();
 
     await user.click(screen.getByRole("button", { name: "列表视图" }));
     expect(
@@ -719,18 +719,15 @@ describe("MediaLibrary Files journey", () => {
       await screen.findByRole("button", { name: "加载更多" }),
     ).toBeEnabled();
     expect(screen.queryByRole("button", { name: "上一页" })).toBeNull();
-    expect(screen.getByText("已加载 1 个项目")).toBeVisible();
+    expect(document.querySelector(".mf-files-footer")).toBeNull();
 
     await user.click(screen.getByRole("checkbox", { name: "选择 first.mkv" }));
-    expect(screen.getByText(/已选择 1 个文件/)).toBeVisible();
-    expect(screen.getByText(/已选择 1 个文件（2 KB）/)).toBeVisible();
 
     await user.click(screen.getByRole("button", { name: "加载更多" }));
     expect(await screen.findByText("second.mkv")).toBeVisible();
     expect(
       screen.getByRole("checkbox", { name: "选择 first.mkv" }),
     ).toBeChecked();
-    expect(screen.getByText("已加载 2 个项目")).toBeVisible();
     expect(screen.queryByRole("button", { name: "加载更多" })).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "网格视图" }));

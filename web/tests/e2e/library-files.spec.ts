@@ -373,11 +373,8 @@ test("Files success state presents the reference composition with live Storage r
     page.getByRole("row", { name: "文件条目 Movies" }),
   ).toBeVisible();
   await expect(page.getByText(/sample\.mkv/)).toBeVisible();
-  await expect(page.getByText("已加载 7 个项目")).toBeVisible();
-  await expect(
-    page.getByText("已选择 0 个文件", { exact: true }),
-  ).toBeVisible();
-  await expect(page.getByRole("button", { name: "批量整理" })).toBeDisabled();
+  await expect(page.locator(".mf-files-table tbody tr")).toHaveCount(7);
+  await expect(page.getByRole("button", { name: "批量整理" })).toHaveCount(0);
 
   // The browser never touches FileIndex for the physical listing and every
   // read is a bounded GET.
@@ -397,9 +394,7 @@ test("read-only Files allows selecting and browsing without write commands", asy
   const row = page.getByRole("row", { name: "文件条目 sample.mkv" });
   await row.getByRole("checkbox").check();
   await expect(row.getByRole("checkbox")).toBeChecked();
-  await expect(
-    page.getByText("已选择 1 个文件（1.5 GB）", { exact: true }),
-  ).toBeVisible();
+  await expect(page.getByText("当前账号没有整理权限")).toBeVisible();
   for (const name of ["新建文件夹", "新建文本文件", "复制", "移动", "删除"]) {
     await expect(page.getByRole("button", { name, exact: true })).toHaveCount(
       0,
@@ -409,9 +404,7 @@ test("read-only Files allows selecting and browsing without write commands", asy
   await row.click({ button: "right", position: { x: 40, y: 20 } });
   await expect(page.getByRole("menuitem", { name: "整理" })).toHaveCount(0);
   await openDirectory(page, "Movies");
-  await expect(
-    page.getByText("已选择 0 个文件", { exact: true }),
-  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "批量整理" })).toHaveCount(0);
   expect(apiRequests.every(({ method }) => method === "GET")).toBe(true);
 });
 
@@ -433,11 +426,11 @@ test("directory navigation, breadcrumb return, refresh and selection reset", asy
   await page
     .getByRole("checkbox", { name: "选择 Behind.The.Scenes.mkv" })
     .check();
-  await expect(page.getByText("已选择 1 个文件")).toBeVisible();
-  await openDirectory(page, "Avatar (2009)");
   await expect(
-    page.getByText("已选择 0 个文件", { exact: true }),
-  ).toBeVisible();
+    page.locator(".mf-files-table tbody tr.is-selected"),
+  ).toHaveCount(1);
+  await openDirectory(page, "Avatar (2009)");
+  await expect(page.getByRole("button", { name: "批量整理" })).toHaveCount(0);
 
   // The breadcrumb keeps visited ancestors reachable: return to Movies and
   // open its sibling through the visible row.
@@ -490,19 +483,22 @@ test("row selection, selected-row styling and clear selection", async ({
   const sampleRow = page.getByRole("row", { name: /sample\.mkv/ });
   await sampleRow.getByRole("checkbox").check();
   await expect(sampleRow).toHaveClass(/is-selected/);
-  await expect(page.getByText(/已选择 1 个文件/)).toBeVisible();
+  await expect(
+    page.locator(".mf-files-table tbody tr.is-selected"),
+  ).toHaveCount(1);
   await expect(page.getByRole("button", { name: "批量整理" })).toBeEnabled();
 
   // Select-all covers the complete bounded live listing, including
   // directories and the backend-ineligible file, then clear returns to the
   // empty selection.
-  await page.getByRole("checkbox", { name: "选择全部" }).check();
-  await expect(page.getByText(/已选择 7 个项目/)).toBeVisible();
-  await page.getByRole("button", { name: "取消选择" }).click();
+  const selectAll = page.getByRole("checkbox", { name: "选择全部" });
+  await selectAll.check();
   await expect(
-    page.getByText("已选择 0 个文件", { exact: true }),
-  ).toBeVisible();
-  await expect(page.getByRole("button", { name: "批量整理" })).toBeDisabled();
+    page.locator(".mf-files-table tbody tr.is-selected"),
+  ).toHaveCount(7);
+  await selectAll.uncheck();
+  await expect(sampleRow.getByRole("checkbox")).not.toBeChecked();
+  await expect(page.getByRole("button", { name: "批量整理" })).toHaveCount(0);
   // Selection is a zero-mutation interaction: nothing is submitted.
   expect(apiRequests.every((request) => request.method === "GET")).toBe(true);
 });
@@ -527,15 +523,19 @@ test("general selection excludes ineligible rows from the durable Organize admis
   const readmeRow = page.getByRole("row", { name: /readme\.txt/ });
   await readmeRow.getByRole("checkbox").check();
   await expect(readmeRow.getByRole("checkbox")).toBeChecked();
-  await expect(page.getByText("已选择 1 个文件")).toBeVisible();
-  await expect(page.getByText(/可进入整理分析 0 个/)).toBeVisible();
+  await expect(
+    page.locator(".mf-files-table tbody tr.is-selected"),
+  ).toHaveCount(1);
+  await expect(page.getByText(/所选项目无法整理/)).toBeVisible();
   await expect(page.getByRole("button", { name: "批量整理" })).toBeDisabled();
 
   // A mixed general selection stays visible, but only the backend-admitted
   // eligible file enters the durable Organize intent.
   const sampleRow = page.getByRole("row", { name: /sample\.mkv/ });
   await sampleRow.getByRole("checkbox").check();
-  await expect(page.getByText("已选择 2 个文件")).toBeVisible();
+  await expect(
+    page.locator(".mf-files-table tbody tr.is-selected"),
+  ).toHaveCount(2);
   await expect(page.getByText(/可进入整理分析 1 个/)).toBeVisible();
   await page.getByRole("button", { name: "批量整理" }).click();
   // Slice53: the one preparation card opens over this unchanged Files page.
@@ -557,14 +557,18 @@ test("general selection excludes ineligible rows from the durable Organize admis
   expect(previewBodies).toHaveLength(0);
   // The background library, directory and selection never moved.
   await expect(page.getByRole("table")).toBeVisible();
-  await expect(page.getByText(/已选择 2 个文件/)).toBeVisible();
+  await expect(
+    page.locator(".mf-files-table tbody tr.is-selected"),
+  ).toHaveCount(2);
   await card.getByRole("button", { name: "关闭整理弹窗" }).click();
   await expect(page.getByRole("dialog", { name: "整理所选文件" })).toHaveCount(
     0,
   );
   await expect(page).toHaveURL(/\/resourcelib\/files/);
   await expect(page.getByRole("table")).toBeVisible();
-  await expect(page.getByText(/已选择 2 个文件/)).toBeVisible();
+  await expect(
+    page.locator(".mf-files-table tbody tr.is-selected"),
+  ).toHaveCount(2);
 });
 
 test("a folder selection starts the bounded discovery journey instead of a direct intent", async ({
@@ -590,7 +594,9 @@ test("a folder selection starts the bounded discovery journey instead of a direc
   await moviesRow.getByRole("checkbox").check();
   // Every selected row is an admitted Organize scope, so the batch action is
   // enabled and no ineligible-remainder hint is shown.
-  await expect(page.getByText(/已选择 1 个文件夹/)).toBeVisible();
+  await expect(
+    page.locator(".mf-files-table tbody tr.is-selected"),
+  ).toHaveCount(1);
   await expect(page.getByRole("button", { name: "批量整理" })).toBeEnabled();
   await page.getByRole("button", { name: "批量整理" }).click();
 
@@ -630,7 +636,9 @@ test("a mixed folder and file selection enters one bounded discovery", async ({
 
   await page.getByRole("checkbox", { name: "选择 Movies" }).check();
   await page.getByRole("checkbox", { name: "选择 sample.mkv" }).check();
-  await expect(page.getByText(/已选择 2 个项目/)).toBeVisible();
+  await expect(
+    page.locator(".mf-files-table tbody tr.is-selected"),
+  ).toHaveCount(2);
   await page.getByRole("button", { name: "批量整理" }).click();
 
   await expect(
@@ -854,7 +862,7 @@ test("the row Organize action admits the existing durable intent for one eligibl
   await expect(page.getByRole("table")).toBeVisible();
 });
 
-test("the selection footer admits one bounded multi-file intent", async ({
+test("the floating batch action admits one bounded multi-file intent", async ({
   page,
 }) => {
   const admissionBodies: string[] = [];
@@ -869,13 +877,15 @@ test("the selection footer admits one bounded multi-file intent", async ({
   await resetFakeOrganize(page);
   await openFiles(page);
 
-  // The selection footer admits a bounded multi-file selection in one ordered
+  // The floating batch action admits a bounded multi-file selection in one ordered
   // request; the card reviews the exact linked subset over that same page.
   await page.getByRole("checkbox", { name: "选择 sample.mkv" }).check();
   await page
     .getByRole("checkbox", { name: "选择 Avatar.2009.1080p.mkv" })
     .check();
-  await expect(page.getByText("已选择 2 个文件")).toBeVisible();
+  await expect(
+    page.locator(".mf-files-table tbody tr.is-selected"),
+  ).toHaveCount(2);
   await page.getByRole("button", { name: "批量整理" }).click();
   const card = page.getByRole("dialog", { name: "整理所选文件" });
   await expect(card).toBeVisible();
@@ -915,7 +925,9 @@ test("a rejected Organize admission keeps Files context, selection and a safe re
   await expect(page.getByText(/所选文件夹或文件已不存在/)).toBeVisible();
   await expect(page).toHaveURL(/\/resourcelib\/files/);
   await expect(sampleRow.getByRole("checkbox")).toBeChecked();
-  await expect(page.getByText(/已选择 1 个文件/)).toBeVisible();
+  await expect(
+    page.locator(".mf-files-table tbody tr.is-selected"),
+  ).toHaveCount(1);
   expect(admissionBodies).toHaveLength(1);
   expect(admissionBodies[0]).toContain('"paths":["sample.mkv"]');
 });
@@ -929,7 +941,7 @@ test("list and grid share the loaded directory", async ({ page }) => {
   await expect(page.getByText(/sample\.mkv/)).toBeVisible();
   await page.getByRole("button", { name: "列表视图" }).click();
   await expect(page.getByRole("table")).toBeVisible();
-  await expect(page.getByText("已加载 7 个项目")).toBeVisible();
+  await expect(page.locator(".mf-files-table tbody tr")).toHaveCount(7);
   await expect(
     page.getByRole("button", { name: /^(上一页|下一页)$/ }),
   ).toHaveCount(0);
@@ -1075,14 +1087,16 @@ test("controlled 1536x1024 success-state evidence screenshot", async ({
   await openFiles(page);
 
   // Recreate the reference state: browse Movies -> Avatar (2009) and select
-  // the video file so the selected row and footer counts are visible.
+  // the video file so the selected row and floating batch action are visible.
   await openDirectory(page, "Movies");
   await openDirectory(page, "Avatar (2009)");
   await expect(page.getByText(/Avatar\.2009\.1080p\.mkv/)).toBeVisible();
   await page
     .getByRole("checkbox", { name: "选择 Avatar.2009.1080p.mkv" })
     .check();
-  await expect(page.getByText(/已选择 1 个文件/)).toBeVisible();
+  await expect(
+    page.locator(".mf-files-table tbody tr.is-selected"),
+  ).toHaveCount(1);
 
   await page.getByRole("button", { name: "+ 添加资源库" }).click();
   const card = page.getByRole("dialog", { name: "添加资源库" });
@@ -1095,7 +1109,9 @@ test("controlled 1536x1024 success-state evidence screenshot", async ({
     // The shared card's entrance is short; capture the settled state.
     animations: "disabled",
   });
-  await expect(page.getByText(/已选择 1 个文件/)).toBeVisible();
+  await expect(
+    page.locator(".mf-files-table tbody tr.is-selected"),
+  ).toHaveCount(1);
 });
 
 test("refresh stops presenting a directory removed outside MediaFlow", async ({
@@ -1111,7 +1127,9 @@ test("refresh stops presenting a directory removed outside MediaFlow", async ({
     page.getByRole("row", { name: "文件条目 Avatar (2009)" }),
   ).toBeVisible();
   await page.getByRole("checkbox", { name: "选择 Avatar (2009)" }).check();
-  await expect(page.getByText(/已选择 1 个文件夹/)).toBeVisible();
+  await expect(
+    page.locator(".mf-files-table tbody tr.is-selected"),
+  ).toHaveCount(1);
 
   // The directory is deleted outside the Web page.
   await page.evaluate(
@@ -1134,7 +1152,7 @@ test("refresh stops presenting a directory removed outside MediaFlow", async ({
   await expect(
     page.getByRole("row", { name: "文件条目 Inception (2010)" }),
   ).toBeVisible();
-  await expect(page.getByText(/已选择 0 个/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "批量整理" })).toHaveCount(0);
 
   // The refresh stayed the existing bounded GET-only read with no FileIndex
   // authority and no mutation request.
@@ -1699,7 +1717,7 @@ test("a ten-row directory scrolls to the final row with an unclipped portal menu
   await openFiles(page);
 
   await openDirectory(page, "TV");
-  await expect(page.getByText("已加载 12 个项目")).toBeVisible();
+  await expect(page.locator(".mf-files-table tbody tr")).toHaveCount(12);
   const viewport = page.locator(".mf-files-table-scroll");
   await expect
     .poll(async () =>
@@ -1769,7 +1787,7 @@ test("a ten-row directory scrolls to the final row with an unclipped portal menu
       }),
     )
     .toBe(true);
-  await expect(page.getByText("已加载 12 个项目")).toBeVisible();
+  await expect(page.locator(".mf-files-table tbody tr")).toHaveCount(12);
 
   // The bottom-row menu renders through the portal layer above the clipping
   // context and every action is hit-testable on screen.

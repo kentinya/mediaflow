@@ -2031,27 +2031,6 @@ button.mf-grid-button {
   white-space: nowrap;
 }
 
-.mf-files-footer {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-  border-top: 1px solid var(--files-line);
-  background: var(--files-surface);
-  margin-top: 16px;
-  padding: 12px 4px 0;
-}
-
-.mf-selection-summary {
-  color: var(--files-ink);
-}
-
-.mf-files-loaded-count {
-  margin-left: auto;
-  color: var(--files-muted);
-  font-size: 14px;
-}
-
 .mf-files-list-end {
   min-height: 1px;
   color: var(--files-muted);
@@ -2797,8 +2776,7 @@ button.mf-grid-button {
 }
 
 .mf-files-table-scroll {
-  /* The real bounded row viewport: vertical scrolling inside the fixed pane
-     while the toolbar stays fixed and the footer remains outside the scroll. */
+  /* The rows scroll inside the bounded pane below the toolbar. */
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
@@ -2808,7 +2786,7 @@ button.mf-grid-button {
 .mf-files-grid-scroll {
   /* The grid body owns the same bounded viewport below the fixed toolbar. The
      Files grid keeps its select-all row inside this viewport so the last card
-     keeps its full card height; the footer stays outside the scroll. */
+     keeps its full card height. */
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
@@ -3263,31 +3241,32 @@ button.mf-grid-button {
   cursor: not-allowed;
 }
 
-.mf-files-footer {
-  height: 64px;
-  gap: 14px;
-  margin-top: 16px;
-  padding: 0 13px;
+.mf-files-batch-action {
+  position: fixed;
+  z-index: 20;
+  right: calc(16px + env(safe-area-inset-right, 0px));
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  display: grid;
+  justify-items: end;
+  gap: 6px;
+  max-width: calc(100% - 32px);
+  pointer-events: none;
+}
+
+.mf-files-batch-action > span {
+  padding: 5px 9px;
   border: 1px solid var(--theme-edge);
-  border-top: 1px solid var(--theme-edge);
-  border-radius: 5px;
+  border-radius: 6px;
   background: var(--theme-panel);
-}
-
-.mf-selection-summary {
   color: var(--theme-ink);
-  font-size: 15px;
-  line-height: 22px;
-  white-space: nowrap;
+  font-size: 13px;
 }
 
-.mf-selection-hint {
-  color: var(--files-muted);
-  font-size: 12px;
-}
-
-.mf-files-footer .mf-button {
-  min-height: 40px;
+.mf-files-batch-action .mf-button {
+  min-height: 44px;
+  padding-inline: 20px;
+  box-shadow: 0 3px 12px rgb(12 19 40 / 24%);
+  pointer-events: auto;
 }
 
 /* The drawer is part of the reference state, not a second page shell. */
@@ -14930,27 +14909,16 @@ html[data-appearance-scheme="light"] .mf-entry-command pre {
     padding: 18px 14px 28px;
   }
 
-  /* A library page has a natural-height footer and a table with its own real
-     scroller. Put the page's bottom breathing room on the footer margin
-     instead of the page box: when the finished root already fits, the margin
-     is outside the short page and cannot create an empty document scroll;
-     when rows/selection genuinely exceed the viewport, the same breathing
-     room remains after the footer. Storage management has no footer and
-     keeps its own page padding. */
-  .mf-files-page:has(.mf-files-footer) {
-    padding-bottom: 0;
+  .mf-files-page:has(.mf-files-batch-action) {
+    padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px));
   }
 
-  .mf-files-page:has(.mf-files-footer) .mf-files-footer {
-    margin-bottom: 28px;
+  .mf-files-page:has(.mf-files-batch-action > span) {
+    padding-bottom: calc(110px + env(safe-area-inset-bottom, 0px));
   }
 }
 
-/* Desktop library pages give the browse body the height left after the title,
-   library summary and footer, and keep the existing 535px density as a cap.
-   The page column never stretches beyond the viewport here: a short result
-   ends at its own footer instead of creating an empty document scroll, while
-   a long result still scrolls inside the table viewport. */
+/* Desktop libraries constrain long directory results to the browse viewport. */
 @media (min-width: 851px) {
   .mf-files-page:has(> .mf-files-layout) {
     display: flex;
@@ -14972,8 +14940,7 @@ html[data-appearance-scheme="light"] .mf-entry-command pre {
   }
 
   .mf-files-layout > :not(.mf-files),
-  .mf-files-layout > .mf-files > :not(.mf-files-workarea),
-  .mf-files-layout .mf-files-footer {
+  .mf-files-layout > .mf-files > :not(.mf-files-workarea) {
     flex: 0 0 auto;
   }
 
@@ -14989,14 +14956,15 @@ html[data-appearance-scheme="light"] .mf-entry-command pre {
     height: auto;
     min-height: 0;
   }
-}
+  .mf-files:has(.mf-files-batch-action)
+    :is(.mf-files-table-scroll, .mf-files-grid-scroll) {
+    padding-bottom: 44px;
+  }
 
-/* A footer that wraps controls keeps all rows inside its own surface: the
-   natural height keeps controls inside the border after a narrow selection change. */
-.mf-files-footer {
-  height: auto;
-  min-height: 64px;
-  padding: 10px 13px;
+  .mf-files:has(.mf-files-batch-action > span)
+    :is(.mf-files-table-scroll, .mf-files-grid-scroll) {
+    padding-bottom: 78px;
+  }
 }
 
 /* --- Task60.4 shared page cards, scroll rails and button states ----------

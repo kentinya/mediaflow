@@ -49,11 +49,10 @@ path only. Reuse the shared shell; this visual specification adds no unrelated F
 | Selected-library context | Immediately below the cards, show the exact configured `路径` and the current `状态`. The root path is `/`. |
 | Directory navigation | No page-local tree/placeholder; folders, exact breadcrumbs and parent/root navigation retain browsing. |
 | File toolbar | Relative breadcrumbs, `刷新` and list/grid controls; the shared top bar keeps no keyword field. |
-| Selection bar | Above rows: selected count and known size. |
 | Table | `选择 \| 名称 \| 类型 \| 大小 \| 修改时间`; type icons, directory navigation and selection. Name/size sort only the loaded entries; the toolbar keeps a compact `排序：…` status and a `显示设置` menu whose `恢复默认顺序` resets only the order. Four data columns have discoverable drag/keyboard width handles, and the same menu exposes a session-only `恢复默认列宽` entry in list view only; order and width recovery are disabled at their own default and reset independently. User-set widths are realized by a table exactly as wide as its columns, so the visible boundary follows the announced width; leftover pane space stays outside the table and the default layout still fills it. No persistent operation column. |
 | Entry context menu | Right-click, Context Menu key or `Shift+F10` offers `打开` for browsable folders. Folder left click opens directly. |
 | Grid | Same entries, exact path selection, select-all/clear, commands and loaded-entry order using type icons, without thumbnails/artwork. |
-| Continuation | Scroll to append the next batch to the same directory using its cursor. Both views share loaded rows and selections. Show the loaded count and keep loaded rows on continuation failure. |
+| Continuation | Scroll to append the next batch to the same directory using its cursor. Both views share loaded rows and selections. The pane ends at the entries or the continuation feedback. Keep loaded rows on continuation failure. |
 | Add/Edit card | Centered bounded overlay, close button, step rail, form and footer; `基本信息 → 存储位置 → 确认`. |
 
 The desktop reference has an approximately `208 px` left rail and `58 px` top bar. These guide
@@ -71,7 +70,7 @@ Column widths and loaded-entry order are presentation session state, not durable
   `未统计`, dash placeholder or loading-statistics row, and no collection for these values.
 - Replace movie/poster/fanart thumbnails with folder/video/image/text/other type icons. No content
   image requests, artwork lookup, thumbnail generation or FFmpeg/FFprobe.
-- Keep per-file size, selected count/known size and bounded direct-command impact/progress.
+- Keep per-file size in the table and selection on the entries.
 - No page `整理`/`批量整理`, recognition/status column, organize banner, Scan/Preview action or
   retired Library landing content. Shared `整理规则` navigation remains.
 - No browser Upload/Download in the More menu.
@@ -88,7 +87,7 @@ Use deterministic fake/local data to reproduce the structural state:
 - relative directory `Breaking Bad` inside the second library; `TV Shows` may label its configured
   root but must not be duplicated in the relative request;
 - three season directories, three `Breaking.Bad.S01E0*.mkv` files, `poster.jpg`, `fanart.jpg` and
-  `logo.png`; two videos selected with a truthful fixture size summary;
+  `logo.png`; two videos selected by their checkboxes;
 - type icons in every row, no card totals, enabled badges and Add step 1 open.
 
 These are synthetic library labels, not new provider requirements or authorization for production
@@ -130,7 +129,7 @@ File entries are browsed and selected. ResourceLibrary organizing remains availa
 
 Capture Add/Edit card-open step 1 and card-closed states at `1536 x 1024`, zoom `100%`, scale `1`
 with deterministic entries, plus narrow-screen and keyboard/focus evidence. Verify hierarchy,
-selection-bar position, five columns, context-menu entry, card and required functional states
+entry selection, five columns, context-menu entry, card and required functional states
 against the current written composition. No comparison with the retired image is required.
 Tree/drawer geometry, statistics and artwork remain absent under the current presentation contract.
 Verify readable spacing, actual interaction and the existing business/safety rules.

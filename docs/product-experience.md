@@ -1020,8 +1020,8 @@ Hash checks and streamed transfers read content according to the selected operat
 
 Both library pages show light hover/pressed feedback, a clear keyboard focus and persistent selected
 states for files/folders in list and grid. A checkbox selects the exact path without opening a folder;
-Space toggles a focused checkbox. List/grid changes preserve the same selection and count, with
-select-all/clear for the loaded page. Directory/page/library changes keep the existing selection
+Space toggles a focused checkbox. List/grid changes preserve the same selection. The select-all
+checkbox selects or clears the loaded entries. Directory/page/library changes keep the existing selection
 lifecycle. Folder clicks still open that folder; ordinary file clicks add no new operation.
 
 Name/size headers sort only the loaded current page. A compact toolbar status reads
@@ -1044,7 +1044,7 @@ actual desktop/narrow/short-window validation are linked from the [documentation
 
 ### File browsing and selection
 
-Use the toolbar and selection bar to browse and select entries. Folder menus offer Open, and
+Use the toolbar to browse and entry checkboxes to select. Folder menus offer Open, and
 eligible ResourceLibrary entries also offer Organize. Both pages retire Create Folder, Create Text
 File, Copy, Move, Delete, Rename, text Edit and the current-page operation dialog and URL selection.
 Library configuration Add/Edit/removal continues from the library cards. The corresponding service
@@ -1071,7 +1071,7 @@ correctable fields; refresh stale authority and verify unknown outcomes before a
 - **Goal/entry:** browse destination files at `媒体库` (`/medialib/files`). Old `/library`
   and `/library/files` provide explicit recovery links without automatic work or redirect.
 - **State/action:** shared cards, exact breadcrumbs, list/grid, selection, scroll continuation and library configuration actions. No library-card statistics/placeholders/thumbnails or
-  thumbnail collection. Per-file size and selected count/known size remain visible.
+  thumbnail collection. The list shows per-file size and uses checkboxes for selection. The browse area ends at the entries or the continuation feedback.
 - **Success:** live entries are independent of prior organization/index membership, and enabled Save
   publishes actual Active. Equal IDs never exchange ResourceLibrary/MediaLibrary scope or evidence.
 - **Failure/recovery:** use Web configuration to re-enable a disabled library, choose another library
@@ -1098,7 +1098,8 @@ results and audit; no existing runtime data or media is cleared.
 ## Manual organize
 
 - **Goal/entry:** explicitly organize selected live ResourceLibrary files or bounded folders from
-  Files only. Task Center continues existing admitted work. MediaLibrary is not a source, and
+  Files only. In either Files view, selecting entries shows `批量整理` at the lower right.
+  Task Center continues existing admitted work. MediaLibrary is not a source, and
   indexed paths provide no admission.
 - **State/action:** exact source identities, durable intent, allowed recognition/metadata/classification
   choices, zero-mutation plan/attachments/conflicts/capabilities/effects and selected items. The

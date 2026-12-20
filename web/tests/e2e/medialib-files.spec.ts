@@ -301,18 +301,24 @@ test("boundary whitespace identity survives projection and navigation", async ({
   await expect(breadcrumbs.getByRole("button", { name: /SSH/ })).toBeVisible();
 });
 
-test("scroll loading and selection summary", async ({ page }) => {
+test("scroll loading and selection work without a footer", async ({ page }) => {
   await openMediaLibrary(page);
-  await expect(page.getByText("已加载 4 个项目")).toBeVisible();
+  await expect(
+    page.getByRole("row", { name: "文件条目 fanart.jpg" }),
+  ).toHaveCount(1);
+  await expect(page.locator(".mf-files-footer")).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: /^(上一页|下一页)$/ }),
   ).toHaveCount(0);
   await page.getByRole("checkbox", { name: "选择 Breaking Bad" }).check();
-  await expect(page.getByText(/已选择 1 个文件夹/)).toBeVisible();
 
   // Grid/list both render type icons without artwork.
   await page.getByRole("button", { name: "网格视图" }).click();
   await expect(page.locator(".mf-files-grid")).toBeVisible();
+  await expect(
+    page.getByRole("checkbox", { name: "选择 Breaking Bad" }),
+  ).toBeChecked();
+  await expect(page.locator(".mf-files-footer")).toHaveCount(0);
   await page.getByRole("button", { name: "列表视图" }).click();
   await expect(page.locator(".mf-files-table")).toBeVisible();
 });
@@ -336,7 +342,7 @@ test("missing directory, stale cursor and unavailable Storage offer scoped recov
   );
   await connectAs(page);
   await expect(page.getByText("目录已变化，刷新后可继续浏览。")).toBeVisible();
-  await expect(page.getByText("已加载 1 个项目")).toBeVisible();
+  await expect(page.locator(".mf-files-table tbody tr")).toHaveCount(1);
   await expect(
     page.getByRole("button", { name: "重新读取目录" }),
   ).toBeVisible();

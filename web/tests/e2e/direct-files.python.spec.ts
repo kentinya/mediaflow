@@ -77,13 +77,16 @@ for (const kind of ["resource", "media"] as const) {
         name: kind === "resource" ? "文件浏览" : "媒体库文件浏览",
         exact: true,
       });
-      await browse
+      const selection = browse
         .getByRole("checkbox", { name: /^选择 Browser-Rename-/ })
-        .first()
-        .check();
-      await expect(
-        browse.getByRole("button", { name: "取消选择" }),
-      ).toBeEnabled();
+        .first();
+      await selection.check();
+      await expect(selection).toBeChecked();
+      if (kind === "resource") {
+        await expect(
+          browse.getByRole("button", { name: "批量整理" }),
+        ).toBeEnabled();
+      }
       for (const label of [
         "新建文件夹",
         "新建文本文件",
@@ -184,7 +187,9 @@ for (const kind of ["resource", "media"] as const) {
 
     const first = page.getByRole("checkbox", { name: "选择 scroll-000.mkv" });
     await first.check();
-    await expect(page.getByText("已加载 50 个项目")).toBeAttached();
+    await expect(
+      page.getByRole("checkbox", { name: /^选择 scroll-/ }),
+    ).toHaveCount(50);
     expect(cursors).toEqual([]);
     const end = page.locator("[data-files-list-end]");
     await end.scrollIntoViewIfNeeded();
@@ -192,11 +197,15 @@ for (const kind of ["resource", "media"] as const) {
     await expect(retry).toBeVisible();
     await expect(first).toBeChecked();
     await retry.click();
-    await expect(page.getByText("已加载 100 个项目")).toBeAttached();
+    await expect(
+      page.getByRole("checkbox", { name: /^选择 scroll-/ }),
+    ).toHaveCount(100);
     expect(cursors).toHaveLength(2);
     expect(cursors[1]).toBe(cursors[0]);
     await end.scrollIntoViewIfNeeded();
-    await expect(page.getByText("已加载 112 个项目")).toBeAttached();
+    await expect(
+      page.getByRole("checkbox", { name: /^选择 scroll-/ }),
+    ).toHaveCount(112);
     await expect(first).toBeChecked();
     await expect(end).toHaveCount(0);
     expect(cursors).toHaveLength(3);
@@ -208,7 +217,9 @@ for (const kind of ["resource", "media"] as const) {
     ).toHaveCount(1);
     await page.getByRole("button", { name: "刷新" }).click();
     await expect.poll(() => cursors.length).toBe(5);
-    await expect(page.getByText("已加载 112 个项目")).toBeAttached();
+    await expect(
+      page.getByRole("checkbox", { name: /^选择 scroll-/ }),
+    ).toHaveCount(112);
     await expect(first).not.toBeChecked();
     if (resource) {
       await page.getByRole("checkbox", { name: "选择全部" }).check();
@@ -345,26 +356,23 @@ async function gridViewportJourney(
       .locator(".mf-scroll-cue-y"),
   ).toHaveAttribute("data-available", "false");
 
-  // At 390x560 the pane grows with its content, so the footer is reachable by
-  // the page scroll and selection can be cleared.
+  // At 390x560, the grid selection is reachable by normal page scroll.
   await page.setViewportSize({ width: 390, height: 560 });
   const item = page.getByRole("checkbox", { name: "选择 grid-short.txt" });
   await item.check();
-  const narrowFooter = page.locator("footer.mf-files-footer");
-  await narrowFooter.scrollIntoViewIfNeeded();
-  await expect(narrowFooter).toBeInViewport();
-  await narrowFooter.getByRole("button", { name: "取消选择" }).click();
+  await expect(page.locator("footer.mf-files-footer")).toHaveCount(0);
+  await item.uncheck();
   await expect(item).not.toBeChecked();
 }
 
-test("ResourceLibrary Files keeps a long grid and its footer inside one viewport", async ({
+test("ResourceLibrary Files keeps a long grid inside one viewport", async ({
   page,
 }) => {
   test.setTimeout(120_000);
   await gridViewportJourney(page, "resource");
 });
 
-test("MediaLibrary Files keeps a long grid and its footer inside one viewport", async ({
+test("MediaLibrary Files keeps a long grid inside one viewport without a footer", async ({
   page,
 }) => {
   test.setTimeout(120_000);

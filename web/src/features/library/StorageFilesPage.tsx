@@ -688,20 +688,6 @@ function buildRows(
   });
 }
 
-function formatSelectedSize(
-  model: StorageFilesModel,
-  selected: ReadonlySet<string>,
-): string {
-  const total = model.entries.reduce(
-    (sum, entry) =>
-      selected.has(entry.path) && !entry.isDirectory && !entry.isSymlink
-        ? sum + entry.size
-        : sum,
-    0,
-  );
-  return formatBytes(total);
-}
-
 function FilesState({
   title,
   children,
@@ -926,7 +912,6 @@ function FileBrowseView({
   onToggleAll,
   onPreviewOne,
   onPreviewSelected,
-  onClearSelection,
   onRefresh,
   onOpenPath,
   listEnd,
@@ -955,7 +940,6 @@ function FileBrowseView({
   readonly onToggleAll: () => void;
   readonly onPreviewOne: (path: string, discovery: boolean) => void;
   readonly onPreviewSelected: () => void;
-  readonly onClearSelection: () => void;
   readonly onRefresh: () => void;
   readonly onOpenPath: (path: string) => void;
   readonly listEnd: FilesListEndProps;
@@ -984,6 +968,15 @@ function FileBrowseView({
   ).length;
   // Both existing Files admission routes accept at most 100 selected scopes.
   const exceedsOrganizeLimit = organizeCount > 100;
+  const organizeHint = !canPrepareOrganize
+    ? "当前账号没有整理权限"
+    : exceedsOrganizeLimit
+      ? "每次最多整理 100 个项目，请减少选择。"
+      : organizeCount === 0
+        ? "所选项目无法整理。"
+        : organizeCount !== selectedCount
+          ? `可进入整理分析 ${organizeCount} 个。`
+          : null;
   const allChecked =
     rows.length > 0 && rows.every((row) => selected.has(row.path));
   const library = model.resourceLibrary;
@@ -1308,53 +1301,31 @@ function FileBrowseView({
           )}
         </div>
       </div>
-      <footer className="mf-files-footer">
-        <span className="mf-selection-summary">
-          已选择 {selectedCount} 个
-          {selectedCount === 1 && selectedRows[0]?.isDirectory
-            ? "文件夹"
-            : selectedRows.some((row) => row.isDirectory)
-              ? "项目"
-              : "文件"}
-          {selectedCount > 0
-            ? "（" + formatSelectedSize(model, selected) + "）"
-            : ""}
-        </span>
-        {exceedsOrganizeLimit ? (
-          <span className="mf-selection-hint">
-            每次最多整理 100 个项目，请减少选择。
-          </span>
-        ) : selectedCount > 0 && organizeCount !== selectedCount ? (
-          <span className="mf-selection-hint">
-            可进入整理分析 {organizeCount} 个。
-          </span>
-        ) : null}
-        <button
-          className="mf-button mf-button-primary"
-          type="button"
-          onClick={onPreviewSelected}
-          disabled={
-            !canPrepareOrganize ||
-            organizeCount === 0 ||
-            exceedsOrganizeLimit ||
-            previewing
-          }
-          title={canPrepareOrganize ? undefined : "当前账号没有整理权限"}
-        >
-          批量整理
-        </button>
-        <button
-          className="mf-button mf-button-secondary"
-          type="button"
-          onClick={onClearSelection}
-          disabled={selectedCount === 0}
-        >
-          取消选择
-        </button>
-        <span className="mf-files-loaded-count">
-          已加载 {model.entries.length.toLocaleString("en-US")} 个项目
-        </span>
-      </footer>
+      {selectedCount > 0 && (
+        <div className="mf-files-batch-action">
+          {organizeHint !== null && (
+            <span id="files-batch-organize-hint" role="status">
+              {organizeHint}
+            </span>
+          )}
+          <button
+            className="mf-button mf-button-primary"
+            type="button"
+            onClick={onPreviewSelected}
+            aria-describedby={
+              organizeHint === null ? undefined : "files-batch-organize-hint"
+            }
+            disabled={
+              !canPrepareOrganize ||
+              organizeCount === 0 ||
+              exceedsOrganizeLimit ||
+              previewing
+            }
+          >
+            批量整理
+          </button>
+        </div>
+      )}
     </section>
   );
 }
@@ -3266,7 +3237,6 @@ export function StorageFilesPage() {
                             ),
                           });
                         }}
-                        onClearSelection={() => setSelectedFiles(new Set())}
                         onRefresh={() => refreshBrowse(refresh)}
                         onOpenPath={openPath}
                         listEnd={{

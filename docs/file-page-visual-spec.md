@@ -137,7 +137,7 @@ do not impose pixel-identical CSS geometry:
 | Library selector/context | Shared card strip showing the library name, with separate labeled path and state below |
 | Directory pane | Removed by accepted Slice50; no tree or blank placeholder |
 | File pane | Full available workarea width, containing breadcrumb, toolbar and table |
-| Selection footer | Full-width strip below the directory/file work area |
+| Batch organize | Floating `批量整理` action at the lower right when entries are selected |
 | Add/Edit library card | Centered bounded overlay with header, three-step form and reachable footer |
 
 Verify the title card, controls, action states and selected-library fields in cinema dark and
@@ -252,14 +252,11 @@ The entry menu offers `打开` for browsable folders and `整理` for eligible R
 entries with the required permission. Left click opens a folder directly. Entries with no action
 have no page menu.
 
-### Selection Footer
+### Batch Organize
 
-The footer shows, from left to right:
-
-- `已选择 1 个文件（12.4 GB）`;
-- primary button `批量整理`;
-- secondary button `取消选择`;
-- right-aligned loaded count, for example `已加载 7 个项目`.
+Selecting an entry in the list or grid shows the floating `批量整理` button at the lower right.
+The button disappears when the selection is cleared. Permission, eligibility and the 100-entry
+limit determine whether the action can be used. The button opens the existing organize flow.
 
 In both views, reaching the end requests the next batch with the server cursor. Append distinct
 paths, preserve selection, and stop when Storage has no continuation. A failed continuation leaves
@@ -315,7 +312,7 @@ The current page completes one vertical journey:
 |---|---|
 | Goal | Browse a ResourceLibrary, configure a library, or choose media to organize |
 | Entry | Select `文件` from the shell or open `/resourcelib/files` |
-| Visible state | Shared shell, ResourceLibrary cards, exact breadcrumbs and full-width file table, entry menu, selection footer and explicit Add/Edit card; truthful library/directory loading |
+| Visible state | Shared shell, ResourceLibrary cards, exact breadcrumbs and full-width file table, entry menu, floating batch action and explicit Add/Edit card; truthful library/directory loading |
 | Action | Browse, select, refresh, switch view, organize selected media or add a ResourceLibrary |
 | Success | Refresh reads live Storage, organizing follows its Task, and a saved ResourceLibrary is Active and browseable |
 | Failure | Read, permission, capability, path, limit, stale/conflict, malformed-data or activation failure is shown on the affected item without fabricated success or uncertain replay |

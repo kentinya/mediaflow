@@ -238,20 +238,6 @@ function buildRows(
   }));
 }
 
-function formatSelectedSize(
-  model: MediaLibraryFilesModel,
-  selected: ReadonlySet<string>,
-): string {
-  const total = model.entries.reduce(
-    (sum, entry) =>
-      selected.has(entry.path) && !entry.isDirectory && !entry.isSymlink
-        ? sum + entry.size
-        : sum,
-    0,
-  );
-  return formatBytes(total);
-}
-
 function MediaState({
   title,
   children,
@@ -460,7 +446,6 @@ function MediaBrowseView({
   onViewChange,
   onToggle,
   onToggleAll,
-  onClearSelection,
   onRefresh,
   onOpenPath,
   listEnd,
@@ -478,7 +463,6 @@ function MediaBrowseView({
   readonly onViewChange: (view: MediaView) => void;
   readonly onToggle: (path: string) => void;
   readonly onToggleAll: () => void;
-  readonly onClearSelection: () => void;
   readonly onRefresh: () => void;
   readonly onOpenPath: (path: string) => void;
   readonly listEnd: FilesListEndProps;
@@ -500,8 +484,6 @@ function MediaBrowseView({
     () => sortFilesRows(buildRows(model, selected), sort),
     [model, selected, sort],
   );
-  const selectedRows = rows.filter((row) => selected.has(row.path));
-  const selectedCount = selectedRows.length;
   const allChecked =
     rows.length > 0 && rows.every((row) => selected.has(row.path));
   const openEntryMenu = useCallback(
@@ -788,32 +770,6 @@ function MediaBrowseView({
           )}
         </div>
       </div>
-      <footer className="mf-files-footer">
-        <span className="mf-selection-summary">
-          已选择 {selectedCount} 个
-          {selectedCount === 0
-            ? "项目"
-            : selectedCount === 1 && selectedRows[0]?.isDirectory
-              ? "文件夹"
-              : selectedRows.some((row) => row.isDirectory)
-                ? "项目"
-                : "文件"}
-          {selectedCount > 0
-            ? "（" + formatSelectedSize(model, selected) + "）"
-            : ""}
-        </span>
-        <button
-          className="mf-button mf-button-secondary"
-          type="button"
-          onClick={onClearSelection}
-          disabled={selectedCount === 0}
-        >
-          取消选择
-        </button>
-        <span className="mf-files-loaded-count">
-          已加载 {model.entries.length.toLocaleString("en-US")} 个项目
-        </span>
-      </footer>
     </section>
   );
 }
@@ -2677,7 +2633,6 @@ export function MediaLibraryFilesPage() {
                         });
                       }}
                       refreshing={filesQuery.isRefetching}
-                      onClearSelection={() => setSelectedFiles(new Set())}
                       onRefresh={() => refreshBrowse(refresh)}
                       onOpenPath={openPath}
                       listEnd={{

@@ -148,34 +148,6 @@ async function openSidebarDestination(page: Page, name: string): Promise<void> {
   await page.getByRole("link", { name, exact: true }).click();
 }
 
-/** Measure the actual footer surface against every control it carries. */
-async function footerLayout(
-  page: Page,
-): Promise<{ height: number; outside: string[] }> {
-  return page.locator(".mf-files-footer").evaluate((footer) => {
-    const footerRect = footer.getBoundingClientRect();
-    const controls = [
-      ...footer.querySelectorAll(
-        "button, .mf-selection-summary, .mf-files-loaded-count",
-      ),
-    ];
-    return {
-      height: footerRect.height,
-      outside: controls
-        .filter((control) => {
-          const rect = control.getBoundingClientRect();
-          return (
-            rect.left < footerRect.left - 1 ||
-            rect.right > footerRect.right + 1 ||
-            rect.top < footerRect.top - 1 ||
-            rect.bottom > footerRect.bottom + 1
-          );
-        })
-        .map((control) => (control.textContent ?? "").trim().slice(0, 40)),
-    };
-  });
-}
-
 /** One real touch swipe upward through Chromium's input pipeline. */
 async function swipeUp(page: Page): Promise<void> {
   const cdp = await page.context().newCDPSession(page);
@@ -400,7 +372,9 @@ test("sorted and selected live folders open the same real entry on both pages", 
 
     // The selected path is the real directory, not a re-ordered display index.
     await page.getByRole("checkbox", { name: "选择 Gamma-Directory" }).check();
-    await expect(page.getByText(/已选择 1 个文件夹/)).toBeVisible();
+    await expect(
+      page.getByRole("checkbox", { name: "选择 Gamma-Directory" }),
+    ).toBeChecked();
 
     // The same exact selection follows the grid/list switch before opening.
     await page.getByRole("button", { name: "网格视图" }).click();
@@ -515,7 +489,7 @@ test("[Task60.3] both themes keep live directory links readable at rest and on h
   }
 });
 
-test("[Task60.3] a finished narrow library root keeps its place and footer", async ({
+test("[Task60.3] a finished narrow MediaLibrary root keeps its place without a footer", async ({
   page,
 }) => {
   const writes: string[] = [];
@@ -539,42 +513,18 @@ test("[Task60.3] a finished narrow library root keeps its place and footer", asy
     page.getByRole("heading", { name: "媒体库", exact: true }),
   ).toBeVisible();
   await expect(page.getByRole("table")).toBeVisible();
-  const loadedCount = page.locator(".mf-files-loaded-count");
-  await expect(loadedCount).toBeVisible();
+  await expect(page.locator(".mf-files-footer")).toHaveCount(0);
   const lastRowAction = page
     .getByRole("row", { name: "文件条目 Live" })
     .getByRole("button", { name: "Live", exact: true });
   await expect(lastRowAction).toBeVisible();
 
-  // The complete root list and its loaded count are already on screen. Neither the
-  // page box nor a trailing outer padding may create a scroll into blank space.
-  const rootGeometry = await page.evaluate(() => {
-    const footer = document.querySelector(".mf-files-footer");
-    const countElement = document.querySelector(".mf-files-loaded-count");
-    const row = document.querySelector(".mf-files-table tbody tr:last-child");
-    if (
-      !(footer instanceof HTMLElement) ||
-      !(countElement instanceof HTMLElement) ||
-      !(row instanceof HTMLElement)
-    ) {
-      throw new Error("the finished library root is missing");
-    }
-    return {
-      overflow: document.documentElement.scrollHeight - window.innerHeight,
-      footerBottom: footer.getBoundingClientRect().bottom,
-      countBottom: countElement.getBoundingClientRect().bottom,
-      rowBottom: row.getBoundingClientRect().bottom,
-      viewport: window.innerHeight,
-    };
-  });
+  // A short root fits on screen without an empty scroll range.
+  const rootGeometry = await page.evaluate(() => ({
+    overflow: document.documentElement.scrollHeight - window.innerHeight,
+  }));
   expect(rootGeometry.overflow).toBeLessThanOrEqual(1);
-  expect(rootGeometry.footerBottom).toBeLessThanOrEqual(
-    rootGeometry.viewport + 1,
-  );
-  expect(rootGeometry.countBottom).toBeLessThanOrEqual(
-    rootGeometry.viewport + 1,
-  );
-  expect(rootGeometry.rowBottom).toBeLessThanOrEqual(rootGeometry.viewport + 1);
+  await expect(lastRowAction).toBeInViewport();
 
   // Wheel and touch input on the finished short page leave it exactly where it
   // was; there is no empty range to consume.
@@ -584,59 +534,25 @@ test("[Task60.3] a finished narrow library root keeps its place and footer", asy
   await swipeUp(page);
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
 
-  // The selection footer grows naturally with wrapped rows and every action
-  // stays inside its border. Clearing it returns to the same finished root.
   const live = page.getByRole("checkbox", {
     name: "选择 Live",
     exact: true,
   });
   await live.check();
-  await expect(page.locator(".mf-files-footer")).toContainText(
-    "已选择 1 个文件夹",
-  );
-  const selected = await footerLayout(page);
-  expect(selected.outside).toEqual([]);
-  expect(selected.height).toBeGreaterThanOrEqual(64);
+  await expect(live).toBeChecked();
+  await expect(page.locator(".mf-files-footer")).toHaveCount(0);
   await live.uncheck();
-  await expect(page.locator(".mf-files-footer")).toContainText(/已选择 0 个/);
+  await expect(live).not.toBeChecked();
 
-  // In a shorter window the real content exceeds the viewport, so the same
-  // wrapped footer stays intact and wheel input reaches the loaded count.
-  await page.setViewportSize({ width: 390, height: 640 });
-  await expect
-    .poll(() =>
-      page.evaluate(
-        () => document.documentElement.scrollHeight - window.innerHeight,
-      ),
-    )
-    .toBeGreaterThan(0);
-  await page.evaluate(() => window.scrollTo(0, 0));
-  await live.check();
-  await expect(page.locator(".mf-files-footer")).toContainText(
-    "已选择 1 个文件夹",
-  );
-  const shortSelected = await footerLayout(page);
-  expect(shortSelected.outside).toEqual([]);
-  expect(shortSelected.height).toBeGreaterThanOrEqual(64);
-  await live.uncheck();
-  await expect(page.locator(".mf-files-footer")).toContainText(/已选择 0 个/);
+  // A shorter window still scrolls to the final entry.
+  await page.setViewportSize({ width: 390, height: 460 });
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.mouse.move(195, 360);
-  for (let step = 0; step < 5; step += 1) {
-    await page.mouse.wheel(0, 400);
-  }
+  await page.mouse.wheel(0, 400);
   await expect
-    .poll(() =>
-      page.evaluate(() => {
-        const countElement = document.querySelector(".mf-files-loaded-count");
-        return (
-          countElement instanceof HTMLElement &&
-          window.scrollY > 0 &&
-          countElement.getBoundingClientRect().bottom <= window.innerHeight + 1
-        );
-      }),
-    )
-    .toBe(true);
+    .poll(() => page.evaluate(() => window.scrollY))
+    .toBeGreaterThan(0);
+  await expect(lastRowAction).toBeInViewport();
 
   // The same narrow entries still open the two existing file inventories.
   await page.setViewportSize({ width: 390, height: 844 });
@@ -646,24 +562,7 @@ test("[Task60.3] a finished narrow library root keeps its place and footer", asy
     page.getByRole("heading", { name: "文件", exact: true }),
   ).toBeVisible();
   await expect(page.getByRole("region", { name: "文件浏览" })).toBeVisible();
-  await expect(page.locator(".mf-files-loaded-count")).toBeVisible();
-  const filesFooter = await footerLayout(page);
-  expect(filesFooter.outside).toEqual([]);
-  await page.mouse.move(195, 400);
-  for (let step = 0; step < 3; step += 1) {
-    await page.mouse.wheel(0, 400);
-  }
-  await expect
-    .poll(() =>
-      page.evaluate(() => {
-        const countElement = document.querySelector(".mf-files-loaded-count");
-        return (
-          countElement instanceof HTMLElement &&
-          countElement.getBoundingClientRect().bottom <= window.innerHeight + 1
-        );
-      }),
-    )
-    .toBe(true);
+  await expect(page.locator(".mf-files-footer")).toHaveCount(0);
 
   await page.evaluate(() => window.scrollTo(0, 0));
   await openSidebarDestination(page, "Storage management");

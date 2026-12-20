@@ -203,7 +203,7 @@ test("ResourceLibrary Files sorts, resizes, selects across views and keeps path-
   await expect.poll(() => nameHeader.getAttribute("aria-sort")).toBeNull();
 
   await page.getByRole("checkbox", { name: "选择 sample.mkv" }).check();
-  await expect(page.getByText(/已选择 1 个文件/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "批量整理" })).toBeEnabled();
   await page.getByRole("button", { name: "网格视图" }).click();
   await expect(page.getByRole("table")).toHaveCount(0);
   await expect(page.locator(".mf-files-grid")).toBeVisible();
@@ -240,25 +240,23 @@ test("ResourceLibrary Files sorts, resizes, selects across views and keeps path-
   await gridSelection.focus();
   await page.keyboard.press("Space");
   await expect(gridSelection).not.toBeChecked();
-  await expect(
-    page.getByText("已选择 0 个文件", { exact: true }),
-  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "批量整理" })).toHaveCount(0);
   await page.keyboard.press("Space");
   await expect(gridSelection).toBeChecked();
 
-  await page.getByRole("checkbox", { name: "选择全部" }).check();
-  await expect(page.getByText(/已选择 7 个项目/)).toBeVisible();
-  await page.getByRole("button", { name: "取消选择" }).click();
-  await expect(
-    page.getByText("已选择 0 个文件", { exact: true }),
-  ).toBeVisible();
+  const selectAll = page.getByRole("checkbox", { name: "选择全部" });
+  await selectAll.check();
+  await expect(page.locator(".mf-grid-cell.is-selected")).toHaveCount(7);
+  await selectAll.uncheck();
+  await expect(gridSelection).not.toBeChecked();
+  await expect(page.getByRole("button", { name: "批量整理" })).toHaveCount(0);
 
   await gridSelection.check();
   await page.getByRole("button", { name: "列表视图" }).click();
   await expect(
     page.getByRole("checkbox", { name: "选择 sample.mkv" }),
   ).toBeChecked();
-  await expect(page.getByText(/已选择 1 个文件/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "批量整理" })).toBeEnabled();
 
   // Sorting/resizing/selecting re-present the loaded page: no extra directory
   // read, cursor move or mutation request.
@@ -271,7 +269,7 @@ test("MediaLibrary Files sorts, resizes and selects with the same exact identiti
 }) => {
   const api = apiRequestsOf(page);
   await openFiles(page, true);
-  await expect(page.getByText("已加载 4 个项目")).toBeVisible();
+  await expect(page.locator(".mf-files-table tbody tr")).toHaveCount(4);
   const readsAfterLoad = directoryReads(api);
 
   const beforeHover = await rowBackground(page, "文件条目 Dune (2021)");
@@ -321,7 +319,6 @@ test("MediaLibrary Files sorts, resizes and selects with the same exact identiti
   await expect(displaySettings).toBeFocused();
 
   await page.getByRole("checkbox", { name: "选择 Dune (2021)" }).check();
-  await expect(page.getByText(/已选择 1 个文件夹/)).toBeVisible();
   await page.getByRole("button", { name: "网格视图" }).click();
   const gridSelection = page.getByRole("checkbox", {
     name: "选择 Dune (2021)",
@@ -361,12 +358,11 @@ test("MediaLibrary Files sorts, resizes and selects with the same exact identiti
   await page.keyboard.press("Escape");
   await expect(page.getByRole("menu")).toHaveCount(0);
 
-  await page.getByRole("checkbox", { name: "选择全部" }).check();
-  await expect(page.getByText(/已选择 4 个项目/)).toBeVisible();
-  await page.getByRole("button", { name: "取消选择" }).click();
-  await expect(
-    page.getByText("已选择 0 个项目", { exact: true }),
-  ).toBeVisible();
+  const selectAll = page.getByRole("checkbox", { name: "选择全部" });
+  await selectAll.check();
+  await expect(selectAll).toBeChecked();
+  await selectAll.uncheck();
+  await expect(gridSelection).not.toBeChecked();
 
   expect(directoryReads(api)).toBe(readsAfterLoad);
   expect(api.every((entry) => entry.method === "GET")).toBe(true);
@@ -482,7 +478,7 @@ test("MediaLibrary Files resizes to the visible boundary and keeps order and wid
 }) => {
   const api = apiRequestsOf(page);
   await openFiles(page, true);
-  await expect(page.getByText("已加载 4 个项目")).toBeVisible();
+  await expect(page.locator(".mf-files-table tbody tr")).toHaveCount(4);
   const readsAfterLoad = directoryReads(api);
 
   const nameHeader = page.locator('th[data-column-width="name"]');
@@ -637,80 +633,35 @@ test("[Task60.3] both themes keep default, selected and selected-hover grid stat
   expect(api.every((entry) => entry.method === "GET")).toBe(true);
 });
 
-test("[Task60.3] narrow library footer keeps wrapped selection and loaded count inside its surface in both themes", async ({
+test("Files shows the floating batch action at the lower right only while selected", async ({
   page,
 }) => {
   const api = apiRequestsOf(page);
-  await page.setViewportSize({ width: 390, height: 844 });
-
-  const footerLayout = async () =>
-    page.locator(".mf-files-footer").evaluate((footer) => {
-      const footerRect = footer.getBoundingClientRect();
-      const controls = [
-        ...footer.querySelectorAll(
-          "button, .mf-selection-summary,  .mf-files-loaded-count",
-        ),
-      ];
-      return {
-        height: footerRect.height,
-        outside: controls
-          .filter((control) => {
-            const rect = control.getBoundingClientRect();
-            return (
-              rect.left < footerRect.left - 1 ||
-              rect.right > footerRect.right + 1 ||
-              rect.top < footerRect.top - 1 ||
-              rect.bottom > footerRect.bottom + 1
-            );
-          })
-          .map((control) => (control.textContent ?? "").trim().slice(0, 40)),
-      };
+  const batch = page.getByRole("button", { name: "批量整理" });
+  for (const viewport of [
+    { width: 1536, height: 1024 },
+    { width: 390, height: 640 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await openFiles(page, false);
+    await expect(batch).toHaveCount(0);
+    await expect(page.locator(".mf-files-footer")).toHaveCount(0);
+    const item = page.getByRole("checkbox", {
+      name: "选择 Movies",
+      exact: true,
     });
-
-  for (const scheme of ["dark", "light"] as const) {
-    await selectScheme(page, scheme);
-    for (const mediaLibrary of [false, true]) {
-      const kind = mediaLibrary ? "media" : "resource";
-      await openFiles(page, mediaLibrary);
-      const folder = page.getByRole("checkbox", {
-        name: `选择 ${mediaLibrary ? "Dune (2021)" : "Movies"}`,
-        exact: true,
-      });
-      await expect(folder).toBeVisible();
-      await folder.check();
-      await expect(page.locator(".mf-files-footer")).toContainText(
-        "已选择 1 个文件夹",
-      );
-
-      const selected = await footerLayout();
-      expect(
-        selected.outside,
-        `${scheme} ${kind} selected controls outside the footer`,
-      ).toEqual([]);
-      expect(
-        selected.height,
-        `${scheme} ${kind} selected footer must contain its content`,
-      ).toBeGreaterThanOrEqual(64);
-
-      await folder.uncheck();
-      await expect(page.locator(".mf-files-footer")).toContainText(
-        /已选择 0 个(项目|文件)/,
-      );
-      const cleared = await footerLayout();
-      expect(
-        cleared.outside,
-        `${scheme} ${kind} cleared controls outside the footer`,
-      ).toEqual([]);
-      expect(
-        cleared.height,
-        `${scheme} ${kind} cleared footer must contain its content`,
-      ).toBeGreaterThanOrEqual(64);
-      await expect(page.locator(".mf-files-loaded-count")).toBeVisible();
+    await item.check();
+    await expect(batch).toBeEnabled();
+    for (const view of ["网格视图", "列表视图"]) {
+      await page.getByRole("button", { name: view }).click();
+      await expect(item).toBeChecked();
+      await expect(batch).toBeInViewport();
+      const box = (await batch.boundingBox())!;
+      expect(viewport.width - box.x - box.width).toBeCloseTo(16, 0);
+      expect(viewport.height - box.y - box.height).toBeCloseTo(16, 0);
     }
+    await item.uncheck();
+    await expect(batch).toHaveCount(0);
   }
-
-  expect(
-    api.filter((entry) => entry.method !== "GET" && entry.method !== "HEAD"),
-    "selection, deselection and theme changes must not write",
-  ).toEqual([]);
+  expect(api.every((entry) => entry.method === "GET")).toBe(true);
 });

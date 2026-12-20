@@ -1118,7 +1118,7 @@ describe("Files entry state and ResourceLibrary strip", () => {
     ).not.toHaveAttribute("aria-sort");
 
     await user.click(screen.getByRole("checkbox", { name: "选择 alpha.mkv" }));
-    expect(screen.getByText(/已选择 1 个文件/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "批量整理" })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "网格视图" }));
     expect(screen.queryByRole("table")).toBeNull();
     const displayTrigger = screen.getByRole("button", { name: "显示设置" });
@@ -1135,10 +1135,12 @@ describe("Files entry state and ResourceLibrary strip", () => {
     expect(gridSelection).toBeChecked();
     expect(gridSelection.closest(".mf-grid-cell")).toHaveClass("is-selected");
     // The grid's select-all/clear entries operate on the same exact path set.
-    await user.click(screen.getByRole("checkbox", { name: "选择全部" }));
-    expect(screen.getByText(/已选择 3 个项目/)).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "取消选择" }));
-    expect(screen.getByText("已选择 0 个文件", { exact: true })).toBeVisible();
+    const selectAll = screen.getByRole("checkbox", { name: "选择全部" });
+    await user.click(selectAll);
+    expect(selectAll).toBeChecked();
+    await user.click(selectAll);
+    expect(gridSelection).not.toBeChecked();
+    expect(screen.queryByRole("button", { name: "批量整理" })).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "列表视图" }));
     expect(screen.getByText("排序：大小升序")).toBeVisible();
@@ -1863,15 +1865,14 @@ describe("Files entry state and ResourceLibrary strip", () => {
 
     expect(await screen.findByText("notes.txt")).toBeVisible();
     await user.click(screen.getByRole("checkbox", { name: "选择 Season" }));
-    expect(screen.getByText(/已选择 1 个文件夹/)).toBeVisible();
+    expect(screen.getByRole("checkbox", { name: "选择 Season" })).toBeChecked();
 
     removed = true;
     await user.click(screen.getByRole("button", { name: "刷新" }));
 
     await waitFor(() =>
-      expect(screen.queryByText(/已选择 1 个文件夹/)).toBeNull(),
+      expect(screen.queryByRole("button", { name: "批量整理" })).toBeNull(),
     );
-    expect(screen.getByText("已选择 0 个文件", { exact: true })).toBeVisible();
     expect(screen.queryByRole("row", { name: "文件条目 Season" })).toBeNull();
   });
 
@@ -2254,7 +2255,9 @@ describe("Files entry state and ResourceLibrary strip", () => {
     authStore.setToken("test-token");
     renderWithProviders(<StorageFilesPage />);
 
-    expect(await screen.findByText("已加载 12 个项目")).toBeVisible();
+    expect(
+      await screen.findAllByRole("row", { name: /^文件条目 / }),
+    ).toHaveLength(12);
     const viewport = document.querySelector(
       ".mf-files-table-scroll",
     ) as HTMLElement;
