@@ -42,13 +42,10 @@ function anonymousStatus(configurationRequired = false) {
 async function submitChange(
   user: ReturnType<typeof userEvent.setup>,
 ): Promise<void> {
-  await user.type(screen.getByLabelText("Current password"), "old-password");
-  await user.type(screen.getByLabelText("New password"), "new-password");
-  await user.type(
-    screen.getByLabelText("Confirm new password"),
-    "new-password",
-  );
-  await user.click(screen.getByRole("button", { name: "Change password" }));
+  await user.type(screen.getByLabelText("当前密码"), "old-password");
+  await user.type(screen.getByLabelText("新密码"), "new-password");
+  await user.type(screen.getByLabelText("确认新密码"), "new-password");
+  await user.click(screen.getByRole("button", { name: "保存新密码" }));
 }
 
 afterEach(() => {
@@ -74,7 +71,7 @@ describe("ChangePasswordPage", () => {
     authStore.setSession(ACCOUNT);
     const { router } = renderApp("/account/password");
     expect(
-      await screen.findByRole("heading", { name: "Change password" }),
+      await screen.findByRole("heading", { name: "修改密码" }),
     ).toBeVisible();
     await submitChange(user);
 
@@ -118,19 +115,13 @@ describe("ChangePasswordPage", () => {
     authStore.setSession(ACCOUNT);
     renderApp("/account/password");
     expect(
-      await screen.findByRole("heading", { name: "Change password" }),
+      await screen.findByRole("heading", { name: "修改密码" }),
     ).toBeVisible();
     await submitChange(user);
 
-    expect(
-      await screen.findByText("This Web session is still active."),
-    ).toBeVisible();
-    expect(
-      screen.getByRole("heading", { name: "Change password" }),
-    ).toBeVisible();
-    expect(
-      screen.getByRole("button", { name: "Check current status" }),
-    ).toBeVisible();
+    expect(await screen.findByText("当前会话仍然有效")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "修改密码" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "检查登录状态" })).toBeVisible();
     expect(authStore.getToken()).toBe("account-1");
     expect(
       fetchMock.mock.calls.filter(
@@ -155,16 +146,14 @@ describe("ChangePasswordPage", () => {
     authStore.setSession(ACCOUNT);
     const { router } = renderApp("/account/password");
     expect(
-      await screen.findByRole("heading", { name: "Change password" }),
+      await screen.findByRole("heading", { name: "修改密码" }),
     ).toBeVisible();
     await submitChange(user);
     expect(
-      await screen.findByText(
-        "The current account and session state could not be read, so the submitted change cannot be confirmed.",
-      ),
+      await screen.findByText("暂时无法读取账号和会话状态。"),
     ).toBeVisible();
     const check = screen.getByRole("button", {
-      name: /Check current status/,
+      name: /检查登录状态/,
     });
 
     statusUnavailable = false;

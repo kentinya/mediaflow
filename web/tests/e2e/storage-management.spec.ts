@@ -710,7 +710,7 @@ test.describe("Storage management", () => {
     const topbar = page.locator(".mf-shell-topbar");
     await expect(topbar.getByRole("searchbox")).toHaveCount(0);
     await expect(
-      topbar.getByRole("button", { name: "Account menu" }),
+      topbar.getByRole("button", { name: "账号菜单" }),
     ).toBeVisible();
 
     // The shared topbar carries no keyword field and no type control narrows

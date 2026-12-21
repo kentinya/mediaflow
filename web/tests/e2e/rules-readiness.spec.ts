@@ -158,8 +158,8 @@ test.describe("Rules readiness and Settings handoff", () => {
     ]) {
       // Sign out first so the hostile query is processed by the real
       // authentication continuation allowlist instead of a still-valid session.
-      await page.getByRole("button", { name: "Account menu" }).click();
-      await page.getByRole("menuitem", { name: "Sign out" }).click();
+      await page.getByRole("button", { name: "账号菜单" }).click();
+      await page.getByRole("menuitem", { name: "退出登录" }).click();
       await page.goto(`/rules?section=${hostile}`);
       await connectAs(page);
       await expect(
@@ -612,7 +612,7 @@ test.describe("Rules reference-aligned workspace presentation", () => {
     await expect(
       page
         .locator(".mf-shell-topbar")
-        .getByRole("button", { name: "Account menu" }),
+        .getByRole("button", { name: "账号菜单" }),
     ).toBeVisible();
     await expect(page.getByText("配置媒体识别与整理策略。")).toBeVisible();
     await expect(page.getByRole("button", { name: /^刷新/ })).toHaveCount(0);
@@ -675,7 +675,7 @@ test.describe("Rules reference-aligned workspace presentation", () => {
       await expect(menu).toHaveCount(width === 390 ? 1 : 0);
       await expect(topbar.locator("a, input, [tabindex]")).toHaveCount(0);
       await expect(page.getByRole("searchbox")).toHaveCount(0);
-      const account = topbar.getByRole("button", { name: "Account menu" });
+      const account = topbar.getByRole("button", { name: "账号菜单" });
       await expect(account).toBeVisible();
       if (width === 390) {
         const menuBox = (await menu.boundingBox())!;
@@ -728,7 +728,7 @@ test.describe("Rules reference-aligned workspace presentation", () => {
       });
       await expect(topbar.locator('button[aria-label="通知"]')).toHaveCount(0);
       await expect(topbar.getByRole("searchbox")).toHaveCount(0);
-      const account = topbar.getByRole("button", { name: "Account menu" });
+      const account = topbar.getByRole("button", { name: "账号菜单" });
       await expect(account).toBeVisible();
       await account.focus();
       await expect(account).toBeFocused();
@@ -750,8 +750,8 @@ test.describe("Rules reference-aligned workspace presentation", () => {
     // Disconnecting returns to the entry boundary: the topbar is hidden for
     // the root route, and the Chinese sign-in card is the visible boundary
     // with no notification node behind it.
-    await topbar.getByRole("button", { name: "Account menu" }).click();
-    await topbar.getByRole("menuitem", { name: "Sign out" }).click();
+    await topbar.getByRole("button", { name: "账号菜单" }).click();
+    await topbar.getByRole("menuitem", { name: "退出登录" }).click();
     await expect(page).toHaveURL(/\/$/);
     await expect(page.getByRole("heading", { name: "登录" })).toBeVisible();
     await expect(page.getByLabel("账号")).toBeVisible();

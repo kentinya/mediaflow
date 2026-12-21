@@ -45,8 +45,8 @@ function exploreAuthorizationOf(page: Page): string[] {
 }
 
 async function signOut(page: Page): Promise<void> {
-  await page.getByRole("button", { name: "Account menu" }).click();
-  await page.getByRole("menuitem", { name: "Sign out" }).click();
+  await page.getByRole("button", { name: "账号菜单" }).click();
+  await page.getByRole("menuitem", { name: "退出登录" }).click();
   await expect(page.getByRole("heading", { name: "登录" })).toBeVisible();
 }
 
@@ -106,7 +106,7 @@ test("sign in from root opens the Explore homepage and stays oriented", async ({
     page.getByRole("button", { name: /深空回声/ }).first(),
   ).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "Account menu" }),
+    page.getByRole("button", { name: "账号菜单" }),
   ).toBeVisible();
   const storage = await page.evaluate(() => ({
     local: window.localStorage.length,
@@ -302,7 +302,7 @@ test("403 is visibly distinct from 401 and retains the authenticated account", a
     0,
   );
   await expect(
-    page.getByRole("button", { name: "Account menu" }),
+    page.getByRole("button", { name: "账号菜单" }),
   ).toBeVisible();
   await expect(page.getByText(LIMITED_TOKEN)).toHaveCount(0);
 
@@ -315,7 +315,7 @@ test("403 is visibly distinct from 401 and retains the authenticated account", a
   // authenticated route rather than pretending the sign-in failed. The
   // operator explicitly signs out from the account menu before switching.
   await expect(
-    page.getByRole("button", { name: "Account menu" }),
+    page.getByRole("button", { name: "账号菜单" }),
   ).toBeVisible();
   await signOut(page);
   await submitSignIn(page, accountForToken(VIEWER_TOKEN));

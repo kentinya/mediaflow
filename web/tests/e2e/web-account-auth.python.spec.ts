@@ -9,7 +9,7 @@ import {
   type APIRequestContext,
   type Page,
 } from "@playwright/test";
-import { measureTextCarrier } from "./text-carrier";
+import { expectSettledSurface, measureTextCarrier } from "./text-carrier";
 
 /**
  * Real Python/SQLite empty-instance account journey.
@@ -232,8 +232,8 @@ async function submitSignIn(
 }
 
 async function signOut(page: Page): Promise<void> {
-  await page.getByRole("button", { name: "Account menu" }).click();
-  await page.getByRole("menuitem", { name: "Sign out" }).click();
+  await page.getByRole("button", { name: "账号菜单" }).click();
+  await page.getByRole("menuitem", { name: "退出登录" }).click();
   await expect(page.getByRole("heading", { name: "登录" })).toBeVisible();
 }
 
@@ -242,19 +242,37 @@ async function changePasswordFromAccountMenu(
   currentPassword: string,
   newPassword: string,
 ): Promise<void> {
-  await page.getByRole("button", { name: "Account menu" }).click();
-  await page.getByRole("menuitem", { name: "Change password" }).click();
-  await expect(
-    page.getByRole("heading", { name: "Change password" }),
-  ).toBeVisible();
-  await page.getByLabel("Current password").fill(currentPassword);
-  await page.getByLabel("New password", { exact: true }).fill(newPassword);
-  await page.getByLabel("Confirm new password").fill(newPassword);
-  await page.getByRole("button", { name: "Change password" }).click();
+  await page.getByRole("button", { name: "账号菜单" }).click();
+  await page.getByRole("menuitem", { name: "修改密码" }).click();
+  await expect(page.getByRole("heading", { name: "修改密码" })).toBeVisible();
+  await page.getByLabel("当前密码").fill(currentPassword);
+  await page.getByLabel("新密码", { exact: true }).fill(newPassword);
+  await page.getByLabel("确认新密码").fill(newPassword);
+  await page.getByRole("button", { name: "保存新密码" }).click();
   await expect(page.getByRole("heading", { name: "登录" })).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "创建首位管理员" }),
   ).toHaveCount(0);
+}
+
+async function selectAvatar(page: Page, color: string) {
+  const image = await page.evaluate((fill) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 420;
+    canvas.height = 300;
+    const context = canvas.getContext("2d")!;
+    context.fillStyle = fill;
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/png").split(",")[1];
+  }, color);
+  const chooserPromise = page.waitForEvent("filechooser");
+  await page.getByRole("menuitem", { name: /上传头像|更换头像/ }).click();
+  const chooser = await chooserPromise;
+  await chooser.setFiles({
+    name: "avatar.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(image, "base64"),
+  });
 }
 
 async function sessionCookie(page: Page): Promise<string> {
@@ -337,9 +355,7 @@ test("a first administrator created after a lost reply is read back and signed i
 
   await submitSignIn(page, "admin", INITIAL_PASSWORD);
   await expect(page).toHaveURL(/\/configuration$/);
-  await expect(
-    page.getByRole("button", { name: "Account menu" }),
-  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "账号菜单" })).toBeVisible();
 });
 
 test("a deep link, refresh and same-version restart restore the session without replay", async ({
@@ -378,49 +394,128 @@ test("a deep link, refresh and same-version restart restore the session without 
   expect(entryCardText).not.toContain("view=attention");
   await submitSignIn(page, "admin", INITIAL_PASSWORD);
   await expect(page).toHaveURL(`${BASE}/operations?view=attention`);
-  await expect(
-    page.getByRole("button", { name: "Account menu" }),
-  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "账号菜单" })).toBeVisible();
 
   await page.reload();
   await expect(page).toHaveURL(`${BASE}/operations?view=attention`);
   await expect(page.getByRole("heading", { name: "登录" })).toHaveCount(0);
-  await expect(
-    page.getByRole("button", { name: "Account menu" }),
-  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "账号菜单" })).toBeVisible();
 
   const newTab = await page.context().newPage();
   await newTab.goto(`${BASE}/operations?view=attention`);
   await expect(newTab.getByRole("heading", { name: "登录" })).toHaveCount(0);
-  await expect(
-    newTab.getByRole("button", { name: "Account menu" }),
-  ).toBeVisible();
+  await expect(newTab.getByRole("button", { name: "账号菜单" })).toBeVisible();
   await newTab.close();
 
   const restart = await request.post(`${BASE}/__harness__/restart`);
   expect(restart.ok()).toBe(true);
   await page.reload();
   await expect(page).toHaveURL(`${BASE}/operations?view=attention`);
-  await expect(
-    page.getByRole("button", { name: "Account menu" }),
-  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "账号菜单" })).toBeVisible();
 
   const status = await page.request.get(`${BASE}/api/auth/session`);
   expect(status.status()).toBe(200);
   expect(mutations).toEqual([]);
 });
 
+test("the account card replaces, remembers and restores the avatar at a mobile viewport", async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.goto(`${BASE}/`);
+  await submitSignIn(page, "admin", INITIAL_PASSWORD);
+
+  const account = page.getByRole("button", { name: "账号菜单" });
+  const menu = page.getByRole("menu", { name: "账号操作" });
+  const avatar = account.locator("canvas");
+  const pixel = () =>
+    avatar.evaluate((canvas: HTMLCanvasElement) =>
+      Array.from(canvas.getContext("2d")!.getImageData(5, 5, 1, 1).data),
+    );
+  const upload = () =>
+    page.locator('input[type="file"][aria-label="头像图片"]');
+  await account.click();
+  await expect(menu).toBeVisible();
+  await selectAvatar(page, "#339966");
+  await expect(avatar).toBeVisible();
+  await expect.poll(async () => (await pixel())[1]).toBeGreaterThan(120);
+
+  await upload().setInputFiles({
+    name: "broken.png",
+    mimeType: "image/png",
+    buffer: Buffer.from("invalid image"),
+  });
+  await expect(menu.getByRole("alert")).toHaveText(
+    "无法读取这张图片，请换一张再试。",
+  );
+  await expect.poll(async () => (await pixel())[1]).toBeGreaterThan(120);
+  await selectAvatar(page, "#cc5599");
+  await expect.poll(async () => (await pixel())[0]).toBeGreaterThan(180);
+
+  await page.reload();
+  await expect(avatar).toBeVisible();
+  await expect.poll(async () => (await pixel())[0]).toBeGreaterThan(180);
+  await account.click();
+  const width = await menu.boundingBox();
+  expect(width!.x).toBeGreaterThanOrEqual(0);
+  expect(width!.x + width!.width).toBeLessThanOrEqual(320);
+  await menu.screenshot({ path: testInfo.outputPath("account-menu.png") });
+
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(account).toBeFocused();
+  await account.click();
+  const restoreAvatar = page.getByRole("menuitem", { name: "恢复默认头像" });
+  await restoreAvatar.click();
+  await expect(avatar).toHaveCount(0);
+  await selectAvatar(page, "#cc5599");
+  await expect.poll(async () => (await pixel())[0]).toBeGreaterThan(180);
+  await restoreAvatar.click();
+  await page.reload();
+  await expect(account).toBeVisible();
+  await expect(avatar).toHaveCount(0);
+});
+
 test("a Chinese password change signs in with the new password and revokes the old session", async ({
   page,
   request,
-}) => {
+}, testInfo) => {
+  await page.setViewportSize({ width: 320, height: 740 });
   await page.goto(`${BASE}/`);
   await submitSignIn(page, "admin", INITIAL_PASSWORD);
   await expect(page.getByRole("region", { name: "探索" })).toBeVisible();
   const oldCookie = await sessionCookie(page);
   expect(await sessionStatusWithCookie(request, oldCookie)).toBe(200);
 
+  await page.getByRole("button", { name: "账号菜单" }).click();
+  await page.getByRole("menuitem", { name: "修改密码" }).click();
+  await expect(page.getByRole("heading", { name: "修改密码" })).toBeVisible();
+  expect(await page.title()).toBe("修改密码 | MediaFlow");
+  await expect(page.getByLabel("当前密码")).toBeVisible();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(320);
+  await expectSettledSurface(page);
+  await page.screenshot({
+    path: testInfo.outputPath("change-password-mobile.png"),
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.mouse.move(0, 0);
+  await page.screenshot({
+    path: testInfo.outputPath("change-password-desktop.png"),
+  });
+  await page.getByLabel("当前密码").fill("wrong-current-password");
+  await page.getByLabel("新密码", { exact: true }).fill(CHANGED_PASSWORD);
+  await page.getByLabel("确认新密码").fill(CHANGED_PASSWORD);
+  await page.getByRole("checkbox", { name: "显示密码" }).check();
+  await expect(page.getByLabel("当前密码")).toHaveAttribute("type", "text");
+  await page.getByRole("checkbox", { name: "显示密码" }).uncheck();
+  await page.getByRole("button", { name: "保存新密码" }).click();
+  await expect(page.getByText("当前密码不正确")).toBeVisible();
+  expect(await sessionStatusWithCookie(request, oldCookie)).toBe(200);
+
   await changePasswordFromAccountMenu(page, INITIAL_PASSWORD, CHANGED_PASSWORD);
+  await expect(page.getByText("密码已修改。")).toBeVisible();
   expect(await sessionStatusWithCookie(request, oldCookie)).toBe(401);
 
   await submitSignIn(page, "admin", INITIAL_PASSWORD);
@@ -487,16 +582,18 @@ test("a same-browser account switch reconciles the other tab before its next rea
   await expect(page.getByRole("region", { name: "探索" })).toBeVisible();
   await page.goto(`${BASE}/operations`);
   await expect(page.getByRole("heading", { name: "任务中心" })).toBeVisible();
-  const accountButton = page.getByRole("button", { name: "Account menu" });
+  const accountButton = page.getByRole("button", { name: "账号菜单" });
   await expect(accountButton).toContainText("admin");
+  await accountButton.click();
+  await selectAvatar(page, "#339966");
+  await expect(accountButton.locator("canvas")).toBeVisible();
+  await page.keyboard.press("Escape");
 
   // Tab B shares the cookie but ends the administrator session and signs in
   // as the ordinary read-only account.
   const second = await page.context().newPage();
   await second.goto(`${BASE}/`);
-  await expect(
-    second.getByRole("button", { name: "Account menu" }),
-  ).toBeVisible();
+  await expect(second.getByRole("button", { name: "账号菜单" })).toBeVisible();
   await signOut(second);
   await submitSignIn(second, "readonly", READONLY_PASSWORD);
   await expect(second.getByRole("region", { name: "探索" })).toBeVisible();
@@ -512,6 +609,7 @@ test("a same-browser account switch reconciles the other tab before its next rea
   await page.bringToFront();
   await expect(accountButton).toContainText("readonly");
   await expect(accountButton).not.toContainText("admin");
+  await expect(accountButton.locator("canvas")).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "任务中心" })).toBeVisible();
   expect((await nextRead).ok()).toBe(true);
   await expect(accountButton).toContainText("readonly");
@@ -543,17 +641,13 @@ test("a lost password-change reply is read from the ended session and the new pa
     request,
     "/api/auth/password",
   );
-  await page.getByRole("button", { name: "Account menu" }).click();
-  await page.getByRole("menuitem", { name: "Change password" }).click();
-  await expect(
-    page.getByRole("heading", { name: "Change password" }),
-  ).toBeVisible();
-  await page.getByLabel("Current password").fill(ADMIN_PASSWORD);
-  await page
-    .getByLabel("New password", { exact: true })
-    .fill(LOST_CHANGE_PASSWORD);
-  await page.getByLabel("Confirm new password").fill(LOST_CHANGE_PASSWORD);
-  await page.getByRole("button", { name: "Change password" }).click();
+  await page.getByRole("button", { name: "账号菜单" }).click();
+  await page.getByRole("menuitem", { name: "修改密码" }).click();
+  await expect(page.getByRole("heading", { name: "修改密码" })).toBeVisible();
+  await page.getByLabel("当前密码").fill(ADMIN_PASSWORD);
+  await page.getByLabel("新密码", { exact: true }).fill(LOST_CHANGE_PASSWORD);
+  await page.getByLabel("确认新密码").fill(LOST_CHANGE_PASSWORD);
+  await page.getByRole("button", { name: "保存新密码" }).click();
 
   await expect(page.getByText("网页会话已结束。")).toBeVisible();
   await expect(page.getByRole("heading", { name: "登录" })).toBeVisible();
@@ -606,7 +700,7 @@ test("a lost sign-out reply retains the pending check and resolves to sign in", 
   await page.goto(`${BASE}/`);
   await submitSignIn(page, "admin", RESET_LOST_PASSWORD);
   await expect(page.getByRole("region", { name: "探索" })).toBeVisible();
-  await page.getByRole("button", { name: "Account menu" }).click();
+  await page.getByRole("button", { name: "账号菜单" }).click();
 
   let statusDown = true;
   await page.route("**/api/auth/status", async (route) => {
@@ -617,21 +711,17 @@ test("a lost sign-out reply retains the pending check and resolves to sign in", 
     await route.continue();
   });
   const lost = await loseReplyAfterUpstream(page, request, "/api/auth/logout");
-  await page.getByRole("menuitem", { name: "Sign out" }).click();
+  await page.getByRole("menuitem", { name: "退出登录" }).click();
 
   await expect(
-    page.getByText(
-      "The sign-out result is unknown, and the current sign-in state could not be read. Check the status again before assuming the session ended.",
-    ),
+    page.getByText("退出结果未确认，且暂时无法读取登录状态。请重新检查。"),
   ).toBeVisible();
   expect(lost.attempts()).toBe(1);
-  await expect(
-    page.getByRole("button", { name: "Account menu" }),
-  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "账号菜单" })).toBeVisible();
 
   statusDown = false;
   await page.unroute("**/api/auth/status");
-  await page.getByRole("menuitem", { name: /Check current status/ }).click();
+  await page.getByRole("menuitem", { name: /检查登录状态/ }).click();
   await expect(page.getByRole("heading", { name: "登录" })).toBeVisible();
   await lost.dispose();
 });
@@ -648,9 +738,7 @@ test("a proxy 504 on a committed sign-in is reconciled through the delivered ses
   });
   await submitSignIn(page, "admin", RESET_LOST_PASSWORD);
   await expect(page).toHaveURL(`${BASE}/operations?view=attention`);
-  await expect(
-    page.getByRole("button", { name: "Account menu" }),
-  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "账号菜单" })).toBeVisible();
   expect(lost.attempts()).toBe(1);
   await lost.dispose();
 });
@@ -683,9 +771,7 @@ test("a lost bootstrap reply with the delivered session continues directly to Sy
     await page.getByRole("button", { name: "创建管理员" }).click();
 
     await expect(page).toHaveURL(/\/configuration$/);
-    await expect(
-      page.getByRole("button", { name: "Account menu" }),
-    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "账号菜单" })).toBeVisible();
     expect(lost.attempts()).toBe(1);
     const state = await (
       await request.get(`${harness.base}/__harness__/account-state`)
@@ -781,9 +867,7 @@ test("a setup 504 keeps the pending check until the real submission completes", 
 
     await submitSignIn(page, "admin", INITIAL_PASSWORD);
     await expect(page).toHaveURL(/\/configuration$/);
-    await expect(
-      page.getByRole("button", { name: "Account menu" }),
-    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "账号菜单" })).toBeVisible();
     const state = await (
       await request.get(`${harness.base}/__harness__/account-state`)
     ).json();
@@ -918,9 +1002,7 @@ test("[Task60.1] a setup 504 before the API recovers with a new code and the rea
     await page.getByLabel("密码", { exact: true }).fill(INITIAL_PASSWORD);
     await page.getByRole("button", { name: "登录" }).click();
     await expect(page).toHaveURL(/\/configuration$/);
-    await expect(
-      page.getByRole("button", { name: "Account menu" }),
-    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "账号菜单" })).toBeVisible();
     expect(bootstrapRequests).toEqual(["POST", "POST"]);
   } finally {
     harness.server.kill("SIGTERM");
@@ -976,7 +1058,7 @@ test("[Task60.1] a competing setup submission is rejected and points the operato
     await firstPage.getByRole("button", { name: "创建管理员" }).click();
     await expect(firstPage).toHaveURL(/\/configuration$/);
     await expect(
-      firstPage.getByRole("button", { name: "Account menu" }),
+      firstPage.getByRole("button", { name: "账号菜单" }),
     ).toBeVisible();
     // The real backend shell owns the destination; the entry scene is gone.
     await expect(firstPage.locator(".mf-shell-sidebar")).toBeVisible();
@@ -1021,7 +1103,7 @@ test("[Task60.1] a competing setup submission is rejected and points the operato
     await secondPage.getByRole("button", { name: "登录" }).click();
     await expect(secondPage).toHaveURL(/\/configuration$/);
     await expect(
-      secondPage.getByRole("button", { name: "Account menu" }),
+      secondPage.getByRole("button", { name: "账号菜单" }),
     ).toContainText("admin");
     await expect(secondPage.locator(".mf-shell-sidebar")).toBeVisible();
     await expect(secondPage.locator(".mf-shell-entry")).toHaveCount(0);
@@ -1060,9 +1142,7 @@ test("an empty instance completes first-administrator setup and issues two token
     await page.getByRole("button", { name: "创建管理员" }).click();
 
     await expect(page).toHaveURL(/\/configuration$/);
-    await expect(
-      page.getByRole("button", { name: "Account menu" }),
-    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "账号菜单" })).toBeVisible();
     expect(
       await (
         await request.get(`${harness.base}/__harness__/account-state`)
@@ -1316,15 +1396,13 @@ test("[Task60.1] the native entry checks the session before its card, guides hos
     // The real configured shell takes over at the existing System Settings
     // destination; the entry scene never replaces that page.
     await expect(page).toHaveURL(/\/configuration$/);
-    await expect(
-      page.getByRole("button", { name: "Account menu" }),
-    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "账号菜单" })).toBeVisible();
     await expect(page.locator(".mf-shell-sidebar")).toBeVisible();
     await expect(page.locator(".mf-shell-entry")).toHaveCount(0);
 
     // The real account menu returns to the same revised entry after sign-out.
-    await page.getByRole("button", { name: "Account menu" }).click();
-    await page.getByRole("menuitem", { name: "Sign out" }).click();
+    await page.getByRole("button", { name: "账号菜单" }).click();
+    await page.getByRole("menuitem", { name: "退出登录" }).click();
     await expect(page.getByRole("heading", { name: "登录" })).toBeVisible();
     await expect(page.locator(".mf-shell-entry .mf-entry-card")).toBeVisible();
 
@@ -1389,9 +1467,7 @@ test("[Task60.3] both themes keep the real reset-code guidance readable at rest,
     await page.getByLabel("确认密码").fill(INITIAL_PASSWORD);
     await page.getByRole("button", { name: "创建管理员" }).click();
     await expect(page).toHaveURL(/\/configuration$/);
-    await expect(
-      page.getByRole("button", { name: "Account menu" }),
-    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "账号菜单" })).toBeVisible();
 
     const helpDetails = page.locator(".mf-entry-host-help");
     const help = page.locator(".mf-entry-host-help summary");
@@ -1508,7 +1584,7 @@ test("[Task60.3] both themes keep the real reset-code guidance readable at rest,
       if (scheme === "light") {
         await submitSignIn(page, "admin", INITIAL_PASSWORD);
         await expect(
-          page.getByRole("button", { name: "Account menu" }),
+          page.getByRole("button", { name: "账号菜单" }),
         ).toBeVisible();
       }
     }

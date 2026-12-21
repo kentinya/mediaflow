@@ -43,8 +43,8 @@ function signedInStatus() {
 async function signOut(
   user: ReturnType<typeof userEvent.setup>,
 ): Promise<void> {
-  await user.click(await screen.findByRole("button", { name: "Account menu" }));
-  await user.click(screen.getByRole("menuitem", { name: "Sign out" }));
+  await user.click(await screen.findByRole("button", { name: "账号菜单" }));
+  await user.click(screen.getByRole("menuitem", { name: "退出登录" }));
 }
 
 afterEach(() => {
@@ -72,10 +72,10 @@ describe("AuthControls", () => {
     });
     authStore.setSession(ACCOUNT);
     renderWithProviders(<AuthControls />);
-    expect(await screen.findByText("Signed in as admin")).toBeVisible();
+    expect(await screen.findByText("已登录为 admin")).toBeVisible();
     await signOut(user);
 
-    expect(await screen.findByRole("link", { name: "Sign in" })).toBeVisible();
+    expect(await screen.findByRole("link", { name: "登录" })).toBeVisible();
     expect(authStore.getToken()).toBeNull();
     expect(
       fetchMock.mock.calls.filter(
@@ -105,12 +105,10 @@ describe("AuthControls", () => {
     await signOut(user);
 
     expect(
-      await screen.findByText(
-        "Sign out was not confirmed. This browser is still signed in as admin.",
-      ),
+      await screen.findByText("退出未确认。此浏览器仍登录为 admin。"),
     ).toBeVisible();
     expect(
-      screen.getByRole("menuitem", { name: "Check current status" }),
+      screen.getByRole("menuitem", { name: "检查登录状态" }),
     ).toBeVisible();
     expect(authStore.getToken()).toBe("account-1");
     expect(
@@ -144,17 +142,17 @@ describe("AuthControls", () => {
 
     expect(
       await screen.findByText(
-        "The sign-out result is unknown, and the current sign-in state could not be read. Check the status again before assuming the session ended.",
+        "退出结果未确认，且暂时无法读取登录状态。请重新检查。",
       ),
     ).toBeVisible();
     const check = screen.getByRole("menuitem", {
-      name: /Check current status/,
+      name: /检查登录状态/,
     });
     expect(authStore.getToken()).toBe("account-1");
 
     statusUnavailable = false;
     await user.click(check);
-    expect(await screen.findByRole("link", { name: "Sign in" })).toBeVisible();
+    expect(await screen.findByRole("link", { name: "登录" })).toBeVisible();
     expect(authStore.getToken()).toBeNull();
   });
 });

@@ -62,7 +62,7 @@ function base64Bytes(data: string): Uint8Array<ArrayBuffer> | null {
  */
 export async function decodeRetainedImage(
   data: string,
-): Promise<CanvasImageSource | null> {
+): Promise<ImageBitmap | null> {
   const decode = decoder();
   const bytes = base64Bytes(data);
   if (decode === null || bytes === null || bytes.length === 0) return null;
@@ -83,6 +83,7 @@ export async function decodeRetainedImage(
  */
 export async function prepareLocalImage(
   file: File,
+  squareSize?: number,
 ): Promise<PrepareLocalImageResult> {
   if (!LOCAL_IMAGE_MEDIA_TYPES.includes(file.type)) {
     return { ok: false, reason: "type" };
@@ -104,17 +105,33 @@ export async function prepareLocalImage(
     if (width <= 0 || height <= 0 || width * height > MAX_LOCAL_IMAGE_PIXELS) {
       return { ok: false, reason: "resolution" };
     }
-    const scale = Math.min(1, MAX_LOCAL_IMAGE_EDGE / Math.max(width, height));
+    const cropWidth =
+      squareSize === undefined ? width : Math.min(width, height);
+    const cropHeight = squareSize === undefined ? height : cropWidth;
+    const scale = Math.min(
+      1,
+      (squareSize ?? MAX_LOCAL_IMAGE_EDGE) / Math.max(cropWidth, cropHeight),
+    );
     const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(width * scale));
-    canvas.height = Math.max(1, Math.round(height * scale));
+    canvas.width = Math.max(1, Math.round(cropWidth * scale));
+    canvas.height = Math.max(1, Math.round(cropHeight * scale));
     const context = canvas.getContext("2d");
     if (context === null) return { ok: false, reason: "unavailable" };
     // Flatten a transparent PNG/WebP onto the scene base so the retained JPEG
     // never turns transparency into an arbitrary black rectangle.
     context.fillStyle = "#15182e";
     context.fillRect(0, 0, canvas.width, canvas.height);
-    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    context.drawImage(
+      bitmap,
+      (width - cropWidth) / 2,
+      (height - cropHeight) / 2,
+      cropWidth,
+      cropHeight,
+      0,
+      0,
+      canvas.width,
+      canvas.height,
+    );
     let data = canvas.toDataURL("image/jpeg", 0.82);
     if (data.length > MAX_LOCAL_IMAGE_DATA_LENGTH) {
       data = canvas.toDataURL("image/jpeg", 0.62);

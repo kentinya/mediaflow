@@ -1817,8 +1817,8 @@ describe("V2 configuration direct publication", () => {
     ).toBeVisible();
     await waitFor(() => expect(authStore.getToken()).toBeNull());
     expect(authStore.isRejected()).toBe(true);
-    expect(screen.queryByText(/Signed in as/)).toBeNull();
-    expect(screen.getByRole("link", { name: "Sign in" })).toBeVisible();
+    expect(screen.queryByText(/已登录为/)).toBeNull();
+    expect(screen.getByRole("link", { name: "登录" })).toBeVisible();
   });
 
   it("enters the same session recovery when issuance is rejected", async () => {

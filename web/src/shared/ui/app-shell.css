@@ -374,23 +374,8 @@ html[data-appearance-scheme="dark"] .mf-nav-link {
     padding: 0 14px;
   }
 
-  .mf-shell-topbar
-    :is(.mf-shell-actions, .mf-auth-controls, .mf-account-button) {
+  .mf-shell-topbar .mf-shell-actions {
     min-width: 0;
-  }
-
-  .mf-shell-topbar :is(.mf-account-avatar, .mf-account-button svg) {
-    flex-shrink: 0;
-  }
-
-  .mf-shell-topbar .mf-account-name {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .mf-auth-state {
-    display: none;
   }
 }
 

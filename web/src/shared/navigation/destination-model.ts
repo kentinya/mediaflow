@@ -101,9 +101,9 @@ const childDestinationData = [
   },
   {
     id: "account-password",
-    label: "Change password",
+    label: "修改密码",
     path: "/account/password",
-    title: "Change password | MediaFlow",
+    title: "修改密码 | MediaFlow",
     availability: "implemented" as const,
     description:
       "Change the signed-in account password and revoke its Web sessions.",

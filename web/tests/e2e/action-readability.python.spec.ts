@@ -390,7 +390,7 @@ test.describe("readable V2 actions", () => {
     await submitSignIn(page, accountForToken(ADMIN_TOKEN));
     await expect(page).toHaveURL(/\/operations$/);
     await expect(
-      page.getByRole("button", { name: "Account menu" }),
+      page.getByRole("button", { name: "账号菜单" }),
     ).toBeVisible();
     const storage = await page.evaluate(() => ({
       local: JSON.stringify(window.localStorage),
@@ -404,22 +404,22 @@ test.describe("readable V2 actions", () => {
     expect(storage.url).not.toContain("e2e-password");
     expect(storage.url).not.toContain("viewer:");
 
-    await page.getByRole("button", { name: "Account menu" }).click();
-    const menu = page.getByRole("menu", { name: "Account" });
+    await page.getByRole("button", { name: "账号菜单" }).click();
+    const menu = page.getByRole("menu", { name: "账号操作" });
     await expect(menu).toBeVisible();
     await expectActionStates(
-      page.getByRole("menuitem", { name: "Change password" }),
+      page.getByRole("menuitem", { name: "修改密码" }),
       "Entry account menu change password",
     );
     await expectActionStates(
-      page.getByRole("menuitem", { name: "Sign out" }),
+      page.getByRole("menuitem", { name: "退出登录" }),
       "Entry account menu sign out",
     );
     await page.screenshot({ path: `${OUTPUT}/entry-account-menu.png` });
 
     // Signing out returns to the revised entry, not the retired connection
     // status block, and the form remains readable.
-    await page.getByRole("menuitem", { name: "Sign out" }).click();
+    await page.getByRole("menuitem", { name: "退出登录" }).click();
     await expect(page.getByRole("heading", { name: "登录" })).toBeVisible();
     await expect(page.locator(".mf-entry-card")).toBeVisible();
     const afterSignOut = await measure(page, "#login-username");

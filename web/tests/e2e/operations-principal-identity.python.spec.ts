@@ -161,7 +161,7 @@ test("a Unicode principal reconciles a lost organize admission and reads back th
   // replayed.
   await page.reload();
   const signIn = page.getByLabel("账号");
-  const authenticated = page.getByRole("button", { name: "Account menu" });
+  const authenticated = page.getByRole("button", { name: "账号菜单" });
   await expect(signIn.or(authenticated).first()).toBeVisible();
   await submitSignIn(page, accountForToken(ADMIN_TOKEN));
   await expect(page).toHaveURL(new RegExp(`run=${runId}`));

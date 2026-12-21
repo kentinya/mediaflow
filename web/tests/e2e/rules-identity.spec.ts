@@ -134,8 +134,8 @@ test.describe("Rules object identity", () => {
     // After an explicit disconnect the token is memory-only: re-entering the
     // same explicit edit route and connecting opens the same exact identity
     //; the object identity never depends on the browser session.
-    await page.getByRole("button", { name: "Account menu" }).click();
-    await page.getByRole("menuitem", { name: "Sign out" }).click();
+    await page.getByRole("button", { name: "账号菜单" }).click();
+    await page.getByRole("menuitem", { name: "退出登录" }).click();
     await page.goto("/rules/edit/namingPolicies/proof.type");
     await connectAs(page);
     const reopened = page.getByRole("dialog", {
@@ -146,8 +146,8 @@ test.describe("Rules object identity", () => {
     await expect(page).toHaveURL(/\/rules\?section=namingPolicies$/);
     await reopened.getByRole("button", { name: "关闭规则表单" }).click();
     await expect(reopened).toHaveCount(0);
-    await page.getByRole("button", { name: "Account menu" }).click();
-    await page.getByRole("menuitem", { name: "Sign out" }).click();
+    await page.getByRole("button", { name: "账号菜单" }).click();
+    await page.getByRole("menuitem", { name: "退出登录" }).click();
 
     // Every file-like identity opens the same exact editor from its explicit
     // edit entry; a refresh returns to the family list.

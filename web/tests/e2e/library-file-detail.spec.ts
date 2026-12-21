@@ -177,8 +177,8 @@ test("Files failure, 401 and 403 states remain bounded", async ({ page }) => {
   // Signing out makes the next protected entry anonymous. Only the public
   // session-state probe runs before the root sign-in boundary; no business
   // read or hidden retry starts.
-  await page.getByRole("button", { name: "Account menu" }).click();
-  await page.getByRole("menuitem", { name: "Sign out" }).click();
+  await page.getByRole("button", { name: "账号菜单" }).click();
+  await page.getByRole("menuitem", { name: "退出登录" }).click();
   const apiRequests = apiRequestsOf(page);
   await page.goto("/resourcelib/files?resourceLibraryId=resources");
   await expect(page.getByRole("heading", { name: "登录" })).toBeVisible();

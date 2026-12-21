@@ -407,6 +407,7 @@ export function AppShell({
           >
             {destination !== undefined &&
             destination.id !== "operations" &&
+            destination.id !== "account-password" &&
             !isAutomationListSurface(pathname) &&
             !isNotificationSurface &&
             !isRulesSurface &&

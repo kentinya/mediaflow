@@ -3193,8 +3193,8 @@ test.describe("新版整理规则 (real Python)", () => {
       }
 
       // A retired view address lands on the list without reopening a card.
-      await page.getByRole("button", { name: "Account menu" }).click();
-      await page.getByRole("menuitem", { name: "Sign out" }).click();
+      await page.getByRole("button", { name: "账号菜单" }).click();
+      await page.getByRole("menuitem", { name: "退出登录" }).click();
       await page.goto("/rules?view=C");
       await submitSignIn(page, accountForToken(ADMIN_TOKEN));
       await expect(page).toHaveURL(/\/rules$/);

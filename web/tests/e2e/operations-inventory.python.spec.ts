@@ -93,7 +93,7 @@ async function reconnectAtCurrentRoute(
   // A still-valid server session restores the route directly; after an
   // explicit sign-out the same helper submits the real login form.
   const signIn = page.getByLabel("账号");
-  const authenticated = page.getByRole("button", { name: "Account menu" });
+  const authenticated = page.getByRole("button", { name: "账号菜单" });
   await expect(signIn.or(authenticated).first()).toBeVisible();
   await submitSignIn(page, accountForToken(token));
 }
@@ -1532,8 +1532,8 @@ test("the detail tab and filter context survives a reload through auth continuat
   // sign-in page keeps the allowlisted destination and restores the exact
   // detail context after the real credential submission.
   await restored.getByRole("button", { name: "关闭详情" }).click();
-  await page.getByRole("button", { name: "Account menu" }).click();
-  await page.getByRole("menuitem", { name: "Sign out" }).click();
+  await page.getByRole("button", { name: "账号菜单" }).click();
+  await page.getByRole("menuitem", { name: "退出登录" }).click();
   await page.goto(restoredUrl);
   await expect(page.getByLabel("账号")).toBeVisible();
   await submitSignIn(page, accountForToken(TOKEN));

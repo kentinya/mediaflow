@@ -10,6 +10,9 @@ export type IconName =
   | "operations"
   | "notification"
   | "settings"
+  | "user"
+  | "lock"
+  | "log-out"
   | "search"
   | "chevron-down"
   | "chevron-right"
@@ -112,6 +115,26 @@ export function Icon({ name, ...props }: IconProps) {
         <svg viewBox="0 0 24 24" aria-hidden="true" {...common}>
           <path d="M6 17.5h12l-1.2-2v-4.2a4.8 4.8 0 0 0-9.6 0v4.2z" />
           <path d="M10 20.2h4M12 3.3v1" />
+        </svg>
+      );
+    case "user":
+      return (
+        <svg viewBox="0 0 24 24" aria-hidden="true" {...common}>
+          <circle cx="12" cy="8" r="3.2" />
+          <path d="M5.5 19a6.5 6.5 0 0 1 13 0" />
+        </svg>
+      );
+    case "lock":
+      return (
+        <svg viewBox="0 0 24 24" aria-hidden="true" {...common}>
+          <rect x="5" y="10" width="14" height="10" rx="2" />
+          <path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v2" />
+        </svg>
+      );
+    case "log-out":
+      return (
+        <svg viewBox="0 0 24 24" aria-hidden="true" {...common}>
+          <path d="M11 5H5v14h6m4-11 4 4-4 4m4-4H9" />
         </svg>
       );
     case "settings":

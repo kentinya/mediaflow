@@ -25,7 +25,7 @@ describe("destination model", () => {
     ).toHaveLength(0);
     expect(childDestinations.map((item) => item.label)).toEqual([
       "Files",
-      "Change password",
+      "修改密码",
       "Edit rule object",
       "Manual intent",
       "整理发现",

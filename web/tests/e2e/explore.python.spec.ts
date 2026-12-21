@@ -375,14 +375,14 @@ test("provider credential rejection keeps the connected principal, then recovers
   }
   // The rejected credential is the provider's, never this browser's: the real
   // account menu still names the signed-in operator and offers sign-out.
-  const accountMenu = page.getByRole("button", { name: "Account menu" });
+  const accountMenu = page.getByRole("button", { name: "账号菜单" });
   await expect(accountMenu).toBeVisible();
   await accountMenu.click();
-  const accountCard = page.getByRole("menu", { name: "Account" });
+  const accountCard = page.getByRole("menu", { name: "账号操作" });
   await expect(accountCard).toBeVisible();
   await expect(accountCard.getByText("viewer", { exact: true })).toBeVisible();
   await expect(
-    accountCard.getByRole("menuitem", { name: "Sign out" }),
+    accountCard.getByRole("menuitem", { name: "退出登录" }),
   ).toBeEnabled();
   await accountMenu.click();
   await expect(accountCard).toHaveCount(0);

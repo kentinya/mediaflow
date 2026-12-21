@@ -242,7 +242,7 @@ describe("AppShell", () => {
     const toggle = await screen.findByRole("button", { name: "打开菜单" });
     const topbar = expectNoTopbarNotificationControl();
     expect(
-      within(topbar).getByRole("button", { name: "Account menu" }),
+      within(topbar).getByRole("button", { name: "账号菜单" }),
     ).toBeVisible();
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     await userEvent.setup().click(toggle);
@@ -274,7 +274,7 @@ describe("AppShell", () => {
     expect(skipLink).not.toHaveAttribute("hidden");
     expect(screen.queryByRole("navigation", { name: "Primary" })).toBeNull();
     expect(screen.queryByRole("button", { name: "打开菜单" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Account menu" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "账号菜单" })).toBeNull();
   });
 
   it("hands a restored entry session to the real page without replaying the page fade", async () => {
@@ -336,7 +336,7 @@ describe("AppShell", () => {
     await screen.findByRole("heading", { name: "识别配置" });
     const topbar = expectNoTopbarNotificationControl();
     expect(
-      within(topbar).getByRole("button", { name: "Account menu" }),
+      within(topbar).getByRole("button", { name: "账号菜单" }),
     ).toBeVisible();
     // Exactly one shell header: no duplicate top bar above the workspace.
     expect(document.querySelectorAll(".mf-shell-topbar")).toHaveLength(1);
@@ -418,7 +418,7 @@ describe("AppShell", () => {
     expect(screen.queryByRole("searchbox")).toBeNull();
     const topbar = expectNoTopbarNotificationControl();
     expect(
-      within(topbar).getByRole("button", { name: "Account menu" }),
+      within(topbar).getByRole("button", { name: "账号菜单" }),
     ).toBeVisible();
     // The sidebar entry and browser title remain.
     expect(screen.getByRole("link", { name: "任务中心" })).toBeVisible();
@@ -488,7 +488,7 @@ describe("AppShell", () => {
     expect(screen.getByLabelText("作品名搜索")).toBeVisible();
     const topbar = expectNoTopbarNotificationControl();
     expect(
-      within(topbar).getByRole("button", { name: "Account menu" }),
+      within(topbar).getByRole("button", { name: "账号菜单" }),
     ).toBeVisible();
     expect(screen.getByRole("link", { name: "Explore" })).toHaveAttribute(
       "aria-current",

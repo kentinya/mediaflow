@@ -1130,12 +1130,12 @@ test("a rejected token list after a real password change signs the old page out 
   let passwordChanged = false;
   try {
     await connectOn(other, "/configuration");
-    await other.getByRole("button", { name: "Account menu" }).click();
-    await other.getByRole("menuitem", { name: "Change password" }).click();
-    await other.getByLabel("Current password").fill(E2E_ACCOUNT_PASSWORD);
-    await other.getByLabel("New password", { exact: true }).fill(newPassword);
-    await other.getByLabel("Confirm new password").fill(newPassword);
-    await other.getByRole("button", { name: "Change password" }).click();
+    await other.getByRole("button", { name: "账号菜单" }).click();
+    await other.getByRole("menuitem", { name: "修改密码" }).click();
+    await other.getByLabel("当前密码").fill(E2E_ACCOUNT_PASSWORD);
+    await other.getByLabel("新密码", { exact: true }).fill(newPassword);
+    await other.getByLabel("确认新密码").fill(newPassword);
+    await other.getByRole("button", { name: "保存新密码" }).click();
     await expect(other.getByRole("heading", { name: "登录" })).toBeVisible();
     passwordChanged = true;
 
@@ -1151,9 +1151,9 @@ test("a rejected token list after a real password change signs the old page out 
     await expect(
       page.getByRole("heading", { name: "Not authorized" }),
     ).toBeVisible();
-    await expect(page.getByText("Signed in as admin")).toHaveCount(0);
+    await expect(page.getByText("已登录为 admin")).toHaveCount(0);
     await expect(
-      page.getByRole("link", { name: "Sign in", exact: true }),
+      page.getByRole("link", { name: "登录", exact: true }),
     ).toBeVisible();
 
     const writesBeforeSignIn: string[] = [];
@@ -1186,16 +1186,16 @@ test("a rejected token list after a real password change signs the old page out 
       await other.getByLabel("密码", { exact: true }).fill(newPassword);
       await other.getByRole("button", { name: "登录" }).click();
       await expect(
-        other.getByRole("button", { name: "Account menu" }),
+        other.getByRole("button", { name: "账号菜单" }),
       ).toBeVisible();
-      await other.getByRole("button", { name: "Account menu" }).click();
-      await other.getByRole("menuitem", { name: "Change password" }).click();
-      await other.getByLabel("Current password").fill(newPassword);
+      await other.getByRole("button", { name: "账号菜单" }).click();
+      await other.getByRole("menuitem", { name: "修改密码" }).click();
+      await other.getByLabel("当前密码").fill(newPassword);
       await other
-        .getByLabel("New password", { exact: true })
+        .getByLabel("新密码", { exact: true })
         .fill(E2E_ACCOUNT_PASSWORD);
-      await other.getByLabel("Confirm new password").fill(E2E_ACCOUNT_PASSWORD);
-      await other.getByRole("button", { name: "Change password" }).click();
+      await other.getByLabel("确认新密码").fill(E2E_ACCOUNT_PASSWORD);
+      await other.getByRole("button", { name: "保存新密码" }).click();
       await expect(other.getByRole("heading", { name: "登录" })).toBeVisible();
 
       // Confirm the restored credential really signs in before later suites
@@ -1206,7 +1206,7 @@ test("a rejected token list after a real password change signs the old page out 
         .fill(E2E_ACCOUNT_PASSWORD);
       await other.getByRole("button", { name: "登录" }).click();
       await expect(
-        other.getByRole("button", { name: "Account menu" }),
+        other.getByRole("button", { name: "账号菜单" }),
       ).toBeVisible();
     }
     await otherContext.close();
@@ -1344,8 +1344,8 @@ async function openAppearance(page: Page): Promise<void> {
 }
 
 async function signOutFromSettings(page: Page): Promise<void> {
-  await page.getByRole("button", { name: "Account menu" }).click();
-  await page.getByRole("menuitem", { name: "Sign out" }).click();
+  await page.getByRole("button", { name: "账号菜单" }).click();
+  await page.getByRole("menuitem", { name: "退出登录" }).click();
   await expect(page.getByRole("heading", { name: "登录" })).toBeVisible();
 }
 

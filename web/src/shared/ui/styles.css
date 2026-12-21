@@ -51,21 +51,6 @@ body {
   outline-offset: 3px;
 }
 
-.mf-auth-controls {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.mf-auth-state {
-  color: var(--muted);
-}
-
-.mf-auth-link {
-  color: var(--accent);
-}
-
 .mf-rules-page {
   display: grid;
   gap: 1rem;
@@ -2087,65 +2072,6 @@ body {
     right: 12px;
     bottom: 12px;
   }
-}
-
-.mf-auth-controls {
-  display: flex;
-  align-items: center;
-}
-
-.mf-auth-controls {
-  gap: 10px;
-}
-
-.mf-auth-state {
-  color: var(--theme-muted);
-  font-size: 13px;
-  white-space: nowrap;
-}
-
-/* The reference account control is the visible auth affordance. Keep the
-   signed-in status in the DOM for diagnostics without displacing the
-   canonical top-bar geometry. */
-.mf-shell-topbar .mf-auth-state {
-  display: none;
-}
-
-.mf-account-button.mf-button {
-  display: inline-flex;
-  height: 40px;
-  align-items: center;
-  gap: 9px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--theme-ink);
-  font-size: 16px;
-  cursor: pointer;
-}
-
-.mf-account-button.mf-button:hover,
-.mf-account-button.mf-button:focus-visible {
-  border: 0;
-  background: transparent;
-}
-
-.mf-account-avatar {
-  display: inline-flex;
-  width: 40px;
-  height: 40px;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  background: var(--theme-primary);
-  color: #ffffff;
-  font-size: 17px;
-  font-weight: 500;
-}
-
-.mf-account-button svg {
-  width: 15px;
-  height: 15px;
 }
 
 .mf-shell-main:has(.mf-files-page) .mf-page-context {
@@ -12272,49 +12198,6 @@ input.mf-notification-switch:disabled {
   font-size: 0.9rem;
 }
 
-.mf-account-menu {
-  position: absolute;
-  z-index: 40;
-  right: 1rem;
-  top: 3.5rem;
-  display: grid;
-  gap: 0.35rem;
-  min-width: 12rem;
-  padding: 0.75rem;
-  border: 1px solid var(--mf-border, var(--theme-edge));
-  border-radius: 0.6rem;
-  background: var(--mf-surface, var(--theme-panel));
-  box-shadow: 0 0.6rem 1.6rem
-    color-mix(in srgb, var(--theme-primary) 18%, transparent);
-}
-
-.mf-account-menu a,
-.mf-account-menu button {
-  display: block;
-  width: 100%;
-  padding: 0.45rem 0.5rem;
-  border: 0;
-  border-radius: 0.35rem;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  text-decoration: none;
-  cursor: pointer;
-}
-
-.mf-account-menu a:hover,
-.mf-account-menu button:hover,
-.mf-account-menu a:focus-visible,
-.mf-account-menu button:focus-visible {
-  background: var(--mf-surface-raised, var(--theme-field));
-}
-
-.mf-account-menu-identity {
-  margin: 0 0 0.25rem;
-  font-weight: 600;
-}
-
 /* Task Center Attention problem-file inbox (Slice 59 / V2-OPS-022). */
 [data-task-center-list-end] {
   block-size: 1px;
@@ -12996,14 +12879,13 @@ html[data-appearance-scheme]
     .mf-explore-filter-board,
     .mf-status,
     .mf-table,
-    .mf-account-menu,
     .mf-empty,
     .mf-notice
   ) {
   border-color: var(--theme-edge);
 }
 html[data-appearance-scheme]
-  :is(.mf-card, .mf-explore-filter-board, .mf-account-menu, .mf-empty) {
+  :is(.mf-card, .mf-explore-filter-board, .mf-empty) {
   border-radius: var(--theme-radius);
 }
 html[data-appearance-scheme]
@@ -13019,7 +12901,7 @@ html[data-appearance-scheme]
 html[data-appearance-scheme] input[type="range"] {
   accent-color: var(--theme-primary);
 }
-html[data-appearance-scheme] :is(.mf-button-primary, .mf-account-avatar) {
+html[data-appearance-scheme] .mf-button-primary {
   background: var(--button-fill);
   border-color: var(--button-fill);
   color: white;
@@ -13065,12 +12947,6 @@ html[data-appearance-scheme]
     background: var(--button-fill-strong);
     color: white;
   }
-}
-html[data-appearance-scheme] .mf-account-menu {
-  background: var(--theme-pop);
-}
-html[data-appearance-scheme] .mf-account-button.mf-button {
-  color: var(--theme-ink);
 }
 html[data-appearance-scheme] :focus-visible {
   outline-color: var(--theme-accent-ink);
@@ -14011,33 +13887,6 @@ html[data-appearance-scheme="dark"] .mf-brand .mf-eyebrow {
 
 html[data-appearance-scheme="dark"] .mf-brand-subtitle {
   color: var(--theme-muted);
-}
-
-html[data-appearance-scheme="dark"] .mf-auth-state,
-html[data-appearance-scheme="dark"] .mf-auth-link {
-  color: var(--theme-muted);
-}
-
-html[data-appearance-scheme="dark"] .mf-account-button.mf-button {
-  color: var(--theme-ink);
-}
-
-html[data-appearance-scheme="dark"] .mf-account-avatar {
-  border: 1px solid var(--theme-edge-strong);
-  background: var(--theme-primary);
-  color: #ffffff;
-}
-
-html[data-appearance-scheme="dark"] .mf-account-menu {
-  border-color: var(--theme-edge);
-  background: var(--theme-pop);
-  color: var(--theme-ink);
-}
-
-html[data-appearance-scheme="dark"]
-  .mf-account-menu
-  :is(a, button):is(:hover, :focus-visible) {
-  background: var(--theme-raise);
 }
 
 html[data-appearance-scheme="dark"] .mf-skip-link {

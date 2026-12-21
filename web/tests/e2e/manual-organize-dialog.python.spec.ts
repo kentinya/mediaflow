@@ -3209,7 +3209,7 @@ test("ends the first-plan preparation when the selected folder has no primary fi
   expect(expiredPreparation.primarySourceCount).toBe(0);
   expect(expiredPreparation.worker.ready).toBe(false);
   await page.reload();
-  await expect(page.getByRole("button", { name: "Account menu" })).toBeVisible({
+  await expect(page.getByRole("button", { name: "账号菜单" })).toBeVisible({
     timeout: 30_000,
   });
   await expect(card).toBeVisible({ timeout: 30_000 });
@@ -3861,7 +3861,7 @@ test("Task59.1 keeps the exact admitted preparation across a cancelled browser B
   // same preparation/summary instead of admitting a second one or landing on
   // a guessed route.  The unsaved candidate was never submitted.
   await page.reload();
-  await expect(page.getByRole("button", { name: "Account menu" })).toBeVisible({
+  await expect(page.getByRole("button", { name: "账号菜单" })).toBeVisible({
     timeout: 30_000,
   });
   await expect(card).toBeVisible({ timeout: 30_000 });

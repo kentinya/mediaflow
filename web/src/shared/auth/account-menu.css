@@ -1,0 +1,169 @@
+.mf-auth-controls {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.mf-auth-state,
+.mf-auth-link {
+  color: var(--theme-muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.mf-shell-topbar .mf-auth-state {
+  display: none;
+}
+
+.mf-account-button.mf-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 42px;
+  padding: 3px 9px 3px 3px;
+  border: 1px solid transparent;
+  border-radius: 22px;
+  background: transparent;
+  color: var(--theme-ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.mf-account-button.mf-button:hover,
+.mf-account-button.mf-button[aria-expanded="true"] {
+  border-color: var(--theme-edge);
+  background: var(--theme-raise);
+  color: var(--theme-ink);
+}
+
+.mf-account-avatar {
+  position: relative;
+  display: grid;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid var(--theme-edge);
+  border-radius: 50%;
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--theme-primary) 24%, var(--theme-panel)),
+    var(--theme-raise)
+  );
+  color: var(--theme-accent-ink);
+}
+
+.mf-account-avatar canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.mf-account-avatar svg,
+.mf-account-menu [role="menuitem"] svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+.mf-account-chevron {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--theme-muted);
+}
+
+.mf-account-button[aria-expanded="true"] .mf-account-chevron {
+  transform: rotate(180deg);
+}
+
+.mf-account-name {
+  overflow: hidden;
+  max-width: min(15ch, 26vw);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mf-account-menu {
+  position: absolute;
+  z-index: 40;
+  inset: calc(100% + 8px) 0 auto auto;
+  display: grid;
+  gap: 2px;
+  width: min(240px, calc(100vw - 28px));
+  padding: 6px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 14px;
+  background: var(--theme-pop);
+  color: var(--theme-ink);
+  box-shadow: 0 12px 30px rgb(8 12 26 / 22%);
+}
+
+.mf-account-menu-profile {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  margin: 0 4px 4px;
+  padding: 8px 4px 12px;
+  border-bottom: 1px solid var(--theme-edge);
+}
+
+.mf-account-menu-profile .mf-account-avatar {
+  width: 42px;
+  height: 42px;
+}
+
+.mf-account-menu-profile p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.mf-account-menu-identity {
+  font-weight: 650;
+}
+
+.mf-account-menu-identity + p {
+  color: var(--theme-muted);
+  font-size: 12px;
+}
+
+.mf-account-menu [role="menuitem"] {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--theme-ink);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.mf-account-menu [role="menuitem"]:is(:hover, :focus-visible) {
+  background: var(--theme-raise);
+}
+
+.mf-account-menu [role="menuitem"]:is(:disabled, [aria-disabled="true"]) {
+  color: var(--theme-muted);
+  cursor: default;
+}
+
+.mf-account-menu [role="alert"] {
+  margin: 2px 4px 4px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--theme-raise);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}

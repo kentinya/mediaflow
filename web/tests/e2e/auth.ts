@@ -28,7 +28,7 @@ export async function submitSignIn(
   password: string = E2E_ACCOUNT_PASSWORD,
 ): Promise<void> {
   const signIn = page.getByRole("heading", { name: "登录", exact: true });
-  const authenticated = page.getByRole("button", { name: "Account menu" });
+  const authenticated = page.getByRole("button", { name: "账号菜单" });
   await expect(signIn.or(authenticated).first()).toBeVisible();
   if (!(await signIn.isVisible())) {
     // A still-valid server session restored this page; there is no credential
