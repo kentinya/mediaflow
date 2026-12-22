@@ -1159,6 +1159,67 @@ test("the selected run follows automatic reads and history navigation", async ({
 
 // -- Task 42.2: native run detail, progress and operation evidence ----------
 
+test("file evidence expands in place and honors reduced motion when reopened", async ({
+  page,
+}) => {
+  await connect(page);
+  await openInventory(page);
+  await selectRichRun(page);
+  const detail = page.getByRole("dialog", { name: "运行详情" });
+  const toggle = detail.getByRole("button", {
+    name: /Arrival\.2016\.2160p\.mkv.*查看证据/,
+  });
+  const evidence = detail.getByRole("region", { name: "条目证据" });
+  await page.evaluate(() => {
+    document.addEventListener("animationstart", function pauseExpansion(event) {
+      if (event.animationName !== "mf-run-item-expand") return;
+      document.removeEventListener("animationstart", pauseExpansion);
+      (event.target as HTMLElement).getAnimations()[0]?.pause();
+    });
+  });
+  await toggle.click();
+  await expect(evidence).toHaveCount(1);
+  const expansion = detail.locator(".mf-run-item-evidence");
+  const measure = () =>
+    expansion.evaluate((element) => {
+      const animation = element
+        .getAnimations()
+        .find((entry) => entry.playState === "paused");
+      if (!animation) return null;
+      const duration = Number(animation.effect?.getTiming().duration);
+      const heightAt = (progress: number) => {
+        animation.currentTime = duration * progress;
+        return element.getBoundingClientRect().height;
+      };
+      const start = heightAt(0);
+      const middle = heightAt(0.25);
+      animation.finish();
+      return { start, middle, end: element.getBoundingClientRect().height };
+    });
+  await expect
+    .poll(async () => {
+      const heights = await measure();
+      return (
+        heights !== null &&
+        heights.start === 0 &&
+        heights.start < heights.middle &&
+        heights.middle < heights.end
+      );
+    })
+    .toBe(true);
+
+  await toggle.press("Enter");
+  await expect(evidence).toHaveCount(0);
+  await expect(toggle).toBeFocused();
+  await page.setViewportSize({ width: 390, height: 660 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await toggle.press("Enter");
+  await expect(evidence).toBeVisible();
+  expect(
+    await expansion.evaluate((element) => element.getAnimations()),
+  ).toEqual([]);
+});
+
 test("the selected run detail reads progress, filtered items, evidence and records", async ({
   page,
   request,

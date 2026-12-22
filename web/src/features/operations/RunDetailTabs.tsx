@@ -1792,7 +1792,11 @@ function RunItemsSection({
                           )}
                         </div>
                         {expanded && evidence !== null && (
-                          <div className="mf-run-item-evidence">{evidence}</div>
+                          <div className="mf-run-item-evidence">
+                            <div className="mf-run-item-evidence-content">
+                              {evidence}
+                            </div>
+                          </div>
                         )}
                       </li>
                     );
