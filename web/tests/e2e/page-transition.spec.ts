@@ -472,6 +472,56 @@ test("a long Task Center does not briefly narrow the shell during entry", async 
     .toBe(0);
 });
 
+for (const viewport of [
+  { width: 1440, height: 900 },
+  { width: 390, height: 844 },
+  { width: 390, height: 844, reducedMotion: true },
+]) {
+  test(`the password page arrives smoothly at ${viewport.width}px${viewport.reducedMotion ? " with reduced motion" : ""}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({
+      width: viewport.width,
+      height: viewport.height,
+    });
+    if (viewport.reducedMotion)
+      await page.emulateMedia({ reducedMotion: "reduce" });
+    await connect(page);
+    await page.getByRole("button", { name: "账号菜单" }).click();
+    await startNavigationSampler(page);
+    await page.getByRole("menuitem", { name: "修改密码" }).click();
+    await expect(page).toHaveURL(/\/account\/password$/);
+    await expect(page.getByRole("heading", { name: "修改密码" })).toBeVisible();
+    await expectSurfaceSettled(page, "account-password");
+    await expect
+      .poll(async () =>
+        (await readNavigationSamples(page)).some(
+          (frame) =>
+            frame.mainPage === "account-password" && frame.slideOffset === 0,
+        ),
+      )
+      .toBe(true);
+
+    const frames = (await stopNavigationSampler(page)).filter(
+      (frame) => frame.mainPage === "account-password",
+    );
+    expect(frames.every((frame) => frame.opacity === 1)).toBe(true);
+    expect(new Set(frames.map((frame) => frame.topbar)).size).toBe(1);
+    const offsets = frames.map((frame) => frame.slideOffset);
+    if (viewport.reducedMotion) {
+      expect(offsets.every((offset) => offset === 0)).toBe(true);
+    } else {
+      expect(offsets.some((offset) => offset > 0)).toBe(true);
+      expect(
+        offsets.every(
+          (offset, index) => index === 0 || offset <= offsets[index - 1],
+        ),
+      ).toBe(true);
+    }
+    await expect(page.getByLabel("当前密码")).toBeEditable();
+  });
+}
+
 test("all nine sidebar destinations keep the shell stable through their page handoff", async ({
   page,
 }, testInfo) => {

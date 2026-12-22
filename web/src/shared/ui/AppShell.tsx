@@ -50,7 +50,7 @@ const PAGE_OVERLAY_SELECTOR =
  * transition.
  *
  * The wrapper and the routed subtree inside it stay mounted while only the
- * arrived sidebar identity changes. Keying this wrapper by identity would
+ * arrived page identity changes. Keying this wrapper by identity would
  * remount AuthBoundary and the Outlet during a navigation handoff, letting the
  * previous page's mount effects write into the new location and breaking
  * authentication continuation. A same-page child route, query, tab, filter,
@@ -58,7 +58,7 @@ const PAGE_OVERLAY_SELECTOR =
  *
  * `entryVersion` advances only for a main-page change. Each arrival starts at
  * its own initial position or opacity, then settles on the next frame. The
- * slide is shared by all sidebar destinations.
+ * slide is shared by the sidebar destinations and the password page.
  */
 function ShellPageSurface({
   identity,
@@ -199,7 +199,7 @@ export function AppShell({
   // carries AuthBoundary, the session scope or the routed Outlet.
   const isEntrySurface = pathname === "/";
   // The shell and its routed subtree stay mounted across route changes. Only
-  // the arrived sidebar identity advances the presentation entry version; a
+  // the arrived page identity advances the presentation entry version; a
   // same-page child/query update keeps it unchanged. The update runs during
   // render so the new identity and its start class commit together, while
   // AuthBoundary and the Outlet keep their ordinary Router-managed lifecycle.
@@ -211,17 +211,13 @@ export function AppShell({
   const previousPathname = useRef(pathname);
   if (pageSurfaceState.identity !== pageIdentity) {
     if (menuOpen) setMenuOpen(false);
-    // Leaving the root entry is a direct handoff from the authentication card
-    // to the real page. The entry already painted a stable dark scene, so an
-    // opacity entry over the light shell would look like a white flash.
-    // The previous location is intentionally read while rendering the first
-    // frame of the new page; updating it in an effect would be too late to
-    // suppress that frame's fade.
+    // Sign-in and sign-out switch between the standalone authentication frame
+    // and the shell without starting another page transition.
     // eslint-disable-next-line react-hooks/refs
-    const leavingEntry = previousPathname.current === "/" && pathname !== "/";
+    const crossingEntry = isEntrySurface || previousPathname.current === "/";
     setPageSurfaceState({
       identity: pageIdentity,
-      entryVersion: leavingEntry
+      entryVersion: crossingEntry
         ? pageSurfaceState.entryVersion
         : pageSurfaceState.entryVersion + 1,
     });

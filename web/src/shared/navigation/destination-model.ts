@@ -357,7 +357,7 @@ export const shellDestinations: readonly ShellDestination[] = [
   },
 ];
 
-/** The stable presentation identity of one existing sidebar main page. */
+/** The stable presentation identity of a page that uses the shared slide. */
 export type ShellPageId =
   | "home"
   | "files"
@@ -367,7 +367,8 @@ export type ShellPageId =
   | "automation"
   | "operations"
   | "notifications"
-  | "settings";
+  | "settings"
+  | "account-password";
 
 /**
  * The presentation grouping used only by the shared shell's main-page
@@ -375,8 +376,9 @@ export type ShellPageId =
  *
  * Every route that belongs to an existing V2 sidebar destination maps to that
  * destination's stable identity, including its already-supported detail
- * subroutes. Authentication continuation, titles and active-link state keep
- * using `destinationForPath`/`shellDestinations`: this function never widens
+ * subroutes. The standalone password page also uses the slide. Authentication
+ * continuation, titles and active-link state use `destinationForPath` and
+ * `shellDestinations`. This function never widens
  * the allowlist or decides whether a route is available.
  *
  * Automation and Notifications own their own prefix inside `/operations`; the
@@ -393,6 +395,7 @@ export function shellPageForPath(pathname: string): ShellPageId | undefined {
   if (path === "/medialib/files") return "library";
   if (path === "/storage") return "storage";
   if (path === "/configuration") return "settings";
+  if (path === "/account/password") return "account-password";
   if (path === "/rules" || path.startsWith("/rules/edit/")) return "rules";
   if (
     path === "/operations/automation" ||

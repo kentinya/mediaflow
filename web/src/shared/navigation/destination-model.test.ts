@@ -81,7 +81,7 @@ describe("destination model", () => {
     expect(destinationForPath("/operations/preview/new")).toBeUndefined();
   });
 
-  it("groups every sidebar main page with its existing children only", () => {
+  it("groups sidebar workspaces and the standalone password page", () => {
     const expected: ReadonlyArray<readonly [string, string]> = [
       ["/explore", "home"],
       ["/resourcelib/files", "files"],
@@ -101,6 +101,7 @@ describe("destination model", () => {
       ["/operations/notifications/webhooks/webhook-1", "notifications"],
       ["/operations/notifications/deliveries/delivery-1", "notifications"],
       ["/configuration", "settings"],
+      ["/account/password", "account-password"],
     ];
     for (const [path, identity] of expected) {
       expect(shellPageForPath(path), path).toBe(identity);
