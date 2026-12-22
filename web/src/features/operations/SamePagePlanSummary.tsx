@@ -23,6 +23,10 @@ import {
 } from "./organize-summary";
 import { TaskRefreshControl as RefreshControl } from "./TaskRefreshControl";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
+import {
+  READ_REVEAL_LIST_DELAY_MS,
+  useReadReveal,
+} from "../../shared/ui/read-reveal";
 import type { ManualPreviewItemModel } from "../../entities/operations/preview";
 
 export interface SamePagePlanSummaryProps {
@@ -96,6 +100,10 @@ export function SamePagePlanSummary(props: SamePagePlanSummaryProps) {
   const confirmLabel =
     props.confirmLabel ?? ((count: number) => `确认继续整理 ${count} 项`);
   const compact = props.compact === true;
+  const showConfirmSpinner = useReadReveal(
+    compact && props.submitting === true,
+    READ_REVEAL_LIST_DELAY_MS,
+  );
   const fileNameOf = (item: ManualPreviewItemModel): string =>
     item.sourceFilename ?? item.itemId;
   const sourceEffect = (item: ManualPreviewItemModel): string => {
@@ -133,9 +141,8 @@ export function SamePagePlanSummary(props: SamePagePlanSummaryProps) {
         <h6>{props.heading}</h6>
         {compact ? (
           preview?.current &&
-          executableIds.length > 0 && (
-            <span>{props.submitting ? "提交中" : "等待明确确认"}</span>
-          )
+          executableIds.length > 0 &&
+          !props.submitting && <span>等待明确确认</span>
         ) : (
           <RefreshControl
             onRefresh={() => previewQuery.refetch({ cancelRefetch: false })}
@@ -334,7 +341,7 @@ export function SamePagePlanSummary(props: SamePagePlanSummaryProps) {
         ) : (
           <button
             type="button"
-            className="mf-button"
+            className={compact ? "mf-button mf-recovery-confirm" : "mf-button"}
             disabled={
               props.busy ||
               (compact && !preview?.current) ||
@@ -344,6 +351,9 @@ export function SamePagePlanSummary(props: SamePagePlanSummaryProps) {
             aria-busy={compact && props.submitting ? true : undefined}
             onClick={props.onConfirm}
           >
+            {showConfirmSpinner && (
+              <span className="mf-organize-status-spinner" aria-hidden="true" />
+            )}
             {props.busy && !compact
               ? "正在受理…"
               : confirmLabel(activeSelection.length)}

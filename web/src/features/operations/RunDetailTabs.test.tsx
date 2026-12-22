@@ -4138,7 +4138,7 @@ describe("selected-run detail tabs", () => {
     });
     expect(submitting).toBeDisabled();
     expect(submitting).toHaveAttribute("aria-busy", "true");
-    expect(within(summary).getByText("提交中")).toBeVisible();
+    expect(within(summary).queryByText("提交中")).toBeNull();
     expect(within(recovery).queryByText("操作请求仍在进行")).toBeNull();
     expect(confirmPosts).toBe(1);
 

@@ -46,6 +46,11 @@ import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { useReadHint, useReadReveal } from "../../shared/ui/read-reveal";
 import { useWorkspaceTabSwitch } from "../../shared/ui/use-workspace-tab-switch";
 import { WorkspaceTabWait } from "../../shared/ui/workspace-tab-wait";
+import {
+  CARD_OPENING_EASING,
+  CARD_OPENING_HANDOFF_MS,
+} from "../../shared/ui/card-opening";
+import { prefersReducedMotion } from "../../shared/ui/modal-card";
 import { downloadJsonFile } from "../../shared/ui/json-download";
 import type {
   RunFileResultCounts,
@@ -1852,6 +1857,63 @@ function evidenceMissingResult(evidence: RunItemEvidence): boolean {
     evidence.results[0]?.status.toLowerCase() !== evidence.item.status
   );
 }
+
+function RunEvidenceBody({
+  recoveryActionable,
+  executionVisible,
+  children,
+}: {
+  readonly recoveryActionable: boolean;
+  readonly executionVisible: boolean;
+  readonly children: ReactNode;
+}) {
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const summaryHeight = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    if (body === null || prefersReducedMotion()) return;
+    if (recoveryActionable) {
+      const measure = () => {
+        summaryHeight.current = body.querySelector(".mf-recovery-plan")
+          ? body.offsetHeight
+          : null;
+      };
+      measure();
+      if (typeof ResizeObserver === "undefined") return;
+      const observer = new ResizeObserver(measure);
+      observer.observe(body);
+      return () => observer.disconnect();
+    }
+    const previousHeight = summaryHeight.current;
+    summaryHeight.current = null;
+    const height = body.offsetHeight;
+    if (
+      !executionVisible ||
+      previousHeight === null ||
+      Math.abs(previousHeight - height) < 1
+    ) {
+      return;
+    }
+    // The exact outcome is already readable while the old plan's space eases away.
+    const animation = body.animate(
+      [
+        { height: `${previousHeight}px`, overflow: "clip" },
+        { height: `${height}px`, overflow: "clip" },
+      ],
+      {
+        id: "task-item-confirmation-handoff",
+        duration: CARD_OPENING_HANDOFF_MS,
+        easing: CARD_OPENING_EASING,
+      },
+    );
+    return () => animation.cancel();
+  }, [executionVisible, recoveryActionable]);
+  return (
+    <div className="mf-run-evidence-body" ref={bodyRef}>
+      {children}
+    </div>
+  );
+}
 function missingResultCopy(active: boolean) {
   const subject = active ? "此文件已处理结束" : "任务流程已结束";
   return `${subject}，此文件没有正式执行结果。可查看已知阶段与日志，文件效果暂不可判断。`;
@@ -2418,7 +2480,10 @@ function RunEvidenceSection({
               </details>
             ) : null;
           return (
-            <>
+            <RunEvidenceBody
+              recoveryActionable={recoveryActionable}
+              executionVisible={evidence.planEvidence.executionId !== null}
+            >
               <h4 className="mf-visually-hidden">
                 文件证据：{fileNameOf(item.sourcePath)}
               </h4>
@@ -2719,7 +2784,7 @@ function RunEvidenceSection({
                   </ul>
                 )}
               </details>
-            </>
+            </RunEvidenceBody>
           );
         }}
       </AuthorizedReadBoundary>

@@ -221,9 +221,20 @@ async function chooseNativeRecoveryDecision(
       .getByRole("radio", { name: new RegExp(`${seeded.providerId}$`) })
       .check();
   } else if (kind === "metadata") {
-    await recovery
-      .getByRole("radio", { name: new RegExp(`${seeded.providerId}$`) })
-      .check();
+    const candidate = recovery.getByRole("radio", {
+      name: new RegExp(`${seeded.providerId}$`),
+    });
+    const card = candidate.locator("..");
+    await card.click();
+    await expect(candidate).toBeChecked();
+    await expect(card).toHaveCSS("outline-style", "none");
+    await expect(candidate).toHaveCSS("outline-style", "none");
+
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Shift+Tab");
+    await expect(candidate).toBeFocused();
+    await expect(candidate).toHaveCSS("outline-width", "2px");
+    await expect(card).toHaveCSS("outline-style", "none");
   } else if (kind === "classification") {
     await recovery.getByRole("radio").first().check();
   } else if (kind === "conflict") {
@@ -327,8 +338,12 @@ async function confirmNativeRecovery(
       await confirm.click();
       await expect(confirm).toBeDisabled();
       await expect(confirm).toHaveAttribute("aria-busy", "true");
+      await expect(
+        confirm.locator(".mf-organize-status-spinner"),
+      ).toBeVisible();
       expect(await confirmSize()).toEqual(beforeSize);
       await expect(recovery.getByText("操作请求仍在进行")).toHaveCount(0);
+      await expect(summary.getByText("提交中", { exact: true })).toHaveCount(0);
       const submitting = await geometry();
       expect(Math.abs(submitting.y - before.y)).toBeLessThan(2);
       expect(Math.abs(submitting.height - before.height)).toBeLessThan(2);
@@ -350,11 +365,20 @@ async function confirmNativeRecovery(
       expect(
         Math.abs((await geometry()).height - submitting.height),
       ).toBeLessThan(2);
+      const handoff = page.waitForFunction(() => {
+        const animation = document
+          .getAnimations()
+          .find((entry) => entry.id === "task-item-confirmation-handoff");
+        if (!animation) return false;
+        const body = (animation.effect as KeyframeEffect).target;
+        return Boolean(
+          body?.textContent?.includes("执行请求已受理，正在等待后台安排。") &&
+          !body.querySelector(".mf-recovery-plan"),
+        );
+      });
       releaseEvidence();
+      await handoff;
       await expect(summary).toHaveCount(0);
-      await expect(
-        detail.getByRole("region", { name: "条目证据" }),
-      ).toContainText("执行请求已受理，正在等待后台安排。");
       await expect(
         detail.getByText("恢复操作状态", { exact: true }),
       ).toHaveCount(0);

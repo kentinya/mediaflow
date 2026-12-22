@@ -4113,12 +4113,6 @@ tr[aria-selected="true"] {
   background: transparent;
 }
 
-.mf-recovery-decision .mf-organize-decision-option:has(input:checked) {
-  border-color: var(--theme-edge-strong);
-  background: var(--theme-panel);
-  box-shadow: none;
-}
-
 .mf-recovery-decision .mf-organize-decision-option input {
   width: 14px;
   height: 14px;
@@ -10161,14 +10155,12 @@ html[data-appearance-scheme="light"]
 }
 
 .mf-organize-decision-option:has(input:checked) {
-  border-color: var(--theme-primary);
+  border-color: var(--theme-edge-strong);
   background: var(--theme-panel);
-  box-shadow: inset 0 0 0 1px
-    color-mix(in srgb, var(--theme-primary) 25%, transparent);
 }
 
-.mf-organize-decision-option:focus-within {
-  outline: 2px solid var(--theme-primary);
+.mf-organize-decision-option input[type="radio"]:focus-visible {
+  outline: 2px solid var(--theme-muted);
   outline-offset: 2px;
 }
 
