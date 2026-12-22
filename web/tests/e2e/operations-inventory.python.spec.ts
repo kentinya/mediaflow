@@ -729,16 +729,6 @@ async function runNativeRecoveryJourney(
   });
   await expect(recovery.getByRole("heading", { name: heading })).toBeVisible();
   await expectSingleFileRecoveryFlow(page);
-  // The row retains the persisted checkpoint reason. The expanded evidence
-  // leads with the file's identity and the approved decision heading.
-  const problemReason: Readonly<Record<NativeRecoveryKind, string>> = {
-    recognition: "识别结果需要确认",
-    metadata: "元数据候选需要确认",
-    metadata_correction: "元数据搜索需要修正",
-    classification: "分类目标需要确认",
-    conflict: "目标冲突需要处理",
-    conflict_overwrite: "目标冲突需要处理",
-  };
   const nativeItems = nativeDetail.getByRole("region", { name: "主条目" });
   // The compact row names the file; its full source path stays in evidence.
   const nativeFileName =
@@ -748,9 +738,6 @@ async function runNativeRecoveryJourney(
     .filter({ hasText: nativeFileName })
     .first();
   await expect(nativeRow).toBeVisible();
-  await expect(nativeRow.locator(".mf-run-item-summary")).toHaveText(
-    problemReason[kind],
-  );
   await expect(
     nativeRow.getByRole("button", { name: "查看证据" }),
   ).toBeVisible();
@@ -1310,9 +1297,6 @@ test("the selected run detail reads progress, filtered items, evidence and recor
   ).toBeVisible();
   await expect(arrivalRow.getByText("已验证成功")).toBeVisible();
   await expect(uncertainRow.getByText("效果未确认")).toBeVisible();
-  await expect(
-    uncertainRow.getByText("查看证据核对目标与已记录效果"),
-  ).toBeVisible();
   await expect(skippedRow.getByText("已跳过")).toBeVisible();
   for (const row of [arrivalRow, uncertainRow, skippedRow]) {
     await expect(row.getByText(/已结束的条目不再提供重放/)).toHaveCount(0);

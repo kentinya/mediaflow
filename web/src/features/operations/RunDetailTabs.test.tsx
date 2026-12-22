@@ -1221,13 +1221,14 @@ describe("selected-run detail tabs", () => {
     const rowButton = within(row!).getByRole("button", {
       name: /a\.mkv.*查看证据$/,
     });
-    // The whole row is one native button: icon, file identity, summary and
+    // The whole row is one native button: icon, file identity and
     // status. Its accessible name starts with the real file name, and the row
     // has no second evidence control.
     expect(within(row!).getAllByRole("button")).toHaveLength(1);
     expect(rowButton).toHaveAccessibleName("a.mkv，成功；查看证据");
     expect(within(rowButton).getByText("成功")).toBeVisible();
     expect(within(rowButton).getByText("a.mkv")).toBeVisible();
+    expect(rowButton).toHaveTextContent(/^▷a\.mkv成功$/);
 
     await user.click(rowButton);
     const evidence = await within(items).findByRole("region", {
@@ -2692,14 +2693,12 @@ describe("selected-run detail tabs", () => {
       .closest(".mf-run-item-row") as HTMLElement | null;
     expect(waitingRow).not.toBeNull();
     expect(within(waitingRow!).getByText("等待元数据决策")).toBeVisible();
-    expect(within(waitingRow!).getByText("元数据候选需要确认")).toBeVisible();
     expect(within(waitingRow!).queryByText("metadata")).toBeNull();
     const failedRow = within(items)
       .getByText("c.mkv")
       .closest(".mf-run-item-row") as HTMLElement | null;
     expect(failedRow).not.toBeNull();
     expect(within(failedRow!).getByText("失败")).toBeVisible();
-    expect(within(failedRow!).getByText("元数据服务未完成查询")).toBeVisible();
     expect(within(failedRow!).queryByText("provider_failure")).toBeNull();
     // The raw stage/attempt/failure code remain available in the item's one
     // diagnostics entry once its evidence is opened.
@@ -2805,9 +2804,6 @@ describe("selected-run detail tabs", () => {
     // restriction stays in diagnostics instead of the attention column.
     expect(within(verifiedRow!).getByText("已验证成功")).toBeVisible();
     expect(within(unconfirmedRow!).getByText("效果未确认")).toBeVisible();
-    expect(
-      within(unconfirmedRow!).getByText("查看证据核对目标与已记录效果"),
-    ).toBeVisible();
     expect(within(skippedRow!).getByText("已跳过")).toBeVisible();
     for (const row of [verifiedRow!, unconfirmedRow!, skippedRow!]) {
       expect(within(row).queryByText(/已结束的条目不再提供重放/)).toBeNull();

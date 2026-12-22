@@ -1732,16 +1732,11 @@ function RunItemsSection({
                         : item;
                     const reading = itemRowReading(
                       rowItem,
-                      active,
                       remainingFilesReady,
                     );
                     const missingResult =
                       rowItem.missingResult === true &&
                       RESULT_OWING_ITEM_STATUSES.has(rowItem.status);
-                    const summary =
-                      reading.reason === "—"
-                        ? itemRowSummary(rowItem)
-                        : reading.reason;
                     return (
                       <li
                         key={item.itemId}
@@ -1769,13 +1764,8 @@ function RunItemsSection({
                             >
                               ▷
                             </span>
-                            <span className="mf-run-item-copy">
-                              <span className="mf-run-item-name">
-                                {fileNameOf(item.sourcePath)}
-                              </span>
-                              <span className="mf-run-item-summary">
-                                {summary}
-                              </span>
+                            <span className="mf-run-item-name">
+                              {fileNameOf(item.sourcePath)}
                             </span>
                             <span
                               className={
@@ -1969,19 +1959,6 @@ const STORAGE_STEP_LABELS: Readonly<Record<string, string>> = {
   source_deletion: "删除来源",
 };
 
-/**
- * The concrete thing still unresolved behind each current blocker, using the
- * exact checkpoint kinds the backend publishes (recognition, metadata,
- * metadata_correction, classification, conflict).
- */
-const BLOCKER_REASONS: Readonly<Record<string, string>> = {
-  recognition: "识别结果需要确认",
-  metadata: "元数据候选需要确认",
-  metadata_correction: "元数据搜索需要修正",
-  classification: "分类目标需要确认",
-  conflict: "目标冲突需要处理",
-};
-
 /** A persisted effect that still cannot be treated as a confirmed result. */
 function effectUnconfirmed(certainty: string | null | undefined): boolean {
   return certainty === "attempted_unverified" || certainty === "unknown";
@@ -2083,26 +2060,17 @@ function itemOutcome(
   return { text: RUN_ITEM_STATUS_LABELS[status] ?? status, tone: "normal" };
 }
 
-/**
- * The readable per-file disposition and the one reason the operator may need
- * to act. It reads only the item summary's persisted status, checkpoint and
- * failure explanation; the raw stage, attempt count and policy identifiers
- * stay in the item's technical diagnostics.
- */
 function itemRowReading(
   item: RunItemsPage["items"][number],
-  active: boolean,
   remainingFilesReady: boolean,
 ): {
   readonly disposition: string;
-  readonly reason: string;
   readonly tone: "normal" | "warning" | "error" | "muted";
 } {
   const status = item.status;
   if (item.missingResult === true && RESULT_OWING_ITEM_STATUSES.has(status)) {
     return {
       disposition: "文件结果缺失",
-      reason: missingResultCopy(active),
       tone: "warning",
     };
   }
@@ -2117,39 +2085,31 @@ function itemRowReading(
   if (blocker !== null) {
     return {
       disposition,
-      reason: BLOCKER_REASONS[blocker] ?? "需要人工处理决定",
       tone: "warning",
     };
   }
   if (item.failure !== null) {
-    // A failed attempt whose Storage effect stayed unknown keeps both facts:
-    // the failure explanation is the reason, the unconfirmed effect is the
-    // result.
+    // Keep effect uncertainty visible beside the failure status.
     return {
       disposition: unconfirmed ? `${disposition}（效果未确认）` : disposition,
-      reason: taskFailureReason(item.failure.category) ?? "处理未完成",
       tone: unconfirmed ? "warning" : "error",
     };
   }
   if (status === "success") {
     if (certainty === "verified_complete") {
-      return { disposition: "已验证成功", reason: "—", tone: "normal" };
+      return { disposition: "已验证成功", tone: "normal" };
     }
     if (unconfirmed) {
       return {
         disposition: "效果未确认",
-        reason: "查看证据核对目标与已记录效果",
         tone: "warning",
       };
     }
-    return { disposition, reason: "—", tone: "normal" };
+    return { disposition, tone: "normal" };
   }
   if (status === "partial") {
     return {
       disposition: unconfirmed ? "部分完成（效果未确认）" : "部分完成",
-      reason: unconfirmed
-        ? "部分文件或附件未完成；目标效果需核对"
-        : "部分文件或附件未完成",
       tone: "warning",
     };
   }
@@ -2157,23 +2117,22 @@ function itemRowReading(
     if (unconfirmed) {
       return {
         disposition: "失败（效果未确认）",
-        reason: "查看证据核对目标与已记录效果",
         tone: "warning",
       };
     }
-    return { disposition: "失败", reason: "—", tone: "error" };
+    return { disposition: "失败", tone: "error" };
   }
   if (status === "skipped") {
-    return { disposition: "已跳过", reason: "—", tone: "muted" };
+    return { disposition: "已跳过", tone: "muted" };
   }
   if (status === "ignored") {
-    return { disposition: "已忽略", reason: "—", tone: "muted" };
+    return { disposition: "已忽略", tone: "muted" };
   }
   if (status === "cancelled") {
-    return { disposition: "已取消", reason: "—", tone: "muted" };
+    return { disposition: "已取消", tone: "muted" };
   }
   if (status === "dry_run") {
-    return { disposition: "分析完成", reason: "—", tone: "muted" };
+    return { disposition: "分析完成", tone: "muted" };
   }
   if (
     !NO_REPLAY_ITEM_STATUSES.has(status) &&
@@ -2181,59 +2140,22 @@ function itemRowReading(
   ) {
     return {
       disposition,
-      reason: refusalReasonLabel(item.checkpoint.refusalReason),
       tone: "warning",
     };
   }
   if (status === "waiting_confirm" && remainingFilesReady) {
     return {
       disposition: "可确认",
-      reason: "已生成方案，可核对后确认。",
       tone: "warning",
     };
   }
   if (status.startsWith("waiting")) {
-    return { disposition, reason: "—", tone: "warning" };
+    return { disposition, tone: "warning" };
   }
   return {
     disposition,
-    reason: "—",
     tone: status === "pending" || status === "processing" ? "muted" : "normal",
   };
-}
-
-/**
- * The compact row's second line when there is no current reason to act. It
- * names the file's own served effect, never a recomputed operation or a
- * standing explanation of the result statistics. Full paths and execution
- * history stay in the exact item evidence.
- */
-function itemRowSummary(item: RunItemsPage["items"][number]): string {
-  const certainty = item.checkpoint?.effectCertainty ?? null;
-  if (item.status === "success") {
-    return certainty === "verified_complete"
-      ? "目标效果已验证；完整路径与执行记录见证据。"
-      : "成功状态已记录；目标效果与执行记录见证据。";
-  }
-  if (item.status === "partial") {
-    return "部分文件或附件未完成；结果与执行记录见证据。";
-  }
-  if (item.status === "failed") {
-    return "处理失败；完整路径与失败记录见证据。";
-  }
-  if (item.status === "skipped") {
-    return "已记录跳过决定；来源与目标保持原状。";
-  }
-  if (item.status === "ignored") {
-    return "已按允许的决定忽略；来源文件未变更。";
-  }
-  if (item.status === "cancelled") {
-    return "未开始的操作已停止；已完成效果保留。";
-  }
-  if (item.status === "dry_run") {
-    return "分析完成；未执行文件操作。";
-  }
-  return "等待处理；完整路径与执行记录见证据。";
 }
 
 function ResultAttemptDetails({

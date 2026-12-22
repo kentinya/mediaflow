@@ -569,30 +569,13 @@
   rotate: 90deg;
 }
 
-.mf-run-item-copy {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
 .mf-run-item-name {
-  display: block;
+  min-width: 0;
   margin: 0;
   color: var(--theme-ink);
   font-size: 14px;
   font-weight: 600;
   line-height: 20px;
-  overflow-wrap: anywhere;
-}
-
-.mf-run-item-summary {
-  display: block;
-  margin: 0;
-  color: var(--theme-muted);
-  font-size: 12.5px;
-  line-height: 18px;
   overflow-wrap: anywhere;
 }
 
@@ -786,11 +769,6 @@
 @media (max-width: 520px) {
   .mf-run-item-row-button {
     align-items: flex-start;
-  }
-
-  .mf-run-item-name,
-  .mf-run-item-summary {
-    overflow-wrap: anywhere;
   }
 }
 
