@@ -639,6 +639,27 @@
   overflow-wrap: anywhere;
 }
 
+.mf-recovery-progress {
+  margin: 0;
+  padding: 10px 0;
+  color: var(--theme-muted);
+  font-size: 13px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mf-recovery-host
+    > :is(
+      .mf-recovery-decision,
+      .mf-organize-reanalysis,
+      .mf-recovery-progress,
+      .mf-recovery-prepare,
+      .mf-recovery-plan
+    ),
+  .mf-run-evidence > .mf-run-evidence-facts {
+    animation: mf-organize-arrival 220ms cubic-bezier(0.25, 0.6, 0.3, 1);
+  }
+}
+
 .mf-run-item-evidence:has(> [hidden]) {
   display: none;
 }

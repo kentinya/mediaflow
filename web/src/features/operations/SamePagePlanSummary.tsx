@@ -164,18 +164,7 @@ export function SamePagePlanSummary(props: SamePagePlanSummaryProps) {
         </StatusBanner>
       ) : preview === undefined ? null : compact ? (
         <>
-          {preview.current && executableIds.length > 0 ? (
-            <StatusBanner variant="success" title="方案已更新">
-              <p>
-                {preview.items
-                  .filter((item) => executableIds.includes(item.itemId))
-                  .map(fileNameOf)
-                  .join("、")}{" "}
-                已生成可确认的新方案。
-                {props.submitting ? "正在提交。" : "整理尚未提交。"}
-              </p>
-            </StatusBanner>
-          ) : !preview.current ? (
+          {!preview.current ? (
             <StatusBanner variant="warning" title="当前方案已失效">
               <p>{preview.nextAction ?? "请核对原条目的当前状态。"}</p>
             </StatusBanner>

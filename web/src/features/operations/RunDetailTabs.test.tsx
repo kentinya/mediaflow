@@ -3835,9 +3835,16 @@ describe("selected-run detail tabs", () => {
     await act(async () => {
       releaseDecision?.(jsonResponse(current));
     });
+    await waitFor(() =>
+      expect(
+        within(reopenedRecovery).queryByRole("button", {
+          name: "保存并重新分析",
+        }),
+      ).toBeNull(),
+    );
     expect(
-      await within(reopenedRecovery).findByText(/选择已保存|决策已保存/),
-    ).toBeVisible();
+      within(reopened).queryByText(/选择已保存|决策已保存|恢复操作状态/),
+    ).toBeNull();
     expect(
       within(reopenedRecovery).queryByRole("button", {
         name: /重新读取条目后再继续/,
@@ -4035,8 +4042,11 @@ describe("selected-run detail tabs", () => {
       }),
     );
     expect(
-      await within(backToItem).findByText(/已重新读取此 TaskItem 的持久状态/),
-    ).toBeVisible();
+      await within(backToItem).findByRole("button", { name: "保存并重新分析" }),
+    ).toBeEnabled();
+    expect(
+      within(backToItem).queryByText(/已重新读取此 TaskItem 的持久状态/),
+    ).toBeNull();
     expect(decisionPosts).toBe(1);
   });
 

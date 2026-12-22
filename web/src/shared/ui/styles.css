@@ -4206,12 +4206,6 @@ tr[aria-selected="true"] {
   margin-top: 13px;
 }
 
-.mf-recovery-plan > .mf-status-success {
-  background: var(--theme-ok-bg);
-  border-color: var(--theme-edge-strong);
-  color: var(--theme-ok);
-}
-
 :is(.mf-recovery-plan, .mf-recovery-decision) > .mf-status-warning {
   background: var(--theme-warn-bg);
   border-color: var(--theme-edge-strong);

@@ -32,6 +32,7 @@ import {
   organizeDiscoveryQueryOptions,
 } from "./discovery-query";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
+import { useReadReveal } from "../../shared/ui/read-reveal";
 import { TaskRefreshControl as RefreshControl } from "./TaskRefreshControl";
 import { useTaskItemRecoverySession } from "./task-item-recovery-session";
 import type { TaskItemRecoveryPendingAction } from "./task-item-recovery-session";
@@ -908,7 +909,7 @@ export function TaskItemRecoveryPanel({
         repeatLocked: false,
         submittedConfirmation: null,
         admittedConfirmation: confirmed,
-        message: admissionOutcomeMessage(model),
+        message: hostedDiagnostics ? null : admissionOutcomeMessage(model),
       });
       refreshLinkedReads();
       return;
@@ -1057,9 +1058,11 @@ export function TaskItemRecoveryPanel({
             checkpointVersion: expectedCheckpointVersion,
             code: null,
           },
-          message: result.model.nativeAnalysis
-            ? "选择已保存；原 Task 已重新排入零变更分析，Storage 尚未修改。等待 Worker 生成新的精确方案后，再在此显式确认就绪子集。 "
-            : "选择已保存，单项分析已进入队列；Storage 尚未修改。等待 Worker 生成新的精确方案后再继续。 ",
+          message: hostedDiagnostics
+            ? null
+            : result.model.nativeAnalysis
+              ? "选择已保存；原 Task 已重新排入零变更分析，Storage 尚未修改。等待 Worker 生成新的精确方案后，再在此显式确认就绪子集。 "
+              : "选择已保存，单项分析已进入队列；Storage 尚未修改。等待 Worker 生成新的精确方案后再继续。 ",
           repeatLocked: false,
         });
         refreshLinkedReads();
@@ -1320,8 +1323,9 @@ export function TaskItemRecoveryPanel({
         setAllowOverwriteConfirm(false);
         setAllowCleanupConfirm(false);
         updateRecoverySession({
-          message:
-            "已在当前界面生成新的零变更计划摘要。检查下方来源、目标、附件与影响后，选择就绪子集并明确确认继续。",
+          message: hostedDiagnostics
+            ? null
+            : "已在当前界面生成新的零变更计划摘要。检查下方来源、目标、附件与影响后，选择就绪子集并明确确认继续。",
           repeatLocked: false,
         });
         refreshLinkedReads();
@@ -1539,8 +1543,9 @@ export function TaskItemRecoveryPanel({
             checkpointVersion: analysisObservation.checkpointVersion,
             code: analysisObservation.code,
           },
-          message:
-            "已读取到本次分析产生的当前计划摘要；本次请求已受理，请检查摘要后再确认。 ",
+          message: hostedDiagnostics
+            ? null
+            : "已读取到本次分析产生的当前计划摘要；本次请求已受理，请检查摘要后再确认。 ",
         });
         return;
       }
@@ -1553,8 +1558,9 @@ export function TaskItemRecoveryPanel({
             checkpointVersion: analysisObservation.checkpointVersion,
             code: analysisObservation.code,
           },
-          message:
-            "已读取同一 Task 的持久状态：本次零变更分析已经受理；没有重发请求，文件未被修改。 ",
+          message: hostedDiagnostics
+            ? null
+            : "已读取同一 Task 的持久状态：本次零变更分析已经受理；没有重发请求，文件未被修改。 ",
         });
         return;
       }
@@ -1590,8 +1596,9 @@ export function TaskItemRecoveryPanel({
             checkpointVersion: analysisObservation.checkpointVersion,
             code: analysisObservation.code,
           },
-          message:
-            "已读取同一 Task 的持久状态：本次零变更分析已经受理并仍在等待新方案；没有重发请求，文件未被修改。 ",
+          message: hostedDiagnostics
+            ? null
+            : "已读取同一 Task 的持久状态：本次零变更分析已经受理并仍在等待新方案；没有重发请求，文件未被修改。 ",
         });
         return;
       }
@@ -1609,8 +1616,9 @@ export function TaskItemRecoveryPanel({
     const durable = result.data.model.manualRecoveryPreparation ?? null;
     updateRecoverySession({
       repeatLocked: false,
-      message:
-        durable?.status === "confirmed"
+      message: hostedDiagnostics
+        ? null
+        : durable?.status === "confirmed"
           ? "已读取持久状态：本次确认已经受理。"
           : "已重新读取此 TaskItem 的持久状态。请按当前展示的动作继续。 ",
     });
@@ -1685,11 +1693,14 @@ export function TaskItemRecoveryPanel({
   // A prepared reference can arrive ahead of the exact preview. Keep the
   // saved-decision view through that read instead of inserting a summary
   // loading screen between analysis and a reviewable plan.
-  const readingAnalyzedSummary =
+  const readingSummary =
     hostedDiagnostics &&
-    decisionReceipt !== null &&
     activePreparation?.status === "prepared" &&
     confirmationPreviewQuery.isPending;
+  const readingAnalyzedSummary = readingSummary && decisionReceipt !== null;
+  const showReadStatus = useReadReveal(
+    hostedDiagnostics && (query.data === undefined || readingSummary),
+  );
   const savedDecisionAwaitingAnalysis = decision === null && owesRecoveryAction;
   const savedDecisionAnalysisVisible =
     savedDecisionAwaitingAnalysis &&
@@ -1763,6 +1774,13 @@ export function TaskItemRecoveryPanel({
     return null;
   }
   if (query.data === undefined) {
+    if (hostedDiagnostics) {
+      return showReadStatus ? (
+        <p className="mf-recovery-progress" role="status">
+          正在读取条目…
+        </p>
+      ) : null;
+    }
     return (
       <section className="mf-count-section" aria-label="条目审核与恢复">
         {recoveryExpected && evidenceFile ? (
@@ -1837,6 +1855,13 @@ export function TaskItemRecoveryPanel({
         ? createPortal(action, actionBarTarget)
         : action;
     if (analysisWaiting) {
+      if (hostedDiagnostics) {
+        return (
+          <p className="mf-recovery-progress" role="status">
+            正在重新分析
+          </p>
+        );
+      }
       return (
         <OrganizeReanalysis
           phase={
@@ -1876,6 +1901,16 @@ export function TaskItemRecoveryPanel({
         />
       );
     }
+    if (hostedDiagnostics) {
+      if (!analysisReadPending && permitted.has("retry")) {
+        return (
+          <StatusBanner variant="warning" title="暂时无法读取分析状态">
+            <RefreshControl onRefresh={refreshReads} />
+          </StatusBanner>
+        );
+      }
+      return null;
+    }
     if (analysisReadPending) {
       return (
         <div
@@ -1914,12 +1949,14 @@ export function TaskItemRecoveryPanel({
         ? "正在搜索元数据…"
         : pendingAction === "ignore"
           ? "正在保存忽略决定…"
-          : pendingAction === "decision"
-            ? decision?.kind === "conflict" &&
-              effectiveDecisionDraft.conflictStrategy === "skip"
-              ? "正在保存跳过决定…"
-              : "正在保存决定…"
-            : null
+          : hostedDiagnostics && pendingAction === "prepare"
+            ? "正在生成方案…"
+            : pendingAction === "decision"
+              ? decision?.kind === "conflict" &&
+                effectiveDecisionDraft.conflictStrategy === "skip"
+                ? "正在保存跳过决定…"
+                : "正在保存决定…"
+              : null
       : null;
   const decisionRequestStatus = (
     <p className="mf-sr-only" role="status">
@@ -2110,7 +2147,10 @@ export function TaskItemRecoveryPanel({
   // no 审核与恢复 area at all. The recovery read still happened and the
   // session state stays intact for the next render.
   const hasLiveRecoveryAction =
-    owesRecoveryAction ||
+    (owesRecoveryAction &&
+      (decision !== null ||
+        savedDecisionPanel !== null ||
+        canPreparePreview)) ||
     (activePreparation !== null && (!hostedDiagnostics || recoveryExpected));
   const submittingConfirmation = busy && pendingAction === "confirm";
   const matchingConfirmation = submittingConfirmation
@@ -2132,7 +2172,7 @@ export function TaskItemRecoveryPanel({
       : null
     : owesRecoveryAction &&
         activePreparation?.status === "prepared" &&
-        !readingAnalyzedSummary
+        !readingSummary
       ? activePreparation.previewId
       : null;
   // The regular handoff has no separate acknowledgement screen. Keep the
@@ -2288,6 +2328,11 @@ export function TaskItemRecoveryPanel({
           </button>
         </div>
       )}
+      {readingSummary && !readingAnalyzedSummary && showReadStatus && (
+        <p className="mf-recovery-progress" role="status">
+          正在读取方案…
+        </p>
+      )}
       {planPreviewId !== null && (
         <SamePagePlanSummary
           token={token}
@@ -2317,7 +2362,7 @@ export function TaskItemRecoveryPanel({
         !(activePreparation !== null && message.startsWith("选择已保存")) && (
           <StatusBanner
             variant={repeatLocked ? "warning" : "info"}
-            title="恢复操作状态"
+            title={hostedDiagnostics ? "恢复未完成" : "恢复操作状态"}
           >
             <p>{message}</p>
           </StatusBanner>
@@ -2420,12 +2465,22 @@ export function TaskItemRecoveryPanel({
         (activePreparation === null || readingAnalyzedSummary) &&
         savedDecisionPanel}
       {canPreparePreview && planPreviewId === null && checkpoint !== null && (
-        <div className="mf-count-section">
-          <h6>原手动整理恢复</h6>
-          <p>
-            Worker 已完成此原条目的 DryRun。在当前界面生成新的零变更计划摘要，
-            检查后选择就绪子集并明确确认继续；普通恢复不再需要跳转独立 Preview。
-          </p>
+        <div
+          className={
+            hostedDiagnostics ? "mf-recovery-prepare" : "mf-count-section"
+          }
+        >
+          {!hostedDiagnostics && (
+            <>
+              <h6>原手动整理恢复</h6>
+              <p>
+                Worker 已完成此原条目的
+                DryRun。在当前界面生成新的零变更计划摘要，
+                检查后选择就绪子集并明确确认继续；普通恢复不再需要跳转独立
+                Preview。
+              </p>
+            </>
+          )}
           <div className="mf-actions">
             <button
               type="button"

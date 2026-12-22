@@ -547,6 +547,10 @@ async function finishNativeRecovery(
       .getByRole("heading", { name: "等待确认", exact: true }),
   ).toBeVisible();
   await expect(summary.getByText("等待明确确认")).toBeVisible();
+  await expect(summary).toHaveCSS("animation-name", "mf-organize-arrival");
+  await expect(
+    recovery.getByText(/恢复操作状态|选择已保存|方案已更新|正在重新分析/),
+  ).toHaveCount(0);
   await expect(
     page.getByRole("link", { name: "继续整理", exact: true }),
   ).toHaveCount(0);
@@ -567,6 +571,18 @@ async function finishNativeRecovery(
     recovery.getByRole("button", { name: "保存并重新分析" }),
   ).toHaveCount(0);
   if (kind === "metadata") {
+    const detail = page.getByRole("dialog", { name: "运行详情" });
+    const items = detail.getByRole("region", { name: "主条目" });
+    const row = items.locator(`[data-run-item="${seeded.itemId}"]`);
+    await row.getByRole("button", { name: "查看证据", expanded: true }).click();
+    await expect(summary).toHaveCount(0);
+    await row
+      .getByRole("button", { name: "查看证据", expanded: false })
+      .click();
+    await expect(summary.getByText("等待明确确认")).toBeVisible();
+    await expect(
+      recovery.getByText(/恢复操作状态|选择已保存|方案已更新|正在重新分析/),
+    ).toHaveCount(0);
     await page.reload();
     await reconnectAtCurrentRoute(page, ADMIN_TOKEN);
     await expect(summary).toBeVisible();
@@ -638,7 +654,9 @@ async function finishNativeRecovery(
     0,
   );
   await expect(
-    detail.getByText(/常驻 Worker 将执行已确认的精确子集/),
+    detail.getByText(
+      /恢复操作状态|选择已保存|方案已更新|常驻 Worker 将执行已确认的精确子集/,
+    ),
   ).toHaveCount(0);
   await expect(page).toHaveURL(new RegExp(`run=${seeded.taskId}`));
   if (confirmationScenario !== "normal") {
@@ -785,7 +803,10 @@ async function runNativeRecoveryJourney(
     await expect(recovery.getByText("继续此条目的安全分析")).toHaveCount(0);
     await page.setViewportSize({ width: 1280, height: 720 });
   }
-  await expect(recovery.getByText("正在重新分析")).toBeVisible();
+  const analyzing = recovery.getByText("正在重新分析", { exact: true });
+  await expect(analyzing).toBeVisible();
+  await expect(analyzing).toHaveCSS("animation-name", "mf-organize-arrival");
+  await expect(recovery.getByText(/恢复操作状态|选择已保存/)).toHaveCount(0);
   await expectSingleFileRecoveryFlow(page);
   const confirmationScenario = options.confirmation ?? "normal";
   await finishNativeRecovery(
@@ -2248,9 +2269,6 @@ test("the opened item reconciles the exact sibling subset admission it did not s
   expect(new URL(releasedAdmission.url()).search).toBe(
     `?itemIds=${committed!.selectedItemIds.join(",")}&expectedIntentVersion=${committed!.intentVersion}&allowOverwrite=false&allowSourceCleanup=false`,
   );
-  await expect(
-    restoredDetail.getByText(/原执行 .* 已归属 Task/).first(),
-  ).toBeVisible({ timeout: 20_000 });
   const restoredAdmissionReads = api.filter(
     (entry) =>
       entry.method === "GET" &&
@@ -2259,8 +2277,14 @@ test("the opened item reconciles the exact sibling subset admission it did not s
         `?itemIds=${committed!.selectedItemIds.join(",")}&expectedIntentVersion=${committed!.intentVersion}&allowOverwrite=false&allowSourceCleanup=false`,
   );
   expect(restoredAdmissionReads.length).toBeGreaterThanOrEqual(1);
-  await expect(restoredDetail.getByText(new RegExp(taskId!))).toBeVisible();
-  await expect(restoredDetail.getByText(/本次确认已经受理/)).toBeVisible();
+  expect(await releasedAdmission.json()).toMatchObject({
+    outcome: "known",
+    taskId,
+    selectedItemIds: committed!.selectedItemIds,
+  });
+  await expect(
+    restoredDetail.getByText(/本次确认已经受理|恢复操作状态/),
+  ).toHaveCount(0);
   await expect(
     restoredDetail.getByRole("button", { name: /重新读取条目后再继续/ }),
   ).toHaveCount(0);
@@ -2274,14 +2298,21 @@ test("the opened item reconciles the exact sibling subset admission it did not s
     /\/api\/operations\/organize\/previews\/[^/]+\/admission(?:\?|$)/,
   );
 
-  // Closing and reopening the evidence keeps the known admission fact in the
-  // exact item session instead of resubmitting it.
+  // Reopening the untouched sibling shows its own live plan without
+  // repeating acknowledgement of the other file's admission.
   await restoredDetail
     .getByRole("region", { name: "主条目" })
     .getByRole("button", { expanded: true })
     .click();
   await openEvidence("Fifteenth.2015.mkv");
-  await expect(restoredDetail.getByText(/本次确认已经受理/)).toBeVisible();
+  await expect(
+    restoredDetail
+      .getByRole("region", { name: "新计划摘要" })
+      .getByRole("button", { name: /确认继续整理/ }),
+  ).toBeEnabled();
+  await expect(
+    restoredDetail.getByText(/本次确认已经受理|恢复操作状态/),
+  ).toHaveCount(0);
   expect(exactExecutePosts()).toHaveLength(1);
 
   // The real Worker completes only the admitted sibling; the opened file is
