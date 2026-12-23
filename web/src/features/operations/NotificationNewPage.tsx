@@ -32,9 +32,9 @@ import { useNavigate } from "@tanstack/react-router";
 import { useAuthGeneration, useAuthToken } from "../../shared/api/auth-context";
 import {
   createWebhookDefinition,
-  fetchAuthenticatedPrincipal,
   type NotificationDefinitionsRead,
-} from "../../shared/api/api-client";
+} from "../../shared/api/notification-api";
+import { fetchAuthenticatedPrincipal } from "../../shared/api/api-client";
 import type { NotificationDefinitionsPage } from "../../entities/operations/notification";
 import {
   mergeNotificationDefinitionReads,

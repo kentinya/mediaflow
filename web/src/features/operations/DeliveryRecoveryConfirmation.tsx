@@ -18,7 +18,7 @@ import {
   fetchNotificationDeliveryDetail,
   requeueDeadLetterDelivery,
   resolveStaleDelivery,
-} from "../../shared/api/api-client";
+} from "../../shared/api/notification-api";
 import type {
   NotificationDeliveryDetailModel,
   NotificationRecoveryResultModel,

@@ -14,7 +14,7 @@
  * submitted.
  */
 
-import type { AutomationMutationResult } from "../../shared/api/api-client";
+import type { ApiMutationResult } from "../../shared/api/api-mutation";
 import { reconcileSystemSettings } from "../../shared/api/configuration-api";
 import {
   isUnknownCommandResult,
@@ -105,7 +105,7 @@ export async function readNotificationApply(
   token: string | null,
   pending: PendingNotificationApply,
   signal: AbortSignal,
-): Promise<AutomationMutationResult<null> | null> {
+): Promise<ApiMutationResult<null> | null> {
   const result = await reconcileSystemSettings(
     token,
     pending.submissionId,
@@ -202,7 +202,7 @@ export const NOTIFICATION_CANDIDATE_REJECTED_MESSAGE =
  * single input or pretending the operator's own fields are individually wrong.
  */
 export function notificationPublicationCandidateRejected(
-  result: Extract<AutomationMutationResult<unknown>, { ok: false }>,
+  result: Extract<ApiMutationResult<unknown>, { ok: false }>,
 ): boolean {
   return (
     result.status === 400 &&
@@ -212,7 +212,7 @@ export function notificationPublicationCandidateRejected(
 }
 
 export function notificationPublicationFieldIssue(
-  result: Extract<AutomationMutationResult<unknown>, { ok: false }>,
+  result: Extract<ApiMutationResult<unknown>, { ok: false }>,
 ): WebhookFormIssue | null {
   return result.status === 400 && result.code === "invalid_request"
     ? (publicationFieldIssues.find(

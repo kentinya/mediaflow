@@ -28,8 +28,8 @@ import {
   fetchNotificationDefinition,
   setWebhookDefinitionEnabled,
   testWebhookDefinition,
-  type AutomationMutationResult,
-} from "../../shared/api/api-client";
+} from "../../shared/api/notification-api";
+import type { ApiMutationResult } from "../../shared/api/api-mutation";
 import type {
   WebhookDefinitionMutationModel,
   WebhookTestResultModel,
@@ -428,8 +428,8 @@ export function NotificationActionConfirmation({
       expectedVersion: number;
       submissionId?: string;
     }): Promise<
-      | AutomationMutationResult<WebhookDefinitionMutationModel>
-      | AutomationMutationResult<WebhookTestResultModel>
+      | ApiMutationResult<WebhookDefinitionMutationModel>
+      | ApiMutationResult<WebhookTestResultModel>
     > => {
       if (action === "test") {
         return testWebhookDefinition(token, {
@@ -493,7 +493,7 @@ export function NotificationActionConfirmation({
         isCurrent: () => authStore.getGeneration() === generation,
         onConfirmed: (settlement) => {
           const result =
-            settlement.value as AutomationMutationResult<WebhookTestResultModel>;
+            settlement.value as ApiMutationResult<WebhookTestResultModel>;
           if (
             result.ok ||
             webhookTestReplyFailure(result.status, result.code) !== null
@@ -514,7 +514,7 @@ export function NotificationActionConfirmation({
             return;
           }
           const result = (outcome as Extract<typeof outcome, { kind: "reply" }>)
-            .value as AutomationMutationResult<WebhookTestResultModel>;
+            .value as ApiMutationResult<WebhookTestResultModel>;
           if (result.ok) {
             const feedback = webhookTestFeedback(result.model);
             closeAfterSettled({
@@ -603,7 +603,7 @@ export function NotificationActionConfirmation({
       isCurrent: () => authStore.getGeneration() === generation,
       onConfirmed: (settlement) => {
         const result =
-          settlement.value as AutomationMutationResult<WebhookDefinitionMutationModel>;
+          settlement.value as ApiMutationResult<WebhookDefinitionMutationModel>;
         if (result.ok) startConfirmedDefinitionReadback(token, readbackId);
       },
       onProgress: () => setProgress(true),
@@ -624,7 +624,7 @@ export function NotificationActionConfirmation({
           return;
         }
         const result = (outcome as Extract<typeof outcome, { kind: "reply" }>)
-          .value as AutomationMutationResult<WebhookDefinitionMutationModel>;
+          .value as ApiMutationResult<WebhookDefinitionMutationModel>;
         if (result.ok) {
           closeAfterSettled({
             kind: "applied",

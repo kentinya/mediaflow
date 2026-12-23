@@ -30,10 +30,8 @@ import {
   useSearch,
 } from "@tanstack/react-router";
 import { useAuthGeneration, useAuthToken } from "../../shared/api/auth-context";
-import {
-  fetchNotificationDeliveries,
-  type OperationsFailure,
-} from "../../shared/api/api-client";
+import { fetchNotificationDeliveries } from "../../shared/api/notification-api";
+import type { OperationsFailure } from "../../shared/api/operations-read";
 import { notificationDeliveriesQueryOptions } from "./notification-query";
 import {
   createInventoryReadHandle,

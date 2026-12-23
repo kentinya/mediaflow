@@ -19,7 +19,7 @@ import { useAuthGeneration, useAuthToken } from "../../shared/api/auth-context";
 import {
   fetchNotificationDeliveryDetail,
   type NotificationDeliveryDetailRead,
-} from "../../shared/api/api-client";
+} from "../../shared/api/notification-api";
 import type { NotificationDeliveryDetailModel } from "../../entities/operations/notification";
 import { useNotificationOpening } from "./notification-opening";
 import { StatusBanner } from "../../shared/ui/StatusBanner";

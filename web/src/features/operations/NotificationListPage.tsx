@@ -37,7 +37,7 @@ import {
 import {
   fetchNotificationDefinition,
   type NotificationDefinitionsRead,
-} from "../../shared/api/api-client";
+} from "../../shared/api/notification-api";
 import type { NotificationDefinitionsPage } from "../../entities/operations/notification";
 import { ApiReadError } from "../../shared/api/api-errors";
 import { useAuthToken } from "../../shared/api/auth-context";

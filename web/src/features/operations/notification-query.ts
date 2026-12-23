@@ -8,15 +8,15 @@
  */
 
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
-import type { FetchLike } from "../../shared/api/api-client";
-import type { NotificationDefinitionsRead } from "../../shared/api/api-client";
+import type { FetchLike } from "../../shared/api/api-request";
 import {
   fetchNotificationDefinition,
   fetchNotificationDefinitionDetail,
   fetchNotificationDefinitions,
   fetchNotificationDeliveries,
   fetchNotificationDeliveryDetail,
-} from "../../shared/api/api-client";
+  type NotificationDefinitionsRead,
+} from "../../shared/api/notification-api";
 import type { NotificationDefinitionsPage } from "../../entities/operations/notification";
 import { OperationsApiError } from "../../shared/api/api-errors";
 
