@@ -6,6 +6,58 @@ import type {
 } from "../../entities/operations/preview";
 import { displayEnum } from "./organize-summary";
 
+/**
+ * A technical stage the item's own published analysis evidence proves. A
+ * metadata provider error is not a metadata candidate: there are no grounded
+ * candidates and no linked problem TaskItem to decide, so the Files content
+ * must name the failed stage instead of inventing a decision.
+ */
+export function previewItemTechnicalStage(
+  item: ManualPreviewItemModel,
+): "metadata" | null {
+  return item.analysis?.metadata?.status === "provider_error"
+    ? "metadata"
+    : null;
+}
+
+/** How to read the original preparation Task the failed stage belongs to. */
+function technicalTaskPointer(organizeTaskId: string | null): string {
+  return organizeTaskId === null
+    ? "关闭本弹窗后，可在任务中心查看本次整理准备任务的阶段与结果。"
+    : `关闭本弹窗后，可在任务中心打开原整理准备任务 ${organizeTaskId} 查看阶段与结果。`;
+}
+
+/**
+ * One Files conclusion for a metadata-stage technical failure.  The backend
+ * publishes no candidate and no reusable decision for this item, so the
+ * overview, file detail, batch exclusion and ended read-only summary must all
+ * name the same failed stage and the same real next step instead of falling
+ * back to the raw generic failure message.
+ */
+export function metadataTechnicalFailureReason(): string {
+  return "分析阶段的元数据服务查询失败。该文件未进入执行，原文件未变更。";
+}
+
+export function metadataTechnicalFailureNextStep(
+  organizeTaskId: string | null,
+  flowEnded: boolean,
+): string {
+  const nextStep = flowEnded
+    ? "该整理工作已结束；请关闭本弹窗后从资源库文件页重新选择该文件发起新的整理。"
+    : "请检查已配置的 Metadata Provider 的连接、凭据与可用性。";
+  return `${nextStep}${technicalTaskPointer(organizeTaskId)}`;
+}
+
+export function metadataTechnicalFailureSummary(
+  organizeTaskId: string | null,
+  flowEnded: boolean,
+): string {
+  return `${metadataTechnicalFailureReason()}${metadataTechnicalFailureNextStep(
+    organizeTaskId,
+    flowEnded,
+  )}`;
+}
+
 /** The compact operation wording an operator reads on one reviewed file. */
 export function operationLabel(value: string | null): string {
   return value === null ? "—" : displayEnum(value);

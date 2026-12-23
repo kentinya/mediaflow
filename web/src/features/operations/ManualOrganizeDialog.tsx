@@ -110,7 +110,11 @@ import { ItemFindings, OrganizeHistoryReminder } from "./organize-summary";
 import {
   filesSourceLocation,
   metadataKey,
+  metadataTechnicalFailureNextStep,
+  metadataTechnicalFailureReason,
+  metadataTechnicalFailureSummary,
   operationLabel,
+  previewItemTechnicalStage,
 } from "./manual-organize-review-text";
 import {
   ManualOrganizePreparation,
@@ -143,11 +147,13 @@ import {
   ManualOrganizeOverview,
   ManualOrganizeOverviewRow,
   type FilesOverviewNotice,
-  type FilesOverviewRow,
-  type OrganizeOverviewStatus,
 } from "./ManualOrganizeOverview";
 import {
-  filesSourceIdentity,
+  getManualOrganizeOverviewRows,
+  type FilesOverviewRow,
+  type OrganizeOverviewStatus,
+} from "./manual-organize-overview-rows";
+import {
   taskItemSettledStatus,
   useManualOrganizeFileRecords,
   type FilesSettledDecision,
@@ -308,58 +314,6 @@ function previewItemProblemKind(
   }
 }
 
-/**
- * A technical stage the item's own published analysis evidence proves. A
- * metadata provider error is not a metadata candidate: there are no grounded
- * candidates and no linked problem TaskItem to decide, so the Files content
- * must name the failed stage instead of inventing a decision.
- */
-function previewItemTechnicalStage(
-  item: ManualPreviewItemModel,
-): "metadata" | null {
-  return item.analysis?.metadata?.status === "provider_error"
-    ? "metadata"
-    : null;
-}
-
-/** How to read the original preparation Task the failed stage belongs to. */
-function technicalTaskPointer(organizeTaskId: string | null): string {
-  return organizeTaskId === null
-    ? "关闭本弹窗后，可在任务中心查看本次整理准备任务的阶段与结果。"
-    : `关闭本弹窗后，可在任务中心打开原整理准备任务 ${organizeTaskId} 查看阶段与结果。`;
-}
-
-/**
- * One Files conclusion for a metadata-stage technical failure.  The backend
- * publishes no candidate and no reusable decision for this item, so the
- * overview, file detail, batch exclusion and ended read-only summary must all
- * name the same failed stage and the same real next step instead of falling
- * back to the raw generic failure message.
- */
-function metadataTechnicalFailureReason(): string {
-  return "分析阶段的元数据服务查询失败。该文件未进入执行，原文件未变更。";
-}
-
-function metadataTechnicalFailureNextStep(
-  organizeTaskId: string | null,
-  flowEnded: boolean,
-): string {
-  const nextStep = flowEnded
-    ? "该整理工作已结束；请关闭本弹窗后从资源库文件页重新选择该文件发起新的整理。"
-    : "请检查已配置的 Metadata Provider 的连接、凭据与可用性。";
-  return `${nextStep}${technicalTaskPointer(organizeTaskId)}`;
-}
-
-function metadataTechnicalFailureSummary(
-  organizeTaskId: string | null,
-  flowEnded: boolean,
-): string {
-  return `${metadataTechnicalFailureReason()}${metadataTechnicalFailureNextStep(
-    organizeTaskId,
-    flowEnded,
-  )}`;
-}
-
 /** Metadata candidate and correction stay one family for "same problem" reads. */
 function problemFamily(value: string | null): string | null {
   return value === "metadata_correction" ? "metadata" : value;
@@ -446,21 +400,6 @@ function settledDecisionReason(status: FilesSettledDecision["status"]): string {
   return status === "skipped"
     ? "该文件已按当前决定跳过，未纳入本次整理；来源与现有目标保持原状，原任务保留该结果。"
     : "该文件已忽略，未纳入本次整理；来源与现有目标保持原状，审核记录保留该结果。";
-}
-
-function overviewStatusFor(
-  item: ManualPreviewItemModel,
-  executableIds: readonly string[],
-  admittedItemIds: ReadonlySet<string>,
-  excluded: ReadonlySet<string>,
-  settled: FilesSettledDecision | null,
-): OrganizeOverviewStatus {
-  if (admittedItemIds.has(item.itemId)) return "recorded";
-  if (settled !== null) return "recorded";
-  if (item.capabilities?.verdict === "capability_gap") return "recorded";
-  if (previewItemTechnicalStage(item) === "metadata") return "recorded";
-  if (!item.current || !executableIds.includes(item.itemId)) return "pending";
-  return excluded.has(item.itemId) ? "ready" : "included";
 }
 
 /** One operator-facing next step for an item that is not ready to confirm. */
@@ -1083,98 +1022,32 @@ export function ManualOrganizeDialog({
         ? subsetRefresh.selected
         : null,
   });
-  /**
-   * The one Files overview projection: the counts, row groups, footer and
-   * batch omission all read these exact rows and their settled results.
-   *
-   * A current plan row and a durable record of the same proven file identity
-   * are one row: the record updates that row in place. A record whose file no
-   * longer appears in any newer plan stays as its own read-only row, so a
-   * skipped or ignored result never disappears from the original overview.
-   */
-  const planOverviewRows: FilesOverviewRow[] = items.map((item) => {
-    const settled = filesSettledDecisionFor(item);
-    return {
-      item,
-      record: null,
-      settled,
-      status: overviewStatusFor(
-        item,
-        executableIds,
-        admittedItemIds,
-        excluded,
-        settled,
-      ),
-      key: item.itemId,
-    };
+  const {
+    rows: filesOverviewRows,
+    hasCapabilityRefusal,
+    hasMetadataFailure,
+    allRowsHaveFinalResults,
+    readyCount: filesReadyCount,
+    livePendingCount,
+    staleSettledCount,
+    staleLiveCount,
+  } = getManualOrganizeOverviewRows({
+    items,
+    executableIds,
+    admittedItemIds,
+    excluded,
+    filesSettledRecords,
+    filesSettledDecisionFor,
   });
-  const planOverviewTaskItemIds = new Set(
-    items
-      .map((item) => item.problemTaskItemId)
-      .filter((value): value is string => value !== null),
-  );
-  const planOverviewIdentities = new Set(
-    items
-      .map((item) => filesSourceIdentity(item.sourceStorageId, item.sourcePath))
-      .filter((value): value is string => value !== null),
-  );
-  const recordOnlyOverviewRows: FilesOverviewRow[] = filesSettledRecords
-    .filter((record) => {
-      if (planOverviewTaskItemIds.has(record.taskItemId)) return false;
-      const identity = filesSourceIdentity(record.storageId, record.sourcePath);
-      return identity === null || !planOverviewIdentities.has(identity);
-    })
-    .map((record) => ({
-      item: null,
-      record,
-      settled: { taskItemId: record.taskItemId, status: record.status },
-      status: "recorded" as const,
-      key: `record:${record.taskItemId}`,
-    }));
-  const filesOverviewRows: FilesOverviewRow[] = [
-    ...planOverviewRows,
-    ...recordOnlyOverviewRows,
-  ];
-  // Keep the overview that owns the final decision. Storage capability
-  // refusals are also readable as file records on first entry.
-  const hasCapabilityRefusal = filesOverviewRows.some(
-    (row) => row.item?.capabilities?.verdict === "capability_gap",
-  );
-  const hasMetadataFailure = filesOverviewRows.some(
-    (row) =>
-      row.item !== null && previewItemTechnicalStage(row.item) === "metadata",
-  );
+  // Keep the final result visible in the overview that owned the decision.
   const filesSettledOverview =
     organizeFlowEnded &&
     showLiveFileSettlement &&
-    filesOverviewRows.length > 0 &&
-    filesOverviewRows.every(
-      (row) =>
-        row.settled !== null ||
-        row.item?.capabilities?.verdict === "capability_gap" ||
-        (row.item !== null &&
-          previewItemTechnicalStage(row.item) === "metadata"),
-    ) &&
+    allRowsHaveFinalResults &&
     (preparationEnteredReview ||
       hasCapabilityRefusal ||
       (hasMetadataFailure && filesDecisionReturn !== null) ||
       filesOverviewNotice?.kind === "error");
-  const filesOverviewCount = (status: OrganizeOverviewStatus) =>
-    filesOverviewRows.filter((row) => row.status === status).length;
-  /**
-   * The exact rows that still need one operator decision. A settled skip or
-   * ignore is never counted here: its TaskItem already ended, even if the
-   * persisted plan has not been re-analysed yet.
-   */
-  const filesLivePendingRows = filesOverviewRows.filter(
-    (row) => row.status === "pending" && row.settled === null,
-  );
-  const filesStaleSettledRows = filesOverviewRows.filter(
-    (row) => row.item !== null && !row.item.current && row.settled !== null,
-  );
-  const filesStaleLiveRows = filesOverviewRows.filter(
-    (row) => row.item !== null && !row.item.current && row.settled === null,
-  );
 
   // ---- render-time synchronisation of identity-keyed state ------------
   // A new exact summary supersedes the earlier one: the reviewed selection
@@ -1885,8 +1758,8 @@ export function ManualOrganizeDialog({
       historyReading: executionHistoryReading,
       files: filesHost
         ? {
-            livePending: filesLivePendingRows.length,
-            settledStale: filesStaleSettledRows.length,
+            livePending: livePendingCount,
+            settledStale: staleSettledCount,
           }
         : null,
     },
@@ -1904,8 +1777,7 @@ export function ManualOrganizeDialog({
       allowOverwrite,
       allowSourceCleanup,
     },
-    filesReadyCount:
-      filesOverviewCount("ready") + filesOverviewCount("included"),
+    filesReadyCount,
   });
   /** A settled-only stale summary may be refreshed by its original preparation. */
   const filesReanalysisEligible =
@@ -1914,9 +1786,9 @@ export function ManualOrganizeDialog({
     !organizeFlowEnded &&
     !preparationStatusRunning &&
     preview.current === false &&
-    filesLivePendingRows.length === 0 &&
-    filesStaleLiveRows.length === 0 &&
-    filesStaleSettledRows.length > 0 &&
+    livePendingCount === 0 &&
+    staleLiveCount === 0 &&
+    staleSettledCount > 0 &&
     preparation?.actions.prepare.available === true;
 
   // ---- close protection ----------------------------------------------
@@ -3921,8 +3793,8 @@ export function ManualOrganizeDialog({
           itemCount: stalePlanItemCount,
           files: filesHost
             ? {
-                pendingCount: filesLivePendingRows.length,
-                settledCount: filesStaleSettledRows.length,
+                pendingCount: livePendingCount,
+                settledCount: staleSettledCount,
               }
             : null,
         }}

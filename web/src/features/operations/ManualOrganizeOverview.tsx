@@ -1,28 +1,15 @@
 import type { ReactNode, RefObject } from "react";
 import type { OrganizeDiscoveryModel } from "../../entities/operations/discovery";
 import type { OrganizePreviewModel } from "../../entities/operations/organize";
-import type { ManualPreviewItemModel } from "../../entities/operations/preview";
 import { Button } from "../../shared/ui/Button";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { FilesStatusCard } from "./FilesStatusCard";
 import type {
-  FilesSettledDecision,
-  FilesSettledRecord,
-} from "./use-manual-organize-file-records";
+  FilesOverviewRow,
+  OrganizeOverviewStatus,
+} from "./manual-organize-overview-rows";
 import { REASON_LABELS, label } from "./organize-status-labels";
 
-export type OrganizeOverviewStatus =
-  "pending" | "ready" | "included" | "recorded";
-
-/** One overview row, backed by the current plan, its record, or both. */
-export interface FilesOverviewRow {
-  readonly item: ManualPreviewItemModel | null;
-  readonly record: FilesSettledRecord | null;
-  readonly settled: FilesSettledDecision | null;
-  readonly status: OrganizeOverviewStatus;
-  /** The stable row identity used for focus and merge checks. */
-  readonly key: string;
-}
 export interface FilesOverviewNotice {
   readonly kind: "success" | "warning" | "error";
   /** A specific result name; omitted falls back to the analysis read-back. */
