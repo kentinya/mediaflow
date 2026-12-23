@@ -121,12 +121,7 @@ import {
   REASON_LABELS,
   label,
 } from "./organize-status-labels";
-import {
-  ItemFindings,
-  OrganizeHistoryReminder,
-  describeHistoryStep,
-  displayEnum,
-} from "./organize-summary";
+import { ItemFindings, OrganizeHistoryReminder } from "./organize-summary";
 import {
   filesSourceLocation,
   metadataKey,
@@ -138,6 +133,7 @@ import {
 } from "./ManualOrganizePreparation";
 import { ManualOrganizeBatchReview } from "./ManualOrganizeBatchReview";
 import { ManualOrganizeFilePlan } from "./ManualOrganizeFilePlan";
+import { ManualOrganizeFileStatus } from "./ManualOrganizeFileStatus";
 import {
   ManualOrganizeContinuationHeader,
   ManualOrganizeReviewHeader,
@@ -227,19 +223,6 @@ interface SaveNotice {
  * re-read cannot rewrite any of its values.
  */
 type OrganizeSubmissionIdentity = OrganizeConfirmationSubmission;
-
-/** The known destination-conflict kinds, in the operator's own words. */
-function conflictTypeLabel(value: string | null): string {
-  const labels: Readonly<Record<string, string>> = {
-    DESTINATION_EXISTS: "目标已有文件",
-    TARGET_COLLISION: "目标与另一整理目标冲突",
-    DUPLICATE_MEDIA: "目标已有相同媒体",
-    INVALID_DESTINATION: "目标路径不可用",
-    UNKNOWN: "未知冲突",
-  };
-  if (value === null || value === "") return "未知冲突";
-  return labels[value.toUpperCase()] ?? displayEnum(value);
-}
 
 /** One Files overview row, derived only from the current exact summary. */
 const OVERVIEW_STATUS_LABELS: Readonly<Record<OrganizeOverviewStatus, string>> =
@@ -4412,19 +4395,12 @@ export function ManualOrganizeDialog({
     const itemAnalysisReadback =
       analysisReadback?.itemId === currentItemId ? analysisReadback : null;
     const organizeTaskId = preparation?.organizeTaskId ?? null;
-    const firstConflict = item.conflicts[0] ?? null;
     const problemTaskItemId = item.problemTaskItemId;
     const hasNativeProblem =
       settledDecision === null &&
       !organizeFlowEnded &&
       organizeTaskId !== null &&
       problemTaskItemId !== null;
-    /**
-     * The Files journey owns the approved file → problem → options body: the
-     * decision card is the whole primary content and the footer carries the
-     * action. The in-place Task Center continuation keeps its Slice53 body.
-     */
-    const filesDecisionLayout = filesHost && hasNativeProblem;
     const metadataTechnicalFailure =
       filesHost && previewItemTechnicalStage(item) === "metadata";
     const decisionStatus = currentDecisionStatus;
@@ -4439,14 +4415,6 @@ export function ManualOrganizeDialog({
     const hasGeneratedTarget =
       targetRelativePath !== null && targetRelativePath !== "";
     const hasGeneratedScheme = hasGeneratedTarget || item.operation !== null;
-    const hasCurrentProblem =
-      settledDecision !== null ||
-      item.conflicts.length > 0 ||
-      item.failure !== null ||
-      metadataTechnicalFailure ||
-      item.history !== null ||
-      item.warnings.length > 0 ||
-      hasNativeProblem;
     const decisionAnalysisRequested = () => {
       if (filesHost) {
         setFilesDecisionReturn((previous) =>
@@ -4680,227 +4648,132 @@ export function ManualOrganizeDialog({
         />
       ) : null;
 
+    const recoveryPanel =
+      hasNativeProblem && problemTaskItemId !== null ? (
+        <TaskItemRecoveryPanel
+          key={`${organizeTaskId}:${problemTaskItemId}:${token ?? "disconnected"}`}
+          taskId={organizeTaskId}
+          itemId={problemTaskItemId}
+          runId={organizeTaskId}
+          active={false}
+          mode="decision"
+          actionBarTargetId={filesHost ? FILES_REVIEW_ACTION_ID : undefined}
+          onAnalysisStarted={(savedChoice, savedKind) => {
+            // The baseline reads the edit revision captured at the
+            // operator's action, never during this render. Only the
+            // Files host returns to its overview from this native form;
+            // the in-place host keeps the panel's own status handling.
+            if (!filesHost) return;
+            beginFilesDecisionReturn(item.itemId, savedChoice, savedKind);
+          }}
+          onAnalysisRequested={decisionAnalysisRequested}
+          onAnalysisFailed={(unknown) => {
+            if (!filesHost) return;
+            const updatePhase = (phase: DecisionReturn["analysisPhase"]) => {
+              setFilesDecisionReturn((previous) =>
+                previous?.itemId === item.itemId &&
+                (previous.analysisPhase === "starting" ||
+                  previous.analysisPhase === "checking")
+                  ? { ...previous, analysisPhase: phase }
+                  : previous,
+              );
+            };
+            if (!unknown) {
+              updatePhase(null);
+              return;
+            }
+            // A lost response can still have reached the Worker. Keep
+            // the saved file while the same preparation is read once.
+            // The recovery session retains its unknown-request lock
+            // if this read cannot prove that analysis is underway.
+            updatePhase("checking");
+            void preparationQuery
+              .refetch({ cancelRefetch: false })
+              .then((read) => {
+                const latest = read.data?.ok ? read.data.model : null;
+                const analysisObserved =
+                  latest !== null &&
+                  ([
+                    "queued",
+                    "running",
+                    "waiting_stability",
+                    "analyzing",
+                  ].includes(latest.status) ||
+                    latest.previewId !== preparation?.previewId);
+                updatePhase(analysisObserved ? "waiting" : null);
+              });
+          }}
+          onDecisionStarted={() => {
+            // The Files host records the exact file and edit position
+            // before this command, so a late terminal result can
+            // update its row without moving an operator who left.
+            beginFilesDecisionSettle(item.itemId, problemTaskItemId);
+          }}
+          onDecisionSettled={(settled) => {
+            // The retained dialog read owns the same-row fallback even
+            // when this panel is replaced before its own effect runs.
+            recordFilesDecisionSettled(item.itemId, problemTaskItemId, settled);
+          }}
+          decisionDraft={decisionDrafts[problemTaskItemId]}
+          onDecisionDraftChange={(draft) => {
+            if (draft.dirty) {
+              fileDraftRevision.current += 1;
+              setFilesDecisionReturn(null);
+            }
+            setDecisionDrafts((previous) => ({
+              ...previous,
+              [problemTaskItemId]: draft,
+            }));
+          }}
+          onDecisionStatusChange={(status) => {
+            setDecisionStatuses((previous) =>
+              previous[problemTaskItemId] === status
+                ? previous
+                : { ...previous, [problemTaskItemId]: status },
+            );
+            // The same preparation read proves the accepted or
+            // unknown analysis for this exact item; it does not rely
+            // on the Task Center's separate run-overview read.
+            if (
+              status === "analysis_waiting" ||
+              status === "analysis_unknown"
+            ) {
+              void preparationQuery.refetch();
+              void intentQuery.refetch();
+            }
+          }}
+        />
+      ) : null;
+
     return (
       <>
         {reviewHeader()}
 
-        {hasCurrentProblem ? (
-          <section
-            className={
-              filesDecisionLayout
-                ? "mf-organize-section mf-organize-section-plain"
-                : "mf-organize-section mf-organize-section-primary"
-            }
-            aria-label="当前状态"
-          >
-            {filesDecisionLayout ? null : (
-              <div className="mf-organize-section-head">
-                <h4>当前状态</h4>
-                <span className="mf-organize-section-note">
-                  {settledDecision !== null
-                    ? "已读取该文件的决定结果"
-                    : item.conflicts.length > 0
-                      ? "需要当前文件的冲突决定"
-                      : metadataTechnicalFailure
-                        ? "元数据阶段技术失败"
-                        : "已记录的核对信息"}
-                </span>
-              </div>
-            )}
-            {settledDecision !== null ? (
-              <StatusBanner
-                variant="info"
-                title={
-                  settledDecision.status === "skipped"
-                    ? "此文件已跳过"
-                    : "此文件已忽略"
+        <ManualOrganizeFileStatus
+          item={item}
+          filesHost={filesHost}
+          filesReanalysisView={filesReanalysisView}
+          settledDecision={
+            settledDecision === null
+              ? null
+              : {
+                  status: settledDecision.status,
+                  reason: settledDecisionReason(settledDecision.status),
                 }
-              >
-                <p role="status">
-                  {settledDecisionReason(settledDecision.status)}
-                </p>
-              </StatusBanner>
-            ) : item.conflicts.length > 0 && !filesDecisionLayout ? (
-              <>
-                <p role="status" className="mf-organize-problem-line">
-                  <strong>
-                    {item.conflicts
-                      .map((value) => conflictTypeLabel(value.type))
-                      .join("、")}
-                  </strong>
-                  ：来源{" "}
-                  <span className="mf-exact-identity">
-                    {item.sourceStorageId ?? "—"}:
-                    {firstConflict?.source ?? item.sourcePath ?? "—"}
-                  </span>{" "}
-                  的目标{" "}
-                  <span className="mf-exact-identity">
-                    {item.targetStorageId ?? "—"}:
-                    {firstConflict?.destination ??
-                      item.targetPath ??
-                      item.destination?.storageRelativePath ??
-                      "—"}
-                  </span>{" "}
-                  已存在。
-                </p>
-                <p className="mf-organize-section-note">
-                  当前文件在冲突决定被保存并由真实分析取代前不能纳入确认；
-                  这里不会自动覆盖、跳过或移动任何文件。
-                </p>
-              </>
-            ) : metadataTechnicalFailure ? (
-              <StatusBanner variant="warning" title="元数据服务查询失败">
-                <p role="status">{metadataTechnicalFailureReason()}</p>
-                <p className="mf-dashboard-meta">
-                  已知影响：当前文件未生成可确认方案，不能纳入本次整理；其他文件仍按各自事实独立核对。
-                </p>
-                <p className="mf-dashboard-meta">
-                  下一步：
-                  {metadataTechnicalFailureNextStep(organizeTaskId, false)}
-                </p>
-              </StatusBanner>
-            ) : item.failure !== null && !hasNativeProblem ? (
-              <StatusBanner variant="error" title="条目未就绪">
-                <p>{item.failure.message}</p>
-                <p className="mf-dashboard-meta">{item.failure.nextAction}</p>
-              </StatusBanner>
-            ) : null}
-            {hasNativeProblem && problemTaskItemId !== null ? (
-              <TaskItemRecoveryPanel
-                key={`${organizeTaskId}:${problemTaskItemId}:${token ?? "disconnected"}`}
-                taskId={organizeTaskId}
-                itemId={problemTaskItemId}
-                runId={organizeTaskId}
-                active={false}
-                mode="decision"
-                actionBarTargetId={
-                  filesHost ? FILES_REVIEW_ACTION_ID : undefined
+          }
+          metadataFailure={
+            metadataTechnicalFailure
+              ? {
+                  reason: metadataTechnicalFailureReason(),
+                  nextStep: metadataTechnicalFailureNextStep(
+                    organizeTaskId,
+                    false,
+                  ),
                 }
-                onAnalysisStarted={(savedChoice, savedKind) => {
-                  // The baseline reads the edit revision captured at the
-                  // operator's action, never during this render. Only the
-                  // Files host returns to its overview from this native form;
-                  // the in-place host keeps the panel's own status handling.
-                  if (!filesHost) return;
-                  beginFilesDecisionReturn(item.itemId, savedChoice, savedKind);
-                }}
-                onAnalysisRequested={decisionAnalysisRequested}
-                onAnalysisFailed={(unknown) => {
-                  if (!filesHost) return;
-                  const updatePhase = (
-                    phase: DecisionReturn["analysisPhase"],
-                  ) => {
-                    setFilesDecisionReturn((previous) =>
-                      previous?.itemId === item.itemId &&
-                      (previous.analysisPhase === "starting" ||
-                        previous.analysisPhase === "checking")
-                        ? { ...previous, analysisPhase: phase }
-                        : previous,
-                    );
-                  };
-                  if (!unknown) {
-                    updatePhase(null);
-                    return;
-                  }
-                  // A lost response can still have reached the Worker. Keep
-                  // the saved file while the same preparation is read once.
-                  // The recovery session retains its unknown-request lock
-                  // if this read cannot prove that analysis is underway.
-                  updatePhase("checking");
-                  void preparationQuery
-                    .refetch({ cancelRefetch: false })
-                    .then((read) => {
-                      const latest = read.data?.ok ? read.data.model : null;
-                      const analysisObserved =
-                        latest !== null &&
-                        ([
-                          "queued",
-                          "running",
-                          "waiting_stability",
-                          "analyzing",
-                        ].includes(latest.status) ||
-                          latest.previewId !== preparation?.previewId);
-                      updatePhase(analysisObserved ? "waiting" : null);
-                    });
-                }}
-                onDecisionStarted={() => {
-                  // The Files host records the exact file and edit position
-                  // before this command, so a late terminal result can
-                  // update its row without moving an operator who left.
-                  beginFilesDecisionSettle(item.itemId, problemTaskItemId);
-                }}
-                onDecisionSettled={(settled) => {
-                  // The retained dialog read owns the same-row fallback even
-                  // when this panel is replaced before its own effect runs.
-                  recordFilesDecisionSettled(
-                    item.itemId,
-                    problemTaskItemId,
-                    settled,
-                  );
-                }}
-                decisionDraft={decisionDrafts[problemTaskItemId]}
-                onDecisionDraftChange={(draft) => {
-                  if (draft.dirty) {
-                    fileDraftRevision.current += 1;
-                    setFilesDecisionReturn(null);
-                  }
-                  setDecisionDrafts((previous) => ({
-                    ...previous,
-                    [problemTaskItemId]: draft,
-                  }));
-                }}
-                onDecisionStatusChange={(status) => {
-                  setDecisionStatuses((previous) =>
-                    previous[problemTaskItemId] === status
-                      ? previous
-                      : { ...previous, [problemTaskItemId]: status },
-                  );
-                  // The same preparation read proves the accepted or
-                  // unknown analysis for this exact item; it does not rely
-                  // on the Task Center's separate run-overview read.
-                  if (
-                    status === "analysis_waiting" ||
-                    status === "analysis_unknown"
-                  ) {
-                    void preparationQuery.refetch();
-                    void intentQuery.refetch();
-                  }
-                }}
-              />
-            ) : item.conflicts.length > 0 ? (
-              <StatusBanner variant="error" title="无法打开当前文件的冲突决定">
-                <p role="status">
-                  尚未证明当前文件与本整理任务的审核条目关联；没有保存决定，
-                  也没有修改任何文件。请重新读取当前摘要，或关闭后从任务中心
-                  对应任务的冲突处理入口核对同一文件。
-                </p>
-              </StatusBanner>
-            ) : null}
-            {!filesReanalysisView && item.warnings.length > 0 ? (
-              <p className="mf-organize-section-note">
-                提示：{item.warnings.join("；")}
-              </p>
-            ) : null}
-            {!filesReanalysisView && item.history !== null ? (
-              <StatusBanner
-                variant="warning"
-                title="上次整理记录（同一文件版本）"
-              >
-                <p>
-                  {item.history.status === "partial"
-                    ? "上次整理部分成功"
-                    : "上次整理失败"}
-                  {item.history.uncertainEffects.length > 0
-                    ? ` · 未确认效果:${item.history.uncertainEffects
-                        .map(describeHistoryStep)
-                        .join("、")}(未知≠已核验)`
-                    : ""}
-                </p>
-                <p>{item.history.warning}</p>
-              </StatusBanner>
-            ) : null}
-          </section>
-        ) : null}
+              : null
+          }
+          recoveryPanel={recoveryPanel}
+        />
 
         <ManualOrganizeFilePlan
           item={item}
