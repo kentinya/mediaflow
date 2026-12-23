@@ -26,7 +26,7 @@
  *   reconciles the durable state. The lock is owned by the parent.
  */
 
-import type { LifecycleMutationResult } from "../../shared/api/api-client";
+import type { LifecycleMutationResult } from "../../shared/api/task-api";
 import {
   type LifecycleAction,
   type LifecycleProjection,

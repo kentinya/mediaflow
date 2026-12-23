@@ -8,7 +8,7 @@ import {
   fetchTaskDetail,
   type TaskListQueryOptions,
   type TaskDetailQueryOptions,
-} from "../../shared/api/api-client";
+} from "../../shared/api/task-api";
 
 export const taskListQueryKey = "operations.tasks" as const;
 

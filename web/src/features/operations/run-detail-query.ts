@@ -15,13 +15,13 @@ import {
   fetchRunItemEvidence,
   fetchRunItems,
   fetchRunRecords,
-  fetchTaskItemRecovery,
   type RunItemEvidenceRead,
   type RunItemsRead,
   type RunProblemItemsRead,
   type RunRecordsRead,
-} from "../../shared/api/api-client";
-import type { OperationsRead } from "../../shared/api/api-client";
+} from "../../shared/api/run-api";
+import { fetchTaskItemRecovery } from "../../shared/api/api-client";
+import type { OperationsRead } from "../../shared/api/operations-read";
 import type { TaskItemRecoveryModel } from "../../entities/operations/task-item-recovery";
 import type { RunProblemType } from "../../entities/operations/run";
 import { RUN_REFETCH_INTERVAL } from "./run-query";

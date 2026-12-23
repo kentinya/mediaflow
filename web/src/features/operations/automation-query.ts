@@ -17,7 +17,7 @@ import {
   type AutomationDefinitionsRead,
   type AutomationRecordsRead,
 } from "../../shared/api/automation-api";
-import type { OperationsFailure } from "../../shared/api/api-client";
+import type { OperationsFailure } from "../../shared/api/operations-read";
 
 export const automationListQueryKey = "operations.automation-list" as const;
 

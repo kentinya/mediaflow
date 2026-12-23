@@ -53,11 +53,11 @@ import {
   executeOrganizePreview,
   fetchFilesOrganizeWork,
   fetchOrganizeDiscovery,
-  mutateLifecycle,
   requestOrganizeDiscoveryAnalysis,
   updateOrganizeChoice,
   type OrganizeAdmissionOutcomeRead,
 } from "../../shared/api/api-client";
+import { mutateLifecycle } from "../../shared/api/task-api";
 import type {
   OrganizeIntentItemModel,
   OrganizePreviewModel,

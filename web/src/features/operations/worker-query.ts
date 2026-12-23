@@ -6,7 +6,7 @@ import { queryOptions } from "@tanstack/react-query";
 import {
   fetchWorkerReadiness,
   fetchWorkerList,
-} from "../../shared/api/api-client";
+} from "../../shared/api/worker-api";
 
 export const workerReadinessQueryKey = "operations.worker-readiness" as const;
 

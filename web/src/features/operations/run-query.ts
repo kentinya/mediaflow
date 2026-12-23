@@ -17,7 +17,7 @@ import {
   type RunInventoryRead,
   type RunProblemFilesQueryOptions,
   type RunProblemFilesRead,
-} from "../../shared/api/api-client";
+} from "../../shared/api/run-api";
 import {
   TERMINAL_RUN_STATUSES,
   type RunSummary,

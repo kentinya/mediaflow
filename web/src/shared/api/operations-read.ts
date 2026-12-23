@@ -1,3 +1,5 @@
+import { OperationsApiError } from "./api-errors";
+
 export type OperationsReadErrorCategory =
   | "unauthorized"
   | "forbidden"
@@ -74,4 +76,36 @@ export function operationsFailure(
   kind: OperationsReadErrorCategory,
 ): OperationsFailure {
   return OPERATIONS_FAILURES[kind];
+}
+
+export async function parseOperationsReadResponse<T>(
+  response: Response,
+  normalize: (payload: unknown) => T,
+): Promise<OperationsRead<T>> {
+  if (response.status === 401) {
+    throw new OperationsApiError("unauthorized");
+  }
+  if (response.status === 403) {
+    throw new OperationsApiError("forbidden");
+  }
+  if (response.status === 404) {
+    return { ok: false, failure: operationsFailure("not_found") };
+  }
+  if (response.status >= 500) {
+    return { ok: false, failure: operationsFailure("unavailable") };
+  }
+  if (!response.ok) {
+    return { ok: false, failure: operationsFailure("rejected") };
+  }
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new OperationsApiError("malformed");
+  }
+  try {
+    return { ok: true, model: normalize(payload) };
+  } catch {
+    throw new OperationsApiError("malformed");
+  }
 }

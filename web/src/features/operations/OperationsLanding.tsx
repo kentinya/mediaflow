@@ -23,9 +23,11 @@ import { useAuthAccount, useAuthToken } from "../../shared/api/auth-context";
 import {
   mutateLifecycle,
   type LifecycleMutationResult,
+} from "../../shared/api/task-api";
+import {
   type RunOverviewRead,
   type RunProblemFilesRead,
-} from "../../shared/api/api-client";
+} from "../../shared/api/run-api";
 import { ApiReadError } from "../../shared/api/api-errors";
 import { AuthorizedReadBoundary } from "../../shared/auth/AuthorizedReadBoundary";
 import { readAutomationReturnContext } from "../../shared/navigation/automation-return";

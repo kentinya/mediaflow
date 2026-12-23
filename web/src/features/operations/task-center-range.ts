@@ -6,7 +6,7 @@ import {
 import type {
   OperationsFailure,
   OperationsRead,
-} from "../../shared/api/api-client";
+} from "../../shared/api/operations-read";
 import { ApiReadError } from "../../shared/api/api-errors";
 
 type CursorPage = { readonly nextCursor: string | null };
