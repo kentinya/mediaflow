@@ -42,7 +42,6 @@ import {
   useReadReveal,
 } from "../../shared/ui/read-reveal";
 import { fetchAuthStatus } from "../../shared/api/auth-api";
-import type { OrganizeDiscoveryModel } from "../../entities/operations/discovery";
 import {
   executeOrganizePreview,
   updateOrganizeChoice,
@@ -99,6 +98,7 @@ import {
 import { runItemsQueryOptions } from "./run-detail-query";
 import { useManualOrganizePreparation } from "./use-manual-organize-preparation";
 import { useManualOrganizePreparationHandoff } from "./use-manual-organize-preparation-handoff";
+import { useManualOrganizeSubsetRefresh } from "./use-manual-organize-subset-refresh";
 import {
   runInventoryQueryKey,
   runOverviewQueryKey,
@@ -610,26 +610,34 @@ export function ManualOrganizeDialog({
   // links and reads its replacement. It cannot authorize confirmation.
   const [rangeReanalysisFrom, setRangeReanalysisFrom] =
     useState<OrganizePreviewModel | null>(null);
-  const [subsetRefresh, setSubsetRefresh] = useState<{
-    readonly from: OrganizePreviewModel;
-    readonly preparation: OrganizeDiscoveryModel;
-    readonly selected: readonly string[];
-    readonly phase: "reading" | "awaiting" | "unreadable" | "refused";
-    readonly accepted?: boolean;
-  } | null>(null);
   const readPreview =
     previewQuery.data?.ok === true ? previewQuery.data.model : undefined;
+  const {
+    subsetRefresh,
+    subsetRefreshPending,
+    subsetReadFailed,
+    subsetRefused,
+    subsetAnalysisStopped,
+    subsetRefreshCopy,
+    subsetRefreshPolling,
+    refreshingSubset,
+    refreshSubset,
+    retrySubsetRead,
+    clearSubsetRefresh,
+  } = useManualOrganizeSubsetRefresh({
+    token,
+    preparation,
+    preparationQuery,
+    previewQuery,
+    summaryPreviewId,
+    readPreview,
+  });
   const rangeReanalysisPending =
     rangeReanalysisFrom !== null &&
     (readPreview === undefined ||
       rangeReanalysisFrom.previewId === readPreview.previewId);
   const preview =
     readPreview ?? subsetRefresh?.from ?? rangeReanalysisFrom ?? undefined;
-  const subsetRefreshPending =
-    subsetRefresh !== null &&
-    (readPreview === undefined ||
-      readPreview.previewId === subsetRefresh.from.previewId ||
-      readPreview.previewId !== preparation?.previewId);
   const preparationSourceReadIncomplete =
     preparation !== undefined &&
     preparation.progress.incomplete &&
@@ -1995,65 +2003,6 @@ export function ManualOrganizeDialog({
         : admittedItemIds.has(item.itemId) &&
           continuedSubset.completed.some((old) => old.itemId === item.itemId),
     );
-  const readSubsetRefresh = async (
-    baseline: OrganizeDiscoveryModel,
-    accepted: boolean,
-  ) => {
-    const read = await preparationQuery.refetch();
-    const now =
-      read.data?.ok === true && !read.isError ? read.data.model : null;
-    setSubsetRefresh((state) => {
-      if (state === null || state.preparation !== baseline) return state;
-      return {
-        ...state,
-        accepted,
-        phase:
-          now === null
-            ? "unreadable"
-            : !accepted &&
-                now.version === baseline.version &&
-                now.status === baseline.status &&
-                now.previewId === baseline.previewId
-              ? "refused"
-              : "awaiting",
-      };
-    });
-    if (
-      now !== null &&
-      now.previewId === summaryPreviewId &&
-      now.previewId !== baseline.previewId
-    ) {
-      void previewQuery.refetch({ cancelRefetch: false });
-    }
-  };
-  const refreshSubsetMutation = useMutation({
-    mutationFn: (baseline: OrganizeDiscoveryModel) =>
-      requestOrganizeDiscoveryAnalysis(token, {
-        discoveryId: baseline.discoveryId,
-        expectedVersion: baseline.version,
-      }),
-    retry: false,
-    onSuccess: (response, baseline) => readSubsetRefresh(baseline, response.ok),
-    onError: (_error, baseline) => readSubsetRefresh(baseline, false),
-  });
-  const subsetReadFailed =
-    subsetRefreshPending &&
-    (subsetRefresh?.phase === "unreadable" ||
-      preparationQuery.isError ||
-      preparationQuery.data?.ok === false ||
-      previewQuery.isError ||
-      previewQuery.data?.ok === false);
-  const subsetRefused =
-    subsetRefreshPending && subsetRefresh?.phase === "refused";
-  const subsetAnalysisStopped =
-    subsetRefreshPending && preparation?.status === "failed";
-  const subsetRefreshCopy = subsetReadFailed
-    ? "暂时无法读取同一任务的新方案。当前不会确认或重发，重新读取方案后再继续。"
-    : subsetRefused
-      ? "本次分析未受理，文件没有变更。可重新更新剩余文件的方案。"
-      : subsetAnalysisStopped
-        ? "新方案未生成，本次没有提交整理。关闭后可在原任务中核对原因。"
-        : "正在更新剩余文件的方案；已整理的文件不会再次执行。";
   const executeDisabled =
     preview === undefined ||
     preview.executeAction.available !== true ||
@@ -2061,7 +2010,7 @@ export function ManualOrganizeDialog({
     preparationStatusRunning ||
     confirmationBlockedByHistory ||
     subsetRefreshPending ||
-    refreshSubsetMutation.isPending ||
+    refreshingSubset ||
     executionHistoryQuery.isFetching ||
     executeMutation.isPending ||
     openingTaskDetail ||
@@ -2460,11 +2409,7 @@ export function ManualOrganizeDialog({
         preparationPlanExpected ||
         primaryLimitAwaitingSettlement)) ||
       preparationAwaitingPlanHandoff ||
-      (subsetRefreshPending &&
-        subsetRefresh?.phase === "awaiting" &&
-        preparation?.previewId === subsetRefresh.from.previewId &&
-        !subsetAnalysisStopped &&
-        !subsetReadFailed));
+      subsetRefreshPolling);
   const refetchPreparation = preparationQuery.refetch;
   useEffect(() => {
     if (!preparationPolling) return;
@@ -4608,23 +4553,8 @@ export function ManualOrganizeDialog({
     setStep("confirm");
     setFilesOverviewVisible(false);
     if (canRefreshContinuedSubset && activeSelection.length > 0) {
-      beginSubsetRefresh();
+      refreshSubset(preview, activeSelection);
     }
-  };
-  const beginSubsetRefresh = () => {
-    if (
-      preview === undefined ||
-      preparation === undefined ||
-      refreshSubsetMutation.isPending
-    )
-      return;
-    setSubsetRefresh({
-      from: preview,
-      preparation,
-      selected: [...activeSelection],
-      phase: "reading",
-    });
-    refreshSubsetMutation.mutate(preparation);
   };
   const retainedHasEditableSibling =
     latestRetained !== null &&
@@ -4732,16 +4662,12 @@ export function ManualOrganizeDialog({
       actionDisabled =
         preparationQuery.isFetching ||
         previewQuery.isFetching ||
-        refreshSubsetMutation.isPending;
-      onAction = () =>
-        void readSubsetRefresh(
-          subsetRefresh.preparation,
-          subsetRefresh.accepted === true,
-        );
+        refreshingSubset;
+      onAction = retrySubsetRead;
     } else if (subsetRefused && canRefreshContinuedSubset) {
       action = "refreshSubset";
-      actionDisabled = refreshSubsetMutation.isPending;
-      onAction = beginSubsetRefresh;
+      actionDisabled = refreshingSubset;
+      onAction = () => refreshSubset(preview, activeSelection);
     } else if (confirmationRejection === "stale") {
       if (preparation?.actions.prepare.available === true) {
         action = "reanalyze";
@@ -4768,13 +4694,14 @@ export function ManualOrganizeDialog({
           openingTaskDetail ||
           (subsetRefreshPending && !subsetRefused)
         }
-        onReturn={() => {
-          if (filesHost) returnToFilesOverview();
-          else {
-            setSubsetRefresh(null);
-            setStep("review");
-          }
-        }}
+        onReturn={
+          filesHost
+            ? returnToFilesOverview
+            : () => {
+                clearSubsetRefresh();
+                setStep("review");
+              }
+        }
         blocker={confirmationBlocker}
         showBlocker={!subsetRefreshPending && confirmationRejection === null}
         action={action}
