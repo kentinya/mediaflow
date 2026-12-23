@@ -43,7 +43,7 @@ import { AuthorizedReadBoundary } from "../../shared/auth/AuthorizedReadBoundary
 import { Button } from "../../shared/ui/Button";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { useReadReveal } from "../../shared/ui/read-reveal";
-import { fetchAuthenticatedPrincipal } from "../../shared/api/api-client";
+import { fetchAuthenticatedPrincipal } from "../../shared/api/principal-api";
 import {
   reconcileAutomationSettings,
   saveAutomationSettings,

@@ -20,7 +20,7 @@ import {
   type RunProblemItemsRead,
   type RunRecordsRead,
 } from "../../shared/api/run-api";
-import { fetchTaskItemRecovery } from "../../shared/api/api-client";
+import { fetchTaskItemRecovery } from "../../shared/api/task-item-recovery-api";
 import type { OperationsRead } from "../../shared/api/operations-read";
 import type { TaskItemRecoveryModel } from "../../entities/operations/task-item-recovery";
 import type { RunProblemType } from "../../entities/operations/run";

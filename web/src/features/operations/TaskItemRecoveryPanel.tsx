@@ -8,7 +8,7 @@ import {
   prepareTaskItemRecoverySummary,
   searchTaskItemMetadata,
   submitTaskItemRecoveryDecision,
-} from "../../shared/api/api-client";
+} from "../../shared/api/task-item-recovery-api";
 import {
   executeOrganizePreview,
   type OrganizeAdmissionOutcomeRead,

@@ -34,7 +34,7 @@ import {
   fetchNotificationDefinitionDetail,
   type NotificationDefinitionsRead,
 } from "../../shared/api/notification-api";
-import { fetchAuthenticatedPrincipal } from "../../shared/api/api-client";
+import { fetchAuthenticatedPrincipal } from "../../shared/api/principal-api";
 import type { NotificationDefinitionsPage } from "../../entities/operations/notification";
 import {
   mergeNotificationDefinitionReads,

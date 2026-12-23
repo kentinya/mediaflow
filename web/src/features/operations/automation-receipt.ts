@@ -5,7 +5,7 @@ import {
   fetchAutomationRemovalIntent,
   reconcileAutomationPublicationFocused,
 } from "../../shared/api/automation-api";
-import type { AutomationMutationResult } from "../../shared/api/api-client";
+import type { ApiMutationResult as AutomationMutationResult } from "../../shared/api/api-mutation";
 import { type PendingAutomationPublication } from "./automation-publication-session";
 import { buildCandidateFromPublicationForm } from "./automation-create-form";
 

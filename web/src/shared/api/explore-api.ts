@@ -22,7 +22,7 @@ import {
   type ExplorePageModel,
 } from "../../entities/explore/explore";
 import { ApiReadError, type ApiReadErrorCategory } from "./api-errors";
-import type { FetchLike } from "./api-client";
+import type { FetchLike } from "./api-request";
 
 export type ExploreFailureKind =
   | "unauthorized"

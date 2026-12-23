@@ -43,7 +43,7 @@ import {
   readSettingsReturnContext,
   settingsReturnDestination,
 } from "../../shared/navigation/settings-return";
-import { fetchAuthenticatedPrincipal } from "../../shared/api/api-client";
+import { fetchAuthenticatedPrincipal } from "../../shared/api/principal-api";
 import {
   exportConfigurationPackage,
   fetchRevision,

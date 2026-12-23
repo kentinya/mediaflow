@@ -30,7 +30,7 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { useAuthGeneration, useAuthToken } from "../../shared/api/auth-context";
-import { fetchAuthenticatedPrincipal } from "../../shared/api/api-client";
+import { fetchAuthenticatedPrincipal } from "../../shared/api/principal-api";
 import { saveWebhookDefinition } from "../../shared/api/notification-api";
 import { notificationDefinitionDetailQueryOptions } from "./notification-query";
 import { useAuthorizedReadAuthorityRecovery } from "../../shared/auth/AuthorizedReadBoundary";

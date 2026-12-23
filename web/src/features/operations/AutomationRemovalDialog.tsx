@@ -9,7 +9,7 @@ import {
   fetchAutomationRemovalImpact,
   removeAutomationDefinitionFocused,
 } from "../../shared/api/automation-api";
-import type { AutomationMutationResult } from "../../shared/api/api-client";
+import type { ApiMutationResult as AutomationMutationResult } from "../../shared/api/api-mutation";
 import type {
   AutomationDefinitionFormAuthorityModel,
   AutomationRemovalImpactModel,

@@ -20,7 +20,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   fetchAuthenticatedPrincipal,
   type AuthenticatedPrincipalModel,
-} from "../../shared/api/api-client";
+} from "../../shared/api/principal-api";
 import { useAuthGeneration, useAuthToken } from "../../shared/api/auth-context";
 
 export type PrincipalIdentityState =

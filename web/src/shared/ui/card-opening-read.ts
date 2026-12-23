@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { FetchLike } from "../api/api-client";
+import type { FetchLike } from "../api/api-request";
 
 export const CARD_OPEN_TIMEOUT_MS = 8_000;
 

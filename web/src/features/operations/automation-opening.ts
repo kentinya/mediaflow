@@ -15,7 +15,7 @@ import {
   startCardOpening,
   type CardOpeningOutcome,
 } from "../../shared/ui/card-opening";
-import type { FetchLike } from "../../shared/api/api-client";
+import type { FetchLike } from "../../shared/api/api-request";
 import { ApiReadError } from "../../shared/api/api-errors";
 import { authStore } from "../../shared/api/auth-store";
 import { useExpiredSignIn } from "../../shared/auth/form-sign-in";
