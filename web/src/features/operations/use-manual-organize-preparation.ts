@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type {
   OrganizeDiscoveryModel,
   OrganizeDiscoveryStatus,
@@ -154,4 +154,68 @@ export function useManualOrganizePreparation({
     primaryLimitAwaitingSettlement,
     preparationPlanExpected,
   };
+}
+
+interface ManualOrganizePreparationPollingOptions {
+  readonly preparation: OrganizeDiscoveryModel | undefined;
+  readonly organizeFlowEnded: boolean;
+  readonly preparationEnteredReview: boolean;
+  readonly preparationHandoffReadFailed: boolean;
+  readonly workerCheckRequired: boolean;
+  readonly preparationPlanExpected: boolean;
+  readonly primaryLimitAwaitingSettlement: boolean;
+  readonly subsetRefreshPolling: boolean;
+  readonly refetchPreparation: (options: {
+    cancelRefetch: boolean;
+  }) => Promise<unknown>;
+}
+
+export function useManualOrganizePreparationPolling({
+  preparation,
+  organizeFlowEnded,
+  preparationEnteredReview,
+  preparationHandoffReadFailed,
+  workerCheckRequired,
+  preparationPlanExpected,
+  primaryLimitAwaitingSettlement,
+  subsetRefreshPolling,
+  refetchPreparation,
+}: ManualOrganizePreparationPollingOptions) {
+  const preparationStatus = preparation?.status;
+  /**
+   * A linked summary read is still part of this first preparation until the
+   * exact plan is actually handed to the review. Keep reading the same durable
+   * preparation so a cancellation from another tab settles the shared first
+   * screen instead of being discovered only after the late summary arrives.
+   */
+  const preparationAwaitingPlanHandoff =
+    preparation !== undefined &&
+    preparation.previewId !== null &&
+    !organizeFlowEnded &&
+    !preparationEnteredReview &&
+    !preparationHandoffReadFailed;
+  const preparationPolling =
+    preparationStatus !== undefined &&
+    !workerCheckRequired &&
+    !organizeFlowEnded &&
+    ((preparation?.previewId == null &&
+      !["failed", "cancelled", "paused"].includes(preparationStatus) &&
+      (["queued", "running", "waiting_stability", "analyzing"].includes(
+        preparationStatus,
+      ) ||
+        preparationPlanExpected ||
+        primaryLimitAwaitingSettlement)) ||
+      preparationAwaitingPlanHandoff ||
+      subsetRefreshPolling);
+  useEffect(() => {
+    if (!preparationPolling) return;
+    // An interval, not a self-rescheduling timeout: a poll whose response is
+    // structurally identical (the common `waiting_stability` case) produces no
+    // render, so a timeout would never be armed again.  The read stays bounded
+    // and only observes the durable preparation.
+    const timer = window.setInterval(() => {
+      void refetchPreparation({ cancelRefetch: false });
+    }, 1_500);
+    return () => window.clearInterval(timer);
+  }, [preparationPolling, refetchPreparation]);
 }

@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
+import type { OrganizeDiscoveryModel } from "../../entities/operations/discovery";
 import type { OrganizePreviewModel } from "../../entities/operations/organize";
 import type { ManualPreviewItemModel } from "../../entities/operations/preview";
 import { organizeExecutionListQueryOptions } from "./organize-query";
@@ -140,4 +141,56 @@ export function selectManualOrganizeItems({
   return refreshedSelection === null
     ? reviewSelection
     : refreshedSelection.filter((id) => reviewSelection.includes(id));
+}
+
+interface ContinuedSubsetRefreshOptions {
+  readonly continuedSubset: ContinuedSubset | null;
+  readonly preparation: OrganizeDiscoveryModel | undefined;
+  readonly preview: OrganizePreviewModel | undefined;
+  readonly preparationStatusRunning: boolean;
+  readonly previewSupersededByNewerPlan: boolean;
+  readonly executionHistoryReading: boolean;
+  readonly hasRetainedConfirmation: boolean;
+  readonly stalePlanItemCount: number;
+  readonly executableIds: readonly string[];
+  readonly admittedItemIds: ReadonlySet<string>;
+}
+
+/** A fresh same-task plan is required for an unsubmitted remainder. */
+export function canRefreshManualOrganizeSubset({
+  continuedSubset,
+  preparation,
+  preview,
+  preparationStatusRunning,
+  previewSupersededByNewerPlan,
+  executionHistoryReading,
+  hasRetainedConfirmation,
+  stalePlanItemCount,
+  executableIds,
+  admittedItemIds,
+}: ContinuedSubsetRefreshOptions): boolean {
+  return (
+    continuedSubset !== null &&
+    preparation?.organizeFlow?.continuable === true &&
+    !preparation.cancelRequested &&
+    preparation.actions.prepare.available &&
+    !preparationStatusRunning &&
+    preview !== undefined &&
+    preview.previewId === preparation.previewId &&
+    !preview.current &&
+    !preview.truncated &&
+    !preparation.progress.incomplete &&
+    !previewSupersededByNewerPlan &&
+    !executionHistoryReading &&
+    !hasRetainedConfirmation &&
+    stalePlanItemCount > 0 &&
+    preview.items.every((item) =>
+      item.current
+        ? continuedSubset.remaining.has(item.itemId) &&
+          executableIds.includes(item.itemId) &&
+          item.problemTaskItemId === null
+        : admittedItemIds.has(item.itemId) &&
+          continuedSubset.completed.some((old) => old.itemId === item.itemId),
+    )
+  );
 }

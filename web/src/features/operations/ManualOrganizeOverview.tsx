@@ -1,3 +1,14 @@
+import type { TaskItemRecoveryModel } from "../../entities/operations/task-item-recovery";
+import {
+  filesProblemBadge,
+  overviewPendingReason,
+  previewItemProblemKind,
+  settledDecisionReason,
+} from "./manual-organize-item-review";
+import {
+  operationLabel,
+  previewItemTechnicalStage,
+} from "./manual-organize-review-text";
 import type { ReactNode, RefObject } from "react";
 import type { OrganizeDiscoveryModel } from "../../entities/operations/discovery";
 import type { OrganizePreviewModel } from "../../entities/operations/organize";
@@ -333,5 +344,95 @@ export function ManualOrganizeOverviewRow({
         </span>
       </button>
     </li>
+  );
+}
+
+/** One Files overview row, derived only from the current exact summary. */
+const OVERVIEW_STATUS_LABELS: Readonly<Record<OrganizeOverviewStatus, string>> =
+  {
+    pending: "待处理",
+    ready: "可确认",
+    included: "已纳入",
+    recorded: "已有记录",
+  };
+
+export function ManualOrganizeFilesOverviewRow({
+  row: { item, record, settled, status, key },
+  omitted,
+  reanalyzing,
+  taskFact,
+  organizeTaskId,
+  organizeFlowEnded,
+  onOpenItem,
+  onOpenRecord,
+}: {
+  readonly row: FilesOverviewRow;
+  readonly omitted: boolean;
+  readonly reanalyzing: boolean;
+  readonly taskFact: TaskItemRecoveryModel | undefined;
+  readonly organizeTaskId: string | null;
+  readonly organizeFlowEnded: boolean;
+  readonly onOpenItem: (itemId: string) => void;
+  readonly onOpenRecord: (taskItemId: string) => void;
+}) {
+  const filename = item?.sourceFilename ?? record?.filename ?? key;
+  const problem =
+    item?.problemTaskItemId == null ? null : previewItemProblemKind(item);
+  const choicePending =
+    item !== null &&
+    status === "pending" &&
+    item.problemTaskItemId !== null &&
+    problem !== null;
+  const ready = item !== null && (status === "ready" || status === "included");
+  const statusText = reanalyzing
+    ? "重新分析中"
+    : settled !== null
+      ? settled.status === "skipped"
+        ? "已跳过"
+        : "已忽略"
+      : ready
+        ? "可确认"
+        : OVERVIEW_STATUS_LABELS[status];
+  const description = reanalyzing
+    ? "普通文件 · 重新分析中"
+    : settled !== null
+      ? settledDecisionReason(settled.status)
+      : ready
+        ? omitted
+          ? "暂不纳入"
+          : [
+              operationLabel(item.operation),
+              item.title,
+              item.mediaIdentity?.year,
+            ]
+              .filter(Boolean)
+              .join(" · ")
+        : choicePending
+          ? `${filesProblemBadge(problem)} · 待处理`
+          : item !== null
+            ? status === "pending" ||
+              item.capabilities?.verdict === "capability_gap" ||
+              previewItemTechnicalStage(item) === "metadata"
+              ? overviewPendingReason(
+                  item,
+                  organizeTaskId,
+                  taskFact,
+                  organizeFlowEnded,
+                )
+              : "已受理执行 · 实际结果见原任务"
+            : "";
+  return (
+    <ManualOrganizeOverviewRow
+      rowKey={key}
+      filename={filename}
+      status={status}
+      statusText={statusText}
+      description={description}
+      reanalyzing={reanalyzing}
+      onOpen={() => {
+        if (item !== null) onOpenItem(item.itemId);
+        else if (record !== null) onOpenRecord(record.taskItemId);
+      }}
+    />
   );
 }

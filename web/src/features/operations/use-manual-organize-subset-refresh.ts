@@ -140,16 +140,16 @@ export function useManualOrganizeSubsetRefresh({
   };
 
   return {
-    subsetRefresh,
-    subsetRefreshPending,
-    subsetReadFailed,
-    subsetRefused,
-    subsetAnalysisStopped,
-    subsetRefreshCopy,
-    subsetRefreshPolling,
-    refreshingSubset: refreshSubsetMutation.isPending,
-    refreshSubset,
-    retrySubsetRead,
-    clearSubsetRefresh: () => setSubsetRefresh(null),
+    session: subsetRefresh,
+    pending: subsetRefreshPending,
+    readFailed: subsetReadFailed,
+    refused: subsetRefused,
+    analysisStopped: subsetAnalysisStopped,
+    notice: subsetRefreshCopy,
+    polling: subsetRefreshPolling,
+    refreshing: refreshSubsetMutation.isPending,
+    refresh: refreshSubset,
+    retryRead: retrySubsetRead,
+    clear: () => setSubsetRefresh(null),
   };
 }

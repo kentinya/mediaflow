@@ -24,108 +24,58 @@
  * confirmation and destructive authorization stays with the backend.
  */
 
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+  useManualOrganizePlan,
+  type ManualOrganizeDialogSession,
+} from "./use-manual-organize-plan";
 import { useAuthToken } from "../../shared/api/auth-context";
-import {
-  useFirstProgressMinimum,
-  useReadReveal,
-} from "../../shared/ui/read-reveal";
-import { fetchAuthStatus } from "../../shared/api/auth-api";
-import {
-  executeOrganizePreview,
-  updateOrganizeChoice,
-  type OrganizeAdmissionOutcomeRead,
-} from "../../shared/api/organize-api";
-import {
-  fetchFilesOrganizeWork,
-  requestOrganizeDiscoveryAnalysis,
-} from "../../shared/api/files-organize-api";
-import { mutateLifecycle } from "../../shared/api/task-api";
-import type {
-  OrganizeIntentItemModel,
-  OrganizePreviewModel,
-} from "../../entities/operations/organize";
+import type { OrganizeIntentItemModel } from "../../entities/operations/organize";
 import type { ManualPreviewItemModel } from "../../entities/operations/preview";
-import type {
-  TaskItemDecisionKind,
-  TaskItemRecoveryModel,
-} from "../../entities/operations/task-item-recovery";
 import { Button } from "../../shared/ui/Button";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
-import { ModalCardShell } from "../../shared/ui/modal-card";
-import { FormDiscardConfirmation } from "../../shared/ui/form-exit";
-import { mediaLibraryListQueryOptions } from "../library/media-library-query";
-import { systemStatusQueryOptions } from "../library/system-status-query";
+import { ManualOrganizeDialogShell } from "./ManualOrganizeDialogShell";
 import {
-  useOrganizeAdmissionWatchGroup,
-  type OrganizeAdmissionWatchEntry,
-  type OrganizeAdmissionWatchState,
-} from "./organize-admission-watch";
-import {
-  beginOrganizeConfirmationRetention,
-  clearOrganizeConfirmation,
-  organizeConfirmationKey,
-  readOrganizeConfirmations,
-  type OrganizeConfirmationSubmission,
-  type OrganizeConfirmationWork,
-  type RetainedOrganizeConfirmation,
-} from "./organize-confirmation-session";
-import {
-  organizeExecutionListQueryKey,
-  organizeIntentQueryOptions,
-  organizePreviewQueryOptions,
-} from "./organize-query";
-import {
+  canRefreshManualOrganizeSubset,
   selectManualOrganizeItems,
   useManualOrganizeExecutionScope,
 } from "./use-manual-organize-execution-scope";
-import { useManualOrganizeDialogExit } from "./use-manual-organize-dialog-exit";
-import { useManualOrganizePreparation } from "./use-manual-organize-preparation";
-import { useManualOrganizePreparationHandoff } from "./use-manual-organize-preparation-handoff";
-import { useManualOrganizeSubsetRefresh } from "./use-manual-organize-subset-refresh";
 import {
-  holdManualOrganizeSubmitFeedback,
-  useManualOrganizeTaskHandoff,
-} from "./use-manual-organize-task-handoff";
+  useManualOrganizeCorrection,
+  type DecisionReturn,
+  type FileDraft,
+  type SaveNotice,
+} from "./use-manual-organize-correction";
 import {
-  runInventoryQueryKey,
-  runOverviewQueryKey,
-  runOverviewQueryOptions,
-} from "./run-query";
+  useManualOrganizeAnalysisReturn,
+  type FilesAnalysisArrival,
+  type FilesOverviewFocus,
+} from "./use-manual-organize-analysis-return";
+import {
+  useManualOrganizeDecisionResults,
+  useManualOrganizeSettledReturn,
+} from "./use-manual-organize-decision-results";
+import {
+  useManualOrganizeDialogExit,
+  useManualOrganizeStage,
+} from "./use-manual-organize-dialog-exit";
+import { useManualOrganizePreparationPolling } from "./use-manual-organize-preparation";
+import { useManualOrganizeSubmission } from "./use-manual-organize-submission";
+import { useManualOrganizeSourceCancel } from "./use-manual-organize-source-cancel";
+import { useManualOrganizeTaskHandoff } from "./use-manual-organize-task-handoff";
 import {
   PREPARATION_STATUS_LABELS,
   REASON_LABELS,
   label,
 } from "./organize-status-labels";
-import { ItemFindings, OrganizeHistoryReminder } from "./organize-summary";
+import { OrganizeHistoryReminder } from "./organize-summary";
 import {
   filesSourceLocation,
   metadataKey,
-  metadataTechnicalFailureNextStep,
-  metadataTechnicalFailureReason,
-  metadataTechnicalFailureSummary,
-  operationLabel,
   previewItemTechnicalStage,
 } from "./manual-organize-review-text";
-import {
-  ManualOrganizePreparation,
-  ManualOrganizePreparationNotice,
-} from "./ManualOrganizePreparation";
-import {
-  describePreparationScope,
-  getPreparationStoppedTitle,
-  presentManualOrganizePreparation,
-} from "./manual-organize-preparation-presentation";
-import { ManualOrganizeBatchReview } from "./ManualOrganizeBatchReview";
+import { useManualOrganizePreparationView } from "./use-manual-organize-preparation-view";
+import { ManualOrganizeConfirmationReview } from "./ManualOrganizeBatchReview";
 import { getManualOrganizeConfirmation } from "./manual-organize-confirmation";
 import {
   ManualOrganizeConfirmFooter,
@@ -133,51 +83,36 @@ import {
   ManualOrganizeSourceChangedFooter,
   type ManualOrganizeConfirmAction,
 } from "./ManualOrganizeConfirmFooter";
-import { ManualOrganizeFilePlan } from "./ManualOrganizeFilePlan";
-import { ManualOrganizeFileStatus } from "./ManualOrganizeFileStatus";
 import {
-  ManualOrganizeContinuationHeader,
-  ManualOrganizeReviewHeader,
-} from "./ManualOrganizeReviewHeader";
+  ManualOrganizeAnalysisReadback,
+  ManualOrganizeFileReview,
+} from "./ManualOrganizeFileReview";
 import {
-  ManualOrganizeCorrection,
-  ManualOrganizeInclusion,
-} from "./ManualOrganizeReviewControls";
+  ManualOrganizeFilesReviewFooter,
+  ManualOrganizeContinuationReviewFooter,
+  ManualOrganizePreparationFooter,
+} from "./ManualOrganizeReviewFooter";
+import { ManualOrganizeRecordDetail } from "./ManualOrganizeFileRecord";
+import {
+  previewItemProblemKind,
+  previewItemResultSignature,
+} from "./manual-organize-item-review";
 import {
   ManualOrganizeOverview,
-  ManualOrganizeOverviewRow,
+  ManualOrganizeFilesOverviewRow,
   type FilesOverviewNotice,
 } from "./ManualOrganizeOverview";
 import {
   getManualOrganizeOverviewRows,
   type FilesOverviewRow,
-  type OrganizeOverviewStatus,
 } from "./manual-organize-overview-rows";
-import {
-  taskItemSettledStatus,
-  useManualOrganizeFileRecords,
-  type FilesSettledDecision,
-  type FilesSettledRecord,
-} from "./use-manual-organize-file-records";
+import { type FilesSettledRecord } from "./use-manual-organize-file-records";
 import { FilesStatusCard } from "./FilesStatusCard";
-import { OrganizeReanalysis } from "./OrganizeReanalysis";
 import { usePrincipalIdentity } from "./principal-identity-query";
-import {
-  TaskItemRecoveryPanel,
-  type TaskItemDecisionDraft,
-  type TaskItemDecisionSettled,
-  type TaskItemRecoveryDecisionStatus,
-} from "./TaskItemRecoveryPanel";
+import type { TaskItemDecisionKind } from "../../entities/operations/task-item-recovery";
+import { useManualOrganizeNativeDecision } from "./use-manual-organize-native-decision";
 
-/** One admitted Files organize selection the dialog follows. */
-export type ManualOrganizeDialogSession =
-  | {
-      readonly phase: "submitting";
-      readonly resourceLibraryId: string;
-      readonly paths: readonly string[];
-      readonly requestId?: string;
-    }
-  | { readonly phase: "admitted"; readonly discoveryId: string };
+export type { ManualOrganizeDialogSession } from "./use-manual-organize-plan";
 
 export type ManualOrganizeDialogHost = "files" | "continuation";
 
@@ -208,232 +143,6 @@ export interface ManualOrganizeDialogProps {
   readonly taskReadNotice?: ReactNode;
 }
 
-interface FileDraft {
-  readonly recognitionTypeId: string;
-  readonly metadataKey: string;
-}
-
-interface SaveNotice {
-  readonly kind: "success" | "warning" | "error";
-  readonly text: string;
-  /** A saved choice whose analysis may simply be retried, without saving again. */
-  readonly retryAnalysis: boolean;
-  readonly acceptedAnalysis?: {
-    readonly previewId: string | null;
-    readonly savedChoice: string | null;
-  };
-}
-
-/**
- * The immutable identity of one confirmed Execute request (A53-01): captured
- * once when the operator confirms, it is the only input that request and its
- * later reconciliation ever read. A newer summary, a changed selection or a
- * re-read cannot rewrite any of its values.
- */
-type OrganizeSubmissionIdentity = OrganizeConfirmationSubmission;
-
-/** One Files overview row, derived only from the current exact summary. */
-const OVERVIEW_STATUS_LABELS: Readonly<Record<OrganizeOverviewStatus, string>> =
-  {
-    pending: "待处理",
-    ready: "可确认",
-    included: "已纳入",
-    recorded: "已有记录",
-  };
-
-/** The Files footer slot that owns the current legal per-file save action. */
-const FILES_REVIEW_ACTION_ID = "mf-organize-files-review-action";
-const FILES_ANALYSIS_RETURN_MS = 460;
-const FILES_REANALYSIS_DETAIL =
-  "决定已保存。新方案就绪后可继续复核，期间不会修改文件。";
-const FILES_PREPARATION_STAGE_MINIMUM_MS = 700;
-
-/**
- * The native four-type problem one current plan item still represents.
- * Mirrors the backend's own `manual_preview_plan_problem` boundary so the
- * overview can tell a real operator decision from a technical condition.
- */
-function previewItemProblemKind(
-  item: ManualPreviewItemModel,
-  includeStageFallback = true,
-): string | null {
-  // A current, executable plan item has no remaining operator problem even
-  // when its analysis evidence still carries the stage that produced it.
-  if (
-    item.current &&
-    item.status === "previewed" &&
-    item.executionState === "ready_for_explicit_authorization"
-  ) {
-    return null;
-  }
-  if (
-    item.conflicts.length > 0 &&
-    item.capabilities?.verdict !== "capability_gap"
-  ) {
-    return "conflict";
-  }
-  const analysis = item.analysis;
-  if (analysis !== null) {
-    const recognition = analysis.recognition;
-    if (recognition?.status != null && recognition.status !== "matched") {
-      return "recognition";
-    }
-    const metadataStatus = analysis.metadata?.status ?? null;
-    if (metadataStatus === "need_confirm" || metadataStatus === "ambiguous") {
-      return "metadata";
-    }
-    if (
-      metadataStatus === "not_found" ||
-      metadataStatus === "metadata_mismatch"
-    ) {
-      return "metadata_correction";
-    }
-    if (analysis.classification?.status === "unclassified") {
-      return "classification";
-    }
-  }
-  // The item's `stage` names where the pipeline stopped, including technical
-  // failures that published no operator problem. The Files host only trusts
-  // the four published business findings above, so a stage word can never
-  // become a candidate/decision instruction. The Base Task Center in-place
-  // continuation keeps its existing stage fallback for its unchanged body.
-  if (!includeStageFallback) return null;
-  switch (item.stage) {
-    case "recognition":
-      return "recognition";
-    case "metadata":
-      return "metadata";
-    case "metadata_correction":
-      return "metadata_correction";
-    case "classification":
-      return "classification";
-    case "conflict":
-      return "conflict";
-    default:
-      return null;
-  }
-}
-
-/** Metadata candidate and correction stay one family for "same problem" reads. */
-function problemFamily(value: string | null): string | null {
-  return value === "metadata_correction" ? "metadata" : value;
-}
-
-function problemKindLabel(value: string): string {
-  switch (value) {
-    case "recognition":
-      return "识别类型";
-    case "metadata":
-      return "元数据候选";
-    case "metadata_correction":
-      return "作品搜索修正";
-    case "classification":
-      return "分类目标";
-    case "conflict":
-      return "目标冲突";
-    default:
-      return "方案问题";
-  }
-}
-
-function filesProblemBadge(kind: string): string {
-  switch (kind) {
-    case "recognition":
-      return "识别恢复";
-    case "metadata":
-    case "metadata_correction":
-      return "元数据恢复";
-    case "classification":
-      return "分类恢复";
-    case "conflict":
-      return "冲突处理";
-    default:
-      return "待处理";
-  }
-}
-
-/**
- * The exact item facts a delayed re-analysis may change. A newer sibling
- * summary without a different signature for this item proves nothing about
- * this file and must not move the operator.
- */
-function previewItemResultSignature(item: ManualPreviewItemModel): string {
-  return JSON.stringify({
-    status: item.status,
-    current: item.current,
-    executionState: item.executionState,
-    recognitionType: item.recognitionType,
-    operation: item.operation,
-    target: item.targetPath ?? item.destination?.storageRelativePath ?? null,
-    title: item.title,
-    providerId: item.providerId,
-    failure:
-      item.failure === null
-        ? null
-        : [item.failure.category, item.failure.message],
-    problemTaskItemId: item.problemTaskItemId,
-    conflicts: item.conflicts.map((value) => value.type),
-    recognition: item.analysis?.recognition?.status ?? null,
-    metadata: item.analysis?.metadata?.status ?? null,
-    classification: item.analysis?.classification?.status ?? null,
-    attachments: item.attachments.length,
-    warnings: item.warnings.length,
-  });
-}
-
-/** The proven Storage identity shared by one plan row and its TaskItem. */
-/** Only a live four-type review still owes this item an operator action. */
-function taskItemLiveProblemKind(
-  fact: TaskItemRecoveryModel | undefined,
-): string | null {
-  if (fact === undefined) return null;
-  if (
-    fact.recoveryKind !== "business_problem" &&
-    fact.recoveryKind !== "recovery_lineage"
-  ) {
-    return null;
-  }
-  return fact.decision?.kind ?? null;
-}
-
-function settledDecisionReason(status: FilesSettledDecision["status"]): string {
-  return status === "skipped"
-    ? "该文件已按当前决定跳过，未纳入本次整理；来源与现有目标保持原状，原任务保留该结果。"
-    : "该文件已忽略，未纳入本次整理；来源与现有目标保持原状，审核记录保留该结果。";
-}
-
-/** One operator-facing next step for an item that is not ready to confirm. */
-function overviewPendingReason(
-  item: ManualPreviewItemModel,
-  organizeTaskId: string | null,
-  taskFact: TaskItemRecoveryModel | undefined,
-  organizeFlowEnded: boolean,
-): string {
-  const settled = taskItemSettledStatus(taskFact);
-  if (settled !== null) return settledDecisionReason(settled);
-  if (item.capabilities?.verdict === "capability_gap") {
-    return "存储不支持计划操作。该文件未进入执行，原文件未变更。";
-  }
-  if (previewItemTechnicalStage(item) === "metadata") {
-    return metadataTechnicalFailureSummary(organizeTaskId, false);
-  }
-  // The durable TaskItem is the exact problem this row can still open. The
-  // plan's own analysis is the fallback only while that read is unavailable;
-  // a stale plan field must never hide a live decision the file still offers.
-  const problem =
-    taskFact === undefined
-      ? previewItemProblemKind(item, false)
-      : taskItemLiveProblemKind(taskFact);
-  if (!organizeFlowEnded && organizeTaskId !== null && problem !== null) {
-    return `需要处理${problemKindLabel(problem)}；打开该文件保存决定并重新分析后可回到概览核对。`;
-  }
-  if (!item.current) {
-    return "该文件已不在当前方案中；需要重新分析后才能再次核对或纳入。";
-  }
-  if (item.failure !== null) return item.failure.message;
-  return item.nextAction ?? "该文件当前未就绪；核对当前事实后重新分析。";
-}
-
 export function ManualOrganizeDialog({
   session,
   onPreparationFound,
@@ -445,174 +154,41 @@ export function ManualOrganizeDialog({
 }: ManualOrganizeDialogProps) {
   const filesHost = host === "files";
   const token = useAuthToken();
-  const queryClient = useQueryClient();
   const principalIdentity = usePrincipalIdentity();
   const principalId =
     principalIdentity.resolved === true ? principalIdentity.principalId : null;
-  const originalRequest =
-    session.phase === "submitting" && session.requestId !== undefined
-      ? {
-          resourceLibraryId: session.resourceLibraryId,
-          requestId: session.requestId,
-        }
-      : null;
-  const submittingFromFiles =
-    filesHost && session.phase === "submitting" && originalRequest === null;
-  const [initialFilesSubmission] = useState(
-    submittingFromFiles ? session : null,
-  );
-  const submittingFeedback = useReadReveal(
-    submittingFromFiles,
-    0,
-    FILES_PREPARATION_STAGE_MINIMUM_MS,
-  );
-  const originalRequestRead = useQuery({
-    queryKey: ["files-organize-original-request", token, originalRequest],
-    queryFn: () => fetchFilesOrganizeWork(token, originalRequest!),
-    enabled: token !== null && originalRequest !== null,
-    retry: false,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-  });
-  const originalDiscoveryId = originalRequestRead.data?.ok
-    ? originalRequestRead.data.items.find(
-        (item) => item.admissionRequestId === originalRequest?.requestId,
-      )?.discoveryId
-    : undefined;
-  useEffect(() => {
-    if (originalDiscoveryId !== undefined)
-      onPreparationFound?.(originalDiscoveryId);
-  }, [originalDiscoveryId, onPreparationFound]);
-  const discoveryId = session.phase === "admitted" ? session.discoveryId : "";
-  const confirmationWork: OrganizeConfirmationWork = {
-    kind: "files",
-    discoveryId,
-  };
-
-  // ---- durable reads -------------------------------------------------
   const {
-    preparationQuery,
-    preparation,
-    workerCheckRequired,
-    workerReadFailed,
-    workerReadPending,
-    checkWorker,
-    preparationStartedFull,
-    preparationTwoStep,
-    organizeFlowEnded,
-    preparationObservedLive,
-    showLiveFileSettlement,
-    primaryLimitStopped,
-    primaryLimitAwaitingSettlement,
-    preparationPlanExpected,
-  } = useManualOrganizePreparation({
-    token,
+    preparationRead,
+    subset,
     discoveryId,
-    filesHost,
-    submitting: session.phase === "submitting",
-  });
-  const intentQuery = useQuery(
-    organizeIntentQueryOptions(
-      token,
-      preparation?.intentId ?? "",
-      !organizeFlowEnded && preparation?.intentId != null,
-    ),
-  );
-  const intent =
-    intentQuery.data?.ok === true ? intentQuery.data.model : undefined;
-  // A re-analysis temporarily clears the linked Preview while the resident
-  // Worker plans again.  The intent's own latest saved plan stays readable as
-  // the superseded review during that window, so the card never hides the file
-  // the operator just saved; every mutating control is separately blocked
-  // while the Worker runs or the plan is no longer current.
-  const savedPlanId =
-    !organizeFlowEnded && preparation?.previewId == null
-      ? (intent?.latestPlan?.previewId ?? null)
-      : null;
-  const summaryPreviewId =
-    !organizeFlowEnded || showLiveFileSettlement
-      ? (preparation?.previewId ?? savedPlanId ?? "")
-      : "";
-  const previewQuery = useQuery({
-    ...organizePreviewQueryOptions(
-      token,
-      summaryPreviewId,
-      summaryPreviewId !== "",
-    ),
-    // A completed sibling can retire a cached preview before its stale time.
-    refetchOnMount: filesHost ? true : "always",
-  });
-  // Keep the old overview readable while this explicitly requested refresh
-  // links and reads its replacement. It cannot authorize confirmation.
-  const [rangeReanalysisFrom, setRangeReanalysisFrom] =
-    useState<OrganizePreviewModel | null>(null);
-  const readPreview =
-    previewQuery.data?.ok === true ? previewQuery.data.model : undefined;
-  const {
-    subsetRefresh,
-    subsetRefreshPending,
-    subsetReadFailed,
-    subsetRefused,
-    subsetAnalysisStopped,
-    subsetRefreshCopy,
-    subsetRefreshPolling,
-    refreshingSubset,
-    refreshSubset,
-    retrySubsetRead,
-    clearSubsetRefresh,
-  } = useManualOrganizeSubsetRefresh({
-    token,
-    preparation,
-    preparationQuery,
+    checkingOriginalRequest,
+    originalRequestRead,
+    initialFilesSubmission,
+    submittingFeedback,
+    intent,
+    intentQuery,
+    preview,
     previewQuery,
-    summaryPreviewId,
     readPreview,
-  });
-  const rangeReanalysisPending =
-    rangeReanalysisFrom !== null &&
-    (readPreview === undefined ||
-      rangeReanalysisFrom.previewId === readPreview.previewId);
-  const preview =
-    readPreview ?? subsetRefresh?.from ?? rangeReanalysisFrom ?? undefined;
-  const preparationSourceReadIncomplete =
-    preparation !== undefined &&
-    preparation.progress.incomplete &&
-    preparation.progress.incompleteReason === "read_failure" &&
-    preparation.progress.materialRefusal === null;
-  const {
+    summaryPreviewId,
+    rangeReanalysisFrom,
+    setRangeReanalysisFrom,
+    rangeReanalysisPending,
+    preparationSourceReadIncomplete,
     preparationPlanObserved,
     preparationHandoffReadFailed,
     retryPreparationHandoff,
-  } = useManualOrganizePreparationHandoff({
-    token,
-    discoveryId,
+    preparationUnavailable,
+    preparationEnteredReview,
+    resourceLibraries,
+    mediaLibraries,
+  } = useManualOrganizePlan({ token, filesHost, session, onPreparationFound });
+  const {
     preparation,
-    previewSummaryId: preview?.previewId,
+    preparationQuery,
     organizeFlowEnded,
-    startedWithFilesSubmission: initialFilesSubmission !== null,
-    preparationSourceReadIncomplete,
-  });
-  const preparationUnavailable =
-    session.phase === "admitted" &&
-    !workerCheckRequired &&
-    (preparationQuery.isError || preparationQuery.data?.ok === false) &&
-    !preparationHandoffReadFailed &&
-    !preparationPlanObserved;
-  const preparationEnteredReview =
-    preparationObservedLive && preparationPlanObserved;
-  // Both batch-review entries use the verified library names and paths.
-  const filesSystemStatusQuery = useQuery({
-    ...systemStatusQueryOptions(token),
-    enabled:
-      token !== null &&
-      (filesHost || (preview !== undefined && !organizeFlowEnded)),
-  });
-  const filesMediaLibraryListQuery = useQuery({
-    ...mediaLibraryListQueryOptions(token),
-    enabled:
-      token !== null &&
-      (filesHost || (preview !== undefined && !organizeFlowEnded)),
-  });
+    showLiveFileSettlement,
+  } = preparationRead;
   const filesOrganizeTaskId = preparation?.organizeTaskId ?? null;
   const {
     executionHistoryAvailable,
@@ -647,45 +223,12 @@ export function ManualOrganizeDialog({
    */
   const [filesRecordDetail, setFilesRecordDetail] =
     useState<FilesSettledRecord | null>(null);
-  const [filesOverviewFocus, setFilesOverviewFocus] = useState<
-    | { readonly kind: "heading" }
-    | { readonly kind: "item"; readonly itemId: string }
-    | null
-  >(null);
-  /**
-   * The exact per-file decision response a host is waiting for. The baseline
-   * signature and preview identity are captured when analysis is accepted, so
-   * only a different read-back for this same item may complete it. The Files
-   * host returns to its overview; the in-place Task Center host resolves the
-   * result on the same file it acted on.
-   */
-  interface DecisionReturn {
-    readonly itemId: string;
-    readonly filename: string;
-    readonly source: string;
-    readonly pageLabel: string;
-    readonly pagePosition: number;
-    readonly pageItemIds: readonly string[];
-    readonly analysisPhase?:
-      "starting" | "checking" | "waiting" | "refused" | "unknown" | null;
-    readonly savedChoice?: string;
-    readonly previewId: string;
-    readonly signature: string;
-    readonly problem: string | null;
-    readonly displayProblem: string | null;
-    readonly draftRevision: number;
-  }
+  const [filesOverviewFocus, setFilesOverviewFocus] =
+    useState<FilesOverviewFocus | null>(null);
   const [filesDecisionReturn, setFilesDecisionReturn] =
     useState<DecisionReturn | null>(null);
-  const [filesCorrectionRequest, setFilesCorrectionRequest] = useState<{
-    readonly itemId: string;
-    readonly savedChoice: string | null;
-  } | null>(null);
-  const [filesAnalysisArrival, setFilesAnalysisArrival] = useState<{
-    readonly decision: DecisionReturn;
-    readonly previewId: string;
-    readonly notice: NonNullable<typeof filesOverviewNotice>;
-  } | null>(null);
+  const [filesAnalysisArrival, setFilesAnalysisArrival] =
+    useState<FilesAnalysisArrival | null>(null);
   const [continuationDecisionReturn, setContinuationDecisionReturn] =
     useState<DecisionReturn | null>(null);
   /**
@@ -693,60 +236,14 @@ export function ManualOrganizeDialog({
    * and arms the in-place resolution only when that request's result is
    * unknown, so the ordinary success path keeps its existing presentation.
    */
-  const continuationDecisionBaseline = useRef<DecisionReturn | null>(null);
+  const continuationDecisionBaselineRef = useRef<DecisionReturn | null>(null);
   /**
    * The in-place baseline whose result was already stated. A read completion
    * that lands after that result must not re-open the wait for it.
    */
-  const resolvedContinuationBaseline = useRef<DecisionReturn | null>(null);
-  /**
-   * The exact same-preparation reconciliation of an unknown per-file analysis
-   * response. `reading` keeps the saved choice and the submit control locked;
-   * `awaiting` means the read proved admission and the next plan is pending;
-   * `unreadable` keeps the lock and offers only another read of this
-   * preparation, never a second analysis request.
-   */
-  interface AnalysisReadback {
-    readonly itemId: string;
-    readonly filename: string;
-    readonly previewId: string | null;
-    readonly preparationVersion: number;
-    readonly preparationStatus: string;
-    readonly phase: "reading" | "awaiting" | "unreadable";
-  }
-  const [analysisReadback, setAnalysisReadback] =
-    useState<AnalysisReadback | null>(null);
-  const analysisReadbackVersion = useRef(0);
-  const clearAnalysisReadback = useCallback(() => {
-    analysisReadbackVersion.current += 1;
-    setAnalysisReadback(null);
-  }, []);
+  const resolvedContinuationBaselineRef = useRef<DecisionReturn | null>(null);
   /** Bumped only by a real operator edit, never by saving or read-back. */
   const fileDraftRevision = useRef(0);
-  /**
-   * The exact item result a saved decision/ignore proved for a Files row. It
-   * is keyed by the durable item and its TaskItem so a later plan cannot reuse
-   * the result for another problem. A durable same-item read covers refresh.
-   */
-  const [filesDecisionResults, setFilesDecisionResults] = useState<
-    Readonly<Record<string, FilesSettledDecision>>
-  >({});
-  /**
-   * The file and edit position visible when a decision command started. A
-   * response only returns to the overview while these are still the exact
-   * values the operator saw; a late result otherwise just updates its row.
-   */
-  const filesDecisionAction = useRef<{
-    readonly itemId: string;
-    readonly taskItemId: string;
-    readonly filename: string;
-    readonly draftRevision: number;
-  } | null>(null);
-  const [filesSettledDecision, setFilesSettledDecision] = useState<{
-    readonly itemId: string;
-    readonly taskItemId: string;
-    readonly status: "skipped" | "ignored";
-  } | null>(null);
   /** The visible position before any durable anchor has been picked. */
   const [index, setIndex] = useState(0);
   /**
@@ -761,143 +258,47 @@ export function ManualOrganizeDialog({
    * can never carry an inclusion decision across items by array position.
    */
   const [excluded, setExcluded] = useState<ReadonlySet<string>>(new Set());
-  const [drafts, setDrafts] = useState<Readonly<Record<string, FileDraft>>>({});
-  const [notices, setNotices] = useState<Readonly<Record<string, SaveNotice>>>(
-    {},
-  );
-  const [decisionDrafts, setDecisionDrafts] = useState<
-    Readonly<Record<string, TaskItemDecisionDraft>>
-  >({});
-  /**
-   * The panel's one primary state per exact problem TaskItem, so the dialog's
-   * nearby copy follows the real decision/waiting/refusal instead of repeating
-   * an outdated instruction.  It is presentation only and grants nothing.
-   */
-  const [decisionStatuses, setDecisionStatuses] = useState<
-    Readonly<Record<string, TaskItemRecoveryDecisionStatus>>
-  >({});
-  /**
-   * The preparation's own analysis action has no TaskItem: its in-flight,
-   * accepted or rejected fact belongs to this one durable preparation, never
-   * to an invented empty item or a confirmation page that cannot be reached.
-   */
-  const [preparationNotice, setPreparationNotice] = useState<SaveNotice | null>(
-    null,
-  );
   const [result, setResult] = useState<string | null>(null);
-  const [confirmationRejection, setConfirmationRejection] = useState<
-    "stale" | "source" | "permission" | null
-  >(null);
-  const [permissionReadResult, setPermissionReadResult] = useState<
-    "denied" | "unavailable" | null
-  >(null);
-  const [sourceCancelNeedsRead, setSourceCancelNeedsRead] = useState(false);
-  const [submittingKey, setSubmittingKey] = useState<string | null>(null);
   const [allowOverwrite, setAllowOverwrite] = useState(false);
   const [allowSourceCleanup, setAllowSourceCleanup] = useState(false);
   const [confirmationSelectionKey, setConfirmationSelectionKey] = useState<
     string | null
   >(null);
-  /**
-   * The exact confirmations saved before their POST. Reading them here is
-   * what makes a refresh, a reopen of the same preparation or a same-principal
-   * re-authentication resume the bounded, read-only admission check instead of
-   * offering a fresh confirmation that could duplicate admitted work.
-   */
-  const [retained, setRetained] = useState<
-    readonly RetainedOrganizeConfirmation[]
-  >([]);
-  /**
-   * One explicit refusal that may still coincide with an earlier admission
-   * (duplicate/concurrent/stale). The exact retained request stays readable
-   * until the admission query proves whether it was admitted.
-   */
-  const [ambiguousRefusal, setAmbiguousRefusal] = useState<{
-    readonly key: string;
-    readonly message: string;
-    readonly stale: boolean;
-  } | null>(null);
   const [openingTaskDetail, setOpeningTaskDetail] = useState(false);
 
-  const refreshRetained = useCallback(() => {
-    if (principalId === null || discoveryId === "") {
-      setRetained([]);
-      return;
-    }
-    setRetained(
-      readOrganizeConfirmations(principalId, { kind: "files", discoveryId }),
-    );
-  }, [principalId, discoveryId]);
-  useEffect(() => {
-    // Reading the browser-retained request is synchronizing this component
-    // with external storage after the exact principal/work context changed.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    refreshRetained();
-  }, [refreshRetained]);
-
-  const watchEntries: readonly OrganizeAdmissionWatchEntry[] = useMemo(
-    () =>
-      retained
-        .map((entry) => ({
-          key: organizeConfirmationKey(entry.work, entry.submission),
-          submission: entry.submission,
-          workId: discoveryId,
-        }))
-        .filter((entry) => entry.key !== submittingKey),
-    [retained, discoveryId, submittingKey],
-  );
-  const handleRetainedOutcome = (
-    entry: OrganizeAdmissionWatchEntry,
-    outcome: OrganizeAdmissionOutcomeRead,
-    attempt: number,
-  ) => {
-    if (principalId === null || discoveryId === "") return;
-    if (!outcome.ok) return;
-    const model = outcome.model;
-    if (model.outcome === "known") {
-      if (model.taskId === null || model.taskId === "") {
-        // The durable admission is proven but this answer cannot name the
-        // exact Task. Keep the retained request and never guess a run.
-        return;
-      }
-      void handleHandoff(model.taskId, () => {
-        clearOrganizeConfirmation(
-          principalId,
-          confirmationWork,
-          entry.submission,
-        );
-      });
-      return;
-    }
-    if (model.outcome === "not_admitted") {
-      if (ambiguousRefusal?.key === entry.key && attempt >= 2) {
-        // A second successful no-record read, after the submit itself
-        // settled, proves the refused request admitted nothing. The original
-        // input stays available in the reviewed plan; no second request is
-        // sent automatically.
-        clearOrganizeConfirmation(
-          principalId,
-          confirmationWork,
-          entry.submission,
-        );
-        refreshRetained();
-        if (ambiguousRefusal.stale) setConfirmationRejection("stale");
-        else setResult(ambiguousRefusal.message);
-        setAmbiguousRefusal(null);
-      }
-      return;
-    }
-    // not_equivalent keeps the retained request and the request lock. The
-    // operator must inspect the durable records; no action is offered.
-  };
-  const watch = useOrganizeAdmissionWatchGroup({
-    enabled: principalId !== null && watchEntries.length > 0,
+  const {
+    hasRetainedConfirmation,
+    latestRetained,
+    retainedPlan,
+    latestWatchState,
+    canResubmitRetained,
+    resubmitRetained,
+    refreshRetained,
+    executePending,
+    pendingSelection: submittedItemIds,
+    confirmationRejection,
+    permissionReadResult,
+    permissionReadPending,
+    readPermission,
+    resetConfirmationRejection,
+    retryRetainedRead,
+    submitCurrentConfirmation,
+  } = useManualOrganizeSubmission({
     token,
     principalId,
-    entries: watchEntries,
-    explicitReviewRecovery: true,
-    confirmAbsenceManually: ambiguousRefusal === null,
-    onOutcome: handleRetainedOutcome,
+    discoveryId,
+    filesHost,
+    preview,
+    previewQuery,
+    summaryPreviewId,
+    organizeFlowEnded,
+    setResult,
+    clearAuthorization: () => {
+      setAllowOverwrite(false);
+      setAllowSourceCleanup(false);
+    },
+    onTaskHandoff: (taskId, clearConfirmation, progressMinimum) =>
+      handleHandoff(taskId, clearConfirmation, progressMinimum),
   });
   const subsetEntryPending =
     !filesHost &&
@@ -917,99 +318,22 @@ export function ManualOrganizeDialog({
     filesSettledRecordsFetching,
     rereadFilesSettledRecords,
     filesSettledDecisionFor,
-    linkedSettlements,
-  } = useManualOrganizeFileRecords({
+    beginFilesDecisionSettle,
+    recordFilesDecisionSettled,
+    decisionSettlement,
+  } = useManualOrganizeDecisionResults({
     token,
     filesHost,
     preview,
+    items,
     filesOrganizeTaskId,
     readSettledRecords:
       (!organizeFlowEnded && (filesHost || preview !== undefined)) ||
       showLiveFileSettlement,
-    filesDecisionResults,
+    fileDraftRevisionRef: fileDraftRevision,
+    refetchPreview: previewQuery.refetch,
+    refetchPreparation: preparationQuery.refetch,
   });
-  /**
-   * Every settled result this exact summary's linked TaskItems prove. The
-   * Files host keeps this read authoritative: when a decision response is
-   * lost, the panel that made the request may already be replaced by this
-   * item's terminal row. The retained dialog read must still update that row
-   * and, if the operator is still on the same file, return to the overview.
-   */
-  const filesDurableSettlementKey = linkedSettlements
-    .map(
-      ({ itemId, taskItemId, status }) => `${itemId}:${taskItemId}:${status}`,
-    )
-    .sort()
-    .join("|");
-  const filesDurableSettlementsSeen = useRef<Set<string>>(new Set());
-  useLayoutEffect(() => {
-    if (!filesHost || filesDurableSettlementKey === "") return;
-    const fresh = linkedSettlements.filter(({ itemId, taskItemId, status }) => {
-      const key = `${itemId}:${taskItemId}:${status}`;
-      if (filesDurableSettlementsSeen.current.has(key)) return false;
-      filesDurableSettlementsSeen.current.add(key);
-      return true;
-    });
-    if (fresh.length === 0) return;
-    // The durable result is this row's own outcome, never a sibling's. It is
-    // recorded even when the operator has moved elsewhere, so a later
-    // confirmation can never include a just-settled item.
-    setFilesDecisionResults((previous) => {
-      const next = { ...previous };
-      for (const row of fresh) {
-        next[row.itemId] = {
-          taskItemId: row.taskItemId,
-          status: row.status,
-        };
-      }
-      return next;
-    });
-    const action = filesDecisionAction.current;
-    if (action === null) return;
-    const matched = fresh.find(
-      (row) =>
-        row.itemId === action.itemId && row.taskItemId === action.taskItemId,
-    );
-    if (matched === undefined) return;
-    // The existing settlement effect applies the exact position, draft and
-    // review guards and then returns to the overview with focus on this row.
-    setFilesSettledDecision(matched);
-    void previewQuery.refetch({ cancelRefetch: false });
-    void preparationQuery.refetch();
-    // The status key changes exactly when a durable result appears or ends;
-    // the objects it was derived from are the same render's exact reads.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filesDurableSettlementKey, filesHost]);
-  /**
-   * The native problems this exact summary currently exposes. A stored
-   * decision draft whose TaskItem is no longer part of it belongs to a
-   * superseded analysis and must never pin the close prompt by itself.
-   */
-  const liveProblemItemIds = useMemo(() => {
-    const ids = new Set<string>();
-    for (const item of preview?.items ?? []) {
-      if (item.problemTaskItemId !== null) ids.add(item.problemTaskItemId);
-    }
-    return ids;
-  }, [preview]);
-  const liveProblemKey = JSON.stringify([...liveProblemItemIds].sort());
-  const [problemItemsKey, setProblemItemsKey] = useState<string | null>(null);
-  if (preview !== undefined && problemItemsKey !== liveProblemKey) {
-    setProblemItemsKey(liveProblemKey);
-    setDecisionDrafts((previous) => {
-      const keys = Object.keys(previous);
-      if (keys.every((key) => liveProblemItemIds.has(key))) return previous;
-      const next: Record<string, TaskItemDecisionDraft> = {};
-      for (const key of keys) {
-        const draft = previous[key];
-        if (draft !== undefined && liveProblemItemIds.has(key)) {
-          next[key] = draft;
-        }
-      }
-      return next;
-    });
-  }
-
   const activeSelection = selectManualOrganizeItems({
     items,
     executableIds,
@@ -1018,8 +342,8 @@ export function ManualOrganizeDialog({
     continuedSubset,
     filesSettledDecisionFor,
     refreshedSelection:
-      step === "confirm" && subsetRefresh !== null
-        ? subsetRefresh.selected
+      step === "confirm" && subset.session !== null
+        ? subset.session.selected
         : null,
   });
   const {
@@ -1049,6 +373,37 @@ export function ManualOrganizeDialog({
       (hasMetadataFailure && filesDecisionReturn !== null) ||
       filesOverviewNotice?.kind === "error");
 
+  const {
+    drafts,
+    setDrafts,
+    notices,
+    setNotices,
+    preparationNotice,
+    setPreparationNotice,
+    filesCorrectionRequest,
+    analysisReadback,
+    clearAnalysisReadback,
+    retryAnalysisReadback,
+    saveMutation,
+  } = useManualOrganizeCorrection({
+    token,
+    filesHost,
+    preparation,
+    intent,
+    items,
+    hasRetainedConfirmation,
+    preparationQuery,
+    intentQuery,
+    setResult,
+    clearRangeReanalysis: () => setRangeReanalysisFrom(null),
+    clearOverviewNotice: () => setFilesOverviewNotice(null),
+    decisionBaselineFor: (item) => decisionBaselineFor(item),
+    setFilesDecisionReturn,
+    setContinuationDecisionReturn,
+    continuationDecisionBaselineRef,
+    resolvedContinuationBaselineRef,
+  });
+
   // ---- render-time synchronisation of identity-keyed state ------------
   // A new exact summary supersedes the earlier one: the reviewed selection
   // stays (keyed by itemId), but any overwrite / source-cleanup authorization
@@ -1062,8 +417,7 @@ export function ManualOrganizeDialog({
       setAllowOverwrite(false);
       setAllowSourceCleanup(false);
       setConfirmationSelectionKey(null);
-      setConfirmationRejection(null);
-      setPermissionReadResult(null);
+      resetConfirmationRejection();
       if (
         rangeReanalysisFrom !== null &&
         currentSummaryKey !== rangeReanalysisFrom.previewId
@@ -1097,590 +451,6 @@ export function ManualOrganizeDialog({
     // position, so no re-indexing is needed when a newer summary arrives.
   }
 
-  // ---- mutations -----------------------------------------------------
-  /**
-   * One explicit `保存并重新分析` action: the legal decision is saved first
-   * (durable, zero media mutation), then the existing shared analysis stage is
-   * requested. A failure names exactly which stage failed and what remains.
-   */
-  const saveMutation = useMutation({
-    mutationFn: async (options: {
-      readonly itemId: string;
-      readonly onlyAnalysis: boolean;
-    }): Promise<{
-      readonly saved: boolean;
-      readonly analyzed: boolean;
-      readonly savedChoice?: string | null;
-      readonly analysisFailure?: {
-        readonly code: string;
-        readonly nextAction: string | null;
-        readonly status: number;
-      };
-      /** The exact preparation/item facts this request started from. */
-      readonly analysisBaseline: {
-        readonly itemId: string;
-        readonly filename: string;
-        readonly previewId: string | null;
-        readonly preparationVersion: number;
-        readonly preparationStatus: string;
-      } | null;
-    }> => {
-      if (preparation === undefined) throw { stage: "save", code: "not_ready" };
-      const item = intent?.items.find((row) => row.itemId === options.itemId);
-      const previewItem = items.find((row) => row.itemId === options.itemId);
-      const analysisBaseline =
-        options.itemId === ""
-          ? null
-          : {
-              itemId: options.itemId,
-              filename: previewItem?.sourceFilename ?? options.itemId,
-              previewId: preparation.previewId,
-              preparationVersion: preparation.version,
-              preparationStatus: preparation.status,
-            };
-      let savedChoice: string | null = null;
-      if (!options.onlyAnalysis) {
-        if (item === undefined || intent === undefined) {
-          throw { stage: "save", code: "item_unavailable" };
-        }
-        const draft = drafts[options.itemId];
-        const recognitionTypeId =
-          draft?.recognitionTypeId ?? item.choice.recognitionTypeId ?? "";
-        const recognitionOption = intent.options.recognitionTypes.find(
-          (value) => value.id === recognitionTypeId,
-        );
-        if (
-          recognitionOption === undefined ||
-          !recognitionOption.enabled ||
-          recognitionOption.namingPolicyId === null ||
-          recognitionOption.classificationPolicyId === null ||
-          recognitionOption.organizePolicyId === null
-        ) {
-          throw { stage: "save", code: "missing_policy_mapping" };
-        }
-        const draftMetadata =
-          draft === undefined || draft.metadataKey === ""
-            ? undefined
-            : item.allowedMetadataIdentities.find(
-                (value) => metadataKey(value) === draft.metadataKey,
-              );
-        if (
-          draft !== undefined &&
-          draft.metadataKey !== "" &&
-          draftMetadata === undefined
-        ) {
-          throw { stage: "save", code: "invalid_metadata_identity" };
-        }
-        // Changing only the RecognitionType leaves the saved identity in
-        // place; an empty selection is not an invented identity to reject.
-        const metadata =
-          draftMetadata === undefined ? item.choice.metadata : draftMetadata;
-        savedChoice = draftMetadata?.title
-          ? [draftMetadata.title, draftMetadata.year]
-              .filter(Boolean)
-              .join(" · ")
-          : recognitionOption.name;
-        const saved = await updateOrganizeChoice(token, {
-          intentId: intent.intentId,
-          itemId: options.itemId,
-          expectedVersion: intent.version,
-          expectedItemVersion: item.version,
-          recognitionTypeId,
-          namingPolicyId: recognitionOption.namingPolicyId,
-          classificationPolicyId: recognitionOption.classificationPolicyId,
-          organizePolicyId: recognitionOption.organizePolicyId,
-          ...(metadata === null || metadata === undefined ? {} : { metadata }),
-        });
-        if (!saved.ok) throw { stage: "save", code: saved.code };
-      }
-      if (filesHost && options.itemId !== "") {
-        setFilesCorrectionRequest({ itemId: options.itemId, savedChoice });
-        setFilesDecisionReturn((previous) =>
-          previous?.itemId === options.itemId
-            ? {
-                ...previous,
-                analysisPhase: "starting",
-                savedChoice: savedChoice ?? previous.savedChoice,
-              }
-            : previous,
-        );
-      }
-      const analyzed = await requestOrganizeDiscoveryAnalysis(token, {
-        discoveryId: preparation.discoveryId,
-        expectedVersion: preparation.version,
-      });
-      if (!analyzed.ok) {
-        return {
-          saved: !options.onlyAnalysis,
-          analyzed: false,
-          analysisFailure: {
-            code: analyzed.code,
-            nextAction: analyzed.nextAction,
-            status: analyzed.status,
-          },
-          analysisBaseline,
-          savedChoice,
-        };
-      }
-      if (
-        analysisBaseline !== null &&
-        retained.length > 0 &&
-        analyzed.model.status === preparation.status &&
-        analyzed.model.version === preparation.version &&
-        analyzed.model.previewId === preparation.previewId
-      ) {
-        // The engine may still own the earlier submitted subset. An unchanged
-        // 200 is a read of that work, not proof of a new analysis admission.
-        return {
-          saved: true,
-          analyzed: false,
-          analysisFailure: {
-            code: "analysis_not_admitted",
-            nextAction: null,
-            status: 409,
-          },
-          analysisBaseline,
-          savedChoice,
-        };
-      }
-      return { saved: true, analyzed: true, analysisBaseline, savedChoice };
-    },
-    retry: false,
-    onMutate: (variables) => {
-      setResult(null);
-      setFilesDecisionReturn(null);
-      setFilesOverviewNotice(null);
-      // The pre-action baseline belongs to this exact item and the file facts
-      // the operator can see now. Capturing it before the request is what
-      // makes an accepted response and a lost response complete the same way
-      // in whichever host made the request.
-      if (variables.itemId !== "") {
-        const item = items.find((value) => value.itemId === variables.itemId);
-        const baseline = item === undefined ? null : decisionBaselineFor(item);
-        if (filesHost) {
-          if (baseline !== null) setFilesDecisionReturn(baseline);
-        } else {
-          // The in-place host arms the same baseline only for an unknown
-          // analysis result; its ordinary success keeps Base presentation.
-          continuationDecisionBaseline.current = baseline;
-        }
-      }
-      // A fresh explicit action supersedes the last preparation-level
-      // request fact; the refetch (or rejection) below reports this one.
-      setPreparationNotice(null);
-    },
-    onSuccess: async (value, variables) => {
-      setFilesCorrectionRequest(null);
-      if (filesHost) {
-        setFilesDecisionReturn((previous) =>
-          previous?.itemId === variables.itemId
-            ? {
-                ...previous,
-                analysisPhase: value.analyzed
-                  ? "waiting"
-                  : value.analysisBaseline !== null && value.analysisFailure
-                    ? "checking"
-                    : null,
-                savedChoice: value.savedChoice ?? previous.savedChoice,
-              }
-            : previous,
-        );
-      }
-      if (variables.onlyAnalysis && variables.itemId === "") {
-        if (value.analyzed) {
-          setPreparationNotice({
-            kind: "success",
-            text: "分析请求已受理;零变更分析正在运行,新的精确方案就绪后会在本弹窗自动显示。查看与保存不会修改任何文件。",
-            retryAnalysis: false,
-          });
-          void preparationQuery.refetch();
-          void intentQuery.refetch();
-          return;
-        }
-        const failure = value.analysisFailure;
-        setRangeReanalysisFrom(null);
-        setPreparationNotice({
-          kind: "error",
-          text: `分析请求未获受理(${failure?.code ?? "analysis_rejected"});没有执行任何整理,已保存的选择保持不变。${
-            failure?.nextAction ?? "请重新读取同一准备,按当前状态继续。"
-          }`,
-          retryAnalysis: true,
-        });
-        // The refusal may mean this page's version is already superseded by
-        // the plan the Worker just linked.  Re-read the same preparation; a
-        // current summary replaces the stale walk view instead of asking the
-        // operator to submit the same analysis again.
-        void preparationQuery.refetch();
-        void intentQuery.refetch();
-        return;
-      }
-      const baseline = value.analysisBaseline;
-      const analysisFailure = value.analysisFailure;
-      if (
-        !value.analyzed &&
-        baseline !== null &&
-        analysisFailure !== undefined
-      ) {
-        // The saved choice is durable, but a lost or unreadable analysis
-        // response is not admission proof. Keep this file and its saved
-        // selection; the same preparation read below is the only authority
-        // that can prove acceptance or an explicit non-admission.
-        if (!variables.onlyAnalysis) {
-          setDrafts((previous) => {
-            const next = { ...previous };
-            delete next[variables.itemId];
-            return next;
-          });
-        }
-        setAnalysisReadback({ ...baseline, phase: "reading" });
-        if (!filesHost) {
-          const armed = continuationDecisionBaseline.current;
-          continuationDecisionBaseline.current = null;
-          setContinuationDecisionReturn(armed);
-        }
-        setNotices((previous) => ({
-          ...previous,
-          [variables.itemId]: {
-            kind: "warning",
-            text: `选择已保存；分析结果未确认(${analysisFailure.code})，正在核对同一准备是否已受理…`,
-            retryAnalysis: false,
-          },
-        }));
-        const outcome = await readAnalysisOutcome(baseline);
-        if (outcome === "stale") return;
-        applyAnalysisOutcome(baseline, outcome);
-        return;
-      }
-      if (variables.onlyAnalysis) {
-        if (value.analyzed) {
-          setNotices((previous) => ({
-            ...previous,
-            [variables.itemId]: {
-              kind: "success",
-              text: "已请求重新分析;新的精确方案就绪后会自动显示。",
-              retryAnalysis: false,
-              acceptedAnalysis: {
-                previewId: baseline?.previewId ?? null,
-                savedChoice:
-                  value.savedChoice ??
-                  previous[variables.itemId]?.acceptedAnalysis?.savedChoice ??
-                  null,
-              },
-            },
-          }));
-          void preparationQuery.refetch();
-          void intentQuery.refetch();
-          return;
-        }
-        const failure = value.analysisFailure;
-        setNotices((previous) => ({
-          ...previous,
-          [variables.itemId]: {
-            kind: "warning",
-            text: `重新分析暂未完成${failure ? `(${failure.code})` : ""};尚未获得可确认的新摘要;没有重复保存,也没有执行任何整理。可再次点击“保存并重新分析”只补做分析（不会重复保存）。`,
-            retryAnalysis: true,
-          },
-        }));
-        // An unknown or refused answer may coincide with a plan the Worker
-        // already linked; re-read the same preparation so only its own newer
-        // plan can prove this analysis and return the item to the overview.
-        void preparationQuery.refetch();
-        void intentQuery.refetch();
-        return;
-      }
-      // The decision is durable now: the local draft is replaced by the saved
-      // choice, so a repeated action never saves the same decision twice.
-      setDrafts((previous) => {
-        const next = { ...previous };
-        delete next[variables.itemId];
-        return next;
-      });
-      void intentQuery.refetch();
-      if (value.analyzed) {
-        setNotices((previous) => ({
-          ...previous,
-          [variables.itemId]: {
-            kind: "success",
-            text: "选择已保存,正在按固定配置重新分析;保存不会执行任何整理。",
-            retryAnalysis: false,
-            acceptedAnalysis: {
-              previewId: baseline?.previewId ?? null,
-              savedChoice:
-                value.savedChoice ??
-                previous[variables.itemId]?.acceptedAnalysis?.savedChoice ??
-                null,
-            },
-          },
-        }));
-        void preparationQuery.refetch();
-      } else {
-        setNotices((previous) => ({
-          ...previous,
-          [variables.itemId]: {
-            kind: "warning",
-            text: "候选选择已保存,但重新分析暂未完成:尚未获得可确认的新摘要,没有执行任何整理。可再次点击“保存并重新分析”只补做分析（不会重复保存）。",
-            retryAnalysis: true,
-          },
-        }));
-        // An unknown or refused answer may still have been accepted; the same
-        // preparation is re-read so only its own new plan can complete the
-        // return.
-        void preparationQuery.refetch();
-      }
-    },
-    onError: (error, variables) => {
-      setFilesCorrectionRequest(null);
-      if (filesHost) setFilesDecisionReturn(null);
-      const stage = isSaveStageError(error) ? error.stage : "save";
-      const code = isSaveStageError(error) ? error.code : "unknown";
-      const message =
-        stage === "save"
-          ? `选择未保存(${code}),分析未请求;文件未被修改。请检查选择后重试。`
-          : `分析请求未完成(${code});没有执行任何整理,已保存的选择保持不变。`;
-      if (variables.onlyAnalysis && variables.itemId === "") {
-        setRangeReanalysisFrom(null);
-        setPreparationNotice({
-          kind: "error",
-          text: message,
-          retryAnalysis: true,
-        });
-        void preparationQuery.refetch();
-        return;
-      }
-      // The current file owns this failure: name the stage, the durable state
-      // and the safe next action next to the control the operator just used.
-      setNotices((previous) => ({
-        ...previous,
-        [variables.itemId]: {
-          kind: "error",
-          text: message,
-          retryAnalysis: stage === "analysis",
-        },
-      }));
-    },
-  });
-
-  const permissionRead = useMutation({
-    mutationFn: async () => {
-      const status = await fetchAuthStatus();
-      if (status.account === null || status.account.principalId !== principalId)
-        return "unavailable";
-      if (
-        !status.account.permissions.includes("submit_dry_run") ||
-        !status.account.permissions.includes("execute_manual_organize")
-      )
-        return "denied";
-      const read = await previewQuery.refetch({ cancelRefetch: false });
-      if (read.data?.ok !== true)
-        return read.data?.failure.kind === "forbidden"
-          ? "denied"
-          : "unavailable";
-      return read.data.model.current ? "read" : "stale";
-    },
-    retry: false,
-    onSuccess: (outcome) => {
-      if (outcome === "read" || outcome === "stale") {
-        setConfirmationRejection(outcome === "stale" ? "stale" : null);
-        setPermissionReadResult(null);
-      } else {
-        setPermissionReadResult(outcome);
-      }
-    },
-    onError: () => setPermissionReadResult("unavailable"),
-  });
-
-  const executeLockedRef = useRef(false);
-  const executeMutation = useMutation({
-    mutationFn: async (submission: OrganizeSubmissionIdentity) => {
-      // A second gesture (double click, Enter repeat) arriving before React
-      // commits the pending state must never become a second Execute.
-      if (executeLockedRef.current) {
-        return { kind: "duplicate" as const };
-      }
-      executeLockedRef.current = true;
-      const progressMinimum = filesHost
-        ? holdManualOrganizeSubmitFeedback()
-        : undefined;
-      try {
-        const value = await executeOrganizePreview(token, {
-          previewId: submission.previewId,
-          itemIds: submission.itemIds,
-          expectedIntentVersion: submission.expectedIntentVersion,
-          allowOverwrite: submission.allowOverwrite,
-          allowSourceCleanup: submission.allowSourceCleanup,
-        });
-        return { kind: "result" as const, value, progressMinimum };
-      } finally {
-        executeLockedRef.current = false;
-      }
-    },
-    retry: false,
-    onMutate: () => {
-      setResult(null);
-      setConfirmationRejection(null);
-      setPermissionReadResult(null);
-      setAmbiguousRefusal(null);
-    },
-    onSettled: (outcome) => {
-      if (outcome?.kind !== "duplicate") setSubmittingKey(null);
-    },
-    onSuccess: (outcome, submission) => {
-      if (outcome.kind === "duplicate") return;
-      const value = outcome.value;
-      if (value.ok) {
-        void queryClient.invalidateQueries({
-          queryKey: [organizeExecutionListQueryKey],
-        });
-        const taskId = value.model.taskId;
-        if (taskId !== "") {
-          return handleHandoff(
-            taskId,
-            () => {
-              if (principalId !== null) {
-                clearOrganizeConfirmation(
-                  principalId,
-                  confirmationWork,
-                  submission,
-                );
-              }
-            },
-            outcome.progressMinimum,
-          );
-        }
-        // The execution was admitted but its task identity is not provable
-        // from this response. Keep the exact submission and let the bounded
-        // admission read supply the Task instead of guessing a run.
-        return;
-      }
-      const requestKey = organizeConfirmationKey(confirmationWork, submission);
-      const transportUnknown =
-        value.status === 0 ||
-        value.status >= 500 ||
-        value.code === "malformed_response";
-      if (isAmbiguousAdmissionFailure(value.status, value.code)) {
-        // A duplicate/concurrent/stale answer can mean the earlier request is
-        // already admitted. Re-read the exact durable evidence instead of
-        // claiming a refusal; the retained request stays locked meanwhile.
-        setAmbiguousRefusal({
-          key: requestKey,
-          stale: value.code === "preview_stale",
-          message: `服务端拒绝了本次请求(${value.code})。原请求是否已被受理仍不确定;系统会按原摘要、版本、选择和效果设置继续只读核对,不会自动重发。`,
-        });
-        return;
-      }
-      if (transportUnknown) {
-        // A transport failure is not a refusal. Keep the exact retained
-        // request and let the automatic admission read resolve it.
-        return;
-      }
-      if (principalId !== null) {
-        clearOrganizeConfirmation(principalId, confirmationWork, submission);
-        refreshRetained();
-      }
-      if (
-        ["source_changed", "source_missing", "source_stale"].includes(
-          value.code,
-        ) ||
-        value.status === 403
-      ) {
-        setConfirmationRejection(
-          value.status === 403 ? "permission" : "source",
-        );
-        setAllowOverwrite(false);
-        setAllowSourceCleanup(false);
-        return;
-      }
-      if (value.code === "preview_stale") {
-        setConfirmationRejection("stale");
-        setAllowOverwrite(false);
-        setAllowSourceCleanup(false);
-        return;
-      }
-      setResult(
-        `这次执行被明确拒绝(${value.code})。拒绝发生在受理之前:没有创建执行,Storage 未被修改。请核对原因后重新确认——不会自动重试。`,
-      );
-    },
-  });
-
-  const latestRetained =
-    retained.length === 0 ? null : (retained[retained.length - 1] ?? null);
-  const retainedPlanId = latestRetained?.submission.previewId ?? "";
-  const retainedPlanQuery = useQuery(
-    organizePreviewQueryOptions(
-      token,
-      retainedPlanId,
-      !organizeFlowEnded &&
-        retainedPlanId !== "" &&
-        retainedPlanId !== summaryPreviewId,
-    ),
-  );
-  const retainedPlan =
-    retainedPlanId === preview?.previewId
-      ? preview
-      : retainedPlanQuery.data?.ok === true
-        ? retainedPlanQuery.data.model
-        : undefined;
-  const latestWatchState: OrganizeAdmissionWatchState | null =
-    latestRetained === null
-      ? null
-      : (watch.states.get(
-          organizeConfirmationKey(
-            latestRetained.work,
-            latestRetained.submission,
-          ),
-        ) ?? null);
-  const retainedSummaryPreviewMatches =
-    latestRetained !== null &&
-    preview !== undefined &&
-    preview.current &&
-    preview.previewId === latestRetained.submission.previewId &&
-    preview.intentVersion === latestRetained.submission.expectedIntentVersion &&
-    latestRetained.submission.itemIds.every((itemId) =>
-      preview.executionCandidateItemIds.includes(itemId),
-    );
-  const canResubmitRetained =
-    latestRetained !== null &&
-    latestWatchState !== null &&
-    latestWatchState.phase === "not_admitted" &&
-    !latestWatchState.reading &&
-    latestWatchState.attempt >= 2 &&
-    preview?.executeAction.available === true &&
-    !executeMutation.isPending &&
-    !organizeFlowEnded &&
-    retainedSummaryPreviewMatches;
-
-  /**
-   * One explicit confirmation of the exact retained batch. It is offered only
-   * after a successful no-record read and only while the original summary and
-   * selection are still current; the backend's atomic admission still owns
-   * deduplication if the delayed original POST and this confirmation race.
-   */
-  const resubmitRetained = () => {
-    if (!canResubmitRetained || latestRetained === null) return;
-    if (principalId === null) {
-      setResult(
-        "当前账号身份尚未读取完成，本次确认没有提交；已保存的原请求仍会继续只读核对。",
-      );
-      return;
-    }
-    const retention = beginOrganizeConfirmationRetention(
-      principalId,
-      confirmationWork,
-      latestRetained.submission,
-    );
-    if (!retention.ok) {
-      setResult(
-        "本次确认无法保存可核对的请求身份，已取消提交；没有发出整理请求，也没有修改任何文件。请重新打开本次整理后再试。",
-      );
-      return;
-    }
-    setSubmittingKey(
-      organizeConfirmationKey(confirmationWork, latestRetained.submission),
-    );
-    refreshRetained();
-    executeMutation.mutate(latestRetained.submission);
-  };
-
   // ---- confirmation binding -----------------------------------------
   /** A durable Worker stage of this preparation is still running. */
   const preparationStatusRunning =
@@ -1707,32 +477,18 @@ export function ManualOrganizeDialog({
     preview !== undefined &&
     intent?.latestPlan != null &&
     intent.latestPlan.previewId !== preview.previewId;
-  // The original plan can describe the unsubmitted sibling, but only a
-  // fresh plan can authorize it. Do not use this shortcut for live problems,
-  // incomplete reads, or an original submission still being reconciled.
-  const canRefreshContinuedSubset =
-    continuedSubset !== null &&
-    preparation?.organizeFlow?.continuable === true &&
-    !preparation.cancelRequested &&
-    preparation.actions.prepare.available &&
-    !preparationStatusRunning &&
-    preview !== undefined &&
-    preview.previewId === preparation.previewId &&
-    !preview.current &&
-    !preview.truncated &&
-    !preparation.progress.incomplete &&
-    !previewSupersededByNewerPlan &&
-    !executionHistoryReading &&
-    retained.length === 0 &&
-    stalePlanItemCount > 0 &&
-    items.every((item) =>
-      item.current
-        ? continuedSubset.remaining.has(item.itemId) &&
-          executableIds.includes(item.itemId) &&
-          item.problemTaskItemId === null
-        : admittedItemIds.has(item.itemId) &&
-          continuedSubset.completed.some((old) => old.itemId === item.itemId),
-    );
+  const canRefreshContinuedSubset = canRefreshManualOrganizeSubset({
+    continuedSubset,
+    preparation,
+    preview,
+    preparationStatusRunning,
+    previewSupersededByNewerPlan,
+    executionHistoryReading,
+    hasRetainedConfirmation,
+    stalePlanItemCount,
+    executableIds,
+    admittedItemIds,
+  });
   const {
     selectionKey,
     effectiveAllowOverwrite,
@@ -1764,13 +520,13 @@ export function ManualOrganizeDialog({
         : null,
     },
     subset: {
-      pending: subsetRefreshPending,
-      refreshing: refreshingSubset,
-      copy: subsetRefreshCopy,
-      selectedCount: subsetRefresh?.selected.length ?? null,
+      pending: subset.pending,
+      refreshing: subset.refreshing,
+      copy: subset.notice,
+      selectedCount: subset.session?.selected.length ?? null,
     },
-    submitting: executeMutation.isPending || openingTaskDetail,
-    hasRetainedConfirmation: retained.length > 0,
+    submitting: executePending || openingTaskDetail,
+    hasRetainedConfirmation: hasRetainedConfirmation,
     selection: {
       itemIds: activeSelection,
       authorizationKey: confirmationSelectionKey,
@@ -1791,81 +547,42 @@ export function ManualOrganizeDialog({
     staleSettledCount > 0 &&
     preparation?.actions.prepare.available === true;
 
-  // ---- close protection ----------------------------------------------
-  const sourceCancelMutation = useMutation({
-    mutationFn: async ({
-      taskId,
-      readOnly,
-    }: {
-      taskId: string;
-      readOnly: boolean;
-    }) => {
-      const read = await queryClient.fetchQuery({
-        ...runOverviewQueryOptions(token, taskId),
-        staleTime: 0,
-      });
-      const run = read.ok ? read.model : null;
-      if (run?.taskId !== taskId) return "unreadable";
-      const lifecycle = run.lifecycle;
-      if (lifecycle?.terminal || lifecycle?.cancellationRequested)
-        return "recorded";
-      if (
-        !lifecycle?.actions.some(
-          (action) => action.action === "cancel" && action.available,
-        )
-      )
-        return "denied";
-      if (readOnly) return "not_recorded";
-      const outcome = await mutateLifecycle(token, {
-        objectType: "task",
-        objectId: taskId,
-        action: "cancel",
-        expectedVersion: lifecycle.version,
-      });
-      if (outcome.ok) return "recorded";
-      return outcome.status === 0 ||
-        outcome.status >= 500 ||
-        outcome.code === "malformed_response"
-        ? "unreadable"
-        : "denied";
+  const { sourceCancelNeedsRead, sourceCancelPending, cancelSourceTask } =
+    useManualOrganizeSourceCancel({
+      token,
+      taskId: filesOrganizeTaskId,
+      setResult,
+      onRecorded: () => commitClose(),
+    });
+  const {
+    decisionDrafts,
+    decisionStatuses,
+    clearDecisionDrafts,
+    renderRecovery,
+  } = useManualOrganizeNativeDecision({
+    token,
+    filesHost,
+    preview,
+    linkedPreviewId: preparation?.previewId,
+    preparationQuery,
+    intentQuery,
+    previewQuery,
+    markDraftEdited: () => {
+      fileDraftRevision.current += 1;
     },
-    retry: false,
-    onMutate: () => setResult(null),
-    onSuccess: (outcome, { taskId }) => {
-      if (outcome === "recorded") {
-        void queryClient.invalidateQueries({
-          queryKey: [runInventoryQueryKey],
-        });
-        void queryClient.invalidateQueries({
-          queryKey: [runOverviewQueryKey, taskId],
-        });
-        commitClose();
-        return;
-      }
-      if (outcome === "unreadable") {
-        setSourceCancelNeedsRead(true);
-        setResult(
-          "暂时无法确认原任务是否已取消。请先核对原任务，不会自动重发取消。",
-        );
-        return;
-      }
-      setSourceCancelNeedsRead(false);
-      setResult(
-        outcome === "not_recorded"
-          ? "原任务尚未取消。可再次明确取消后返回文件页。"
-          : "当前无法取消原任务。请检查任务状态和权限后再试。",
-      );
-    },
-    onError: () => {
-      setSourceCancelNeedsRead(true);
-      setResult("暂时无法读取原任务的取消状态。请先核对，不会自动重发取消。");
-    },
+    setFilesDecisionReturn,
+    setNotices,
+    beginFilesDecisionReturn: (itemId, savedChoice, savedKind) =>
+      beginFilesDecisionReturn(itemId, savedChoice, savedKind),
+    beginFilesDecisionSettle,
+    recordFilesDecisionSettled,
   });
+
   const closeLocked =
-    (session.phase === "submitting" && originalRequest === null) ||
+    (session.phase === "submitting" && !checkingOriginalRequest) ||
     saveMutation.isPending ||
-    executeMutation.isPending ||
-    sourceCancelMutation.isPending ||
+    executePending ||
+    sourceCancelPending ||
     openingTaskDetail;
   // A terminal read can replace the decision panel before its request callback
   // clears the draft. Only suppress the draft for that exact durable TaskItem.
@@ -1895,7 +612,7 @@ export function ManualOrganizeDialog({
     onClose,
     discardDrafts: () => {
       setDrafts({});
-      setDecisionDrafts({});
+      clearDecisionDrafts();
     },
   });
   const handleHandoff = useManualOrganizeTaskHandoff({
@@ -1910,45 +627,18 @@ export function ManualOrganizeDialog({
     },
   });
 
-  // ---- polling while a durable Worker stage still runs ----------------
-  const preparationStatus = preparation?.status;
-  /**
-   * A linked summary read is still part of this first preparation until the
-   * exact plan is actually handed to the review. Keep reading the same durable
-   * preparation so a cancellation from another tab settles the shared first
-   * screen instead of being discovered only after the late summary arrives.
-   */
-  const preparationAwaitingPlanHandoff =
-    preparation !== undefined &&
-    preparation.previewId !== null &&
-    !organizeFlowEnded &&
-    !preparationEnteredReview &&
-    !preparationHandoffReadFailed;
-  const preparationPolling =
-    preparationStatus !== undefined &&
-    !workerCheckRequired &&
-    !organizeFlowEnded &&
-    ((preparation?.previewId == null &&
-      !["failed", "cancelled", "paused"].includes(preparationStatus) &&
-      (["queued", "running", "waiting_stability", "analyzing"].includes(
-        preparationStatus,
-      ) ||
-        preparationPlanExpected ||
-        primaryLimitAwaitingSettlement)) ||
-      preparationAwaitingPlanHandoff ||
-      subsetRefreshPolling);
-  const refetchPreparation = preparationQuery.refetch;
-  useEffect(() => {
-    if (!preparationPolling) return;
-    // An interval, not a self-rescheduling timeout: a poll whose response is
-    // structurally identical (the common `waiting_stability` case) produces no
-    // render, so a timeout would never be armed again.  The read stays bounded
-    // and only observes the durable preparation.
-    const timer = window.setInterval(() => {
-      void refetchPreparation({ cancelRefetch: false });
-    }, 1_500);
-    return () => window.clearInterval(timer);
-  }, [preparationPolling, refetchPreparation]);
+  useManualOrganizePreparationPolling({
+    preparation,
+    organizeFlowEnded,
+    preparationEnteredReview,
+    preparationHandoffReadFailed,
+    workerCheckRequired: preparationRead.workerCheckRequired,
+    preparationPlanExpected: preparationRead.preparationPlanExpected,
+    primaryLimitAwaitingSettlement:
+      preparationRead.primaryLimitAwaitingSettlement,
+    subsetRefreshPolling: subset.polling,
+    refetchPreparation: preparationQuery.refetch,
+  });
 
   // ---- helpers --------------------------------------------------------
   // The page derives from the durable item anchor whenever the item is still
@@ -2122,10 +812,10 @@ export function ManualOrganizeDialog({
       itemId: item.itemId,
       filename: item.sourceFilename ?? item.itemId,
       source: filesHost
-        ? filesSourceLocation(
-            item,
-            filesSystemStatusQuery.data?.resourceLibraries ?? [],
-          ).text.replace(/^来源 /, "")
+        ? filesSourceLocation(item, resourceLibraries).text.replace(
+            /^来源 /,
+            "",
+          )
         : `${item.sourceStorageId ?? "—"}:${item.sourcePath ?? "—"}`,
       pageLabel: `第 ${pageInfo + 1} / ${items.length} 个文件`,
       pagePosition: pageInfo,
@@ -2151,190 +841,6 @@ export function ManualOrganizeDialog({
     if (baseline !== null)
       setFilesDecisionReturn({ ...baseline, analysisPhase: "starting" });
   };
-  /**
-   * Capture the exact visible file and edit position before this item's
-   * decision/ignore command. The response may only move the operator while
-   * these values are still what they see; otherwise it updates this row.
-   */
-  const beginFilesDecisionSettle = (itemId: string, taskItemId: string) => {
-    if (!filesHost) return;
-    const item = items.find((value) => value.itemId === itemId);
-    filesDecisionAction.current = {
-      itemId,
-      taskItemId,
-      filename: item?.sourceFilename ?? itemId,
-      draftRevision: fileDraftRevision.current,
-    };
-  };
-  const recordFilesDecisionSettled = (
-    itemId: string,
-    taskItemId: string,
-    result: TaskItemDecisionSettled,
-  ) => {
-    if (!filesHost) return;
-    setFilesDecisionResults((previous) => ({
-      ...previous,
-      [itemId]: { taskItemId, status: result.status },
-    }));
-    setFilesSettledDecision({
-      itemId,
-      taskItemId,
-      status: result.status,
-    });
-    // A skip/ignore changes the reviewed input behind the persisted plan. The
-    // exact plan must be re-read so the overview and batch never present the
-    // superseded confirmation eligibility as if the decision changed nothing.
-    const action = filesDecisionAction.current;
-    if (
-      action !== null &&
-      action.itemId === itemId &&
-      action.taskItemId === taskItemId
-    ) {
-      void previewQuery.refetch({ cancelRefetch: false });
-      // A final decision can complete the linked Task in the same write.
-      // The linked plan id stays the same, so a plan read alone cannot show it.
-      void preparationQuery.refetch();
-    }
-  };
-
-  type AnalysisReadOutcome = "accepted" | "refused" | "unreadable" | "stale";
-  /**
-   * Read this exact preparation once and decide what its durable facts prove
-   * about the analysis request whose response was lost. A still-running
-   * analysis, a linked new plan or a version change proves admission. An
-   * unchanged completed preparation is an explicit non-admission. Anything
-   * else is unread, so the original submit stays locked.
-   */
-  const readAnalysisOutcome = async (baseline: {
-    readonly itemId: string;
-    readonly filename: string;
-    readonly previewId: string | null;
-    readonly preparationVersion: number;
-    readonly preparationStatus: string;
-  }): Promise<AnalysisReadOutcome> => {
-    const readVersion = analysisReadbackVersion.current + 1;
-    analysisReadbackVersion.current = readVersion;
-    setAnalysisReadback({ ...baseline, phase: "reading" });
-    const [preparationRead] = await Promise.all([
-      preparationQuery.refetch({ cancelRefetch: false }),
-      intentQuery.refetch({ cancelRefetch: false }),
-    ]);
-    if (analysisReadbackVersion.current !== readVersion) return "stale";
-    const latest =
-      preparationRead.data?.ok === true
-        ? preparationRead.data.model
-        : undefined;
-    if (latest === undefined) return "unreadable";
-    const analysisActive = [
-      "queued",
-      "running",
-      "waiting_stability",
-      "analyzing",
-    ].includes(latest.status);
-    if (
-      analysisActive ||
-      latest.previewId !== baseline.previewId ||
-      latest.version !== baseline.preparationVersion
-    ) {
-      return "accepted";
-    }
-    if (latest.status === baseline.preparationStatus) return "refused";
-    return "unreadable";
-  };
-
-  const applyAnalysisOutcome = (
-    baseline: {
-      readonly itemId: string;
-      readonly filename: string;
-      readonly previewId: string | null;
-      readonly preparationVersion: number;
-      readonly preparationStatus: string;
-    },
-    outcome: Exclude<AnalysisReadOutcome, "stale">,
-  ) => {
-    if (outcome === "accepted") {
-      const resolved = resolvedContinuationBaseline.current;
-      if (
-        !filesHost &&
-        resolved !== null &&
-        resolved.itemId === baseline.itemId &&
-        resolved.previewId === baseline.previewId
-      ) {
-        // The in-place result for this exact baseline is already stated; the
-        // late admission proof must not replace it with a wait.
-        return;
-      }
-      if (filesHost) {
-        setFilesDecisionReturn((previous) =>
-          previous?.itemId === baseline.itemId
-            ? { ...previous, analysisPhase: "waiting" }
-            : previous,
-        );
-      }
-      setAnalysisReadback({ ...baseline, phase: "awaiting" });
-      setNotices((previous) => ({
-        ...previous,
-        [baseline.itemId]: {
-          kind: "success",
-          text: filesHost
-            ? `选择已保存；已读取同一准备，本次分析已受理。正在等待新的零变更方案，方案就绪后会自动回到概览。`
-            : `选择已保存；已读取同一准备，本次分析已受理。正在等待新的零变更方案；方案就绪后会在当前文件显示新的可核对结果。`,
-          retryAnalysis: false,
-        },
-      }));
-      return;
-    }
-    setAnalysisReadback(
-      outcome === "unreadable" ? { ...baseline, phase: "unreadable" } : null,
-    );
-    if (filesHost) {
-      setFilesDecisionReturn((previous) =>
-        previous?.itemId === baseline.itemId
-          ? {
-              ...previous,
-              analysisPhase: outcome === "refused" ? "refused" : "unknown",
-            }
-          : previous,
-      );
-    }
-    if (!filesHost && outcome === "refused") {
-      // An explicit non-admission leaves no result to read back in place; the
-      // next explicit action arms its own baseline.
-      setContinuationDecisionReturn(null);
-    }
-    setNotices((previous) => ({
-      ...previous,
-      [baseline.itemId]: {
-        kind: "warning",
-        text:
-          outcome === "refused"
-            ? "选择已保存；已读取同一准备，本次分析明确未受理。可再次点击“保存并重新分析”只补做分析（不会重复保存）。"
-            : "选择已保存；暂时无法确认本次分析是否受理。已保持请求锁定；请重新读取同一准备后再继续，不会自动重发分析。",
-        retryAnalysis: outcome === "refused",
-      },
-    }));
-  };
-
-  const retryAnalysisReadback = async () => {
-    const current = analysisReadback;
-    if (current === null) return;
-    const prepared = {
-      itemId: current.itemId,
-      filename: current.filename,
-      previewId: current.previewId,
-      preparationVersion: current.preparationVersion,
-      preparationStatus: current.preparationStatus,
-    };
-    setFilesDecisionReturn((previous) =>
-      previous?.itemId === prepared.itemId
-        ? { ...previous, analysisPhase: "checking" }
-        : previous,
-    );
-    const outcome = await readAnalysisOutcome(prepared);
-    if (outcome === "stale") return;
-    applyAnalysisOutcome(prepared, outcome);
-  };
-
   const openFilesOverviewItem = (itemId: string) => {
     clearAnalysisReadback();
     const position = items.findIndex((item) => item.itemId === itemId);
@@ -2375,399 +881,48 @@ export function ManualOrganizeDialog({
     );
   };
 
-  // A decision command may only return to the overview while the exact file
-  // and edit position it started from are still visible. Leaving this file,
-  // entering the batch review or any real edit retires that possibility; the
-  // late result then only updates its own row.
-  useEffect(() => {
-    if (!filesHost || filesDecisionAction.current === null) return;
-    const action = filesDecisionAction.current;
-    if (
-      filesOverviewVisible ||
-      step !== "review" ||
-      currentItemId !== action.itemId
-    ) {
-      filesDecisionAction.current = null;
-    }
-  }, [filesHost, filesOverviewVisible, step, currentItemId]);
-  // The terminal item replaces the form. Return to the overview in the same
-  // paint instead of briefly showing its read-only file record and footer.
-  useLayoutEffect(() => {
-    if (!filesHost || filesSettledDecision === null) return;
-    const settled = filesSettledDecision;
-    const action = filesDecisionAction.current;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setFilesSettledDecision(null);
-    if (
-      action === null ||
-      action.itemId !== settled.itemId ||
-      action.taskItemId !== settled.taskItemId ||
-      action.draftRevision !== fileDraftRevision.current ||
-      filesOverviewVisible ||
-      step !== "review" ||
-      currentItemId !== settled.itemId
-    ) {
-      return;
-    }
-    filesDecisionAction.current = null;
-    clearAnalysisReadback();
-    setFilesDecisionReturn(null);
-    setFilesOverviewNotice({
-      kind: "success",
-      title: settled.status === "skipped" ? "已记录跳过决定" : "文件已忽略",
-      text:
-        settled.status === "skipped"
-          ? `「${action.filename}」已按当前决定跳过，未纳入本次整理；来源与现有目标保持原状。`
-          : `「${action.filename}」已忽略，未纳入本次整理；审核记录保留该结果，来源与现有目标保持原状。`,
-    });
-    setFilesOverviewFocus({
-      kind: "item",
-      itemId: items.some((value) => value.itemId === settled.itemId)
-        ? settled.itemId
-        : `record:${settled.taskItemId}`,
-    });
-    setFilesOverviewVisible(true);
-    setStep("review");
-  }, [
-    clearAnalysisReadback,
-    currentItemId,
+  useManualOrganizeSettledReturn({
     filesHost,
     filesOverviewVisible,
-    filesSettledDecision,
-    items,
     step,
-  ]);
-
-  const filesDecisionReturnItem =
-    filesDecisionReturn === null
-      ? undefined
-      : items.find((item) => item.itemId === filesDecisionReturn.itemId);
-  const filesDecisionReturnSignature =
-    filesDecisionReturnItem === undefined
-      ? ""
-      : previewItemResultSignature(filesDecisionReturnItem);
-  useLayoutEffect(() => {
-    if (filesAnalysisArrivalView === null) return;
-    const timer = window.setTimeout(() => {
-      setFilesOverviewNotice(filesAnalysisArrivalView.notice);
-      setFilesOverviewFocus({ kind: "heading" });
-      setFilesOverviewVisible(true);
-      setFilesDecisionReturn(null);
-      setFilesAnalysisArrival(null);
-      clearAnalysisReadback();
-    }, FILES_ANALYSIS_RETURN_MS);
-    return () => window.clearTimeout(timer);
-  }, [clearAnalysisReadback, filesAnalysisArrivalView]);
-  useLayoutEffect(() => {
-    if (!filesHost || filesDecisionReturn === null) return;
-    // The operator already moved to another file, the batch review or the
-    // overview: the late read still updates data, but never navigates or
-    // steals focus from the interface they chose.
-    // A newly linked summary has a short read window with no preview value;
-    // that is not the operator leaving this file.
-    if (preview === undefined) return;
-    if (
-      filesOverviewVisible ||
-      step !== "review" ||
-      !filesReturningToSameFile
-    ) {
-      // Leaving this exact file is the event that retires the pending return.
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setFilesDecisionReturn(null);
-      clearAnalysisReadback();
-      return;
-    }
-    if (
-      preparationStatusRunning ||
-      preparation?.previewId !== preview.previewId ||
-      (!preview.current && !hasMetadataFailure)
-    )
-      return;
-    if (filesDecisionReturn.draftRevision !== fileDraftRevision.current) {
-      // A newer edit belongs to the operator, not to the old response.
-      setFilesDecisionReturn(null);
-      clearAnalysisReadback();
-      return;
-    }
-    if (filesAnalysisArrivalView !== null) return;
-    const item = filesDecisionReturnItem;
-    if (preview.previewId === filesDecisionReturn.previewId) {
-      // Some plan projections enrich a previously blocked item in-place.
-      // Show those readable facts once analysis is accepted, but a same-id
-      // read cannot prove arrival of a newly generated overview.
-      if (
-        filesDecisionReturn.analysisPhase === "waiting" &&
-        item?.current &&
-        executableIds.includes(item.itemId) &&
-        filesDecisionReturnSignature !== filesDecisionReturn.signature
-      ) {
-        setFilesDecisionReturn({ ...filesDecisionReturn, analysisPhase: null });
-      }
-      return;
-    }
-    const arriveAtOverview = (
-      notice: NonNullable<typeof filesOverviewNotice>,
-    ) => {
-      if (
-        window.matchMedia?.("(prefers-reduced-motion: no-preference)").matches
-      ) {
-        setFilesAnalysisArrival({
-          decision: filesDecisionReturn,
-          previewId: preview.previewId,
-          notice,
-        });
-        return;
-      }
-      setFilesOverviewNotice(notice);
-      setFilesDecisionReturn(null);
-      clearAnalysisReadback();
-      setFilesOverviewFocus({ kind: "heading" });
-      setFilesOverviewVisible(true);
-    };
-    if (item === undefined) {
-      // The exact item is absent from the newly linked exact summary. That is
-      // this item's own read-back result (for example an explicit ignore),
-      // not a sibling's change; return to the overview without inventing a row.
-      arriveAtOverview({
-        kind: "warning",
-        text: `「${filesDecisionReturn.filename}」已重新分析，但未出现在当前方案中；请核对当前范围。`,
-      });
-      return;
-    }
-    if (!item.current && previewItemTechnicalStage(item) !== "metadata") {
-      // A superseded item is still history. It cannot prove the result of
-      // this analysis, including a same-family problem or its resolution.
-      return;
-    }
-    if (filesDecisionReturnSignature === filesDecisionReturn.signature) {
-      if (filesDecisionReturn.analysisPhase) {
-        setFilesDecisionReturn({ ...filesDecisionReturn, analysisPhase: null });
-      }
-      // A newer summary was published for other files. This item's own
-      // readable facts did not change, so its analysis result is not proven.
-      // If the same-preparation read already proved this analysis and the
-      // newer plan leaves this file's facts unchanged, keep the real facts
-      // readable and release the lock instead of waiting forever for a
-      // difference that this summary does not contain.
-      if (
-        analysisReadback?.itemId === filesDecisionReturn.itemId &&
-        analysisReadback.phase === "awaiting"
-      ) {
-        clearAnalysisReadback();
-        setNotices((previous) => ({
-          ...previous,
-          [filesDecisionReturn.itemId]: {
-            kind: "warning",
-            text: "已重新分析并读回当前准备；当前文件的可读方案事实没有变化。请按当前状态继续核对。",
-            retryAnalysis: false,
-          },
-        }));
-      }
-      return;
-    }
-    const problem = previewItemProblemKind(item, false);
-    const executable = item.current && executableIds.includes(item.itemId);
-    if (executable) {
-      arriveAtOverview({
-        kind: "success",
-        planUpdated: true,
-        text: "",
-      });
-      return;
-    }
-    if (
-      problem !== null &&
-      problemFamily(problem) !== problemFamily(filesDecisionReturn.problem)
-    ) {
-      arriveAtOverview({
-        kind: "warning",
-        title:
-          problem === "classification"
-            ? "需要处理新的分类问题"
-            : `需要处理新的${problemKindLabel(problem)}问题`,
-        text:
-          problem === "classification" &&
-          filesDecisionReturn.problem === "recognition"
-            ? "识别决定已保存。新的分析发现分类目标需要确认，可从本行继续。"
-            : `原决定已保存。新的分析发现「${filesDecisionReturn.filename}」需要继续处理，可从本行打开。`,
-      });
-      return;
-    }
-    if (previewItemTechnicalStage(item) === "metadata") {
-      arriveAtOverview({
-        kind: "error",
-        title: "元数据服务查询失败",
-        text: "原决定和失败记录已保存。文件未进入执行，可展开该项查看原因。",
-      });
-      return;
-    }
-    if (problem !== null) {
-      // The same decision kind still needs correction: keep the form, the
-      // operator's place and any inputs exactly where they are.
-      clearAnalysisReadback();
-      setNotices((previous) => ({
-        ...previous,
-        [item.itemId]: {
-          kind: "warning",
-          text: `已重新分析，当前文件仍需处理${problemKindLabel(problem)}；输入和位置已保留。`,
-          retryAnalysis: false,
-        },
-      }));
-      if (filesDecisionReturn.analysisPhase) {
-        setFilesDecisionReturn({ ...filesDecisionReturn, analysisPhase: null });
-      }
-      // A later exact summary may still publish this item's resolved plan.
-      // Keep the same-file wait armed until the operator edits or leaves.
-      return;
-    }
-    // A technical, terminal or otherwise non-decision result is shown where
-    // the operator acted; it never becomes a fabricated overview state.
-    setNotices((previous) => ({
-      ...previous,
-      [item.itemId]: {
-        kind: "warning",
-        text: `分析已完成，但该文件当前未就绪：${
-          item.failure?.message ??
-          item.nextAction ??
-          "请核对当前文件的实际结果。"
-        }`,
-        retryAnalysis: false,
-      },
-    }));
-    setFilesDecisionReturn(null);
-    clearAnalysisReadback();
-  }, [
+    currentItemId,
+    items,
+    fileDraftRevisionRef: fileDraftRevision,
+    decisionSettlement,
     clearAnalysisReadback,
+    setFilesDecisionReturn,
+    setFilesOverviewNotice,
+    setFilesOverviewFocus,
+    setFilesOverviewVisible,
+    setStep,
+  });
+  useManualOrganizeAnalysisReturn({
+    filesHost,
+    step,
+    currentItemId,
+    items,
     executableIds,
-    filesAnalysisArrivalView,
-    filesDecisionReturn,
-    filesDecisionReturnItem,
-    filesDecisionReturnSignature,
+    preview,
+    linkedPreviewId: preparation?.previewId,
+    preparationStatusRunning,
     hasMetadataFailure,
     analysisReadback,
-    filesHost,
-    filesOverviewVisible,
-    filesReturningToSameFile,
-    preparation?.previewId,
-    preparationStatusRunning,
-    preview,
-    step,
-  ]);
-
-  const continuationDecisionReturnItem =
-    continuationDecisionReturn === null
-      ? undefined
-      : items.find((item) => item.itemId === continuationDecisionReturn.itemId);
-  /**
-   * The in-place Task Center host reads an unknown per-file analysis into the
-   * file the operator acted on instead of into a Files overview. A newer exact
-   * summary that carries this item's own changed facts ends the wait and
-   * states the real result beside that file; a sibling-only summary releases
-   * the wait without claiming this item's result. Nothing here navigates,
-   * re-indexes, resets a draft or steals focus.
-   */
-  useEffect(() => {
-    if (filesHost || continuationDecisionReturn === null) return;
-    if (preview === undefined) return;
-    if (
-      step !== "review" ||
-      currentItemId !== continuationDecisionReturn.itemId
-    ) {
-      // The operator left this file or opened the batch review: the late read
-      // may still update data, but never replaces what they chose to read.
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setContinuationDecisionReturn(null);
-      clearAnalysisReadback();
-      return;
-    }
-    if (preview.previewId === continuationDecisionReturn.previewId) return;
-    if (
-      continuationDecisionReturn.draftRevision !== fileDraftRevision.current
-    ) {
-      // A newer edit belongs to the operator, not to the old response.
-      setContinuationDecisionReturn(null);
-      clearAnalysisReadback();
-      return;
-    }
-    const item = continuationDecisionReturnItem;
-    if (item === undefined) {
-      resolvedContinuationBaseline.current = continuationDecisionReturn;
-      setNotices((previous) => ({
-        ...previous,
-        [continuationDecisionReturn.itemId]: {
-          kind: "warning",
-          text: `「${continuationDecisionReturn.filename}」已重新分析，但未出现在当前方案中；请核对当前范围。`,
-          retryAnalysis: false,
-        },
-      }));
-      setContinuationDecisionReturn(null);
-      clearAnalysisReadback();
-      return;
-    }
-    if (
-      previewItemResultSignature(item) !== continuationDecisionReturn.signature
-    ) {
-      const problem = previewItemProblemKind(item);
-      const executable = item.current && executableIds.includes(item.itemId);
-      const sameProblem =
-        problem !== null &&
-        problemFamily(problem) ===
-          problemFamily(continuationDecisionReturn.problem);
-      resolvedContinuationBaseline.current = continuationDecisionReturn;
-      const text = executable
-        ? item.operation === "SKIP"
-          ? "已重新分析并读回当前方案：该文件按当前决定明确跳过文件操作。"
-          : "已重新分析并读回当前方案：现在可以纳入本次整理。"
-        : problem !== null
-          ? sameProblem
-            ? `已重新分析并读回当前方案：当前文件仍需处理${problemKindLabel(problem)}；输入和位置已保留。`
-            : `已重新分析并读回当前方案：当前出现新的待处理问题：${problemKindLabel(problem)}。`
-          : `已重新分析，但该文件当前未就绪：${
-              item.failure?.message ??
-              item.nextAction ??
-              "请核对当前文件的实际结果。"
-            }`;
-      setNotices((previous) => ({
-        ...previous,
-        [item.itemId]: {
-          kind: executable ? "success" : "warning",
-          text,
-          retryAnalysis: false,
-        },
-      }));
-      setContinuationDecisionReturn(null);
-      clearAnalysisReadback();
-      return;
-    }
-    // The newer summary belongs to other files. Release the wait with the real
-    // facts rather than holding this file for a difference this summary does
-    // not contain; a later summary may still publish this item's result.
-    if (
-      analysisReadback?.itemId === continuationDecisionReturn.itemId &&
-      analysisReadback.phase === "awaiting"
-    ) {
-      resolvedContinuationBaseline.current = continuationDecisionReturn;
-      clearAnalysisReadback();
-      setNotices((previous) => ({
-        ...previous,
-        [continuationDecisionReturn.itemId]: {
-          kind: "warning",
-          text: "已重新分析并读回当前方案；当前文件的可读方案事实没有变化。请按当前状态继续核对。",
-          retryAnalysis: false,
-        },
-      }));
-    }
-  }, [
-    analysisReadback,
     clearAnalysisReadback,
+    fileDraftRevision,
+    filesReturningToSameFile,
+    filesOverviewVisible,
+    filesDecisionReturn,
+    filesAnalysisArrivalView,
     continuationDecisionReturn,
-    continuationDecisionReturnItem,
-    currentItemId,
-    executableIds,
-    filesHost,
-    preview,
-    step,
-  ]);
+    resolvedContinuationBaselineRef,
+    setFilesOverviewNotice,
+    setFilesOverviewFocus,
+    setFilesOverviewVisible,
+    setFilesDecisionReturn,
+    setFilesAnalysisArrival,
+    setContinuationDecisionReturn,
+    setNotices,
+  });
 
   const overviewHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const overviewListRef = useRef<HTMLDivElement | null>(null);
@@ -2814,224 +969,54 @@ export function ManualOrganizeDialog({
     }));
   };
 
-  const pageTitle = "整理所选文件";
-  const titleId = "mf-organize-dialog-title";
-
-  const preparationNoticeContent = (
-    <ManualOrganizePreparationNotice
-      notice={preparationNotice}
-      reading={preparationQuery.isFetching}
-      onRead={() => void preparationQuery.refetch()}
-    />
-  );
-
-  // ---- body -----------------------------------------------------------
-  const preparationWorkerUnavailable =
-    preparation !== undefined && preparation.worker.ready !== true;
-  const preparationSummaryReadFailed =
-    preparation !== undefined &&
-    summaryPreviewId !== "" &&
-    preview === undefined &&
-    (previewQuery.isError || previewQuery.data?.ok === false);
-  const preparationNoPrimarySources =
-    preparation !== undefined &&
-    preparation.previewId === null &&
-    preparation.primarySourceCount === 0 &&
-    !primaryLimitStopped &&
-    (preparation.status === "completed" ||
-      preparation.status === "partial_success") &&
-    preparation.failure === null;
-  /**
-   * A frozen first preparation the resident Worker left at the human-waiting
-   * boundary without linking its plan.  Only this exact advertised backend
-   * action can continue the same Task zero-mutation analysis; it is never
-   * shown while the Worker still owns the stage.
-   */
-  const preparationManualAnalysisAvailable =
-    preparation !== undefined &&
-    !preparationWorkerUnavailable &&
-    preparationPlanExpected &&
-    preparation.frozen &&
-    preparation.status !== "analyzing" &&
-    preparation.previewId === null &&
-    preparation.actions.prepare.available;
-  const preparationStopReasons = {
-    primaryLimitStopped,
+  const {
+    preparationContent,
+    preparationNoticeContent,
     preparationSummaryReadFailed,
-    preparationNoPrimarySources,
-    preparationManualAnalysisAvailable,
-  };
-  const preparationStoppedTitle = getPreparationStoppedTitle(
+    preparationTerminalFirstScreen,
+    preparationScopeSummary,
+    preparationStep,
+    preparationStatusView,
+    preparationWorkerBlocking,
+    showSubmittingFeedback,
+    holdPlanReadingFeedback,
+    firstPlanPreparationView,
+  } = useManualOrganizePreparationView({
+    filesHost,
+    submitting: session.phase === "submitting" ? session : null,
+    initialFilesSubmission,
+    submittingFeedback,
+    checkingOriginalRequest: checkingOriginalRequest,
     preparation,
-    preparationStopReasons,
-  );
-  const preparationTerminalFirstScreen =
-    organizeFlowEnded &&
-    preparationStoppedTitle !== null &&
-    !preparationEnteredReview &&
-    (preparationStartedFull ||
-      preparationObservedLive ||
-      (filesHost &&
-        preparation?.previewId == null &&
-        (preparation?.status === "cancelled" ||
-          primaryLimitStopped ||
-          preparationNoPrimarySources ||
-          preparation?.progress.materialRefusal != null)));
-  const preparationFeedbackAvailable =
-    !organizeFlowEnded &&
-    originalRequest === null &&
-    !preparationUnavailable &&
-    !preparationHandoffReadFailed &&
-    !workerCheckRequired &&
-    !preparationSourceReadIncomplete &&
-    preparationStoppedTitle === null;
-  const showSubmittingFeedback =
-    submittingFeedback && preparationFeedbackAvailable;
-  // Keep the submitted scope on screen until the submitting view leaves.
-  const displayedPreparation = showSubmittingFeedback ? undefined : preparation;
-  const displayedSubmission =
-    session.phase === "submitting"
-      ? session
-      : displayedPreparation === undefined
-        ? initialFilesSubmission
-        : null;
-  const showingOriginalScope =
-    originalRequest !== null ||
-    (session.phase === "admitted" &&
-      displayedSubmission !== null &&
-      !showSubmittingFeedback);
-  const submittingPaths = displayedSubmission?.paths ?? [];
-  const preparationResourceLibraryId =
-    displayedPreparation?.resourceLibraryId ??
-    displayedSubmission?.resourceLibraryId;
-  const preparationResourceLibraryName =
-    filesSystemStatusQuery.data?.resourceLibraries.find(
-      (library) => library.id === preparationResourceLibraryId,
-    )?.name ??
-    preparationResourceLibraryId ??
-    "—";
-  const [initialResourceLibraryName] = useState(preparationResourceLibraryName);
-  const preparationSelection = displayedPreparation?.selection;
-  const preparationExclusions = displayedPreparation?.progress.reasons ?? [];
-  const preparationScopeSummary = describePreparationScope(
-    preparationSelection,
-    displayedSubmission === null ? null : submittingPaths.length,
-    showingOriginalScope,
-  );
-  // The plan can be verified while the submitting screen is still visible.
-  // Start this minimum only when the reading screen can take its place.
-  const holdPlanReadingFeedback = useFirstProgressMinimum(
-    initialFilesSubmission !== null &&
-      preparationFeedbackAvailable &&
-      !showSubmittingFeedback &&
-      (preparation?.status === "completed" ||
-        preparation?.status === "partial_success") &&
-      preparation.previewId !== null,
-    FILES_PREPARATION_STAGE_MINIMUM_MS,
-  );
-  const firstPlanPreparationView =
-    session.phase === "submitting" ||
-    showSubmittingFeedback ||
-    holdPlanReadingFeedback ||
-    (subsetRefresh === null &&
-      (preparationUnavailable || preparation === undefined)) ||
-    preparationTerminalFirstScreen ||
-    (!organizeFlowEnded &&
-      filesSummaryReadback === null &&
-      (preview === undefined || !preparationPlanObserved));
-  /**
-   * Only a step that actually needs the resident Worker reports it missing.
-   * A preparation that already reached its own durable result (zero primary
-   * sources, failure, cancellation, refusal) or whose plan is linked keeps
-   * reporting that result while its plan summary is read, even if the Worker
-   * stopped or its heartbeat expired after the result was published.
-   */
-  const preparationWorkerBlocking = workerCheckRequired;
-  const { preparationStep, preparationStatusView, preparationProgressText } =
-    presentManualOrganizePreparation({
-      ...preparationStopReasons,
-      preparation,
-      preparationStoppedTitle,
-      primaryLimitAwaitingSettlement,
-      preparationTwoStep,
-      checkingOriginalRequest: originalRequest !== null,
-      submitting: session.phase === "submitting",
-      showSubmittingFeedback,
-      preparationWorkerBlocking,
-      workerReadFailed,
-      preparationHandoffReadFailed,
-      preparationSourceReadIncomplete,
-    });
-
-  const renderPreparationContent = () => (
-    <ManualOrganizePreparation
-      mode={
-        preparationUnavailable
-          ? "unavailable"
-          : session.phase !== "submitting" &&
-              preparation !== undefined &&
-              organizeFlowEnded &&
-              !preparationTerminalFirstScreen
-            ? "ended"
-            : "progress"
-      }
-      statusView={preparationStatusView}
-      preparationStep={preparationStep}
-      // A linked plan can still be read after its Worker becomes unavailable.
-      canProgress={
-        preparationStoppedTitle === null &&
-        (showSubmittingFeedback ||
-          !preparationWorkerUnavailable ||
-          preparation?.previewId != null)
-      }
-      showRecovery={
-        originalRequest !== null ||
-        preparationWorkerBlocking ||
-        preparationSummaryReadFailed ||
-        preparationSourceReadIncomplete ||
-        primaryLimitStopped ||
-        preparation?.status === "cancelled" ||
-        preparation?.progress.materialRefusal != null
-      }
-      slideText={filesHost && preparationFeedbackAvailable}
-      libraryName={
-        showSubmittingFeedback
-          ? initialResourceLibraryName
-          : preparationResourceLibraryName
-      }
-      scope={{
-        originalRequest: originalRequest !== null,
-        showingOriginalScope,
-        preparationScopeSummary,
-        submittingPaths,
-        selection: preparationSelection,
-      }}
-      preparationProgressText={preparationProgressText}
-      preparationExclusions={
-        !preparationSourceReadIncomplete &&
-        (preparationStoppedTitle === null || preparationNoPrimarySources)
-          ? preparationExclusions
-          : []
-      }
-      onRetryPreparation={() => void preparationQuery.refetch()}
-      onRetryHandoff={
-        preparationHandoffReadFailed ? retryPreparationHandoff : undefined
-      }
-      analysis={
-        preparationManualAnalysisAvailable
-          ? {
-              pending: saveMutation.isPending,
-              requesting:
-                saveMutation.isPending &&
-                saveMutation.variables?.onlyAnalysis === true,
-              onRun: () =>
-                saveMutation.mutate({ itemId: "", onlyAnalysis: true }),
-            }
-          : null
-      }
-      notice={preparationNoticeContent}
-    />
-  );
+    preparationUnavailable,
+    preparationEnteredReview,
+    preparationStartedFull: preparationRead.preparationStartedFull,
+    preparationObservedLive: preparationRead.preparationObservedLive,
+    preparationTwoStep: preparationRead.preparationTwoStep,
+    preparationPlanExpected: preparationRead.preparationPlanExpected,
+    preparationPlanObserved,
+    preparationHandoffReadFailed,
+    retryPreparationHandoff,
+    preparationSourceReadIncomplete,
+    organizeFlowEnded,
+    workerCheckRequired: preparationRead.workerCheckRequired,
+    workerReadFailed: preparationRead.workerReadFailed,
+    primaryLimitStopped: preparationRead.primaryLimitStopped,
+    primaryLimitAwaitingSettlement:
+      preparationRead.primaryLimitAwaitingSettlement,
+    summaryExpected: summaryPreviewId !== "",
+    hasPreview: preview !== undefined,
+    previewReadFailed: previewQuery.isError || previewQuery.data?.ok === false,
+    hasSubsetRefresh: subset.session !== null,
+    readingFileSummary: filesSummaryReadback !== null,
+    resourceLibraries: resourceLibraries,
+    preparationNotice,
+    preparationQuery,
+    analysisPending: saveMutation.isPending,
+    requestingAnalysis: saveMutation.variables?.onlyAnalysis === true,
+    requestAnalysis: () =>
+      saveMutation.mutate({ itemId: "", onlyAnalysis: true }),
+  });
 
   /** The original preparation's advertised re-analysis, used only when the
    *  persisted plan is stale because its remaining unresolved rows are settled. */
@@ -3074,73 +1059,24 @@ export function ManualOrganizeDialog({
     ) : null;
 
   const renderFilesOverviewRow = (
-    { item, record, settled, status, key }: FilesOverviewRow,
+    row: FilesOverviewRow,
     omitted = false,
     reanalyzing = false,
-  ) => {
-    const filename = item?.sourceFilename ?? record?.filename ?? key;
-    const problem =
-      item?.problemTaskItemId == null ? null : previewItemProblemKind(item);
-    const choicePending =
-      item !== null &&
-      status === "pending" &&
-      item.problemTaskItemId !== null &&
-      problem !== null;
-    const ready =
-      item !== null && (status === "ready" || status === "included");
-    const statusText = reanalyzing
-      ? "重新分析中"
-      : settled !== null
-        ? settled.status === "skipped"
-          ? "已跳过"
-          : "已忽略"
-        : ready
-          ? "可确认"
-          : OVERVIEW_STATUS_LABELS[status];
-    const description = reanalyzing
-      ? "普通文件 · 重新分析中"
-      : settled !== null
-        ? settledDecisionReason(settled.status)
-        : ready
-          ? omitted
-            ? "暂不纳入"
-            : [
-                operationLabel(item.operation),
-                item.title,
-                item.mediaIdentity?.year,
-              ]
-                .filter(Boolean)
-                .join(" · ")
-          : choicePending
-            ? `${filesProblemBadge(problem)} · 待处理`
-            : item !== null
-              ? status === "pending" ||
-                item.capabilities?.verdict === "capability_gap" ||
-                previewItemTechnicalStage(item) === "metadata"
-                ? overviewPendingReason(
-                    item,
-                    filesOrganizeTaskId,
-                    filesTaskItemFacts.get(item.itemId),
-                    organizeFlowEnded,
-                  )
-                : "已受理执行 · 实际结果见原任务"
-              : "";
-    return (
-      <ManualOrganizeOverviewRow
-        key={`overview-${key}`}
-        rowKey={key}
-        filename={filename}
-        status={status}
-        statusText={statusText}
-        description={description}
-        reanalyzing={reanalyzing}
-        onOpen={() => {
-          if (item !== null) openFilesOverviewItem(item.itemId);
-          else if (record !== null) openFilesOverviewRecord(record.taskItemId);
-        }}
-      />
-    );
-  };
+  ) => (
+    <ManualOrganizeFilesOverviewRow
+      key={`overview-${row.key}`}
+      row={row}
+      omitted={omitted}
+      reanalyzing={reanalyzing}
+      taskFact={
+        row.item === null ? undefined : filesTaskItemFacts.get(row.item.itemId)
+      }
+      organizeTaskId={filesOrganizeTaskId}
+      organizeFlowEnded={organizeFlowEnded}
+      onOpenItem={openFilesOverviewItem}
+      onOpenRecord={openFilesOverviewRecord}
+    />
+  );
 
   const renderFilesOverview = () =>
     preview === undefined ? null : (
@@ -3174,699 +1110,113 @@ export function ManualOrganizeDialog({
       />
     );
 
-  const renderFilesDecisionRecord = (
-    status: FilesSettledDecision["status"],
-    source: string,
-    taskItemId: string,
-  ) => (
-    <>
-      <section
-        className="mf-organize-section mf-organize-files-plan"
-        aria-label="文件记录"
-      >
-        <span className="mf-organize-overview-status mf-organize-overview-status-recorded">
-          {status === "skipped" ? "已跳过" : "已忽略"}
-        </span>
-        <div className="mf-organize-section-head">
-          <h4>文件记录</h4>
-        </div>
-        <dl className="mf-organize-facts">
-          <div>
-            <dt>来源</dt>
-            <dd className="mf-exact-identity">{source}</dd>
-          </div>
-          <div>
-            <dt>原因与效果</dt>
-            <dd>{settledDecisionReason(status)}</dd>
-          </div>
-        </dl>
-      </section>
-      <details className="mf-organize-diagnostics">
-        <summary>查看处理历史</summary>
-        <dl>
-          <dt>任务条目</dt>
-          <dd>{taskItemId}</dd>
-          <dt>任务记录</dt>
-          <dd>原整理任务保留该决定结果。本页不会重放分析或执行。</dd>
-        </dl>
-      </details>
-    </>
+  const renderReview = () => (
+    <ManualOrganizeFileReview
+      item={currentItem}
+      pageInfo={pageInfo}
+      itemCount={items.length}
+      filesHost={filesHost}
+      organizeFlowEnded={organizeFlowEnded}
+      organizeTaskId={filesOrganizeTaskId}
+      settledDecision={
+        currentItem === undefined ? null : filesSettledDecisionFor(currentItem)
+      }
+      filesDecisionReturn={filesDecisionReturn}
+      filesReanalysisView={filesReanalysisView}
+      filesCorrectionWaiting={filesCorrectionWaiting}
+      filesCorrectionStarting={filesCorrectionStarting}
+      resourceLibraries={resourceLibraries}
+      mediaLibraries={mediaLibraries}
+      currentIntentItem={currentIntentItem}
+      recognitionTypes={intent?.options.recognitionTypes}
+      draft={{
+        recognitionTypeId: draftRecognitionId,
+        metadataKey: draftMetadataKey,
+        dirty: draftDirty,
+        nativeDirty: currentDecisionDraftDirty,
+        notice: currentNotice,
+        itemAnalysisReadback: currentAnalysisReadback,
+        saving: saveMutation.isPending,
+        saveDisabled: currentCorrectionSaveDisabled,
+        recognitionOptions,
+        mappingComplete,
+        onChange: patchDraft,
+        onSave: submitCurrentCorrection,
+        onRead: retryAnalysisReadback,
+      }}
+      inclusion={{
+        admitted: currentItemId !== null && admittedItemIds.has(currentItemId),
+        executableCandidate:
+          currentItemId !== null && executableIds.includes(currentItemId),
+        included: isIncluded,
+        executable: isExecutable,
+        continuingSubset: continuedSubset !== null,
+        decisionStatus: currentDecisionStatus,
+        onChange: (itemId, included) => {
+          setExcluded((previous) => {
+            const next = new Set(previous);
+            if (included) next.delete(itemId);
+            else next.add(itemId);
+            return next;
+          });
+          setConfirmationSelectionKey(null);
+        },
+      }}
+      renderRecovery={renderRecovery}
+    />
   );
 
-  /**
-   * One durable skipped/ignored file that no current summary lists. The page
-   * is the same read-only result an in-plan settled row shows; it offers no
-   * decision, analysis or execution control.
-   */
-  const renderFilesRecordDetail = () => {
-    const record = filesRecordDetail;
-    if (record === null) return null;
-    return (
-      <>
-        <header className="mf-organize-file-head mf-organize-files-file-head">
-          <div className="mf-organize-file-title">
-            <h3>
-              <span className="mf-organize-file-eyebrow">文件记录</span>
-              <span className="mf-organize-file-name mf-exact-identity">
-                {record.filename}
-              </span>
-            </h3>
-            <p className="mf-organize-file-path mf-dashboard-meta">
-              {record.storageId}:{record.sourcePath}
-            </p>
-          </div>
-        </header>
-        {renderFilesDecisionRecord(
-          record.status,
-          `${record.storageId}:${record.sourcePath}`,
-          record.taskItemId,
-        )}
-      </>
-    );
-  };
-
-  const renderReview = () => {
-    if (items.length === 0 || currentItem === undefined) {
-      return (
-        <StatusBanner variant="warning" title="没有可复核的主文件">
-          <p role="status">
-            当前摘要没有可逐项复核的主文件;没有执行任何整理。请等待分析完成,
-            或关闭后在任务中心查看本次整理任务的阶段与结果。
-          </p>
-        </StatusBanner>
-      );
-    }
-    const item = currentItem;
-    const filename = item.sourceFilename ?? item.itemId;
-    const settledDecision = filesSettledDecisionFor(item);
-    const notice = currentNotice;
-    const itemAnalysisReadback =
-      analysisReadback?.itemId === currentItemId ? analysisReadback : null;
-    const organizeTaskId = preparation?.organizeTaskId ?? null;
-    const problemTaskItemId = item.problemTaskItemId;
-    const hasNativeProblem =
-      settledDecision === null &&
-      !organizeFlowEnded &&
-      organizeTaskId !== null &&
-      problemTaskItemId !== null;
-    const metadataTechnicalFailure =
-      filesHost && previewItemTechnicalStage(item) === "metadata";
-    const decisionStatus = currentDecisionStatus;
-    const recognitionTypeName =
-      intent?.options.recognitionTypes.find(
-        (value) =>
-          value.id ===
-          (item.recognitionType ?? currentIntentItem?.choice.recognitionTypeId),
-      )?.name ?? null;
-    const targetRelativePath =
-      item.targetPath ?? item.destination?.storageRelativePath ?? null;
-    const hasGeneratedTarget =
-      targetRelativePath !== null && targetRelativePath !== "";
-    const hasGeneratedScheme = hasGeneratedTarget || item.operation !== null;
-    const decisionAnalysisRequested = () => {
-      if (filesHost) {
-        setFilesDecisionReturn((previous) =>
-          previous?.itemId === item.itemId &&
-          previous.analysisPhase === "starting"
-            ? { ...previous, analysisPhase: "waiting" }
-            : previous,
-        );
-      }
-      setNotices((previous) => ({
-        ...previous,
-        [item.itemId]: {
-          kind: "success",
-          text: "当前文件的决定已保存并请求重新分析;保存不会执行整理,新的精确方案就绪后会自动显示。",
-          retryAnalysis: false,
-        },
-      }));
-      void preparationQuery.refetch();
-      void intentQuery.refetch();
-      void previewQuery.refetch();
-    };
-    const reviewHeader = () =>
-      filesHost ? (
-        <ManualOrganizeReviewHeader
-          filename={filename}
-          pageLabel={`第 ${pageInfo + 1} / ${items.length} 个文件`}
-          problem={previewItemProblemKind(item)}
-          source={
-            isExecutable
-              ? ""
-              : filesSourceLocation(
-                  item,
-                  filesSystemStatusQuery.data?.resourceLibraries ?? [],
-                ).text.replace(/^来源 /, "")
-          }
-          showDraft={
-            (draftDirty || currentDecisionDraftDirty) && !filesReanalysisView
-          }
-        />
-      ) : (
-        <ManualOrganizeContinuationHeader
-          filename={filename}
-          pageLabel={`第 ${pageInfo + 1} / ${items.length} 个`}
-          status={
-            settledDecision !== null
-              ? settledDecision.status === "skipped"
-                ? "已跳过"
-                : "已忽略"
-              : admittedItemIds.has(item.itemId)
-                ? "已受理执行"
-                : !executableIds.includes(item.itemId)
-                  ? "未就绪"
-                  : isIncluded
-                    ? "纳入本次整理"
-                    : "暂不纳入"
-          }
-          libraryName={
-            (continuedSubset !== null
-              ? filesSystemStatusQuery.data?.resourceLibraries.find(
-                  (library) => library.id === item.resourceLibraryId,
-                )?.name
-              : null) ??
-            item.resourceLibraryId ??
-            "—"
-          }
-          sourcePath={hasGeneratedScheme ? null : (item.sourcePath ?? "—")}
-        />
-      );
-
-    if (filesCorrectionWaiting) {
-      return (
-        <>
-          {filesDecisionReturn !== null ? (
-            <ManualOrganizeReviewHeader {...filesDecisionReturn} />
-          ) : (
-            reviewHeader()
-          )}
-          <OrganizeReanalysis
-            phase={filesCorrectionStarting === null ? "waiting" : "starting"}
-            detail={FILES_REANALYSIS_DETAIL}
-            savedChoice={
-              filesCorrectionStarting?.savedChoice ??
-              notice?.acceptedAnalysis?.savedChoice
-            }
-          />
-        </>
-      );
-    }
-
-    if (settledDecision !== null && filesHost) {
-      // A skip/ignore ended this exact item without another plan. Its body
-      // states the same result as its overview row and the batch omission:
-      // no stale move/target is presented as the current scheme.
-      return (
-        <>
-          {reviewHeader()}
-          {renderFilesDecisionRecord(
-            settledDecision.status,
-            filesSourceLocation(
-              item,
-              filesSystemStatusQuery.data?.resourceLibraries ?? [],
-            ).text.replace(/^来源 /, ""),
-            settledDecision.taskItemId,
-          )}
-        </>
-      );
-    }
-    if (
-      filesHost &&
-      (item.capabilities?.verdict === "capability_gap" ||
-        metadataTechnicalFailure)
-    ) {
-      return (
-        <>
-          {reviewHeader()}
-          <section
-            className="mf-organize-section mf-organize-files-plan"
-            aria-label="文件记录"
-          >
-            <span className="mf-organize-overview-status mf-organize-overview-status-failed">
-              失败 · 未变更
-            </span>
-            <div className="mf-organize-section-head">
-              <h4>文件记录</h4>
-            </div>
-            <dl className="mf-organize-facts">
-              <div>
-                <dt>来源</dt>
-                <dd className="mf-exact-identity">
-                  {filesSourceLocation(
-                    item,
-                    filesSystemStatusQuery.data?.resourceLibraries ?? [],
-                  ).text.replace(/^来源 /, "")}
-                </dd>
-              </div>
-              <div>
-                <dt>原因与效果</dt>
-                <dd>
-                  {metadataTechnicalFailure
-                    ? metadataTechnicalFailureReason()
-                    : "存储不支持计划操作。该文件未进入执行，原文件未变更。"}
-                </dd>
-              </div>
-            </dl>
-            <details className="mf-organize-diagnostics">
-              <summary>查看处理历史</summary>
-              {metadataTechnicalFailure && (
-                <p>{metadataTechnicalFailureNextStep(organizeTaskId, false)}</p>
-              )}
-              <ItemFindings item={item} />
-            </details>
-          </section>
-        </>
-      );
-    }
-    const correctionControl =
-      !organizeFlowEnded &&
-      !hasNativeProblem &&
-      !metadataTechnicalFailure &&
-      currentIntentItem !== undefined &&
-      intent !== undefined ? (
-        <ManualOrganizeCorrection
-          filename={filename}
-          open={
-            draftDirty ||
-            notice?.retryAnalysis === true ||
-            itemAnalysisReadback !== null
-          }
-          draftDirty={draftDirty}
-          inputDisabled={
-            saveMutation.isPending || itemAnalysisReadback !== null
-          }
-          recognition={{
-            value: draftRecognitionId,
-            options: recognitionOptions,
-            mappingComplete,
-            onChange: (recognitionTypeId) => patchDraft({ recognitionTypeId }),
-          }}
-          metadata={{
-            value: draftMetadataKey,
-            options: currentIntentItem.allowedMetadataIdentities,
-            onChange: (metadataKey) => patchDraft({ metadataKey }),
-          }}
-          actions={
-            filesHost
-              ? undefined
-              : {
-                  analysisPhase: itemAnalysisReadback?.phase,
-                  saveDisabled: currentCorrectionSaveDisabled,
-                  saving: saveMutation.isPending,
-                  onSave: () => submitCurrentCorrection(item.itemId),
-                  onRead: () => void retryAnalysisReadback(),
-                }
-          }
-        />
-      ) : null;
-    const selectionControl =
-      hasGeneratedScheme || !filesHost ? (
-        <ManualOrganizeInclusion
-          filename={filename}
-          included={isIncluded}
-          disabled={
-            !isExecutable ||
-            saveMutation.isPending ||
-            itemAnalysisReadback !== null
-          }
-          unavailableReason={
-            !isExecutable && !organizeFlowEnded
-              ? admittedItemIds.has(item.itemId)
-                ? "该文件已受理执行,不能再纳入本次确认;已在任务中心保持独立进度与结果。"
-                : metadataTechnicalFailure
-                  ? "该文件因元数据阶段技术失败没有生成可确认方案，不能纳入本次确认；请按当前状态核对 Metadata Provider 与原任务结果。"
-                  : decisionStatus === "analysis_waiting"
-                    ? "该文件当前未就绪；分析完成并生成新方案后可在此选择。"
-                    : decisionStatus === "analysis_refused"
-                      ? "该文件当前未就绪；先补做分析并生成新方案，再决定是否纳入。"
-                      : decisionStatus === "analysis_unknown"
-                        ? "该文件当前未就绪；分析结果未确认前不会纳入本次确认。"
-                        : "该文件当前未就绪，不能纳入本次确认；完成上方当前状态后可再生方案。"
-              : null
-          }
-          onChange={(included) => {
-            setExcluded((previous) => {
-              const next = new Set(previous);
-              if (included) next.delete(item.itemId);
-              else next.add(item.itemId);
-              return next;
-            });
-            setConfirmationSelectionKey(null);
-          }}
-        />
-      ) : null;
-
-    const recoveryPanel =
-      hasNativeProblem && problemTaskItemId !== null ? (
-        <TaskItemRecoveryPanel
-          key={`${organizeTaskId}:${problemTaskItemId}:${token ?? "disconnected"}`}
-          taskId={organizeTaskId}
-          itemId={problemTaskItemId}
-          runId={organizeTaskId}
-          active={false}
-          mode="decision"
-          actionBarTargetId={filesHost ? FILES_REVIEW_ACTION_ID : undefined}
-          onAnalysisStarted={(savedChoice, savedKind) => {
-            // The baseline reads the edit revision captured at the
-            // operator's action, never during this render. Only the
-            // Files host returns to its overview from this native form;
-            // the in-place host keeps the panel's own status handling.
-            if (!filesHost) return;
-            beginFilesDecisionReturn(item.itemId, savedChoice, savedKind);
-          }}
-          onAnalysisRequested={decisionAnalysisRequested}
-          onAnalysisFailed={(unknown) => {
-            if (!filesHost) return;
-            const updatePhase = (phase: DecisionReturn["analysisPhase"]) => {
-              setFilesDecisionReturn((previous) =>
-                previous?.itemId === item.itemId &&
-                (previous.analysisPhase === "starting" ||
-                  previous.analysisPhase === "checking")
-                  ? { ...previous, analysisPhase: phase }
-                  : previous,
-              );
-            };
-            if (!unknown) {
-              updatePhase(null);
-              return;
-            }
-            // A lost response can still have reached the Worker. Keep
-            // the saved file while the same preparation is read once.
-            // The recovery session retains its unknown-request lock
-            // if this read cannot prove that analysis is underway.
-            updatePhase("checking");
-            void preparationQuery
-              .refetch({ cancelRefetch: false })
-              .then((read) => {
-                const latest = read.data?.ok ? read.data.model : null;
-                const analysisObserved =
-                  latest !== null &&
-                  ([
-                    "queued",
-                    "running",
-                    "waiting_stability",
-                    "analyzing",
-                  ].includes(latest.status) ||
-                    latest.previewId !== preparation?.previewId);
-                updatePhase(analysisObserved ? "waiting" : null);
-              });
-          }}
-          onDecisionStarted={() => {
-            // The Files host records the exact file and edit position
-            // before this command, so a late terminal result can
-            // update its row without moving an operator who left.
-            beginFilesDecisionSettle(item.itemId, problemTaskItemId);
-          }}
-          onDecisionSettled={(settled) => {
-            // The retained dialog read owns the same-row fallback even
-            // when this panel is replaced before its own effect runs.
-            recordFilesDecisionSettled(item.itemId, problemTaskItemId, settled);
-          }}
-          decisionDraft={decisionDrafts[problemTaskItemId]}
-          onDecisionDraftChange={(draft) => {
-            if (draft.dirty) {
-              fileDraftRevision.current += 1;
-              setFilesDecisionReturn(null);
-            }
-            setDecisionDrafts((previous) => ({
-              ...previous,
-              [problemTaskItemId]: draft,
-            }));
-          }}
-          onDecisionStatusChange={(status) => {
-            setDecisionStatuses((previous) =>
-              previous[problemTaskItemId] === status
-                ? previous
-                : { ...previous, [problemTaskItemId]: status },
-            );
-            // The same preparation read proves the accepted or
-            // unknown analysis for this exact item; it does not rely
-            // on the Task Center's separate run-overview read.
-            if (
-              status === "analysis_waiting" ||
-              status === "analysis_unknown"
-            ) {
-              void preparationQuery.refetch();
-              void intentQuery.refetch();
-            }
-          }}
-        />
-      ) : null;
-
-    return (
-      <>
-        {reviewHeader()}
-
-        <ManualOrganizeFileStatus
-          item={item}
-          filesHost={filesHost}
-          filesReanalysisView={filesReanalysisView}
-          settledDecision={
-            settledDecision === null
-              ? null
-              : {
-                  status: settledDecision.status,
-                  reason: settledDecisionReason(settledDecision.status),
-                }
-          }
-          metadataFailure={
-            metadataTechnicalFailure
-              ? {
-                  reason: metadataTechnicalFailureReason(),
-                  nextStep: metadataTechnicalFailureNextStep(
-                    organizeTaskId,
-                    false,
-                  ),
-                }
-              : null
-          }
-          recoveryPanel={recoveryPanel}
-        />
-
-        <ManualOrganizeFilePlan
-          item={item}
-          currentIntentItem={currentIntentItem}
-          recognitionTypeName={recognitionTypeName}
-          targetRelativePath={targetRelativePath}
-          filesHost={filesHost}
-          hasNativeProblem={hasNativeProblem}
-          isExecutable={isExecutable}
-          continuingSubset={continuedSubset !== null}
-          filesReanalysisView={filesReanalysisView}
-          resourceLibraries={
-            filesSystemStatusQuery.data?.resourceLibraries ?? []
-          }
-          mediaLibraries={filesMediaLibraryListQuery.data?.items ?? []}
-          metadataFailureNextStep={
-            metadataTechnicalFailure
-              ? metadataTechnicalFailureNextStep(organizeTaskId, false)
-              : null
-          }
-          decisionStatus={decisionStatus}
-          notice={notice}
-          draftDirty={draftDirty}
-          correctionControl={correctionControl}
-          selectionControl={selectionControl}
-        />
-      </>
-    );
-  };
-
   const confirmationInProgress =
-    filesHost &&
-    step === "confirm" &&
-    (executeMutation.isPending || openingTaskDetail);
-  const renderConfirm = () => {
-    if (preview === undefined) return null;
-    const reviewedRetained = confirmationInProgress ? null : latestRetained;
-    const reviewBlocker = confirmationInProgress
-      ? null
-      : summaryConfirmationBlocker;
-    const pendingSelection = confirmationInProgress
-      ? executeMutation.variables?.itemIds
-      : undefined;
-    const selection =
-      pendingSelection ??
-      reviewedRetained?.submission.itemIds ??
-      activeSelection;
-    const displayItems =
-      reviewedRetained === null ? items : (retainedPlan?.items ?? []);
-    const selectedItems = displayItems.filter((item) =>
-      selection.includes(item.itemId),
-    );
-    const rejected = confirmationRejection !== null;
-    const checksLocked =
-      confirmationInProgress || reviewedRetained !== null || rejected;
-    const overwriteCount = selectedItems.filter(
-      (item) => item.destructiveImplications?.overwriteRequired === true,
-    ).length;
-    const showCleanup = selectedItems.some(
-      (item) => item.destructiveImplications?.sourceCleanupRequired === true,
-    );
-    const confirmationNotice =
-      reviewedRetained !== null
-        ? canResubmitRetained
-          ? {
-              title: "原请求尚未受理",
-              copy: `原方案仍有效，确认同一批即可提交。这次只提交下列 ${selection.length} 项。`,
-            }
-          : latestWatchState?.phase === "failed"
-            ? {
-                title: "暂时无法核对原提交",
-                copy: "这次读取失败。原批次和选项仍保留，重新读取同一任务后再继续。",
-              }
-            : {
-                title: "提交结果待核对",
-                copy:
-                  latestWatchState?.phase === "not_equivalent"
-                    ? "原整理提交的受理证据不一致；已保持请求锁定，不会重发。请核对任务中心的持久记录。"
-                    : latestWatchState?.phase === "known"
-                      ? "原提交已受理，但任务身份暂不可用；请关闭后在任务中心核对。"
-                      : latestWatchState?.phase === "not_admitted"
-                        ? "尚未找到原批次的受理记录。点击「核对本次提交」确认，不会自动重发。"
-                        : "正在核对原批次是否已受理。当前保持同一批次，不会自动重发。",
-              }
-        : confirmationRejection === "stale"
-          ? {
-              title: "当前计划已失效",
-              copy: "提交未获受理，文件未变更。重新分析当前范围，再核对新计划。",
-            }
-          : confirmationRejection === "source"
-            ? {
-                title: "来源文件已变化",
-                copy: "原方案以旧文件版本为准，本次未执行。返回前先取消原任务的未完成工作，再按现有来源重新选择。已有结果会保留。",
-              }
-            : confirmationRejection === "permission"
-              ? {
-                  title:
-                    permissionReadResult === "denied"
-                      ? "执行权限仍不可用"
-                      : permissionReadResult === "unavailable"
-                        ? "暂时无法读取权限"
-                        : "当前没有执行权限",
-                  copy:
-                    permissionReadResult === "denied"
-                      ? "读取了同一任务。待管理员恢复权限后，可从任务中心继续核对。"
-                      : permissionReadResult === "unavailable"
-                        ? "未能核对当前权限。原选择和方案仍保留，请重新读取权限。"
-                        : "本次执行未获受理，原选择和方案仍保留。恢复权限后读取同一任务。",
-                }
-              : null;
-    const filesResourceLibraries =
-      filesSystemStatusQuery.data?.resourceLibraries ?? [];
-    const filesMediaLibraries = filesMediaLibraryListQuery.data?.items ?? [];
-    const omittedRows = filesOverviewRows.filter(
-      (row) => row.item === null || !selection.includes(row.item.itemId),
-    );
-    const completedOmitted = (continuedSubset?.completed ?? []).filter(
-      (item) => !items.some((row) => row.itemId === item.itemId),
-    );
-    const omittedCount =
-      reviewedRetained !== null && retainedPlan !== undefined
-        ? retainedPlan.items.filter((item) => !selection.includes(item.itemId))
-            .length
-        : omittedRows.length + completedOmitted.length;
-    const blockedReview = reviewBlocker !== null && confirmationNotice === null;
-    const refreshBlocked =
-      subsetRefused || subsetReadFailed || subsetAnalysisStopped;
-    return (
-      <ManualOrganizeBatchReview
-        preview={preview}
-        status={{
-          tag: subsetRefreshPending
-            ? refreshBlocked
-              ? "暂不能确认"
-              : "正在更新方案"
-            : blockedReview
-              ? "暂不能确认"
-              : "等待明确确认",
-          copy: blockedReview
-            ? `${reviewBlocker.reason} ${reviewBlocker.nextAction}`
-            : "确认后只提交下列已选文件。目标路径、操作和对来源的影响以本页所示方案为准。",
-          tone: blockedReview ? "amber" : "blue",
-          busy: subsetRefreshPending && !refreshBlocked,
-        }}
-        subsetRefreshPending={subsetRefreshPending}
-        hasReviewBlocker={reviewBlocker !== null}
-        stalePreview={{
-          superseded: previewSupersededByNewerPlan,
-          itemCount: stalePlanItemCount,
-          files: filesHost
-            ? {
-                pendingCount: livePendingCount,
-                settledCount: staleSettledCount,
-              }
-            : null,
-        }}
-        batch={{
-          selectionCount: selection.length,
-          selectedItems,
-          reviewingRetained: reviewedRetained !== null,
-          retainedPlanMissing:
-            reviewedRetained !== null && retainedPlan === undefined,
-          omittedCount,
-          omittedOverviewRows:
-            omittedCount > 0 && reviewedRetained === null
-              ? omittedRows.map((row) => renderFilesOverviewRow(row, true))
-              : null,
-          completedOmitted,
-        }}
-        filesResourceLibraries={filesResourceLibraries}
-        filesMediaLibraries={filesMediaLibraries}
-        sourceReadFindings={renderSourceReadFindings("计划之外 · 来源读取失败")}
-        refusedEntries={preparation?.selection.refused ?? []}
-        reanalysisAction={
-          confirmationNotice === null ? filesReanalysisAction() : null
-        }
-        notice={
-          confirmationNotice === null
-            ? null
-            : {
-                ...confirmationNotice,
-                variant:
-                  confirmationRejection === "permission" ? "error" : "warning",
-              }
-        }
-        warnOverlappingSelection={
-          !confirmationInProgress && selectionOverlapsAdmitted
-        }
-        authorization={{
-          locked: checksLocked,
-          needed:
-            (requiresOverwrite && !effectiveAllowOverwrite) ||
-            (requiresCleanup && !effectiveAllowSourceCleanup),
-          overwrite:
-            overwriteCount > 0 ||
-            reviewedRetained?.submission.allowOverwrite === true
-              ? {
-                  count: overwriteCount,
-                  checked:
-                    reviewedRetained?.submission.allowOverwrite ??
-                    effectiveAllowOverwrite,
-                  onChange: (checked) => {
-                    setAllowOverwrite(checked);
-                    setConfirmationSelectionKey(selectionKey);
-                  },
-                }
-              : null,
-          cleanup:
-            showCleanup ||
-            reviewedRetained?.submission.allowSourceCleanup === true
-              ? {
-                  checked:
-                    reviewedRetained?.submission.allowSourceCleanup ??
-                    effectiveAllowSourceCleanup,
-                  onChange: (checked) => {
-                    setAllowSourceCleanup(checked);
-                    setConfirmationSelectionKey(selectionKey);
-                  },
-                }
-              : null,
-        }}
-        result={result}
-      />
-    );
-  };
+    filesHost && step === "confirm" && (executePending || openingTaskDetail);
+  const renderConfirm = () => (
+    <ManualOrganizeConfirmationReview
+      preview={preview}
+      confirmationInProgress={confirmationInProgress}
+      submittedItemIds={submittedItemIds}
+      activeSelection={activeSelection}
+      items={items}
+      completedItems={continuedSubset?.completed ?? []}
+      filesOverviewRows={filesOverviewRows}
+      renderFilesOverviewRow={renderFilesOverviewRow}
+      latestRetained={latestRetained}
+      retainedPlan={retainedPlan}
+      latestWatchState={latestWatchState}
+      canResubmitRetained={canResubmitRetained}
+      confirmationRejection={confirmationRejection}
+      permissionReadResult={permissionReadResult}
+      summaryConfirmationBlocker={summaryConfirmationBlocker}
+      subsetRefreshPending={subset.pending}
+      refreshBlocked={
+        subset.refused || subset.readFailed || subset.analysisStopped
+      }
+      stalePreview={{
+        superseded: previewSupersededByNewerPlan,
+        itemCount: stalePlanItemCount,
+        files: filesHost
+          ? { pendingCount: livePendingCount, settledCount: staleSettledCount }
+          : null,
+      }}
+      filesResourceLibraries={resourceLibraries}
+      filesMediaLibraries={mediaLibraries}
+      refusedEntries={preparation?.selection.refused ?? []}
+      sourceReadFindings={renderSourceReadFindings("计划之外 · 来源读取失败")}
+      reanalysisAction={filesReanalysisAction()}
+      selectionOverlapsAdmitted={selectionOverlapsAdmitted}
+      requiresOverwrite={requiresOverwrite}
+      effectiveAllowOverwrite={effectiveAllowOverwrite}
+      requiresCleanup={requiresCleanup}
+      effectiveAllowSourceCleanup={effectiveAllowSourceCleanup}
+      onAllowOverwrite={(checked) => {
+        setAllowOverwrite(checked);
+        setConfirmationSelectionKey(selectionKey);
+      }}
+      onAllowSourceCleanup={(checked) => {
+        setAllowSourceCleanup(checked);
+        setConfirmationSelectionKey(selectionKey);
+      }}
+      result={result}
+    />
+  );
 
   // Once the choice is saved, one snapshot owns the visible analysis stage.
   // The request session lives outside the paged form, so it can finish or
@@ -3886,8 +1236,7 @@ export function ManualOrganizeDialog({
     analysisReadbackFile.analysisPhase !== "unknown" &&
     analysisReadbackFile.analysisPhase !== "refused";
   const reviewFile = analysisReadbackFile?.itemId ?? currentItemId ?? "";
-  const handoffPending =
-    !filesHost && (executeMutation.isPending || openingTaskDetail);
+  const handoffPending = !filesHost && (executePending || openingTaskDetail);
   const stageTransitionKey = confirmationInProgress
     ? "confirm"
     : handoffPending
@@ -3903,45 +1252,7 @@ export function ManualOrganizeDialog({
               : step === "confirm"
                 ? "confirm"
                 : `review:${reviewFile}${filesReanalysisView || analysisReadbackFile !== null ? ":analysis" : ""}`;
-  const stageRef = useRef<HTMLDivElement | null>(null);
-  const renderedStageKey = useRef<string | null>(null);
-  useLayoutEffect(() => {
-    const previous = renderedStageKey.current;
-    renderedStageKey.current = stageTransitionKey;
-    const stage = stageRef.current;
-    if (previous === null || previous === stageTransitionKey || stage === null)
-      return;
-    stage.removeAttribute("data-organize-arrival");
-    if (
-      filesHost &&
-      previous.startsWith("preparation:") &&
-      stageTransitionKey.startsWith("preparation:")
-    ) {
-      return;
-    }
-    // Commit the new content and its actions together. Animate just this live
-    // stage in the stable card, without retaining a second copy of the form.
-    const scroller = stage.closest<HTMLElement>(".mf-organize-dialog-body");
-    if (scroller !== null) scroller.scrollTop = 0;
-    if (document.activeElement === document.body)
-      stage.focus({ preventScroll: true });
-    // The analysis panel animates independently of the file header.
-    if (
-      stageTransitionKey === "handoff" ||
-      (previous === "handoff" && stageTransitionKey === "confirm") ||
-      stageTransitionKey.endsWith(":analysis")
-    )
-      return;
-    stage.getBoundingClientRect();
-    stage.setAttribute(
-      "data-organize-arrival",
-      previous.endsWith(":analysis") &&
-        (stageTransitionKey === "overview" ||
-          stageTransitionKey === previous.slice(0, -":analysis".length))
-        ? "analysis-result"
-        : "",
-    );
-  }, [filesHost, stageTransitionKey]);
+  const stageRef = useManualOrganizeStage(filesHost, stageTransitionKey);
 
   const renderBody = () =>
     confirmationInProgress && preview !== undefined ? (
@@ -3949,62 +1260,35 @@ export function ManualOrganizeDialog({
     ) : session.phase === "submitting" ||
       showSubmittingFeedback ||
       holdPlanReadingFeedback ||
-      (subsetRefresh === null &&
+      (subset.session === null &&
         analysisReadbackFile === null &&
         (preparationUnavailable || preparation === undefined)) ? (
-      renderPreparationContent()
+      preparationContent
     ) : filesSettledOverview ? (
       filesRecordDetail !== null ? (
-        renderFilesRecordDetail()
+        <ManualOrganizeRecordDetail record={filesRecordDetail} />
       ) : filesOverviewVisible ? (
         renderFilesOverview()
       ) : (
         renderReview()
       )
     ) : organizeFlowEnded ? (
-      renderPreparationContent()
+      preparationContent
     ) : filesRecordDetail !== null ? (
-      renderFilesRecordDetail()
+      <ManualOrganizeRecordDetail record={filesRecordDetail} />
     ) : analysisReadbackFile !== null ? (
-      <>
-        <ManualOrganizeReviewHeader
-          {...analysisReadbackFile}
-          problem={analysisReadbackFile.displayProblem}
-        />
-        {preparationSummaryReadFailed ? (
-          <StatusBanner variant="warning" title="新方案暂时无法读取">
-            <p>当前文件的新方案尚未读回，整理尚未提交。</p>
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => void previewQuery.refetch()}
-              disabled={previewQuery.isFetching}
-            >
-              重新读取方案
-            </Button>
-          </StatusBanner>
-        ) : (
-          <OrganizeReanalysis
-            phase={analysisReadbackFile.analysisPhase ?? "waiting"}
-            detail={
-              analysisReadbackFile.analysisPhase === "unknown" &&
-              analysisReadback?.phase === "unreadable"
-                ? "这次读取失败。原决定保留，分析是否受理仍待核对。"
-                : analysisReadbackFile.analysisPhase == null ||
-                    analysisReadbackFile.analysisPhase === "starting" ||
-                    analysisReadbackFile.analysisPhase === "waiting"
-                  ? FILES_REANALYSIS_DETAIL
-                  : undefined
-            }
-            savedChoice={
-              analysisReadbackFile.savedChoice ??
-              filesCorrectionStarting?.savedChoice ??
-              notices[analysisReadbackFile.itemId]?.acceptedAnalysis
-                ?.savedChoice
-            }
-          />
-        )}
-      </>
+      <ManualOrganizeAnalysisReadback
+        file={analysisReadbackFile}
+        summaryReadFailed={preparationSummaryReadFailed}
+        summaryReading={previewQuery.isFetching}
+        readUnavailable={analysisReadback?.phase === "unreadable"}
+        savedChoice={
+          analysisReadbackFile.savedChoice ??
+          filesCorrectionStarting?.savedChoice ??
+          notices[analysisReadbackFile.itemId]?.acceptedAnalysis?.savedChoice
+        }
+        onReadSummary={() => void previewQuery.refetch()}
+      />
     ) : subsetEntryPending && !firstPlanPreparationView ? (
       <FilesStatusCard
         tag="正在读取方案"
@@ -4013,14 +1297,14 @@ export function ManualOrganizeDialog({
         busy
       />
     ) : firstPlanPreparationView || preview === undefined ? (
-      renderPreparationContent()
+      preparationContent
     ) : (
       <>
         {!rangeReanalysisPending && preparationNoticeContent}
         {preparationStatusRunning &&
         !filesReanalysisView &&
         !rangeReanalysisPending &&
-        !subsetRefreshPending ? (
+        !subset.pending ? (
           <StatusBanner variant="info" title="正在重新分析,当前方案不可确认">
             <p role="status">
               {label(PREPARATION_STATUS_LABELS, preparation?.status ?? "")};
@@ -4080,7 +1364,7 @@ export function ManualOrganizeDialog({
     setStep("confirm");
     setFilesOverviewVisible(false);
     if (canRefreshContinuedSubset && activeSelection.length > 0) {
-      refreshSubset(preview, activeSelection);
+      subset.refresh(preview, activeSelection);
     }
   };
   const retainedHasEditableSibling =
@@ -4135,44 +1419,6 @@ export function ManualOrganizeDialog({
   const filesSettlementFooter =
     singleFileDecisionResult ||
     (filesSettledOverview && (filesOverviewVisible || step !== "review"));
-  const submitCurrentConfirmation = () => {
-    if (preview === undefined) return;
-    if (preview.intentVersion === null) {
-      setResult(
-        "当前方案缺少可核对的版本，本次确认没有提交；没有修改任何文件。请重新读取摘要后再确认。",
-      );
-      return;
-    }
-    if (principalId === null) {
-      setResult(
-        "当前账号身份尚未读取完成，本次确认没有提交；也没有修改任何文件。身份读取完成后再确认，响应丢失时才能核对原请求。",
-      );
-      return;
-    }
-    // One identity captured here serves both the request and any later
-    // reconciliation of this exact confirmation.
-    const submission: OrganizeSubmissionIdentity = {
-      previewId: preview.previewId,
-      itemIds: [...activeSelection],
-      expectedIntentVersion: preview.intentVersion,
-      allowOverwrite: requiresOverwrite && effectiveAllowOverwrite,
-      allowSourceCleanup: requiresCleanup && effectiveAllowSourceCleanup,
-    };
-    const retention = beginOrganizeConfirmationRetention(
-      principalId,
-      confirmationWork,
-      submission,
-    );
-    if (!retention.ok) {
-      setResult(
-        "本次确认无法保存可核对的请求身份，已取消提交；没有发出整理请求，也没有修改任何文件。请重新打开本次整理后再试。",
-      );
-      return;
-    }
-    setSubmittingKey(organizeConfirmationKey(confirmationWork, submission));
-    refreshRetained();
-    executeMutation.mutate(submission);
-  };
   const reanalyzeCurrentRange = () => {
     if (filesHost && preview !== undefined) {
       setRangeReanalysisFrom(preview);
@@ -4184,17 +1430,17 @@ export function ManualOrganizeDialog({
     let action: ManualOrganizeConfirmAction;
     let actionDisabled: boolean | undefined;
     let onAction: () => void;
-    if (subsetReadFailed && subsetRefresh !== null) {
+    if (subset.readFailed && subset.session !== null) {
       action = "readSubset";
       actionDisabled =
         preparationQuery.isFetching ||
         previewQuery.isFetching ||
-        refreshingSubset;
-      onAction = retrySubsetRead;
-    } else if (subsetRefused && canRefreshContinuedSubset) {
+        subset.refreshing;
+      onAction = subset.retryRead;
+    } else if (subset.refused && canRefreshContinuedSubset) {
       action = "refreshSubset";
-      actionDisabled = refreshingSubset;
-      onAction = () => refreshSubset(preview, activeSelection);
+      actionDisabled = subset.refreshing;
+      onAction = () => subset.refresh(preview, activeSelection);
     } else if (confirmationRejection === "stale") {
       if (preparation?.actions.prepare.available === true) {
         action = "reanalyze";
@@ -4206,12 +1452,17 @@ export function ManualOrganizeDialog({
       }
     } else if (confirmationRejection === "permission") {
       action = "readPermission";
-      actionDisabled = permissionRead.isPending;
-      onAction = () => permissionRead.mutate();
+      actionDisabled = permissionReadPending;
+      onAction = readPermission;
     } else {
       action = "submit";
       actionDisabled = executeDisabled || confirmationBlocker !== null;
-      onAction = submitCurrentConfirmation;
+      onAction = () =>
+        submitCurrentConfirmation(
+          activeSelection,
+          requiresOverwrite && effectiveAllowOverwrite,
+          requiresCleanup && effectiveAllowSourceCleanup,
+        );
     }
     return (
       <ManualOrganizeConfirmFooter
@@ -4219,25 +1470,24 @@ export function ManualOrganizeDialog({
         returnDisabled={
           confirmationInProgress ||
           openingTaskDetail ||
-          (subsetRefreshPending && !subsetRefused)
+          (subset.pending && !subset.refused)
         }
         onReturn={
           filesHost
             ? returnToFilesOverview
             : () => {
-                clearSubsetRefresh();
+                subset.clear();
                 setStep("review");
               }
         }
         blocker={confirmationBlocker}
-        showBlocker={!subsetRefreshPending && confirmationRejection === null}
+        showBlocker={!subset.pending && confirmationRejection === null}
         action={action}
         actionDisabled={actionDisabled}
         onAction={onAction}
         selectionCount={
           confirmationInProgress
-            ? (executeMutation.variables?.itemIds.length ??
-              activeSelection.length)
+            ? (submittedItemIds?.length ?? activeSelection.length)
             : activeSelection.length
         }
         submitting={confirmationInProgress}
@@ -4270,18 +1520,11 @@ export function ManualOrganizeDialog({
       )}
     </>
   ) : preparationOnlyFooter ? (
-    <>
-      <span className="mf-dashboard-meta">此阶段无媒体变更</span>
-      <span className="mf-modal-footer-spacer" />
-      <Button
-        type="button"
-        variant="secondary"
-        disabled={closeLocked}
-        onClick={attemptClose}
-      >
-        关闭
-      </Button>
-    </>
+    <ManualOrganizePreparationFooter
+      filesHost={filesHost}
+      onClose={attemptClose}
+      closeLocked={closeLocked}
+    />
   ) : filesOverviewFooter ? (
     <>
       <span className="mf-dashboard-meta mf-organize-overview-scope">
@@ -4328,135 +1571,44 @@ export function ManualOrganizeDialog({
       {filesHost ? "返回整理概览" : "返回整批复核"}
     </Button>
   ) : step === "review" && filesHost ? (
-    // Approved Files decision footer: the overview return alone on the left,
-    // then paging and this file's own ignore/save/recovery action. Closing
-    // stays on the existing top entry and the batch review is entered from
-    // the overview, so neither shares the row with the file's action.
-    <>
-      <span className="mf-organize-footer-return">
-        <Button
-          type="button"
-          variant="secondary"
-          onClick={returnToFilesOverview}
-        >
-          返回整理概览
-        </Button>
-      </span>
-      <span className="mf-modal-footer-spacer" />
-      {analysisPageItemIds.length > 1 ? (
-        <span className="mf-organize-footer-paging">
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={analysisPagePosition <= 0}
-            onClick={() => goTo(analysisPagePosition - 1, analysisPageItemIds)}
-          >
-            上一项
-          </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={analysisPagePosition >= analysisPageItemIds.length - 1}
-            onClick={() => goTo(analysisPagePosition + 1, analysisPageItemIds)}
-          >
-            下一项
-          </Button>
-        </span>
-      ) : null}
-      <div id={FILES_REVIEW_ACTION_ID} className="mf-organize-footer-action">
-        {analysisReadbackFile?.analysisPhase === "unknown" ? (
-          <Button type="button" onClick={() => void retryAnalysisReadback()}>
-            重新读取条目
-          </Button>
-        ) : analysisReadbackFile?.analysisPhase === "refused" ? (
-          <Button
-            type="button"
-            disabled={saveMutation.isPending || preparationStatusRunning}
-            onClick={() =>
-              saveMutation.mutate({
-                itemId: analysisReadbackFile.itemId,
-                onlyAnalysis: true,
-              })
-            }
-          >
-            保存并重新分析
-          </Button>
-        ) : filesReviewCorrectionAction && currentItemId !== null ? (
-          <div className="mf-actions">
-            <Button
-              type="button"
-              disabled={currentCorrectionSaveDisabled}
-              aria-busy={saveMutation.isPending || undefined}
-              onClick={() => submitCurrentCorrection(currentItemId)}
-            >
-              {currentAnalysisReadback?.phase === "reading"
-                ? "正在核对分析结果…"
-                : currentAnalysisReadback?.phase === "awaiting"
-                  ? "等待新的零变更方案…"
-                  : currentAnalysisReadback?.phase === "unreadable"
-                    ? "分析结果待核对"
-                    : "保存并重新分析"}
-            </Button>
-            {currentAnalysisReadback?.phase === "unreadable" ? (
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={saveMutation.isPending}
-                onClick={() => void retryAnalysisReadback()}
-              >
-                重新读取分析状态
-              </Button>
-            ) : null}
-          </div>
-        ) : null}
-      </div>
-    </>
+    <ManualOrganizeFilesReviewFooter
+      position={analysisPagePosition}
+      itemCount={analysisPageItemIds.length}
+      onPage={(position) => goTo(position, analysisPageItemIds)}
+      onReturn={returnToFilesOverview}
+      analysisPhase={analysisReadbackFile?.analysisPhase}
+      correctionPhase={currentAnalysisReadback?.phase}
+      saving={saveMutation.isPending}
+      saveDisabled={currentCorrectionSaveDisabled}
+      retryDisabled={saveMutation.isPending || preparationStatusRunning}
+      onRead={() => void retryAnalysisReadback()}
+      onRetryAnalysis={() => {
+        if (analysisReadbackFile !== null)
+          saveMutation.mutate({
+            itemId: analysisReadbackFile.itemId,
+            onlyAnalysis: true,
+          });
+      }}
+      onSave={
+        filesReviewCorrectionAction && currentItemId !== null
+          ? () => submitCurrentCorrection(currentItemId)
+          : null
+      }
+    />
   ) : step === "review" ? (
-    // Keep paging, close, and batch review together when the page count wraps.
-    <>
-      <span className="mf-dashboard-meta mf-organize-hosted-position">
-        第 {items.length === 0 ? 0 : pageInfo + 1} / {items.length} 个
-        {currentItemId !== null && (draftDirty || currentDecisionDraftDirty)
-          ? " · 有未保存的修正"
-          : ""}
-      </span>
-      <div className="mf-organize-hosted-actions">
-        <Button
-          type="button"
-          variant="secondary"
-          disabled={pageInfo <= 0 || items.length === 0}
-          onClick={() => goTo(pageInfo - 1)}
-        >
-          上一项
-        </Button>
-        <Button
-          type="button"
-          variant="secondary"
-          disabled={pageInfo >= items.length - 1}
-          onClick={() => goTo(pageInfo + 1)}
-        >
-          下一项
-        </Button>
-        <Button
-          type="button"
-          variant="secondary"
-          disabled={closeLocked}
-          onClick={attemptClose}
-        >
-          关闭
-        </Button>
-        <Button
-          type="button"
-          disabled={
-            items.length === 0 ||
-            (continuedSubset !== null && activeSelection.length === 0)
-          }
-          onClick={openBatchReview}
-        >
-          整批复核(已选 {activeSelection.length} 项)
-        </Button>
-      </div>
-    </>
+    <ManualOrganizeContinuationReviewFooter
+      position={pageInfo}
+      itemCount={items.length}
+      draftDirty={
+        currentItemId !== null && (draftDirty || currentDecisionDraftDirty)
+      }
+      selectedCount={activeSelection.length}
+      continuingSubset={continuedSubset !== null}
+      closeLocked={closeLocked}
+      onPage={(position) => goTo(position)}
+      onClose={attemptClose}
+      onReview={openBatchReview}
+    />
   ) : step === "confirm" &&
     latestRetained !== null &&
     !confirmationInProgress ? (
@@ -4479,7 +1631,7 @@ export function ManualOrganizeDialog({
           ? {
               disabled: latestWatchState === null || latestWatchState.reading,
               reading: latestWatchState?.reading === true,
-              onRead: () => watch.retry(),
+              onRead: retryRetainedRead,
             }
           : null
       }
@@ -4488,73 +1640,45 @@ export function ManualOrganizeDialog({
     <ManualOrganizeSourceChangedFooter
       filesHost={filesHost}
       needsRead={sourceCancelNeedsRead}
-      pending={sourceCancelMutation.isPending}
-      disabled={filesOrganizeTaskId === null || sourceCancelMutation.isPending}
-      onAction={() => {
-        if (filesOrganizeTaskId !== null)
-          sourceCancelMutation.mutate({
-            taskId: filesOrganizeTaskId,
-            readOnly: sourceCancelNeedsRead,
-          });
-      }}
+      pending={sourceCancelPending}
+      disabled={filesOrganizeTaskId === null || sourceCancelPending}
+      onAction={cancelSourceTask}
     />
   ) : (
     renderConfirmFooter()
   );
   const footer = confirmationInProgress ? (
     renderConfirmFooter()
-  ) : originalRequest !== null ||
+  ) : checkingOriginalRequest ||
     ((preparationSummaryReadFailed || preparationWorkerBlocking) &&
       firstPlanPreparationView &&
       !organizeFlowEnded) ? (
-    <>
-      <span className="mf-dashboard-meta">
-        {originalRequest !== null ? "正在核对原请求" : "此阶段无媒体变更"}
-      </span>
-      <span className="mf-modal-footer-spacer" />
-      <Button type="button" variant="secondary" onClick={attemptClose}>
-        关闭
-      </Button>
-      <Button
-        type="button"
-        aria-busy={preparationWorkerBlocking && workerReadPending}
-        disabled={
-          originalRequest !== null
-            ? originalRequestRead.isFetching
-            : preparationWorkerBlocking
-              ? workerReadPending
-              : previewQuery.isFetching
-        }
-        onClick={() => {
-          if (originalRequest !== null) void originalRequestRead.refetch();
-          else if (preparationWorkerBlocking) checkWorker();
+    <ManualOrganizePreparationFooter
+      filesHost={filesHost}
+      onClose={attemptClose}
+      recovery={{
+        originalRequest: checkingOriginalRequest,
+        workerBlocking: preparationWorkerBlocking,
+        busy: preparationWorkerBlocking && preparationRead.workerReadPending,
+        disabled: checkingOriginalRequest
+          ? originalRequestRead.isFetching
+          : preparationWorkerBlocking
+            ? preparationRead.workerReadPending
+            : previewQuery.isFetching,
+        onRead: () => {
+          if (checkingOriginalRequest) void originalRequestRead.refetch();
+          else if (preparationWorkerBlocking) preparationRead.checkWorker();
           else void previewQuery.refetch();
-        }}
-      >
-        {originalRequest !== null || preparationWorkerBlocking
-          ? "核对原请求"
-          : "重新读取原计划"}
-      </Button>
-    </>
+        },
+      }}
+    />
   ) : preparationTerminalFirstScreenFooter ? (
-    <>
-      <span className="mf-dashboard-meta">此阶段无媒体变更</span>
-      <span className="mf-modal-footer-spacer" />
-      {filesHost ? (
-        <Button type="button" disabled={closeLocked} onClick={attemptClose}>
-          返回文件页
-        </Button>
-      ) : (
-        <Button
-          type="button"
-          variant="secondary"
-          disabled={closeLocked}
-          onClick={attemptClose}
-        >
-          关闭
-        </Button>
-      )}
-    </>
+    <ManualOrganizePreparationFooter
+      filesHost={filesHost}
+      onClose={attemptClose}
+      closeLocked={closeLocked}
+      terminal
+    />
   ) : organizeFlowEnded && !filesSettledOverview ? (
     <>
       <span className="mf-modal-footer-spacer" />
@@ -4576,106 +1700,30 @@ export function ManualOrganizeDialog({
   );
 
   return (
-    <>
-      <ModalCardShell
-        workspaceExit={!filesHost}
-        layerRef={layerRef}
-        closing={closing || handoff.formExiting}
-        hidden={handoff.formHidden}
-        inert={handoff.formInert}
-        busy={closeLocked}
-        title={pageTitle}
-        titleId={titleId}
-        description={
-          filesHost &&
-          !organizeFlowEnded &&
-          (!firstPlanPreparationView || analysisReadbackFile !== null) &&
-          !handoffPending
-            ? "每次复核一个主文件及其关联附件。分析与翻页不会修改文件。确认后可在任务中心查看结果。"
-            : null
-        }
-        closeLabel="关闭整理弹窗"
-        closeDisabled={closeLocked}
-        onRequestClose={attemptClose}
-        size="detail"
-        bodyClassName="mf-modal-body-scroll mf-organize-dialog-body"
-        cardClassName="mf-organize-dialog"
-        footer={
-          handoffPending ? (
-            <>
-              <span className="mf-modal-footer-spacer" />
-              <Button type="button" disabled>
-                {openingTaskDetail ? "正在打开任务详情…" : "正在提交…"}
-              </Button>
-            </>
-          ) : (
-            footer
-          )
-        }
-        footerClassName={
-          filesDecisionFooter
-            ? "mf-organize-files-decision-footer mf-organize-reanalysis-footer"
-            : undefined
-        }
-      >
-        {!handoffPending && taskReadNotice}
-        <div
-          ref={stageRef}
-          className="mf-organize-stage"
-          data-analysis-arrival={showAnalysisArrival ? "" : undefined}
-          role="group"
-          aria-label="整理内容"
-          tabIndex={-1}
-        >
-          {handoffPending ? (
-            <p className="mf-organize-handoff mf-dashboard-meta" role="status">
-              <span className="mf-organize-busy-dot" aria-hidden="true" />
-              {openingTaskDetail ? "正在打开任务详情…" : "正在提交整理…"}
-            </p>
-          ) : (
-            renderBody()
-          )}
-        </div>
-      </ModalCardShell>
-      {handoff.confirmVisible && (
-        <FormDiscardConfirmation
-          workspaceExit={!filesHost}
-          active={handoff.confirmActive}
-          exiting={handoff.confirmExiting}
-          continueLabel={handoff.continueLabel}
-          discardLabel={handoff.discardLabel}
-          onContinue={handoff.continueEditing}
-          onDiscard={handoff.discardAndExit}
-        />
-      )}
-    </>
-  );
-}
-
-/** A refusal that can still coincide with an earlier durable admission. */
-const AMBIGUOUS_ADMISSION_FAILURE_CODES = new Set([
-  "admission_changed",
-  "concurrent_execution",
-  "duplicate_execution",
-  "item_stale",
-  "intent_stale",
-  "scope_changed",
-  "source_superseded",
-]);
-
-function isAmbiguousAdmissionFailure(_status: number, code: string): boolean {
-  // Only a semantic refusal can coincide with an earlier admission. A
-  // transport/5xx/malformed answer is an unknown outcome handled separately.
-  return AMBIGUOUS_ADMISSION_FAILURE_CODES.has(code);
-}
-
-function isSaveStageError(
-  value: unknown,
-): value is { stage: "save" | "analysis"; code: string } {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "stage" in value &&
-    "code" in value
+    <ManualOrganizeDialogShell
+      filesHost={filesHost}
+      layerRef={layerRef}
+      closing={closing}
+      handoff={handoff}
+      closeLocked={closeLocked}
+      attemptClose={attemptClose}
+      filesDecisionFooter={filesDecisionFooter}
+      footer={footer}
+      handoffPending={handoffPending}
+      openingTaskDetail={openingTaskDetail}
+      stageRef={stageRef}
+      showAnalysisArrival={showAnalysisArrival}
+      taskReadNotice={taskReadNotice}
+      description={
+        filesHost &&
+        !organizeFlowEnded &&
+        (!firstPlanPreparationView || analysisReadbackFile !== null) &&
+        !handoffPending
+          ? "每次复核一个主文件及其关联附件。分析与翻页不会修改文件。确认后可在任务中心查看结果。"
+          : null
+      }
+    >
+      {handoffPending ? null : renderBody()}
+    </ManualOrganizeDialogShell>
   );
 }

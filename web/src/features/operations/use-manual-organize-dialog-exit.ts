@@ -1,5 +1,5 @@
 import { useBlocker } from "@tanstack/react-router";
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { useFormExitHandoff } from "../../shared/ui/form-exit";
 import {
   useModalCardExit,
@@ -147,4 +147,51 @@ export function useManualOrganizeDialogExit({
     commitClose,
     allowNavigation,
   };
+}
+
+export function useManualOrganizeStage(
+  filesHost: boolean,
+  stageTransitionKey: string,
+) {
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const renderedStageKey = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const previous = renderedStageKey.current;
+    renderedStageKey.current = stageTransitionKey;
+    const stage = stageRef.current;
+    if (previous === null || previous === stageTransitionKey || stage === null)
+      return;
+    stage.removeAttribute("data-organize-arrival");
+    if (
+      filesHost &&
+      previous.startsWith("preparation:") &&
+      stageTransitionKey.startsWith("preparation:")
+    ) {
+      return;
+    }
+    // Commit the new content and its actions together. Animate just this live
+    // stage in the stable card, without retaining a second copy of the form.
+    const scroller = stage.closest<HTMLElement>(".mf-organize-dialog-body");
+    if (scroller !== null) scroller.scrollTop = 0;
+    if (document.activeElement === document.body)
+      stage.focus({ preventScroll: true });
+    // The analysis panel animates independently of the file header.
+    if (
+      stageTransitionKey === "handoff" ||
+      (previous === "handoff" && stageTransitionKey === "confirm") ||
+      stageTransitionKey.endsWith(":analysis")
+    )
+      return;
+    stage.getBoundingClientRect();
+    stage.setAttribute(
+      "data-organize-arrival",
+      previous.endsWith(":analysis") &&
+        (stageTransitionKey === "overview" ||
+          stageTransitionKey === previous.slice(0, -":analysis".length))
+        ? "analysis-result"
+        : "",
+    );
+  }, [filesHost, stageTransitionKey]);
+
+  return stageRef;
 }
