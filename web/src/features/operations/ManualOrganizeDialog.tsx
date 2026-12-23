@@ -37,7 +37,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useBlocker } from "@tanstack/react-router";
 import { useAuthToken } from "../../shared/api/auth-context";
 import {
-  holdProgressMinimum,
   useFirstProgressMinimum,
   useReadReveal,
 } from "../../shared/ui/read-reveal";
@@ -94,7 +93,6 @@ import {
   organizeIntentQueryOptions,
   organizePreviewQueryOptions,
 } from "./organize-query";
-import { runItemsQueryOptions } from "./run-detail-query";
 import {
   selectManualOrganizeItems,
   useManualOrganizeExecutionScope,
@@ -102,6 +100,10 @@ import {
 import { useManualOrganizePreparation } from "./use-manual-organize-preparation";
 import { useManualOrganizePreparationHandoff } from "./use-manual-organize-preparation-handoff";
 import { useManualOrganizeSubsetRefresh } from "./use-manual-organize-subset-refresh";
+import {
+  holdManualOrganizeSubmitFeedback,
+  useManualOrganizeTaskHandoff,
+} from "./use-manual-organize-task-handoff";
 import {
   runInventoryQueryKey,
   runOverviewQueryKey,
@@ -247,7 +249,6 @@ const FILES_ANALYSIS_RETURN_MS = 460;
 const FILES_REANALYSIS_DETAIL =
   "决定已保存。新方案就绪后可继续复核，期间不会修改文件。";
 const FILES_PREPARATION_STAGE_MINIMUM_MS = 700;
-const FILES_CONFIRM_PROGRESS_MINIMUM_MS = 500;
 
 /**
  * The native four-type problem one current plan item still represents.
@@ -887,7 +888,6 @@ export function ManualOrganizeDialog({
   } | null>(null);
   /** Releasing the route blocker for the one deliberate task-center handoff. */
   const handoffBypassRef = useRef(false);
-  const handoffDoneRef = useRef(false);
   const [openingTaskDetail, setOpeningTaskDetail] = useState(false);
 
   const refreshRetained = useCallback(() => {
@@ -1636,14 +1636,7 @@ export function ManualOrganizeDialog({
       }
       executeLockedRef.current = true;
       const progressMinimum = filesHost
-        ? new Promise<void>((resolve) => {
-            window.requestAnimationFrame(() => {
-              void holdProgressMinimum(
-                performance.now(),
-                FILES_CONFIRM_PROGRESS_MINIMUM_MS,
-              ).then(resolve);
-            });
-          })
+        ? holdManualOrganizeSubmitFeedback()
         : undefined;
       try {
         const value = await executeOrganizePreview(token, {
@@ -1745,57 +1738,6 @@ export function ManualOrganizeDialog({
       );
     },
   });
-
-  /** One deliberate handoff to the Task named by the admission evidence. */
-  const handleHandoff = (
-    taskId: string,
-    clearConfirmation: () => void,
-    progressMinimum?: Promise<void>,
-  ) => {
-    if (
-      handoffDoneRef.current ||
-      (filesHost && layer.layerRef.current === null)
-    )
-      return;
-    handoffDoneRef.current = true;
-    setOpeningTaskDetail(true);
-    if (filesHost) {
-      // Discard exact pre-admission reads. The destination can mount while its
-      // data is loading, and shares the same in-flight read with this prefetch.
-      const overview = runOverviewQueryOptions(token, taskId);
-      const firstItems = runItemsQueryOptions(token, {
-        runId: taskId,
-        status: null,
-        cursor: null,
-        active: false,
-      });
-      void queryClient.resetQueries({
-        queryKey: overview.queryKey,
-        exact: true,
-      });
-      void queryClient.resetQueries({
-        queryKey: firstItems.queryKey,
-        exact: true,
-      });
-      void queryClient
-        .fetchQuery(overview)
-        .then((read) => {
-          if (read.ok) return queryClient.prefetchQuery(firstItems);
-        })
-        .catch(() => {
-          // The detail owns read errors and retry.
-        });
-    }
-    const openDetail = () => {
-      if (filesHost && !layer.layerRef.current?.isConnected) return;
-      clearConfirmation();
-      refreshRetained();
-      handoffBypassRef.current = true;
-      onHandoff(taskId);
-    };
-    if (progressMinimum === undefined) openDetail();
-    else return progressMinimum.then(openDetail);
-  };
 
   const latestRetained =
     retained.length === 0 ? null : (retained[retained.length - 1] ?? null);
@@ -2187,6 +2129,17 @@ export function ManualOrganizeDialog({
   });
   useEffect(() => {
     formLayerRef.current = layer.layerRef.current;
+  });
+  const handleHandoff = useManualOrganizeTaskHandoff({
+    token,
+    filesHost,
+    layerRef: layer.layerRef,
+    onOpening: () => setOpeningTaskDetail(true),
+    onHandoff: (taskId) => {
+      refreshRetained();
+      handoffBypassRef.current = true;
+      onHandoff(taskId);
+    },
   });
 
   // ---- polling while a durable Worker stage still runs ----------------
