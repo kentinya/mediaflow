@@ -8,7 +8,7 @@
  */
 
 import { queryOptions } from "@tanstack/react-query";
-import { fetchAutomationRunOnce } from "../../shared/api/api-client";
+import { fetchAutomationRunOnce } from "../../shared/api/automation-run-once-api";
 
 export const automationRunOnceQueryKey =
   "operations.automation-run-once" as const;

@@ -58,7 +58,7 @@ import {
   fetchAutomationEditProjection,
   fetchAutomationFormAuthority,
   saveAutomationDefinitionFocused,
-} from "../../shared/api/api-client";
+} from "../../shared/api/automation-api";
 import { automationListQueryKey } from "./automation-query";
 import type {
   AutomationPublicationModel,

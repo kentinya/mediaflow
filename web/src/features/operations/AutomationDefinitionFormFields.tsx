@@ -12,7 +12,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAuthToken } from "../../shared/api/auth-context";
-import { previewAutomationSchedule } from "../../shared/api/api-client";
+import { previewAutomationSchedule } from "../../shared/api/automation-api";
 import type { AutomationDefinitionFormAuthorityModel } from "../../entities/operations/automation-lifecycle";
 import { Button } from "../../shared/ui/Button";
 import { AutomationSourceDirectoryCard } from "./AutomationSourceDirectoryCard";

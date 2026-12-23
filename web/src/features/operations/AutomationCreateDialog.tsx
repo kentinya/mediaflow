@@ -46,8 +46,8 @@ import {
   automationRejectionResult,
   createAutomationDefinitionFocused,
   fetchAutomationFormAuthority,
-  type AutomationMutationFailureDetails,
-} from "../../shared/api/api-client";
+} from "../../shared/api/automation-api";
+import type { AutomationMutationFailureDetails } from "../../shared/api/api-client";
 import type { AutomationDefinitionDocumentModel } from "../../entities/operations/automation";
 import type { AutomationDefinitionFormAuthorityModel } from "../../entities/operations/automation-lifecycle";
 import { Button } from "../../shared/ui/Button";

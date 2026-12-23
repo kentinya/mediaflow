@@ -1,5 +1,5 @@
 import { queryOptions } from "@tanstack/react-query";
-import { fetchAutomationSettings } from "../../shared/api/api-client";
+import { fetchAutomationSettings } from "../../shared/api/automation-settings-api";
 import { fetchApiTokens } from "../../shared/api/api-tokens-api";
 import {
   fetchConfigurationStatus,

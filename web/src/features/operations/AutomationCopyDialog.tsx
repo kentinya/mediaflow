@@ -42,7 +42,7 @@ import {
   copyAutomationDefinitionFocused,
   fetchAutomationCopyCandidate,
   fetchAutomationFormAuthority,
-} from "../../shared/api/api-client";
+} from "../../shared/api/automation-api";
 import type {
   AutomationCopyCandidateModel,
   AutomationCopyIntentModel,

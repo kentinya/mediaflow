@@ -21,7 +21,7 @@ import {
 } from "@tanstack/react-router";
 import { useState } from "react";
 import { useAuthToken } from "../../shared/api/auth-context";
-import { controlAutomationRunOnce } from "../../shared/api/api-client";
+import { controlAutomationRunOnce } from "../../shared/api/automation-run-once-api";
 import type { AutomationRunOnceModel } from "../../entities/operations/run-once";
 import {
   automationRunOnceQueryKey,

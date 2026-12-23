@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef } from "react";
 import { useSilentOpeningEscape } from "../../shared/ui/opening-escape";
 import type { AutomationDefinitionModel } from "../../entities/operations/automation";
-import { fetchAutomationFormAuthority } from "../../shared/api/api-client";
+import { fetchAutomationFormAuthority } from "../../shared/api/automation-api";
 import { useAuthToken } from "../../shared/api/auth-context";
 import { Button } from "../../shared/ui/Button";
 import { CardOpeningSurface } from "../../shared/ui/CardOpening";

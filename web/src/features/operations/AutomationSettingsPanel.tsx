@@ -43,11 +43,11 @@ import { AuthorizedReadBoundary } from "../../shared/auth/AuthorizedReadBoundary
 import { Button } from "../../shared/ui/Button";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { useReadReveal } from "../../shared/ui/read-reveal";
+import { fetchAuthenticatedPrincipal } from "../../shared/api/api-client";
 import {
-  fetchAuthenticatedPrincipal,
   reconcileAutomationSettings,
   saveAutomationSettings,
-} from "../../shared/api/api-client";
+} from "../../shared/api/automation-settings-api";
 import {
   ADOPTION_STATUS_LABELS,
   AUTOMATION_ENGINE_FIELDS,
@@ -59,7 +59,7 @@ import {
   type ConsumerAdoptionView,
   type PublishedTargetView,
 } from "../../entities/operations/automation-settings";
-import type { AutomationSettingsRead } from "../../shared/api/api-client";
+import type { AutomationSettingsRead } from "../../shared/api/automation-settings-api";
 import {
   newSubmissionId,
   readPendingSubmission,

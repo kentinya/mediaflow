@@ -5,7 +5,7 @@
  * the create entry) are restored for the same account and history entry.
  */
 import { registerPrincipalSessionDataCleaner } from "../../shared/auth/principal-session-data";
-import type { AutomationDefinitionsRead } from "../../shared/api/api-client";
+import type { AutomationDefinitionsRead } from "../../shared/api/automation-api";
 import type { ScrollAnchor } from "../../shared/navigation/scroll-anchor";
 
 export interface AutomationListSnapshot {

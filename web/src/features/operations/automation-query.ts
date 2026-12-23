@@ -16,7 +16,7 @@ import {
   type AutomationInventoryQueryOptions,
   type AutomationDefinitionsRead,
   type AutomationRecordsRead,
-} from "../../shared/api/api-client";
+} from "../../shared/api/automation-api";
 import type { OperationsFailure } from "../../shared/api/api-client";
 
 export const automationListQueryKey = "operations.automation-list" as const;

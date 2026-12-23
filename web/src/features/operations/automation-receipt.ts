@@ -4,8 +4,8 @@ import {
   fetchAutomationCopyIntent,
   fetchAutomationRemovalIntent,
   reconcileAutomationPublicationFocused,
-  type AutomationMutationResult,
-} from "../../shared/api/api-client";
+} from "../../shared/api/automation-api";
+import type { AutomationMutationResult } from "../../shared/api/api-client";
 import { type PendingAutomationPublication } from "./automation-publication-session";
 import { buildCandidateFromPublicationForm } from "./automation-create-form";
 

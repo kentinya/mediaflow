@@ -8,8 +8,8 @@ import {
   fetchAutomationFormAuthority,
   fetchAutomationRemovalImpact,
   removeAutomationDefinitionFocused,
-  type AutomationMutationResult,
-} from "../../shared/api/api-client";
+} from "../../shared/api/automation-api";
+import type { AutomationMutationResult } from "../../shared/api/api-client";
 import type {
   AutomationDefinitionFormAuthorityModel,
   AutomationRemovalImpactModel,

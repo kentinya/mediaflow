@@ -45,14 +45,16 @@ import type { CommandSubmission } from "../../shared/ui/command-submission";
 import { ApiReadError } from "../../shared/api/api-errors";
 import {
   admitAutomationRunOnce,
+  reconcileAutomationRunOnce,
+} from "../../shared/api/automation-run-once-api";
+import {
   fetchAutomationDefinitions,
   fetchAutomationFormAuthority,
   fetchAutomationRecords,
   fetchAutomationTaskDefinitionRow,
-  reconcileAutomationRunOnce,
   type AutomationDefinitionsRead,
   type AutomationRecordsRead,
-} from "../../shared/api/api-client";
+} from "../../shared/api/automation-api";
 import {
   AUTOMATION_RECEIPT_PENDING,
   COMMAND_TIMEOUT_MESSAGE,
