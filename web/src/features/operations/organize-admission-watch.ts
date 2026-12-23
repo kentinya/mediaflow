@@ -20,7 +20,7 @@ import {
   fetchOrganizeAdmissionOutcome,
   type OrganizeAdmissionOutcomeRead,
   type OrganizeAdmissionReconciliationOptions,
-} from "../../shared/api/api-client";
+} from "../../shared/api/organize-api";
 import type { OrganizeConfirmationSubmission } from "./organize-confirmation-session";
 
 /** The first check is immediate; later checks back off to a bounded ceiling. */

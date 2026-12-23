@@ -51,12 +51,14 @@ import { fetchAuthStatus } from "../../shared/api/auth-api";
 import type { OrganizeDiscoveryModel } from "../../entities/operations/discovery";
 import {
   executeOrganizePreview,
+  updateOrganizeChoice,
+  type OrganizeAdmissionOutcomeRead,
+} from "../../shared/api/organize-api";
+import {
   fetchFilesOrganizeWork,
   fetchOrganizeDiscovery,
   requestOrganizeDiscoveryAnalysis,
-  updateOrganizeChoice,
-  type OrganizeAdmissionOutcomeRead,
-} from "../../shared/api/api-client";
+} from "../../shared/api/files-organize-api";
 import { mutateLifecycle } from "../../shared/api/task-api";
 import type {
   OrganizeIntentItemModel,

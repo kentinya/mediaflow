@@ -21,7 +21,7 @@ import { useAuthToken } from "../../shared/api/auth-context";
 import {
   controlOrganizeDiscovery,
   finalizeOrganizeDiscovery,
-} from "../../shared/api/api-client";
+} from "../../shared/api/files-organize-api";
 import type { OrganizeDiscoveryModel } from "../../entities/operations/discovery";
 import {
   organizeDiscoveryQueryKey,

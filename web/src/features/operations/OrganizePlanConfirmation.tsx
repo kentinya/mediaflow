@@ -27,7 +27,7 @@ import { useAuthToken } from "../../shared/api/auth-context";
 import {
   executeOrganizePreview,
   fetchOrganizeAdmissionOutcome,
-} from "../../shared/api/api-client";
+} from "../../shared/api/organize-api";
 import type { OrganizePreviewModel } from "../../entities/operations/organize";
 import {
   organizeExecutionListQueryKey,

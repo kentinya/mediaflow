@@ -13,7 +13,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useAuthToken } from "../../shared/api/auth-context";
 import { operationsLandingSearch } from "../../shared/navigation/operations-return";
-import type { OrganizeAdmissionOutcomeRead } from "../../shared/api/api-client";
+import type { OrganizeAdmissionOutcomeRead } from "../../shared/api/organize-api";
 import type { RunSummary } from "../../entities/operations/run";
 import { usePrincipalIdentity } from "./principal-identity-query";
 import {

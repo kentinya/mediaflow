@@ -13,7 +13,7 @@ import {
   fetchOrganizeIntent,
   fetchOrganizePreviewDetail,
   type OrganizeExecutionListQueryOptions,
-} from "../../shared/api/api-client";
+} from "../../shared/api/organize-api";
 
 export const organizeIntentQueryKey = "operations.organize-intent" as const;
 

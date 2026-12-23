@@ -90,7 +90,7 @@ import {
   type ResourceLibraryStabilityPolicy,
   type SaveResourceLibraryOptions,
 } from "../../shared/api/library-configuration-api";
-import { submitFilesDiscovery } from "../../shared/api/api-client";
+import { submitFilesDiscovery } from "../../shared/api/files-organize-api";
 import { type ApiMutationFailureDetails as AutomationMutationFailureDetails } from "../../shared/api/api-mutation";
 import { newRequestId } from "../../shared/api/request-id";
 

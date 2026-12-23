@@ -7,7 +7,7 @@
  */
 
 import { queryOptions } from "@tanstack/react-query";
-import { fetchOrganizeDiscovery } from "../../shared/api/api-client";
+import { fetchOrganizeDiscovery } from "../../shared/api/files-organize-api";
 
 export const organizeDiscoveryQueryKey =
   "operations.organize-discovery" as const;

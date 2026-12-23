@@ -28,7 +28,7 @@ import { useAuthToken } from "../../shared/api/auth-context";
 import {
   submitOrganizePreview,
   updateOrganizeChoice,
-} from "../../shared/api/api-client";
+} from "../../shared/api/organize-api";
 import type {
   OrganizeChoiceModel,
   OrganizeIntentItemModel,
