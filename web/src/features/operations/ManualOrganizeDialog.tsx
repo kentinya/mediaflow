@@ -128,6 +128,7 @@ import {
   presentManualOrganizePreparation,
 } from "./manual-organize-preparation-presentation";
 import { ManualOrganizeBatchReview } from "./ManualOrganizeBatchReview";
+import { getManualOrganizeConfirmation } from "./manual-organize-confirmation";
 import {
   ManualOrganizeConfirmFooter,
   ManualOrganizeRetainedFooter,
@@ -1882,30 +1883,6 @@ export function ManualOrganizeDialog({
     ["queued", "running", "waiting_stability", "analyzing"].includes(
       preparation.status,
     );
-  const confirmationBlockedByHistory =
-    !executionHistoryAvailable || preview === undefined || !preview.current;
-  const selectionKey = JSON.stringify({
-    previewId: preview?.previewId ?? null,
-    items: activeSelection,
-  });
-  const confirmationIsBoundToSelection =
-    confirmationSelectionKey === selectionKey;
-  const effectiveAllowOverwrite =
-    confirmationIsBoundToSelection && allowOverwrite;
-  const effectiveAllowSourceCleanup =
-    confirmationIsBoundToSelection && allowSourceCleanup;
-  // The entered selection is recomputed from the same durable reads on every
-  // render; these two facts are cheap boolean scans of the current summary.
-  const requiresOverwrite = (preview?.items ?? []).some(
-    (item) =>
-      activeSelection.includes(item.itemId) &&
-      item.destructiveImplications?.overwriteRequired === true,
-  );
-  const requiresCleanup = (preview?.items ?? []).some(
-    (item) =>
-      activeSelection.includes(item.itemId) &&
-      item.destructiveImplications?.sourceCleanupRequired === true,
-  );
   const selectionOverlapsAdmitted = (preview?.items ?? []).some(
     (item) =>
       admittedItemIds.has(item.itemId) &&
@@ -1951,172 +1928,53 @@ export function ManualOrganizeDialog({
         : admittedItemIds.has(item.itemId) &&
           continuedSubset.completed.some((old) => old.itemId === item.itemId),
     );
-  const executeDisabled =
-    preview === undefined ||
-    preview.executeAction.available !== true ||
-    organizeFlowEnded ||
-    preparationStatusRunning ||
-    confirmationBlockedByHistory ||
-    subsetRefreshPending ||
-    refreshingSubset ||
-    executionHistoryReading ||
-    executeMutation.isPending ||
-    openingTaskDetail ||
-    retained.length > 0 ||
-    activeSelection.length === 0 ||
-    (requiresOverwrite && !effectiveAllowOverwrite) ||
-    (requiresCleanup && !effectiveAllowSourceCleanup);
-  /**
-   * A blocker owned by this summary itself, independent of which ready files
-   * the operator has currently selected. A selection-specific blocker narrows
-   * what one confirmation submits but never makes unselected siblings
-   * ineligible by itself.
-   */
-  const summaryConfirmationBlocker = (() => {
-    if (preview === undefined) return null;
-    if (organizeFlowEnded) {
-      return {
-        reason: "本次整理工作已结束。",
-        nextAction: "关闭后从资源库文件页重新选择发起。",
-      };
-    }
-    if (subsetRefreshPending) {
-      return { reason: subsetRefreshCopy, nextAction: "" };
-    }
-    if (preparationStatusRunning) {
-      return {
-        reason: "后台 Worker 仍在准备或分析同一方案。",
-        nextAction: "等待当前阶段完成并自动更新后确认。",
-      };
-    }
-    if (!preview.current) {
-      if (previewSupersededByNewerPlan) {
-        return {
-          reason: "此计划摘要已被更新取代，当前摘要不能确认。",
-          nextAction: "返回逐项复核，保存修正后重新分析生成当前方案。",
-        };
-      }
-      if (filesHost) {
-        const livePending = filesLivePendingRows.length;
-        const settledStale = filesStaleSettledRows.length;
-        if (livePending === 0 && settledStale > 0) {
-          const prepare = preparation?.actions.prepare;
-          return {
-            reason: `本次方案因 ${settledStale} 个已结束文件需要更新。`,
-            nextAction:
-              prepare?.available === true
-                ? "重新分析同一准备生成当前方案后，再确认其余就绪项；已结束项不会重放。"
-                : (prepare?.nextAction ??
-                  "关闭后从资源库文件页重新选择发起新的整理；已结束项不会重放。"),
-          };
-        }
-        if (livePending > 0) {
-          return {
-            reason: `本次方案有 ${livePending} 个文件未就绪或已失效${
-              settledStale > 0 ? `，另有 ${settledStale} 个已结束` : ""
-            }。`,
-            nextAction:
-              "先返回逐项复核处理这些文件，再重新分析生成当前方案；已结束项不会重放。",
-          };
-        }
-      }
-      return {
-        reason:
-          stalePlanItemCount > 0
-            ? `本次方案有 ${stalePlanItemCount} 个文件未就绪或已失效。`
-            : "本次方案当前不可确认。",
-        nextAction:
-          stalePlanItemCount > 0
-            ? "先返回逐项复核处理这些文件，再重新分析。"
-            : "返回逐项复核核对后重新分析。",
-      };
-    }
-    if (preview.truncated) {
-      return {
-        reason: "本次计划摘要不完整，不能作为执行依据。",
-        nextAction: "请缩小范围后重新准备。",
-      };
-    }
-    if (preview.executeAction.available !== true) {
-      return {
-        reason: preview.executeAction.reason ?? "后端未提供执行操作。",
-        nextAction: preview.executeAction.nextAction ?? "",
-      };
-    }
-    if (
-      retained.length > 0 &&
-      !executeMutation.isPending &&
-      !openingTaskDetail
-    ) {
-      return {
-        reason: "原整理提交仍在校对，当前不会重发。",
-        nextAction: "等待核对结果，或恢复连接后继续。",
-      };
-    }
-    if (previewQuery.isFetching || executionHistoryReading) {
-      return {
-        reason: previewQuery.isFetching
-          ? "正在读取决定后的当前方案状态。"
-          : "正在读取本方案的受理历史。",
-        nextAction: "读取完成后再确认。",
-        backgroundRead: executionHistoryAvailable,
-      };
-    }
-    if (confirmationBlockedByHistory) {
-      return {
-        reason: "当前摘要或受理历史尚未读取完成。",
-        nextAction: "重新读取摘要后再确认。",
-      };
-    }
-    return null;
-  })();
-  /** The dominant current reason a confirmation cannot be sent, with its legal next step. */
-  const confirmationBlocker = (() => {
-    if (preview === undefined || executeMutation.isPending || openingTaskDetail)
-      return null;
-    if (summaryConfirmationBlocker !== null) {
-      return summaryConfirmationBlocker;
-    }
-    if (
-      subsetRefresh !== null &&
-      activeSelection.length !== subsetRefresh.selected.length
-    ) {
-      return {
-        reason: "新方案的可确认范围有变化。",
-        nextAction: "返回逐项复核，核对各文件后再选择。",
-      };
-    }
-    if (activeSelection.length === 0) {
-      return {
-        reason: "当前没有选中任何就绪文件。",
-        nextAction: "返回逐项复核并至少纳入一个文件。",
-      };
-    }
-    if (requiresOverwrite && !effectiveAllowOverwrite) {
-      return {
-        reason: "替换已有目标文件需要明确授权。",
-        nextAction: "勾选上方覆盖授权后确认。",
-      };
-    }
-    if (requiresCleanup && !effectiveAllowSourceCleanup) {
-      return {
-        reason: "删除整理后为空的来源目录需要明确授权。",
-        nextAction: "勾选上方清理授权后确认。",
-      };
-    }
-    return null;
-  })();
-  /**
-   * Keep the verified overview counts steady during a read of this same
-   * summary. The actual submit still waits for the read above to finish.
-   */
-  const filesReadyCount =
-    filesOverviewCount("ready") + filesOverviewCount("included");
-  const filesConfirmableCount =
-    summaryConfirmationBlocker === null ||
-    summaryConfirmationBlocker.backgroundRead === true
-      ? filesReadyCount
-      : 0;
+  const {
+    selectionKey,
+    effectiveAllowOverwrite,
+    effectiveAllowSourceCleanup,
+    requiresOverwrite,
+    requiresCleanup,
+    executeDisabled,
+    summaryConfirmationBlocker,
+    confirmationBlocker,
+    filesConfirmableCount,
+  } = getManualOrganizeConfirmation({
+    preview,
+    preparation: {
+      ended: organizeFlowEnded,
+      running: preparationStatusRunning,
+      action: preparation?.actions.prepare,
+    },
+    summary: {
+      reading: previewQuery.isFetching,
+      superseded: previewSupersededByNewerPlan,
+      staleItemCount: stalePlanItemCount,
+      historyAvailable: executionHistoryAvailable,
+      historyReading: executionHistoryReading,
+      files: filesHost
+        ? {
+            livePending: filesLivePendingRows.length,
+            settledStale: filesStaleSettledRows.length,
+          }
+        : null,
+    },
+    subset: {
+      pending: subsetRefreshPending,
+      refreshing: refreshingSubset,
+      copy: subsetRefreshCopy,
+      selectedCount: subsetRefresh?.selected.length ?? null,
+    },
+    submitting: executeMutation.isPending || openingTaskDetail,
+    hasRetainedConfirmation: retained.length > 0,
+    selection: {
+      itemIds: activeSelection,
+      authorizationKey: confirmationSelectionKey,
+      allowOverwrite,
+      allowSourceCleanup,
+    },
+    filesReadyCount:
+      filesOverviewCount("ready") + filesOverviewCount("included"),
+  });
   /** A settled-only stale summary may be refreshed by its original preparation. */
   const filesReanalysisEligible =
     filesHost &&
