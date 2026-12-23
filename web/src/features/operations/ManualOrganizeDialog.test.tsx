@@ -30,7 +30,13 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderApp } from "../../../tests/utils";
 import { authStore } from "../../shared/api/auth-store";
@@ -1891,11 +1897,11 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  cleanup();
   vi.unstubAllGlobals();
   authStore.clearToken();
   window.localStorage.clear();
   window.sessionStorage.clear();
-  document.body.innerHTML = "";
 });
 
 /** The one mounted card, so assertions never read the Files background rows. */
