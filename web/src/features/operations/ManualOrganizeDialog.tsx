@@ -77,10 +77,7 @@ import {
 } from "../../shared/ui/form-exit";
 import { mediaLibraryListQueryOptions } from "../library/media-library-query";
 import { systemStatusQueryOptions } from "../library/system-status-query";
-import {
-  organizeDiscoveryQueryKey,
-  organizeDiscoveryQueryOptions,
-} from "./discovery-query";
+import { organizeDiscoveryQueryOptions } from "./discovery-query";
 import {
   useOrganizeAdmissionWatchGroup,
   type OrganizeAdmissionWatchEntry,
@@ -102,6 +99,7 @@ import {
   organizePreviewQueryOptions,
 } from "./organize-query";
 import { runItemsQueryOptions } from "./run-detail-query";
+import { useManualOrganizePreparationHandoff } from "./use-manual-organize-preparation-handoff";
 import {
   runInventoryQueryKey,
   runOverviewQueryKey,
@@ -247,7 +245,6 @@ const FILES_REANALYSIS_DETAIL =
   "决定已保存。新方案就绪后可继续复核，期间不会修改文件。";
 const FILES_PREPARATION_STAGE_MINIMUM_MS = 700;
 const FILES_CONFIRM_PROGRESS_MINIMUM_MS = 500;
-const ORGANIZE_PLAN_READING_MS = 900;
 
 /**
  * The native four-type problem one current plan item still represents.
@@ -718,105 +715,24 @@ export function ManualOrganizeDialog({
     (readPreview === undefined ||
       readPreview.previewId === subsetRefresh.from.previewId ||
       readPreview.previewId !== preparation?.previewId);
-  const linkedPlanId = preparation?.previewId;
-  const planReadingStarted = useRef<{ id: string; time: number } | null>(null);
-  useLayoutEffect(() => {
-    planReadingStarted.current = linkedPlanId
-      ? { id: linkedPlanId, time: performance.now() }
-      : null;
-  }, [linkedPlanId]);
-  const [preparationPlanObserved, setPreparationPlanObserved] = useState(false);
-  /**
-   * The exact summary whose own handoff read failed.  A readable summary is
-   * not yet an entry into review: one fresh read of the same preparation must
-   * confirm that its linked flow is still continuable and still links this
-   * exact summary.  When that read fails the shared preparation screen keeps
-   * the operator in place with an explicit re-read instead of handing a stale
-   * plan to the overview.
-   */
-  const [preparationHandoffFailure, setPreparationHandoffFailure] = useState<
-    string | null
-  >(null);
-  const [preparationHandoffAttempt, setPreparationHandoffAttempt] = useState(0);
-  const previewSummaryId = preview?.previewId;
   const preparationSourceReadIncomplete =
     preparation !== undefined &&
     preparation.progress.incomplete &&
     preparation.progress.incompleteReason === "read_failure" &&
     preparation.progress.materialRefusal === null;
-  const preparationHandoffReadFailed =
-    previewSummaryId !== undefined &&
-    preparationHandoffFailure === previewSummaryId;
-  useEffect(() => {
-    if (
-      previewSummaryId === undefined ||
-      organizeFlowEnded ||
-      preparationPlanObserved ||
-      preparationHandoffReadFailed
-    ) {
-      return;
-    }
-    const previewId = previewSummaryId;
-    let active = true;
-    let handoffTimer: number | undefined;
-    // A fresh read through the same bounded discovery endpoint, issued after
-    // the summary resolved. It never reuses a poll that may have started
-    // before this exact handoff.
-    void fetchOrganizeDiscovery(token, discoveryId)
-      .then((result) => {
-        if (!active) return;
-        if (!result.ok) {
-          setPreparationHandoffFailure(previewId);
-          return;
-        }
-        queryClient.setQueryData(
-          [organizeDiscoveryQueryKey, discoveryId],
-          result,
-        );
-        if (
-          result.model.previewId === previewId &&
-          result.model.organizeFlow?.continuable === true
-        ) {
-          const started = planReadingStarted.current;
-          const remaining =
-            (preparationSourceReadIncomplete ||
-              (initialFilesSubmission === null &&
-                window.matchMedia?.("(prefers-reduced-motion: no-preference)")
-                  .matches)) &&
-            started?.id === previewId
-              ? ORGANIZE_PLAN_READING_MS - (performance.now() - started.time)
-              : 0;
-          if (remaining > 0) {
-            handoffTimer = window.setTimeout(
-              () => setPreparationPlanObserved(true),
-              remaining,
-            );
-          } else {
-            setPreparationPlanObserved(true);
-          }
-        }
-      })
-      .catch(() => {
-        if (active) setPreparationHandoffFailure(previewId);
-      });
-    return () => {
-      active = false;
-      window.clearTimeout(handoffTimer);
-    };
-  }, [
-    discoveryId,
-    initialFilesSubmission,
-    organizeFlowEnded,
-    preparation?.previewId,
-    preparation?.status,
-    preparationHandoffAttempt,
-    preparationHandoffReadFailed,
+  const {
     preparationPlanObserved,
-    preparationSourceReadIncomplete,
-    previewSummaryId,
-    queryClient,
+    preparationHandoffReadFailed,
+    retryPreparationHandoff,
+  } = useManualOrganizePreparationHandoff({
     token,
-  ]);
+    discoveryId,
+    preparation,
+    previewSummaryId: preview?.previewId,
+    organizeFlowEnded,
+    startedWithFilesSubmission: initialFilesSubmission !== null,
+    preparationSourceReadIncomplete,
+  });
   const preparationUnavailable =
     session.phase === "admitted" &&
     !workerCheckRequired &&
@@ -3728,12 +3644,7 @@ export function ManualOrganizeDialog({
       }
       onRetryPreparation={() => void preparationQuery.refetch()}
       onRetryHandoff={
-        preparationHandoffReadFailed
-          ? () => {
-              setPreparationHandoffFailure(null);
-              setPreparationHandoffAttempt((value) => value + 1);
-            }
-          : undefined
+        preparationHandoffReadFailed ? retryPreparationHandoff : undefined
       }
       analysis={
         preparationManualAnalysisAvailable
