@@ -3,7 +3,7 @@ import {
   fetchMediaLibraryFiles,
   fetchMediaLibraryList,
   type MediaLibraryFilesQueryOptions,
-} from "../../shared/api/api-client";
+} from "../../shared/api/library-browse-api";
 import { filesDirectoryQueryOptions } from "./files-directory-query";
 
 /**

@@ -19,7 +19,7 @@
  * reads for an explicit Edit.
  */
 
-import type { AutomationMutationFailureDetails } from "../../shared/api/api-client";
+import type { ApiMutationFailureDetails as AutomationMutationFailureDetails } from "../../shared/api/api-mutation";
 
 export type LibrarySaveOutcome = "definite" | "unknown" | "conflict";
 

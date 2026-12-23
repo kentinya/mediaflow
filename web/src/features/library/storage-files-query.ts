@@ -1,7 +1,7 @@
 import {
   fetchStorageFiles,
   type StorageFilesQueryOptions,
-} from "../../shared/api/api-client";
+} from "../../shared/api/library-browse-api";
 import { filesDirectoryQueryOptions } from "./files-directory-query";
 
 /** Query key for one ResourceLibrary-relative live Storage read. */

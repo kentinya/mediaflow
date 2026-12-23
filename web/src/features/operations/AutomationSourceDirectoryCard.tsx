@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
-import { fetchStorageFiles } from "../../shared/api/api-client";
+import { fetchStorageFiles } from "../../shared/api/library-browse-api";
 import { readOpeningCard } from "../../shared/ui/card-opening-read";
 import type { StorageFilesModel } from "../../entities/library/storage-files";
 import { Button } from "../../shared/ui/Button";

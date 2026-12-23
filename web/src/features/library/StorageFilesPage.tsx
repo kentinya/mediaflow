@@ -86,12 +86,12 @@ import {
   saveResourceLibrary,
   fetchResourceLibraryEdit,
   editResourceLibrary,
-  submitFilesDiscovery,
-  type AutomationMutationFailureDetails,
   type ResourceLibraryScanRule,
   type ResourceLibraryStabilityPolicy,
   type SaveResourceLibraryOptions,
-} from "../../shared/api/api-client";
+} from "../../shared/api/library-configuration-api";
+import { submitFilesDiscovery } from "../../shared/api/api-client";
+import { type ApiMutationFailureDetails as AutomationMutationFailureDetails } from "../../shared/api/api-mutation";
 import { newRequestId } from "../../shared/api/request-id";
 
 interface InitialBrowseState {

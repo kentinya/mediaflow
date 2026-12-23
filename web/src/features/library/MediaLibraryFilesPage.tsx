@@ -49,9 +49,9 @@ import {
   saveMediaLibrary,
   fetchMediaLibraryEdit,
   editMediaLibrary,
-  type AutomationMutationFailureDetails,
   type SaveMediaLibraryOptions,
-} from "../../shared/api/api-client";
+} from "../../shared/api/library-configuration-api";
+import { type ApiMutationFailureDetails as AutomationMutationFailureDetails } from "../../shared/api/api-mutation";
 import { LibraryCardStrip } from "./LibraryCardStrip";
 import { LibraryLoadingPanel } from "./library-loading";
 import { useLibraryDirectory } from "./use-library-directory";
