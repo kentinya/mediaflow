@@ -33,12 +33,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import {
-  useMutation,
-  useQueries,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useBlocker } from "@tanstack/react-router";
 import { useAuthToken } from "../../shared/api/auth-context";
 import {
@@ -106,11 +101,7 @@ import {
   organizeIntentQueryOptions,
   organizePreviewQueryOptions,
 } from "./organize-query";
-import {
-  filesSettledRecordsQueryOptions,
-  runItemsQueryOptions,
-  taskItemRecoveryQueryOptions,
-} from "./run-detail-query";
+import { runItemsQueryOptions } from "./run-detail-query";
 import {
   runInventoryQueryKey,
   runOverviewQueryKey,
@@ -147,10 +138,15 @@ import {
   ManualOrganizeOverviewRow,
   type FilesOverviewNotice,
   type FilesOverviewRow,
-  type FilesSettledDecision,
-  type FilesSettledRecord,
   type OrganizeOverviewStatus,
 } from "./ManualOrganizeOverview";
+import {
+  filesSourceIdentity,
+  taskItemSettledStatus,
+  useManualOrganizeFileRecords,
+  type FilesSettledDecision,
+  type FilesSettledRecord,
+} from "./use-manual-organize-file-records";
 import { FilesStatusCard } from "./FilesStatusCard";
 import { OrganizeReanalysis } from "./OrganizeReanalysis";
 import { usePrincipalIdentity } from "./principal-identity-query";
@@ -428,33 +424,6 @@ function previewItemResultSignature(item: ManualPreviewItemModel): string {
 }
 
 /** The proven Storage identity shared by one plan row and its TaskItem. */
-function filesSourceIdentity(
-  storageId: string | null,
-  sourcePath: string | null,
-): string | null {
-  if (storageId === null || storageId === "" || sourcePath === null) {
-    return null;
-  }
-  const path = sourcePath.replace(/^\/+/, "");
-  return path === "" ? null : `${storageId}\u0000${path}`;
-}
-
-function filesRecordFilename(sourcePath: string): string {
-  const parts = sourcePath.split("/").filter((part) => part !== "");
-  return parts.at(-1) ?? sourcePath;
-}
-
-/** The durable per-item recovery fact the Files overview may read back. */
-function taskItemSettledStatus(
-  fact: TaskItemRecoveryModel | undefined,
-): FilesSettledDecision["status"] | null {
-  if (fact === undefined) return null;
-  return fact.checkpoint.status === "skipped" ||
-    fact.checkpoint.status === "ignored"
-    ? fact.checkpoint.status
-    : null;
-}
-
 /** Only a live four-type review still owes this item an operator action. */
 function taskItemLiveProblemKind(
   fact: TaskItemRecoveryModel | undefined,
@@ -1198,156 +1167,25 @@ export function ManualOrganizeDialog({
     const first = items.find((item) => enteringSubset.has(item.itemId));
     if (first !== undefined) setAnchorItemId(first.itemId);
   }
-  /**
-   * A plan item whose exact TaskItem is still readable is the only place the
-   * overview may learn that a published problem ended (skipped or ignored) or
-   * still owes this file a correction. It is bounded to these exact links and
-   * is disabled outside the Files host.
-   */
-  const filesProblemItems = useMemo(() => {
-    if (!filesHost || filesOrganizeTaskId === null) return [];
-    return (preview?.items ?? []).flatMap((item) =>
-      item.problemTaskItemId !== null
-        ? [
-            {
-              itemId: item.itemId,
-              taskItemId: item.problemTaskItemId,
-            },
-          ]
-        : [],
-    );
-  }, [filesHost, filesOrganizeTaskId, preview]);
-  const filesProblemReads = useQueries({
-    queries: filesProblemItems.map((value) =>
-      taskItemRecoveryQueryOptions(token, {
-        taskId: filesOrganizeTaskId ?? "",
-        itemId: value.taskItemId,
-        runId: filesOrganizeTaskId ?? "",
-        active: false,
-      }),
-    ),
+  const {
+    filesTaskItemFacts,
+    filesSettledRecords,
+    filesSettledRecordsUnreadable,
+    filesSettledRecordsTruncated,
+    filesSettledRecordsFetching,
+    rereadFilesSettledRecords,
+    filesSettledDecisionFor,
+    linkedSettlements,
+  } = useManualOrganizeFileRecords({
+    token,
+    filesHost,
+    preview,
+    filesOrganizeTaskId,
+    readSettledRecords:
+      (!organizeFlowEnded && (filesHost || preview !== undefined)) ||
+      showLiveFileSettlement,
+    filesDecisionResults,
   });
-  const filesTaskItemFacts = new Map<string, TaskItemRecoveryModel>();
-  filesProblemItems.forEach((value, index) => {
-    const read = filesProblemReads[index]?.data;
-    if (
-      read?.ok === true &&
-      read.model.taskId === filesOrganizeTaskId &&
-      read.model.itemId === value.taskItemId
-    ) {
-      filesTaskItemFacts.set(value.itemId, read.model);
-    }
-  });
-  /**
-   * The same Task's durable skipped and ignored items for either review host.
-   * Read only those two dispositions through the bounded run-items endpoint, so
-   * a normal success or a technical failure never becomes an overview record.
-   */
-  const filesSettledRecordReads = useQueries({
-    queries: (["skipped", "ignored"] as const).map((status) =>
-      filesSettledRecordsQueryOptions(token, {
-        runId:
-          (!organizeFlowEnded && (filesHost || preview !== undefined)) ||
-          showLiveFileSettlement
-            ? (filesOrganizeTaskId ?? "")
-            : "",
-        status,
-      }),
-    ),
-  });
-  const filesSettledRecords: FilesSettledRecord[] = [];
-  if (filesOrganizeTaskId !== null) {
-    (["skipped", "ignored"] as const).forEach((_status, index) => {
-      const read = filesSettledRecordReads[index]?.data;
-      if (read?.ok !== true) return;
-      if (
-        read.model.taskId !== null &&
-        read.model.taskId !== filesOrganizeTaskId
-      )
-        return;
-      for (const item of read.model.items) {
-        const settled = item.checkpoint?.status ?? item.status;
-        if (settled !== "skipped" && settled !== "ignored") continue;
-        filesSettledRecords.push({
-          taskItemId: item.itemId,
-          status: settled,
-          storageId: item.storageId,
-          sourcePath: item.sourcePath,
-          resourceLibraryId: item.resourceLibraryId,
-          filename: filesRecordFilename(item.sourcePath),
-        });
-      }
-    });
-  }
-  const filesSettledRecordsUnreadable =
-    filesHost &&
-    filesOrganizeTaskId !== null &&
-    filesSettledRecordReads.some(
-      (read) => read.isError || read.data?.ok === false,
-    );
-  const filesSettledRecordsTruncated = filesSettledRecordReads.some(
-    (read) =>
-      read.data?.ok === true &&
-      (read.data.model.truncated ||
-        read.data.model.matchingTotal > read.data.model.items.length),
-  );
-  const filesSettledRecordsFetching = filesSettledRecordReads.some(
-    (read) => read.isFetching,
-  );
-  const rereadFilesSettledRecords = () => {
-    for (const read of filesSettledRecordReads) {
-      void read.refetch({ cancelRefetch: false });
-    }
-  };
-  const filesSettledDecisionFor = (
-    item: ManualPreviewItemModel,
-  ): FilesSettledDecision | null => {
-    const local = filesDecisionResults[item.itemId];
-    if (
-      local !== undefined &&
-      (item.problemTaskItemId === null ||
-        local.taskItemId === item.problemTaskItemId)
-    ) {
-      // A skip/ignore ends the item without another analysis, so its newer
-      // plan may stop publishing the problem TaskItem. The exact result read
-      // for this durable item stays the same result on every later row.
-      return local;
-    }
-    const fact = filesTaskItemFacts.get(item.itemId);
-    const status = taskItemSettledStatus(fact);
-    if (
-      fact !== undefined &&
-      status !== null &&
-      (item.problemTaskItemId === null ||
-        item.problemTaskItemId === fact.itemId)
-    ) {
-      return { taskItemId: fact.itemId, status };
-    }
-    // A later exact summary may stop publishing a settled file altogether.
-    // Only the same Task's durable TaskItem remains then: the exact published
-    // link first, otherwise the proven Storage identity of this source.
-    const identity = filesSourceIdentity(item.sourceStorageId, item.sourcePath);
-    const durable =
-      item.problemTaskItemId === null
-        ? undefined
-        : filesSettledRecords.find(
-            (record) => record.taskItemId === item.problemTaskItemId,
-          );
-    if (durable !== undefined) {
-      return { taskItemId: durable.taskItemId, status: durable.status };
-    }
-    const sameSource =
-      identity === null
-        ? undefined
-        : filesSettledRecords.find(
-            (record) =>
-              filesSourceIdentity(record.storageId, record.sourcePath) ===
-              identity,
-          );
-    return sameSource === undefined
-      ? null
-      : { taskItemId: sameSource.taskItemId, status: sameSource.status };
-  };
   /**
    * Every settled result this exact summary's linked TaskItems prove. The
    * Files host keeps this read authoritative: when a decision response is
@@ -1355,45 +1193,25 @@ export function ManualOrganizeDialog({
    * item's terminal row. The retained dialog read must still update that row
    * and, if the operator is still on the same file, return to the overview.
    */
-  const filesDurableSettlementKey = filesProblemItems
-    .map((value) => {
-      const status = taskItemSettledStatus(
-        filesTaskItemFacts.get(value.itemId),
-      );
-      return status === null
-        ? ""
-        : `${value.itemId}:${value.taskItemId}:${status}`;
-    })
-    .filter((value) => value !== "")
+  const filesDurableSettlementKey = linkedSettlements
+    .map(
+      ({ itemId, taskItemId, status }) => `${itemId}:${taskItemId}:${status}`,
+    )
     .sort()
     .join("|");
   const filesDurableSettlementsSeen = useRef<Set<string>>(new Set());
   useLayoutEffect(() => {
     if (!filesHost || filesDurableSettlementKey === "") return;
-    const fresh: {
-      readonly itemId: string;
-      readonly taskItemId: string;
-      readonly status: "skipped" | "ignored";
-    }[] = [];
-    for (const value of filesProblemItems) {
-      const status = taskItemSettledStatus(
-        filesTaskItemFacts.get(value.itemId),
-      );
-      if (status === null) continue;
-      const key = `${value.itemId}:${value.taskItemId}:${status}`;
-      if (filesDurableSettlementsSeen.current.has(key)) continue;
+    const fresh = linkedSettlements.filter(({ itemId, taskItemId, status }) => {
+      const key = `${itemId}:${taskItemId}:${status}`;
+      if (filesDurableSettlementsSeen.current.has(key)) return false;
       filesDurableSettlementsSeen.current.add(key);
-      fresh.push({
-        itemId: value.itemId,
-        taskItemId: value.taskItemId,
-        status,
-      });
-    }
+      return true;
+    });
     if (fresh.length === 0) return;
     // The durable result is this row's own outcome, never a sibling's. It is
     // recorded even when the operator has moved elsewhere, so a later
     // confirmation can never include a just-settled item.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setFilesDecisionResults((previous) => {
       const next = { ...previous };
       for (const row of fresh) {

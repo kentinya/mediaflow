@@ -5,28 +5,14 @@ import type { ManualPreviewItemModel } from "../../entities/operations/preview";
 import { Button } from "../../shared/ui/Button";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
 import { FilesStatusCard } from "./FilesStatusCard";
+import type {
+  FilesSettledDecision,
+  FilesSettledRecord,
+} from "./use-manual-organize-file-records";
 import { REASON_LABELS, label } from "./organize-status-labels";
 
 export type OrganizeOverviewStatus =
   "pending" | "ready" | "included" | "recorded";
-
-/** One exact decision result already read back for a Files overview row. */
-export interface FilesSettledDecision {
-  readonly taskItemId: string;
-  readonly status: "skipped" | "ignored";
-}
-
-/**
- * One durable skipped/ignored TaskItem of this exact organize Task. A newer
- * exact summary may stop publishing a settled file, so this read is the only
- * evidence that keeps its result readable on the original overview.
- */
-export interface FilesSettledRecord extends FilesSettledDecision {
-  readonly storageId: string;
-  readonly sourcePath: string;
-  readonly resourceLibraryId: string | null;
-  readonly filename: string;
-}
 
 /** One overview row, backed by the current plan, its record, or both. */
 export interface FilesOverviewRow {
