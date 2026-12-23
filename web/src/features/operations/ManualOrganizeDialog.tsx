@@ -123,6 +123,12 @@ import {
   ManualOrganizePreparationNotice,
 } from "./ManualOrganizePreparation";
 import { ManualOrganizeBatchReview } from "./ManualOrganizeBatchReview";
+import {
+  ManualOrganizeConfirmFooter,
+  ManualOrganizeRetainedFooter,
+  ManualOrganizeSourceChangedFooter,
+  type ManualOrganizeConfirmAction,
+} from "./ManualOrganizeConfirmFooter";
 import { ManualOrganizeFilePlan } from "./ManualOrganizeFilePlan";
 import { ManualOrganizeFileStatus } from "./ManualOrganizeFileStatus";
 import {
@@ -4626,11 +4632,6 @@ export function ManualOrganizeDialog({
     filesHost &&
     step === "confirm" &&
     (executeMutation.isPending || openingTaskDetail);
-  const confirmButtonLabel = `确认整理 ${
-    confirmationInProgress
-      ? (executeMutation.variables?.itemIds.length ?? activeSelection.length)
-      : activeSelection.length
-  } 项`;
   const renderConfirm = () => {
     if (preview === undefined) return null;
     const reviewedRetained = confirmationInProgress ? null : latestRetained;
@@ -5105,162 +5106,118 @@ export function ManualOrganizeDialog({
   const filesSettlementFooter =
     singleFileDecisionResult ||
     (filesSettledOverview && (filesOverviewVisible || step !== "review"));
-  const renderConfirmFooter = () => (
-    <>
-      <Button
-        type="button"
-        className="mf-organize-return-overview"
-        variant="secondary"
-        disabled={
+  const submitCurrentConfirmation = () => {
+    if (preview === undefined) return;
+    if (preview.intentVersion === null) {
+      setResult(
+        "当前方案缺少可核对的版本，本次确认没有提交；没有修改任何文件。请重新读取摘要后再确认。",
+      );
+      return;
+    }
+    if (principalId === null) {
+      setResult(
+        "当前账号身份尚未读取完成，本次确认没有提交；也没有修改任何文件。身份读取完成后再确认，响应丢失时才能核对原请求。",
+      );
+      return;
+    }
+    // One identity captured here serves both the request and any later
+    // reconciliation of this exact confirmation.
+    const submission: OrganizeSubmissionIdentity = {
+      previewId: preview.previewId,
+      itemIds: [...activeSelection],
+      expectedIntentVersion: preview.intentVersion,
+      allowOverwrite: requiresOverwrite && effectiveAllowOverwrite,
+      allowSourceCleanup: requiresCleanup && effectiveAllowSourceCleanup,
+    };
+    const retention = beginOrganizeConfirmationRetention(
+      principalId,
+      confirmationWork,
+      submission,
+    );
+    if (!retention.ok) {
+      setResult(
+        "本次确认无法保存可核对的请求身份，已取消提交；没有发出整理请求，也没有修改任何文件。请重新打开本次整理后再试。",
+      );
+      return;
+    }
+    setSubmittingKey(organizeConfirmationKey(confirmationWork, submission));
+    refreshRetained();
+    executeMutation.mutate(submission);
+  };
+  const reanalyzeCurrentRange = () => {
+    if (filesHost && preview !== undefined) {
+      setRangeReanalysisFrom(preview);
+      returnToFilesOverview();
+    }
+    saveMutation.mutate({ itemId: "", onlyAnalysis: true });
+  };
+  const renderConfirmFooter = () => {
+    let action: ManualOrganizeConfirmAction;
+    let actionDisabled: boolean | undefined;
+    let onAction: () => void;
+    if (subsetReadFailed && subsetRefresh !== null) {
+      action = "readSubset";
+      actionDisabled =
+        preparationQuery.isFetching ||
+        previewQuery.isFetching ||
+        refreshSubsetMutation.isPending;
+      onAction = () =>
+        void readSubsetRefresh(
+          subsetRefresh.preparation,
+          subsetRefresh.accepted === true,
+        );
+    } else if (subsetRefused && canRefreshContinuedSubset) {
+      action = "refreshSubset";
+      actionDisabled = refreshSubsetMutation.isPending;
+      onAction = beginSubsetRefresh;
+    } else if (confirmationRejection === "stale") {
+      if (preparation?.actions.prepare.available === true) {
+        action = "reanalyze";
+        actionDisabled = saveMutation.isPending;
+        onAction = reanalyzeCurrentRange;
+      } else {
+        action = "readPlan";
+        onAction = () => void previewQuery.refetch();
+      }
+    } else if (confirmationRejection === "permission") {
+      action = "readPermission";
+      actionDisabled = permissionRead.isPending;
+      onAction = () => permissionRead.mutate();
+    } else {
+      action = "submit";
+      actionDisabled = executeDisabled || confirmationBlocker !== null;
+      onAction = submitCurrentConfirmation;
+    }
+    return (
+      <ManualOrganizeConfirmFooter
+        filesHost={filesHost}
+        returnDisabled={
           confirmationInProgress ||
           openingTaskDetail ||
           (subsetRefreshPending && !subsetRefused)
         }
-        onClick={() => {
+        onReturn={() => {
           if (filesHost) returnToFilesOverview();
           else {
             setSubsetRefresh(null);
             setStep("review");
           }
         }}
-      >
-        {filesHost ? "返回整理概览" : "返回逐项复核"}
-      </Button>
-      <span className="mf-modal-footer-spacer" />
-      <div
-        className={`mf-organize-confirm-submit${
-          confirmationBlocker === null
-            ? " mf-organize-confirm-submit-inline"
-            : ""
-        }`}
-      >
-        {!subsetRefreshPending &&
-        confirmationBlocker !== null &&
-        confirmationRejection === null ? (
-          <span className="mf-organize-confirm-blocker" role="status">
-            暂不能确认：{confirmationBlocker.reason}
-            {confirmationBlocker.nextAction === ""
-              ? ""
-              : ` ${confirmationBlocker.nextAction}`}
-          </span>
-        ) : null}
-        {subsetReadFailed && subsetRefresh !== null ? (
-          <Button
-            type="button"
-            disabled={
-              preparationQuery.isFetching ||
-              previewQuery.isFetching ||
-              refreshSubsetMutation.isPending
-            }
-            onClick={() =>
-              void readSubsetRefresh(
-                subsetRefresh.preparation,
-                subsetRefresh.accepted === true,
-              )
-            }
-          >
-            重新读取方案
-          </Button>
-        ) : subsetRefused && canRefreshContinuedSubset ? (
-          <Button
-            type="button"
-            disabled={refreshSubsetMutation.isPending}
-            onClick={beginSubsetRefresh}
-          >
-            重新更新方案
-          </Button>
-        ) : confirmationRejection === "stale" ? (
-          preparation?.actions.prepare.available === true ? (
-            <Button
-              type="button"
-              disabled={saveMutation.isPending}
-              onClick={() => {
-                if (filesHost && preview !== undefined) {
-                  setRangeReanalysisFrom(preview);
-                  returnToFilesOverview();
-                }
-                saveMutation.mutate({ itemId: "", onlyAnalysis: true });
-              }}
-            >
-              重新分析当前范围
-            </Button>
-          ) : (
-            <Button type="button" onClick={() => void previewQuery.refetch()}>
-              重新读取原计划
-            </Button>
-          )
-        ) : confirmationRejection === "permission" ? (
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={permissionRead.isPending}
-            aria-busy={permissionRead.isPending}
-            onClick={() => permissionRead.mutate()}
-          >
-            重新读取权限
-          </Button>
-        ) : (
-          <Button
-            type="button"
-            disabled={executeDisabled || confirmationBlocker !== null}
-            className={filesHost ? "mf-organize-confirm-button" : undefined}
-            progress={
-              filesHost
-                ? {
-                    shown: confirmationInProgress,
-                    label: "正在提交…",
-                    idleLabel: confirmButtonLabel,
-                  }
-                : undefined
-            }
-            onClick={() => {
-              if (preview === undefined) return;
-              if (preview.intentVersion === null) {
-                setResult(
-                  "当前方案缺少可核对的版本，本次确认没有提交；没有修改任何文件。请重新读取摘要后再确认。",
-                );
-                return;
-              }
-              if (principalId === null) {
-                setResult(
-                  "当前账号身份尚未读取完成，本次确认没有提交；也没有修改任何文件。身份读取完成后再确认，响应丢失时才能核对原请求。",
-                );
-                return;
-              }
-              // One identity captured here serves both the request and any later
-              // reconciliation of this exact confirmation.
-              const submission: OrganizeSubmissionIdentity = {
-                previewId: preview.previewId,
-                itemIds: [...activeSelection],
-                expectedIntentVersion: preview.intentVersion,
-                allowOverwrite: requiresOverwrite && effectiveAllowOverwrite,
-                allowSourceCleanup:
-                  requiresCleanup && effectiveAllowSourceCleanup,
-              };
-              const retention = beginOrganizeConfirmationRetention(
-                principalId,
-                confirmationWork,
-                submission,
-              );
-              if (!retention.ok) {
-                setResult(
-                  "本次确认无法保存可核对的请求身份，已取消提交；没有发出整理请求，也没有修改任何文件。请重新打开本次整理后再试。",
-                );
-                return;
-              }
-              setSubmittingKey(
-                organizeConfirmationKey(confirmationWork, submission),
-              );
-              refreshRetained();
-              executeMutation.mutate(submission);
-            }}
-          >
-            {confirmButtonLabel}
-          </Button>
-        )}
-      </div>
-    </>
-  );
+        blocker={confirmationBlocker}
+        showBlocker={!subsetRefreshPending && confirmationRejection === null}
+        action={action}
+        actionDisabled={actionDisabled}
+        onAction={onAction}
+        selectionCount={
+          confirmationInProgress
+            ? (executeMutation.variables?.itemIds.length ??
+              activeSelection.length)
+            : activeSelection.length
+        }
+        submitting={confirmationInProgress}
+      />
+    );
+  };
   const defaultFooter = filesSettlementFooter ? (
     <>
       {!filesOverviewVisible && (
@@ -5477,70 +5434,44 @@ export function ManualOrganizeDialog({
   ) : step === "confirm" &&
     latestRetained !== null &&
     !confirmationInProgress ? (
-    <>
-      {retainedHasEditableSibling ? (
-        <Button
-          type="button"
-          variant="secondary"
-          onClick={() => {
-            if (filesHost) returnToFilesOverview();
-            else setStep("review");
-          }}
-        >
-          {filesHost ? "返回整理概览" : "返回逐项复核"}
-        </Button>
-      ) : (
-        <span className="mf-dashboard-meta">原批次已保留</span>
-      )}
-      <span className="mf-modal-footer-spacer" />
-      {canResubmitRetained ? (
-        <Button type="button" onClick={resubmitRetained}>
-          确认同一批（{latestRetained.submission.itemIds.length} 项）
-        </Button>
-      ) : (
-        <>
-          <Button type="button" variant="secondary" onClick={attemptClose}>
-            关闭
-          </Button>
-          {latestWatchState?.phase !== "known" &&
-            latestWatchState?.phase !== "not_equivalent" && (
-              <Button
-                type="button"
-                disabled={latestWatchState === null || latestWatchState.reading}
-                aria-busy={latestWatchState?.reading === true}
-                onClick={() => watch.retry()}
-              >
-                核对本次提交
-              </Button>
-            )}
-        </>
-      )}
-    </>
+    <ManualOrganizeRetainedFooter
+      filesHost={filesHost}
+      selectionCount={latestRetained.submission.itemIds.length}
+      onReturn={
+        retainedHasEditableSibling
+          ? () => {
+              if (filesHost) returnToFilesOverview();
+              else setStep("review");
+            }
+          : null
+      }
+      onClose={attemptClose}
+      onResubmit={canResubmitRetained ? resubmitRetained : null}
+      check={
+        latestWatchState?.phase !== "known" &&
+        latestWatchState?.phase !== "not_equivalent"
+          ? {
+              disabled: latestWatchState === null || latestWatchState.reading,
+              reading: latestWatchState?.reading === true,
+              onRead: () => watch.retry(),
+            }
+          : null
+      }
+    />
   ) : step === "confirm" && confirmationRejection === "source" ? (
-    <>
-      <span className="mf-dashboard-meta">原方案已失效</span>
-      <span className="mf-modal-footer-spacer" />
-      <Button
-        type="button"
-        disabled={
-          filesOrganizeTaskId === null || sourceCancelMutation.isPending
-        }
-        aria-busy={sourceCancelMutation.isPending}
-        onClick={() => {
-          if (filesOrganizeTaskId !== null)
-            sourceCancelMutation.mutate({
-              taskId: filesOrganizeTaskId,
-              readOnly: sourceCancelNeedsRead,
-            });
-        }}
-      >
-        {sourceCancelNeedsRead
-          ? "核对原任务取消状态"
-          : filesHost
-            ? "返回文件页重新选择"
-            : "取消原任务"}
-      </Button>
-    </>
+    <ManualOrganizeSourceChangedFooter
+      filesHost={filesHost}
+      needsRead={sourceCancelNeedsRead}
+      pending={sourceCancelMutation.isPending}
+      disabled={filesOrganizeTaskId === null || sourceCancelMutation.isPending}
+      onAction={() => {
+        if (filesOrganizeTaskId !== null)
+          sourceCancelMutation.mutate({
+            taskId: filesOrganizeTaskId,
+            readOnly: sourceCancelNeedsRead,
+          });
+      }}
+    />
   ) : (
     renderConfirmFooter()
   );
