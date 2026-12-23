@@ -3,7 +3,7 @@ import {
   submitStorageForm,
   type StorageFormSubmission,
   type StorageSubmissionReceipt,
-} from "../../shared/api/api-client";
+} from "../../shared/api/storage-configuration-api";
 import { authStore } from "../../shared/api/auth-store";
 import { startCommandSubmission } from "../../shared/ui/command-submission";
 

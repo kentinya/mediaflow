@@ -84,9 +84,36 @@ import {
   type ErrorEnvelope,
   type FetchLike,
 } from "./api-request";
-import { STORAGE_MANAGEMENT_BASE } from "./storage-management-api";
+import {
+  failureDetailsSpread,
+  normalizeMutationFailureDetails,
+  submitApiMutation,
+  type ApiMutationFailureDetails as AutomationMutationFailureDetails,
+  type ApiMutationResult as AutomationMutationResult,
+} from "./api-mutation";
 
 export type { FetchLike } from "./api-request";
+export type {
+  ApiMutationFailureDetails as AutomationMutationFailureDetails,
+  ApiMutationResult as AutomationMutationResult,
+} from "./api-mutation";
+export {
+  fetchStorageEdit,
+  type StorageSaveAuthority,
+  fetchStorageAuthority,
+  saveStorage,
+  editStorage,
+  type StorageLifecycleCommandOptions,
+  copyStorage,
+  type StorageFormSubmission,
+  type StorageSubmissionReceipt,
+  submitStorageForm,
+  type StorageLifecycleSubmission,
+  submitStorageLifecycle,
+  readStorageFormSubmission,
+  setStorageEnabled,
+  removeStorage,
+} from "./storage-configuration-api";
 export {
   fetchStorageCheckRun,
   fetchStorageDetail,
@@ -644,7 +671,6 @@ import {
   type LifecycleProjection,
 } from "../../entities/operations/lifecycle";
 import { OperationsApiError } from "./api-errors";
-import { isRequestId } from "./request-id";
 
 export type OperationsReadErrorCategory =
   | "unauthorized"
@@ -2409,118 +2435,19 @@ export async function fetchOrganizeExecutions(
 // automatically.
 // ---------------------------------------------------------------------------
 
-export type AutomationMutationResult<T> =
-  | { readonly ok: true; readonly status: number; readonly model: T }
-  | {
-      readonly ok: false;
-      readonly status: number;
-      readonly code: string;
-      readonly details?: AutomationMutationFailureDetails;
-    };
-
-/**
- * The small, secret-free recovery projection shared by authenticated mutation
- * responses.  Only stable state fields cross the API client boundary; raw
- * server messages are deliberately discarded.
- */
-export interface AutomationMutationFailureDetails {
-  /** Which bounded publication stage failed (read/compose/persist/validate/prepare/activate). */
-  readonly stage?: string;
-  readonly durableState?: string;
-  readonly candidateState?: string;
-  readonly sideEffects?: string;
-  readonly retrySafe?: boolean;
-  readonly nextAction?: string;
-  readonly reason?: string;
-  readonly failureCategory?: string;
-  readonly affectedStorageId?: string;
-  readonly affectedStorageName?: string;
-  readonly currentRevisionId?: string;
-  readonly currentVersion?: number;
-  readonly field?: string;
-}
-
-function normalizeAutomationMutationFailureDetails(
-  value: unknown,
-): AutomationMutationFailureDetails | undefined {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    return undefined;
-  }
-  const record = value as Record<string, unknown>;
-  const details: AutomationMutationFailureDetails = {
-    ...(typeof record.stage === "string" && record.stage.length <= 32
-      ? { stage: record.stage }
-      : {}),
-    ...(typeof record.durableState === "string" &&
-    record.durableState.length <= 128
-      ? { durableState: record.durableState }
-      : {}),
-    ...(typeof record.candidateState === "string" &&
-    record.candidateState.length <= 128
-      ? { candidateState: record.candidateState }
-      : {}),
-    ...(typeof record.sideEffects === "string" &&
-    record.sideEffects.length <= 256
-      ? { sideEffects: record.sideEffects }
-      : {}),
-    ...(typeof record.retrySafe === "boolean"
-      ? { retrySafe: record.retrySafe }
-      : {}),
-    ...(typeof record.nextAction === "string" && record.nextAction.length <= 256
-      ? { nextAction: record.nextAction }
-      : {}),
-    ...(typeof record.reason === "string" && record.reason.length <= 128
-      ? { reason: record.reason }
-      : {}),
-    ...(typeof record.failureCategory === "string" &&
-    record.failureCategory.length <= 128
-      ? { failureCategory: record.failureCategory }
-      : {}),
-    ...(typeof record.affectedStorageId === "string" &&
-    record.affectedStorageId.length <= 128
-      ? { affectedStorageId: record.affectedStorageId }
-      : {}),
-    ...(typeof record.affectedStorageName === "string" &&
-    record.affectedStorageName.length <= 120
-      ? { affectedStorageName: record.affectedStorageName }
-      : {}),
-    ...(typeof record.currentRevisionId === "string" &&
-    record.currentRevisionId.length <= 128
-      ? { currentRevisionId: record.currentRevisionId }
-      : {}),
-    ...(typeof record.currentVersion === "number" &&
-    Number.isSafeInteger(record.currentVersion)
-      ? { currentVersion: record.currentVersion }
-      : {}),
-    // The three-field settings boundary reports which field it refused, so the
-    // form can point at it instead of showing a generic rejection.
-    ...(typeof record.field === "string" && record.field.length <= 128
-      ? { field: record.field }
-      : {}),
-  };
-  return Object.keys(details).length > 0 ? details : undefined;
-}
-
 /** Convert one reconciled durable rejection into the ordinary refusal shape. */
 export function automationRejectionResult(rejection: {
   readonly status: number;
   readonly code: string;
   readonly details: Record<string, unknown> | null;
 }): AutomationMutationResult<never> {
-  const details = normalizeAutomationMutationFailureDetails(rejection.details);
+  const details = normalizeMutationFailureDetails(rejection.details);
   return {
     ok: false,
     status: rejection.status,
     code: rejection.code,
     ...(details === undefined ? {} : { details }),
   };
-}
-
-function failureDetailsSpread(value: unknown): {
-  details?: AutomationMutationFailureDetails;
-} {
-  const details = normalizeAutomationMutationFailureDetails(value);
-  return details === undefined ? {} : { details };
 }
 
 async function fetchAutomationDocument<T>(
@@ -2550,52 +2477,7 @@ async function fetchAutomationDocument<T>(
       typeof envelope.code === "string" && envelope.code.length > 0
         ? envelope.code
         : "request_rejected";
-    const details = normalizeAutomationMutationFailureDetails(envelope.details);
-    return {
-      ok: false,
-      status: response.status,
-      code,
-      ...(details === undefined ? {} : { details }),
-    };
-  }
-  let payload: unknown;
-  try {
-    payload = await response.json();
-  } catch {
-    return { ok: false, status: response.status, code: "malformed_response" };
-  }
-  try {
-    return { ok: true, status: response.status, model: normalize(payload) };
-  } catch {
-    return { ok: false, status: response.status, code: "malformed_response" };
-  }
-}
-
-async function submitAutomationMutation<T>(
-  token: string | null,
-  method: "POST" | "PUT" | "DELETE",
-  url: string,
-  body: Record<string, unknown>,
-  normalize: (payload: unknown) => T,
-  fetchImpl: FetchLike,
-): Promise<AutomationMutationResult<T>> {
-  let response: Response;
-  try {
-    response = await fetchImpl(url, {
-      method,
-      headers: operationsMutationHeaders(token),
-      body: JSON.stringify(body),
-    });
-  } catch {
-    return { ok: false, status: 0, code: "transport_unavailable" };
-  }
-  if (!response.ok) {
-    const envelope = await readErrorEnvelope(response);
-    const code =
-      typeof envelope.code === "string" && envelope.code.length > 0
-        ? envelope.code
-        : "request_rejected";
-    const details = normalizeAutomationMutationFailureDetails(envelope.details);
+    const details = normalizeMutationFailureDetails(envelope.details);
     return {
       ok: false,
       status: response.status,
@@ -2668,7 +2550,7 @@ export async function saveResourceLibrary(
   ) {
     return { ok: false, status: 400, code: "invalid_request" };
   }
-  return submitAutomationMutation(
+  return submitApiMutation(
     token,
     "POST",
     "/api/resource-libraries",
@@ -2846,7 +2728,7 @@ export function editResourceLibrary(
   },
   fetchImpl: FetchLike = fetch,
 ) {
-  return submitAutomationMutation(
+  return submitApiMutation(
     token,
     "PUT",
     `/api/resource-libraries/${encodeURIComponent(options.resourceLibraryId)}`,
@@ -3769,7 +3651,7 @@ export async function removeResourceLibrary(
   ) {
     return { ok: false, status: 400, code: "invalid_request" };
   }
-  return submitAutomationMutation(
+  return submitApiMutation(
     token,
     "DELETE",
     `/api/resource-libraries/${encodeURIComponent(resourceLibraryId)}`,
@@ -3818,7 +3700,7 @@ export async function saveMediaLibrary(
   ) {
     return { ok: false, status: 400, code: "invalid_request" };
   }
-  return submitAutomationMutation(
+  return submitApiMutation(
     token,
     "POST",
     "/api/media-libraries",
@@ -3869,7 +3751,7 @@ export function editMediaLibrary(
   },
   fetchImpl: FetchLike = fetch,
 ) {
-  return submitAutomationMutation(
+  return submitApiMutation(
     token,
     "PUT",
     `/api/media-libraries/${encodeURIComponent(options.mediaLibraryId)}`,
@@ -3956,7 +3838,7 @@ export async function removeMediaLibrary(
   ) {
     return { ok: false, status: 400, code: "invalid_request" };
   }
-  return submitAutomationMutation(
+  return submitApiMutation(
     token,
     "DELETE",
     `/api/media-libraries/${encodeURIComponent(mediaLibraryId)}`,
@@ -4189,7 +4071,7 @@ export async function saveAutomationSettings(
     typeof envelope.code === "string" && envelope.code.length > 0
       ? envelope.code
       : "request_rejected";
-  const details = normalizeAutomationMutationFailureDetails(envelope.details);
+  const details = normalizeMutationFailureDetails(envelope.details);
   // Only an explicit durable-state statement makes a 5xx a *known* failure. An
   // internal error may have failed before or after committing, so it stays
   // unknown and blocks an automatic retry.
@@ -4716,7 +4598,7 @@ export async function createAutomationDefinition(
   if (!isSafeIdentifier(options.revisionId)) {
     return { ok: false, status: 400, code: "invalid_request" };
   }
-  return submitAutomationMutation(
+  return submitApiMutation(
     token,
     "POST",
     "/api/automation/task-definitions",
@@ -4752,7 +4634,7 @@ export async function validateAutomationDraft(
   if (!isSafeIdentifier(options.revisionId)) {
     return { ok: false, status: 400, code: "invalid_request" };
   }
-  return submitAutomationMutation(
+  return submitApiMutation(
     token,
     "POST",
     `/api/configuration/revisions/${encodeURIComponent(options.revisionId)}/validate`,
@@ -4781,7 +4663,7 @@ export async function createAutomationPreview(
   if (!isSafeIdentifier(options.definitionId)) {
     return { ok: false, status: 400, code: "invalid_request" };
   }
-  return submitAutomationMutation(
+  return submitApiMutation(
     token,
     "POST",
     `/api/automation/task-definitions/${encodeURIComponent(options.definitionId)}/preview`,
@@ -5080,7 +4962,7 @@ export async function createWebhookDefinition(
   ) {
     return { ok: false, status: 400, code: "invalid_request" };
   }
-  return submitAutomationMutation(
+  return submitApiMutation(
     token,
     "POST",
     `/api/configuration/revisions/${encodeURIComponent(options.revisionId)}/objects/webhooks`,
@@ -5126,7 +5008,7 @@ export async function saveWebhookDefinition(
   ) {
     return { ok: false, status: 400, code: "invalid_request" };
   }
-  return submitAutomationMutation(
+  return submitApiMutation(
     token,
     "PUT",
     `/api/configuration/revisions/${encodeURIComponent(options.revisionId)}/objects/webhooks/${encodeURIComponent(options.webhookId)}`,
@@ -5204,7 +5086,7 @@ export async function copyWebhookDefinition(
       ? {}
       : { submissionId: options.submissionId }),
   };
-  return submitAutomationMutation(
+  return submitApiMutation(
     token,
     "POST",
     `/api/configuration/revisions/${encodeURIComponent(options.revisionId)}/objects/webhooks/${encodeURIComponent(options.webhookId)}/copy`,
@@ -5245,7 +5127,7 @@ export async function setWebhookDefinitionEnabled(
   ) {
     return { ok: false, status: 400, code: "invalid_request" };
   }
-  return submitAutomationMutation(
+  return submitApiMutation(
     token,
     "POST",
     `/api/configuration/revisions/${encodeURIComponent(options.revisionId)}/objects/webhooks/${encodeURIComponent(options.webhookId)}/${options.enabled ? "enable" : "disable"}`,
@@ -5296,7 +5178,7 @@ export async function deleteWebhookDefinition(
   ) {
     return { ok: false, status: 400, code: "invalid_request" };
   }
-  return submitAutomationMutation(
+  return submitApiMutation(
     token,
     "DELETE",
     `/api/configuration/revisions/${encodeURIComponent(options.revisionId)}/objects/webhooks/${encodeURIComponent(options.webhookId)}`,
@@ -5338,7 +5220,7 @@ export async function testWebhookDefinition(
   ) {
     return { ok: false, status: 400, code: "invalid_request" };
   }
-  return submitAutomationMutation(
+  return submitApiMutation(
     token,
     "POST",
     `/api/operations/notifications/webhooks/${encodeURIComponent(options.webhookId)}/test`,
@@ -5372,7 +5254,7 @@ export async function testWebhookDefinitionForm(
   if (!isSafeIdentifier(options.webhookId)) {
     return { ok: false, status: 400, code: "invalid_request" };
   }
-  return submitAutomationMutation(
+  return submitApiMutation(
     token,
     "POST",
     `/api/operations/notifications/webhooks/${encodeURIComponent(options.webhookId)}/test`,
@@ -5405,7 +5287,7 @@ export async function requeueDeadLetterDelivery(
   if (!isSafeIdentifier(options.deliveryId)) {
     return { ok: false, status: 400, code: "invalid_request" };
   }
-  return submitAutomationMutation(
+  return submitApiMutation(
     token,
     "POST",
     `/api/notifications/${encodeURIComponent(options.deliveryId)}/requeue`,
@@ -5431,7 +5313,7 @@ export async function resolveStaleDelivery(
   if (!isSafeIdentifier(options.deliveryId)) {
     return { ok: false, status: 400, code: "invalid_request" };
   }
-  return submitAutomationMutation(
+  return submitApiMutation(
     token,
     "POST",
     `/api/notifications/${encodeURIComponent(options.deliveryId)}/resolve-stale`,
@@ -5506,521 +5388,6 @@ export async function fetchRulesInventory(
   } catch {
     throw new RulesWorkspaceApiError("malformed");
   }
-}
-
-// ---------------------------------------------------------------------------
-// V2 Storage Add/Edit command (Slice 39, Task 39.2).
-//
-// The typed Storage form reads one exact-Active edit projection and publishes
-// one page-local Save through the same checked successor boundary the Python
-// application proves in tests/test_storage_page_local_save.py. The browser
-// never receives or submits a secret value; provider credentials travel only
-// as approved deployment-owned environment-variable names, and an optimistic
-// Active identity is carried solely as backend-managed concurrency evidence.
-
-import {
-  STORAGE_ID,
-  normalizeStorageEditProjection,
-  normalizeStorageSave,
-  type StorageFormModel,
-  type StorageProviderType,
-  type StorageSaveCandidate,
-  type StorageSaveModel,
-} from "../../entities/storage/storage-form";
-
-const STORAGE_COMMAND_BASE = "/api/storages";
-
-function storageOptionFields(
-  options: StorageSaveCandidate["options"],
-): boolean {
-  return (
-    typeof options === "object" && options !== null && !Array.isArray(options)
-  );
-}
-
-function validateStorageCandidate(
-  candidate: StorageSaveCandidate,
-  editing: boolean,
-): boolean {
-  return (
-    // On Add the ID must satisfy the backend identifier rule; on Edit it is
-    // the already-validated immutable identity.
-    (editing || STORAGE_ID.test(candidate.storageId)) &&
-    candidate.name.trim().length > 0 &&
-    candidate.name.length <= 120 &&
-    candidate.rootPath.length <= 4096 &&
-    typeof candidate.readOnly === "boolean" &&
-    typeof candidate.enabled === "boolean" &&
-    storageOptionFields(candidate.options)
-  );
-}
-
-/** Read the edit-safe typed projection of one exact Active Storage. */
-export async function fetchStorageEdit(
-  token: string | null,
-  storageId: string,
-  fetchImpl: FetchLike = fetch,
-): Promise<AutomationMutationResult<StorageFormModel>> {
-  if (!isSafeIdentifier(storageId)) {
-    return { ok: false, status: 400, code: "invalid_request" };
-  }
-  let response: Response;
-  try {
-    response = await fetchImpl(
-      `${STORAGE_COMMAND_BASE}/${encodeURIComponent(storageId)}/edit`,
-      { method: "GET", headers: directFilesReadHeaders(token) },
-    );
-  } catch {
-    return { ok: false, status: 0, code: "transport_unavailable" };
-  }
-  if (!response.ok) {
-    const envelope = await readErrorEnvelope(response);
-    return {
-      ok: false,
-      status: response.status,
-      code:
-        typeof envelope.code === "string" && envelope.code.length > 0
-          ? envelope.code
-          : "request_rejected",
-      ...failureDetailsSpread(envelope.details),
-    };
-  }
-  let payload: unknown;
-  try {
-    payload = await response.json();
-  } catch {
-    return { ok: false, status: response.status, code: "malformed_response" };
-  }
-  try {
-    return {
-      ok: true,
-      status: response.status,
-      model: normalizeStorageEditProjection(payload),
-    };
-  } catch {
-    return { ok: false, status: response.status, code: "malformed_response" };
-  }
-}
-
-export interface StorageSaveAuthority {
-  readonly expectedRevisionId: string;
-  readonly expectedVersion: number;
-  readonly expectedDigest: string;
-}
-
-/** Capture the exact Active for Add or explicit Save-outcome verification. */
-export async function fetchStorageAuthority(
-  token: string | null,
-  fetchImpl: FetchLike = fetch,
-): Promise<AutomationMutationResult<StorageSaveAuthority>> {
-  let response: Response;
-  try {
-    response = await fetchImpl(STORAGE_COMMAND_BASE, {
-      method: "GET",
-      headers: directFilesReadHeaders(token),
-    });
-  } catch {
-    return { ok: false, status: 0, code: "transport_unavailable" };
-  }
-  if (!response.ok) {
-    return {
-      ok: false,
-      status: response.status,
-      code: "configuration_unavailable",
-    };
-  }
-  try {
-    const payload = await response.json();
-    const active = payload.active;
-    if (
-      payload.sideEffects !== "none" ||
-      active.status !== "active" ||
-      !isSafeIdentifier(active.revisionId) ||
-      !isSafeIdentifier(active.digest) ||
-      !Number.isSafeInteger(active.revisionSequence) ||
-      active.revisionSequence < 1
-    ) {
-      throw new Error("invalid Active identity");
-    }
-    return {
-      ok: true,
-      status: response.status,
-      model: {
-        expectedRevisionId: active.revisionId,
-        expectedVersion: active.revisionSequence,
-        expectedDigest: active.digest,
-      },
-    };
-  } catch {
-    return { ok: false, status: response.status, code: "malformed_response" };
-  }
-}
-
-/** Publish one new Storage through the checked successor boundary. */
-export async function saveStorage(
-  token: string | null,
-  candidate: StorageSaveCandidate,
-  expected: StorageSaveAuthority,
-  fetchImpl: FetchLike = fetch,
-): Promise<AutomationMutationResult<StorageSaveModel>> {
-  if (
-    !validateStorageCandidate(candidate, false) ||
-    !isSafeIdentifier(expected.expectedRevisionId) ||
-    !isSafeIdentifier(expected.expectedDigest) ||
-    !Number.isSafeInteger(expected.expectedVersion) ||
-    expected.expectedVersion < 1
-  ) {
-    return { ok: false, status: 400, code: "invalid_request" };
-  }
-  return submitAutomationMutation(
-    token,
-    "POST",
-    STORAGE_COMMAND_BASE,
-    {
-      storageId: candidate.storageId,
-      name: candidate.name,
-      type: candidate.type as StorageProviderType,
-      rootPath: candidate.rootPath,
-      readOnly: candidate.readOnly,
-      enabled: candidate.enabled,
-      options: candidate.options,
-      ...expected,
-    },
-    normalizeStorageSave,
-    fetchImpl,
-  );
-}
-
-/** Edit one existing Storage; the ID is immutable and the Active identity fences. */
-export async function editStorage(
-  token: string | null,
-  candidate: StorageSaveCandidate,
-  expected: {
-    readonly expectedRevisionId: string;
-    readonly expectedVersion: number;
-    readonly expectedDigest: string;
-  },
-  fetchImpl: FetchLike = fetch,
-): Promise<AutomationMutationResult<StorageSaveModel>> {
-  if (
-    !isSafeIdentifier(candidate.storageId) ||
-    !STORAGE_ID.test(candidate.storageId) ||
-    !validateStorageCandidate(candidate, true) ||
-    !isSafeIdentifier(expected.expectedRevisionId) ||
-    !Number.isSafeInteger(expected.expectedVersion) ||
-    expected.expectedVersion < 0 ||
-    !isSafeIdentifier(expected.expectedDigest)
-  ) {
-    return { ok: false, status: 400, code: "invalid_request" };
-  }
-  return submitAutomationMutation(
-    token,
-    "PUT",
-    `${STORAGE_COMMAND_BASE}/${encodeURIComponent(candidate.storageId)}`,
-    {
-      storageId: candidate.storageId,
-      name: candidate.name,
-      type: candidate.type as StorageProviderType,
-      rootPath: candidate.rootPath,
-      readOnly: candidate.readOnly,
-      enabled: candidate.enabled,
-      options: candidate.options,
-      expectedRevisionId: expected.expectedRevisionId,
-      expectedVersion: expected.expectedVersion,
-      expectedDigest: expected.expectedDigest,
-    },
-    normalizeStorageSave,
-    fetchImpl,
-  );
-}
-
-export interface StorageLifecycleCommandOptions {
-  readonly storageId: string;
-  readonly authority: StorageSaveAuthority;
-}
-
-export async function copyStorage(
-  token: string | null,
-  options: StorageLifecycleCommandOptions &
-    (
-      | {
-          readonly candidate: StorageSaveCandidate;
-        }
-      | {
-          readonly newStorageId: string;
-          readonly name: string;
-        }
-    ),
-  fetchImpl: FetchLike = fetch,
-): Promise<AutomationMutationResult<StorageSaveModel>> {
-  const legacy =
-    "newStorageId" in options && "name" in options ? options : null;
-  const typed = "candidate" in options ? options : null;
-  if (!isSafeIdentifier(options.storageId)) {
-    return { ok: false, status: 400, code: "invalid_request" };
-  }
-  if (legacy !== null) {
-    if (!STORAGE_ID.test(legacy.newStorageId) || legacy.name.trim() === "") {
-      return { ok: false, status: 400, code: "invalid_request" };
-    }
-  } else if (
-    typed === null ||
-    !STORAGE_ID.test(typed.candidate.storageId) ||
-    !validateStorageCandidate(typed.candidate, false)
-  ) {
-    return { ok: false, status: 400, code: "invalid_request" };
-  }
-  return submitAutomationMutation(
-    token,
-    "POST",
-    `${STORAGE_COMMAND_BASE}/${encodeURIComponent(options.storageId)}/copy`,
-    typed !== null
-      ? { candidate: typed.candidate, ...options.authority }
-      : {
-          newStorageId: legacy!.newStorageId,
-          name: legacy!.name,
-          ...options.authority,
-        },
-    normalizeStorageSave,
-    fetchImpl,
-  );
-}
-
-export type StorageFormSubmission = {
-  readonly submissionId: string;
-  readonly candidate: StorageSaveCandidate;
-  readonly authority: StorageSaveAuthority;
-  readonly operation: "add" | "edit" | "copy";
-  readonly sourceId: string | null;
-};
-
-export type StorageSubmissionReceipt =
-  | { readonly state: "UNRESOLVED" }
-  | { readonly state: "MISMATCH" }
-  | {
-      readonly state: "COMMITTED";
-      readonly revisionId: string;
-      readonly revisionSequence: number | null;
-      readonly currentChanged: boolean;
-    }
-  | {
-      readonly state: "NOT_COMMITTED";
-      readonly code: string;
-      readonly reason?: string;
-      readonly nextAction?: string;
-    };
-
-function storageSubmissionReceipt(
-  payload: unknown,
-  submissionId: string,
-  status: number,
-  writing: boolean,
-): StorageSubmissionReceipt {
-  const value = readRecord(payload, "storage submission");
-  if (value.submissionId === submissionId) {
-    if (
-      status === 200 &&
-      value.state === "COMMITTED" &&
-      typeof value.revisionId === "string" &&
-      isSafeIdentifier(value.revisionId)
-    ) {
-      const revisionSequence =
-        typeof value.revisionSequence === "number" &&
-        Number.isSafeInteger(value.revisionSequence) &&
-        value.revisionSequence >= 0
-          ? value.revisionSequence
-          : null;
-      return {
-        state: "COMMITTED",
-        revisionId: value.revisionId,
-        revisionSequence,
-        currentChanged: value.currentChanged === true,
-      };
-    }
-    if (writing && status === 409 && value.state === "MISMATCH")
-      return { state: "MISMATCH" };
-    if (value.state === "NOT_COMMITTED") {
-      const failure = readRecord(value.failure, "storage refusal");
-      if (
-        !(writing ? failure.status === status : status === 200) ||
-        typeof failure.code !== "string" ||
-        !isSafeIdentifier(failure.code)
-      )
-        return { state: "UNRESOLVED" };
-      return {
-        state: "NOT_COMMITTED",
-        code: failure.code,
-        ...(typeof failure.reason === "string" &&
-        isSafeIdentifier(failure.reason)
-          ? { reason: failure.reason }
-          : {}),
-        ...(failure.code === "storage_disable_referenced" &&
-        typeof failure.nextAction === "string" &&
-        failure.nextAction.length <= 120
-          ? { nextAction: failure.nextAction }
-          : {}),
-      };
-    }
-  }
-  return { state: "UNRESOLVED" };
-}
-
-export async function submitStorageForm(
-  token: string | null,
-  command: StorageFormSubmission,
-  fetchImpl: FetchLike = fetch,
-): Promise<StorageSubmissionReceipt> {
-  const { submissionId, candidate, authority, operation, sourceId } = command;
-  const edit = operation === "edit";
-  const copy = operation === "copy";
-  if (
-    !isRequestId(submissionId) ||
-    !validateStorageCandidate(candidate, edit) ||
-    (copy && (sourceId === null || !isSafeIdentifier(sourceId)))
-  ) {
-    return { state: "NOT_COMMITTED", code: "invalid_request" };
-  }
-  const url = copy
-    ? `${STORAGE_COMMAND_BASE}/${encodeURIComponent(sourceId!)}/copy`
-    : edit
-      ? `${STORAGE_COMMAND_BASE}/${encodeURIComponent(candidate.storageId)}`
-      : STORAGE_COMMAND_BASE;
-  return writeStorageSubmission(
-    token,
-    submissionId,
-    url,
-    edit ? "PUT" : "POST",
-    { ...(copy ? { candidate } : candidate), ...authority },
-    fetchImpl,
-  );
-}
-
-export type StorageLifecycleSubmission = StorageLifecycleCommandOptions & {
-  readonly submissionId: string;
-  readonly operation: "enable" | "disable" | "remove";
-};
-
-export async function submitStorageLifecycle(
-  token: string | null,
-  command: StorageLifecycleSubmission,
-  fetchImpl: FetchLike = fetch,
-): Promise<StorageSubmissionReceipt> {
-  const { submissionId, storageId, authority, operation } = command;
-  if (!isRequestId(submissionId) || !isSafeIdentifier(storageId))
-    return { state: "NOT_COMMITTED", code: "invalid_request" };
-  const url = `${STORAGE_COMMAND_BASE}/${encodeURIComponent(storageId)}`;
-  return writeStorageSubmission(
-    token,
-    submissionId,
-    operation === "remove" ? url : `${url}/${operation}`,
-    operation === "remove" ? "DELETE" : "POST",
-    operation === "remove"
-      ? { ...authority }
-      : { ...authority, enabled: operation === "enable" },
-    fetchImpl,
-  );
-}
-
-async function writeStorageSubmission(
-  token: string | null,
-  submissionId: string,
-  url: string,
-  method: "PUT" | "POST" | "DELETE",
-  body: object,
-  fetchImpl: FetchLike,
-): Promise<StorageSubmissionReceipt> {
-  try {
-    const response = await fetchImpl(url, {
-      method,
-      headers: operationsMutationHeaders(token),
-      body: JSON.stringify({ ...body, submissionId }),
-    });
-    if (response.status === 401 || response.status === 403)
-      return {
-        state: "NOT_COMMITTED",
-        code: response.status === 401 ? "unauthorized" : "forbidden",
-      };
-    return storageSubmissionReceipt(
-      await response.json(),
-      submissionId,
-      response.status,
-      true,
-    );
-  } catch {
-    return { state: "UNRESOLVED" };
-  }
-}
-
-export async function readStorageFormSubmission(
-  token: string | null,
-  submissionId: string,
-  signal: AbortSignal,
-  fetchImpl: FetchLike = fetch,
-): Promise<StorageSubmissionReceipt> {
-  try {
-    const response = await fetchImpl(
-      `${STORAGE_MANAGEMENT_BASE}/submission?submissionId=${encodeURIComponent(submissionId)}`,
-      { headers: operationsHeaders(token), cache: "no-store", signal },
-    );
-    if (response.ok)
-      return storageSubmissionReceipt(
-        await response.json(),
-        submissionId,
-        response.status,
-        false,
-      );
-  } catch {
-    // No original-request evidence was read.
-  }
-  return { state: "UNRESOLVED" };
-}
-
-export async function setStorageEnabled(
-  token: string | null,
-  options: StorageLifecycleCommandOptions & { readonly enabled: boolean },
-  fetchImpl: FetchLike = fetch,
-): Promise<AutomationMutationResult<StorageSaveModel>> {
-  if (
-    !isSafeIdentifier(options.storageId) ||
-    typeof options.enabled !== "boolean"
-  ) {
-    return { ok: false, status: 400, code: "invalid_request" };
-  }
-  return submitAutomationMutation(
-    token,
-    "POST",
-    `${STORAGE_COMMAND_BASE}/${encodeURIComponent(options.storageId)}/${options.enabled ? "enable" : "disable"}`,
-    {
-      enabled: options.enabled,
-      ...options.authority,
-    },
-    normalizeStorageSave,
-    fetchImpl,
-  );
-}
-
-export async function removeStorage(
-  token: string | null,
-  options: StorageLifecycleCommandOptions,
-  fetchImpl: FetchLike = fetch,
-): Promise<
-  AutomationMutationResult<{ readonly removed: { readonly id: string } }>
-> {
-  if (!isSafeIdentifier(options.storageId))
-    return { ok: false, status: 400, code: "invalid_request" };
-  return submitAutomationMutation(
-    token,
-    "DELETE",
-    `${STORAGE_COMMAND_BASE}/${encodeURIComponent(options.storageId)}`,
-    { ...options.authority },
-    (payload) => {
-      const id = (payload as { removed?: { id?: unknown } }).removed?.id;
-      if (id !== options.storageId)
-        throw new Error("Invalid Storage removal receipt");
-      return { removed: { id } };
-    },
-    fetchImpl,
-  );
 }
 
 // ---------------------------------------------------------------------------
@@ -6902,14 +6269,7 @@ async function submitAutomationDefinitionCommand<T>(
   normalize: (payload: unknown) => T,
   fetchImpl: FetchLike,
 ): Promise<AutomationMutationResult<T>> {
-  return submitAutomationMutation(
-    token,
-    method,
-    url,
-    body,
-    normalize,
-    fetchImpl,
-  );
+  return submitApiMutation(token, method, url, body, normalize, fetchImpl);
 }
 
 export async function fetchAutomationFormAuthority(

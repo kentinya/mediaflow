@@ -27,7 +27,7 @@ import {
 import { Link, useBlocker, useLocation } from "@tanstack/react-router";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuthGeneration, useAuthToken } from "../../shared/api/auth-context";
-import type { FetchLike } from "../../shared/api/api-client";
+import type { FetchLike } from "../../shared/api/api-request";
 import { authStore } from "../../shared/api/auth-store";
 import { ApiReadError } from "../../shared/api/api-errors";
 import { AuthorizedReadBoundary } from "../../shared/auth/AuthorizedReadBoundary";
@@ -89,11 +89,9 @@ import {
   fetchStorageEdit,
   fetchStorageAuthority,
   submitStorageLifecycle,
-} from "../../shared/api/api-client";
-import type {
-  StorageSaveAuthority,
-  StorageSubmissionReceipt,
-} from "../../shared/api/api-client";
+  type StorageSaveAuthority,
+  type StorageSubmissionReceipt,
+} from "../../shared/api/storage-configuration-api";
 import {
   fetchStorageDetail,
   fetchStorageInventory,
