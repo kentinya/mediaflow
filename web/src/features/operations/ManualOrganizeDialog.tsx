@@ -91,11 +91,14 @@ import {
 } from "./organize-confirmation-session";
 import {
   organizeExecutionListQueryKey,
-  organizeExecutionListQueryOptions,
   organizeIntentQueryOptions,
   organizePreviewQueryOptions,
 } from "./organize-query";
 import { runItemsQueryOptions } from "./run-detail-query";
+import {
+  selectManualOrganizeItems,
+  useManualOrganizeExecutionScope,
+} from "./use-manual-organize-execution-scope";
 import { useManualOrganizePreparation } from "./use-manual-organize-preparation";
 import { useManualOrganizePreparationHandoff } from "./use-manual-organize-preparation-handoff";
 import { useManualOrganizeSubsetRefresh } from "./use-manual-organize-subset-refresh";
@@ -677,25 +680,22 @@ export function ManualOrganizeDialog({
       token !== null &&
       (filesHost || (preview !== undefined && !organizeFlowEnded)),
   });
-  const executionHistoryQuery = useQuery({
-    ...organizeExecutionListQueryOptions(
-      token,
-      { previewId: preview?.previewId ?? "", limit: 100 },
-      preview !== undefined,
-    ),
-    refetchOnMount: filesHost ? true : "always",
+  const filesOrganizeTaskId = preparation?.organizeTaskId ?? null;
+  const {
+    executionHistoryAvailable,
+    executionHistoryReading,
+    admittedItemIds,
+    executableIds,
+    items,
+    continuedSubset,
+    enteringSubset,
+  } = useManualOrganizeExecutionScope({
+    token,
+    filesHost,
+    preview,
+    organizeTaskId: filesOrganizeTaskId,
+    intentId: preparation?.intentId,
   });
-  const executionHistory =
-    executionHistoryQuery.data?.ok === true
-      ? executionHistoryQuery.data.model
-      : undefined;
-  const admittedItemIds = useMemo(() => {
-    const values = new Set<string>();
-    for (const execution of executionHistory?.items ?? []) {
-      for (const itemId of execution.selectedItemIds) values.add(itemId);
-    }
-    return values;
-  }, [executionHistory]);
 
   // ---- per-file state ------------------------------------------------
   const [step, setStep] = useState<"review" | "confirm">("review");
@@ -969,50 +969,12 @@ export function ManualOrganizeDialog({
     confirmAbsenceManually: ambiguousRefusal === null,
     onOutcome: handleRetainedOutcome,
   });
-  const executableIds = useMemo(
-    () => (preview ? [...preview.executionCandidateItemIds] : []),
-    [preview],
-  );
-  const items = useMemo(() => preview?.items ?? [], [preview]);
-  const filesOrganizeTaskId = preparation?.organizeTaskId ?? null;
-  const [continuedSubset, setContinuedSubset] = useState<{
-    readonly completed: readonly ManualPreviewItemModel[];
-    readonly remaining: ReadonlySet<string>;
-  } | null>(null);
-  const subsetExecution = !filesHost
-    ? executionHistory?.items.find(
-        (entry) =>
-          entry.taskId === filesOrganizeTaskId &&
-          entry.previewId === preview?.previewId &&
-          entry.intentId === preparation?.intentId &&
-          entry.status === "completed" &&
-          executableIds.some((id) => entry.unselectedItemIds.includes(id)),
-      )
-    : undefined;
-  const enteringSubset =
-    continuedSubset === null && subsetExecution !== undefined
-      ? new Set(
-          subsetExecution.unselectedItemIds.filter(
-            (id) => executableIds.includes(id) && !admittedItemIds.has(id),
-          ),
-        )
-      : null;
   const subsetEntryPending =
     !filesHost &&
     preview !== undefined &&
     !preparationPlanObserved &&
-    (previewQuery.isFetching || executionHistoryQuery.isFetching);
-  if (
-    enteringSubset !== null &&
-    enteringSubset.size > 0 &&
-    subsetExecution !== undefined
-  ) {
-    setContinuedSubset({
-      completed: items.filter((item) =>
-        subsetExecution.selectedItemIds.includes(item.itemId),
-      ),
-      remaining: enteringSubset,
-    });
+    (previewQuery.isFetching || executionHistoryReading);
+  if (enteringSubset !== null && enteringSubset.size > 0) {
     setExcluded((previous) => new Set([...previous, ...enteringSubset]));
     const first = items.find((item) => enteringSubset.has(item.itemId));
     if (first !== undefined) setAnchorItemId(first.itemId);
@@ -1118,32 +1080,18 @@ export function ManualOrganizeDialog({
     });
   }
 
-  /**
-   * The entered selection is the exact executable candidates minus every
-   * durable terminal result. A settled skip/ignore must never re-enter a
-   * fresh confirmation even when an older readable summary still lists it.
-   */
-  const settledSelectionIds = new Set(
-    items
-      .filter((item) => filesSettledDecisionFor(item) !== null)
-      .map((item) => item.itemId),
-  );
-  const reviewSelection = executableIds
-    .filter(
-      (itemId) => !excluded.has(itemId) && !settledSelectionIds.has(itemId),
-    )
-    // Already-admitted siblings are never part of a fresh confirmation: the
-    // filter runs over the exact candidate list, so stale local state or a
-    // reload can never re-submit a completed, failed or uncertain sibling.
-    .filter(
-      (itemId) =>
-        !admittedItemIds.has(itemId) &&
-        !continuedSubset?.completed.some((item) => item.itemId === itemId),
-    );
-  const activeSelection =
-    step === "confirm" && subsetRefresh !== null
-      ? subsetRefresh.selected.filter((id) => reviewSelection.includes(id))
-      : reviewSelection;
+  const activeSelection = selectManualOrganizeItems({
+    items,
+    executableIds,
+    excluded,
+    admittedItemIds,
+    continuedSubset,
+    filesSettledDecisionFor,
+    refreshedSelection:
+      step === "confirm" && subsetRefresh !== null
+        ? subsetRefresh.selected
+        : null,
+  });
   /**
    * The one Files overview projection: the counts, row groups, footer and
    * batch omission all read these exact rows and their settled results.
@@ -1935,7 +1883,7 @@ export function ManualOrganizeDialog({
       preparation.status,
     );
   const confirmationBlockedByHistory =
-    executionHistory === undefined || preview === undefined || !preview.current;
+    !executionHistoryAvailable || preview === undefined || !preview.current;
   const selectionKey = JSON.stringify({
     previewId: preview?.previewId ?? null,
     items: activeSelection,
@@ -1992,7 +1940,7 @@ export function ManualOrganizeDialog({
     !preview.truncated &&
     !preparation.progress.incomplete &&
     !previewSupersededByNewerPlan &&
-    !executionHistoryQuery.isFetching &&
+    !executionHistoryReading &&
     retained.length === 0 &&
     stalePlanItemCount > 0 &&
     items.every((item) =>
@@ -2011,7 +1959,7 @@ export function ManualOrganizeDialog({
     confirmationBlockedByHistory ||
     subsetRefreshPending ||
     refreshingSubset ||
-    executionHistoryQuery.isFetching ||
+    executionHistoryReading ||
     executeMutation.isPending ||
     openingTaskDetail ||
     retained.length > 0 ||
@@ -2105,13 +2053,13 @@ export function ManualOrganizeDialog({
         nextAction: "等待核对结果，或恢复连接后继续。",
       };
     }
-    if (previewQuery.isFetching || executionHistoryQuery.isFetching) {
+    if (previewQuery.isFetching || executionHistoryReading) {
       return {
         reason: previewQuery.isFetching
           ? "正在读取决定后的当前方案状态。"
           : "正在读取本方案的受理历史。",
         nextAction: "读取完成后再确认。",
-        backgroundRead: executionHistory !== undefined,
+        backgroundRead: executionHistoryAvailable,
       };
     }
     if (confirmationBlockedByHistory) {
@@ -4503,7 +4451,7 @@ export function ManualOrganizeDialog({
           </StatusBanner>
         ) : null}
         {continuedSubset === null &&
-        executionHistory !== undefined &&
+        executionHistoryAvailable &&
         admittedItemIds.size > 0 ? (
           <StatusBanner variant="info" title="已有受理的兄弟项">
             <p>
