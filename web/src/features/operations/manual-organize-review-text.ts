@@ -240,3 +240,10 @@ export function attachmentBrief(
   if (attachments.length === 0) return null;
   return attachments.map(attachmentBriefLabel).join("、");
 }
+
+/** The operator-facing media kind, never the raw provider enum. */
+export function mediaTypeLabel(value: string | null): string {
+  if (value === "movie") return "电影";
+  if (value === "tv") return "剧集";
+  return value === null ? "类型未知" : displayEnum(value);
+}
