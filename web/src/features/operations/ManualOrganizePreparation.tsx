@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import type { OrganizeDiscoveryModel } from "../../entities/operations/discovery";
 import { Button } from "../../shared/ui/Button";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
+import type { PreparationStatusView } from "./manual-organize-preparation-presentation";
 import { REASON_LABELS, label } from "./organize-status-labels";
 
 function PreparationText({
@@ -81,13 +82,7 @@ export function ManualOrganizePreparationNotice({
 
 interface ManualOrganizePreparationProps {
   readonly mode: "progress" | "unavailable" | "ended";
-  readonly statusView: {
-    readonly title: string;
-    readonly copy: string;
-    readonly tone: "amber" | "blue" | "red";
-    readonly busy: boolean;
-    readonly icon?: string;
-  } | null;
+  readonly statusView: PreparationStatusView | null;
   readonly preparationStep: 1 | 2 | null;
   readonly canProgress: boolean;
   readonly showRecovery: boolean;
