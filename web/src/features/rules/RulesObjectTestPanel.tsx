@@ -8,7 +8,7 @@ import {
 import {
   runRulesObjectAnalysis,
   type RulesAnalysisModel,
-} from "../../shared/api/api-client";
+} from "../../shared/api/rules-analysis-api";
 import { RULE_FAMILY_LABELS } from "../../entities/rules/rules-workspace";
 import type { FormValues } from "./RulesObjectForm";
 

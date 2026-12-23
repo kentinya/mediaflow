@@ -21,7 +21,7 @@ import {
   isRulesPolicyFamily,
   type RulesPolicyFamily,
 } from "../../entities/rules/rules-workspace";
-import { isRulesObjectId } from "../../shared/api/api-client";
+import { isRulesObjectId } from "../../entities/rules/recognition-configuration";
 import { RulesWorkspacePage } from "./RulesWorkspacePage";
 import type { RulesCardSession } from "./rules-card-session";
 

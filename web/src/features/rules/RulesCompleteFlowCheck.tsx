@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
+import { fetchRuleFormAuthority } from "../../shared/api/rules-workspace-api";
 import {
-  fetchRuleFormAuthority,
   runRulesCompleteFlow,
   type RulesAnalysisModel,
-} from "../../shared/api/api-client";
+} from "../../shared/api/rules-analysis-api";
 import {
   startCommandSubmission,
   type CommandSubmission,

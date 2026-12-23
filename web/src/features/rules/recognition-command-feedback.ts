@@ -7,7 +7,7 @@ import type {
 import {
   reconcileRecognitionCommand,
   submitRecognitionCommand,
-} from "../../shared/api/api-client";
+} from "../../shared/api/recognition-configuration-api";
 import { registerPrincipalSessionDataCleaner } from "../../shared/auth/principal-session-data";
 import { authStore } from "../../shared/api/auth-store";
 import { startCommandSubmission } from "../../shared/ui/command-submission";

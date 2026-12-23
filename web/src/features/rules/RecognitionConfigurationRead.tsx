@@ -27,8 +27,8 @@ import { useQuery } from "@tanstack/react-query";
 import {
   fetchRecognitionConfiguration,
   fetchRecognitionConfigurations,
-  type RulesRead,
-} from "../../shared/api/api-client";
+} from "../../shared/api/recognition-configuration-api";
+import { type RulesRead } from "../../shared/api/rules-api-request";
 import { useAuthGeneration, useAuthToken } from "../../shared/api/auth-context";
 import { ApiReadError } from "../../shared/api/api-errors";
 import { useAuthorizedReadAuthorityRecovery } from "../../shared/auth/AuthorizedReadBoundary";

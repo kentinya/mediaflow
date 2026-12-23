@@ -23,7 +23,7 @@ import {
   fetchRulesInventory,
   reconcileRulePolicyCommand,
   submitRulePolicyCommand,
-} from "../../shared/api/api-client";
+} from "../../shared/api/rules-workspace-api";
 import { newRequestId } from "../../shared/api/request-id";
 import { authStore } from "../../shared/api/auth-store";
 import { useExpiredSignIn } from "../../shared/auth/form-sign-in";

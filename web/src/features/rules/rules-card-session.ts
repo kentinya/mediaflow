@@ -1,6 +1,6 @@
 /** Addressable policy form subjects and the inventory position for Edit. */
 
-import { isRulesObjectId } from "../../shared/api/api-client";
+import { isRulesObjectId } from "../../entities/rules/recognition-configuration";
 import {
   RULE_FORM_FAMILIES,
   type RuleFormFamily,

@@ -18,7 +18,7 @@ import { useSilentOpeningEscape } from "../../shared/ui/opening-escape";
 import {
   fetchRecognitionConfiguration,
   fetchRecognitionEditor,
-} from "../../shared/api/api-client";
+} from "../../shared/api/recognition-configuration-api";
 import { newRequestId } from "../../shared/api/request-id";
 import { useExpiredSignIn } from "../../shared/auth/form-sign-in";
 import {

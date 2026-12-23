@@ -5,11 +5,11 @@ import {
   type RuleFormAuthority,
   type RuleFormValue,
 } from "../../entities/rules/rules-form";
+import { fetchRuleFormAuthority } from "../../shared/api/rules-workspace-api";
 import {
-  fetchRuleFormAuthority,
   runRulesObjectAnalysis,
   type RulesAnalysisModel,
-} from "../../shared/api/api-client";
+} from "../../shared/api/rules-analysis-api";
 
 /**
  * The two independent MetadataPolicy diagnostics.

@@ -20,8 +20,8 @@ import { queryOptions, useQueryClient } from "@tanstack/react-query";
 import {
   fetchRecognitionConfiguration,
   fetchRecognitionConfigurations,
-  fetchRulesInventory,
-} from "../../shared/api/api-client";
+} from "../../shared/api/recognition-configuration-api";
+import { fetchRulesInventory } from "../../shared/api/rules-workspace-api";
 import { isFreshSidebarRead } from "../../shared/navigation/sidebar-entry-read";
 import { ApiReadError } from "../../shared/api/api-errors";
 import { authStore } from "../../shared/api/auth-store";
