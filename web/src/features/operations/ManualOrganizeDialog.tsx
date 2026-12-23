@@ -129,7 +129,7 @@ import {
 } from "./organize-summary";
 import {
   filesSourceLocation,
-  mediaTypeLabel,
+  metadataKey,
   operationLabel,
 } from "./manual-organize-review-text";
 import {
@@ -138,6 +138,14 @@ import {
 } from "./ManualOrganizePreparation";
 import { ManualOrganizeBatchReview } from "./ManualOrganizeBatchReview";
 import { ManualOrganizeFilePlan } from "./ManualOrganizeFilePlan";
+import {
+  ManualOrganizeContinuationHeader,
+  ManualOrganizeReviewHeader,
+} from "./ManualOrganizeReviewHeader";
+import {
+  ManualOrganizeCorrection,
+  ManualOrganizeInclusion,
+} from "./ManualOrganizeReviewControls";
 import {
   ManualOrganizeOverview,
   ManualOrganizeOverviewRow,
@@ -219,13 +227,6 @@ interface SaveNotice {
  * re-read cannot rewrite any of its values.
  */
 type OrganizeSubmissionIdentity = OrganizeConfirmationSubmission;
-
-const metadataKey = (value: {
-  readonly provider: string | null;
-  readonly providerId: string | null;
-  readonly mediaType: string | null;
-}): string =>
-  `${value.provider ?? ""}/${value.providerId ?? ""}/${value.mediaType ?? ""}`;
 
 /** The known destination-conflict kinds, in the operator's own words. */
 function conflictTypeLabel(value: string | null): string {
@@ -4393,46 +4394,6 @@ export function ManualOrganizeDialog({
     );
   };
 
-  const renderFilesReviewHeader = (
-    {
-      filename,
-      pageLabel,
-      source,
-      problem,
-    }: Pick<DecisionReturn, "filename" | "pageLabel" | "source" | "problem">,
-    showDraft = false,
-  ) => (
-    <header className="mf-organize-file-head mf-organize-files-file-head mf-organize-reanalysis-file">
-      <span className="mf-organize-reanalysis-file-icon" aria-hidden="true">
-        {(
-          {
-            recognition: "◎",
-            metadata: "≡",
-            metadata_correction: "≡",
-            classification: "↳",
-            conflict: "◇",
-          } as Record<string, string>
-        )[problem ?? ""] ?? "▷"}
-      </span>
-      <div className="mf-organize-file-title">
-        <h3>
-          <span className="mf-organize-file-eyebrow">{pageLabel}</span>
-          <span className="mf-organize-file-name mf-exact-identity">
-            {filename}
-          </span>
-        </h3>
-        {source !== "" && (
-          <p className="mf-organize-file-path mf-dashboard-meta">{source}</p>
-        )}
-        {showDraft && (
-          <p className="mf-organize-file-draft" role="status">
-            有未保存的修正
-          </p>
-        )}
-      </div>
-    </header>
-  );
-
   const renderReview = () => {
     if (items.length === 0 || currentItem === undefined) {
       return (
@@ -4507,82 +4468,62 @@ export function ManualOrganizeDialog({
       void intentQuery.refetch();
       void previewQuery.refetch();
     };
-    const reviewStatusBadge = (
-      <span className="mf-status-badge">
-        {settledDecision !== null
-          ? settledDecision.status === "skipped"
-            ? "已跳过"
-            : "已忽略"
-          : admittedItemIds.has(item.itemId)
-            ? "已受理执行"
-            : !executableIds.includes(item.itemId)
-              ? "未就绪"
-              : isIncluded
-                ? "纳入本次整理"
-                : "暂不纳入"}
-      </span>
-    );
-    /**
-     * Files owns the compact file header approved for its overview journey.
-     * The in-place Task Center continuation keeps the Slice Base header, its
-     * source-library fact and its own section names unchanged.
-     */
-    const filesCurrentDraft =
-      filesHost && (draftDirty || currentDecisionDraftDirty);
     const reviewHeader = () =>
       filesHost ? (
-        renderFilesReviewHeader(
-          {
-            filename,
-            pageLabel: `第 ${pageInfo + 1} / ${items.length} 个文件`,
-            problem: previewItemProblemKind(item),
-            source: isExecutable
+        <ManualOrganizeReviewHeader
+          filename={filename}
+          pageLabel={`第 ${pageInfo + 1} / ${items.length} 个文件`}
+          problem={previewItemProblemKind(item)}
+          source={
+            isExecutable
               ? ""
               : filesSourceLocation(
                   item,
                   filesSystemStatusQuery.data?.resourceLibraries ?? [],
-                ).text.replace(/^来源 /, ""),
-          },
-          filesCurrentDraft && !filesReanalysisView,
-        )
+                ).text.replace(/^来源 /, "")
+          }
+          showDraft={
+            (draftDirty || currentDecisionDraftDirty) && !filesReanalysisView
+          }
+        />
       ) : (
-        <header className="mf-organize-file-head">
-          <div className="mf-organize-file-title">
-            <p className="mf-organize-file-eyebrow">当前文件</p>
-            <h3>
-              第 {pageInfo + 1} / {items.length} 个{reviewStatusBadge}
-            </h3>
-            <p className="mf-organize-file-name mf-exact-identity">
-              {filename}
-            </p>
-            <p className="mf-organize-file-path mf-dashboard-meta">
-              来源库：
-              {(continuedSubset !== null
-                ? filesSystemStatusQuery.data?.resourceLibraries.find(
-                    (library) => library.id === item.resourceLibraryId,
-                  )?.name
-                : null) ??
-                item.resourceLibraryId ??
-                "—"}
-              {hasGeneratedScheme ? null : (
-                <>
-                  {" · "}
-                  <span className="mf-exact-identity">
-                    {item.sourcePath ?? "—"}
-                  </span>
-                </>
-              )}
-            </p>
-          </div>
-        </header>
+        <ManualOrganizeContinuationHeader
+          filename={filename}
+          pageLabel={`第 ${pageInfo + 1} / ${items.length} 个`}
+          status={
+            settledDecision !== null
+              ? settledDecision.status === "skipped"
+                ? "已跳过"
+                : "已忽略"
+              : admittedItemIds.has(item.itemId)
+                ? "已受理执行"
+                : !executableIds.includes(item.itemId)
+                  ? "未就绪"
+                  : isIncluded
+                    ? "纳入本次整理"
+                    : "暂不纳入"
+          }
+          libraryName={
+            (continuedSubset !== null
+              ? filesSystemStatusQuery.data?.resourceLibraries.find(
+                  (library) => library.id === item.resourceLibraryId,
+                )?.name
+              : null) ??
+            item.resourceLibraryId ??
+            "—"
+          }
+          sourcePath={hasGeneratedScheme ? null : (item.sourcePath ?? "—")}
+        />
       );
 
     if (filesCorrectionWaiting) {
       return (
         <>
-          {filesDecisionReturn !== null
-            ? renderFilesReviewHeader(filesDecisionReturn)
-            : reviewHeader()}
+          {filesDecisionReturn !== null ? (
+            <ManualOrganizeReviewHeader {...filesDecisionReturn} />
+          ) : (
+            reviewHeader()
+          )}
           <OrganizeReanalysis
             phase={filesCorrectionStarting === null ? "waiting" : "starting"}
             detail={FILES_REANALYSIS_DETAIL}
@@ -4667,135 +4608,54 @@ export function ManualOrganizeDialog({
       !metadataTechnicalFailure &&
       currentIntentItem !== undefined &&
       intent !== undefined ? (
-        <details
-          className="mf-organize-correction mf-organize-decision"
+        <ManualOrganizeCorrection
+          filename={filename}
           open={
             draftDirty ||
             notice?.retryAnalysis === true ||
             itemAnalysisReadback !== null
           }
-        >
-          <summary className="mf-organize-correction-summary">
-            修正识别或作品
-            {draftDirty ? "（有未保存输入）" : ""}
-          </summary>
-          <div className="mf-organize-decision-fields">
-            <label className="mf-organize-decision-field">
-              <span className="mf-organize-decision-label">识别类型</span>
-              <select
-                aria-label={`识别类型 ${filename}`}
-                value={draftRecognitionId}
-                disabled={
-                  saveMutation.isPending || itemAnalysisReadback !== null
+          draftDirty={draftDirty}
+          inputDisabled={
+            saveMutation.isPending || itemAnalysisReadback !== null
+          }
+          recognition={{
+            value: draftRecognitionId,
+            options: recognitionOptions,
+            mappingComplete,
+            onChange: (recognitionTypeId) => patchDraft({ recognitionTypeId }),
+          }}
+          metadata={{
+            value: draftMetadataKey,
+            options: currentIntentItem.allowedMetadataIdentities,
+            onChange: (metadataKey) => patchDraft({ metadataKey }),
+          }}
+          actions={
+            filesHost
+              ? undefined
+              : {
+                  analysisPhase: itemAnalysisReadback?.phase,
+                  saveDisabled: currentCorrectionSaveDisabled,
+                  saving: saveMutation.isPending,
+                  onSave: () => submitCurrentCorrection(item.itemId),
+                  onRead: () => void retryAnalysisReadback(),
                 }
-                onChange={(event) =>
-                  patchDraft({ recognitionTypeId: event.target.value })
-                }
-              >
-                <option value="">选择识别类型</option>
-                {recognitionOptions.map((value) => (
-                  <option key={value.id} value={value.id}>
-                    {value.name ?? value.id}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {currentIntentItem.allowedMetadataIdentities.length > 0 ? (
-              <label className="mf-organize-decision-field">
-                <span className="mf-organize-decision-label">作品身份</span>
-                <select
-                  aria-label={`元数据身份 ${filename}`}
-                  value={draftMetadataKey}
-                  disabled={
-                    saveMutation.isPending || itemAnalysisReadback !== null
-                  }
-                  onChange={(event) =>
-                    patchDraft({ metadataKey: event.target.value })
-                  }
-                >
-                  <option value="">选择已固定身份</option>
-                  {currentIntentItem.allowedMetadataIdentities.map((value) => (
-                    <option key={metadataKey(value)} value={metadataKey(value)}>
-                      {value.title ?? value.providerId}
-                      {value.year !== null ? ` (${value.year})` : ""} ·{" "}
-                      {mediaTypeLabel(value.mediaType)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ) : null}
-          </div>
-          {currentIntentItem.allowedMetadataIdentities.length === 0 ? (
-            <p className="mf-organize-section-note">
-              本文件当前没有可供选择的识别类型修正。
-            </p>
-          ) : null}
-          {draftRecognitionId !== "" && !mappingComplete ? (
-            <p className="mf-organize-section-note" role="status">
-              当前固定配置中该识别类型缺少完整策略映射,不能保存;不能单独修改下游策略。
-            </p>
-          ) : null}
-          <p className="mf-organize-decision-hint">
-            翻页不会自动保存。保存只记录当前文件的选择并重新运行零变更分析，不会执行整理。
-          </p>
-          {!filesHost ? (
-            <div className="mf-actions">
-              <Button
-                type="button"
-                disabled={currentCorrectionSaveDisabled}
-                aria-busy={saveMutation.isPending || undefined}
-                onClick={() => submitCurrentCorrection(item.itemId)}
-              >
-                {itemAnalysisReadback?.phase === "reading"
-                  ? "正在核对分析结果…"
-                  : itemAnalysisReadback?.phase === "awaiting"
-                    ? "等待新的零变更方案…"
-                    : itemAnalysisReadback?.phase === "unreadable"
-                      ? "分析结果待核对"
-                      : "保存并重新分析"}
-              </Button>
-              {itemAnalysisReadback?.phase === "unreadable" ? (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  disabled={saveMutation.isPending}
-                  onClick={() => void retryAnalysisReadback()}
-                >
-                  重新读取分析状态
-                </Button>
-              ) : null}
-            </div>
-          ) : null}
-        </details>
+          }
+        />
       ) : null;
     const selectionControl =
       hasGeneratedScheme || !filesHost ? (
-        <div className="mf-organize-selection">
-          <label>
-            <input
-              type="checkbox"
-              aria-label={`纳入 ${filename}`}
-              checked={isIncluded}
-              disabled={
-                !isExecutable ||
-                saveMutation.isPending ||
-                itemAnalysisReadback !== null
-              }
-              onChange={(event) => {
-                setExcluded((previous) => {
-                  const next = new Set(previous);
-                  if (event.target.checked) next.delete(item.itemId);
-                  else next.add(item.itemId);
-                  return next;
-                });
-                setConfirmationSelectionKey(null);
-              }}
-            />{" "}
-            纳入本次整理
-          </label>
-          {!isExecutable && !organizeFlowEnded ? (
-            <p className="mf-organize-section-note" role="status">
-              {admittedItemIds.has(item.itemId)
+        <ManualOrganizeInclusion
+          filename={filename}
+          included={isIncluded}
+          disabled={
+            !isExecutable ||
+            saveMutation.isPending ||
+            itemAnalysisReadback !== null
+          }
+          unavailableReason={
+            !isExecutable && !organizeFlowEnded
+              ? admittedItemIds.has(item.itemId)
                 ? "该文件已受理执行,不能再纳入本次确认;已在任务中心保持独立进度与结果。"
                 : metadataTechnicalFailure
                   ? "该文件因元数据阶段技术失败没有生成可确认方案，不能纳入本次确认；请按当前状态核对 Metadata Provider 与原任务结果。"
@@ -4805,10 +4665,19 @@ export function ManualOrganizeDialog({
                       ? "该文件当前未就绪；先补做分析并生成新方案，再决定是否纳入。"
                       : decisionStatus === "analysis_unknown"
                         ? "该文件当前未就绪；分析结果未确认前不会纳入本次确认。"
-                        : "该文件当前未就绪，不能纳入本次确认；完成上方当前状态后可再生方案。"}
-            </p>
-          ) : null}
-        </div>
+                        : "该文件当前未就绪，不能纳入本次确认；完成上方当前状态后可再生方案。"
+              : null
+          }
+          onChange={(included) => {
+            setExcluded((previous) => {
+              const next = new Set(previous);
+              if (included) next.delete(item.itemId);
+              else next.add(item.itemId);
+              return next;
+            });
+            setConfirmationSelectionKey(null);
+          }}
+        />
       ) : null;
 
     return (
@@ -5362,10 +5231,10 @@ export function ManualOrganizeDialog({
       renderFilesRecordDetail()
     ) : analysisReadbackFile !== null ? (
       <>
-        {renderFilesReviewHeader({
-          ...analysisReadbackFile,
-          problem: analysisReadbackFile.displayProblem,
-        })}
+        <ManualOrganizeReviewHeader
+          {...analysisReadbackFile}
+          problem={analysisReadbackFile.displayProblem}
+        />
         {preparationSummaryReadFailed ? (
           <StatusBanner variant="warning" title="新方案暂时无法读取">
             <p>当前文件的新方案尚未读回，整理尚未提交。</p>

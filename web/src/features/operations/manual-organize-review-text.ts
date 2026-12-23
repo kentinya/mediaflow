@@ -247,3 +247,10 @@ export function mediaTypeLabel(value: string | null): string {
   if (value === "tv") return "剧集";
   return value === null ? "类型未知" : displayEnum(value);
 }
+
+export const metadataKey = (value: {
+  readonly provider: string | null;
+  readonly providerId: string | null;
+  readonly mediaType: string | null;
+}): string =>
+  `${value.provider ?? ""}/${value.providerId ?? ""}/${value.mediaType ?? ""}`;
