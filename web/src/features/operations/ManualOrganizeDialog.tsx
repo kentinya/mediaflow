@@ -64,12 +64,7 @@ import type {
   OrganizeIntentItemModel,
   OrganizePreviewModel,
 } from "../../entities/operations/organize";
-import type {
-  ManualPreviewAttachmentModel,
-  ManualPreviewItemModel,
-} from "../../entities/operations/preview";
-import type { MediaLibraryListItem } from "../../entities/library/media-library-files";
-import type { SystemResourceLibrary } from "../../entities/library/system-status";
+import type { ManualPreviewItemModel } from "../../entities/operations/preview";
 import type {
   TaskItemDecisionKind,
   TaskItemRecoveryModel,
@@ -134,6 +129,14 @@ import {
   destructiveStatement,
   displayEnum,
 } from "./organize-summary";
+import {
+  attachmentBrief,
+  filesSourceLocation,
+  filesTargetLocation,
+  operationImpactLabel,
+  operationLabel,
+  operationRetentionLabel,
+} from "./manual-organize-review-text";
 import { OrganizeReanalysis } from "./OrganizeReanalysis";
 import { usePrincipalIdentity } from "./principal-identity-query";
 import {
@@ -212,241 +215,6 @@ const metadataKey = (value: {
   readonly mediaType: string | null;
 }): string =>
   `${value.provider ?? ""}/${value.providerId ?? ""}/${value.mediaType ?? ""}`;
-
-/** The compact operation wording an operator reads on one reviewed file. */
-function operationLabel(value: string | null): string {
-  return value === null ? "—" : displayEnum(value);
-}
-
-/** Whether the reviewed operation keeps the source, beside the operation. */
-function operationRetentionLabel(value: string | null): string | null {
-  switch (value) {
-    case "MOVE":
-      return "来源不保留";
-    case "COPY":
-    case "LINK":
-      return "来源保留";
-    case "NOOP":
-    case "SKIP":
-      return "不执行文件操作，来源保留";
-    default:
-      return null;
-  }
-}
-
-/**
- * The actual source effect of one reviewed operation, shown beside its
- * target so an operator never has to infer it from the operation word.
- */
-function operationImpactLabel(value: string | null): string | null {
-  switch (value) {
-    case "MOVE":
-      return "移动成功后原位置不再保留";
-    case "COPY":
-    case "LINK":
-      return "来源文件保留";
-    case "NOOP":
-    case "SKIP":
-      return "不执行文件操作，来源保留";
-    default:
-      return null;
-  }
-}
-
-/** A library-confirmed path, or the exact Storage identity it falls back to. */
-interface FilesBatchLocation {
-  readonly text: string;
-  readonly exact: boolean;
-}
-
-/** Strip the Storage prefix only when the plan's path is exactly under it. */
-function libraryRelativePath(
-  value: string | null,
-  rootPath: string,
-): string | null {
-  if (value === null) return null;
-  const root = rootPath.trim().replace(/^\/+/, "").replace(/\/+$/, "");
-  if (root === "" || root === ".") return value;
-  if (value === root) return "";
-  if (!value.startsWith(`${root}/`)) return null;
-  return value.slice(root.length + 1);
-}
-
-/** One selected Files source with its verified ResourceLibrary identity. */
-function filesSourceLocation(
-  item: ManualPreviewItemModel,
-  libraries: readonly SystemResourceLibrary[],
-): FilesBatchLocation {
-  const exactText = `来源 ${item.sourceStorageId ?? "—"}:${item.sourcePath ?? "—"}`;
-  const libraryId = item.resourceLibraryId;
-  if (libraryId === null) return { text: exactText, exact: true };
-  const library = libraries.find((value) => value.id === libraryId);
-  if (
-    library === undefined ||
-    library.name === null ||
-    item.sourceStorageId !== library.storageId
-  ) {
-    return { text: exactText, exact: true };
-  }
-  const relative = libraryRelativePath(item.sourcePath, library.rootPath);
-  if (relative === null || relative === "") {
-    return { text: exactText, exact: true };
-  }
-  return { text: `来源 ${library.name}：${relative}`, exact: false };
-}
-
-/** The exact Storage path a MediaLibrary root composes for one library-relative path. */
-function composedStoragePath(
-  rootPath: string,
-  relativePath: string,
-): string | null {
-  const root = rootPath.trim().replace(/\/+$/, "");
-  if (root === "") return null;
-  if (root === ".") return relativePath;
-  return root === "/" ? `/${relativePath}` : `${root}/${relativePath}`;
-}
-
-/** One selected Files target with its verified MediaLibrary identity. */
-function filesTargetLocation(
-  item: ManualPreviewItemModel,
-  libraries: readonly MediaLibraryListItem[],
-): FilesBatchLocation {
-  const storageId = item.destination?.storageId ?? item.targetStorageId;
-  const targetPath =
-    item.targetPath ?? item.destination?.storageRelativePath ?? null;
-  const exactText = `目标 ${storageId ?? "—"}:${targetPath ?? "—"}`;
-  const libraryId = item.analysis?.classification?.mediaLibraryId ?? null;
-  const relativePath = item.destination?.relativePath ?? null;
-  if (libraryId === null || relativePath === null) {
-    return { text: exactText, exact: true };
-  }
-  const library = libraries.find((value) => value.id === libraryId);
-  if (
-    library === undefined ||
-    library.name === "" ||
-    storageId !== library.storage.id
-  ) {
-    return { text: exactText, exact: true };
-  }
-  // The plan's `relativePath` is already MediaLibrary-relative; the root only
-  // composes the exact Storage path. Confirm that correspondence before naming
-  // the library, so a plan from another root stays exact and a legal leading
-  // directory that repeats the root's own name is never hidden.
-  const storageRelativePath = item.destination?.storageRelativePath ?? null;
-  if (
-    relativePath === "" ||
-    storageRelativePath === null ||
-    storageRelativePath !== composedStoragePath(library.rootPath, relativePath)
-  ) {
-    return { text: exactText, exact: true };
-  }
-  return { text: `目标 ${library.name}：${relativePath}`, exact: false };
-}
-
-const ATTACHMENT_TYPE_LABELS: Readonly<Record<string, string>> = {
-  subtitle: "字幕",
-  nfo: "NFO",
-  poster: "海报",
-  fanart: "背景图",
-  trailer: "预告片",
-  image: "图片",
-  other: "附件",
-};
-
-const ATTACHMENT_LANGUAGE_LABELS: Readonly<Record<string, string>> = {
-  zh: "中文",
-  zho: "中文",
-  chi: "中文",
-  en: "英文",
-  eng: "英文",
-  ja: "日文",
-  jpn: "日文",
-  jp: "日文",
-  ko: "韩文",
-  kor: "韩文",
-  fr: "法文",
-  fre: "法文",
-  de: "德文",
-  ger: "德文",
-  es: "西班牙文",
-  spa: "西班牙文",
-  ru: "俄文",
-  rus: "俄文",
-  it: "意大利文",
-  ita: "意大利文",
-  pt: "葡萄牙文",
-  por: "葡萄牙文",
-};
-
-function attachmentLanguageLabel(value: string | null): string | null {
-  if (value === null) return null;
-  const base = value.trim().toLowerCase().replace(/_/g, "-").split("-")[0];
-  return ATTACHMENT_LANGUAGE_LABELS[base] ?? null;
-}
-
-function attachmentExtension(attachment: ManualPreviewAttachmentModel): string {
-  const name =
-    attachment.filename ??
-    attachment.destination?.path ??
-    attachment.source?.path ??
-    "";
-  const last = name.split("/").pop() ?? "";
-  const dot = last.lastIndexOf(".");
-  return dot > 0 ? last.slice(dot) : "";
-}
-
-/** The language/format suffix an ordinary sidecar shows without expansion. */
-function attachmentSuffixLabel(
-  attachment: ManualPreviewAttachmentModel,
-): string {
-  const extension = attachmentExtension(attachment);
-  let qualifier = (attachment.suffix ?? "").trim();
-  if (
-    qualifier !== "" &&
-    !qualifier.startsWith(".") &&
-    !qualifier.startsWith("-")
-  ) {
-    qualifier = `.${qualifier}`;
-  }
-  const language = (attachment.language ?? "").trim();
-  if (qualifier === "" && language !== "") qualifier = `.${language}`;
-  if (qualifier === "") return extension;
-  if (extension !== "" && qualifier.toLowerCase() === extension.toLowerCase()) {
-    return language === "" ? extension : `.${language}${extension}`;
-  }
-  if (
-    extension !== "" &&
-    !qualifier.toLowerCase().endsWith(extension.toLowerCase())
-  ) {
-    return `${qualifier}${extension}`;
-  }
-  return qualifier;
-}
-
-/** The plain-language sidecar brief on one selected Files row. */
-function attachmentBriefLabel(
-  attachment: ManualPreviewAttachmentModel,
-): string {
-  const type = attachment.type?.trim().toLowerCase() ?? "";
-  const typeLabel =
-    ATTACHMENT_TYPE_LABELS[type] ??
-    (attachment.type === null ? "附件" : displayEnum(attachment.type));
-  const language = attachmentLanguageLabel(attachment.language);
-  const name =
-    type === "subtitle" && language !== null
-      ? `${language}${typeLabel}`
-      : typeLabel;
-  const suffix = attachmentSuffixLabel(attachment);
-  return suffix === "" ? name : `${name}（${suffix}）`;
-}
-
-/** Nothing is rendered for a file without sidecars. */
-function attachmentBrief(
-  attachments: readonly ManualPreviewAttachmentModel[],
-): string | null {
-  if (attachments.length === 0) return null;
-  return attachments.map(attachmentBriefLabel).join("、");
-}
 
 /** The operator-facing media kind, never the raw provider enum. */
 function mediaTypeLabel(value: string | null): string {
