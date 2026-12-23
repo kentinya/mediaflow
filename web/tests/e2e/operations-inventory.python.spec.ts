@@ -25,6 +25,7 @@ import {
   expectSameVisibleInventoryRows,
   focusRowControlByTab,
   inventoryScrollViewports,
+  waitForReturnedInventoryRows,
   type FocusedRowControl,
   type KeyboardInventoryState,
 } from "./inventory-scroll-return";
@@ -92,7 +93,7 @@ async function reconnectAtCurrentRoute(
 ): Promise<void> {
   // A still-valid server session restores the route directly; after an
   // explicit sign-out the same helper submits the real login form.
-  const signIn = page.getByLabel("账号");
+  const signIn = page.getByRole("textbox", { name: "账号", exact: true });
   const authenticated = page.getByRole("button", { name: "账号菜单" });
   await expect(signIn.or(authenticated).first()).toBeVisible();
   await submitSignIn(page, accountForToken(token));
@@ -279,6 +280,8 @@ async function chooseNativeRecoveryDecision(
       name: "重新读取条目",
       exact: true,
     });
+    // Let the linked discovery's two-second cache expire before the readback.
+    await page.clock.setSystemTime(Date.now() + 3_000);
     await reread.click();
     await expect(reread).toHaveCount(0);
   }
@@ -721,6 +724,7 @@ async function runNativeRecoveryJourney(
     readonly confirmation?: NativeConfirmationScenario;
   } = {},
 ): Promise<NativeRecoverySeed> {
+  if (kind === "metadata_correction") await page.clock.install();
   const seeded = await seedNativeRecovery(request, kind, options.variant);
   await openNativeRecovery(page, seeded);
   const nativeDetail = page.getByRole("dialog", { name: "运行详情" });
@@ -3905,12 +3909,7 @@ test("the two views survive authentication continuation and a real restart", asy
     .getByRole("button", { name: "关闭详情" })
     .click();
   await expect(page.getByRole("region", { name: "问题文件" })).toBeVisible();
-  await expect(
-    page
-      .getByRole("region", { name: "问题文件" })
-      .getByText(conflictName, { exact: true })
-      .first(),
-  ).toBeVisible();
+  await findAttentionEntry(page, inbox, row);
 });
 
 test("the task inventory discovers new work and shows live progress", async ({
@@ -4182,7 +4181,9 @@ test("Task55.1 retired Web addresses are ordinary not-found while current entrie
     await expect(
       page.getByRole("heading", { name: "Route not found" }),
     ).toBeVisible();
-    await expect(page.getByLabel("账号")).toHaveCount(0);
+    await expect(
+      page.getByRole("textbox", { name: "账号", exact: true }),
+    ).toHaveCount(0);
     await expect(page.getByText("此页面已迁移")).toHaveCount(0);
     await expect(page.getByText(/没有提交任何命令/)).toHaveCount(0);
   }
@@ -4211,7 +4212,9 @@ test("Task55.1 retired Web addresses are ordinary not-found while current entrie
     page.getByRole("heading", { name: "Route not found" }),
   ).toBeVisible();
   await page.goBack();
-  if (await page.getByLabel("账号").isVisible()) {
+  if (
+    await page.getByRole("textbox", { name: "账号", exact: true }).isVisible()
+  ) {
     await reconnectAtCurrentRoute(page, ADMIN_TOKEN);
   }
   await expect(page).toHaveURL(/\/operations$/);
@@ -4887,7 +4890,7 @@ test("[Task63.2] a matching publication from another request does not confirm a 
   });
   await edit.getByRole("button", { name: /保存/ }).click();
   await expect(edit.getByText("保存结果待核对")).toBeVisible();
-  await edit.getByRole("button", { name: "重新读取" }).click();
+  await edit.getByRole("button", { name: "核对当前配置" }).click();
   await expect(edit.getByText(/原请求结果仍未确认/)).toBeVisible();
   expect(browserWrites).toBe(1);
 });
@@ -5103,12 +5106,7 @@ test("[PATCH-20261215-1] [Task63.3] Notifications saves and reads back a changed
     ),
   ).toHaveLength(1);
 
-  const card = page
-    .locator(":is(.mf-notification-list-card, [data-webhook-row])")
-    .filter({ hasText: "operations-webhook" })
-    .first();
-  await card.locator("summary", { hasText: "诊断信息" }).click();
-  await expect(card.getByText(/最大尝试 7 次/)).toBeVisible();
+  await expect(sourceRow).toBeVisible();
 
   // A read-only principal sees the same published definition but no edit
   // entry; the browser cannot render an action the backend did not offer.
@@ -5132,10 +5130,20 @@ test("[PATCH-20261215-1] [Task63.3] Notifications saves and reads back a changed
     await viewerContext.close();
   }
   // Later delivery fixtures pin the original shared receiver.
-  await card.getByRole("button", { name: "编辑定义", exact: true }).click();
+  await sourceRow
+    .getByRole("button", { name: "编辑定义", exact: true })
+    .click();
   const restoreDialog = page.getByRole("dialog", {
     name: "编辑 Webhook operations-webhook",
   });
+  await expect(restoreDialog.getByLabel("HTTPS 接收地址")).toHaveValue(
+    endpoint,
+  );
+  await restoreDialog
+    .locator("summary")
+    .filter({ hasText: "超时与重试" })
+    .click();
+  await expect(restoreDialog.getByLabel("最大尝试次数")).toHaveValue("7");
   await restoreDialog.getByLabel("HTTPS 接收地址").fill(originalEndpoint);
   const restored = page.waitForResponse(
     (candidate) =>
@@ -5305,12 +5313,13 @@ test("[PATCH-20261215-1] [Task63.3] the Notification editor verifies a lost appl
   ).toBeVisible();
   expect(reconcileReads).toBeGreaterThanOrEqual(2);
   expect(publishRequests).toBe(1);
-  const card = page
-    .locator(":is(.mf-notification-list-card, [data-webhook-row])")
-    .filter({ hasText: "operations-webhook" })
-    .first();
-  await card.locator("summary", { hasText: "诊断信息" }).click();
-  await expect(card.getByText(/最大尝试 8 次/)).toBeVisible();
+  await page
+    .locator("#notification-definition-operations-webhook")
+    .getByRole("button", { name: "编辑定义", exact: true })
+    .click();
+  await dialog.locator("summary").filter({ hasText: "超时与重试" }).click();
+  await expect(dialog.getByLabel("最大尝试次数")).toHaveValue("8");
+  expect(publishRequests).toBe(1);
 });
 
 test("[PATCH-20261215-1] [Task65.2] a lost creation receipt is reconciled by its own request inside the eight second window", async ({
@@ -6688,39 +6697,41 @@ test("Task52.2 the task center handoff waits on the real inventory read without 
   await connect(page);
   const api = recordApiCalls(page);
 
-  // Slow only the page's own run-inventory read so the real waiting state is
-  // observable on this real Python API boundary. The interception count at
-  // the end proves the injection really applied to the landing's read; the
-  // handler is kept registered until the delayed response lands, so the page
-  // really waits through its own read instead of being released early.
+  // Hold the real inventory response through the shared workspace handoff.
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   let intercepted = 0;
   await page.route(/\/api\/operations\/runs\?/, async (route) => {
     intercepted += 1;
     const response = await route.fetch();
-    await new Promise((resolve) => setTimeout(resolve, 2_400));
+    await held;
     await route.fulfill({ response });
   });
 
-  await page.getByRole("link", { name: "任务中心", exact: true }).click();
+  const waiting = page.locator(".mf-shell-page-wait .mf-workspace-tab-wait");
+  try {
+    await page.getByRole("link", { name: "任务中心", exact: true }).click();
+    await expect(waiting).toBeVisible();
+    await expect(
+      page.getByRole("navigation", { name: "Primary" }),
+    ).toBeVisible();
+    await expect(page.getByRole("region", { name: "探索" })).toBeVisible();
+    await expect(page.getByRole("table", { name: "运行清单" })).toBeHidden();
+  } finally {
+    release();
+  }
   await expect(page).toHaveURL(/\/operations$/);
   await expect(
     page.getByRole("heading", { name: "任务中心", exact: true }),
   ).toBeVisible();
-  // Navigation and the page chrome are usable immediately: only the list
-  // region waits, and it waits with one stable, explicit state.
-  await expect(page.getByRole("navigation", { name: "Primary" })).toBeVisible();
   await expect(
     page.getByRole("navigation", { name: "任务中心视图" }),
   ).toBeVisible();
-  await expect(
-    page.locator(".mf-run-table-wait .mf-workspace-read-skeleton"),
-  ).toBeVisible();
-
   await expect(page.getByRole("table", { name: "运行清单" })).toBeVisible();
   await page.unroute(/\/api\/operations\/runs\?/);
-  await expect(
-    page.locator(".mf-run-table-wait .mf-workspace-read-skeleton"),
-  ).toHaveCount(0);
+  await expect(waiting).toBeHidden();
   await expect(page.locator("[data-main-page='operations']")).toHaveCount(1);
   expect(
     api.every((call) => call.method === "GET" || call.method === "HEAD"),
@@ -8939,8 +8950,7 @@ test("[PATCH-20261215-1] [Task65.5] expired-lease recovery keeps its identity, r
 
   await connect(page, ADMIN_TOKEN);
   await page.goto("/operations/notifications/deliveries");
-  const row = page.locator(`#notification-delivery-${expired.deliveryId}`);
-  await expect(row).toBeVisible();
+  const row = await findDeliveryRow(page, expired.deliveryId);
   const open = row.getByRole("button", { name: "查看投递", exact: true });
   await open.click();
   const detail = page.getByRole("dialog", {
@@ -9022,8 +9032,9 @@ test("[PATCH-20261215-1] [Task65.5] expired-lease recovery keeps its identity, r
   );
   const deadDelivery = (await dead.json()) as { readonly deliveryId: string };
   await page.goto("/operations/notifications/deliveries");
-  await page
-    .locator(`#notification-delivery-${deadDelivery.deliveryId}`)
+  await (
+    await findDeliveryRow(page, deadDelivery.deliveryId)
+  )
     .getByRole("button", { name: "查看投递", exact: true })
     .click();
   const deadDetail = page.getByRole("dialog", {
@@ -9085,8 +9096,9 @@ test("[PATCH-20261215-1] [Task65.5] expired-lease recovery keeps its identity, r
   };
   expect(heldDelivery.status).toBe("delivering");
   await page.goto("/operations/notifications/deliveries");
-  await page
-    .locator(`#notification-delivery-${heldDelivery.deliveryId}`)
+  await (
+    await findDeliveryRow(page, heldDelivery.deliveryId)
+  )
     .getByRole("button", { name: "查看投递", exact: true })
     .click();
   const heldDetail = page.getByRole("dialog", {
@@ -9134,8 +9146,9 @@ test("[PATCH-20261215-1] [Task65.5] expired-lease recovery keeps its identity, r
   };
   expect(secondHeldDelivery.status).toBe("delivering");
   await page.goto("/operations/notifications/deliveries");
-  await page
-    .locator(`#notification-delivery-${secondHeldDelivery.deliveryId}`)
+  await (
+    await findDeliveryRow(page, secondHeldDelivery.deliveryId)
+  )
     .getByRole("button", { name: "查看投递", exact: true })
     .click();
   const secondDetail = page.getByRole("dialog", {
@@ -9189,6 +9202,26 @@ test("[PATCH-20261215-1] [Task65.5] expired-lease recovery keeps its identity, r
   });
 });
 
+async function findDeliveryRow(page: Page, id: string): Promise<Locator> {
+  const rows = page
+    .getByRole("region", { name: "投递记录", exact: true })
+    .getByRole("listitem");
+  const tail = page.locator(".mf-notification-tail");
+  const row = page.locator(`#notification-delivery-${id}`);
+  await expect(rows.first()).toBeVisible();
+  while (!(await row.isVisible()) && (await tail.count()) > 0) {
+    const count = await rows.count();
+    await tail.scrollIntoViewIfNeeded();
+    await expect
+      .poll(
+        async () => (await rows.count()) > count || (await tail.count()) === 0,
+      )
+      .toBe(true);
+  }
+  await expect(row).toBeVisible();
+  return row;
+}
+
 test("[PATCH-20261215-1] [PATCH-20261210-1] expired-lease recovery shrinks the detail card into its confirmation over one backdrop", async ({
   page,
 }, testInfo) => {
@@ -9201,8 +9234,7 @@ test("[PATCH-20261215-1] [PATCH-20261210-1] expired-lease recovery shrinks the d
   };
   await connect(page, ADMIN_TOKEN);
   await page.goto("/operations/notifications/deliveries");
-  const row = page.locator(`#notification-delivery-${expired.deliveryId}`);
-  await expect(row).toBeVisible();
+  const row = await findDeliveryRow(page, expired.deliveryId);
   const open = row.getByRole("button", { name: "查看投递", exact: true });
   await open.click();
   const detail = page.getByRole("dialog", {
@@ -12170,11 +12202,8 @@ for (const scheme of ["dark", "light"] as const) {
           await save.press("Enter");
         }
         await expect(card).toHaveCount(0);
-        if (slow) {
-          await expect(
-            webhookRow(page, targetId).getByText(url, { exact: true }),
-          ).toBeVisible();
-        }
+        const saved = webhookRow(page, targetId);
+        await expect(saved).toHaveAttribute("data-updated", "true");
         const motion = await readMotion();
         await testInfo.attach(`${mode}-save-motion`, {
           body: JSON.stringify(motion),
@@ -12215,16 +12244,21 @@ for (const scheme of ["dark", "light"] as const) {
           expect(motion.readback!).toBeGreaterThanOrEqual(motion.confirmed!);
           expect(motion.readback! - motion.confirmed!).toBeLessThan(300);
         }
-        const saved = webhookRow(page, targetId);
-        await expect(saved.getByText(url, { exact: true })).toBeVisible();
+        const readback = await request.get(`${WEBHOOK_LIST}/${targetId}`, {
+          headers: WEBHOOK_ADMIN,
+        });
+        expect(readback.ok()).toBe(true);
+        expect(await readback.json()).toMatchObject({ webhook: { url } });
         expect(writes()).toHaveLength(writesBefore + 1);
         expect(writes().at(-1)?.method).toBe(mode === "edit" ? "PUT" : "POST");
-        if (mode === "edit") {
-          await expect(
-            saved.getByText(originalUrl, { exact: true }),
-          ).toHaveCount(0);
-        } else if (mode === "copy") {
-          await expect(row.getByText(editedUrl, { exact: true })).toBeVisible();
+        if (mode === "copy") {
+          const original = await request.get(`${WEBHOOK_LIST}/${id}`, {
+            headers: WEBHOOK_ADMIN,
+          });
+          expect(original.ok()).toBe(true);
+          expect(await original.json()).toMatchObject({
+            webhook: { url: editedUrl },
+          });
           await expect(
             saved.getByText("已停用", { exact: true }),
           ).toBeVisible();
@@ -12570,7 +12604,18 @@ for (const { mode, change } of [
     });
     await expect(card).toHaveCount(0);
     await expect(notice).toHaveCount(0);
-    await expect(webhookRow(page, savedId)).toContainText(receiver);
+    const savedRow = webhookRow(page, savedId);
+    await savedRow
+      .getByRole("button", { name: "查看定义", exact: true })
+      .click();
+    const savedDefinition = page.getByRole("dialog", {
+      name: `Webhook ${savedId}`,
+    });
+    await expect(
+      savedDefinition.getByText(receiver, { exact: true }),
+    ).toBeVisible();
+    await savedDefinition.getByRole("button", { name: "关闭通知卡片" }).click();
+    await expect(savedDefinition).toHaveCount(0);
     expect(
       calls.slice(beforeCheck).filter((call) => call.method !== "GET"),
     ).toEqual([expect.objectContaining({ method, path: writePath(checked) })]);
@@ -14037,7 +14082,6 @@ test("[Task65.4] a moved configuration is refused as the fixed short notice", as
   });
   await expect(shortNotice).toBeVisible();
   await expect(page.locator(".mf-automation-success-toast")).toHaveCount(0);
-  await expect(row).toContainText(movedUrl);
   await expect(
     row.getByRole("button", { name: "发送测试", exact: true }),
   ).toBeFocused();
@@ -14045,6 +14089,9 @@ test("[Task65.4] a moved configuration is refused as the fixed short notice", as
     await request.get(`${BASE}/__harness__/webhook-requests`)
   ).json()) as { readonly requests: readonly unknown[] };
   expect(sent.requests).toHaveLength(0);
+  await row.getByRole("button", { name: "查看定义", exact: true }).click();
+  const view = page.getByRole("dialog", { name: "Webhook operations-webhook" });
+  await expect(view.getByText(movedUrl, { exact: true })).toBeVisible();
 });
 
 test("[PATCH-20261215-1] [Task65.6] a late recovery read leaves a departed list and focus alone", async ({
@@ -14909,18 +14956,21 @@ test("[PATCH-20261215-1] delivery return scroll keeps operator movement on deskt
       requests = [];
       resolved = 0;
       await enterSettingsFromInventory(page);
+      const immediateGate = armHold(firstCursor);
       await movePointer(viewport.width, viewport.height);
       await page.goBack();
       await page.waitForURL(
         (url) => `${url.pathname}${url.search}` === listUrl,
       );
-      await rows.nth(27).waitFor({ state: "attached", timeout: 5_000 });
+      await immediateGate.reached;
+      await waitForReturnedInventoryRows(page, rows, 40);
       await page.mouse.wheel(0, -240);
       await expect
         .poll(async () => (await capture()).scrollY)
         .toBeLessThan(start.scrollY - 100);
       const immediateDuring = await capture();
-      await page.waitForTimeout(480);
+      immediateGate.release();
+      await waitReleased();
       const immediateSettled = await capture();
       expectRequests();
       expectSameVisibleInventoryRows(immediateSettled, stableScroll);
@@ -14936,7 +14986,7 @@ test("[PATCH-20261215-1] delivery return scroll keeps operator movement on deskt
         (url) => `${url.pathname}${url.search}` === listUrl,
       );
       await controlGate.reached;
-      await expect(rows).toHaveCount(40);
+      await waitForReturnedInventoryRows(page, rows, 40);
       await movePointer(viewport.width, viewport.height);
       await page.mouse.wheel(0, -240);
       await expect
@@ -14964,7 +15014,7 @@ test("[PATCH-20261215-1] delivery return scroll keeps operator movement on deskt
         (url) => `${url.pathname}${url.search}` === listUrl,
       );
       await duringGate.reached;
-      await expect(rows).toHaveCount(40);
+      await waitForReturnedInventoryRows(page, rows, 40);
       await movePointer(viewport.width, viewport.height);
       await page.mouse.wheel(0, -240);
       await expect
@@ -14999,7 +15049,7 @@ test("[PATCH-20261215-1] delivery return scroll keeps operator movement on deskt
         (url) => `${url.pathname}${url.search}` === listUrl,
       );
       await pageControlGate.reached;
-      await expect(rows).toHaveCount(40);
+      await waitForReturnedInventoryRows(page, rows, 40);
       pageControlGate.release();
       await waitReleased();
       expectRequests();
@@ -15017,7 +15067,7 @@ test("[PATCH-20261215-1] delivery return scroll keeps operator movement on deskt
         (url) => `${url.pathname}${url.search}` === listUrl,
       );
       await pageDuringGate.reached;
-      await expect(rows).toHaveCount(40);
+      await waitForReturnedInventoryRows(page, rows, 40);
       const pageBefore = await capture();
       await page.keyboard.press("PageUp");
       await page.waitForTimeout(30);
@@ -15062,7 +15112,7 @@ test("[PATCH-20261215-1] delivery return scroll keeps operator movement on deskt
         (url) => `${url.pathname}${url.search}` === listUrl,
       );
       await afterFocusGate.reached;
-      await expect(rows).toHaveCount(40);
+      await waitForReturnedInventoryRows(page, rows, 40);
       afterFocusGate.release();
       await waitReleased();
       expectRequests();
@@ -15090,7 +15140,7 @@ test("[PATCH-20261215-1] delivery return scroll keeps operator movement on deskt
         (url) => `${url.pathname}${url.search}` === listUrl,
       );
       await duringFocusGate.reached;
-      await expect(rows).toHaveCount(40);
+      await waitForReturnedInventoryRows(page, rows, 40);
       const duringFocus = await focusRowControlByTab(
         page,
         rowSelector,
@@ -15154,8 +15204,8 @@ test("[PATCH-20261215-1] delivery return scroll keeps operator movement on deskt
       await page.waitForURL(
         (url) => `${url.pathname}${url.search}` === listUrl,
       );
-      await expect(rows).toHaveCount(40);
       await firstFailGate.reached;
+      await waitForReturnedInventoryRows(page, rows, 40);
       const firstFailFocus = await focusRowControlByTab(
         page,
         rowSelector,
@@ -15185,7 +15235,7 @@ test("[PATCH-20261215-1] delivery return scroll keeps operator movement on deskt
         (url) => `${url.pathname}${url.search}` === listUrl,
       );
       await secondFailGate.reached;
-      await expect(rows).toHaveCount(40);
+      await waitForReturnedInventoryRows(page, rows, 40);
       const secondFailFocus = await focusRowControlByTab(
         page,
         rowSelector,

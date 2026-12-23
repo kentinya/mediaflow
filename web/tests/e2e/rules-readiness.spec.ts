@@ -580,12 +580,16 @@ test.describe("Rules reference-aligned workspace presentation", () => {
     const card = page.getByRole("dialog", { name: "添加整理策略" });
     const operation = card.getByRole("combobox", { name: "整理操作" });
     await expect(operation).toBeVisible();
-    const height = await operation.evaluate((element) => element.offsetHeight);
+    const height = await operation.evaluate(
+      (element) => element.getBoundingClientRect().height,
+    );
     await operation.selectOption("hard_link");
     await expect(operation).toHaveValue("hard_link");
-    expect(await operation.evaluate((element) => element.offsetHeight)).toBe(
-      height,
-    );
+    expect(
+      await operation.evaluate(
+        (element) => element.getBoundingClientRect().height,
+      ),
+    ).toBe(height);
     expect(
       await card.evaluate(
         (element) => element.scrollWidth - element.clientWidth,

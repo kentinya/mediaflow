@@ -1643,18 +1643,31 @@ test("Task59.1 a real destination conflict is decided, re-analyzed and confirmed
   await page.getByRole("button", { name: "批量整理" }).click();
   let card = page.getByRole("dialog", { name: "整理所选文件" });
   await expect(card).toBeVisible();
-  await driveDiscovery(request, true);
+  await expect(page).toHaveURL(/organizeDiscovery=/);
+  const copyDiscoveryId = new URL(page.url()).searchParams.get(
+    "organizeDiscovery",
+  )!;
+  const firstPlan = await driveDiscoveryFor(page, request, copyDiscoveryId);
   await openOverviewFile(card);
 
   await openFilesCorrection(card);
   await card
     .getByLabel(`识别类型 ${conflictFile}`)
     .selectOption({ label: "Copy fixture" });
+  const reanalysis = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      new URL(response.url()).pathname ===
+        `/api/operations/organize/discoveries/${copyDiscoveryId}/analyze`,
+  );
   await card.getByRole("button", { name: "保存并重新分析" }).click();
   await expect(
     card.getByRole("heading", { name: "正在重新分析", exact: true }),
   ).toBeVisible({ timeout: 30_000 });
-  await driveDiscovery(request, true);
+  expect((await reanalysis).ok()).toBe(true);
+  expect(await driveDiscoveryFor(page, request, copyDiscoveryId)).not.toBe(
+    firstPlan,
+  );
   const firstOverview = card.getByRole("region", { name: "本次整理概览" });
   await expect(firstOverview).toBeVisible({ timeout: 30_000 });
   await firstOverview
@@ -3376,8 +3389,7 @@ test("Task59.1 a missing metadata candidate is corrected on the current file and
   request,
 }) => {
   test.setTimeout(240_000);
-  const originalFile = "DialogRename.2024.mkv";
-  const renamedFile = "DialogNoMatch.2024.mkv";
+  const unmatchedFile = "DialogNoMatch.2024.mkv";
   const targetStemFile = "DialogRename.2024.mkv";
   const stateFor = async (name: string) => {
     const response = await request.get(
@@ -3395,28 +3407,12 @@ test("Task59.1 a missing metadata candidate is corrected on the current file and
   await request.post(`${BASE}/__harness__/register-manual-worker`);
   await connect(page);
   const commands = recordCommands(page);
-  await openDialogDirectory(page, originalFile);
+  await openDialogDirectory(page, unmatchedFile);
 
-  // A normal Files rename turns this otherwise valid source into a name no
-  // Provider candidate matches.  The card must recover it in place.
-  const row = page.getByRole("row", {
-    name: new RegExp(originalFile.replace(/\./g, "\\.")),
-  });
-  await row.click({ button: "right", position: { x: 40, y: 20 } });
-  await page.getByRole("menuitem", { name: "重命名" }).click();
-  const renameInput = page.getByLabel("新名称");
-  await expect(renameInput).toHaveValue(originalFile);
-  await renameInput.fill(renamedFile);
-  await page.getByRole("button", { name: "重命名", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "重命名" })).toHaveCount(0);
-  await expect(
-    page.getByRole("checkbox", { name: `选择 ${renamedFile}` }),
-  ).toBeVisible();
-
-  const before = await stateFor(renamedFile);
+  const before = await stateFor(unmatchedFile);
   expect(before).toEqual({ sourceExists: true, destinationTargets: [] });
 
-  await selectFiles(page, [renamedFile]);
+  await selectFiles(page, [unmatchedFile]);
   await page.getByRole("button", { name: "批量整理" }).click();
   const card = page.getByRole("dialog", { name: "整理所选文件" });
   await expect(card).toBeVisible();
@@ -3425,7 +3421,7 @@ test("Task59.1 a missing metadata candidate is corrected on the current file and
   expect(discoveryId).toBeTruthy();
   await driveDiscoveryFor(page, request, discoveryId as string);
   await openOverviewFile(card);
-  // The renamed file no longer matches a RecognitionRule, so the operator
+  // The unmatched source has no matching RecognitionRule, so the operator
   // first selects one recognition type on this same file. The approved body
   // names the problem directly instead of a generic status heading.
   await expect(
@@ -3438,7 +3434,7 @@ test("Task59.1 a missing metadata candidate is corrected on the current file and
   await expect(card.getByRole("region", { name: "本次整理概览" })).toBeVisible({
     timeout: 30_000,
   });
-  await card.getByRole("button", { name: `查看 ${renamedFile}` }).click();
+  await card.getByRole("button", { name: `查看 ${unmatchedFile}` }).click();
 
   // The real Worker then reports that this exact title has no Provider
   // candidate; the current file now offers its metadata correction.
@@ -3467,8 +3463,8 @@ test("Task59.1 a missing metadata candidate is corrected on the current file and
   await expect(title).toHaveValue("DialogRename");
   await expect(year).toHaveValue("2024");
   // Closing and returning to editing changed no durable decision and executed
-  // nothing; the rename source and its still-absent target stay untouched.
-  expect(await stateFor(renamedFile)).toEqual(before);
+  // nothing; the unmatched source and its still-absent target stay untouched.
+  expect(await stateFor(unmatchedFile)).toEqual(before);
 
   await card.getByRole("button", { name: "搜索元数据" }).click();
   await expect(card.getByText(/搜索结果/)).toBeVisible({ timeout: 30_000 });
@@ -3478,8 +3474,8 @@ test("Task59.1 a missing metadata candidate is corrected on the current file and
   await expect(card.getByText("正在保存…")).toHaveCount(0);
 
   // Saving the correction and requesting analysis is zero media mutation:
-  // the renamed source is still there and no target exists yet.
-  expect(await stateFor(renamedFile)).toEqual(before);
+  // the source is still there and no target exists yet.
+  expect(await stateFor(unmatchedFile)).toEqual(before);
   const executePosts = () =>
     commands.filter(
       (command) =>
@@ -3518,7 +3514,7 @@ test("Task59.1 a missing metadata candidate is corrected on the current file and
   await expect(card.getByRole("region", { name: "本次整理概览" })).toBeVisible({
     timeout: 30_000,
   });
-  await card.getByRole("button", { name: `查看 ${renamedFile}` }).click();
+  await card.getByRole("button", { name: `查看 ${unmatchedFile}` }).click();
   await expect(card.getByText("纳入本次整理").first()).toBeVisible({
     timeout: 30_000,
   });
@@ -3547,7 +3543,7 @@ test("Task59.1 a missing metadata candidate is corrected on the current file and
     status: "completed",
     itemCount: 1,
   });
-  const moved = await stateFor(renamedFile);
+  const moved = await stateFor(unmatchedFile);
   expect(moved.sourceExists).toBe(false);
   const finalTargets = (await stateFor(targetStemFile)).destinationTargets;
   expect(finalTargets).toHaveLength(1);
@@ -5217,14 +5213,18 @@ test("Task59.4 a preparation cancelled from another tab keeps the shared Files f
 }) => {
   test.setTimeout(120_000);
   const authHeaders = { Authorization: `Bearer ${ADMIN_TOKEN}` };
+  const files = [
+    "DialogCancelQueuedFirst.2054.mkv",
+    "DialogCancelQueuedSecond.2055.mkv",
+  ] as const;
   // The standalone case registers the same Worker readiness its Files
   // admission needs instead of relying on an earlier test in this file.
   await request.post(`${BASE}/__harness__/register-manual-worker`);
   await page.setViewportSize({ width: 1440, height: 900 });
   await connect(page);
   const commands = recordCommands(page);
-  await openDialogDirectory(page, "Dialog01.2011.mkv");
-  await selectFiles(page, ["Dialog01.2011.mkv", "Dialog02.2011.mkv"]);
+  await openDialogDirectory(page, files[0]);
+  await selectFiles(page, files);
   await page.getByRole("button", { name: "批量整理" }).click();
   const card = page.getByRole("dialog", { name: "整理所选文件" });
   await expect(card).toBeVisible();
@@ -5281,8 +5281,7 @@ test("Task59.4 a preparation cancelled from another tab keeps the shared Files f
   await expect(card.getByText("在准备阶段停止", { exact: true })).toBeVisible();
   const scope = card.locator("details.mf-organize-scope-details");
   await scope.getByText("查看受理范围", { exact: true }).click();
-  await expect(scope.getByText("Dialog01.2011.mkv")).toBeVisible();
-  await expect(scope.getByText("Dialog02.2011.mkv")).toBeVisible();
+  for (const file of files) await expect(scope.getByText(file)).toBeVisible();
   await expect(card.locator(".mf-organize-preparation-spinner")).toHaveCount(0);
   await expect(card.getByText("本次整理工作已结束")).toHaveCount(0);
   await expect(card.getByText(/原计划摘要保留为只读历史/)).toHaveCount(0);
@@ -5817,7 +5816,7 @@ test("Task59.4 keeps the first-plan preparation while the linked summary is deli
   }
 });
 
-test("Task59.3 a running detail re-reads the visited success filter and second page after the Task settles", async ({
+test("Task59.3 a running detail re-reads the visited success filter and loaded files after the Task settles", async ({
   page,
   request,
 }) => {
@@ -5825,11 +5824,12 @@ test("Task59.3 a running detail re-reads the visited success filter and second p
   await request.post(`${BASE}/__harness__/register-manual-worker`);
   await connect(page);
   const commands = recordCommands(page);
+  const directory = "ReadabilityDetailPaging";
   const files = Array.from(
     { length: 21 },
     (_, index) => `Readable${String(index + 1).padStart(3, "0")}.2011.mkv`,
   );
-  await openReadabilityDirectory(page, READABILITY_DIRECTORY, files[0]!);
+  await openReadabilityDirectory(page, directory, files[0]!);
   await selectFiles(page, files);
   await page.getByRole("button", { name: "批量整理" }).click();
   const card = page.getByRole("dialog", { name: "整理所选文件" });
@@ -5891,15 +5891,16 @@ test("Task59.3 a running detail re-reads the visited success filter and second p
   const visitedSuccessReads = successReads();
   expect(visitedSuccessReads).toBe(1);
 
-  // Return to all, visit the exact second server page, then return. Its cursor
-  // and real row identity are the pre-settlement cache that must not survive
-  // the Task's terminal transition.
+  // Return to all and scroll to load the next server batch before settlement.
   await items.getByLabel("状态筛选").selectOption("all");
-  await expect(items.locator(".mf-run-item-row")).toHaveCount(20);
-  await items.getByRole("button", { name: "下一页条目" }).click();
-  await expect(items.locator(".mf-run-item-row")).toHaveCount(1);
+  const itemRows = items
+    .getByRole("list", { name: "任务条目" })
+    .getByRole("listitem");
+  await expect(itemRows).toHaveCount(20);
+  await items.locator("[data-task-center-list-end]").scrollIntoViewIfNeeded();
+  await expect(itemRows).toHaveCount(21);
   const secondPageName = (
-    await items.locator(".mf-run-item-name").innerText()
+    await itemRows.last().locator(".mf-run-item-name").innerText()
   ).trim();
   expect(secondPageName).toMatch(/^Readable\d{3}\.2011\.mkv$/);
   const secondPageRead = itemReads().find(
@@ -5910,24 +5911,29 @@ test("Task59.3 a running detail re-reads the visited success filter and second p
     "cursor",
   );
   expect(secondPageCursor).toBeTruthy();
-  await items.getByRole("button", { name: "上一页条目" }).click();
-  await expect(items.locator(".mf-run-item-row")).toHaveCount(20);
 
   // The real Worker settles the same Task and verifies all 21 file effects.
-  const worker = await request.post(`${BASE}/__harness__/run-manual-worker`);
+  const worker = await request.post(
+    `${BASE}/__harness__/run-worker?taskId=${taskId}`,
+  );
   expect(worker.ok()).toBe(true);
   expect(await worker.json()).toMatchObject({
-    completed: true,
+    ran: true,
+    linked: true,
     taskId,
     status: "completed",
-    itemCount: 21,
   });
 
-  // The visible first page re-reads in place after the overview publishes the
-  // terminal flow; the operator does not press 刷新 or reselect the filter.
+  // Both loaded batches re-read when the overview publishes the terminal flow.
+  await expect(itemRows.last().getByText("已验证成功")).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(itemRows).toHaveCount(21);
   await expect(
-    items.locator(".mf-run-item-row").first().getByText("已验证成功"),
-  ).toBeVisible({ timeout: 30_000 });
+    detail.getByRole("region", { name: "文件结果" }).getByText("成功21", {
+      exact: true,
+    }),
+  ).toBeVisible();
   await progressShot("completed-1440");
   await page.setViewportSize({ width: 390, height: 844 });
   await progressShot("completed-390");
@@ -5939,21 +5945,15 @@ test("Task59.3 a running detail re-reads the visited success filter and second p
   await expect
     .poll(successReads, { timeout: 10_000 })
     .toBeGreaterThan(visitedSuccessReads);
-  await expect(items.locator(".mf-run-item-row")).toHaveCount(20);
-  await expect(
-    items.locator(".mf-run-item-row").first().getByText("已验证成功"),
-  ).toBeVisible();
+  await expect(itemRows.first().getByText("已验证成功")).toBeVisible();
 
-  // Reopen the exact second page visited earlier: the same cursor is requested
-  // again and the same durable file identity now reads its verified result.
+  // Return to the loaded range and inspect the exact file that arrived in its
+  // second batch. Settlement must have re-read that batch as well.
   await items.getByLabel("状态筛选").selectOption("all");
-  await expect(items.locator(".mf-run-item-row")).toHaveCount(20);
-  const cursorReadsBefore = itemReads().filter(
-    (command) => new URLSearchParams(command.search).get("cursor") !== null,
-  ).length;
-  await items.getByRole("button", { name: "下一页条目" }).click();
-  await expect(items.locator(".mf-run-item-row")).toHaveCount(1);
-  await expect(items.locator(".mf-run-item-name")).toHaveText(secondPageName);
+  await expect(itemRows).toHaveCount(21);
+  await expect(itemRows.last().locator(".mf-run-item-name")).toHaveText(
+    secondPageName,
+  );
   await expect
     .poll(
       () =>
@@ -5965,17 +5965,12 @@ test("Task59.3 a running detail re-reads the visited success filter and second p
       { timeout: 10_000 },
     )
     .toBeGreaterThan(1);
-  expect(
-    itemReads().filter(
-      (command) => new URLSearchParams(command.search).get("cursor") !== null,
-    ).length,
-  ).toBeGreaterThan(cursorReadsBefore);
-  const settledSecondRow = items.locator(".mf-run-item-row");
+  const settledSecondRow = itemRows.last();
   await expect(settledSecondRow.getByText("已验证成功")).toBeVisible();
   await expect(settledSecondRow.getByText("待处理")).toHaveCount(0);
 
   // The exact item evidence carries the real target created by this Worker.
-  await settledSecondRow.getByRole("button", { name: "查看证据" }).click();
+  await settledSecondRow.getByRole("button", { name: /查看证据/ }).click();
   const evidence = detail.getByRole("region", { name: "条目证据" });
   const facts = evidence.locator(".mf-run-evidence-facts");
   const source = facts.locator("> div").filter({
@@ -5985,7 +5980,7 @@ test("Task59.3 a running detail re-reads the visited success filter and second p
     has: page.getByText("目标", { exact: true }),
   });
   await expect(source.locator("dd")).toHaveText(
-    `source-storage:${READABILITY_DIRECTORY}/${secondPageName}`,
+    `source-storage:${directory}/${secondPageName}`,
   );
   await expect(target.locator("dd")).toContainText("Movies/");
 });

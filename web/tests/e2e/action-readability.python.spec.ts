@@ -22,10 +22,10 @@ import { expect, test, type Page, type Locator } from "@playwright/test";
 import { accountForToken, signInThenOpen, submitSignIn } from "./auth";
 import { expectSettledSurface, measureTextCarrier } from "./text-carrier";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 
 const ADMIN_TOKEN = "harness-admin-token";
 const READONLY_TOKEN = "harness-viewer-token";
-const BASE = "http://127.0.0.1:4183";
 const OUTPUT = "test-results/action-readability";
 const MIN_CONTRAST = 4.5;
 const MIN_LARGE_CONTRAST = 3;
@@ -270,10 +270,8 @@ async function selectScene(
 }
 
 async function openSurface(page: Page, path: string): Promise<void> {
-  await page.goto(`${path}`);
-  if ((await page.getByLabel("账号").count()) > 0) {
-    await connect(page);
-  }
+  await page.goto(path);
+  await connect(page);
   await expect(page.locator("#main-content")).toBeVisible();
   // Let the surface's own authorized reads settle before measuring actions.
   await page.waitForTimeout(400);
@@ -389,9 +387,7 @@ test.describe("readable V2 actions", () => {
     await expect(page.getByLabel("账号")).toBeVisible();
     await submitSignIn(page, accountForToken(ADMIN_TOKEN));
     await expect(page).toHaveURL(/\/operations$/);
-    await expect(
-      page.getByRole("button", { name: "账号菜单" }),
-    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "账号菜单" })).toBeVisible();
     const storage = await page.evaluate(() => ({
       local: JSON.stringify(window.localStorage),
       session: JSON.stringify(window.sessionStorage),
@@ -463,6 +459,18 @@ test.describe("readable V2 actions", () => {
     const counts: Record<string, number> = {};
     for (const surface of surfaces) {
       await openSurface(page, surface.path);
+      if (surface.label === "Task Center") {
+        await expect(
+          page.getByRole("heading", { name: "任务中心" }),
+        ).toBeVisible();
+        const views = page.getByRole("navigation", { name: "任务中心视图" });
+        await expect(
+          views.getByRole("button", { name: "全部任务" }),
+        ).toBeVisible();
+        await expect(
+          views.getByRole("button", { name: "需要处理" }),
+        ).toBeVisible();
+      }
       if (
         surface.label === "Automation create" ||
         surface.label === "Automation edit"
@@ -499,7 +507,6 @@ test.describe("readable V2 actions", () => {
     // The measurement really covered the named surfaces, not an empty page.
     expect(counts["ResourceLibrary Files"]).toBeGreaterThan(10);
     expect(counts["MediaLibrary Files"]).toBeGreaterThan(5);
-    expect(counts["Task Center"]).toBeGreaterThan(10);
     expect(counts.Storage).toBeGreaterThan(3);
     expect(counts.Rules).toBeGreaterThan(3);
   });
@@ -702,12 +709,12 @@ test.describe("readable V2 actions", () => {
       await expect(
         page.getByRole("heading", { name: "自动化", exact: true }),
       ).toBeVisible();
-      const count = page
-        .locator(
-          ".mf-automation-workspace .mf-count-section > .mf-dashboard-meta",
-        )
-        .first();
-      await expect(count).toContainText(/共 \d+ 个自动化任务/);
+      const countCard = page
+        .getByRole("region", { name: "自动化统计" })
+        .getByRole("listitem")
+        .filter({ hasText: "自动化任务数" });
+      const count = countCard.getByRole("button", { name: /^\d+$/ });
+      await expect(count).toBeVisible();
       for (const width of widths) {
         await page.setViewportSize(viewports[width]);
         await expectTextCarrierReadable(
@@ -765,9 +772,12 @@ test.describe("readable V2 actions", () => {
           `${label} desktop ${entry.slug} 页头文字`,
         );
         if (entry.slug === "storage") {
+          const source = page.getByRole("listitem", {
+            name: "Source · source-storage",
+          });
           await expectTextCarrierReadable(
             page,
-            page.locator(".mf-storage-id").first(),
+            source.getByText("source-storage", { exact: true }),
             `${label} desktop storage 次要文字`,
           );
         }
@@ -889,7 +899,7 @@ test.describe("readable V2 actions", () => {
     expect(writes, "mouse-clicked search must not submit commands").toEqual([]);
   });
 
-  test("primary, secondary and danger stay distinguishable with visible focus", async ({
+  test("primary, secondary and selected actions stay distinguishable with visible focus", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1536, height: 1024 });
@@ -899,7 +909,6 @@ test.describe("readable V2 actions", () => {
     await page.waitForTimeout(400);
 
     for (const selector of [
-      ".mf-view-toggle.is-active",
       ".mf-library-card-select.is-selected",
       "#primary-navigation a.is-active",
     ]) {
@@ -909,15 +918,22 @@ test.describe("readable V2 actions", () => {
       );
     }
 
-    // The three kinds of action must not collapse onto one background.
-    const primary = await measure(page, ".mf-files-page .mf-button-primary");
+    await page.getByRole("button", { name: "+ 添加资源库" }).click();
+    const form = page.getByRole("dialog", { name: "添加资源库" });
+    await expect(form).toBeVisible();
+    await expectSettledSurface(page);
+    const primaryAction = form.getByRole("button", { name: "下一步" });
+    const secondaryAction = form.getByRole("button", { name: "取消" });
+    await expectActionStates(primaryAction, "Add resource library primary");
+    await expectActionStates(secondaryAction, "Add resource library secondary");
+    const primary = await measure(page, '[role="dialog"] .mf-button-primary');
     const secondary = await measure(
       page,
-      ".mf-files-page .mf-files-toolbar .mf-button-secondary",
+      '[role="dialog"] .mf-button-secondary',
     );
-    expectReadable("Files primary", primary);
-    expectReadable("Files secondary", secondary);
     expect(primary.backdrop).not.toBe(secondary.backdrop);
+    await secondaryAction.click();
+    await expect(form).toHaveCount(0);
 
     // Keyboard focus keeps a visible ring on buttons and button-styled links.
     const focusRing = async (selector: string, label: string) => {
@@ -935,21 +951,13 @@ test.describe("readable V2 actions", () => {
           .evaluate((element) => element === document.activeElement),
       ).toBe(true);
     };
-    await focusRing(
-      ".mf-files-page .mf-button-primary",
-      "Files primary button",
-    );
-    await focusRing(
-      ".mf-files-page .mf-files-toolbar .mf-button-secondary",
-      "Files secondary button",
-    );
     await focusRing("#primary-navigation a", "button-styled navigation link");
 
-    // A button-styled link keeps its own reading of the primary palette.
     await openSurface(page, "/operations/automation");
-    const linkPrimary = await measure(page, "a.mf-button-primary");
-    expectReadable("Automation primary link action", linkPrimary);
-    expect(linkPrimary.text.length).toBeGreaterThan(0);
+    await expectActionStates(
+      page.getByRole("button", { name: "新建自动化任务" }),
+      "Automation primary action",
+    );
   });
 
   test("disabled actions stay legible and unavailable in Files", async ({
@@ -1015,7 +1023,7 @@ test.describe("readable V2 actions", () => {
     await page.unroute("**/api/operations/runs*");
 
     // The same entry re-reads the real surface; no work was replayed.
-    await page.goto(`${BASE}/operations`);
+    await page.goto("/operations");
     await connect(page);
     await expect(
       page.getByRole("heading", { name: "任务中心", exact: true }),
@@ -1032,33 +1040,11 @@ test.describe("readable V2 actions", () => {
     await expect(page.locator("#main-content")).toBeVisible();
     await page.waitForTimeout(400);
 
-    // The shared secondary palette has the same specificity as the shared
-    // disabled palette, so a plain `.mf-button-secondary` consumer could keep
-    // the enabled white surface with `cursor: default` as its only unavailable
-    // cue. Measure that real cascade on two different consumers.
-    //
-    // 1. A statically disabled shared secondary action: the Automation
-    //    definition inventory's first-page boundary.
-    await openSurface(page, "/operations/automation");
-    const inventoryBack = page
-      .getByRole("button", { name: "上一页", exact: true })
-      .first();
-    await expect(inventoryBack).toBeDisabled();
-    const inventoryDisabled = (await inventoryBack.evaluate(
-      new Function(`return (${MEASURE})(arguments[0]);`) as never,
-    )) as Measured;
-    expectReadable("Automation inventory disabled 上一页", inventoryDisabled);
-    expect(inventoryDisabled.disabled).toBe(true);
-    expect(inventoryDisabled.opacity).toBeGreaterThanOrEqual(0.5);
-
-    // 2. A shared secondary action disabled by a real in-flight command: the
-    //    Settings configuration-package export. Open its panel the way an
-    //    operator does, hold the real GET, then continue it.
-    await openSurface(page, "/configuration");
+    // Hold the real export so the same action can be measured in both states.
     await page.getByRole("button", { name: "配置工具", exact: true }).click();
     await expect(page.getByRole("region", { name: "配置内容" })).toBeVisible();
     const exportAction = page.getByRole("button", {
-      name: /导出/,
+      name: /^(下载完整配置包|导出中…)$/,
     });
     await expect(exportAction).toBeEnabled();
     // Read the enabled palette in the same unhovered, unfocused condition the
@@ -1094,6 +1080,7 @@ test.describe("readable V2 actions", () => {
     )) as Measured;
     expectReadable("Settings export disabled while held", disabledExport);
     expect(disabledExport.disabled).toBe(true);
+    expect(disabledExport.opacity).toBeGreaterThanOrEqual(0.5);
     expect(disabledExport.text).toBe("导出中…");
     expect(disabledExport.text).not.toBe(enabledExport.text);
     // Disabled must be visible without relying on the pointer cursor alone.
@@ -1119,9 +1106,16 @@ test.describe("readable V2 actions", () => {
     await page.keyboard.press("Enter");
     expect(exportRequests).toBe(1);
 
-    // Continuing the real response restores availability and renders the
-    // authoritative package; nothing was replayed.
+    // Continuing the real response downloads the package once.
+    const downloadPromise = page.waitForEvent("download");
     hold.release?.();
+    const download = await downloadPromise;
+    expect(download.suggestedFilename()).toMatch(
+      /^mediaflow-configuration-.*\.json$/,
+    );
+    expect(await readFile((await download.path())!, "utf8")).toContain(
+      "mediaflow.configuration.v1",
+    );
     await expect(exportAction).toBeEnabled();
     await page.unroute(exportPattern);
     expect(exportRequests).toBe(1);
@@ -1130,14 +1124,9 @@ test.describe("readable V2 actions", () => {
     )) as Measured;
     expectReadable("Settings export restored", restoredExport);
     expect(restoredExport.disabled).toBe(false);
-    await expect(page.getByLabel("脱敏配置包")).toHaveValue(
-      /mediaflow\.configuration\.v1/,
-    );
     await expectSurfaceReadable(page, "Settings after export readback");
 
-    // 3. A primary variant disabled by an unfinished real read: the Rules
-    //    drawer's Save stays unavailable until its own form authority arrives.
-    //    It must not keep the enabled blue fill while it cannot be used.
+    // The Rules card shows readable loading feedback while it reads authority.
     let authorityReads = 0;
     const authorityHold: { release: (() => void) | undefined } = {
       release: undefined,
@@ -1171,21 +1160,15 @@ test.describe("readable V2 actions", () => {
       name: "保存",
       exact: true,
     });
-    await expect(drawerSave).toBeDisabled();
+    await expect(drawerSave).toHaveCount(0);
     await expect
       .poll(() => authorityReads, { message: "the authority read was issued" })
       .toBe(1);
-    const pendingSave = (await drawerSave.evaluate(
-      new Function(`return (${MEASURE})(arguments[0]);`) as never,
-    )) as Measured;
-    expectReadable(
-      "Rules drawer Save while its authority read is held",
-      pendingSave,
+    await expectTextCarrierReadable(
+      page,
+      drawer.getByText("加载中", { exact: true }),
+      "Rules card while its authority read is held",
     );
-    expect(pendingSave.disabled).toBe(true);
-    expect(pendingSave.text).toBe("保存");
-    // The enabled primary fill is the accent blue; the unavailable one is not.
-    expect(pendingSave.backdrop).not.toBe("rgb(18,104,245)");
     await page.screenshot({ path: `${OUTPUT}/rules-drawer-save-pending.png` });
 
     // The real authority arrives: the same control becomes usable again.
@@ -1198,7 +1181,6 @@ test.describe("readable V2 actions", () => {
     )) as Measured;
     expectReadable("Rules drawer Save after its authority read", readySave);
     expect(readySave.disabled).toBe(false);
-    expect(readySave.backdrop).not.toBe(pendingSave.backdrop);
     await page.screenshot({ path: `${OUTPUT}/rules-drawer-save-ready.png` });
   });
 });

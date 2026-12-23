@@ -756,7 +756,10 @@ describe("V2 Automation workspace read model", () => {
     const region = await screen.findByRole("region", {
       name: "自动化执行记录",
     });
-    expect(await within(region).findByText(/共 2 条执行记录/)).toBeVisible();
+    await within(region).findByRole("table", { name: "自动化执行记录" });
+    expect(
+      region.querySelectorAll("[data-automation-record-row]"),
+    ).toHaveLength(2);
 
     const failedRow = within(region)
       .getAllByRole("row")
@@ -860,7 +863,12 @@ describe("V2 Automation workspace read model", () => {
     expect(firstToggle).toHaveAttribute("aria-expanded", "true");
     expect(within(region).queryByRole("button", { name: "上一页" })).toBeNull();
     expect(within(region).queryByRole("button", { name: "下一页" })).toBeNull();
-    expect(within(region).getByText(/共 3 条执行记录/)).toBeVisible();
+    expect(
+      region.querySelectorAll("[data-automation-record-row='run-1']"),
+    ).toHaveLength(1);
+    expect(
+      region.querySelector("[data-automation-record-row='run-2']"),
+    ).toBeVisible();
     expect(router.state.location.searchStr).not.toContain("cursor");
     const recordReads = calls.filter((call) =>
       call.url.startsWith("/api/operations/automation/records"),
@@ -936,7 +944,11 @@ describe("V2 Automation workspace read model", () => {
         firstPageReads += 1;
         return jsonResponse(
           recordsDocument({
-            items: [recordDocument()],
+            items: [
+              firstPageReads === 1
+                ? recordDocument()
+                : recordDocument({ recordId: "current-run" }),
+            ],
             total: 2,
             truncated: firstPageReads === 1,
             next_cursor: firstPageReads === 1 ? "page-2" : null,
@@ -948,17 +960,20 @@ describe("V2 Automation workspace read model", () => {
     });
     authStore.setToken(TOKEN);
     renderApp("/operations/automation?tab=records");
-    await screen.findByRole("region", { name: "自动化执行记录" });
+    const region = await screen.findByRole("region", {
+      name: "自动化执行记录",
+    });
     await waitFor(() => expect(observer.current()).toBeDefined());
     observer.intersect();
     await waitFor(() => expect(firstPageReads).toBe(2));
     await waitFor(() =>
       expect(
-        within(
-          screen.getByRole("region", { name: "自动化执行记录" }),
-        ).getByText(/共 2 条执行记录/),
+        region.querySelector("[data-automation-record-row='current-run']"),
       ).toBeVisible(),
     );
+    expect(
+      region.querySelector("[data-automation-record-row='run-1']"),
+    ).not.toBeInTheDocument();
     expect(
       calls
         .filter((call) =>

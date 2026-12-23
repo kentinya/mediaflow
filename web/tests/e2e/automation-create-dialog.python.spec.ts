@@ -171,7 +171,7 @@ async function startOpenSampler(page: Page): Promise<void> {
     let stopped = false;
     const tick = () => {
       const heading = document.querySelector<HTMLElement>(
-        ".mf-automation-workspace h2",
+        ".mf-automation-workspace .mf-dashboard-head h1",
       );
       const card = document.querySelector<HTMLElement>(
         ".mf-automation-create-dialog",
@@ -1884,6 +1884,7 @@ test("[PATCH-20261215-1] opens create and edit cards from a scrolled list withou
   const headingBoxes = createFrames
     .filter((frame) => frame.headingX !== null)
     .map((frame) => `${frame.headingX}:${frame.headingWidth}`);
+  expect(headingBoxes).toHaveLength(createFrames.length);
   expect(new Set(headingBoxes).size).toBe(1);
   // Opening the card never adds or removes page width and never pads the body.
   expect(new Set(createFrames.map((frame) => frame.gutter)).size).toBe(1);

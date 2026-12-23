@@ -120,21 +120,19 @@ test("a recorded partial history warns, then the confirmed new organize takes ef
   await expect(page).toHaveURL(/organizeDiscovery=/);
   await driveDiscovery(request);
   const card = page.getByRole("dialog", { name: "整理所选文件" });
+  const overview = card.getByRole("region", { name: "本次整理概览" });
+  await overview.getByRole("button", { name: `查看 ${FILE}` }).click();
   await expect(card.getByRole("heading", { name: /第 1 \/ 1 个/ })).toBeVisible(
     { timeout: 30_000 },
   );
 
   // The short reminder is bound to this exact file and never claims that the
   // unknown effect was verified.
-  await expect(
-    page.getByText("部分文件上次整理未完成", { exact: true }),
-  ).toBeVisible();
   await expect(page.getByText(/上次整理部分成功/).first()).toBeVisible();
   await expect(page.getByText(new RegExp(FILE)).first()).toBeVisible();
   await expect(
     page.getByText("上次整理记录（同一文件版本）", { exact: true }).first(),
   ).toBeVisible();
-  await expect(page.getByText(/效果未确认/).first()).toBeVisible();
   // The item detail names the recorded facts in plain language: the possible
   // target and the unconfirmed effect, without internal step codes or a
   // second verification product.
@@ -157,10 +155,14 @@ test("a recorded partial history warns, then the confirmed new organize takes ef
   // The ordinary selected confirmation is the only confirm, and it binds to
   // the reviewed subset.  The card hands the proved admission to the existing
   // task-center selection instead of a second result surface.
-  await page.getByRole("button", { name: /整批复核/ }).click();
-  await expect(page.getByText(/将整理 1 项/)).toBeVisible();
-  await page.getByRole("button", { name: "确认整理 1 项" }).click();
-  await expect(page).toHaveURL(/\/operations\?.*run=/);
+  await card.getByRole("button", { name: "返回整理概览" }).click();
+  await card.getByRole("button", { name: /整批复核/ }).click();
+  await expect(card.getByRole("region", { name: "整批复核" })).toBeVisible();
+  await expect(
+    card.getByRole("region", { name: "来源与目标" }).getByRole("listitem"),
+  ).toContainText(FILE);
+  await card.getByRole("button", { name: "确认整理 1 项" }).click();
+  await expect(page).toHaveURL(/\/resourcelib\/files\?.*run=/);
   await expect(page.getByRole("dialog", { name: "运行详情" })).toBeVisible({
     timeout: 30_000,
   });

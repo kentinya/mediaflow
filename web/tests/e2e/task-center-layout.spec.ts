@@ -290,9 +290,7 @@ test("an explicit Files return context still works and same-route sidebar Files 
   await page.goto(
     "/resourcelib/files?returnOps=view%3Dattention%26status%3Dfailed%26run%3Dtask-source",
   );
-  if (await page.getByLabel("账号").isVisible()) {
-    await submitSignIn(page, accountForToken(VIEWER_TOKEN));
-  }
+  await submitSignIn(page, accountForToken(VIEWER_TOKEN));
 
   const returnLink = page.getByRole("link", { name: "返回任务中心" });
   await expect(returnLink).toBeVisible();

@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { once } from "node:events";
 import { writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -33,8 +34,7 @@ const COMPETING_SETUP_PASSWORD = "竞争管理员密码321";
 const TASK60_1_OUTPUT = "test-results/task60.1";
 const TASK60_3_OUTPUT = "test-results/task60.3";
 
-let server: ChildProcess | undefined;
-let databaseDirectory: string | undefined;
+let defaultHarness: AccountHarness | undefined;
 
 async function waitForServer(
   request: APIRequestContext,
@@ -57,6 +57,16 @@ interface AccountHarness {
   readonly server: ChildProcess;
   readonly directory: string;
   readonly base: string;
+}
+
+async function stopAccountHarness(harness: AccountHarness): Promise<void> {
+  const { server, directory } = harness;
+  if (server.exitCode === null && server.signalCode === null) {
+    const exited = once(server, "exit");
+    server.kill("SIGTERM");
+    await exited;
+  }
+  await rm(directory, { recursive: true, force: true });
 }
 
 async function startAccountHarness(
@@ -295,16 +305,11 @@ async function sessionStatusWithCookie(
 test.describe.configure({ mode: "serial" });
 
 test.beforeAll(async ({ request }) => {
-  const harness = await startAccountHarness(request, PORT);
-  server = harness.server;
-  databaseDirectory = harness.directory;
+  defaultHarness = await startAccountHarness(request, PORT);
 });
 
 test.afterAll(async () => {
-  server?.kill("SIGTERM");
-  if (databaseDirectory !== undefined) {
-    await rm(databaseDirectory, { recursive: true, force: true });
-  }
+  if (defaultHarness !== undefined) await stopAccountHarness(defaultHarness);
 });
 
 test("a first administrator created after a lost reply is read back and signed in from the entry", async ({
@@ -782,8 +787,7 @@ test("a lost bootstrap reply with the delivered session continues directly to Sy
     });
     await lost.dispose();
   } finally {
-    harness.server.kill("SIGTERM");
-    await rm(harness.directory, { recursive: true, force: true });
+    await stopAccountHarness(harness);
   }
 });
 
@@ -877,8 +881,7 @@ test("a setup 504 keeps the pending check until the real submission completes", 
     });
     expect(bootstrapRequests).toEqual(["POST"]);
   } finally {
-    harness.server.kill("SIGTERM");
-    await rm(harness.directory, { recursive: true, force: true });
+    await stopAccountHarness(harness);
   }
 });
 
@@ -1005,8 +1008,7 @@ test("[Task60.1] a setup 504 before the API recovers with a new code and the rea
     await expect(page.getByRole("button", { name: "账号菜单" })).toBeVisible();
     expect(bootstrapRequests).toEqual(["POST", "POST"]);
   } finally {
-    harness.server.kill("SIGTERM");
-    await rm(harness.directory, { recursive: true, force: true });
+    await stopAccountHarness(harness);
   }
 });
 
@@ -1115,8 +1117,7 @@ test("[Task60.1] a competing setup submission is rejected and points the operato
   } finally {
     await firstContext.close();
     await secondContext.close();
-    harness.server.kill("SIGTERM");
-    await rm(harness.directory, { recursive: true, force: true });
+    await stopAccountHarness(harness);
   }
 });
 
@@ -1286,8 +1287,7 @@ test("an empty instance completes first-administrator setup and issues two token
     expect(monitorTasks.status()).toBe(200);
     expect(monitorAudit.status()).toBe(403);
   } finally {
-    harness.server.kill("SIGTERM");
-    await rm(harness.directory, { recursive: true, force: true });
+    await stopAccountHarness(harness);
   }
 });
 
@@ -1437,8 +1437,7 @@ test("[Task60.1] the native entry checks the session before its card, guides hos
         .evaluate((node) => window.getComputedStyle(node).backgroundColor),
     ).toBe("rgb(13, 17, 36)");
   } finally {
-    harness.server.kill("SIGTERM");
-    await rm(harness.directory, { recursive: true, force: true });
+    await stopAccountHarness(harness);
   }
 });
 
@@ -1599,7 +1598,6 @@ test("[Task60.3] both themes keep the real reset-code guidance readable at rest,
       contentType: "application/json",
     });
   } finally {
-    harness.server.kill("SIGTERM");
-    await rm(harness.directory, { recursive: true, force: true });
+    await stopAccountHarness(harness);
   }
 });

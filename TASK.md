@@ -1,4 +1,43 @@
-# NO ACTIVE IMPLEMENTATION TASK
+# 前端回归测试对齐
+
+```text
+Task ID: web-regression-alignment
+Task Type: STANDALONE MINOR BUG
+Parent Slice: NONE
+Status: READY FOR B REVIEW
+Task Base: 6bf460a0c7898b753cca3d79c4cdca3a68fa3b9e
+Difficulty: Medium
+Test Level: T1
+Planner / Reviewer: B
+```
+
+## 目标与实施
+
+用户授权按当前代码修复过时的前端测试并跑绿。起点为干净的 `main`，保留已验收 Slice。
+测试入口为 `web/` 下的 Vitest、Playwright 和类型检查。现有规则窄屏测试以 Playwright 的通用元素类型访问
+`offsetHeight`，无法通过类型检查。其余问题以基线执行结果和实际页面路径核实。
+
+1. 复现失败，沿实际页面、交互和 API 夹具核对当前状态、可见结果和恢复行为。
+2. 更新过时的定位、预期、夹具或同步方式，保留现行行为的业务覆盖。改动限于测试和测试基础设施。
+3. Developer 在 `web/` 执行受影响的 `npm run test -- run <测试文件>`、
+   `npm run test:e2e -- <受影响用例>` 和 `npm run typecheck`，并检查改动范围。
+4. B 核对改动与契约，执行 `npm run test -- run`、`npm run build`、`npm run test:e2e` 及真实 API 前端场景，
+   验证跨页面更新后的全量前端结果。通过类型检查、改动文件 ESLint／Prettier、治理和差分检查。
+
+## 实施与验证
+
+按现有页面更新响应式选项、整页切换与弹卡反馈、任务续载、规则清单、配置导出和 Webhook 定义读回。
+手动整理使用专用来源夹具，并按浏览器受理的任务 ID 推进真实 Worker。账号夹具先等待进程退出再清理数据库。
+
+- `npm run test -- run` 全部通过，124 个文件、1,957 项。基线有 56 项失败。
+- `npm run test:e2e` 默认 Chromium 配置全部通过，393 项，含 17 项真实账号场景。基线有 7 项失败。
+- `npm run typecheck`、`npm run build`、改动文件 ESLint／Prettier、夹具 Ruff、治理和差分检查通过。
+- 真实 API 分组验证 399 项，按 spec 使用独立临时数据库。并行的专用配置只调整了本地服务端口。
+  操作清单整组 155 项通过、1 项失败，补正元数据丢响应后的读回时序后定向通过，
+  并复验了按任务 ID 驱动 Worker 的入口。手动整理整组 29 项通过、1 项失败，
+  最后一项改为推进浏览器受理的同一任务后定向通过。
+
+执行日志保存在 `.git/validation-evidence/web-regression-alignment/`。
 
 ## 任务详情条目恢复切换
 

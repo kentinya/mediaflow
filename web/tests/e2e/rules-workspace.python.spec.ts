@@ -15,6 +15,7 @@ import {
   expectSameVisibleInventoryRows,
   focusRowControlByTab,
   inventoryScrollViewports,
+  waitForReturnedInventoryRows,
   type FocusedRowControl,
   type KeyboardInventoryState,
 } from "./inventory-scroll-return";
@@ -2525,13 +2526,19 @@ test.describe("新版整理规则 (real Python)", () => {
       const rowBox = (await tv.boundingBox())!;
       const nameBox = (await tvName.boundingBox())!;
       const center = nameBox.y + nameBox.height / 2;
-      for (const item of [
+      const identity = [
         tv.getByText("B", { exact: true }),
         tv.getByText("已启用", { exact: true }),
-        ...(await tv.getByRole("button").all()),
-      ]) {
+      ];
+      const buttons = await tv.getByRole("button").all();
+      for (const item of [...identity, ...buttons]) {
         const box = (await item.boundingBox())!;
-        expect(Math.abs(box.y + box.height / 2 - center)).toBeLessThan(2);
+        if (size.width === 1440 || identity.includes(item)) {
+          expect(Math.abs(box.y + box.height / 2 - center)).toBeLessThan(2);
+        } else {
+          expect(box.y).toBeGreaterThanOrEqual(nameBox.y + nameBox.height);
+        }
+        expect(box.x).toBeGreaterThanOrEqual(rowBox.x);
         expect(box.x + box.width).toBeLessThanOrEqual(rowBox.x + rowBox.width);
       }
       await view.scrollIntoViewIfNeeded();
@@ -2953,7 +2960,7 @@ test.describe("新版整理规则 (real Python)", () => {
           path: testInfo.outputPath("late-answer-in-exit.png"),
         });
       }
-      await page.clock.runFor(100);
+      await page.clock.runFor(120);
       await expect(card).toHaveCount(0);
       await expect(page).toHaveURL(/\/rules$/);
       await expect(entry).toBeFocused();
@@ -4392,8 +4399,8 @@ test("[PATCH-20261215-1] 识别配置写入：原卡核对无关换版，拒绝�
       ],
       [card.getByLabel("完整流程合成身份媒体类型"), genre],
     ]) {
-      const left = (await start.boundingBox())!;
-      const right = (await end.boundingBox())!;
+      const left = (await start.locator("..").boundingBox())!;
+      const right = (await end.locator("..").boundingBox())!;
       expect(right.y).toEqual(left.y);
       expect(right.x).toBeGreaterThan(left.x + left.width);
     }
@@ -5053,7 +5060,7 @@ test("[PATCH-20261215-1] 离开整理规则后返回：只使用本次读取的�
 });
 
 for (const width of [1440, 390]) {
-  test(`[PATCH-20261215-1] 浏览器刷新：从会话恢复到识别清单保持规则框架（${width}px）`, async ({
+  test(`[PATCH-20261215-1] 浏览器刷新：从会话恢复到识别清单时保留应用外框（${width}px）`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 900 });
@@ -5083,48 +5090,38 @@ for (const width of [1440, 390]) {
     const session = await holdRead("**/api/auth/status");
     const recognition = await holdRead(`**${recognitionPath}?**`);
     const calls = recordApiCalls(page);
+    const progress = page.locator(".mf-shell-page-wait .mf-workspace-tab-wait");
+    const heading = page.getByRole("heading", {
+      name: "整理规则",
+      exact: true,
+    });
     const assertPendingList = async () => {
-      await expect(
-        page.getByRole("heading", { name: "整理规则", exact: true }),
-      ).toBeVisible();
-      await expect(
-        page.getByRole("navigation", { name: "规则分类" }),
-      ).toBeVisible();
-      await expect(
-        tabs.getByRole("button", { name: "命名规则" }),
-      ).toBeDisabled();
-      expect((await tabs.boundingBox())!.y).toBeCloseTo(settledTabs.y, 0);
+      await expect(page.locator(".mf-shell-topbar")).toBeVisible();
+      await expect(heading).toBeHidden();
+      await expect(tabs).toBeHidden();
       await expect(
         page.getByText("Not connected", { exact: true }),
       ).toHaveCount(0);
       await expect(page.getByText("暂无识别配置。")).toHaveCount(0);
       await expect(list).toHaveCount(0);
-      await expect(
-        page.locator(".mf-workspace-read-region .mf-workspace-read-skeleton"),
-      ).toBeVisible();
     };
     try {
       await page.reload({ waitUntil: "domcontentloaded" });
       await session.started;
-      await expect(
-        page.locator(".mf-workspace-read-region .mf-workspace-read-skeleton"),
-      ).toBeVisible();
       await assertPendingList();
+      await expect(progress).toBeHidden();
       expect(
         calls.filter((call) => call.path.startsWith("/api/operations/rules/")),
       ).toEqual([]);
 
       session.release();
       await recognition.started;
-      await expect(
-        page.locator(".mf-workspace-read-region .mf-workspace-read-skeleton"),
-      ).toBeVisible();
       await assertPendingList();
+      await expect(progress).toBeVisible();
       recognition.release();
       await expect(list).toBeVisible();
-      await expect(
-        page.getByRole("heading", { name: "整理规则", exact: true }),
-      ).toBeVisible();
+      await expect(heading).toBeVisible();
+      await expect(progress).toBeHidden();
       await expect(
         page.getByRole("heading", { name: "识别配置", exact: true }),
       ).toBeVisible();
@@ -6156,25 +6153,26 @@ async function verifyRulesReturnScroll(
       await page.waitForTimeout(320);
       const stableScroll = await capture();
 
-      // Immediate scroll as soon as the restored rows appear on return.
+      // Scroll the restored rows before releasing the new list data.
       await resetAnchor();
       requests = [];
       resolved = 0;
       await enterSettingsFromInventory(page);
+      const immediateGate = armHold(firstCursor);
       await movePointer(viewport.width, viewport.height);
       await page.goBack();
       await page.waitForURL(
         (url) => `${url.pathname}${url.search}` === options.listUrl,
       );
-      await rows
-        .nth(options.anchorIndex)
-        .waitFor({ state: "attached", timeout: 5_000 });
+      await immediateGate.reached;
+      await waitForReturnedInventoryRows(page, rows, options.totalRows);
       await page.mouse.wheel(0, -240);
       await expect
         .poll(async () => (await capture()).scrollY)
         .toBeLessThan(start.scrollY - 100);
       const immediateDuring = await capture();
-      await page.waitForTimeout(480);
+      immediateGate.release();
+      await waitReleased();
       const immediateSettled = await capture();
       expectRequests();
       expectSameVisibleInventoryRows(immediateSettled, stableScroll);
@@ -6192,7 +6190,7 @@ async function verifyRulesReturnScroll(
         (url) => `${url.pathname}${url.search}` === options.listUrl,
       );
       await controlGate.reached;
-      await expect(rows).toHaveCount(options.totalRows);
+      await waitForReturnedInventoryRows(page, rows, options.totalRows);
       await movePointer(viewport.width, viewport.height);
       await page.mouse.wheel(0, -240);
       await expect
@@ -6220,7 +6218,7 @@ async function verifyRulesReturnScroll(
         (url) => `${url.pathname}${url.search}` === options.listUrl,
       );
       await duringGate.reached;
-      await expect(rows).toHaveCount(options.totalRows);
+      await waitForReturnedInventoryRows(page, rows, options.totalRows);
       await movePointer(viewport.width, viewport.height);
       await page.mouse.wheel(0, -240);
       await expect
@@ -6257,7 +6255,7 @@ async function verifyRulesReturnScroll(
         (url) => `${url.pathname}${url.search}` === options.listUrl,
       );
       await pageControlGate.reached;
-      await expect(rows).toHaveCount(options.totalRows);
+      await waitForReturnedInventoryRows(page, rows, options.totalRows);
       pageControlGate.release();
       await waitReleased();
       expectRequests();
@@ -6275,7 +6273,7 @@ async function verifyRulesReturnScroll(
         (url) => `${url.pathname}${url.search}` === options.listUrl,
       );
       await pageDuringGate.reached;
-      await expect(rows).toHaveCount(options.totalRows);
+      await waitForReturnedInventoryRows(page, rows, options.totalRows);
       const pageBefore = await capture();
       await page.keyboard.press("PageUp");
       await page.waitForTimeout(30);
@@ -6309,7 +6307,7 @@ async function verifyRulesReturnScroll(
         (url) => `${url.pathname}${url.search}` === options.listUrl,
       );
       await afterFocusGate.reached;
-      await expect(rows).toHaveCount(options.totalRows);
+      await waitForReturnedInventoryRows(page, rows, options.totalRows);
       afterFocusGate.release();
       await waitReleased();
       expectRequests();
@@ -6339,7 +6337,7 @@ async function verifyRulesReturnScroll(
         (url) => `${url.pathname}${url.search}` === options.listUrl,
       );
       await duringFocusGate.reached;
-      await expect(rows).toHaveCount(options.totalRows);
+      await waitForReturnedInventoryRows(page, rows, options.totalRows);
       const duringFocus = await focusRowControlByTab(
         page,
         options.rowSelector,
@@ -6405,8 +6403,8 @@ async function verifyRulesReturnScroll(
       await page.waitForURL(
         (url) => `${url.pathname}${url.search}` === options.listUrl,
       );
-      await expect(rows).toHaveCount(options.totalRows);
       await firstFailGate.reached;
+      await waitForReturnedInventoryRows(page, rows, options.totalRows);
       const firstFailFocus = await focusRowControlByTab(
         page,
         options.rowSelector,
@@ -6438,7 +6436,7 @@ async function verifyRulesReturnScroll(
         (url) => `${url.pathname}${url.search}` === options.listUrl,
       );
       await secondFailGate.reached;
-      await expect(rows).toHaveCount(options.totalRows);
+      await waitForReturnedInventoryRows(page, rows, options.totalRows);
       const secondFailFocus = await focusRowControlByTab(
         page,
         options.rowSelector,

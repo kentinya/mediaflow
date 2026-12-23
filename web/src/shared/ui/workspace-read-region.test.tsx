@@ -1,6 +1,6 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { READ_REVEAL_LIST_DELAY_MS } from "./read-reveal";
+import { READ_REVEAL_FADE_MS, READ_REVEAL_LIST_DELAY_MS } from "./read-reveal";
 import { WorkspaceReadRegion } from "./workspace-read-region";
 
 function List({ pending = false, scope = "inventory", rows = 1 } = {}) {
@@ -19,6 +19,10 @@ function List({ pending = false, scope = "inventory", rows = 1 } = {}) {
 const skeleton = () => document.querySelector(".mf-workspace-read-skeleton");
 const advanceReveal = () =>
   act(() => vi.advanceTimersByTime(READ_REVEAL_LIST_DELAY_MS));
+const finishExit = () => {
+  act(() => vi.advanceTimersByTime(0));
+  act(() => vi.advanceTimersByTime(READ_REVEAL_FADE_MS));
+};
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => {
@@ -40,7 +44,7 @@ describe("workspace list read", () => {
     expect(skeleton()).toBeNull();
   });
 
-  it("shows a slow skeleton inside the same frame and removes it immediately on success", () => {
+  it("shows a slow skeleton in the same frame and fades it as soon as the result appears", () => {
     const { container, rerender } = render(<List pending />);
     const frame = container.firstElementChild;
     advanceReveal();
@@ -48,8 +52,12 @@ describe("workspace list read", () => {
     expect(skeleton()).toHaveAttribute("aria-hidden", "true");
     expect(screen.getByRole("status")).toHaveClass("mf-visually-hidden");
     rerender(<List rows={2} />);
-    expect(skeleton()).toBeNull();
     expect(screen.getByText("当前清单：2 项")).toBeVisible();
+    expect(frame).toContainElement(skeleton() as HTMLElement);
+    expect(skeleton()).toHaveClass("mf-wait-reveal-leaving");
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    finishExit();
+    expect(skeleton()).toBeNull();
     rerender(<List rows={3} />);
     advanceReveal();
     expect(skeleton()).toBeNull();
@@ -64,6 +72,8 @@ describe("workspace list read", () => {
     advanceReveal();
     expect(skeleton()).not.toBeNull();
     rerender(<List scope="other" rows={0} />);
+    expect(skeleton()).toHaveClass("mf-wait-reveal-leaving");
+    finishExit();
     expect(skeleton()).toBeNull();
   });
 });

@@ -9,6 +9,7 @@ import {
   expectSameVisibleInventoryRows,
   focusRowControlByTab,
   inventoryScrollViewports,
+  waitForReturnedInventoryRows,
   type FocusedRowControl,
   type KeyboardInventoryState,
 } from "./inventory-scroll-return";
@@ -1818,18 +1819,21 @@ test("[PATCH-20261215-1] 自动化任务列表恢复定位保留滚动（桌面�
       requests = [];
       resolved = 0;
       await enterSettingsFromInventory(page);
+      const immediateGate = armHold(firstCursor);
       await movePointer(viewport.width, viewport.height);
       await page.goBack();
       await page.waitForURL(
         (url) => `${url.pathname}${url.search}` === listUrl,
       );
-      await rows.nth(27).waitFor({ state: "attached", timeout: 5_000 });
+      await immediateGate.reached;
+      await waitForReturnedInventoryRows(page, rows, 40);
       await page.mouse.wheel(0, -240);
       await expect
         .poll(async () => (await capture()).scrollY)
         .toBeLessThan(start.scrollY - 100);
       const immediateDuring = await capture();
-      await page.waitForTimeout(480);
+      immediateGate.release();
+      await waitReleased();
       const immediateSettled = await capture();
       expectRequests();
       expectSameVisibleInventoryRows(immediateSettled, stableScroll);
@@ -1845,7 +1849,7 @@ test("[PATCH-20261215-1] 自动化任务列表恢复定位保留滚动（桌面�
         (url) => `${url.pathname}${url.search}` === listUrl,
       );
       await controlGate.reached;
-      await expect(rows).toHaveCount(40);
+      await waitForReturnedInventoryRows(page, rows, 40);
       await movePointer(viewport.width, viewport.height);
       await page.mouse.wheel(0, -240);
       await expect
@@ -1873,7 +1877,7 @@ test("[PATCH-20261215-1] 自动化任务列表恢复定位保留滚动（桌面�
         (url) => `${url.pathname}${url.search}` === listUrl,
       );
       await duringGate.reached;
-      await expect(rows).toHaveCount(40);
+      await waitForReturnedInventoryRows(page, rows, 40);
       await movePointer(viewport.width, viewport.height);
       await page.mouse.wheel(0, -240);
       await expect
@@ -1908,7 +1912,7 @@ test("[PATCH-20261215-1] 自动化任务列表恢复定位保留滚动（桌面�
         (url) => `${url.pathname}${url.search}` === listUrl,
       );
       await pageControlGate.reached;
-      await expect(rows).toHaveCount(40);
+      await waitForReturnedInventoryRows(page, rows, 40);
       pageControlGate.release();
       await waitReleased();
       expectRequests();
@@ -1926,7 +1930,7 @@ test("[PATCH-20261215-1] 自动化任务列表恢复定位保留滚动（桌面�
         (url) => `${url.pathname}${url.search}` === listUrl,
       );
       await pageDuringGate.reached;
-      await expect(rows).toHaveCount(40);
+      await waitForReturnedInventoryRows(page, rows, 40);
       const pageBefore = await capture();
       await page.keyboard.press("PageUp");
       await page.waitForTimeout(30);
@@ -1972,7 +1976,7 @@ test("[PATCH-20261215-1] 自动化任务列表恢复定位保留滚动（桌面�
         (url) => `${url.pathname}${url.search}` === listUrl,
       );
       await afterFocusGate.reached;
-      await expect(rows).toHaveCount(40);
+      await waitForReturnedInventoryRows(page, rows, 40);
       afterFocusGate.release();
       await waitReleased();
       expectRequests();
@@ -2000,7 +2004,7 @@ test("[PATCH-20261215-1] 自动化任务列表恢复定位保留滚动（桌面�
         (url) => `${url.pathname}${url.search}` === listUrl,
       );
       await duringFocusGate.reached;
-      await expect(rows).toHaveCount(40);
+      await waitForReturnedInventoryRows(page, rows, 40);
       const duringFocus = await focusRowControlByTab(
         page,
         rowSelector,
@@ -2064,8 +2068,8 @@ test("[PATCH-20261215-1] 自动化任务列表恢复定位保留滚动（桌面�
       await page.waitForURL(
         (url) => `${url.pathname}${url.search}` === listUrl,
       );
-      await expect(rows).toHaveCount(40);
       await firstFailGate.reached;
+      await waitForReturnedInventoryRows(page, rows, 40);
       const firstFailFocus = await focusRowControlByTab(
         page,
         rowSelector,
@@ -2095,7 +2099,7 @@ test("[PATCH-20261215-1] 自动化任务列表恢复定位保留滚动（桌面�
         (url) => `${url.pathname}${url.search}` === listUrl,
       );
       await secondFailGate.reached;
-      await expect(rows).toHaveCount(40);
+      await waitForReturnedInventoryRows(page, rows, 40);
       const secondFailFocus = await focusRowControlByTab(
         page,
         rowSelector,

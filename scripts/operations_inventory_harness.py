@@ -707,13 +707,16 @@ def build_managed_fixture(
     (dialog_root / "DialogSibling.2023.mkv").write_bytes(
         b"slice53 conflict sibling synthetic media"
     )
-    # Slice53 metadata-correction regression: the browser renames this valid
-    # source to a name no Provider candidate matches, then corrects the search
-    # and target inside the current-file card.  Its own candidate keeps the
-    # final target isolated from every other journey.
-    (dialog_root / "DialogRename.2024.mkv").write_bytes(
+    # The metadata-correction journey starts with an unmatched source and
+    # uses a separate candidate to isolate its final target.
+    (dialog_root / "DialogNoMatch.2024.mkv").write_bytes(
         b"slice53 metadata correction synthetic media"
     )
+    for name in ("DialogCancelQueuedFirst.2054.mkv", "DialogCancelQueuedSecond.2055.mkv"):
+        source_file = dialog_root / name
+        source_file.write_bytes(b"queued preparation cancellation synthetic media")
+        old_time = time.time() - 86400
+        os.utime(source_file, (old_time, old_time))
     # Slice53 preparation-handoff regression: its own unambiguous source, so
     # the real Worker can publish the frozen walk before the linked plan while
     # the browser observes both durable stages.
@@ -844,7 +847,7 @@ def build_managed_fixture(
     conflict_time = time.time() - 86400
     os.utime(dialog_root / "DialogConflict.2022.mkv", (conflict_time, conflict_time))
     os.utime(dialog_root / "DialogSibling.2023.mkv", (conflict_time, conflict_time))
-    os.utime(dialog_root / "DialogRename.2024.mkv", (conflict_time, conflict_time))
+    os.utime(dialog_root / "DialogNoMatch.2024.mkv", (conflict_time, conflict_time))
     os.utime(dialog_root / "DialogFreeze.2020.mkv", (conflict_time, conflict_time))
     os.utime(dialog_root / "DialogPrepAction.2026.mkv", (conflict_time, conflict_time))
     os.utime(dialog_root / "DialogPrepCancel.2048.mkv", (conflict_time, conflict_time))
@@ -936,6 +939,12 @@ def build_managed_fixture(
         readable = readability_root / f"Readable{index:03d}.2011.mkv"
         readable.write_bytes(b"manual organize readability synthetic media")
         os.utime(readable, (conflict_time, conflict_time))
+    detail_paging_root = source_root / "ReadabilityDetailPaging"
+    detail_paging_root.mkdir(parents=True, exist_ok=True)
+    for index in range(1, 22):
+        detail_source = detail_paging_root / f"Readable{index:03d}.2011.mkv"
+        detail_source.write_bytes(b"task detail continuation synthetic media")
+        os.utime(detail_source, (conflict_time, conflict_time))
     deep_readability_root = readability_root / "这是一个非常深的目录名称 用于验证长路径换行与可读性"
     deep_readability_root.mkdir(parents=True, exist_ok=True)
     for long_name in (
@@ -3040,16 +3049,22 @@ def run_worker_once(state: AppState, *, task_id: str | None = None) -> dict:
     never fabricates a Job row or a Task stage.
     """
 
-    pending = [
-        task
-        for task in state.repository.list_tasks(status="pending", limit=100, command="organize")
-        if getattr(state.repository.get_task_scheduling(task.task_id), "queue_state", None)
-        is not None
-        and state.repository.get_task_scheduling(task.task_id).queue_state.value
-        in {"queued", "claimed"}
-    ]
-    if task_id is not None:
-        pending = [task for task in pending if task.task_id == task_id]
+    if task_id is None:
+        candidates = state.repository.list_tasks(status="pending", limit=100, command="organize")
+    else:
+        task = state.repository.get_task(task_id)
+        candidates = (
+            [task]
+            if task is not None
+            and task.status.value == "pending"
+            and task.command in {"organize", "manual_organize"}
+            else []
+        )
+    pending = []
+    for task in candidates:
+        scheduling = state.repository.get_task_scheduling(task.task_id)
+        if scheduling is not None and scheduling.queue_state.value in {"queued", "claimed"}:
+            pending.append(task)
     if not pending:
         return {"ran": False, "linked": False, "reason": "no queued Task"}
     # Prefer a Task with a bounded admitted scope: the whole-library remote

@@ -3425,13 +3425,14 @@ describe("Operations run inventory landing", () => {
     // The card itself is the coordinated loading state: it exists while the
     // overview read is in flight and invents no flow/file result.
     const detail = await screen.findByRole("dialog", { name: "运行详情" });
-    await within(detail).findByText("正在加载运行详情");
-    expect(within(detail).getByText("正在读取该运行的概览。")).toBeTruthy();
+    expect(await within(detail).findByText("加载中")).toBeVisible();
     expect(within(detail).queryByText(/已处理/)).toBeNull();
 
     releaseOverview(jsonResponse(runDocument()));
     await within(detail).findByText("Movies");
-    expect(within(detail).queryByText("正在加载运行详情")).toBeNull();
+    await waitFor(() =>
+      expect(within(detail).queryByText("加载中")).not.toBeInTheDocument(),
+    );
   });
 
   it("never lets a late overview response reopen a closed card", async () => {

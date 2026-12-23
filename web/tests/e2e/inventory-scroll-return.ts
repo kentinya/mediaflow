@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 export interface InventoryScrollViewport {
   readonly name: string;
@@ -55,6 +55,19 @@ export async function enterSettingsFromInventory(page: Page): Promise<void> {
   await expect(
     page.getByRole("heading", { name: "系统设置", exact: true }),
   ).toBeVisible();
+}
+
+export async function waitForReturnedInventoryRows(
+  page: Page,
+  rows: Locator,
+  count: number,
+): Promise<void> {
+  await expect(rows).toHaveCount(count);
+  // Compare gestures at the same resting anchor while the list read is held.
+  await expect(page.locator(".mf-page-surface")).toHaveCSS(
+    "inset-block-start",
+    "0px",
+  );
 }
 
 export async function captureVisibleInventoryRows(

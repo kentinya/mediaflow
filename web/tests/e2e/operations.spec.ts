@@ -135,7 +135,9 @@ test("a reload keeps the server session on the same task-center view", async ({
   await openOperations(page);
   await page.reload();
   await expect(page).toHaveURL(/\/operations$/);
-  await expect(page.getByLabel("账号")).toHaveCount(0);
+  await expect(
+    page.getByRole("textbox", { name: "账号", exact: true }),
+  ).toHaveCount(0);
   await expect(
     page.getByRole("heading", { name: "任务中心", exact: true }),
   ).toBeVisible();
@@ -166,7 +168,9 @@ test("the retired Task/Job collections and identities are ordinary not-found rou
     await expect(
       page.getByRole("heading", { name: "Route not found" }),
     ).toBeVisible();
-    await expect(page.getByLabel("账号")).toHaveCount(0);
+    await expect(
+      page.getByRole("textbox", { name: "账号", exact: true }),
+    ).toHaveCount(0);
     await expect(page.getByText("任务列表已并入任务中心")).toHaveCount(0);
     await expect(page.getByText("旧列表已并入任务中心")).toHaveCount(0);
     await expect(page.getByText("该旧记录已不可用")).toHaveCount(0);
@@ -288,7 +292,9 @@ test("a retired Task identity is never resolved into a guessed current context",
   await expect(
     page.getByRole("heading", { name: "Route not found" }),
   ).toBeVisible();
-  await expect(page.getByLabel("账号")).toHaveCount(0);
+  await expect(
+    page.getByRole("textbox", { name: "账号", exact: true }),
+  ).toHaveCount(0);
   await expect(page.getByText(/没有提交任何命令/)).toHaveCount(0);
   expect(apiRequests).toEqual([]);
 });
@@ -696,7 +702,9 @@ test("item and record filters page on the server and survive a reload", async ({
   // tab, both filters and the selection without an authentication detour.
   const deepUrl = page.url();
   await page.goto(deepUrl);
-  await expect(page.getByLabel("账号")).toHaveCount(0);
+  await expect(
+    page.getByRole("textbox", { name: "账号", exact: true }),
+  ).toHaveCount(0);
   await expect(page).toHaveURL(/tab=records/);
   await expect(page).toHaveURL(/rkind=log/);
   await expect(page).toHaveURL(/istat=success/);

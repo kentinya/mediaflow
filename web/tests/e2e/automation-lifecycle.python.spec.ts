@@ -4982,13 +4982,21 @@ test("token admitted work and enabled plans survive revocation from Settings", a
   await panel
     .getByRole("button", { name: "吊销令牌 automation-script" })
     .click();
-  await panel
+  const revoke = page.getByRole("alertdialog", { name: "吊销 API 令牌" });
+  await expect(
+    revoke.getByText(/已受理任务保留原授权，已启用计划保持启用/),
+  ).toBeVisible();
+  await revoke
     .getByRole("button", { name: "确认吊销 automation-script" })
     .click();
   await expect(
     panel.getByText("已吊销 automation-script", { exact: true }),
   ).toBeVisible();
-  await expect(panel.getByText(/已受理任务和已启用计划不受影响/)).toBeVisible();
+  await expect(
+    panel
+      .getByRole("row", { name: /automation-script/ })
+      .getByLabel("令牌状态 已吊销"),
+  ).toBeVisible();
   expect((await page.request.get(definitionPath, { headers })).status()).toBe(
     401,
   );

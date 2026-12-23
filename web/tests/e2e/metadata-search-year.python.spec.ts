@@ -536,6 +536,7 @@ test("a wrong same-name candidate reaches the Task Center with its saved correct
 
   // Close the dialog and continue the same file in the Task Center.
   await card.getByRole("button", { name: "关闭整理弹窗" }).click();
+  await expect(card).toHaveCount(0);
   await page.getByRole("link", { name: "任务中心", exact: true }).click();
   await expect(page).toHaveURL(/\/operations$/);
   await page.getByRole("button", { name: "需要处理", exact: true }).click();

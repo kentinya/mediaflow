@@ -1946,12 +1946,12 @@ async function openDialog(
   vi.stubGlobal("fetch", backend.fetchMock);
   authStore.setToken(TOKEN);
   const { router } = renderApp("/resourcelib/files");
-  await screen.findByRole("table");
+  const files = within(await screen.findByRole("table"));
   if (selection === undefined) {
-    await user.click(screen.getByRole("checkbox", { name: "选择全部" }));
+    await user.click(files.getByRole("checkbox", { name: "选择全部" }));
   } else {
     for (const name of selection) {
-      await user.click(screen.getByRole("checkbox", { name: `选择 ${name}` }));
+      await user.click(files.getByRole("checkbox", { name: `选择 ${name}` }));
     }
   }
   await user.click(screen.getByRole("button", { name: "批量整理" }));
@@ -3242,8 +3242,10 @@ describe("ManualOrganizeDialog", () => {
     expect(
       screen.queryByRole("button", { name: "运行分析并生成计划摘要" }),
     ).toBeNull();
+    await waitFor(() => expect(backend.state.discoveryReads).toBe(5), {
+      timeout: 5_000,
+    });
     await enterFirstOverviewFile(user, /第 1 \/ 10 个/);
-    expect(backend.state.discoveryReads).toBeGreaterThanOrEqual(3);
     expect(backend.calls.analyzePosts).toHaveLength(0);
     expect(backend.calls.executePosts).toHaveLength(0);
   }, 20_000);

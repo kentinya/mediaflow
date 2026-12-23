@@ -208,11 +208,13 @@ test.describe("Rules object identity", () => {
     await drawer.getByLabel(/^名称/).fill("加号对象");
     await drawer.getByRole("button", { name: "保存" }).click();
     await expect(page.getByText("「加号对象」添加成功")).toBeVisible();
-    await expect(page.getByRole("row", { name: /proof\+type/ })).toBeVisible();
+    await expect(
+      page.getByRole("listitem", { name: / · proof\+type$/ }),
+    ).toBeVisible();
 
     // Reopen for edit from the inventory: same identity.
     await page
-      .getByRole("row", { name: /proof\+type/ })
+      .getByRole("listitem", { name: / · proof\+type$/ })
       .getByRole("button", { name: "编辑" })
       .click();
     const editCard = page.getByRole("dialog", {
@@ -231,7 +233,9 @@ test.describe("Rules object identity", () => {
     await page.getByRole("button", { name: "保存", exact: true }).click();
     await expect(page.getByText("「加号对象改名」已保存")).toBeVisible();
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(page.getByRole("row", { name: /加号对象改名/ })).toBeVisible();
+    await expect(
+      page.getByRole("listitem", { name: /加号对象改名/ }),
+    ).toBeVisible();
 
     // Copy opens a distinct candidate with a backend-selected ID, already
     // on the inventory the card returned to.
@@ -239,7 +243,7 @@ test.describe("Rules object identity", () => {
       page.getByRole("heading", { name: "命名规则", exact: true }),
     ).toBeVisible();
     await page
-      .getByRole("row", { name: /proof\+type/ })
+      .getByRole("listitem", { name: / · proof\+type$/ })
       .getByRole("button", { name: "复制" })
       .click();
     const copyDrawer = page.getByRole("dialog", {
@@ -258,7 +262,7 @@ test.describe("Rules object identity", () => {
 
     // Disable from the list publishes an explicit successor.
     await page
-      .getByRole("row", { name: /proof\+type/ })
+      .getByRole("listitem", { name: / · proof\+type$/ })
       .getByRole("button", { name: "停用" })
       .click();
     const disableCard = page.getByRole("dialog", { name: "停用命名规则" });
@@ -270,12 +274,14 @@ test.describe("Rules object identity", () => {
 
     // Remove (unreferenced) publishes a successor without the object.
     await page
-      .getByRole("row", { name: /proof\+type/ })
+      .getByRole("listitem", { name: / · proof\+type$/ })
       .getByRole("button", { name: "移除" })
       .click();
     await page.getByRole("button", { name: "确认移除" }).click();
     await expect(page.getByText("「加号对象改名」已移除")).toBeVisible();
-    await expect(page.getByRole("row", { name: /proof\+type/ })).toHaveCount(0);
+    await expect(
+      page.getByRole("listitem", { name: / · proof\+type$/ }),
+    ).toHaveCount(0);
 
     // The journey's writes are exactly the explicit commands above; every
     // other rules call is a read.
@@ -307,7 +313,9 @@ test.describe("Rules object identity", () => {
     await expect(
       page.getByRole("heading", { name: "命名规则", exact: true }),
     ).toBeVisible();
-    await expect(page.getByRole("row", { name: /proof\.js/ })).toBeVisible();
+    await expect(
+      page.getByRole("listitem", { name: / · proof\.js$/ }),
+    ).toBeVisible();
 
     // A second authorized client removes the same unreferenced object with
     // the exact current Active authority, exactly like the real journey.
@@ -333,7 +341,7 @@ test.describe("Rules object identity", () => {
 
     // This browser's row is now stale; its impact read fails with 404.
     await page
-      .getByRole("row", { name: /proof\.js/ })
+      .getByRole("listitem", { name: / · proof\.js$/ })
       .getByRole("button", { name: "移除" })
       .click();
     const impact = page.getByRole("dialog", { name: "移除命名规则" });
@@ -346,7 +354,9 @@ test.describe("Rules object identity", () => {
     await expect(impact).toHaveCount(0);
     // The failed opening read back the current list: the stale row is gone
     // and focus continues on the available add entry.
-    await expect(page.getByRole("row", { name: /proof\.js/ })).toHaveCount(0);
+    await expect(
+      page.getByRole("listitem", { name: / · proof\.js$/ }),
+    ).toHaveCount(0);
     await expect(page.locator(".mf-rules-add")).toBeFocused();
   });
 
@@ -372,7 +382,7 @@ test.describe("Rules object identity", () => {
 
     // A row Edit survives its separate route and returns to the same button.
     const firstRow = page
-      .getByRole("row")
+      .getByRole("listitem")
       .filter({ has: page.getByRole("button", { name: "编辑", exact: true }) })
       .first();
     const editButton = firstRow.getByRole("button", {

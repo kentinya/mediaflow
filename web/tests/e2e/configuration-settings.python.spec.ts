@@ -2076,7 +2076,8 @@ test("[Task60.4] Explore and Rules keep one content edge on the configured fixtu
   // service.
   const loaded = page.waitForResponse(
     (response) =>
-      response.url().includes("/api/operations/rules/inventory") &&
+      new URL(response.url()).pathname ===
+        "/api/operations/rules/recognition-configurations" &&
       response.status() === 200,
   );
   const checkWidth = async (width: number): Promise<void> => {

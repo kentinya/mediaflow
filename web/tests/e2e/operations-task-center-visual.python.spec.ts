@@ -356,20 +356,23 @@ test("[Task60.4] a finished task-center page keeps one bottom inset without an e
   page,
   request,
 }) => {
-  // The B-review seven-record Ended/All population: three mixed problem Tasks,
-  // one paged-metadata Task and the three base fixtures. The eighth record is a
-  // real kernel-admitted Task on a bounded scope, so this journey covers both
-  // populations without claiming the Files fixture sources.
+  // Read the actual population because earlier native journeys also admit Tasks.
   for (const endpoint of [
     "seed-task-center-problems",
     "seed-task-center-problem-page",
   ]) {
     await request.post(`${BASE}/__harness__/${endpoint}`);
   }
+  const inventory = await request.get(`${BASE}/api/operations/runs`, {
+    headers: { Authorization: `Bearer ${TOKEN}` },
+  });
+  expect(inventory.ok()).toBe(true);
+  const { total } = (await inventory.json()) as { readonly total: number };
   await page.goto("/");
   await submitSignIn(page, accountForToken(TOKEN));
   await expect(page.getByRole("region", { name: "探索" })).toBeVisible();
-  await page.setViewportSize({ width: 1440, height: 900 });
+  const tallHeight = 1200;
+  await page.setViewportSize({ width: 1440, height: tallHeight });
   await openSidebarLink(page, "任务中心");
   await expect(page).toHaveURL(/\/operations$/);
   const views = page.getByRole("navigation", { name: "任务中心视图" });
@@ -390,17 +393,17 @@ test("[Task60.4] a finished task-center page keeps one bottom inset without an e
   await expect(page.getByRole("region", { name: "问题文件" })).toBeVisible();
   await views.getByRole("button", { name: "全部任务", exact: true }).click();
   await expect(page.getByRole("table", { name: "运行清单" })).toBeVisible();
-  await expect(rows).toHaveCount(7);
-  const seven = await footerState();
-  expect(seven.footerBottom).not.toBeNull();
-  expect(seven.footerBottom! <= 900).toBe(true);
-  expect(seven.range).toBeLessThanOrEqual(1);
+  await expect(rows).toHaveCount(total);
+  const beforeAdmission = await footerState();
+  expect(beforeAdmission.footerBottom).not.toBeNull();
+  expect(beforeAdmission.footerBottom!).toBeLessThanOrEqual(tallHeight);
+  expect(beforeAdmission.range).toBeLessThanOrEqual(1);
   await page.mouse.move(1100, 740);
   await page.mouse.wheel(0, 280);
   await page.waitForTimeout(150);
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
 
-  // Add the eighth Task through the same current kernel admission the real
+  // Add one Task through the same current kernel admission the real
   // creation journey uses, on a bounded scope that leaves the Files fixture
   // sources untouched.
   const admitted = await request.post(
@@ -413,11 +416,11 @@ test("[Task60.4] a finished task-center page keeps one bottom inset without an e
   await views.getByRole("button", { name: "需要处理", exact: true }).click();
   await views.getByRole("button", { name: "全部任务", exact: true }).click();
   await expect(page.getByRole("table", { name: "运行清单" })).toBeVisible();
-  await expect(rows).toHaveCount(8);
-  const eight = await footerState();
-  expect(eight.footerBottom).not.toBeNull();
-  expect(eight.footerBottom! <= 900).toBe(true);
-  expect(eight.range).toBeLessThanOrEqual(1);
+  await expect(rows).toHaveCount(total + 1);
+  const afterAdmission = await footerState();
+  expect(afterAdmission.footerBottom).not.toBeNull();
+  expect(afterAdmission.footerBottom!).toBeLessThanOrEqual(tallHeight);
+  expect(afterAdmission.range).toBeLessThanOrEqual(1);
   await page.mouse.move(1100, 740);
   await page.mouse.wheel(0, 280);
   await page.waitForTimeout(150);
