@@ -34,7 +34,6 @@ import {
   type ReactNode,
 } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useBlocker } from "@tanstack/react-router";
 import { useAuthToken } from "../../shared/api/auth-context";
 import {
   useFirstProgressMinimum,
@@ -62,16 +61,8 @@ import type {
 } from "../../entities/operations/task-item-recovery";
 import { Button } from "../../shared/ui/Button";
 import { StatusBanner } from "../../shared/ui/StatusBanner";
-import {
-  ModalCardShell,
-  useModalCardExit,
-  WORKSPACE_CARD_EXIT_MS,
-  useModalLayer,
-} from "../../shared/ui/modal-card";
-import {
-  FormDiscardConfirmation,
-  useFormExitHandoff,
-} from "../../shared/ui/form-exit";
+import { ModalCardShell } from "../../shared/ui/modal-card";
+import { FormDiscardConfirmation } from "../../shared/ui/form-exit";
 import { mediaLibraryListQueryOptions } from "../library/media-library-query";
 import { systemStatusQueryOptions } from "../library/system-status-query";
 import {
@@ -97,6 +88,7 @@ import {
   selectManualOrganizeItems,
   useManualOrganizeExecutionScope,
 } from "./use-manual-organize-execution-scope";
+import { useManualOrganizeDialogExit } from "./use-manual-organize-dialog-exit";
 import { useManualOrganizePreparation } from "./use-manual-organize-preparation";
 import { useManualOrganizePreparationHandoff } from "./use-manual-organize-preparation-handoff";
 import { useManualOrganizeSubsetRefresh } from "./use-manual-organize-subset-refresh";
@@ -886,8 +878,6 @@ export function ManualOrganizeDialog({
     readonly message: string;
     readonly stale: boolean;
   } | null>(null);
-  /** Releasing the route blocker for the one deliberate task-center handoff. */
-  const handoffBypassRef = useRef(false);
   const [openingTaskDetail, setOpeningTaskDetail] = useState(false);
 
   const refreshRetained = useCallback(() => {
@@ -2018,126 +2008,32 @@ export function ManualOrganizeDialog({
   const hasUnsavedDrafts =
     Object.keys(drafts).length > 0 || hasUnsavedDecisionDrafts;
 
-  const { closing, beginClose } = useModalCardExit(
-    filesHost ? undefined : WORKSPACE_CARD_EXIT_MS,
-  );
-  const formLayerRef = useRef<HTMLDivElement | null>(null);
-  const confirmingRef = useRef(false);
-  const retainedNavigationRef = useRef(false);
-  const dirtyRef = useRef(hasUnsavedDrafts);
-  const closeLockedRef = useRef(closeLocked);
-  useEffect(() => {
-    dirtyRef.current = hasUnsavedDrafts;
-    closeLockedRef.current = closeLocked;
-  });
-
-  const blocker = useBlocker({
-    shouldBlockFn: () =>
-      !handoffBypassRef.current &&
-      (closeLockedRef.current || dirtyRef.current || confirmingRef.current),
-    withResolver: true,
-  });
-  const blockerRef = useRef(blocker);
-  useEffect(() => {
-    blockerRef.current = blocker;
-  });
-
-  const handoff = useFormExitHandoff({
-    exitDurationMs: filesHost ? undefined : WORKSPACE_CARD_EXIT_MS,
-    isDirty: () => dirtyRef.current,
-    isBusy: () => closeLockedRef.current,
-    formRef: formLayerRef,
-    onDiscard: () => {
-      // Discard is one explicit decision for these local correction drafts.
-      // Saved choices, the Task pin, admitted work and results stay untouched.
+  const {
+    layerRef,
+    closing,
+    handoff,
+    attemptClose,
+    commitClose,
+    allowNavigation,
+  } = useManualOrganizeDialogExit({
+    filesHost,
+    closeLocked,
+    hasUnsavedDrafts,
+    fallbackFocusId,
+    onClose,
+    discardDrafts: () => {
       setDrafts({});
       setDecisionDrafts({});
-      handoffBypassRef.current = true;
     },
-    onContinue: () => {
-      const current = blockerRef.current;
-      if (current.status === "blocked") current.reset();
-      retainedNavigationRef.current = false;
-    },
-    exit: (intent, kind) => {
-      handoffBypassRef.current = true;
-      if (kind === "clean") {
-        beginClose(intent);
-        return;
-      }
-      // The form already played the shared exit before the confirmation.
-      intent();
-    },
-  });
-  useEffect(() => {
-    confirmingRef.current = handoff.confirmVisible;
-  }, [handoff.confirmVisible]);
-
-  // A route/browser Back that the blocker holds pins the same independent
-  // confirmation; only its explicit discard releases the retained navigation.
-  useEffect(() => {
-    if (blocker.status !== "blocked" || !handoff.formActive) return;
-    retainedNavigationRef.current = true;
-    handoff.requestExit(() => blocker.proceed(), "navigate");
-  }, [blocker, handoff, handoff.formActive, handoff.requestExit]);
-
-  useEffect(() => {
-    if (
-      handoff.confirmVisible &&
-      blocker.status === "blocked" &&
-      !retainedNavigationRef.current
-    ) {
-      blocker.reset();
-    }
-  }, [blocker, handoff.confirmVisible]);
-
-  // The unknown-response reconciliation and an in-flight commit are durable
-  // facts the operator must keep: drop the blocked navigation, never the
-  // reconciliation. Once the journey is safe again the block releases without
-  // navigating away on its own.
-  useEffect(() => {
-    if (
-      blocker.status === "blocked" &&
-      !handoff.confirmVisible &&
-      !closeLocked &&
-      !hasUnsavedDrafts
-    ) {
-      blocker.reset();
-    }
-  }, [blocker, closeLocked, hasUnsavedDrafts, handoff.confirmVisible]);
-
-  const attemptClose = () => {
-    if (closeLocked || closing || !handoff.formActive) return;
-    const current = blockerRef.current;
-    retainedNavigationRef.current = current.status === "blocked";
-    handoff.requestExit(
-      current.status === "blocked" ? () => current.proceed() : onClose,
-      current.status === "blocked" ? "navigate" : "close",
-    );
-  };
-  /** An accepted explicit business command closes the card without a draft
-      decision; it is not a discard gesture. */
-  const commitClose = () => {
-    handoffBypassRef.current = true;
-    beginClose(onClose);
-  };
-  const layer = useModalLayer({
-    onEscape: attemptClose,
-    escapeDisabled: () => closeLocked || !handoff.formActive,
-    active: handoff.formActive,
-    fallbackFocusId,
-  });
-  useEffect(() => {
-    formLayerRef.current = layer.layerRef.current;
   });
   const handleHandoff = useManualOrganizeTaskHandoff({
     token,
     filesHost,
-    layerRef: layer.layerRef,
+    layerRef,
     onOpening: () => setOpeningTaskDetail(true),
     onHandoff: (taskId) => {
       refreshRetained();
-      handoffBypassRef.current = true;
+      allowNavigation();
       onHandoff(taskId);
     },
   });
@@ -4811,7 +4707,7 @@ export function ManualOrganizeDialog({
     <>
       <ModalCardShell
         workspaceExit={!filesHost}
-        layerRef={layer.layerRef}
+        layerRef={layerRef}
         closing={closing || handoff.formExiting}
         hidden={handoff.formHidden}
         inert={handoff.formInert}
