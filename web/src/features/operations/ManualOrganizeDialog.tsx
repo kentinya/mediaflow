@@ -50,7 +50,6 @@ import {
 } from "../../shared/api/organize-api";
 import {
   fetchFilesOrganizeWork,
-  fetchOrganizeDiscovery,
   requestOrganizeDiscoveryAnalysis,
 } from "../../shared/api/files-organize-api";
 import { mutateLifecycle } from "../../shared/api/task-api";
@@ -77,7 +76,6 @@ import {
 } from "../../shared/ui/form-exit";
 import { mediaLibraryListQueryOptions } from "../library/media-library-query";
 import { systemStatusQueryOptions } from "../library/system-status-query";
-import { organizeDiscoveryQueryOptions } from "./discovery-query";
 import {
   useOrganizeAdmissionWatchGroup,
   type OrganizeAdmissionWatchEntry,
@@ -99,6 +97,7 @@ import {
   organizePreviewQueryOptions,
 } from "./organize-query";
 import { runItemsQueryOptions } from "./run-detail-query";
+import { useManualOrganizePreparation } from "./use-manual-organize-preparation";
 import { useManualOrganizePreparationHandoff } from "./use-manual-organize-preparation-handoff";
 import {
   runInventoryQueryKey,
@@ -499,21 +498,6 @@ function overviewPendingReason(
   return item.nextAction ?? "该文件当前未就绪；核对当前事实后重新分析。";
 }
 
-function waitsForUnavailableWorker(preparation: OrganizeDiscoveryModel) {
-  return (
-    preparation.worker.ready !== true &&
-    preparation.previewId === null &&
-    preparation.organizeFlow?.continuable !== false &&
-    preparation.progress.materialRefusal === null &&
-    (["queued", "running", "waiting_stability", "analyzing"].includes(
-      preparation.status,
-    ) ||
-      (["completed", "partial_success"].includes(preparation.status) &&
-        preparation.primarySourceCount > 0 &&
-        (preparation.autoPrepare || preparation.frozen)))
-  );
-}
-
 export function ManualOrganizeDialog({
   session,
   onPreparationFound,
@@ -570,85 +554,27 @@ export function ManualOrganizeDialog({
   };
 
   // ---- durable reads -------------------------------------------------
-  const preparationQuery = useQuery(
-    organizeDiscoveryQueryOptions(token, discoveryId, discoveryId !== ""),
-  );
-  const readPreparation =
-    preparationQuery.data?.ok === true
-      ? preparationQuery.data.model
-      : undefined;
-  const [blockedPreparation, setBlockedPreparation] =
-    useState<typeof readPreparation>(undefined);
-  if (
-    readPreparation !== undefined &&
-    readPreparation.discoveryId === discoveryId &&
-    waitsForUnavailableWorker(readPreparation) &&
-    blockedPreparation?.discoveryId !== discoveryId
-  ) {
-    // A Worker outage belongs to this exact preparation. Even another
-    // observer reading a recovered Worker must not advance this screen.
-    setBlockedPreparation(readPreparation);
-  }
-  const workerCheckRequired = blockedPreparation?.discoveryId === discoveryId;
-  const preparation = workerCheckRequired
-    ? blockedPreparation
-    : readPreparation;
-  const [workerReadFailed, setWorkerReadFailed] = useState(false);
-  const workerRead = useMutation({
-    mutationFn: () => fetchOrganizeDiscovery(token, discoveryId),
-    retry: false,
-    onSuccess: (read) => {
-      if (!read.ok || read.model.discoveryId !== discoveryId) {
-        setWorkerReadFailed(true);
-        return;
-      }
-      setWorkerReadFailed(false);
-      queryClient.setQueryData(
-        organizeDiscoveryQueryOptions(token, discoveryId).queryKey,
-        read,
-      );
-      // The current durable result can advance without a Worker if it
-      // has already linked its plan or ended.
-      if (!waitsForUnavailableWorker(read.model)) {
-        setBlockedPreparation(undefined);
-      }
-    },
-    onError: () => setWorkerReadFailed(true),
+  const {
+    preparationQuery,
+    preparation,
+    workerCheckRequired,
+    workerReadFailed,
+    workerReadPending,
+    checkWorker,
+    preparationStartedFull,
+    preparationTwoStep,
+    organizeFlowEnded,
+    preparationObservedLive,
+    showLiveFileSettlement,
+    primaryLimitStopped,
+    primaryLimitAwaitingSettlement,
+    preparationPlanExpected,
+  } = useManualOrganizePreparation({
+    token,
+    discoveryId,
+    filesHost,
+    submitting: session.phase === "submitting",
   });
-  /**
-   * A preparation that was observed during its bounded walk is one full
-   * two-step journey. A preparation reopened only for generation or a summary
-   * read keeps the actual single step instead of inventing a completed one.
-   * The entry status is captured once; later polls keep the same flow.
-   */
-  const [preparationStartedFull] = useState(session.phase === "submitting");
-  const [preparationEntryStatus, setPreparationEntryStatus] = useState<
-    string | null
-  >(null);
-  if (preparation !== undefined && preparationEntryStatus === null) {
-    setPreparationEntryStatus(preparation.status);
-  }
-  const preparationTwoStep =
-    preparationStartedFull ||
-    preparationEntryStatus === "queued" ||
-    preparationEntryStatus === "running" ||
-    preparationEntryStatus === "waiting_stability";
-  const organizeFlowEnded = preparation?.organizeFlow?.continuable === false;
-  const [preparationObservedLive, setPreparationObservedLive] = useState(false);
-  if (
-    preparation !== undefined &&
-    !organizeFlowEnded &&
-    !preparationObservedLive
-  ) {
-    setPreparationObservedLive(true);
-  }
-  // A Files card that saw this work live can still show its own final
-  // skip/ignore or capability result. A reopened ended address reads only
-  // the current preparation and exact Task identity, not the old plan.
-  const showLiveFileSettlement =
-    filesHost &&
-    (preparationStartedFull || preparationObservedLive) &&
-    preparation?.organizeFlow?.status === "completed";
   const intentQuery = useQuery(
     organizeIntentQueryOptions(
       token,
@@ -658,17 +584,6 @@ export function ManualOrganizeDialog({
   );
   const intent =
     intentQuery.data?.ok === true ? intentQuery.data.model : undefined;
-  const primaryLimitStopped =
-    preparation !== undefined &&
-    (preparation.progress.incompleteReason === "primary_limit" ||
-      preparation.progress.materialRefusal === "primary_limit" ||
-      preparation.progress.refusalReasons.includes("primary_limit"));
-  // The walk's durable refusal and the linked Task's settlement are published
-  // by separate commits.  While that exact flow is still continuable, the card
-  // keeps reading the same preparation so the operator sees the real failed
-  // end instead of stopping on a truncated intermediate state.
-  const primaryLimitAwaitingSettlement =
-    primaryLimitStopped && preparation?.organizeFlow?.continuable === true;
   // A re-analysis temporarily clears the linked Preview while the resident
   // Worker plans again.  The intent's own latest saved plan stays readable as
   // the superseded review during that window, so the card never hides the file
@@ -2521,22 +2436,6 @@ export function ManualOrganizeDialog({
 
   // ---- polling while a durable Worker stage still runs ----------------
   const preparationStatus = preparation?.status;
-  /**
-   * A full preparation publishes its completed walk *before* it freezes and
-   * enters the analysis stage, so `completed` alone does not prove that the
-   * whole preparation ended.  While this exact admitted preparation still has
-   * sources an automatic analysis is expected to link, the card keeps reading
-   * the same durable record instead of settling on the intermediate walk
-   * state and missing the plan.
-   */
-  const preparationPlanExpected =
-    preparation !== undefined &&
-    preparation.previewId === null &&
-    (preparationStatus === "completed" ||
-      preparationStatus === "partial_success") &&
-    preparation.primarySourceCount > 0 &&
-    preparation.progress.materialRefusal === null &&
-    (preparation.autoPrepare || preparation.frozen);
   /**
    * A linked summary read is still part of this first preparation until the
    * exact plan is actually handed to the review. Keep reading the same durable
@@ -5164,17 +5063,17 @@ export function ManualOrganizeDialog({
       </Button>
       <Button
         type="button"
-        aria-busy={preparationWorkerBlocking && workerRead.isPending}
+        aria-busy={preparationWorkerBlocking && workerReadPending}
         disabled={
           originalRequest !== null
             ? originalRequestRead.isFetching
             : preparationWorkerBlocking
-              ? workerRead.isPending
+              ? workerReadPending
               : previewQuery.isFetching
         }
         onClick={() => {
           if (originalRequest !== null) void originalRequestRead.refetch();
-          else if (preparationWorkerBlocking) workerRead.mutate();
+          else if (preparationWorkerBlocking) checkWorker();
           else void previewQuery.refetch();
         }}
       >
