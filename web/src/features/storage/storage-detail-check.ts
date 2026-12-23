@@ -9,7 +9,7 @@ import { ApiReadError } from "../../shared/api/api-errors";
 import {
   fetchStorageCheckRun,
   fetchStorageDetail,
-} from "../../shared/api/api-client";
+} from "../../shared/api/storage-management-api";
 import { authStore } from "../../shared/api/auth-store";
 import { useExpiredSignIn } from "../../shared/auth/form-sign-in";
 import { principalIdStorageSegment } from "../../shared/auth/principal-identity";

@@ -1,5 +1,5 @@
 import { infiniteQueryOptions } from "@tanstack/react-query";
-import { fetchStorageInventory } from "../../shared/api/api-client";
+import { fetchStorageInventory } from "../../shared/api/storage-management-api";
 import type { StorageInventoryModel } from "../../entities/storage/storage-management";
 /** Query key for the bounded exact-Active Storage inventory read. */
 export const STORAGE_INVENTORY_QUERY_KEY =

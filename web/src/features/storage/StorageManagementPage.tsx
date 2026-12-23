@@ -88,14 +88,16 @@ import type {
 import {
   fetchStorageEdit,
   fetchStorageAuthority,
-  fetchStorageDetail,
-  fetchStorageInventory,
   submitStorageLifecycle,
 } from "../../shared/api/api-client";
 import type {
   StorageSaveAuthority,
   StorageSubmissionReceipt,
 } from "../../shared/api/api-client";
+import {
+  fetchStorageDetail,
+  fetchStorageInventory,
+} from "../../shared/api/storage-management-api";
 import { useConfirmedStorageExit } from "./confirmed-storage-exit";
 import {
   STORAGE_FORM_TIMEOUT,
