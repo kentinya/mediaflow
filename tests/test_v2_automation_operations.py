@@ -588,7 +588,7 @@ class AutomationDisabledScheduleJourneyTests(unittest.TestCase):
                 ("source",),
                 ("source",),
             ),
-            execution_authority=value.api._automation_execution_authority,
+            execution_authority=value.api._automation.execution_authority,
         )
 
     def _disable(self, value) -> None:

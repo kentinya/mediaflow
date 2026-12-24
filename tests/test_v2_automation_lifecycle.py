@@ -883,7 +883,7 @@ class AutomationLifecycleApiTests(unittest.TestCase):
                 ("source",),
                 ("source",),
             ),
-            execution_authority=self.api._automation_execution_authority,
+            execution_authority=self.api._automation.execution_authority,
         )
         (task,) = scheduler.tick(now)
         self.assertIsNotNone(self.runtime.get_latest_automation_definition_occurrence("nightly"))
@@ -1324,7 +1324,7 @@ class AutomationLifecycleApiTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertTrue(intent["committed"])
         self.assertEqual(intent["committedDefinitionId"], copy_id)
-        other_actor = self.api._automation_workspace.copy_intent(
+        other_actor = self.api._automation.workspace.copy_intent(
             "nightly",
             actor="someone-else",
             expected_revision_id=candidate["active"]["revisionId"],
@@ -1492,7 +1492,7 @@ class AutomationLifecycleApiTests(unittest.TestCase):
         self.assertIsNotNone(intent["active"])
         self.assertTrue(intent["lastObserved"]["published"])
 
-        other_actor = self.api._automation_workspace.removal_intent(
+        other_actor = self.api._automation.workspace.removal_intent(
             "nightly",
             actor="someone-else",
             expected_revision_id=fence["expectedRevisionId"],
@@ -2269,9 +2269,11 @@ class SameFileRemovalAuthorityTests(unittest.TestCase):
             connection.execute("BEGIN IMMEDIATE")
             holder.append(connection)
 
-        import mediaflow.interfaces.service_api as service_api_module
+        from mediaflow.application.automation_workspace_commands import (
+            AutomationWorkspaceCommandService,
+        )
 
-        original_remove = service_api_module.AutomationWorkspaceCommandService.remove_object
+        original_remove = AutomationWorkspaceCommandService.remove_object
 
         def remove_with_contention(workspace, definition_id, **kwargs):
             kwargs["before_publish"] = contention
@@ -2279,7 +2281,7 @@ class SameFileRemovalAuthorityTests(unittest.TestCase):
 
         try:
             with patch.object(
-                service_api_module.AutomationWorkspaceCommandService,
+                AutomationWorkspaceCommandService,
                 "remove_object",
                 remove_with_contention,
             ):

@@ -429,8 +429,8 @@ class RunOnceApiTests(unittest.TestCase):
         """
 
         with patch.object(
-            value.api,
-            "_automation_now",
+            value.api._automation,
+            "now",
             return_value=value.clock.now + timedelta(minutes=5),
         ):
             status, document = self.request(
@@ -558,7 +558,7 @@ class RunOnceApiTests(unittest.TestCase):
             provider_factory=provider_factory,
             strategy_factory=strategy_runner_from_configuration,
             history_factory=JsonLinesOperationHistoryRepository,
-            execution_authority=value.api._automation_execution_authority,
+            execution_authority=value.api._automation.execution_authority,
         )
 
     def execute(self, value):
@@ -943,8 +943,8 @@ class RunOnceApiTests(unittest.TestCase):
                     AutomationExecutionAuthority,
                 )
 
-                original = value.api._automation_execution_authority
-                value.api._automation_execution_authority = AutomationExecutionAuthority(
+                original = value.api._automation.execution_authority
+                value.api._automation.execution_authority = AutomationExecutionAuthority(
                     value.repository,
                     permission_authority=original._permission_authority,
                     publication_principal_resolver=lambda _task, _definition: "admin",
@@ -3691,7 +3691,7 @@ class RunOnceApiTests(unittest.TestCase):
                 provider_factory=lambda ids: MetadataProviderRegistry((provider,)),
                 strategy_factory=strategy_runner_from_configuration,
                 history_factory=JsonLinesOperationHistoryRepository,
-                execution_authority=value.api._automation_execution_authority,
+                execution_authority=value.api._automation.execution_authority,
             )
 
             def runner(task, claim, clock=None, heartbeat=None):
@@ -3812,7 +3812,7 @@ class RunOnceApiTests(unittest.TestCase):
                 provider_factory=lambda ids: MetadataProviderRegistry((provider,)),
                 strategy_factory=strategy_runner_from_configuration,
                 history_factory=JsonLinesOperationHistoryRepository,
-                execution_authority=value.api._automation_execution_authority,
+                execution_authority=value.api._automation.execution_authority,
             )
 
             def runner(task, claim, clock=None, heartbeat=None):
@@ -3904,7 +3904,7 @@ class RunOnceApiTests(unittest.TestCase):
             provider_factory=lambda ids: MetadataProviderRegistry((provider,)),
             strategy_factory=strategy_runner_from_configuration,
             history_factory=JsonLinesOperationHistoryRepository,
-            execution_authority=value.api._automation_execution_authority,
+            execution_authority=value.api._automation.execution_authority,
         )
 
         def runner(task, claim, clock=None, heartbeat=None):

@@ -5617,7 +5617,7 @@ def automation_lifecycle_state(
         if active is not None
         else []
     )
-    occurrences = getattr(state.api, "_automation_occurrences", None)
+    occurrences = state.api._automation.occurrences
     authority_state = None
     if active is not None:
         stored = next(
@@ -6072,7 +6072,7 @@ def crowd_automation_command_trail(state: AppState, *, edits: int) -> dict[str, 
     the shape B reproduced.
     """
 
-    workspace = getattr(state.api, "_automation_workspace", None)
+    workspace = state.api._automation.workspace
     configuration_service = state.managed.configuration_service
     active = configuration_service.active()
     if workspace is None or active is None:
@@ -6142,7 +6142,7 @@ def run_automation_scheduler_tick(
         return {"error": f"runtime configuration did not load: {type(error).__name__}"}
     scheduler = IntervalScheduler(
         state.repository,
-        execution_authority=state.api._automation_execution_authority,
+        execution_authority=state.api._automation.execution_authority,
         configuration_snapshot_resolver=lambda: SchedulerConfigurationSnapshot(
             active.revision_id,
             active.digest,

@@ -1,22 +1,12 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from datetime import UTC, datetime
 from functools import partial
 from uuid import uuid4
 
 from mediaflow.application.accounts import AccountService
 from mediaflow.application.api_tokens import ApiTokenService
 from mediaflow.application.automation import ProcessingWorkerService
-from mediaflow.application.automation_definition_occurrence import (
-    AutomationDefinitionOccurrenceService,
-)
-from mediaflow.application.automation_execution_authority import (
-    AutomationExecutionAuthority,
-)
-from mediaflow.application.automation_workspace_commands import (
-    AutomationWorkspaceCommandService,
-)
 from mediaflow.application.configuration_snapshot import (
     ManagedConfigurationService,
 )
@@ -31,6 +21,7 @@ from mediaflow.application.resident_services import ResidentServiceService
 from mediaflow.domain.security import ApiPermission, ResolvedApiPrincipal
 from mediaflow.infrastructure.sqlite_runtime import SCHEMA_VERSION
 from mediaflow.interfaces.api_audit import ApiAudit, skip_api_read_audit
+from mediaflow.interfaces.api_automation import ApiAutomation, ConfiguredPermissionAuthority
 from mediaflow.interfaces.api_configuration import build_configuration_services
 from mediaflow.interfaces.api_error_responses import api_error_response
 from mediaflow.interfaces.api_http import (
@@ -55,11 +46,7 @@ from mediaflow.interfaces.authentication_routes import (
 from mediaflow.interfaces.authentication_routes import (
     SESSION_COOKIE_NAME as SESSION_COOKIE_NAME,
 )
-from mediaflow.interfaces.automation_commands import AutomationCommandRoutes
-from mediaflow.interfaces.automation_read_routes import AutomationReadRoutes
 from mediaflow.interfaces.automation_routes import AutomationRoutes
-from mediaflow.interfaces.automation_run_once_routes import AutomationRunOnceRoutes
-from mediaflow.interfaces.automation_settings_routes import AutomationSettingsRoutes
 from mediaflow.interfaces.configuration_object_routes import ConfigurationObjectRoutes
 from mediaflow.interfaces.configuration_readiness import ConfigurationReadiness
 from mediaflow.interfaces.configuration_routes import ConfigurationRoutes
@@ -92,51 +79,6 @@ _V2_STATIC_CSP = (
     "object-src 'none'; base-uri 'none'; "
     "frame-ancestors 'none'; form-action 'none'"
 )
-
-
-class _CurrentConfiguredPermissionAuthority:
-    """Resolve principal permissions from the current managed configuration."""
-
-    def __init__(
-        self, fallback, configuration_service=None, account_service=None, api_tokens=None
-    ) -> None:
-        self._fallback = tuple(fallback)
-        self._configuration_service = configuration_service
-        self._account_service = account_service
-        self._api_tokens = api_tokens
-        if configuration_service is not None:
-            self._runtime_snapshot_validator = configuration_service.validate_runtime_snapshot
-
-    def token_owner(self, principal_id: str) -> str | None:
-        return self._api_tokens.issuing_account_id(principal_id) if self._api_tokens else None
-
-    def has_permission(self, principal_id: str, permission: str | ApiPermission) -> bool:
-        if self._account_service is not None:
-            return self._account_service.has_permission(principal_id, permission)
-        principals = self._current_principals()
-        expected = permission.value if isinstance(permission, ApiPermission) else str(permission)
-        for principal in principals:
-            if principal.principal_id != principal_id:
-                continue
-            if getattr(principal, "enabled", True) is not True:
-                return False
-            permissions = getattr(principal, "permissions", ())
-            return any(
-                item == permission or getattr(item, "value", str(item)) == expected
-                for item in permissions
-            )
-        return False
-
-    def _current_principals(self):
-        if self._configuration_service is None:
-            return self._fallback
-        active = self._configuration_service.active()
-        if active is None:
-            raise RuntimeError("managed Active configuration is unavailable")
-        from mediaflow.infrastructure.runtime_configuration import load_runtime_configuration
-
-        runtime = load_runtime_configuration(active.document)
-        return runtime.api_principals
 
 
 class MediaFlowApi:
@@ -219,7 +161,7 @@ class MediaFlowApi:
             configuration_service=configuration_service,
             metadata_provider_registry_factory=metadata_provider_registry_factory,
             storage_adapters=self._storage_adapters,
-            run_once_authority_factory=lambda: _CurrentConfiguredPermissionAuthority(
+            run_once_authority_factory=lambda: ConfiguredPermissionAuthority(
                 self._principals, configuration_service, self._accounts
             ),
             intents=manual_intent_service,
@@ -269,60 +211,16 @@ class MediaFlowApi:
             execution=manual_execution_service,
             recovery=manual_recovery_service,
         )
-        from mediaflow.application.automation_execution_intent import (
-            assert_schedule_continuity,
-            live_definition,
-            resolve_principal,
-        )
-
-        if configuration_service is not None:
-            configuration_service.bind_automation_publication_authority(
-                _CurrentConfiguredPermissionAuthority(
-                    self._principals, configuration_service, self._accounts, self._api_tokens
-                )
-            )
-        self._automation_execution_authority = AutomationExecutionAuthority(
+        self._automation = ApiAutomation(
             repository,
-            permission_authority=_CurrentConfiguredPermissionAuthority(
-                self._principals, configuration_service, self._accounts
-            ),
-            publication_principal_resolver=(
-                lambda job, definition: resolve_principal(configuration_service, job, definition)
-            )
-            if configuration_service is not None
-            else None,
-            live_intent_checker=(
-                lambda job, definition: assert_schedule_continuity(
-                    configuration_service, job, definition
-                )
-            )
-            if configuration_service is not None
-            else None,
-            live_definition_resolver=(
-                lambda definition_id: live_definition(configuration_service, definition_id)
-            )
-            if configuration_service is not None
-            else None,
+            configuration_service,
+            principals=self._principals,
+            accounts=self._accounts,
+            api_tokens=self._api_tokens,
+            configuration=self._configuration_services,
+            preparation=self._organizing_preparation,
+            checkpoints=self._organizing_tasks.checkpoints,
         )
-        self._automation_occurrences = AutomationDefinitionOccurrenceService(repository)
-        self._automation_occurrences.attach_checkpoint_service(self._organizing_tasks.checkpoints)
-        # The V2 Automation workspace reuses the same managed-object authority as
-        # the current API/CLI, so one checked Save cannot diverge from normalization,
-        # validation, audit, concurrency or checked activation semantics; it only
-        # composes the focused definition change and delegates publication.
-        self._automation_workspace = (
-            AutomationWorkspaceCommandService(self._configuration_services.objects)
-            if self._configuration_services.objects is not None
-            else None
-        )
-        if self._automation_workspace is not None:
-            # The workspace's historical definition resolution reads the
-            # definition's newest durable occurrence through this bounded
-            # reader so a retained occurrence pins the exact published
-            # revision its run used.  It is a read-only dependency.
-            self._automation_workspace.bind_occurrence_store(
-                lambda definition_id: self._automation_occurrences.latest(definition_id)
-            )
         self._worker_service = worker_service
         if self._worker_service is None:
             try:
@@ -822,77 +720,12 @@ class MediaFlowApi:
         )
 
     def _automation_routes(self) -> AutomationRoutes:
-        run_once = AutomationRunOnceRoutes(
-            self._organizing_preparation.run_once, self._organizing_preparation.discovery
+        return self._automation.routes(
+            self._configuration_service,
+            runtime=self._runtime,
+            publication=self._publication,
+            audit=self._request_audit,
         )
-        return AutomationRoutes(
-            configuration_objects=self._configuration_services.objects,
-            refresh_binding=self._runtime.refresh,
-            reads=self._automation_read_routes(),
-            commands=AutomationCommandRoutes(
-                workspace=self._automation_workspace,
-                managed=self._configuration_service,
-                configuration_objects=self._configuration_services.objects,
-                run_once=run_once,
-                apply_publication=self._publication.publish_automation,
-            ),
-            run_once=run_once,
-            settings=AutomationSettingsRoutes(
-                self._configuration_services.automation_settings,
-                binding_lock=self._runtime.lock,
-                refresh_binding=self._runtime.refresh_locked,
-                prepare_binding=self._runtime.prepare,
-                adopt_binding=self._runtime.adopt,
-                audit=self._request_audit.record_safely,
-            ),
-        )
-
-    def _automation_read_routes(self) -> AutomationReadRoutes:
-        return AutomationReadRoutes(
-            repository=self._repository,
-            managed=self._configuration_service,
-            configuration_objects=self._configuration_services.objects,
-            occurrences=self._automation_occurrences,
-            workspace=self._automation_workspace,
-            run_once=self._organizing_preparation.run_once,
-            now=self._automation_now,
-            timezone_name=self._automation_system_timezone,
-        )
-
-    def _automation_now(self) -> datetime:
-        """The single evaluation instant the Automation cards are computed at.
-
-        Overridable so a controlled-clock test can assert one exact calendar
-        boundary without freezing the process clock; production always reads
-        the real current instant.
-        """
-
-        return datetime.now(UTC)
-
-    def _automation_system_timezone(self) -> str:
-        """The one configured system timezone the metric calendar uses.
-
-        Read from the same Active managed document the rest of the surface
-        reads, never from a Cron/browser value.  An unreadable/absent timezone
-        is explicitly ``UTC`` with a truthful ``available: False`` marker at
-        the metric level, so a card never silently pretends a different zone.
-        """
-
-        binding = self._runtime.binding
-        configuration = getattr(binding, "runtime_configuration", None)
-        timezone = getattr(configuration, "timezone", None)
-        if isinstance(timezone, str) and timezone.strip():
-            return timezone.strip()
-        if self._configuration_service is not None:
-            try:
-                active = self._configuration_service.active()
-            except Exception:
-                active = None
-            if active is not None and isinstance(active.document, dict):
-                candidate = active.document.get("timezone")
-                if isinstance(candidate, str) and candidate.strip():
-                    return candidate.strip()
-        return "UTC"
 
     def _rules_routes(self) -> RulesRoutes:
         return RulesRoutes(

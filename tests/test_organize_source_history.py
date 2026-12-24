@@ -798,7 +798,7 @@ class _SourceHistoryJourneyTests(unittest.TestCase):
             provider_factory=lambda ids: value.provider_registry,
             strategy_factory=strategy_runner_from_configuration,
             history_factory=JsonLinesOperationHistoryRepository,
-            execution_authority=value.api._automation_execution_authority,
+            execution_authority=value.api._automation.execution_authority,
         )
         scheduling = TaskSchedulingService(value.repository, capacity=10)
         worker_id = f"run-once-worker-{len(value.repository.list_tasks())}"
@@ -1138,7 +1138,7 @@ class DueOccurrenceHistoryExclusionJourneyTests(_SourceHistoryJourneyTests):
                     ("library",),
                 ),
                 scheduling_service=scheduling,
-                execution_authority=value.api._automation_execution_authority,
+                execution_authority=value.api._automation.execution_authority,
             )
             # The first tick emits the definition's due occurrence; one
             # interval later the next occurrence is due again.
