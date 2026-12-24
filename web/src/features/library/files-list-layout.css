@@ -1,0 +1,913 @@
+/* --- Slice 37 reference Files composition ------------------------------- */
+.mf-files-page {
+  padding: 20px 18px 28px 23px;
+  border-radius: 0;
+  background: var(--theme-panel);
+  color: var(--theme-ink);
+}
+
+.mf-files-header {
+  height: 62px;
+  align-items: flex-start;
+  flex-wrap: nowrap;
+  margin: 0 0 18px;
+}
+
+.mf-files-title {
+  min-width: 0;
+}
+
+.mf-files-header :is(h1, h2) {
+  margin: 0;
+  color: var(--theme-ink);
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 36px;
+}
+
+.mf-files-header p {
+  margin: 4px 0 0;
+  color: var(--theme-muted);
+  font-size: 15px;
+  line-height: 22px;
+}
+
+.mf-files-header-actions {
+  margin-left: auto;
+  padding-top: 11px;
+}
+
+.mf-files-page
+  .mf-button:not(:where(.mf-storage-card-actions > *, .mf-offline-feedback *)) {
+  min-height: 40px;
+  border-color: var(--theme-edge);
+  border-radius: 5px;
+  background: var(--theme-panel);
+  color: var(--theme-ink);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+/* The later geometry block above paints every Files action white, so the
+   unavailable and primary palettes are restated here at the same specificity
+   to keep a disabled label legible and the primary fill white-on-blue. */
+.mf-files-page
+  .mf-button:not(
+    :where(.mf-storage-card-actions > *, .mf-offline-feedback *)
+  ):disabled {
+  border-color: var(--files-disabled-line);
+  background: var(--files-disabled-surface);
+  color: var(--files-disabled-ink);
+  opacity: 1;
+}
+
+.mf-files-page
+  .mf-button-primary:not(
+    :where(.mf-storage-card-actions > *, .mf-offline-feedback *)
+  ) {
+  border-color: var(--files-button-fill);
+  background: var(--files-button-fill);
+  color: #ffffff;
+}
+
+.mf-files-page
+  .mf-button-primary:not(
+    :where(.mf-storage-card-actions > *, .mf-offline-feedback *)
+  ):disabled {
+  border-color: var(--files-disabled-line);
+  background: var(--files-disabled-surface);
+  color: var(--files-disabled-ink);
+}
+
+.mf-files-page .mf-files-header-actions .mf-button-primary {
+  min-width: 122px;
+  padding: 9px 14px;
+}
+
+.mf-files-banner {
+  height: 46px;
+  align-items: center;
+  margin: 0 0 11px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--theme-field);
+  color: var(--theme-accent-ink);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.mf-banner-icon {
+  width: 21px;
+  height: 21px;
+  color: var(--theme-accent-ink);
+  background: transparent;
+}
+
+.mf-banner-icon::before {
+  content: "";
+  position: absolute;
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+  background: var(--theme-primary);
+}
+
+.mf-banner-icon {
+  position: relative;
+  z-index: 0;
+  font-size: 0;
+}
+
+.mf-banner-icon::after {
+  content: "i";
+  position: absolute;
+  z-index: 1;
+  color: #ffffff;
+  font-size: 13px;
+  font-style: normal;
+  font-weight: 700;
+  line-height: 21px;
+}
+
+.mf-library-summary {
+  width: 309px;
+  height: 123px;
+  align-items: flex-start;
+  gap: 14px;
+  margin: 0 0 20px;
+  padding: 14px 16px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 5px;
+  background: var(--theme-panel);
+}
+
+.mf-summary-icon {
+  display: inline-flex;
+  width: 40px;
+  height: 40px;
+  align-items: center;
+  justify-content: center;
+  color: var(--theme-accent-ink);
+}
+
+.mf-summary-icon svg {
+  width: 36px;
+  height: 36px;
+  stroke-width: 1.5;
+}
+
+.mf-summary-text {
+  gap: 4px;
+  min-width: 0;
+  padding-top: 1px;
+  color: var(--theme-muted);
+  font-size: 14px;
+  line-height: 19px;
+}
+
+.mf-summary-title {
+  position: relative;
+  gap: 10px;
+  color: var(--theme-ink);
+  font-size: 16px;
+  line-height: 22px;
+}
+
+.mf-summary-library-select {
+  position: absolute;
+  inset: -3px auto -3px -3px;
+  width: 100px;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.mf-pill {
+  padding: 2px 9px;
+  font-size: 12px;
+  line-height: 17px;
+}
+
+.mf-pill-enabled {
+  background: var(--theme-ok-bg);
+  color: var(--theme-ok);
+}
+
+.mf-files-workarea {
+  height: 535px;
+  gap: 14px;
+  align-items: stretch;
+}
+
+.mf-files-pane {
+  height: 535px;
+  padding: 0 14px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 5px;
+  background: var(--theme-panel);
+  /* Constrained column layout: sticky toolbar, scrollable row viewport with
+     min-height 0, footer outside the viewport. */
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.mf-files-toolbar {
+  /* Task 44.5 RO-5: the toolbar reserves the height of its real contents.
+     A fixed 52px wrapper previously hid a wrapped control row behind the
+     entry viewport; min-height keeps the normal desktop density while the
+     actual rows define the reserved space. */
+  min-height: 52px;
+  margin: 0;
+  border-bottom: 1px solid var(--theme-edge);
+  flex: 0 0 auto;
+}
+
+.mf-files-page .mf-breadcrumbs {
+  gap: 8px;
+  /* The bounded path region: it shrinks before the controls, keeps one line
+     and scrolls its own combined path horizontally.  It never wraps into the
+     control row and never widens the page.  The small floor is what makes the
+     row reflow deliberately once the pane genuinely cannot hold both the path
+     and the complete control labels. */
+  flex: 1 1 0;
+  min-width: 6rem;
+  flex-wrap: nowrap;
+  overflow: hidden;
+  color: var(--theme-ink);
+  font-size: 15px;
+  line-height: 22px;
+}
+
+/* The breadcrumb track is the only horizontally scrollable part of the path
+   region: combined long paths stay reachable without moving the controls. */
+.mf-crumb-track {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+  padding: 0 2px 2px;
+  list-style: none;
+  overflow-x: auto;
+  overflow-y: hidden;
+  white-space: nowrap;
+  scrollbar-width: thin;
+  /* The track is the offset parent of its segments, so the "reveal the
+     current segment" scroll measures against this scrollable region and not
+     against the page. */
+  position: relative;
+}
+
+.mf-crumb-track .mf-crumb {
+  flex: 0 0 auto;
+  /* One overlong segment elides to at most 22ch, and never wider than the
+     bounded region itself: when the pane is genuinely narrow the current
+     segment still fits the visible track and stays reachable by scrolling. */
+  max-width: min(22ch, 100%);
+}
+
+.mf-crumb-separator {
+  color: var(--theme-muted);
+}
+
+/* One overlong segment elides locally; its complete exact name stays
+   available through the label title and its explicit accessible name. */
+.mf-crumb-link {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mf-crumb-link.is-current {
+  color: var(--theme-ink);
+  font-weight: 600;
+}
+
+/* The complete exact segment disclosed on hover and on keyboard focus.  It
+   renders above every clipping ancestor through a portal, so a bounded path
+   region can never clip the name it is disclosing. */
+.mf-crumb-disclosure {
+  position: fixed;
+  z-index: 60;
+  padding: 4px 8px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 5px;
+  background: var(--theme-panel);
+  box-shadow: 0 6px 16px
+    color-mix(in srgb, var(--theme-primary) 16%, transparent);
+  color: var(--theme-ink);
+  font-size: 13px;
+  line-height: 20px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+.mf-crumb-home {
+  display: inline-flex;
+  width: 20px;
+  height: 26px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  color: var(--theme-accent-ink);
+}
+
+.mf-crumb-home svg {
+  width: 18px;
+  height: 18px;
+}
+
+.mf-files-page .mf-link-button {
+  color: var(--theme-ink);
+}
+
+.mf-crumb {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.mf-files-pane .mf-button {
+  min-height: 39px;
+  padding: 8px 13px;
+}
+
+.mf-files-pane .mf-button svg {
+  width: 17px;
+  height: 17px;
+  vertical-align: -4px;
+}
+
+.mf-files-table-scroll {
+  /* The rows scroll inside the bounded pane below the toolbar. */
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: auto;
+}
+
+.mf-files-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  border-bottom: 1px solid var(--theme-edge);
+  background: var(--theme-panel);
+}
+
+.mf-files-table thead th:hover {
+  background: var(--theme-field);
+}
+
+.mf-files-table {
+  width: 100%;
+  min-width: 640px;
+  font-size: 12px;
+  line-height: 17px;
+}
+
+.mf-files-table th {
+  position: relative;
+  height: 43px;
+  padding: 0 10px;
+  color: var(--theme-accent-ink);
+  font-size: 12px;
+  font-weight: 600;
+  vertical-align: middle;
+}
+
+.mf-files-table td {
+  height: 51px;
+  padding: 0 6px;
+  border-color: var(--theme-edge);
+  color: var(--theme-ink);
+  vertical-align: middle;
+}
+
+.mf-files-table th:nth-child(1),
+.mf-files-table td:nth-child(1) {
+  width: 34px;
+}
+
+.mf-files-table th:nth-child(2),
+.mf-files-table td:nth-child(2) {
+  width: var(--mf-col-name-width, auto);
+}
+
+.mf-files-table th:nth-child(3),
+.mf-files-table td:nth-child(3) {
+  width: var(--mf-col-type-width, 76px);
+}
+
+.mf-files-table th:nth-child(4),
+.mf-files-table td:nth-child(4) {
+  width: var(--mf-col-size-width, 92px);
+}
+
+.mf-files-table th:nth-child(5),
+.mf-files-table td:nth-child(5) {
+  width: var(--mf-col-modified-width, 128px);
+  white-space: nowrap;
+}
+
+.mf-files-table td:nth-child(5) {
+  white-space: normal;
+  line-height: 17px;
+}
+
+.mf-files-table input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--theme-primary);
+}
+
+.mf-files-table tbody td {
+  transition: background-color 120ms ease;
+}
+
+.mf-files-table tbody tr:not(.is-selected):hover td {
+  background: var(--theme-panel);
+}
+
+.mf-files-table tbody tr.is-selected td {
+  background: var(--theme-field);
+}
+
+.mf-files-table tbody tr.is-selected:hover td {
+  background: var(--theme-field);
+}
+
+.mf-files-table tbody tr:not(.is-selected):active td {
+  background: var(--theme-field);
+}
+
+.mf-sort-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  min-height: 28px;
+  margin: -2px 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: inherit;
+  padding: 2px 4px;
+  cursor: pointer;
+}
+
+.mf-sort-button:hover,
+.mf-sort-button:focus-visible {
+  color: var(--files-accent-strong);
+  background: var(--theme-field);
+}
+
+.mf-sort-button.is-active {
+  color: var(--theme-accent-ink);
+}
+
+.mf-sort-indicator {
+  display: inline-flex;
+  width: 14px;
+  height: 14px;
+  align-items: center;
+  justify-content: center;
+  color: var(--theme-muted);
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.mf-sort-indicator svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 2;
+}
+
+.mf-sort-button:hover .mf-sort-indicator,
+.mf-sort-button:focus-visible .mf-sort-indicator,
+.mf-sort-button.is-active .mf-sort-indicator {
+  opacity: 1;
+}
+
+.mf-sort-button.is-active .mf-sort-indicator {
+  color: var(--files-accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mf-sort-indicator {
+    transition: none;
+  }
+}
+
+.mf-cell-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/*
+ * Exact Storage identity presentation.  A Files name or path whose real
+ * characters begin or end with whitespace renders its server value verbatim
+ * plus one visible boundary marker per edge, so `SSH ` stays distinguishable
+ * from `SSH` without ever rewriting the value that will be requested.
+ * Ordinary names render as plain text and are visually unchanged.
+ */
+.mf-identity-label {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  overflow: hidden;
+}
+
+.mf-identity-label > .mf-ws-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  /* The exact value, including its boundary whitespace, is not re-collapsed. */
+  white-space: pre;
+}
+
+.mf-ws-marker {
+  flex: none;
+  padding: 0 1px;
+  color: var(--theme-warn);
+  background: var(--theme-warn-bg);
+  border-radius: 2px;
+  font-size: 0.85em;
+  line-height: 1.2;
+}
+
+.mf-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  border: 0;
+  white-space: nowrap;
+}
+
+.mf-cell-name > .mf-link-button,
+.mf-cell-name > span {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 7px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mf-file-icon {
+  display: inline-flex;
+  width: 25px;
+  height: 34px;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 25px;
+  overflow: hidden;
+  border-radius: 3px;
+}
+
+.mf-file-icon svg {
+  width: 24px;
+  height: 28px;
+  stroke-width: 1.3;
+}
+
+.mf-file-icon-folder {
+  height: 25px;
+  color: var(--theme-accent-ink);
+}
+
+.mf-file-icon-document {
+  color: var(--theme-muted);
+}
+
+.mf-files-table .mf-button-small {
+  min-width: 50px;
+  min-height: 28px;
+  padding: 4px 9px;
+  border-radius: 5px;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.mf-row-more {
+  display: inline-flex;
+  width: 25px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  margin-left: 3px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--theme-accent-ink);
+  vertical-align: middle;
+}
+
+.mf-row-more svg {
+  width: 17px;
+  height: 17px;
+}
+
+.mf-row-more:disabled {
+  opacity: 1;
+  cursor: not-allowed;
+}
+
+.mf-files-batch-action {
+  position: fixed;
+  z-index: 20;
+  right: calc(16px + env(safe-area-inset-right, 0px));
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  display: grid;
+  justify-items: end;
+  gap: 6px;
+  max-width: calc(100% - 32px);
+  pointer-events: none;
+  visibility: hidden;
+  translate: 0 calc(100% + 20px + env(safe-area-inset-bottom, 0px));
+  transition:
+    translate 180ms ease-in,
+    visibility 0s linear 180ms;
+}
+
+.mf-files-batch-action[data-visible="true"] {
+  visibility: visible;
+  translate: 0 0;
+  transition: translate 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mf-files-batch-action,
+  .mf-files-batch-action[data-visible="true"] {
+    translate: none;
+    transition: none;
+  }
+}
+
+.mf-files-batch-action > span {
+  padding: 5px 9px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 6px;
+  background: var(--theme-panel);
+  color: var(--theme-ink);
+  font-size: 13px;
+}
+
+.mf-files-page .mf-files-batch-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px 0 13px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 999px;
+  background: var(--theme-pop);
+  color: var(--theme-ink);
+  box-shadow: 0 4px 12px rgb(12 19 40 / 16%);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.mf-files-batch-action[data-visible="true"] .mf-files-batch-button {
+  pointer-events: auto;
+}
+
+.mf-files-batch-button svg {
+  width: 19px;
+  height: 19px;
+  color: var(--theme-accent-ink);
+}
+
+.mf-files-page .mf-files-batch-button:not(:disabled):active {
+  background: var(--theme-raise);
+}
+
+@media (hover: hover) {
+  .mf-files-page .mf-files-batch-button:not(:disabled):hover {
+    border-color: var(--theme-accent-ink);
+  }
+}
+
+.mf-files-page .mf-files-batch-button:focus-visible {
+  outline: 2px solid var(--theme-accent-ink);
+  outline-offset: 3px;
+}
+
+.mf-files-batch-button:disabled svg {
+  color: inherit;
+}
+
+/* The drawer is part of the reference state, not a second page shell. */
+.mf-files-drawer {
+  top: 67px;
+  right: 3px;
+  bottom: 23px;
+  width: 425px;
+  grid-template-columns: 150px minmax(0, 1fr);
+  background: var(--theme-panel);
+  border-color: var(--theme-edge);
+  border-radius: 7px;
+  box-shadow: 0 10px 28px
+    color-mix(in srgb, var(--theme-primary) 10%, transparent);
+}
+
+.mf-files-drawer-steps {
+  padding: 15px 10px;
+  border-color: var(--theme-edge);
+  background: var(--theme-panel);
+}
+
+.mf-files-drawer-steps li + li {
+  margin-top: 8px;
+}
+
+.mf-files-drawer-steps button {
+  min-height: 42px;
+  gap: 9px;
+  padding: 9px 8px;
+  border-radius: 6px;
+  font-size: 15px;
+  line-height: 22px;
+}
+
+.mf-files-drawer-steps button span {
+  width: 26px;
+  height: 26px;
+  flex-basis: 26px;
+  font-size: 14px;
+}
+
+.mf-files-drawer-body {
+  padding: 16px 18px;
+}
+
+.mf-files-drawer-panel {
+  gap: 6px;
+}
+
+.mf-files-drawer-panel h3 {
+  font-size: 18px;
+  line-height: 25px;
+}
+
+.mf-files-drawer-helper {
+  margin: 0 0 13px;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.mf-files-drawer-panel label {
+  margin-top: 8px;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.mf-files-drawer-panel input {
+  height: 37px;
+  padding: 7px 10px;
+  border-color: var(--theme-edge);
+  border-radius: 5px;
+  font-size: 15px;
+  line-height: 21px;
+}
+
+.mf-files-drawer-panel small {
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.mf-files-toggle {
+  min-height: 35px;
+  gap: 9px;
+  margin-top: 16px !important;
+  font-size: 15px !important;
+  font-weight: 400 !important;
+}
+
+.mf-files-toggle input {
+  width: 42px !important;
+  height: 24px !important;
+  appearance: none;
+  position: relative;
+  border: 0 !important;
+  border-radius: 999px !important;
+  background: var(--theme-raise) !important;
+  cursor: pointer;
+}
+
+.mf-files-toggle input::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--theme-panel);
+  transition: transform 120ms ease;
+}
+
+.mf-files-toggle input:checked {
+  background: var(--theme-primary) !important;
+}
+
+.mf-files-toggle input:checked::after {
+  transform: translateX(18px);
+}
+
+@media (max-width: 850px) {
+  .mf-files-page {
+    padding: 18px 14px 24px;
+  }
+
+  .mf-files-header {
+    height: auto;
+    flex-wrap: wrap;
+  }
+
+  .mf-files-header-actions {
+    width: 100%;
+    padding-top: 0;
+  }
+
+  .mf-files-workarea {
+    height: auto;
+    flex-direction: column;
+  }
+
+  .mf-files-pane {
+    width: 100%;
+    height: auto;
+    min-height: 300px;
+    flex-basis: auto;
+  }
+
+  .mf-files-drawer {
+    top: 74px;
+    right: 8px;
+    bottom: 8px;
+    width: min(425px, calc(100vw - 16px));
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Files: zero-ResourceLibrary empty state                             */
+/* ------------------------------------------------------------------ */
+
+.mf-library-empty-block {
+  display: grid;
+  gap: 16px;
+}
+
+.mf-library-empty {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 72px 24px;
+  text-align: center;
+}
+
+.mf-library-empty-icon {
+  color: var(--accent);
+}
+
+.mf-library-empty-icon svg {
+  width: 72px;
+  height: 72px;
+}
+
+.mf-library-empty h3 {
+  margin: 4px 0 0;
+  font-size: 20px;
+}
+
+.mf-library-empty p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.mf-library-empty .mf-button {
+  margin-top: 8px;
+}
+
+.mf-library-empty-prerequisite {
+  max-width: 420px;
+}

@@ -14,14 +14,13 @@
  */
 
 /// <reference types="node" />
-import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { readStylesheet } from "./read-stylesheet";
 
-const css = readFileSync(
+const css = readStylesheet(
   resolve(dirname(fileURLToPath(import.meta.url)), "styles.css"),
-  "utf8",
 );
 
 /** Every rule block whose selector list contains `needle`. */

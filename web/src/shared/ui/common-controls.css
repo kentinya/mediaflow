@@ -1,0 +1,551 @@
+.mf-button {
+  border: 1px solid var(--button-fill);
+  border-radius: 6px;
+  background: var(--button-fill);
+  color: #ffffff;
+  padding: 9px 14px;
+  cursor: pointer;
+}
+
+/* Primary hover/focus darkens the fill; the white label keeps its contrast.
+   The fill token is deliberately distinct from accent-coloured text, which
+   becomes a light ink under the dark appearance scheme. */
+.mf-button:not(:disabled):is(:focus-visible, :active) {
+  border-color: var(--button-fill-strong);
+  background: var(--button-fill-strong);
+}
+
+/* Hover is a pointer affordance, not a retained touch/focus state. */
+@media (hover: hover) {
+  .mf-button:not(:disabled):hover {
+    border-color: var(--button-fill-strong);
+    background: var(--button-fill-strong);
+  }
+}
+
+.mf-button:disabled {
+  border-color: var(--disabled-line);
+  background: var(--disabled-surface);
+  color: var(--disabled-ink);
+  opacity: 1;
+  cursor: default;
+}
+
+.mf-button.mf-button-secondary {
+  border-color: var(--line);
+  background: var(--panel);
+  color: var(--ink);
+}
+
+/* A variant palette has the same specificity as the shared `.mf-button:disabled`
+   rule but is declared later, so a disabled variant kept the enabled surface and
+   only changed its pointer cursor: Settings' secondary export looked available
+   while its read was in flight, and the Rules drawer's primary Save/添加规则 kept
+   their enabled fill while a Save was running. Restating the shared unavailable
+   palette per variant wins that cascade for every consumer of the plain variant
+   class, while a consumer with its own extra ancestor keeps its scoped palette. */
+.mf-button.mf-button-primary:disabled,
+.mf-button.mf-button-secondary:disabled {
+  border-color: var(--disabled-line);
+  background: var(--disabled-surface);
+  color: var(--disabled-ink);
+  opacity: 1;
+  cursor: default;
+}
+
+.mf-button.mf-button-secondary:not(:disabled):is(:focus-visible, :active) {
+  border-color: var(--accent-strong);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+@media (hover: hover) {
+  .mf-button.mf-button-secondary:not(:disabled):hover {
+    border-color: var(--accent-strong);
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+  }
+}
+
+.mf-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 16px 0;
+  max-width: 420px;
+}
+
+.mf-field label {
+  color: var(--muted);
+}
+
+.mf-field input {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--ink);
+  padding: 9px 12px;
+}
+
+.mf-field-hint {
+  color: var(--muted);
+  margin: 0;
+}
+
+.mf-status {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-left-width: 4px;
+  border-radius: 8px;
+  padding: 16px 20px;
+  margin: 16px 0;
+}
+
+.mf-status h2 {
+  margin: 0 0 8px;
+  font-size: 1.15rem;
+}
+
+.mf-status p {
+  margin: 6px 0;
+  color: var(--muted);
+}
+
+.mf-status-info {
+  border-left-color: var(--accent);
+}
+
+.mf-status-success {
+  border-left-color: var(--accent);
+}
+
+.mf-status-warning {
+  border-left-color: var(--warn);
+}
+
+.mf-status-error {
+  border-left-color: var(--bad);
+}
+
+.mf-actions {
+  display: flex;
+  gap: 12px;
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+
+.mf-dashboard-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.mf-dashboard-head :is(h1, h2) {
+  margin: 0;
+}
+
+.mf-dashboard-meta {
+  color: var(--muted);
+}
+
+.mf-count-section h3 {
+  margin: 24px 0 8px;
+  font-size: 1rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.mf-count-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 12px;
+}
+
+.mf-discovery-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mf-section-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+}
+
+.mf-exact-identity {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.mf-count-card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mf-count-value {
+  font-size: 1.5rem;
+  font-weight: 600;
+}
+
+.mf-count-label {
+  color: var(--muted);
+}
+
+.mf-library-landing h2 {
+  margin: 0 0 8px;
+}
+
+.mf-library-choices {
+  list-style: none;
+  margin: 18px 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 16px;
+}
+
+.mf-library-choice {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.mf-library-choice h3 {
+  margin: 0;
+}
+
+.mf-library-choice p {
+  color: var(--muted);
+  margin: 0;
+}
+
+.mf-storage-list {
+  list-style: none;
+  margin: 16px 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
+}
+
+.mf-storage-button {
+  width: 100%;
+  text-align: left;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--ink);
+  padding: 12px 14px;
+  cursor: pointer;
+}
+
+.mf-storage-button:is(:focus-visible, :active) {
+  border-color: var(--accent);
+}
+
+@media (hover: hover) {
+  .mf-storage-button:hover {
+    border-color: var(--accent);
+  }
+}
+
+.mf-storage-name,
+.mf-storage-meta {
+  display: block;
+}
+
+.mf-storage-meta,
+.mf-file-kind,
+.mf-file-meta,
+.mf-file-membership {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.mf-files-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.mf-files-head h3 {
+  margin: 0;
+}
+
+.mf-breadcrumbs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 14px 0;
+}
+
+.mf-link-button {
+  background: none;
+  border: none;
+  color: var(--accent-strong);
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
+}
+
+.mf-file-list {
+  list-style: none;
+  margin: 10px 0;
+  padding: 0;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.mf-file-row {
+  display: grid;
+  grid-template-columns: minmax(140px, 2fr) 90px minmax(150px, 1.4fr) 160px;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.mf-file-row:last-child {
+  border-bottom: none;
+}
+
+.mf-file-index {
+  min-width: 0;
+}
+
+.mf-section-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.mf-section-head h3 {
+  margin: 0 0 6px;
+}
+
+.mf-catalog-filters {
+  margin: 20px 0;
+  padding: 16px 18px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.mf-filter-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(160px, 1fr));
+  gap: 12px 16px;
+  margin-top: 16px;
+}
+
+.mf-filter-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.mf-filter-field input,
+.mf-filter-field select {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--ink);
+  padding: 9px 10px;
+  font: inherit;
+}
+
+.mf-draft-state {
+  color: var(--warn);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 5px 8px;
+  font-size: 0.85rem;
+}
+
+.mf-applied-filters {
+  margin-top: 18px;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+
+.mf-applied-filters h3 {
+  margin: 0 0 6px;
+  font-size: 0.95rem;
+  color: var(--muted);
+}
+
+.mf-applied-filters ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.mf-applied-filters li {
+  color: var(--muted);
+}
+
+.mf-applied-filters li span {
+  color: var(--ink);
+}
+
+.mf-catalog-list {
+  list-style: none;
+  margin: 18px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 14px;
+}
+
+.mf-catalog-record {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 16px 18px;
+}
+
+.mf-catalog-record-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 14px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 10px;
+}
+
+.mf-catalog-record-head h3 {
+  margin: 0;
+}
+
+.mf-record-id {
+  color: var(--muted);
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.mf-catalog-groups {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(150px, 1fr));
+  gap: 16px;
+  margin-top: 14px;
+}
+
+.mf-catalog-groups section {
+  min-width: 0;
+}
+
+.mf-catalog-groups h4 {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.mf-catalog-groups dl {
+  margin: 0;
+}
+
+.mf-catalog-groups dt {
+  margin-top: 7px;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.mf-catalog-groups dt:first-child {
+  margin-top: 0;
+}
+
+.mf-catalog-groups dd {
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.mf-catalog-groups p {
+  color: var(--muted);
+  margin: 0;
+}
+
+.mf-page-controls {
+  margin-top: 18px;
+}
+
+@media (max-width: 700px) {
+  .mf-file-row {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+
+  .mf-filter-grid,
+  .mf-catalog-groups {
+    grid-template-columns: 1fr;
+  }
+}
+
+.mf-failure-list {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0;
+  margin: 8px 0;
+  list-style: none;
+}
+
+.mf-failure-list li {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.mf-failure-list li:last-child {
+  border-bottom: none;
+}
+
+.mf-failure-meta {
+  color: var(--muted);
+}
+
+/* Dashboard count cells that link to the exact backend-filtered collection. */
+.mf-count-link {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+  text-decoration: none;
+  color: inherit;
+}
+
+.mf-count-link:hover .mf-count-label,
+.mf-count-link:focus-visible .mf-count-label {
+  text-decoration: underline;
+}

@@ -1,0 +1,136 @@
+/* Task Center Attention problem-file inbox (Slice 59 / V2-OPS-022). */
+[data-task-center-list-end] {
+  block-size: 1px;
+}
+
+.mf-problem-inbox {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.mf-problem-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.mf-problem-group {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  overflow: hidden;
+}
+.mf-problem-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--theme-panel);
+}
+.mf-problem-group-head > div {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  flex: 1 1 120px;
+  gap: 4px 8px;
+  min-width: 0;
+}
+.mf-problem-group-head h4 {
+  margin: 0;
+  font-size: 0.92rem;
+  overflow-wrap: anywhere;
+}
+.mf-problem-group-head p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.mf-problem-group-head .mf-link-button {
+  flex: none;
+  white-space: nowrap;
+}
+.mf-problem-file-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mf-problem-file-list li + li {
+  border-top: 1px solid var(--line);
+}
+.mf-problem-file-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.mf-problem-file-row:hover {
+  background: var(--theme-panel);
+}
+.mf-problem-file-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.mf-problem-file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.mf-problem-file-reason {
+  color: var(--muted);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+.mf-problem-file-status {
+  flex: none;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: 0.78rem;
+}
+.mf-problem-file-status[data-status="failed"],
+.mf-problem-file-status[data-status="partial"] {
+  background: var(--theme-bad-bg);
+  color: var(--bad);
+}
+.mf-problem-file-status[data-status="success"] {
+  background: var(--theme-ok-bg);
+  color: var(--theme-ok);
+}
+.mf-problem-file-arrow {
+  flex: none;
+  color: var(--muted);
+  font-size: 1.3rem;
+  line-height: 1;
+}
+@media (max-width: 640px) {
+  .mf-problem-file-row {
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    padding: 10px 12px;
+  }
+  .mf-problem-file-copy {
+    flex-basis: 100%;
+  }
+  .mf-problem-file-name {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+/* The creation-day controls also stay on one compact row at 390 px; each
+   field gives up width before the strip wraps. */

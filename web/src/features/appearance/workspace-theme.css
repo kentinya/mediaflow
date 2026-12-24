@@ -1,0 +1,405 @@
+html[data-appearance-scheme="dark"] {
+  color-scheme: dark;
+  --scene-base: #0d1124;
+  --scene-entry: linear-gradient(
+    165deg,
+    #11152a40 0%,
+    #10152b67 46%,
+    #0b1024d9 100%
+  );
+  --scene-work: linear-gradient(
+    160deg,
+    #10152da0 0%,
+    #0d1329bf 64%,
+    #0b1025da 100%
+  );
+  --theme-ink: #edf0ff;
+  --theme-muted: #bbc4dd;
+  --theme-dim: #a0accd;
+  --theme-panel: #1a2238ee;
+  --theme-field: #121a2fef;
+  --theme-raise: #252e48;
+  --theme-pop: #1c253e;
+  --theme-rail: #131a30df;
+  --theme-glass: linear-gradient(144deg, #252b47ec, #171f35f4 56%, #151c32f5);
+  --theme-edge: #abb9e440;
+  --theme-edge-strong: #a8b8e06b;
+  --theme-accent-ink: #d2c6ff;
+  --theme-accent-soft: #4b407c94;
+  --theme-shadow: #070a16a6;
+  --theme-bad-bg: #472636;
+  --theme-warn-bg: #3e3128;
+  --theme-ok-bg: #1a3a36;
+  --theme-bad: #ffbec8;
+  --theme-warn: #f7d29f;
+  --theme-ok: #9ae6c5;
+}
+html[data-appearance-scheme="light"] {
+  color-scheme: light;
+  --scene-base: #e8eaf6;
+  --scene-entry: linear-gradient(
+    165deg,
+    #bfc9fa26 0%,
+    #d4dcfb53 47%,
+    #d7dff1b5 100%
+  );
+  --scene-work: linear-gradient(
+    157deg,
+    #e9eeffb8 0%,
+    #f0f2ffc5 64%,
+    #e9edfbdc 100%
+  );
+  --theme-ink: #202843;
+  --theme-muted: #4c5777;
+  --theme-dim: #626e8e;
+  --theme-panel: #fafaffed;
+  --theme-field: #f1f2fbe8;
+  --theme-raise: #e8ebf7;
+  --theme-pop: #f8f8ff;
+  --theme-rail: #f4f3fdeb;
+  --theme-glass: linear-gradient(145deg, #fcfbfff1, #f6f6ffee 65%, #f1f1fafa);
+  --theme-edge: #626e9c43;
+  --theme-edge-strong: #616f9d69;
+  --theme-accent-ink: #48349f;
+  --theme-accent-soft: #dcd4f8d1;
+  --theme-shadow: #2a305636;
+  --theme-bad-bg: #ffe5ec;
+  --theme-warn-bg: #fff2d4;
+  --theme-ok-bg: #dff6ee;
+  --theme-bad: #8e283b;
+  --theme-warn: #774915;
+  --theme-ok: #1e6753;
+}
+html[data-appearance-scheme] {
+  --theme-primary: #6050cc;
+  --theme-primary-hover: #4a39ae;
+  --theme-primary-high: #6a56dc;
+  --theme-radius: 14px;
+  --theme-font:
+    -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei",
+    sans-serif;
+  color: var(--theme-ink);
+  background: var(--scene-base);
+  font-family: var(--theme-font);
+}
+html[data-appearance-scheme] body {
+  isolation: isolate;
+  background: transparent;
+  color: var(--theme-ink);
+}
+html[data-appearance-scheme] {
+  --scene-scrim: var(--scene-work);
+  --bg: var(--scene-base);
+  --panel: var(--theme-panel);
+  --line: var(--theme-edge);
+  --ink: var(--theme-ink);
+  --muted: var(--theme-muted);
+  --accent: var(--theme-primary);
+  --accent-strong: var(--theme-accent-ink);
+  --button-fill: var(--theme-primary);
+  --button-fill-strong: var(--theme-primary-hover);
+  --accent-soft: var(--theme-accent-soft);
+  --disabled-surface: var(--theme-raise);
+  --disabled-ink: var(--theme-muted);
+  --disabled-line: var(--theme-edge);
+  --warn: var(--theme-warn);
+  --bad: var(--theme-bad);
+}
+html[data-appearance-scheme]
+  :is(
+    .mf-shell,
+    .mf-shell-content,
+    .mf-shell-main,
+    .mf-page-surface,
+    .mf-explore,
+    .mf-files-page
+  ) {
+  background: transparent;
+  color: var(--theme-ink);
+}
+/* [Task60.3] Page-level descriptions, standalone labels and
+   section navigation need a deterministic carrier over every scene. The
+   carrier is the element's own surface, not an absolutely positioned inset:
+   it therefore starts and ends on the same content boundary as the page body,
+   adds no horizontal/vertical scroll range and is never clipped by a scroll
+   container (the previous negative inset did both). The title/toolbar bands
+   use block borders only, so their label starts exactly on the page boundary.
+   Header paddings are block-only; the title text stays aligned with the body. */
+html[data-appearance-scheme]
+  :is(
+    .mf-page-context,
+    .mf-explore-toolbar,
+    .mf-explore-boundary,
+    .mf-notification-inline-reason,
+    .mf-operations-inventory > .mf-dashboard-head,
+    .mf-operations-inventory > .mf-dashboard-meta,
+    .mf-automation-create-background > .mf-dashboard-head,
+    .mf-notifications-page > .mf-dashboard-head,
+    .mf-rules-header,
+    .mf-settings-page-header,
+    .mf-look-heading
+  ) {
+  border-block: 1px solid var(--theme-edge);
+  background: var(--theme-panel);
+}
+/* Files keeps its established reading band. Task60.5's shared title card owns
+   the block inset and all four edges; this rule only paints the themed
+   surface behind the earlier border-block contract. */
+html[data-appearance-scheme] .mf-files-header {
+  border-block: 1px solid var(--theme-edge);
+  background: var(--theme-panel);
+}
+html[data-appearance-scheme]
+  :is(
+    .mf-operations-inventory > .mf-dashboard-head,
+    .mf-automation-create-background > .mf-dashboard-head,
+    .mf-notifications-page > .mf-dashboard-head,
+    .mf-rules-header,
+    .mf-settings-page-header,
+    .mf-look-heading,
+    .mf-explore-toolbar
+  ) {
+  height: auto;
+  padding-block: 8px;
+}
+/* The tab strip is the scroll viewport of the shared ScrollRegion, so it is a
+   child of that region's frame, not of the page root. The surface therefore
+   follows the strip itself; an unhosted strip would let the inactive tab text
+   sit straight on the scene image and lose its readable contrast. */
+html[data-appearance-scheme]
+  :is(
+    .mf-automation-create-background .mf-scroll-frame > .mf-run-tabs,
+    .mf-notifications-page .mf-scroll-frame > .mf-run-tabs,
+    .mf-rules-tabs,
+    .mf-settings-sections
+  ) {
+  border: 1px solid var(--theme-edge);
+  border-radius: var(--theme-radius);
+  background: var(--theme-panel);
+}
+/* [Task60.3] Result context and status are also page-level reading text:
+   Explore's search-mode note, wait and end state, and the
+   Automation list's task count and paging hint. The background belongs to the
+   line itself, so the reading surface can never extend past the text or alter
+   the page's scroll geometry. */
+html[data-appearance-scheme]
+  :is(
+    .mf-explore-mode-note,
+    .mf-explore-hint,
+    .mf-explore-status,
+    .mf-explore-boundary,
+    .mf-automation-workspace .mf-count-section > .mf-dashboard-meta,
+    .mf-notifications-page > .mf-dashboard-meta
+  ) {
+  background: var(--theme-panel);
+}
+/* The Storage inventory table is the one page-level table that is not already
+   inside a content card. Its row text and secondary identifiers therefore need
+   the same shared surface as the page-level text above. */
+html[data-appearance-scheme] .mf-storage-page .mf-files-table-scroll {
+  border: 1px solid var(--theme-edge);
+  border-radius: var(--theme-radius);
+  background: var(--theme-panel);
+  box-shadow: 0 10px 28px var(--theme-shadow);
+}
+html[data-appearance-scheme] :is(.mf-shell-sidebar, .mf-shell-topbar) {
+  background: var(--theme-rail);
+  border-color: var(--theme-edge);
+  backdrop-filter: blur(14px) saturate(114%);
+  -webkit-backdrop-filter: blur(14px) saturate(114%);
+}
+html[data-appearance-scheme] .mf-brand-mark {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 36px;
+  flex-basis: 34px;
+  border-radius: 10px;
+  color: white;
+  background: linear-gradient(
+    155deg,
+    var(--theme-primary-high),
+    var(--theme-primary-hover)
+  );
+  border: 1px solid #c5aefa7d;
+  box-shadow: 0 4px 12px #362d7040;
+}
+html[data-appearance-scheme] .mf-brand-mark svg {
+  width: 18px;
+  height: 20px;
+  margin-left: 2px;
+}
+html[data-appearance-scheme] .mf-brand .mf-eyebrow {
+  color: var(--theme-ink);
+}
+html[data-appearance-scheme] .mf-brand-subtitle {
+  color: var(--theme-muted);
+}
+html[data-appearance-scheme]
+  :is(
+    .mf-card,
+    .mf-explore-filter-board,
+    .mf-status,
+    .mf-table,
+    .mf-empty,
+    .mf-notice
+  ) {
+  border-color: var(--theme-edge);
+}
+html[data-appearance-scheme]
+  :is(.mf-card, .mf-explore-filter-board, .mf-empty) {
+  border-radius: var(--theme-radius);
+}
+html[data-appearance-scheme]
+  :is(
+    .mf-explore input:not([type="range"]),
+    .mf-explore select,
+    .mf-explore textarea
+  ) {
+  color: var(--theme-ink);
+  background: var(--theme-field);
+  border-color: var(--theme-edge);
+}
+html[data-appearance-scheme] input[type="range"] {
+  accent-color: var(--theme-primary);
+}
+html[data-appearance-scheme] .mf-button-primary {
+  background: var(--button-fill);
+  border-color: var(--button-fill);
+  color: white;
+}
+html[data-appearance-scheme]
+  .mf-button-primary:not(:disabled):is(:focus-visible, :active) {
+  background: var(--button-fill-strong);
+  border-color: var(--button-fill-strong);
+  color: white;
+}
+
+@media (hover: hover) {
+  html[data-appearance-scheme] .mf-button-primary:not(:disabled):hover {
+    background: var(--button-fill-strong);
+    border-color: var(--button-fill-strong);
+    color: white;
+  }
+}
+html[data-appearance-scheme] .mf-button-primary:disabled {
+  background: var(--theme-raise);
+  border-color: var(--theme-edge);
+  color: var(--theme-muted);
+}
+html[data-appearance-scheme]
+  .mf-files-header-actions
+  .mf-button-primary:not(:disabled) {
+  background: var(--button-fill);
+  color: white;
+}
+html[data-appearance-scheme]
+  .mf-files-header-actions
+  .mf-button-primary:not(:disabled):is(:focus-visible, :active) {
+  border-color: var(--button-fill-strong);
+  background: var(--button-fill-strong);
+  color: white;
+}
+
+@media (hover: hover) {
+  html[data-appearance-scheme]
+    .mf-files-header-actions
+    .mf-button-primary:not(:disabled):hover {
+    border-color: var(--button-fill-strong);
+    background: var(--button-fill-strong);
+    color: white;
+  }
+}
+html[data-appearance-scheme] :focus-visible {
+  outline-color: var(--theme-accent-ink);
+}
+
+html:root
+  :is(
+    input:where(
+      :not(
+        [type="checkbox"],
+        [type="radio"],
+        [type="range"],
+        [type="button"],
+        [type="submit"]
+      )
+    ),
+    textarea,
+    select
+  ):focus-visible {
+  outline: var(
+    --form-focus-outline,
+    1px solid var(--theme-muted, var(--muted))
+  );
+  outline-offset: 0;
+}
+
+html[data-focus-input="pointer"] {
+  --form-focus-outline: none;
+}
+
+@media (max-width: 759px) {
+  html[data-appearance-scheme] .mf-menu-toggle {
+    border-color: var(--theme-edge);
+    background: var(--theme-panel);
+    color: var(--theme-ink);
+  }
+}
+html[data-appearance-scheme],
+html[data-appearance-scheme] .mf-files-page {
+  --files-bg: var(--scene-base);
+  --files-surface: var(--theme-panel);
+  --files-line: var(--theme-edge);
+  --files-ink: var(--theme-ink);
+  --files-muted: var(--theme-muted);
+  --files-accent: var(--theme-primary-high);
+  --files-accent-strong: var(--theme-accent-ink);
+  --files-button-fill: var(--theme-primary);
+  --files-button-fill-strong: var(--theme-primary-hover);
+  --files-accent-soft: var(--theme-accent-soft);
+  --files-enabled: var(--theme-ok);
+  --files-disabled-surface: var(--theme-raise);
+  --files-disabled-ink: var(--theme-muted);
+  --files-disabled-line: var(--theme-edge);
+}
+html[data-appearance-scheme] input::placeholder,
+html[data-appearance-scheme] textarea::placeholder {
+  color: var(--theme-dim);
+  opacity: 1;
+}
+html[data-appearance-scheme] input[type="range"] {
+  appearance: none;
+  height: 18px;
+  background: transparent;
+  cursor: pointer;
+}
+html[data-appearance-scheme]
+  input[type="range"]::-webkit-slider-runnable-track {
+  height: 5px;
+  border-radius: 6px;
+  background: var(--theme-raise);
+  border: 1px solid var(--theme-edge-strong);
+}
+html[data-appearance-scheme] input[type="range"]::-moz-range-track {
+  height: 5px;
+  border-radius: 6px;
+  background: var(--theme-raise);
+  border: 1px solid var(--theme-edge-strong);
+}
+html[data-appearance-scheme] input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: 15px;
+  height: 15px;
+  border: 1px solid #c5b4f6;
+  border-radius: 50%;
+  background: var(--theme-primary);
+  margin-top: -6px;
+}
+html[data-appearance-scheme] input[type="range"]::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border: 1px solid #c5b4f6;
+  border-radius: 50%;
+  background: var(--theme-primary);
+}

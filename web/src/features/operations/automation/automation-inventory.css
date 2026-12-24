@@ -1,0 +1,222 @@
+/* V2 Automation workspace (Slice 43 RO-1/RO-5 read-only inventory). */
+.mf-automation-metrics {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.mf-automation-metric-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.mf-automation-table {
+  width: 100%;
+  border-collapse: collapse;
+  display: block;
+  overflow-x: auto;
+  white-space: normal;
+}
+.mf-automation-table thead th {
+  text-align: left;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.mf-automation-table tbody td {
+  padding: 10px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.mf-automation-table .mf-actions {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.mf-link-button {
+  border: none;
+  background: none;
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  color: var(--accent-strong);
+  cursor: pointer;
+  text-align: left;
+}
+.mf-link-button:hover {
+  text-decoration: underline;
+}
+.mf-status-ok {
+  color: var(--ok, var(--theme-ok));
+}
+.mf-status-warn {
+  color: var(--warn, var(--theme-warn));
+}
+.mf-status-bad {
+  color: var(--danger, var(--theme-bad));
+}
+@media (max-width: 900px) {
+  .mf-automation-metric-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.mf-panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.mf-panel-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.mf-panel h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.mf-panel h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.mf-panel p {
+  margin: 0;
+}
+
+.mf-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.mf-form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mf-form-field > label {
+  font-weight: 600;
+}
+
+.mf-form-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mf-form-control input {
+  width: 9rem;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+}
+
+.mf-form-control input:disabled {
+  background: var(--bg);
+  color: var(--muted);
+}
+
+.mf-form-unit {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.mf-field-help {
+  color: var(--muted);
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+.mf-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+  margin: 0;
+}
+
+.mf-detail-grid dt {
+  color: var(--muted);
+  font-size: 0.8rem;
+  margin-bottom: 2px;
+}
+
+.mf-detail-grid dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.mf-table {
+  width: 100%;
+  border-collapse: collapse;
+  white-space: normal;
+}
+
+.mf-table caption {
+  text-align: left;
+  color: var(--muted);
+  font-size: 0.8rem;
+  padding-bottom: 6px;
+}
+
+.mf-table thead th {
+  text-align: left;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.mf-table tbody td {
+  padding: 10px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 480px) {
+  .mf-panel {
+    padding: 14px;
+  }
+
+  .mf-form-control input {
+    width: 100%;
+  }
+
+  .mf-form-control {
+    flex-wrap: wrap;
+  }
+
+  .mf-table thead th,
+  .mf-table tbody td {
+    min-width: 7rem;
+  }
+}
+
+.mf-files-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+@media (max-width: 640px) {
+  .mf-files-header-actions {
+    flex-wrap: wrap;
+  }
+}

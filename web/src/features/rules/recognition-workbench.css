@@ -1,0 +1,1148 @@
+/* --- The unified recognition card (Slice61 §4/§5) ------------------------ */
+/* One card shape for the read-only 查看 form and the editable form that follows
+   it: the same 780px width, 17px radius, gradient header, 26px gutter and the
+   01–04 section rhythm. Only the field geometry lives here; no card action or
+   business rule is expressed in CSS. */
+.mf-modal-card.mf-rules-form-card.mf-unified-card {
+  --config-gutter: 26px;
+  --config-rule: color-mix(in srgb, var(--theme-edge) 75%, transparent);
+  width: min(780px, 100%);
+  border-radius: 17px;
+  background: var(--theme-pop);
+  box-shadow: 0 26px 80px var(--theme-shadow);
+}
+
+.mf-unified-card > .mf-modal-header {
+  padding: 18px var(--config-gutter) 14px;
+  border-bottom-color: var(--config-rule);
+  background: linear-gradient(
+    110deg,
+    color-mix(in srgb, var(--theme-primary) 12%, var(--theme-pop)),
+    var(--theme-pop) 68%
+  );
+}
+
+.mf-unified-card > .mf-modal-header h2 {
+  font-size: 22px;
+  line-height: 1.28;
+}
+
+.mf-unified-card > .mf-modal-header p {
+  margin-top: 5px;
+  font-size: 13px;
+}
+
+.mf-unified-card > .mf-modal-header .mf-modal-close {
+  border-color: var(--config-rule);
+  background: none;
+}
+
+.mf-rules-form-card.mf-unified-card > .mf-modal-footer {
+  gap: 7px;
+  min-height: 55px;
+  padding: 8px var(--config-gutter);
+  border-top-color: var(--config-rule);
+  background: var(--theme-pop);
+}
+
+.mf-unified-card > .mf-modal-footer > .mf-button {
+  min-height: 36px;
+  border-radius: 7px;
+}
+
+.mf-unified-card > .mf-modal-footer > .mf-button-primary {
+  min-width: 77px;
+}
+
+/* The read column of this card follows the design's own gutter; every other
+   Rules form keeps its existing padding. */
+.mf-unified-card .mf-rules-card-scroll {
+  padding: 0 var(--config-gutter) 15px;
+}
+
+.mf-unified-fields {
+  display: grid;
+  min-width: 0;
+}
+
+.mf-unified-section {
+  min-width: 0;
+  padding: 16px 0;
+}
+
+.mf-unified-section + .mf-unified-section {
+  border-top: 1px solid var(--config-rule);
+}
+
+.mf-unified-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-bottom: 10px;
+}
+
+.mf-unified-section-title {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  min-width: 0;
+}
+
+.mf-unified-section-title h3 {
+  margin: 0;
+  color: var(--theme-ink);
+  font-size: 15px;
+  font-weight: 680;
+  line-height: 24px;
+}
+
+.mf-unified-section-title p {
+  margin: 0;
+  color: var(--theme-muted);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.mf-unified-step {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 25px;
+  height: 24px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--theme-primary) 13%, var(--theme-pop));
+  color: var(--theme-accent-ink);
+  font:
+    650 11px/1 ui-monospace,
+    monospace;
+}
+
+.mf-unified-empty {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 47px;
+  padding: 8px 11px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--theme-field) 63%, var(--theme-pop));
+}
+
+.mf-unified-empty svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--theme-dim);
+}
+
+.mf-unified-empty p {
+  margin: 0;
+  color: var(--theme-muted);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.mf-unified-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.mf-unified-grid > label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  color: var(--theme-ink);
+  font-size: 13px;
+}
+
+.mf-unified-grid > label > :is(input:not([type="checkbox"]), select) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 37px;
+  padding: 4px 9px;
+  border: 1px solid var(--config-rule);
+  border-radius: 7px;
+  background: var(--theme-field);
+  color: var(--theme-ink);
+  font: inherit;
+}
+
+.mf-unified-grid input[readonly] {
+  background: color-mix(in srgb, var(--theme-raise) 40%, var(--theme-pop));
+  color: var(--theme-ink);
+}
+
+.mf-unified-grid input.mf-unified-object-id[readonly] {
+  color: var(--theme-muted);
+  font-family: ui-monospace, monospace;
+}
+
+.mf-unified-policy-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mf-unified-policy-label svg {
+  width: 15px;
+  height: 15px;
+  color: var(--theme-dim);
+}
+
+.mf-unified-description {
+  margin-top: 7px;
+}
+
+.mf-unified-description summary {
+  width: fit-content;
+  padding-block: 3px;
+  color: var(--theme-muted);
+  font-size: 12px;
+  line-height: 17px;
+  cursor: pointer;
+}
+
+.mf-unified-description textarea {
+  display: block;
+  width: 100%;
+  min-height: 54px;
+  margin-top: 5px;
+  padding: 6px 8px;
+  border: 1px solid var(--config-rule);
+  border-radius: 7px;
+  background: var(--theme-field);
+  color: var(--theme-ink);
+  font: inherit;
+  resize: vertical;
+}
+
+.mf-unified-match-list {
+  min-width: 0;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--theme-field) 63%, var(--theme-pop));
+}
+
+.mf-unified-entry {
+  min-width: 0;
+}
+
+.mf-unified-match-disabled,
+.mf-unified-match-summary {
+  color: var(--theme-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.mf-unified-destination-note {
+  margin: 8px 0 0;
+  color: var(--theme-muted);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.mf-unified-destination-root + .mf-unified-destination-note {
+  margin-top: 2px;
+}
+
+@media (max-width: 680px) {
+  .mf-modal-card.mf-rules-form-card.mf-unified-card {
+    --config-gutter: 14px;
+    border-radius: 13px;
+  }
+
+  .mf-rules-form-card.mf-unified-card > .mf-modal-header {
+    padding: 12px var(--config-gutter) 10px;
+  }
+
+  .mf-rules-form-card.mf-unified-card > .mf-modal-header h2 {
+    font-size: 19px;
+  }
+
+  .mf-unified-card > .mf-modal-header p {
+    font-size: 12px;
+  }
+
+  .mf-unified-section {
+    padding: 13px 0;
+  }
+
+  .mf-unified-section-head {
+    margin-bottom: 8px;
+  }
+
+  .mf-unified-grid {
+    gap: 8px 9px;
+  }
+}
+
+@media (max-width: 340px) {
+  .mf-unified-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.mf-rules-card-scroll {
+  align-content: start;
+  gap: 15px;
+  padding: 16px 20px 20px;
+}
+
+.mf-rules-card-tabs {
+  gap: 8px;
+  margin: -16px -20px 0;
+  padding: 10px 20px;
+  top: -16px;
+}
+
+.mf-rules-card-tabs button {
+  width: 128px;
+  min-width: 128px;
+  height: 36px;
+  padding: 0;
+  border-color: var(--theme-edge);
+  border-radius: 18px;
+  font-weight: 600;
+}
+
+/* Two-column form rhythm; long text and structured editors span both. */
+.mf-rules-form {
+  gap: 18px;
+}
+
+.mf-rules-section {
+  gap: 8px;
+}
+
+.mf-rules-section > legend {
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 22px;
+}
+
+.mf-rules-section-note {
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.mf-rules-section-body {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+  align-items: start;
+}
+
+.mf-rules-field {
+  gap: 4px;
+  align-content: start;
+}
+
+.mf-rules-field > label {
+  font-size: 14px;
+  font-weight: 550;
+  line-height: 20px;
+}
+
+.mf-rules-form .mf-rules-field > label[data-required="true"]::after {
+  content: none;
+}
+
+.mf-rules-field input[type="text"],
+.mf-rules-field input[type="number"],
+.mf-rules-field select,
+.mf-rules-field textarea {
+  min-height: 40px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  font-size: 14px;
+}
+
+.mf-rules-field textarea {
+  min-height: 66px;
+}
+
+.mf-rules-field-hint {
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.mf-rules-field-full,
+.mf-rules-section-body > .mf-rules-field:has(textarea) {
+  grid-column: 1 / -1;
+}
+
+.mf-rules-section-body > .mf-rules-condition-builder,
+.mf-rules-section-body > .mf-rules-nested,
+.mf-rules-section-body > .mf-rules-variable-list,
+.mf-rules-section-body > .mf-rules-secret-readiness,
+.mf-rules-section-body > .mf-rules-metadata-checks,
+.mf-rules-section-body > .mf-rules-organize-advanced,
+.mf-rules-section-body > .mf-rules-nested-issues,
+.mf-rules-section-body > p {
+  grid-column: 1 / -1;
+}
+
+.mf-rules-section-body > .mf-rules-pair {
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+}
+
+.mf-rules-flag {
+  gap: 8px;
+  min-height: 32px;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.mf-rules-flag input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+  margin: 0;
+}
+
+.mf-rules-flag small {
+  flex-basis: 100%;
+  color: var(--theme-muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.mf-rules-flag-field {
+  align-content: start;
+}
+
+.mf-rules-field > label.mf-rules-switch {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 35px;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 20px;
+}
+
+/* The classification rule list is a compact five-column table with its
+   inline editor attached to the exact rule row. */
+.mf-rules-nested {
+  gap: 12px;
+}
+
+.mf-rules-nested-head {
+  justify-content: flex-end;
+  gap: 12px;
+}
+
+.mf-rules-inner-add.mf-button {
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.mf-rules-rules-wrap {
+  border-radius: 8px;
+}
+
+.mf-rules-rules-table {
+  min-width: 760px;
+}
+
+.mf-rules-rules-table th {
+  white-space: nowrap;
+}
+
+.mf-rules-rules-table th:nth-child(1) {
+  width: 52px;
+}
+
+.mf-rules-rules-table th:nth-child(2) {
+  width: 26%;
+}
+
+.mf-rules-rules-table th:nth-child(3) {
+  width: 24%;
+}
+
+.mf-rules-rules-table th:nth-child(4) {
+  width: 26%;
+}
+
+.mf-rules-rules-table th:nth-child(5) {
+  width: auto;
+}
+
+.mf-rules-rules-table td {
+  vertical-align: middle;
+  padding: 8px 10px;
+}
+
+.mf-rules-inline-editor-row > td {
+  padding: 12px;
+  background: var(--theme-field);
+  border-bottom: 1px solid var(--theme-edge);
+}
+
+.mf-rules-rule-editor {
+  gap: 13px;
+  padding: 14px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 8px;
+  background: var(--theme-panel);
+}
+
+.mf-rules-rule-grid,
+.mf-rules-conditions {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+}
+
+.mf-rules-chip-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.mf-rules-subhead {
+  font-size: 14px;
+  font-weight: 700;
+  margin: 2px 0 0;
+}
+
+.mf-rules-path-field .mf-rules-path-input {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: end;
+}
+
+.mf-rules-organize-advanced {
+  border: 1px solid var(--theme-edge);
+  border-radius: 8px;
+  background: var(--theme-panel);
+  padding: 10px 12px;
+}
+
+.mf-rules-organize-advanced > summary {
+  cursor: pointer;
+  color: var(--theme-ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.mf-rules-organize-advanced > .mf-rules-section-body {
+  margin-top: 12px;
+}
+
+/* Metadata diagnostics are the two independent cards side by side. */
+.mf-rules-metadata-checks {
+  display: grid;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+  align-items: start;
+  gap: 11px;
+}
+
+.mf-rules-metadata-probe {
+  gap: 9px;
+  padding: 13px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 8px;
+  background: var(--theme-panel);
+}
+
+.mf-rules-object-test {
+  gap: 12px;
+}
+
+.mf-rules-object-test-inputs {
+  gap: 10px 12px;
+}
+
+/* The smaller classification add card and its standalone directory card stay
+   visibly inside the outer card at every viewport. */
+.mf-rules-subdialog {
+  width: min(650px, calc(100vw - 56px));
+  max-height: min(648px, calc(100dvh - 68px));
+  background: var(--theme-raise);
+}
+
+.mf-rules-template-set {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.mf-rules-preset[data-preset="blank"] {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.mf-rules-path-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 97;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+
+.mf-rules-path-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(11, 22, 44, 0.36);
+}
+
+.mf-rules-path-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  width: min(540px, calc(100vw - 72px));
+  height: min(584px, calc(100dvh - 86px));
+  max-height: min(584px, calc(100dvh - 86px));
+  padding: 0;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--theme-raise);
+}
+
+.mf-rules-path-card .mf-rules-subdialog-body {
+  flex: 1 1 auto;
+  align-content: start;
+  min-height: 0;
+  padding: 12px 16px;
+}
+
+.mf-rules-directory-breadcrumbs {
+  align-items: center;
+}
+
+.mf-rules-path-card .mf-rules-subdialog-footer {
+  flex: 0 0 auto;
+  padding: 10px 16px 14px;
+  border-top: 1px solid var(--theme-edge);
+}
+
+.mf-rules-path-card .mf-rules-directory-list {
+  max-height: none;
+}
+
+/* The directory card body is one column flow, not an auto-sized grid: grid
+   items with min-height: 0 can otherwise collapse the list frame to zero
+   height while the list itself keeps painting over the confirm and manual
+   path controls below it. Every child therefore keeps its own layout height
+   and the body scrolls when the short viewport cannot show them all. */
+.mf-rules-path-card .mf-rules-path-body {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.mf-rules-path-card .mf-rules-path-body > * {
+  flex: 0 0 auto;
+}
+
+@media (max-width: 720px) {
+  /* The reference dialog keeps a 16px page inset at narrow widths instead of
+     filling the 4px/8px mobile layer padding. */
+  .mf-modal-card.mf-rules-form-card,
+  .mf-modal-card.mf-rules-form-card-complex {
+    width: min(760px, calc(100vw - 32px));
+  }
+
+  /* The unified card keeps its own geometry: the design's 390px card is
+     358px wide, i.e. the 4px narrow layer padding without that 16px inset. */
+  .mf-modal-card.mf-unified-card {
+    width: min(780px, 100%);
+  }
+
+  .mf-rules-subdialog {
+    width: min(520px, 100%);
+    max-height: calc(100dvh - 48px);
+  }
+
+  .mf-rules-metadata-checks {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .mf-rules-object-test-fields {
+    gap: 8px;
+  }
+
+  .mf-rules-path-layer {
+    padding: 16px;
+  }
+
+  .mf-rules-path-card {
+    height: auto;
+    max-height: min(584px, calc(100dvh - 48px));
+  }
+
+  .mf-rules-template-set {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .mf-rules-complete-flow-inputs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 420px) {
+  .mf-rules-subdialog {
+    width: calc(100vw - 54px);
+    max-height: calc(100dvh - 48px);
+  }
+}
+
+@media (max-width: 680px) {
+  /* Reference narrow form metrics: a 12px content inset, a compact header,
+     tabs and footer, and paired fields that stay side by side. */
+  .mf-rules-form-card .mf-modal-header {
+    padding: 10px 11px;
+  }
+
+  .mf-rules-form-card .mf-modal-header h2 {
+    font-size: 18px;
+  }
+
+  .mf-rules-form-card .mf-modal-footer {
+    min-height: 54px;
+    padding: 8px 12px;
+  }
+
+  /* The unified rules card keeps its own design metrics instead. */
+  .mf-rules-form-card.mf-unified-card > .mf-modal-header {
+    padding: 12px var(--config-gutter) 10px;
+  }
+
+  .mf-rules-form-card.mf-unified-card > .mf-modal-header h2 {
+    font-size: 19px;
+  }
+
+  .mf-rules-form-card.mf-unified-card > .mf-modal-footer {
+    min-height: 55px;
+    padding: 8px var(--config-gutter);
+  }
+
+  .mf-rules-card-scroll {
+    padding: 12px 12px 15px;
+    row-gap: 12px;
+  }
+
+  /* The unified card's read column is inset by its own 14px gutter only; the
+     design keeps just the 10px bottom inset below it. */
+  .mf-unified-card .mf-rules-card-scroll {
+    padding: 0 var(--config-gutter) 10px;
+  }
+
+  .mf-rules-card-tabs {
+    margin: -12px -12px 0;
+    padding: 7px 12px;
+    top: -12px;
+  }
+
+  /* The reference group heading adds 8px before its fields; a rendered
+     legend does not receive the fieldset's grid gap in Chromium. */
+  .mf-rules-section > legend {
+    margin-bottom: 8px;
+    line-height: 24px;
+  }
+
+  .mf-rules-card-tabs button {
+    width: 118px;
+    min-width: 118px;
+  }
+
+  .mf-rules-section-body {
+    gap: 8px;
+  }
+
+  /* The child add-rule card keeps the reference inset inside the outer
+     card, so narrowing the outer card never makes them the same width. */
+  .mf-rules-subdialog {
+    width: calc(100vw - 54px);
+    max-height: min(648px, calc(100dvh - 54px));
+  }
+
+  .mf-rules-path-card {
+    max-height: min(584px, calc(100dvh - 66px));
+  }
+
+  .mf-rules-family-filters {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .mf-rules-search {
+    flex: 1 1 auto;
+    width: auto;
+  }
+}
+
+@media (max-width: 560px) {
+  .mf-rules-table {
+    min-width: 760px;
+  }
+
+  .mf-rules-rule-grid,
+  .mf-rules-conditions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-height: 425px) {
+  .mf-modal-card.mf-rules-form-card,
+  .mf-modal-card.mf-rules-form-card-complex {
+    height: calc(100dvh - 16px);
+    max-height: calc(100dvh - 16px);
+  }
+
+  .mf-rules-subdialog {
+    max-height: calc(100dvh - 32px);
+  }
+
+  .mf-rules-path-card {
+    max-height: calc(100dvh - 44px);
+  }
+}
+
+/* Complete-flow check: the reference uses two-column input fields without a
+   separate "open" gate; the read-only authority read happens on entry. */
+.mf-rules-complete-flow {
+  display: grid;
+  gap: 9px;
+  padding: 14px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 10px;
+  background: var(--theme-panel);
+}
+
+.mf-rules-complete-flow > h3,
+.mf-rules-complete-flow > p {
+  margin: 0;
+}
+
+.mf-rules-complete-flow > h3 {
+  font-size: 17px;
+  line-height: 24px;
+}
+
+.mf-rules-complete-flow > p {
+  color: var(--theme-muted);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.mf-rules-complete-flow > label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  color: var(--theme-muted);
+  font-size: 13px;
+}
+
+.mf-rules-complete-flow-actions {
+  margin-top: 4px;
+}
+
+.mf-rules-complete-flow-status {
+  display: grid;
+  gap: 2px;
+  margin-top: 6px;
+}
+
+.mf-rules-complete-flow-status > p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.mf-rules-complete-flow-status > p + p {
+  color: var(--theme-muted);
+}
+
+.mf-rules-complete-flow-inputs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+}
+
+.mf-rules-complete-flow-inputs label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  color: var(--theme-ink);
+  font-size: 14px;
+  font-weight: 550;
+}
+
+.mf-rules-complete-flow-inputs input,
+.mf-rules-complete-flow-inputs select {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 7px;
+  background: var(--theme-panel);
+  color: var(--theme-ink);
+  font: inherit;
+  font-size: 14px;
+}
+
+/* Naming keeps its native textarea above a pixel-aligned visible mirror. */
+.mf-template-mirror,
+.mf-rules-field .mf-template-input {
+  padding: 8px 10px;
+  border-radius: 7px;
+  font-family:
+    ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 16px;
+  letter-spacing: normal;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
+.mf-template-mirror {
+  background: var(--theme-panel);
+  color: var(--theme-ink);
+}
+
+.mf-rules-field .mf-template-input {
+  height: 64px;
+  min-height: 64px;
+  background: transparent;
+  color: transparent;
+  caret-color: var(--theme-ink);
+}
+
+.mf-template-token {
+  padding: 0;
+  border-radius: 2px;
+  font: inherit;
+}
+
+.mf-template-token[data-tone="identity"] {
+  color: #1d6fd8;
+  background: color-mix(in srgb, #1d6fd8 13%, transparent);
+}
+
+.mf-template-token[data-tone="number"] {
+  color: #7a45c9;
+  background: color-mix(in srgb, #7a45c9 13%, transparent);
+}
+
+.mf-template-token[data-tone="tech"] {
+  color: #0d7a62;
+  background: color-mix(in srgb, #0d7a62 13%, transparent);
+}
+
+html[data-appearance-scheme="dark"] .mf-template-token[data-tone="identity"] {
+  color: #a8caff;
+}
+
+html[data-appearance-scheme="dark"] .mf-template-token[data-tone="number"] {
+  color: #edbeff;
+}
+
+html[data-appearance-scheme="dark"] .mf-template-token[data-tone="tech"] {
+  color: #a1e6cf;
+}
+
+.mf-template-editor[data-composing="true"] .mf-template-input {
+  color: var(--theme-ink);
+  background: var(--theme-panel);
+}
+
+/* Compact classification choices retain native checkbox semantics. */
+.mf-rules-chip-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.mf-rules-section-body .mf-rules-chip-field {
+  display: block;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.mf-rules-chip-field legend {
+  margin-bottom: 7px;
+  padding: 0;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.mf-rules-chip-field .mf-rules-chip-list {
+  width: 100%;
+  min-width: 0;
+  gap: 6px;
+}
+
+.mf-rules-section-body
+  .mf-rules-chip-field
+  .mf-rules-chip-list
+  > .mf-rules-chip {
+  --chip-tone: #1d6fd8;
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 3px 8px;
+  border: 1px solid color-mix(in srgb, var(--chip-tone) 45%, var(--theme-edge));
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--chip-tone) 7%, var(--theme-panel));
+  color: var(--chip-tone);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.mf-rules-section-body .mf-rules-chip-field .mf-rules-chip:nth-child(4n + 2) {
+  --chip-tone: #7a45c9;
+}
+
+.mf-rules-section-body .mf-rules-chip-field .mf-rules-chip:nth-child(4n + 3) {
+  --chip-tone: #0d7a62;
+}
+
+.mf-rules-section-body .mf-rules-chip-field .mf-rules-chip:nth-child(4n + 4) {
+  --chip-tone: #a35d0b;
+}
+
+.mf-rules-section-body
+  .mf-rules-chip-field
+  .mf-rules-chip-list
+  > .mf-rules-chip[data-selected="true"] {
+  border-color: var(--chip-tone);
+  background: color-mix(in srgb, var(--chip-tone) 17%, var(--theme-panel));
+  color: var(--chip-tone);
+  font-weight: 650;
+}
+
+.mf-rules-section-body
+  .mf-rules-chip-field
+  .mf-rules-chip-list
+  > .mf-rules-chip[data-selected="true"]::before {
+  content: "✓";
+  font-weight: 700;
+}
+
+.mf-rules-chip-field .mf-rules-chip > input[type="checkbox"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
+  outline: 0;
+}
+
+.mf-rules-chip-field .mf-rules-chip:has(input:focus-visible) {
+  outline: 2px solid var(--theme-primary);
+  outline-offset: 2px;
+}
+
+html[data-appearance-scheme="dark"]
+  .mf-rules-section-body
+  .mf-rules-chip-field
+  .mf-rules-chip {
+  --chip-tone: #a8caff;
+}
+
+html[data-appearance-scheme="dark"]
+  .mf-rules-section-body
+  .mf-rules-chip-field
+  .mf-rules-chip:nth-child(4n + 2) {
+  --chip-tone: #edbeff;
+}
+
+html[data-appearance-scheme="dark"]
+  .mf-rules-section-body
+  .mf-rules-chip-field
+  .mf-rules-chip:nth-child(4n + 3) {
+  --chip-tone: #a1e6cf;
+}
+
+html[data-appearance-scheme="dark"]
+  .mf-rules-section-body
+  .mf-rules-chip-field
+  .mf-rules-chip:nth-child(4n + 4) {
+  --chip-tone: #ffd29b;
+}
+
+.mf-rules-section-body
+  .mf-rules-chip-field
+  .mf-rules-chip-list
+  > .mf-rules-chip[data-custom="true"] {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-areas:
+    "mark label"
+    "meta meta";
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 4px;
+  row-gap: 2px;
+  flex: 0 1 100%;
+  max-width: 100%;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.mf-rules-section-body
+  .mf-rules-chip-field
+  .mf-rules-chip-list
+  > .mf-rules-chip[data-custom="true"]::before {
+  grid-area: mark;
+}
+
+.mf-rules-chip[data-custom="true"] > .mf-rules-chip-label {
+  grid-area: label;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.mf-rules-chip[data-custom="true"] > .mf-rules-chip-meta {
+  grid-area: meta;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 0;
+}
+
+.mf-rules-chip[data-custom="true"] > .mf-rules-chip-meta > small,
+.mf-rules-chip[data-custom="true"] > .mf-rules-chip-meta > button {
+  flex: 0 0 auto;
+}
+
+.mf-rules-chip[data-custom="true"] > .mf-rules-chip-meta > button {
+  min-width: 24px;
+  min-height: 24px;
+}

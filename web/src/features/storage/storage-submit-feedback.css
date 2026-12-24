@@ -1,0 +1,69 @@
+.mf-storage-form-submit-labels {
+  display: inline-grid;
+  place-items: center;
+  white-space: nowrap;
+}
+
+.mf-storage-form-submit-labels > span {
+  grid-area: 1 / 1;
+  transition:
+    opacity 200ms,
+    transform 200ms cubic-bezier(0.24, 0.65, 0.35, 1);
+}
+
+.mf-storage-form-submit-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  opacity: 0;
+  transform: translateY(3px);
+}
+
+.mf-storage-form-submit[data-pending] .mf-storage-form-submit-idle {
+  opacity: 0;
+  transform: translateY(-3px);
+}
+
+.mf-storage-form-submit[data-pending] .mf-storage-form-submit-progress {
+  opacity: 1;
+  transform: none;
+}
+
+.mf-storage-form-submit-spinner {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  border: 1.5px solid color-mix(in srgb, currentColor 35%, transparent);
+  border-top-color: currentColor;
+  border-radius: 50%;
+}
+
+.mf-storage-form-submit[data-pending] .mf-storage-form-submit-spinner {
+  animation: mf-card-opening-spin 750ms linear infinite;
+}
+
+.mf-storage-success-feedback.is-corner {
+  top: calc(env(safe-area-inset-top, 0px) + 12px);
+  right: calc(env(safe-area-inset-right, 0px) + 12px);
+  max-width: min(380px, calc(100vw - 24px));
+}
+
+.mf-storage-success-feedback.is-corner
+  .mf-storage-success-toast.is-warning
+  > span:first-child {
+  color: var(--theme-bad);
+}
+
+.mf-storage-success-toast.is-timeout {
+  display: block;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mf-storage-form-submit-labels > span {
+    transition: none;
+  }
+
+  .mf-storage-form-submit[data-pending] .mf-storage-form-submit-spinner {
+    animation: none;
+  }
+}

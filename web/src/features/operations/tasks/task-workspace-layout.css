@@ -1,0 +1,207 @@
+/* --- PATCH-20261029-2: task-center layout and ordinary Files navigation --- */
+/* The task center shares the MediaLibrary Files content boundary: the shell
+   contributes no second page inset/title, and the inventory owns the same
+   direct content start.  The route's semantic <h2> remains the only page
+   title; the shell's location hint is not rendered for this destination. */
+.mf-shell-main:has(
+  .mf-operations-inventory,
+  .mf-automation-workspace,
+  .mf-settings-page,
+  .mf-notifications-page
+) {
+  max-width: none;
+  padding: 0 0 40px;
+}
+
+/* The task-center page owns its bottom breathing room. The shell must not
+   append a second 40px tail that a finished short page can scroll into. */
+.mf-shell-main:has(.mf-operations-inventory) {
+  padding-bottom: 0;
+}
+
+:is(
+  .mf-operations-inventory,
+  .mf-automation-workspace,
+  .mf-settings-page,
+  .mf-notifications-page
+) {
+  max-width: none;
+  margin: 0;
+  padding: 20px 18px 28px 23px;
+}
+
+/* The task-center page tail is the viewport's own background, not document
+   padding. The card supplies the only footer (8px); a finished eight-row page
+   at 1440x900 ends at its pager without a scrollable empty strip, while
+   1440x800 still scrolls far enough to read the pager. */
+.mf-operations-inventory {
+  padding-bottom: 0;
+}
+
+:is(
+    .mf-operations-inventory,
+    .mf-automation-workspace,
+    .mf-settings-page,
+    .mf-notifications-page
+  )
+  .mf-dashboard-head {
+  align-items: flex-start;
+  gap: 16px;
+  margin: 0 0 18px;
+}
+
+:is(
+    .mf-operations-inventory,
+    .mf-automation-workspace,
+    .mf-settings-page,
+    .mf-notifications-page
+  )
+  .mf-dashboard-head
+  h2 {
+  margin: 0;
+  color: var(--theme-ink);
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 36px;
+}
+
+:is(
+    .mf-operations-inventory,
+    .mf-automation-workspace,
+    .mf-settings-page,
+    .mf-notifications-page
+  )
+  .mf-dashboard-head
+  .mf-dashboard-meta {
+  margin: 4px 0 0;
+  color: var(--theme-muted);
+  font-size: 15px;
+  line-height: 22px;
+}
+
+:is(
+    .mf-task-center-panel,
+    .mf-automation-workspace,
+    .mf-settings-page,
+    .mf-notifications-page
+  )
+  .mf-run-tabs.mf-view-tabs {
+  padding: 0 10px;
+  gap: 2px;
+}
+
+:is(
+    .mf-task-center-panel,
+    .mf-automation-workspace,
+    .mf-settings-page,
+    .mf-notifications-page
+  )
+  .mf-run-tabs.mf-view-tabs
+  > button {
+  padding: 10px 12px;
+  font-size: 0.9rem;
+}
+
+.mf-task-center-panel .mf-run-layout {
+  margin-top: 8px;
+}
+
+.mf-operations-inventory .mf-run-search-field {
+  flex: 1 1 220px;
+}
+
+/* The task list is the only framed surface below the view tabs. */
+.mf-run-inventory-frame {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+}
+
+.mf-run-inventory-frame > .mf-run-table-wrap {
+  border-radius: inherit;
+}
+
+.mf-operations-inventory .mf-run-table-wrap table {
+  table-layout: fixed;
+  min-width: 560px;
+}
+
+.mf-run-inventory-frame tbody:last-child > tr:last-child > td {
+  border-bottom: 0;
+}
+
+.mf-operations-inventory .mf-run-table-wrap th {
+  padding: 8px;
+  font-size: 0.8rem;
+}
+
+.mf-operations-inventory .mf-run-table-wrap td {
+  padding: 10px 8px;
+}
+
+/* Keep the first-read slot inside the task table, below its stable header. */
+.mf-operations-inventory .mf-run-table-wrap .mf-run-table-wait td {
+  padding: 0;
+}
+
+/* Eight finished rows plus the pager and the card's own 8px footer must fit
+   inside 1440x900 without turning the page inset into a scrollable tail.
+   Tighten only the dense All view on desktop; the narrow layouts keep their
+   touch-sized rows and their own page inset. */
+@media (min-width: 761px) {
+  .mf-operations-inventory .mf-run-table td {
+    padding: 8px;
+  }
+}
+
+.mf-operations-inventory .mf-run-table-wrap .mf-run-col-name {
+  width: 38%;
+}
+
+.mf-operations-inventory .mf-run-table-wrap .mf-run-col-progress {
+  width: 16%;
+}
+
+.mf-operations-inventory .mf-run-table-wrap .mf-run-col-status {
+  width: 17%;
+}
+
+.mf-operations-inventory .mf-run-table-wrap .mf-run-col-time {
+  width: 29%;
+}
+
+.mf-operations-inventory .mf-run-name-cell .mf-run-select {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mf-operations-inventory .mf-run-progress-cell,
+.mf-operations-inventory .mf-run-time-cell {
+  white-space: nowrap;
+}
+
+@media (max-width: 760px) {
+  :is(
+    .mf-operations-inventory,
+    .mf-automation-workspace,
+    .mf-settings-page,
+    .mf-notifications-page
+  ) {
+    padding: 18px 14px 40px;
+  }
+
+  :is(
+      .mf-task-center-panel,
+      .mf-automation-workspace,
+      .mf-settings-page,
+      .mf-notifications-page
+    )
+    .mf-run-tabs.mf-view-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+  }
+}

@@ -1,0 +1,532 @@
+/* Batch review leads with four actual facts, then one aligned item list.  The
+   card body is the only scroller; this list never opens a second scroll area. */
+.mf-organize-batch-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 10px;
+  background: var(--theme-panel);
+}
+
+.mf-organize-files-batch-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0;
+  padding: 0;
+}
+
+.mf-organize-files-batch-summary > div {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 9px 12px;
+}
+
+.mf-organize-files-batch-summary > div + div {
+  border-left: 1px solid var(--theme-edge);
+}
+
+.mf-organize-batch-summary > div {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.mf-organize-batch-summary dt {
+  margin: 0;
+  color: var(--theme-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.mf-organize-batch-summary dd {
+  margin: 0;
+  color: var(--theme-ink);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 21px;
+  overflow-wrap: anywhere;
+}
+
+.mf-organize-impact {
+  margin: 6px 0 0;
+  color: var(--theme-accent-ink);
+  font-size: 13.5px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.mf-organize-batch-list {
+  margin-top: 2px;
+  border-top: 1px solid var(--theme-edge);
+}
+
+.mf-organize-batch-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(118px, 0.55fr) minmax(
+      0,
+      1.5fr
+    );
+  gap: 4px 14px;
+  align-items: start;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--theme-edge);
+  font-size: 13.5px;
+  line-height: 20px;
+}
+
+.mf-organize-files-batch-list li {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 3px 10px;
+  padding: 9px 0;
+}
+
+.mf-organize-batch-list li:last-child {
+  border-bottom: 0;
+}
+
+.mf-organize-batch-file {
+  min-width: 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.mf-organize-files-batch-list .mf-organize-batch-file {
+  color: var(--theme-ink);
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 20px;
+}
+
+.mf-organize-batch-file-icon {
+  line-height: 22px;
+}
+
+.mf-organize-files-batch-main {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.mf-organize-files-batch-list .mf-organize-batch-source,
+.mf-organize-files-batch-list .mf-organize-batch-target,
+.mf-organize-files-batch-list .mf-organize-batch-effect {
+  grid-column: auto;
+  min-width: 0;
+}
+
+.mf-organize-files-batch-list .mf-organize-batch-source,
+.mf-organize-files-batch-list .mf-organize-batch-target {
+  color: var(--theme-muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.mf-organize-files-batch-list .mf-organize-batch-effect {
+  color: var(--theme-muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.mf-organize-files-batch-list .mf-organize-batch-attachments-details {
+  margin-top: 1px;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.mf-organize-files-batch-list .mf-organize-batch-attachments-details > summary {
+  color: var(--theme-muted);
+}
+
+.mf-organize-batch-operation {
+  min-width: 0;
+  color: var(--theme-muted);
+  font-size: 12.5px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.mf-organize-files-batch-list .mf-organize-batch-operation {
+  grid-column: 3;
+  grid-row: 1;
+  align-self: start;
+  justify-self: end;
+  padding: 1px 8px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 999px;
+  background: var(--theme-panel);
+  color: var(--theme-accent-ink);
+  font-size: 12px;
+  line-height: 18px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.mf-organize-batch-target {
+  min-width: 0;
+  flex: none;
+}
+
+.mf-organize-files-batch-list .mf-organize-batch-target {
+  grid-column: 1 / -1;
+}
+
+.mf-organize-batch-source,
+.mf-organize-batch-attachments {
+  grid-column: 1 / -1;
+  min-width: 0;
+  color: var(--theme-muted);
+  font-size: 12.5px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.mf-organize-batch-attachments-details {
+  grid-column: 1 / -1;
+  min-width: 0;
+  color: var(--theme-muted);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+
+.mf-organize-batch-attachments-details > summary {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.mf-organize-batch-attachments-details .mf-preview-attachments {
+  display: grid;
+  gap: 4px;
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+
+/* Files batch rows own a three-column icon/main/tag grid; the Base batch
+   classes above still span the whole row and must not leak into it. */
+.mf-organize-files-batch-list .mf-organize-batch-source,
+.mf-organize-files-batch-list .mf-organize-batch-target,
+.mf-organize-files-batch-list .mf-organize-batch-effect,
+.mf-organize-files-batch-list .mf-organize-batch-attachments-details {
+  grid-column: auto;
+}
+
+.mf-organize-skipped > summary,
+.mf-organize-scope-details > summary {
+  cursor: pointer;
+  color: var(--theme-muted);
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.mf-organize-skipped > ul,
+.mf-organize-scope-details > ul {
+  margin: 8px 0 0;
+  padding-left: 20px;
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.mf-organize-skipped > ul > li,
+.mf-organize-scope-details > ul > li {
+  margin: 0 0 6px;
+}
+
+.mf-organize-confirm-authorization {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.65rem 0;
+}
+
+.mf-organize-confirm-submit {
+  display: flex;
+  flex: 0 1 360px;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+  min-width: 0;
+  max-width: min(360px, 100%);
+}
+
+.mf-organize-confirm-submit > .mf-button {
+  flex: 0 0 auto;
+}
+
+.mf-organize-confirm-blocker {
+  max-width: 100%;
+  color: var(--theme-warn);
+  font-size: 12.5px;
+  line-height: 18px;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.mf-organize-diagnostics {
+  margin-top: 12px;
+  padding: 0 2px;
+}
+
+.mf-organize-diagnostics > summary {
+  font-weight: 600;
+}
+
+.mf-organize-discard {
+  margin: 10px 0 4px;
+  padding: 12px;
+  border: 1px solid var(--theme-warn);
+  border-radius: 8px;
+  background: var(--theme-warn-bg);
+}
+
+.mf-organize-discard p {
+  margin: 0 0 6px;
+}
+
+.mf-organize-dialog-body .mf-count-section {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.mf-organize-decision-host {
+  display: grid;
+  gap: 8px;
+}
+
+/* Preparation progress is a compact true-count list, not five fixed rows with
+   zeros or an empty reason area. */
+.mf-organize-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  margin: 0 0 4px;
+  padding: 0;
+}
+
+.mf-organize-counts > div {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.mf-organize-counts dt {
+  color: var(--theme-muted);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+
+.mf-organize-counts dd {
+  margin: 0;
+  color: var(--theme-ink);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.mf-organize-busy-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--theme-primary);
+  animation: mf-organize-busy-dot 1.1s ease-in-out infinite;
+}
+
+@keyframes mf-organize-busy-dot {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* The current stage eases into place within the stable card. Its appearance
+   is keyed to the displayed stage, independently of progress polls. */
+@media (prefers-reduced-motion: no-preference) {
+  .mf-organize-stage[data-organize-arrival] {
+    animation: mf-organize-arrival 420ms var(--mf-organize-arrival-ease);
+  }
+
+  .mf-organize-stage[data-organize-arrival="analysis-result"],
+  .mf-organize-stage[data-analysis-arrival] > .mf-organize-reanalysis {
+    animation: mf-organize-arrival 220ms var(--mf-organize-arrival-ease);
+  }
+
+  [data-slide-text] [data-outgoing-text]::before {
+    position: absolute;
+    inset: 0;
+    content: attr(data-outgoing-text) / "";
+    animation: mf-organize-text-exit 180ms var(--mf-organize-arrival-ease) both;
+  }
+
+  [data-slide-text]
+    [data-outgoing-text]
+    > .mf-organize-preparation-text-current {
+    animation: mf-organize-text-enter 180ms var(--mf-organize-arrival-ease) both;
+  }
+}
+
+@keyframes mf-organize-text-exit {
+  from {
+    translate: 0 0;
+  }
+  to {
+    translate: 0 -100%;
+    visibility: hidden;
+  }
+}
+
+@keyframes mf-organize-text-enter {
+  from {
+    translate: 0 100%;
+  }
+  to {
+    translate: 0 0;
+  }
+}
+
+.mf-organize-stage:focus {
+  outline: none;
+}
+
+@keyframes mf-organize-arrival {
+  from {
+    translate: 0 8px;
+  }
+  to {
+    translate: 0 0;
+  }
+}
+
+.mf-organize-dialog-body .mf-organize-decision.mf-count-section {
+  padding: 13px 14px;
+  border: 1px solid var(--theme-edge);
+  background: var(--theme-panel);
+}
+
+/* The native decision form is the primary section's content, so it must not
+   read as a third nested card. This scoped rule follows the dialog's own
+   decision surface, so it wins over that shared card treatment; its candidate
+   options keep their individual cards. */
+.mf-organize-dialog-body
+  .mf-organize-section-primary
+  .mf-organize-decision.mf-count-section {
+  margin-top: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.mf-organize-dialog-body .mf-run-items-head {
+  margin-bottom: 8px;
+}
+
+.mf-organize-dialog-body .mf-run-items-head h5 {
+  margin: 0;
+  color: var(--theme-ink);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+@media (max-width: 640px) {
+  .mf-organize-dialog-body {
+    padding: 10px 14px 16px;
+  }
+
+  .mf-organize-section {
+    padding: 12px;
+  }
+
+  .mf-organize-facts > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1px;
+  }
+
+  .mf-organize-batch-list li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+    padding: 9px 0;
+  }
+
+  .mf-organize-files-batch-list li {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 2px 7px;
+    padding: 8px 0;
+  }
+
+  .mf-organize-batch-operation {
+    color: var(--theme-muted);
+  }
+
+  .mf-organize-files-batch-list .mf-organize-batch-operation {
+    padding-inline: 6px;
+    font-size: 11.5px;
+  }
+
+  .mf-organize-batch-target {
+    color: var(--theme-accent-ink);
+  }
+
+  .mf-organize-batch-source,
+  .mf-organize-batch-attachments {
+    font-size: 12px;
+  }
+
+  .mf-organize-overview-head {
+    flex-direction: column;
+  }
+
+  .mf-organize-confirm-submit {
+    flex-basis: 100%;
+    align-items: stretch;
+    max-width: 100%;
+  }
+
+  /* A normal Files confirmation keeps its return and submit actions on one
+     row. Only a state with a longer blocker reason takes the full row. */
+  .mf-organize-confirm-submit-inline {
+    flex-basis: auto;
+    align-items: flex-end;
+  }
+
+  .mf-organize-confirm-blocker {
+    text-align: left;
+  }
+
+  .mf-organize-decision {
+    padding: 10px 12px;
+  }
+
+  .mf-organize-decision-fields,
+  .mf-organize-decision-options,
+  .mf-organize-decision-files .mf-organize-decision-fields {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .mf-organize-decision-option {
+    padding: 10px;
+  }
+}
+
+/* Keep Files selection feedback immediate with reduced motion. */
+@media (prefers-reduced-motion: reduce) {
+  .mf-organize-busy-dot {
+    animation: none;
+  }
+
+  .mf-files-table tbody td {
+    transition: none;
+  }
+}

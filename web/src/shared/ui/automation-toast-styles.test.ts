@@ -8,19 +8,17 @@
  */
 
 /// <reference types="node" />
-import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { readStylesheet } from "./read-stylesheet";
 
-const css = readFileSync(
+const css = readStylesheet(
   resolve(dirname(fileURLToPath(import.meta.url)), "styles.css"),
-  "utf8",
 );
 
-const motion = readFileSync(
+const motion = readStylesheet(
   resolve(dirname(fileURLToPath(import.meta.url)), "modal-card-motion.css"),
-  "utf8",
 );
 
 const exitDelayRule =

@@ -1,0 +1,627 @@
+/* ------------------------------------------------------------------ */
+/* Shared modal card (Slice50 RO-2)                                    */
+/* ------------------------------------------------------------------ */
+
+/*
+ * The Storage view/add/edit cards reuse the Automation card's visual grammar
+ * through these feature-independent classes. The card keeps a stable
+ * viewport-relative height across loading, failure and ready content so the
+ * centered position never jumps between a short shell and a tall form.
+ */
+.mf-modal-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 94;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+
+.mf-modal-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(11, 22, 44, 0.52);
+}
+
+.mf-modal-card {
+  position: relative;
+  outline: none;
+  display: flex;
+  flex-direction: column;
+  width: min(760px, 100%);
+  height: min(88dvh, 820px);
+  max-height: min(88dvh, 820px);
+  overflow: hidden;
+  border: 1px solid var(--theme-edge);
+  border-radius: 16px;
+  background: var(--theme-panel);
+  box-shadow: 0 24px 64px
+    color-mix(in srgb, var(--theme-primary) 30%, transparent);
+}
+
+/* Shared detail-card width (Base geometry): Add/Edit siblings such as the
+   Storage Copy card keep this exact width on every detail surface. */
+.mf-modal-card-detail {
+  width: min(680px, 100%);
+}
+
+.mf-card-opening-invoker {
+  position: relative;
+}
+
+.mf-modal-layer[hidden],
+.mf-automation-create-layer[hidden] {
+  display: none !important;
+}
+
+/* The discarded-form confirmation is a compact decision card, not a second
+   form: it keeps the shared card/backdrop geometry and never grows with the
+   suspended form behind it. The two-class selector deliberately outranks the
+   generic mobile `.mf-modal-card` height below, which otherwise stretches the
+   card to the full viewport at the 390px breakpoint. */
+.mf-modal-card.mf-form-exit-confirmation {
+  width: min(520px, 100%);
+  height: auto;
+  max-height: min(88dvh, 420px);
+}
+
+/* The problem layer covers the scroll frame without sizing the body.
+   The header, the scroll region with the original facts, and the footer
+   keep their positions even while the next read is pending. */
+.mf-storage-operation-body {
+  position: relative;
+}
+
+.mf-storage-operation-problem {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  padding: 4px 8px;
+  pointer-events: none;
+}
+
+.mf-storage-operation-problem .mf-storage-operation-notice {
+  position: relative;
+  inset-inline: auto;
+  top: 0;
+  grid-area: auto;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  width: min(418px, 100%);
+  max-height: 100%;
+  margin: 0;
+  pointer-events: auto;
+}
+
+.mf-storage-operation-notice h3 {
+  margin: 0;
+  font-size: inherit;
+}
+
+.mf-storage-operation-empty .mf-storage-operation-body {
+  min-height: min(166px, 42dvh);
+}
+
+.mf-storage-lifecycle-confirm-card .mf-modal-close:disabled {
+  opacity: 1;
+}
+
+.mf-storage-lifecycle-confirm-card .mf-storage-detail-fact dd {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.mf-storage-lifecycle-confirm {
+  min-width: 114px;
+}
+
+.mf-form-exit-confirmation .mf-modal-footer {
+  padding-top: 8px;
+}
+
+@media (max-width: 420px) {
+  .mf-modal-card.mf-form-exit-confirmation {
+    height: auto;
+    max-height: calc(100dvh - 8px);
+  }
+}
+
+.mf-modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex: 0 0 auto;
+  padding: 20px 24px 14px;
+  border-bottom: 1px solid var(--theme-edge);
+}
+
+.mf-modal-header h2 {
+  margin: 0;
+  color: var(--theme-ink);
+  font-size: 21px;
+  line-height: 28px;
+  overflow-wrap: anywhere;
+}
+
+.mf-modal-header p {
+  margin: 5px 0 0;
+  color: var(--theme-muted);
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.mf-modal-close {
+  flex: 0 0 auto;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--theme-muted);
+  font-size: 26px;
+  font-weight: 300;
+  line-height: 1;
+  padding: 2px 6px;
+  cursor: pointer;
+}
+
+.mf-modal-close:focus-visible,
+.mf-modal-close:active {
+  background: var(--theme-field);
+  color: var(--theme-ink);
+}
+
+@media (hover: hover) {
+  .mf-modal-close:hover {
+    background: var(--theme-field);
+    color: var(--theme-ink);
+  }
+}
+
+.mf-modal-close:focus-visible {
+  outline: 2px solid var(--theme-primary);
+  outline-offset: 2px;
+}
+
+.mf-modal-close:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.mf-modal-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.mf-modal-footer {
+  display: flex;
+  flex: 0 0 auto;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 24px 18px;
+  border-top: 1px solid var(--theme-edge);
+}
+
+/* Detail content scrolls as one bounded column. */
+.mf-modal-body-scroll {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 6px 24px 20px;
+}
+
+.mf-modal-card-status {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 28px 24px;
+}
+
+.mf-modal-card-status p {
+  margin: 0;
+  color: var(--theme-muted);
+  font-size: 14px;
+  line-height: 21px;
+}
+
+.mf-modal-card-status-error p {
+  color: var(--theme-bad);
+}
+
+/* The shared centered Add/Edit cards own their two direct grid children: the
+   step rail and the measured form-body frame. One row keeps that frame level
+   with the rail and the card header, so the real viewport starts directly
+   under the title instead of after an empty block beside the rail. */
+.mf-storage-card-grid {
+  position: relative;
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: 150px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+}
+
+/* Save feedback floats over the top of the step area instead of entering the
+   scrolling body, so the confirmation, the step rail and the fixed footer keep
+   their positions while a failure, an unconfirmed receipt or a changed copy
+   source is read. The reread text/actions and the close control keep their two
+   explicit columns at every width; no separate icon column is added. */
+/* The continuation edge is a real 1px line after the last read row, so a
+   zero-height target can never sit exactly on the viewport boundary without
+   intersecting it while the operator reaches the end of the list. */
+.mf-storage-continuation {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 10px 0;
+}
+
+.mf-storage-continuation-edge {
+  width: 100%;
+  height: 1px;
+}
+
+.mf-storage-save-layer {
+  position: absolute;
+  grid-column: 2;
+  grid-row: 1;
+  inset-inline: 0;
+  top: 8px;
+  z-index: 5;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px;
+  width: min(432px, 100% - 18px);
+  max-height: calc(100% - 16px);
+  margin-inline: auto;
+  overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--theme-bad) 55%, var(--theme-edge));
+  border-radius: 10px;
+  background:
+    linear-gradient(var(--theme-panel), var(--theme-panel)), var(--theme-field);
+  color: var(--theme-ink);
+  box-shadow: 0 12px 32px rgb(14 20 40 / 35%);
+  animation: mf-storage-save-notice-in 170ms ease-out both;
+}
+
+.mf-storage-save-layer.is-warning {
+  border-color: color-mix(in srgb, var(--theme-warn) 55%, var(--theme-edge));
+}
+
+.mf-storage-save-layer p {
+  margin: 2px 0 0;
+  color: var(--theme-muted);
+  font-size: 13px;
+  line-height: 19px;
+  overflow-wrap: anywhere;
+}
+
+.mf-storage-save-titled {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+}
+
+.mf-storage-save-mark {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  color: var(--theme-bad);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.mf-storage-save-text {
+  display: grid;
+  min-width: 0;
+}
+
+.mf-storage-save-text strong {
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.mf-storage-save-layer .mf-storage-save-next {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.mf-storage-save-layer .mf-modal-close {
+  padding: 0 4px;
+  font-size: 19px;
+  line-height: 1.1;
+}
+
+@media (max-width: 1080px) {
+  .mf-storage-save-layer {
+    grid-column: 1;
+    grid-row: 2;
+    margin-top: 0;
+    width: 100%;
+  }
+}
+
+@keyframes mf-storage-save-notice-in {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+  to {
+    opacity: 1;
+    translate: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(.mf-storage-save-layer, .mf-offline-feedback) {
+    animation: none;
+  }
+}
+
+/* The six reread feedback stages follow the accepted design's own panel: an
+   icon column, a bold title, the message body, the reread action and the close
+   control in three explicit columns. The panel keeps the design's widths
+   (432px desktop, 362px inside a 390px narrow card), so it insets itself
+   evenly instead of filling the grid column. Ordinary save refusals keep the
+   .mf-storage-save-layer presentation above. */
+.mf-offline-feedback {
+  position: absolute;
+  inset-inline: 0;
+  top: 8px;
+  z-index: 5;
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px;
+  width: min(432px, 100% - 18px);
+  max-height: calc(100% - 16px);
+  margin-inline: auto;
+  padding: 10px 12px;
+  overflow: auto;
+  border: 1px solid color-mix(in srgb, var(--theme-bad) 55%, var(--theme-edge));
+  border-radius: 10px;
+  background:
+    linear-gradient(var(--theme-panel), var(--theme-panel)), var(--theme-field);
+  color: var(--theme-ink);
+  line-height: normal;
+  box-shadow: 0 12px 32px #0e142859;
+  animation: mf-storage-save-notice-in 170ms ease-out both;
+}
+
+.mf-offline-feedback-icon {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  color: var(--theme-bad);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.mf-offline-feedback strong {
+  font-size: 14px;
+}
+
+.mf-offline-feedback p {
+  margin: 2px 0 0;
+  color: var(--theme-muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.mf-modal-card .mf-offline-feedback .mf-modal-close {
+  font-size: 19px;
+  line-height: 1.1;
+}
+
+.mf-offline-feedback-warning {
+  border-color: color-mix(in srgb, var(--theme-warn) 55%, var(--theme-edge));
+}
+
+.mf-offline-feedback-warning .mf-offline-feedback-icon {
+  color: var(--theme-warn);
+}
+
+.mf-offline-feedback .mf-storage-save-next {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+
+.mf-storage-form-feedback {
+  grid-area: 1 / 2;
+}
+
+@media (max-width: 1080px) {
+  .mf-storage-form-feedback {
+    grid-area: 2 / 1;
+  }
+}
+
+.mf-storage-card-grid > .mf-files-drawer-steps {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.mf-storage-card-grid > .mf-drawer-scroll {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.mf-storage-card-notice {
+  margin: 10px 24px 0;
+  padding: 9px 11px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 8px;
+  background: var(--theme-panel);
+  color: var(--theme-accent-ink);
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.mf-storage-card-notice[role="alert"] {
+  border-color: var(--theme-bad);
+  background: var(--theme-bad-bg);
+  color: var(--theme-bad);
+}
+
+/* In-card verification for an unconfirmed or competing library Save.  It opens
+   the scrolling step body, so the retained input and the one read stay
+   together with the form. */
+.mf-library-save-recovery {
+  margin: 0 0 10px;
+}
+
+.mf-library-save-recovery-error {
+  color: var(--theme-bad);
+}
+
+.mf-library-save-recovery-notice {
+  margin: 0 0 10px;
+  padding: 9px 11px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 8px;
+  background: var(--theme-panel);
+  color: var(--theme-accent-ink);
+  font-size: 13px;
+  line-height: 19px;
+}
+
+@media (max-width: 1080px) {
+  .mf-storage-card-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .mf-storage-card-grid > .mf-files-drawer-steps {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .mf-storage-card-grid > .mf-drawer-scroll {
+    grid-column: 1;
+    grid-row: 2;
+  }
+}
+
+@media (max-width: 720px) {
+  .mf-modal-layer {
+    padding: 8px;
+  }
+
+  .mf-modal-card {
+    width: 100%;
+    height: calc(100dvh - 16px);
+    max-height: calc(100dvh - 16px);
+    border-radius: 12px;
+  }
+
+  .mf-modal-header {
+    padding: 14px 16px 10px;
+  }
+
+  .mf-modal-header h2 {
+    font-size: 19px;
+  }
+
+  .mf-modal-body-scroll {
+    padding: 2px 16px 16px;
+  }
+
+  .mf-modal-footer {
+    padding: 10px 16px 14px;
+  }
+}
+
+@media (max-width: 420px) {
+  .mf-modal-layer {
+    padding: 4px;
+  }
+
+  .mf-modal-card {
+    height: calc(100dvh - 8px);
+    max-height: calc(100dvh - 8px);
+  }
+}
+
+.mf-storage-success-feedback {
+  position: fixed;
+  z-index: 130;
+  top: max(70px, calc(env(safe-area-inset-top) + 12px));
+  right: max(18px, env(safe-area-inset-right));
+  width: max-content;
+  max-width: min(380px, calc(100vw - 36px));
+  pointer-events: none;
+}
+
+.mf-storage-success-toast {
+  display: grid;
+  grid-template-columns: 21px minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 10px;
+  color: var(--theme-ink);
+  background: var(--theme-panel);
+  box-shadow: 0 8px 28px rgb(12 19 40 / 25%);
+  font-size: 14px;
+  font-weight: 550;
+  line-height: 21px;
+  overflow-wrap: anywhere;
+  animation: storage-success-enter 200ms ease-out both;
+}
+
+.mf-storage-success-toast > span:first-child {
+  color: var(--theme-ok);
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 21px;
+}
+
+.mf-storage-success-toast.is-warning > span:first-child {
+  color: var(--theme-warn);
+}
+
+@keyframes storage-success-enter {
+  from {
+    opacity: 0;
+    transform: translate(8px, -3px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(0);
+  }
+}
+
+@media (max-width: 420px) {
+  .mf-storage-success-feedback {
+    top: max(72px, calc(env(safe-area-inset-top) + 12px));
+    right: max(12px, env(safe-area-inset-right));
+    max-width: calc(100vw - 24px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mf-storage-success-toast {
+    animation: none;
+  }
+}

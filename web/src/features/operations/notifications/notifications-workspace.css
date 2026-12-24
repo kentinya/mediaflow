@@ -1,0 +1,1067 @@
+/* ------------------------------------------------------------------ */
+/* Notifications workspace and cards (PATCH-20261114-3)                */
+/*                                                                     */
+/* One visual grammar for the definition list, the delivery list and   */
+/* every Notification card. The card shell itself stays the shared     */
+/* Slack -> Storage/ModalCardShell geometry; this block only styles    */
+/* bounded Notification content inside it.                             */
+/* ------------------------------------------------------------------ */
+
+.mf-notifications-workspace {
+  position: relative;
+}
+
+.mf-notifications-page {
+  display: grid;
+  gap: 16px;
+  padding-bottom: 24px;
+}
+
+.mf-notifications-page:focus {
+  outline: none;
+}
+
+.mf-notifications-page .mf-dashboard-head {
+  margin: 0;
+}
+
+.mf-notifications-page :is(a.mf-button, .mf-view-tabs a) {
+  text-decoration: none;
+}
+
+.mf-notifications-page .mf-dashboard-head > .mf-actions {
+  margin: 0;
+}
+
+.mf-notification-advanced > summary {
+  cursor: pointer;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+
+.mf-notification-inline-reason {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.mf-notification-list-section {
+  display: grid;
+  gap: 8px;
+}
+
+.mf-notification-list-section > h3 {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.4;
+}
+
+.mf-notification-cards {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mf-notification-list-card {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 16px 18px 13px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+}
+
+@media (min-width: 761px) {
+  .mf-notification-list-card {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto auto;
+    gap: 11px 24px;
+  }
+
+  .mf-notification-list-card > .mf-notification-list-info {
+    grid-column: 1;
+    grid-row: 1;
+    align-self: center;
+  }
+
+  /* The design's six in-line entries form a 3x2 grid in the row's action
+     column, so the toggle and delete sit beside the existing entries instead
+     of stretching the row. */
+  .mf-notification-list-card > .mf-notification-actions {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: center;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 7px;
+  }
+}
+
+.mf-notification-list-info {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mf-notification-list-card > .mf-notification-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.mf-notification-list-card > .mf-notification-actions .mf-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 34px;
+  padding: 5px 10px;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+@media (max-width: 780px) {
+  .mf-notification-list-card > .mf-notification-actions {
+    width: 100%;
+    align-self: stretch;
+  }
+}
+
+.mf-notification-list-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.mf-notification-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.mf-notification-card-head > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.mf-notification-webhook-name {
+  font-size: 15px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.mf-notification-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--theme-panel);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.mf-notification-badge-active {
+  border-color: var(--theme-edge);
+  background: var(--theme-ok-bg);
+  color: var(--theme-ok);
+}
+
+.mf-notification-badge-danger {
+  border-color: var(--theme-edge-strong);
+  background: var(--theme-bad-bg);
+  color: var(--theme-bad);
+}
+
+.mf-notification-badge-warn {
+  border-color: var(--theme-edge-strong);
+  background: var(--theme-warn-bg);
+  color: var(--theme-warn);
+}
+
+.mf-notification-secret-state {
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.mf-notification-endpoint {
+  margin: 0;
+  color: var(--theme-ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.mf-notification-events {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 0;
+}
+
+.mf-notification-event {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 6px;
+  background: var(--theme-panel);
+  color: var(--theme-accent-ink);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.mf-notification-event-danger {
+  border-color: var(--theme-edge-strong);
+  background: var(--theme-bad-bg);
+  color: var(--theme-bad);
+}
+
+.mf-notification-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mf-notification-actions .mf-button {
+  margin: 0;
+}
+
+.mf-notification-card-error {
+  margin: 0;
+  color: var(--theme-bad);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.mf-notification-empty {
+  padding: 18px 16px;
+  border: 1px dashed var(--theme-edge);
+  border-radius: 10px;
+  background: var(--theme-panel);
+}
+
+.mf-notification-empty p {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.55;
+}
+
+.mf-notification-empty p + p {
+  margin-top: 4px;
+}
+
+.mf-notification-pagination {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* ---- inside the shared modal card --------------------------------- */
+
+.mf-notification-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+/* The card body, its one opening surface and the settled scroll column form
+   the same vertical chain: the content region below the header is the only
+   part that scrolls, at every opening stage. */
+.mf-notification-card-body > .mf-card-opening-surface,
+.mf-notification-card-body .mf-card-opening-surface .mf-scroll-frame,
+.mf-notification-card-body > .mf-scroll-frame {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.mf-notification-card-body
+  .mf-card-opening-surface
+  .mf-notification-card-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 14px 24px 20px;
+}
+
+.mf-notification-card-body
+  .mf-card-opening-surface
+  .mf-notification-form-scroll {
+  padding: 18px 24px;
+}
+
+.mf-notification-card-body .mf-notification-attention {
+  flex: 0 0 auto;
+  padding: 12px 24px 0;
+}
+
+.mf-notification-card-status {
+  padding: 18px 24px;
+}
+
+.mf-notification-card-status .mf-status {
+  margin: 0;
+}
+
+.mf-notification-save-review {
+  position: absolute;
+  inset: 8px 0 auto;
+  z-index: 5;
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px;
+  width: min(432px, calc(100% - 18px));
+  max-height: calc(100% - 16px);
+  margin-inline: auto;
+  overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--theme-bad) 55%, var(--theme-edge));
+  border-radius: 10px;
+  background:
+    linear-gradient(var(--theme-panel), var(--theme-panel)), var(--theme-field);
+  color: var(--theme-ink);
+  box-shadow: 0 8px 24px var(--theme-shadow);
+  animation: mf-storage-save-notice-in 170ms ease-out both;
+}
+
+.mf-notification-save-review-mark {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  border: 1px solid;
+  border-radius: 50%;
+  color: var(--theme-bad);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.mf-notification-save-review p {
+  margin: 2px 0 0;
+  color: var(--theme-muted);
+  font-size: 13px;
+}
+
+.mf-notification-save-review .mf-modal-close {
+  font-size: 19px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mf-notification-save-review {
+    animation: none;
+  }
+}
+
+.mf-notification-card-scroll {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.mf-notification-card-scroll > * {
+  min-width: 0;
+}
+
+.mf-notification-discard {
+  flex: 0 0 auto;
+  display: grid;
+  gap: 6px;
+  margin: 12px 24px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--theme-edge-strong);
+  border-radius: 10px;
+  background: var(--theme-warn-bg);
+}
+
+.mf-notification-discard p {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.mf-notification-discard p:first-child {
+  color: var(--theme-warn);
+  font-weight: 650;
+}
+
+.mf-notification-discard p:nth-child(2) {
+  color: var(--theme-warn);
+  font-size: 13px;
+}
+
+.mf-notification-discard .mf-actions {
+  margin-top: 4px;
+}
+
+.mf-notification-state-strip,
+.mf-notification-detail-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.mf-notification-conclusion {
+  margin: 0;
+  color: var(--theme-ink);
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.45;
+}
+
+.mf-notification-form-section {
+  display: grid;
+  gap: 10px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--theme-edge);
+}
+
+.mf-notification-form-section:last-of-type {
+  border-bottom: 0;
+}
+
+.mf-notification-form-section h3 {
+  margin: 0;
+  color: var(--theme-ink);
+  font-size: 16px;
+  line-height: 1.35;
+}
+
+.mf-notification-form-section > .mf-status {
+  margin: 0;
+}
+
+.mf-notification-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px 12px;
+}
+
+/* The design's one Webhook form: a single gap-driven column of fields, the
+   endpoint on its own row, two event columns and one bordered switch row. */
+.mf-notification-form-fields {
+  display: grid;
+  gap: 15px;
+  min-width: 0;
+}
+
+.mf-notification-fieldset,
+.mf-notification-event-fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.mf-notification-event-fieldset > legend {
+  margin: 0 0 8px;
+  padding: 0;
+  color: var(--theme-ink);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.mf-notification-form-events {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px 12px;
+}
+
+.mf-notification-form-event {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 6px 10px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 8px;
+  background: var(--theme-field);
+  color: var(--theme-ink);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.mf-notification-form-event:has(input:checked) {
+  background: var(--accent-soft);
+  color: var(--theme-accent-ink);
+}
+
+.mf-notification-form-event:has(input:disabled) {
+  cursor: default;
+}
+
+.mf-notification-form-event input {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--theme-primary, var(--accent));
+}
+
+.mf-notification-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 41px;
+  padding: 2px 0;
+  border-block: 1px solid var(--theme-edge);
+  color: var(--theme-ink);
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+input.mf-notification-switch {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 35px;
+  height: 20px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--theme-edge-strong);
+  border-radius: 999px;
+  background: var(--theme-field);
+  cursor: inherit;
+}
+
+input.mf-notification-switch::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--theme-muted);
+}
+
+input.mf-notification-switch:checked {
+  border-color: var(--theme-primary, var(--accent));
+  background: var(--theme-primary, var(--accent));
+}
+
+input.mf-notification-switch:checked::before {
+  left: auto;
+  right: 2px;
+  background: #fff;
+}
+
+input.mf-notification-switch:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+input.mf-notification-switch:disabled {
+  cursor: default;
+}
+
+.mf-notification-advanced {
+  min-width: 0;
+}
+
+.mf-notification-advanced > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 9px;
+  min-height: 42px;
+  margin: 0;
+  padding: 7px 11px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 8px;
+  background: var(--theme-field);
+  color: var(--theme-ink);
+  font-size: 13px;
+  font-weight: 650;
+  list-style: none;
+  cursor: pointer;
+}
+
+.mf-notification-advanced > summary::-webkit-details-marker {
+  display: none;
+}
+
+.mf-notification-advanced > summary svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+
+.mf-notification-advanced[open] > summary svg {
+  transform: rotate(180deg);
+}
+
+.mf-notification-advanced[open] > summary {
+  margin-bottom: 11px;
+}
+
+.mf-notification-advanced-label {
+  flex: none;
+}
+
+.mf-notification-advanced-values {
+  margin-left: auto;
+  color: var(--theme-muted);
+  font-size: 12px;
+  font-weight: 400;
+  text-align: right;
+}
+
+/* The form's one concise signed-test reason at the top of its input column.
+   The footer keeps the short test state; the body does not repeat its title. */
+.mf-notification-form-test-reason {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--theme-bad) 55%, var(--theme-edge));
+  border-radius: 8px;
+  background: var(--theme-bad-bg);
+  color: var(--theme-bad);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.mf-notification-form-test-reason[data-tone="warning"] {
+  border-color: color-mix(in srgb, var(--theme-warn) 55%, var(--theme-edge));
+  background: var(--theme-warn-bg);
+  color: var(--theme-warn);
+}
+
+.mf-notification-form-test,
+.mf-notification-copy-note {
+  margin-right: auto;
+}
+
+/* The one short signed-test mark beside its button, as the fixed design. */
+.mf-notification-form-test {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 9px;
+}
+
+.mf-notification-form-test > .mf-button {
+  white-space: nowrap;
+}
+
+.mf-notification-form-test-result {
+  font-size: 12px;
+  color: var(--theme-ok);
+}
+
+.mf-notification-form-test-result[data-error="true"] {
+  color: var(--theme-bad);
+}
+
+@media (max-width: 450px) {
+  .mf-notification-form-test {
+    position: relative;
+  }
+
+  .mf-notification-form-test-result {
+    position: absolute;
+    inset-inline-start: calc(100% + 7px);
+    inset-block-start: 50%;
+    transform: translateY(-50%);
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 352px) {
+  .mf-notification-form-test-result {
+    inset: calc(100% + 2px) auto auto 0;
+    transform: none;
+  }
+}
+
+.mf-notification-copy-note {
+  color: var(--theme-muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.mf-notification-form-card
+  > .mf-modal-footer:has(.mf-notification-form-actions) {
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 11px 24px 14px;
+}
+
+.mf-notification-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.mf-notification-form-scroll .mf-notification-seamless-form {
+  display: grid;
+  gap: 15px;
+}
+
+.mf-notification-form-scroll .mf-notification-seamless-form > .mf-status {
+  margin: 0;
+}
+
+.mf-notification-form-card > .mf-modal-footer .mf-button {
+  white-space: nowrap;
+}
+
+.mf-notification-form-actions > .mf-command-button[aria-disabled="true"] {
+  background: var(--button-fill-strong);
+  border-color: var(--button-fill-strong);
+  color: white;
+  cursor: default;
+}
+
+.mf-storage-success-feedback.mf-notification-outcome {
+  max-width: min(380px, calc(100vw - 24px));
+}
+
+.mf-storage-success-toast.mf-notification-outcome-warning {
+  display: block;
+}
+
+.mf-storage-success-toast.mf-notification-outcome-warning > span:first-child {
+  color: inherit;
+  font: inherit;
+}
+
+.mf-storage-success-toast.mf-notification-outcome-error > span:first-child {
+  color: var(--theme-bad);
+}
+
+@media (max-width: 720px) {
+  .mf-notification-form-card:has(.mf-notification-form-scroll) {
+    height: auto;
+    max-height: calc(100dvh - 16px);
+  }
+
+  .mf-notification-card-body
+    .mf-card-opening-surface
+    .mf-notification-form-scroll {
+    padding: 12px 16px;
+  }
+
+  .mf-notification-form-card
+    > .mf-modal-footer:has(.mf-notification-form-actions) {
+    padding: 10px 16px 12px;
+  }
+
+  .mf-notification-form-scroll .mf-notification-seamless-form,
+  .mf-notification-form-fields {
+    gap: 12px;
+  }
+}
+
+@media (max-width: 450px) {
+  .mf-notification-form-fields .mf-notification-form-grid {
+    gap: 8px;
+  }
+
+  .mf-notification-form-card
+    > .mf-modal-footer:has(.mf-notification-form-actions),
+  .mf-notification-form-actions {
+    gap: 7px;
+  }
+
+  .mf-notification-form-card
+    > .mf-modal-footer:has(.mf-notification-form-actions)
+    .mf-button {
+    min-height: 36px;
+    padding-inline: 9px;
+    font-size: 13px;
+  }
+}
+
+@media (max-width: 420px) {
+  .mf-notification-copy-form
+    .mf-notification-form-fields
+    > .mf-notification-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mf-notification-form-event,
+  input.mf-notification-switch::before {
+    transition: none;
+  }
+}
+
+.mf-notification-field {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+
+.mf-notification-field label,
+.mf-notification-field legend {
+  color: var(--theme-ink);
+  font-size: 13px;
+  font-weight: 650;
+  padding: 0;
+}
+
+.mf-notification-field input,
+.mf-notification-switch input,
+.mf-notification-check input {
+  accent-color: var(--accent);
+}
+
+.mf-notification-field input {
+  width: 100%;
+  min-height: 42px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 8px;
+  background: var(--theme-panel);
+  color: var(--theme-ink);
+  font: inherit;
+  font-size: 14px;
+  padding: 9px 11px;
+}
+
+.mf-notification-form-fields .mf-notification-field input {
+  min-height: 39px;
+  padding: 7px 10px;
+  background: var(--theme-field);
+}
+
+.mf-notification-form-fields .mf-notification-field input::placeholder {
+  color: var(--theme-dim);
+}
+
+.mf-notification-field input[aria-invalid="true"],
+.mf-notification-form-fields .mf-notification-field input[aria-invalid="true"] {
+  border-color: var(--theme-bad);
+  background: var(--theme-bad-bg);
+}
+
+.mf-notification-field-help {
+  margin: 0;
+  color: var(--theme-muted);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.mf-notification-field-error {
+  margin: 0;
+  color: var(--theme-bad);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.mf-notification-event-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px;
+}
+
+.mf-notification-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 8px;
+  background: var(--theme-panel);
+  line-height: 1.45;
+  cursor: pointer;
+}
+
+.mf-notification-check input {
+  flex: 0 0 auto;
+  width: 17px;
+  height: 17px;
+  margin: 2px 0 0;
+}
+
+.mf-notification-check > span {
+  min-width: 0;
+}
+
+.mf-notification-check code {
+  display: block;
+  margin-top: 2px;
+  color: var(--theme-muted);
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+
+.mf-notification-switch {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  grid-column: 1 / -1;
+  padding: 11px 12px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 8px;
+  background: var(--theme-panel);
+  cursor: pointer;
+}
+
+.mf-notification-switch input {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  margin: 2px 0 0;
+}
+
+.mf-notification-switch span {
+  display: grid;
+  gap: 2px;
+}
+
+.mf-notification-switch strong {
+  color: var(--theme-accent-ink);
+  font-size: 14px;
+}
+
+.mf-notification-switch small {
+  color: var(--theme-muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.mf-notification-facts {
+  display: grid;
+  grid-template-columns: minmax(120px, max-content) minmax(0, 1fr);
+  gap: 7px 16px;
+  margin: 0;
+}
+
+.mf-notification-facts dt {
+  color: var(--theme-muted);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.mf-notification-facts dd {
+  margin: 0;
+  color: var(--theme-ink);
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.mf-notification-facts .mf-notification-endpoint {
+  font-size: 12.5px;
+}
+
+.mf-notification-recovery {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 10px;
+  background: var(--theme-panel);
+}
+
+.mf-notification-recovery > p {
+  margin: 0;
+  color: var(--theme-ink);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.mf-notification-recovery .mf-status {
+  margin: 0;
+}
+
+.mf-notification-recovery .mf-button {
+  width: fit-content;
+}
+
+@media (max-width: 640px) {
+  .mf-notification-event-options {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .mf-notification-facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+
+  .mf-notification-facts dt {
+    margin-top: 6px;
+  }
+
+  .mf-notification-card-body
+    .mf-card-opening-surface
+    .mf-notification-card-scroll {
+    padding: 12px 16px 18px;
+  }
+
+  .mf-notification-card-body .mf-notification-attention {
+    padding: 10px 16px 0;
+  }
+
+  .mf-notification-discard {
+    margin: 10px 16px 0;
+  }
+
+  .mf-notification-card-head {
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .mf-notification-pagination .mf-button {
+    flex: 1 1 auto;
+  }
+}
+
+@media (max-height: 760px) and (min-width: 641px) {
+  .mf-notification-card-body
+    .mf-card-opening-surface
+    .mf-notification-card-scroll {
+    padding-bottom: 14px;
+  }
+
+  .mf-notification-form-section {
+    padding: 10px 0;
+    gap: 8px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mf-notification-list-card,
+  .mf-notification-check,
+  .mf-notification-switch,
+  .mf-notification-field input {
+    transition: none;
+  }
+}
+
+.mf-checkbox {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+  margin: 0.75rem 0;
+  font-size: 0.9rem;
+}

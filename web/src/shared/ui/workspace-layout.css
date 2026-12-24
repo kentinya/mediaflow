@@ -1,0 +1,397 @@
+/* --- Task60.3 shared page boundaries and short-page scroll ---------------
+   The nine business pages share one content inset at every breakpoint, and
+   each page's own padding is the only bottom whitespace. Files previously
+   repeated the shell's viewport height and then added the shell's 40px tail,
+   so a short page could scroll into an empty strip. The title/toolbar carrier
+   is painted on the element box, so these pages never gain an extra scroll
+   range from decoration. */
+.mf-shell-main:has(.mf-files-page) {
+  padding-bottom: 0;
+}
+
+@media (max-width: 850px) {
+  /* The fixed 64px navigation rail and the 58px topbar are outside the main
+     content, so a viewport-height main must not count them twice. */
+  .mf-shell-main {
+    min-height: calc(100vh - 122px);
+  }
+
+  :is(
+    .mf-files-page,
+    .mf-explore,
+    .mf-rules-page,
+    .mf-operations-inventory,
+    .mf-automation-workspace,
+    .mf-settings-page,
+    .mf-notifications-page
+  ) {
+    padding: 18px 14px 28px;
+  }
+
+  .mf-files-page:has(.mf-files-batch-action[data-visible="true"]) {
+    padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .mf-files-page:has(.mf-files-batch-action > span) {
+    padding-bottom: calc(110px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* Desktop libraries constrain long directory results to the browse viewport. */
+@media (min-width: 851px) {
+  .mf-files-page:has(> .mf-files-layout) {
+    display: flex;
+    height: calc(100vh - 58px);
+    min-height: 0;
+    flex-direction: column;
+  }
+
+  .mf-files-page:has(> .mf-files-layout) > :not(.mf-files-layout) {
+    flex: 0 0 auto;
+  }
+
+  .mf-files-layout,
+  .mf-files-layout > .mf-files {
+    display: flex;
+    flex: 1 1 auto;
+    min-height: 0;
+    flex-direction: column;
+  }
+
+  .mf-files-layout > :not(.mf-files),
+  .mf-files-layout > .mf-files > :not(.mf-files-workarea) {
+    flex: 0 0 auto;
+  }
+
+  .mf-files-workarea {
+    flex: 1 1 auto;
+    height: auto;
+    min-height: 0;
+    max-height: 535px;
+  }
+
+  .mf-files-pane {
+    flex: 1 1 auto;
+    height: auto;
+    min-height: 0;
+  }
+  .mf-files:has(.mf-files-batch-action[data-visible="true"])
+    .mf-files-table-scroll {
+    padding-bottom: 44px;
+  }
+
+  .mf-files:has(.mf-files-batch-action > span) .mf-files-table-scroll {
+    padding-bottom: 78px;
+  }
+}
+
+/* --- Task60.4 shared page cards, scroll rails and button states ----------
+   Page headers are real cards: their own surface carries all four edges, the
+   radius and the inline inset, so a title, filter row and actions stay inside
+   the card at every viewport.  Status strips keep their established block
+   reading surface; only actual title/toolbar carriers join this group. */
+html[data-appearance-scheme]
+  :is(
+    .mf-explore-toolbar,
+    .mf-files-header,
+    .mf-rules-header,
+    .mf-settings-page-header,
+    .mf-operations-inventory > .mf-dashboard-head,
+    .mf-automation-create-background > .mf-dashboard-head,
+    .mf-notifications-page > .mf-dashboard-head
+  ) {
+  border: 1px solid var(--theme-edge);
+  border-radius: var(--theme-radius);
+  background: var(--theme-panel);
+  padding: 9px 14px;
+}
+
+/* The legacy Files rule must not override the shared title card's 9px block
+   inset (10px including its border) or its 390px action placement. */
+html[data-appearance-scheme] .mf-files-page .mf-files-header {
+  margin-bottom: 16px;
+}
+
+/* A scroll thumb must never reserve page width or shift a card edge.  Native
+   scrollbars keep owning gestures; the measured rail above is the only drawn
+   indicator. */
+html {
+  scrollbar-width: none;
+}
+
+html::-webkit-scrollbar,
+.mf-scroll-native-hidden::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+
+html {
+  -ms-overflow-style: none;
+}
+
+.mf-scroll-native-hidden {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.mf-scroll-frame {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+}
+
+.mf-files-pane > .mf-scroll-frame,
+.mf-sidebar-nav-frame,
+.mf-modal-body-frame {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.mf-sidebar-nav-frame {
+  position: relative;
+}
+
+.mf-sidebar-nav-frame > .mf-primary-nav {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.mf-scroll-frame > .mf-run-table-wrap,
+.mf-scroll-frame > .mf-rules-table-wrap,
+.mf-scroll-frame > .mf-files-table-scroll {
+  max-width: 100%;
+  min-height: 0;
+}
+
+.mf-scroll-frame > .mf-run-table-wrap {
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.mf-scroll-frame > .mf-modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.mf-scroll-cue {
+  position: absolute;
+  z-index: 4;
+  border: 0;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--theme-muted, #57678a) 58%, transparent);
+  box-shadow: none;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 260ms ease;
+}
+
+.mf-scroll-cue[data-visible="true"] {
+  opacity: 1;
+}
+
+.mf-scroll-cue-x {
+  bottom: 3px;
+  left: var(--mf-cue-offset);
+  width: var(--mf-cue-size);
+  height: 4px;
+}
+
+.mf-scroll-cue-y {
+  top: var(--mf-cue-offset);
+  right: 3px;
+  width: 3px;
+  height: var(--mf-cue-size);
+}
+
+.mf-scroll-cue-doc {
+  position: fixed;
+  z-index: 70;
+}
+
+html:has(
+    .mf-modal-layer,
+    .mf-automation-create-layer:not([hidden]),
+    .mf-dialog-overlay
+  )
+  .mf-scroll-cue-doc {
+  opacity: 0 !important;
+}
+
+.mf-scroll-frame > .mf-scroll-native-hidden:focus-visible {
+  outline: 2px solid var(--theme-accent-ink, var(--accent));
+  outline-offset: -2px;
+}
+
+@media (max-width: 850px) {
+  .mf-sidebar-nav-frame {
+    position: static;
+    display: block;
+    flex: 0 0 auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mf-scroll-cue {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  html,
+  .mf-scroll-native-hidden {
+    scrollbar-width: auto;
+  }
+
+  html::-webkit-scrollbar,
+  .mf-scroll-native-hidden::-webkit-scrollbar {
+    width: auto;
+    height: auto;
+    display: block;
+  }
+
+  .mf-scroll-cue {
+    display: none !important;
+  }
+}
+
+/* Entry reset keeps its session consequence beside the one submit control. */
+.mf-entry-reset-note {
+  margin: 0 0 8px;
+  color: var(--entry-muted, #b9c8dd);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+/* --- Task60.5 shared title cards, panels and bounded scroll surfaces ------- */
+
+/* One page-title card: the eight titled pages keep their existing heading
+   level and legacy surface class, while this shared geometry supplies the
+   same four edges, title/description rhythm and action placement. */
+html[data-appearance-scheme] .mf-page-header {
+  display: flex;
+  flex-flow: row nowrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 16px;
+  height: auto;
+  min-height: 80px;
+  padding: 9px 14px;
+}
+
+html[data-appearance-scheme] .mf-page-header > .mf-page-header-copy {
+  min-width: 0;
+}
+
+html[data-appearance-scheme] .mf-page-header :is(h1, h2) {
+  margin: 0;
+  color: var(--theme-ink);
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 36px;
+}
+
+html[data-appearance-scheme] .mf-page-header p {
+  margin: 4px 0 0;
+  color: var(--theme-muted);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+html[data-appearance-scheme] .mf-page-header-actions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  width: auto;
+  margin: 0;
+  padding: 0;
+}
+
+html[data-appearance-scheme] .mf-page-header-actions:empty {
+  display: none;
+}
+
+html[data-appearance-scheme] .mf-page-header-actions > .mf-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  margin: 0;
+  padding: 0 14px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  text-decoration: none;
+}
+
+@media (max-width: 760px) {
+  html[data-appearance-scheme] .mf-page-header {
+    flex-direction: column;
+  }
+
+  html[data-appearance-scheme] .mf-page-header-actions {
+    align-self: stretch;
+  }
+}
+
+@media (max-width: 640px) {
+  html[data-appearance-scheme] .mf-page-header :is(h1, h2) {
+    font-size: 24px;
+    line-height: 30px;
+  }
+}
+
+/* The drawer's real form body is the one measured viewport; the frame keeps
+   the grid track's remaining height so the fixed title and footer never move.
+   The grid places this frame beside or above the rail; it owns no track. */
+.mf-drawer-scroll {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.mf-drawer-scroll > .mf-files-drawer-body {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* The breadcrumb track keeps its own native offset and automatic reveal; the
+   frame only adds the measured horizontal rail. */
+.mf-crumb-frame {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  position: relative;
+}
+
+.mf-crumb-frame > .mf-crumb-track {
+  padding-bottom: 6px;
+}
+
+.mf-crumb-frame > .mf-scroll-cue-x {
+  bottom: 1px;
+  height: 3px;
+}
+
+/* Rules add/edit keeps the whole form column as the one measured scroll. */
+.mf-rules-card-body > .mf-scroll-frame {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.mf-rules-card-scroll-frame {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}

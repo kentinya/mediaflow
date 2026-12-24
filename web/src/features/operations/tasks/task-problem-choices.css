@@ -1,0 +1,8 @@
+/* One attention row may carry several current problems at once; each type
+   gets its own exact Task/type file-list action instead of the UI guessing
+   a single type. */
+.mf-problem-type-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}

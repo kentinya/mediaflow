@@ -1,0 +1,753 @@
+.mf-rules-page {
+  display: grid;
+  gap: 1rem;
+}
+.mf-rules-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.mf-rules-header h1,
+.mf-rules-toolbar h2 {
+  margin: 0.15rem 0;
+}
+.mf-rules-tabs button {
+  border: 1px solid var(--theme-edge);
+  background: var(--theme-panel);
+  border-radius: 0.55rem;
+  padding: 0.65rem 0.9rem;
+  cursor: pointer;
+}
+.mf-rules-tabs {
+  display: flex;
+  gap: 0.4rem;
+  overflow-x: auto;
+  padding-bottom: 0.25rem;
+}
+.mf-rules-tabs button[aria-current="page"] {
+  color: var(--theme-accent-ink);
+  border-color: var(--theme-edge-strong);
+  background: var(--theme-panel);
+  font-weight: 700;
+}
+.mf-rules-overview,
+.mf-rules-table-wrap,
+.mf-rules-state {
+  background: var(--theme-panel);
+  border: 1px solid var(--theme-edge);
+  border-radius: 0.8rem;
+  padding: 1.1rem;
+}
+.mf-rules-flow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  padding: 0;
+  list-style: none;
+}
+.mf-rules-flow li {
+  background: var(--theme-panel);
+  border-radius: 999px;
+  padding: 0.45rem 0.7rem;
+}
+.mf-rules-flow li:not(:last-child)::after {
+  content: " →";
+  color: var(--theme-muted);
+}
+.mf-rules-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: 0.7rem;
+}
+.mf-rules-summary-grid article {
+  border: 1px solid var(--theme-edge);
+  border-radius: 0.65rem;
+  padding: 0.8rem;
+  display: grid;
+  gap: 0.25rem;
+}
+.mf-rules-summary-grid h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+.mf-rules-summary-grid strong {
+  font-size: 1.55rem;
+}
+.mf-rules-summary-grid span,
+.mf-rules-table small {
+  color: var(--theme-muted);
+}
+.mf-rules-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: 0.8rem;
+  margin-bottom: 0.8rem;
+}
+.mf-rules-toolbar label {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.85rem;
+}
+.mf-rules-toolbar input,
+.mf-rules-toolbar select {
+  min-height: 2.4rem;
+  border: 1px solid var(--theme-edge);
+  border-radius: 0.45rem;
+  padding: 0.45rem 0.6rem;
+}
+.mf-rules-table-wrap {
+  overflow-x: auto;
+  padding: 0;
+}
+.mf-rules-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 720px;
+}
+.mf-rules-table th,
+.mf-rules-table td {
+  padding: 0.85rem;
+  text-align: left;
+  border-bottom: 1px solid var(--theme-edge);
+  vertical-align: top;
+}
+.mf-rules-table td:first-child {
+  display: grid;
+  gap: 0.2rem;
+}
+.mf-rules-table code {
+  color: var(--theme-ink);
+  background: transparent;
+}
+.mf-rules-table tr:focus {
+  outline: 2px solid var(--theme-primary);
+  outline-offset: -2px;
+}
+.mf-rule-enabled,
+.mf-rule-disabled {
+  display: inline-block;
+  border-radius: 999px;
+  padding: 0.25rem 0.55rem;
+  font-size: 0.8rem;
+}
+.mf-rule-enabled {
+  color: var(--theme-ok);
+  background: var(--theme-field);
+}
+.mf-rule-disabled {
+  color: var(--theme-muted);
+  background: var(--theme-field);
+}
+@media (max-width: 720px) {
+  .mf-rules-header {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .mf-rules-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}
+
+/* --- Task 41.2: typed rules-workspace actions, drawer, editor and forms --- */
+.mf-rules-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.mf-rules-actions button {
+  min-height: 2rem;
+  padding: 0.25rem 0.6rem;
+  font-size: 0.82rem;
+  border: 1px solid var(--theme-edge);
+  border-radius: 0.4rem;
+  background: var(--theme-panel);
+  color: var(--theme-ink);
+  cursor: pointer;
+}
+.mf-rules-actions button:disabled {
+  color: var(--disabled-ink);
+  cursor: not-allowed;
+  background: var(--disabled-surface);
+}
+.mf-rules-table td:last-child {
+  min-width: 200px;
+}
+.mf-rules-discard,
+.mf-rules-save-failure,
+.mf-rules-save-unknown,
+.mf-rules-published {
+  display: grid;
+  gap: 0.45rem;
+  padding: 0.65rem 0.8rem;
+  border-radius: 0.45rem;
+  font-size: 0.86rem;
+}
+.mf-rules-discard,
+.mf-rules-save-failure {
+  background: var(--theme-bad-bg);
+  border: 1px solid var(--theme-edge-strong);
+  color: var(--theme-bad);
+}
+.mf-rules-save-unknown {
+  background: var(--theme-warn-bg);
+  border: 1px solid var(--theme-edge-strong);
+  color: var(--theme-warn);
+}
+.mf-rules-published,
+.mf-rules-verified {
+  background: var(--theme-ok-bg);
+  border: 1px solid var(--theme-edge-strong);
+  color: var(--theme-ok);
+  padding: 0.6rem 0.8rem;
+  border-radius: 0.45rem;
+  font-size: 0.86rem;
+}
+.mf-rules-durable {
+  color: var(--theme-ink);
+  font-size: 0.8rem;
+}
+.mf-rules-form {
+  display: grid;
+  gap: 0.75rem;
+}
+.mf-rules-field {
+  display: grid;
+  gap: 0.25rem;
+}
+.mf-rules-field > label {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--theme-ink);
+}
+.mf-rules-field input[type="text"],
+.mf-rules-field input[type="number"],
+.mf-rules-field select {
+  min-height: 2.4rem;
+  border: 1px solid var(--theme-edge);
+  border-radius: 0.45rem;
+  padding: 0.45rem 0.6rem;
+  font: inherit;
+  background: var(--theme-panel);
+}
+.mf-rules-field input[type="checkbox"] {
+  width: 1.15rem;
+  height: 1.15rem;
+}
+/* The enable switch is a checkbox inside `.mf-rules-field`, so the base
+   checkbox sizing above would otherwise win on specificity and shrink the real
+   42x24 track until the 18px thumb left it. This scoped selector ties on
+   specificity and is declared later, so the track keeps its own dimensions. */
+.mf-rules-field .mf-rules-switch input {
+  width: 42px;
+  height: 24px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+}
+.mf-rules-field[data-disabled="true"] {
+  opacity: 0.72;
+}
+.mf-rules-field-hint {
+  color: var(--theme-muted);
+  font-size: 0.76rem;
+  line-height: 1.45;
+}
+/* Legacy classification destination conversion: the old and the proposed
+   routing are shown together before the operator deliberately converts. */
+.mf-rules-legacy-destination {
+  border: 1px solid var(--theme-warn);
+  border-radius: 6px;
+  background: var(--theme-warn-bg);
+  padding: 10px 12px;
+  margin: 8px 0;
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+.mf-rules-legacy-destination p {
+  margin: 0 0 6px;
+  color: var(--theme-warn);
+}
+.mf-rules-legacy-destination button {
+  font: inherit;
+}
+.mf-rules-field-error,
+.mf-rules-save-failure p:first-child {
+  color: var(--theme-bad);
+  font-size: 0.8rem;
+}
+.mf-rules-field.has-error input,
+.mf-rules-field.has-error select {
+  border-color: var(--theme-bad);
+}
+.mf-rules-secret-readiness {
+  display: grid;
+  gap: 0.3rem;
+  padding: 0.55rem 0.7rem;
+  border: 1px dashed var(--theme-edge);
+  border-radius: 0.45rem;
+  font-size: 0.8rem;
+  background: var(--theme-panel);
+}
+.mf-rules-secret-readiness ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.9rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mf-rules-nested {
+  display: grid;
+  gap: 0.6rem;
+  padding: 0.7rem;
+  border: 1px solid var(--theme-edge);
+  border-radius: 0.5rem;
+  background: var(--theme-panel);
+}
+.mf-rules-nested fieldset {
+  display: grid;
+  gap: 0.35rem;
+  border: 1px solid var(--theme-edge);
+  border-radius: 0.45rem;
+  padding: 0.5rem 0.65rem;
+}
+.mf-rules-nested legend {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--theme-ink);
+}
+.mf-rules-nested label,
+.mf-rules-flag {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.82rem;
+}
+.mf-rules-flag small {
+  flex-basis: 100%;
+  color: var(--theme-muted);
+  font-size: 0.74rem;
+}
+.mf-rules-nested select,
+.mf-rules-nested input {
+  min-height: 2.1rem;
+  border: 1px solid var(--theme-edge);
+  border-radius: 0.4rem;
+  padding: 0.3rem 0.45rem;
+  font: inherit;
+}
+.mf-rules-nested-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.mf-rules-rules {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mf-rules-rules li {
+  display: grid;
+  gap: 0.45rem;
+  padding: 0.6rem;
+  border: 1px solid var(--theme-edge);
+  border-radius: 0.5rem;
+  background: var(--theme-panel);
+}
+.mf-rules-rule-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.mf-rules-rule-grid,
+.mf-rules-conditions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0.4rem 0.7rem;
+}
+.mf-rules-rule-grid label,
+.mf-rules-conditions label {
+  display: grid;
+  gap: 0.2rem;
+  font-size: 0.78rem;
+  color: var(--theme-ink);
+}
+/* --- Slice54 RO-1: one centered card per family/mode ---------------------- */
+/* The form card is a `.mf-modal-card` variant with its own style name; the
+   eight-navigation-card `.mf-rules-card` name (grid geometry, centered
+   alignment, hover, nowrap smalls) never reaches the dialog shell, so the
+   header, body and footer fill the real card width at every viewport. */
+.mf-modal-card.mf-rules-form-card {
+  width: min(760px, 100%);
+}
+
+.mf-modal-card.mf-rules-form-card-complex {
+  width: min(880px, 100%);
+}
+
+.mf-rules-card-body {
+  min-height: 0;
+}
+
+.mf-rules-card-scroll {
+  display: grid;
+  gap: 1rem;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 16px 24px 20px;
+}
+
+.mf-rules-card-tabs {
+  display: flex;
+  gap: 6px;
+  position: sticky;
+  top: -16px;
+  z-index: 1;
+  margin: 0 -6px;
+  padding: 6px;
+  background: var(--theme-panel);
+  border-bottom: 1px solid var(--theme-edge);
+}
+
+.mf-rules-card-tabs button {
+  min-height: 34px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: 17px;
+  background: var(--theme-field);
+  color: var(--theme-ink);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.mf-rules-card-tabs button[aria-selected="true"] {
+  border-color: var(--theme-primary);
+  background: var(--theme-primary);
+  color: #fff;
+  font-weight: 600;
+}
+
+.mf-rules-discard-hint,
+.mf-rules-card-principal,
+.mf-rules-test-scope-note,
+.mf-rules-verify-facts {
+  margin: 0;
+  color: var(--theme-muted);
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.mf-rules-verify-current {
+  border: 1px solid var(--theme-edge);
+  border-radius: 8px;
+  background: var(--theme-panel);
+  padding: 8px 10px;
+}
+
+.mf-rules-verify-current summary {
+  cursor: pointer;
+  color: var(--theme-ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.mf-rules-verify-current dl {
+  display: grid;
+  grid-template-columns: minmax(80px, auto) minmax(0, 1fr);
+  gap: 2px 10px;
+  margin: 8px 0 0;
+  font-size: 13px;
+}
+
+.mf-rules-verify-current dt {
+  color: var(--theme-muted);
+  font-weight: 600;
+}
+
+.mf-rules-verify-current dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.mf-rules-verify-current pre {
+  max-height: 240px;
+  overflow: auto;
+  margin: 8px 0 0;
+  padding: 8px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 6px;
+  background: var(--theme-panel);
+  font-size: 12px;
+}
+
+/* --- Slice52/54 object-local test: conclusion first, evidence after ------ */
+.mf-rules-object-test {
+  display: grid;
+  gap: 12px;
+}
+
+.mf-rules-object-test > h2 {
+  margin: 0;
+  color: var(--theme-ink);
+  font-size: 17px;
+  line-height: 24px;
+}
+
+.mf-rules-object-test > p {
+  margin: 0;
+  color: var(--theme-ink);
+  font-size: 14px;
+  line-height: 21px;
+}
+
+.mf-rules-object-test-scope {
+  color: var(--theme-muted);
+  font-size: 13px;
+}
+
+.mf-rules-object-test-inputs {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px 14px;
+  padding: 12px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 8px;
+  background: var(--theme-panel);
+}
+
+.mf-rules-object-test-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+}
+
+.mf-rules-object-test-extra-title {
+  margin: 0;
+  color: var(--theme-muted);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 18px;
+}
+
+.mf-rules-object-test-inputs label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  color: var(--theme-ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.mf-rules-object-test-inputs input,
+.mf-rules-object-test-inputs select {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 34px;
+  padding: 0 8px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 6px;
+  background: var(--theme-panel);
+  font: inherit;
+  font-size: 14px;
+}
+
+.mf-rules-object-test-result {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 10px;
+  background: var(--theme-panel);
+}
+
+.mf-rules-object-test-result h3 {
+  margin: 0;
+  color: var(--theme-ink);
+  font-size: 15px;
+  line-height: 22px;
+}
+
+.mf-rules-object-test-result h4 {
+  margin: 6px 0 0;
+  color: var(--theme-ink);
+  font-size: 14px;
+}
+
+.mf-rules-object-test-result p,
+.mf-rules-object-test-result li {
+  margin: 0;
+  color: var(--theme-ink);
+  font-size: 13.5px;
+  line-height: 20px;
+}
+
+.mf-rules-object-test-result dl {
+  display: grid;
+  grid-template-columns: minmax(120px, auto) minmax(0, 1fr);
+  gap: 3px 10px;
+  margin: 0;
+  font-size: 13.5px;
+}
+
+.mf-rules-object-test-result dt {
+  color: var(--theme-muted);
+  font-weight: 600;
+}
+
+.mf-rules-object-test-result dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.mf-rules-object-test-result table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.mf-rules-object-test-result th,
+.mf-rules-object-test-result td {
+  padding: 5px 7px;
+  border-bottom: 1px solid var(--theme-edge);
+  text-align: left;
+}
+
+.mf-rules-object-test-result ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
+}
+
+/* The conclusion-first summary: 结论 / 实际输出 / 原因 / 下一步 read before any
+   technical detail; raw enums and counters live in the diagnostics below. */
+.mf-rules-object-test-summary {
+  padding: 10px 12px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 8px;
+  background: var(--theme-panel);
+}
+
+.mf-rules-object-test-summary dt {
+  color: var(--theme-ink);
+  font-weight: 700;
+}
+
+.mf-rules-object-test-meta {
+  color: var(--theme-muted);
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.mf-rules-object-test-diagnostics {
+  border: 1px dashed var(--theme-edge);
+  border-radius: 8px;
+  background: var(--theme-panel);
+  padding: 6px 10px;
+}
+
+.mf-rules-object-test-diagnostics summary {
+  cursor: pointer;
+  color: var(--theme-ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.mf-rules-object-test-diagnostics dl {
+  display: grid;
+  grid-template-columns: minmax(150px, auto) minmax(0, 1fr);
+  gap: 3px 10px;
+  margin: 8px 0 0;
+  font-size: 12.5px;
+}
+
+.mf-rules-object-test-diagnostics dt {
+  color: var(--theme-muted);
+  font-weight: 600;
+}
+
+.mf-rules-object-test-diagnostics dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--theme-ink);
+}
+
+.mf-rules-object-test-advanced {
+  border: 1px dashed var(--theme-edge);
+  border-radius: 8px;
+  background: var(--theme-panel);
+  padding: 6px 10px;
+}
+
+.mf-rules-object-test-advanced summary {
+  cursor: pointer;
+  color: var(--theme-ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.mf-rules-object-test-advanced pre {
+  max-height: 320px;
+  overflow: auto;
+  margin: 8px 0 0;
+  font-size: 12px;
+}
+
+.mf-rules-condition-trace {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-left: 18px;
+}
+
+.mf-rules-condition-trace ul {
+  display: grid;
+  gap: 6px;
+  margin: 4px 0 0;
+  padding-left: 16px;
+}
+
+.mf-rules-trace {
+  list-style: none;
+  color: var(--theme-ink);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.mf-rules-trace-logical {
+  color: var(--theme-ink);
+  font-weight: 600;
+}
+
+.mf-rules-trace-truth {
+  display: inline-block;
+  width: 16px;
+  color: var(--theme-ok);
+  font-weight: 700;
+}
+
+.mf-rules-trace code,
+.mf-rules-condition-trace code {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--theme-field);
+  font-size: 12.5px;
+}

@@ -1,0 +1,801 @@
+/* ============================================================
+   Slice 51 — Explore homepage (poster grid, filters, detail card)
+   ============================================================ */
+
+.mf-explore {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px 18px 28px 23px;
+}
+
+.mf-explore:focus {
+  outline: none;
+}
+
+.mf-explore:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 4px;
+}
+
+@media (max-width: 850px) {
+  .mf-explore {
+    padding: 18px 14px 28px;
+  }
+}
+
+.mf-explore-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 16px;
+}
+
+.mf-explore-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+/* Explore-local field metrics (Slice 52 RO-1): the shared 16px field
+   margin and shell context line left the search row visually detached from
+   the submit button. Only this page's fields opt out; every other page keeps
+   the public .mf-field defaults. */
+.mf-explore-search .mf-field {
+  min-width: 240px;
+  flex: 1;
+  margin: 0;
+}
+
+/* A stable label column and compact, wrapping filter chips. */
+.mf-explore-filter-board {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.mf-explore-filter-row {
+  display: grid;
+  grid-template-columns: 80px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding: 9px 14px;
+  border-top: 1px solid var(--line);
+}
+
+.mf-explore-filter-row:first-child {
+  border-top: 0;
+}
+
+.mf-explore-filter-label {
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.mf-explore-chip-group {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mf-explore-chip {
+  flex: 0 0 auto;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  padding: 5px 10px;
+  font: inherit;
+  font-size: 0.9rem;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.mf-explore-chip:hover,
+.mf-explore-chip:focus-visible {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+.mf-explore-chip.is-active {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-weight: 600;
+}
+
+.mf-explore-chip:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 1px;
+}
+
+.mf-explore-chip:disabled {
+  color: var(--disabled-ink);
+  background: var(--disabled-surface);
+  border-color: var(--disabled-line);
+  cursor: not-allowed;
+}
+
+@media (max-width: 720px) {
+  .mf-explore-filter-row {
+    grid-template-columns: 64px minmax(0, 1fr);
+    gap: 8px;
+    padding: 8px 10px;
+  }
+
+  .mf-explore-filter-label {
+    font-size: 0.85rem;
+  }
+}
+
+.mf-explore-language-row {
+  align-items: start;
+}
+.mf-explore-language-row .mf-explore-filter-label {
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+}
+.mf-explore-language-pills {
+  gap: 7px;
+  padding-block: 2px;
+}
+.mf-explore-language-pills .mf-explore-chip,
+.mf-explore-rating-capsule {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 5%, var(--panel));
+}
+.mf-explore-language-pills .mf-explore-chip {
+  min-height: 32px;
+  padding: 3px 13px;
+  font-size: 0.8125rem;
+  line-height: 1.35;
+}
+.mf-explore-language-pills
+  .mf-explore-chip:is(:hover, :focus-visible, .is-active) {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+html[data-appearance-scheme="light"]
+  .mf-explore-language-pills
+  .mf-explore-chip:is(:hover, :focus-visible, .is-active) {
+  background: #e9e2fb;
+}
+.mf-explore-language-pills .mf-explore-chip.is-active {
+  border-color: color-mix(in srgb, var(--accent-strong) 55%, var(--line));
+}
+.mf-explore-rating-capsule {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  width: min(100%, 26rem);
+  min-height: 32px;
+  padding-inline: 12px;
+}
+.mf-explore-rating-capsule output {
+  display: inline-flex;
+  gap: 4px;
+  min-width: 52px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.mf-explore-rating-capsule output.is-active {
+  color: var(--accent-strong);
+}
+.mf-explore-rating-capsule output span {
+  color: var(--warn);
+}
+.mf-explore-rating-capsule input {
+  appearance: none;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.mf-explore-rating-capsule input::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    var(--accent-strong) var(--rating-fill),
+    color-mix(in srgb, var(--ink) 23%, transparent) var(--rating-fill)
+  );
+}
+.mf-explore-rating-capsule input::-webkit-slider-thumb {
+  appearance: none;
+  margin-top: -5px;
+  border: 0;
+  border-radius: 50%;
+  width: 14px;
+  height: 14px;
+  background: var(--accent-strong);
+}
+.mf-explore-rating-capsule input::-moz-range-track {
+  height: 4px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 23%, transparent);
+}
+.mf-explore-rating-capsule input::-moz-range-progress {
+  height: 4px;
+  background: var(--accent-strong);
+}
+.mf-explore-rating-capsule input::-moz-range-thumb {
+  border: 0;
+  border-radius: 50%;
+  width: 14px;
+  height: 14px;
+  background: var(--accent-strong);
+}
+.mf-explore-rating-capsule input:focus-visible {
+  border-radius: 4px;
+  outline: 2px solid var(--accent-strong);
+}
+.mf-explore-feed-edge {
+  position: relative;
+  min-height: 2px;
+  text-align: center;
+}
+.mf-explore-feed-fallback:not(:focus-visible) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.mf-explore-results .mf-explore-poster img {
+  opacity: 0;
+}
+.mf-explore-results .mf-explore-poster img.is-ready {
+  opacity: 1;
+}
+.mf-explore-results .mf-explore-poster img.is-new {
+  animation: mf-explore-poster-in 0.3s cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+.mf-explore-image-skeleton {
+  position: absolute;
+  inset: 0;
+  background-color: var(--disabled-surface);
+}
+@keyframes mf-explore-poster-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mf-explore-results .mf-explore-poster img.is-new {
+    animation: none;
+  }
+}
+@media (max-width: 520px) {
+  .mf-explore-language-pills .mf-explore-chip {
+    padding-inline: 10px;
+  }
+}
+
+.mf-explore-mode-note,
+.mf-explore-hint {
+  color: var(--muted);
+  font-size: 0.9rem;
+  margin: 0;
+}
+
+.mf-explore-status {
+  color: var(--muted);
+  margin: 0;
+}
+
+.mf-explore-center {
+  display: flex;
+  justify-content: center;
+}
+
+.mf-explore-results {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow-anchor: none;
+}
+
+.mf-explore-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* The available content width selects a divisor of the service batch size. */
+.mf-explore {
+  container: explore / inline-size;
+}
+@container explore (min-width: 520px) {
+  .mf-explore-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@container explore (min-width: 790px) {
+  .mf-explore-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+@container explore (min-width: 1740px) {
+  .mf-explore-grid {
+    grid-template-columns: repeat(10, minmax(0, 1fr));
+  }
+}
+
+.mf-explore-card-shell {
+  min-width: 0;
+}
+
+.mf-explore-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  overflow: hidden;
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  transition:
+    transform 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.mf-explore-card:hover,
+.mf-explore-card:focus-visible {
+  box-shadow: 0 6px 18px
+    color-mix(in srgb, var(--theme-primary) 12%, transparent);
+  transform: translateY(-2px);
+}
+
+.mf-explore-card.is-skeleton {
+  cursor: default;
+  pointer-events: none;
+}
+
+.mf-explore-poster {
+  position: relative;
+  display: block;
+  aspect-ratio: 2 / 3;
+  background: var(--disabled-surface);
+  overflow: hidden;
+}
+
+.mf-explore-poster img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.mf-explore-poster-placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 2rem;
+  color: var(--muted);
+  background: var(--accent-soft);
+}
+
+.mf-explore-card-title {
+  display: block;
+  padding: 0 10px;
+  font-weight: 600;
+  font-size: 0.95rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mf-explore-card-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 10px 10px;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.mf-explore-card-rating {
+  color: var(--accent-strong);
+  font-weight: 600;
+}
+
+.mf-explore-card-unrated {
+  color: var(--muted);
+}
+
+.mf-explore-load-more {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.mf-explore-load-hint {
+  color: var(--muted);
+  font-size: 0.85rem;
+  margin: 0;
+}
+
+.mf-explore-page-error {
+  margin: 0 0 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--bad);
+  border-radius: 8px;
+  background: var(--theme-bad-bg);
+}
+
+.mf-explore-boundary {
+  color: var(--muted);
+  font-size: 0.9rem;
+  margin: 0;
+  text-align: center;
+}
+
+.mf-explore-detail-body {
+  display: grid;
+  gap: 12px 16px;
+  grid-template-columns: 96px minmax(0, 1fr);
+  align-items: start;
+}
+
+@media (min-width: 720px) {
+  .mf-explore-detail-body {
+    gap: 20px 24px;
+    grid-template-columns: 180px minmax(0, 1fr);
+  }
+}
+
+.mf-explore-detail-art {
+  min-width: 0;
+}
+
+.mf-explore-detail-poster {
+  display: block;
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  object-fit: cover;
+  border-radius: 8px;
+  background: var(--disabled-surface);
+}
+
+.mf-explore-detail-poster-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 1.5rem;
+}
+
+.mf-explore-detail-facts dl {
+  margin: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.mf-explore-detail-facts dl > div {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr);
+  gap: 8px;
+}
+
+.mf-explore-detail-facts dt {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.mf-explore-detail-facts dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 720px) {
+  .mf-explore-detail-facts dl > div {
+    grid-template-columns: 84px minmax(0, 1fr);
+  }
+}
+
+.mf-explore-detail-overview {
+  line-height: 1.7;
+  margin: 10px 0;
+  overflow-wrap: anywhere;
+}
+
+/* The detail tail is one compact primary action: the approved local logo,
+   the exact-work TMDB link and no repeated notice block. */
+.mf-explore-detail-link {
+  display: inline-flex;
+  width: fit-content;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--accent-strong);
+  padding: 8px 12px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.mf-explore-detail-link img {
+  display: block;
+  width: auto;
+  height: 16px;
+}
+
+.mf-explore-detail-link:hover,
+.mf-explore-detail-link:focus-visible {
+  background: var(--accent-soft);
+  border-color: var(--accent-strong);
+}
+
+.mf-explore-detail-link:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
+}
+
+/* The shared static attribution card opened from the sidebar. It reads no
+   Provider/configuration and is not part of the routed page surface. */
+.mf-about-card {
+  width: min(540px, 100%);
+  height: auto;
+  max-height: min(72dvh, 560px);
+}
+
+.mf-about-body {
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 18px 24px 24px;
+}
+
+.mf-about {
+  display: grid;
+  gap: 16px;
+}
+
+.mf-about-product {
+  margin: 0;
+  color: var(--theme-ink);
+  font-size: 1.35rem;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+
+.mf-about-source {
+  max-width: 62ch;
+  margin: 0;
+  color: var(--ink);
+  line-height: 1.7;
+}
+
+.mf-about-tmdb {
+  display: inline-flex;
+  width: fit-content;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--accent-strong);
+  padding: 8px 12px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.mf-about-tmdb img {
+  display: block;
+  width: auto;
+  height: 22px;
+}
+
+.mf-about-tmdb:hover,
+.mf-about-tmdb:focus-visible {
+  background: var(--accent-soft);
+  border-color: var(--accent-strong);
+}
+
+.mf-about-tmdb:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
+}
+
+.mf-about-notice {
+  margin: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+@media (max-width: 720px) {
+  .mf-about-body {
+    padding: 14px 16px 18px;
+  }
+}
+
+.mf-explore-detail-error p {
+  margin: 0 0 10px;
+}
+
+.mf-explore-detail-error-title {
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mf-explore-card {
+    transition: none;
+  }
+
+  .mf-explore-card:hover,
+  .mf-explore-card:focus-visible {
+    transform: none;
+  }
+}
+
+/* Filter catalog read states: a pending or failed options read is visible
+   and recoverable while the successful list and the operator's input stay. */
+.mf-filter-field select:disabled {
+  background: var(--disabled-surface);
+  color: var(--disabled-ink);
+  border-color: var(--disabled-line);
+  cursor: not-allowed;
+}
+
+.mf-explore-options-error {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--bad);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.mf-explore-options-error p {
+  margin: 0 0 8px;
+}
+
+.mf-explore-options-error-title {
+  font-weight: 600;
+}
+
+/* ============================================================
+   Slice 52 Task 52.1 — Explore layout and detail
+   scrolling (RO-1/RO-2)
+   ============================================================ */
+
+/* Explore-detail card: the shared body keeps its default `overflow: hidden`
+   for every other card. This one card opts into a real inner reading
+   column (wheel/touch/keyboard reach the last paragraph and the TMDB link)
+   contained inside the card — the background never scrolls with it. */
+/* Explore detail is the content, not a fixed empty canvas: a short work
+   gets a compact centered card, while a long body grows to the same bounded
+   maximum and scrolls inside it. Other cards keep the shared fixed height. */
+.mf-modal-card.mf-explore-detail-card {
+  height: auto;
+  min-height: 360px;
+  max-height: min(88dvh, 820px);
+}
+
+@media (max-width: 720px) {
+  .mf-modal-card.mf-explore-detail-card {
+    min-height: 320px;
+    max-height: calc(100dvh - 16px);
+  }
+}
+
+.mf-modal-body.mf-explore-detail {
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 16px 20px 20px;
+  background: var(--theme-panel);
+}
+
+@media (max-width: 720px) {
+  .mf-modal-body.mf-explore-detail {
+    padding: 14px 16px 16px;
+  }
+}
+
+/* The work's real backdrop is one decorative, non-interactive card layer. It
+   never owns a row or aspect box, so the body starts immediately below the
+   stable header and late/missing art cannot move the reading position. */
+.mf-explore-detail-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: linear-gradient(
+    145deg,
+    var(--theme-primary-hover) 0%,
+    #0b1320 100%
+  );
+}
+
+.mf-explore-detail-backdrop img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.mf-explore-detail-card > .mf-modal-header,
+.mf-explore-detail-card > .mf-modal-body-frame {
+  position: relative;
+  z-index: 1;
+}
+
+/* White text is carried on a stable near-opaque navy scrim: over any bright
+   or dark backdrop photo the composited header stays above 4.5:1, while the
+   real image remains visible as the card's background. */
+.mf-explore-detail-card > .mf-modal-header {
+  border-bottom-color: color-mix(in srgb, var(--theme-edge) 18%, transparent);
+  background: rgba(8, 14, 26, 0.66);
+  color: #ffffff;
+}
+
+.mf-explore-detail-card > .mf-modal-header h2 {
+  color: #ffffff;
+}
+
+.mf-explore-detail-card > .mf-modal-header p {
+  color: #eef3fa;
+}
+
+.mf-explore-detail-card > .mf-modal-header .mf-modal-close {
+  color: #f8fafc;
+}
+
+.mf-explore-detail-card > .mf-modal-header .mf-modal-close:focus-visible,
+.mf-explore-detail-card > .mf-modal-header .mf-modal-close:active {
+  background: color-mix(in srgb, var(--theme-panel) 16%, transparent);
+  color: #ffffff;
+}
+
+@media (hover: hover) {
+  .mf-explore-detail-card > .mf-modal-header .mf-modal-close:hover {
+    background: color-mix(in srgb, var(--theme-panel) 16%, transparent);
+    color: #ffffff;
+  }
+}
+
+.mf-explore-detail-card > .mf-modal-header .mf-modal-close:focus-visible {
+  outline-color: var(--theme-edge);
+}

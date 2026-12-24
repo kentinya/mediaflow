@@ -1,0 +1,1661 @@
+/* ------------------------------------------------------------------ */
+/* Automation creation dialog                                          */
+/* ------------------------------------------------------------------ */
+
+.mf-automation-create-background {
+  display: contents;
+}
+
+.mf-automation-create-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+
+.mf-automation-create-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(11, 22, 44, 0.52);
+}
+
+.mf-automation-create-dialog {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(760px, 100%);
+  /*
+   * V2-UX-013: the card owns one stable viewport-relative height for the
+   * permission read, the short error/refusal states and the complete form.
+   * The loading shell, header, close button and footer therefore keep their
+   * position while the body changes; long form content scrolls inside.
+   */
+  height: min(90dvh, 880px);
+  max-height: min(90dvh, 880px);
+  overflow: hidden;
+  border: 1px solid var(--theme-edge);
+  border-radius: 16px;
+  background: var(--theme-panel);
+  box-shadow: 0 24px 64px
+    color-mix(in srgb, var(--theme-primary) 30%, transparent);
+}
+
+/* One Automation entry keeps one card: the compact reading shell, the clear
+   failure/timeout mark and the settled form share the same layer, backdrop and
+   dialog box. The compact stage is the shared 424x194 shell; the settled form
+   grows this same card into its declared 760x880 box. */
+.mf-automation-create-dialog.mf-automation-create-dialog-compact {
+  width: min(424px, calc(100vw - 32px));
+  height: min(194px, calc(100dvh - 24px));
+  max-height: min(194px, calc(100dvh - 24px));
+  border-radius: 17px;
+  background: var(--theme-pop, var(--theme-panel));
+}
+
+.mf-automation-create-dialog.mf-automation-create-dialog-compact.mf-automation-create-dialog-answered {
+  height: auto;
+  min-height: min(194px, calc(100dvh - 24px));
+  max-height: calc(100dvh - 24px);
+}
+
+.mf-automation-create-dialog.mf-automation-create-dialog-transition {
+  transition:
+    width 280ms cubic-bezier(0.24, 0.65, 0.35, 1),
+    height 280ms cubic-bezier(0.24, 0.65, 0.35, 1);
+}
+
+/* The complete header enters with the form instead of appearing one frame
+   before its body. The compact card's own title has already handed over. */
+.mf-automation-create-dialog-handoff > .mf-automation-create-header > div,
+.mf-automation-create-dialog-handoff
+  > .mf-automation-create-header
+  > .mf-automation-create-close {
+  animation: mf-card-opening-in 240ms cubic-bezier(0.24, 0.65, 0.35, 1) both;
+}
+
+.mf-automation-create-dialog-compact .mf-automation-create-header {
+  padding: 18px 26px 14px;
+  background: linear-gradient(
+    110deg,
+    color-mix(
+      in srgb,
+      var(--theme-primary) 12%,
+      var(--theme-pop, var(--theme-panel))
+    ),
+    var(--theme-pop, var(--theme-panel)) 68%
+  );
+}
+
+.mf-automation-create-dialog-compact .mf-automation-create-header h2 {
+  font-size: 21px;
+  line-height: 1.25;
+  font-weight: 700;
+}
+
+.mf-automation-create-dialog-compact .mf-automation-create-header p {
+  display: none;
+}
+
+.mf-automation-create-dialog-compact .mf-automation-create-close {
+  display: grid;
+  place-items: center;
+  width: 35px;
+  height: 35px;
+  min-height: 35px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--theme-edge) 75%, transparent);
+  border-radius: 8px;
+  background: transparent;
+  font-size: 24px;
+}
+
+.mf-automation-create-dialog-compact .mf-automation-create-body {
+  position: relative;
+  padding: 0;
+}
+
+.mf-automation-create-dialog-compact .mf-automation-create-footer {
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: 55px;
+  margin-top: auto;
+  padding: 8px 26px;
+}
+
+.mf-automation-create-dialog-compact .mf-automation-create-footer .mf-actions {
+  display: flex;
+  width: auto;
+  grid-template-columns: none;
+  justify-content: flex-end;
+  margin-top: 0;
+}
+
+.mf-automation-create-dialog-compact .mf-automation-create-footer .mf-button {
+  width: auto;
+  min-width: 77px;
+  min-height: 36px;
+  border-radius: 7px;
+}
+
+.mf-automation-create-dialog-answered .mf-card-opening-status {
+  position: static;
+  padding: 12px 20px 16px;
+  place-content: start center;
+}
+
+@media (max-width: 680px) {
+  .mf-automation-create-dialog.mf-automation-create-dialog-compact {
+    border-radius: 13px;
+  }
+
+  .mf-automation-create-dialog-compact .mf-automation-create-header {
+    padding: 12px 14px 10px;
+  }
+
+  .mf-automation-create-dialog-compact .mf-automation-create-header h2 {
+    font-size: 19px;
+  }
+
+  .mf-automation-create-dialog-compact .mf-automation-create-footer {
+    padding-inline: 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mf-automation-create-dialog.mf-automation-create-dialog-transition {
+    transition: none;
+  }
+
+  .mf-automation-create-dialog-handoff > .mf-automation-create-header > div,
+  .mf-automation-create-dialog-handoff
+    > .mf-automation-create-header
+    > .mf-automation-create-close {
+    animation: none;
+  }
+}
+
+.mf-automation-create-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex: 0 0 auto;
+  padding: 20px 24px 14px;
+  border-bottom: 1px solid var(--theme-edge);
+}
+
+.mf-automation-create-header h2 {
+  margin: 0;
+  color: var(--theme-ink);
+  font-size: 21px;
+  line-height: 28px;
+}
+
+.mf-automation-create-header p {
+  margin: 5px 0 0;
+  color: var(--theme-muted);
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.mf-automation-create-close {
+  flex: 0 0 auto;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--theme-muted);
+  font-size: 26px;
+  font-weight: 300;
+  line-height: 1;
+  padding: 2px 6px;
+  cursor: pointer;
+}
+
+.mf-automation-create-close:focus-visible,
+.mf-automation-create-close:active {
+  background: var(--theme-field);
+  color: var(--theme-ink);
+}
+
+@media (hover: hover) {
+  .mf-automation-create-close:hover {
+    background: var(--theme-field);
+    color: var(--theme-ink);
+  }
+}
+
+.mf-automation-create-close:focus-visible {
+  outline: 2px solid var(--theme-primary);
+  outline-offset: 2px;
+}
+
+.mf-automation-create-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/*
+ * The close choice, command outcome and validation summary stay pinned above
+ * the scrolling fields so an operator never has to hunt at the bottom of a
+ * long form. The region itself may scroll when a narrow viewport is short.
+ */
+.mf-automation-create-attention {
+  display: grid;
+  flex: 0 0 auto;
+  gap: 8px;
+  max-height: min(46dvh, 340px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 10px 24px 4px;
+}
+
+.mf-automation-create-attention > * {
+  margin: 0;
+}
+
+.mf-automation-create-attention:focus-within {
+  outline: none;
+}
+
+.mf-automation-create-attention .mf-automation-create-alert:focus-visible {
+  outline: 2px solid var(--theme-primary);
+  outline-offset: 2px;
+}
+
+.mf-automation-create-form {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.mf-automation-create-form > .mf-scroll-frame {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.mf-scroll-frame > .mf-automation-create-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.mf-automation-create-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 4px 24px 18px;
+}
+
+.mf-automation-create-section {
+  padding: 16px 0;
+  border-bottom: 1px solid var(--theme-edge);
+}
+
+.mf-automation-create-section:last-of-type {
+  border-bottom: 0;
+}
+
+.mf-automation-create-section h3 {
+  margin: 0 0 12px;
+  color: var(--theme-ink);
+  font-size: 16px;
+  line-height: 22px;
+}
+
+.mf-automation-create-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 18px;
+}
+
+.mf-automation-create-field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  align-content: start;
+}
+
+.mf-automation-create-field-full {
+  grid-column: 1 / -1;
+}
+
+.mf-automation-create-field label,
+.mf-automation-create-label {
+  color: var(--theme-accent-ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.mf-automation-create-field input,
+.mf-automation-create-field select,
+.mf-automation-create-inline input,
+.mf-automation-create-inline select {
+  width: 100%;
+  min-height: 40px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 8px;
+  background: var(--theme-panel);
+  color: var(--theme-ink);
+  font: inherit;
+  font-size: 14px;
+  padding: 8px 11px;
+}
+
+.mf-automation-create-field input[aria-invalid="true"],
+.mf-automation-create-field select[aria-invalid="true"] {
+  border-color: var(--theme-bad);
+}
+
+.mf-automation-create-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.mf-automation-create-inline-compact {
+  flex-wrap: nowrap;
+}
+
+.mf-automation-create-inline > input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.mf-automation-create-inline > select,
+.mf-automation-create-inline > .mf-button {
+  flex: 0 0 auto;
+  width: auto;
+}
+
+.mf-automation-create-hint {
+  margin: 0;
+  color: var(--theme-muted);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+/*
+ * The permission/definition read occupies the same bounded card as the form.
+ * Static skeleton lines make that waiting state intentional instead of a blank
+ * tall shell; they are not an animation gate or a fake progress signal.
+ */
+.mf-automation-create-loading {
+  display: grid;
+  flex: 0 0 auto;
+  gap: 12px;
+  padding: 18px 24px 8px;
+}
+
+.mf-automation-create-loading p {
+  margin: 0 0 4px;
+  color: var(--theme-muted);
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.mf-automation-create-loading-line {
+  display: block;
+  height: 14px;
+  border-radius: 7px;
+  background: var(--theme-field);
+}
+
+.mf-automation-create-loading-line:nth-child(2) {
+  width: 92%;
+}
+
+.mf-automation-create-loading-line:nth-child(3) {
+  width: 68%;
+}
+
+.mf-automation-create-loading-line:nth-child(4) {
+  width: 84%;
+}
+
+.mf-automation-create-loading-line:nth-child(5) {
+  width: 56%;
+}
+
+/* With no form yet, the only reachable action stays at the card's bottom edge. */
+.mf-automation-create-loading + .mf-automation-create-footer {
+  margin-top: auto;
+}
+
+.mf-automation-create-field-error {
+  margin: 0;
+  color: var(--theme-bad);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+/* The enablement choice is the same compact switch the Rules forms use. The
+   generic field rules above size every text control to 100% width and a 40px
+   control row; scoped here so the checkbox keeps its own 44x24 track and the
+   switch shares one control row with the adjacent numeric input. */
+.mf-automation-create-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  cursor: pointer;
+}
+
+.mf-automation-create-toggle-text {
+  color: var(--theme-accent-ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.mf-automation-create-field .mf-automation-create-toggle input {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 24px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--theme-raise);
+  appearance: none;
+  position: relative;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.mf-automation-create-field .mf-automation-create-toggle input::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--theme-panel);
+  transition: transform 120ms ease;
+}
+
+.mf-automation-create-field .mf-automation-create-toggle input:checked {
+  background: var(--theme-primary);
+}
+
+.mf-automation-create-field .mf-automation-create-toggle input:checked::after {
+  transform: translateX(20px);
+}
+
+.mf-automation-create-field .mf-automation-create-toggle input:focus-visible {
+  outline: 2px solid var(--theme-primary);
+  outline-offset: 2px;
+}
+
+.mf-automation-create-field
+  .mf-automation-create-toggle
+  input:disabled:not([data-submit-lock]) {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mf-automation-create-field .mf-automation-create-toggle input,
+  .mf-automation-create-field .mf-automation-create-toggle input::after {
+    transition: none;
+  }
+}
+
+.mf-automation-create-alert {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0;
+  padding: 11px 13px;
+  border: 1px solid var(--theme-edge-strong);
+  border-radius: 8px;
+  background: var(--theme-bad-bg);
+  color: var(--theme-bad);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.mf-automation-create-alert strong {
+  font-size: 14px;
+}
+
+.mf-automation-create-alert p,
+.mf-automation-create-alert ul {
+  margin: 0;
+}
+
+.mf-automation-create-alert ul {
+  padding-left: 18px;
+}
+
+.mf-automation-create-pending {
+  margin: 10px 0;
+  padding: 11px 13px;
+  border: 1px solid var(--theme-edge-strong);
+  border-radius: 8px;
+  background: var(--theme-warn-bg);
+  color: var(--theme-warn);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.mf-automation-create-pending p {
+  margin: 4px 0 0;
+}
+
+.mf-automation-create-discard {
+  margin: 10px 0;
+  padding: 11px 13px;
+  border: 1px solid var(--theme-edge-strong);
+  border-radius: 8px;
+  background: var(--theme-warn-bg);
+  color: var(--theme-warn);
+  font-size: 13px;
+}
+
+.mf-automation-create-discard p {
+  margin: 0 0 8px;
+}
+
+.mf-automation-create-discard .mf-automation-create-hint {
+  margin: 0 0 8px;
+  color: var(--theme-warn);
+}
+
+.mf-automation-create-schedule-error {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--theme-edge-strong);
+  border-radius: 8px;
+  background: var(--theme-bad-bg);
+  color: var(--theme-bad);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.mf-automation-create-schedule-error p {
+  margin: 0;
+}
+
+.mf-automation-create-schedule-fields {
+  align-content: start;
+}
+
+.mf-automation-create-preview {
+  display: grid;
+  gap: 6px;
+  margin-block-start: 16px;
+  padding: 12px 13px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 10px;
+  background: var(--theme-panel);
+}
+
+.mf-automation-create-summary {
+  margin: 0;
+  color: var(--theme-ink);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.mf-automation-create-preview-result {
+  min-block-size: 1lh;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.mf-automation-create-upcoming {
+  margin: 0;
+  color: var(--theme-accent-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mf-automation-create-upcoming[data-reveal] {
+    animation: mf-automation-create-fade-in 160ms ease-out;
+  }
+}
+
+.mf-automation-create-note {
+  margin: 2px 0 0;
+  color: var(--theme-muted);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.mf-automation-create-diagnostics {
+  margin: 6px 0 0;
+  border-top: 1px solid var(--theme-edge);
+  color: var(--theme-muted);
+  font-size: 12.5px;
+}
+
+.mf-automation-create-diagnostics summary {
+  padding: 10px 0;
+  color: var(--theme-accent-ink);
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.mf-automation-create-diagnostics dl {
+  display: grid;
+  grid-template-columns: 132px minmax(0, 1fr);
+  gap: 6px 12px;
+  margin: 0 0 12px;
+}
+
+.mf-automation-create-diagnostics dt {
+  color: var(--theme-muted);
+  font-weight: 600;
+}
+
+.mf-automation-create-diagnostics dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.mf-automation-create-diagnostics code {
+  color: var(--theme-ink);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.mf-automation-create-digest {
+  word-break: break-all;
+}
+
+/* The picker layers over the form without resizing or scrolling it. */
+.mf-modal-card.mf-automation-source-directory-card {
+  width: min(440px, calc(100vw - 32px));
+  height: auto;
+  max-height: min(380px, calc(100dvh - 32px));
+}
+
+.mf-automation-source-directory-card > .mf-modal-header {
+  padding: 12px 16px 8px;
+}
+
+.mf-automation-source-directory-card > .mf-modal-header h2 {
+  font-size: 18px;
+  line-height: 24px;
+}
+
+.mf-modal-card.mf-automation-source-directory-card .mf-modal-header p {
+  overflow-wrap: anywhere;
+}
+
+.mf-modal-body-scroll.mf-automation-source-directory-body {
+  gap: 8px;
+  padding: 10px 16px;
+}
+
+.mf-automation-source-directory-body > * {
+  flex: 0 0 auto;
+}
+
+.mf-automation-source-directory-body .mf-card-opening-surface,
+.mf-automation-source-directory-body .mf-card-opening-content {
+  gap: 8px;
+}
+
+.mf-automation-source-directory-body .mf-card-opening-content > .mf-button {
+  align-self: start;
+}
+
+.mf-automation-source-directory-body
+  .mf-card-opening-content
+  > .mf-automation-create-hint {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.mf-modal-footer.mf-automation-source-directory-footer {
+  flex-wrap: wrap;
+  padding: 8px 16px 12px;
+}
+
+/* The directory's compact opening keeps the fixed design's 424x194 shell:
+   the gradient header, square close control and single footer action are
+   specific to this picker rather than the generic detail-card shell. */
+.mf-modal-card.mf-automation-source-directory-card.mf-card-opening-compact {
+  width: min(424px, calc(100vw - 32px));
+  height: min(194px, calc(100dvh - 24px));
+  max-height: min(194px, calc(100dvh - 24px));
+  border-radius: 17px;
+  background: var(--theme-pop, var(--theme-panel));
+}
+
+.mf-modal-card.mf-automation-source-directory-card.mf-card-opening-compact.mf-card-opening-answered {
+  width: min(424px, calc(100vw - 32px));
+  height: auto;
+  min-height: min(194px, calc(100dvh - 24px));
+  max-height: calc(100dvh - 24px);
+}
+
+.mf-automation-source-directory-card.mf-card-opening-compact
+  > .mf-modal-header {
+  padding: 18px 26px 14px;
+  background: linear-gradient(
+    110deg,
+    color-mix(
+      in srgb,
+      var(--theme-primary) 12%,
+      var(--theme-pop, var(--theme-panel))
+    ),
+    var(--theme-pop, var(--theme-panel)) 68%
+  );
+}
+
+.mf-automation-source-directory-card.mf-card-opening-compact
+  > .mf-modal-header
+  h2 {
+  font-size: 21px;
+  line-height: 1.25;
+  font-weight: 700;
+}
+
+.mf-automation-source-directory-card.mf-card-opening-compact
+  > .mf-modal-header
+  > .mf-modal-close {
+  display: grid;
+  place-items: center;
+  width: 35px;
+  height: 35px;
+  min-height: 35px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--theme-edge) 75%, transparent);
+  border-radius: 8px;
+  background: transparent;
+  font-size: 24px;
+}
+
+.mf-modal-card.mf-automation-source-directory-card.mf-card-opening-compact
+  > .mf-modal-footer {
+  align-items: center;
+  justify-content: flex-end;
+  min-height: 55px;
+  padding: 8px 26px;
+}
+
+.mf-automation-source-directory-card.mf-card-opening-compact
+  > .mf-modal-footer
+  .mf-button {
+  min-width: 77px;
+  min-height: 36px;
+  border-radius: 7px;
+}
+
+/* One card expands from its measured compact box. The settled body fades
+   once through CardOpeningSurface; the header and footer join that same
+   rhythm, and the leaving loading mark starts fully visible. */
+.mf-automation-source-directory-card.mf-card-opening-handoff > .mf-modal-header,
+.mf-automation-source-directory-card.mf-card-opening-handoff
+  > .mf-modal-footer {
+  animation: mf-card-opening-in 240ms cubic-bezier(0.24, 0.65, 0.35, 1) both;
+}
+
+@media (max-width: 680px) {
+  .mf-modal-card.mf-automation-source-directory-card.mf-card-opening-compact {
+    border-radius: 13px;
+  }
+
+  .mf-automation-source-directory-card.mf-card-opening-compact
+    > .mf-modal-header {
+    padding: 12px 14px 10px;
+  }
+
+  .mf-automation-source-directory-card.mf-card-opening-compact
+    > .mf-modal-header
+    h2 {
+    font-size: 19px;
+  }
+
+  .mf-modal-card.mf-automation-source-directory-card.mf-card-opening-compact
+    > .mf-modal-footer {
+    padding-inline: 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mf-automation-source-directory-card.mf-card-opening-handoff
+    > .mf-modal-header,
+  .mf-automation-source-directory-card.mf-card-opening-handoff
+    > .mf-modal-footer {
+    animation: none;
+  }
+}
+
+.mf-automation-source-scope {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+}
+
+.mf-automation-source-scope[data-open="false"] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+}
+
+.mf-automation-source-scope-content {
+  min-height: 0;
+  overflow: clip;
+}
+
+.mf-automation-source-scope-content > .mf-automation-create-field {
+  margin-top: 16px;
+}
+
+@media (max-width: 720px) {
+  .mf-automation-source-scope-content > .mf-automation-create-field {
+    margin-top: 14px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mf-automation-source-scope {
+    transition:
+      grid-template-rows 160ms ease-out,
+      opacity 120ms ease-out,
+      visibility 0s;
+  }
+
+  .mf-automation-source-scope[data-open="false"] {
+    transition-delay: 0s, 0s, 160ms;
+  }
+}
+
+.mf-automation-create-breadcrumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.mf-automation-create-breadcrumbs button {
+  border: 1px solid var(--theme-edge);
+  border-radius: 6px;
+  background: var(--theme-panel);
+  color: var(--theme-accent-ink);
+  font: inherit;
+  font-size: 12.5px;
+  padding: 3px 8px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.mf-automation-create-breadcrumbs button[aria-current] {
+  background: var(--theme-field);
+  cursor: default;
+}
+
+.mf-automation-create-breadcrumbs button:focus-visible {
+  outline: 2px solid var(--theme-primary);
+  outline-offset: 1px;
+}
+
+.mf-automation-create-directory-list {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--theme-edge);
+  border-radius: 8px;
+  background: var(--theme-panel);
+  list-style: none;
+}
+
+.mf-automation-create-directory-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 42px;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--theme-edge);
+  color: var(--theme-accent-ink);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.mf-automation-create-directory-list li:last-child {
+  border-bottom: 0;
+}
+
+.mf-automation-source-directory-name {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mf-automation-source-directory-name svg {
+  flex: none;
+  color: var(--theme-accent-ink);
+}
+
+.mf-automation-create-directory-actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 6px;
+}
+
+.mf-automation-create-directory-actions .mf-button {
+  min-height: 32px;
+  padding: 4px 10px;
+  font-size: 12.5px;
+}
+
+.mf-automation-create-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex: 0 0 auto;
+  padding: 12px 24px 16px;
+  border-top: 1px solid var(--theme-edge);
+  background: var(--theme-panel);
+}
+
+.mf-automation-create-footer-note {
+  min-width: 0;
+  color: var(--theme-muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.mf-automation-create-footer .mf-actions {
+  flex: 0 0 auto;
+  margin: 0;
+}
+
+.mf-automation-create-footer .mf-button {
+  min-height: 40px;
+  min-width: 96px;
+  padding: 0 16px;
+}
+
+.mf-automation-create-footer[data-reviewing] .mf-actions {
+  gap: 7px;
+  justify-content: flex-end;
+}
+
+.mf-automation-create-footer[data-reviewing] .mf-button:last-child {
+  min-width: 102px;
+}
+
+@media (min-width: 421px) {
+  .mf-automation-create-footer .mf-button:last-child {
+    min-width: 114px;
+  }
+}
+
+.mf-automation-load-sentinel {
+  height: 1px;
+  margin-top: -1px;
+}
+
+.mf-automation-success-feedback {
+  position: fixed;
+  z-index: 150;
+  top: max(70px, calc(env(safe-area-inset-top) + 12px));
+  right: max(18px, env(safe-area-inset-right));
+  width: max-content;
+  max-width: min(380px, calc(100vw - 36px));
+  pointer-events: none;
+}
+
+.mf-automation-readback-feedback {
+  position: fixed;
+  right: calc(env(safe-area-inset-right, 0px) + 12px);
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 18px);
+  z-index: 118;
+  max-width: min(420px, calc(100vw - 24px));
+  pointer-events: auto;
+}
+
+.mf-automation-readback-notice {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 10px;
+  background: var(--theme-panel);
+  box-shadow: 0 8px 28px rgb(12 19 40 / 25%);
+  color: var(--theme-ink);
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.mf-automation-readback-notice strong {
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.mf-automation-readback-notice p {
+  margin: 3px 0 0;
+  color: var(--theme-muted);
+}
+
+.mf-automation-readback-notice .mf-actions {
+  margin-top: 0;
+}
+
+.mf-automation-success-toast {
+  display: grid;
+  grid-template-columns: 21px minmax(0, 1fr) 28px;
+  align-items: start;
+  gap: 10px;
+  padding: 12px 12px 12px 14px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 10px;
+  color: var(--theme-ink);
+  background: var(--theme-panel);
+  box-shadow: 0 8px 28px rgb(12 19 40 / 25%);
+  font-size: 14px;
+  line-height: 21px;
+  overflow-wrap: anywhere;
+  pointer-events: auto;
+  animation: automation-success-enter 180ms ease-out both;
+}
+
+.mf-automation-success-icon {
+  color: var(--theme-ok);
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 21px;
+}
+
+.mf-automation-success-toast.is-warning .mf-automation-success-icon {
+  color: var(--theme-warn);
+}
+
+.mf-automation-success-toast.is-error .mf-automation-success-icon {
+  color: var(--theme-bad);
+}
+
+.mf-automation-success-content {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mf-automation-success-content p {
+  margin: 0;
+}
+
+.mf-automation-success-close {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  color: var(--theme-muted);
+  background: transparent;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.mf-automation-success-close:hover,
+.mf-automation-success-close:focus-visible {
+  color: var(--theme-ink);
+  background: var(--theme-raise);
+}
+
+.mf-automation-success-close:focus-visible {
+  outline: 2px solid var(--theme-primary);
+  outline-offset: 1px;
+}
+
+@keyframes automation-success-enter {
+  from {
+    opacity: 0;
+    transform: translate(8px, -3px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(0);
+  }
+}
+
+@media (max-width: 520px) {
+  .mf-automation-success-feedback {
+    top: max(72px, calc(env(safe-area-inset-top) + 12px));
+    right: max(12px, env(safe-area-inset-right));
+    max-width: calc(100vw - 24px);
+  }
+
+  .mf-automation-confirm-summary > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 3px;
+  }
+}
+
+/* Lifecycle success and warning use the reference's compact result column. */
+.mf-automation-success-feedback.is-lifecycle {
+  top: calc(env(safe-area-inset-top, 0px) + 12px);
+  right: calc(env(safe-area-inset-right, 0px) + 12px);
+  max-width: min(380px, calc(100vw - 24px));
+}
+
+.mf-automation-success-toast.is-lifecycle {
+  grid-template-columns: 21px minmax(0, 1fr);
+  padding: 12px 14px;
+  font-weight: 550;
+  animation-delay: 0.16s;
+  animation-duration: 0.2s;
+}
+
+.mf-automation-success-toast.is-lifecycle .mf-automation-success-close {
+  display: none;
+}
+
+.mf-automation-success-toast.is-lifecycle.is-warning {
+  display: block;
+}
+
+.mf-automation-success-toast.is-lifecycle.is-warning
+  .mf-automation-success-icon {
+  display: none;
+}
+
+/* Confirmed save results use the reference placement and content column. */
+.mf-automation-success-feedback.is-save {
+  top: calc(env(safe-area-inset-top, 0px) + 12px);
+  right: calc(env(safe-area-inset-right, 0px) + 12px);
+  max-width: min(380px, calc(100vw - 24px));
+}
+
+.mf-automation-success-toast.is-save {
+  grid-template-columns: 21px minmax(0, 1fr);
+  padding: 12px 14px;
+  font-weight: 550;
+  animation-duration: 0.2s;
+}
+
+.mf-automation-success-toast.is-save .mf-automation-success-close {
+  display: none;
+}
+
+.mf-automation-success-toast.is-save.is-warning {
+  display: block;
+}
+
+.mf-automation-success-toast.is-save.is-warning .mf-automation-success-icon {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mf-automation-success-toast {
+    animation: none;
+  }
+}
+
+/* The two Automation confirmations are content-sized decision cards, not
+   detail copies of the form card: they stay narrow, grow with their own
+   content and scroll only their body when the evidence is long, so the title
+   and the actions stay reachable on every viewport. */
+.mf-modal-card.mf-automation-confirm-card {
+  width: min(520px, 100%);
+  height: auto;
+  max-height: min(88dvh, 640px);
+}
+
+.mf-automation-confirm-body {
+  position: relative;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 12px 24px 16px;
+}
+
+.mf-automation-confirm-body > * {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 720px) {
+  .mf-modal-card.mf-automation-confirm-card {
+    width: 100%;
+    height: auto;
+    max-height: calc(100dvh - 16px);
+  }
+
+  .mf-automation-confirm-body {
+    padding: 10px 16px 12px;
+  }
+}
+
+@media (max-width: 420px) {
+  .mf-modal-card.mf-automation-confirm-card {
+    max-height: calc(100dvh - 8px);
+  }
+}
+
+.mf-automation-confirm-summary {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  border: 1px solid var(--theme-edge);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.mf-automation-confirm-summary > div {
+  display: grid;
+  grid-template-columns: minmax(110px, 0.38fr) minmax(0, 1fr);
+  gap: 14px;
+  padding: 11px 13px;
+  border-bottom: 1px solid var(--theme-edge);
+}
+
+.mf-automation-confirm-summary > div:last-child {
+  border-bottom: 0;
+}
+
+.mf-automation-confirm-summary dt {
+  color: var(--theme-muted);
+}
+
+.mf-automation-confirm-summary dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--theme-ink);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.mf-automation-confirm-footer {
+  flex-wrap: wrap;
+}
+
+.mf-automation-confirm-card > .mf-modal-footer button.mf-button-primary {
+  position: relative;
+  min-width: 114px;
+}
+
+@media (max-width: 420px) {
+  .mf-automation-confirm-card > .mf-modal-footer button.mf-button-primary {
+    min-width: 0;
+  }
+}
+
+/* The removal confirmation is the design's compact danger card, not a copy of
+   the wider form card. Its fixed frame keeps the header, body and footer in
+   place while the main button switches between its idle and progress label. */
+.mf-modal-card.mf-automation-confirm-card.mf-automation-removal-confirm {
+  width: min(424px, 100%);
+  height: min(194px, calc(100dvh - 24px));
+  max-height: min(194px, calc(100dvh - 24px));
+}
+
+.mf-automation-removal-confirm > .mf-modal-header {
+  padding: 10px 14px 8px;
+}
+
+.mf-automation-removal-confirm > .mf-modal-header h2 {
+  font-size: 18px;
+  line-height: 24px;
+}
+
+.mf-automation-removal-confirm > .mf-modal-header p {
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
+
+.mf-automation-removal-confirm .mf-automation-confirm-body {
+  padding: 0 14px;
+  font-size: 14px;
+}
+
+.mf-automation-removal-confirm .mf-automation-confirm-body p {
+  margin: 0;
+}
+
+.mf-automation-removal-summary {
+  display: grid;
+  place-items: center;
+  flex: 1 0 auto;
+  min-height: 100%;
+  margin: 0;
+  padding: 8px 0;
+  color: var(--theme-muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.mf-automation-removal-confirm > .mf-modal-footer {
+  align-items: center;
+  min-height: 53px;
+  padding: 7px 14px 8px;
+}
+
+.mf-automation-removal-confirm .mf-button {
+  min-height: 34px;
+}
+
+.mf-automation-removal-confirm .mf-automation-removal-submit {
+  min-width: 114px;
+}
+
+/* The narrow Run once primary keeps the design's 83x39 frame. Its labels
+   overlay the same box instead of making the button grow when progress
+   appears, so the adjacent Cancel control never shifts. */
+@media (max-width: 420px) {
+  .mf-automation-run-once-confirm
+    > .mf-modal-footer
+    > .mf-automation-run-once-submit {
+    width: 83px;
+    min-width: 83px;
+    height: 39px;
+    padding-inline: 0;
+  }
+
+  .mf-automation-run-once-confirm
+    .mf-automation-run-once-submit
+    .mf-command-labels {
+    display: flex;
+    position: relative;
+    width: 100%;
+    height: 100%;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .mf-automation-run-once-confirm
+    .mf-automation-run-once-submit
+    .mf-command-labels
+    > span {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    white-space: nowrap;
+  }
+}
+
+@keyframes mf-automation-created-pulse {
+  0% {
+    background: var(--theme-ok-bg);
+  }
+  100% {
+    background: transparent;
+  }
+}
+
+@media (max-width: 720px) {
+  .mf-automation-create-background {
+    display: contents;
+  }
+
+  .mf-automation-create-layer {
+    padding: 8px;
+  }
+
+  .mf-automation-create-dialog {
+    width: 100%;
+    height: calc(100dvh - 16px);
+    max-height: calc(100dvh - 16px);
+    border-radius: 12px;
+  }
+
+  .mf-automation-create-header {
+    padding: 14px 16px 10px;
+  }
+
+  .mf-automation-create-header h2 {
+    font-size: 19px;
+  }
+
+  .mf-automation-create-scroll {
+    padding: 2px 16px 14px;
+  }
+
+  .mf-automation-create-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+
+  .mf-automation-create-preview {
+    margin-block-start: 14px;
+  }
+
+  .mf-automation-create-field-full {
+    grid-column: auto;
+  }
+
+  .mf-automation-create-diagnostics dl {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+
+  .mf-automation-create-footer {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 10px 16px 14px;
+  }
+
+  .mf-automation-create-footer .mf-actions {
+    justify-content: flex-end;
+  }
+}
+
+@media (max-width: 420px) {
+  .mf-automation-create-background {
+    display: contents;
+  }
+
+  .mf-automation-create-layer {
+    padding: 4px;
+  }
+
+  .mf-automation-create-dialog {
+    height: calc(100dvh - 8px);
+    max-height: calc(100dvh - 8px);
+  }
+
+  .mf-automation-create-footer .mf-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+
+  .mf-automation-create-footer .mf-button {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .mf-automation-create-footer[data-reviewing] .mf-actions {
+    display: flex;
+    width: 100%;
+    gap: 7px;
+    justify-content: flex-end;
+  }
+
+  .mf-automation-create-footer[data-reviewing] .mf-button {
+    width: auto;
+    min-width: 0;
+    padding-inline: 10px;
+    font-size: 12.5px;
+  }
+
+  .mf-automation-create-footer[data-reviewing] .mf-button:last-child {
+    min-width: 102px;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Automation form message layer                                      */
+/* ------------------------------------------------------------------ */
+/* Submission feedback floats over the top of the form without shifting it. */
+.mf-automation-form-message-anchor {
+  position: absolute;
+  z-index: 5;
+  inset: 10px 0 auto;
+  height: 0;
+}
+
+.mf-automation-form-message {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  translate: -50% 0;
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) 28px;
+  align-items: start;
+  gap: 8px;
+  width: min(418px, calc(100% - 30px));
+  max-height: min(205px, 42dvh);
+  padding: 11px 10px 11px 12px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid color-mix(in srgb, var(--theme-bad) 50%, var(--theme-edge));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--theme-panel) 86%, var(--theme-field));
+  box-shadow: 0 7px 25px rgb(9 15 30 / 27%);
+  animation: mf-automation-form-message-in 170ms ease-out both;
+}
+
+.mf-automation-form-message[data-tone="warning"] {
+  border-color: var(--theme-edge);
+}
+
+.mf-automation-form-message[data-tone="warning"]
+  .mf-automation-form-message-mark {
+  color: var(--theme-accent-ink);
+}
+
+.mf-automation-form-message[data-tone="info"] {
+  border-color: var(--theme-edge);
+}
+
+.mf-automation-form-message[data-tone="info"] .mf-automation-form-message-mark {
+  color: var(--theme-ok);
+}
+
+.mf-automation-form-message:focus-visible {
+  outline: 2px solid var(--theme-primary);
+  outline-offset: 2px;
+}
+
+.mf-automation-form-message-mark {
+  display: grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  margin-top: 2px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  color: var(--theme-bad);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.mf-automation-form-message-content {
+  min-width: 0;
+}
+
+.mf-automation-form-message-content strong {
+  display: block;
+  color: var(--theme-ink);
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.mf-automation-form-message-content p,
+.mf-automation-form-message-content ul {
+  margin: 4px 0 0;
+  color: var(--theme-ink);
+  font-size: 13px;
+  line-height: 1.48;
+  overflow-wrap: anywhere;
+}
+
+.mf-automation-form-message-content ul {
+  padding-left: 18px;
+}
+
+.mf-automation-form-message-content .mf-actions {
+  margin: 7px 0 0;
+}
+
+.mf-automation-form-message-content .mf-button {
+  min-height: 29px;
+  padding: 3px 9px;
+  font-size: 12px;
+}
+
+.mf-automation-form-message .mf-modal-close {
+  width: 28px;
+  height: 28px;
+  min-height: 0;
+  margin-top: -3px;
+  font-size: 20px;
+}
+
+.mf-automation-form-message-reopen {
+  position: absolute;
+  right: 24px;
+  top: 0;
+  min-height: 29px;
+  padding: 3px 9px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 8px;
+  background: var(--theme-panel);
+  color: var(--theme-accent-ink);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.mf-automation-form-message-reopen:focus-visible {
+  outline: 2px solid var(--theme-primary);
+  outline-offset: 2px;
+}
+
+@keyframes mf-automation-form-message-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mf-automation-form-message {
+    animation: none;
+  }
+}
+
+@media (max-width: 700px) {
+  .mf-automation-form-message {
+    width: calc(100% - 20px);
+  }
+
+  .mf-automation-form-message-reopen {
+    right: 16px;
+  }
+}

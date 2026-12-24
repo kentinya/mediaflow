@@ -1,0 +1,292 @@
+/* --- One bounded card opening (Slice64) ---------------------------------- */
+/* Every operator-invoked read-only card shares this opening: the first half
+   second shows nothing, a fast read opens the complete card directly, a slow
+   read paints one compact 424x194 loading card whose mark stays for at least
+   two seconds, and the same card then hands over to the real content. The
+   compact shell matches the approved design. */
+.mf-card-opening-surface,
+.mf-card-opening-content {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+}
+
+.mf-card-opening-status {
+  position: absolute;
+  inset: 0;
+  padding: 0 14px;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  color: var(--theme-muted);
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: center;
+}
+
+.mf-card-opening-mark {
+  display: grid;
+  justify-items: center;
+  gap: 7px;
+}
+
+.mf-card-opening-spinner {
+  position: relative;
+  width: 36px;
+  height: 36px;
+}
+
+/* The ring rotates inside a stable 36px box, so its painted square never
+   grows into the compact body's edge while it is visible. */
+.mf-card-opening-spinner::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 3px solid
+    color-mix(in srgb, var(--theme-accent, #8065eb) 22%, transparent);
+  border-top-color: var(--theme-accent, #8065eb);
+  border-radius: 50%;
+  animation: mf-card-opening-spin 850ms linear infinite;
+}
+
+.mf-card-opening-error {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: color-mix(in srgb, currentColor 13%, transparent);
+  color: #df464f;
+}
+
+.mf-card-opening-status.is-leaving {
+  z-index: 1;
+  pointer-events: none;
+  animation: mf-card-opening-out 240ms cubic-bezier(0.24, 0.65, 0.35, 1) both;
+}
+
+.mf-card-opening-content.is-entering {
+  animation: mf-card-opening-in 240ms cubic-bezier(0.24, 0.65, 0.35, 1) both;
+}
+
+.mf-card-opening-dismiss {
+  margin-inline-start: auto;
+}
+
+/* One bounded line under the failed mark: it names why this read did not
+   settle, inside the same compact card, and never carries a raw exception. */
+.mf-card-opening-detail {
+  max-width: 28ch;
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+
+@keyframes mf-card-opening-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes mf-card-opening-out {
+  to {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+}
+
+@keyframes mf-card-opening-in {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* View uses the unified width and viewport cap without a fixed form height. */
+.mf-modal-card.mf-unified-card.mf-storage-detail-card {
+  height: auto;
+}
+
+/* The compact opening card: one 424x194 shell. The settled card grows this
+   same box into the real card. The unified compact selector outranks the
+   settled form/detail rules so the painted compact shell stays compact. */
+.mf-modal-card.mf-unified-card.mf-card-opening-compact,
+.mf-modal-card.mf-card-opening-compact {
+  width: min(424px, 100vw - 32px);
+  height: min(194px, calc(100dvh - 24px));
+  max-height: min(194px, calc(100dvh - 24px));
+}
+
+/* A failed or timed-out opening keeps the same compact width but takes the
+   height its real reason needs. The mark and its wrapped detail are laid out
+   in the body instead of being centred inside a fixed band that clips them. */
+.mf-modal-card.mf-card-opening-compact.mf-card-opening-answered {
+  width: min(424px, 100vw - 32px);
+  height: auto;
+  min-height: min(194px, calc(100dvh - 24px));
+  max-height: calc(100dvh - 24px);
+}
+
+/* The Storage compact opening keeps the same 194 px box in loading, failure
+   and timeout; a short viewport only caps it, and its reason scrolls inside. */
+.mf-modal-card.mf-unified-card.mf-card-opening-compact.mf-card-opening-answered.mf-storage-drawer,
+.mf-modal-card.mf-unified-card.mf-card-opening-compact.mf-card-opening-answered.mf-storage-detail-card {
+  height: min(194px, calc(100dvh - 24px));
+  min-height: min(194px, calc(100dvh - 24px));
+  max-height: min(194px, calc(100dvh - 24px));
+  overflow: auto;
+}
+
+.mf-card-opening-answered .mf-card-opening-surface,
+.mf-card-opening-answered .mf-card-opening-content {
+  flex: 0 0 auto;
+  min-height: max-content;
+}
+
+.mf-card-opening-answered .mf-card-opening-content .mf-card-opening-status {
+  position: static;
+  padding: 16px 20px;
+  place-content: start center;
+}
+
+.mf-modal-card.mf-card-opening-compact > .mf-modal-footer {
+  align-items: center;
+  padding: 11px 24px 14px;
+}
+
+/* The settled footer joins the content handoff instead of replacing the
+   compact footer one frame before the body arrives. */
+.mf-card-opening-footer-in {
+  animation: mf-card-opening-in 240ms cubic-bezier(0.24, 0.65, 0.35, 1) both;
+}
+
+/* A destination card that replaces a detail card enters its title, body and
+   footer with the same box handoff. The exiting detail stays visible as a
+   display-only layer above it until this one owns the full frame. */
+.mf-modal-card.mf-card-handoff-enter > .mf-modal-header h2,
+.mf-modal-card.mf-card-handoff-enter > .mf-modal-header p,
+.mf-modal-card.mf-card-handoff-enter > .mf-modal-header > .mf-modal-close,
+.mf-modal-card.mf-card-handoff-enter > .mf-modal-body,
+.mf-modal-card.mf-card-handoff-enter > .mf-modal-footer {
+  animation: mf-card-opening-in 0s linear 140ms both;
+}
+
+/* The old detail content lives inside the one confirmation frame, without a
+   second outline or an independently animated box. */
+.mf-modal-visual-exit {
+  position: absolute;
+  inset: -1px;
+  z-index: 2;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.mf-modal-visual-exit > .mf-modal-card.mf-card-content-exit {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  height: auto;
+  min-height: 0;
+  max-height: none;
+  margin: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: inherit;
+  background: var(--theme-panel);
+  box-shadow: none;
+  animation: none;
+}
+
+/* The old footer and close control leave before the new footer enters, so the
+   handoff never paints two sets of actions at once. */
+.mf-card-content-exit > .mf-modal-footer,
+.mf-card-content-exit > .mf-modal-header > .mf-modal-close {
+  animation: mf-card-opening-out 90ms ease-out both;
+}
+
+.mf-modal-card.mf-storage-lifecycle-confirm-card.mf-card-opening-compact {
+  width: min(424px, 100%);
+}
+
+/* The one card hands over by its own declared box change, not by a second
+   measured animation: the four-step form declares 780x720 here and the card
+   grows from the compact shell it already painted. */
+.mf-modal-card.mf-card-opening-transition {
+  transition:
+    width 280ms cubic-bezier(0.24, 0.65, 0.35, 1),
+    height 280ms cubic-bezier(0.24, 0.65, 0.35, 1);
+}
+
+.mf-modal-card.mf-card-opening-compact > .mf-modal-header > div {
+  min-width: 0;
+}
+
+.mf-modal-card.mf-card-opening-compact.is-drawer > .mf-modal-header {
+  padding: 18px var(--config-gutter, 26px) 14px;
+}
+
+.mf-modal-card.mf-card-opening-compact.is-drawer > .mf-modal-header h2 {
+  font-size: 22px;
+  line-height: 1.28;
+}
+
+.mf-modal-card.mf-card-opening-compact > .mf-modal-header p {
+  overflow: hidden;
+  margin-top: 2px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The compact body adds no inner padding: the mark keeps the compact card's
+   own inset and the settled content owns its geometry. */
+.mf-modal-card.mf-card-opening-compact .mf-card-opening-body {
+  padding: 0;
+}
+
+/* While the same card hands the compact stage over to real content, the
+   leaving loading mark keeps the compact body's own band instead of following
+   the growing card into the middle of the details: it stays under the fixed
+   header, centred in the height it had while the card was compact. */
+.mf-card-opening-expanding .mf-card-opening-status.is-leaving,
+.mf-modal-card.mf-card-opening-compact.mf-card-opening-expanding
+  .mf-card-opening-status.is-leaving {
+  inset-block-end: auto;
+  height: var(--mf-card-opening-compact-body, 64px);
+  max-height: var(--mf-card-opening-compact-body, 64px);
+}
+
+.mf-storage-detail-card
+  .mf-card-opening-expanding
+  .mf-card-opening-status.is-leaving {
+  inset-block-end: 0;
+  height: auto;
+  max-height: 75px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mf-modal-card.mf-card-opening-transition {
+    transition: none;
+  }
+
+  .mf-card-opening-spinner::before,
+  .mf-card-opening-content.is-entering,
+  .mf-card-opening-footer-in,
+  .mf-modal-card.mf-card-handoff-enter > .mf-modal-header h2,
+  .mf-modal-card.mf-card-handoff-enter > .mf-modal-header p,
+  .mf-modal-card.mf-card-handoff-enter > .mf-modal-header > .mf-modal-close,
+  .mf-modal-card.mf-card-handoff-enter > .mf-modal-body,
+  .mf-modal-card.mf-card-handoff-enter > .mf-modal-footer {
+    animation: none;
+  }
+
+  .mf-card-opening-status.is-leaving {
+    display: none;
+    animation: none;
+  }
+}

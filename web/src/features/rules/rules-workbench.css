@@ -1,0 +1,948 @@
+/* ------------------------------------------------------------------ */
+/* PATCH-20261130-1: organizing-rules workspace readability            */
+/* ------------------------------------------------------------------ */
+
+/* Fixed column geometry: short, long and mixed Chinese/English values keep
+   the same header/row alignment instead of letting one cell resize the table. */
+.mf-rules-table {
+  table-layout: fixed;
+  min-width: 1080px;
+}
+.mf-rules-table th:nth-child(1) {
+  width: 36%;
+}
+.mf-rules-table th:nth-child(2) {
+  width: 24%;
+}
+.mf-rules-table th:nth-child(3) {
+  width: 10%;
+}
+.mf-rules-table th:nth-child(4) {
+  width: 10%;
+}
+.mf-rules-table th:nth-child(5) {
+  width: 20%;
+}
+/* OrganizePolicy has no enable state, so its inventory keeps four aligned
+   columns: name/ID, summary, reference impact and actions. */
+.mf-rules-table.mf-rules-table-organize th:nth-child(1) {
+  width: 34%;
+}
+.mf-rules-table.mf-rules-table-organize th:nth-child(2) {
+  width: auto;
+}
+.mf-rules-table.mf-rules-table-organize th:nth-child(3) {
+  width: 95px;
+}
+.mf-rules-table.mf-rules-table-organize th:nth-child(4) {
+  width: 225px;
+}
+
+/* The shared removal confirmation is content-sized like the library removal
+   card, while long reference evidence stays inside the bounded scroll body. */
+.mf-modal-card.mf-rules-remove-card {
+  height: auto;
+  max-height: min(88dvh, 720px);
+}
+
+@media (max-width: 420px) {
+  .mf-modal-card.mf-rules-remove-card {
+    height: auto;
+    max-height: calc(100dvh - 8px);
+  }
+}
+.mf-rules-table td {
+  overflow-wrap: anywhere;
+}
+.mf-rules-table td:first-child {
+  display: table-cell;
+}
+.mf-rules-table td:last-child {
+  min-width: 0;
+}
+.mf-rules-identity {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+.mf-rules-identity strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.mf-rules-identity-separator {
+  flex: 0 0 auto;
+  color: var(--theme-muted);
+}
+.mf-rules-identity code {
+  flex: 0 0 auto;
+  max-width: 55%;
+  padding: 1px 6px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 5px;
+  background: var(--theme-field);
+  font-size: 0.82em;
+  overflow-wrap: anywhere;
+}
+.mf-rules-table td:first-child small {
+  display: block;
+  margin-top: 4px;
+}
+
+/* Both tabs keep one fixed size across selection and content: the label is the
+   only thing that changes, never the hit area. */
+.mf-rules-card-tabs button {
+  width: 112px;
+  min-width: 112px;
+  height: 36px;
+  padding: 0 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  flex: 0 0 auto;
+}
+
+/* --- Metadata diagnostics ----------------------------------------- */
+.mf-rules-metadata-probe {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 10px;
+  background: var(--theme-panel);
+}
+.mf-rules-metadata-probe > h3 {
+  margin: 0;
+  font-size: 16px;
+}
+.mf-rules-metadata-probe > button {
+  justify-self: start;
+}
+.mf-rules-metadata-recovery {
+  display: grid;
+  gap: 9px;
+  padding: 12px 14px;
+  border: 1px solid var(--theme-edge-strong);
+  border-radius: 8px;
+  background: var(--theme-warn-bg);
+  color: var(--theme-warn);
+}
+.mf-rules-metadata-recovery > p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 19px;
+}
+.mf-rules-metadata-recovery > button {
+  justify-self: start;
+}
+.mf-rules-test-submission {
+  color: var(--theme-muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+.mf-rules-test-submission > summary {
+  cursor: pointer;
+}
+.mf-rules-test-submission dl {
+  display: grid;
+  gap: 4px 10px;
+  margin: 8px 0 0;
+}
+.mf-rules-test-submission dt {
+  font-weight: 600;
+}
+.mf-rules-test-submission dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.mf-rules-test-evidence {
+  margin: 0;
+  color: var(--theme-muted);
+  font-size: 13px;
+  line-height: 19px;
+}
+.mf-rules-test-candidates {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 20px;
+  font-size: 13px;
+  line-height: 19px;
+}
+.mf-rules-test-stale {
+  margin: 0;
+  color: var(--theme-warn);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* --- Naming template variable highlight --------------------------- */
+.mf-template-editor {
+  position: relative;
+  display: grid;
+}
+.mf-template-mirror,
+.mf-template-input {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 14px;
+  line-height: 21px;
+  letter-spacing: normal;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 4;
+}
+.mf-template-mirror {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-color: transparent;
+  color: var(--theme-ink);
+  pointer-events: none;
+  user-select: none;
+}
+.mf-template-mirror[data-hidden="true"] {
+  visibility: hidden;
+}
+.mf-template-input {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  min-height: 96px;
+  resize: vertical;
+  overflow: auto;
+  border-color: var(--theme-edge);
+  background: transparent;
+  color: transparent;
+  caret-color: var(--theme-ink);
+}
+.mf-template-editor[data-composing="true"] .mf-template-input {
+  color: var(--theme-ink);
+  background: var(--theme-panel);
+}
+.mf-template-editor[data-composing="true"] .mf-template-mirror {
+  visibility: hidden;
+}
+.mf-template-input::selection {
+  background: color-mix(in srgb, var(--theme-primary) 30%, transparent);
+}
+.mf-template-token {
+  margin: 0;
+  padding: 0 2px;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font-weight: 600;
+}
+.mf-template-token[data-tone="number"] {
+  color: #1d6fd8;
+  background: color-mix(in srgb, #1d6fd8 12%, transparent);
+}
+.mf-template-token[data-tone="tech"] {
+  color: #0d7a62;
+  background: color-mix(in srgb, #0d7a62 12%, transparent);
+}
+.mf-template-token[data-tone="identity"] {
+  color: #8a4b12;
+  background: color-mix(in srgb, #8a4b12 12%, transparent);
+}
+.mf-template-token[data-tone="other"] {
+  color: var(--theme-ink);
+  background: var(--theme-field);
+}
+
+/* --- Classification chips and inline editor ----------------------- */
+.mf-rules-inline-editor-row > td {
+  padding: 0 10px 12px;
+  background: var(--theme-field);
+  border-bottom: 1px solid var(--theme-edge);
+}
+.mf-rules-rule-editor {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 12px;
+  border: 1px solid var(--theme-edge-strong);
+  border-radius: 10px;
+  background: var(--theme-panel);
+}
+.mf-rules-chip-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px;
+}
+.mf-rules-chip-field {
+  margin: 0;
+  padding: 8px 10px 10px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 8px;
+  background: var(--theme-panel);
+  min-width: 0;
+}
+.mf-rules-chip-field legend {
+  padding: 0 4px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--theme-ink);
+}
+.mf-rules-chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.mf-rules-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 3px 8px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 999px;
+  background: var(--theme-field);
+  color: var(--theme-ink);
+  font-size: 12px;
+  line-height: 16px;
+  cursor: pointer;
+}
+.mf-rules-chip input {
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  accent-color: var(--theme-primary);
+}
+.mf-rules-chip small {
+  color: var(--theme-muted);
+  font-size: 10px;
+}
+.mf-rules-chip[data-selected="true"] {
+  border-color: var(--theme-primary);
+  background: color-mix(in srgb, var(--theme-primary) 12%, var(--theme-panel));
+  font-weight: 600;
+}
+.mf-rules-chip button {
+  min-height: 20px;
+  padding: 0 3px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  line-height: 18px;
+  cursor: pointer;
+}
+.mf-rules-chip-field[data-tone="media"] .mf-rules-chip[data-selected="true"] {
+  border-color: #1d6fd8;
+  background: color-mix(in srgb, #1d6fd8 14%, var(--theme-panel));
+  color: #1d6fd8;
+}
+/* Movie and TV are two independently selected values, so they keep distinct
+   foreground/background pairs even when both are checked (e.g. Documentary). */
+.mf-rules-chip-field[data-tone="media"]
+  .mf-rules-chip[data-value="movie"][data-selected="true"] {
+  border-color: #1d6fd8;
+  background: color-mix(in srgb, #1d6fd8 14%, var(--theme-panel));
+  color: #1d6fd8;
+}
+.mf-rules-chip-field[data-tone="media"]
+  .mf-rules-chip[data-value="tv"][data-selected="true"] {
+  border-color: #0d7a62;
+  background: color-mix(in srgb, #0d7a62 16%, var(--theme-panel));
+  color: #0b6b56;
+}
+.mf-rules-chip-field[data-tone="genre"] .mf-rules-chip[data-selected="true"] {
+  border-color: #7a45c9;
+  background: color-mix(in srgb, #7a45c9 14%, var(--theme-panel));
+  color: #6b39b3;
+}
+.mf-rules-chip-field[data-tone="country"] .mf-rules-chip[data-selected="true"] {
+  border-color: #0d7a62;
+  background: color-mix(in srgb, #0d7a62 14%, var(--theme-panel));
+  color: #0b6b56;
+}
+.mf-rules-chip-field[data-tone="language"]
+  .mf-rules-chip[data-selected="true"] {
+  border-color: #b4630c;
+  background: color-mix(in srgb, #b4630c 14%, var(--theme-panel));
+  color: #95500a;
+}
+.mf-rules-chip-field[data-tone="keyword"] .mf-rules-chip[data-selected="true"] {
+  border-color: var(--theme-edge-strong);
+  background: var(--theme-field);
+  color: var(--theme-ink);
+}
+.mf-rules-chip-add {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+.mf-rules-chip-add input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 6px;
+  background: var(--theme-panel);
+  color: var(--theme-ink);
+  font: inherit;
+}
+.mf-rules-chip-add button {
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 6px;
+  background: var(--theme-field);
+  color: var(--theme-ink);
+  font: inherit;
+  cursor: pointer;
+}
+.mf-rules-path-field .mf-rules-path-input {
+  display: flex;
+  gap: 6px;
+}
+.mf-rules-path-input input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.mf-rules-path-input button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.mf-rules-path-manual {
+  display: grid;
+  gap: 4px;
+  margin-top: 10px;
+}
+.mf-rules-path-manual label {
+  display: grid;
+  gap: 4px;
+  color: var(--theme-ink);
+  font-size: 14px;
+  font-weight: 550;
+}
+.mf-rules-path-manual input {
+  min-height: 36px;
+  padding: 7px 9px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 6px;
+  background: var(--theme-panel);
+  color: var(--theme-ink);
+  font: inherit;
+  font-size: 14px;
+}
+.mf-rules-directory-picker {
+  display: grid;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid var(--theme-edge-strong);
+  border-radius: 8px;
+  background: var(--theme-panel);
+}
+.mf-rules-directory-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.mf-rules-directory-head button {
+  min-width: 28px;
+  min-height: 28px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 6px;
+  background: var(--theme-field);
+  color: var(--theme-ink);
+  font: inherit;
+  cursor: pointer;
+}
+.mf-rules-directory-breadcrumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.mf-rules-directory-breadcrumbs button {
+  min-height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 999px;
+  background: var(--theme-field);
+  color: var(--theme-ink);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.mf-rules-directory-breadcrumbs button[aria-current="page"] {
+  border-color: var(--theme-primary);
+  font-weight: 700;
+}
+.mf-rules-directory-actions {
+  margin: 0;
+}
+.mf-rules-directory-list {
+  max-height: 220px;
+  overflow: auto;
+  border: 1px solid var(--theme-edge);
+  border-radius: 6px;
+  padding: 6px;
+}
+.mf-rules-directory-list ul {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mf-rules-directory-list button {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--theme-ink);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.mf-rules-directory-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.mf-rules-directory-boundary {
+  flex: 0 0 auto;
+  color: var(--theme-muted);
+  font-size: 11px;
+  font-weight: 400;
+}
+.mf-rules-directory-list button:focus-visible,
+.mf-rules-directory-list button:hover {
+  background: var(--theme-field);
+}
+
+/* --- Smaller classification add-rule card ------------------------- */
+.mf-rules-subdialog-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 96;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+.mf-rules-subdialog-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(11, 22, 44, 0.42);
+}
+.mf-rules-subdialog {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(560px, 100%);
+  max-height: min(78dvh, 640px);
+  overflow: hidden;
+  border: 1px solid var(--theme-edge-strong);
+  border-radius: 14px;
+  background: var(--theme-panel);
+  box-shadow: 0 18px 48px
+    color-mix(in srgb, var(--theme-primary) 26%, transparent);
+}
+.mf-rules-subdialog-body-frame {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+.mf-rules-subdialog-body-frame > .mf-rules-subdialog-body {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.mf-rules-subdialog-head {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 16px 10px;
+  border-bottom: 1px solid var(--theme-edge);
+}
+.mf-rules-subdialog-head h3 {
+  margin: 0;
+  font-size: 18px;
+}
+.mf-rules-subdialog-head p {
+  margin: 4px 0 0;
+  color: var(--theme-muted);
+  font-size: 13px;
+  line-height: 19px;
+}
+.mf-rules-subdialog-head > button {
+  min-width: 30px;
+  min-height: 30px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 6px;
+  background: var(--theme-field);
+  color: var(--theme-ink);
+  font: inherit;
+  font-size: 18px;
+  cursor: pointer;
+}
+.mf-rules-subdialog-body {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px 16px;
+}
+.mf-rules-template-set {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 8px;
+}
+.mf-rules-preset {
+  display: grid;
+  gap: 3px;
+  padding: 9px 10px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 8px;
+  background: var(--theme-field);
+  color: var(--theme-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.mf-rules-preset strong {
+  font-size: 13px;
+}
+.mf-rules-preset small {
+  color: var(--theme-muted);
+  font-size: 11px;
+  line-height: 15px;
+}
+.mf-rules-preset[aria-pressed="true"] {
+  border-color: var(--theme-primary);
+  background: color-mix(in srgb, var(--theme-primary) 14%, var(--theme-panel));
+  font-weight: 600;
+}
+.mf-rules-subdialog-footer {
+  display: flex;
+  flex: 0 0 auto;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 16px 14px;
+  border-top: 1px solid var(--theme-edge);
+  flex-wrap: wrap;
+}
+
+@media (max-width: 720px) {
+  .mf-rules-table {
+    min-width: 1040px;
+  }
+  /* Keep the smaller card visibly inside the outer card on narrow screens.
+     The outer card uses an 8px viewport inset here; the sub-dialog keeps a
+     16px inset and a matching reduced height so its own scroll/footer remain
+     usable without ever covering the outer card edge. */
+  .mf-rules-subdialog-layer {
+    padding: 16px;
+  }
+  .mf-rules-subdialog {
+    width: min(520px, 100%);
+    max-height: calc(100dvh - 32px);
+  }
+}
+
+@media (max-width: 420px) {
+  /* The outer card occupies a 4px viewport inset at this width. A 16px
+     sub-dialog inset and 32px reduced height keep the outer boundary visible
+     at 390x520 and 390x300 while preserving the fixed footer and measured
+     scroll region. */
+  .mf-rules-subdialog-layer {
+    padding: 16px;
+  }
+  .mf-rules-subdialog {
+    width: min(520px, 100%);
+    max-height: calc(100dvh - 32px);
+    border-radius: 10px;
+  }
+  .mf-rules-subdialog-footer {
+    justify-content: stretch;
+  }
+  .mf-rules-subdialog-footer .mf-button {
+    flex: 1 1 auto;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* PATCH-20261130-1 round 2: match the approved workbench layout       */
+/* ------------------------------------------------------------------ */
+
+/* Seven top-level entries: Overview plus the six rule families. The merged
+   type-binding inventory lives inside Overview, so no eighth card exists. */
+.mf-rules-nav {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+@media (max-width: 1180px) {
+  .mf-rules-nav {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .mf-rules-card:nth-child(4n) {
+    border-right: 0;
+  }
+
+  .mf-rules-card:nth-child(n + 5) {
+    border-top: 1px solid var(--theme-edge);
+  }
+}
+
+@media (max-width: 760px) {
+  .mf-rules-nav {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .mf-rules-card {
+    border-right: 1px solid var(--theme-edge);
+  }
+
+  .mf-rules-card:nth-child(2n) {
+    border-right: 0;
+  }
+
+  .mf-rules-card:nth-child(n + 3) {
+    border-top: 1px solid var(--theme-edge);
+  }
+}
+
+@media (max-width: 520px) {
+  .mf-rules-nav {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .mf-rules-card {
+    border-right: 0;
+  }
+
+  .mf-rules-card:nth-child(n + 2) {
+    border-top: 1px solid var(--theme-edge);
+  }
+}
+
+/* Counts are one compact card under the bare "数量概况" heading. */
+.mf-rules-overview > section {
+  display: grid;
+  gap: 12px;
+}
+
+.mf-rules-overview h3 {
+  margin: 0;
+}
+
+.mf-rules-overview .mf-rules-summary-grid {
+  margin-top: 0;
+}
+
+/* Inventory geometry follows the reference table: a fixed five-column
+   layout, a quiet field-colored header and one compact identity line. */
+.mf-rules-family-filters {
+  gap: 8px;
+}
+
+.mf-rules-search {
+  width: clamp(150px, 22vw, 255px);
+  min-width: 0;
+}
+
+.mf-rules-state-filter {
+  min-width: 94px;
+}
+
+.mf-rules-search input,
+.mf-rules-state-filter select {
+  font-size: 14px;
+}
+
+.mf-rules-table {
+  min-width: 825px;
+  table-layout: fixed;
+  font-size: 14px;
+}
+
+.mf-rules-table col.name-col {
+  width: 26%;
+}
+
+.mf-rules-table col.summary-col {
+  width: auto;
+}
+
+.mf-rules-table col.state-col {
+  width: 83px;
+}
+
+.mf-rules-table col.reference-col {
+  width: 95px;
+}
+
+.mf-rules-table col.actions-col {
+  width: 225px;
+}
+
+.mf-rules-table th,
+.mf-rules-table td {
+  padding: 11px 12px;
+  vertical-align: middle;
+}
+
+.mf-rules-table th {
+  background: var(--theme-field);
+  color: var(--theme-muted);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.mf-rules-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.mf-rules-table tbody tr:hover {
+  background: color-mix(in srgb, var(--theme-raise) 48%, transparent);
+}
+
+.mf-rules-table td:first-child {
+  display: table-cell;
+}
+
+.mf-rules-table td:last-child {
+  min-width: 0;
+}
+
+.mf-rules-identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.mf-rules-identity strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.mf-rules-identity-separator {
+  flex: 0 0 auto;
+  padding: 0 2px;
+  color: var(--theme-muted);
+  font-size: 0.88em;
+}
+
+.mf-rules-identity code {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: none;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--theme-muted);
+  font-size: 0.88em;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.mf-rules-table td:first-child small {
+  display: none;
+}
+
+.mf-rule-enabled,
+.mf-rule-disabled {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--theme-edge);
+  border-radius: 99px;
+  background: var(--theme-field);
+  padding: 2px 8px;
+  color: var(--theme-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.mf-rule-enabled {
+  color: var(--theme-ok);
+  border-color: color-mix(in srgb, var(--theme-ok) 24%, transparent);
+  background: color-mix(in srgb, var(--theme-ok) 9%, var(--theme-field));
+}
+
+.mf-rules-actions {
+  gap: 5px;
+}
+
+.mf-rules-actions button {
+  min-height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 7px;
+  background: var(--theme-field);
+  color: var(--theme-ink);
+  font-size: 13px;
+  font-weight: 550;
+}
+
+/* One 720px add/edit/copy card with the reference header and footer. */
+.mf-modal-card.mf-rules-form-card,
+.mf-modal-card.mf-rules-form-card-complex {
+  height: min(720px, calc(100dvh - 36px));
+  max-height: min(720px, calc(100dvh - 36px));
+  border-radius: 13px;
+}
+
+.mf-rules-form-card .mf-modal-header {
+  padding: 16px 20px 13px;
+}
+
+.mf-rules-form-card .mf-modal-header h2 {
+  font-size: 21px;
+  line-height: 1.3;
+}
+
+.mf-rules-form-card .mf-modal-header p {
+  margin-top: 4px;
+  font-size: 13px;
+}
+
+.mf-rules-form-card .mf-modal-close {
+  display: grid;
+  place-items: center;
+  width: 35px;
+  min-width: 35px;
+  height: 35px;
+  min-height: 35px;
+  padding: 0;
+  border: 1px solid var(--theme-edge);
+  border-radius: 8px;
+  background: var(--theme-field);
+  color: var(--theme-muted);
+  font-size: 20px;
+  font-weight: 400;
+}
+
+.mf-rules-form-card .mf-modal-footer {
+  min-height: 64px;
+  padding: 10px 20px;
+}

@@ -1,0 +1,376 @@
+/* --- Notification workspace (Slice65) ----------------------------------- */
+/* The Notification list is the design's two-tab inventory: one header with the
+   primary create action, the tabbed sections, and a card list whose entries are
+   read-only rows. The card actions carry the whole Webhook journey, so the page
+   itself adds no refresh or filter toolbar to the ordinary state. */
+.mf-notifications-page .mf-notification-open-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mf-notification-detail-card {
+  width: min(584px, 100%);
+  height: auto;
+  max-height: min(88dvh, 820px);
+}
+
+/* The compact and settled detail cards keep the same footer band, so the
+   leaving loading mark keeps its full painted area through the handoff even in
+   a short window. */
+.mf-notification-detail-card > .mf-modal-footer {
+  align-items: center;
+  padding: 11px 24px 14px;
+}
+
+@media (max-width: 720px) {
+  .mf-notification-detail-card > .mf-modal-footer {
+    padding: 10px 16px 12px;
+  }
+}
+
+/* The in-list confirmation card of the design: one narrow column naming the
+   selected definition and the one command being confirmed. */
+/* The design's confirmation card is the one card that sizes to its content
+   instead of filling the shared height. Its width follows the shared layer's
+   own usable column, exactly as the design does, so the 390px viewport keeps
+   the same 382px card instead of subtracting a second 16px gutter. */
+.mf-modal-card.mf-notification-confirm-card {
+  width: min(462px, 100%);
+  height: auto;
+  max-height: min(88dvh, 820px);
+}
+
+.mf-notification-confirm-card .mf-modal-header {
+  align-items: center;
+}
+
+/* The design shortens the confirmation footer and, on the narrow column, the
+   body padding. Both keep the request identity and its one line of receiver
+   address inside the card. */
+.mf-notification-confirm-card .mf-modal-footer {
+  align-items: center;
+  padding: 11px 24px 14px;
+}
+
+.mf-notification-confirm-body {
+  display: grid;
+  align-content: start;
+  gap: 11px;
+  flex: 0 1 auto;
+  min-height: 0;
+  padding: 18px 24px;
+  position: relative;
+}
+
+/* A pre-submit refusal or recovery conflict stays inside the compact card as
+   the same closeable overlay the form cards use. It never changes the card's
+   height or moves the footer. */
+.mf-notification-confirm-body > .mf-card-opening-surface,
+.mf-notification-confirm-body
+  > .mf-card-opening-surface
+  > .mf-card-opening-content {
+  display: grid;
+  align-content: start;
+  gap: 11px;
+}
+
+.mf-notification-confirm-body .mf-notification-save-review {
+  inset: 4px 12px auto;
+  width: auto;
+  max-height: calc(100% - 8px);
+}
+
+.mf-notification-confirm-card .mf-notification-identity {
+  padding: 11px 12px;
+  background: var(--theme-field);
+  border: 1px solid var(--theme-edge);
+  border-radius: 9px;
+  min-width: 0;
+}
+
+.mf-notification-confirm-card .mf-notification-identity strong {
+  display: block;
+  margin-bottom: 4px;
+  overflow-wrap: anywhere;
+}
+
+.mf-notification-confirm-card .mf-notification-identity p {
+  margin: 0;
+}
+
+.mf-notification-confirm-statement {
+  margin: 0;
+  color: var(--theme-muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+/* The design's destructive confirmation button keeps its danger colours over
+   the shared primary fill. The theme rule that paints a primary button is
+   scoped to the appearance attribute, so this rule names the same scope and
+   wins on order instead of relying on an invented stronger selector. */
+html[data-appearance-scheme] .mf-notification-danger-action.mf-button-primary {
+  color: var(--theme-bad);
+  background: var(--theme-bad-bg);
+  border-color: color-mix(in srgb, var(--theme-bad) 45%, transparent);
+}
+
+html[data-appearance-scheme]
+  .mf-notification-danger-action.mf-button-primary:not(:disabled):hover,
+html[data-appearance-scheme]
+  .mf-notification-danger-action.mf-button-primary:not(:disabled):is(
+    :focus-visible,
+    :active
+  ) {
+  color: var(--theme-bad);
+  background: color-mix(in srgb, var(--theme-bad) 17%, var(--theme-panel));
+  border-color: var(--theme-bad);
+}
+
+@media (max-width: 720px) {
+  .mf-notification-confirm-body {
+    padding: 12px 16px;
+  }
+
+  .mf-notification-confirm-body .mf-notification-save-review {
+    inset: 4px 8px auto;
+  }
+
+  .mf-notification-confirm-card .mf-modal-footer {
+    padding: 10px 16px 12px;
+  }
+}
+
+/* A recovery read-back reserves the list area from its first frame, before
+   the shared delay reveals the slow-read hint. No empty inventory is painted
+   while the current list has not been read. */
+.mf-notification-list-reserved {
+  min-height: 120px;
+}
+
+.mf-notification-continuation {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 0 18px;
+  color: var(--theme-muted);
+  font-size: 13px;
+}
+
+.mf-notification-continuation-edge {
+  width: 100%;
+  height: 1px;
+}
+
+.mf-notification-form-card {
+  width: min(666px, 100%);
+  /* The complete form is as tall as its reviewed fields and footer need, up
+     to the shared viewport cap; it never reserves an empty lower body. */
+  height: auto;
+  max-height: min(88dvh, 820px);
+}
+
+/* The compact read card is one 424x194 shell; the settled card grows from that
+   same box. Loading, failure and timeout share it exactly, so the title and the
+   close control never move between the three compact states. */
+.mf-modal-card.mf-notification-detail-card.mf-card-opening-compact,
+.mf-modal-card.mf-notification-form-card.mf-card-opening-compact {
+  width: min(424px, 100vw - 32px);
+  height: min(194px, calc(100dvh - 24px));
+  max-height: min(194px, calc(100dvh - 24px));
+}
+
+/* The bounded reason sits inside that same fixed box instead of stretching it:
+   the mark keeps the loading stage's centred band and a short reason stays
+   readable under it. */
+.mf-modal-card.mf-notification-detail-card.mf-card-opening-compact.mf-card-opening-answered
+  .mf-card-opening-surface,
+.mf-modal-card.mf-notification-form-card.mf-card-opening-compact.mf-card-opening-answered
+  .mf-card-opening-surface,
+.mf-modal-card.mf-notification-detail-card.mf-card-opening-compact.mf-card-opening-answered
+  .mf-card-opening-content,
+.mf-modal-card.mf-notification-form-card.mf-card-opening-compact.mf-card-opening-answered
+  .mf-card-opening-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+}
+
+.mf-modal-card.mf-notification-detail-card.mf-card-opening-compact.mf-card-opening-answered
+  .mf-card-opening-content
+  .mf-card-opening-status,
+.mf-modal-card.mf-notification-form-card.mf-card-opening-compact.mf-card-opening-answered
+  .mf-card-opening-content
+  .mf-card-opening-status {
+  position: absolute;
+  inset: 0;
+  padding: 0 14px;
+  place-content: center;
+  gap: 0;
+}
+
+.mf-notification-detail-card.mf-card-opening-answered .mf-card-opening-mark,
+.mf-notification-form-card.mf-card-opening-answered .mf-card-opening-mark {
+  gap: 2px;
+}
+
+.mf-notification-detail-card.mf-card-opening-answered
+  .mf-card-opening-mark
+  .mf-card-opening-error,
+.mf-notification-form-card.mf-card-opening-answered
+  .mf-card-opening-mark
+  .mf-card-opening-error {
+  width: 24px;
+  height: 24px;
+}
+
+.mf-notification-detail-card.mf-card-opening-answered
+  .mf-card-opening-mark
+  .mf-card-opening-label,
+.mf-notification-form-card.mf-card-opening-answered
+  .mf-card-opening-mark
+  .mf-card-opening-label {
+  font-size: 11.5px;
+  line-height: 1.2;
+}
+
+.mf-notification-detail-card.mf-card-opening-answered .mf-card-opening-detail,
+.mf-notification-form-card.mf-card-opening-answered .mf-card-opening-detail {
+  max-width: 40ch;
+  margin-top: 0;
+  font-size: 11px;
+  line-height: 1.2;
+}
+
+/* The settled definition/delivery card reads as one column of facts. */
+.mf-notification-card-scroll {
+  display: grid;
+  align-content: start;
+  gap: 0;
+  min-width: 0;
+}
+
+.mf-notification-facts {
+  display: grid;
+  grid-template-columns: minmax(105px, 0.35fr) minmax(0, 1fr);
+  margin: 0;
+}
+
+.mf-notification-card-scroll .mf-notification-facts {
+  gap: 0;
+}
+
+/* The event badges already wrap inside the fact value; nothing may add the
+   enclosing column's own row gap above them. */
+.mf-notification-facts dd.mf-notification-events {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mf-notification-facts dt,
+.mf-notification-facts dd {
+  margin: 0;
+  padding-block: 10px;
+  min-width: 0;
+  border-bottom: 1px solid var(--theme-edge);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.mf-notification-facts dt {
+  color: var(--theme-muted);
+  padding-right: 10px;
+}
+
+.mf-notification-facts dd {
+  color: var(--theme-ink);
+}
+
+.mf-notification-fact-note {
+  display: block;
+  margin-top: 6px;
+  color: var(--theme-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.mf-notification-identity {
+  padding: 11px 12px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 9px;
+  background: var(--theme-field);
+  min-width: 0;
+}
+
+.mf-notification-identity strong {
+  display: block;
+  margin-bottom: 4px;
+  overflow-wrap: anywhere;
+}
+
+.mf-notification-identity-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mf-notification-identity-head strong {
+  margin: 0;
+}
+
+.mf-notification-list-card .mf-notification-id-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.mf-notification-secondary-list-link,
+.mf-notification-list-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--theme-primary);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.mf-notification-list-link:focus-visible,
+.mf-notification-secondary-list-link:focus-visible {
+  outline: 2px solid var(--theme-primary);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.mf-notification-read-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* The compact read card's bounded failure/timeout line. The mark keeps its
+   single design line; this detail only names the stage that stopped. */
+.mf-card-opening-label {
+  font-weight: 600;
+}
+
+.mf-card-opening-detail {
+  display: block;
+  max-width: 30ch;
+  color: var(--theme-muted);
+  font-size: 11.5px;
+  line-height: 1.45;
+}

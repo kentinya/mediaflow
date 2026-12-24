@@ -1,0 +1,157 @@
+/* Automation uses the same content start, field palette and flat tabs as the
+   neighboring task center and Files workspaces. Evidence remains opt-in. */
+.mf-automation-workspace {
+  min-width: 0;
+}
+.mf-automation-workspace .mf-run-tabs {
+  margin: 0 0 16px;
+}
+.mf-automation-workspace .mf-button {
+  text-decoration: none;
+}
+.mf-automation-workspace .mf-count-card {
+  min-width: 0;
+  gap: 6px;
+}
+.mf-automation-workspace .mf-count-label {
+  font-size: 0.9rem;
+}
+.mf-automation-workspace .mf-count-value {
+  font-size: 1.6rem;
+}
+/* Reserve one value and subtitle line even while the statistics are unknown. */
+.mf-automation-metric-grid .mf-count-value {
+  line-height: 1.25;
+}
+.mf-automation-metric-grid .mf-count-label {
+  line-height: 1.2;
+  min-block-size: 1.2em;
+}
+
+.mf-automation-workspace .mf-automation-table {
+  display: table;
+}
+.mf-automation-workspace .mf-run-table-wrap {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+.mf-automation-workspace .mf-automation-table th {
+  background: var(--theme-panel);
+}
+.mf-automation-workspace .mf-automation-table td p {
+  margin: 4px 0 0;
+}
+.mf-automation-workspace .mf-automation-time {
+  white-space: nowrap;
+  font-size: 0.85rem;
+}
+/* A new definition must not redistribute the existing list's columns. */
+.mf-automation-workspace .mf-automation-definitions-table {
+  table-layout: fixed;
+  min-width: 60rem;
+}
+.mf-automation-col-state {
+  width: 6%;
+}
+.mf-automation-col-mode,
+.mf-automation-col-library,
+.mf-automation-col-limit {
+  width: 8%;
+}
+.mf-automation-col-schedule {
+  width: 11%;
+}
+.mf-automation-col-next {
+  width: 10%;
+}
+.mf-automation-col-result {
+  width: 13%;
+}
+.mf-automation-col-actions {
+  width: 21%;
+}
+.mf-automation-workspace .mf-automation-definitions-table .mf-automation-time {
+  white-space: normal;
+}
+.mf-automation-workspace .mf-automation-table .mf-button {
+  padding: 6px 10px;
+  font-size: 0.85rem;
+}
+.mf-automation-record-evidence {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 24px;
+  padding: 10px;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+.mf-automation-record-evidence h3 {
+  margin: 0 0 8px;
+  font-size: 0.95rem;
+}
+.mf-automation-record-detail {
+  background: var(--theme-panel);
+}
+.mf-automation-record-row {
+  cursor: pointer;
+}
+.mf-automation-record-row:hover {
+  background: color-mix(in srgb, var(--theme-raise) 55%, transparent);
+}
+.mf-automation-record-expand {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  color: var(--theme-ink);
+  background: transparent;
+  font: inherit;
+  font-weight: 650;
+  text-align: left;
+  cursor: pointer;
+}
+.mf-automation-record-expand:focus-visible {
+  outline: 2px solid var(--theme-primary);
+  outline-offset: 3px;
+}
+@media (max-width: 700px) {
+  .mf-automation-record-evidence {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .mf-automation-workspace .mf-dashboard-head {
+    flex-direction: column;
+  }
+  .mf-automation-workspace
+    .mf-automation-table:not(.mf-automation-definitions-table) {
+    min-width: 820px;
+  }
+  /* Detail copy stays readable when keyboard focus scrolls to the action column. */
+  .mf-automation-record-evidence {
+    position: sticky;
+    left: 0;
+    width: calc(100vw - 52px);
+    max-width: 100%;
+  }
+}
+
+.mf-automation-workspace .mf-automation-table .mf-actions {
+  margin-top: 0;
+}
+
+/* The state column carries one word: the long name, library, schedule and
+   action columns get the room instead. Narrow viewports scroll the table
+   inside its own frame rather than widening the page. */
+.mf-automation-workspace .mf-automation-state-cell {
+  white-space: nowrap;
+}
+.mf-automation-workspace .mf-dashboard-head > .mf-actions {
+  margin-top: 0;
+}
+.mf-automation-workspace .mf-automation-table [hidden] {
+  display: none;
+}

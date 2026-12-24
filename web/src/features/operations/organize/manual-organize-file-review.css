@@ -1,0 +1,716 @@
+/* The current file's unsaved draft stays beside that file instead of the
+   shared decision footer. */
+.mf-organize-file-draft {
+  margin: 2px 0 0;
+  color: var(--theme-warn);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.mf-organize-section {
+  margin: 0 0 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 12px;
+  background: var(--theme-panel);
+}
+
+.mf-organize-section-primary {
+  border-color: var(--theme-edge);
+  background: var(--theme-panel);
+  box-shadow: inset 3px 0 0 var(--theme-primary);
+}
+
+.mf-organize-section:last-of-type {
+  margin-bottom: 0;
+}
+
+/* The Files decision body is the plain file → problem → options hierarchy. */
+.mf-organize-section.mf-organize-section-plain {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.mf-organize-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.mf-organize-section-head h4,
+.mf-organize-dialog-body h4 {
+  margin: 0;
+  color: var(--theme-ink);
+  font-size: 15px;
+  line-height: 21px;
+}
+
+.mf-organize-section-head h5,
+.mf-organize-dialog-body h5 {
+  margin: 0;
+  color: var(--theme-ink);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.mf-organize-section-note {
+  margin: 6px 0 0;
+  color: var(--theme-muted);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.mf-organize-section-head .mf-organize-section-note {
+  margin: 0;
+}
+
+.mf-organize-problem-line {
+  margin: 0 0 6px;
+  color: var(--theme-accent-ink);
+  font-size: 14px;
+  line-height: 21px;
+  overflow-wrap: anywhere;
+}
+
+.mf-organize-facts {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+}
+
+.mf-organize-facts > div {
+  display: grid;
+  grid-template-columns: minmax(82px, 120px) minmax(0, 1fr);
+  gap: 10px 16px;
+  align-items: start;
+}
+
+.mf-organize-facts dt {
+  margin: 0;
+  color: var(--theme-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.mf-organize-facts dd {
+  margin: 0;
+  color: var(--theme-ink);
+  font-size: 13.5px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.mf-organize-subdetails {
+  margin-top: 9px;
+}
+
+.mf-organize-subdetails > summary,
+.mf-organize-attachments > details > summary,
+.mf-organize-diagnostics > summary {
+  cursor: pointer;
+  color: var(--theme-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.mf-organize-attachments > details {
+  margin-top: 6px;
+}
+
+.mf-organize-attachments .mf-preview-attachments {
+  max-height: 220px;
+  overflow: auto;
+  padding-right: 4px;
+}
+
+.mf-organize-selection {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--theme-edge);
+  font-size: 13.5px;
+}
+
+.mf-organize-hosted-selection .mf-organize-selection {
+  border-top: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.mf-organize-hosted-facts .mf-exact-identity {
+  color: var(--theme-ink);
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+}
+
+.mf-organize-hosted-position {
+  margin-right: auto;
+}
+
+.mf-organize-hosted-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+@media (max-width: 600px) {
+  .mf-organize-hosted-position {
+    flex: 1 0 100%;
+  }
+}
+
+.mf-organize-selection > label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--theme-accent-ink);
+  font-weight: 600;
+}
+
+.mf-organize-selection input {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--theme-primary);
+}
+
+/*
+ * Unified current-file decision card. Task Center's default `full` panel
+ * keeps its own markup; these scoped classes apply where the manual organize
+ * card mounts the same decision session.
+ */
+.mf-organize-correction.mf-organize-decision {
+  margin-top: 12px;
+}
+
+.mf-organize-correction > summary {
+  cursor: pointer;
+  color: var(--theme-accent-ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.mf-organize-correction[open] > summary {
+  margin-bottom: 4px;
+}
+
+.mf-organize-decision {
+  margin-top: 12px;
+  padding: 13px 14px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 10px;
+  background: var(--theme-panel);
+}
+
+.mf-organize-dialog-body .mf-organize-decision h5,
+.mf-organize-dialog-body .mf-organize-decision h6 {
+  margin: 0 0 4px;
+  color: var(--theme-ink);
+  font-size: 15px;
+  line-height: 21px;
+}
+
+.mf-organize-decision-intro {
+  margin: 0 0 2px;
+  color: var(--theme-muted);
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.mf-organize-decision-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 16px;
+  margin-top: 10px;
+}
+
+.mf-organize-decision-field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  align-content: start;
+}
+
+.mf-organize-decision-label {
+  color: var(--theme-accent-ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.mf-organize-decision-field input,
+.mf-organize-decision-field select {
+  width: 100%;
+  min-height: 40px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 8px;
+  background: var(--theme-panel);
+  color: var(--theme-ink);
+  font: inherit;
+  font-size: 14px;
+  padding: 8px 11px;
+}
+
+.mf-organize-decision-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 8px;
+  margin: 10px 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.mf-organize-decision-legend {
+  margin-bottom: 2px;
+  padding: 0;
+  color: var(--theme-accent-ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.mf-organize-decision-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 10px;
+  background: var(--theme-panel);
+  cursor: pointer;
+}
+
+.mf-organize-decision-option:has(input:checked) {
+  border-color: var(--theme-edge-strong);
+  background: var(--theme-panel);
+}
+
+.mf-organize-decision-option input[type="radio"]:focus-visible {
+  outline: 2px solid var(--theme-muted);
+  outline-offset: 2px;
+}
+
+.mf-organize-decision-option input {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  margin: 2px 0 0;
+  accent-color: var(--theme-primary);
+}
+
+.mf-organize-decision-option-copy {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.mf-organize-decision-option-rank {
+  color: var(--theme-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.mf-organize-decision-option-title {
+  color: var(--theme-ink);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.mf-organize-decision-option-meta {
+  color: var(--theme-muted);
+  font-size: 12.5px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.mf-organize-decision-hint {
+  margin: 8px 0 0;
+  color: var(--theme-muted);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+/* Files per-item decision: the approved body is the file → problem → options
+   hierarchy itself, without a generic card, and its one action lives in the
+   fixed footer. Task Center recovery keeps its own inline presentation. */
+.mf-organize-decision-files {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.mf-organize-decision-type {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--theme-warn-bg);
+  color: var(--theme-warn);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.mf-organize-decision-title {
+  margin: 10px 0 4px;
+  color: var(--theme-ink);
+  font-size: 16px;
+  line-height: 22px;
+}
+
+.mf-organize-decision-files .mf-organize-decision-options {
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: 12px;
+}
+
+.mf-organize-decision-files .mf-organize-decision-fields {
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.mf-organize-decision-files .mf-organize-decision-field-title {
+  order: 1;
+}
+
+.mf-organize-decision-files .mf-organize-decision-field-year {
+  order: 2;
+}
+
+.mf-organize-decision-files .mf-organize-decision-field-media {
+  order: 3;
+}
+
+.mf-organize-decision-target {
+  margin: 12px 0 0;
+  padding: 9px 12px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 10px;
+  background: var(--theme-panel);
+}
+
+.mf-organize-decision-target > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  align-items: baseline;
+}
+
+.mf-organize-decision-target dt {
+  color: var(--theme-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.mf-organize-decision-target dd {
+  margin: 0;
+  color: var(--theme-ink);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.mf-organize-decision-ignore {
+  align-self: center;
+  border: 0;
+  background: transparent;
+  color: var(--theme-accent-ink);
+  padding: 4px 2px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mf-organize-decision-ignore:focus-visible {
+  outline: 2px solid var(--theme-primary);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.mf-organize-decision-ignore:disabled {
+  color: var(--theme-muted);
+  cursor: not-allowed;
+}
+
+.mf-organize-decision-diagnostics {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--theme-edge);
+}
+
+.mf-organize-decision-diagnostics > summary {
+  cursor: pointer;
+  color: var(--theme-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.mf-organize-decision-diagnostics dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 12px;
+  margin: 6px 0 0;
+  font-size: 12.5px;
+}
+
+.mf-organize-decision-diagnostics dt {
+  margin: 0;
+  color: var(--theme-muted);
+  font-weight: 600;
+}
+
+.mf-organize-decision-diagnostics dd {
+  margin: 0;
+  color: var(--theme-accent-ink);
+  overflow-wrap: anywhere;
+}
+
+.mf-organize-decision-confirm {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--theme-edge-strong);
+  border-radius: 10px;
+  background: var(--theme-warn-bg);
+  color: var(--theme-warn);
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.mf-organize-decision-confirm input {
+  flex: 0 0 auto;
+  margin: 2px 0 0;
+}
+
+.mf-organize-decision .mf-actions {
+  margin-top: 10px;
+}
+
+.mf-organize-reanalysis-hero {
+  display: flex;
+  align-items: flex-start;
+  gap: 17px;
+  padding: 22px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 14px;
+  background: linear-gradient(
+    112deg,
+    var(--theme-field),
+    var(--theme-panel) 78%
+  );
+}
+
+.mf-organize-reanalysis-warning {
+  border-color: var(--theme-edge-strong);
+  background: var(--theme-warn-bg);
+}
+
+.mf-organize-reanalysis-icon,
+.mf-organize-reanalysis-file-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  font-weight: 700;
+}
+
+.mf-organize-reanalysis-icon {
+  width: 48px;
+  height: 48px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 12px;
+  background: var(--theme-panel);
+  box-shadow: 0 3px 9px color-mix(in srgb, var(--theme-primary) 5%, transparent);
+  color: var(--theme-accent-ink);
+  font-size: 20px;
+}
+
+.mf-organize-reanalysis-warning .mf-organize-reanalysis-icon {
+  border-color: var(--theme-edge-strong);
+  color: var(--theme-warn);
+}
+
+.mf-organize-reanalysis-hero h4 {
+  margin: 0 0 6px;
+  color: var(--theme-ink);
+  font-size: clamp(20px, 3vw, 27px);
+  line-height: 1.24;
+  letter-spacing: -0.042em;
+}
+
+.mf-organize-reanalysis-hero p {
+  max-width: 56ch;
+  margin: 0;
+  color: var(--theme-muted);
+  font-size: 13px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.mf-organize-reanalysis-facts {
+  margin: 15px 0 0;
+  padding: 0 14px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 11px;
+}
+
+.mf-organize-reanalysis-facts > div {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr);
+  gap: 10px;
+  padding: 9px 0;
+  font-size: 13px;
+}
+
+.mf-organize-reanalysis-facts dt {
+  color: var(--theme-muted);
+}
+
+.mf-organize-reanalysis-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.mf-organize-reanalysis > .mf-actions {
+  margin-top: 10px;
+}
+
+.mf-organize-file-head.mf-organize-reanalysis-file {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  margin: 0 0 24px;
+  padding: 0;
+  border: 0;
+}
+
+.mf-organize-reanalysis-file .mf-organize-file-title {
+  min-width: 0;
+  gap: 10px;
+}
+
+.mf-organize-reanalysis-file h3 {
+  gap: 9px 8px;
+}
+
+.mf-organize-reanalysis-file .mf-organize-file-name {
+  color: var(--theme-ink);
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.27;
+  letter-spacing: -0.025em;
+}
+
+.mf-organize-reanalysis-file .mf-organize-file-eyebrow {
+  font-weight: 400;
+}
+
+.mf-organize-reanalysis-file-icon {
+  width: 32px;
+  height: 32px;
+  margin-top: 2px;
+  border-radius: 8px;
+  background: var(--theme-field);
+  color: var(--theme-muted);
+}
+
+.mf-organize-reanalysis-footer
+  :is(.mf-organize-footer-return, .mf-organize-footer-paging)
+  .mf-button {
+  border-color: transparent;
+  background: transparent;
+  color: var(--theme-accent-ink);
+}
+
+.mf-organize-reanalysis-footer
+  :is(.mf-organize-footer-return, .mf-organize-footer-paging)
+  .mf-button:hover:not(:disabled) {
+  background: var(--theme-field);
+}
+
+.mf-organize-reanalysis-footer .mf-organize-footer-return .mf-button::before {
+  content: "‹";
+  margin-right: 4px;
+}
+
+@media (max-width: 640px) {
+  .mf-organize-reanalysis-hero {
+    gap: 9px;
+    padding: 13px;
+  }
+
+  .mf-organize-reanalysis-icon {
+    width: 32px;
+    height: 32px;
+  }
+
+  .mf-organize-reanalysis-facts {
+    padding: 0 9px;
+  }
+
+  .mf-organize-reanalysis-facts > div {
+    grid-template-columns: 72px minmax(0, 1fr);
+  }
+
+  .mf-organize-reanalysis-footer.mf-organize-files-decision-footer
+    .mf-organize-footer-return {
+    flex-basis: auto;
+    margin-right: auto;
+  }
+}
+
+.mf-saved-analysis {
+  background: var(--theme-panel);
+  border-color: var(--theme-edge);
+}
+
+.mf-saved-analysis h6 {
+  margin: 0 0 4px;
+  color: var(--theme-ink);
+  font-size: 15px;
+  line-height: 21px;
+}
+
+.mf-saved-analysis > p[role="status"] {
+  margin: 4px 0 0;
+  color: var(--theme-accent-ink);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.mf-saved-analysis .mf-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.mf-organize-review-list {
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mf-organize-review-list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: baseline;
+  font-size: 14px;
+}
+
+.mf-organize-review-list .mf-exact-identity {
+  flex: 1 1 240px;
+  min-width: 0;
+}

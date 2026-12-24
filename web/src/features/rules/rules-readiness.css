@@ -1,0 +1,52 @@
+/* Rules readiness navigation (Slice 41, Task 41.5) */
+.mf-rules-gaps,
+.mf-rules-onboarding {
+  border: 1px solid var(--theme-edge-strong);
+  border-radius: 0.65rem;
+  padding: 0.85rem 1rem;
+  margin-top: 1rem;
+  background: var(--theme-warn-bg);
+}
+.mf-rules-onboarding {
+  border-color: var(--theme-edge);
+  background: var(--theme-panel);
+}
+.mf-rules-gaps h3,
+.mf-rules-onboarding h3 {
+  margin: 0 0 0.5rem;
+  font-size: 0.95rem;
+}
+.mf-rules-gaps ul,
+.mf-rules-onboarding ol {
+  margin: 0;
+  padding-left: 1.1rem;
+  display: grid;
+  gap: 0.5rem;
+}
+.mf-rules-onboarding li span {
+  display: block;
+  color: var(--theme-muted);
+  font-size: 0.87rem;
+}
+.mf-rules-gap-action,
+.mf-rules-summary-grid h3 a {
+  color: var(--theme-accent-ink);
+}
+.mf-rules-gap-action {
+  white-space: nowrap;
+}
+.mf-rule-readiness-list {
+  list-style: none;
+  margin: 0.6rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.35rem;
+}
+.mf-rule-readiness-list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--theme-edge);
+  padding-bottom: 0.35rem;
+}

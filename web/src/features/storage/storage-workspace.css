@@ -1,0 +1,412 @@
+/* ------------------------------------------------------------------ */
+/* Storage management workspace (Slice 39)                             */
+/* ------------------------------------------------------------------ */
+
+.mf-storage-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mf-storage-state-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--theme-ok-bg);
+  display: inline-block;
+}
+
+.mf-storage-state-enabled {
+  color: var(--theme-ok);
+}
+
+.mf-storage-state-disabled .mf-storage-state-dot {
+  background: var(--theme-raise);
+}
+
+.mf-storage-state-disabled {
+  color: var(--muted);
+}
+
+.mf-storage-readonly-tag {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.mf-storage-ref-truncated {
+  color: var(--theme-warn);
+  font-size: 0.78rem;
+}
+
+/* Truthful bounded-inventory disclosure: an over-limit Active configuration
+   states how many of how many are shown and offers explicit continuation. */
+.mf-storage-scope-note {
+  background: var(--theme-warn-bg);
+  border: 1px solid var(--theme-warn);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  font-size: 0.85rem;
+}
+
+/* The readback line lives in a permanently mounted slot: a fast reread never
+   inserts and removes a line, and a failed reread keeps the last page visibly
+   labelled as not current. */
+.mf-storage-readback-slot {
+  min-height: 22px;
+  display: flex;
+  align-items: center;
+}
+
+.mf-storage-readback {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.mf-storage-readback.is-stale {
+  color: var(--theme-warn);
+}
+
+.mf-storage-readback button {
+  border: 0;
+  background: none;
+  padding: 0 2px;
+  color: var(--theme-accent-ink);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.mf-storage-readback button:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+/* One bounded highlight for the row this surface just published. It marks the
+   row only after the successor Active is the one being read. */
+.mf-storage-row-updated > td,
+.mf-storage-row-updated.mf-inventory-row-updated {
+  animation: mf-storage-row-updated 560ms ease-out both;
+}
+
+@keyframes mf-storage-row-updated {
+  from {
+    background: color-mix(in srgb, var(--theme-primary) 16%, transparent);
+  }
+  to {
+    background: transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mf-storage-row-updated > td,
+  .mf-storage-row-updated.mf-inventory-row-updated {
+    animation: none;
+    background: transparent;
+  }
+}
+
+/* Paging that carries no truncation text is a plain row: the warning styling
+   belongs to an incomplete page, not to a last page that still returns. */
+.mf-storage-paging {
+  margin-bottom: 12px;
+}
+
+.mf-storage-scope-note p {
+  margin: 0 0 8px;
+}
+
+.mf-storage-scope-note .mf-actions {
+  flex-wrap: wrap;
+}
+
+/* The approved desktop layout keeps 基本信息 and 引用情况 side by side inside
+   the view card; narrow viewports stack them while the card header and body
+   scroll stay shared. The 1.13fr reference column mirrors the fixed offline
+   design's column ratio. */
+.mf-storage-detail-grid {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.13fr);
+  align-items: stretch;
+}
+
+@media (max-width: 610px) {
+  .mf-storage-detail-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 11px;
+  }
+}
+
+.mf-storage-detail-section {
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 12px;
+  background: var(--theme-panel);
+}
+
+.mf-storage-detail-section h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.mf-storage-detail-section p,
+.mf-storage-detail-section li,
+.mf-storage-detail-section dd,
+.mf-storage-detail-section code {
+  overflow-wrap: anywhere;
+}
+
+.mf-storage-detail-facts {
+  display: grid;
+  gap: 16px;
+  margin: 18px 0 0;
+}
+
+.mf-storage-detail-fact {
+  display: grid;
+  grid-template-columns: 118px minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+  min-width: 0;
+}
+
+.mf-storage-detail-fact dt,
+.mf-storage-detail-counts dt {
+  color: var(--theme-muted);
+  font-size: 0.82rem;
+}
+
+.mf-storage-detail-fact dd,
+.mf-storage-detail-counts dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.mf-storage-detail-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  align-items: center;
+}
+
+.mf-storage-detail-pill {
+  padding: 3px 9px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 999px;
+  background: var(--theme-field);
+  color: var(--theme-ink);
+  font-size: 0.78rem;
+}
+
+.mf-storage-detail-path {
+  color: var(--theme-accent-ink);
+  font-family: var(--font-mono, monospace);
+  font-size: 0.8rem;
+  white-space: normal;
+}
+
+.mf-storage-detail-credentials {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mf-storage-detail-credentials li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mf-storage-credential-ready {
+  color: var(--theme-ok);
+}
+
+.mf-storage-credential-missing,
+.mf-storage-detail-empty {
+  color: var(--theme-muted);
+}
+
+.mf-storage-detail-section-heading,
+.mf-storage-detail-reference-heading,
+.mf-storage-detail-reference-heading > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mf-storage-detail-section-heading {
+  justify-content: space-between;
+}
+
+.mf-storage-detail-section-heading > span,
+.mf-storage-detail-reference-kind {
+  color: var(--theme-muted);
+  font-size: 0.8rem;
+}
+
+.mf-storage-detail-counts {
+  display: flex;
+  gap: 28px;
+  margin: 16px 0;
+}
+
+.mf-storage-detail-counts > div {
+  display: flex;
+  gap: 7px;
+  align-items: baseline;
+}
+
+.mf-storage-detail-counts dd {
+  color: var(--theme-ink);
+  font-weight: 600;
+}
+
+.mf-storage-detail-references {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mf-storage-detail-references > li {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  padding: 11px 12px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 9px;
+  background: var(--theme-field);
+}
+
+.mf-storage-detail-reference-heading {
+  justify-content: space-between;
+}
+
+.mf-storage-detail-reference-heading > div {
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.mf-storage-detail-reference-name {
+  color: var(--theme-ink);
+  font-weight: 600;
+}
+
+.mf-storage-detail-references code {
+  color: var(--theme-muted);
+  font-size: 0.76rem;
+}
+
+@media (max-width: 520px) {
+  .mf-storage-detail-section {
+    padding: 14px;
+  }
+
+  .mf-storage-detail-fact {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+}
+
+/* Shared in-card recovery block for a stored-library Save; the Storage Add/Edit
+   card now floats its own feedback instead of using this class. */
+.mf-storage-verify {
+  margin: 0 0 10px;
+  padding: 9px 11px;
+  border: 1px solid var(--theme-warn);
+  border-radius: 8px;
+  background: var(--theme-warn-bg);
+  font-size: 0.84rem;
+  line-height: 1.5;
+}
+
+.mf-storage-verify p {
+  margin: 0 0 8px;
+}
+
+.mf-storage-field-error {
+  color: var(--theme-bad);
+}
+
+.mf-storage-provider-description {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 8px 0 0;
+  color: var(--files-muted);
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
+.mf-storage-provider-description svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+
+/* The reference drawer keeps the inventory readable beside it and stays usable
+   when the viewport narrows: the step rail reflows above the form. */
+@media (max-width: 1080px) {
+  .mf-storage-drawer {
+    width: min(520px, calc(100vw - 24px));
+  }
+
+  .mf-storage-drawer .mf-files-drawer-steps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    border-right: none;
+    border-bottom: 1px solid var(--files-line);
+    padding: 10px 14px;
+  }
+
+  .mf-storage-drawer .mf-files-drawer-steps li + li {
+    margin-top: 0;
+  }
+}
+
+.mf-storage-provider-choices {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+.mf-storage-provider-choices button {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  border: 1px solid var(--files-line);
+  border-radius: 5px;
+  background: var(--theme-panel);
+  text-align: left;
+  padding: 10px;
+  color: var(--ink);
+}
+.mf-storage-provider-choices button[aria-pressed="true"] {
+  border-color: var(--theme-primary);
+  background: var(--theme-panel);
+}
+.mf-storage-provider-choices svg {
+  flex: 0 0 24px;
+}
+.mf-storage-provider-choices small {
+  display: block;
+  margin-top: 4px;
+  color: var(--files-muted);
+}

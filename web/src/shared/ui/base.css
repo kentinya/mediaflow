@@ -1,0 +1,50 @@
+:root {
+  color-scheme: light;
+  --bg: #f5f7fb;
+  --panel: #ffffff;
+  --line: #e2e8f0;
+  --ink: #18243b;
+  --muted: #57678a;
+  --accent: #1268f5;
+  /* A solid action's fill is separate from accent-coloured inline text.
+     Hover/focus keeps white labels on this fill in both appearance schemes. */
+  --button-fill: #1268f5;
+  --button-fill-strong: #0d4fb8;
+  /* `--accent` fills a solid primary action and carries white text (4.86:1).
+     Accent-coloured text and hover states use the darker tone so they stay
+     readable on the pale surfaces those states paint. */
+  --accent-strong: #0d4fb8;
+  --accent-soft: #e8efff;
+  /* One explicit unavailable palette: labels stay legible instead of being
+     faded by opacity below the readable range. */
+  --disabled-surface: #edf1f6;
+  --disabled-ink: #46556b;
+  --disabled-line: #d5dde8;
+  --warn: #d69b1b;
+  --bad: #c2413b;
+  font:
+    14px Arial,
+    "Microsoft YaHei",
+    "WenQuanYi Zen Hei",
+    sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+.mf-eyebrow {
+  letter-spacing: 0.25em;
+  color: var(--accent);
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+}
+
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}

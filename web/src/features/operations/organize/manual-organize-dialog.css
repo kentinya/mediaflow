@@ -1,0 +1,264 @@
+/* Manual organize dialog: one centered card with an independently scrolling
+   per-file body and a wrapping fixed footer.  The sections are explicit local
+   surfaces, so nested task/recovery panels and status banners never inherit a
+   blanket section border.  Long exact paths stay readable without widening the
+   card: identity text word-breaks instead of truncating. */
+.mf-modal-card.mf-organize-dialog {
+  width: min(var(--mf-organize-card-width), 100%);
+  height: var(--mf-organize-card-height);
+  max-height: var(--mf-organize-card-height);
+}
+
+.mf-modal-layer {
+  --mf-organize-card-width: 900px;
+  --mf-organize-card-height: min(90dvh, 900px);
+  --mf-organize-arrival-ease: cubic-bezier(0.25, 0.6, 0.3, 1);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mf-modal-layer:not(.mf-modal-layer-exiting) > .mf-organize-dialog {
+    animation-duration: 300ms;
+  }
+
+  .mf-modal-layer-handoff > .mf-run-detail-card {
+    max-height: none;
+    animation: mf-organize-to-task 340ms var(--mf-organize-arrival-ease);
+  }
+}
+
+@keyframes mf-organize-to-task {
+  from {
+    width: min(var(--mf-organize-card-width), 100%);
+    height: var(--mf-organize-card-height);
+  }
+}
+
+.mf-modal-card.mf-organize-dialog .mf-modal-header {
+  padding: 18px 24px 14px;
+}
+
+.mf-modal-card.mf-organize-dialog .mf-modal-footer {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  background: var(--theme-panel);
+}
+
+.mf-modal-footer-spacer {
+  flex: 1 1 auto;
+  min-width: 8px;
+}
+
+.mf-organize-dialog-body {
+  padding: 14px 24px 22px;
+}
+
+/* First-plan preparation: one calm status and the facts the operator needs to
+   recognize the request. Stage cards, worker diagnostics and repeated
+   explanations stay out of this first-plan surface; anomalies appear below the
+   facts and keep their own next action. */
+.mf-organize-preparation {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 18px;
+  padding: 30px 8px 10px;
+}
+
+.mf-organize-preparation-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  min-height: 72px;
+  text-align: center;
+}
+
+.mf-organize-preparation-state p {
+  margin: 0;
+}
+
+.mf-organize-preparation-caption {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.mf-organize-preparation-step {
+  margin: 0;
+  color: var(--theme-muted);
+  font-size: 12.5px;
+  font-weight: 550;
+  line-height: 18px;
+}
+
+.mf-organize-preparation-title {
+  margin: 0;
+  color: var(--theme-ink);
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 24px;
+}
+
+.mf-organize-preparation-copy {
+  margin: 0;
+  color: var(--theme-muted);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.mf-organize-preparation-icon {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--theme-warn-bg);
+  color: var(--theme-warn);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.mf-organize-preparation-state-warning .mf-organize-preparation-title {
+  color: var(--theme-warn);
+}
+
+.mf-organize-preparation-state-error .mf-organize-preparation-title {
+  color: var(--theme-bad);
+}
+
+.mf-organize-preparation-state-error .mf-organize-preparation-icon {
+  background: var(--theme-bad-bg);
+  color: var(--theme-bad);
+}
+
+.mf-organize-preparation-spinner {
+  width: 28px;
+  height: 28px;
+  border: 3px solid var(--theme-edge);
+  border-top-color: var(--theme-primary);
+  border-radius: 50%;
+  animation: mf-organize-preparation-spin 0.9s linear infinite;
+}
+
+@keyframes mf-organize-preparation-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.mf-organize-preparation-facts {
+  width: min(100%, 560px);
+  margin: 0 auto;
+  padding: 0;
+  border-top: 1px solid var(--theme-edge);
+}
+
+.mf-organize-preparation-facts > div {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: 12px;
+  align-items: baseline;
+  margin: 0;
+  padding: 11px 2px;
+  border-bottom: 1px solid var(--theme-edge);
+}
+
+.mf-organize-preparation-facts dt {
+  color: var(--theme-muted);
+  font-size: 12.5px;
+  line-height: 19px;
+}
+
+.mf-organize-preparation-facts dd {
+  margin: 0;
+  min-width: 0;
+  color: var(--theme-ink);
+  font-size: 13.5px;
+  line-height: 21px;
+  overflow-wrap: anywhere;
+}
+
+.mf-organize-preparation-facts .mf-organize-scope-details {
+  margin-top: 4px;
+}
+
+.mf-organize-preparation-text,
+.mf-organize-preparation-text-track,
+.mf-organize-preparation-text-current {
+  display: block;
+}
+
+.mf-organize-preparation-text {
+  overflow: clip;
+}
+
+.mf-organize-preparation-text-track {
+  position: relative;
+}
+
+.mf-organize-preparation-scope-note {
+  color: var(--theme-muted);
+}
+
+.mf-organize-preparation-note,
+.mf-organize-preparation-action {
+  width: min(100%, 560px);
+  margin: 0 auto;
+}
+
+.mf-organize-preparation-note {
+  padding: 10px 12px;
+  border: 1px solid var(--theme-edge);
+  border-radius: 8px;
+  background: var(--theme-panel);
+  color: var(--theme-muted);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.mf-organize-preparation-note p {
+  margin: 0;
+}
+
+.mf-organize-preparation-note p + p {
+  margin-top: 4px;
+}
+
+.mf-organize-preparation-note[role="status"] {
+  overflow-wrap: anywhere;
+}
+
+.mf-organize-preparation-action {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 12px;
+  text-align: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mf-organize-preparation-spinner,
+  .mf-organize-status-spinner {
+    animation: none;
+    border-color: var(--theme-primary);
+  }
+}
+
+@media (max-width: 640px) {
+  .mf-organize-preparation {
+    padding: 18px 0 4px;
+    gap: 14px;
+  }
+
+  .mf-organize-preparation-facts {
+    width: 100%;
+  }
+
+  .mf-organize-preparation-facts > div {
+    grid-template-columns: 78px minmax(0, 1fr);
+    gap: 10px;
+  }
+}
