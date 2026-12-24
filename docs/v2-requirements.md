@@ -202,7 +202,7 @@ This document is the canonical V2 extension to the frozen V1 baseline in [Requir
 
 ## Shared feedback requirements
 
-Rules, Storage, Notifications and Automation reuse shared feedback timing; Task Center shares the initial list presentation. Business state and visual feedback remain separate. Fast reads avoid transient progress. Slow reads preserve stable content geometry. Background reads retain valid content. Shared UI mechanisms own timers and animation, while each feature retains query, permission and recovery semantics. See [shared workspace feedback](architecture.md#shared-workspace-feedback) and the operator journey in [Product Experience](product-experience.md#清单加载保存和重试).
+Rules, Storage, Notifications and Automation reuse shared feedback timing; Task Center shares the initial list presentation. Business state and visual feedback remain separate. Fast reads avoid transient progress. Slow reads preserve stable content geometry. Background reads retain valid content. Shared UI mechanisms own timers and animation, while each feature retains query, permission and recovery semantics. See [shared workspace feedback](architecture.md#shared-workspace-feedback) and the operator journey in [Product Experience](product-experience.md#shared-feedback-and-list-refresh).
 
 ## Current shared business boundaries
 

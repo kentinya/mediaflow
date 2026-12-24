@@ -105,7 +105,7 @@ CURRENT；完整 B Closure Packet 保留于 `edef2b9dfb3726f8aca6b4d7c4a7ae233f9
 任务中心后续已接受的界面修正统一由 [V2 Requirements](v2-requirements.md) 的
 `V2-OPS-001/003` 定义；紧凑日期筛选、统计/时区说明移除和只读刷新交互见
 [Task Center specification](task-center-page-spec.md)，完整旅程见
-[Product Experience](product-experience.md#task-center-integration)。管理 API 筛选、总体统计/去重、
+[Product Experience](product-experience.md#task-center-and-task-results)。管理 API 筛选、总体统计/去重、
 本机时区及权限/执行语义不变。独立修正的审查指针见 [TASK.md](../TASK.md)，不改写原 Slice
 的接受事实或冻结 V1 定义。
 
@@ -777,8 +777,8 @@ Review/Recovery 改造、Rules 页面媒体执行、批量导入/diff/rollback �
 Slice42 未交付全局 Review 收件箱；Slice45 另已交付五类跨任务问题列表。跨任务批量审核、任务历史删除/保留策略、无限整库手工整理、任意历史
 Reprocess、通用回滚、V1 退役和不确定 mutation 自动重放仍未交付。
 后续已接受的自动化／通知页面交互以 Product Experience 的
-[自动化工作区](product-experience.md#current--complete-native-automation-workspace-accepted43-amended46)和
-[通知旅程](product-experience.md#notification-definitions-and-deliveries)为准，不再列作未交付页面重设计。
+[自动化工作区](product-experience.md#automation)和
+[通知旅程](product-experience.md#notifications)为准，不再列作未交付页面重设计。
 已退役的文件级重新识别、metadata rematch、re-plan 与 recognition retry-pending 接口不恢复。
 
 #### **V2 任务中心重构（CURRENT；Slice45 PASS / CLOSED）**

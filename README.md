@@ -85,18 +85,18 @@ MEDIAFLOW_TARGET_MEDIA_ROOT=/srv/media/organized
 4. 回到「文件」，在一部影片旁点「整理」。要同时处理多个文件或文件夹，勾选后点「批量整理」。
 5. 核对目标路径、附件和冲突，确认要整理的项目。打开任务详情查看每个文件的结果，再到「媒体库」检查目标目录。
 
-遇到识别、元数据、分类或冲突问题时，从「任务中心 → 需要处理」打开对应文件，修正后重新分析并确认。若显示「效果未确认」，先核对来源和目标的实际文件。[手动整理与恢复](docs/product-experience.md#current--files-organize-overview-and-task-center-slice59-pass--closed)
+遇到识别、元数据、分类或冲突问题时，从「任务中心 → 需要处理」打开对应文件，修正后重新分析并确认。若显示「效果未确认」，先核对来源和目标的实际文件。[手动整理与恢复](docs/product-experience.md#manual-organize)
 
 ## 自动化与通知
 
 | 入口 | 可以做什么 |
 | --- | --- |
-| [自动化 → 任务列表](docs/product-experience.md#current--automation-forms-and-direct-run-once-slice49-pass--closed) | 选择资源库或子目录，设置频率和上限。新建任务默认停用。对已保存任务确认「运行一次」不会改变定时计划。 |
-| [自动化 → 执行记录](docs/product-experience.md#current--complete-native-automation-workspace-accepted43-amended46) | 按任务、触发方式、流程结果或时间筛选，展开记录分别查看流程和文件结果。「已受理」只表示系统接受了运行请求。 |
-| [通知 → Webhook](docs/product-experience.md#notification-definitions-and-deliveries) | 添加 HTTPS 地址、签名密钥的环境变量名和订阅事件。保存后在对应行点「发送测试」。 |
-| [通知 → 投递记录](docs/product-experience.md#notification-definitions-and-deliveries) | 浏览全部状态的投递，打开详情核对结果，按提示恢复符合条件的单条投递。 |
+| [自动化 → 任务列表](docs/product-experience.md#automation) | 选择资源库或子目录，设置频率和上限。新建任务默认停用。对已保存任务确认「运行一次」不会改变定时计划。 |
+| [自动化 → 执行记录](docs/product-experience.md#automation) | 按任务、触发方式、流程结果或时间筛选，展开记录分别查看流程和文件结果。「已受理」只表示系统接受了运行请求。 |
+| [通知 → Webhook](docs/product-experience.md#notifications) | 添加 HTTPS 地址、签名密钥的环境变量名和订阅事件。保存后在对应行点「发送测试」。 |
+| [通知 → 投递记录](docs/product-experience.md#notifications) | 浏览全部状态的投递，打开详情核对结果，按提示恢复符合条件的单条投递。 |
 
-整理规则、存储管理、通知和自动化的清单都支持向下滚动加载。保存成功后若提示「清单读取失败」，点「重新读取」只会更新清单，不会重复保存。[清单加载、保存和重试](docs/product-experience.md#清单加载保存和重试)
+整理规则、存储管理、通知和自动化的清单都支持向下滚动加载。保存成功后若提示「清单读取失败」，点「重新读取」只会更新清单，不会重复保存。[清单加载、保存和重试](docs/product-experience.md#shared-feedback-and-list-refresh)
 
 ## 使用 Python 源码
 

@@ -71,7 +71,7 @@ completed 不能冒充文件复制/移动/删除成功。自动化成功率统�
 Files 手动整理及普通文件操作。成功率为 completed/(completed+failed)，已取消及未结束
 均不参与；没有 completed/failed 时显示暂无统计。已取消仍保留在执行记录及已结束数量中。
 完整 CURRENT 旅程/失败边界见
-[Product Experience](product-experience.md#current--task-flow-status-and-automation-success-rate-slice48-pass--closed)。
+[Product Experience](product-experience.md#task-center-and-task-results)。
 下方页面行为采用已接受的流程/文件分离语义；原始验收身份、尝试/文件证据和延期不改写。
 
 ### 页面归属与入口

@@ -1,28 +1,28 @@
 # 文档导航
 
-从 `/` 登录 Web 后进入「探索」。选择语言或调整最低评分，向下滚动继续浏览，向上滚动可回看较早结果。[探索](product-experience.md#current--v2-explore-homepage-slice51-pass--closed) · [登录与恢复](product-experience.md#current--single-web-administrator-and-scoped-api-tokens-slice57-pass--closed)
+从 `/` 登录 Web 后进入「探索」。选择语言或调整最低评分，向下滚动继续浏览，向上滚动可回看较早结果。[探索](product-experience.md#explore) · [登录与恢复](product-experience.md#identity-and-authentication)
 
-从侧栏「文件」选择资源库中的文件或文件夹，复核并确认整理。在原任务详情查看进度和逐文件结果，也可从侧栏「任务中心」重新打开任务。[手动整理与任务详情](product-experience.md#current--files-organize-overview-and-task-center-slice59-pass--closed)
+从侧栏「文件」选择资源库中的文件或文件夹，复核并确认整理。在原任务详情查看进度和逐文件结果，也可从侧栏「任务中心」重新打开任务。[手动整理与任务详情](product-experience.md#manual-organize)
 
 从侧栏「自动化」管理定时任务。对已保存任务确认「运行一次」后，「已受理」只表示系统已接受本次运行请求。
 到「执行记录」按条件筛选、向下滚动并展开记录，分别核对流程和文件结果。
-[自动化操作](product-experience.md#current--automation-forms-and-direct-run-once-slice49-pass--closed) · [执行记录](product-experience.md#current--complete-native-automation-workspace-accepted43-amended46)
+[自动化操作](product-experience.md#automation) · [执行记录](product-experience.md#automation)
 
 整理规则、存储管理、通知和自动化的清单均可向下滚动加载。保存后遇到「清单读取失败」，点「重新读取」只会更新清单。
-[清单加载、保存和重试](product-experience.md#清单加载保存和重试)
+[清单加载、保存和重试](product-experience.md#shared-feedback-and-list-refresh)
 
 脚本使用从「系统设置」签发的分权限令牌访问 `/api/*`。[脚本令牌](deployment.md#script-api-tokens)
 
-登录后可在「系统设置 → 外观设置」选择主题、本机背景或内置场景。[外观设置操作](product-experience.md#web-entry-and-local-appearance)
+登录后可在「系统设置 → 外观设置」选择主题、本机背景或内置场景。[外观设置操作](product-experience.md#entry-and-appearance)
 
 共享顶栏只提供账户入口。通过侧栏「通知」新建 Webhook，或在定义行点「发送测试」。切到「投递记录」可查看全部状态的投递。
 恢复单条投递后，页面按原投递 ID 更新状态。若该条已不在重读范围内，页面会定位到相邻记录。
-[通知与投递恢复](product-experience.md#notification-definitions-and-deliveries)
+[通知与投递恢复](product-experience.md#notifications)
 
 在「存储管理」向下继续读取并浏览全部存储。「查看」展示配置和库引用，满足条件时自动只读检查连接和根目录。
 从「更多」可复制、启用或停用、移除配置，副本以停用状态保存。主清单读取失败时，可在列表区点「重新读取」。
 提交超时后可从当前清单重开操作，刷新只读取清单。
-[存储管理与故障恢复](product-experience.md#storage-management-and-root-recovery)
+[存储管理与故障恢复](product-experience.md#storage-management)
 
 全新数据库由 API 在启动时自动发布默认配置。创建管理员后，可直接进入「整理规则」，按需设置识别条件、策略和目标媒体库；「系统设置」负责配置诊断、直接应用和配置包导入导出。[整理规则](product-experience.md#recognition-and-rules) · [系统设置](configuration.md#system-settings-web)
 

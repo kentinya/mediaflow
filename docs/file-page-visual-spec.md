@@ -144,7 +144,7 @@ Verify the title card, controls, action states and selected-library fields in ci
 translucent light. Scroll the Add/Edit bodies with their header and footer in view. In a long list,
 scroll to the last item and use its selection control. Verify focus returns to the listing after
 closing the entry menu.
-[Shared appearance and scroll behavior](product-experience.md#web-entry-and-local-appearance)
+[Shared appearance and scroll behavior](product-experience.md#entry-and-appearance)
 
 ## Visible Elements
 
@@ -337,7 +337,7 @@ Upload/Download delivery facts remain in the original Git closures; neither is a
 7. Create Folder/Text File, Copy, Move, Delete, Rename, text Edit and current-page status
    are absent from the toolbar, selection, menus and dialogs.
    Former operation selection links open the same directory without a dialog.
-8. Non-Files V2 journeys work inside the shared shell. See [current Web routing](product-experience.md#v2-operator-web).
+8. Non-Files V2 journeys work inside the shared shell. See [current Web routing](product-experience.md#entry-and-appearance).
 9. The implementation contains no unrelated provider, Storage-adapter or identity-system change;
       focused direct-file, ResourceLibrary activation and post-mutation reconciliation behavior
       stays within the revised Files journey.

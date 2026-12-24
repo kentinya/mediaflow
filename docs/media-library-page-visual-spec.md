@@ -70,7 +70,7 @@ stays visible until the destination read finishes. Slow reads use the shared thi
 Selected items stay distinguishable while hovered, and reduced motion keeps the feedback immediate.
 In a short window, scroll the Add/Edit and operation-status bodies and reach their last controls.
 In Copy and Move, the dialog body scrolls while the list stays in place. Closing returns to the
-original button. [Shared appearance and scroll behavior](product-experience.md#web-entry-and-local-appearance)
+original button. [Shared appearance and scroll behavior](product-experience.md#entry-and-appearance)
 The selected sort lasts for the page session.
 
 ## Explicit Image Overrides

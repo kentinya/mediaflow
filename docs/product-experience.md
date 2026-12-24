@@ -1,1686 +1,314 @@
 # MediaFlow Product Experience
 
-This document owns operator journeys and completion semantics. Stable scope/IDs live in
-[Requirements](requirements.md) and [V2 Requirements](v2-requirements.md); technical boundaries in
-[Architecture](architecture.md). [Progress](progress.md) records accepted baselines and deferrals.
-The committed [Slice](../SLICE.md) owns current scope. Accepted live-list/retirement and Automation
-workspace/settings foundations remain; current journeys include the accepted46 entry, readability,
-work-ownership and execution-intent amendments and subsequent accepted presentation/record-result
-corrections. Original Slice acceptance identities remain in Progress and Git; [TASK.md](../TASK.md)
-points to the current implementation state and immutable review packet.
-Detailed superseded delivery notes are retained at
-`865ebdce47b0b323064fd8e05fbfaa54546e6269:docs/product-experience.md`.
-
-## CURRENT — Deployment and offline recovery (Slice 58 PASS / CLOSED)
-
-- Start the four services with the deployment's original Compose files and mounts, or start the
-  fixed roles from the installed package. Check process health and work readiness separately.
-  For first setup or a forgotten password, the root Web page gives the deployment's host command
-  to issue a one-time code. Enter it on that page. If a submission response is lost, check the
-  account state there before submitting again.
-- For offline maintenance, stop all four services. Use the host maintenance entry to back up and
-  verify SQLite. Use a new target for restore, keeping the original database and backup. An
-  intact backup from an earlier version stays available for recovery with its creating version.
-  Use a new empty data directory to start this version.
-- Start only the API against the restored database, with the original media mounts. Sign in and
-  verify the restored account, actually consumed Active, live Files, tasks, results and audit.
-  Enable background work after checking media effects since the backup and pending work.
-  Keep the relevant services stopped while effects remain uncertain. Continue eligible items
-  from their original Tasks through explicit confirmation.
-- Everyday configuration, live browsing, organizing, recovery and notifications use the current
-  Web and API. Scheduled organizing keeps its existing Automation controls and visible outcomes.
-
-[Deployment guide](deployment.md) · [Offline restore procedure](release.md#offline-restore-procedure)
-
-## CURRENT — Single Web administrator and scoped API tokens (Slice57 PASS / CLOSED)
-
-- **首次访问。** 从空库启动并打开根地址，页面指引部署者从主机领取一次性设置码。创建实例
-  唯一的管理员后进入系统设置查看启动时已发布的默认配置。设置码失效时，页面指引部署者在主机重新领取。
-  设置回包丢失时先查当前状态。仍待设置时可再次核对，已建号时可登录并继续配置业务。
-- **日常访问。** 账号密码通过校验后，进入书签所指页面或默认的探索页。可信设备可保持
-  登录。输错留在登录页，服务不可用提供原地重试。会话过期后登录回到原位置，原请求
-  的结果可按权限核对。右上角显示真实账号，菜单提供改密码和退出。改密未获确认时先核对会话，
-  会话结束后用刚设置的密码尝试登录。
-- **脚本接入。** 从「系统设置 → API 令牌」填写名称、权限和有效期。默认只读、90 天；
-  需要修改配置、确认文件操作或授权自动化的脚本可选择管理员令牌，但仍走原业务权限、
-  范围和确认检查，不能管理凭证。签发成功在右上角短暂提示；在表单下方复制一次明文，
-  之后可在「已签发令牌」查看状态，点击该行的「吊销」，核对弹卡中的令牌名称后确认。
-  吊销成功在右上角短暂提示，清单显示吊销状态和时间。
-  未收到签发结果时，先按名称和时间核对列表，吊销拿不到明文的原令牌再签发替代令牌。
-  未收到吊销结果同样先读列表；轮换先验证新令牌。显式 Bearer 失效时不回退到登录会话。
-- **继续或停止脚本发起的工作。** 吊销、到期或权限变化只影响新请求。已受理任务继续
-  原获准阶段，查原任务或执行记录，不重发；之后的确认、续接或取消仍需当前权限。
-  已启用定时计划不要求换令牌或重新启用；要停止时从原自动化入口显式停用或移除，后续
-  调度和执行按现有连续性与安全检查停止相应工作，并在执行记录说明原因。
-- **重启后继续工作。** 同版本重启后，管理员可打开已创建的任务、结果和审计，忘记密码时
-  从主机领取一次性重置码。
-
-[Slice 57 验收账本](progress.md#prior-accepted-closure--slice57)
-
-## CURRENT — Canonical entry journey (Slice56 PASS / CLOSED)
-
-管理员从 `/` 登录后默认进入探索，也可以用 `/resourcelib/files` 或 `/medialib/files` 的带参链接直达目录。
-刷新、重连或从设置返回时，恢复当前权限允许的原位置。切换后从任务中心打开原任务，查看
-进度和逐项结果。整理最终确认丢响应时，系统自动按原摘要、原选择和原效果选项查询受理结果。
-同一浏览器以原账号重连后可接着查。需要继续时，依照当前任务和条目状态显式操作。失效或旧地址
-使用通用未知路由，用户可从根入口重新导航。[正式入口验收](https://github.com/kentinya/mediaflow/blob/ce502d161dde1268fa26a8665db14cbb932f2e57/SLICE.md#a-final-review--pass--closed)
-
-## CURRENT — Complete V1 and migration residue retirement (Slice55 PASS / CLOSED)
-
-[Slice55](https://github.com/kentinya/mediaflow/blob/f1a0b10e29ec6fdbdad67fd97345065113f45626/SLICE.md#a-final-review--pass--closed) 于 2026-11-19 经独立 A 终审关闭。
-下列旅程落实 `V2-RETIRE-001–010`，取代先前的 V1 共存、旧链接承接和废弃迁移格式义务。
-
-- **目标／入口：** 新实例四服务从最小管理 bootstrap 启动，无业务 JSON runtime 或媒体
-  挂载前置。用户用数据库账号登录，进入现有 V2 系统设置，显式初始化空
-  配置或应用经检查的完整 Active；当前业务页保持直接 checked Save。
-- **可见状态／动作：** 探索、两种库、存储、规则、系统设置、自动化、任务中心和通知只
-  提供当前能力；旧 /ui、/review、Library/Task/Job 地址、自动化旧创建／settings 链接
-  使用普通未知路由／认证结果，无迁移卡、跳转或 V1 回退。当前正式深链和来源返回保持。
-  当前正式容量键 automation.maximumActiveJobs、权限 CANCEL_JOB/cancel_job 和现有
-  接口／配置契约保持；用户直接修改原三项运行参数并查看实际采用。
-- **行动／成功：** 管理当前规范对象，Files 受理整理→逐文件决策／分析→精确选中摘要
-  →显式确认→同 Task 结果；Automation checked Enabled 到期和显式 Run once 使用同一
-  Task 引擎。四类问题在原 Task 内保存决策／分析／确认，成功兄弟与不确定效果不重放。
-  两种库普通维护／Copy/Move/Delete 保持页内耐久进度和合法恢复；通知仍完整管理定义、
-  检查／发布、投递和死信恢复。共享分析／精确授权／审核服务完整，无旧全局兼容流程。
-- **失败／恢复：** 当前输入失效、权限／并发／满额／坏 Active 或 pin 保留真实耐久状态、
-  输入及合法下一步。纯 V1／废弃迁移字段、包、事件和 session 普通拒绝，不变成新命令。
-  原本不支持或损坏的数据库说明实际原因、原数据保留和适用下一步，不自动清空／重建。
-  未知当前写入仍核对原请求，读取不重发；正常 V2 数据不因来自本 Slice 以前而被拒绝。
-- **继续使用／重开：** Base 已接受的稳定 V2 配置、Storage／两种库、规则、设置、自动化／
-  通知定义、已发布修订／Active、合法任务／请求／结果和审计继续使用。保留 ID／关系、原
-  digest／pin、目标路径／业务语义及已完成／未知效果，用户无需重新初始化、重建配置
-  或重发任务。新旧合法 V2 工作均保持重开／刷新／认证／重启后的准确读取和安全恢复。
-  必要最小结构调整保留有效数据且失败原子，明确非覆盖备份恢复保持；不建设 V1／废弃
-  迁移形态的导入／接管或专门历史旅程。
-
-当前规则 Edit、自动化 lifecycle、Task run＋hosted-card、两种库和通知深链仍为正式入口。
-移除兼容不重设计这些页面，不删除当前 JSON 支持路径、零变更分析、文件 partial、取消、
-human/stability waiting、Storage 可选 fingerprint 的合法行为或安全脱敏。
-完成标准含正常权限／配置下旧入口不存在，以及真实当前空初始化／操作／故障／恢复／
-Base 稳定 V2 数据继续使用、同版本重启、源码外安装和候选镜像证据；旧路径没有按钮
-不构成退役完成。当前数据继续使用是本 Slice 的必需结果，不以“旧格式”笼统排除。
-
-## Current journey boundary
-
-Current journeys incorporate accepted Slice52 experience refinements `V2-EXPLORE-012–015`,
-`V2-UX-014/015`, `V2-AUTO-016`, accepted Slice51 Explore/Dashboard retirement `V2-EXPLORE-001–011`,
-Slice50 presentation/loading/stability amendments `V2-UX-005–013`,
-Slice49 Automation amendments `V2-AUTO-013–015`, Slice48 flow/rate amendments `V2-TASK-012–014` /
-`V2-AUTO-012`, Slice47 Task-only scheduling/settings/history `V2-TASK-001–011`, and retained Slice46 amendments: `V2-UX-004`, `V2-OPS-014–017`,
-`V2-FILES-007` and `V2-AUTO-010/011`. Historical43/45/46 acceptance facts and original deferrals
-remain in [Progress](progress.md) and their Git Contracts; they are not additional operator steps.
-Files owns new manual selection and ordinary-file progress; Task Center owns admitted organizing
-progress and four business recovery types; Automation owns saved-definition scheduled/one-run intent.
-
-## 清单加载、保存和重试
-
-[整理规则](#recognition-and-rules)、[存储管理](#storage-management-and-root-recovery)、
-[通知](#notification-definitions-and-deliveries)和[自动化](#current--automation-forms-and-direct-run-once-slice49-pass--closed)
-使用相同的清单读取和保存反馈。[任务中心](#tasks-results-and-per-item-recovery)也复用首屏清单读取反馈；保存和续载仍按各页原有流程。
-
-| 操作 | 页面反馈 | 可采取的操作 |
-| --- | --- | --- |
-| 浏览器刷新默认页（如整理规则的识别配置） | 首批就绪后，页头、适用页签和清单一起显示。快读直接显示整页，慢读满 200 毫秒在内容区上沿显示细线。 | 内容一出现就能操作。读取失败时点「重新读取」。 |
-| 浏览器刷新业务子页签（如整理规则的元数据策略） | 页头、当前页签和清单外框先显示，慢读满 200 毫秒只在清单上沿显示细线。数据到达后在原位显示清单。 | 继续查看当前页签，读取失败时点「重新读取」。 |
-| 从侧栏进入存储管理、整理规则、自动化、任务中心或通知 | 首批未就绪时保留当前页面，慢读在内容区上沿显示细条；首批就绪后整页一起切入。移动端菜单在切入时收起，打开时细条显示在菜单上沿。直接打开仍使用首读外框。 | 可改选其他入口；目标读取失败时在目标页恢复。 |
-| 同一条件下后台刷新 | 保留正在阅读的内容和位置。 | 可继续浏览和操作。 |
-| 整理规则／自动化／任务中心／通知切换主清单页签 | 点击后页签等待时不变底色；慢读才在当前清单上沿显示不占空间的细进度条，不改变清单亮度。期间保留当前选中页签和清单，目标结果到达后一起切换；缓存直接切。 | 可改选其他页签或点当前页签取消；目标读取失败后在目标页签重新读取。 |
-| 向下滚动 | 接近底部时追加下一批，读完最后一批后停止。 | 续载失败时，已读内容和位置保留。在清单底部重试即可重读失败的批次。 |
-| 配置已保存 | 收卡后提示保存结果。若仍在更新清单，原清单暂时不可操作，收卡满 200 毫秒后显示「正在读回清单」。 | 看到「清单读取失败」时，页面会在 1 秒后自动重读一次。也可立即点「重新读取」，只读清单，不重复保存。 |
-| 保存结果未知 | 提交 8 秒后仍无法确认时提示「操作超时，请以实际页面为准」。 | 刷新清单核对当前配置，再决定是否重新操作。刷新不会重发原请求。 |
-
-配置清单按原始 ID 升序排列。正常保存并读回后，新建项暂时置顶，副本紧跟可见的源项，编辑项留在原位。
-整页刷新后恢复 ID 顺序。投递记录和执行记录保留各自的顺序。自动化执行记录底部不另列总数，续载和重试保留。
-
-同一账号从系统设置后退到原历史条目和页签时，整理规则、自动化任务列表和投递记录先显示已读范围，
-同时从头重读并恢复阅读位置。执行记录从第一批重读。重新登录后重新读取当前账号的清单。
-
-## CURRENT — Form discard confirmation
-
-自动化、整理规则、存储管理、文件、媒体库、Webhook 和整理弹卡沿用独立退出确认。
-无改动时直接关闭。有未保存修改时，原表单先退出，再居中弹出紧凑确认卡。
-卡片只有「放弃未保存的修改？」、右上角关闭和两个操作按钮。「继续编辑」、点右上角关闭、点遮罩或按 Escape
-都会返回原表单及草稿，并恢复编辑位置。「放弃并关闭」丢弃本次草稿并关闭表单。拦截导航时，该按钮显示为
-「放弃并离开」，确认后前往原目的地。处理中的提交和已有的结果核对仍按各自流程处理。
-
-## CURRENT — Slice52 experience refinement (Slice52 PASS / CLOSED)
-
-[Slice52](https://github.com/kentinya/mediaflow/blob/19a458eb6c1a6afb8693d2757755487a58213a4f/SLICE.md#closure-packet-and-a-final-review) 于 2026-11-08 经独立 A 终审
-**PASS / CLOSED**，原 Base `9aa6054e0a2f624b9fb5c0e0fa8d70b232a6cfa8` 至实现
-`f5409da41191c6e4bbf238bb7def601229fc59dc`。以下为七项体验修整的 CURRENT 旅程，
-稳定要求为 `V2-EXPLORE-012–015`、`V2-UX-014/015`、`V2-AUTO-016`。
-它们细化下方探索、主页面切换和自动化入口，旧 Slice 接受身份与未变延期保持。
-
-**探索：**
-
-- 目标／入口：进入探索浏览电影／剧集或提交作品名搜索。主内容不显示单独的“探索”标题，
-  探索区域以可访问名称标识；可用作品搜索、类型选择和筛选组成协调工具区，与紧凑页面
-  共用内容边界。不显示只读文件搜索占位，账户操作保留。
-  海报、片名／年份／真实评分和来源可读，桌面及390px布局对齐、合理换行。完整页面的
-  层级、密度、比例、留白及字体／色彩协调，以相同视口改前／改后和实际浏览验收整体美观，
-  只修错位或证明不溢出不足以通过。
-- 可见状态／动作：浏览更多结果不会持续拉长文档或累加渲染条目，仍能继续浏览和返回
-  先前位置。用现有单次至多 20 项的 API 在同一网格续载，向上可恢复移出窗口的较早结果。
-  回收远处条目时保住眼前作品的位置。列表尾部显示真实末尾或服务可访问边界。
-  改条件／类型或提交新搜索回新结果集起点，键盘可用续载和回看入口。
-- 详情／成功返回：准确作品在居中卡片打开，标题／关闭清楚，横幅只作卡片装饰背景而
-  不占正文行；名称、评分／类型和简介开头在未滚动时即可阅读，其余基本信息、长简介和
-  外链经卡内滚轮、触摸、键盘抵达末尾。长文案、明暗／高反差图片、缺图／迟到及矮视口
-  不遮字、不移动阅读起点、不裁切必需内容。
-  背景滚动／宽度稳定；关闭、Escape、后退恢复条件、浏览位置、滚动及入口焦点。
-  退出搜索同样恢复原浏览位置，不增加刷新／重认证后详情恢复义务。
-- 失败／恢复：首次加载和真实空态分离。续载慢读和失败在对应边缘提示，已读作品留在原位，
-  重读只针对失败批次。迟到响应归属发起它的查询。
-  结果变化／越界可回合法页；详情失败在卡内恢复且能返回。既有401／403、Provider配置／
-  超时／429、图片缺失及真实空态的原因／安全下一步保持，校验提示不破坏工具区对齐。
-- 状态／效果：沿用现有Provider／图片来源、署名、缓存有界和权限隔离；探索不读取媒体、
-  准入Task、发布配置或宣称已拥有作品，全部原执行安全保持。
-
-**全部主页面切换与读取接入：**
-
-- 目标／入口：在现有九个侧栏主页面间切换；文件／媒体库按原库／路径浏览、刷新和操作。
-- 可见状态／动作：全部九个主页面从切页、实际读取反馈到内容接入都舒缓，没有突兀闪烁／
-  非预期抖动；不是只检查两种库或Shell动画。时长、透明度及缓动由实际效果调校，不指定毫秒数；
-  消除干扰阅读的明暗突变、布局突兀推挤／来回位移及重复淡入造成的突兀变化。共享页头／
-  导航不因过渡反复改变几何；不同目标页的布局、内容高度正常差异允许。快切、前后退和认证续转保持正确页面，
-  同页分页／标签／切目录／弹卡不重播整页过渡。交互与读取不等动画，不为动画人为延迟
-  请求或串行本可并行的请求；正常数据依赖、鉴权顺序和有限限流退避保持，reduced-motion静态可用。
-- 成功／等待：所有主页面按实际读取状态反馈；快响应／缓存避免加载提示或骨架突兀闪出
-  又消失，确有等待时稳定反馈并平顺接入。正常目标页布局／高度变化、稳定占位及平顺
-  替换允许，不因出现过占位或存在几何变化本身判失败。两种库切页进入不再短暂闪出
-  “正在刷新当前目录”，后台重读、手动刷新及命令后更新也不因瞬时提示行插入／移除而
-  突兀闪灭或挤动列表；仅把文案移到固定位置后仍突兀闪现不算修复。
-  存储管理、整理规则、自动化、任务中心和通知的页头与清单随整页一起上滑，清单就绪不再单独滑入。
-  已有合法清单首帧直出；冷读先显示单行高的静态底框，慢读才在同一位置显示一条扫光，不显示可见等待文字。
-  任务中心桌面保留表头、在表内等待；窄屏在清单中预留一个卡位。数据到达即换入并可操作，后续行向下展开；
-  已显示的灰条在原位淡出，不占布局空间、不挡操作，空态或失败不保留灰条。
-  减少动态效果时静态灰条直接撤下；续载和后台刷新不重播。
-  关闭／返回、选择和合法上下文保留；只调整必要呈现，不重设计其他页业务，不强制采用同一种骨架。
-- 失败／恢复：未返回不冒充空态；真实空、无Active、权限、目录错误与读取失败保留原
-  合法纠正／重读入口。新库／路径不显示错属旧数据，命令进度／独立结果不受动画影响，
-  不为视觉效果跳过权限读取、丢失未知核对或自动重发命令。
-
-**自动化：**
-
-- 目标／入口：从列表明确点击“编辑／复制／运行一次”或新建，名称仅作普通文本，列表
-  不再提供“打开”。新建／编辑及有效深链仍进入现有中文卡片，执行记录与Task查看保持。
-- 动作／成功：沿用精确保存、启停、复制停用副本、单次运行的独立反馈及原列表返回。
-  旧定义详情和后继草稿编辑旅程退出，历史页返回合法列表／记录，不留下悬空链接。
-- 失败／恢复：旧 definition／editor 地址普通未找到，无别名／跳转／说明页兼容；有效
-  卡片的权限、校验、冲突处理及未知请求核对继续适用。执行记录、配置与运行历史通过
-  现行 Web 和 API 读取，退出页面不会提交、取消或重放工作。
-
-## CURRENT — V2 Explore homepage (Slice51 PASS / CLOSED)
-
-[Slice51](https://github.com/kentinya/mediaflow/blob/c0a02875e53f249f1ac7d22b9b667c6a453c87b9/SLICE.md) 于 2026-11-07 经独立 A 终审 **PASS / CLOSED**；
-`V2-EXPLORE-001–011` 和下列完整旅程为 CURRENT。探索替换原 Dashboard 首页，Dashboard
-Web／API／CLI 和专属实现全部退出，无兼容；旧 Slice 接受身份和全部延期保持。
-MoviePilot 的筛选式探索是交互参考。探索沿用 MediaFlow 的共享导航和弹卡，适配两种主题。[现行外观](#web-entry-and-local-appearance)
-现行筛选、来源呈现及详情原位返回已包含
-[独立修正 PATCH-20261108-1 的 B 验收](https://github.com/kentinya/mediaflow/blob/6220e369b4f8b7830a8a67ae9c8a6a3fd6e81134/TASK.md)；
-页面标题删除、内容边界对齐及详情首屏阅读包含
-[独立修正 PATCH-20261108-2 的 B 验收](https://github.com/kentinya/mediaflow/blob/2ed492b10a87e2d4a7de7279bb35fa740ba85d43/TASK.md)。
-原 Slice51/52 的接受身份保持。
-
-- **目标／入口：** 用户进入“探索”浏览电影／剧集或找指定作品。侧栏和默认认证后目的地
-  为 `/explore`，其他合法深链仍回原目标。旧 Dashboard Web 页面与入口移除，旧路径
-  使用普通未找到；无跳转、旧页面／别名／说明页兼容。复用现有 Provider 配置和就绪条件，
-  缺配置说明实际恢复步骤；不专门建设无 Active／无库独立启动流程，自然可用不刻意禁用。
-- **可见状态／浏览：** 默认热门电影，明确切换剧集。主内容不显示单独的页面标题，探索
-  区域有可访问名称；搜索、筛选和网格与文件、媒体库、规则、自动化、任务中心的内容边界一致。
-  作品名称搜索下方是类型、排序、题材、原始语言单选行。题材和原始语言标签按可用宽度换行。
-  目录冷读较慢时在原行显示静态胶囊占位，不显示可见等待文字；有可用选项时继续显示。
-  切筛选未命中作品缓存时，海报格先静态占位，慢读才扫光。缓存命中和快读结果都立即可用，
-  并短距上滑一次；换入时保留当前可达的滚动位置，较短结果不超过实际末尾。返回原浏览位置不重播。
-  刷新探索时，会话确认前不显示未登录提示。
-  原始语言按参考顺序显示当前目录可用项，点同一项取消。最低评分用紧凑滑条和读数呈现，0 显示
-  “全部”。拖动时读数跟随，松手后应用，键盘调整直接应用。热度／评分／上映或首播日期排序
-  作用于整个后端结果集，评分优先沿用后端默认最低人数 100。切换电影／剧集校正题材和语言。
-  默认中文，原文／空项
-  诚实回退，原始语言不当作国家，数据源日期不当作本地上映日期或最新一集播出时间。
-- **搜索动作：** 输入作品名并显式提交，进入明确的搜索结果态。保留电影／剧集选择，
-  只显示该搜索实际应用的条件；探索独有的排序、题材、语言和评分不能假装适用于搜索。
-  清空／退出搜索回到原探索条件与上下文。空关键词或其他无效输入有可纠正反馈，禁止
-  将搜索词解析为本地文件或自动作作品确认。
-- **列表／续载**采用 2:3 海报，保留完整片名的查看方式、年份和实际 TMDB 评分。
-  1440px 和 1600px 五列，390px 两列。向下滚动时新批次接在同一网格并补齐未满行，
-  向上可以找回较早批次。工作身份按 Provider＋作品类型＋ID 去重。新海报在等比例骨架的
-  原槽位淡入，回看已显示海报或启用减少动态效果时直接呈现。列表标明真实末尾和服务边界。
-- **详情动作：** 点击卡片在列表背景上打开稳定居中详情卡，窄屏适配可用高度，名称和
-  关闭入口清楚，横幅仅作装饰背景。开卡先显示列表中该作品的名称和海报，慢读才在正文显示骨架，
-  不显示可见等待文字；快读／缓存直接显示详情，等待时也能关闭。名称、评分／人数、题材、简介开头及该类型可用基本
-  信息优先可读，其余内容经卡内滚动抵达；末尾以一个紧凑的 TMDB 图标＋“在 TMDB 查看”
-  外链打开准确作品原页，该处不再重复中文说明与英文署名。详情用确切作品身份，不按名称猜匹配。
-  无图片／简介等字段显示真实缺项，图片失败或迟到不遮字、不移动正文起点、不阻止阅读或关闭。
-- **成功／返回：** 关闭、Escape 和浏览器后退恢复原筛选／搜索、已读范围、滚动位置和
-  卡片焦点。本次只要求页面内详情与返回，不增加独立详情链接／刷新重认证恢复该作品的
-  义务；刷新／重认证按现有机制正常进入探索即可，自然恢复详情也可接受，不强制丢弃。
-  其他既有页面的合法深链续转保持。
-  从列表中部／底部打开详情、加载／失败／重读和关闭／Escape／前后退全过程，背景保持
-  打开前的位置，不先跳顶再恢复。同页筛选、搜索、续载、详情开关不重播整页切换；
-  背景滚动和宽度稳定，尊重 reduced-motion。
-- **来源与鸣谢：** 探索底部不再显示整块署名横栏。用户从侧栏底部“关于与鸣谢”打开
-  静态卡，可见 MediaFlow 名称、本地 TMDB Logo、完整指定英文声明与 TMDB 首页链接。
-  桌面／窄屏都能阅读、关闭或用 Escape 返回原页位置与入口焦点；开关不发起 API／Provider
-  请求，也不依赖探索列表或筛选读取成功。
-- **失败／恢复：** 首屏读取较慢时只显示等比例扫光骨架，不显示等待文案；启用减少动态效果时用静态骨架。快速响应／有效缓存不强制动画。未返回和真实空态
-  分开显示；各读取环节只覆盖实际可能的失败，不做全组合。元数据 API 的缺失详情、身份 401／403、
-  Provider 未配置／凭据失效、网络超时、限流和畸形响应分别可辨；上游凭据错误不冒充
-  MediaFlow 身份失效。公开海报覆盖缺图／网络／CSP 加载失败，采用认证图片接口才验证
-  该接口的认证错误。首次失败重读当前条件，空结果清除条件；续载失败保留成功范围，
-  只重试失败批次；详情失败在卡内重读
-  并可退回原列表。429 提示有限等待／重读，不无限请求。缺凭据指向部署配置／重启后重读，
-  不误导为可在探索页填密钥；403 不当空态，401／断开清理身份相关读取状态，若使用图片
-  对象 URL 则同时释放。图片显示可复用可信公开海报，不要求新增同源代理／缓存平台。
-- **状态与效果：** 明确探索请求读取外部元数据／图片；显示来源与必要 TMDB 署名。凭据
-  始终留在服务端。页面不显示缺乏可靠依据的“已入库／已订阅”，不扫描或改动媒体，不
-  创建执行任务／权限，不提供订阅、下载或播放。任务中心／文件／自动化／通知保留原职责。
-
-Dashboard API／CLI 也按用户明确要求完全退出：正常配置／合法身份下旧接口返回通用未知
-路由 404，旧命令在解析层按未知命令拒绝；不能把无权限或配置失败当作退出证据。
-无别名、跳转、退役说明或空成功。公共解析／鉴权／审计／日志和初始化保留，旧请求不
-额外触发 Provider、媒体操作、任务或配置变更。删除专属后端及所有旧消费者；
-现存 V1 界面的 Dashboard 按钮／默认调用只作必要断接，不提供 V1 探索。测试／操作说明
-不再要求使用旧接口或命令。任务中心／自动化／通知／系统状态仍提供各自已有信息，
-耐久任务／结果／审计历史保留，不因删除面板清除记录或新增替代统计平台。
-新数据源、推荐榜单、个人清单、演员／相似作品和完整季集浏览不在本 Slice。后端与图片边界见
-[Architecture](architecture.md#explore-and-provider-interface)。
-
-## CURRENT — V2 dialog, readability and navigation experience (Slice50 PASS / CLOSED)
-
-[Slice50](https://github.com/kentinya/mediaflow/blob/214b69b1e64b24fc22068c2e1760cd1b0c6ac787/SLICE.md) 于 2026-11-07 经独立 A Final Review **PASS / CLOSED**，原 Base
-`6cd881f0311c9e53bfc6b0ab754bfbe9acefbfd0`，已审实现 `6b0927328a7bf0873faffce9cb38007fd4607764`。
-原八项 `V2-UX-005–012` 和自动化新建/编辑补充 `V2-UX-013` 全部接受，以下完整旅程为 CURRENT。
-它们替换原任务侧详情、所选存储/库抽屉与两页目录树；旧图片/历史接受事实保留在 Git，更早 CURRENT
-中的业务、权限、独立结果与非重放规则继续适用。
-
-后续[独立可读性/导航修正](https://github.com/kentinya/mediaflow/blob/db54158dbb5ee9df3b67c26f38999ba87ea6281a/TASK.md)已于 2026-11-07 经 B 验收 PASS，下列旅程包含该修正的现行呈现。原 Slice 接受身份保留。
-
-**任务中心详情（用户 1、2）：**
-
-- 目标/入口：在任务中心点击任务名称，查看该任务并完成已有允许的操作；既有精确任务
-  链接、刷新/认证续转仍到达同一上下文。
-- 可见状态/动作：列表作为背景打开居中详情卡，不挤窄列表。效果与自动化新建卡片协调，
-  内容按详情设计。先呈现任务名称、流程状态、阶段/等待、进度、独立文件/附件结果与需
-  处理项，再按层级查看来源/目标、条目、记录和诊断；技术标识可折叠，证据不能丢失。
-  概览按“流程状态→处理进度→文件结果”阅读，实际失败/未知/未记录结果就近说明。
-  可用取消放在任务操作行，已结束且无操作时不显示空控制区。
-  点击文件的“查看证据”，在对应条目正下方展开唯一证据区域，切换文件时位置与内容一起
-  更新，关闭后回到触发控件。先看处理结果、来源/目标，再看从该文件固定历史计划捕获的
-  识别/作品匹配、命名和分类依据；逐次执行历史把同一次持久记录的时间、结果、操作、
-  完成步骤、清理、附件与异常合并为一条，多次尝试逐条保留。成功文件直接显示完成事实。
-  原始状态、策略 ID、拒绝码和计划/日志/审计进入唯一的可展开诊断（恢复检查点按来源
-  同列），无待处理动作时不渲染空审核区；任务级 JSON 导出及四类决定→分析→精确摘要→
-  明确继续仍可达。
-- 成功/退出：人能够区分“流程已完成；部分文件失败”和文件全部成功。长名称/路径和多
-  条目在桌面/窄屏可读，键盘与必要操作可用；关闭/返回恢复原合法视图、时间筛选、页、
-  滚动和入口焦点。开关卡片不执行或取消工作。
-- 失败/恢复：加载、缺失、无权限、读失败各自可辨；失败阶段、真实文件结果/未知效果及
-  原有合法下一步保留。技术终结失败保持事实查看，不新加通用重试。未决命令仍核对原请求，
-  不因关闭/重开丢失，也不借新卡片自动重发。
-  所选文件不在当前列表页或列表暂不可用时，在条目区域、表格之前独立查看该文件证据，
-  返回当前页后再迁回行内；同文件正在编辑的决定输入在筛选／位置迁移时保留。
-  完整位置与返回规则见[任务正文与文件证据](task-center-page-spec.md#current--任务正文与文件证据)及其中的固定 B 验收。
-
-**存储卡片与条目操作（用户 3、4）：** [现行存储旅程](#storage-management-and-root-recovery)
-保留 Slice 64 的卡片和操作反馈。复制、启停和移除配置与查看、编辑并排显示。
-
-**两种库布局与配置卡片（用户 5、6、7）：**
-
-- 目标/入口：从文件或媒体库页浏览目录，通过库菜单编辑/移除配置，或添加库。两页删除
-  页内左侧目录树及其空白占位；应用全局侧栏保留。
-- 可见状态/动作：文件区利用释放宽度，原有文件夹、面包屑、上一级/根目录、视图、选择、
-  刷新和滚动加载完成浏览；共享顶栏仅保留账户入口。编辑/移除菜单和确认呈现清楚美观，包含用户点名的媒体库操作，
-  危险动作可辨；移除配置明确保留物理文件。添加/编辑两种库四个入口全部使用协调弹卡，
-  保留既有字段、精确回填、编辑 ID 不变及隐藏配置。
-- 成功/退出：一次界面 Save 仍发布真实 Active；名称编辑保留合法目录，Storage/根变更回到
-  正确根，禁用仍可经现有配置入口恢复。原有配置移除确认/引用保护保留；关闭/返回不丢失
-  合法浏览上下文、不取消或重放工作。
-- 失败/恢复：无效/重复输入、并发冲突、保存失败/未知、引用阻塞保持真实状态/输入和现有
-  安全下一步。路径错误指引使用文件区导航。资源库整理从文件页发起，配置操作不迁移或删除内容。
-
-**侧栏主页面切换与一致加载（用户 8）：**
-
-- 目标/入口：点击现有 V2 左侧侧栏“首页”“文件”“媒体库”等入口，在其对应主页面之间
-  切换；覆盖全部现有侧栏主页面，其他业务内容不重设计。按主页面身份判断切换，同一主
-  页面内的标签、详情子路由（含其深链）、切库/目录及开关弹卡不重播这项整页动画；既有
-  前后退/认证续转和合法局部动效保留，弹卡按各自要求进出。
-  文件/媒体库首次库信息和选库后的目录读取分别适用以下加载体验。
-- 可见状态/动作：主页面切换自然协调，导航/页头稳定，不出现突兀挤压、闪白、叠影或
-  快速切换旧页残留。两种库都区分库信息加载与目录读取，以协调的占位/加载动画反馈，真实
-  内容就绪后平顺接入；仅未就绪区域需要占位，快速响应/有效缓存直接显示，不强制播放各
-  阶段或为动画串行请求。减少动态效果偏好下提供清楚静态反馈。
-- 成功：用户无需等待假动画完成才能操作；正常同条件刷新保留内容，轮询/筛选不反复播放
-  整页入场。新库/路径不显示错属旧响应，既有筛选/返回/焦点和认证边界保留。
-- 失败/恢复：尚未返回不能显示“未添加库/空目录”。真实空态、无 Active、权限拒绝与读取
-  失败独立可辨并保留既有纠正/安全只读刷新，不能无限动画掩盖。动画/导航不提交或重放命令。
-
-**自动化新建/编辑弹卡稳定性（用户补充）：**
-
-- 目标/入口：从自动化列表点击“新建自动化任务”或任一已保存定义的“编辑”；两个入口
-  均在原背景上稳定打开卡片，覆盖页顶和已滚动列表。原有深链、刷新/认证续转仍进入正确
-  新建/编辑上下文，保留合法默认列表返回。
-- 可见状态/动作：背景不回顶、不因滚动条隐藏改变宽度；权限和编辑定义读取在与完整表单
-  协调的稳定布局中反馈，避免矮空壳突然撑大重新居中。标题、关闭及主操作位置稳定，正文
-  长内容内部滚动；表单仍须等真实权限/精确配置就绪，不能用旧缓存提前允许提交。
-- 成功/退出：打开到就绪以及关闭/回退均自然，筛选、页、滚动与焦点保留；滚动锁定/占位
-  正确释放，重复打开或换定义不残留旧上下文。未保存选择、在途保护及原有保存/启停语义保留。
-- 失败/恢复：慢权限/慢定义、读取失败、拒绝或缺失均有稳定可辨状态和原有下一步，不无限
-  加载或自动重试。关闭/重开保留既有未知发布核对，不重发命令。reduced-motion 下同样稳定，
-  不靠延长动画或先跳动再滚回掩盖问题；验收检查实际中间过程。
-
-共同视觉以现有自动化卡片为基准，按详情、表单、配置移除确认分别安排内容；不要求复制
-自动化字段、旧抽屉几何、固定时长或像素坐标，也不新增主题/动效设置。上述调整保留完整
-已有权限、配置、Task/文件结果和非重放规则；原八项与自动化新建/编辑补充均需真实可见交互验收。
-
-## CURRENT — Automation forms and direct Run once (Slice49 PASS / CLOSED)
-
-[Slice49](https://github.com/kentinya/mediaflow/blob/6cd881f0311c9e53bfc6b0ab754bfbe9acefbfd0/SLICE.md) passed independent A Final Review on 2026-11-05 through implementation
-`9d6b78147d90b950ed2333f9747facc77bf0391a`, preserving original Base
-`02fb77dd713bad4dd51c29b6cfc5556ddd6d5b4e`. `V2-AUTO-013–015` and these journeys are CURRENT;
-they replace the earlier disabled-only create outcome while preserving copy's disabled state.
-Original Slice43/46 acceptance and all unchanged deferrals remain historical facts. The accepted
-[standalone UI correction](https://github.com/kentinya/mediaflow/blob/8a37d1a17526347116df528dcba0467f0fdfe766/TASK.md) updates the current entries and feedback below;
-it does not replace Slice49's acceptance or introduce another lifecycle command.
-
-[Slice 66](progress.md#latest-accepted-closure--slice-66) aligns the automation workspace and
-feedback with the pinned design. Copy is editable, Run once and removal keep their explicit
-confirmations, and execution records expand in place. Existing command authority is unchanged.
-
-- **Goal/entry:** from `自动化 → 任务列表`, create or edit an automatic-organization definition
-  in one familiar card, explicitly choose whether its schedule is enabled, open a saved
-  definition's editable `复制` card, or open `运行一次` confirmation. Available row actions appear
-  as `编辑 / 复制 / 运行一次 / 移除` under backend
-  authority. Names are plain text; the old Open/definition/editor journey is retired under Slice52.
-  The task list reads the authorized population in raw ID ascending order and appends bounded server batches as the operator
-  scrolls. New rows appear at the top temporarily, copies directly after their visible source, and edits stay in place;
-  refresh clears the temporary position. A matching readback row highlights once for 560 ms and removal moves the remaining
-  rows into place over 180 ms; reduced motion completes placement directly. The list has no refresh button, count footer,
-  paging buttons, search, filter or sort row. Old task-list links
-  ignore those retired controls. New and Copy are unavailable at the safety limit.
-  [Execution records](#current--complete-native-automation-workspace-accepted43-amended46)
-  retain their filters and total. Scroll down to load the next batch without leaving the list.
-  Browsing and closing do no work. The list, create/legacy-create and edit routes
-  share one background without an extra location label or its layout shift.
-- **Create state/action:** `新建自动化任务` opens the current list's Chinese card. Name, library,
-  whole-library/subdirectory browser, interval value/unit, daily/weekly times, advanced Cron/timezone
-  and limit retain the accepted interaction. Changing `执行频率` keeps the selector in place and
-  transitions the schedule fields without a loading message. The form shows only the first
-  backend-calculated time in one `下次运行预览` line. It fades into reserved space when ready;
-  toggling enablement leaves that preview and the form position unchanged. Reduced motion skips
-  both transitions. The compact `启用定时计划`
-  switch defaults off. On desktop it shares the item-limit control row, with its label alongside
-  and help below; narrow screens stack the fields without page overflow. An explicit selection changes the primary action to communicate `创建并启用`. The note explains
-  that enabling schedules future runs; it is distinct from `运行一次`. Missing enable permission
-  explains that limit while allowing disabled creation when the operator has configuration rights.
-- **Source directory:** in New, Edit or Copy, switching libraries clears the old relative path
-  and restores whole-library scope without a banner. 「指定子目录 → 浏览目录」opens a compact card
-  over the form using the same opening feedback as the five main cards. Choose a subdirectory to
-  fill the path, choose the library root for whole-library scope, or cancel to leave the form
-  unchanged. After a failure or timeout, close to return to the unchanged form and reopen the
-  picker, or enter a relative path manually.
-- **Create success/failure/recovery:** one form submission completes the selected create/enable result
-  in the normal success path through one atomic checked publication.
-  Feedback reads `已创建，未启用` or `已创建并启用` from durable truth, refreshes the list and returns
-  to its exact context. Publishing itself does not admit a Task; the Scheduler later follows the saved
-  plan and live authority. Each rejected command preserves its prior Active state and correctable input.
-  There is no separate create-success/enable-failure intermediate state in this implementation.
-  Unknown responses retain the original enable choice and principal/candidate/base for automatic
-  verification. A proved historical publication is distinguished
-  from the current saved definition when a peer later modifies/removes it or current state is unreadable;
-  reconciliation never creates again or reapplies enablement.
-- **Edit state/action:** a row's `编辑` or a supported saved-definition edit deep link opens the same
-  card with exact saved values and the current enable state. Preserve arbitrary legal Cron and
-  fractional intervals without converting them to convenience defaults. The ID is immutable and
-  internal publication details do not occupy ordinary fields or introductory tutorials. One `保存`
-  publishes only that intended successor under existing configuration and execution permissions.
-  After creation the operator can explicitly enable or disable the saved definition here, regardless
-  of the initial choice. The edit card/page has no `运行一次` button; use the list for that action.
-  Enable/disable uses the shared form switch and takes effect only on Save; the separate lifecycle
-  heading and immediate toggle/copy/refresh group are absent. Reference-safe removal is not in this
-  card; it retains its separate list impact evidence, explicit confirmation and authority.
-- **Edit success/failure/recovery:** preserve the creation card's grouping, controls, animations,
-  reduced-motion, keyboard and narrow-screen behavior. Success returns to the original list with
-  current readback. Reopening that definition waits for a fresh read of the saved values and their
-  configuration version before offering another edit. Peer changes retain input and require explicit
-  reread; an unknown edit retains its exact submitted candidate for automatic verification, without
-  reposting.
-- **Open, submit, and return:** the five entries and directory picker share one opening policy.
-  A fast read opens the ready card. If still pending after 0.5 seconds, show a compact `加载中`
-  card for at least 0.5 seconds before handing over in place. Show `加载失败` for a definite failure
-  and `加载超时` after eight seconds without a result. Repeated clicks do not restart the deadline;
-  closing, leaving or changing sessions abandons the read. Close and reopen from the original
-  entry. Unchanged forms close directly; edited forms use the shared
-  [discard confirmation](#current--form-discard-confirmation).
-  The final click sends one command and locks immediately. After 0.5 seconds without a result,
-  only the primary button shows progress, for at least 0.5 seconds once visible. The request and
-  required reads do not wait for animation. Confirmed saves close and highlight only a matching
-  current row. Correctable save refusals preserve input. On a version conflict, `重新读取` is
-  read-only: when the target or source is unchanged, the next Save uses the checked baseline and
-  still requires a click; if it changed, keep the draft and direct the operator to reopen.
-  A stale Edit or Copy of a removed object closes, reads back the list and shows a compact
-  `×` unsaved notice for about four seconds, without a close button.
-- **Lost receipts:** read evidence only for the original request within its eight-second submit
-  window, without sending it again. Missing evidence, the same value or a missing row do not
-  prove the result. At the deadline close and show only `操作超时，请以实际页面为准` if unresolved.
-  Late responses do not update the UI; refresh reads the current list only. A new action requires
-  a new explicit confirmation against current state. An expired session goes to sign-in: the same
-  administrator can recover a draft and explicitly submit; removal and Run once return to the list.
-  Permission denial is not session expiry, and another identity does not inherit drafts or results.
-- **Copy state/action:** click `复制` beside the saved row's `编辑`; the shared form opens prefilled
-  from the backend copy candidate with saved source values, a fresh immutable identity, a Chinese
-  `（副本）` name and disabled state. Fields remain editable before Save. Stay on the list and retain
-  page, scroll and focus. Opening or cancelling writes nothing; one `保存` submits the actual edited,
-  disabled candidate.
-- **Copy success/failure/recovery:** the new disabled copy has a fresh ID and no inherited execution
-  authority. The source is unchanged and no Task or media work begins. After closing, only a
-  current row that matches the saved copy highlights, once. Verification within the submit window
-  uses the original principal, source, publication baseline, candidate ID and request identity. The toast
-  uses the committed name and distinguishes it from a changed, missing, or unreadable current copy.
-- **Run once state/action:** click the saved row's `运行一次`; a centered card shows the saved task,
-  ResourceLibrary, source scope and `min(configured limit, 100)`. `取消` initially owns focus and
-  sends nothing; `确认运行` sends the one existing command. Backend analysis, planning and safety
-  checks still run. The confirmation binds the exact observed published definition and current-principal
-  execution intent. A changed definition is reread for review, never silently replaced in the
-  submitted command. Disabled definitions
-  can run once without enabling or changing due state; unsaved editor values are not executed.
-- **Run once success/failure/recovery:** the top-right success message says only `已受理`.
-  It gives no Task link and does not claim file success. The queue-full and removed-task refusals
-  close the card and show a wide, closable `!` notice for about six seconds. A version conflict uses
-  the compact four-second notice; reopen to review the current definition. When another operator
-  action has removed a task, current readback removes its stale list row.
-- **Removal and records:** list `移除` reads exact reference impact and removal permission, provides
-  no executable confirmation when impact is unreadable or blocked, and asks once before the existing
-  checked DELETE. If the submit-time check cannot read the required configuration, close with a
-  not-submitted notice and send no DELETE. A definite rejection closes with the actual reason.
-  Each submission binds the exact request identity to the source, operator and observed baseline
-  for read-only reconciliation within the submit window. Only that
-  request can prove this removal; a same-object/same-baseline rejection in another tab never claims
-  the committed one, and a legacy pending record without a request identity never claims a newer
-  identified command. On confirmed removal, the row disappears after the card fades.
-  Following rows move up once; removing the bottom row doesn't scroll to another part of
-  the list. If the ID was recreated or current state is unreadable, the short toast distinguishes
-  the historical removal from the current state. `执行记录` has five columns and expands evidence
-  directly beneath the clicked row; the definition-cell button and row click stay synchronized, and
-  no separate action column or recovered-success claim is shown. Definition, trigger, flow result
-  and time filters retain the server total and read bounded batches of 20: approaching the bottom
-  appends from `next_cursor` and deduplicates by `recordId`, stopping at the last batch without
-  page numbers or previous/next controls. Expanding a row, focus and reading position survive
-  appends; filter changes, clears and refreshes start from the first batch under the same exact
-  filters, and old responses cannot mix into the new scope. A failed continuation offers
-  `重新加载` at the tail and retries only that batch; an invalid cursor rebuilds the browsed range
-  from the first batch under the original filters. Ordinary same-condition rereads keep valid
-  content and expanded rows, while stale/read failures stay marked; old Web `cursor/dir` addresses
-  do not locate a single page. Recovery only rereads data.
-- **Scope and result:** whole-library/subdirectory sources work for Storage root and nonempty/nested
-  ResourceLibrary roots, including Chinese names/spaces. Internal path composition cannot reject a
-  valid whole-library source or blame the operator. Healthy empty completion says no work. A missing
-  root or directory read failure preventing complete enumeration, or an incomplete/overflowing scope,
-  remains Task failure. An individual file read/processing technical failure retains its failed file
-  outcome; an ended flow can complete when no work, human decision or real live call remains.
-  Real stability, full pipeline, limits, source ownership and non-replay remain.
-  Task Center owns the existing four-type recovery;
-  flow status, file effects, original records and success-rate meanings remain unchanged.
-
-## CURRENT — Task flow status and Automation success rate (Slice48 PASS / CLOSED)
-
-The user selected `V2-TASK-012–014` / `V2-AUTO-012` on 2026-11-03.
-[Slice48](https://github.com/kentinya/mediaflow/blob/02fb77dd713bad4dd51c29b6cfc5556ddd6d5b4e/SLICE.md) passed independent A Final Review on 2026-11-04 through implementation
-`a80015e2f7d46e3ad1b8f7b14c453d1030e62104`. These journeys supersede the affected earlier
-aggregate, recovery-display, metric and execution-record meanings; original acceptance facts remain in Git.
-
-- **Goal/entry:** organize from the existing ResourceLibrary Files or its API, due Automation
-  or saved-definition Run once, then distinguish whether the Task flow finished from what happened
-  to each file. Existing manual initial confirmation, Automation intent and four-type continuation
-  remain; ordinary-file operations stay on their originating library page.
-- **Visible state:** five Task states are 待处理/pending, 进行中/running, 流程已完成/completed,
-  流程失败/failed and 已取消/cancelled. Scanning/analysis/execution and stability/human waiting remain
-  visible stages/reasons. Current Task badges/filters do not offer paused or partial_success;
-  unavailable evidence is shown as unavailable, without guessing an outcome.
-- **Action:** inspect independent file results, causes, completed steps and uncertain effects;
-  use existing backend-permitted cancel or four-type decision → analysis → exact summary → explicit
-  continuation. Saving/reading does not execute. Required waiting keeps the flow unfinished, and
-  only explicit legal continuation can re-enter a terminal Task with its existing identity/pin.
-- **Success:** a normally closed flow displays “流程已完成；成功 7、部分成功 2、失败 1”.
-  File-processing attempts ended by technical failure also close as completed, including timeout,
-  interrupted file work, unknown effects and no formal file Result. Do not wait to establish actual
-  file results before this technical closure. Show “流程已完成；文件处理发生技术失败，实际结果未记录/效果未知”
-  where applicable; retain known failures/steps without inventing file success or empty work.
-  All skipped/ignored/individually cancelled, healthy empty and complete history exclusions can also
-  close normally. Required human decisions, genuine remaining machine work and a locally executing
-  call stay unfinished. An old processing marker left by the ended technical failure alone does not
-  keep Task running. Task-level flow failure/cancellation remains distinct; Task closure itself must
-  be saved. The [Slice48 scenario table](https://github.com/kentinya/mediaflow/blob/02fb77dd713bad4dd51c29b6cfc5556ddd6d5b4e/SLICE.md#场景与统计口径--slice48-current) defines each case.
-- **Failure:** Task scope enumeration/root failure, unusable required execution context/relations or
-  orchestration error preventing normal completion shows a Task flow failure with bounded stage,
-  durable state, known effects and the existing allowed next action. A safely isolated file error
-  does not fail the Task. Incomplete/overflowed traversal cannot be shown as healthy empty or
-  first-N success. No/stale Worker and lease/claim loss alone do not assert terminal failure.
-- **Recovery/cancellation:** existing four business flows and actual recovery-success evidence
-  remain separate from flow completion. Unresolved human work is not completed; successful or
-  uncertain effects cannot replay. Cancel is acknowledged only at a safe boundary; a request or
-  file-level cancellation does not itself make the Task cancelled. Ended file technical attempts can
-  close without a formal Result; preserve known evidence, absent-result warnings and non-replay.
-  Task-status read/publication failures preserve last durable truth. No new generic retry, remote-stop
-  verification gate, pause restoration or universal rollback.
-- **Automation success rate:** in the existing local-month Automation cohort, each admitted due/Run
-  once Task counts once. Run once means the Automation definition button; manual Files organizing
-  and ordinary Copy/Move/Delete do not enter this statistic. The rate is
-  completed/(completed+failed); cancelled and pending/running human waiting are excluded from both
-  numerator and denominator. No completed/failed Tasks or unavailable data shows no rate, even if
-  every run was cancelled. Cancelled runs remain in records and execution/ended counts, outside
-  active counts; the displayed rate explanation uses its own completed-plus-failed denominator.
-  A completed Task counts even if every file failed/was partial/skipped/ignored, effects are unknown,
-  formal file results are absent, or the scope was healthy empty/history-excluded. File outcomes and
-  Result presence never gate this metric. Legal continuation may change that Task's current
-  lifecycle-based rate contribution without creating a second run. Unknown metrics offer existing
-  refresh/read recovery, never fabricated 0% or 100%.
-- **Execution records:** in `自动化 → 执行记录`, expand a row to see the same current Task flow result as
-  Task Center. For a normally completed Task with ten failed files, both show “流程已完成” plus
-  “文件失败 10 个”; the success rate counts that Task as successful. File failures do not relabel
-  the Task's execution result as failed. Status filters/counts/paging follow Task flow state over the
-  authorized population; required human waiting stays unfinished, and actual Task-level flow failure
-  stays failed regardless of file mix. Original execution times, attempts and file/effect history
-  remain factual when legal continuation changes the current Task status. Records stay compact and
-  read-only with no new execution/recovery control. All-failed is not empty/no-work or successful
-  media organization. This CURRENT amendment changes the result/filter meaning of `V2-AUTO-006`.
-- **Other surfaces:** Files local ordinary-operation status, Task Center, API,
-  export/logs and existing Task-status notifications distinguish flow state from per-file effects,
-  without adding a page or control. Ordinary Copy/Move/Delete already have Tasks and use the same
-  technical-failure completion rule on their originating library page. The operation still shows
-  failure/partial/unknown/missing results; Task completed alone cannot say the file was copied,
-  moved or deleted successfully. Known successful or uncertain operations are never replayed.
-
-Fresh/new-work/same-version restart retains the same Task and independent results. The source-history
-gate still uses actual latest formal file failure/partial even inside a completed Task; a new manual
-request keeps its warning/normal confirmation. Old-task/status conversion and cross-version upgrade
-remain excluded. This accepted amendment changes flow aggregate/rate and execution-record Task result/filter
-meaning while preserving recorded file facts and safety.
-
-## CURRENT — One organizing Task across triggers and recovery (Slice47 PASS / CLOSED)
-
-**2026-10-31 user amendment:** Organizing AND ordinary-file operations (including Copy/Move)
-retire Pause and resume-from-pause across Web/API/CLI and live dedicated dispatch. This supersedes
-REQ-TASK-004 / V2-OPS-007 and affected CURRENT/TARGET pause requirements. Cancellation remains
-cooperative and preserves completed/uncertain effects. Four-type organizing decision/analysis/
-summary/explicit continuation, human/stability waiting and fences remain. The user confirms no
-currently paused organizing Tasks: do not build a pause migration, restoration or compatibility
-executor. Existing history stays readable without deletion, false relabelling or automatic replay.
-This retirement passed Slice47 AC-19 / V2-TASK-007 acceptance.
-
-The user-authorized `V2-TASK-001–011` refactor passed independent A Final Review on 2026-11-03.
-[Slice47](https://github.com/kentinya/mediaflow/blob/ba84272721961c970f1eb85d616a0d129523ab92/SLICE.md) records the original Base and accepted Head. The journeys below preserve
-entry-specific intent, bounded scope, failure/recovery and original execution-record semantics
-through one Task identity; historical Job-based acceptance remains in Git.
-
-- **Goal/entry:** organize live ResourceLibrary selections from Files, let an enabled saved
-  Automation definition run when due, or explicitly Run once on its saved scope. These entrances
-  admit the same kind of durable organizing Task before rule/metadata/target/conflict readiness.
-  Disabled Run once stays schedule-independent; browsing/analysis creates no execution authority.
-- **System runtime settings — 2026-11-03 user amendment (`V2-TASK-011`):** open `系统设置`
-  → inspect the three published runtime values and their scope → edit and Save → distinguish this
-  publication from actual consumer adoption/pending/override. Automation keeps definitions and
-  records; its old settings links navigate here, without a second ordinary form. Invalid/stale/denied
-  Save preserves Active/input; unknown publication is reconciled before another submission.
-  Save 1025/10000 → Files selection → task admission → exact summary → normal confirmation → actual
-  result works without lowering the legal value or routine restart. With capacity 1 occupied by
-  either manual or automatic organizing, a distinct new organizing request explains the full system
-  queue; after safe release, explicitly retry it or let due work reach its next normal check.
-  Same-Task re-entry preserves choices/results/authority if full. No source-label bypass or extra
-  routine confirmation is added. Ordinary asynchronous copy/move/delete keep their own admission
-  rules and local state, while sharing the Worker's idle cadence. Scheduler cadence only affects
-  when Automation due definitions are checked; it does not control manual/Run once submissions,
-  individual task duration or definition schedules. Publication/heartbeats are not business polls.
-  Users no longer see or set “失效判定时间”; no replacement no-progress prompt or total-runtime
-  timeout is added. Current heartbeat, lease/renewal and individual call timeouts still apply, with
-  the same safe controls and uncertain-effect non-replay. Existing snapshots containing the old key
-  remain readable without changing their identity or requiring manual cleanup. This replaces the
-  prior Automation-only scope and intermediate four-setting plan, not historical acceptance.
-- **Visible state:** the exact Task shows queued/discovery/analysis/waiting/execution stage,
-  independent files, bounded explanations, real completed/partial/uncertain effects and current
-  allowed actions. Queued and pre-start failures are Task evidence rather than a separate Job to
-  locate. Close/reload/reconnect/restart finds that same work; unknown responses reconcile the exact
-  request instead of submitting another. No queue token/claim/revision becomes an operator chore.
-- **Action and success:** manual work reviews its exact in-task summary and explicitly confirms
-  selected items/effects. Due work uses configured rules and valid checked Enabled intent without
-  a per-run click; Run once's command supplies this run's intent without a second initial
-  confirmation. The shared engine validates each real plan/source/capability/permission before
-  OrganizerExecutor runs. Per-file Results/attachment effects remain durable; empty no-work,
-  policy skip, unstable/unreadable/incomplete scope and real success remain distinct.
-- **Failure and recovery:** Recognition, Metadata, Classification and Conflict keep their native
-  decision → analysis → exact summary → explicit continuation. Recovery stays in the same newly
-  admitted Task, with each file's source/version, decisions, attempts and results traceable through
-  durable relations. Internal item IDs may change without losing history/links or duplicating files.
-  Other siblings and original attempt evidence remain preserved.
-  Save/analysis never executes media. Technical failures remain factual All history under
-  the existing V2 restriction; uncertain effects remain inspection-only. No fifth flow, generic
-  retry promise, successful-sibling replay or implicit authority refresh is introduced.
-- **Controls:** cancellation and four-type continuation remain cooperative and backend-authoritative.
-  A request is distinct from its acknowledgement and cannot interrupt an in-flight call or undo
-  completed effects. A Task wholly waiting for a human uses no queue slot when no
-  machine work remains; it keeps identity/source ownership without being repeatedly claimed. A cancellation
-  request still in progress keeps its slot until the active call/work reaches a safe boundary. When
-  continuation/confirmation is refused because the queue is full, the Task stays waiting with
-  choices/summary/results retained and no authority consumed. It explains the refusal; the operator
-  can explicitly retry later with normal checks. Saving a decision needs no queue slot. Worker
-  unavailability has truthful task-local readiness; no global monitoring block returns.
-- **Interrupted work:** after restart, continue only the remaining work that existing supported
-  rules and durable evidence prove safe. If a copy/move or other mutation was sent but its outcome
-  was not recorded reliably, preserve that step as uncertain for factual inspection and prevent
-  replay. A timeout, expired claim or missing result does not mean the operation never happened.
-  No promise of seamless automatic continuation at every interruption or new recovery flow is added.
-- **History and same-version restart:** Automation records use the current durable Task flow result
-  under Slice48, with concise failure/next step and server flow-state filtering. Later legal recovery
-  can change that Task result without rewriting original execution times/attempts/file effects or
-  counting another original run. Existing Task/Result/attempt/decision/audit/log
-  identities and new-work history survive same-version reopen/restart, including pre-start failures
-  and four-type continuation. Retained links resolve read-only into proved same-version Task/history
-  or explain unavailability/denial; they never start work or require an old-Job mapping layer.
-  Restart grants no new authority and never automatically replays an uncertain file operation.
-- **Existing surfaces:** Task Center retains two Web views and the four-type Attention
-  union; Files retains initial confirmation and the admitted Task Center detail reopens the same
-  task/preparation readback. Both library
-  kinds keep ordinary-operation progress/recovery locally. Automation keeps definition lifecycle,
-  records/metrics; System Settings owns the three runtime fields. Scoped logs/export, API and health retain
-  their capabilities through Tasks. No Job management page/API/CLI command remains. Capacity is
-  bounded queued/claimed executable work, not new parallelism; immutable old configurations and
-  explicit runtime overrides retain their meaning.
-
-The supported persistence journey is fresh initialization → submit new work → same-version
-reopen/restart → inspect results or safely continue. Old-task migration/import/takeover and
-cross-version upgrade/rollback are excluded, as is V1 support. Failed/partial history from supported
-work and existing immutable configuration readability remain required. Full boundaries and evidence
-requirements live in the Contract/Architecture; no history clearing, new recovery system or arbitrary
-historical Reprocess is selected.
-
-## CURRENT — New organizing after failed/partial history (Slice47)
-
-The accepted `V2-TASK-008–010` extension uses the ordinary Files and Automation entrances.
-
-- **Goal/entry:** use normal ResourceLibrary Files 整理 for a failed/partial file. Definition
-  due/Run once excludes a version only while its latest formal organizing outcome is failed/partial;
-  later manual success removes that failure-based exclusion, with ordinary filters/conflicts still
-  applied. Check each concrete file in shared admission, including selected-directory expansion.
-- **Visible state:** automatic work records excluded files/reasons and free siblings truthfully.
-  Files preparation/summary visibly identifies each affected file's applicable outcome and available
-  target/steps/unknown effects, with bounded readable evidence and a clear reminder to
-  check source/target/Storage before re-organizing. Read/refresh creates no work or Provider call.
-- **Action:** user checks actual effects and uses the existing selected plan confirmation. No new
-  verification page, routine extra checkbox, terminal-failure center or CLI retry command is needed.
-  Existing directories and target/remnant files follow normal conflict policy; explicit overwrite
-  and source-cleanup authority remain separate. A new request uses current configuration and
-  reviewed live source evidence; same-Task four-type continuation retains its legitimate old pin.
-- **Success:** new work records its own effects; old outcomes/Results/pins/steps/unknown evidence
-  and original Automation result/time remain factual. Necessary lock/claim/fence/current handling
-  changes are permitted. Same request readback does not duplicate work.
-- **Failure/recovery:** a file still queued/processing without its own terminal outcome retains
-  normal ownership. A failed/partial file is not blocked solely because its parent Task is running
-  or an old unknown marker remains. No remote-stop proof is required. Backend handoff fences any
-  superseded application owner and preserves siblings; confirmation cannot prove or stop an already sent
-  remote Storage call. Explain that limitation without claiming automated verification. New conflicts,
-  source/plan changes, denied authority or queue-full retain normal explicit correction/readback.
-
-The standalone retry command was retired in Slice47. Slice 58 retired the general CLI.
-The history warning and explicit confirmation remain in Web Files. Unrelated history appends do not by themselves require an extra confirmation. Source identity
-is canonical Storage/path plus comparable version, not a pathname blacklist or a new FileIndex.
-Only latest failed/partial outcomes cause exclusion; an earlier failure is not permanent after success.
-
-## Readable actions and Entry
-
-Open Entry or a V2 page/dialog → distinguish text, availability and focus → submit the permitted
-action → read success or bounded failure/recovery. Shared primary/secondary/danger/link/icon actions
-and directly related Entry fields stay legible in normal, hover, focus, selected, busy and disabled
-states. Enabled text meets AA contrast; keyboard names/focus and duplicate-submit guards remain.
-The shared light theme covers the Entry controls. Current sign-in and continuation follow Slice57.
-Reconnecting does not replay a command.
-
-## Product Experience Priority
-
-Choose the most direct complete Web journey that preserves correctness, security and data integrity.
-Automate determinable scope/capability/permission/freshness checks; interrupt for meaningful intent,
-authority escalation, ambiguity, conflict, uncertain effects or irreversible/destructive scope.
-Internal tokens/grants/revisions/claims/fences remain backend mechanisms, not ordinary user chores.
-Day-to-day work and diagnosis use the Web and its authorized API. Service startup and host maintenance have dedicated entries.
-
-## Product completion contract
-
-Every capability completes **goal → entry → visible state → action → success → failure → recovery**.
-API and Web share application behavior. Active is the actual immutable runtime snapshot; admitted
-work retains its legitimate pin. Analysis/Preview has zero media mutation and no execution authority.
-Only OrganizerExecutor mutates Storage after explicit effect permission. No silent overwrite/delete,
-link fallback, unsafe path, secret leakage, successful-sibling replay or automatic uncertain replay.
-
-Show bounded decision explanations. On failure identify item/stage, durable state, known effects,
-safe repeatability and the legal next action. Retry alone is not recovery. Unknown submission outcomes
-are reconciled from durable identity before another explicit attempt; reads never replay work.
-
-## Configuration lifecycle
-
-- **Goal/entry:** change runtime behavior through Settings/Configuration or focused business forms.
-  Open `运行设置`, `常规设置`, `API 令牌` or `配置工具` from the top of `系统设置`.
-  Use `外观设置` for [browser-local appearance](#web-entry-and-local-appearance).
-  Account setup and configuration recovery appear when needed. Open `配置工具` to view the system
-  configuration JSON, download the complete package or import a file. View rules in the Rules workspace.
-  Sidebar entry keeps the previous page until Settings can show its default content, then uses the
-  shared slide. Tabs keep their current content during a slow read and show the shared line at
-  200 ms. Returning to the runtime form preserves the input and shows it at full opacity.
-  Browser refresh of the default Settings URL reveals the page with its ready content. Refreshing
-  an explicit tab keeps the Settings header and selected tab visible while it reads. Both use the
-  same line after 200 ms. Appearance restores browser-local preferences after sign-in is confirmed.
-  Refreshing the issued-token list keeps the current rows visible during the read.
-- **State:** production startup publishes default Active once on a fresh installation. Settings
-  shows the current published values and runtime adoption under `运行设置`; published history is retained separately.
-  Only Active governs runtime. Settings synchronizes automatically, keeping edits in progress when published
-  values change. Configuration drafts are retired. A configuration schema 11 or other
-  previous-version store is refused before any write: keep the intact file for the version that
-  created it when its data is still needed, or start this version with a new empty data directory.
-- **Action:** edit typed settings or business objects and explicitly apply. The backend binds the
-  exact Active baseline, validates locally and publishes atomically. Select a local JSON or
-  portable-package file and choose `核对并应用`. Full JSON import replaces the entire document;
-  portable-package import keeps its own applicability checks.
-  Other groups' unsaved input stays available. In `运行设置`, edit the three runtime fields and
-  choose `保存设置`. The status card shows the published value, actual value and adoption for each
-  service. See the [page guide](configuration.md#system-settings-web).
-- **Success:** the validated candidate becomes runtime Active atomically; old work keeps its pin.
-  Publication checks no credentials or connections and starts no media Task, scheduled occurrence,
-  notification or Storage mutation. Run diagnostics separately when needed.
-- **Failure/recovery:** rejection preserves prior Active and the selected file. To correct file
-  contents, edit the file locally and select it again. After a full JSON conflict the page keeps
-  the selected file, reads the actual Active and offers `确认整份覆盖并发布`
-  against the version just read. If the read fails, retry the read rather than publishing. A further
-  change refuses the write again. A lost answer is verified from the original request without
-  replay; its result and current Active are shown separately. Corrupt Active requires authorized
-  full replacement.
-
-[Configuration](configuration.md) owns exact fields, lifecycle APIs, secret references and checked
-publication. Reference-safe removal preserves media, Results and historical snapshots; it cannot
-silently publish unrelated unsaved changes.
-
-## First-time setup
-
-- **Goal/entry:** use the host-issued setup code at `/` to create the sole administrator.
-  Continue in `系统设置` (`/configuration`) to see the published defaults.
-- **State/action:** on a fresh database, production API startup publishes one empty business
-  Active and system audit. Settings reads it; no manual initialization, mandatory media forms or
-  generated Storage, recognition or policy defaults. Inspect system-settings JSON, download the
-  complete package or explicitly import a replacement.
-- **Success:** go directly to the relevant business pages to add objects as needed. Settings
-  shows the Active identity in `配置工具 → 配置 JSON` without a special empty-Active notice.
-  Unavailable configuration remains a separate recovery state. Save validates declared references
-  without probing readiness. Browsing/transfer need not require the media pipeline.
-- **Failure/recovery:** if startup publication fails, fix the reported cause and restart. Broken prior
-  Active uses explicit full replacement, not automatic first setup. Return to the allowlisted
-  originating page and refetch.
-
-The system-settings JSON defaults to actual Active, never a historical substitute. Portable exports
-retain safe environment references and supported managed fields, excluding database/principal/token
-deployment authority and unsafe URL credentials. Advanced edits are backend schema/field-allowlisted;
-restart-only settings are never presented as already consumed.
-
-Fresh Compose needs no media mount. Local roots must be explicit paths visible to the running
-container/UID/GID; host `/`, Docker socket and arbitrary unmapped paths are unsupported. Correct a
-missing/denied root by fixing the mount/ownership or configured path, then retry the bounded
-read/check.
-
-## Storage management and root recovery
-
-- **Entry and inventory:** open `存储管理` (`/storage`) from the sidebar. The inventory
-  shows name, ID, enabled state and row actions from the current Active in compact cards.
-  Type, location and references are available from View, not repeated in the inventory.
-  Near the bottom it appends the next bounded batch from the stable ID cursor, keeps every
-  read row in place and ends after the last batch. If a continuation fails, the read rows stay
-  visible and `重新加载` retries the same batch. The first read reserves one row in the same frame
-  as the ready list. Only a slow read shows a sweeping bar; ready rows are usable immediately
-  while that bar fades in place. Reduced motion replaces it without a fade.
-  A healthy empty Active shows `没有存储` with the Add entry. An unavailable or unreadable Active shows
-  the configuration-unavailable state with the configuration troubleshooting entry; the
-  API publishes the default empty configuration before it serves. An explicit main-list read
-  failure keeps the page header and shows `暂时无法读取存储清单。` with `重新读取` in the list
-  area instead; a rejected session or missing permission still uses the shared authority and
-  forbidden states. There is no keyword search, type filter or provider count.
-- **Open a card:** View, Add, Edit, Copy, Enable, Disable and Remove wait silently for the first
-  0.5 seconds. A fast read opens the complete card; a slow read shows the compact `加载中`
-  card for at least 0.5 seconds before handing over in place. Reads share one 8-second deadline
-  from the original click. Loading, failure and timeout use a 194 px status card on normal
-  desktop viewports. Close and reopen from the original control. If an object or copy source was
-  removed, the failure card explains what happened and starts an inventory read. The old list stays
-  visible through card exit. After exit the list shows the result, continues waiting for that same
-  read, or offers a read-only retry. Focus returns to the invoking control or its fallback.
-- **View and diagnose:** show `基本信息` and `引用情况` before the check result. Only a matching
-  enabled Storage on the observed Active, with the required permission, gets a bounded read-only
-  check. A successful check silently updates supported evidence. On a root or credential fault,
-  keep the facts visible; fix the indicated service, mount, path, permissions or credentials
-  and reopen View if safe. Reopening during the check shares it. After a lost or unsafe result,
-  reopening only reads newer evidence for the same Storage and Active without a new POST.
-  Old, missing or unreadable evidence cannot settle the result.
-- **Forms and lifecycle actions:** Add, Edit and Copy use four steps for the six provider choices and
-  use `保存` in the last step.
-  Edit keeps its ID; Copy prefills the source and suggests an editable ID, then saves disabled.
-  OpenList empty root and `/` both display as `提供商根目录` and keep their exact saved form.
-  Closing a changed form uses the discard confirmation. Browser Back while idle and page
-  refresh discard the draft immediately. Disable blocks enabled library
-  references; Remove blocks every library reference. A blocked action opens only the reference
-  card. Long references wrap and the card body scrolls with the action buttons within reach.
-  Opening a lifecycle card reads the current configuration and checks action availability for
-  that command. Confirm sends one request for the version shown. The server checks the version,
-  permissions and references. Browser Back is held while that request is pending.
-- **Wait and read back:** the final click sends at most one write. A slow command reveals progress
-  after 0.5 seconds. Confirmed success starts the inventory read immediately. Painted progress stays visible for at least
-  0.5 seconds from its first paint and exits immediately when that minimum is already met.
-  One upper-right success message appears after exit. The old list stays behind the card through exit.
-  A pending post-close read keeps the old table for 200 ms, then shows the readback state.
-  A successful read of the published or a newer Active places a new row at the top, a copy below
-  its visible source, and an edit in place; a copy edited without refresh stays beside its source and refresh restores ID order.
-  The submitted evidence is checked separately from the current row, so a row changed by another session shows its current
-  value and is not highlighted; a recovered readback does not replay the highlight. The matching row is highlighted once for 560 ms. Enable
-  and Disable reveal the new state, and removal moves the remaining rows into place. Reduced motion
-  completes placement directly. A list-read failure shows `清单读取失败` and offers `重新读取` to repeat just the inventory GET.
-  Each failed readback of a confirmed save also gets one automatic read after one second; a manual
-  retry supersedes the silent read, and its failure leaves only manual retry. A successful refresh
-  restores the current list. Rebuilding after an Active change keeps the last list until the
-  browsed range is available from the same revision. A failed continuation retries its cursor.
-- **Confirmed refusal:** a form keeps input and explains the field, conflicting state or
-  failure and next action. A confirmed write failure directs the deployment administrator to
-  [database permissions and disk space](deployment.md#failure-and-recovery); save explicitly in
-  the same card after repair. After a conflict reread and review before a new save. If the Copy
-  source changed, `重新读取` fills the latest source settings while keeping the copy name and ID.
-  If the server rejected Save because the edited object or copy source was already removed, the
-  card closes, shows why it was not saved and rereads the current inventory page. Lifecycle
-  refusals close and explain the reason and next action. A definite 401 opens formal sign-in;
-  the same administrator can recover the form input for review and explicit Save.
-  Lifecycle commands must be selected again. A permission refusal is not session expiry.
-- **Unconfirmed command:** only the original request's receipt can prove a publication or
-  refusal during the wait. A later Active change can be shown separately from a proved
-  publication. If still unconfirmed at 8 seconds, the card closes and shows
-  `操作超时，请以实际页面为准`. A late response does not surface; refresh reads only the current
-  list. Reopen directly from the original entry if needed. It does not resume the old command,
-  restore its draft or send another write without explicit confirmation. Timeout is not rollback.
-
-Storage Save and lifecycle commands only change configuration. They do not probe the provider,
-start work or move/delete files; already admitted work keeps its own pin.
-[Slice 64 acceptance](progress.md#latest-accepted-closure--slice-64)
-
-## Recognition and rules
-
-识别配置、元数据、命名、分类和整理策略的主清单统一使用紧凑卡片，显示名称、ID、适用状态和原操作。
-摘要与引用计数不再占用主清单；停用／移除的引用限制保持。
-
-**Current — Slice 61 PASS / CLOSED.** From the sidebar, open `/rules`. It starts at
-「识别配置」, then offers 「元数据策略」「命名规则」「分类规则」「整理策略」. The five inventories
-read the current Active in raw ID order. Scroll down to append rows in the current tab.
-The tabs share a layout without a search or filter row. An empty tab shows
-「暂无…」 and, when authorized, 「添加第一条…」. A recognition
-row shows its name, ID and enabled state. 「查看」 opens the real object in a read-only card.
-The four policy lists show real reference impact; recognition references are checked when relevant.
-Switching tabs preserves the workspace position and reuses the recognition inventory during the same
-visit, without displaying results older than the observed Active. A full reload keeps the page header
-and tabs visible while reading a fresh inventory. Going to System Settings and back under the same
-account follows the [list return behavior](#清单加载保存和重试). The list address stays in place
-when opening a card. A saved item outside the loaded range is read by its exact ID.
-
-- **Set up recognition:** Add or open one configuration to set the name and description, ordered
-  match groups, four policy references and a target MediaLibrary. An incomplete disabled configuration
-  can be saved; enablement needs effective references. An empty match list does not match every file.
-  Edit keeps the ID; Copy opens the saved source in a new form with a new ID and disabled by default.
-  Enabling, disabling and removal require confirmation; blocked dependents open a reference card
-  without a submit button. Organize has no enable/disable action.
-- **Edit policies:** Add, Copy and Edit use the card above the same inventory, with exact saved Edit
-  links and separate settings and applicable tests. Naming templates highlight variables inline.
-  Templates retain native selection, multiline editing and IME input.
-  Classification's internal rule list supports inline edits and a small Add dialog with blank or
-  template input; adding to the outer form is not publication. Edit safe relative directories there;
-  the library and its root belong to the recognition configuration, not the classification rule.
-  Condition tags use consistent colors and can be removed with the keyboard. Paths preserve
-  meaningful boundary whitespace.
-  The cards retain keyboard operation, scrollable content, focus return and reduced motion.
-- **Read a card:** A fast read opens ready. After 0.5 seconds, a pending read shows a compact loading
-  card for at least 0.5 seconds before the same card reveals the form or error. At eight seconds,
-  an unfinished read shows a read timeout. Close and reopen from the original action; late responses
-  do not replace the current subject. Unsaved edits offer an explicit discard decision.
-- **Publish:** Save validates locally and publishes one exact successor; it does not test credentials,
-  probe Storage or start work. During submission the action is locked. A slow response shows progress
-  in the primary button after 0.5 seconds, for at least 0.5 seconds when shown. Known success closes
-  the card, shows a short notification and reads current Active. This list read is not a second write.
-- **Recover:** Known rule save and lifecycle refusals keep the correctable input. Correct the named field or
-  reference, change a duplicate ID, or reread current configuration before another explicit save.
-  A reread only pairs retained input with the current baseline when the subject or copy source
-  still matches. If the edited object changed, reopen it. If the copy source changed,
-  rereading loads its current settings and keeps the proposed copy name and ID.
-  A removed object requires returning to a refreshed list. Lifecycle refusals close the confirmation
-  and explain the next step (reopen reference impact, correct dependencies or restore Active in
-  Settings). If latest Active cannot be read before confirming a lifecycle action, no command is sent.
-  An expired session requires signing in again; correctable same-account form input is kept for
-  review, but no old command is sent after sign-in.
-- **Unconfirmed response:** While waiting on any rule save, enable/disable or removal, the workspace can read the original
-  response record without resending. At eight seconds all six write actions close and show only
-  「操作超时，请以实际页面为准」. Reads of the old command stop. Reopen from the list to read the
-  current object and explicitly confirm any new operation. Refresh reads the current inventory,
-  not the old receipt or old draft; a disconnected refresh shows the read failure, not cached Active.
-- **System Settings:** General readiness/identity diagnostics and complete configuration-package
-  import/download remain. Neither on-page configuration previews nor content-area links manage
-  or display rule objects. Use the sidebar to enter Rules. No manual first-publication action.
-
-### Object-scoped tests and complete-flow checks
-
-Rules checks run only when explicitly requested. Metadata has separate connectivity and title/year
-query results. Naming tests the current template with typed samples, and Classification tests its
-conditions and relative path without choosing a library. Organize describes its effects in settings
-and has no single-object test. Results belong to their own input and become stale after relevant edits.
-
-Open 「完整流程检查」 in the recognition form to verify the exact published graph, not unsaved input.
-The check shows recognition competition, resolved policies, names and target path, or the first
-missing prerequisites. Offline identity is labelled synthetic; online Metadata is explicit.
-No Storage access or execution permission is involved. A passing check does not establish
-reachability; if needed, use the separate Storage diagnostic. Correct the named prerequisite,
-then run the check again. Files and Automation keep their own admission and execution checks.
-
-### Naming and classification destination
-
-The resulting target is the selected MediaLibrary root + Classification's safe relative path +
-Naming's directory and file name. Reusing Naming and Classification does not change recognition
-identity or select another library. A missing or disabled configured destination blocks planning.
-Later publication does not change the original snapshot and destination of an admitted task.
-Earlier rule shapes and database versions are unsupported, not converted.
-
-<a name="current--organizing-rules-dialogs-and-readability-slice54-pass--closed"></a>
-
-[Slice 54's accepted card foundation](https://github.com/kentinya/mediaflow/blob/05b51268f60f8cc932f6c71d9cfa1efac1227b3e/SLICE.md#a-final-review--pass--closed)
-is retained where the [Slice 61 acceptance](https://github.com/kentinya/mediaflow/blob/e553aae7c5723bd7e6182bc11dabee28db66330b/SLICE.md#a-final-review--pass--closed) did not replace it.
-
-## Real Storage Files
-
-- **Goal/entry:** browse physical sources at `文件` (`/resourcelib/files`) or a
-  ResourceLibrary link; MediaLibrary has the separate destination journey below.
-- **State:** enabled ResourceLibrary cards, exact relative root/breadcrumb, bounded deterministic live
-  entries in a list, scroll continuation, selection and meaningful capability/error state. No FileIndex membership,
-  FileID/occurrence/fingerprint authority, recognition-result or organize-status feedback.
-- **Action:** navigate and select a bounded file/folder scope, then explicitly submit organization into its durable task. Viewing is a bounded read, never recursive discovery,
-  Provider lookup or work.
-- **Success:** exact names/paths survive normalization, hover/focus, breadcrumbs and long-name toolbar
-  reflow. Boundary whitespace is visibly/assistively distinguished; shortening never changes identity.
-  Refresh reconciles live entries/selection and removes vanished entries without losing a
-  still-valid selected library/path.
-- **Failure/recovery:** explain missing/denied root, timeout/provider, invalid/stale cursor/path,
-  capability/conflict or escape. Correct binding/path or retry the bounded read; absent paths never
-  trigger alternate trimmed-path guesses. Preserve read-failure state when the current directory vanished.
-
-Library cards show icon/name/selection/menu, no Storage/root/count/capacity. Selected context shows
-enabled state and exact configured path only, not a repeated name. Disabled libraries are hidden
-truthfully with an existing Web re-enable path. The current written composition and responsive/
-keyboard states are in [Files specification](file-page-visual-spec.md) and
-[MediaLibrary specification](media-library-page-visual-spec.md).
-
-OpenList browsing and native Move／Rename checks use directory attributes. The verified result
-records the target's actual attributes and, for Move, the source's disappearance. NFO parsing,
-Hash checks and streamed transfers read content according to the selected operation.
-
-### Browse feedback, selection and table controls
-
-Both library pages share one responsive list, the compact path bar and scroll continuation.
-The four data headings cycle through ascending, descending and original order for loaded
-entries. Narrow layouts show each file's attributes under its name. Sidebar entry, browser
-reload and navigation use the shared slow-read line. Background directory reads preserve the
-displayed list while pending.
-
-ResourceLibrary Files also keeps the checkbox column and the floating batch organize entry.
-Space toggles the focused checkbox. Select all applies to loaded entries. Sorting, scroll
-continuation and background updates preserve still-current selections. Moving to another
-library or directory clears them. Folder clicks open their exact paths.
-
-### File browsing and selection
-
-Use the toolbar to browse and Files entry checkboxes to select. Folder menus offer Open, and
-eligible ResourceLibrary entries also offer Organize. Both pages retire Create Folder, Create Text
-File, Copy, Move, Delete, Rename, text Edit and the current-page operation dialog and URL selection.
-Library configuration Add/Edit/removal continues from the library cards. The corresponding service
-APIs and background execution are retired. Opening an existing runtime database for writing removes
-the retired operations and related records without touching media files.
-
-### Library Add/Edit/removal
-
-Add ResourceLibrary from `+ 添加资源库`; edit either library kind through its selected-card menu.
-The three-step centered card is `基本信息 → 存储位置 → 确认`, opened only by explicit intent. Edit loads exact
-Active, keeps ID read-only and allows name/enabled/Storage/kind-relative root while preserving hidden
-configuration. One Save/`保存并激活` validates structure and references locally and publishes
-atomically; no ordinary Draft/Validate/Activate ceremony.
-
-Success makes an enabled library selectable. A MediaLibrary Storage/root change reads the new
-root; if it is unreadable, fix access and use `重试` to retry only the read. A name-only edit preserves
-a valid directory. Disabled results remain labelled/recoverable. Configuration changes never create,
-move, migrate or delete physical contents. Reference-protected removal differs from Delete of
-interior entries. Invalid/duplicate/stale input or failed publication preserves prior Active and
-correctable fields; refresh stale authority and verify unknown outcomes before another submission.
-
-## CURRENT — MediaLibrary files and separate ResourceLibrary navigation
-
-- **Goal/entry:** browse destination files at `媒体库` (`/medialib/files`). Old `/library`
-  and `/library/files` provide explicit recovery links without automatic work or redirect.
-- **State/action:** shared cards, exact breadcrumbs, a fixed-width-column list, scroll
-  continuation and library configuration actions. All four column headers cycle through ascending,
-  descending and the original order for loaded entries. On narrow screens the file attributes
-  appear below the name, with all four sort options above the single-column list.
-  The current directory updates every
-  30 seconds in the foreground, on return to the tab, and on reconnection.
-- **Success:** live entries are independent of prior organization/index membership, and enabled Save
-  publishes actual Active. Equal IDs never exchange ResourceLibrary/MediaLibrary scope or evidence.
-- **Failure/recovery:** use Web configuration to re-enable a disabled library, choose another library
-  when its root is unavailable, or retry the read after restoring Storage access. Unknown writes are not
-  replayed on refresh or reconnect.
-
-No MediaLibrary Organize/Scan/Preview, general cross-kind direct transfer, browser Upload/Download or
-arbitrary media edit. Source Files retains its separate organization and return context.
-
-## CURRENT — Live lists without FileIndex
-
-ResourceLibrary Files and MediaLibrary share the same bounded live Storage browse through
-`GET /api/resource-libraries/{id}/files` and `GET /api/media-libraries/{id}/files`. Select exactly one library kind/ID and relative directory; preserve exact names,
-kind-bound pagination and unknown totals. Missing Active/library, confinement, stale cursor,
-permission and Storage failures explain the next safe read/configuration action, never an empty
-index fallback. Listing creates no catalog/observation/work/result/authority or Provider/Hash/media
-effects and does not initialize or upgrade a database.
-
-FileIndex products, global catalogs, repositories, schema and sync/reprocess/repair dependencies
-are removed. Old FileIndex Web addresses show the generic not-found page and old API routes return
-404. Explicit organizing/maintenance/recovery retains work-scoped source evidence, plans, pins,
-results and audit; no existing runtime data or media is cleared.
+This document describes current operator journeys and completion semantics. Stable scope and IDs
+live in [Requirements](requirements.md) and [V2 Requirements](v2-requirements.md). Technical
+contracts live in [Architecture](architecture.md). Page-specific field details remain in
+[Configuration](configuration.md), the [Files specification](file-page-visual-spec.md), the
+[MediaLibrary specification](media-library-page-visual-spec.md) and the
+[Task Center specification](task-center-page-spec.md).
+
+## Entry and appearance
+
+<a id="current--form-discard-confirmation"></a>
+
+A connected operator opens the Web root `/` and reaches Explore. Supported deep links restore the
+intended page after sign-in. ResourceLibrary Files, MediaLibrary, Rules, Storage, System Settings,
+Automation, Task Center and Notifications retain distinct navigation identities. Retired routes use
+the normal not-found or authentication boundary. The public business API uses `/api/*`.
+
+A fresh supported database can start without media configuration. Production API startup publishes
+the default empty-business Active once. The first administrator uses a short-lived host-issued code.
+A broken previously published Active follows authorized recovery instead of silently installing
+defaults. See [first-time setup](#configuration-and-first-time-setup).
+
+System Settings provides the two themes, four built-in scenes and one browser-local image. A saved
+appearance is scoped to this browser profile and origin, applies immediately, survives refresh,
+reopening and sign-out, and can be reset to defaults. Older image reads cannot replace a newer
+choice. Appearance does not change business configuration. These journey boundaries use
+`V2-RETIRE-001`, `V2-UX-004`, `V2-UX-005`, `V2-UX-013` and `V2-UX-014`.
+
+## Shared feedback and list refresh
+
+Fast reads open or update content without a transient loading flash. A first read that remains
+pending can show the shared line after 200 ms. Existing valid rows remain visible during background
+reads. A pending tab keeps its current content until the target read settles. Page geometry stays
+stable while progress appears or exits.
+
+Workspace lists append bounded server-cursor batches near the end of the list. A failed continuation
+retains previously loaded rows and retries the same batch. A stale cursor rebuilds the requested
+range from the beginning. Changing library, path, query, account or task isolates late responses.
+Shared feedback mechanisms own timers and animation; each workspace retains its own query,
+permissions and recovery actions.
+
+A checked write locks and sends on the explicit submit. Visual progress never delays the request,
+confirmed outcome or necessary readback. Unknown writes are checked through their original request
+identity. A failed read is retried as a read. Reduced-motion preferences keep all content and
+actions usable.
+
+## Identity and authentication
+
+A single Web administrator signs in with the database-backed account. The server manages sessions
+and sets an HttpOnly cookie. Refresh keeps an authorized route. An expired session returns to sign-in
+and can continue to the allowed original page. A definite authentication rejection asks the
+operator to sign in; a permission refusal remains associated with the authenticated account.
+
+An administrator may issue read-only or administrator API tokens with a name and expiry. The token
+is shown once and can be revoked from System Settings. Script tokens remain subject to each route's
+normal backend permissions. An explicit invalid Bearer is not replaced by the browser session.
+Expiry, revocation or permission changes affect later requests. Durably admitted work retains its
+original actor, scope and pin, while a separately required confirmation, continuation or cancellation
+checks current authority.
+
+## Configuration and first-time setup
+
+The configuration journey is to inspect actual published values, make one deliberate change and
+confirm the resulting Active. Settings shows runtime settings, general settings, API tokens and
+configuration tools. The configuration JSON represents current published values. Full JSON import
+replaces the document; portable packages keep their receiving-deployment applicability checks.
+Business forms use focused, typed publication.
+
+The backend validates references, structure and safe paths locally against the exact Active
+baseline, then commits the successor and audit atomically. Save does not resolve deployment
+credentials, test external connections, call a Provider or deliver a Webhook. Explicit diagnostics
+and actual work retain their own permissions and readiness checks. A successful publication does
+not start media work.
+
+A rejected publication preserves prior Active and correctable input. A stale whole-document import
+reads actual Active and requires explicit confirmation against that version. A lost response reads
+the original request evidence and current Active separately. Reopening, reconnecting or refreshing
+never resubmits a write. Business configuration has no ordinary Draft workflow. A supported
+previous-version database is kept for its creating version; this version starts with a new empty
+data directory. See [Configuration](configuration.md).
+
+## Storage management
+
+Storage Management lists configured Storage objects. Add, Edit and Copy preserve provider-specific
+fields and immutable edit identity. Copy is disabled until explicitly enabled. A focused Save uses
+local validation and the exact Active baseline. Storage diagnostics are explicit read-only checks;
+Save does not imply that credentials or a remote connection were tested. Removing a referenced
+Storage is blocked with the actual impact. Removing configuration never deletes files.
+
+A slow card read stays within the same card. A definite failure or timeout has its own state and
+can be reopened from the original row. An unknown write is reconciled through the original request
+receipt. Only a matching durable receipt proves its result. A current inventory read is separate and
+cannot substitute for that receipt. A failed post-save read is recoverable with a read-only retry.
+
+System runtime settings show published values and actual resident adoption separately. Saving
+capacity or poll settings does not prove that every Worker or Scheduler adopted them. An explicit
+new Task that exceeds organizing capacity is refused with its real queue state and safe next action.
+
+## Recognition and Rules
+
+Rules owns recognition configurations and their ordered match groups, four policy references and
+target MediaLibrary. A recognition rule chooses only a RecognitionType. Reusing another type's
+Naming, Classification or Organize policies leaves the recognition identity unchanged. For example,
+RecognitionType C using policy A still produces C.
+
+The operator opens the five-tab Rules workspace, reads the current Active inventory, and adds,
+edits, copies, enables, disables or removes a recognition configuration using its checked card.
+Search and analysis create no Draft, work or mutation authority. A save validates the whole
+candidate locally and publishes one exact successor. Disabled or missing references, invalid
+conditions, unsafe paths, stale baselines and impact failures preserve prior Active and explain the
+next action. Unknown publication is reconciled against its exact request before a new explicit
+submission.
+
+Object tests bind their candidate and necessary references to the observed Active and remain
+zero-mutation. The separate complete-flow check evaluates the exact published graph, recognition
+competition and safe destination composition without probing destination Storage. A passing check
+does not establish destination reachability or grant execution authority. See
+[Configuration](configuration.md#native-v2-organizing-rules-management).
+
+## Explore
+
+Explore reads TMDB movie and television browse, search, options and detail through the provider
+interface. The page identifies the source and any fallback text. Filters use the supported type,
+genre, language, year, rating and sort meanings. Search is an explicit separate mode. Changing
+conditions starts a new result context and isolates late responses.
+
+The grid appends and can revisit bounded result pages while keeping the reader's location. A failed
+batch retains successful results and retries that batch. Empty results, missing details, Provider
+configuration, authentication, rate limits, timeouts and malformed responses remain distinguishable.
+Public images use the approved source paths and CSP; credentials remain server-side. Detail opens
+above the current grid and closing, Escape or browser Back restores conditions, loaded range,
+scroll and focus. Explore reads no media Storage, creates no Task, publishes no Active and grants no
+organizing authority. See the [Explore requirements](v2-requirements.md#experience-and-interface).
+The default homepage and no-page-title presentation are covered by `V2-EXPLORE-001` and
+`V2-EXPLORE-012`.
+
+## Files and MediaLibrary
+
+ResourceLibrary Files and MediaLibrary show live Storage entries under the actual Active library
+kind, ID and root. Browsing directories, refreshing and continuing a bounded page do not create a
+file catalog, Task, observation, Result, Provider lookup, hash or media mutation. Names, Unicode,
+spaces and valid relative paths remain exact. A page cursor is bound to its library kind, identity,
+Active configuration and directory. Live changes can invalidate a continuation; an invalid cursor
+or failed read offers a scoped read recovery. Listing never falls back to a FileIndex.
+
+ResourceLibrary Files is the only new manual-organizing entry. MediaLibrary is a destination and
+browsing surface. Its rows never offer Organize. Ordinary folder/text maintenance, rename, copy,
+move, delete and text editing are retired from both pages. Existing transfer and organizing Tasks
+remain readable from their owning journey.
+
+Library configuration uses the selected Files page to add or edit a ResourceLibrary. A Save keeps
+the same configuration authority, preserves fields and validates the exact candidate. Removing a
+library with current references is blocked. Configuration changes do not move, delete or migrate
+physical files. MediaLibrary configuration follows the same reference-safe publication semantics.
+The live-browsing and direct-maintenance boundaries are `V2-FILES-005` and `V2-FILES-007`.
 
 ## Manual organize
 
-- **Goal/entry:** explicitly organize selected live ResourceLibrary files or bounded folders from
-  Files only. In either Files view, selecting entries shows `批量整理` at the lower right.
-  Task Center continues existing admitted work. MediaLibrary is not a source, and
-  indexed paths provide no admission.
-- **State/action:** exact source identities, durable intent, allowed recognition/metadata/classification
-  choices, zero-mutation plan/attachments/conflicts/capabilities/effects and selected items. The
-  Files command admits its durable pinned task before business readiness; rule/metadata/target/
-  conflict resolution then happens inside that work. Review
-  the plan and separately confirm exact execution plus any permitted overwrite/source cleanup.
-- **Success:** server-held short-lived single-use authority binds authenticated principal, immutable
-  plan/configuration/item subset/effect scope; atomic execution admission consumes it inside the
-  already admitted organizing work.
-  Worker rechecks reviewed Storage/path/fingerprint directly and OrganizerExecutor executes only that
-  scope. No CLI issuance, raw token transfer or FileIndex re-resolution for normal V2 work.
-- **Failure/recovery:** source/plan change, stale permission/pin, conflict, capability or pre-mutation/
-  partial/unknown effect explains durable state per item. Re-analyze the legal scope and obtain fresh
-  intent when necessary; completed/ignored/uncertain siblings are not re-executed.
+### Entry and preparation
 
-Task Center offers `继续整理` only while the linked Files work remains continuable. A healthy
-unconfirmed summary stays reachable from All after leaving, reload or re-authentication.
-Ended work has no 文件整理准备 section, ending notice, `查看只读摘要` or `从文件页重新发起`
-entry. The operator reads actual flow, independent file results and inline evidence in the same
-Task detail above its preserved list; new organizing still starts from ResourceLibrary Files.
-An old in-place continuation address for ended work opens the same Task detail and removes the
-organizer marker. An old Files preparation address can point to the linked Task results. The
-current Files card still reports its own preparation outcome, including cancellation and limits.
+The operator selects live files or bounded folders from ResourceLibrary Files and chooses Batch
+Organize. One admission creates durable preparation under the current Active pin before business
+readiness is known. The original request identity is retained. If the admission reply is lost, the
+page checks that exact request and does not submit it again. A definite backend refusal says whether
+work was created and preserves the original selection when it can be corrected.
 
-The top-level `继续整理` action requires an exact backend-continuable preparation and ordinary
-batch confirmation. Four-type recovery confirms its new plan inside the same file evidence instead.
-The action opens the shared organizer above the same Task Center list/detail, retaining the original
-position and keeping focus and Escape with the topmost card. If a background detail read fails after
-opening, the same card retains drafts and the original submission for `重新读取任务`. No association or
-eligibility means no entry or guessed work. See the [Task Center specification](task-center-page-spec.md#手动受理与确认).
+The preparation card stays above the original Files directory. It shows the real scope, checking,
+stability and analysis state, bounded exclusions and read failures. Discovery is read-only and
+uses the admitted Task's pinned configuration. The Worker checks exact sources, required real
+stability intervals, configured depth and item bounds, recognition, metadata, attachments, target
+paths, capabilities and conflicts. Incomplete scope cannot become an executable first-N prefix.
+The current limit is 100 primary files. An over-limit preparation stops before plan confirmation
+and directs the operator to narrow the selection from Files.
 
-A failed file can be selected again in Files without cancelling a failed Task or clearing records.
-For A failed and B/C still waiting in a legitimate flow, A is read-only and unselectable in the old
-summary; B/C keep their original selected confirmation. A's new work uses current configuration,
-complete analysis and a new explicitly confirmed summary. If the entire flow has ended, none of its
-old items can execute from that summary. Old results and completed/uncertain effects remain under
-the [source-history journey](#current--new-organizing-after-failedpartial-history-slice47).
+Healthy empty, refused scope, unavailable Worker, cancelled preparation, incomplete traversal and
+analysis failure remain distinct. Closing the card does not cancel admitted work. Eligible
+Task Center continuation reopens the exact preparation in place.
 
-Each new organizing request identifies its live source again under its pinned query type, without
-automatically copying a historical Provider ID/type into the new choice. Analysis reads current
-local NFO evidence and uses the configured Provider cache. A new ambiguity requires a choice for
-that request.
+### Review, confirmation and result
 
-If the matching `.nfo` for `无耻之徒.2011.S01E01.mkv` has `<title>试播集</title>`, MediaFlow
-uses `<showtitle>` for the series search when it has a value. Otherwise it uses the series name
-parsed from the filename or directory, `无耻之徒` in this example. After matching the series,
-MediaFlow verifies S01E01 against the Provider’s episode list. See the
-[NFO rules in the processing pipeline](architecture.md#processing-pipeline).
+When an exact plan is ready, review each primary file and its attached evidence. A metadata or
+classification decision saves only that legal decision and requests zero-mutation reanalysis. The
+resulting exact summary must be reviewed before confirmation. Previous/Next preserve each file's
+draft and inclusion state. A changed source or plan requires a fresh summary. Ready, unready,
+unselected, refused and already-recorded items remain separate.
 
-For a file such as `黑袍纠察队.2024.S04E01.mkv`, automatic title search checks which work contains
-the requested season and episode, including works that premiered before 2024. When a season is
-unavailable or a requested episode is missing, the affected file can return to **修正作品搜索** with
-the mismatch reason. Open the file in the organize dialog or under **任务中心 → 需要处理 → 元数据**.
-Both entries show the same file's current search inputs. Choose a work that contains the required
-episodes, save and re-analyze, then review the new summary before confirming. Provider connectivity,
-authentication and rate-limit failures keep their technical failure reasons.
+Batch confirmation binds the original summary, exact selected items, principal, configuration pin
+and permitted overwrite or source-cleanup effects. The backend consumes single-use authority and
+admits execution atomically. Unknown submission is reconciled against the original request before
+another explicit confirmation. An admitted Task means work was accepted, not that files succeeded.
+The Worker revalidates each source and `OrganizerExecutor` performs permitted mutations. Successful
+siblings are never replayed. Known partial effects and uncertain outcomes remain visible with their
+actual next action. Unknown effects do not offer Retry or force replay.
 
-In the per-file organizer, select an existing source-grounded candidate (title/year, movie or TV,
-Provider/ID), then use 保存并重新分析 to save that file's legal choice and request its new exact
-summary. This is the only save/analyse action for a per-file decision. With no candidate selected,
-analysis follows normal identification. Refresh reads back the saved choice; saving invalidates an
-earlier summary and performs no media mutation. If the decision is already saved but the analysis was
-explicitly refused (for example a full shared queue), the same action remains beside the saved fact and
-requests only that zero-mutation analysis; it does not save the decision again or ask for the candidate
-again. An accepted analysis keeps the same place in a waiting state, including the native same-Task
-path whose checkpoint may still expose the old retry permission; no second analysis button or
-duplicate request appears. Refresh/reopen reads the exact Task's bounded scheduling projection (or
-a Files Task's linked discovery); the overall flow reading running while human-waiting is not
-admission. An unknown response stays protected until that same durable state is read; a read that
-proves admission keeps waiting, and only a proved non-admission re-enables the same action. The
-current Task's Metadata confirmation/correction continues using its saved candidate and type
-on the same legitimate pin: re-analysis reads the correct detail interface, then the summary uses the
-persisted identity without another Provider lookup or repeating the same confirmation. Invalid/stale
-choices or Provider failure retain the saved state and show the reason and existing correction/read
-action; execution still requires its own exact-summary confirmation.
-[Configuration](configuration.md#metadata-query-type-and-saved-identity) distinguishes query policy,
-result type and the saved choice.
+### Returning to the Task
 
-For a Metadata correction in either the Files dialog or Task Center recovery, edit the title,
-movie/TV type and year, then explicitly search with those current inputs. Clearing the year removes
-the year restriction; changing a condition clears the earlier candidates and selection. An invalid
-year shows the 1870–2100 integer range and the option to clear it, keeps the input, and allows a
-corrected search in the same card. Search saves no decision. Select a candidate or keep the query,
-then explicitly save and re-analyze; review the exact summary before confirming execution.
+A proved execution admission opens the exact returned Task in Task Center over the retained Files
+or Task Center background. Task flow and per-file/attachment outcomes remain independent. A
+completed flow can contain failed or uncertain file effects. The Task Center shows current stage,
+progress, results and applicable recovery, with exact source/target and bounded evidence. It never
+infers a Task link from a label or chooses the newest Task as a guess.
 
-V1's explicit one-shot token remains an administration/API-automation/support mechanism, never a
-replacement for the normal V2 journey. Source preparation cannot accept browser-provided raw Storage
-paths, fingerprints, occurrences or IDs as execution authority. In-context summary/confirmation
-belongs to the admitted task and its exact preparation; no independent Preview product remains.
-Files starts the bounded task/preparation and keeps exact unknown-request reconciliation after close/
-reload/reconnect; an eligible `继续整理` in the admitted Task Center task detail reopens that same
-preparation/summary in place above the task center background, without the former center discovery
-list or guessed request/library. The retired generic new URL is an ordinary not-found; Files remains
-the only new-work entry. The canonical prepared-work address keeps its legitimate exact context.
-Browsing/separate analysis creates no organizing task or execute intent; admission/decision Save
-does not authorize media effects. Four business blockers stay native to the admitted task.
+The ended Task keeps its results and audit but has no organizer restart entry. A failed file may be
+selected again from current Files as deliberate new work under current configuration, normal
+source ownership, conflict and destructive-action rules. Original history and effects remain.
 
-### CURRENT — Bounded folder organization with safe discovery restart
+## Task Center and task results
 
-Explicit Files-originated discovery inside the admitted task shows pinned scope, progress/exclusions,
-real stability waiting and read errors before freezing sources for exact planning/confirmation.
-At most 100 selected scopes and 100 primaries; confinement, pinned depth/budgets and real stability
-apply to direct and walked files. Direct file business checks are same-source unfinished work and
-explicit extension exclusion; a merely unlisted suffix or automatic include/rule miss cannot veto it.
-Selected folders retain configured primary-media extensions, defaulting to video, and existing
-attachment settings: pictures/subtitles/NFO are not standalone primaries/problems, artwork-off does
-not promote them, other-same-stem remains effective, and unassociated files stay at source.
-The folder task exists before traversal; concrete discovered sources are atomically reserved at
-item admission across manual/Automation/continuation work. Equal names are not source identity,
-eligible siblings remain independent and a finished history row is not a perpetual entry lock.
-Matching enabled trailers attach to the retained main even in explicit mixed selection. Exact legal
-long names survive handoff; first stat/old mtime/lost observation is not a stable-size interval.
-Ordinary colons in supported Storage filenames and directory names remain exact through browsing,
-single-file/folder/mixed admission, planning and confirmed execution. They are not URI or drive
-prefixes; existing root, relative-path and selection limits still apply.
+Task Center lists admitted organizing work. All and Attention use the authorized organizing
+population. Attention groups current Recognition, Metadata, Classification and Conflict problems
+under their original Task. Plain queued/running work is not a human blocker. A technical failure
+without one of those four business decisions remains factual history and does not gain generic
+retry controls.
 
-Cancellation is cooperative; Pause/resume-from-pause is retired. If safe unfrozen continuation cannot be proved, retain
-stage/findings/zero media effects, settle/fence the old attempt and offer visibly distinct explicit
-new discovery. No automatic restart on read. Unknown admission recovers the proved original request
-or stays unresolved with native inspection, never another root/pin or a guessed newer attempt.
+Task flow has pending, running, completed, failed and cancelled states. Discovery stage, waiting
+reason, file/attachment outcome and effect certainty are independent. A normally closed flow may
+be completed despite file-level technical failures, partial work, unknown effects or absent formal
+file Results. That does not claim file success. A Task orchestration or incomplete-scope failure can
+fail the Task even if some files succeeded.
 
-Read errors preserve unaffected findings for an explicitly reviewed known subset. Material bounds
-cannot expose an executable first-N prefix. Repeated/concurrent Freeze converges on one linked intent.
-Seamless continuation across every old duplicate, activation/crash/control combination remains
-explicitly deferred; exact pins, source checks, independent results and non-replay are mandatory.
-Discovery controls/progress/readiness and return-to-Files remain in the exact admitted task/
-preparation context, with no global discovery block.
+Open one Task to inspect its admitted scope, progress, item evidence, results and relevant audit or
+logs. Bounded paging retains rows on continuation failure and retries the failed read. Task links
+and lineage come from durable evidence. Four-type recovery remains within the same Task and keeps
+its original pins, attempts and successful siblings. Saving a decision or reading a summary does
+not execute. Exact selected confirmation is required for the next permitted effect. See the
+[Task Center specification](task-center-page-spec.md). The organizing boundary retains
+`REQ-TASK-004`, `V2-OPS-007`, `V2-OPS-013`, `V2-OPS-014`, `V2-OPS-018`, `V2-OPS-020`,
+`V2-TASK-001`, `V2-TASK-007`, `V2-TASK-008` and `V2-TASK-012`.
 
-<a name="current--manual-organize-dialog-slice53-pass--closed"></a>
+Automation success rate includes only original due and Run once Tasks. Each Task counts once.
+Completed is divided by completed plus failed. Cancelled and unfinished work are excluded. Files
+manual organizing and ordinary file operations are outside this statistic. A missing or unavailable
+cohort is not shown as a fabricated percentage. Automation rate semantics are `V2-AUTO-006` and
+`V2-AUTO-012`.
 
-## Prior baseline — Manual organize dialog (Slice53 PASS / CLOSED)
+## Automation
 
-Accepted `V2-OPS-018/019` under [Slice53](https://github.com/kentinya/mediaflow/blob/8bc3ef905a76b96ef8ec327154b92e9b9972ea05/SLICE.md#closure-packet-and-a-final-review) established the Files review and
-exact-task handoff. The sequence below is historical: use the [current Slice 59 journey](#current--files-organize-overview-and-task-center-slice59-pass--closed)
-for screens, handoff and follow-up reads. Early Task admission, exact confirmation and independent
-effects still apply.
+<a id="current--automation-forms-and-direct-run-once-slice49-pass--closed"></a>
+<a id="current--complete-native-automation-workspace-accepted43-amended46"></a>
 
-1. **Entry/state:** clicking ResourceLibrary Files single/batch/folder Organize immediately opens
-   a centered modal above the preserved directory/selection/scroll. Show actual admission,
-   discovery/stability/analysis status and bounded exclusions, rather than waiting to open it.
-   Preparation leads with Chinese stage guidance and meaningful actual counts; technical Worker
-   messages remain in diagnostics. The admitted file and folder counts summarize the scope. Open
-   `查看已受理范围` for exact paths and `未受理的所选条目` for the reasons and next steps for
-   refused selections. The queue message describes waiting. Once checking starts, the progress
-   counts reflect the work completed so far. Before files are available, omit the empty pager and
-   batch-review action. Show exclusions, read failures and their recovery when present. An
-   unavailable Worker retains the admitted preparation for reread.
-2. **Review/action:** one primary file per page; show filename/path, 第 i / N 个, status,
-   one primary status: the current legal decision, its saved waiting/refusal state, or the ready
-   plan. When the plan exists, show the adopted work identity, separate labelled rows for source
-   and destination, the operation and its effect on the source, and attachment warnings before
-   optional evidence; do not repeat the source and operation in a second block. Ordinary identity
-   correction stays collapsed until wanted, and an unsaved draft, refusal or error reopens it with
-   its inputs. Do not lead with empty target,
-   operation or attachment blocks before a plan exists; state once that the zero-mutation plan is
-   not generated yet. Typical two-candidate decisions and their save action remain visible without
-   scrolling past placeholder facts. Exact diagnostics stay expandable under distinct item/decision
-   labels. Previous/Next only browse and preserve per-item drafts and inclusion; they never save,
-   analyze or execute. The legal-decision form belongs directly to the primary status section;
-   candidate options keep their own selectable surfaces without another surrounding card.
-3. **Ten ambiguous files:** on 第 1 / 10 个 select the matching candidate and click
-   保存并重新分析; after its saved choice is analyzed, inspect the new exact plan and go to the
-   next file. Repeat for all 10: ten candidate selections, ten save/reanalysis actions, no per-file
-   execution confirmations. Returning to a file retains its choice and latest result. If save or
-   analysis fails, distinguish persisted state and give the legal next action without losing siblings.
-   A saved decision whose analysis was refused keeps the same 保存并重新分析 action for analysis only;
-   an accepted analysis shows a waiting state instead of a retry button.
-4. **Final confirmation:** review the selected and unselected counts, operations and actual effects
-   at the top of `整批复核`. The summary shows an additional `未受理` count when applicable. A
-   blocked confirmation shows its reason and next step beside the button. Use the aligned file list
-   to check exact destinations, and open `未纳入本次确认的文件` to return to an affected file. The
-   dialog body uses a single scroll area. Plan identifiers are under `方案标识与诊断`.
-   When all 10 are ready and selected, click 确认整理 10 项 once. A smaller eligible subset may be
-   selected; unready items are explained,
-   never silently ignored. Existing explicit overwrite/cleanup authority remains required.
-5. **Submission/success:** the button reads 正在提交… and cannot duplicate submission. Once backend
-   evidence proves execution admission, close the organizer and open the exact returned Task.
-   Slice 59 retains the originating Files directory or Task Center context behind the detail. Queued/running admission does not mean
-   files succeeded. Existing Task detail owns progress, independent results and later recovery.
-6. **Failure and recovery.** If discovery finds a 101st primary file, preparation stops for the whole
-   batch without producing a plan or changing any files. After the Task settles, the dialog tells
-   the operator to close it, narrow the selection in the original directory and start again. The
-   new batch can include the same files. Task Center shows「失败／准备阶段超限」and offers read-only
-   details. Exactly 100 primaries can proceed to normal review.
-   If the final confirmation response is lost, the system automatically checks admission using
-   the original submitted summary, exact items, version and effect options. The check resumes when
-   the same operator reconnects in the same browser or reopens that work. A newer summary from
-   reanalyzing an unselected sibling leaves the original request intact. Proven admission uses
-   the same handoff. If admission records are still absent and the original batch is still valid,
-   the operator can explicitly confirm that same batch. If the Task or detail read is unavailable,
-   the system retains the original context for a subsequent read.
-   A save failure keeps the current inputs and requests no analysis; an analysis-only refusal keeps
-   the saved decision and only the same save/analyse action. An unknown analysis response is
-   reconciled against the same Task before any retry. Other failures explain stage, saved state,
-   known effects and the legal next action.
-7. **Exit/reopen:** closing cancels no admitted work. Task Center's eligible 继续整理 action and
-   the canonical `run` + hosted-card address reopen the exact preparation in place with its existing
-   continuation boundary. The task center background, list position and detail state stay mounted.
-   Ended Task details show file results and evidence. The old continuation address drops the marker
-   and keeps the exact Task, including after refresh or re-authentication. The retired standalone receiving route is
-   an ordinary not-found.
+Automation manages saved automatic-organization definitions and read-only execution records. Create,
+Edit and Copy use one form. New definitions default disabled. Copy creates a new disabled identity.
+An explicit create-and-enable choice requires the current permission for unattended execution.
+Schedule and fields publish together through checked configuration. Publishing does not start work.
+The Scheduler checks due definitions and admits each occurrence once. Disabled definitions may still
+be run through an explicit Run once command when current manual execution permission permits it;
+Run once does not change the schedule and has no second initial confirmation.
 
-Visual/interaction reference: existing Files new-library and Automation new-task cards. The
-organizer uses one explicit local section hierarchy: the current problem/decision is primary, the
-work identity and generated source/target are the plan, and attachments/diagnostics are secondary
-evidence. Duplicate operation/source statements and same-named diagnostic entries collapse into
-those sections; long paths wrap instead of truncating. Stable header/close/footer, internal body
-scroll, accessible focus/background locking and narrow/short viewport behavior are required, with
-local transitions for preparation, file changes, saved-decision analysis and batch review. Switching
-files or review steps starts the body at the top; unchanged polling preserves scroll and does not
-replay the transition. Replacing a focused decision action keeps keyboard focus inside the card.
-The same organizer retains drafts, inclusion and submission identity. Reduced-motion shows usable
-content immediately; interaction and commands do not wait for animation.
-[Independent acceptance of prepare, batch and per-file readability](https://github.com/kentinya/mediaflow/blob/0ef415b0c5859685d31c3d08206f7198d2930e8e/TASK.md#patch-20261122-1--b-pass).
-**Slice53 preserved Task Center task-detail layout, content, progress, results and recovery UI.**
-The later independent preparation-entry correction follows the Manual organize journey above; it
-does not redesign progress/results/recovery.
+The source scope, saved definition, request, principal and Active binding remain exact. Run once uses
+at most the lesser of the configured item limit and 100. Full traversal must be complete before a
+scope can execute. Stability uses configured age/mtime and real elapsed stable-size observations.
+Unstable siblings remain independent; a necessary wait/re-scan is bounded. Provider, Storage,
+configuration, queue, capacity and permission refusals retain their actual stage and recovery.
 
-## CURRENT — Files organize overview and Task Center (Slice59 PASS / CLOSED)
+A lost create, edit, copy, removal or Run once reply is checked against the exact original request.
+A matching value or missing row alone does not prove what that request did. Read current Active
+separately and never replay an unknown write. Execution records expand in place and show current
+Task flow and independent file outcomes. They are read-only. Row removal uses exact impact and
+permission evidence before confirmation. See the [Automation guide](configuration.md#automation-engine-settings-native-focused).
+The forms and explicit Run once journey are `V2-AUTO-010`, `V2-AUTO-013` and `V2-AUTO-016`;
+runtime settings adoption is `V2-TASK-011`.
 
-[Slice 59](https://github.com/kentinya/mediaflow/blob/7917412b7d2549280b50e22c40fb0fb0d1ca5a5c/SLICE.md#a-final-review--pass--closed) and `V2-OPS-020–022` define the current Web
-journey. Files retains its original entry and shell. The organizer shows actual scope checking
-and plan generation, or just the actual current step if only reading or generating is needed.
-The first available plan opens the overview: selected / confirmable, needs attention and recorded
-outcomes stay distinct. Opening a file shows its current decision or plan. A durable new plan,
-skip, ignore or new blocker returns to the overview if the operator is still at that file without
-new edits. An unresolved decision or failed check stays actionable in place. Late reads do not
-move the operator or replace another draft.
+## Notifications
 
-Batch review confirms only the current eligible selection, including any separately authorized
-overwrite and cleanup. If the batch confirmation response is lost, the organizer reads the original
-submission without resending it. An unavailable read or missing record leaves the review on
-`核对本次提交`; only an explicit check that finds no record can restore confirmation of a still-valid
-original batch. Reanalysis of another file cannot change the retained submission. Proven admission
-opens the exact returned Task over the original Files directory and selection, or over the Task
-Center list if continued there. The ordinary same-task continuation opens over the original Task
-Center detail. After partial confirmation, previously unselected
-eligible files are unselected by default and reviewed on the current zero-change plan. Already
-admitted siblings are not replayed. Ended plans have no history/reopen view; the exact original
-Task and its file evidence remain readable.
+The Webhook list and delivery records share the Notifications workspace. Administrators create, edit,
+copy, enable, disable and delete definitions through checked publication. A copy is disabled. Save
+validates local fields, references, permissions and exact Active without resolving the signing secret
+or contacting the receiver. A lost publication response is checked against its own request receipt.
+Current Active is displayed separately.
 
-If an OpenList move times out, the affected file appears as `效果未确认` in the original Task.
-Authorized files on independent paths can continue in that Task after their checks pass and
-count as successful after verification. Open the affected file's result and check the actual
-source and destination before deciding on any further action. A file can remain under its
-original name in the destination directory if Move reached OpenList before the timeout.
+A row test is an explicit single signed request against the exact published definition. It does not
+publish configuration or create an Outbox delivery. The result distinguishes request failure from
+receiver acceptance that could not be confirmed.
 
-Task detail shows flow and actual progress first, followed by independent file results and
-expandable file rows. The ended list and detail count confirmed, partial and failed file outcomes
-from the same formal-result basis; uncertain effects and missing records are not successes or
-failures. Task flow cannot erase verified file effects or imply recovery success. In `需要处理`,
-open a file from the combined list directly under its original Task. Save
-and reanalyze in place, inspect its new zero-change plan and explicitly confirm that file.
-Closing returns to the same loaded list, position and available focus target.
+The Notification Worker sends durable deliveries with leases and bounded retry for transport errors,
+HTTP 429 and 5xx. Other HTTP 4xx enter dead-letter. Each result belongs to its current claim and
+cannot overwrite a later recovery. Delivery detail is in the list. Manual recovery applies only to an
+eligible dead letter or expired lease and retains the original delivery and receiver identity.
+Unknown effects remain unknown; recovery does not promise that a receiver did not process an
+attempt. Secrets, signatures, bodies and raw exceptions do not appear in public evidence.
 
-## Tasks, results and per-item recovery
+## Deployment and offline recovery
 
-整理结果沿用现有任务详情及逐文件证据；独立“整理执行情况”页面与“查看关联执行结果”
-入口已删除。同一任务的恢复确认后留在原详情刷新；计划历史、整理意图及运行一次中
-原先前往该页的入口改为打开准确关联的任务详情。旧执行页地址使用普通未找到／认证
-边界，不提供兼容跳转；后台执行记录、核对及历史读取保持。
+The API, Worker, Scheduler and Notification Worker run as independently supervised roles. Process
+health, database/schema readiness, runtime configuration and work readiness are distinct. A normal
+fresh installation can wait for valid business configuration without claiming work is ready.
 
-Use All and Attention, with one combined problem-file list under Attention, over the same
-backend-authorized organizing population, before counts/paging/options/detail. Ordinary-file,
-notification and separate analysis-only work stay outside; no center new-task picker/global Worker/
-discovery/manual-operation blocks or their exclusive landing reads remain. Normal manual initial
-WaitingConfirm stays unfinished in All with exact summary access, outside Attention.
-Attention covers the four current business problem types; its file count deduplicates by exact Task/item. Required
-human decision→analysis→summary/confirmation steps retain their four-type lineage, while plain
-queued/running follow-ups do not invent a human blocker. Real resolution clears the problem; a new
-business blocker changes type, a solely technical follow-up failure becomes factual All history.
-Only a durably completed Task plus verified exact linked success for every necessary item permits
-recovered display, without rewriting attempts or double-counting recovery. A failed Task stays failed
-even if every file succeeded. Mixed technical/ignored/uncertain siblings
-never become all-success just because the business problems cleared. Provider transport failures are
-not Metadata decisions, and other terminal failures have no separate failure statistics or generic
-center recovery guidance/actions. Administrative API recovery remains outside this V2 UX.
+Offline backup and verification require the relevant services to be stopped. Restore uses an
+explicit new empty destination and a maintenance lease. It preserves the original database and
+backup. Start the API against the restored database, verify account, Active, live Files, Tasks,
+results and audit, then enable background processing when pending and uncertain effects are
+understood. Unsupported database versions are refused before writes and do not trigger automatic
+migration or data clearing. See the [deployment guide](deployment.md) and
+[offline restore procedure](release.md#offline-restore-procedure).
 
-- **Goal/entry:** find one admitted run from Task Center, Files, Automation or a Task
-  deep link, then understand and safely resolve its actual files. Default list has no open detail.
-- **State:** Two main views read the complete authorized population without summary cards, date
-  filters or problem-type selectors. Detail and problem-handling inputs retain their own scope.
-  Approaching the end of the page or detail card appends the next server batch without replacing
-  rows already read. Retry a failed continuation or reread the scope if its cursor expired.
-  Use server counts alongside historical name/scope/trigger;
-  queue/Task stage/item outcome/problem/effect certainty are distinct. One admitted Task counts once across its durable discovery/analysis/execution links;
-  admission/pre-start failures and original occurrences/attempts remain visible.
-  Task and file counts differ; attention overlaps and ordinary queued state is not a human blocker.
-- **Action:** inspect detail, source/target/policies, completed primary/attachment steps, relevant
-  audit/logs and bounded secret-free JSON; use backend-advertised cancel or four-type continuation or enter the
-  current task/type's recognition, Metadata, classification or conflict handling. Other technical/
-  uncertain failures remain factual read-only All history, with no generic center recovery.
-- **Success:** durable per-file Results and linked recovery attempts survive reload/reconnect/restart.
-  File or recovery success cannot overwrite Task flow failure or unavailable state. Current Active cannot rename
-  historical work or substitute its legitimate pinned context; unavailable totals never become zero.
-- **Failure/recovery:** show missing/stale Worker, pin/dependency, denied/stale decision, source change,
-  known partial or uncertain effects as factual history. Four-type decisions and supported live
-  controls retain legal next actions; no generic terminal-failure recovery is added. Keep input and
-  successful siblings. Controls
-  distinguish request from acknowledged effect; they do not interrupt an in-flight call or roll back.
+## Completion semantics
 
-Continue rechecks exact remaining safe scope, current authority and fences; consumed one-shot
-permission is not reissued and withdrawn scheduled intent is not bypassed. Recognition selection/
-ignore, persisted Metadata candidate/correction/ignore,
-classification and conflict use backend-offered legal inputs. Saving is non-executing. Bounded single/
-batch failed-analysis recovery keeps independent admitted/refused items and linked original history.
-Saving a legal decision starts its permitted zero-mutation analysis as part of that action. When
-a current plan is ready, inspect its summary/remaining steps and confirm the eligible subset.
-The page offers that summary or its preparation step without a second analysis button; queued or
-running analysis likewise needs no additional submission. If capacity refuses analysis after the
-decision was saved, the page keeps the decision and offers an explicit analysis-only retry. If a
-decision or analysis response is lost, reread the original item before continuing. If the final
-confirmation response is lost, the system checks the original submission automatically. A plan that
-needs fresh analysis retains the backend-permitted update action. Successful recovery requires a
-completed Task and verified file effects. Repeated failure shows its new cause. Original pin
-unavailable means refusal/recovery guidance,
-not silent repinning or arbitrary historical Reprocess. Unknown effects offer evidence/source-target
-inspection/log-export only, never retry/force-replay/automatic rollback.
+Every operator-facing capability has a truthful journey from goal and entry through visible state,
+action, confirmed success, failure and recovery. On failure, tell the operator what stage failed,
+what durable state is known, what effects may have occurred and the safe next action. A read failure
+is not an empty result. A Task admission is not file success. An unknown mutation is never replayed
+automatically. Preserve independent batch-item outcomes and do not repeat successful or uncertain
+siblings. Internal revisions, tokens, grants, claims and fences remain server authority rather than
+routine operator work.
+'''
 
-Primary verified success remains complete despite attachment failure/unexecuted/conflict warnings.
-Retain each attachment's cause/source/target/completed steps and guidance from actual fixed
-OrganizePolicy; human movement is only a policy-permitted example. Warnings remain visible, no
-attachment-only automatic recovery or main-file replay. Preparation-only unready findings stay in
-preparation and do not fabricate execution recovery work.
-
-## Scheduled unattended organization
-
-- **Goal/entry:** save bounded ResourceLibrary/scope/schedule intent in Automation, review its source,
-  limits and policy effects, then explicitly enable or save an enabled successor.
-- **State/action:** create defaults disabled with explicit optional enablement; copy stays disabled.
-  Local publication validates current execution and configuration permissions, not deployment
-  credentials or connectivity. Enabled supplies scheduled intent without an independent grant or
-  mandatory pre-analysis. Enablement creates no immediate work; due occurrences need no per-run click.
-- **Success:** Scheduler admits one immutable pinned Task; Worker/TaskItem/Result and OrganizerExecutor
-  perform full planning/source/capability/conflict/authority checks and preserve independent results.
-- **Failure/recovery:** disable/removal/current permission loss stops future admission and remaining
-  scheduled effects at safe boundaries, with no rollback or historical replay. Four business problems
-  use Task Center decision→analysis→summary→explicit continuation; other failures retain truthful history.
-  Healthy empty is no-work; unstable/unreadable/incomplete is never fabricated empty success.
-
-Run once is a separate explicit execution of the saved scope, even while disabled, without changing
-its schedule or requiring another initial confirmation. Full bounded traversal and real stability
-precede effects. Old grants/revocations and analysis records remain history; they cannot override
-Enabled or execute an old preparation. Only automatic organization remains; Scan/Preview/FileIndex
-products remain absent. Run once retains min(definition itemLimit,100) and complete traversal budgets.
-Both automatic entries retain real age/size stability: age uses the larger configured minimum-age/
-modified threshold; nonzero stable-size requires unchanged observations separated by real elapsed
-duration, never old-mtime inference. If no files are ready and unstable candidates
-remain, perform at most one wait/re-scan when the shortest remaining interval is in (0,60] seconds.
-Ready siblings proceed without waiting; longer intervals do not synchronously wait. Remaining unstable
-files retain independent failures outside Attention; a normally closed Task flow is completed. Later
-normal runs use normal scope/checks; no failed-item selection or cross-run observation mechanism.
-
-### CURRENT — Complete native Automation workspace (accepted43, amended46)
-
-Slice47 replaces the former settings tab/four-field form with three System Settings fields.
-Historical43/46 acceptance remains unchanged. Current settings follow accepted47, flow/results and
-rate follow accepted48, and creation/editing/list Run once follow accepted49 above.
-
-- **Entry/state:** shared-shell `自动化` opens the real definition inventory with plain-text names
-  and explicit 编辑／复制／运行一次／移除 actions. Current create/edit cards and their legal deep links
-  remain; old definition/editor Web addresses use ordinary not-found under Slice52. Readback before/after
-  enablement retains truthful disabled/unavailable states.
-  Malformed/denied/not-found/read errors remain bounded; no grant-eligibility dependency returns.
-  Inventory provides `任务列表 / 执行记录`, population metrics,
-  source/scope/schedule/timezone/limit, next/latest outcome and distinct
-  published/enabled/execution-readiness states. No editor opens automatically or sample data appears.
-  One Chinese content title, flat tabs and readable controls align with Task Center/Files on desktop
-  and narrow screens. Routine statistics/tutorial paragraphs are omitted; unavailable metrics retain
-  their correction guidance, and wide tables scroll inside the workspace rather than the page.
-  The standing header refresh button is removed. Failed list/record reads keep their local reload
-  action; successful create/edit/copy and other existing commands read back the current list. Opening
-  the create card still reads its required authority/definition without changing a header button.
-- **Definition actions:** the [current shared card journey](#current--automation-forms-and-direct-run-once-slice49-pass--closed)
-  owns creation, edit, copy, removal and Run once presentation and receipt feedback. A checked Save
-  only publishes the requested definition; an enabled publication carries the scoped scheduled
-  intent under current permission and audit. Reading the schedule preview writes nothing and
-  cannot grant execution authority.
-- **Scheduled success:** each valid due occurrence creates one linked pinned run and executes through
-  the existing Worker/OrganizerExecutor without another per-run click, with independent item results.
-- **Run once:** use the saved row's `运行一次 → 确认运行`, not the edit card.
-  The published definition supplies the bounded manifest without another file selection. One explicit
-  command admits the Task before readiness. Ready items execute without a second confirmation.
-  Four-type recovery still needs explicit continuation; no schedule advancement or old grant consumption.
-  Overflow/incomplete scope refuses execution and explains narrowing/re-analysis, not first-N success.
-- **Execution records:** in `自动化 → 执行记录`, click a row or its definition-name button to
-  expand that execution beneath it. Compact rows show its current Task flow result, original actual
-  local start/end times and independent file counts. Details contain at most 执行结果和时间 / 失败原因 (failed only) /
-  下一步, in concise ordinary Chinese. Missing times are `—`, never creation/update times.
-  The record uses the same durable five-state flow as Task Center: normal closure is 已完成 even
-  with failed/partial/skipped/ignored files, unknown effects or missing Results. Actual Task flow
-  failure is 失败 and acknowledged cancellation is 已取消; file success cannot override either.
-  A proven healthy empty scope is independently labelled no work. Pending/running and required
-  waiting remain unfinished; a cancellation request is not an acknowledgement. Unavailable Task
-  truth remains unavailable, unreadable/truncated reasons are explicit, and uncertain
-  effects say to check first and not repeat. Cancelling one admitted run through Task Center's
-  existing controls is distinct from disabling an Automation definition.
-- **Result/reason/next step:** success says this run needs no repair, not that the source was fully
-  exhausted. Unfinished work says to wait; policy skip identifies the relevant files/settings;
-  cancellation says this run was cancelled and completed operations remain. Errors identify what
-  to check; correcting configuration is not recovery of the old Task and never promises auto-retry.
-  No recovery tutorial, Task Center/definition links or
-  local decisions/execution controls appear in records. Those workspaces retain their independent
-  entries and responsibilities. Legal continuation changes current flow result and statistics without
-  adding a run or rewriting original times/attempts/file effects.
-- **Read/failure recovery:** the Web list reads all authorized execution records without filters.
-  Refresh and reconnect start from the first batch. Retired Web filter and paging parameters do not
-  affect the list and do not trigger navigation. Scrolling appends each server batch in order with one
-  cursor in flight, keeps expanded rows, focus and reading position, and stops at the end.
-  A failed continuation keeps the read range and offers `重新加载` for that batch; an invalid cursor
-  rebuilds the loaded range from the first batch. A failed reread retains valid rows and expanded
-  details; a failed first read offers retry. The API retains its filters and bidirectional cursors
-  and rejects mismatched scope/direction. Expanding/collapsing and reads create no work, Provider
-  or Storage effects. Pre-Task failures and unknown handoff remain truthful; missing Task linkage
-  never authorizes replay. Raw API outcomes, independent recovery evidence, latest outcomes and
-  metrics retain their existing semantics.
-- **Read/save safety:** stale/failed Save retains Active/input; reads/refresh/append create no work or
-  Provider/media effects. Preparation-only findings remain distinct from execution failures.
-- **Settings:** open System Settings for the one compact three-field form and checked Save. Capacity
-  counts queued/claimed organizing Tasks across all triggers; wholly human-waiting work uses zero.
-  It is not thread/file parallelism. Worker/Scheduler polling is adopted by the actual resident
-  consumers without routine restart, with published/adopted/pending/override/unavailable readback
-  and concrete repair guidance. The retired stale-age key has no runtime meaning; immutable
-  documents containing it remain readable. Current heartbeat/lease/call-timeout judgments remain.
-  Each fresh live instance must prove its own adoption. Stopped/expired predecessors remain folded
-  diagnostic history with a bounded display and real total; they neither veto nor prove current
-  adoption. A healthy replacement restores completion, while missing services, unreadable evidence
-  and any real live pending/overridden replica still refuse collective success.
-
-## Operations administration
-
-Configuration/Settings manages exact Active/successor and reference-safe object lifecycle; versioned
-secret-free configuration/result exchange stays explicit. Notifications manages Webhook definition/
-events/secret references, exact test, enable state, deliveries, leases/dead letters and recovery.
-Actions share RBAC/audit/validation and preserve prior Active/correctable input on failed Save.
-
-### Notification definitions and deliveries
-
-从侧栏「通知」进入 Webhook 清单或切到「投递记录」。Webhook 紧凑卡片显示 ID、启停与定义有效性，
-HTTPS 地址和事件在「查看」中展示。每行沿用整理规则的紧凑文字按钮，依次提供查看、编辑、发送测试、复制、启用或停用、删除。
-查看、新建、编辑和复制都在 Webhook 清单内打开。投递详情和恢复确认在投递记录内打开，关闭后回到原位置。
-旧详情路径显示未找到，旧的查看参数不会自动打开卡片。
-
-投递记录显示全部状态，旧链接里的 `status` 会自动清除。两张清单均可[向下滚动加载和重试](#清单加载保存和重试)。
-Webhook 配置换版时，页面重新读取已浏览范围，完整读到同版清单后再替换旧内容。
-
-需要读取的弹卡在 0.5 秒内有结果时直接打开完整内容。慢读先显示紧凑的「加载中」至少 0.5 秒，再就地切换。
-加载、读取失败和 8 秒超时共用紧凑卡，桌面外框为 424×194 px，窄屏和矮窗按可用视口收缩。
-从旧清单打开已移除的定义或复制源时，失败小卡说明缺失并开始重读清单。背景在关卡前保持原样，收卡后交接读回，
-读取失败提供只读重试。主动关闭未保存表单会询问是否放弃。空闲时站内后退、刷新和关闭标签页直接丢弃本次输入。
-
-- **保存定义。** 新建、编辑和复制共用标识符、密钥环境变量、HTTPS 地址、启用、订阅事件和折叠的超时与重试字段。
-  编辑的标识符固定，可明确保存合法原值。复制预填源设置和同版核对过的可用标识符，副本标识符可改，保存后副本停用。
-  点「保存」将本地校验通过的定义发布到 Active。字段或标识符冲突保留输入。整套配置校验拒绝时，卡内提示「未保存」和原因，保留输入与滚动位置。
-  丢失直接回执后，从原请求证据确证拒绝时提示「已确认：本次未保存」。配置换版或明确未能生效时，卡上浮层提供「重新读取」，
-  原对象未变可再次明确保存。编辑对象变化时从清单重开；复制源变化时原卡回填新设置，保留副本标识符供再次确认。
-  服务端明确指出编辑对象或复制源已移除时，收卡提示「本次未保存」并更新清单。
-  确证保存时开始读回，卡内维持原有保存反馈。收卡后提示保存结果，清单区呈现当前 Active 或读取失败。新建行置顶，
-  副本紧跟可见源项，编辑行留在原位，定位时高亮 560 ms。
-- **启停和删除。** 在清单行内确认后提交一次。删除只移除定义，历史投递仍可查。成功时开始读回，收卡后显示本次结果。
-  确认删除后，剩余行补位并回焦邻项，清单为空时回焦「新建 Webhook」。明确拒绝说明原因和下一步，发布故障指向部署侧恢复。
-  六类配置提交在无法保留原请求的核对信息时留在原卡，恢复后可明确再提交。丢失提交回执时只在 8 秒窗内核对原请求。
-  到时仍无法确认，收卡提示「操作超时，请以实际页面为准」。
-  随后的刷新或重开只读当前状态。清单读回有独立反馈，仍有效的行原位保留，确认落后的列表在原处占位。
-  整体读取失败时显示失败和只读重试。已确证成功的清单读回失败时自动再读一次，每次手动重试只读一次。
-- **签名测试。** 清单「发送测试」确认所见已发布定义。
-  确认后最多发一个签名请求。成功、未发送、接收端拒绝或限流、服务故障和未收到接收确认各有对应反馈。
-  清单测试确定结果后收卡、读回并提示。基线换版时按最新配置重新确认。8 秒内无确证则收卡，
-  提示先核对接收端再决定是否重测。
-- **查看和恢复投递。** 详情显示最近结果、尝试次数、时间、已知接收效果和必要的接收方阻断原因。
-  可恢复的死信和过期租约分别进入「重新入队」和「恢复过期租约」确认，两种动作均可能重复投递。
-  若投递或租约已变，停在确认卡并提供「核对当前投递」。同一证据仍有效时可重新明确确认，状态已变则从原清单重开。
-  确认后重读统一清单已浏览范围，按原投递 ID 恢复新状态、位置和焦点；原行确实不在重建范围时才滚动并回焦相邻可用行，再从新游标续载。
-  回执丢失时保留未知，按当前耐久状态提供可用动作。离开投递页或换账号后，迟到的读回与新清单隔离。
-  等待自动重试、正常租约及已投递项维持各自状态。
-
-最终确认后前 0.5 秒保持原按钮。已显示的进度至少可见 0.5 秒，满时立即按结果退场或显示失败，不再从回执起另等。
-明确的 MediaFlow 401 走正式登录，同一管理员可回到表单核对输入，行内命令回清单重选。MediaFlow 403 保持当前会话。
-测试、发布和投递恢复都不改变媒体工作及结果。[通知架构](architecture.md#notifications-and-operational-logging)
-
-## Docker self-hosted operation
-
-Start/inspect/restart/backup and same-version recovery from [Deployment](deployment.md); verified non-overwriting
-offline restore is in [Release](release.md#offline-restore-procedure). Four independent services,
-local `/data`, explicit Local media mounts and non-root permissions retain process isolation.
-TLS/certificates/proxy/public exposure and environment-secret injection are deployment-owned.
-
-Worker/Scheduler/Notification Worker start and wait without Active/media mounts, then adopt eligible
-configuration without routine restart. Scheduler never uses stale configuration; Notification Worker
-never burns targetless claims or retargets durable deliveries. Older intact work pins remain usable
-independently of new-admission Active; broken pins fail before mutation. Process liveness, DB/schema/
-registration/heartbeat and command/pin readiness are separate; no-Active waiting is not a dead process.
-Recoverable DB/config faults retain processes/work with bounded reasons. No API process supervision.
-Adding mounts may recreate containers; publication alone does not. Schema/mount/permission/secret/
-schema-readiness failures preserve durable work/backup and never replay uncertain media.
-Old-task/Job conversion and cross-version upgrade/rollback remain outside current support.
-
-## V2 Operator Web
-
-The shared responsive shell offers cinema dark and translucent light, persistent navigation, identity controls,
-safe deep links and bounded return context. The top bar provides only the account control.
-Use the page-level search in Explore, Rules inventories and Automation. Open `通知` from the sidebar
-to manage Webhooks and view delivery records.
-After sign-in, root opens Explore. The HttpOnly server session continues supported routes; reconnect
-never replays work. A 401 clears rejected account authority and query state. A 403 retains identity and
-offers legal navigation. Sign out revokes the server session and clears account cache/intended route.
-Show loading/empty/success/transport/malformed/unauthorized/forbidden/unavailable/not-found distinctly.
-Refresh/list/navigation create no work or media mutation. Explicit Explore reads may contact the
-Provider for bounded metadata/artwork. Other status/list/navigation reads remain Provider-free.
-Python serves the only current Web entry at `/` and binds durable database account identity.
-
-### Web entry and local appearance
-
-At the root, wait for the session check to resolve. Opening a supported workspace without a session
-goes directly to the root sign-in entry without an intermediate banner. Sign-in resumes the original
-allowed destination, or opens Explore when no destination was requested. On a fresh instance, use the host-issued one-time
-code to create the administrator and continue to System Settings for business setup. For a forgotten
-password, obtain a reset code from the host, set the new password and return to sign-in. When a
-submission reply is lost, use the offered status check for that attempt.
-
-Open `系统设置 → 外观设置` and choose a theme and a scene. The default is `影院深色` with `雪山星空`.
-`通透浅色` and the `极光蓝湾`, `暮色海岸` and `无图纯色` scenes are also available. Choose a local
-JPG, PNG or WebP up to 15 MiB to add one background. Changes apply immediately, including when
-business configuration cannot be read. Switch to a preset and reselect the retained image later.
-Use `恢复默认` to restore the default combination and remove that retained image. Saved appearance
-stays in this browser at the same site and is visible when signed out. After a rejected file,
-choose a supported or smaller one. If saving fails, the page explains that a refresh can restore
-the previous choice.
-
-Across the nine sidebar workspaces, use the title card for the page description and primary actions.
-Scrollable areas covered by the shared design keep their width when the thin thumb appears. With
-overflow, a vertical thumb shows during scrolling and fades at rest. A horizontal thumb stays visible
-until the first effective horizontal scroll and fades after that and subsequent scrolling. Tracks
-are transparent and fit content has no thumb. In Files and MediaLibrary, Copy and Move keep the
-background list in place while the dialog body scrolls. Closing returns to the originating button.
-
-### Task Center integration
-
-[Tasks, results and per-item recovery](#tasks-results-and-per-item-recovery) owns the organizing
-journey; [Task Center specification](task-center-page-spec.md) owns the two main views, exact
-summary/confirmation and native four-type forms. Supported same-version Task links resolve into that
-exact organizing context or the proven ordinary-operation library page; missing/denied/unavailable
-identity stays a bounded read-only explanation, with no generic failure recovery or guessed work.
-
-The center has one page title, with content boundaries and spacing coordinated with MediaLibrary.
-The shared topbar carries only the account control. The selected tab supplies current-view context;
-the list starts directly below the four tabs without summary cards, a date toolbar or a type strip.
-The table and navigation remain readable in narrow viewports. Exact file evidence and valid paging
-remain reachable after reconnect; retired list conditions are not restored. Bounded background polling updates healthy
-reads quietly, with no routine refresh button. A failed detail read waits for `重新读取任务` rather
-than polling through its error; permission failures remain visible.
-Management-API consumers outside that control keep their existing filter semantics.
-Long names/scopes retain readable status/progress columns and complete mouse/keyboard-accessible
-identity. Using the shared Files sidebar entry opens ordinary ResourceLibrary browsing without a
-task-center return button, including when leaving a Files visit that already carried one. Explicit
-task/preparation/organizing links retain their own exact return context through reconnect; ordinary
-page navigation does not start a new organizing journey or discard durable work.
-
-### CURRENT — FileIndex 退出与两种库页实时列表（Slice45，Slice 58 更新入口）
-
-[V2-FILES-005/006](v2-requirements.md#libraries-and-files) define the complete
-same-library live list journey through the two library pages and their APIs and removal of all global-index
-products/consumers/schema/sync/repair/stand-ins. Browse/refresh/page creates no catalog/observations/
-work/authority, Provider/Hash or media effects; explicit work retains exact evidence/results/audit.
-Old indexed inputs use the normal not-found behavior described in [Live lists without FileIndex](#current--live-lists-without-fileindex).
-No-index real stability→summary→confirmation→execution→recovery/reopen is covered by acceptance.
-
-### CURRENT — 独立 Preview 首次部署退出与分析统一（Slice45）
-
-[V2-OPS-013](v2-requirements.md#tasks-and-manual-organizing) 和 RO-8 将独立 Preview 产品按
-Scan 相同的首次部署标准移除：独立 V1/V2 页面、CLI/API、Job/Task/定时/Worker/继续路径、
-专用持久化和运行装配均不存在。旧输入普通 not-found/参数/不支持类型错误，无退役页/410/
-提示/兼容执行器或自动转成整理；不建设旧 Preview 停止/接管、迁移、历史或 V1 parity 服务。
-
-操作者在整理创建/Files 或原任务恢复界面显式分析，直接检查当前计划摘要和逐项原因，选择
-合法就绪子集后明确确认。分析阶段保持零媒体变更。
-独立分析的未就绪或冲突留在准备上下文，不产生正式执行待办或权限；明确 Files 整理或
-Automation Run once 已受理的任务则在四类原生恢复中补充决定、重新分析并明确继续。
-来源/计划变化需更新摘要和意图，成功/未知效果不得重放。
-
-Rules、配置检查和整理执行前的内部校验复用共享分析/精确计划，并保持原候选配置/定义/
-权限边界；无需用户管理独立 Preview Task。支持工作的计划/pin/结果/审计和正常重启恢复
-保留，不清空媒体/运行库。Automation 的现行工作区、Enabled/运行一次行为按上文，
-不由退役要求另行产生权限或功能范围。
-这是整 Slice 验收后的 CURRENT；没有把 Task45.4 Scan PASS 代替 Preview 退役验收。
-
-## Current product boundary
-
-The V2 workspace uses the shared Python API. The historical V1 release is recorded in [Release](release.md).
-Current workspace deferrals include cross-Task bulk mutation, arbitrary historical Reprocess, universal rollback,
-automatic uncertain replay, Provider switching/new production Providers, Web multi-user management and OIDC,
-general Secret Store or specialized email/chat/media-server channels. Selected45 cross-Task problem
-lists supersede earlier deferral of those lists only. Active/frozen scope and earlier accepted
-exceptions are authoritative in Slice/Progress; documentation consolidation does not extend them.
+Path('docs/product-experience.md').write_text(out,encoding='utf-8')
+print('wrote',len(out.encode()),'bytes',len(out.splitlines()),'lines')
+PY
+python3 /tmp/mediaflow-md-audit-31a63d/rewrite_experience.py
+wc -lc docs/product-experience.md
+rg -n '^#{1,3} ' docs/product-experience.md
+rg -o '\b(?:V2|REQ|UX)-[A-Z0-9]+-\d{3}\b' docs/product-experience.md | sort -u | wc -l

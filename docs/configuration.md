@@ -14,7 +14,7 @@ operator guide, not a Phase or Task log. Large-Slice status is maintained in
 Production API startup publishes the default empty business configuration once. System Settings
 reads that Active; there is no manual initialization. Populated objects and references still
 validate; an empty business configuration and corrupt prior Active are distinct states.
-See [the setup journey](product-experience.md#first-time-setup).
+See [the setup journey](product-experience.md#configuration-and-first-time-setup).
 
 ## Bootstrap configuration
 
@@ -86,7 +86,7 @@ check. Details and references appear while the bounded root read runs. Disabled 
 without check permission send no request. The check records diagnostic evidence for that Active
 without writing to Storage or proving write access. The same authenticated endpoint remains
 available for direct API diagnostics with `manage_configuration`.
-[Reading results and recovering from failures](product-experience.md#storage-management-and-root-recovery)
+[Reading results and recovering from failures](product-experience.md#storage-management)
 
 The general `mediaflow` command that carried `config validate`, `storage list` and `storage check`
 is retired; there is no console script, `mediaflow.cli` or `mediaflow.final_cli` module.
@@ -195,7 +195,7 @@ the 「整理规则」 sidebar entry.
 
 `外观设置` applies themes and backgrounds immediately to this browser. It is available to a signed-in
 administrator while business configuration is unavailable. Changes are stored as browser preferences
-and show on the sign-in page after sign-out. [Appearance journey](product-experience.md#web-entry-and-local-appearance)
+and show on the sign-in page after sign-out. [Appearance journey](product-experience.md#entry-and-appearance)
 
 Settings reads the latest published values on entry, tab return, reconnect and after application.
 It updates untouched fields and keeps edits in progress. A field changed by another operator is
@@ -374,7 +374,7 @@ In Storage Management, use `更多 → 复制` to prefill the Add Storage form. 
 is saved disabled; enable it separately when ready. Removing a configuration does not delete files.
 After a submission times out, refreshing reads only the current inventory. Reopen the action
 from the original entry if needed; neither path verifies or resends the old command. See the
-[Storage journey](product-experience.md#storage-management-and-root-recovery) for library
+[Storage journey](product-experience.md#storage-management) for library
 references and confirmed-failure recovery.
 
 The Local examples are in the top-level `storages` array. Templates for the other providers are
@@ -485,7 +485,7 @@ Active readback before taking a new action.
 Use the row's 发送测试 to test its published definition at the displayed Active revision. New,
 edit and copy forms do not send signature tests. An explicit test sends at most one signed request
 and creates no Outbox delivery. When the test cannot be confirmed, check the receiver before
-deciding whether to test again. [Notification journey](product-experience.md#notification-definitions-and-deliveries)
+deciding whether to test again. [Notification journey](product-experience.md#notifications)
 
 <a name="checked-activation"></a>
 
@@ -517,7 +517,7 @@ commands as the Web administrator, not account or token management. The plaintex
 Expiry or revocation returns `401` for new requests without falling back to a browser Cookie; a valid
 credential without the action permission receives `403`. Admitted work and enabled schedules keep
 their exact authorization. New confirmations, continuations and cancellation check current
-permissions. See the [account and token journey](product-experience.md#current--single-web-administrator-and-scoped-api-tokens-slice57-pass--closed).
+permissions. See the [account and token journey](product-experience.md#identity-and-authentication).
 [Script API example](deployment.md#script-api-tokens)
 
 ## Secret boundary
@@ -584,7 +584,7 @@ automatic uncertain replay and historical rollback remain outside the accepted b
 host paths or mutation-based capability probes. Native Settings, Rules and Slice43's Automation
 workspace are delivered on the sole current V2 Web surface. Task Center is organizing-only with
 eight views and four business recovery types; ordinary file work stays on its originating library page.
-Checked Enabled publication supplies scoped scheduled intent. [Automation creation/editing](product-experience.md#current--automation-forms-and-direct-run-once-slice49-pass--closed)
+Checked Enabled publication supplies scoped scheduled intent. [Automation creation/editing](product-experience.md#automation)
 uses the same list-background card: default-disabled creation can explicitly enable, and later editing
 can enable/disable with the shared compact switch and Save. Copy opens an editable card from saved
 values and their matching publication baseline; Save creates a disabled definition with a new ID.
