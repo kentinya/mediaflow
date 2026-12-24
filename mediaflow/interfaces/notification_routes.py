@@ -55,6 +55,23 @@ class NotificationRoutes:
         self._notification_deliveries = notification_deliveries
         self._delivery_lease_seconds = delivery_lease_seconds
 
+    def dispatch_deliveries(
+        self,
+        parts: list[str],
+        method: str,
+        environ: dict,
+        start_response: Callable,
+        principal: ResolvedApiPrincipal,
+    ) -> list[bytes] | None:
+        if method == "GET":
+            if not parts:
+                return self.list_deliveries(environ, start_response)
+            if len(parts) == 1:
+                return self.delivery(parts[0], environ, start_response, principal)
+        if method == "POST" and len(parts) == 2 and parts[1] in {"requeue", "resolve-stale"}:
+            return self.recover_delivery(parts[0], parts[1], environ, start_response, principal)
+        return None
+
     def list_deliveries(self, environ: dict, start_response: Callable):
         limit, delivery_status, cursor = self._delivery_query(environ)
         scope = delivery_status.value if delivery_status else "all"

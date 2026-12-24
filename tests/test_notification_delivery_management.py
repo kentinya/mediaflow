@@ -841,7 +841,7 @@ class NotificationDeliveryCompatibilityTests(unittest.TestCase):
                     expected_version=validated.version,
                     actor="bootstrap",
                 )
-                service = harness.api._webhook_tests
+                service = harness.api._notifications.webhook_tests
                 original_transport = service._transport
                 service._transport = FakeTransport(204)
                 try:

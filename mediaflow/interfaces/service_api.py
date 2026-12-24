@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 from functools import partial
@@ -29,21 +28,12 @@ from mediaflow.application.manual_organize_preview import ManualOrganizePreviewS
 from mediaflow.application.manual_recovery_continuation import (
     ManualRecoveryContinuationService,
 )
-from mediaflow.application.notification import (
-    NotificationPublisher,
-    task_terminal_observer,
-)
-from mediaflow.application.notification_delivery import (
-    NotificationDeliveryService,
-)
 from mediaflow.application.resident_services import ResidentServiceService
-from mediaflow.application.webhook_test import WebhookTestService
 from mediaflow.domain.failure import failure_document
 from mediaflow.domain.logging import LogLevel
 from mediaflow.domain.manual_safety import redact_manual_value
 from mediaflow.domain.security import ApiPermission, ResolvedApiPrincipal
 from mediaflow.infrastructure.sqlite_runtime import SCHEMA_VERSION
-from mediaflow.infrastructure.webhook import UrllibWebhookTransport
 from mediaflow.interfaces.api_audit import ApiAudit, skip_api_read_audit
 from mediaflow.interfaces.api_configuration import build_configuration_services
 from mediaflow.interfaces.api_error_responses import api_error_response
@@ -53,6 +43,10 @@ from mediaflow.interfaces.api_http import (
     read_json_object,
     require_empty_query,
     require_permission,
+)
+from mediaflow.interfaces.api_notifications import (
+    ApiNotifications,
+    attach_api_task_terminal_notifications,
 )
 from mediaflow.interfaces.api_organizing import OrganizingPreparation, OrganizingTaskServices
 from mediaflow.interfaces.api_routing import API_ROOT, is_retired_api_path, resolve_api_route
@@ -228,7 +222,7 @@ class MediaFlowApi:
             audit=self._request_audit.record,
         )
         self._management_only = bool(management_only)
-        self._attach_task_terminal_notifications()
+        attach_api_task_terminal_notifications(repository, configuration_service)
         # A cursor minted by one API/CLI process must be verifiable by a later
         # one, so the shared runtime browser and the setup storage picker use
         # the same persisted internal key when no explicit secret is injected
@@ -256,21 +250,8 @@ class MediaFlowApi:
             storage_browser_cursor_secret=storage_browser_cursor_secret,
             runtime_settings_provider=lambda: self._runtime.binding.runtime_settings,
         )
-        self._webhook_tests = (
-            WebhookTestService(
-                configuration_service,
-                webhook_transport if webhook_transport is not None else UrllibWebhookTransport(),
-                audit_repository=self._repository,
-            )
-            if configuration_service is not None
-            else None
-        )
-        self._notification_deliveries = NotificationDeliveryService(
-            self._repository,
-            audit_repository=self._repository,
-            target_resolver=(
-                self._notification_recovery_targets if configuration_service else None
-            ),
+        self._notifications = ApiNotifications(
+            repository, configuration_service, webhook_transport=webhook_transport
         )
         # The read-only Explore application service holds only the lazy
         # provider-registry factory: no Provider is constructed or contacted
@@ -510,7 +491,7 @@ class MediaFlowApi:
                 audit=partial(
                     self._request_audit.record_safely, environ, request_id, principal, method, path
                 ),
-                notification_deliveries=self._notification_deliveries,
+                notification_deliveries=self._notifications.deliveries,
                 delivery_lease_seconds=self._runtime.delivery_lease_seconds,
             )
 
@@ -748,21 +729,12 @@ class MediaFlowApi:
             return self._response(start_response, 200, document)
         if method == "GET":
             self._require(principal, ApiPermission.READ)
-        if parts == ["api", "notifications"] and method == "GET":
-            return self._notification_routes().list_deliveries(environ, start_response)
-        if len(parts) == 3 and parts[:2] == ["api", "notifications"] and method == "GET":
-            return self._notification_routes().delivery(
-                parts[2], environ, start_response, principal
+        if parts[1] == "notifications":
+            delivery_response = self._notification_routes().dispatch_deliveries(
+                parts[2:], method, environ, start_response, principal
             )
-        if (
-            len(parts) == 4
-            and parts[:2] == ["api", "notifications"]
-            and parts[3] in {"requeue", "resolve-stale"}
-            and method == "POST"
-        ):
-            return self._notification_routes().recover_delivery(
-                parts[2], parts[3], environ, start_response, principal
-            )
+            if delivery_response is not None:
+                return delivery_response
         if parts == ["api", "logs"] and method == "GET":
             limit, minimum_level, cursor = self._log_query(environ)
             scope = minimum_level.name if minimum_level else "all"
@@ -875,64 +847,6 @@ class MediaFlowApi:
         return [body]
 
     _require = staticmethod(require_permission)
-
-    def _active_webhook_definitions(self):
-        """The current Active Webhook definitions, or none when unavailable.
-
-        Publication only needs the target definitions; delivery resolves the
-        secret per claim.  Any configuration fault yields no deliveries rather
-        than changing the Task outcome that has already been committed.
-        """
-
-        service = self._configuration_service
-        if service is None:
-            return ()
-        try:
-            active = service.active()
-            if active is None:
-                return ()
-            service.verify_integrity(active)
-            return tuple(service.load_published_runtime(active.document).webhooks)
-        except Exception:
-            return ()
-
-    def _attach_task_terminal_notifications(self) -> None:
-        """Publish settled Task outcomes from this API's own admissions.
-
-        Remote submission only admits work, but the Task Center can settle a
-        queued Task's cancellation at its own safe boundary.  That terminal row
-        is the same persistence boundary the Worker uses, so the same bounded
-        event is written to the outbox here instead of being lost.
-        """
-
-        if self._configuration_service is None:
-            return
-        try:
-            attach = getattr(self._repository, "add_task_terminal_observer", None)
-        except Exception:
-            # A focused read-only repository double must never be asked to
-            # mutate just because the API is constructed over it.
-            return
-        if not callable(attach):
-            return
-        attach(
-            task_terminal_observer(
-                NotificationPublisher(self._repository, self._active_webhook_definitions)
-            )
-        )
-
-    def _notification_recovery_targets(self):
-        service = self._configuration_service
-        active = service.active()
-        if active is None:
-            return {}
-        service.verify_integrity(active)
-        runtime = service.load_published_runtime(active.document)
-        return {
-            item.webhook_id: item
-            for item in runtime.webhooks
-            if item.enabled and os.environ.get(item.secret_env)
-        }
 
     def _configuration_readiness(self) -> ConfigurationReadiness:
         return ConfigurationReadiness(
@@ -1215,8 +1129,8 @@ class MediaFlowApi:
             repository=self._repository,
             configuration_service=self._configuration_service,
             configuration_objects=self._configuration_services.objects,
-            webhook_tests=self._webhook_tests,
-            notification_deliveries=self._notification_deliveries,
+            webhook_tests=self._notifications.webhook_tests,
+            notification_deliveries=self._notifications.deliveries,
             delivery_lease_seconds=self._runtime.delivery_lease_seconds,
         )
 
