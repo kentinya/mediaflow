@@ -1352,7 +1352,7 @@ class ManagedDestinationPrecheckTests(unittest.TestCase):
                 with (
                     patch.object(OrganizePlanner, "plan", invalid_plan),
                     patch(
-                        "mediaflow.application.configuration_objects.ConflictResolver.apply_configured",
+                        "mediaflow.application.configuration_destination_analysis.ConflictResolver.apply_configured",
                         side_effect=AssertionError(
                             "invalid destination reached conflict resolution"
                         ),
@@ -1585,7 +1585,7 @@ class ManagedDestinationPrecheckTests(unittest.TestCase):
                     directory_segments=tuple(["deep"] * 65),
                 )
                 with patch(
-                    "mediaflow.application.configuration_objects.NamingPreviewService.preview",
+                    "mediaflow.application.configuration_destination_analysis.NamingPreviewService.preview",
                     return_value=naming,
                 ):
                     evidence = self._run(objects, draft)

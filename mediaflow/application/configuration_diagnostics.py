@@ -49,6 +49,46 @@ from mediaflow.infrastructure.runtime_configuration import (
 DEFAULT_SETUP_CHECK_TIMEOUT_SECONDS = 10.0
 
 
+class _TransientEvidenceCollector:
+    """Collect read-only evidence for a candidate that has no repository row."""
+
+    def __init__(self, database_path: str | None = None) -> None:
+        self.items: list[object] = []
+        self._by_name: dict[str, object] = {}
+        self.database_path = database_path
+
+    def _keep(self, name: str, evidence: object) -> object:
+        self.items.append(evidence)
+        self._by_name[name] = evidence
+        return evidence
+
+    def save_local_setup_check(self, evidence):
+        return self._keep("local", evidence)
+
+    def save_storage_setup_check(self, evidence):
+        storage = getattr(evidence, "storage_id", None)
+        self._by_name[f"storage:{storage}"] = evidence
+        return self._keep("storage", evidence)
+
+    def save_recognition_strategy_test(self, evidence):
+        return self._keep("strategy", evidence)
+
+    def save_destination_precheck(self, evidence):
+        return self._keep("destination", evidence)
+
+    def get_local_setup_check(self, revision_id):
+        return self._by_name.get("local")
+
+    def get_storage_setup_check(self, revision_id, storage_id):
+        return self._by_name.get(f"storage:{storage_id}")
+
+    def get_recognition_strategy_test(self, revision_id):
+        return self._by_name.get("strategy")
+
+    def get_destination_precheck(self, revision_id):
+        return self._by_name.get("destination")
+
+
 class ConfigurationDiagnostics:
     """Run explicit Local and Storage checks using the shared diagnostic capacity."""
 

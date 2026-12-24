@@ -387,7 +387,7 @@ class ManagedDestinationPreviewJourneyTests(unittest.TestCase):
 
                 redacted_failure = managed.import_draft(self._document(root), actor="operator")
                 with patch(
-                    "mediaflow.application.configuration_objects.NamingPreviewService.preview",
+                    "mediaflow.application.configuration_destination_analysis.NamingPreviewService.preview",
                     side_effect=NamingError(
                         NamingErrorCode.INTERNAL_ERROR, "secret-value from raw exception"
                     ),
@@ -437,11 +437,11 @@ class ManagedDestinationPreviewJourneyTests(unittest.TestCase):
                     candidate = managed.import_draft(document, actor="operator")
                     with (
                         patch(
-                            "mediaflow.application.configuration_objects.NamingPreviewService.preview",
+                            "mediaflow.application.configuration_destination_analysis.NamingPreviewService.preview",
                             return_value=naming_result,
                         ),
                         patch(
-                            "mediaflow.application.configuration_objects.ClassificationPreviewService.preview",
+                            "mediaflow.application.configuration_destination_analysis.ClassificationPreviewService.preview",
                             return_value=classification_result,
                         ),
                     ):

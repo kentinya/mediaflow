@@ -588,11 +588,15 @@ class ConfigurationObjectJourneyTests(unittest.TestCase):
             with self.subTest(root=root):
                 with (
                     patch(
-                        "mediaflow.application.configuration_objects.load_runtime_configuration",
+                        "mediaflow.application.configuration_destination_analysis.load_runtime_configuration",
                         side_effect=AssertionError("runtime/Storage construction is forbidden"),
                     ),
                     patch(
-                        "mediaflow.application.configuration_objects.load_managed_runtime_configuration",
+                        "mediaflow.application.configuration_destination_analysis.load_managed_runtime_configuration",
+                        side_effect=AssertionError("runtime/Storage construction is forbidden"),
+                    ),
+                    patch(
+                        "mediaflow.application.configuration_policy_analysis.load_managed_runtime_configuration",
                         side_effect=AssertionError("runtime/Storage construction is forbidden"),
                     ),
                     patch("os.stat", side_effect=AssertionError("filesystem stat is forbidden")),

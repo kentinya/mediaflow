@@ -27,10 +27,8 @@ from mediaflow.domain.task_scheduling import (
     TaskSchedulingState,
     TaskTrigger,
 )
-from mediaflow.infrastructure.sqlite_runtime import (
-    _TASK_SCHEDULING_INSERT,
-    SCHEMA_VERSION,
-)
+from mediaflow.infrastructure.sqlite_runtime import SCHEMA_VERSION
+from mediaflow.infrastructure.sqlite_task_statements import _TASK_SCHEDULING_INSERT
 
 _CLAIMABLE_DISCOVERY_STATUSES = frozenset({"queued", "running", "waiting_stability", "analyzing"})
 

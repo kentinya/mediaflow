@@ -398,10 +398,10 @@ class SettingsRuleReadinessTests(unittest.TestCase):
         # from: re-reading the same revision and re-deriving the projection
         # from that exact revision reproduces the same counts.
         pinned = self.configuration.require(readiness["active"]["revisionId"])
-        from mediaflow.application.configuration_objects import ConfigurationObjectService
+        from mediaflow.application.configuration_rules_inventory import ConfigurationRulesInventory
 
-        service = ConfigurationObjectService(self.configuration)
-        projection = service._rules_workspace_from_active(pinned, include_sections=False)
+        inventory = ConfigurationRulesInventory(self.configuration)
+        projection = inventory._rules_workspace_from_active(pinned, include_sections=False)
         self.assertEqual(
             projection["overview"]["counts"],
             readiness["counts"],

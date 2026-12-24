@@ -1334,8 +1334,14 @@ class TransitionBoundaryTests(unittest.TestCase):
         package = Path(mediaflow_package_path()).parent
         runtime_modules = (
             "infrastructure/sqlite_runtime.py",
-            # The adapter and schema name the kernel's scheduling table.
             "infrastructure/sqlite_runtime_schema.py",
+            "infrastructure/sqlite_task_queue.py",
+            "infrastructure/sqlite_task_statements.py",
+            # These transaction groups use the repository's shared Task queue.
+            "infrastructure/sqlite_automation_schedule.py",
+            "infrastructure/sqlite_discovery.py",
+            "infrastructure/sqlite_manual_execution.py",
+            "infrastructure/sqlite_source_ownership.py",
         )
         expected = {
             "application/automation.py",
@@ -1352,6 +1358,7 @@ class TransitionBoundaryTests(unittest.TestCase):
             "application/manual_task_continuation.py",
             "application/manual_task_engine.py",
             "application/media_discovery.py",
+            "application/media_discovery_admission.py",
             # The Task Center's per-item recovery read projects the exact Task's
             # scheduling row (queue_state/machine_stage) as a bounded, read-only
             # admission fact. It never claims, transitions or dispatches work.
@@ -1381,9 +1388,9 @@ class TransitionBoundaryTests(unittest.TestCase):
         self.assertEqual(consumers, expected)
         # The independent discovery/execution queues are gone; no second
         # global claim can bypass the Task scheduling kernel.
-        for module in (*runtime_modules, "infrastructure/sqlite_run_queries.py"):
-            with self.subTest(module=module):
-                runtime = (package / module).read_text(encoding="utf-8")
+        for module in sorted((package / "infrastructure").glob("sqlite_*.py")):
+            with self.subTest(module=module.name):
+                runtime = module.read_text(encoding="utf-8")
                 self.assertNotIn("def claim_next_media_discovery", runtime)
                 self.assertNotIn("def claim_next_manual_execution", runtime)
 

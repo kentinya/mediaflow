@@ -84,6 +84,9 @@ commits the successor, audit and Active pointer atomically. A refusal preserves 
 Publication alone does not contact Storage or providers, resolve deployment credentials, enqueue
 work or mutate media.
 
+Storage and library commands share the managed publication boundary. Explicit policy analysis and
+destination checks use separate modules and bind their evidence to the revision being checked.
+
 The configuration graph may be empty. Missing optional capabilities do not require fabricated
 policies or prevent publication. Admission reports the capability-specific unavailable or unready
 state. When work is admitted, its immutable snapshot identity remains authoritative even after
@@ -215,6 +218,11 @@ running, completed, failed and cancelled. Process stages and reasons distinguish
 parsing, recognition, metadata, planning, waiting and organizing. Cooperative cancellation does not
 interrupt an in-flight provider or Storage call or undo a recorded effect.
 
+The runtime repository owns the SQLite connection and lock. Read projections, identity, reviews,
+discovery, execution and scheduling have separate modules on that repository. Discovery plan rows
+and their run link commit together. A claim release commits queue state, affected Tasks and items,
+and their applicable discovery or execution projections in the same transaction.
+
 Task flow and individual file, attachment and operation outcomes are separate. Completed flow does
 not prove successful effects. Verified file effects do not override a failed flow. Each item's
 checkpoint retains stage, source and plan context, pin, known effects, certainty, failure category
@@ -248,12 +256,13 @@ returns the request identity. A lost admission response is checked using that or
 The request is never replayed while its outcome is unknown.
 
 The Worker performs bounded discovery, stability observation and complete production analysis on
-the admitted Task. Findings, attachments, conflicts, capabilities, destinations and incomplete scope
-remain per-item evidence. Analysis and persisted decisions perform zero media mutations. The
-operator reviews the exact fixed summary, selects eligible items and confirms the permitted effects.
-At confirmation the backend binds principal, plan, configuration, items and effect scope, consumes
-single-use authority and atomically admits execution. The Worker revalidates the reviewed source
-and plan under its claim fence. `OrganizerExecutor` is the only Storage mutator.
+the admitted Task. The item analyzer builds plan and review evidence. The preview service owns
+the batch and plan versions. Findings, attachments, conflicts, capabilities, destinations and
+incomplete scope remain per-item evidence. Analysis and persisted decisions perform zero media
+mutations. The operator reviews the exact fixed summary, selects eligible items and confirms the
+permitted effects. At confirmation the backend binds principal, plan, configuration, items and effect
+scope, consumes single-use authority and atomically admits execution. The Worker revalidates the
+reviewed source and plan under its claim fence. `OrganizerExecutor` is the only Storage mutator.
 
 Four-type Task recovery composes decision, analysis, exact summary and explicit continuation within
 the existing Task lineage. It retains each original item, pin, attempt and result. A successful
