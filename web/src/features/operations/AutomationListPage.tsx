@@ -41,12 +41,7 @@ import {
 import { useAuthGeneration, useAuthToken } from "../../shared/api/auth-context";
 import { authStore } from "../../shared/api/auth-store";
 import { useNotificationFormSignIn } from "../../shared/auth/form-sign-in";
-import type { CommandSubmission } from "../../shared/ui/command-submission";
 import { ApiReadError } from "../../shared/api/api-errors";
-import {
-  admitAutomationRunOnce,
-  reconcileAutomationRunOnce,
-} from "../../shared/api/automation-run-once-api";
 import {
   fetchAutomationDefinitions,
   fetchAutomationFormAuthority,
@@ -58,17 +53,12 @@ import {
 import {
   AUTOMATION_RECEIPT_PENDING,
   COMMAND_TIMEOUT_MESSAGE,
-  startAutomationLifecycleSubmission,
 } from "./automation-receipt";
 import {
   readPendingAutomationPublication,
   writePendingAutomationPublication,
 } from "./automation-publication-session";
 import { usePrincipalIdentity } from "./principal-identity-query";
-import {
-  beginRunOnceSubmission,
-  clearRunOnceIntent,
-} from "./automation-run-once-session";
 import { clearCopyIntent, readCopySession } from "./automation-copy-session";
 import {
   AutomationRecordsReadError,
@@ -138,6 +128,7 @@ import {
   type RemovalOutcomeMeta,
 } from "./AutomationRemovalDialog";
 import { AutomationRunOnceConfirmDialog } from "./AutomationRunOnceConfirmDialog";
+import { useAutomationListRunOnce } from "./use-automation-list-run-once";
 import { AutomationReadbackNotice } from "./AutomationReadbackNotice";
 import {
   AutomationSuccessToast,
@@ -225,36 +216,6 @@ function listSearchForClose(
     if (typeof value === "string" && value !== "") search[key] = value;
   }
   return search;
-}
-
-function runOnceRefusalReadsCurrent(status: number, code: string): boolean {
-  return status === 404 || code === "definition_changed";
-}
-
-/**
- * A full organizing queue and a definition another page already removed are
- * ordinary list refusals: the fixed draft presents each of them as the wide,
- * closable error notice that stays for six seconds.  Only the
- * configuration-changed result keeps the compact lifecycle row.
- */
-function runOnceRefusalUsesResultNotice(status: number, code: string): boolean {
-  return (
-    (status === 409 && code === "queue_full") ||
-    (status === 404 && code === "run_once_rejected")
-  );
-}
-
-function rejectedRunOnceMessage(status: number, code: string) {
-  if (code === "definition_changed")
-    return "未运行：配置已更新。请从任务列表重新确认。";
-  if (code === "queue_full") return "当前整理任务已满，本次提交未受理。";
-  if (code === "scope_root_invalid" || code === "resource_library_unavailable")
-    return "保存的来源范围或资源库当前不可用，本次提交未受理。";
-  if (status === 401) return "登录身份已失效，本次提交未受理。";
-  if (status === 403) return "当前身份没有运行一次的权限，本次提交未受理。";
-  if (status === 404) return "这项任务已不存在，本次提交未受理。";
-  if (status === 503) return "运行服务暂不可用，本次提交未受理。";
-  return "本次运行未受理，请刷新后重试。";
 }
 
 type ReadBackDefinition = Pick<
@@ -417,8 +378,6 @@ export function AutomationListPage({
   // the settled list can continue from the row that took its place.
   const removedRowIndexRef = useRef(0);
   const recordsReadbackFocusRef = useRef(false);
-  const [runOnceSource, setRunOnceSource] =
-    useState<AutomationDefinitionModel | null>(null);
   const [highlightedDefinitionId, setHighlightedDefinitionId] = useState<
     string | null
   >(null);
@@ -493,60 +452,6 @@ export function AutomationListPage({
   const pendingListReadRef = useRef<Promise<void> | null>(null);
   const readbackBaselineActiveRef =
     useRef<AutomationActiveConfigurationModel | null>(null);
-  const runOnceReadStarted = useRef(false);
-  const abandonOpening = useCallback(() => {
-    cancelSwitch();
-    setLocalCreateOpen(false);
-    setLocalEditId(undefined);
-    runOnceOpening.current = null;
-    runOnceWaitingId.current = null;
-    runOnceConflictId.current = null;
-    runOnceConflictBaseline.current = 0;
-    runOnceFocusPending.current = false;
-    setRunOnceSource(null);
-    setRunOnceWaitPromise(null);
-    setCopySourceId(null);
-    setRemovalSource(null);
-  }, [cancelSwitch]);
-
-  /* eslint-disable react-hooks/set-state-in-effect -- A one-shot direct URL handoff opens the requested session card once after navigation. */
-  useEffect(() => {
-    if (location.pathname !== "/operations/automation" || token === null)
-      return;
-    const payload = takeDirectCard("automation");
-    if (payload === null || typeof payload !== "object") return;
-    const value = payload as {
-      readonly kind?: string;
-      readonly definitionId?: string;
-      readonly sourceId?: string;
-      readonly owner?: string;
-    };
-    if (value.owner !== undefined && value.owner !== token) return;
-    if (value.kind === "new") {
-      abandonOpening();
-      setLocalCreateOpen(true);
-      return;
-    }
-    if (
-      value.kind === "edit" &&
-      typeof value.definitionId === "string" &&
-      value.definitionId.length > 0
-    ) {
-      abandonOpening();
-      setLocalEditId(value.definitionId);
-      return;
-    }
-    if (
-      value.kind === "copy" &&
-      typeof value.sourceId === "string" &&
-      value.sourceId.length > 0
-    ) {
-      copySourceReadbackRef.current = value.sourceId;
-      abandonOpening();
-      setCopySourceId(value.sourceId);
-    }
-  }, [abandonOpening, location.pathname, token]);
-  /* eslint-enable react-hooks/set-state-in-effect */
   const saveHandoffSequenceRef = useRef(0);
   const [pagedSaveReadback, setPagedSaveReadback] = useState<{
     readonly definition: ReadBackDefinition;
@@ -1127,6 +1032,147 @@ export function AutomationListPage({
     [listReadbackExitCompleteMark, listReadbackStart],
   );
 
+  const principalIdentity = usePrincipalIdentity();
+  const principalId = principalIdentity.resolved
+    ? principalIdentity.principalId
+    : null;
+  const returnToSignIn = useNotificationFormSignIn({
+    path: "/operations/automation",
+  });
+  const showFeedback = useCallback(
+    (message: string, tone?: "error" | "warning", afterCardExit?: boolean) => {
+      setSuccessToast((current) =>
+        current !== null &&
+        current.message === message &&
+        current.tone === tone &&
+        current.afterCardExit === afterCardExit
+          ? current
+          : {
+              message,
+              tone,
+              sequence: ++toastSequence.current,
+              ...(afterCardExit === true ? { afterCardExit } : {}),
+            },
+      );
+    },
+    [setSuccessToast],
+  );
+  const showLifecycleFeedback = useCallback(
+    (message: string, tone?: "error" | "warning", startAtEntry?: boolean) => {
+      setSuccessToast((current) =>
+        current !== null &&
+        current.message === message &&
+        current.tone === tone &&
+        current.variant === "lifecycle" &&
+        current.startAtEntry === startAtEntry
+          ? current
+          : {
+              message,
+              tone,
+              variant: "lifecycle",
+              sequence: ++toastSequence.current,
+              ...(startAtEntry === true ? { startAtEntry } : {}),
+            },
+      );
+    },
+    [setSuccessToast],
+  );
+  const showSaveFeedback = useCallback(
+    (message: string, tone?: "error" | "warning") => {
+      setSuccessToast((current) =>
+        current !== null &&
+        current.message === message &&
+        current.tone === tone &&
+        current.variant === "save"
+          ? current
+          : {
+              message,
+              tone,
+              variant: "save",
+              sequence: ++toastSequence.current,
+            },
+      );
+    },
+    [setSuccessToast],
+  );
+  const onReceiptPending = useCallback(
+    () => showFeedback(AUTOMATION_RECEIPT_PENDING, "warning"),
+    [showFeedback],
+  );
+  const refreshDefinitionRead = useCallback(() => {
+    setSavedPlacement(null);
+    setHighlightedDefinitionId(null);
+    setSupplementedDefinitions({});
+    void queryClient.invalidateQueries({ queryKey: [automationListQueryKey] });
+  }, [queryClient]);
+
+  const {
+    abandonRunOnce,
+    requestRunOnce,
+    focusAfterRunOnceReadback,
+    runOnceCardKey,
+    runOnceCardProps,
+  } = useAutomationListRunOnce({
+    token,
+    principalId,
+    tab,
+    listQuery,
+    startListReadEarly,
+    refreshDefinitionRead,
+    startRunOnceReadback: () => startAutomationReadback({ kind: "runonce" }),
+    showFeedback,
+    showLifecycleFeedback,
+    returnToSignIn,
+  });
+
+  const abandonOpening = useCallback(() => {
+    cancelSwitch();
+    setLocalCreateOpen(false);
+    setLocalEditId(undefined);
+    abandonRunOnce();
+    setCopySourceId(null);
+    setRemovalSource(null);
+  }, [abandonRunOnce, cancelSwitch]);
+
+  /* eslint-disable react-hooks/set-state-in-effect -- A one-shot direct URL handoff opens the requested session card once after navigation. */
+  useEffect(() => {
+    if (location.pathname !== "/operations/automation" || token === null)
+      return;
+    const payload = takeDirectCard("automation");
+    if (payload === null || typeof payload !== "object") return;
+    const value = payload as {
+      readonly kind?: string;
+      readonly definitionId?: string;
+      readonly sourceId?: string;
+      readonly owner?: string;
+    };
+    if (value.owner !== undefined && value.owner !== token) return;
+    if (value.kind === "new") {
+      abandonOpening();
+      setLocalCreateOpen(true);
+      return;
+    }
+    if (
+      value.kind === "edit" &&
+      typeof value.definitionId === "string" &&
+      value.definitionId.length > 0
+    ) {
+      abandonOpening();
+      setLocalEditId(value.definitionId);
+      return;
+    }
+    if (
+      value.kind === "copy" &&
+      typeof value.sourceId === "string" &&
+      value.sourceId.length > 0
+    ) {
+      copySourceReadbackRef.current = value.sourceId;
+      abandonOpening();
+      setCopySourceId(value.sourceId);
+    }
+  }, [abandonOpening, location.pathname, token]);
+  /* eslint-enable react-hooks/set-state-in-effect */
+
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
   const {
     fetchNextPage,
@@ -1174,43 +1220,7 @@ export function AutomationListPage({
       return;
     }
     if (meta.kind === "runonce") {
-      const focusRunOnce = () => {
-        const background = document.querySelector<HTMLElement>(
-          ".mf-automation-create-background",
-        );
-        if (
-          background?.hasAttribute("inert") === true &&
-          document.querySelector("[data-modal-card]") === null
-        ) {
-          background.removeAttribute("inert");
-        }
-        const pending = runOnceFocusPending.current;
-        const focusId = runOnceFocusId.current;
-        runOnceFocusPending.current = false;
-        runOnceFocusId.current = "";
-        if (!pending || document.querySelector("[data-modal-card]") !== null)
-          return;
-        const active = document.activeElement;
-        const same =
-          focusId === ""
-            ? null
-            : document.getElementById(`automation-run-once-entry-${focusId}`);
-        const released =
-          active === null || active === document.body || !active.isConnected;
-        const restoredCreate =
-          active === document.getElementById("automation-create-entry");
-        if (!released && !restoredCreate && active !== same) return;
-        const continuation =
-          same ??
-          runOnceContinuationEntry(runOnceRowIndex.current) ??
-          document.getElementById("automation-create-entry");
-        continuation?.focus({ preventScroll: true });
-      };
-      if (document.querySelector("[data-modal-card]") !== null) {
-        window.setTimeout(focusRunOnce, 250);
-        return;
-      }
-      focusRunOnce();
+      focusAfterRunOnceReadback();
       return;
     }
     if (tab !== "definitions") {
@@ -1284,139 +1294,6 @@ export function AutomationListPage({
     tab,
   ]);
 
-  // The list Run-once command is a submission layer only. It reuses the exact
-  // definition/Active snapshot this row was read from, retains the caller's
-  // request identity before POST, and after admission leaves all run status to
-  // the existing Task Center/records reads.
-  const principalIdentity = usePrincipalIdentity();
-  const principalId = principalIdentity.resolved
-    ? principalIdentity.principalId
-    : null;
-  const returnToSignIn = useNotificationFormSignIn({
-    path: "/operations/automation",
-  });
-  const showFeedback = useCallback(
-    (message: string, tone?: "error" | "warning", afterCardExit?: boolean) => {
-      setSuccessToast((current) =>
-        current !== null &&
-        current.message === message &&
-        current.tone === tone &&
-        current.afterCardExit === afterCardExit
-          ? current
-          : {
-              message,
-              tone,
-              sequence: ++toastSequence.current,
-              ...(afterCardExit === true ? { afterCardExit } : {}),
-            },
-      );
-    },
-    [setSuccessToast],
-  );
-  const showLifecycleFeedback = useCallback(
-    (message: string, tone?: "error" | "warning", startAtEntry?: boolean) => {
-      setSuccessToast((current) =>
-        current !== null &&
-        current.message === message &&
-        current.tone === tone &&
-        current.variant === "lifecycle" &&
-        current.startAtEntry === startAtEntry
-          ? current
-          : {
-              message,
-              tone,
-              variant: "lifecycle",
-              sequence: ++toastSequence.current,
-              ...(startAtEntry === true ? { startAtEntry } : {}),
-            },
-      );
-    },
-    [setSuccessToast],
-  );
-  const showSaveFeedback = useCallback(
-    (message: string, tone?: "error" | "warning") => {
-      setSuccessToast((current) =>
-        current !== null &&
-        current.message === message &&
-        current.tone === tone &&
-        current.variant === "save"
-          ? current
-          : {
-              message,
-              tone,
-              variant: "save",
-              sequence: ++toastSequence.current,
-            },
-      );
-    },
-    [setSuccessToast],
-  );
-  const onReceiptPending = useCallback(
-    () => showFeedback(AUTOMATION_RECEIPT_PENDING, "warning"),
-    [showFeedback],
-  );
-  const [runOnceBusy, setRunOnceBusy] = useState(false);
-  const [runOnceProgress, setRunOnceProgress] = useState(false);
-  const [runOnceWaitPromise, setRunOnceWaitPromise] =
-    useState<Promise<AutomationDefinitionModel | null> | null>(null);
-  const runOncePendingRefresh = useRef<{
-    readonly id: string;
-    readonly baseline: number;
-    readonly promise: Promise<AutomationDefinitionModel | null>;
-    readonly resolve: (definition: AutomationDefinitionModel | null) => void;
-  } | null>(null);
-  const runOnceWaitingId = useRef<string | null>(null);
-  const runOnceConflictId = useRef<string | null>(null);
-  const runOnceConflictBaseline = useRef(0);
-  const runOnceFocusPending = useRef(false);
-  const runOnceFocusId = useRef("");
-  const runOnceRowIndex = useRef(0);
-  const runOnceInFlight = useRef(false);
-  const runOnceOpening = useRef<{ readonly id: string } | null>(null);
-  const runOnceSubmission = useRef<CommandSubmission | null>(null);
-  useEffect(
-    () => () => {
-      runOnceOpening.current = null;
-      runOnceSubmission.current?.stop();
-      runOnceSubmission.current = null;
-    },
-    [token],
-  );
-
-  // A conflict or missing target leaves the Run once card over a list whose
-  // entry may be replaced or gone. Return focus to the same entry when it
-  // remains, otherwise to the nearest remaining row action or the create entry.
-
-  // One conflicted opening reuses its in-flight current-list read. When the
-  // refreshed row exists, reopen that exact task; when it is gone, finish the
-  // waiting card on the list's normal focus handoff.
-  useEffect(() => {
-    const pending = runOncePendingRefresh.current;
-    if (pending === null || listQuery.isFetching) return;
-    if (!listQuery.isError && listQuery.dataUpdatedAt <= pending.baseline)
-      return;
-    runOncePendingRefresh.current = null;
-    const refreshed = listQuery.data?.ok
-      ? (listQuery.data.model.items.find(
-          (item) => item.document.id === pending.id,
-        ) ?? null)
-      : null;
-    pending.resolve(refreshed);
-    if (runOnceWaitingId.current !== pending.id) return;
-    runOnceWaitingId.current = null;
-    setRunOnceWaitPromise(null);
-    // A late reply updates the list only. The confirmation card's own opening
-    // still owns its appearance, failure, timeout and close; a tab change or a
-    // removed row must not mount or unmount it from here.
-    if (refreshed !== null && runOnceOpening.current?.id === pending.id)
-      setRunOnceSource(refreshed);
-  }, [
-    listQuery.data,
-    listQuery.dataUpdatedAt,
-    listQuery.isError,
-    listQuery.isFetching,
-  ]);
-
   const copyAuthorityQuery = useQuery({
     queryKey: ["operations.automation-lifecycle-authority", token],
     queryFn: ({ signal }) =>
@@ -1437,13 +1314,6 @@ export function AutomationListPage({
     copyAuthorityResult !== undefined && !copyAuthorityResult.ok;
   const copyActionAvailable =
     copyAuthority !== null && copyAuthority.actions.copy;
-
-  const refreshDefinitionRead = useCallback(() => {
-    setSavedPlacement(null);
-    setHighlightedDefinitionId(null);
-    setSupplementedDefinitions({});
-    void queryClient.invalidateQueries({ queryKey: [automationListQueryKey] });
-  }, [queryClient]);
 
   // At eight seconds the current inventory is read at once. The timeout
   // statement waits for the card's exit callback, so it is never painted over
@@ -1956,259 +1826,6 @@ export function AutomationListPage({
       return;
     }
     setLocalEditId(definitionId);
-  }
-
-  function runOnceContinuationEntry(index: number): HTMLElement | null {
-    const rows = Array.from(
-      document.querySelectorAll<HTMLTableRowElement>(
-        '[aria-label="自动化任务"] tbody tr',
-      ),
-    );
-    if (rows.length === 0) return null;
-    const order = [
-      ...rows.slice(Math.max(0, index)),
-      ...rows.slice(0, Math.max(0, index)).reverse(),
-    ];
-    for (const row of order) {
-      const entry = row.querySelector<HTMLElement>(
-        'button[id^="automation-run-once-entry-"]',
-      );
-      if (entry !== null) return entry;
-    }
-    return null;
-  }
-
-  function handleRunOnceStale(id: string) {
-    runOnceConflictId.current = id;
-    runOnceConflictBaseline.current = listQuery.dataUpdatedAt;
-    if (runOncePendingRefresh.current?.id === id) return;
-    let resolve!: (definition: AutomationDefinitionModel | null) => void;
-    const promise = new Promise<AutomationDefinitionModel | null>((done) => {
-      resolve = done;
-    });
-    runOncePendingRefresh.current = {
-      id,
-      baseline: listQuery.dataUpdatedAt,
-      promise,
-      resolve,
-    };
-    startListReadEarly();
-  }
-
-  const [runOnceFocusRequest, setRunOnceFocusRequest] = useState(0);
-  function closeRunOnce() {
-    runOnceOpening.current = null;
-    setRunOnceSource(null);
-    setRunOnceWaitPromise(null);
-    runOnceWaitingId.current = null;
-    const conflictId = runOnceConflictId.current;
-    runOnceConflictId.current = null;
-    runOnceConflictBaseline.current = 0;
-    if (conflictId === null) return;
-    runOnceFocusPending.current = true;
-    runOnceFocusId.current = conflictId;
-    setRunOnceFocusRequest((value) => value + 1);
-  }
-
-  // Closing a stale Run once opening waits for the list read it already
-  // started, without taking the list away from the operator: the recovered
-  // row keeps the same entry when present, otherwise its neighbour or the
-  // create entry receives focus.
-  useEffect(() => {
-    if (runOnceFocusRequest === 0) return;
-    if (listQuery.isFetching || tab !== "definitions") return;
-    if (document.querySelector("[data-modal-card]") !== null) return;
-    const pending = runOnceFocusPending.current;
-    const focusId = runOnceFocusId.current;
-    runOnceFocusPending.current = false;
-    runOnceFocusId.current = "";
-    const active = document.activeElement;
-    const same =
-      focusId === ""
-        ? null
-        : document.getElementById(`automation-run-once-entry-${focusId}`);
-    const released =
-      active === null || active === document.body || !active.isConnected;
-    if (!pending && !released) return;
-    const continuation =
-      same ??
-      runOnceContinuationEntry(runOnceRowIndex.current) ??
-      document.getElementById("automation-create-entry");
-    continuation?.focus({ preventScroll: true });
-  }, [runOnceFocusRequest, listQuery.isFetching, listQuery.dataUpdatedAt, tab]);
-
-  function requestRunOnce(definition: AutomationDefinitionModel) {
-    const id = definition.document.id;
-    if (runOnceOpening.current?.id === id) return;
-    abandonOpening();
-    if (createOpen || editDialogOpen) void navigateBackToList();
-    const pending = runOncePendingRefresh.current;
-    if (pending?.id === id) {
-      runOnceWaitingId.current = id;
-      runOnceConflictId.current = id;
-      runOnceConflictBaseline.current = pending.baseline;
-      setRunOnceWaitPromise(pending.promise);
-      runOnceOpening.current = { id };
-      setRunOnceSource(definition);
-      return;
-    }
-    runOnceWaitingId.current = null;
-    setRunOnceWaitPromise(null);
-    runOnceConflictId.current = null;
-    runOnceConflictBaseline.current = 0;
-    const entry = document.getElementById(`automation-run-once-entry-${id}`);
-    const row = entry?.closest("tr");
-    runOnceRowIndex.current =
-      row === null || row === undefined
-        ? 0
-        : Array.from(row.parentElement?.children ?? []).indexOf(row);
-    runOnceFocusPending.current = false;
-    runOnceFocusId.current = "";
-    runOnceOpening.current = { id };
-    setRunOnceSource(definition);
-  }
-
-  async function confirmRunOnce(
-    definition: AutomationDefinitionModel,
-  ): Promise<(() => void) | undefined> {
-    if (runOnceInFlight.current) return undefined;
-    runOnceInFlight.current = true;
-    setRunOnceBusy(true);
-    setRunOnceProgress(false);
-    runOnceReadStarted.current = false;
-    runOnceFocusPending.current = false;
-    runOnceFocusId.current = "";
-    const authority = definition.activeConfiguration;
-    if (
-      principalId === null ||
-      token === null ||
-      authority === null ||
-      !definition.actions.runOnce.available
-    ) {
-      return () => {
-        runOnceInFlight.current = false;
-        setRunOnceBusy(false);
-        showLifecycleFeedback("运行未受理，请刷新后重试。", "error");
-      };
-    }
-    const id = definition.document.id;
-    const begin = beginRunOnceSubmission(principalId, id);
-    if (!begin.ok) {
-      return () => {
-        runOnceInFlight.current = false;
-        setRunOnceBusy(false);
-        showLifecycleFeedback("运行未提交，请刷新后重试。", "error");
-      };
-    }
-    const requestId = begin.intent.requestId;
-    return new Promise((resolve) => {
-      runOnceSubmission.current = startAutomationLifecycleSubmission({
-        send: () =>
-          admitAutomationRunOnce(token, {
-            definitionId: id,
-            admissionRequestId: requestId,
-            expectedRevisionId: authority.revisionId,
-            expectedRevisionVersion: authority.revisionSequence,
-          }).then((reply) =>
-            reply.ok && reply.model?.taskId
-              ? { ok: true as const, status: reply.status, model: reply.model }
-              : {
-                  ok: false as const,
-                  status: reply.status,
-                  code: reply.code ?? "malformed_response",
-                  details: reply.details,
-                },
-          ),
-        verify: async (signal) => {
-          const read = await reconcileAutomationRunOnce(token, {
-            definitionId: id,
-            admissionRequestId: requestId,
-            signal,
-          });
-          return read.ok ? (read.model?.taskId ?? null) : null;
-        },
-        onConfirmed: (settlement) => {
-          if (settlement.kind === "reply") {
-            const result = settlement.result;
-            if (
-              !result.ok &&
-              !runOnceRefusalReadsCurrent(result.status, result.code)
-            )
-              return;
-          }
-          if (runOnceReadStarted.current) return;
-          runOnceReadStarted.current = true;
-          startListReadEarly();
-        },
-        onProgress: () => setRunOnceProgress(true),
-        onOutcome: (outcome) => {
-          runOnceSubmission.current = null;
-          const release = (refresh = false) => {
-            runOnceInFlight.current = false;
-            setRunOnceBusy(false);
-            setRunOnceProgress(false);
-            if (refresh) refreshDefinitionRead();
-          };
-          if (outcome.kind === "abandoned") {
-            release();
-            resolve(undefined);
-            return;
-          }
-          clearRunOnceIntent(principalId, id, requestId);
-          if (outcome.kind === "timeout") {
-            resolve(() => {
-              release();
-              showLifecycleFeedback(COMMAND_TIMEOUT_MESSAGE, "warning");
-            });
-            return;
-          }
-          if (outcome.kind === "verified") {
-            resolve(() => {
-              release(false);
-              showLifecycleFeedback("已受理");
-              startAutomationReadback({ kind: "runonce" });
-            });
-            return;
-          }
-          const result = outcome.result;
-          if (result.ok) {
-            resolve(() => {
-              release(false);
-              showLifecycleFeedback("已受理");
-              startAutomationReadback({ kind: "runonce" });
-            });
-            return;
-          }
-          if (result.status === 401) {
-            release();
-            returnToSignIn();
-            resolve(undefined);
-            return;
-          }
-          const refusal = rejectedRunOnceMessage(result.status, result.code);
-          // A conflict or missing target already started its current-list
-          // read at the accepted reply; do not issue a second one on exit.
-          const focusAfterRead =
-            result.status === 404 || result.code === "definition_changed";
-          const resultNotice = runOnceRefusalUsesResultNotice(
-            result.status,
-            result.code,
-          );
-          // The wide closable refusal mounts with its card still exiting and
-          // enters only after that layer is gone; ordinary lifecycle refusals
-          // remain compact notices announced on the settled list.
-          if (resultNotice) showFeedback(refusal, "error", true);
-          resolve(() => {
-            if (!resultNotice) showLifecycleFeedback(refusal, "error");
-            release(!runOnceReadStarted.current);
-            if (!focusAfterRead) return;
-            runOnceFocusPending.current = true;
-            runOnceFocusId.current = id;
-            startAutomationReadback({ kind: "runonce" });
-          });
-        },
-      });
-    });
   }
 
   function savedResultLabel(
@@ -3194,7 +2811,13 @@ export function AutomationListPage({
                             name: definition.document.name,
                           });
                         }}
-                        onRunOnce={requestRunOnce}
+                        onRunOnce={(definition) =>
+                          requestRunOnce(definition, () => {
+                            abandonOpening();
+                            if (createOpen || editDialogOpen)
+                              void navigateBackToList();
+                          })
+                        }
                         loadMoreRef={loadMoreRef}
                         retryLoadMore={
                           isFetchNextPageError
@@ -3355,17 +2978,10 @@ export function AutomationListPage({
           onRemovedPresent={handleRemovedPresent}
         />
       )}
-      {runOnceSource !== null && (
+      {runOnceCardProps !== null && (
         <AutomationRunOnceConfirmDialog
-          key={`${token ?? "no-session"}:${runOnceSource.document.id}`}
-          definition={runOnceSource}
-          entryId={`automation-run-once-entry-${runOnceSource.document.id}`}
-          submitting={runOnceBusy}
-          progressShown={runOnceProgress}
-          waitForDefinition={runOnceWaitPromise ?? undefined}
-          onCancel={closeRunOnce}
-          onStale={handleRunOnceStale}
-          onConfirm={confirmRunOnce}
+          key={runOnceCardKey}
+          {...runOnceCardProps}
         />
       )}
       {definitionRebuildFailed && (
