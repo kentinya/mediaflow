@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import hmac
-import ipaddress
 import json
 import os
 import threading
@@ -9,8 +7,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from enum import Enum
-from http.cookies import SimpleCookie
-from urllib.parse import parse_qs, quote, urlsplit
+from urllib.parse import parse_qs, quote
 from uuid import uuid4
 
 from mediaflow.application.accounts import AccountService
@@ -102,10 +99,8 @@ from mediaflow.application.system_settings import (
 from mediaflow.application.task_item_recovery import TaskItemRecoveryError, TaskItemRecoveryService
 from mediaflow.application.task_scheduling import TaskSchedulingService
 from mediaflow.application.webhook_test import WebhookTestService
-from mediaflow.domain.accounts import AccountAuthenticationError, AuthenticatedAccount
 from mediaflow.domain.api_tokens import (
     ApiTokenAdmissionError,
-    ApiTokenRecord,
     AuthenticatedApiToken,
 )
 from mediaflow.domain.automation import (
@@ -169,6 +164,15 @@ from mediaflow.interfaces.api_http import (
     require_empty_query,
     require_permission,
 )
+from mediaflow.interfaces.authentication_routes import (
+    PUBLIC_ACCOUNT_PATHS,
+    AuthenticationRoutes,
+    expired_session_cookie,
+    same_origin_request,
+)
+from mediaflow.interfaces.authentication_routes import (
+    SESSION_COOKIE_NAME as SESSION_COOKIE_NAME,
+)
 from mediaflow.interfaces.automation_commands import AutomationCommandRoutes
 from mediaflow.interfaces.automation_inventory import AutomationInventoryCursorStale
 from mediaflow.interfaces.automation_read_routes import AutomationReadRoutes
@@ -221,19 +225,6 @@ from mediaflow.interfaces.webhook_publication import WebhookPublication
 # versioned prefix is an ordinary unknown route: it ends with the JSON 404
 # before authentication, so no old client can reach a business service.
 _API_ROOT = "/api"
-
-SESSION_COOKIE_NAME = "mediaflow_session"
-_AUTH_PUBLIC_PATHS = frozenset(
-    {
-        "/api/auth/status",
-        "/api/auth/session",
-        "/api/auth/bootstrap",
-        "/api/auth/login",
-        "/api/auth/logout",
-        "/api/auth/password",
-        "/api/auth/reset",
-    }
-)
 
 
 _RETIRED_API_NAMESPACES = frozenset({"v1", "v2"})
@@ -416,6 +407,13 @@ class MediaFlowApi:
         self._runtime_snapshot_validator = recovery_snapshot_validator
         self._storage_adapters = dict(storage_adapters or {})
         self._configuration_service = configuration_service
+        self._authentication = AuthenticationRoutes(
+            accounts=self._accounts,
+            api_tokens=self._api_tokens,
+            principals=self._principals,
+            configuration_required=self._configuration_required,
+            audit=self._audit,
+        )
         self._management_only = bool(management_only)
         self._attach_task_terminal_notifications()
         # A cursor minted by one API/CLI process must be verifiable by a later
@@ -757,19 +755,19 @@ class MediaFlowApi:
                     200,
                     self._health_document(),
                 )
-            if path in _AUTH_PUBLIC_PATHS:
-                return self._dispatch_account_auth(
+            if path in PUBLIC_ACCOUNT_PATHS:
+                return self._authentication.account(
                     method, path, environ, start_response, request_id
                 )
             if path == _API_ROOT or path.startswith(_API_ROOT + "/"):
                 if self._is_retired_api_path(path):
                     return self._error(start_response, 404, "not_found", "route was not found")
-                principal, invalid_session = self._authenticate(environ)
+                principal, invalid_session = self._authentication.authenticate(environ)
                 if principal is None:
                     self._audit(
                         environ, request_id, None, method, path, "authenticate", "denied", 401
                     )
-                    extra_headers = (self._expired_session_cookie(),) if invalid_session else ()
+                    extra_headers = (expired_session_cookie(),) if invalid_session else ()
                     return self._error(
                         start_response,
                         401,
@@ -781,7 +779,7 @@ class MediaFlowApi:
                 if (
                     getattr(principal, "session_id", None) is not None
                     and method not in {"GET", "HEAD", "OPTIONS"}
-                    and not self._same_origin_request(environ)
+                    and not same_origin_request(environ)
                 ):
                     self._audit(
                         environ,
@@ -4666,70 +4664,7 @@ class MediaFlowApi:
             # Token administration is reserved to an administrator's Web
             # session.  A bearer token can use its issued business permissions,
             # but it can never mint, list or revoke credentials.
-            if not isinstance(principal, AuthenticatedAccount):
-                raise ApiPermissionDenied(
-                    "API token management requires a signed-in administrator session"
-                )
-            self._require(principal, ApiPermission.MANAGE_CONFIGURATION)
-            if parts == ["api", "auth", "tokens"] and method == "GET":
-                self._require_empty_query(environ, "API token list")
-                now = datetime.now(UTC)
-                return self._response(
-                    start_response,
-                    200,
-                    {
-                        "items": [
-                            self._api_token_document(record, now)
-                            for record in self._api_tokens.list(account_id=principal.account_id)
-                        ]
-                    },
-                )
-            if parts == ["api", "auth", "tokens"] and method == "POST":
-                if not self._origin_acceptable(environ):
-                    return self._cross_site_error(start_response)
-                self._require_empty_query(environ, "API token issue")
-                document = self._document(environ)
-                if set(document).difference({"name", "scope", "expiresInDays"}):
-                    raise ValueError("API token issue accepts name, scope and expiresInDays only")
-                grant = self._api_tokens.issue(
-                    account_id=principal.account_id,
-                    name=document.get("name"),
-                    scope=document.get("scope"),
-                    expires_in_days=document.get("expiresInDays"),
-                )
-                return self._response(
-                    start_response,
-                    201,
-                    {
-                        **self._api_token_document(grant.record, datetime.now(UTC)),
-                        "token": grant.token,
-                        "plaintextShownOnce": True,
-                    },
-                )
-            if len(parts) == 5 and parts[4] == "revoke" and method == "POST":
-                if not self._origin_acceptable(environ):
-                    return self._cross_site_error(start_response)
-                self._require_empty_query(environ, "API token revocation")
-                record = self._api_tokens.revoke(parts[3], account_id=principal.account_id)
-                if record is None:
-                    return self._error(
-                        start_response,
-                        404,
-                        "not_found",
-                        "API token was not found",
-                        details={
-                            "durableState": "no API token was changed",
-                            "sideEffects": "none",
-                            "retrySafe": False,
-                            "nextAction": "refresh the API token list and choose an existing token",
-                        },
-                    )
-                return self._response(
-                    start_response,
-                    200,
-                    self._api_token_document(record, datetime.now(UTC)),
-                )
-            return self._error(start_response, 405, "method_not_allowed", "GET or POST required")
+            return self._authentication.tokens(parts, method, environ, start_response, principal)
         if parts == ["api", "auth", "principal"] and method == "GET":
             self._require(principal, ApiPermission.READ)
             self._require_empty_query(environ, "authenticated principal")
@@ -5191,341 +5126,6 @@ class MediaFlowApi:
             )
         return self._error(start_response, 404, "not_found", "route was not found")
 
-    def _authenticate(self, environ: dict) -> tuple[object | None, bool]:
-        """Return the current identity and whether a stale session cookie was sent.
-
-        An explicit Authorization header is always authoritative.  A presented
-        bearer credential resolves to exactly one issued token identity (or the
-        focused legacy test authority) and never silently falls back to a
-        browser cookie when it is missing, expired or revoked.
-        """
-
-        if "HTTP_AUTHORIZATION" in environ:
-            header = str(environ["HTTP_AUTHORIZATION"])
-            prefix = "Bearer "
-            candidate = header[len(prefix) :] if header.startswith(prefix) else ""
-            valid = (
-                len(header) <= 4096
-                and 1 <= len(candidate) <= 2048
-                and not any(character.isspace() for character in candidate)
-            )
-            presented = candidate if valid else ""
-            if presented and self._api_tokens is not None:
-                issued = self._api_tokens.authenticate(presented)
-                if issued is not None:
-                    return issued, False
-            matched = None
-            for principal in self._principals:
-                if hmac.compare_digest(presented, principal.token):
-                    matched = principal
-            return matched, False
-        cookie_token = self._session_cookie_value(environ)
-        if self._accounts is None or not cookie_token:
-            return None, False
-        account = self._accounts.authenticate(
-            cookie_token,
-            source_address=self._source_address(environ),
-        )
-        return account, account is None
-
-    def _dispatch_account_auth(
-        self,
-        method: str,
-        path: str,
-        environ: dict,
-        start_response: Callable,
-        request_id: str,
-    ):
-        if self._accounts is None:
-            return self._error(start_response, 404, "not_found", "route was not found")
-        if path in {"/api/auth/status", "/api/auth/session"}:
-            if method != "GET":
-                return self._error(start_response, 405, "method_not_allowed", "GET required")
-            account = self._account_from_cookie(environ)
-            if path == "/api/auth/session" and account is None:
-                extra_headers = (
-                    (self._expired_session_cookie(),) if self._session_cookie_value(environ) else ()
-                )
-                return self._error(
-                    start_response,
-                    401,
-                    "unauthorized",
-                    "sign in with an account to continue",
-                    challenge=False,
-                    extra_headers=extra_headers,
-                )
-            document = self._auth_status_document(account)
-            if path == "/api/auth/session":
-                document = {
-                    "account": document["account"],
-                    "expiresAt": account.expires_at.isoformat() if account else None,
-                    "absoluteExpiresAt": (
-                        account.absolute_expires_at.isoformat() if account else None
-                    ),
-                }
-            return self._response(start_response, 200, document)
-        if path in {"/api/auth/bootstrap", "/api/auth/login", "/api/auth/reset"}:
-            if method != "POST":
-                return self._error(start_response, 405, "method_not_allowed", "POST required")
-            if not self._origin_acceptable(environ):
-                return self._cross_site_error(start_response)
-            try:
-                body = self._document(environ)
-            except (ValueError, KeyError, UnicodeDecodeError, json.JSONDecodeError) as error:
-                return self._error(
-                    start_response,
-                    422,
-                    "invalid_request",
-                    str(error) or "request JSON is invalid",
-                    details={
-                        "durableState": "no account or session changed",
-                        "retrySafe": True,
-                        "nextAction": "submit the form again",
-                    },
-                )
-            source = self._source_address(environ)
-            try:
-                if path == "/api/auth/bootstrap":
-                    grant = self._accounts.bootstrap(
-                        code=body.get("code"),
-                        username=body.get("username"),
-                        password=body.get("password"),
-                        remember=body.get("remember", False),
-                        source_address=source,
-                    )
-                    self._audit(
-                        environ,
-                        request_id,
-                        grant.account,
-                        method,
-                        path,
-                        "first_administrator",
-                        "allowed",
-                        201,
-                    )
-                    return self._response(
-                        start_response,
-                        201,
-                        {"account": self._account_document(grant.account)},
-                        extra_headers=(
-                            self._session_cookie(grant.token, environ, grant.persistent),
-                        ),
-                    )
-                if path == "/api/auth/login":
-                    grant = self._accounts.login(
-                        username=body.get("username"),
-                        password=body.get("password"),
-                        remember=body.get("remember", False),
-                        source_address=source,
-                    )
-                    self._audit(
-                        environ,
-                        request_id,
-                        grant.account,
-                        method,
-                        path,
-                        "login",
-                        "allowed",
-                        200,
-                    )
-                    return self._response(
-                        start_response,
-                        200,
-                        {"account": self._account_document(grant.account)},
-                        extra_headers=(
-                            self._session_cookie(grant.token, environ, grant.persistent),
-                        ),
-                    )
-                account = self._accounts.reset_password(
-                    code=body.get("code"),
-                    new_password=body.get("newPassword"),
-                    source_address=source,
-                )
-                self._audit(
-                    environ,
-                    request_id,
-                    account,
-                    method,
-                    path,
-                    "password_reset",
-                    "allowed",
-                    200,
-                )
-                return self._response(
-                    start_response,
-                    200,
-                    {
-                        "account": self._account_document(account),
-                        "signedOut": True,
-                        "nextAction": "sign in with the new password",
-                    },
-                    extra_headers=(self._expired_session_cookie(),),
-                )
-            except AccountAuthenticationError as error:
-                self._audit(
-                    environ,
-                    request_id,
-                    None,
-                    method,
-                    path,
-                    "authenticate",
-                    "denied",
-                    error.status,
-                )
-                headers: tuple[tuple[str, str], ...] = ()
-                if error.status == 429:
-                    headers = (("Retry-After", "900"),)
-                return self._error(
-                    start_response,
-                    error.status,
-                    error.code,
-                    error.message,
-                    details=error.document(),
-                    challenge=error.status == 401,
-                    extra_headers=headers,
-                )
-        if path in {"/api/auth/logout", "/api/auth/password"}:
-            if method != "POST":
-                return self._error(start_response, 405, "method_not_allowed", "POST required")
-            if not self._same_origin_request(environ):
-                return self._cross_site_error(start_response)
-            account = self._account_from_cookie(environ)
-            if account is None:
-                return self._error(
-                    start_response,
-                    401,
-                    "unauthorized",
-                    "sign in with an account to continue",
-                    challenge=False,
-                    extra_headers=(self._expired_session_cookie(),),
-                )
-            try:
-                body = self._document(environ)
-            except (ValueError, KeyError, UnicodeDecodeError, json.JSONDecodeError) as error:
-                return self._error(
-                    start_response,
-                    422,
-                    "invalid_request",
-                    str(error) or "request JSON is invalid",
-                    details={
-                        "durableState": "no session or password changed",
-                        "retrySafe": True,
-                        "nextAction": "submit the form again",
-                    },
-                )
-            if path == "/api/auth/logout":
-                self._accounts.logout(
-                    self._session_cookie_value(environ),
-                    source_address=self._source_address(environ),
-                )
-                self._audit(
-                    environ,
-                    request_id,
-                    account,
-                    method,
-                    path,
-                    "logout",
-                    "allowed",
-                    200,
-                )
-                return self._response(
-                    start_response,
-                    200,
-                    {"signedOut": True},
-                    extra_headers=(self._expired_session_cookie(),),
-                )
-            try:
-                self._accounts.change_password(
-                    account_id=account.account_id,
-                    current_password=body.get("currentPassword"),
-                    new_password=body.get("newPassword"),
-                    source_address=self._source_address(environ),
-                )
-            except AccountAuthenticationError as error:
-                self._audit(
-                    environ,
-                    request_id,
-                    account,
-                    method,
-                    path,
-                    "password_change",
-                    "denied",
-                    error.status,
-                )
-                return self._error(
-                    start_response,
-                    error.status,
-                    error.code,
-                    error.message,
-                    details=error.document(),
-                    challenge=False,
-                )
-            self._audit(
-                environ,
-                request_id,
-                account,
-                method,
-                path,
-                "password_change",
-                "allowed",
-                200,
-            )
-            return self._response(
-                start_response,
-                200,
-                {
-                    "passwordChanged": True,
-                    "signedOut": True,
-                    "nextAction": "sign in again with the new password",
-                },
-                extra_headers=(self._expired_session_cookie(),),
-            )
-        return self._error(start_response, 404, "not_found", "route was not found")
-
-    def _account_from_cookie(self, environ: dict) -> AuthenticatedAccount | None:
-        if self._accounts is None:
-            return None
-        token = self._session_cookie_value(environ)
-        if not token:
-            return None
-        return self._accounts.authenticate(token, source_address=self._source_address(environ))
-
-    def _auth_status_document(self, account: AuthenticatedAccount | None) -> dict:
-        first_required = self._accounts.setup_required() if self._accounts else False
-        return {
-            "authenticated": account is not None,
-            "firstAdministratorRequired": first_required,
-            "configurationRequired": self._configuration_required(),
-            "account": self._account_document(account.account) if account else None,
-            "expiresAt": account.expires_at.isoformat() if account else None,
-            "absoluteExpiresAt": (account.absolute_expires_at.isoformat() if account else None),
-        }
-
-    def _account_document(self, account) -> dict:
-        return {
-            "principalId": account.account_id,
-            "accountId": account.account_id,
-            "username": account.username,
-            "roles": [role.value for role in account.roles],
-            "permissions": sorted(permission.value for permission in account.permissions),
-        }
-
-    @staticmethod
-    def _api_token_document(record: ApiTokenRecord, now: datetime) -> dict:
-        """Non-secret token metadata; the plaintext only rides the issue response."""
-
-        return {
-            "tokenId": record.token_id,
-            "name": record.name,
-            "scope": record.scope.value,
-            "permissions": sorted(permission.value for permission in record.permissions),
-            "createdAt": record.created_at.isoformat(),
-            "expiresAt": record.expires_at.isoformat(),
-            "lastUsedAt": record.last_used_at.isoformat() if record.last_used_at else None,
-            "revokedAt": record.revoked_at.isoformat() if record.revoked_at else None,
-            "status": record.status(now).value,
-        }
-
     def _health_document(self) -> dict:
         try:
             first_required = self._accounts.setup_required() if self._accounts else False
@@ -5545,110 +5145,6 @@ class MediaFlowApi:
             return self._configuration_service.active() is None
         except Exception:
             return True
-
-    @staticmethod
-    def _source_address(environ: dict) -> str | None:
-        value = environ.get("REMOTE_ADDR")
-        if not isinstance(value, str):
-            return None
-        address = value.split("\n", 1)[0].strip()
-        return address[:128] or None
-
-    @staticmethod
-    def _session_cookie_value(environ: dict) -> str | None:
-        raw = environ.get("HTTP_COOKIE")
-        if not isinstance(raw, str) or not raw:
-            return None
-        try:
-            cookie = SimpleCookie()
-            cookie.load(raw)
-            morsel = cookie.get(SESSION_COOKIE_NAME)
-        except Exception:
-            return None
-        if morsel is None:
-            return None
-        value = morsel.value
-        if not value or len(value) > 512 or any(character.isspace() for character in value):
-            return None
-        return value
-
-    @staticmethod
-    def _session_cookie(token: str, environ: dict, persistent: bool) -> tuple[str, str]:
-        parts = [
-            f"{SESSION_COOKIE_NAME}={token}",
-            "Path=/",
-            "HttpOnly",
-            "SameSite=Lax",
-        ]
-        if persistent:
-            parts.append("Max-Age=2592000")
-        if MediaFlowApi._secure_cookie_request(environ):
-            parts.append("Secure")
-        return ("Set-Cookie", "; ".join(parts))
-
-    @staticmethod
-    def _expired_session_cookie() -> tuple[str, str]:
-        return (
-            "Set-Cookie",
-            f"{SESSION_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0",
-        )
-
-    @staticmethod
-    def _secure_cookie_request(environ: dict) -> bool:
-        if str(environ.get("wsgi.url_scheme", "")).casefold() == "https":
-            return True
-        forwarded = str(environ.get("HTTP_X_FORWARDED_PROTO", "")).split(",", 1)[0].strip()
-        if forwarded.casefold() != "https":
-            return False
-        # The production Waitress adapter forwards X-Forwarded-Proto from the
-        # deployment's TLS reverse proxy. Only a loopback/private proxy peer is
-        # treated as that trusted boundary; a direct public client cannot make
-        # its own cookie Secure (which would only break its own sign-in) or
-        # claim another identity.
-        remote = str(environ.get("REMOTE_ADDR", "")).split(",", 1)[0].strip()
-        try:
-            address = ipaddress.ip_address(remote)
-        except ValueError:
-            return False
-        return address.is_loopback or address.is_private or address.is_link_local
-
-    @staticmethod
-    def _same_origin_request(environ: dict) -> bool:
-        origin = environ.get("HTTP_ORIGIN") or environ.get("HTTP_REFERER")
-        host = (
-            environ.get("HTTP_HOST")
-            or environ.get("HTTP_X_FORWARDED_HOST")
-            or environ.get("SERVER_NAME")
-        )
-        if not isinstance(origin, str) or not isinstance(host, str):
-            return False
-        try:
-            parsed = urlsplit(origin)
-        except ValueError:
-            return False
-        if parsed.scheme not in {"http", "https"} or not parsed.netloc or parsed.username:
-            return False
-        return parsed.netloc.casefold() == host.strip().casefold()
-
-    @classmethod
-    def _origin_acceptable(cls, environ: dict) -> bool:
-        if environ.get("HTTP_ORIGIN") or environ.get("HTTP_REFERER"):
-            return cls._same_origin_request(environ)
-        return True
-
-    @classmethod
-    def _cross_site_error(cls, start_response: Callable):
-        return cls._error(
-            start_response,
-            403,
-            "cross_site_write_rejected",
-            "The request did not come from the MediaFlow origin.",
-            details={
-                "durableState": "no account, session or business state changed",
-                "retrySafe": True,
-                "nextAction": "reload MediaFlow and submit the form from the open page",
-            },
-        )
 
     @staticmethod
     def _stream_response(

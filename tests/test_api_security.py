@@ -175,7 +175,7 @@ class ApiSecurityTests(unittest.TestCase):
                 import hmac
 
                 with patch(
-                    "mediaflow.interfaces.service_api.hmac.compare_digest",
+                    "mediaflow.interfaces.authentication_routes.hmac.compare_digest",
                     wraps=hmac.compare_digest,
                 ) as compare:
                     self.assertEqual(
