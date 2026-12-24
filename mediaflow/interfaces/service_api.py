@@ -68,6 +68,7 @@ from mediaflow.interfaces.automation_settings_routes import AutomationSettingsRo
 from mediaflow.interfaces.configuration_object_routes import ConfigurationObjectRoutes
 from mediaflow.interfaces.configuration_readiness import ConfigurationReadiness
 from mediaflow.interfaces.configuration_routes import ConfigurationRoutes
+from mediaflow.interfaces.explore_routes import read_explore
 from mediaflow.interfaces.files_browse_routes import browse_files
 from mediaflow.interfaces.library_configuration_routes import LibraryConfigurationRoutes
 from mediaflow.interfaces.manual_discovery_documents import ManualDiscoveryDocuments
@@ -701,32 +702,7 @@ class MediaFlowApi:
                 {"principal_id": principal.principal_id},
             )
         if parts[:2] == ["api", "explore"] and method == "GET":
-            # Slice 51 Task 51.1: one read-only Explore boundary. A legitimate
-            # READ is proven before any query parsing, Provider resolution,
-            # catalog read or cache access, so an unauthorized principal can
-            # never trigger an upstream read. All errors normalize through the
-            # dedicated ExploreError handler in ``__call__``.
-            if tuple(parts) not in {
-                ("api", "explore", "browse"),
-                ("api", "explore", "search"),
-                ("api", "explore", "options"),
-            } and not (len(parts) == 4 and parts[2] in {"movie", "tv"}):
-                return self._error(start_response, 404, "not_found", "route was not found")
-            self._require(principal, ApiPermission.READ)
-            if len(parts) == 4:
-                # One exact provider+type+id detail; no name re-matching and no
-                # extra query fields.
-                self._require_empty_query(environ, "explore detail")
-                document = self._explore.detail(parts[2], parts[3])
-            else:
-                params = self._explore_query(environ)
-                if parts[2] == "browse":
-                    document = self._explore.browse(params)
-                elif parts[2] == "search":
-                    document = self._explore.search(params)
-                else:
-                    document = self._explore.options(params)
-            return self._response(start_response, 200, document)
+            return read_explore(self._explore, parts[2:], environ, start_response, principal)
         if method == "GET":
             self._require(principal, ApiPermission.READ)
         if parts[1] == "notifications":
@@ -873,17 +849,6 @@ class MediaFlowApi:
             status_document=self._configuration_readiness().configuration_status,
             apply_document_publication=self._publication.publish_document,
         )
-
-    @staticmethod
-    def _explore_query(environ: dict) -> dict[str, list[str]]:
-        """One bounded raw query dictionary; duplicate/unknown field checks
-        belong to the Explore service's strict single-value parser."""
-
-        raw = str(environ.get("QUERY_STRING", ""))
-        try:
-            return parse_qs(raw, keep_blank_values=True, max_num_fields=32)
-        except ValueError as error:
-            raise ValueError("explore query is malformed") from error
 
     _require_empty_query = staticmethod(require_empty_query)
 
