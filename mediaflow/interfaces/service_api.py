@@ -44,9 +44,6 @@ from mediaflow.application.configuration_snapshot import (
     InvalidWebhookSecretReference,
     ManagedConfigurationService,
 )
-from mediaflow.application.configuration_values import (
-    canonical_objects,
-)
 from mediaflow.application.explore import ExploreService
 from mediaflow.application.manual_organize import ManualOrganizeIntentService
 from mediaflow.application.manual_organize_execution import ManualOrganizeExecutionService
@@ -197,6 +194,8 @@ from mediaflow.interfaces.automation_inventory import (
 )
 from mediaflow.interfaces.automation_records import AutomationRecords
 from mediaflow.interfaces.discovery_responses import discovery_step_error, discovery_unavailable
+from mediaflow.interfaces.files_browse_routes import browse_files
+from mediaflow.interfaces.library_configuration_routes import LibraryConfigurationRoutes
 from mediaflow.interfaces.notification_routes import NotificationRoutes
 from mediaflow.interfaces.operations_runs import (
     RUN_DEFINITION_FILTER,
@@ -220,7 +219,11 @@ from mediaflow.interfaces.pagination import (
     parse_bounded_limit,
 )
 from mediaflow.interfaces.rules_routes import RULE_INVENTORY_FAMILIES, RulesRoutes
-from mediaflow.interfaces.runtime_publication import PublishSuccessor, publish_with_runtime_binding
+from mediaflow.interfaces.runtime_publication import (
+    BindingPreparationError,
+    PublishSuccessor,
+    publish_with_runtime_binding,
+)
 from mediaflow.interfaces.storage_routes import StorageRoutes
 from mediaflow.interfaces.v2_ui import v2_ui_asset
 from mediaflow.interfaces.webhook_publication import WebhookPublication
@@ -395,7 +398,6 @@ class MediaFlowApi:
     #: Files Save/edit surface accepts alongside the five immutable basics.  A
     #: request that omits them preserves the exact existing object, so every
     #: legacy client keeps its current behavior.
-    _RESOURCE_LIBRARY_POLICY_KEYS = ("includeRules", "excludeRules", "stability")
 
     def __init__(
         self,
@@ -4405,614 +4407,13 @@ class MediaFlowApi:
                 live_metadata=live_metadata,
             )
             return self._response(start_response, 200, evidence.document())
-        if (
-            len(parts) == 4
-            and parts[:2] == ["api", "resource-libraries"]
-            and parts[3] == "edit"
-            and method == "GET"
-        ):
-            self._require_empty_query(environ, "ResourceLibrary edit projection")
-            self._require(principal, ApiPermission.READ)
-            if self._configuration_objects is None:
-                return self._error(
-                    start_response,
-                    503,
-                    "service_unavailable",
-                    "managed configuration object service is unavailable",
-                )
-            return self._response(
-                start_response,
-                200,
-                self._configuration_objects.resource_library_edit_projection(parts[2]),
+        if parts[1] in {"resource-libraries", "media-libraries"}:
+            libraries = LibraryConfigurationRoutes(
+                self._configuration_objects, self._apply_library_publication
             )
-        if len(parts) == 3 and parts[:2] == ["api", "resource-libraries"] and method == "PUT":
-            self._require_empty_query(environ, "ResourceLibrary edit")
-            self._require(principal, ApiPermission.MANAGE_CONFIGURATION)
-            self._require(principal, ApiPermission.ACTIVATE_CONFIGURATION)
-            if self._configuration_objects is None:
-                return self._error(
-                    start_response,
-                    503,
-                    "service_unavailable",
-                    "managed configuration object service is unavailable",
-                )
-            document = self._document(environ)
-            policy_keys = set(self._RESOURCE_LIBRARY_POLICY_KEYS)
-            allowed = {
-                "resourceLibraryId",
-                "name",
-                "enabled",
-                "storageId",
-                "storagePath",
-                "expectedRevisionId",
-                "expectedVersion",
-                "expectedDigest",
-            } | policy_keys
-            required = allowed.difference(policy_keys)
-            if (
-                not required.issubset(document)
-                or set(document).difference(allowed)
-                or document["resourceLibraryId"] != parts[2]
-            ):
-                raise ValueError(
-                    "ResourceLibrary edit requires immutable matching ID and Active identity"
-                )
-            candidate = {
-                "id": parts[2],
-                "name": document["name"],
-                "enabled": document["enabled"],
-                "storageId": document["storageId"],
-                "storagePath": document["storagePath"],
-            }
-            for key in policy_keys:
-                if key in document:
-                    candidate[key] = document[key]
-            prepared: list[_ApiRuntimeBinding] = []
-            with self._runtime_binding_lock:
-                self._refresh_configuration_binding_locked()
-                try:
-                    revision = self._configuration_objects.save_resource_library(
-                        candidate,
-                        actor=principal.principal_id,
-                        before_publish=lambda rev: prepared.append(
-                            self._prepare_runtime_binding_for_revision(rev)
-                        ),
-                        expected_revision_id=document["expectedRevisionId"],
-                        expected_version=document["expectedVersion"],
-                        expected_digest=document["expectedDigest"],
-                        edit=True,
-                    )
-                except (ConfigurationActivationConflict, ConfigurationVersionConflict):
-                    self._refresh_configuration_binding_locked()
-                    raise
-                if len(prepared) != 1:
-                    raise ResourceLibrarySaveError(
-                        "resource_library_runtime_failed",
-                        "the successor runtime binding was not prepared; the previous Active "
-                        "remains in use",
-                        status=503,
-                    )
-                self._publish_runtime_binding(prepared[0])
-            resource = next(
-                item
-                for item in canonical_objects(revision.document, "resourceLibraries")
-                if item.get("id") == parts[2]
-            )
-            return self._response(
-                start_response,
-                200,
-                {
-                    "resourceLibrary": {
-                        key: resource.get(key)
-                        for key in ("id", "name", "storageId", "storagePath", "enabled")
-                    }
-                    | {
-                        key: resource.get(key)
-                        for key in self._RESOURCE_LIBRARY_POLICY_KEYS
-                        if key in resource
-                    },
-                    "active": revision.summary(),
-                    "configuration": {
-                        "authority": "MANAGED",
-                        "revisionId": revision.revision_id,
-                        "version": revision.version,
-                        "digest": revision.digest,
-                    },
-                    "sideEffects": "configuration_only",
-                },
-            )
-        if parts == ["api", "resource-libraries"] and method == "POST":
-            self._require_empty_query(environ, "Files ResourceLibrary Save")
-            self._require(principal, ApiPermission.MANAGE_CONFIGURATION)
-            self._require(principal, ApiPermission.ACTIVATE_CONFIGURATION)
-            if self._configuration_objects is None:
-                return self._error(
-                    start_response,
-                    503,
-                    "service_unavailable",
-                    "managed configuration object service is unavailable",
-                )
-            document = self._document(environ)
-            policy_keys = set(self._RESOURCE_LIBRARY_POLICY_KEYS)
-            required = {
-                "resourceLibraryId",
-                "name",
-                "enabled",
-                "storageId",
-                "storagePath",
-            }
-            allowed = required | policy_keys
-            if not required.issubset(document) or not set(document).issubset(allowed):
-                raise ValueError(
-                    "ResourceLibrary Save requires resourceLibraryId, name, enabled, storageId, "
-                    "storagePath, and the optional includeRules/excludeRules/stability policy"
-                )
-            candidate = {
-                "id": document["resourceLibraryId"],
-                "name": document["name"],
-                "enabled": document["enabled"],
-                "storageId": document["storageId"],
-                "storagePath": document["storagePath"],
-            }
-            for key in policy_keys:
-                if key in document:
-                    candidate[key] = document[key]
-            prepared: list[_ApiRuntimeBinding] = []
-            with self._runtime_binding_lock:
-                # Pin the process to the same save-time Active before any
-                # successor work begins.  A failed Save must leave a usable
-                # old binding, while a competing winner can be refreshed
-                # explicitly below if publication loses the race.
-                self._refresh_configuration_binding_locked()
-
-                def before_publish(revision) -> None:
-                    prepared.append(self._prepare_runtime_binding_for_revision(revision))
-
-                try:
-                    revision = self._configuration_objects.save_resource_library(
-                        candidate,
-                        actor=principal.principal_id,
-                        before_publish=before_publish,
-                    )
-                except (ConfigurationActivationConflict, ConfigurationVersionConflict):
-                    # The repository has authoritative concurrency fencing;
-                    # if another Active won, make this process consume that
-                    # winner before returning the stale/conflict result.  The
-                    # successor-create path reports the same race as a version
-                    # conflict, while the publish path reports activation
-                    # conflict.
-                    self._refresh_configuration_binding_locked()
-                    raise
-                if len(prepared) != 1:
-                    raise ResourceLibrarySaveError(
-                        "resource_library_runtime_failed",
-                        "the successor runtime binding was not prepared; the previous Active "
-                        "remains in use",
-                        status=503,
-                        revision_id=revision.revision_id,
-                        durable_state="active_preserved",
-                        next_action="refresh the current Active configuration and retry Save",
-                    )
-                self._publish_runtime_binding(prepared[0])
-            resource = next(
-                item
-                for item in canonical_objects(revision.document, "resourceLibraries")
-                if item.get("id") == candidate["id"]
-            )
-            return self._response(
-                start_response,
-                200,
-                {
-                    "resourceLibrary": {
-                        "id": resource["id"],
-                        "name": resource["name"],
-                        "storageId": resource["storageId"],
-                        "storagePath": resource.get("storagePath", ""),
-                        "enabled": resource["enabled"],
-                    }
-                    | {
-                        key: resource.get(key)
-                        for key in self._RESOURCE_LIBRARY_POLICY_KEYS
-                        if key in resource
-                    },
-                    "active": revision.summary(),
-                    "configuration": {
-                        "authority": "MANAGED",
-                        "revisionId": revision.revision_id,
-                        "version": revision.version,
-                        "digest": revision.digest,
-                    },
-                    "sideEffects": "configuration_only",
-                    "nextAction": (
-                        "refresh the Active ResourceLibrary list and browse the selected library"
-                        if resource["enabled"]
-                        else "refresh the Active ResourceLibrary list; this disabled library "
-                        "is not browseable"
-                    ),
-                },
-            )
-        if (
-            len(parts) == 4
-            and parts[:2] == ["api", "resource-libraries"]
-            and parts[3] == "removal-preview"
-            and method == "GET"
-        ):
-            self._require(principal, ApiPermission.READ)
-            if self._configuration_objects is None:
-                return self._error(
-                    start_response,
-                    503,
-                    "service_unavailable",
-                    "managed configuration object service is unavailable",
-                )
-            self._require_empty_query(environ, "ResourceLibrary removal preview")
-            document = self._configuration_objects.resource_library_removal_evidence(parts[2])
-            return self._response(start_response, 200, document)
-        if len(parts) == 3 and parts[:2] == ["api", "resource-libraries"] and method == "DELETE":
-            self._require_empty_query(environ, "ResourceLibrary removal")
-            self._require(principal, ApiPermission.MANAGE_CONFIGURATION)
-            self._require(principal, ApiPermission.ACTIVATE_CONFIGURATION)
-            if self._configuration_objects is None:
-                return self._error(
-                    start_response,
-                    503,
-                    "service_unavailable",
-                    "managed configuration object service is unavailable",
-                )
-            # The removal confirmation must carry the exact Active revision
-            # identity the operator previewed; the backend rejects stale,
-            # mismatched, missing or disabled selections before any successor
-            # work begins.
-            confirmation = self._document(environ)
-            required_confirmation = {
-                "expectedRevisionId",
-                "expectedVersion",
-                "expectedDigest",
-                "expectedLibraryId",
-            }
-            if set(confirmation) != required_confirmation:
-                raise ValueError(
-                    "ResourceLibrary removal requires the previewed Active revision "
-                    "evidence and the selected library identity"
-                )
-            prepared: list[_ApiRuntimeBinding] = []
-            with self._runtime_binding_lock:
-                # Pin the process to the removal-time Active before any
-                # successor work begins; a failed removal must leave a usable
-                # old binding, and a competing winner is refreshed explicitly.
-                self._refresh_configuration_binding_locked()
-
-                def before_publish(revision) -> None:
-                    prepared.append(self._prepare_runtime_binding_for_revision(revision))
-
-                try:
-                    revision = self._configuration_objects.remove_resource_library(
-                        parts[2],
-                        actor=principal.principal_id,
-                        expected_revision_id=confirmation["expectedRevisionId"],
-                        expected_version=confirmation["expectedVersion"],
-                        expected_digest=confirmation["expectedDigest"],
-                        expected_library_id=confirmation["expectedLibraryId"],
-                        before_publish=before_publish,
-                    )
-                except (ConfigurationActivationConflict, ConfigurationVersionConflict):
-                    self._refresh_configuration_binding_locked()
-                    raise
-                if len(prepared) != 1:
-                    raise ResourceLibrarySaveError(
-                        "resource_library_runtime_failed",
-                        "the successor runtime binding was not prepared; the previous Active "
-                        "remains in use",
-                        status=503,
-                        revision_id=revision.revision_id,
-                        durable_state="active_preserved",
-                        next_action="refresh the current Active configuration and retry removal",
-                    )
-                self._publish_runtime_binding(prepared[0])
-            return self._response(
-                start_response,
-                200,
-                {
-                    "removed": {"id": parts[2]},
-                    "active": revision.summary(),
-                    "configuration": {
-                        "authority": "MANAGED",
-                        "revisionId": revision.revision_id,
-                        "version": revision.version,
-                        "digest": revision.digest,
-                    },
-                    "sideEffects": "configuration_only",
-                    "nextAction": (
-                        "refresh the Active ResourceLibrary list and select another enabled library"
-                    ),
-                },
-            )
-        if (
-            len(parts) == 4
-            and parts[:2] == ["api", "media-libraries"]
-            and parts[3] == "edit"
-            and method == "GET"
-        ):
-            self._require_empty_query(environ, "MediaLibrary edit projection")
-            self._require(principal, ApiPermission.READ)
-            if self._configuration_objects is None:
-                return self._error(
-                    start_response,
-                    503,
-                    "service_unavailable",
-                    "managed configuration object service is unavailable",
-                )
-            return self._response(
-                start_response,
-                200,
-                self._configuration_objects.media_library_edit_projection(parts[2]),
-            )
-        if len(parts) == 3 and parts[:2] == ["api", "media-libraries"] and method == "PUT":
-            self._require_empty_query(environ, "MediaLibrary edit")
-            self._require(principal, ApiPermission.MANAGE_CONFIGURATION)
-            self._require(principal, ApiPermission.ACTIVATE_CONFIGURATION)
-            if self._configuration_objects is None:
-                return self._error(
-                    start_response,
-                    503,
-                    "service_unavailable",
-                    "managed configuration object service is unavailable",
-                )
-            document = self._document(environ)
-            allowed = {
-                "mediaLibraryId",
-                "name",
-                "enabled",
-                "storageId",
-                "rootPath",
-                "expectedRevisionId",
-                "expectedVersion",
-                "expectedDigest",
-            }
-            if set(document) != allowed or document["mediaLibraryId"] != parts[2]:
-                raise ValueError(
-                    "MediaLibrary edit requires immutable matching ID and Active identity"
-                )
-            candidate = {
-                "id": parts[2],
-                "name": document["name"],
-                "enabled": document["enabled"],
-                "storageId": document["storageId"],
-                "rootPath": document["rootPath"],
-            }
-            prepared: list[_ApiRuntimeBinding] = []
-            with self._runtime_binding_lock:
-                self._refresh_configuration_binding_locked()
-                try:
-                    revision = self._configuration_objects.save_media_library(
-                        candidate,
-                        actor=principal.principal_id,
-                        before_publish=lambda rev: prepared.append(
-                            self._prepare_runtime_binding_for_revision(rev)
-                        ),
-                        expected_revision_id=document["expectedRevisionId"],
-                        expected_version=document["expectedVersion"],
-                        expected_digest=document["expectedDigest"],
-                        edit=True,
-                    )
-                except (ConfigurationActivationConflict, ConfigurationVersionConflict):
-                    self._refresh_configuration_binding_locked()
-                    raise
-                if len(prepared) != 1:
-                    raise ResourceLibrarySaveError(
-                        "media_library_runtime_failed",
-                        "the successor runtime binding was not prepared; the previous Active "
-                        "remains in use",
-                        status=503,
-                    )
-                self._publish_runtime_binding(prepared[0])
-            library = next(
-                item
-                for item in canonical_objects(revision.document, "mediaLibraries")
-                if item.get("id") == parts[2]
-            )
-            return self._response(
-                start_response,
-                200,
-                {
-                    "mediaLibrary": {
-                        key: library.get(key)
-                        for key in ("id", "name", "storageId", "rootPath", "enabled")
-                    },
-                    "active": revision.summary(),
-                    "configuration": {
-                        "authority": "MANAGED",
-                        "revisionId": revision.revision_id,
-                        "version": revision.version,
-                        "digest": revision.digest,
-                    },
-                    "sideEffects": "configuration_only",
-                },
-            )
-        if parts == ["api", "media-libraries"] and method == "POST":
-            self._require_empty_query(environ, "MediaLibrary Save")
-            self._require(principal, ApiPermission.MANAGE_CONFIGURATION)
-            self._require(principal, ApiPermission.ACTIVATE_CONFIGURATION)
-            if self._configuration_objects is None:
-                return self._error(
-                    start_response,
-                    503,
-                    "service_unavailable",
-                    "managed configuration object service is unavailable",
-                )
-            document = self._document(environ)
-            allowed = {"mediaLibraryId", "name", "enabled", "storageId", "rootPath"}
-            if set(document) != allowed:
-                raise ValueError(
-                    "MediaLibrary Save requires only mediaLibraryId, name, enabled, "
-                    "storageId, and rootPath"
-                )
-            candidate = {
-                "id": document["mediaLibraryId"],
-                "name": document["name"],
-                "enabled": document["enabled"],
-                "storageId": document["storageId"],
-                "rootPath": document["rootPath"],
-            }
-            prepared: list[_ApiRuntimeBinding] = []
-            with self._runtime_binding_lock:
-                # Pin the process to the same save-time Active before any
-                # successor work begins.  A failed Save must leave a usable
-                # old binding, while a competing winner can be refreshed
-                # explicitly below if publication loses the race.
-                self._refresh_configuration_binding_locked()
-
-                def before_publish(revision) -> None:
-                    prepared.append(self._prepare_runtime_binding_for_revision(revision))
-
-                try:
-                    revision = self._configuration_objects.save_media_library(
-                        candidate,
-                        actor=principal.principal_id,
-                        before_publish=before_publish,
-                    )
-                except (ConfigurationActivationConflict, ConfigurationVersionConflict):
-                    self._refresh_configuration_binding_locked()
-                    raise
-                if len(prepared) != 1:
-                    raise ResourceLibrarySaveError(
-                        "media_library_runtime_failed",
-                        "the successor runtime binding was not prepared; the previous Active "
-                        "remains in use",
-                        status=503,
-                        revision_id=revision.revision_id,
-                        durable_state="active_preserved",
-                        next_action="refresh the current Active configuration and retry Save",
-                    )
-                self._publish_runtime_binding(prepared[0])
-            library = next(
-                item
-                for item in canonical_objects(revision.document, "mediaLibraries")
-                if item.get("id") == candidate["id"]
-            )
-            return self._response(
-                start_response,
-                200,
-                {
-                    "mediaLibrary": {
-                        "id": library["id"],
-                        "name": library["name"],
-                        "storageId": library["storageId"],
-                        "rootPath": library.get("rootPath", ""),
-                        "enabled": library["enabled"],
-                    },
-                    "active": revision.summary(),
-                    "configuration": {
-                        "authority": "MANAGED",
-                        "revisionId": revision.revision_id,
-                        "version": revision.version,
-                        "digest": revision.digest,
-                    },
-                    "sideEffects": "configuration_only",
-                    "nextAction": (
-                        "refresh the Active MediaLibrary list and browse the selected library"
-                        if library["enabled"]
-                        else "refresh the Active MediaLibrary list; this disabled library "
-                        "is not browseable"
-                    ),
-                },
-            )
-        if (
-            len(parts) == 4
-            and parts[:2] == ["api", "media-libraries"]
-            and parts[3] == "removal-preview"
-            and method == "GET"
-        ):
-            self._require(principal, ApiPermission.READ)
-            if self._configuration_objects is None:
-                return self._error(
-                    start_response,
-                    503,
-                    "service_unavailable",
-                    "managed configuration object service is unavailable",
-                )
-            self._require_empty_query(environ, "MediaLibrary removal preview")
-            document = self._configuration_objects.media_library_removal_evidence(parts[2])
-            return self._response(start_response, 200, document)
-        if len(parts) == 3 and parts[:2] == ["api", "media-libraries"] and method == "DELETE":
-            self._require_empty_query(environ, "MediaLibrary removal")
-            self._require(principal, ApiPermission.MANAGE_CONFIGURATION)
-            self._require(principal, ApiPermission.ACTIVATE_CONFIGURATION)
-            if self._configuration_objects is None:
-                return self._error(
-                    start_response,
-                    503,
-                    "service_unavailable",
-                    "managed configuration object service is unavailable",
-                )
-            # The removal confirmation must carry the exact Active revision
-            # identity the operator previewed; the backend rejects stale,
-            # mismatched, missing or disabled selections before any successor
-            # work begins.
-            confirmation = self._document(environ)
-            required_confirmation = {
-                "expectedRevisionId",
-                "expectedVersion",
-                "expectedDigest",
-                "expectedLibraryId",
-            }
-            if set(confirmation) != required_confirmation:
-                raise ValueError(
-                    "MediaLibrary removal requires the previewed Active revision "
-                    "evidence and the selected library identity"
-                )
-            prepared: list[_ApiRuntimeBinding] = []
-            with self._runtime_binding_lock:
-                # Pin the process to the removal-time Active before any
-                # successor work begins; a failed removal must leave a usable
-                # old binding, and a competing winner is refreshed explicitly.
-                self._refresh_configuration_binding_locked()
-
-                def before_publish(revision) -> None:
-                    prepared.append(self._prepare_runtime_binding_for_revision(revision))
-
-                try:
-                    revision = self._configuration_objects.remove_media_library(
-                        parts[2],
-                        actor=principal.principal_id,
-                        expected_revision_id=confirmation["expectedRevisionId"],
-                        expected_version=confirmation["expectedVersion"],
-                        expected_digest=confirmation["expectedDigest"],
-                        expected_library_id=confirmation["expectedLibraryId"],
-                        before_publish=before_publish,
-                    )
-                except (ConfigurationActivationConflict, ConfigurationVersionConflict):
-                    self._refresh_configuration_binding_locked()
-                    raise
-                if len(prepared) != 1:
-                    raise ResourceLibrarySaveError(
-                        "media_library_runtime_failed",
-                        "the successor runtime binding was not prepared; the previous Active "
-                        "remains in use",
-                        status=503,
-                        revision_id=revision.revision_id,
-                        durable_state="active_preserved",
-                        next_action="refresh the current Active configuration and retry removal",
-                    )
-                self._publish_runtime_binding(prepared[0])
-            return self._response(
-                start_response,
-                200,
-                {
-                    "removed": {"id": parts[2]},
-                    "active": revision.summary(),
-                    "configuration": {
-                        "authority": "MANAGED",
-                        "revisionId": revision.revision_id,
-                        "version": revision.version,
-                        "digest": revision.digest,
-                    },
-                    "sideEffects": "configuration_only",
-                    "nextAction": (
-                        "refresh the Active MediaLibrary list and select another enabled library"
-                    ),
-                },
-            )
+            library_response = libraries.dispatch(parts, method, environ, start_response, principal)
+            if library_response is not None:
+                return library_response
         if storage_form_route:
             action = "edit" if method == "PUT" else "copy" if len(parts) == 4 else "add"
             return self._storage_routes().write_form(
@@ -5239,62 +4640,17 @@ class MediaFlowApi:
             projection["consumption"] = self._system_settings.consumption_evidence()
             return self._response(start_response, 200, projection)
 
-        if (
-            len(parts) == 4
-            and parts[:2] == ["api", "resource-libraries"]
-            and parts[3] == "files"
-            and method == "GET"
-        ):
-            self._require(principal, ApiPermission.READ)
-            if binding.files_browser is None:
-                return self._files_browser_unavailable(start_response)
-            query = self._resource_library_files_query(environ, parts[2])
-            return self._response(
-                start_response,
-                200,
-                binding.files_browser.browse_resource_library(**query),
+        if method == "GET" and parts[1] in {
+            "resource-libraries",
+            "media-libraries",
+            "storage",
+            "files",
+        }:
+            browse_response = browse_files(
+                binding.files_browser, parts, environ, start_response, principal
             )
-        if parts == ["api", "resource-libraries", "files"] and method == "GET":
-            self._require(principal, ApiPermission.READ)
-            if binding.files_browser is None:
-                return self._files_browser_unavailable(start_response)
-            self._require_empty_query(environ, "ResourceLibrary Files list")
-            return self._response(
-                start_response, 200, binding.files_browser.list_resource_libraries()
-            )
-        if parts == ["api", "media-libraries"] and method == "GET":
-            self._require(principal, ApiPermission.READ)
-            if binding.files_browser is None:
-                return self._files_browser_unavailable(start_response)
-            self._require_empty_query(environ, "MediaLibrary list")
-            return self._response(start_response, 200, binding.files_browser.list_media_libraries())
-        if (
-            len(parts) == 4
-            and parts[:2] == ["api", "media-libraries"]
-            and parts[3] == "files"
-            and method == "GET"
-        ):
-            self._require(principal, ApiPermission.READ)
-            if binding.files_browser is None:
-                return self._files_browser_unavailable(start_response)
-            query = self._media_library_files_query(environ, parts[2])
-            return self._response(
-                start_response,
-                200,
-                binding.files_browser.browse_media_library(**query),
-            )
-        if (
-            parts == ["api", "storage", "files"] or parts == ["api", "files", "browse"]
-        ) and method == "GET":
-            self._require(principal, ApiPermission.READ)
-            if binding.files_browser is None:
-                return self._files_browser_unavailable(start_response)
-            query = self._runtime_files_query(environ)
-            return self._response(
-                start_response,
-                200,
-                binding.files_browser.browse(**query),
-            )
+            if browse_response is not None:
+                return browse_response
         if (
             len(parts) == 5
             and parts[:2] == ["api", "resource-libraries"]
@@ -8149,84 +7505,6 @@ class MediaFlowApi:
             "cursor": cursor,
             "expected_version": expected_version,
             "expected_digest": expected_digest,
-        }
-
-    @staticmethod
-    def _files_browser_unavailable(start_response: Callable):
-        return MediaFlowApi._error(
-            start_response,
-            503,
-            "configuration_unavailable",
-            "managed Active runtime is unavailable for Files browsing",
-            details={
-                "authority": "MANAGED",
-                "runtimeReady": False,
-                "durableState": "managed_active_unavailable",
-                "sideEffects": "none",
-                "retrySafe": True,
-                "nextAction": (
-                    "inspect configuration status and restore or activate a valid Active runtime"
-                ),
-            },
-        )
-
-    @classmethod
-    def _resource_library_files_query(
-        cls, environ: dict, resource_library_id: str
-    ) -> dict[str, object]:
-        query = parse_qs(str(environ.get("QUERY_STRING", "")), keep_blank_values=True)
-        allowed = {"path", "limit", "cursor"}
-        if set(query).difference(allowed) or any(len(value) != 1 for value in query.values()):
-            raise ValueError("ResourceLibrary Files query contains unsupported or repeated fields")
-        if not resource_library_id:
-            raise ValueError("ResourceLibrary Files route requires resourceLibraryId")
-        cursor = query.get("cursor", [None])[0]
-        if cursor == "":
-            raise ValueError("ResourceLibrary Files cursor must not be empty")
-        return {
-            "resource_library_id": resource_library_id,
-            "path": query.get("path", [""])[0],
-            "limit": parse_bounded_limit(query.get("limit", ["50"])[0], "Files"),
-            "cursor": cursor,
-        }
-
-    @classmethod
-    def _media_library_files_query(cls, environ: dict, media_library_id: str) -> dict[str, object]:
-        query = parse_qs(str(environ.get("QUERY_STRING", "")), keep_blank_values=True)
-        allowed = {"path", "limit", "cursor"}
-        if set(query).difference(allowed) or any(len(value) != 1 for value in query.values()):
-            raise ValueError("MediaLibrary Files query contains unsupported or repeated fields")
-        if not media_library_id:
-            raise ValueError("MediaLibrary Files route requires mediaLibraryId")
-        cursor = query.get("cursor", [None])[0]
-        if cursor == "":
-            raise ValueError("MediaLibrary Files cursor must not be empty")
-        return {
-            "media_library_id": media_library_id,
-            "path": query.get("path", [""])[0],
-            "limit": parse_bounded_limit(query.get("limit", ["50"])[0], "Files"),
-            "cursor": cursor,
-        }
-
-    # ------------------------------------------------------------------
-    @classmethod
-    def _runtime_files_query(cls, environ: dict) -> dict[str, object]:
-        query = parse_qs(str(environ.get("QUERY_STRING", "")), keep_blank_values=True)
-        allowed = {"storageId", "resourceLibrary", "path", "limit", "cursor"}
-        if set(query).difference(allowed) or any(len(value) != 1 for value in query.values()):
-            raise ValueError("Files query contains unsupported or repeated fields")
-        storage_id = query.get("storageId", [""])[0]
-        if not storage_id:
-            raise ValueError("Files storageId is required")
-        cursor = query.get("cursor", [None])[0]
-        if cursor == "":
-            raise ValueError("Files cursor must not be empty")
-        return {
-            "storage_id": storage_id,
-            "resource_library_id": query.get("resourceLibrary", [None])[0],
-            "path": query.get("path", [""])[0],
-            "limit": parse_bounded_limit(query.get("limit", ["50"])[0], "Files"),
-            "cursor": cursor,
         }
 
     @classmethod
@@ -11305,7 +10583,9 @@ class MediaFlowApi:
     def _apply_automation_publication(
         self, publish: PublishSuccessor, object_id: str | None
     ) -> ManagedConfigurationRevision:
-        def preparation_error() -> AutomationDefinitionSaveError:
+        def preparation_error(
+            _revision: ManagedConfigurationRevision,
+        ) -> AutomationDefinitionSaveError:
             return AutomationDefinitionSaveError(
                 "automation_definition_runtime_failed",
                 "the successor runtime binding was not prepared; the previous Active "
@@ -11487,7 +10767,7 @@ class MediaFlowApi:
     def _apply_rules_publication(
         self, publish: PublishSuccessor, family: str | None, object_id: str | None
     ) -> ManagedConfigurationRevision:
-        def preparation_error() -> RulesWorkspaceSaveError:
+        def preparation_error(_revision: ManagedConfigurationRevision) -> RulesWorkspaceSaveError:
             return RulesWorkspaceSaveError(
                 "rules_runtime_failed",
                 "the successor runtime binding was not prepared; the previous Active "
@@ -11534,6 +10814,18 @@ class MediaFlowApi:
             configuration_service=self._configuration_service,
             configuration_objects=self._configuration_objects,
             apply_publication=self._apply_storage_publication,
+        )
+
+    def _apply_library_publication(
+        self, publish: PublishSuccessor, preparation_error: BindingPreparationError
+    ) -> ManagedConfigurationRevision:
+        return publish_with_runtime_binding(
+            publish,
+            lock=self._runtime_binding_lock,
+            refresh=self._refresh_configuration_binding_locked,
+            prepare_binding=self._prepare_runtime_binding_for_revision,
+            adopt_binding=self._publish_runtime_binding,
+            preparation_error=preparation_error,
         )
 
     def _apply_storage_publication(

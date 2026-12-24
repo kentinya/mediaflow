@@ -15,6 +15,7 @@ from mediaflow.domain.configuration_management import (
 PublishSuccessor = Callable[
     [Callable[[ManagedConfigurationRevision], None]], ManagedConfigurationRevision
 ]
+BindingPreparationError = Callable[[ManagedConfigurationRevision], Exception]
 Binding = TypeVar("Binding")
 
 
@@ -25,7 +26,7 @@ def publish_with_runtime_binding(
     refresh: Callable[[], object],
     prepare_binding: Callable[[ManagedConfigurationRevision], Binding],
     adopt_binding: Callable[[Binding], None],
-    preparation_error: Callable[[], Exception] | None = None,
+    preparation_error: BindingPreparationError | None = None,
     refresh_on_conflict: bool = True,
 ) -> ManagedConfigurationRevision:
     """Prepare the successor before commit and adopt its binding under the shared lock."""
@@ -44,6 +45,6 @@ def publish_with_runtime_binding(
                 refresh()
             raise
         if preparation_error is not None and len(prepared) != 1:
-            raise preparation_error()
+            raise preparation_error(revision)
         adopt_binding(prepared[0])
     return revision
