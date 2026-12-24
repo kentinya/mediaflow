@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-export function useStorageToast() {
-  const [storageToast, setStorageToast] = useState<{
+export function useWorkspaceToast() {
+  const [toast, setToast] = useState<{
     readonly sequence: number;
     readonly messages: readonly {
       readonly text: string;
@@ -10,18 +10,18 @@ export function useStorageToast() {
     }[];
     readonly corner: boolean;
   } | null>(null);
-  const storageToastSequenceRef = useRef(0);
-  const showStorageToast = useCallback(
+  const sequenceRef = useRef(0);
+  const showToast = useCallback(
     (
       message: string | readonly string[],
       warning = false,
       timeout = false,
       corner = false,
     ) => {
-      storageToastSequenceRef.current += 1;
+      sequenceRef.current += 1;
       const texts = typeof message === "string" ? [message] : message;
-      setStorageToast({
-        sequence: storageToastSequenceRef.current,
+      setToast({
+        sequence: sequenceRef.current,
         messages: texts.map((text) => ({ text, warning, timeout })),
         // Every timeout is a corner notice, including the unconfirmed-command
         // timeout that carries no explicit corner flag.
@@ -32,36 +32,36 @@ export function useStorageToast() {
   );
 
   useEffect(() => {
-    if (storageToast === null) return undefined;
+    if (toast === null) return undefined;
     const timer = window.setTimeout(() => {
-      setStorageToast((current) =>
-        current?.sequence === storageToast.sequence ? null : current,
+      setToast((current) =>
+        current?.sequence === toast.sequence ? null : current,
       );
     }, 4000);
     return () => window.clearTimeout(timer);
-  }, [storageToast]);
+  }, [toast]);
 
-  const clearStorageToast = useCallback(() => setStorageToast(null), []);
-  return { storageToast, showStorageToast, clearStorageToast };
+  const clearToast = useCallback(() => setToast(null), []);
+  return { toast, showToast, clearToast };
 }
 
-export type ShowStorageToast = ReturnType<
-  typeof useStorageToast
->["showStorageToast"];
+export type ShowWorkspaceToast = ReturnType<
+  typeof useWorkspaceToast
+>["showToast"];
 
-export function StorageToast({
-  storageToast,
+export function WorkspaceToast({
+  toast,
 }: {
-  readonly storageToast: ReturnType<typeof useStorageToast>["storageToast"];
+  readonly toast: ReturnType<typeof useWorkspaceToast>["toast"];
 }) {
   return (
     <>
-      {storageToast !== null && (
+      {toast !== null && (
         <div
-          className={`mf-storage-success-feedback${storageToast.corner ? " is-corner" : ""}`}
+          className={`mf-storage-success-feedback${toast.corner ? " is-corner" : ""}`}
           aria-live="polite"
         >
-          {storageToast.messages.map((message, index) => (
+          {toast.messages.map((message, index) => (
             <div
               className={`mf-storage-success-toast${message.warning ? " is-warning" : ""}${message.timeout ? " is-timeout" : ""}`}
               key={`${message.text}-${index}`}
@@ -72,7 +72,7 @@ export function StorageToast({
               ) : (
                 <>
                   <span aria-hidden="true">
-                    {message.warning ? (storageToast.corner ? "×" : "!") : "✓"}
+                    {message.warning ? (toast.corner ? "×" : "!") : "✓"}
                   </span>
                   <span>{message.text}</span>
                 </>

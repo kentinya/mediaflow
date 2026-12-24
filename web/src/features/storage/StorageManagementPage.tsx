@@ -12,7 +12,10 @@ import {
   StorageInventoryList,
 } from "./StorageInventoryList";
 import { StorageLifecycleCard } from "./StorageLifecycleCard";
-import { StorageToast, useStorageToast } from "./storage-toast";
+import {
+  WorkspaceToast,
+  useWorkspaceToast,
+} from "../../shared/ui/workspace-toast";
 import { useMissingStorageOpening } from "./use-missing-storage-opening";
 import { useStorageDrawer } from "./use-storage-drawer";
 import { useStorageInventory } from "./use-storage-inventory";
@@ -22,8 +25,11 @@ import { useStorageLifecycle } from "./use-storage-lifecycle";
 export function StorageManagementPage() {
   const token = useAuthToken();
   const inventory = useStorageInventory(token);
-  const { storageToast, showStorageToast, clearStorageToast } =
-    useStorageToast();
+  const {
+    toast,
+    showToast: showStorageToast,
+    clearToast: clearStorageToast,
+  } = useWorkspaceToast();
   const readback = useStorageInventoryReadback(
     token,
     inventory,
@@ -184,7 +190,7 @@ export function StorageManagementPage() {
           </>
         )}
       </AuthorizedReadBoundary>
-      {token !== null && <StorageToast storageToast={storageToast} />}
+      {token !== null && <WorkspaceToast toast={toast} />}
     </div>
   );
 }

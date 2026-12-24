@@ -8,6 +8,7 @@ import {
   searchTaskItemMetadata,
   submitTaskItemRecoveryDecision,
 } from "../../../shared/api/task-item-recovery-api";
+import { useWorkspaceToast } from "../../../shared/ui/workspace-toast";
 import {
   classificationChoiceLabel,
   recoveryConflictStrategyTitle,
@@ -129,6 +130,7 @@ export function useTaskItemRecoveryDecision(
     checkpoint?.checkpointVersion ?? null,
     decision?.kind ?? null,
   ]);
+  const { toast, showToast, clearToast } = useWorkspaceToast();
   // The first render already owns the exact checkpoint/decision identity
   // above. When the recovery read is already cached — the Files organize
   // dialog read the same TaskItem before the Task Center opened it — the
@@ -187,6 +189,7 @@ export function useTaskItemRecoveryDecision(
       Pick<TaskItemDecisionDraft, "searchText" | "correctedYear" | "mediaType">
     >,
   ) => {
+    clearToast();
     updateDecisionDraft({
       ...patch,
       metadataResult: null,
@@ -376,6 +379,7 @@ export function useTaskItemRecoveryDecision(
 
   const searchMetadata = async () => {
     if (checkpoint === null || busy || repeatLocked) return;
+    clearToast();
     beginAction("search");
     try {
       const result = await searchTaskItemMetadata(token, taskId, itemId, {
@@ -396,12 +400,10 @@ export function useTaskItemRecoveryDecision(
           selectedProviderId: "",
           keepSearchConditions: false,
         });
-        updateRecoverySession({
-          message:
-            !hostedDiagnostics && result.model.candidates.length === 0
-              ? "没有找到候选项。修改标题后再搜索。"
-              : null,
-        });
+        updateRecoverySession({ message: null });
+        if (result.model.candidates.length === 0) {
+          showToast("未找到匹配作品", true);
+        }
       } else if (result.code === "invalid_year") {
         // The API refused the year before calling any Provider and saved
         // nothing. The operator must see the exact year rule and the
@@ -493,6 +495,8 @@ export function useTaskItemRecoveryDecision(
               mediaType,
             }),
           metadataResult: draft.metadataResult,
+          searchToast:
+            draft.metadataResult?.candidates.length === 0 ? toast : null,
           conflictStrategy: draft.conflictStrategy,
           onConflictStrategy: (conflictStrategy) =>
             updateDecisionDraft({ conflictStrategy }),

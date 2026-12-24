@@ -50,7 +50,7 @@ import {
   lifecycleTarget,
   type StorageLifecycleConfirmationAction,
 } from "./storage-lifecycle";
-import type { ShowStorageToast } from "./storage-toast";
+import type { ShowWorkspaceToast as ShowStorageToast } from "../../shared/ui/workspace-toast";
 import type {
   RetainedStoragePage,
   StorageRowItem,

@@ -29,7 +29,7 @@ import {
   type StorageRowItem,
   type useStorageInventory,
 } from "./use-storage-inventory";
-import type { ShowStorageToast } from "./storage-toast";
+import type { ShowWorkspaceToast as ShowStorageToast } from "../../shared/ui/workspace-toast";
 
 interface StorageReadbackRequest {
   readonly message: string;

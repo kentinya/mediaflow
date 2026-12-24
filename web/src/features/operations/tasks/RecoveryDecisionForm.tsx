@@ -1,6 +1,6 @@
-import { Fragment } from "react";
+import { Fragment, type ComponentProps } from "react";
 import { createPortal } from "react-dom";
-import { StatusBanner } from "../../../shared/ui/StatusBanner";
+import { WorkspaceToast } from "../../../shared/ui/workspace-toast";
 import type {
   MetadataSearchModel,
   TaskItemDecision,
@@ -129,6 +129,7 @@ export function RecoveryDecisionForm(props: {
   readonly keepSearchConditions?: boolean;
   readonly onKeepSearchConditions?: () => void;
   readonly metadataResult: MetadataSearchModel | null;
+  readonly searchToast: ComponentProps<typeof WorkspaceToast>["toast"];
   readonly conflictStrategy: string;
   readonly onConflictStrategy: (value: string) => void;
   readonly confirmOverwrite: boolean;
@@ -152,6 +153,7 @@ export function RecoveryDecisionForm(props: {
   const files = props.presentation === "files";
   const dialog = props.presentation === "dialog" || files;
   const recovery = props.presentation === "recovery";
+  const metadataResult = props.metadataResult;
   const approvedRows = files || recovery;
   const compact = dialog || recovery;
   const canSave =
@@ -440,13 +442,13 @@ export function RecoveryDecisionForm(props: {
           >
             {props.busy ? "正在搜索…" : "显式搜索 Metadata Provider"}
           </button>
-          {props.metadataResult && (
+          {metadataResult && metadataResult.candidates.length > 0 && (
             <fieldset>
               <legend>
-                搜索结果 · {props.metadataResult.provider} ·{" "}
-                {props.metadataResult.candidates.length} 项
+                搜索结果 · {metadataResult.provider} ·{" "}
+                {metadataResult.candidates.length} 项
               </legend>
-              {props.metadataResult.candidates.map((candidate) => (
+              {metadataResult.candidates.map((candidate) => (
                 <label key={candidate.providerId} className="mf-list-choice">
                   <input
                     type="radio"
@@ -468,7 +470,7 @@ export function RecoveryDecisionForm(props: {
                   {candidate.mediaType} · ID {candidate.providerId}
                 </label>
               ))}
-              {props.metadataResult.truncated && (
+              {metadataResult.truncated && (
                 <p>结果数量受策略限制；如未找到目标，请调整标题再次搜索。</p>
               )}
             </fieldset>
@@ -534,71 +536,74 @@ export function RecoveryDecisionForm(props: {
               搜索元数据
             </button>
           </div>
-          {recovery && props.metadataResult?.candidates.length === 0 && (
-            <StatusBanner variant="warning" title="当前条件没有找到合适候选">
-              <p>保留输入，调整标题、作品类型或清空年份后再搜索。</p>
-            </StatusBanner>
-          )}
-          {props.metadataResult && (
-            <fieldset
-              aria-label={recovery ? "可用处理选项" : undefined}
-              className={`mf-organize-decision-options${dialog ? " mf-organize-decision-options-files" : ""}`}
-            >
-              {!recovery && (
-                <legend className="mf-organize-decision-legend">
-                  搜索结果（{props.metadataResult.candidates.length} 项）
-                </legend>
-              )}
-              {props.metadataResult.candidates.map((candidate, index) =>
-                dialogChoice(
-                  `${candidate.mediaType}:${candidate.providerId}`,
-                  props.selectedProviderId === candidate.providerId &&
-                    (!recovery || props.mediaType === candidate.mediaType),
-                  () =>
-                    props.onSelectProvider(
-                      candidate.providerId,
-                      candidate.mediaType,
-                    ),
-                  recovery ? null : `结果 ${index + 1}`,
-                  `${candidate.title}${
-                    candidate.year
-                      ? recovery
-                        ? ` · ${candidate.year}`
-                        : ` (${candidate.year})`
-                      : ""
-                  }`,
-                  [
-                    mediaTypeLabel(candidate.mediaType),
-                    candidate.originalTitle === null
-                      ? null
-                      : `原名 ${candidate.originalTitle}`,
-                    recovery
-                      ? `${props.metadataResult?.provider.toUpperCase()} #${candidate.providerId}`
-                      : `ID ${candidate.providerId}`,
-                  ]
-                    .filter((part): part is string => part !== null)
-                    .join(" · "),
-                ),
-              )}
-              {recovery &&
-                props.onKeepSearchConditions &&
-                dialogChoice(
-                  "keep-search-conditions",
-                  props.keepSearchConditions === true,
-                  props.onKeepSearchConditions,
-                  null,
-                  "保留当前搜索条件",
-                  "交由后续分析重新匹配",
+          {metadataResult &&
+            (metadataResult.candidates.length > 0 ||
+              (recovery && props.onKeepSearchConditions !== undefined)) && (
+              <fieldset
+                aria-label={recovery ? "可用处理选项" : undefined}
+                className={`mf-organize-decision-options${dialog ? " mf-organize-decision-options-files" : ""}`}
+              >
+                {!recovery && (
+                  <legend className="mf-organize-decision-legend">
+                    搜索结果（{metadataResult.candidates.length} 项）
+                  </legend>
                 )}
-              {props.metadataResult.truncated && (
-                <p className="mf-organize-decision-hint">
-                  结果数量受策略限制；如未找到目标，请调整标题再次搜索。
-                </p>
-              )}
-            </fieldset>
-          )}
+                {metadataResult.candidates.map((candidate, index) =>
+                  dialogChoice(
+                    `${candidate.mediaType}:${candidate.providerId}`,
+                    props.selectedProviderId === candidate.providerId &&
+                      (!recovery || props.mediaType === candidate.mediaType),
+                    () =>
+                      props.onSelectProvider(
+                        candidate.providerId,
+                        candidate.mediaType,
+                      ),
+                    recovery ? null : `结果 ${index + 1}`,
+                    `${candidate.title}${
+                      candidate.year
+                        ? recovery
+                          ? ` · ${candidate.year}`
+                          : ` (${candidate.year})`
+                        : ""
+                    }`,
+                    [
+                      mediaTypeLabel(candidate.mediaType),
+                      candidate.originalTitle === null
+                        ? null
+                        : `原名 ${candidate.originalTitle}`,
+                      recovery
+                        ? `${metadataResult.provider.toUpperCase()} #${candidate.providerId}`
+                        : `ID ${candidate.providerId}`,
+                    ]
+                      .filter((part): part is string => part !== null)
+                      .join(" · "),
+                  ),
+                )}
+                {recovery &&
+                  props.onKeepSearchConditions &&
+                  dialogChoice(
+                    "keep-search-conditions",
+                    props.keepSearchConditions === true,
+                    props.onKeepSearchConditions,
+                    null,
+                    "保留当前搜索条件",
+                    "交由后续分析重新匹配",
+                  )}
+                {metadataResult.truncated && (
+                  <p className="mf-organize-decision-hint">
+                    结果数量受策略限制；如未找到目标，请调整标题再次搜索。
+                  </p>
+                )}
+              </fieldset>
+            )}
         </>
       )}
+      {decision.kind === "metadata_correction" &&
+        props.searchToast !== null &&
+        createPortal(
+          <WorkspaceToast toast={props.searchToast} />,
+          document.body,
+        )}
 
       {!compact &&
         decision.kind === "classification" &&

@@ -233,6 +233,13 @@ test("the Task Center recovery search submits the current year to the Provider",
   await expect(title).toHaveValue("YearRecovery");
   await expect(year).toHaveValue("2025");
 
+  await recovery.getByRole("button", { name: "搜索元数据" }).click();
+  await expect(page.getByText("未找到匹配作品", { exact: true })).toBeVisible();
+  await expect(recovery.getByText("当前条件没有找到合适候选")).toHaveCount(0);
+  await expect(
+    recovery.getByRole("radio", { name: /保留当前搜索条件/ }),
+  ).toBeEnabled();
+
   // An out-of-range year is refused by the real API before any Provider
   // call; the card must name the year rule and the correction instead of a
   // generic refusal, keep the typed input and save nothing.
@@ -325,6 +332,12 @@ test("the Task Center recovery search submits the current year to the Provider",
       expectedCheckpointVersion: expect.any(String),
       query: "YearRecovery",
       mediaType: "movie",
+      year: 2025,
+    },
+    {
+      expectedCheckpointVersion: expect.any(String),
+      query: "YearRecovery",
+      mediaType: "movie",
       year: 1869,
     },
     {
@@ -407,6 +420,22 @@ test("the Files dialog search submits the current year and completes the correct
   const year = card.getByLabel("年份（可留空）");
   await expect(title).toHaveValue("DialogYear");
   await expect(year).toHaveValue("2025");
+
+  const viewport = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 520 });
+  const search = card.getByRole("button", { name: "搜索元数据" });
+  await search.click();
+  const noMatch = page.getByText("未找到匹配作品", { exact: true });
+  await expect(noMatch).toBeVisible();
+  await expect(
+    page.locator(".mf-storage-success-feedback").filter({ has: noMatch }),
+  ).toHaveCSS("position", "fixed");
+  await expect(card.getByText("决定与重新分析状态")).toHaveCount(0);
+  await expect(card.getByText("搜索结果（0 项）")).toHaveCount(0);
+  await expect(title).toHaveValue("DialogYear");
+  await expect(year).toHaveValue("2025");
+  await expect(noMatch).toHaveCount(0, { timeout: 6_000 });
+  await page.setViewportSize(viewport ?? { width: 1280, height: 720 });
 
   await year.fill("2024");
   await card.getByRole("button", { name: "搜索元数据" }).click();
