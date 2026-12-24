@@ -427,8 +427,10 @@ class PackageExchangeApiTests(unittest.TestCase):
         endpoint = "/api/configuration/packages"
         with (
             patch.dict(os.environ, {}, clear=True),
-            patch.object(api._configuration_objects, "storage_check") as storage_check,
-            patch.object(api._configuration_objects, "destination_precheck") as destination,
+            patch.object(api._configuration_services.objects, "storage_check") as storage_check,
+            patch.object(
+                api._configuration_services.objects, "destination_precheck"
+            ) as destination,
         ):
             with patch.object(os.environ, "get", wraps=os.environ.get) as lookup:
                 code, imported = request(api, endpoint, method="POST", body={"package": package})

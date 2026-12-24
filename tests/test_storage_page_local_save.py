@@ -1268,7 +1268,7 @@ class StoragePageLocalSaveTests(unittest.TestCase):
         self.assertIsNone(self.storage_of("notes-storage"))
 
     def test_missing_mount_saves_then_explicit_view_check_reports_not_found(self) -> None:
-        self.api._configuration_objects._storage_adapters["source-storage"] = None
+        self.api._configuration_services.objects._storage_adapters["source-storage"] = None
         path = self.root / "does-not-exist"
         status, saved = request(
             self.api,
@@ -1395,7 +1395,7 @@ class StoragePageLocalSaveTests(unittest.TestCase):
         self.assertEqual(self.source.mutations, [])
 
     def test_publication_does_not_invoke_or_store_diagnostics(self) -> None:
-        objects = self.api._configuration_objects
+        objects = self.api._configuration_services.objects
         with (
             patch.object(
                 objects, "recognition_strategy_test", wraps=objects.recognition_strategy_test
@@ -2387,7 +2387,7 @@ class StoragePageLocalSaveTests(unittest.TestCase):
             os.environ.pop("MF_MISSING_STORAGE_USER", None)
             with (
                 patch.object(os.environ, "get", wraps=os.environ.get) as lookup,
-                patch.object(self.api._configuration_objects, "storage_check") as probe,
+                patch.object(self.api._configuration_services.objects, "storage_check") as probe,
             ):
                 status, saved = request(self.api, SAVE_ROUTE, method="POST", body=candidate)
             self.assertEqual(status, 200, saved)
@@ -2441,7 +2441,7 @@ class StoragePageLocalSaveTests(unittest.TestCase):
             "type": "local",
             "rootPath": str(self.root / "still-missing"),
         }
-        with patch.object(self.api._configuration_objects, "storage_check") as probe:
+        with patch.object(self.api._configuration_services.objects, "storage_check") as probe:
             status, result = request(
                 self.api,
                 f"/api/configuration/revisions/{first['revisionId']}/objects/storages/first",
@@ -2477,7 +2477,7 @@ class StoragePageLocalSaveTests(unittest.TestCase):
         def save(route, method, body):
             with (
                 patch.object(os.environ, "get", wraps=os.environ.get) as lookup,
-                patch.object(self.api._configuration_objects, "storage_check") as probe,
+                patch.object(self.api._configuration_services.objects, "storage_check") as probe,
             ):
                 status, result = request(self.api, route, method=method, body=body)
             self.assertFalse(

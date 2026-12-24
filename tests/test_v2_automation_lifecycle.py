@@ -469,7 +469,7 @@ class AutomationLifecycleApiTests(unittest.TestCase):
 
         with (
             patch.dict(os.environ, {password_env: ""}),
-            patch.object(self.api._configuration_objects, "storage_check") as probe,
+            patch.object(self.api._configuration_services.objects, "storage_check") as probe,
         ):
             os.environ.pop(username_env, None)
             publish(

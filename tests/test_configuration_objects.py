@@ -3207,7 +3207,7 @@ class ConfigurationObjectJourneyTests(unittest.TestCase):
                     bootstrap_document=document,
                 )
                 objects = ConfigurationObjectService(service, setup_check_timeout_seconds=0.03)
-                api._configuration_objects = objects
+                api._configuration_services.objects = objects
                 draft = service.import_draft(document, actor="tester")
                 validated = service.validate(draft.revision_id, actor="tester")
                 with patch(
@@ -3477,7 +3477,7 @@ class ConfigurationObjectJourneyTests(unittest.TestCase):
                 self.assertIn("correct the Draft", response["nextAction"])
                 self.assertNotIn("private-", json.dumps(response))
                 self.assertEqual(probe_calls, [])
-                self.assertEqual(api._configuration_objects.setup_checks_in_flight, 0)
+                self.assertEqual(api._configuration_services.objects.setup_checks_in_flight, 0)
                 self.assertIsNone(service.active())
                 self.assertIsNotNone(config_repository.get_local_setup_check(validated.revision_id))
 

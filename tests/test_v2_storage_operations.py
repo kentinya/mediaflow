@@ -1037,7 +1037,7 @@ class StorageOperationsJourney(unittest.TestCase):
         # The API owns its own ConfigurationObjectService built over the
         # adapters dict at init; swap the failing adapter into that instance's
         # adapter copy as well so the check path actually uses it.
-        self.api._configuration_objects._storage_adapters["nas"] = failing
+        self.api._configuration_services.objects._storage_adapters["nas"] = failing
         active = self.active_identity()
         status, evidence = _request(
             self.api,

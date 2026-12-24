@@ -222,8 +222,8 @@ class RulesObjectAnalysisApiTests(unittest.TestCase):
     def test_explicit_live_metadata_uses_this_policy_and_no_binding(self) -> None:
         provider = RecordingProvider()
         registry = type("Registry", (), {"resolve": lambda self, pid: provider})()
-        self.harness.api._configuration_objects._metadata_provider_registry_factory = lambda ids: (
-            registry
+        self.harness.api._configuration_services.objects._metadata_provider_registry_factory = (
+            lambda ids: registry
         )
         before = self.harness.configuration.active()
         status, body = self.analyze(
@@ -258,8 +258,8 @@ class RulesObjectAnalysisApiTests(unittest.TestCase):
         provider = RecordingProvider()
         registry = type("Registry", (), {"resolve": lambda self, pid: provider})()
         harness = self.harness
-        harness.api._configuration_objects._metadata_provider_registry_factory = lambda ids: (
-            registry
+        harness.api._configuration_services.objects._metadata_provider_registry_factory = (
+            lambda ids: registry
         )
         before = harness.configuration.active()
         status, body = self.analyze(
@@ -325,8 +325,8 @@ class RulesObjectAnalysisApiTests(unittest.TestCase):
         transport = PageTransport()
         provider = TMDBProvider(TMDBClient(TMDBConfig("probe-token"), transport))
         registry = MetadataProviderRegistry((provider,))
-        self.harness.api._configuration_objects._metadata_provider_registry_factory = lambda ids: (
-            registry
+        self.harness.api._configuration_services.objects._metadata_provider_registry_factory = (
+            lambda ids: registry
         )
         status, body = self.analyze(
             "metadataPolicies",
@@ -380,9 +380,8 @@ class RulesObjectAnalysisApiTests(unittest.TestCase):
                     TMDBClient(TMDBConfig("probe-token", retry_count=0), transport)
                 )
                 registry = MetadataProviderRegistry((provider,))
-                self.harness.api._configuration_objects._metadata_provider_registry_factory = (
-                    lambda ids, r=registry: r
-                )
+                objects = self.harness.api._configuration_services.objects
+                objects._metadata_provider_registry_factory = lambda ids, r=registry: r
                 status, body = self.analyze(
                     "metadataPolicies",
                     self.edit_candidate(
@@ -416,7 +415,7 @@ class RulesObjectAnalysisApiTests(unittest.TestCase):
         for code, category in cases:
             provider = FailingProvider(code)
             registry = type("Registry", (), {"resolve": lambda self, pid, p=provider: p})()
-            self.harness.api._configuration_objects._metadata_provider_registry_factory = (
+            self.harness.api._configuration_services.objects._metadata_provider_registry_factory = (
                 lambda ids, r=registry: r
             )
             status, body = self.analyze(
@@ -434,8 +433,8 @@ class RulesObjectAnalysisApiTests(unittest.TestCase):
     def test_query_diagnostic_uses_policy_query_type_and_reports_candidates(self) -> None:
         provider = RecordingProvider()
         registry = type("Registry", (), {"resolve": lambda self, pid: provider})()
-        self.harness.api._configuration_objects._metadata_provider_registry_factory = lambda ids: (
-            registry
+        self.harness.api._configuration_services.objects._metadata_provider_registry_factory = (
+            lambda ids: registry
         )
         before = self.harness.configuration.active()
         status, body = self.analyze(
@@ -458,8 +457,8 @@ class RulesObjectAnalysisApiTests(unittest.TestCase):
     def test_query_diagnostic_sends_the_submitted_year_to_provider_and_scoring(self) -> None:
         provider = RecordingProvider()
         registry = type("Registry", (), {"resolve": lambda self, pid: provider})()
-        self.harness.api._configuration_objects._metadata_provider_registry_factory = lambda ids: (
-            registry
+        self.harness.api._configuration_services.objects._metadata_provider_registry_factory = (
+            lambda ids: registry
         )
         for year in (1999, 2024):
             with self.subTest(year=year):
@@ -487,8 +486,8 @@ class RulesObjectAnalysisApiTests(unittest.TestCase):
 
         provider = EmptyProvider()
         registry = type("Registry", (), {"resolve": lambda self, pid: provider})()
-        self.harness.api._configuration_objects._metadata_provider_registry_factory = lambda ids: (
-            registry
+        self.harness.api._configuration_services.objects._metadata_provider_registry_factory = (
+            lambda ids: registry
         )
         status, body = self.analyze(
             "metadataPolicies",
@@ -871,8 +870,8 @@ class RulesObjectAnalysisApiTests(unittest.TestCase):
         from mediaflow.application.metadata import MetadataProviderRegistry
 
         provider = RecordingProvider(fail=True)
-        self.harness.api._configuration_objects._metadata_provider_registry_factory = lambda ids: (
-            MetadataProviderRegistry((provider,))
+        self.harness.api._configuration_services.objects._metadata_provider_registry_factory = (
+            lambda ids: MetadataProviderRegistry((provider,))
         )
         before = self.harness.configuration.active()
         status, body = self._complete_flow(liveMetadata=True, syntheticIdentity=None)

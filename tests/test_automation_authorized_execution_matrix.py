@@ -509,7 +509,7 @@ class AuthorizedOccurrenceProjectionTests(unittest.TestCase):
                     ),
                 )
                 api._configuration_service = SimpleNamespace(active=lambda: active)
-                api._configuration_objects = SimpleNamespace(
+                api._configuration_services.objects = SimpleNamespace(
                     revision_detail=lambda _revision_id: {
                         "objects": {"automationTaskDefinitions": [definition.document()]}
                     }
@@ -637,7 +637,7 @@ class AuthorizedOccurrenceProjectionTests(unittest.TestCase):
                     ),
                 )
                 denied_api._configuration_service = api._configuration_service
-                denied_api._configuration_objects = api._configuration_objects
+                denied_api._configuration_services.objects = api._configuration_services.objects
                 for path, query in (
                     ("/api/automation/task-definitions/definition-summary", ""),
                     (

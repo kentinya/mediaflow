@@ -953,9 +953,13 @@ class ConfigurationPublicationTests(unittest.TestCase):
             with (
                 self._api(database, bootstrap) as api,
                 patch.dict(os.environ, {}, clear=True),
-                patch.object(api._configuration_objects, "storage_check") as storage_check,
-                patch.object(api._configuration_objects, "recognition_strategy_test") as strategy,
-                patch.object(api._configuration_objects, "destination_precheck") as destination,
+                patch.object(api._configuration_services.objects, "storage_check") as storage_check,
+                patch.object(
+                    api._configuration_services.objects, "recognition_strategy_test"
+                ) as strategy,
+                patch.object(
+                    api._configuration_services.objects, "destination_precheck"
+                ) as destination,
                 patch(
                     "mediaflow.infrastructure.metadata_provider_bootstrap.TMDBClient"
                 ) as tmdb_client,
@@ -1064,7 +1068,7 @@ class ConfigurationPublicationTests(unittest.TestCase):
                     clear=True,
                 ),
                 patch("mediaflow.infrastructure.webhook.UrllibWebhookTransport.send") as send,
-                patch.object(api._configuration_objects, "storage_check") as storage_check,
+                patch.object(api._configuration_services.objects, "storage_check") as storage_check,
             ):
                 endpoint = "/api/configuration/publish"
                 service = api._configuration_service

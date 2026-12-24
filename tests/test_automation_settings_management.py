@@ -716,7 +716,7 @@ class AutomationSettingsReconcileTests(unittest.TestCase):
         values = self.fixture.full(**{"automation.maximumActiveJobs": 57})
         status, published = self.fixture.submit(values, submissionId="submit-57-abc")
         self.assertEqual(status, 201, published)
-        service = self.fixture.api._automation_settings
+        service = self.fixture.api._configuration_services.automation_settings
         self.assertIsInstance(service, AutomationSettingsService)
         # A later, contradictory-looking record for the same identity.
         service._record_submission_outcome(

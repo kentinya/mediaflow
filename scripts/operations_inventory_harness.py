@@ -407,7 +407,7 @@ def build_api(
         # both the real configuration revision store and this repository; it
         # must not be replaced, or the real configuration package export would
         # report a service that the fixture actually provides.
-        api._package_exchange = PackageExchangeService(None, repository)
+        api._configuration_services.package_exchange = PackageExchangeService(None, repository)
     return api
 
 
@@ -5323,7 +5323,7 @@ def publish_configuration_successor(state: AppState):
         raise RuntimeError("temporary managed configuration has no Active revision")
     draft = service.import_draft(active.document, actor="harness-authority-successor")
     validated = service.validate(draft.revision_id, actor="harness-authority-successor")
-    objects = state.api._configuration_objects
+    objects = state.api._configuration_services.objects
     if objects is None:
         raise RuntimeError("temporary managed configuration object service is unavailable")
     for storage_id in ("source-storage", "media-target"):

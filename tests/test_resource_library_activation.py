@@ -755,7 +755,7 @@ class ResourceLibraryActivationTests(unittest.TestCase):
                 )
 
             with patch.object(
-                api._configuration_objects,
+                api._configuration_services.objects,
                 "save_resource_library",
                 side_effect=competing_version_conflict,
             ):
@@ -935,7 +935,7 @@ class ResourceLibraryActivationTests(unittest.TestCase):
                 for table in ("tasks", "notification_deliveries")
             }
             provider_factory = patch.object(
-                api._configuration_objects,
+                api._configuration_services.objects,
                 "_metadata_provider_registry_factory",
                 side_effect=AssertionError("Save must not request Metadata"),
             )

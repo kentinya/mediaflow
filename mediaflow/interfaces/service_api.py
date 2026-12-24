@@ -16,14 +16,8 @@ from mediaflow.application.automation_definition_occurrence import (
 from mediaflow.application.automation_execution_authority import (
     AutomationExecutionAuthority,
 )
-from mediaflow.application.automation_settings import (
-    AutomationSettingsService,
-)
 from mediaflow.application.automation_workspace_commands import (
     AutomationWorkspaceCommandService,
-)
-from mediaflow.application.configuration_objects import (
-    ConfigurationObjectService,
 )
 from mediaflow.application.configuration_snapshot import (
     ManagedConfigurationService,
@@ -42,15 +36,7 @@ from mediaflow.application.notification import (
 from mediaflow.application.notification_delivery import (
     NotificationDeliveryService,
 )
-from mediaflow.application.package_exchange import PackageExchangeService
 from mediaflow.application.resident_services import ResidentServiceService
-from mediaflow.application.rules_object_analysis import RulesObjectAnalysisService
-from mediaflow.application.rules_workspace_commands import (
-    RulesWorkspaceCommandService,
-)
-from mediaflow.application.system_settings import (
-    SystemSettingsService,
-)
 from mediaflow.application.webhook_test import WebhookTestService
 from mediaflow.domain.failure import failure_document
 from mediaflow.domain.logging import LogLevel
@@ -59,6 +45,7 @@ from mediaflow.domain.security import ApiPermission, ResolvedApiPrincipal
 from mediaflow.infrastructure.sqlite_runtime import SCHEMA_VERSION
 from mediaflow.infrastructure.webhook import UrllibWebhookTransport
 from mediaflow.interfaces.api_audit import ApiAudit, skip_api_read_audit
+from mediaflow.interfaces.api_configuration import build_configuration_services
 from mediaflow.interfaces.api_error_responses import api_error_response
 from mediaflow.interfaces.api_http import (
     error_response,
@@ -261,66 +248,13 @@ class MediaFlowApi:
             discovery=media_discovery_service,
             run_once=automation_run_once_service,
         )
-        self._configuration_objects = (
-            ConfigurationObjectService(
-                configuration_service,
-                metadata_provider_registry_factory=metadata_provider_registry_factory,
-                storage_adapters=storage_adapters,
-                storage_browser_cursor_secret=storage_browser_cursor_secret,
-            )
-            if configuration_service is not None
-            else None
-        )
-        # The V2 rules workspace reuses that same application service, so a typed
-        # Save cannot diverge from current API/CLI normalization, validation, audit,
-        # concurrency or checked activation semantics; it only composes the focused
-        # object change and delegates publication.
-        self._rules_workspace = (
-            RulesWorkspaceCommandService(self._configuration_objects)
-            if self._configuration_objects is not None
-            else None
-        )
-        # RO-4's object-scoped analysis reuses the exact candidate composition and
-        # the production engines through this one shared boundary, so a local test
-        # cannot diverge from Save/Preview semantics or become a second authority.
-        self._rules_analysis = (
-            RulesObjectAnalysisService(self._rules_workspace, self._configuration_objects)
-            if self._rules_workspace is not None and self._configuration_objects is not None
-            else None
-        )
-        self._system_settings = (
-            SystemSettingsService(
-                configuration_service,
-                runtime_snapshot_provider=lambda: self._runtime.binding.runtime_settings,
-            )
-            if configuration_service is not None
-            else None
-        )
-        # The focused four-field Automation engine settings command and its
-        # per-consumer adoption readback.  It composes the same managed
-        # publication authority as every other checked Save and reads adoption
-        # only from each resident process's own durable report.
-        self._automation_settings = (
-            AutomationSettingsService(
-                configuration_service,
-                resident_repository=repository,
-                expected_schema_version=SCHEMA_VERSION,
-            )
-            if configuration_service is not None
-            else None
-        )
-        self._package_exchange = (
-            PackageExchangeService(
-                configuration_service,
-                self._repository,
-                publisher=(
-                    self._configuration_objects.publish_document
-                    if self._configuration_objects is not None
-                    else None
-                ),
-            )
-            if configuration_service is not None
-            else None
+        self._configuration_services = build_configuration_services(
+            repository,
+            configuration_service,
+            metadata_provider_registry_factory=metadata_provider_registry_factory,
+            storage_adapters=storage_adapters,
+            storage_browser_cursor_secret=storage_browser_cursor_secret,
+            runtime_settings_provider=lambda: self._runtime.binding.runtime_settings,
         )
         self._webhook_tests = (
             WebhookTestService(
@@ -411,8 +345,8 @@ class MediaFlowApi:
         # validation, audit, concurrency or checked activation semantics; it only
         # composes the focused definition change and delegates publication.
         self._automation_workspace = (
-            AutomationWorkspaceCommandService(self._configuration_objects)
-            if self._configuration_objects is not None
+            AutomationWorkspaceCommandService(self._configuration_services.objects)
+            if self._configuration_services.objects is not None
             else None
         )
         if self._automation_workspace is not None:
@@ -691,7 +625,7 @@ class MediaFlowApi:
                 return configuration_response
         if parts[1] in {"resource-libraries", "media-libraries"}:
             libraries = LibraryConfigurationRoutes(
-                self._configuration_objects, self._publication.publish_library
+                self._configuration_services.objects, self._publication.publish_library
             )
             library_response = libraries.dispatch(parts, method, environ, start_response, principal)
             if library_response is not None:
@@ -720,7 +654,7 @@ class MediaFlowApi:
         if parts[1] == "system":
             system_response = SystemRoutes(
                 self._configuration_service,
-                self._system_settings,
+                self._configuration_services.system_settings,
                 management_only=self._management_only,
                 apply_settings_publication=self._publication.publish_settings,
             ).dispatch(
@@ -1002,19 +936,21 @@ class MediaFlowApi:
 
     def _configuration_readiness(self) -> ConfigurationReadiness:
         return ConfigurationReadiness(
-            self._configuration_service, self._configuration_objects, self._resident_services
+            self._configuration_service,
+            self._configuration_services.objects,
+            self._resident_services,
         )
 
     def _configuration_routes(self) -> ConfigurationRoutes:
         return ConfigurationRoutes(
             configuration_service=self._configuration_service,
-            configuration_objects=self._configuration_objects,
-            package_exchange=self._package_exchange,
-            system_settings=self._system_settings,
+            configuration_objects=self._configuration_services.objects,
+            package_exchange=self._configuration_services.package_exchange,
+            system_settings=self._configuration_services.system_settings,
             objects=ConfigurationObjectRoutes(
-                configuration_objects=self._configuration_objects,
+                configuration_objects=self._configuration_services.objects,
                 publish_configuration_object=partial(
-                    self._publication.publish_object, self._configuration_objects
+                    self._publication.publish_object, self._configuration_services.objects
                 ),
                 refresh_configuration_binding=self._runtime.refresh,
                 webhook_publication=self._webhook_publication(),
@@ -1181,7 +1117,7 @@ class MediaFlowApi:
             repository=self._repository,
             checkpoint_service=self._organizing_tasks.checkpoints,
             task_item_recovery=self._organizing_tasks.item_recovery,
-            package_exchange=self._package_exchange,
+            package_exchange=self._configuration_services.package_exchange,
             runtime_snapshot_validator=self._runtime_snapshot_validator,
         )
 
@@ -1190,19 +1126,19 @@ class MediaFlowApi:
             self._organizing_preparation.run_once, self._organizing_preparation.discovery
         )
         return AutomationRoutes(
-            configuration_objects=self._configuration_objects,
+            configuration_objects=self._configuration_services.objects,
             refresh_binding=self._runtime.refresh,
             reads=self._automation_read_routes(),
             commands=AutomationCommandRoutes(
                 workspace=self._automation_workspace,
                 managed=self._configuration_service,
-                configuration_objects=self._configuration_objects,
+                configuration_objects=self._configuration_services.objects,
                 run_once=run_once,
                 apply_publication=self._publication.publish_automation,
             ),
             run_once=run_once,
             settings=AutomationSettingsRoutes(
-                self._automation_settings,
+                self._configuration_services.automation_settings,
                 binding_lock=self._runtime.lock,
                 refresh_binding=self._runtime.refresh_locked,
                 prepare_binding=self._runtime.prepare,
@@ -1215,7 +1151,7 @@ class MediaFlowApi:
         return AutomationReadRoutes(
             repository=self._repository,
             managed=self._configuration_service,
-            configuration_objects=self._configuration_objects,
+            configuration_objects=self._configuration_services.objects,
             occurrences=self._automation_occurrences,
             workspace=self._automation_workspace,
             run_once=self._organizing_preparation.run_once,
@@ -1261,16 +1197,16 @@ class MediaFlowApi:
     def _rules_routes(self) -> RulesRoutes:
         return RulesRoutes(
             configuration_service=self._configuration_service,
-            configuration_objects=self._configuration_objects,
-            workspace=self._rules_workspace,
-            analysis=self._rules_analysis,
+            configuration_objects=self._configuration_services.objects,
+            workspace=self._configuration_services.rules_workspace,
+            analysis=self._configuration_services.rules_analysis,
             apply_publication=self._publication.publish_rules,
         )
 
     def _storage_routes(self) -> StorageRoutes:
         return StorageRoutes(
             configuration_service=self._configuration_service,
-            configuration_objects=self._configuration_objects,
+            configuration_objects=self._configuration_services.objects,
             apply_publication=self._publication.publish_storage,
         )
 
@@ -1278,7 +1214,7 @@ class MediaFlowApi:
         return NotificationRoutes(
             repository=self._repository,
             configuration_service=self._configuration_service,
-            configuration_objects=self._configuration_objects,
+            configuration_objects=self._configuration_services.objects,
             webhook_tests=self._webhook_tests,
             notification_deliveries=self._notification_deliveries,
             delivery_lease_seconds=self._runtime.delivery_lease_seconds,
@@ -1286,8 +1222,8 @@ class MediaFlowApi:
 
     def _webhook_publication(self) -> WebhookPublication:
         return WebhookPublication(
-            partial(self._publication.publish_object, self._configuration_objects),
-            self._system_settings,
+            partial(self._publication.publish_object, self._configuration_services.objects),
+            self._configuration_services.system_settings,
         )
 
     def _pipeline_evidence_value(evidence) -> dict:
