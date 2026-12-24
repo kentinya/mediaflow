@@ -281,11 +281,15 @@ class DefinitionScopedExecutionService:
                 False,
                 "restore the exact saved published revision, then admit a new occurrence",
             )
-        expected_limit = _effective_item_limit(task.item_limit, definition)
-        if task.item_limit is not None and task.item_limit != expected_limit:
+        configured_limit = self._configuration.automation_maximum_files_per_run
+        allowed_limits = {configured_limit}
+        if not self._configuration.has_configured_file_limit:
+            # Older admissions keep the ceiling captured from their definition.
+            allowed_limits.update((definition.item_limit, min(definition.item_limit, 100)))
+        if task.item_limit is not None and task.item_limit not in allowed_limits:
             raise self._failure(
                 "definition_pin_mismatch",
-                "the admitted Task item limit does not match the saved definition identity",
+                "the admitted Task item limit does not match the saved configuration",
                 False,
                 "inspect the admitted Task and admit a new occurrence from the saved definition",
             )
@@ -506,11 +510,7 @@ class DefinitionScopedExecutionService:
             execute=execute,
             limit=task.item_limit,
             cancellation_check=workflow_stop,
-            require_complete_scope=run_once,
-            # A due pass and a Run once both refuse to execute a readable
-            # prefix when any admitted directory could not be enumerated.
-            # Run once additionally proves its complete saved scope fits the
-            # admitted bound (``require_complete_scope``).
+            # An unreadable directory still prevents a partial traversal from executing.
             require_readable_scope=True,
         )
         if cancellation_check():
@@ -748,19 +748,6 @@ class DefinitionScopedExecutionService:
                 next_action,
             )
         )
-
-
-def _effective_item_limit(item_limit: int | None, definition: AutomationTaskDefinition) -> int:
-    """The admitted primary bound of this exact Task.
-
-    A normal due occurrence keeps the saved definition ceiling.  Run once keeps
-    its longstanding effective bound ``min(definition.itemLimit, 100)``; its Task
-    admission already stores that exact value, so this fallback never widens it.
-    """
-
-    if item_limit is not None:
-        return min(item_limit, definition.item_limit)
-    return min(definition.item_limit, 100)
 
 
 def _contains(parent: str, child: str) -> bool:

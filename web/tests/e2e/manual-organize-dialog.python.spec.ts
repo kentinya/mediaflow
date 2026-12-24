@@ -45,12 +45,6 @@ const READABILITY_UNMATCHED = 10;
 const READABILITY_OUTPUT = "test-results/manual-organize-readability";
 // Developer handoff evidence for the five Files decision footers.
 const DECISION_FOOTER_OUTPUT = "test-results/manual-organize-decision-footers";
-const PRIMARY_LIMIT_SETTLED =
-  "找到第 101 个主文件后已停止检查，整批未进入执行。任务已结束，可以缩小原选择后重新发起。";
-const PRIMARY_LIMIT_PROGRESS = "上限 100 个 · 找到至少 101 个";
-const PRIMARY_LIMIT_WAITING =
-  "检查已在主文件数量上限处停止；正在结束关联任务，结束后请缩小选择范围重新发起。";
-
 interface RecordedCommand {
   readonly method: string;
   readonly path: string;
@@ -4839,23 +4833,17 @@ test("Task59.1 A59-02 manual organize readability: a 100-file batch shows 90 sel
   ).toHaveLength(0);
 });
 
-// This case must run before the same-directory small-batch re-entry below: that
-// re-entry leaves an open preparation holding the 101st primary, so a later
-// full walk of the same folder reads only 100 and links a plan instead of
-// reaching the durable primary bound.
-test("Task59.4 a 101-file directory whose first read is already settled keeps the shared Files first screen", async ({
+test("Files preparation uses the configured 100-file batch and leaves the remaining source", async ({
   page,
   request,
 }) => {
-  test.setTimeout(240_000);
+  test.setTimeout(180_000);
   const authHeaders = { Authorization: `Bearer ${ADMIN_TOKEN}` };
   await request.post(`${BASE}/__harness__/register-manual-worker`);
   await page.setViewportSize({ width: 1440, height: 900 });
   await connect(page);
   const commands = recordCommands(page);
 
-  // The real Files directory is the admitted scope. Its real walk stops at the
-  // durable 100-primary bound.
   await page.getByRole("link", { name: "Files", exact: true }).click();
   await expect(page).toHaveURL(/\/resourcelib\/files/);
   await page
@@ -4866,46 +4854,6 @@ test("Task59.4 a 101-file directory whose first read is already settled keeps th
   await page
     .getByRole("checkbox", { name: `选择 ${PRIMARY_LIMIT_DIRECTORY}` })
     .check();
-
-  // Hold only the browser's first preparation GET. The admitted card mounts
-  // and stays on its reading state while Python, the linked Task and the real
-  // Worker settle normally.
-  const firstReadGateControl: { release: () => void } = {
-    release: () => {},
-  };
-  const firstReadGate = new Promise<void>((resolve) => {
-    firstReadGateControl.release = resolve;
-  });
-  const browserReads: {
-    readonly status: string;
-    readonly flow: string | undefined;
-    readonly continuable: boolean | undefined;
-  }[] = [];
-  await page.route(
-    /\/api\/operations\/organize\/discoveries\/[^/?]+(?:\?.*)?$/,
-    async (route) => {
-      if (route.request().method() !== "GET") {
-        await route.continue();
-        return;
-      }
-      await firstReadGate;
-      const response = await route.fetch();
-      const document = (await response.json()) as {
-        readonly status: string;
-        readonly organizeFlow?: {
-          readonly status?: string;
-          readonly continuable?: boolean;
-        };
-      };
-      browserReads.push({
-        status: document.status,
-        flow: document.organizeFlow?.status,
-        continuable: document.organizeFlow?.continuable,
-      });
-      await route.fulfill({ response });
-    },
-  );
-
   await page.getByRole("button", { name: "批量整理" }).click();
   const card = page.getByRole("dialog", { name: "整理所选文件" });
   await expect(card).toBeVisible();
@@ -4913,218 +4861,56 @@ test("Task59.4 a 101-file directory whose first read is already settled keeps th
   const discoveryId = new URL(page.url()).searchParams.get("organizeDiscovery");
   expect(discoveryId).toBeTruthy();
 
-  await expect(
-    card.getByText("正在读取准备状态", { exact: true }),
-  ).toBeVisible();
   const address = `${BASE}/api/operations/organize/discoveries/${encodeURIComponent(
     discoveryId as string,
   )}`;
-  const current = async () => {
+  const readDiscovery = async () => {
     const response = await request.get(address, { headers: authHeaders });
     expect(response.ok()).toBe(true);
     return (await response.json()) as {
       readonly status: string;
-      readonly progress: { readonly materialRefusal: string | null };
-      readonly organizeFlow?: {
-        readonly status?: string;
-        readonly continuable?: boolean;
-      };
+      readonly primarySourceCount: number;
+      readonly sources: readonly { readonly path: string }[];
+      readonly previewId: string | null;
+      readonly intentId: string | null;
+      readonly progress: { readonly incomplete: boolean };
+      readonly organizeFlow: { readonly status: string };
     };
   };
-  expect((await current()).organizeFlow?.continuable).toBe(true);
-  try {
-    // The real Worker advances exactly this named preparation and its linked
-    // Task; each pass is one real Task claim. The held browser read is released
-    // only after the linked Task settles.
-    await expect
-      .poll(
-        async () => {
-          const worker = await request.post(
-            `${BASE}/__harness__/run-discovery-worker?discoveryId=${encodeURIComponent(
-              discoveryId as string,
-            )}`,
-          );
-          expect(worker.ok()).toBe(true);
-          return (await current()).organizeFlow?.continuable;
-        },
-        { timeout: 60_000, intervals: [250, 500, 1_000] },
-      )
-      .toBe(false);
-    const settled = await current();
-    expect(settled.status).toBe("partial_success");
-    expect(settled.organizeFlow?.status).toBe("failed");
-    expect(settled.progress.materialRefusal).toBe("primary_limit");
-  } finally {
-    firstReadGateControl.release();
-  }
-
-  // The very first durable read the card receives is already the settled
-  // flow. It still owns the shared preparation first screen: the original
-  // scope, the real progress and the Files return stay, with no generic
-  // ended-history replacement and no fabricated summary claim.
   await expect
-    .poll(() => browserReads.length, { timeout: 15_000 })
-    .toBeGreaterThan(0);
-  expect(browserReads[0]).toMatchObject({
-    status: "partial_success",
-    flow: "failed",
-    continuable: false,
-  });
-  await expect(
-    card.getByRole("heading", { name: "超出主文件上限" }),
-  ).toBeVisible({ timeout: 30_000 });
-  await expect(
-    card.getByText(PRIMARY_LIMIT_SETTLED, { exact: true }),
-  ).toBeVisible();
-  await expect(card.getByText("来源资源库")).toBeVisible();
-  await expect(card.getByText("1 个文件夹", { exact: true })).toBeVisible();
-  await expect(
-    card.getByText(PRIMARY_LIMIT_PROGRESS, { exact: true }),
-  ).toBeVisible();
-  const firstReadScope = card.locator("details.mf-organize-scope-details");
-  await firstReadScope.getByText("查看受理范围", { exact: true }).click();
-  await expect(
-    firstReadScope.getByText(PRIMARY_LIMIT_DIRECTORY, { exact: true }),
-  ).toBeVisible();
-  await expect(card.locator(".mf-organize-preparation-spinner")).toHaveCount(0);
-  await expect(card.getByText("本次整理工作已结束")).toHaveCount(0);
-  await expect(card.getByText(/原计划摘要保留为只读历史/)).toHaveCount(0);
-  await expect(card.getByText(/本次整理从未生成过计划摘要/)).toHaveCount(0);
-  await expect(card.getByText("此阶段无媒体变更")).toBeVisible();
-  await expect(card.getByRole("button", { name: /确认整理/ })).toHaveCount(0);
-  await expect(
-    card.getByRole("button", { name: "保存并重新分析" }),
-  ).toHaveCount(0);
-  expect(
-    commands.filter(
-      (command) =>
-        command.method === "POST" &&
-        /\/operations\/organize\/previews\/[^/]+\/execute$/.test(command.path),
-    ),
-  ).toHaveLength(0);
-  expect(
-    commands.filter(
-      (command) =>
-        command.method === "POST" &&
-        /\/organize\/discoveries\/[^/]+\/analyze$/.test(command.path),
-    ),
-  ).toHaveLength(0);
-
-  await page.screenshot({
-    path: "test-results/task59.4-first-read-settled-1440.png",
-    fullPage: false,
-  });
-  await page.setViewportSize({ width: 390, height: 844 });
-  await expect(card.getByRole("button", { name: "返回文件页" })).toBeVisible();
-  await page.screenshot({
-    path: "test-results/task59.4-first-read-settled-390.png",
-    fullPage: false,
-  });
-
-  // The Files return action is the same close/focus lifecycle as every other
-  // preparation end: it clears only the exact preparation marker and returns
-  // focus to the invoking batch control.
-  await card.getByRole("button", { name: "返回文件页" }).click();
-  await expect(card).toHaveCount(0);
-  await expect(page).toHaveURL(/\/resourcelib\/files/);
-  expect(new URL(page.url()).searchParams.get("organizeDiscovery")).toBeNull();
-  await expect(page.getByRole("table")).toBeVisible();
-  await expect
-    .poll(() =>
-      page.evaluate(() => document.activeElement?.textContent?.trim() ?? ""),
+    .poll(
+      async () => {
+        const worker = await request.post(
+          `${BASE}/__harness__/run-discovery-worker?discoveryId=${encodeURIComponent(
+            discoveryId as string,
+          )}`,
+        );
+        expect(worker.ok()).toBe(true);
+        const discovery = await readDiscovery();
+        return discovery.previewId;
+      },
+      { timeout: 60_000, intervals: [250, 500, 1_000] },
     )
-    .toBe("批量整理");
-});
+    .not.toBeNull();
 
-test("Task59.1 a 101-file directory settles as a failed preparation and the same source re-enters a small batch", async ({
-  page,
-  request,
-}) => {
-  test.setTimeout(240_000);
-  const authHeaders = { Authorization: `Bearer ${ADMIN_TOKEN}` };
-  await request.post(`${BASE}/__harness__/register-manual-worker`);
-  await connect(page);
-  const commands = recordCommands(page);
-
-  // The ResourceLibrary directory itself is the admitted scope.  Its real walk
-  // stops at the durable 100-primary bound.
-  await page.getByRole("link", { name: "Files", exact: true }).click();
-  await expect(page).toHaveURL(/\/resourcelib\/files/);
-  await page
-    .getByRole("button", { name: /source/ })
-    .first()
-    .click();
-  await expect(page.getByRole("table")).toBeVisible();
-  await page
-    .getByRole("checkbox", { name: `选择 ${PRIMARY_LIMIT_DIRECTORY}` })
-    .check();
-  await page.getByRole("button", { name: "批量整理" }).click();
-  const card = page.getByRole("dialog", { name: "整理所选文件" });
-  await expect(card).toBeVisible();
-  await expect(page).toHaveURL(/organizeDiscovery=/);
-  const discoveryId = new URL(page.url()).searchParams.get("organizeDiscovery");
-  expect(discoveryId).toBeTruthy();
-
-  // Hold the real settlement after the walk's own durable refusal is
-  // published, so the browser observes exactly the separate-commit window that
-  // must keep polling instead of stopping on the truncated intermediate state.
-  const armed = await request.post(
-    `${BASE}/__harness__/arm-primary-limit-settlement`,
-  );
-  expect(armed.ok()).toBe(true);
-  const settlement = request.post(
-    `${BASE}/__harness__/run-discovery-worker?discoveryId=${encodeURIComponent(
-      discoveryId as string,
-    )}`,
-  );
-  await expect(
-    card.getByText(PRIMARY_LIMIT_WAITING, { exact: true }),
-  ).toBeVisible({ timeout: 30_000 });
-  const gate = await request.get(
-    `${BASE}/__harness__/primary-limit-settlement-state`,
-  );
-  expect(await gate.json()).toMatchObject({ armed: true, reached: true });
-  const released = await request.post(
-    `${BASE}/__harness__/release-primary-limit-settlement`,
-  );
-  expect(released.ok()).toBe(true);
-  const advanced = await settlement;
-  expect(advanced.ok()).toBe(true);
-  expect(await advanced.json()).toMatchObject({
-    advanced: true,
-    discoveryId,
-    status: "partial_success",
+  const discovery = await readDiscovery();
+  expect(discovery).toMatchObject({
+    status: "completed",
+    primarySourceCount: 100,
+    progress: { incomplete: false },
   });
-
-  // The same mounted card continues reading the same preparation until the
-  // linked Task's settlement lands.  The preparation first screen remains the
-  // authoritative terminal body: no generic ended-history replacement, and
-  // no fabricated summary claim.
+  expect(discovery.sources).toHaveLength(100);
+  expect(discovery.sources.map((source) => source.path)).not.toContain(
+    `${PRIMARY_LIMIT_DIRECTORY}/${PRIMARY_LIMIT_FILE}`,
+  );
+  expect(discovery.previewId).toBeTruthy();
+  expect(discovery.intentId).toBeTruthy();
+  expect(discovery.organizeFlow.status).toBe("running");
   await expect(
-    card.getByRole("heading", { name: "超出主文件上限" }),
-  ).toBeVisible({ timeout: 30_000 });
-  await expect(
-    card.getByText(PRIMARY_LIMIT_SETTLED, { exact: true }),
+    card.getByText("本次已达到整理文件上限，其余文件留在原处。", {
+      exact: true,
+    }),
   ).toBeVisible();
-  await expect(card.getByText("来源资源库")).toBeVisible();
-  await expect(card.getByText("1 个文件夹", { exact: true })).toBeVisible();
-  await expect(
-    card.getByText(PRIMARY_LIMIT_PROGRESS, { exact: true }),
-  ).toBeVisible();
-  const limitScope = card.locator("details.mf-organize-scope-details");
-  await limitScope.getByText("查看受理范围", { exact: true }).click();
-  await expect(
-    limitScope.getByText(PRIMARY_LIMIT_DIRECTORY, { exact: true }),
-  ).toBeVisible();
-  await expect(card.locator(".mf-organize-preparation-spinner")).toHaveCount(0);
-  await expect(card.getByText("本次整理工作已结束")).toHaveCount(0);
-  await expect(card.getByText(/原计划摘要保留为只读历史/)).toHaveCount(0);
-  await expect(card.getByText(/本次整理从未生成过计划摘要/)).toHaveCount(0);
-  await expect(card.getByText("此阶段无媒体变更")).toBeVisible();
-  await expect(card.getByRole("button", { name: /确认整理/ })).toHaveCount(0);
-  await expect(
-    card.getByRole("button", { name: "保存并重新分析" }),
-  ).toHaveCount(0);
   expect(
     commands.filter(
       (command) =>
@@ -5133,137 +4919,19 @@ test("Task59.1 a 101-file directory settles as a failed preparation and the same
     ),
   ).toHaveLength(0);
 
-  // The Files return action is the same close/focus lifecycle: it removes only
-  // the exact preparation marker and lands back on the preserved file page.
-  await card.getByRole("button", { name: "返回文件页" }).click();
+  const remainingFile = await request.get(
+    `${BASE}/__harness__/manual-file-state?file=${encodeURIComponent(
+      `${PRIMARY_LIMIT_DIRECTORY}/${PRIMARY_LIMIT_FILE}`,
+    )}`,
+  );
+  expect(remainingFile.ok()).toBe(true);
+  expect(await remainingFile.json()).toMatchObject({
+    sourceExists: true,
+    destinationTargets: [],
+  });
+  await card.getByRole("button", { name: "关闭", exact: true }).click();
   await expect(card).toHaveCount(0);
   await expect(page).toHaveURL(/\/resourcelib\/files/);
-  expect(new URL(page.url()).searchParams.get("organizeDiscovery")).toBeNull();
-  await expect(page.getByRole("table")).toBeVisible();
-
-  // Read the retained preparation and Task identity directly from the real
-  // API: the truncated manifest stays readable, with no plan or execution.
-  const discoveryRead = await request.get(
-    `${BASE}/api/operations/organize/discoveries/${encodeURIComponent(
-      discoveryId as string,
-    )}`,
-    { headers: authHeaders },
-  );
-  expect(discoveryRead.ok()).toBe(true);
-  const discovery = (await discoveryRead.json()) as {
-    readonly status: string;
-    readonly primarySourceCount: number;
-    readonly previewId: string | null;
-    readonly intentId: string | null;
-    readonly frozen: boolean;
-    readonly organizeTaskId: string;
-    readonly organizeFlow: {
-      readonly status: string;
-      readonly continuable: boolean;
-    };
-    readonly progress: {
-      readonly incompleteReason: string | null;
-      readonly materialRefusal: string | null;
-      readonly refusalReasons: readonly string[];
-    };
-  };
-  expect(discovery.status).toBe("partial_success");
-  expect(discovery.primarySourceCount).toBe(100);
-  expect(discovery.previewId).toBeNull();
-  expect(discovery.intentId).toBeNull();
-  expect(discovery.frozen).toBe(false);
-  expect(discovery.organizeFlow).toMatchObject({
-    status: "failed",
-    continuable: false,
-  });
-  expect(discovery.progress.incompleteReason).toBe("primary_limit");
-  expect(discovery.progress.materialRefusal).toBe("primary_limit");
-  expect(discovery.progress.refusalReasons).toContain("primary_limit");
-  const taskId = discovery.organizeTaskId;
-  expect(taskId).toBeTruthy();
-
-  // The Task Center keeps the same ended flow status and next action, but no
-  // new preparation section and no continuation entry.
-  await page.goto(`${BASE}/operations?run=${taskId}`);
-  await submitSignIn(page, accountForToken(ADMIN_TOKEN));
-  const detail = page.getByRole("dialog", { name: "运行详情" });
-  await expect(detail).toBeVisible({ timeout: 30_000 });
-  await expect(
-    detail.getByRole("heading", { name: "准备阶段超限，本次未执行整理" }),
-  ).toBeVisible();
-  await expect(
-    detail.getByText("最多支持 100 个主文件，请缩小选择范围后重新发起。"),
-  ).toBeVisible();
-  await expect(
-    detail.getByRole("region", { name: "文件整理准备" }),
-  ).toHaveCount(0);
-  await expect(detail.getByRole("link", { name: "继续整理" })).toHaveCount(0);
-
-  // The retired hosted address drops only the organizer marker and keeps
-  // the exact ended Task's factual detail, without reading a historical plan.
-  const commandsBeforeOldAddress = commands.length;
-  await page.goto(`${BASE}/operations?run=${taskId}&dialog=organize`);
-  await submitSignIn(page, accountForToken(ADMIN_TOKEN));
-  await expect(page).toHaveURL(new RegExp(`/operations\\?run=${taskId}$`));
-  await expect(detail).toBeVisible({ timeout: 30_000 });
-  await expect(
-    detail.getByRole("heading", { name: "准备阶段超限，本次未执行整理" }),
-  ).toBeVisible();
-  await expect(page.getByRole("dialog", { name: "整理所选文件" })).toHaveCount(
-    0,
-  );
-  await expect(detail.getByRole("link", { name: "继续整理" })).toHaveCount(0);
-  expect(
-    commands
-      .slice(commandsBeforeOldAddress)
-      .filter((entry) => entry.path.startsWith("/api/operations/organize/")),
-  ).toHaveLength(0);
-
-  const stateFor = async (name: string) => {
-    const response = await request.get(
-      `${BASE}/__harness__/manual-file-state?file=${encodeURIComponent(
-        `${PRIMARY_LIMIT_DIRECTORY}/${name}`,
-      )}`,
-    );
-    expect(response.ok()).toBe(true);
-    return (await response.json()) as {
-      readonly sourceExists: boolean;
-      readonly destinationTargets: readonly string[];
-    };
-  };
-  expect(await stateFor(PRIMARY_LIMIT_FILE)).toEqual({
-    sourceExists: true,
-    destinationTargets: [],
-  });
-
-  // Back to the original directory, the very same retained file is admitted
-  // into one new small batch without cancelling the failed Task.
-  await page.goto(
-    `${BASE}/resourcelib/files?resourceLibraryId=source&path=${PRIMARY_LIMIT_DIRECTORY}`,
-  );
-  await submitSignIn(page, accountForToken(ADMIN_TOKEN));
-  await expect(page.getByRole("table")).toBeVisible({ timeout: 30_000 });
-  // The retained source is in the last batch of the live directory.
-  for (const loaded of [100, 101]) {
-    await page.locator("[data-files-list-end]").scrollIntoViewIfNeeded();
-    await expect(page.locator(".mf-files-table tbody tr")).toHaveCount(loaded);
-  }
-  await page
-    .getByRole("checkbox", { name: `选择 ${PRIMARY_LIMIT_FILE}` })
-    .check();
-  await page.getByRole("button", { name: "批量整理" }).click();
-  const freshCard = page.getByRole("dialog", { name: "整理所选文件" });
-  await expect(freshCard).toBeVisible();
-  await expect(page).toHaveURL(/organizeDiscovery=/);
-  await driveDiscovery(request, true);
-  await openOverviewFile(freshCard);
-  await expect(freshCard.getByText("纳入本次整理").first()).toBeVisible();
-  await openBatchReview(freshCard);
-  await expectBatchSelected(freshCard, 1);
-  expect(await stateFor(PRIMARY_LIMIT_FILE)).toEqual({
-    sourceExists: true,
-    destinationTargets: [],
-  });
 });
 
 test("Task59.4 a preparation cancelled from another tab keeps the shared Files first screen", async ({

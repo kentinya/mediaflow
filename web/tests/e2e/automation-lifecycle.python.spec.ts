@@ -134,7 +134,6 @@ async function fillCreateForm(
     await page.getByLabel("来源范围").selectOption("subdirectory");
     await page.getByLabel("来源子目录").fill(options.sourceScope);
   }
-  await page.getByLabel("处理上限").fill("5");
 }
 
 /**
@@ -238,13 +237,13 @@ async function holdCopyResponse(page: Page) {
  * Publish one ordinary saved edit through the real Python command boundary.
  * Used as the "other tab" concurrent publication in the Copy recovery cases.
  */
-async function saveItemLimit(
+async function saveIntervalHours(
   page: Page,
   definitionId: string,
-  itemLimit: number,
+  hours: number,
 ): Promise<void> {
   await openLifecycle(page, definitionId);
-  await page.getByLabel("处理上限").fill(String(itemLimit));
+  await page.getByLabel("执行间隔").fill(String(hours * 3600));
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await expect(page).toHaveURL(/\/operations\/automation(\?.*)?$/);
   await expect(page.locator(".mf-automation-success-toast")).toContainText(
@@ -1104,7 +1103,7 @@ test("[PATCH-20261215-1] [Task66.3] a concurrent peer publication is surfaced be
   await expect(
     peer.getByRole("heading", { name: "编辑自动化任务" }),
   ).toBeVisible();
-  await peer.getByLabel("处理上限").fill("9");
+  await peer.getByLabel("执行间隔").fill("32400");
   await peer.getByRole("button", { name: "保存", exact: true }).click();
   await expect(peer).toHaveURL(/\/operations\/automation(\?.*)?$/);
   await second.close();
@@ -1122,7 +1121,7 @@ test("[PATCH-20261215-1] [Task66.3] a concurrent peer publication is surfaced be
   ).toBeDisabled();
   // The footer review is read-only. Because the definition itself changed,
   // it keeps the operator's name, reports the change and points at a fresh
-  // open instead of writing the older item limit back.
+  // open instead of writing the older interval back.
   await page.getByRole("button", { name: "重新读取" }).click();
   await expect(page.getByText("当前配置已被修改")).toBeVisible();
   await expect(page.getByRole("group", { name: "提交反馈" })).toContainText(
@@ -1135,7 +1134,7 @@ test("[PATCH-20261215-1] [Task66.3] a concurrent peer publication is surfaced be
     page.getByRole("button", { name: "保存", exact: true }),
   ).toBeDisabled();
   const state = await harnessState(page);
-  expect(state.definitions[0]?.itemLimit).toBe(9);
+  expect(state.definitions[0]?.intervalSeconds).toBe(32400);
   await first.close();
 });
 
@@ -1330,7 +1329,7 @@ test("[PATCH-20261215-1] [Task66.3] an unrelated new definition keeps the edit d
   expect(state.definitions).toHaveLength(2);
   const target = state.definitions.find((item) => item.id === targetId);
   expect(target?.name).toBe("电影夜间整理");
-  expect(target?.itemLimit).toBe(5);
+  expect(target?.itemLimit).toBe(100);
   expect(puts).toBe(2);
   await page.close();
 });
@@ -1347,7 +1346,7 @@ test("[Task66.3] re-login keeps the name draft without replaying the peer's valu
   await expect(
     loser.getByRole("heading", { name: "编辑自动化任务" }),
   ).toBeVisible();
-  await expect(loser.getByLabel("处理上限")).toHaveValue("5");
+  await expect(loser.getByLabel("执行间隔")).toHaveValue("3600");
   await loser.getByLabel(/任务名称/).fill("电影夜间整理");
 
   let loserPuts = 0;
@@ -1376,34 +1375,34 @@ test("[Task66.3] re-login keeps the name draft without replaying the peer's valu
   await expect(loser).toHaveURL(/\/$/);
   expect(loserPuts).toBe(1);
 
-  // The peer changes only the processing limit while the operator signs in.
+  // The peer changes only the execution interval while the operator signs in.
   const peerContext = await browser.newContext();
   const peer = await peerContext.newPage();
   await connectOn(peer, `/operations/automation/lifecycle/${DEFINITION_ID}`);
   await expect(
     peer.getByRole("heading", { name: "编辑自动化任务" }),
   ).toBeVisible();
-  await peer.getByLabel("处理上限").fill("9");
+  await peer.getByLabel("执行间隔").fill("32400");
   await peer.getByRole("button", { name: "保存", exact: true }).click();
   await expect(peer).toHaveURL(/\/operations\/automation(\?.*)?$/);
   await peerContext.close();
 
   // A real new sign-in returns to this exact card. The name draft survives;
-  // the untouched limit is taken from current truth, never written back to 5.
+  // the untouched interval is taken from the latest published definition.
   await loserContext.clearCookies();
   await submitSignIn(loser, "admin");
   await expect(
     loser.getByRole("heading", { name: "编辑自动化任务" }),
   ).toBeVisible();
   await expect(loser.getByLabel(/任务名称/)).toHaveValue("电影夜间整理");
-  await expect(loser.getByLabel("处理上限")).toHaveValue("9");
+  await expect(loser.getByLabel("执行间隔")).toHaveValue("32400");
   await expect(loser.getByText("当前配置已被修改")).toBeVisible();
   await expect(
     loser.getByRole("button", { name: "保存", exact: true }),
   ).toBeDisabled();
   const state = await harnessState(loser);
   expect(state.definitions[0]?.name).toBe("Harness automation");
-  expect(state.definitions[0]?.itemLimit).toBe(9);
+  expect(state.definitions[0]?.intervalSeconds).toBe(32400);
   expect(loserPuts).toBe(1);
   await loserContext.close();
 });
@@ -1426,8 +1425,8 @@ test("[PATCH-20261215-1] [Task66.3] a dropped same-value 409 is settled by its o
   await expect(
     winner.getByRole("heading", { name: "编辑自动化任务" }),
   ).toBeVisible();
-  await expect(loser.getByLabel("处理上限")).toHaveValue("5");
-  await expect(winner.getByLabel("处理上限")).toHaveValue("5");
+  await expect(loser.getByLabel("执行间隔")).toHaveValue("3600");
+  await expect(winner.getByLabel("执行间隔")).toHaveValue("3600");
 
   await winner.getByLabel(/任务名称/).fill("Same value");
   let winnerPuts = 0;
@@ -1573,7 +1572,7 @@ test("[PATCH-20261215-1] a confirmed Copy keeps the submitted card steady and hi
   // The submitted copy owns its exact values: a late keystroke is refused by
   // the real control instead of being accepted and discarded on success.
   await expect(dialog.getByLabel(/任务名称/)).toBeDisabled();
-  await expect(dialog.getByLabel("处理上限")).toBeDisabled();
+  await expect(dialog.getByLabel("执行间隔")).toBeDisabled();
   await expect(dialog.getByLabel(/任务名称/)).toHaveValue("A new saved copy");
   await dialog.getByLabel(/任务名称/).click({ force: true });
   await page.keyboard.type("迟到的改名");
@@ -2020,7 +2019,7 @@ test("[PATCH-20261215-1] [Task66.3] paints only the save button for a slow save 
   await expect(dialog).toBeVisible();
   const save = dialog.locator('[data-automation-edit-primary="true"]');
   await expect(save).toHaveAttribute("aria-label", "保存");
-  await dialog.getByLabel("处理上限").fill("9");
+  await dialog.getByLabel("执行间隔").fill("32400");
 
   // The real backend receives and commits this exact one write; only its
   // response delivery is slowed so the mid-command state is observable.
@@ -2072,7 +2071,7 @@ test("[PATCH-20261215-1] [Task66.3] paints only the save button for a slow save 
   expect(Date.now() - progressShownAt).toBeGreaterThanOrEqual(480);
   await expect(dialog).toHaveCount(0);
   const state = await harnessState(page);
-  expect(state.definitions[0]?.itemLimit).toBe(9);
+  expect(state.definitions[0]?.intervalSeconds).toBe(32400);
 });
 
 test("[PATCH-20261215-1] [Task66.3] releases a lost Copy at the deadline and refresh reads only the current list", async ({
@@ -2258,11 +2257,12 @@ test("[PATCH-20261215-1] a second lost Copy after a successful copy shows the cu
   expect(secondCopy).toBe(submitted.object.id);
   expect(
     afterSecond.definitions.find((item) => item.id === DEFINITION_ID)
-      ?.itemLimit,
-  ).toBe(5);
+      ?.intervalSeconds,
+  ).toBe(3600);
   expect(
-    afterSecond.definitions.find((item) => item.id === secondCopy)?.itemLimit,
-  ).toBe(5);
+    afterSecond.definitions.find((item) => item.id === secondCopy)
+      ?.intervalSeconds,
+  ).toBe(3600);
   expect(copyBodies).toHaveLength(2);
   expect(copyBodies[0]?.expectedRevisionId).toBe(before.activeRevisionId);
   expect(copyBodies[1]?.expectedRevisionId).toBe(afterFirst.activeRevisionId);
@@ -2272,7 +2272,7 @@ test("[PATCH-20261215-1] a second lost Copy after a successful copy shows the cu
     .click();
   await expect(page).toHaveURL(/\/operations\/automation(\?.*)?$/);
   const reopened = page.getByRole("dialog", { name: "编辑自动化任务" });
-  await expect(reopened.getByLabel("处理上限")).toHaveValue("5");
+  await expect(reopened.getByLabel("执行间隔")).toHaveValue("3600");
   await expect(reopened.getByLabel("来源范围")).toHaveValue("root");
   await expect(reopened.getByLabel("启用定时计划")).not.toBeChecked();
 });
@@ -2319,7 +2319,7 @@ for (const scope of ["root", "subdirectory"] as const) {
     const reopened = page.getByRole("dialog", { name: "编辑自动化任务" });
     await row.getByRole("button", { name: "编辑", exact: true }).click();
     await expect(reopened).toBeVisible();
-    await expect(reopened.getByLabel("处理上限")).toHaveValue("5");
+    await expect(reopened.getByLabel("执行间隔")).toHaveValue("3600");
     await expect(reopened.getByLabel("来源范围")).toHaveValue(scope);
     await expect(reopened.getByLabel("启用定时计划")).not.toBeChecked();
     if (scope === "subdirectory")
@@ -2515,7 +2515,7 @@ for (const action of ["edit", "copy"] as const) {
   });
 }
 
-test("[PATCH-20261215-1] [Task66.3] a lost Copy receipt reports a peer limit change without highlighting", async ({
+test("[PATCH-20261215-1] [Task66.3] a lost Copy receipt reports a peer interval change without highlighting", async ({
   browser,
   page,
 }) => {
@@ -2557,10 +2557,10 @@ test("[PATCH-20261215-1] [Task66.3] a lost Copy receipt reports a peer limit cha
       name: "编辑自动化任务",
     });
     await expect(peerDialog).toBeVisible();
-    await peerDialog.getByLabel("处理上限").fill("9");
+    await peerDialog.getByLabel("执行间隔").fill("32400");
     await peerDialog.getByRole("button", { name: "保存", exact: true }).click();
     await expect(
-      peerRow.getByRole("cell", { name: "9", exact: true }),
+      peerRow.getByRole("cell", { name: "每隔 32400 秒", exact: true }),
     ).toBeVisible();
   } finally {
     release();
@@ -2572,9 +2572,10 @@ test("[PATCH-20261215-1] [Task66.3] a lost Copy receipt reports a peer limit cha
     has: page.getByText("Limit backup", { exact: true }),
   });
   await expect(row).toBeVisible();
-  await expect(row.getByRole("cell", { name: "9", exact: true })).toBeVisible();
+  await expect(
+    row.getByRole("cell", { name: "每隔 32400 秒", exact: true }),
+  ).toBeVisible();
   await expect(page.getByRole("status")).toContainText("设置随后有变");
-  await expect(page.getByRole("status")).toContainText("上限 9");
   await expect(row).not.toHaveAttribute("data-updated", "true");
   expect(writes).toBe(1);
 });
@@ -2613,14 +2614,14 @@ test("a later authority read never pairs with an older displayed row", async ({
       .getByRole("row")
       .filter({ has: page.getByText("Harness automation", { exact: true }) });
   await expect(
-    sourceRow().getByRole("cell", { name: "5", exact: true }),
+    sourceRow().getByRole("cell", { name: "每隔 3600 秒", exact: true }),
   ).toBeVisible();
   await expect(
     sourceRow().getByRole("button", { name: "复制", exact: true }),
   ).toHaveCount(0);
 
   const otherTab = await context.newPage();
-  await saveItemLimit(otherTab, DEFINITION_ID, 9);
+  await saveIntervalHours(otherTab, DEFINITION_ID, 9);
   await otherTab.close();
   const saved = await harnessState(page);
   expect(saved.activeRevisionId).not.toBe(before.activeRevisionId);
@@ -2630,11 +2631,11 @@ test("a later authority read never pairs with an older displayed row", async ({
   ).toBeVisible();
   // The row still shows the configuration this operator read.
   await expect(
-    sourceRow().getByRole("cell", { name: "5", exact: true }),
+    sourceRow().getByRole("cell", { name: "每隔 3600 秒", exact: true }),
   ).toBeVisible();
 
   const dialog = await openCopyCard(page, "Harness automation");
-  await expect(dialog.getByLabel("处理上限")).toHaveValue("9");
+  await expect(dialog.getByLabel("执行间隔")).toHaveValue("32400");
   expect(copyBodies).toHaveLength(0);
   await dialog.getByRole("button", { name: "保存", exact: true }).click();
   await expect(page.getByText(/已保存停用副本/)).toBeVisible();
@@ -2642,10 +2643,11 @@ test("a later authority read never pairs with an older displayed row", async ({
   expect(copyBodies[0]?.expectedRevisionId).toBe(saved.activeRevisionId);
   const afterCopy = await harnessState(page);
   expect(
-    afterCopy.definitions.find((item) => item.id === DEFINITION_ID)?.itemLimit,
-  ).toBe(9);
+    afterCopy.definitions.find((item) => item.id === DEFINITION_ID)
+      ?.intervalSeconds,
+  ).toBe(32400);
   const copy = afterCopy.definitions.find((item) => item.id !== DEFINITION_ID);
-  expect(copy?.itemLimit).toBe(9);
+  expect(copy?.intervalSeconds).toBe(32400);
 });
 
 test("[PATCH-20261215-1] [Task66.4] a rejected tab never claims another removal and settles its own refusal", async ({
@@ -2757,7 +2759,7 @@ test("reopening Copy after a conflict reads the current source and authority", a
   const staleDialog = await openCopyCard(page, "Harness automation");
 
   const otherTab = await context.newPage();
-  await saveItemLimit(otherTab, DEFINITION_ID, 9);
+  await saveIntervalHours(otherTab, DEFINITION_ID, 9);
   await otherTab.close();
   const saved = await harnessState(page);
   expect(saved.activeRevisionId).not.toBe(before.activeRevisionId);
@@ -2773,14 +2775,14 @@ test("reopening Copy after a conflict reads the current source and authority", a
     .click();
   // The operator reopens the card; it reads the new source and authority.
   const freshDialog = await openCopyCard(page, "Harness automation");
-  await expect(freshDialog.getByLabel("处理上限")).toHaveValue("9");
+  await expect(freshDialog.getByLabel("执行间隔")).toHaveValue("32400");
   await freshDialog.getByRole("button", { name: "保存", exact: true }).click();
   await expect(page.getByText(/已保存停用副本/)).toBeVisible();
   expect(copyBodies).toHaveLength(2);
   expect(copyBodies[1]?.expectedRevisionId).toBe(saved.activeRevisionId);
   const afterCopy = await harnessState(page);
   const copy = afterCopy.definitions.find((item) => item.id !== DEFINITION_ID);
-  expect(copy?.itemLimit).toBe(9);
+  expect(copy?.intervalSeconds).toBe(32400);
 });
 
 test("retained history shows the published configuration, never an open Draft", async ({
@@ -3178,10 +3180,10 @@ test("[PATCH-20261215-1] re-editing right after an enabled save keeps the saved 
   const isListRead = (call: { method: string; path: string }) =>
     call.method === "GET" &&
     call.path === "/api/operations/automation/task-definitions";
-  // One checked Save enables the definition and changes its limit.
+  // One checked Save enables the definition and changes its interval.
   await openRowEdit("Harness automation");
   await page.getByLabel(/任务名称/).fill("启用后的定义");
-  await page.getByLabel("处理上限").fill("7");
+  await page.getByLabel("执行间隔").fill("25200");
   await page.getByLabel("启用定时计划").check();
   await observeAutomationHandoff(page);
   const readsBeforeSave = listReads.filter(isListRead).length;
@@ -3196,7 +3198,11 @@ test("[PATCH-20261215-1] re-editing right after an enabled save keeps the saved 
   let state = await harnessState(page);
   expect(
     state.definitions.find((item) => item.id === DEFINITION_ID),
-  ).toMatchObject({ name: "启用后的定义", enabled: true, itemLimit: 7 });
+  ).toMatchObject({
+    name: "启用后的定义",
+    enabled: true,
+    intervalSeconds: 25200,
+  });
   const fenceAfterFirstSave = state.activeRevisionId;
 
   // Cached fields do not open the card while the fresh projection is held.
@@ -3219,9 +3225,9 @@ test("[PATCH-20261215-1] re-editing right after an enabled save keeps the saved 
     page.getByRole("heading", { name: "编辑自动化任务" }),
   ).toBeVisible();
   expect(await page.getByLabel(/任务名称/).inputValue()).toBe("启用后的定义");
-  expect(await page.getByLabel("处理上限").inputValue()).toBe("7");
+  expect(await page.getByLabel("执行间隔").inputValue()).toBe("25200");
   expect(await page.getByLabel("启用定时计划").isChecked()).toBe(true);
-  // Only the Name changes; the saved enablement and limit must stay intact.
+  // Only the Name changes; the saved enablement and interval must stay intact.
   await page.getByLabel(/任务名称/).fill("只改名称（慢读）");
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await expect(page).toHaveURL(/\/operations\/automation$/);
@@ -3229,7 +3235,11 @@ test("[PATCH-20261215-1] re-editing right after an enabled save keeps the saved 
   state = await harnessState(page);
   expect(
     state.definitions.find((item) => item.id === DEFINITION_ID),
-  ).toMatchObject({ name: "只改名称（慢读）", enabled: true, itemLimit: 7 });
+  ).toMatchObject({
+    name: "只改名称（慢读）",
+    enabled: true,
+    intervalSeconds: 25200,
+  });
   const fenceAfterSecondSave = state.activeRevisionId;
   // Finish the deliberately delayed read before removing its handler; this
   // preserves the slow-read race without letting teardown handle its route.
@@ -3240,7 +3250,7 @@ test("[PATCH-20261215-1] re-editing right after an enabled save keeps the saved 
   expect(await page.getByLabel(/任务名称/).inputValue()).toBe(
     "只改名称（慢读）",
   );
-  expect(await page.getByLabel("处理上限").inputValue()).toBe("7");
+  expect(await page.getByLabel("执行间隔").inputValue()).toBe("25200");
   await expect(page.getByLabel("启用定时计划")).toBeChecked();
   await page.getByLabel(/任务名称/).fill("只改名称（正常读）");
   await page.getByRole("button", { name: "保存", exact: true }).click();
@@ -3249,7 +3259,11 @@ test("[PATCH-20261215-1] re-editing right after an enabled save keeps the saved 
   state = await harnessState(page);
   expect(
     state.definitions.find((item) => item.id === DEFINITION_ID),
-  ).toMatchObject({ name: "只改名称（正常读）", enabled: true, itemLimit: 7 });
+  ).toMatchObject({
+    name: "只改名称（正常读）",
+    enabled: true,
+    intervalSeconds: 25200,
+  });
 
   // Every command carried the confirmed definition, and each fence is the exact
   // Active the previous confirmed save produced — never the older read.
@@ -3259,8 +3273,8 @@ test("[PATCH-20261215-1] re-editing right after an enabled save keeps the saved 
     true,
     true,
   ]);
-  expect(writes.slice(1).map((write) => write.object.itemLimit)).toEqual([
-    7, 7,
+  expect(writes.slice(1).map((write) => write.object.intervalSeconds)).toEqual([
+    25200, 25200,
   ]);
   expect(writes[1]?.expectedRevisionId).toBe(fenceAfterFirstSave);
   expect(writes[2]?.expectedRevisionId).toBe(fenceAfterSecondSave);
@@ -3391,7 +3405,7 @@ test("[PATCH-20261215-1] [Task66.3] a saved task beyond the first list page is v
   const dialog = peer.getByRole("dialog", { name: "编辑自动化任务" });
   await expect(dialog).toBeVisible();
   await dialog.getByLabel(/任务名称/).fill("周末电影整理");
-  await dialog.getByLabel("处理上限").fill("9");
+  await dialog.getByLabel("执行间隔").fill("32400");
   await dialog.getByRole("button", { name: "保存", exact: true }).click();
 
   await expect(peer.getByText(/当前不在任务列表/)).toHaveCount(0);
@@ -3407,12 +3421,12 @@ test("[PATCH-20261215-1] [Task66.3] a saved task beyond the first list page is v
   });
   await expect(savedRow).toBeVisible();
   await expect(
-    savedRow.getByRole("cell", { name: "9", exact: true }),
+    savedRow.getByRole("cell", { name: "每隔 32400 秒", exact: true }),
   ).toBeVisible();
   await savedRow.getByRole("button", { name: "编辑", exact: true }).click();
   const reopened = peer.getByRole("dialog", { name: "编辑自动化任务" });
   await expect(reopened.getByLabel(/任务名称/)).toHaveValue("周末电影整理");
-  await expect(reopened.getByLabel("处理上限")).toHaveValue("9");
+  await expect(reopened.getByLabel("执行间隔")).toHaveValue("32400");
   await peerContext.close();
 });
 
@@ -3676,7 +3690,7 @@ test("[PATCH-20261215-1] [Task66.3] paged readback recovery verifies the saved r
   );
 
   await dialog.getByLabel(/任务名称/).fill("周末电影整理");
-  await dialog.getByLabel("处理上限").fill("9");
+  await dialog.getByLabel("执行间隔").fill("32400");
   await dialog.getByRole("button", { name: "保存", exact: true }).click();
   await expect(dialog).toHaveCount(0);
   const toast = peer.locator(".mf-automation-success-toast");
@@ -3696,18 +3710,18 @@ test("[PATCH-20261215-1] [Task66.3] paged readback recovery verifies the saved r
 
   const state = await harnessState(peer);
   const saved = state.definitions.find((row) => row.id === DEFINITION_ID);
-  expect(saved).toMatchObject({ name: "周末电影整理", itemLimit: 9 });
+  expect(saved).toMatchObject({ name: "周末电影整理", intervalSeconds: 32400 });
   await expect(rows).toHaveCount(21);
   await expect(rows.first()).toContainText("Zulu paged removal");
   const updated = peer.getByRole("row").filter({
     has: peer.getByText("周末电影整理", { exact: true }),
   });
   await expect(
-    updated.getByRole("cell", { name: "9", exact: true }),
+    updated.getByRole("cell", { name: "每隔 32400 秒", exact: true }),
   ).toBeVisible();
   await updated.getByRole("button", { name: "编辑", exact: true }).click();
   await expect(dialog.getByLabel(/任务名称/)).toHaveValue("周末电影整理");
-  await expect(dialog.getByLabel("处理上限")).toHaveValue("9");
+  await expect(dialog.getByLabel("执行间隔")).toHaveValue("32400");
   expect(writes).toBe(1);
   await peerContext.close();
 });
@@ -4168,7 +4182,7 @@ test("[PATCH-20261215-1] [Task66.4] a stale removal card reads the updated inven
     peerDialog.getByRole("button", { name: "确认移除" }),
   ).toBeEnabled();
 
-  await saveItemLimit(page, DEFINITION_ID, 9);
+  await saveIntervalHours(page, DEFINITION_ID, 9);
   const refused = peer.waitForResponse(
     (response) => response.request().method() === "DELETE",
   );
@@ -4191,7 +4205,7 @@ test("[PATCH-20261215-1] [Task66.4] a stale removal card reads the updated inven
   ).toBeVisible();
   await expect(peerDialog).toHaveCount(0);
   await expect(
-    peerRow.getByRole("cell", { name: "9", exact: true }),
+    peerRow.getByRole("cell", { name: "每隔 32400 秒", exact: true }),
   ).toBeVisible();
   await expect(
     peerRow.getByRole("button", { name: "移除", exact: true }),
@@ -4409,7 +4423,7 @@ test("[PATCH-20261215-1] [Task66.1] a failed list re-read keeps the saved edit v
   await connectOn(page, "/operations/automation");
   const row = page.getByRole("row").filter({ hasText: "Harness automation" });
   await row.getByRole("button", { name: "编辑", exact: true }).click();
-  await page.getByLabel("处理上限").fill("9");
+  await page.getByLabel("执行间隔").fill("32400");
   const rowBox = await row.boundingBox();
   let failList = 1;
   const listPath =
@@ -5102,7 +5116,6 @@ test("[PATCH-20261215-1] [Task63.5] creates and enables an automation for SMB wi
     .click();
   await page.getByLabel(/任务名称/).fill("Offline SMB automation");
   await page.getByLabel(/资源库/).selectOption(resourceLibraryId);
-  await page.getByLabel("处理上限").fill("5");
   await page.getByLabel("启用定时计划").check();
   await page.getByRole("button", { name: "创建并启用" }).click();
   await expect(page.locator(".mf-automation-success-toast")).toContainText(

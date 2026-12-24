@@ -174,7 +174,7 @@ test("the read-only execution records tab reads an honest empty history", async 
   );
 });
 
-test("system runtime settings render three fields and an honest adoption readback", async ({
+test("system runtime settings render four fields and an honest adoption readback", async ({
   page,
 }) => {
   await connectOn(page, "/configuration");
@@ -190,9 +190,9 @@ test("system runtime settings render three fields and an honest adoption readbac
     panel.getByText(/尚未确认全部服务已使用当前设置/).first(),
   ).toBeVisible();
   await expect(panel.getByText(/运行设置已生效/)).toHaveCount(0);
-  // The three shared runtime fields are the only editable values in this form.
   for (const label of [
     /整理任务队列上限|并行任务上限/,
+    /单次整理文件上限/,
     /Worker 轮询间隔/,
     /调度器轮询间隔/,
   ]) {
@@ -212,7 +212,7 @@ test("system runtime settings render three fields and an honest adoption readbac
   );
 });
 
-test("the system runtime settings form publishes exactly the three fields once", async ({
+test("the system runtime settings form publishes exactly the four fields once", async ({
   page,
 }) => {
   await connectOn(page, "/configuration");
@@ -233,6 +233,7 @@ test("the system runtime settings form publishes exactly the three fields once",
       ? Object.keys(writes[0].body?.["settings"] as Record<string, unknown>)
       : [],
   ).toEqual([
+    "automation.maximumFilesPerRun",
     "automation.maximumActiveJobs",
     "automation.workerPollSeconds",
     "automation.schedulerPollSeconds",

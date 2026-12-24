@@ -1,10 +1,9 @@
 """Focused Automation engine settings publication and consumer readback (RO-6).
 
-This is the application boundary the native `自动化 → 全局设置` form and the
-System Settings Automation section both submit to.  It reuses the existing
-authorities instead of adding a second settings store:
+This is the application boundary for the System Settings runtime form.
+It reuses the existing configuration authorities:
 
-* validation and normalization of the three fields happen in
+* validation and normalization of the settings fields happen in
   :mod:`mediaflow.domain.automation_settings`, before any Draft exists;
 * the successor Draft is seeded from the *observed immutable Active*, never from
   an unrelated open Draft, and every other field/object is preserved
@@ -42,6 +41,7 @@ from mediaflow.domain.automation_settings import (
     ENGINE_FIELD_PATHS,
     ENGINE_FIELD_SPECS,
     NON_ADOPTED_STATUSES,
+    AutomationEngineField,
     AutomationEngineSettingsError,
     ConsumerAdoptionStatus,
     ConsumerRegistrationState,
@@ -102,7 +102,7 @@ SETTINGS_PUBLICATION_ACTION = "automation_engine_settings_publish"
 
 #: Durable, bounded terminal-outcome records for one identified focused Save.
 #:
-#: A submission can terminate *without* ever owning a revision: a three-field
+#: A submission can terminate *without* ever owning a revision: a focused
 #: input rejection happens before normalisation succeeds, a stale refusal happens
 #: before a Draft exists, a no-op publishes nothing, and a persist/validate/
 #: prepare/activate fault leaves the successor unpublished.  Without a durable
@@ -237,7 +237,7 @@ class AutomationSettingsPublicationError(RuntimeError):
 
 
 class AutomationSettingsService:
-    """Read the three-field projection and publish one checked successor."""
+    """Read the focused projection and publish one checked successor."""
 
     def __init__(
         self,
@@ -257,7 +257,7 @@ class AutomationSettingsService:
     # ------------------------------------------------------------------
 
     def read(self) -> dict[str, object]:
-        """The published target, the three field metadata and consumer adoption."""
+        """The published target, field metadata and consumer adoption."""
 
         target = self._published_target(required=False)
         now = self._clock()
@@ -374,17 +374,17 @@ class AutomationSettingsService:
         submission_id: str | None = None,
         before_publish: Callable[[ManagedConfigurationRevision], object] | None = None,
     ) -> dict[str, object]:
-        """Publish exactly these three fields from the checked Active.
+        """Publish exactly these settings from the checked Active.
 
         The command is deliberately narrow: it validates the submitted values,
-        creates a successor Draft from the observed Active, applies only the three
+        creates a successor Draft from the observed Active, applies only the supported
         fields, validates the whole candidate, prepares the runtime binding and
         only then lets the existing activation boundary publish it atomically.  A
         preparation failure therefore cannot leave the persisted Active ahead of
         the process binding.  A no-op submission publishes nothing and reports
         the unchanged target.
 
-        A request refused by the three-field *input* validation still terminates,
+        A request refused by the focused *input* validation still terminates,
         and it terminates without ever owning a revision.  Its bounded content
         fingerprint is recorded before the refusal is returned, so a lost
         rejection response can be reconciled by the exact same identity without
@@ -404,6 +404,8 @@ class AutomationSettingsService:
         target = self._published_target(required=True)
         assert target is not None  # narrow type for the reader
         current_values = target.values.as_field_map()
+        file_limit_path = AutomationEngineField.MAXIMUM_FILES_PER_RUN.value
+        normalized.setdefault(file_limit_path, current_values[file_limit_path])
         if all(current_values[path] == normalized[path] for path in ENGINE_FIELD_PATHS):
             # An unchanged Save must not admit work, manufacture a publication or
             # fabricate adoption evidence.  It reports the exact unchanged target.
@@ -640,7 +642,7 @@ class AutomationSettingsService:
         target: PublishedEngineTarget,
         edited: ManagedConfigurationRevision,
     ) -> None:
-        """Fail closed unless only the three runtime fields changed."""
+        """Fail closed unless only supported runtime settings changed."""
 
         active = self._config.active()
         if active is None or active.revision_id != target.revision_id:
@@ -670,7 +672,7 @@ class AutomationSettingsService:
         if _canonical(before_document) != _canonical(after_document):
             raise AutomationSettingsPublicationError(
                 "automation_settings_out_of_scope",
-                "the successor changes configuration outside the three runtime settings; "
+                "the successor changes configuration outside the system runtime settings; "
                 "nothing was published",
                 stage="compose",
                 durable_state="active_preserved",
@@ -685,7 +687,7 @@ class AutomationSettingsService:
         target: PublishedEngineTarget,
         edited: ManagedConfigurationRevision,
     ) -> None:
-        """Fail closed unless only the three runtime fields changed."""
+        """Fail closed unless only supported runtime settings changed."""
 
         active = self._config.active()
         if active is None or active.revision_id != target.revision_id:
@@ -708,7 +710,7 @@ class AutomationSettingsService:
         if _canonical(before_document) != _canonical(after_document):
             raise AutomationSettingsPublicationError(
                 "automation_settings_out_of_scope",
-                "the successor changes configuration outside the three runtime settings; "
+                "the successor changes configuration outside the system runtime settings; "
                 "nothing was published",
                 stage="compose",
                 durable_state="active_preserved",
@@ -827,7 +829,7 @@ class AutomationSettingsService:
     ) -> None:
         """Persist the terminal refusal of a submission that never normalised.
 
-        The exact three values cannot be persisted here: they may be booleans,
+        The exact settings values cannot be persisted here: they may be booleans,
         strings, fractional integers, non-finite numbers or an out-of-scope key,
         and copying them would either fail the bounded-ledger contract or store
         arbitrary operator input.  What is durable instead is a bounded,
@@ -878,7 +880,7 @@ class AutomationSettingsService:
         """Persist the terminal, non-publication outcome of one submission.
 
         This is *evidence about this request*, not a setting and not authority:
-        it carries only the submission identity, the three values that were
+        it carries only the submission identity, the submitted values that were
         submitted, the stage that ended the request and a bounded next action.
         It is written best-effort — a failure to record it must never change the
         answer the operator receives — and it can only ever resolve the one
@@ -961,7 +963,7 @@ class AutomationSettingsService:
           revision this request edited, and that revision's own status decides
           whether *it* published;
         * a persisted terminal-outcome record proves a termination that never
-          owned a revision at all (a three-field input refusal, a stale refusal
+          owned a revision at all (a focused input refusal, a stale refusal
           before any Draft, a no-op, or a persist/validate/prepare/activate
           fault).
 
@@ -971,7 +973,7 @@ class AutomationSettingsService:
         permission to submit again.
 
         Looking the outcome up is deliberately *separate* from publishing: a
-        request refused by three-field input validation (for example the text
+        request refused by focused input validation (for example the text
         ``3.5`` for an integer field) is precisely the request whose outcome the
         operator most needs proven, so this read must identify it without
         requiring its payload to pass publication validation again.  Strict
@@ -994,13 +996,9 @@ class AutomationSettingsService:
         matches_current = (
             normalized is not None
             and bool(current)
-            and all(current.get(path) == normalized[path] for path in ENGINE_FIELD_PATHS)
+            and all(current.get(path) == value for path, value in normalized.items())
         )
-        submitted_values = (
-            {path: normalized[path] for path in ENGINE_FIELD_PATHS}
-            if normalized is not None
-            else None
-        )
+        submitted_values = normalized
         if identity is None:
             # Without the submission identity this read can only describe the
             # current publication.  It is never reported as this request's
@@ -1154,7 +1152,7 @@ class AutomationSettingsService:
                 # A terminal-outcome record proves the content it recorded.  An
                 # input refusal can only record a fingerprint (the values were
                 # never normalised), while every other outcome records the
-                # normalised three values.
+                # normalised values.
                 recorded_fingerprint = change.get("requestFingerprint")
                 if isinstance(recorded_fingerprint, str):
                     if recorded_fingerprint != fingerprint:
@@ -1166,14 +1164,14 @@ class AutomationSettingsService:
                     # The durable record names different (or unusable) values than
                     # the request being reconciled: nothing is certified.
                     return self._contradiction(audit, complete)
-                if not all(candidate.get(path) == normalized[path] for path in ENGINE_FIELD_PATHS):
+                if not all(candidate.get(path) == value for path, value in normalized.items()):
                     return self._contradiction(audit, complete)
                 matched.append((audit, change))
                 continue
             candidate = change.get("candidate")
             if not isinstance(candidate, dict) or normalized is None:
                 return self._contradiction(audit, complete)
-            if not all(candidate.get(path) == normalized[path] for path in ENGINE_FIELD_PATHS):
+            if not all(candidate.get(path) == value for path, value in normalized.items()):
                 # The same identity submitted different values: the durable
                 # records contradict each other, so nothing is certified.
                 return self._contradiction(audit, complete)
@@ -1529,7 +1527,7 @@ def submission_request_fingerprint(request: object) -> str | None:
     distinguishable from each other and from an accepted submission.
 
     The fingerprint is therefore taken over a canonical encoding of the raw
-    request, restricted to the bounded three-field surface so an oversized or
+    request, restricted to the bounded focused surface so an oversized or
     hostile payload cannot be persisted through the audit ledger.  Arbitrary
     values are never copied into durable evidence or into the response: only this
     digest and the bounded rejection code/field are kept.

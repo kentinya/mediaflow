@@ -12,6 +12,7 @@ from mediaflow.application.media_discovery_walk import (
 )
 from mediaflow.domain.automation import AutomationTaskDefinition
 from mediaflow.domain.media_discovery import (
+    MAX_DISCOVERY_PRIMARY_SOURCES,
     REASON_SOURCE_ALREADY_OWNED,
     DefinitionRunOnceOrigin,
     DiscoveryAdmissionOutcome,
@@ -32,7 +33,6 @@ from mediaflow.domain.media_discovery import (
     canonical_scope,
     deduplicate_scope,
     discovery_scope_signature,
-    effective_primary_limit,
     owned_source_refusal,
     submitted_scope,
 )
@@ -163,6 +163,15 @@ class MediaDiscoveryAdmissionMixin:
                 return requested
         snapshot_id, snapshot_digest = self._active_pin()
         runtime = self._load_runtime(snapshot_id, snapshot_digest)
+        budgets = (
+            replace(
+                self._budgets,
+                max_primary_sources=runtime.automation_maximum_files_per_run,
+                cap_primary_sources=True,
+            )
+            if auto_prepare
+            else self._budgets
+        )
         library = self._runtime_library(runtime, resource_library_id)
         storage = self._guarded_storage(runtime, library.storage_id)
         resolved: list[DiscoveryScopeEntry] = []
@@ -345,7 +354,7 @@ class MediaDiscoveryAdmissionMixin:
             snapshot_digest,
             DiscoveryStatus.QUEUED,
             1,
-            self._budgets,
+            budgets,
             progress,
             now,
             now,
@@ -378,7 +387,7 @@ class MediaDiscoveryAdmissionMixin:
             0,
             None,
             library.root_path,
-            self._budgets.max_primary_sources,
+            budgets.max_primary_sources,
             snapshot_id,
             snapshot_digest,
         )
@@ -443,6 +452,7 @@ class MediaDiscoveryAdmissionMixin:
                     snapshot_digest=snapshot_digest,
                     auto_prepare=auto_prepare,
                     admission_request_id=admission_request_id,
+                    budgets=budgets,
                 )
             if admission_request_id is not None:
                 requested = self._reconcile_admission_request(
@@ -512,6 +522,7 @@ class MediaDiscoveryAdmissionMixin:
         snapshot_digest: str,
         auto_prepare: bool,
         admission_request_id: str | None,
+        budgets: DiscoveryBudgets,
     ) -> MediaDiscovery:
         """Admit the siblings one lost source reservation left genuinely free.
 
@@ -613,7 +624,7 @@ class MediaDiscoveryAdmissionMixin:
             snapshot_digest,
             DiscoveryStatus.QUEUED,
             1,
-            self._budgets,
+            budgets,
             progress,
             now,
             now,
@@ -646,7 +657,7 @@ class MediaDiscoveryAdmissionMixin:
             0,
             None,
             library.root_path,
-            self._budgets.max_primary_sources,
+            budgets.max_primary_sources,
             snapshot_id,
             snapshot_digest,
         )
@@ -1482,11 +1493,7 @@ class MediaDiscoveryAdmissionMixin:
                 ),
                 details={"definitionChanged": True},
             )
-        bound = effective_primary_limit(definition.item_limit)
-        # ``bound`` is min(definition ceiling, manual bound).  A ceiling above
-        # the manual bound is a legal definition whose *effective* manifest
-        # bound is the manual bound; that bound is enforced against the actual
-        # walked manifest, never by refusing the definition up front.
+        bound = min(definition.item_limit, MAX_DISCOVERY_PRIMARY_SOURCES)
         library = self._runtime_library(runtime, definition.resource_library_id)
         storage = self._guarded_storage(runtime, library.storage_id)
         scope_entry = DiscoveryScopeEntry(

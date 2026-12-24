@@ -230,9 +230,6 @@ function DefinitionsTab({
                   <th scope="col" className="mf-automation-col-schedule">
                     调度
                   </th>
-                  <th scope="col" className="mf-automation-col-limit">
-                    单次上限
-                  </th>
                   <th scope="col" className="mf-automation-col-next">
                     下次运行
                   </th>

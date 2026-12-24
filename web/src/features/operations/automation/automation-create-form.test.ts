@@ -27,6 +27,7 @@ afterEach(() => {
 });
 
 const AUTHORITY: AutomationDefinitionFormAuthorityModel = {
+  maximumFilesPerRun: 100,
   executionEffects: null,
   active: {
     revisionId: "active-1",
@@ -394,7 +395,6 @@ describe("automation create form", () => {
       "automation-create-name",
       "automation-create-library",
       "automation-create-scope",
-      "automation-create-limit",
       "automation-create-interval",
     ]);
 

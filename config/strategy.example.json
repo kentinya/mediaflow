@@ -19,6 +19,7 @@
   },
   "api": {},
   "automation": {
+    "maximumFilesPerRun": 100,
     "maximumActiveJobs": 100,
     "workerPollSeconds": 2,
     "schedulerPollSeconds": 5

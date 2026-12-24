@@ -54,7 +54,7 @@ export type AutomationSettingsReconcile =
       readonly nextAction: string | null;
       readonly evidenceRevisionId: string | null;
       /**
-       * For a submission refused by three-field input validation: the bounded
+       * For a submission refused by settings input validation: the bounded
        * rejection code and the offending field, so the form can state a readable
        * error and let the operator correct that value. It is never a licence to
        * publish the rejected value.

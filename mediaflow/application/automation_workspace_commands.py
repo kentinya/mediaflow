@@ -41,6 +41,7 @@ from mediaflow.application.configuration_values import (
     canonical_objects,
 )
 from mediaflow.domain.automation import AutomationTaskDefinition, AutomationTaskRunMode
+from mediaflow.domain.automation_settings import maximum_files_per_run
 from mediaflow.domain.configuration_management import (
     AutomationDefinitionSaveError,
     ConfigurationActivationConflict,
@@ -365,6 +366,7 @@ class AutomationWorkspaceCommandService:
             "fields": sorted(AUTOMATION_DEFINITION_FORM_FIELDS),
             "defaults": copy.deepcopy(AUTOMATION_DEFINITION_FORM_DEFAULTS),
             "resourceLibraries": resource_libraries,
+            "maximumFilesPerRun": maximum_files_per_run(active.document.get("automation", {})),
             "executionEffects": {
                 # Managed Rules saves use domain spellings (e.g. `move`), while
                 # imports may retain aliases/casing. Project distinct runtime

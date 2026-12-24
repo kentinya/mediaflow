@@ -207,6 +207,7 @@ class RunOnceApiTests(unittest.TestCase):
         item_limit: int = 10,
         source_scope=None,
         storage_path: str = "",
+        maximum_files_per_run: int = 100,
     ) -> dict:
         value = json.loads(Path("config/strategy.example.json").read_text(encoding="utf-8"))
         value["persistence"]["databasePath"] = str(self.root / "runtime.sqlite3")
@@ -278,6 +279,7 @@ class RunOnceApiTests(unittest.TestCase):
             }
         ]
         value["automationTaskDefinitions"] = definitions
+        value["automation"]["maximumFilesPerRun"] = maximum_files_per_run
         if hasattr(self, "stability"):
             value["resourceLibraries"][0]["stability"] = self.stability
         if hasattr(self, "change_document"):
@@ -292,12 +294,14 @@ class RunOnceApiTests(unittest.TestCase):
         item_limit: int = 10,
         source_scope=None,
         storage_path: str = "",
+        maximum_files_per_run: int = 100,
     ):
         document = self.document(
             definitions=definitions,
             item_limit=item_limit,
             source_scope=source_scope,
             storage_path=storage_path,
+            maximum_files_per_run=maximum_files_per_run,
         )
         source = _RecordingStorage(LocalStorage("source", self.source_root))
         target = _RecordingStorage(LocalStorage("target", self.target_root))
@@ -1620,7 +1624,7 @@ class RunOnceApiTests(unittest.TestCase):
             self.assertIsNone(self.execute(value))
             self.assertEqual(1, len(value.repository.list_tasks()))
 
-    def test_empty_is_no_work_but_unreadable_and_overflow_never_execute_prefix(self):
+    def test_empty_over_limit_and_unreadable_scopes_have_distinct_outcomes(self):
         with self.journey() as value:
             status, run = self.admit(value)
             self.assertEqual(202, status, run)
@@ -1639,12 +1643,16 @@ class RunOnceApiTests(unittest.TestCase):
             self.assertEqual(0, evidence["waiting_count"], evidence)
         self.media("Movies/One.2001.mkv")
         self.media("Movies/Two.2002.mkv")
-        with self.journey(item_limit=1) as value:
-            self.admit(value, "overflow")
+        with self.journey(item_limit=150, maximum_files_per_run=1) as value:
+            status, run = self.admit(value, "overflow")
+            self.assertEqual(202, status, run)
+            self.assertEqual(1, run["effectivePrimaryLimit"])
             result = self.execute(value)
-            self.assertEqual("failed", result.status.value)
-            self.assertEqual([], value.source.mutations)
-            self.assertEqual([], value.target.mutations)
+            self.assertEqual("completed", result.status.value)
+            self.assertEqual(1, value.repository.get_task(result.task_id).completed_items)
+            self.assertEqual(1, len(value.source.mutations))
+            self.assertGreaterEqual(len(value.target.mutations), 1)
+            self.assertTrue((self.source_root / "Movies/Two.2002.mkv").exists())
         with self.journey() as value:
             value.source.fail_listing("Movies")
             self.admit(value, "unreadable")
@@ -3753,6 +3761,7 @@ class RunOnceApiTests(unittest.TestCase):
         from mediaflow.infrastructure.sqlite_runtime import SCHEMA_VERSION
 
         self.media("Movies/One.2001.mkv")
+        self.media("Movies/Two.2002.mkv")
         definitions = [
             {
                 "id": "nightly-file",
@@ -3765,7 +3774,7 @@ class RunOnceApiTests(unittest.TestCase):
                 "sourceScope": "Movies",
             }
         ]
-        with self.journey(definitions=definitions) as value:
+        with self.journey(definitions=definitions, maximum_files_per_run=1) as value:
             active = value.managed.active()
             definition = AutomationTaskDefinition.from_document(
                 active.document["automationTaskDefinitions"][0]
@@ -3780,6 +3789,7 @@ class RunOnceApiTests(unittest.TestCase):
                 version,
                 ("library",),
                 ("library",),
+                1,
             )
             emitted = IntervalScheduler(
                 value.repository,
@@ -3840,7 +3850,9 @@ class RunOnceApiTests(unittest.TestCase):
             task = value.repository.get_task(task_id)
             self.assertEqual("completed", task.status.value)
             self.assertEqual(1, task.completed_items)
+            self.assertEqual(1, task.item_limit)
             self.assertFalse((self.source_root / "Movies/One.2001.mkv").exists())
+            self.assertTrue((self.source_root / "Movies/Two.2002.mkv").exists())
             self.assertTrue(value.target.mutations)
             self.assertFalse(hasattr(value.repository, "list_jobs"))
 

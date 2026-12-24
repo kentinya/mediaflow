@@ -77,6 +77,12 @@ const SECTIONS = {
     },
   },
   Automation: {
+    "automation.maximumFilesPerRun": {
+      label: "Files per run",
+      value: 100,
+      valueType: "integer",
+      boundary: "hot_consumed",
+    },
     "automation.maximumActiveJobs": {
       label: "Maximum active jobs",
       value: 100,

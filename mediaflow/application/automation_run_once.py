@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from mediaflow.domain.automation import AutomationTaskDefinition, AutomationTaskRunMode
+from mediaflow.domain.automation_settings import maximum_files_per_run
 from mediaflow.domain.media_discovery import (
     BUDGET_LIMITED_REASONS,
     DiscoveryError,
@@ -206,7 +207,7 @@ class AutomationRunOnceService:
         if resource is None or resource.get("enabled", True) is not True:
             raise AutomationRunOnceError("the saved source library is unavailable", status=409)
         now = self._clock()
-        limit = min(definition.item_limit, 100)
+        limit = maximum_files_per_run(active.document.get("automation", {}))
         from mediaflow.application.scanner import normalize_source_path
         from mediaflow.application.task_scheduling import build_scheduled_task_admission
 

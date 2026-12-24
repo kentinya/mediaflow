@@ -1185,9 +1185,7 @@ class DueOccurrenceHistoryExclusionJourneyTests(_SourceHistoryJourneyTests):
             ):
                 worker.run_next()
             (failed_task,) = [
-                task
-                for task in value.repository.list_tasks()
-                if task.command == "organize" and task.item_limit == definition.item_limit
+                task for task in value.repository.list_tasks() if task.task_id == emitted[0].task_id
             ]
             self.assertEqual("completed", failed_task.status.value, failed_task.error)
             (failed_item,) = value.repository.list_items(failed_task.task_id)

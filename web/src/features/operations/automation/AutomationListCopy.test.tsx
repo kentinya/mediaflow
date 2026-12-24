@@ -473,11 +473,15 @@ describe("Automation list Copy", () => {
   it("publishes one edited and disabled copy only from Save", async () => {
     const user = userEvent.setup();
     const editedCopy = {
-      ...definitionDocument({ id: COPY_ID, name: "Edited copy", itemLimit: 7 }),
+      ...definitionDocument({
+        id: COPY_ID,
+        name: "Edited copy",
+        intervalSeconds: 25200,
+      }),
       ...(copyCandidate().definition as Record<string, unknown>),
       id: COPY_ID,
       name: "Edited copy",
-      itemLimit: 7,
+      intervalSeconds: 25200,
       enabled: false,
     };
     let published = false;
@@ -500,9 +504,9 @@ describe("Automation list Copy", () => {
     const name = within(dialog).getByLabelText(/任务名称/);
     await user.clear(name);
     await user.type(name, "Edited copy");
-    const limit = within(dialog).getByLabelText(/处理上限/);
-    await user.clear(limit);
-    await user.type(limit, "7");
+    const interval = within(dialog).getByLabelText("执行间隔");
+    await user.clear(interval);
+    await user.type(interval, "25200");
     expect(
       calls.filter(
         (call) =>
@@ -533,7 +537,7 @@ describe("Automation list Copy", () => {
         id: COPY_ID,
         name: "Edited copy",
         enabled: false,
-        itemLimit: 7,
+        intervalSeconds: 25200,
       },
     });
     expect(
@@ -683,7 +687,7 @@ describe("Automation list Copy", () => {
     [
       "modified",
       { id: COPY_ID, name: "Enabled renamed copy", enabled: true },
-      "已保存停用副本「Frozen tab copy」；设置随后有变，当前为「Enabled renamed copy」，上限 12，已启用。",
+      "已保存停用副本「Frozen tab copy」；设置随后有变，当前为「Enabled renamed copy」，已启用。",
     ],
     ["absent", null, "已保存停用副本「Frozen tab copy」；当前不在任务列表。"],
     ["unreadable", null, "已保存停用副本「Frozen tab copy」。"],
@@ -897,7 +901,7 @@ describe("Automation list Copy", () => {
                 ...base,
                 definition: {
                   ...(base.definition as Record<string, unknown>),
-                  itemLimit: 9,
+                  intervalSeconds: 32400,
                 },
                 active: savedRevision,
               }
@@ -909,7 +913,7 @@ describe("Automation list Copy", () => {
         return jsonResponse(
           listDocument([
             ...(publishedCopy === null ? [] : [publishedCopy]),
-            definitionDocument({ itemLimit: concurrentLimit }),
+            definitionDocument({ intervalSeconds: concurrentLimit * 3600 }),
           ]),
         );
       }
@@ -920,7 +924,7 @@ describe("Automation list Copy", () => {
     await user.click(within(dialog).getByRole("button", { name: "保存" }));
     expect(await within(dialog).findByText("配置已更新，未保存")).toBeVisible();
     // The refused card keeps the values the operator submitted.
-    expect(within(dialog).getByLabelText(/处理上限/)).toHaveValue("12");
+    expect(within(dialog).getByLabelText("执行间隔")).toHaveValue("3600");
     // A refusal keeps the card and input; no list read is required yet.
     expect(listReads).toBe(1);
     expect(copyWrites(calls)).toHaveLength(1);
@@ -933,7 +937,7 @@ describe("Automation list Copy", () => {
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
 
     const reopened = await openCopyCard(user, table);
-    expect(within(reopened).getByLabelText(/处理上限/)).toHaveValue("9");
+    expect(within(reopened).getByLabelText("执行间隔")).toHaveValue("32400");
     expect(copyWrites(calls)).toHaveLength(1);
     await user.click(within(reopened).getByRole("button", { name: "保存" }));
     expect(
@@ -944,7 +948,7 @@ describe("Automation list Copy", () => {
       expectedRevisionId: savedRevision.revisionId,
       expectedVersion: savedRevision.revisionSequence,
       expectedDigest: savedRevision.digest,
-      object: { id: COPY_ID, enabled: false, itemLimit: 9 },
+      object: { id: COPY_ID, enabled: false, intervalSeconds: 32400 },
     });
   });
 

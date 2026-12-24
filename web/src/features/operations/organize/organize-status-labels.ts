@@ -35,6 +35,7 @@ export const REASON_LABELS: Readonly<Record<string, string>> = {
   unsafe_provider_entry: "存储返回了不安全的条目",
   repeated_provider_cursor: "存储返回了重复游标",
   primary_limit: "来源数量达到上限",
+  per_run_file_limit: "超出本次整理文件上限，留在原处",
   entry_limit: "检查条目数达到上限",
   directory_limit: "打开目录数达到上限",
   page_limit: "分页次数达到上限",

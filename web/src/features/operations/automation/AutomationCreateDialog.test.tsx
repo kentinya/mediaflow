@@ -255,9 +255,7 @@ describe("AutomationCreateDialog", () => {
       screen.getByRole("region", { name: "基本信息与来源" }),
     ).toBeVisible();
     expect(screen.getByRole("region", { name: "运行时间" })).toBeVisible();
-    expect(
-      screen.getByRole("region", { name: "处理限制与启用状态" }),
-    ).toBeVisible();
+    expect(screen.getByRole("region", { name: "启用状态" })).toBeVisible();
     expect(
       screen.queryByRole("heading", { name: "基本信息与来源" }),
     ).toBeNull();
@@ -265,7 +263,7 @@ describe("AutomationCreateDialog", () => {
     expect(
       screen.queryByRole("heading", { name: "处理限制与启用状态" }),
     ).toBeNull();
-    expect(screen.getByLabelText(/处理上限/)).toHaveValue("100");
+    expect(screen.queryByLabelText(/处理上限/)).toBeNull();
     expect(screen.getByLabelText("执行频率")).toHaveValue("interval");
     expect(screen.getByLabelText("间隔单位")).toHaveValue("hours");
     expect(screen.queryByLabelText("Definition ID")).toBeNull();
@@ -323,8 +321,6 @@ describe("AutomationCreateDialog", () => {
 
     await userEvent.type(screen.getByLabelText(/任务名称/), "夜间整理");
     await userEvent.selectOptions(screen.getByLabelText(/资源库/), "source");
-    await userEvent.clear(screen.getByLabelText(/处理上限/));
-    await userEvent.type(screen.getByLabelText(/处理上限/), "7");
     const interval = screen.getByLabelText("执行间隔");
     await userEvent.clear(interval);
     await userEvent.type(interval, "1.5");
@@ -348,7 +344,7 @@ describe("AutomationCreateDialog", () => {
         name: "夜间整理",
         enabled: false,
         resourceLibraryId: "source",
-        itemLimit: 7,
+        itemLimit: 100,
         sourceScope: "",
         intervalSeconds: 5400,
         cron: null,

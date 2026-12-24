@@ -9,6 +9,10 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
+from mediaflow.domain.automation_settings import (
+    DEFAULT_MAXIMUM_FILES_PER_RUN,
+    MAXIMUM_FILES_PER_RUN,
+)
 from mediaflow.domain.logging import LogLevel
 
 # Fields that can never be changed after first activation.
@@ -18,7 +22,7 @@ BOOTSTRAP_IMMUTABLE_FIELDS: frozenset[str] = frozenset(
     }
 )
 
-# The exact three shared runtime settings one focused checked Save owns.
+# The shared runtime settings one focused checked Save owns.
 #
 # This is deliberately a *subset* of the editable System Settings surface: the
 # generic Draft editor keeps its own whole-document authority, while the native
@@ -26,6 +30,7 @@ BOOTSTRAP_IMMUTABLE_FIELDS: frozenset[str] = frozenset(
 # here must already be a supported ``HOT_CONSUMED_FIELDS`` member, so the focused
 # command can never invent a setting boundary of its own.
 FOCUSED_AUTOMATION_SETTING_FIELDS: tuple[str, ...] = (
+    "automation.maximumFilesPerRun",
     "automation.maximumActiveJobs",
     "automation.workerPollSeconds",
     "automation.schedulerPollSeconds",
@@ -66,6 +71,7 @@ HOT_CONSUMED_FIELDS: frozenset[str] = frozenset(
         "timezone",
         "automation.workerPollSeconds",
         "automation.schedulerPollSeconds",
+        "automation.maximumFilesPerRun",
         "automation.maximumActiveJobs",
         "operationalLogging.enabled",
         "operationalLogging.minimumLevel",
@@ -174,6 +180,13 @@ SYSTEM_SETTINGS_FIELDS: tuple[SystemSettingsField, ...] = tuple(
             SystemSettingsField(
                 "automation.maximumActiveJobs",
                 "Organizing queue limit",
+                "Automation",
+                SystemSettingsBoundary.HOT_CONSUMED,
+                "integer",
+            ),
+            SystemSettingsField(
+                "automation.maximumFilesPerRun",
+                "Organizing files per run",
                 "Automation",
                 SystemSettingsBoundary.HOT_CONSUMED,
                 "integer",
@@ -306,6 +319,8 @@ class SystemSettings:
     operational_logging_retention_days: int | None = None
     operational_logging_maximum_records: int | None = None
 
+    maximum_files_per_run: int | None = None
+
     # Workflow retry
     workflow_retry_enabled: bool | None = None
     workflow_retry_max_attempts: int | None = None
@@ -368,6 +383,9 @@ class SystemSettings:
             worker_poll_seconds=_float_or_none(automation.get("workerPollSeconds")),
             scheduler_poll_seconds=_float_or_none(automation.get("schedulerPollSeconds")),
             maximum_active_jobs=_int_or_none(automation.get("maximumActiveJobs")),
+            maximum_files_per_run=_int_or_none(
+                automation.get("maximumFilesPerRun", DEFAULT_MAXIMUM_FILES_PER_RUN)
+            ),
             operational_logging_enabled=_bool_or_none(logging_cfg.get("enabled")),
             operational_logging_minimum_level=level,
             operational_logging_retention_days=_int_or_none(logging_cfg.get("retentionDays")),
@@ -435,6 +453,7 @@ class SystemSettings:
             "automation.workerPollSeconds": self.worker_poll_seconds,
             "automation.schedulerPollSeconds": self.scheduler_poll_seconds,
             "automation.maximumActiveJobs": self.maximum_active_jobs,
+            "automation.maximumFilesPerRun": self.maximum_files_per_run,
             "operationalLogging.enabled": self.operational_logging_enabled,
             "operationalLogging.minimumLevel": (
                 self.operational_logging_minimum_level.name
@@ -657,6 +676,7 @@ def _validate_field_value(
 def _validate_integer_bounds(field_path: str, value: int) -> dict[str, str] | None:
     bounds = {
         "automation.maximumActiveJobs": (1, 10_000),
+        "automation.maximumFilesPerRun": (1, MAXIMUM_FILES_PER_RUN),
         "operationalLogging.retentionDays": (1, 3_650),
         "operationalLogging.maximumRecords": (1, 1_000_000),
         "workflowRetry.maxAttempts": (1, 100),

@@ -24,7 +24,7 @@ from mediaflow.domain.storage import has_absolute_or_uri_prefix
 
 MAX_DISCOVERY_ID_LENGTH = 128
 MAX_DISCOVERY_TEXT_LENGTH = 512
-MAX_DISCOVERY_SCOPE_PATHS = 100
+MAX_DISCOVERY_SCOPE_PATHS = 1_000
 MAX_DISCOVERY_PRIMARY_SOURCES = 100
 MAX_DISCOVERY_VISITED_ENTRIES = 10_000
 MAX_DISCOVERY_VISITED_DIRECTORIES = 1_000
@@ -182,22 +182,6 @@ class DefinitionRunOnceOrigin:
                 else None
             ),
         )
-
-
-def effective_primary_limit(definition_item_limit: object) -> int:
-    """The smaller of one definition's ceiling and the manual primary bound.
-
-    This is the single authority for the Run-once manifest bound, so no surface
-    can enlarge a manual manifest by raising a definition limit.
-    """
-
-    if (
-        isinstance(definition_item_limit, bool)
-        or not isinstance(definition_item_limit, int)
-        or definition_item_limit < 1
-    ):
-        raise ValueError("definition item limit must be a positive integer")
-    return min(definition_item_limit, MAX_DISCOVERY_PRIMARY_BOUND)
 
 
 class DiscoveryStatus(StrEnum):
@@ -802,6 +786,7 @@ class DiscoveryBudgets:
     max_entry_name_bytes: int = MAX_DISCOVERY_ENTRY_NAME_BYTES
     max_cursor_bytes: int = MAX_DISCOVERY_CURSOR_BYTES
     max_findings: int = MAX_DISCOVERY_FINDINGS
+    cap_primary_sources: bool = False
 
     def document(self) -> dict[str, object]:
         return {
@@ -818,6 +803,7 @@ class DiscoveryBudgets:
             "maxEntryNameBytes": self.max_entry_name_bytes,
             "maxCursorBytes": self.max_cursor_bytes,
             "maxFindings": self.max_findings,
+            **({"capPrimarySources": True} if self.cap_primary_sources else {}),
         }
 
     @classmethod
@@ -850,7 +836,7 @@ class DiscoveryBudgets:
                 values[name] = float(raw)
             else:
                 values[name] = int(raw)
-        return cls(**values)  # type: ignore[arg-type]
+        return cls(**values, cap_primary_sources=value.get("capPrimarySources") is True)  # type: ignore[arg-type]
 
 
 @dataclass(frozen=True)

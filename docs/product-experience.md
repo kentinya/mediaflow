@@ -169,9 +169,10 @@ The preparation card stays above the original Files directory. It shows the real
 stability and analysis state, bounded exclusions and read failures. Discovery is read-only and
 uses the admitted Task's pinned configuration. The Worker checks exact sources, required real
 stability intervals, configured depth and item bounds, recognition, metadata, attachments, target
-paths, capabilities and conflicts. Incomplete scope cannot become an executable first-N prefix.
-The current limit is 100 primary files. An over-limit preparation stops before plan confirmation
-and directs the operator to narrow the selection from Files.
+paths, capabilities and conflicts. System Settings sets the number of main files in one organizing
+pass (default 100, range 1–100). When more eligible primary files are found, the review shows the
+bounded plan and explains that the remaining files stay at the source. Discovery failures keep
+their own scope and recovery semantics.
 
 Healthy empty, refused scope, unavailable Worker, cancelled preparation, incomplete traversal and
 analysis failure remain distinct. Closing the card does not cancel admitted work. Eligible
@@ -247,9 +248,11 @@ The Scheduler checks due definitions and admits each occurrence once. Disabled d
 be run through an explicit Run once command when current manual execution permission permits it;
 Run once does not change the schedule and has no second initial confirmation.
 
-The source scope, saved definition, request, principal and Active binding remain exact. Run once uses
-at most the lesser of the configured item limit and 100. Full traversal must be complete before a
-scope can execute. Stability uses configured age/mtime and real elapsed stable-size observations.
+The source scope, saved definition, request, principal and Active binding remain exact. Run once and
+scheduled runs use the same per-run file limit as Files manual organizing. The confirmation card
+shows the limit from its observed Active. A run processes up to the limit and leaves the remaining
+files at the source. The automatic Worker requires a readable scope before any effects. Stability
+uses configured age/mtime and real elapsed stable-size observations.
 Unstable siblings remain independent; a necessary wait/re-scan is bounded. Provider, Storage,
 configuration, queue, capacity and permission refusals retain their actual stage and recovery.
 

@@ -13,6 +13,7 @@ import { normalizeAutomationSettings } from "./automation-settings";
  */
 
 const FIELDS = [
+  "automation.maximumFilesPerRun",
   "automation.maximumActiveJobs",
   "automation.workerPollSeconds",
   "automation.schedulerPollSeconds",
@@ -37,6 +38,7 @@ function document(overrides: Record<string, unknown> = {}) {
       revisionVersion: 3,
       digest: "digest-1",
       values: {
+        "automation.maximumFilesPerRun": 100,
         "automation.maximumActiveJobs": 100,
         "automation.workerPollSeconds": 2,
         "automation.schedulerPollSeconds": 5,

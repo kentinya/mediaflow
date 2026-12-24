@@ -1312,6 +1312,7 @@ def _scheduler_snapshot_from_runtime(configuration) -> SchedulerConfigurationSna
         configuration.configuration_snapshot_version,
         tuple(item.library_id for item in configuration.resource_libraries),
         tuple(item.library_id for item in configuration.resource_libraries if item.enabled),
+        configuration.automation_maximum_files_per_run,
     )
 
 

@@ -161,6 +161,7 @@ class SettingsFixture:
     def full(self, **overrides) -> dict:
         current = self.values()
         values = {
+            "automation.maximumFilesPerRun": current.get("maximumFilesPerRun", 100),
             "automation.maximumActiveJobs": current["maximumActiveJobs"],
             "automation.workerPollSeconds": current["workerPollSeconds"],
             "automation.schedulerPollSeconds": current["schedulerPollSeconds"],
@@ -176,7 +177,7 @@ class AutomationSettingsReadTests(unittest.TestCase):
         self.fixture = SettingsFixture(self._temporary.name)
         self.addCleanup(self.fixture.close)
 
-    def test_read_reports_the_published_target_and_the_three_fields(self) -> None:
+    def test_read_reports_the_published_target_and_runtime_fields(self) -> None:
         status, data = request(self.fixture.api, SETTINGS)
         self.assertEqual(status, 200)
         self.assertEqual(data["sideEffects"], "none")
@@ -188,6 +189,7 @@ class AutomationSettingsReadTests(unittest.TestCase):
         self.assertEqual(target["digest"], self.fixture.active.digest)
         self.assertEqual(sorted(target["values"]), sorted(ENGINE_FIELD_PATHS))
         self.assertEqual(target["values"]["automation.maximumActiveJobs"], 100)
+        self.assertEqual(target["values"]["automation.maximumFilesPerRun"], 100)
 
     def test_read_never_creates_a_draft_admits_work_or_mutates_storage(self) -> None:
         before_revisions = len(self.fixture.configuration.repository.list_revisions())
@@ -228,12 +230,13 @@ class AutomationSettingsSaveTests(unittest.TestCase):
         self.fixture = SettingsFixture(self._temporary.name)
         self.addCleanup(self.fixture.close)
 
-    def test_checked_save_publishes_only_the_three_fields(self) -> None:
+    def test_checked_save_publishes_only_runtime_fields(self) -> None:
         before = self.fixture.configuration.active()
         status, data = self.fixture.submit(
             self.fixture.full(
                 **{
                     "automation.maximumActiveJobs": 42,
+                    "automation.maximumFilesPerRun": 25,
                     "automation.workerPollSeconds": 1.5,
                 }
             )
@@ -243,6 +246,7 @@ class AutomationSettingsSaveTests(unittest.TestCase):
         after = self.fixture.configuration.active()
         self.assertNotEqual(after.revision_id, before.revision_id)
         self.assertEqual(after.document["automation"]["maximumActiveJobs"], 42)
+        self.assertEqual(after.document["automation"]["maximumFilesPerRun"], 25)
         self.assertEqual(after.document["automation"]["workerPollSeconds"], 1.5)
         # Every other section and object is byte-identical, including the
         # automation section's non-settings keys.
@@ -258,6 +262,7 @@ class AutomationSettingsSaveTests(unittest.TestCase):
         self.assertEqual(data["publishedValues"]["automation.maximumActiveJobs"], 42)
         self.assertEqual(data["previousValues"]["automation.maximumActiveJobs"], 100)
         self.assertEqual(data["readback"]["target"]["revisionId"], after.revision_id)
+        self.assertEqual(data["readback"]["target"]["values"]["automation.maximumFilesPerRun"], 25)
 
     def test_noop_save_publishes_nothing_and_fabricates_no_adoption(self) -> None:
         before = self.fixture.configuration.active()
@@ -354,6 +359,8 @@ class AutomationSettingsSaveTests(unittest.TestCase):
             "settings_out_of_range": [
                 {"automation.maximumActiveJobs": 0},
                 {"automation.maximumActiveJobs": 10_001},
+                {"automation.maximumFilesPerRun": 0},
+                {"automation.maximumFilesPerRun": 101},
                 {"automation.workerPollSeconds": 0},
                 {"automation.workerPollSeconds": -3},
                 {"automation.schedulerPollSeconds": 0},

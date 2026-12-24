@@ -453,7 +453,7 @@ export function useAutomationDefinitionReadback({
     setSavedPlacement(null);
     showSaveFeedback(
       action === "copy"
-        ? `${savedResultLabel(action, definition)}；设置随后有变，当前为「${current.name}」，上限 ${current.itemLimit}，已${current.enabled ? "启用" : "停用"}。`
+        ? `${savedResultLabel(action, definition)}；设置随后有变，当前为「${current.name}」，已${current.enabled ? "启用" : "停用"}。`
         : `${savedResultLabel(action, definition)}；当前为「${current.name}」，已${
             current.enabled ? "启用" : "停用"
           }。`,
@@ -515,7 +515,7 @@ export function useAutomationDefinitionReadback({
       setSavedPlacement(null);
       showSaveFeedback(
         action === "copy"
-          ? `${savedResultLabel(action, definition)}；设置随后有变，当前为「${current.name}」，上限 ${current.itemLimit}，已${current.enabled ? "启用" : "停用"}。`
+          ? `${savedResultLabel(action, definition)}；设置随后有变，当前为「${current.name}」，已${current.enabled ? "启用" : "停用"}。`
           : `${savedResultLabel(action, definition)}；当前为「${current.name}」，已${
               current.enabled ? "启用" : "停用"
             }。`,

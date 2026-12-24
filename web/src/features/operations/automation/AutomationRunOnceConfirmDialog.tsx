@@ -14,8 +14,6 @@ import {
 import { useAutomationOpening } from "./automation-opening";
 import { ApiReadError } from "../../../shared/api/api-errors";
 
-export const AUTOMATION_RUN_ONCE_PRIMARY_LIMIT = 100;
-
 /**
  * The list Run-once card.
  *
@@ -151,10 +149,7 @@ export function AutomationRunOnceConfirmDialog({
     });
   }
 
-  const effectiveLimit = Math.min(
-    openedDefinition.document.itemLimit,
-    AUTOMATION_RUN_ONCE_PRIMARY_LIMIT,
-  );
+  const effectiveLimit = authority?.maximumFilesPerRun ?? null;
   const sourceScope =
     openedDefinition.document.sourceScope?.trim() || "整个资源库";
 
@@ -246,10 +241,12 @@ export function AutomationRunOnceConfirmDialog({
             <dt>来源范围</dt>
             <dd>{sourceScope}</dd>
           </div>
-          <div>
-            <dt>本次单次上限</dt>
-            <dd>{effectiveLimit} 项</dd>
-          </div>
+          {effectiveLimit !== null && (
+            <div>
+              <dt>本次文件上限</dt>
+              <dd>{effectiveLimit} 个主文件</dd>
+            </div>
+          )}
         </dl>
         <p className="mf-dashboard-meta">
           受理后会创建真实整理任务；受理不等于文件整理成功，进度和结果在任务中心查看。

@@ -87,7 +87,7 @@ function recordApiCalls(page: Page): { method: string; path: string }[] {
   return api;
 }
 
-test("system runtime settings render the three fields and states publication apart from adoption", async ({
+test("system runtime settings render the four fields and states publication apart from adoption", async ({
   page,
 }) => {
   const api = recordApiCalls(page);
@@ -109,6 +109,7 @@ test("system runtime settings render the three fields and states publication apa
 
   for (const label of [
     /整理任务队列上限|并行任务上限/,
+    /单次整理文件上限/,
     /Worker 轮询间隔/,
     /调度器轮询间隔/,
   ]) {
@@ -455,7 +456,7 @@ test("a concurrent writer makes the ordinary background readback refuse the stal
   expect(other.status()).toBe(201);
 
   // The panel's ordinary bounded readback (~5s) delivers that publication. The
-  // old three-field input is never re-armed against the new identity, and the
+  // old settings input is never re-armed against the new identity, and the
   // operator is not simply blocked either: only the field they actually edited
   // is merged onto the latest publication.
   await expect(panel.getByText(/你改过的字段已合并到最新发布值上/)).toBeVisible(
@@ -930,13 +931,17 @@ test("system runtime settings use the System Settings page as the one ordinary e
   const current = await settingsDocument(page);
   const fields = [
     {
+      label: /单次整理文件上限/,
+      key: "automation.maximumFilesPerRun",
+    },
+    {
       label: /整理任务队列上限|并行任务上限/,
       key: "automation.maximumActiveJobs",
     },
     { label: /Worker 轮询间隔/, key: "automation.workerPollSeconds" },
     { label: /调度器轮询间隔/, key: "automation.schedulerPollSeconds" },
   ] as const;
-  for (const width of [1440, 390]) {
+  for (const width of [1440, 1024, 390]) {
     await page.setViewportSize({ width, height: 844 });
     const positions = [];
     for (const { label, key } of fields) {
@@ -945,12 +950,18 @@ test("system runtime settings use the System Settings page as the one ordinary e
       await expect(input).toHaveValue(String(current.target!.values[key]));
       positions.push((await input.boundingBox())!);
     }
-    const [capacity, worker, scheduler] = positions;
+    const [fileLimit, capacity, worker, scheduler] = positions;
     if (width === 1440) {
-      expect(worker.y).toBeCloseTo(capacity.y, 0);
+      expect(capacity.y).toBeCloseTo(fileLimit.y, 0);
+      expect(scheduler.y).toBeCloseTo(worker.y, 0);
       expect(scheduler.x).toBeGreaterThan(worker.x);
+    } else if (width === 1024) {
+      expect(worker.x).toBeCloseTo(fileLimit.x, 0);
+      expect(scheduler.x).toBeCloseTo(capacity.x, 0);
+      expect(worker.y).toBeGreaterThan(fileLimit.y);
     } else {
-      expect(worker.x).toBeCloseTo(capacity.x, 0);
+      expect(capacity.x).toBeCloseTo(fileLimit.x, 0);
+      expect(capacity.y).toBeGreaterThan(fileLimit.y);
       expect(scheduler.y).toBeGreaterThan(worker.y);
     }
     expect(

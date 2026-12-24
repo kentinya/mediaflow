@@ -185,7 +185,7 @@ restart-only values; another snapshot's values cannot be labelled consumed.
 Open `系统设置` (`/configuration`) from the sidebar or a business page's recovery link. Choose `运行设置`, `常规设置`, `外观设置`, `API 令牌` or `配置工具` at the top of the page.
 A fresh deployment reads the Active published automatically at API startup, without a manual
 initialization action or a special empty-configuration notice. If prior Active is unusable, the page
-offers authorized replacement. In `运行设置`, edit the three fields in the `运行参数` card.
+offers authorized replacement. In `运行设置`, edit the runtime fields in the `运行参数` card.
 The `运行参数生效状态` card shows published values, values currently used and adoption status
 side by side. The instance details list current instances. Open `配置工具 → 配置 JSON` for
 the current snapshot identity. The authorized `GET /api/operations/automation/settings`
@@ -290,20 +290,21 @@ by exact-summary confirmation before execution. Candidate browsing does not impl
 
 ## Automation engine settings (native, focused)
 
-### CURRENT — Three system runtime settings (Slice47 PASS / CLOSED)
+### CURRENT — System runtime settings
 
 Under `V2-TASK-011`, use the existing `/configuration` System Settings page as the ordinary
-editor for the remaining three fields. Remove Automation's settings tab/form and duplicate ordinary
+editor for the runtime fields. Remove Automation's settings tab/form and duplicate ordinary
 editors; its old settings links navigate to System Settings. Reuse the focused settings API and
 checked publication; the historical API/key names do not make these Automation-only settings.
 
 | Field | Selected meaning |
 |---|---|
+| `automation.maximumFilesPerRun` | Integer 1–100, default 100. One maximum number of primary files per pass for Files manual organizing, Run once and scheduled runs. Each new Task keeps the limit it was admitted with. Excess files stay at the source. |
 | `automation.maximumActiveJobs` | Integer 1–10000. Shared organizing Task capacity covers Files and its API, due/Run once and same-Task machine-work re-entry. Ordinary asynchronous copy/move/delete keep their own admission rules. |
 | `automation.workerPollSeconds` | Finite positive seconds; shared Worker's idle checks for organizing and both library kinds' ordinary asynchronous file work. |
 | `automation.schedulerPollSeconds` | Finite positive seconds; checks for due Automation definitions only, not manual/Run once submission, definition Cron/interval/timezone or notifications. |
 
-One Save publishes only these three fields from the exact observed Active, preserving unrelated
+One Save publishes only these runtime fields from the exact observed Active, preserving unrelated
 settings, runtime preparation, atomic activation, submission reconciliation and truthful actual
 adoption evidence. Capacity-full preserves existing work/choices/authority; release
 allows an explicit retry or the next due check. Save itself starts no media operation.
@@ -317,7 +318,7 @@ This accepted contract replaces the Automation-only/four-field plan; prior accep
 
 ### Checked publication and actual adoption
 
-The existing `/configuration` System Settings page renders the one three-field form and
+The existing `/configuration` System Settings page renders the focused runtime form and
 readback (`AutomationSettingsPanel`); the Automation workspace no longer has a settings tab, and
 `?tab=settings` is an ordinary unknown Automation tab with no redirect, special handling or work
 submission. System Settings is reached from its current `/configuration` navigation entry.
@@ -329,7 +330,7 @@ and adopted states stay separate; healthy instance details and diagnostic identi
 while adoption problems and their next actions remain visible. General engine/schedule tutorials
 and JSON examples are omitted from this focused settings surface.
 
-One Save publishes only `automation.{maximumActiveJobs,workerPollSeconds,schedulerPollSeconds}`
+One Save publishes only `automation.{maximumFilesPerRun,maximumActiveJobs,workerPollSeconds,schedulerPollSeconds}`
 from the observed immutable Active. Other settings and definitions are preserved byte-identically,
 the whole candidate is validated, and the runtime binding is prepared before atomic activation. An
 unchanged save publishes nothing. Out-of-scope keys, booleans, fractional integers, non-finite and
@@ -598,7 +599,7 @@ See [Roadmap](roadmap.md), [Progress](progress.md) and [Deployment](deployment.m
 
 ### Operational setting meanings
 
-The existing System Settings page is the one ordinary three-field publication and readback surface;
+The existing System Settings page is the ordinary runtime settings publication and readback surface;
 the Automation workspace has no separate settings tab. Adoption checks every fresh live Worker/Scheduler instance separately.
 Stopped/expired registrations remain bounded diagnostic history with a true total; a healthy
 replacement can complete adoption without deleting history. Absent live consumers, unreadable
@@ -610,11 +611,12 @@ acceptance, actual artifact evidence and validation limits; no production deploy
 | Setting | Current code / accepted baseline meaning |
 |---|---|
 | `workflowRetry` | `enabled` defaults false; `baseDelaySeconds`/`maxDelaySeconds` bound backoff. Read-only retry covers normalized timeout/connection/rate-limit/temporary-provider failures before planning/execution. `maxAttempts` 1–10, `maxDelaySeconds` ≤300, `jitterRatio` 0–1; never retries mutation/uncertain effects or grants execute authority. |
+| `automation.maximumFilesPerRun` | Default and maximum 100, minimum 1. Files manual organizing, Run once and scheduled runs share the published limit. |
 | `automation.maximumActiveJobs` | Default 100, range 1–10000. Files, its API, due/Run once and same-Task machine-work re-entry share this atomic organizing capacity. Ordinary asynchronous copy/move/delete use their own admission rules. Terminal or wholly human-waiting work releases its slot. Lowering capacity blocks new excess admissions and preserves admitted work. Admission and re-entry read the current value published from System Settings. |
 | `automation.staleJobAgeSeconds` | Retired: not editable, validated, effective or generated in new defaults. An existing immutable document may retain the key and remain readable with the value ignored; field edits to it are refused with zero publication. Current heartbeat, lease/renewal and Provider/Storage call timeouts remain unchanged. |
 | `automation.workerPollSeconds` | Finite positive seconds. Sets the resident Worker's idle cadence independently of heartbeat, lease and a Task's media pin. The Worker adopts the published value at the next safe boundary. Configuration, heartbeat and report wakes are bounded to 5s and preserve the claim deadline. |
 | `automation.schedulerPollSeconds` | Finite positive seconds. Sets the resident Scheduler's due-check cadence, independently of each definition's interval, Cron expression and timezone. The Scheduler adopts the published value under the same safe-boundary rules and preserves the due-check deadline across rechecks. |
-| Focused engine-settings Save | One checked Save publishes only these three fields from the observed Active, after whole-candidate validation and runtime preparation. A no-op Save publishes nothing. While the Save is outstanding the three inputs are read-only; a value that still races the response is retained and re-based onto the just-published identity. An unknown outcome blocks further saves until its own durable evidence resolves it; a submission that terminates without publishing (a three-field input refusal, a stale/no-op refusal or a persist/validate/prepare/activate fault) records a bounded terminal outcome, so reconciliation ends in a correctable state with the typed input kept. Recovery merges **only the fields the operator changed** into the latest published values, so another writer's change to an untouched field is preserved; a genuine same-field overlap shows both values with units and needs an explicit "use current" / "keep mine" choice before Save is enabled. The next Save is always checked against the latest published identity. An input refusal (for example `3.5` for an integer field) keeps its invalid text correctable and is proven from a bounded content fingerprint rather than by re-validating an unpublishable payload. |
+| Focused engine-settings Save | One checked Save publishes only these runtime fields from the observed Active, after whole-candidate validation and runtime preparation. A no-op Save publishes nothing. While the Save is outstanding the inputs are read-only; a value that still races the response is retained and re-based onto the just-published identity. An unknown outcome blocks further saves until its own durable evidence resolves it; a submission that terminates without publishing (a settings input refusal, a stale/no-op refusal or a persist/validate/prepare/activate fault) records a bounded terminal outcome, so reconciliation ends in a correctable state with the typed input kept. Recovery merges **only the fields the operator changed** into the latest published values, so another writer's change to an untouched field is preserved; a genuine same-field overlap shows both values with units and needs an explicit "use current" / "keep mine" choice before Save is enabled. The next Save is always checked against the latest published identity. An input refusal (for example `3.5` for an integer field) keeps its invalid text correctable and is proven from a bounded content fingerprint rather than by re-validating an unpublishable payload. |
 | Organizing Cron schedules | Validated five numeric fields with IANA timezone; `*`, lists, inclusive ranges and positive steps, no seconds/names/macros/shell/catch-up backlog. Missing DST wall times skip; ambiguous wall time fires once. Managed Automation Task Definitions are the only scheduled input: checked Enabled publication supplies scoped scheduled intent under V2-AUTO-010; live permissions and full plans/checks still precede effects. The retired `automation.schedules` product accepts no schedule definition: a system-generated empty slot in a normal V2 document stays readable with no scheduling semantics, and any schedule definition rejects through normal validation. Run once is a separate explicit command and never advances due state. Independent Preview schedules are unsupported. |
 | Organize Hash/attachments | Hash defaults NONE with zero reads; FAST is bounded prefix evidence, FULL is bounded streaming. Failed/unknown comparison adds a conflict and never authorizes overwrite/delete. Opt-in attachments are matched only in the primary directory; unknown files are not included/cleaned. |
 | Source cleanup / rollback | Cleanup defaults none; only fully verified successful MOVE may clean bounded ancestors below the exclusive ResourceLibrary root. `rollback.enabled` defaults false, `cleanupCreatedDirectories` true; compensation covers only this invocation's verified effects, never changed targets, reappeared sources or older executions. Complete policy constraints remain in Requirements. |

@@ -2,7 +2,7 @@
 
 Two truths are kept apart here on purpose:
 
-* the **published target** — the exact three system runtime values in the
+* the **published target** — the system runtime values in the
   immutable Active configuration, identified by revision id/version/digest; and
 * the **adopted values** — what each relevant live resident process actually
   installed in its own loop after adopting a publication at a safe boundary.
@@ -25,10 +25,14 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 
+DEFAULT_MAXIMUM_FILES_PER_RUN = 100
+MAXIMUM_FILES_PER_RUN = 100
+
 
 class AutomationEngineField(StrEnum):
-    """The three shared runtime settings one focused checked Save owns."""
+    """The shared runtime settings one focused checked Save owns."""
 
+    MAXIMUM_FILES_PER_RUN = "automation.maximumFilesPerRun"
     MAXIMUM_ACTIVE_JOBS = "automation.maximumActiveJobs"
     WORKER_POLL_SECONDS = "automation.workerPollSeconds"
     SCHEDULER_POLL_SECONDS = "automation.schedulerPollSeconds"
@@ -94,6 +98,16 @@ class EngineFieldSpec:
 
 
 ENGINE_FIELD_SPECS: dict[str, EngineFieldSpec] = {
+    AutomationEngineField.MAXIMUM_FILES_PER_RUN.value: EngineFieldSpec(
+        AutomationEngineField.MAXIMUM_FILES_PER_RUN.value,
+        "单次整理文件上限",
+        "个主文件",
+        "integer",
+        1,
+        MAXIMUM_FILES_PER_RUN,
+        "手动整理、运行一次和定时整理每次最多处理的主文件数。其余文件留在原处。",
+        "",
+    ),
     AutomationEngineField.MAXIMUM_ACTIVE_JOBS.value: EngineFieldSpec(
         AutomationEngineField.MAXIMUM_ACTIVE_JOBS.value,
         "整理任务队列上限",
@@ -181,14 +195,16 @@ class ResidentCadence:
 
 @dataclass(frozen=True)
 class AutomationEngineValues:
-    """The three typed runtime values of one configuration document."""
+    """The typed runtime values of one configuration document."""
 
     maximum_active_jobs: int
     worker_poll_seconds: float
     scheduler_poll_seconds: float
+    maximum_files_per_run: int = DEFAULT_MAXIMUM_FILES_PER_RUN
 
     def as_field_map(self) -> dict[str, float | int]:
         return {
+            AutomationEngineField.MAXIMUM_FILES_PER_RUN.value: self.maximum_files_per_run,
             AutomationEngineField.MAXIMUM_ACTIVE_JOBS.value: self.maximum_active_jobs,
             AutomationEngineField.WORKER_POLL_SECONDS.value: self.worker_poll_seconds,
             AutomationEngineField.SCHEDULER_POLL_SECONDS.value: self.scheduler_poll_seconds,
@@ -199,7 +215,7 @@ class AutomationEngineValues:
 
 
 def engine_values_from_document(document: object) -> AutomationEngineValues | None:
-    """Read the three runtime values from a runtime/managed document.
+    """Read the runtime values from a runtime/managed document.
 
     ``None`` is returned when the section is absent or malformed, so a caller
     can distinguish "not published" from "published as 0".
@@ -211,6 +227,7 @@ def engine_values_from_document(document: object) -> AutomationEngineValues | No
     if not isinstance(automation, Mapping):
         return None
     maximum = automation.get("maximumActiveJobs")
+    maximum_files = maximum_files_per_run(automation)
     worker_poll = automation.get("workerPollSeconds")
     scheduler_poll = automation.get("schedulerPollSeconds")
     # ``staleJobAgeSeconds`` may still be present in an immutable historical
@@ -231,15 +248,21 @@ def engine_values_from_document(document: object) -> AutomationEngineValues | No
         maximum_active_jobs=int(maximum),
         worker_poll_seconds=float(worker_poll),
         scheduler_poll_seconds=float(scheduler_poll),
+        maximum_files_per_run=maximum_files,
     )
 
 
+def maximum_files_per_run(automation: Mapping[str, object]) -> int:
+    value = automation.get("maximumFilesPerRun", DEFAULT_MAXIMUM_FILES_PER_RUN)
+    return int(_normalize_field(AutomationEngineField.MAXIMUM_FILES_PER_RUN, value))
+
+
 def normalize_engine_setting_edits(payload: object) -> dict[str, float | int]:
-    """Strictly normalize one focused three-field submission.
+    """Strictly normalize one focused settings submission.
 
     The submitted document must be a flat ``{fieldPath: value}`` (or ``settings``
-    wrapper) map naming exactly the three supported fields.  Unknown, missing,
-    out-of-scope, boolean, fractional-integer and non-finite values are rejected
+    wrapper) map naming the supported fields. Older clients may omit the file limit.
+    Unknown, missing, out-of-scope, boolean, fractional-integer and non-finite values are rejected
     before any Draft is created, so a browser can never narrow the publication to
     a partially validated subset or smuggle an unrelated setting into a save.
     A submitted retired field is reported as unsupported and publishes nothing.
@@ -249,37 +272,42 @@ def normalize_engine_setting_edits(payload: object) -> dict[str, float | int]:
         raise AutomationEngineSettingsError(
             "settings_payload_invalid",
             "the settings submission must be a JSON object",
-            next_action="submit the three system runtime fields as an object",
+            next_action="submit the system runtime fields as an object",
         )
     raw = payload.get("settings", payload)
     if not isinstance(raw, Mapping):
         raise AutomationEngineSettingsError(
             "settings_payload_invalid",
             "the settings values must be a JSON object",
-            next_action="submit the three system runtime fields as an object",
+            next_action="submit the system runtime fields as an object",
         )
     unsupported = sorted(str(key) for key in raw if key not in ENGINE_FIELD_SPECS)
     if unsupported:
         raise AutomationEngineSettingsError(
             "settings_field_unsupported",
-            "this form only publishes the three system runtime settings",
+            "this form only publishes the system runtime settings",
             field=unsupported[0][:120],
             next_action=(
-                "edit only maximumActiveJobs, workerPollSeconds and schedulerPollSeconds; "
+                "edit only the system runtime settings; "
                 "staleJobAgeSeconds is retired and other settings keep their own journey"
             ),
         )
-    missing = [path for path in ENGINE_FIELD_PATHS if path not in raw]
+    missing = [
+        path
+        for path in ENGINE_FIELD_PATHS
+        if path not in raw and path != AutomationEngineField.MAXIMUM_FILES_PER_RUN
+    ]
     if missing:
         raise AutomationEngineSettingsError(
             "settings_field_missing",
-            "every one of the three system runtime settings is required",
+            "a required system runtime setting is missing",
             field=missing[0],
-            next_action="read the current published values, then submit all three fields",
+            next_action="read the current published values, then submit all fields",
         )
     normalized: dict[str, float | int] = {}
     for path in ENGINE_FIELD_PATHS:
-        normalized[path] = _normalize_field(path, raw[path])
+        if path in raw:
+            normalized[path] = _normalize_field(path, raw[path])
     return normalized
 
 
@@ -345,7 +373,7 @@ def _normalize_field(field_path: str, value: object) -> float | int:
 
 @dataclass(frozen=True)
 class PublishedEngineTarget:
-    """The exact published Active identity and its three runtime values."""
+    """The exact published Active identity and its runtime values."""
 
     revision_id: str
     revision_version: int | None

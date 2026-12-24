@@ -1,7 +1,7 @@
 /**
  * Shared native system runtime settings form and adoption readback.
  *
- * The existing System Settings page is the one ordinary editor for the three
+ * The existing System Settings page is the one ordinary editor for the
  * shared runtime fields, so the same values, backend authority and readback can
  * never diverge into a second store or a second validation path.
  *
@@ -89,6 +89,8 @@ const FAILURE_STAGE_LABELS: Readonly<Record<string, string>> = {
 };
 
 const FIELD_SUMMARIES: Readonly<Record<AutomationEngineField, string>> = {
+  "automation.maximumFilesPerRun":
+    "手动整理、运行一次和定时整理每次最多处理的主文件数。",
   "automation.maximumActiveJobs": "等待和运行中的整理任务总数上限。",
   "automation.workerPollSeconds": "执行服务检查整理任务和文件操作的间隔。",
   "automation.schedulerPollSeconds": "调度器检查自动化任务是否到期的间隔。",
@@ -361,7 +363,7 @@ export function AutomationSettingsPanel({
     readonly stage: string;
     readonly durableState: string;
     readonly nextAction: string;
-    /** A readable three-field input rejection, when that is what happened. */
+    /** A readable settings input rejection, when that is what happened. */
     readonly fieldError: string | null;
   } | null>(null);
   const [submitting, setSubmitting] = useState(false);

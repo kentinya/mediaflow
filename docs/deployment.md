@@ -318,8 +318,9 @@ New admission uses Active; intact older admitted pins stay valid, broken pins bl
 
 ### Engine poll cadence adoption (Slice43 PASS / CLOSED)
 
-**Slice47 CURRENT — PASS / CLOSED:** the remaining three runtime fields use
-the existing System Settings page. Shared organizing capacity covers manual/due/Run once and
+**Slice47 CURRENT — PASS / CLOSED:** the runtime fields use the existing System Settings page.
+New Files, Run once and scheduled organizing Tasks use the same published file limit.
+Shared organizing capacity covers manual/due/Run once and
 machine-work re-entry; the Worker's idle cadence covers organizing plus both library kinds' ordinary
 asynchronous file work, whose admission rules stay unchanged. Scheduler cadence checks only due
 Automation definitions. The unused `automation.staleJobAgeSeconds` parameter is retired; current

@@ -28,6 +28,7 @@ from mediaflow.domain.automation import (
     validate_worker_label,
     worker_stale_threshold_seconds,
 )
+from mediaflow.domain.automation_settings import DEFAULT_MAXIMUM_FILES_PER_RUN
 from mediaflow.domain.cron import CronExpression
 from mediaflow.domain.notification import NotificationEvent, NotificationEventType
 
@@ -681,6 +682,7 @@ class IntervalScheduler:
             resolved = None
             resolution_error = error
         maximum_active_jobs = self._maximum_active_jobs
+        maximum_files_per_run = None
         snapshot: tuple[str, str] | None
         snapshot_version: int | None = self._configuration_snapshot_version
         managed_definitions = self._automation_task_definitions
@@ -688,6 +690,7 @@ class IntervalScheduler:
         enabled_resource_library_ids: tuple[str, ...] = ()
         if isinstance(resolved, SchedulerConfigurationSnapshot):
             maximum_active_jobs = resolved.maximum_active_jobs
+            maximum_files_per_run = resolved.maximum_files_per_run
             snapshot = (resolved.snapshot_id, resolved.snapshot_digest)
             snapshot_version = resolved.configuration_snapshot_version or snapshot_version or 1
             managed_definitions = resolved.automation_task_definitions
@@ -716,6 +719,7 @@ class IntervalScheduler:
                     snapshot,
                     snapshot_version,
                     maximum_active_jobs,
+                    maximum_files_per_run,
                     resource_library_ids,
                     enabled_resource_library_ids,
                     resolution_error,
@@ -730,6 +734,7 @@ class IntervalScheduler:
         snapshot: tuple[str, str] | None,
         snapshot_version: int | None,
         maximum_active_jobs: int,
+        maximum_files_per_run: int | None,
         resource_library_ids: tuple[str, ...],
         enabled_resource_library_ids: tuple[str, ...],
         resolution_error: Exception | None,
@@ -857,7 +862,11 @@ class IntervalScheduler:
             try:
                 definition_fingerprint = _definition_fingerprint(definition)
                 source_scope = _definition_source_scope(definition)
-                item_limit = _definition_limit(definition)
+                item_limit = (
+                    maximum_files_per_run
+                    if maximum_files_per_run is not None
+                    else DEFAULT_MAXIMUM_FILES_PER_RUN
+                )
                 from mediaflow.application.task_scheduling import (
                     build_scheduled_task_admission,
                 )

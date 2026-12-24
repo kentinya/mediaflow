@@ -555,7 +555,7 @@ class DiscoveryWalk:
                     }
                     demote_observed_attachment_groups(explicit_directories)
                     explicit_files_associated = True
-                    if self._over_primary_limit(
+                    if not discovery.budgets.cap_primary_sources and self._over_primary_limit(
                         sources, discovery.budgets.max_primary_sources, bump, note
                     ):
                         incomplete = DiscoveryIncompleteReason.PRIMARY_LIMIT
@@ -575,7 +575,7 @@ class DiscoveryWalk:
                     }
                     demote_observed_attachment_groups(walked_directories)
                     directory_entries = []
-                    if self._over_primary_limit(
+                    if not discovery.budgets.cap_primary_sources and self._over_primary_limit(
                         sources, discovery.budgets.max_primary_sources, bump, note
                     ):
                         incomplete = DiscoveryIncompleteReason.PRIMARY_LIMIT
@@ -754,16 +754,6 @@ class DiscoveryWalk:
             snapshot_id=discovery.snapshot_id,
             snapshot_digest=discovery.snapshot_digest,
         )
-        # A directory abandoned mid-page by an unrelated safety break may have
-        # left the manifest over the primary bound; the durable manifest is
-        # always trimmed to the exact bound and reported as a material refusal,
-        # so no code path can freeze an over-limit or first-N prefix.
-        if self._over_primary_limit(sources, discovery.budgets.max_primary_sources, bump, note):
-            incomplete = DiscoveryIncompleteReason.PRIMARY_LIMIT
-            refuse(incomplete)
-            status = DiscoveryStatus.PARTIAL_SUCCESS
-        counters = replace(counters, primary_sources=len(sources))
-
         if status is DiscoveryStatus.COMPLETED and not pending_files and not pending_directories:
             # A fully completed walk observed the whole admitted scope, so a
             # source that no longer appears (removed, renamed out of the media
@@ -772,6 +762,17 @@ class DiscoveryWalk:
             for stale in tuple(sources):
                 if stale not in observed_candidates:
                     sources.pop(stale, None)
+        primary_bound = discovery.budgets.max_primary_sources
+        if discovery.budgets.cap_primary_sources:
+            if len(sources) > primary_bound:
+                for path in tuple(sources)[primary_bound:]:
+                    del sources[path]
+                    bump("per_run_file_limit", path)
+        elif self._over_primary_limit(sources, primary_bound, bump, note):
+            incomplete = DiscoveryIncompleteReason.PRIMARY_LIMIT
+            refuse(incomplete)
+            status = DiscoveryStatus.PARTIAL_SUCCESS
+
         counters = replace(
             counters,
             active_seconds=counters.active_seconds + (self._monotonic() - started),
@@ -781,10 +782,10 @@ class DiscoveryWalk:
         if status is DiscoveryStatus.COMPLETED:
             if discovery.cancel_requested:
                 return self._progress.cancel(discovery, claim_token)
-            if counters.unstable_entries:
-                # The whole scope was visited, but some candidates are not yet
-                # proven stable.  That is a distinct, safely continuable outcome
-                # -- never a completed discovery and never a fabricated interval.
+            if counters.unstable_entries and (
+                not discovery.budgets.cap_primary_sources or len(sources) < primary_bound
+            ):
+                # Wait for stability only while the batch has room for more sources.
                 status = DiscoveryStatus.WAITING_STABILITY
         if (
             status is DiscoveryStatus.PARTIAL_SUCCESS

@@ -184,7 +184,7 @@ function commandErrorMessage(error: CommandError): {
       const stage = failureStageLabel(error.details?.stage);
       const body =
         error.code === "automation_definition_invalid_field"
-          ? "后端在组合候选时拒绝了这次输入，当前 Active 没有被改写。请先检查“运行时间”中的 Cron 表达式与 IANA 时区；如果仍然失败，再检查名称、来源范围与处理上限。输入和内部 ID 已保留；修正后可再次明确创建。"
+          ? "后端在组合候选时拒绝了这次输入，当前 Active 没有被改写。请先检查“运行时间”中的 Cron 表达式与 IANA 时区；如果仍然失败，再检查名称、来源范围。输入和内部 ID 已保留；修正后可再次明确创建。"
           : error.code === "automation_execution_permission_required"
             ? "当前身份没有定时执行权限，创建并启用没有生效，当前 Active 没有被这次命令改写。输入、内部 ID 和启用选择已保留；可以先创建为停用，或改用有定时执行权限的身份提交。"
             : `${

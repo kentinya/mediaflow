@@ -42,6 +42,7 @@ interface ManualOrganizeOverviewProps {
   ) => ReactNode;
   readonly taskFacts: ReadonlyMap<string, TaskItemRecoveryModel>;
   readonly selection: OrganizeDiscoveryModel["selection"] | undefined;
+  readonly reachedFileLimit: boolean;
   readonly notice: FilesOverviewNotice | null;
   readonly blocker: {
     readonly reason: string;
@@ -72,6 +73,7 @@ export function ManualOrganizeOverview({
   renderRow,
   taskFacts,
   selection,
+  reachedFileLimit,
   notice,
   blocker,
   rangeReanalysisPending,
@@ -180,6 +182,11 @@ export function ManualOrganizeOverview({
         headingId="mf-organize-overview-title"
         headingRef={overviewHeadingRef}
       />
+      {reachedFileLimit && (
+        <p className="mf-dashboard-meta">
+          本次已达到整理文件上限，其余文件留在原处。
+        </p>
+      )}
       {rangeReanalysisPending && previewReadFailed ? (
         <StatusBanner variant="warning" title="新方案暂时无法读取">
           <Button

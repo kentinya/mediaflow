@@ -262,7 +262,6 @@ export function AutomationDefinitionRow({
       <td>自动整理</td>
       <td>{definition.document.resourceLibraryId}</td>
       <td>{scheduleText(definition)}</td>
-      <td>{definition.document.itemLimit}</td>
       <td className="mf-automation-time">
         {definition.document.enabled ? (
           <AutomationTime value={definition.nextRunAt} />

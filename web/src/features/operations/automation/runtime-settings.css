@@ -12,8 +12,15 @@
 .mf-runtime-form,
 .mf-runtime-services {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
+}
+
+.mf-runtime-form {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.mf-runtime-services {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .mf-runtime-field,
@@ -169,6 +176,12 @@
   border: 1px solid var(--theme-edge);
   border-radius: 6px;
   overflow-wrap: anywhere;
+}
+
+@media (951px <= width <= 1180px) {
+  .mf-runtime-form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 950px) {

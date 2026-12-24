@@ -14,6 +14,10 @@ from mediaflow.application.strategy_test import (
 from mediaflow.domain.automation import (
     AutomationTaskDefinition,
 )
+from mediaflow.domain.automation_settings import (
+    DEFAULT_MAXIMUM_FILES_PER_RUN,
+    maximum_files_per_run,
+)
 from mediaflow.domain.library import (
     DEFAULT_EXCLUDE_RULES,
     DEFAULT_MEDIA_EXTENSIONS,
@@ -91,6 +95,8 @@ class RuntimeConfiguration:
     export_path: str | None = None
     locale: str | None = None
     timezone: str | None = None
+    automation_maximum_files_per_run: int = DEFAULT_MAXIMUM_FILES_PER_RUN
+    has_configured_file_limit: bool = False
 
     def create_storages(
         self,
@@ -431,6 +437,7 @@ def load_runtime_configuration(document: Any) -> RuntimeConfiguration:
         "workerPollSeconds",
         "schedulerPollSeconds",
         "maximumActiveJobs",
+        "maximumFilesPerRun",
         # Retired compatibility key: an immutable historical document may still
         # carry it, but it is ignored and never becomes an effective setting.
         "staleJobAgeSeconds",
@@ -562,6 +569,8 @@ def load_runtime_configuration(document: Any) -> RuntimeConfiguration:
         maximum_active_jobs,
         retry,
         automation_task_definitions=automation_task_definitions,
+        automation_maximum_files_per_run=maximum_files_per_run(automation),
+        has_configured_file_limit="maximumFilesPerRun" in automation,
         **extended_settings,
     )
 

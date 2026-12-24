@@ -288,7 +288,7 @@ test("[PATCH-20261215-1] creates one disabled definition from the list card and 
     .textContent();
   expect(generatedId).toMatch(/^automation-[0-9a-f]{24}$/);
   await expect(page.getByLabel(/任务名称/)).toHaveValue("");
-  await expect(page.getByLabel("处理上限")).toHaveValue("100");
+  await expect(page.getByLabel("处理上限")).toHaveCount(0);
   await expect(page.getByLabel("执行间隔")).toHaveValue("1");
   await expect(page.getByLabel("间隔单位")).toHaveValue("hours");
   await expect(page.getByLabel("来源范围")).toHaveValue("root");
@@ -1788,7 +1788,6 @@ test("[PATCH-20261215-1] opens create and edit cards from a scrolled list withou
     await openCreateCard(page);
     await page.getByLabel(/任务名称/).fill(name);
     await page.getByLabel(/资源库/).selectOption({ index: 1 });
-    await page.getByLabel("处理上限").fill("5");
     await page.getByRole("button", { name: "创建任务" }).click();
     await expect(page.locator(".mf-automation-success-toast")).toContainText(
       name,
@@ -2012,7 +2011,7 @@ test("[PATCH-20261215-1] changes execution frequency without jumping the form", 
   expect(await fields.evaluate((element) => element.clientHeight)).toBe(start);
 });
 
-test("renders the shared enable switch on the limit control row at both widths", async ({
+test("keeps the enable switch operable at both widths without an automation file limit", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1536, height: 900 });
@@ -2022,12 +2021,11 @@ test("renders the shared enable switch on the limit control row at both widths",
   const toggle = page.getByRole("switch", { name: "启用定时计划" });
   await expect(toggle).not.toBeChecked();
   const track = await toggle.boundingBox();
-  const limit = await page.getByLabel("处理上限").boundingBox();
+  await expect(page.getByLabel("处理上限")).toHaveCount(0);
   const label = await page
     .locator(".mf-automation-create-toggle-text")
     .boundingBox();
   expect(track).not.toBeNull();
-  expect(limit).not.toBeNull();
   expect(label).not.toBeNull();
   const center = (box: { y: number; height: number }) => box.y + box.height / 2;
   // A compact 44x24 track, not a full-width text-input box.
@@ -2035,12 +2033,9 @@ test("renders the shared enable switch on the limit control row at both widths",
   expect(track?.width ?? 0).toBeLessThanOrEqual(48);
   expect(track?.height ?? 0).toBeGreaterThanOrEqual(20);
   expect(track?.height ?? 0).toBeLessThanOrEqual(26);
-  // The switch and its text share one control row that lines up with the
-  // adjacent 处理上限 input.
+  // The switch and its text are aligned on one row.
   const trackBox = track as { y: number; height: number; width: number };
-  const limitBox = limit as { y: number; height: number };
   const labelBox = label as { y: number; height: number };
-  expect(Math.abs(center(trackBox) - center(limitBox))).toBeLessThanOrEqual(2);
   expect(Math.abs(center(trackBox) - center(labelBox))).toBeLessThanOrEqual(2);
 
   // Keyboard focus and state are operable through the same control.

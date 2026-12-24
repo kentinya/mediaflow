@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from threading import Barrier, Thread
@@ -133,7 +134,9 @@ class AutomationDefinitionOccurrenceDomainTests(unittest.TestCase):
                     NOW,
                     definition_fingerprint=future.definition_fingerprint,
                 )
-                active = snapshot((interval, cron, future), version=4)
+                active = replace(
+                    snapshot((interval, cron, future), version=4), maximum_files_per_run=17
+                )
                 scheduler = IntervalScheduler(
                     repository,
                     configuration_snapshot_resolver=lambda: active,
@@ -147,7 +150,8 @@ class AutomationDefinitionOccurrenceDomainTests(unittest.TestCase):
                     {item.origin_definition_id for item in origin.values()}, {"interval", "cron"}
                 )
                 by_id = {origin[item.task_id].origin_definition_id: item for item in emitted}
-                self.assertEqual(by_id["interval"].item_limit, 11)
+                self.assertEqual(by_id["interval"].item_limit, 17)
+                self.assertEqual(by_id["cron"].item_limit, 17)
                 self.assertEqual(by_id["cron"].command, AutomationCommand.ORGANIZE.value)
                 self.assertEqual(by_id["cron"].scope_path, None)
                 for task in emitted:

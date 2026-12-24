@@ -4928,11 +4928,21 @@ class ManualTaskDiscoveryTests(_DiscoveryFixture):
             lease_seconds=value.task_engine.lease_seconds,
         )
         self.assertIsNotNone(claimed)
-        walked = value.discovery.run_claimed(
-            claimed.discovery_id,
-            worker_id=value.task_engine.worker_id,
-            claim_token=claim.claim_token,
-        )
+        # Exercise the pre-upgrade walk contract with the same durable claim.
+        original_read = value.repository.get_media_discovery
+
+        def read_legacy(discovery_id):
+            record = original_read(discovery_id)
+            if record is not None and record.discovery_id == claimed.discovery_id:
+                return replace(record, budgets=replace(record.budgets, cap_primary_sources=False))
+            return record
+
+        with mock.patch.object(value.repository, "get_media_discovery", side_effect=read_legacy):
+            walked = value.discovery.run_claimed(
+                claimed.discovery_id,
+                worker_id=value.task_engine.worker_id,
+                claim_token=claim.claim_token,
+            )
         self.assertIs(walked.status, DiscoveryStatus.PARTIAL_SUCCESS)
         self.assertIn(reason, [item.value for item in walked.progress.refusal_reasons])
         value.task_engine._wait_for_human(claim, walked)

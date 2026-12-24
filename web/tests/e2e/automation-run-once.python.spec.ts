@@ -258,7 +258,6 @@ async function publishRunOnceDefinition(
   // The retained automatic-organization intent is fixed: no mode selector is
   // rendered and no removed mode can be chosen.
   await expect(page.getByLabel("Run mode")).toHaveCount(0);
-  await page.getByLabel("处理上限").fill("5");
   await page.getByRole("button", { name: "创建任务" }).click();
   await expect(page.locator(".mf-automation-success-toast")).toContainText(
     `已创建「${name}」`,
@@ -273,13 +272,12 @@ async function publishRunOnceDefinition(
   DEFINITION_ID = created.id;
 }
 
-async function saveItemLimit(
+async function saveDefinitionInterval(
   page: Page,
   definitionId: string,
-  itemLimit: number,
 ): Promise<void> {
   await connectOn(page, `/operations/automation/lifecycle/${definitionId}`);
-  await page.getByLabel("处理上限").fill(String(itemLimit));
+  await page.getByLabel("执行间隔").fill("32400");
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await expect(page).toHaveURL(/\/operations\/automation(\?.*)?$/);
   await expect(page.locator(".mf-automation-success-toast")).toContainText(
@@ -666,7 +664,7 @@ test("[Task66.4] a defined change before opening Run once reuses the pending lis
   const row = definitionRow(page);
   const peerContext = await browser.newContext();
   const peer = await peerContext.newPage();
-  await saveItemLimit(peer, DEFINITION_ID, 9);
+  await saveDefinitionInterval(peer, DEFINITION_ID);
 
   const api = recordApiCalls(page);
   let releaseRead!: () => void;
@@ -714,7 +712,7 @@ test("[Task66.4] a defined change before opening Run once reuses the pending lis
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.getByRole("button", { name: "任务列表", exact: true }).click();
   await expect(
-    page.getByRole("cell", { name: "9", exact: true }),
+    page.getByRole("cell", { name: "每隔 32400 秒", exact: true }),
   ).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   expect(heldReads).toBe(1);
@@ -736,7 +734,7 @@ test("[PATCH-20261215-1] [Task66.4] a timed-out Run once reopening keeps the tim
   const row = definitionRow(page);
   const peerContext = await browser.newContext();
   const peer = await peerContext.newPage();
-  await saveItemLimit(peer, DEFINITION_ID, 9);
+  await saveDefinitionInterval(peer, DEFINITION_ID);
 
   const api = recordApiCalls(page);
   let releaseRead!: () => void;
@@ -771,7 +769,9 @@ test("[PATCH-20261215-1] [Task66.4] a timed-out Run once reopening keeps the tim
     timeout: 12_000,
   });
   releaseRead();
-  await expect(row.getByRole("cell", { name: "9", exact: true })).toBeVisible();
+  await expect(
+    row.getByRole("cell", { name: "每隔 32400 秒", exact: true }),
+  ).toBeVisible();
   await expect(timedOut.getByText("加载超时")).toBeVisible();
   expect(heldReads).toBe(1);
   expect(
@@ -809,7 +809,7 @@ test("[PATCH-20261215-1] [Task66.4] a stale Run once card reads the updated inve
 
   const peerContext = await browser.newContext();
   const peer = await peerContext.newPage();
-  await saveItemLimit(peer, DEFINITION_ID, 9);
+  await saveDefinitionInterval(peer, DEFINITION_ID);
   const afterSave = await lifecycleState(page);
 
   let releasePost!: () => void;
@@ -886,7 +886,9 @@ test("[PATCH-20261215-1] [Task66.4] a stale Run once card reads the updated inve
       fullPage: true,
     });
   }
-  await expect(row.getByRole("cell", { name: "9", exact: true })).toBeVisible();
+  await expect(
+    row.getByRole("cell", { name: "每隔 32400 秒", exact: true }),
+  ).toBeVisible();
   await expect(page.locator(".mf-automation-success-toast")).toHaveCount(0, {
     timeout: 6_000,
   });
@@ -1689,22 +1691,41 @@ for (const technicalSibling of [false, true]) {
   });
 }
 
-test("an over-bound ceiling runs once when the actual manifest fits the bound", async ({
-  page,
-}) => {
+test("Run once uses the shared configured file limit", async ({ page }) => {
   await publishRunOnceDefinition(page, { sourceScope: "电影" });
-  await openLifecycleEdit(page);
-  await page.getByLabel("处理上限").fill("150");
-  await page.getByRole("button", { name: "保存", exact: true }).click();
-  // The confirmed Save returns to the workspace list.
-  await expect(page).toHaveURL(/\/operations\/automation(\?.*)?$/);
-  const id = await runOnceFromList(page);
-  expect((await runOnceState(page, id)).effectivePrimaryLimit).toBe(100);
-  const result = await page.request.post(
-    `/__harness__/run-automation-run-once-worker?discoveryId=${id}`,
-  );
-  expect(await result.json()).toMatchObject({
-    advanced: true,
-    status: "completed",
-  });
+  const prior = (await engineSettings(page)).target!.values;
+  try {
+    await connectOn(page, "/configuration");
+    const settings = page.getByRole("region", { name: "系统运行设置" });
+    await settings.getByLabel("单次整理文件上限").fill("1");
+    await settings.getByRole("button", { name: "保存设置" }).click();
+    await expect(settings.getByText(/已发布新的目标值/)).toBeVisible();
+
+    await openAutomationList(page);
+    const row = page.locator(
+      `[data-automation-definition-row="${DEFINITION_ID}"]`,
+    );
+    await row.getByRole("button", { name: "运行一次", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "确认运行一次" });
+    await expect(dialog.getByText("1 个主文件", { exact: true })).toBeVisible();
+    const admitted = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        response.url().endsWith("/run-once"),
+    );
+    await dialog.getByRole("button", { name: "确认运行", exact: true }).click();
+    const response = await admitted;
+    expect(response.status()).toBe(202);
+    const { taskId: id } = (await response.json()) as { taskId: string };
+    expect((await runOnceState(page, id)).effectivePrimaryLimit).toBe(1);
+    const result = await page.request.post(
+      `/__harness__/run-automation-run-once-worker?discoveryId=${id}`,
+    );
+    expect(await result.json()).toMatchObject({
+      advanced: true,
+      status: "completed",
+    });
+  } finally {
+    await restoreEngineSettings(page, prior);
+  }
 });

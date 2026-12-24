@@ -1031,6 +1031,11 @@ export function ManualOrganizeDialog({
         renderRow={(row, phase) => renderFilesOverviewRow(row, false, phase)}
         taskFacts={filesTaskItemFacts}
         selection={preparation?.selection}
+        reachedFileLimit={
+          preparation?.progress.reasons.some(
+            (reason) => reason.reason === "per_run_file_limit",
+          ) === true
+        }
         notice={filesOverviewNotice}
         blocker={filesSettledOverview ? null : confirmationBlocker}
         rangeReanalysisPending={rangeReanalysisPending}

@@ -1215,7 +1215,7 @@ describe("AutomationLifecyclePage", () => {
           // always belong to the same publication.
           return peerPublished
             ? jsonResponse({
-                definition: definition({ itemLimit: 9 }),
+                definition: definition({ intervalSeconds: 32400 }),
                 active: {
                   ...ACTIVE,
                   revisionId: "revision-active-2",
@@ -1247,7 +1247,10 @@ describe("AutomationLifecyclePage", () => {
           }
           savedBodies.push(body);
           return jsonResponse(
-            publication("edit", definition({ itemLimit: 9, name: "Nightly" })),
+            publication(
+              "edit",
+              definition({ intervalSeconds: 32400, name: "Nightly" }),
+            ),
           );
         }
         return jsonResponse({ error: { code: "not_found" } }, 404);
@@ -1257,7 +1260,7 @@ describe("AutomationLifecyclePage", () => {
     await connect();
     renderApp("/operations/automation/lifecycle/nightly");
     await screen.findByRole("heading", { name: "编辑自动化任务" });
-    expect(screen.getByLabelText("处理上限")).toHaveValue("10");
+    expect(screen.getByLabelText("执行间隔")).toHaveValue("3600");
     // The operator changes only the Name; the candidate is composed against
     // the observed Active revision.
     await userEvent.type(screen.getByLabelText(/任务名称/), " retained");
@@ -1281,7 +1284,7 @@ describe("AutomationLifecyclePage", () => {
     expect(screen.getByRole("group", { name: "提交反馈" })).toHaveTextContent(
       "本次输入不会覆盖新配置。请关闭后从清单重新打开。",
     );
-    expect(screen.getByLabelText("处理上限")).toHaveValue("10");
+    expect(screen.getByLabelText("执行间隔")).toHaveValue("3600");
     await expect(screen.getByLabelText(/任务名称/)).toHaveValue(
       "Nightly retained",
     );
@@ -1327,8 +1330,8 @@ describe("AutomationLifecyclePage", () => {
     await screen.findByRole("heading", { name: "编辑自动化任务" });
     await userEvent.clear(screen.getByLabelText(/任务名称/));
     await userEvent.type(screen.getByLabelText(/任务名称/), "启用并保存");
-    await userEvent.clear(screen.getByLabelText("处理上限"));
-    await userEvent.type(screen.getByLabelText("处理上限"), "12");
+    await userEvent.clear(screen.getByLabelText("执行间隔"));
+    await userEvent.type(screen.getByLabelText("执行间隔"), "12");
     await userEvent.click(screen.getByLabelText("启用定时计划"));
     await userEvent.click(screen.getByRole("button", { name: "保存" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -1367,7 +1370,7 @@ describe("AutomationLifecyclePage", () => {
       await screen.findByRole("dialog", { name: "编辑自动化任务" }),
     ).getByLabelText(/任务名称/);
     await waitFor(() => expect(reopened).toHaveValue("启用并保存"));
-    expect(screen.getByLabelText("处理上限")).toHaveValue("12");
+    expect(screen.getByLabelText("执行间隔")).toHaveValue("12");
     expect(screen.getByLabelText("启用定时计划")).toBeChecked();
 
     await userEvent.clear(reopened);
@@ -1383,9 +1386,9 @@ describe("AutomationLifecyclePage", () => {
     expect((writes[1]?.body?.object as Record<string, unknown>).enabled).toBe(
       true,
     );
-    expect((writes[1]?.body?.object as Record<string, unknown>).itemLimit).toBe(
-      12,
-    );
+    expect(
+      (writes[1]?.body?.object as Record<string, unknown>).intervalSeconds,
+    ).toBe(12);
     expect(saved.enabled).toBe(true);
   });
 
@@ -1417,7 +1420,7 @@ describe("AutomationLifecyclePage", () => {
         return peerRead
           ? jsonResponse({
               ...editProjection(),
-              definition: definition({ itemLimit: 9 }),
+              definition: definition({ intervalSeconds: 32400 }),
               active: peerActive,
             })
           : jsonResponse(editProjection());
@@ -1441,7 +1444,7 @@ describe("AutomationLifecyclePage", () => {
     await waitFor(() => expect(name).toHaveValue("Nightly"));
     // The values shown are the ones the projection read together with its own
     // Active; the newer authority Active is never joined to them.
-    expect(screen.getByLabelText("\u5904\u7406\u4e0a\u9650")).toHaveValue("10");
+    expect(screen.getByLabelText("执行间隔")).toHaveValue("3600");
     await userEvent.clear(name);
     await userEvent.type(name, "\u4e0d\u5e94\u53d1\u5e03");
     await screen.findByText(/配置已更新，未保存/);
@@ -1488,7 +1491,7 @@ describe("AutomationLifecyclePage", () => {
       )
         return jsonResponse({
           ...editProjection(),
-          definition: definition({ itemLimit: 9 }),
+          definition: definition({ intervalSeconds: 32400 }),
           active: newerActive,
         });
       if (call.method === "PUT") {
@@ -1514,6 +1517,8 @@ describe("AutomationLifecyclePage", () => {
     );
     const write = calls.find((call) => call.method === "PUT");
     expect(write?.body?.expectedRevisionId).toBe("revision-newer");
-    expect((write?.body?.object as Record<string, unknown>).itemLimit).toBe(9);
+    expect(
+      (write?.body?.object as Record<string, unknown>).intervalSeconds,
+    ).toBe(32400);
   });
 });

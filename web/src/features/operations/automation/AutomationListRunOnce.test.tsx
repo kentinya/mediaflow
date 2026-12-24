@@ -288,6 +288,7 @@ function principalResponse(): Response {
 }
 
 const formAuthority = {
+  maximumFilesPerRun: 23,
   active: {
     revisionId: ACTIVE_REVISION,
     version: 3,
@@ -361,7 +362,7 @@ afterEach(() => {
 });
 
 describe("Automation list Run once", () => {
-  it("confirms the saved scope and caps the displayed limit without submitting", async () => {
+  it("confirms the saved scope and shows the shared file limit without submitting", async () => {
     const user = userEvent.setup();
     const calls = recordingFetch((call) =>
       baseResponder(
@@ -375,7 +376,7 @@ describe("Automation list Run once", () => {
     await user.click(target.getByRole("button", { name: "运行一次" }));
     const dialog = await screen.findByRole("dialog", { name: "确认运行一次" });
     expect(within(dialog).getByText("电影")).toBeVisible();
-    expect(within(dialog).getByText("100 项")).toBeVisible();
+    expect(within(dialog).getByText("23 个主文件")).toBeVisible();
     expect(within(dialog).getByRole("button", { name: "取消" })).toHaveFocus();
     expect(
       calls.filter(

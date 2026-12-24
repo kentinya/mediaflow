@@ -545,20 +545,6 @@ export function validateCreateForm(
     }
   }
 
-  const itemLimit = Number(form.itemLimit);
-  if (
-    !/^\d+$/.test(form.itemLimit) ||
-    !Number.isInteger(itemLimit) ||
-    itemLimit < authority.limits.itemLimitMinimum ||
-    itemLimit > authority.limits.itemLimitMaximum
-  ) {
-    issues.push({
-      fieldId: "automation-create-limit",
-      label: "处理上限",
-      message: `请输入 ${authority.limits.itemLimitMinimum}–${authority.limits.itemLimitMaximum} 之间的整数。`,
-    });
-  }
-
   if (form.schedule === "interval") {
     const secondsText = intervalSecondsFromForm(
       form.intervalValue,

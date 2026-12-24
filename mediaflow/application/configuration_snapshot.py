@@ -1909,6 +1909,7 @@ def build_first_setup_starter_document(bootstrap) -> dict[str, object]:
             "workerPollSeconds": 2,
             "schedulerPollSeconds": 5,
             "maximumActiveJobs": 100,
+            "maximumFilesPerRun": 100,
         },
         "notifications": {
             "pollSeconds": 5,

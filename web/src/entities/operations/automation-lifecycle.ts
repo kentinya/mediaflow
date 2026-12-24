@@ -145,6 +145,7 @@ export interface AutomationDefinitionFormAuthorityModel {
     readonly sourceCleanup: boolean;
   } | null;
   readonly active: AutomationActiveIdentityModel;
+  readonly maximumFilesPerRun: number | null;
   readonly fields: readonly string[];
   readonly defaults: Record<string, unknown>;
   readonly resourceLibraries: readonly AutomationResourceLibraryOption[];
@@ -316,6 +317,10 @@ export function normalizeAutomationFormAuthority(
             enable: boundedReason(rawReasons["enable"]),
             createEnabled: boundedReason(rawReasons["createEnabled"]),
           },
+    maximumFilesPerRun:
+      source["maximumFilesPerRun"] === undefined
+        ? null
+        : count(source, "maximumFilesPerRun"),
     limits: {
       id: count(limits, "id"),
       name: count(limits, "name"),

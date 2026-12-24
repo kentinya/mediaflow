@@ -4489,8 +4489,9 @@ const AUTOMATION_TASK_ID = "automation-task-e2e-001";
  * the built create dialog can issue only the same reads and the same checked
  * create command the real backend accepts.
  */
-function automationFocusedFormAuthority() {
+function automationFocusedFormAuthority(session) {
   return {
+    maximumFilesPerRun: automationState(session).maximumFilesPerRun,
     active: {
       revisionId: AUTOMATION_ACTIVE_REVISION,
       version: 3,
@@ -4558,6 +4559,7 @@ function automationState(session) {
       previewCreated: false,
       previewStale: false,
       workerPollSeconds: 2,
+      maximumFilesPerRun: 100,
       activated: false,
       hostileReadiness: false,
       createdDefinition: null,
@@ -4570,6 +4572,7 @@ function automationState(session) {
 
 const AUTOMATION_ENGINE_SETTING_FIELDS = new Set([
   "automation.maximumActiveJobs",
+  "automation.maximumFilesPerRun",
   "automation.workerPollSeconds",
   "automation.schedulerPollSeconds",
 ]);
@@ -4580,6 +4583,7 @@ function automationSettingsValues(session) {
   const state = automationState(session);
   return {
     "automation.maximumActiveJobs": 100,
+    "automation.maximumFilesPerRun": state.maximumFilesPerRun,
     "automation.workerPollSeconds": state.workerPollSeconds,
     "automation.schedulerPollSeconds": 5,
   };
@@ -4602,7 +4606,7 @@ function automationSettingsField(fieldPath, overrides = {}) {
 }
 
 /**
- * The focused three-field system runtime settings document.
+ * The focused system runtime settings document.
  *
  * It mirrors the real Python projection (proved by
  * tests/test_automation_settings_management.py): the published target is stated
@@ -4642,6 +4646,14 @@ function automationSettingsDocument(session) {
         maximum: 10000,
         unit: "个任务",
       }),
+      automationSettingsField("automation.maximumFilesPerRun", {
+        label: "单次整理文件上限",
+        valueType: "integer",
+        integer: true,
+        minimum: 1,
+        maximum: 100,
+        unit: "个主文件",
+      }),
       automationSettingsField("automation.workerPollSeconds", {
         label: "Worker 轮询间隔",
         consumer: "worker",
@@ -4677,9 +4689,14 @@ function automationSettingsDocument(session) {
       api: {
         service: "api",
         field: "automation.maximumActiveJobs",
-        fields: ["automation.maximumActiveJobs"],
+        fields: [
+          "automation.maximumActiveJobs",
+          "automation.maximumFilesPerRun",
+        ],
         publishedValues: {
           "automation.maximumActiveJobs": 100,
+          "automation.maximumFilesPerRun":
+            values["automation.maximumFilesPerRun"],
         },
         adopted: false,
         basis: "api_local",
@@ -7159,6 +7176,14 @@ const SETTINGS_FIELD_META = [
     "Automation",
     "automation.maximumActiveJobs",
     "Organizing queue limit",
+    "integer",
+    "hot_consumed",
+    100,
+  ],
+  [
+    "Automation",
+    "automation.maximumFilesPerRun",
+    "Files per organizing run",
     "integer",
     "hot_consumed",
     100,
@@ -13465,7 +13490,7 @@ const server = createServer(async (req, res) => {
               durableState: "active_unchanged",
               sideEffects: "none",
               retrySafe: true,
-              nextAction: "submit the three fields",
+              nextAction: "submit the runtime settings",
             },
           },
         });
@@ -13484,7 +13509,7 @@ const server = createServer(async (req, res) => {
               durableState: "active_unchanged",
               sideEffects: "none",
               retrySafe: true,
-              nextAction: "edit only the three system runtime settings",
+              nextAction: "edit only the system runtime settings",
             },
           },
         });
@@ -13492,6 +13517,7 @@ const server = createServer(async (req, res) => {
       }
       const invalidInteger = Object.entries({
         "automation.maximumActiveJobs": [1, 10000],
+        "automation.maximumFilesPerRun": [1, 100],
       }).find(([field, [low, high]]) => {
         const value = settings[field];
         return (
@@ -13559,6 +13585,7 @@ const server = createServer(async (req, res) => {
         return;
       }
       state.workerPollSeconds = settings["automation.workerPollSeconds"];
+      state.maximumFilesPerRun = settings["automation.maximumFilesPerRun"];
       recordManualRequestForSession({
         method: "PUT",
         objectId: null,
@@ -13639,7 +13666,7 @@ const server = createServer(async (req, res) => {
       path: "/api/operations/automation/definitions",
       body: null,
     });
-    sendJson(res, 200, automationFocusedFormAuthority());
+    sendJson(res, 200, automationFocusedFormAuthority(session));
     return;
   }
   if (
@@ -14801,6 +14828,7 @@ const server = createServer(async (req, res) => {
       previewCreated: false,
       previewStale: false,
       workerPollSeconds: 2,
+      maximumFilesPerRun: 100,
       activated: false,
       createdDefinition: null,
       copiedDefinition: null,

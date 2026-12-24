@@ -27,7 +27,7 @@ export const MAX_DISCOVERY_PATH = 4096;
 export const MAX_DISCOVERY_NAME = 255;
 export const MAX_DISCOVERY_FINDINGS = 100;
 export const MAX_DISCOVERY_SOURCES = 100;
-export const MAX_DISCOVERY_SCOPES = 100;
+export const MAX_DISCOVERY_SCOPES = 1000;
 
 export type OrganizeDiscoveryStatus =
   | "queued"

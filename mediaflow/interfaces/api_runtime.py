@@ -239,6 +239,9 @@ class ApiRuntime:
                     "automation.maximumActiveJobs": (
                         runtime_configuration.automation_maximum_active_jobs
                     ),
+                    "automation.maximumFilesPerRun": (
+                        runtime_configuration.automation_maximum_files_per_run
+                    ),
                     "operationalLogging.enabled": runtime_configuration.operational_logging_enabled,
                     "operationalLogging.minimumLevel": (
                         runtime_configuration.operational_logging_minimum_level.name

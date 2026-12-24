@@ -87,7 +87,7 @@ export function normalizeMutationFailureDetails(
     Number.isSafeInteger(record.currentVersion)
       ? { currentVersion: record.currentVersion }
       : {}),
-    // The three-field settings boundary reports which field it refused, so the
+    // The runtime settings boundary reports which field it refused, so the
     // form can point at it instead of showing a generic rejection.
     ...(typeof record.field === "string" && record.field.length <= 128
       ? { field: record.field }

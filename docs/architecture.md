@@ -303,7 +303,9 @@ current references. Publication records intent and does not itself start a Task.
 The Scheduler admits due definitions using the published schedule, current authorization and
 immutable snapshot. Run once is an explicit independent admission and does not alter the schedule.
 Both paths use the resident Worker, shared discovery/analysis, production planning and Organizer
-execution. Files and Automation share the same capacity authority. A due occurrence or Run once
+execution. Files, Run once and due runs pin the same system setting for the maximum primary files
+per run. Excess eligible files stay at the source. Files still requires explicit confirmation of
+its bounded plan. Files and Automation share the same queue capacity authority. A due occurrence or Run once
 counts once as an original execution; preparation and rejected admission do not count. Schedule
 removal or disable withdraws future intent without rewriting admitted work. Unchanged schedules keep
 their existing authorization across unrelated publication.

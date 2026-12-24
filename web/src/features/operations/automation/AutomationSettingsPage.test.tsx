@@ -122,6 +122,7 @@ function instance(status: string, overrides: Json = {}): Json {
 
 function settingsDocument(overrides: Json = {}): Json {
   const values = {
+    "automation.maximumFilesPerRun": 100,
     "automation.maximumActiveJobs": 100,
     "automation.workerPollSeconds": 2,
     "automation.schedulerPollSeconds": 5,
@@ -133,6 +134,13 @@ function settingsDocument(overrides: Json = {}): Json {
     authority: "MANAGED",
     canManage: true,
     fields: [
+      field("automation.maximumFilesPerRun", "单次整理文件上限", {
+        valueType: "integer",
+        integer: true,
+        minimum: 1,
+        maximum: 100,
+        unit: "个主文件",
+      }),
       field("automation.maximumActiveJobs", "并行任务上限", {
         valueType: "integer",
         integer: true,
@@ -175,6 +183,7 @@ function settingsDocument(overrides: Json = {}): Json {
         field: "automation.maximumActiveJobs",
         fields: ["automation.maximumActiveJobs"],
         publishedValues: {
+          "automation.maximumFilesPerRun": 100,
           "automation.maximumActiveJobs": 100,
         },
         adopted: false,
@@ -213,6 +222,7 @@ function otherWriterTarget(): Json {
     revisionVersion: 8,
     digest: "digest-published-2",
     values: {
+      "automation.maximumFilesPerRun": 100,
       "automation.maximumActiveJobs": 100,
       "automation.workerPollSeconds": 2,
       "automation.schedulerPollSeconds": 9,
@@ -372,6 +382,7 @@ describe("Automation engine settings surface", () => {
                   revisionVersion: 8,
                   digest: "digest-published-2",
                   values: {
+                    "automation.maximumFilesPerRun": 100,
                     "automation.maximumActiveJobs": 42,
                     "automation.workerPollSeconds": 1.5,
                     "automation.schedulerPollSeconds": 5,
@@ -427,6 +438,7 @@ describe("Automation engine settings surface", () => {
     expect(body["expectedRevisionId"]).toBe(TARGET_REVISION);
     expect(body["expectedDigest"]).toBe("digest-published-1");
     expect(body["settings"]).toEqual({
+      "automation.maximumFilesPerRun": 100,
       "automation.maximumActiveJobs": 42,
       "automation.workerPollSeconds": 1.5,
       "automation.schedulerPollSeconds": 5,
@@ -732,6 +744,7 @@ describe("Automation engine settings surface", () => {
                     revisionVersion: 9,
                     digest: "digest-published-4",
                     values: {
+                      "automation.maximumFilesPerRun": 100,
                       "automation.maximumActiveJobs": 41,
                       "automation.workerPollSeconds": 2,
                       "automation.schedulerPollSeconds": 5,
@@ -751,6 +764,7 @@ describe("Automation engine settings surface", () => {
                       revisionVersion: 9,
                       digest: "digest-published-4",
                       values: {
+                        "automation.maximumFilesPerRun": 100,
                         "automation.maximumActiveJobs": 41,
                         "automation.workerPollSeconds": 2,
                         "automation.schedulerPollSeconds": 5,
@@ -841,6 +855,7 @@ describe("Automation engine settings surface", () => {
                       revisionVersion: 10,
                       digest: "digest-published-5",
                       values: {
+                        "automation.maximumFilesPerRun": 100,
                         "automation.maximumActiveJobs": 41,
                         "automation.workerPollSeconds": 3,
                         "automation.schedulerPollSeconds": 5,
@@ -863,6 +878,7 @@ describe("Automation engine settings surface", () => {
                     revisionVersion: 11,
                     digest: "digest-published-6",
                     values: {
+                      "automation.maximumFilesPerRun": 100,
                       "automation.maximumActiveJobs": 41,
                       "automation.workerPollSeconds": 4,
                       "automation.schedulerPollSeconds": 5,
@@ -883,6 +899,7 @@ describe("Automation engine settings surface", () => {
                       revisionVersion: 10,
                       digest: "digest-published-5",
                       values: {
+                        "automation.maximumFilesPerRun": 100,
                         "automation.maximumActiveJobs": 41,
                         "automation.workerPollSeconds": 3,
                         "automation.schedulerPollSeconds": 5,
@@ -942,11 +959,13 @@ describe("Automation engine settings surface", () => {
     const retained = {
       submissionId: "submission-lost-rejection-1",
       input: {
+        "automation.maximumFilesPerRun": "100",
         "automation.maximumActiveJobs": "61",
         "automation.workerPollSeconds": "2",
         "automation.schedulerPollSeconds": "5",
       },
       submittedValues: {
+        "automation.maximumFilesPerRun": 100,
         "automation.maximumActiveJobs": 61,
         "automation.workerPollSeconds": 2,
         "automation.schedulerPollSeconds": 5,
@@ -955,6 +974,7 @@ describe("Automation engine settings surface", () => {
       baselineRevisionVersion: 7,
       baselineDigest: "digest-published-1",
       baselineValues: {
+        "automation.maximumFilesPerRun": "100",
         "automation.maximumActiveJobs": "100",
         "automation.workerPollSeconds": "2",
         "automation.schedulerPollSeconds": "5",
@@ -990,6 +1010,7 @@ describe("Automation engine settings surface", () => {
               revisionVersion: 8,
               digest: "digest-published-2",
               values: {
+                "automation.maximumFilesPerRun": 100,
                 "automation.maximumActiveJobs": 41,
                 "automation.workerPollSeconds": 2,
                 "automation.schedulerPollSeconds": 5,
@@ -1067,11 +1088,13 @@ describe("Automation engine settings surface", () => {
     const retained = {
       submissionId: "submission-invalid-3-5",
       input: {
+        "automation.maximumFilesPerRun": "100",
         "automation.maximumActiveJobs": "3.5",
         "automation.workerPollSeconds": "2",
         "automation.schedulerPollSeconds": "5",
       },
       submittedValues: {
+        "automation.maximumFilesPerRun": 100,
         "automation.maximumActiveJobs": 3.5,
         "automation.workerPollSeconds": 2,
         "automation.schedulerPollSeconds": 5,
@@ -1080,6 +1103,7 @@ describe("Automation engine settings surface", () => {
       baselineRevisionVersion: 7,
       baselineDigest: "digest-published-1",
       baselineValues: {
+        "automation.maximumFilesPerRun": "100",
         "automation.maximumActiveJobs": "100",
         "automation.workerPollSeconds": "2",
         "automation.schedulerPollSeconds": "5",
@@ -1128,6 +1152,7 @@ describe("Automation engine settings surface", () => {
                   revisionVersion: 9,
                   digest: "digest-published-9",
                   values: {
+                    "automation.maximumFilesPerRun": 100,
                     "automation.maximumActiveJobs": 4,
                     "automation.workerPollSeconds": 2,
                     "automation.schedulerPollSeconds": 9,
@@ -1143,6 +1168,7 @@ describe("Automation engine settings surface", () => {
             target: {
               ...otherWriterTarget(),
               values: {
+                "automation.maximumFilesPerRun": 100,
                 "automation.maximumActiveJobs": 100,
                 "automation.workerPollSeconds": 2,
                 "automation.schedulerPollSeconds": 9,
@@ -1204,6 +1230,7 @@ describe("Automation engine settings surface", () => {
     const submitted = putBodies.filter((body) => body["reconcile"] !== true)[0];
     expect(submitted["expectedRevisionId"]).toBe("revision-published-2");
     expect(submitted["settings"]).toEqual({
+      "automation.maximumFilesPerRun": 100,
       "automation.maximumActiveJobs": 4,
       "automation.workerPollSeconds": 2,
       "automation.schedulerPollSeconds": 9,
@@ -1219,11 +1246,13 @@ describe("Automation engine settings surface", () => {
     const retained = {
       submissionId: "submission-base-no-baseline",
       input: {
+        "automation.maximumFilesPerRun": "100",
         "automation.maximumActiveJobs": "80",
         "automation.workerPollSeconds": "2",
         "automation.schedulerPollSeconds": "5",
       },
       submittedValues: {
+        "automation.maximumFilesPerRun": 100,
         "automation.maximumActiveJobs": 80,
         "automation.workerPollSeconds": 2,
         "automation.schedulerPollSeconds": 5,
@@ -1267,6 +1296,7 @@ describe("Automation engine settings surface", () => {
                   revisionVersion: 9,
                   digest: "digest-published-9",
                   values: {
+                    "automation.maximumFilesPerRun": 100,
                     "automation.maximumActiveJobs": 61,
                     "automation.workerPollSeconds": 2,
                     "automation.schedulerPollSeconds": 5,
@@ -1284,6 +1314,7 @@ describe("Automation engine settings surface", () => {
               revisionVersion: 8,
               digest: "digest-published-2",
               values: {
+                "automation.maximumFilesPerRun": 100,
                 "automation.maximumActiveJobs": 41,
                 "automation.workerPollSeconds": 2,
                 "automation.schedulerPollSeconds": 5,
@@ -1343,6 +1374,7 @@ describe("Automation engine settings surface", () => {
     const submitted = putBodies.filter((body) => body["reconcile"] !== true)[0];
     expect(submitted["expectedRevisionId"]).toBe("revision-published-2");
     expect(submitted["settings"]).toEqual({
+      "automation.maximumFilesPerRun": 100,
       "automation.maximumActiveJobs": 61,
       "automation.workerPollSeconds": 2,
       "automation.schedulerPollSeconds": 5,
@@ -1533,6 +1565,7 @@ describe("Automation engine settings surface", () => {
                     revisionVersion: 9,
                     digest: "digest-published-3",
                     values: {
+                      "automation.maximumFilesPerRun": 100,
                       "automation.maximumActiveJobs": 70,
                       "automation.workerPollSeconds": 2,
                       "automation.schedulerPollSeconds": 9,
@@ -1604,6 +1637,7 @@ describe("Automation engine settings surface", () => {
       expect(putBody!["expectedRevisionId"]).toBe("revision-published-2");
       expect(putBody!["expectedDigest"]).toBe("digest-published-2");
       expect(putBody!["settings"]).toEqual({
+        "automation.maximumFilesPerRun": 100,
         "automation.maximumActiveJobs": 70,
         "automation.workerPollSeconds": 2,
         "automation.schedulerPollSeconds": 9,
@@ -1636,6 +1670,7 @@ describe("Automation engine settings surface", () => {
                     revisionVersion: 10,
                     digest: "digest-published-4",
                     values: {
+                      "automation.maximumFilesPerRun": 100,
                       "automation.maximumActiveJobs": 70,
                       "automation.workerPollSeconds": 2,
                       "automation.schedulerPollSeconds": 5,
@@ -1655,6 +1690,7 @@ describe("Automation engine settings surface", () => {
                 revisionVersion: 8,
                 digest: "digest-published-2b",
                 values: {
+                  "automation.maximumFilesPerRun": 100,
                   "automation.maximumActiveJobs": 90,
                   "automation.workerPollSeconds": 2,
                   "automation.schedulerPollSeconds": 5,
@@ -1752,6 +1788,7 @@ describe("Automation engine settings surface", () => {
                 revisionVersion: 8,
                 digest: "digest-published-2c",
                 values: {
+                  "automation.maximumFilesPerRun": 100,
                   "automation.maximumActiveJobs": 90,
                   "automation.workerPollSeconds": 2,
                   "automation.schedulerPollSeconds": 5,
@@ -1814,11 +1851,13 @@ describe("Automation engine settings surface", () => {
       const retained = {
         submissionId: "submission-same-field-lost-409",
         input: {
+          "automation.maximumFilesPerRun": "100",
           "automation.maximumActiveJobs": "61",
           "automation.workerPollSeconds": "2",
           "automation.schedulerPollSeconds": "5",
         },
         submittedValues: {
+          "automation.maximumFilesPerRun": 100,
           "automation.maximumActiveJobs": 61,
           "automation.workerPollSeconds": 2,
           "automation.schedulerPollSeconds": 5,
@@ -1828,6 +1867,7 @@ describe("Automation engine settings surface", () => {
         baselineDigest: "digest-published-1",
         // Original 4: the value both writers started from.
         baselineValues: {
+          "automation.maximumFilesPerRun": "100",
           "automation.maximumActiveJobs": "4",
           "automation.workerPollSeconds": "2",
           "automation.schedulerPollSeconds": "5",
@@ -1841,6 +1881,7 @@ describe("Automation engine settings surface", () => {
         revisionVersion: 12,
         digest: "digest-published-71",
         values: {
+          "automation.maximumFilesPerRun": 100,
           "automation.maximumActiveJobs": 71,
           "automation.workerPollSeconds": 2,
           "automation.schedulerPollSeconds": 5,
@@ -1884,6 +1925,7 @@ describe("Automation engine settings surface", () => {
                       revisionVersion: 13,
                       digest: "digest-published-61",
                       values: {
+                        "automation.maximumFilesPerRun": 100,
                         "automation.maximumActiveJobs": 61,
                         "automation.workerPollSeconds": 2,
                         "automation.schedulerPollSeconds": 5,
@@ -2006,6 +2048,7 @@ describe("Automation engine settings surface", () => {
       let revision = 0;
       const putBodies: Json[] = [];
       const currentValues = () => ({
+        "automation.maximumFilesPerRun": 100,
         "automation.maximumActiveJobs":
           revision === 0 ? 100 : revision === 1 ? 62 : 63,
         "automation.workerPollSeconds": 2,
@@ -2048,6 +2091,7 @@ describe("Automation engine settings surface", () => {
                   revisionVersion: 7,
                   digest: "digest-published-1",
                   values: {
+                    "automation.maximumFilesPerRun": 100,
                     "automation.maximumActiveJobs": 100,
                     "automation.workerPollSeconds": 2,
                     "automation.schedulerPollSeconds": 5,
@@ -2071,6 +2115,7 @@ describe("Automation engine settings surface", () => {
                 values:
                   revision === 0
                     ? {
+                        "automation.maximumFilesPerRun": 100,
                         "automation.maximumActiveJobs": 100,
                         "automation.workerPollSeconds": 2,
                         "automation.schedulerPollSeconds": 9,
@@ -2127,6 +2172,7 @@ describe("Automation engine settings surface", () => {
         expect(putBodies).toHaveLength(1);
       });
       expect(putBodies[0]["settings"] as Json).toEqual({
+        "automation.maximumFilesPerRun": 100,
         "automation.maximumActiveJobs": 62,
         "automation.workerPollSeconds": 2,
         "automation.schedulerPollSeconds": 9,
@@ -2164,6 +2210,7 @@ describe("Automation engine settings surface", () => {
         expect(putBodies).toHaveLength(2);
       });
       expect(putBodies[1]["settings"] as Json).toEqual({
+        "automation.maximumFilesPerRun": 100,
         "automation.maximumActiveJobs": 63,
         "automation.workerPollSeconds": 2,
         "automation.schedulerPollSeconds": 9,
@@ -2181,11 +2228,13 @@ describe("Automation engine settings surface", () => {
       const retained = {
         submissionId: "submission-current-read-fails",
         input: {
+          "automation.maximumFilesPerRun": "100",
           "automation.maximumActiveJobs": "61",
           "automation.workerPollSeconds": "2",
           "automation.schedulerPollSeconds": "5",
         },
         submittedValues: {
+          "automation.maximumFilesPerRun": 100,
           "automation.maximumActiveJobs": 61,
           "automation.workerPollSeconds": 2,
           "automation.schedulerPollSeconds": 5,
@@ -2194,6 +2243,7 @@ describe("Automation engine settings surface", () => {
         baselineRevisionVersion: 7,
         baselineDigest: "digest-published-1",
         baselineValues: {
+          "automation.maximumFilesPerRun": "100",
           "automation.maximumActiveJobs": "100",
           "automation.workerPollSeconds": "2",
           "automation.schedulerPollSeconds": "5",
@@ -2297,6 +2347,7 @@ describe("Automation engine settings surface", () => {
         revisionVersion: 8,
         digest,
         values: {
+          "automation.maximumFilesPerRun": 100,
           "automation.maximumActiveJobs": capacity,
           "automation.workerPollSeconds": 2,
           "automation.schedulerPollSeconds": 5,
@@ -2409,11 +2460,13 @@ describe("Automation engine settings surface", () => {
     const retained = {
       submissionId: "submission-reload-1",
       input: {
+        "automation.maximumFilesPerRun": "100",
         "automation.maximumActiveJobs": "80",
         "automation.workerPollSeconds": "2",
         "automation.schedulerPollSeconds": "5",
       },
       submittedValues: {
+        "automation.maximumFilesPerRun": 100,
         "automation.maximumActiveJobs": 80,
         "automation.workerPollSeconds": 2,
         "automation.schedulerPollSeconds": 5,
@@ -2526,6 +2579,7 @@ describe("Automation engine settings surface", () => {
                 field: "automation.maximumActiveJobs",
                 fields: ["automation.maximumActiveJobs"],
                 publishedValues: {
+                  "automation.maximumFilesPerRun": 100,
                   "automation.maximumActiveJobs": 100,
                 },
                 adopted: false,

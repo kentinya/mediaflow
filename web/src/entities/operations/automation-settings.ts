@@ -5,7 +5,7 @@
  * `/api/operations/automation/settings`. Two truths are kept strictly apart
  * here, exactly as the API states them:
  *
- * - the **published target** — the three shared runtime values of the current
+ * - the **published target** — the shared runtime values of the current
  *   immutable Active snapshot, with its revision identity; and
  * - the **adoption** — what each relevant live resident process actually
  *   installed, reported by that consumer after it adopted the values.
@@ -24,8 +24,9 @@ import {
   readRecord,
 } from "../shared/normalize";
 
-/** The exact three fields this form publishes, in operator order. */
+/** The shared runtime settings this form publishes, in operator order. */
 export const AUTOMATION_ENGINE_FIELDS = [
+  "automation.maximumFilesPerRun",
   "automation.maximumActiveJobs",
   "automation.workerPollSeconds",
   "automation.schedulerPollSeconds",
@@ -522,6 +523,7 @@ export function automationSettingsReconcileBody(
 ): Record<string, unknown> {
   const settings: Record<string, number | null> = {};
   for (const field of AUTOMATION_ENGINE_FIELDS) {
+    if (!(field in values)) continue;
     const raw = values[field];
     // The identical content the Save carried: a `null` entry stays `null` so the
     // backend's content fingerprint matches the refused request exactly.

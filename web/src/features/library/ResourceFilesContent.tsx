@@ -112,17 +112,13 @@ function FileBrowseView({
   const organizeCount = selectedRows.filter(
     (row) => row.organizeEligible,
   ).length;
-  // Both existing Files admission routes accept at most 100 selected scopes.
-  const exceedsOrganizeLimit = organizeCount > 100;
   const organizeHint = !canPrepareOrganize
     ? "当前账号没有整理权限"
-    : exceedsOrganizeLimit
-      ? "每次最多整理 100 个项目，请减少选择。"
-      : organizeCount === 0
-        ? "所选项目无法整理。"
-        : organizeCount !== selectedCount
-          ? `可进入整理分析 ${organizeCount} 个。`
-          : null;
+    : organizeCount === 0
+      ? "所选项目无法整理。"
+      : organizeCount !== selectedCount
+        ? `可进入整理分析 ${organizeCount} 个。`
+        : null;
   return (
     <LibraryFileList
       model={model}
@@ -167,12 +163,7 @@ function FileBrowseView({
                 ? undefined
                 : "files-batch-organize-hint"
             }
-            disabled={
-              !canPrepareOrganize ||
-              organizeCount === 0 ||
-              exceedsOrganizeLimit ||
-              previewing
-            }
+            disabled={!canPrepareOrganize || organizeCount === 0 || previewing}
           >
             <Icon name="operations" />
             <span>批量整理</span>

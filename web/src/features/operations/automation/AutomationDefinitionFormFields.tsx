@@ -781,43 +781,8 @@ export function AutomationDefinitionFormFields({
         </div>
       </section>
 
-      <section
-        className="mf-automation-create-section"
-        aria-label="处理限制与启用状态"
-      >
+      <section className="mf-automation-create-section" aria-label="启用状态">
         <div className="mf-automation-create-grid">
-          <div className="mf-automation-create-field">
-            <label htmlFor="automation-create-limit">处理上限</label>
-            <input
-              id="automation-create-limit"
-              type="text"
-              inputMode="numeric"
-              value={form.itemLimit}
-              disabled={locked}
-              aria-required="true"
-              aria-invalid={issueFor("automation-create-limit")}
-              onChange={(event) =>
-                updateFields({ itemLimit: event.target.value })
-              }
-            />
-            <p className="mf-automation-create-hint">
-              限制单次来源范围最多处理的数量（
-              {authority.limits.itemLimitMinimum}–
-              {authority.limits.itemLimitMaximum}
-              ）。超过上限时需要缩小来源范围；系统不会自动分批，也不会只处理前 N
-              个。
-            </p>
-            {shownIssues
-              .filter((issue) => issue.fieldId === "automation-create-limit")
-              .map((issue) => (
-                <p
-                  className="mf-automation-create-field-error"
-                  key={issue.message}
-                >
-                  {issue.message}
-                </p>
-              ))}
-          </div>
           <div className="mf-automation-create-field">
             <span className="mf-automation-create-label">启用自动化任务</span>
             <label

@@ -721,6 +721,7 @@ class SchedulerConfigurationSnapshot:
     configuration_snapshot_version: int | None = None
     resource_library_ids: tuple[str, ...] = ()
     enabled_resource_library_ids: tuple[str, ...] = ()
+    maximum_files_per_run: int | None = None
 
     def __post_init__(self) -> None:
         if not self.snapshot_id or not self.snapshot_digest:

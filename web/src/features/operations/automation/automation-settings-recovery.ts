@@ -68,6 +68,8 @@ export function sameTypedValue(
 
 function fieldLabel(field: AutomationEngineField): string {
   switch (field) {
+    case "automation.maximumFilesPerRun":
+      return "单次整理文件上限";
     case "automation.maximumActiveJobs":
       return "整理任务队列上限";
     case "automation.workerPollSeconds":

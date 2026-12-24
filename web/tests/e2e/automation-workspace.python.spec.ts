@@ -102,7 +102,6 @@ async function publishDefinition(
     await page.getByLabel("来源范围").selectOption("subdirectory");
     await page.getByLabel("来源子目录").fill(options.sourceScope);
   }
-  await page.getByLabel("处理上限").fill("5");
   await page.getByRole("button", { name: "创建任务" }).click();
   await expect(page.locator(".mf-automation-success-toast")).toContainText(
     "已创建",
