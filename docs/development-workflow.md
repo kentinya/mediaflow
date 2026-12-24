@@ -267,10 +267,14 @@ unmet outcomes), or PARTIAL / RESCOPE (Contract problem). Record reviewed range 
 SLICE; FIX REQUIRED does not fill closure reconciliation or erase prior facts.
 
 After PASS, reconcile CURRENT docs, Slice/Roadmap/Progress, requirements, journey/architecture and
-operator guidance in one coherent closure checkpoint. Record already-reviewed Implementation Head,
-`PASS / CLOSED`, and `TASK.md` as NO ACTIVE IMPLEMENTATION TASK with next action A SELECTS THE NEXT
-LARGE SLICE. Do not hide new product/scope changes in factual reconciliation. A selects the next
-large Slice only after closure; selecting it is a separate action.
+operator guidance in one coherent closure checkpoint. Rewrite the existing functional sections to
+reflect current behavior and accepted outcomes. Do not append Slice chapters, amendments or closure
+chronologies. Keep stable IDs and only the current rules, obligations and explicit deferrals. Record
+the reviewed Implementation Head and `PASS / CLOSED` in the Slice fields and rewrite its existing
+acceptance section to the concise final contract and review result. Set `TASK.md` to NO ACTIVE
+IMPLEMENTATION TASK with next action A SELECTS THE NEXT LARGE SLICE. Do not hide new product/scope
+changes in factual reconciliation. A selects the next large Slice only after closure; selecting it
+is a separate action.
 
 At closure, review [A](agent-experience/slice-owner-architect-final-reviewer.md),
 [B](agent-experience/task-planner-reviewer.md) and
@@ -290,9 +294,12 @@ problem→approach→applicability lessons, merge duplicates, add at most 1–3 
 | Product Experience / Architecture | Journeys / CURRENT vs TARGET contracts, not development diaries |
 
 Reference rules rather than copying them. Do not append each command/run/fix to scope documents.
-Superseded current prose may be removed after its checkpoint is reachable; retain stable IDs,
-accepted Base/Head/closure facts, current obligations and explicit deferrals. `docs/history/` stays
-LEGACY / READ ONLY; no rewrite, new Task archive or mechanical renumbering of old phases/fixes.
+At Slice closure, rewrite the original functional sections in place. Remove superseded prose and
+repeated acceptance history, while retaining stable IDs, the current obligation and explicit
+deferrals. Keep the Slice Base, reviewed Implementation Head and concise final review in its existing
+contract fields/sections. Detailed acceptance evidence stays in Git checkpoints. Do not create new
+archives, rewrite history or mechanically renumber old phases/fixes. Every Markdown file must remain
+under 60 KB; split oversized documents by functional responsibility and keep links to their sections.
 
 ## 12. Workspace and private configuration
 
@@ -303,7 +310,7 @@ and unstaged. Do not expose tokens, private endpoints, authorization headers, co
 
 ## 13. Legacy migration
 
-Historical accepted/rejected commits, original partial/hold/closure snapshots and preserved
-`docs/history/` remain immutable and reachable. Completed Task text may leave the working tree when
+Historical accepted/rejected commits and original partial/hold/closure snapshots remain immutable
+and reachable in Git. Completed Task text may leave the working tree when
 no active boundary/tool/link depends on it; Git is the detailed history. Omission from compact
 current documents never weakens required product, architecture, safety or active Contract scope.

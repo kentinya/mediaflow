@@ -1,0 +1,40 @@
+# V2 experience requirements
+
+[V2 Requirements index](v2-requirements.md) contains the authority and functional overview.
+
+### Experience and interface
+
+| ID | Requirement | Current meaning |
+|---|---|---|
+| V2-UX-001 | User experience is the primary product-design and acceptance criterion for V2 Operator Web journeys. | Normal operator journeys are Web-completable with task-oriented actions: no CLI fallback for an ordinary Web journey, no raw internal-token copy/paste as the final UX, no unnecessary implementation identifiers, and no repeated interaction without new human intent. |
+| V2-UX-002 | Safety, authority and data-integrity controls must be delivered with the lowest practical operator friction. | Scope validation, capability checks, limits, authorization binding, short-lived/scoped execution authority where required and backend permission enforcement are automatically composed by the product wherever technically safe. Extra interaction occurs only at meaningful authority, ambiguity, uncertain-effect or irreversible/destructive boundaries. |
+| V2-UX-003 | Implementation mechanisms must not define the operator journey. | Bearer tokens, execution tokens, revision IDs, locks, claims, checkpoints, grants or fencing mechanisms do not by themselves justify mandatory user exposure. They remain backend-authoritative and may be surfaced when useful for diagnosis/support, without weakening `V2-AUTH-*`, `V2-SAFE-*` or other authority requirements. |
+| V2-WEB-001 | V2 Operator Web is a first-class product surface for the operator journeys selected by the active V2 program. | Required operator outcomes are delivered through a discoverable Web surface, not only through internal APIs or CLI commands. |
+| V2-SHELL-001 | V2 uses one shared light operator shell across all V2 routes. | The shared left rail and account-only top bar follow the written Files/Shell composition on desktop and narrow screens. Files and the other workspaces use the same navigation, authentication and deep-link behavior. Page-level search and filters belong to the workspace or dialog that uses them. |
+| V2-UX-004 | Shared V2 actions are readable and usable across both themes, including Entry. | Primary, secondary, danger, link, icon and dialog actions preserve readable normal, hover, focus, busy and disabled states and keyboard names and focus. Enabled text meets AA contrast. Entry fields meet the same readability requirement. Existing authentication, action semantics and duplicate-submit guards apply. |
+| V2-UX-005 | 用户第 1 项：任务中心点击任务名称，以弹出卡片打开任务详情。 | 原列表作为背景且不挤窄；遮罩、卡片层级和进出效果与自动化新建协调，详情按内容设计。既有任务深链、刷新/认证续转、返回及列表条件/页/滚动/焦点保留；打开/关闭不执行工作。 |
+| V2-UX-006 | 用户第 2 项：任务详情人类可读、美观。 | 默认清楚呈现任务、流程状态、阶段/等待、进度、独立文件/附件结果和需处理项；来源/目标与现有动作易找。概览按流程状态→处理进度→文件结果分层，实际异常就近说明；可用取消在任务操作行，无可用操作时不显示空控制区。文件证据直接解释固定历史记录中的处理结果、来源/目标、识别/作品匹配、命名、分类及执行经过；技术标识/诊断可折叠，计划、日志/审计、导出和四类处理仍可达。长内容、窄屏、键盘、加载/错误可用；流程完成不冒充文件成功，不增通用技术失败恢复。 |
+| V2-UX-007 | 存储查看、添加和编辑使用居中卡片，分开诊断与发布。 | 保留提供商字段与引用。查看先显示详情，仅按权限及精确 Active 自动只读检查；配置保存本地校验并原子发布。开卡、提交反馈和恢复见 [Configuration and runtime](v2-platform-requirements.md#configuration-and-runtime)。 |
+| V2-UX-008 | 存储清单向下滚动加载，条目直接提供查看、编辑、复制、启停和移除配置。 | 按钮沿用整理规则的样式和布局，键盘和窄屏可操作。确认、引用保护及结果反馈见 [Configuration and runtime](v2-platform-requirements.md#configuration-and-runtime)。移除配置不删除媒体。 |
+| V2-UX-009 | 用户第 5 项：删除文件/媒体库页的页内左侧目录树。 | 两页均移除目录树及占位，文件区利用释放宽度；全局导航侧栏保留。现有文件夹、面包屑、上一级/根目录、精确路径、刷新、视图和分页完成浏览，共享顶栏仅保留账户入口；不新增替代树或顶栏关键词入口，错误指引不引用已移除入口。 |
+| V2-UX-010 | 用户第 6 项：改善文件/媒体库页编辑媒体库、删除媒体库的呈现。 | 两页库配置编辑/移除菜单及相应确认协调、清楚、美观，普通/危险操作可辨，覆盖编辑/删除媒体库。现有入口、权限、引用阻塞、取消/确认保留；移除配置保留物理文件，不变成条目 Delete 或强制修改引用。 |
+| V2-UX-011 | 用户第 7 项：添加/编辑资源库、媒体库均为弹出卡片。 | 四个入口使用与自动化/存储协调的居中卡片，保留全部既有字段、准确回填、不可变编辑 ID、隐藏配置、checked Active Save、合法目录返回及禁用恢复。成功/无效输入/冲突/失败/未知状态真实，输入/核对保留；不创建/迁移/删除物理内容。 |
+| V2-UX-012 | 用户第 8 项：各页面切换自然、美观，文件/媒体库未加载时以一致加载动画改善体验。 | 页面切换仅指现有 V2 左侧侧栏入口对应的主页面之间，覆盖全部现有侧栏主页面，按主页面身份判断；其他业务内容不重设计。同一主页面内的标签、详情子路由（含其深链）、切库/目录、开关弹卡及刷新/轮询不重播该整页动画，原有导航/返回/认证续转和合法局部动效保留，所选弹卡按各自要求协调进出。主页面切换无突兀挤压/闪白/旧页残留。两种库的库信息和目录读取按实际等待区域分阶段反馈、内容平顺接入；快速响应/有效缓存可直接显示内容，不强制占位播放或串行请求。未返回不能当空态，真实空/失败/权限/无 Active 可辨。保留同条件刷新内容，快速切库/路径不串响应，尊重 reduced-motion，不人为延时或重放命令。 |
+| V2-UX-013 | 用户补充：自动化页新建与编辑弹卡打开稳定、不抖动。 | 两个入口均保留背景列表的滚动、宽度和合法上下文；叠层路由不默认回顶，滚动锁定保留实际滚动条占位并准确释放。权限/定义读取与完整表单使用协调的稳定卡片布局，不从矮空壳突然撑大重居中；不跳过真实读取、放宽提交权限或人为延时。覆盖打开中间帧、关闭/重开、页顶/已滚动、占位滚动条/无占位、慢权限/慢定义、失败/拒绝/缺失、桌面/窄屏和 reduced-motion；保留深链、认证续转、回焦、未保存/在途保护、精确保存和未知核对。仅停稳截图或标题 y 不能证明通过。 |
+| V2-UX-014 | 全部九个主页面切换舒缓，没有突兀闪烁和非预期抖动。 | 覆盖切页过渡、实际读取及内容接入的完整过程，不能只改Shell或只验两种库。时长／透明度／缓动为调校参数，不指定毫秒数；消除明显闪白、干扰阅读的明暗突变、布局突兀推挤／非预期来回位移、错属旧页残留及重复淡入造成的突兀变化。正常目标页布局／高度差异、稳定占位及平顺替换允许，不能仅凭发生过几何变化或出现过占位判失败。快切、前后退及认证续转归属正确；同页不重播，交互／读取不等动画；不得为动画人为延迟或串行本可并行的请求，正常数据依赖、鉴权顺序及有限限流退避保持，reduced-motion静态可用。 |
+| V2-UX-015 | 全部主页面读取反馈与内容接入平顺。 | 按各页实际读取状态处理；快速响应／缓存避免加载提示或骨架突兀闪出又消失，确有等待时稳定反馈并平顺接入，必要请求／失败恢复保持。不以出现过加载反馈本身判失败。两种库切页进入不再短暂闪出“正在刷新当前目录”；后台重读、手动刷新及操作后更新不因瞬时插入／移除刷新行而突兀闪灭或挤动列表，仅移到固定位置后仍突兀闪现不算修复。真实空／失败／权限／无Active可辨，不串库／路径／页面；只作必要呈现修正，不重设计其他业务或强制统一骨架。 |
+| V2-EXPLORE-001 | 探索成为 V2 默认首页，旧 Dashboard Web 直接退出。 | 侧栏“探索”、默认认证续转和页头一致使用 `/explore`，其他合法深链保持。旧 `/dashboard` 普通未找到，无旧页、重定向、别名、退役说明或兼容解析。移除旧页专属前端依赖／请求，保留仍被其他页使用的共享组件；API／CLI 和专属后端全退出见 V2-EXPLORE-011。 |
+| V2-EXPLORE-002 | 提供 TMDB 电影／剧集的真实有界探索。 | 默认热门电影，两类型身份／查询分离；中文展示并诚实回退，标明来源。复用现有部署 Provider 配置／就绪条件，不专门建设或验收无业务 Active／无库独立启动；自然可用不刻意禁用，配置不可用时明确原因和恢复。 |
+| V2-EXPLORE-003 | 有准确的筛选和排序语义。 | 类型、排序、题材、原始语言采用单选标签。原始语言标签取参考顺序与当前可用目录的交集，可换行，点同一项取消。最低评分滑条为 0–10 整数档，0 表示不限，拖动松手或键盘调整后生效。Web 以紧凑滑条和读数呈现评分。题材与作品类型匹配，语言不冒充产地。热度、评分、上映／首播日期排序作用于后端查询。API 保留年份、人数和显式评分的原语义，评分排序省略人数时默认最低人数 100，非法参数安全拒绝。 |
+| V2-EXPLORE-004 | 搜索、续载及结果归属完整。 | 显式提交名称进入独立搜索态，展示真实支持条件；不携带不受支持的探索过滤／排序或用单页假装全量筛选。退出恢复原探索。按 V2-EXPLORE-015 在有界网格内追加或回读并按作品身份去重，结束状态明确，失败保留成功范围；条件变化进入新结果集，旧响应不能污染新类型／查询。 |
+| V2-EXPLORE-005 | 海报网格可读、美观并可访问。 | 统一 2:3 海报，片名／年份始终可读，TMDB 评分与识别置信度分离，无评分不伪造 0。缺图占位，中文缺失诚实回退，长标题可完整获取；桌面自适应、390px 两列。新就绪海报在原槽位淡入，已显示过的海报直接呈现，键盘／reduced-motion 可用。 |
+| V2-EXPLORE-006 | 作品详情与返回形成完整旅程。 | 同一 Provider＋作品类型＋ID 在当前页面打开协调稳定的居中详情卡，含可用图片、名称／原名、年份、评分／人数、类型、简介和基本信息；末尾为紧凑 TMDB 图标＋“在 TMDB 查看”的准确作品外链。非顶部打开、加载／失败／重读及关闭／Escape／后退／前进期间背景保持原位，返回保留条件、成功范围和合法焦点；不要求独立详情链接或刷新／重认证恢复该作品，其他既有页面的合法深链续转保持。 |
+| V2-EXPLORE-007 | 各读取环节的适用失败可独立恢复。 | 仅覆盖所选读取链路实际可能的失败，不做环节与错误全组合。元数据 API 区分当前身份 401／403、Provider 配置／凭据失效、超时／429／5xx／畸形返回和真实空／缺失；上游凭据错误不清除有效 MediaFlow 身份。公开海报覆盖缺图／网络／CSP 加载失败，认证图片接口仅在采用时验证鉴权。重读失败范围、保留成功区域，无假空态或无限重试。 |
+| V2-EXPLORE-008 | 外部元数据读取保持 Provider 分层和有界资源。 | 业务使用 Provider 抽象及内部浏览模型，复用部署凭据、HTTP 请求控制和缓存；不依赖 TMDB DTO，不把搜索词交 Parser，不改变整理策略／匹配分数。仅明确探索请求可调用 Provider；缓存／并发／分页／时间均有界，不新增账户、隐式 fallback 或持久媒体索引。 |
+| V2-EXPLORE-009 | 图片来源可信、安全显示且缺图可恢复。 | 不锁定同源图片接口、代理或缓存，按实际依赖选最小实现；可受限加载 Provider 公开海报。精确限制可信来源和 CSP，密钥不进入浏览器／URL／cookie／持久存储。若新增服务端代理则验证来源、路径、重定向、私网拒绝、类型／大小／时间和现有权限；若使用缓存／对象 URL 则验证其边界与释放，不为未采用技术增加建设或验收要求。 |
+| V2-EXPLORE-010 | 探索与媒体执行、拥有状态保持独立。 | 列表／搜索／详情／图片不读写媒体 Storage、不建 Task、不发布配置或授予执行权；不声称已入库／已订阅，不触发扫描／识别／整理／下载／播放／通知。其他任务、文件、自动化、设置及非重放语义保持。必要 TMDB 署名集中于侧栏“关于与鸣谢”静态卡，本地批准 Logo、完整声明及首页链接可达；不在探索底部或详情重复整块声明，卡片开关无 API／Provider 请求并保留原页位置与焦点。 |
+| V2-EXPLORE-011 | Dashboard API／CLI 和专属实现完全退出，无兼容。 | 删除 `/api/dashboard`、`mediaflow dashboard` 的注册／分派／参数／help／渲染、专属模型／服务／repository 聚合及 runtime 注入。正常配置和合法身份下以通用未知路由 404、CLI help 注销／解析层未知命令和代码引用清理共同证明退出，不以非 200／非零退出或全仓字符串消失代替。无别名、410／说明页、空成功、替代接口或兼容；旧请求不额外触发 Provider／媒体／任务／配置业务，公共解析／鉴权／审计／日志／初始化允许。清理全部旧消费者，包括 V1 窄耦合和探针；共享统计／组件与持久历史保留，不清库或新增迁移。 |
+| V2-EXPLORE-012 | 探索主内容不显示单独的页面标题，探索区域以可访问名称标识。 | 侧栏以「探索」标识入口，主内容从搜索和筛选开始。可用键盘搜索、在空结果时清除筛选条件或修改关键词、重试读取、加载更多或较早作品、退出详情。各操作的键盘焦点可见。 |
+| V2-EXPLORE-013 | 探索整页协调美观，搜索与相邻控件对齐。 | 以相同视口的改前／改后完整页面及实际浏览检查层级、密度、比例、留白和字体／色彩一致性；不能只修错位或证明不溢出。搜索、筛选和网格与文件、媒体库、规则、自动化、任务中心采用一致的内容边界；搜索输入与按钮实际对齐，不显示只读文件搜索占位，账户操作保留。筛选紧凑，题材和原始语言标签随宽度换行，窄屏两列海报，校验／长文案可读。 |
+| V2-EXPLORE-014 | 详情首屏可读，完整内容可滚动。 | 适配桌面、390px及矮视口；长名称／简介、有无图片、电影／剧集和加载／失败均可用。作品横幅只作卡片装饰背景，不占正文行；名称、关闭、评分／类型及简介开头在未滚动时可见，其余基本信息与外链可经卡内滚动抵达。滚轮／触摸／键盘能读到末尾，背景不滚；明暗／高反差图片、缺图／迟到不得降低文字可读性或移动正文起点。关闭／Escape／后退恢复条件、浏览位置、滚动、焦点及滚动条占位。 |
+| V2-EXPLORE-015 | 浏览更多结果时页面长度保持可控。 | 复用单次至多 20 项的分页 API，在同一网格向下续载并按需向上回读。文档和渲染窗口有界，回收远处条目时保留眼前位置，先前和后续结果仍可访问。条件变化回新结果集起点，退出搜索／详情恢复位置；迟到响应不串上下文，失败保留成功范围并仅重读失败批次，真实末尾与服务上限可辨，缓存有界且鉴权隔离。 |

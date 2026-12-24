@@ -20,6 +20,7 @@ ACTIVE_TASK_STATUSES = {"PLANNED", "IN PROGRESS", "FIX REQUIRED", "READY FOR B R
 SLICE_STATUSES = {"PLANNED", "ACTIVE", "FIX REQUIRED", "READY FOR A REVIEW", "PASS / CLOSED"}
 SLICE_TASK_TYPE = "SLICE"
 STANDALONE_TASK_TYPE = "STANDALONE MINOR BUG"
+MAX_MARKDOWN_BYTES = 60 * 1024
 
 
 @dataclass(frozen=True)
@@ -123,6 +124,23 @@ def _head_file(repo: Path, path: str) -> str:
     return _run_git(repo, "show", f"HEAD:{path}")
 
 
+def _check_markdown_sizes(repo: Path) -> None:
+    paths = _run_git(repo, "ls-files", "--cached", "--others", "--exclude-standard", "-z")
+    oversized: list[str] = []
+    for relative_path in paths.split("\0"):
+        if not relative_path.endswith(".md"):
+            continue
+        path = repo / relative_path
+        if path.is_file() and path.stat().st_size > MAX_MARKDOWN_BYTES:
+            oversized.append(f"{relative_path} ({path.stat().st_size} bytes)")
+    if oversized:
+        files = ", ".join(sorted(oversized))
+        limit = MAX_MARKDOWN_BYTES
+        raise ValueError(
+            f"Markdown files must not exceed {limit} bytes; split oversized documents: {files}"
+        )
+
+
 def _require_commit(repo: Path, sha: str, label: str) -> None:
     if not COMMIT_RE.fullmatch(sha):
         raise ValueError(f"{label} is not a full commit SHA: {sha}")
@@ -200,6 +218,7 @@ def _check_no_active_task(
 
 def check_repository(repo: Path) -> None:
     repo = repo.resolve()
+    _check_markdown_sizes(repo)
     head_sha = _run_git(repo, "rev-parse", "HEAD").strip()
     committed_slice_text = _head_file(repo, "SLICE.md")
     committed_roadmap_text = _head_file(repo, "docs/roadmap.md")

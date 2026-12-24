@@ -185,7 +185,7 @@ These IDs define cross-functional experience constraints. The affected end-to-en
 
 ## Task and recovery requirements
 
-当前 V2 已移除整理和普通文件操作的 Pause / resume-from-pause，以及独立的 `tasks retry-failed` 入口。取消、Task 内受支持的恢复、持久历史和未知效果不重放继续适用。V2 已将 Job 执行模型并入统一 Task，同时保留逐项结果、边界内 admission、来源所有权和恢复安全。当前行为见 [V2 Task requirements](v2-requirements.md#tasks-and-manual-organizing)。
+当前 V2 已移除整理和普通文件操作的 Pause / resume-from-pause，以及独立的 `tasks retry-failed` 入口。取消、Task 内受支持的恢复、持久历史和未知效果不重放继续适用。V2 已将 Job 执行模型并入统一 Task，同时保留逐项结果、边界内 admission、来源所有权和恢复安全。当前行为见 [V2 Task requirements](v2-operations-requirements.md#tasks-and-manual-organizing)。
 
 | ID | Scope | Requirement | Acceptance Meaning |
 | --- | --- | --- | --- |
@@ -286,7 +286,7 @@ the release contract, not a new media-processing engine.
 | REQ-WEB-005 | REQUIRED | Task, review, conflict and recovery actions use explicit confirmation and never execute merely by viewing a page. | Read paths are side-effect free and write actions show resulting durable state. |
 | REQ-WEB-006 | REQUIRED | System/configuration status is bounded, permission-aware and secret-free, and distinguishes unavailable data from false success. | Status views do not contact media services or expose paths/options beyond the user's authority. |
 | REQ-WEB-007 | REQUIRED | **Files** browses bounded real directories/files from configured Storage and may show a bounded FileIndex business-status projection, while **FileIndex** presents MediaFlow discovery, processing disposition, history and available actions. | Users do not mistake the scan index for a file manager: Storage remains the physical listing/source authority, FileIndex feedback is display-only on Files, and both surfaces use Storage-relative identities without arbitrary host access. |
-| REQ-API-001 | REQUIRED | Core Storage, libraries, metadata, recognition, policies, files/media, Tasks, logs and settings capabilities have versioned API surfaces in the V1 baseline. | Web, CLI and automation can invoke shared application use cases. The current V2 API uses `/api/*` under [V2-ROUTE-002/003](v2-requirements.md#identity-routes-and-deployment). |
+| REQ-API-001 | REQUIRED | Core Storage, libraries, metadata, recognition, policies, files/media, Tasks, logs and settings capabilities have versioned API surfaces in the V1 baseline. | Web, CLI and automation can invoke shared application use cases. The current V2 API uses `/api/*` under [V2-ROUTE-002/003](v2-platform-requirements.md#identity-routes-and-deployment). |
 | REQ-API-002 | REQUIRED | API validation, concurrency, permissions, state transitions, errors, audit and safety are identical to Web behavior. | No alternate endpoint bypasses configuration, conflict or execution gates. |
 | REQ-API-003 | REQUIRED | Collections and evidence are bounded and deterministically ordered; errors have stable safe categories. | Large histories cannot create unbounded responses or secret-bearing raw exceptions. |
 | REQ-SAFE-001 | REQUIRED | Scanner, Parser, Recognition, Metadata, Naming, Classification and Planner are zero-mutation stages. | Any mutation call from these stages is a safety defect. |

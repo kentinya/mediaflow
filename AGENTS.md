@@ -17,11 +17,21 @@ Read this file, [Development Workflow](docs/development-workflow.md), committed 
 the active `TASK.md` if any, and the experience for your role. Check the current pointers in
 [Roadmap](docs/roadmap.md) and [Progress](docs/progress.md).
 
-Read the applicable sections and referenced requirement IDs in [Requirements](docs/requirements.md),
-[V2 Requirements](docs/v2-requirements.md), [Product Experience](docs/product-experience.md) and
-[Architecture](docs/architecture.md). User-facing work must read its complete applicable journey;
-architecture changes must read the affected CURRENT/TARGET contract. Follow references needed to
-understand the work; unrelated historical sections need not be reread on every turn.
+Read the applicable functional sections and referenced stable requirement IDs before planning or
+implementation. Use this map, then follow any references needed to understand the authorized work.
+
+| Work area | Required reading |
+|---|---|
+| Product scope and V1 requirements | [Requirements](docs/requirements.md), the relevant functional requirement table |
+| Web journey or operator feedback | [Product Experience](docs/product-experience.md), the complete affected journey; [V2 experience requirements](docs/v2-experience-requirements.md) when V2 behavior applies |
+| Authentication, API routes or deployment | [Identity, routes and deployment](docs/v2-platform-requirements.md#identity-routes-and-deployment); the applicable [Product Experience](docs/product-experience.md#identity-and-authentication) or [deployment](docs/product-experience.md#deployment-and-offline-recovery) journey |
+| Configuration, Storage, libraries, Rules or Explore | The matching [configuration](docs/v2-platform-requirements.md#configuration-and-runtime), [libraries](docs/v2-platform-requirements.md#libraries-and-files), or [recognition](docs/v2-platform-requirements.md#rules-and-recognition) section; the complete matching [Product Experience](docs/product-experience.md) journey; affected [Architecture](docs/architecture.md) CURRENT/TARGET sections |
+| Files, manual organize, Tasks, recovery, Automation or Notifications | The matching [tasks and manual organizing](docs/v2-operations-requirements.md#tasks-and-manual-organizing) or [automation and notifications](docs/v2-operations-requirements.md#automation-and-notifications) section; the complete affected [Product Experience](docs/product-experience.md) journey; affected [Architecture](docs/architecture.md) contract |
+| Architecture or domain boundary | The affected CURRENT/TARGET section in [Architecture](docs/architecture.md), plus the applicable functional V1 table in [Requirements](docs/requirements.md) and V2 section in [platform](docs/v2-platform-requirements.md) or [operations](docs/v2-operations-requirements.md) requirements |
+| Workflow, tests, review or Git lifecycle | [Development Workflow](docs/development-workflow.md) and the applicable [role experience](docs/agent-experience/) |
+
+Follow references needed to resolve the Task boundary and relevant requirement IDs. Unrelated
+functional sections and historical evidence need not be reread on every turn.
 
 ## Authority
 

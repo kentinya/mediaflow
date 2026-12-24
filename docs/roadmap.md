@@ -1,9 +1,8 @@
 # MediaFlow Slice Roadmap
 
 This file records only large business-capability Slices, their order, dependencies and current
-status. Detailed Task, Fix, SHA, test and review history belongs to Git; the pre-migration Roadmap is
-preserved as [legacy read-only history](history/roadmap-legacy-2026-08-29.md). Lifecycle rules live
-only in [the development workflow](development-workflow.md).
+status. Lifecycle rules live only in [the development workflow](development-workflow.md).
+Git retains detailed Task, Fix, SHA, test and review history.
 
 | Slice | Goal | Status | Depends On |
 |---|---|---|---|

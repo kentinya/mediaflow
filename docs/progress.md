@@ -1,10 +1,7 @@
 # MediaFlow Slice Closure Ledger
 
-This file is the compact large-Slice ledger. Git retains detailed Task and review history. The full
-pre-migration Progress log is preserved as
-[legacy read-only history](history/progress-legacy-2026-08-29.md); it is evidence, not current
-workflow authority. Closure rules live only in
-[the development workflow](development-workflow.md).
+This file is the compact large-Slice ledger. Closure rules live only in
+[the development workflow](development-workflow.md). Git retains detailed Task and review history.
 
 ## Current development pointer
 
@@ -170,7 +167,7 @@ Historical43 hold/resumption/integration and44 review details remain at
 refs remain in their Contracts and owner-local backups. All earlier failures, skips, evidence limits
 and explicit role/test-allocation exceptions remain disclosed, never erased or recast as acceptance.
 Current test ownership follows [Development Workflow](development-workflow.md), without changing
-past evidence. `docs/history/` stays read-only; no new archive is created.
+past evidence.
 
 ## Closure Ledger
 

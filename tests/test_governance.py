@@ -106,6 +106,20 @@ class GovernanceCheckTests(unittest.TestCase):
         result = run_check(ROOT)
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_markdown_at_60_kb_passes(self) -> None:
+        repo, _base_sha = init_repo(slice_status="PASS / CLOSED")
+        write(repo, "docs/within-limit.md", "x" * (60 * 1024))
+        result = run_check(repo)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_markdown_over_60_kb_fails_with_split_guidance(self) -> None:
+        repo, _base_sha = init_repo(slice_status="PASS / CLOSED")
+        write(repo, "docs/oversized.md", "x" * (60 * 1024 + 1))
+        result = run_check(repo)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("docs/oversized.md", result.stderr)
+        self.assertIn("split oversized documents", result.stderr)
+
     def test_base_can_precede_contract_checkpoint(self) -> None:
         repo, base_sha = init_repo()
         result = run_check(repo)

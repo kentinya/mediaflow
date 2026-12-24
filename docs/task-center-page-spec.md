@@ -284,7 +284,7 @@ Metadata 候选/标题/年份/类型修正、合法分类目标、冲突跳过/�
 不保存目录记录、扫描观察或工作，不调用 Provider/Hash，不产生执行权限或媒体变更。
 FileIndex 产品、运行依赖、全局目录仓储/schema、同步/修复及死代码已退出；工作内稳定性、
 来源、Task/Result/checkpoint 安全证据仍保留。完整边界见
-[V2-FILES-005/006](v2-requirements.md#libraries-and-files)。
+[V2-FILES-005/006](v2-platform-requirements.md#libraries-and-files)。
 
 ## 8. 独立 Preview 按 Scan 相同方式退役（Slice45 CURRENT）
 
@@ -295,7 +295,7 @@ FileIndex 产品、运行依赖、全局目录仓储/schema、同步/修复及�
 整理、恢复和 Rules、配置、Automation 校验复用生产分析。整理及恢复保留零变更分析、
 固定计划和同页摘要与确认。准备不产生正式执行待办或权限；长分析沿用现有 Task/
 Worker，精确范围/pin、逐项结果、权限及成功/未知效果非重放保持。完整边界见
-[V2-OPS-013](v2-requirements.md#tasks-and-manual-organizing)。现行整理受理/恢复见上文。
+[V2-OPS-013](v2-operations-requirements.md#tasks-and-manual-organizing)。现行整理受理/恢复见上文。
 
 ## 9. 实现约束与验收依据
 

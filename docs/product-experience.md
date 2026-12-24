@@ -131,7 +131,7 @@ configuration, authentication, rate limits, timeouts and malformed responses rem
 Public images use the approved source paths and CSP; credentials remain server-side. Detail opens
 above the current grid and closing, Escape or browser Back restores conditions, loaded range,
 scroll and focus. Explore reads no media Storage, creates no Task, publishes no Active and grants no
-organizing authority. See the [Explore requirements](v2-requirements.md#experience-and-interface).
+organizing authority. See the [Explore requirements](v2-experience-requirements.md#experience-and-interface).
 The default homepage and no-page-title presentation are covered by `V2-EXPLORE-001` and
 `V2-EXPLORE-012`.
 
