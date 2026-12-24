@@ -10,8 +10,8 @@ import { WorkspaceReloadContext } from "../../shared/ui/workspace-reload";
 import { useWorkspaceSwitchWait } from "../../shared/ui/use-workspace-tab-switch";
 import { directoryReadBoundary } from "./files-directory-query";
 import type { LibrarySortState } from "./LibraryFileList";
+import { isSafeRelativePath } from "./library-relative-path";
 import {
-  isSafeRelativePath,
   readInitialBrowseState,
   syncFilesDirectory,
 } from "./resource-files-location";

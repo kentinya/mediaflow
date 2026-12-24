@@ -6,7 +6,7 @@ import type {
   SaveResourceLibraryOptions,
 } from "../../shared/api/library-configuration-api";
 import { sameFormValue } from "../../shared/ui/form-values";
-import { isSafeRelativePath } from "./resource-files-location";
+import { isSafeRelativePath } from "./library-relative-path";
 
 interface ResourceLibraryDraft {
   readonly name: string;

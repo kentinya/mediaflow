@@ -6,6 +6,8 @@ import {
   type RunDetailState,
 } from "../operations/run-detail-state";
 
+import { isSafeRelativePath } from "./library-relative-path";
+
 interface InitialBrowseState {
   readonly path: string;
   readonly invalidPath: boolean;
@@ -16,22 +18,6 @@ interface InitialBrowseState {
 function readOrganizeRunHint(value: string | null): string | null {
   if (value === null || value.length === 0 || value.length > 128) return null;
   return /^[A-Za-z0-9][A-Za-z0-9._:-]*$/.test(value) ? value : null;
-}
-
-export function isSafeRelativePath(value: string): boolean {
-  if (value === "") return true;
-  if (
-    value.length > 4096 ||
-    value.startsWith("/") ||
-    value.includes("\\") ||
-    // eslint-disable-next-line no-control-regex
-    /[\u0000-\u001f\u007f]/.test(value)
-  ) {
-    return false;
-  }
-  return value
-    .split("/")
-    .every((part) => part !== "" && part !== "." && part !== "..");
 }
 
 export function readInitialBrowseState(): InitialBrowseState {
