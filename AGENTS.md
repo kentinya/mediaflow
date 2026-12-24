@@ -1,8 +1,8 @@
 # AGENTS.md
 
-MediaFlow is an automated media library organizer. Implement only the current authorized Task,
-inside a committed Slice or the workflow's independent minor-bug scope; do not implement the
-whole project or make unrelated refactors.
+MediaFlow is an automated media library organizer. Implement only the current authorized Task
+inside a committed Slice or independent minor-bug scope, or a qualifying workflow quick fix. Do not
+implement the whole project or make unrelated refactors.
 
 Do not add defensive language or excessive explanations to plans, reviews, handoffs, replies, or product copy.
 
@@ -209,9 +209,10 @@ affected tests; B owns full regression and acceptance gates.
   all Slice outcomes and stop planning when they are satisfied. For an independent minor bug,
   B directly plans, independently reviews and finishes the authorized Task under the workflow.
   Read [B experience](docs/agent-experience/task-planner-reviewer.md).
-- **Developer — Implementation Role:** implements only the active Task, preserves safety, runs its
-  affected-test plan and hands off a coherent checkpoint with actual results/risks. Does not plan
-  the next Task, change Slice/Roadmap boundaries, self-approve or close a Slice.
+- **Developer — Implementation Role:** implements only the active Task or qualifying quick fix,
+  preserves safety and runs its required tests. Shares candidate and actual results in the
+  conversation or PR without a handoff-only commit. Does not plan the next Task, change Slice/Roadmap
+  boundaries, self-approve or close a Slice.
   Read [Developer experience](docs/agent-experience/developer-implementation-role.md).
 
 ## Scope and workspace control

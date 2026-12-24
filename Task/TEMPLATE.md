@@ -2,6 +2,7 @@
 
 Authority: committed [SLICE.md](../SLICE.md) for a Slice Task, or the explicit user-authorized
 independent bug scope; [Development Workflow](../docs/development-workflow.md) governs both paths.
+Qualifying quick fixes use the workflow's quick path and do not use this template.
 Read the [B](../docs/agent-experience/task-planner-reviewer.md) or
 [Developer](../docs/agent-experience/developer-implementation-role.md) experience for your role.
 
@@ -19,8 +20,8 @@ Planner / Reviewer: B
 Choose one concrete Task Type and its matching Parent Slice. Standalone minor bugs are owned and
 finished by B, without reopening an accepted Slice or changing its Roadmap/closure ledger.
 Existing Slice Tasks may omit Task Type for compatibility; new plans should state it explicitly.
-If the user requested planning only, keep a clearly marked draft under a no-active-implementation
-notice; the plan does not itself authorize implementation or other agents.
+For planning-only requests, share a clearly marked proposal in the conversation or PR. Do not
+change `TASK.md` until implementation is authorized.
 
 ## Goal
 
@@ -40,7 +41,9 @@ field/module-only Tasks. Give simple ordered steps with concrete inputs/outputs 
 ## Acceptance Criteria
 
 Concrete observable Task outcomes, including applicable safety, stale/concurrent/per-item behavior.
-Do not repeat generic policy or retain inapplicable boilerplate.
+For a feature that saves or submits an operation, explicitly define expected behavior for timeout,
+unknown outcome, readback failure, duplicate submission and concurrent modification. Do not repeat
+generic policy or retain inapplicable boilerplate.
 
 - [ ] ...
 - [ ] ...
@@ -66,16 +69,16 @@ regression for T4. Developer hands off after its affected tests, without running
 Task-specific exclusions within the parent Contract or independent bug scope; no next Task/Slice,
 scope expansion or optional proof/cleanup promoted to a blocker.
 
-## Developer Completion Report
+## Developer Completion Report (conversation or PR)
 
-- Checkpoint: full SHA; Status READY FOR B REVIEW.
+- Candidate: full SHA; Status READY FOR B REVIEW.
 - Changed behavior/files and key decisions.
 - Affected tests: actual commands/results, known failures and risks.
 - Remaining Task work; full acceptance is pending B.
 
 Keep the report compact; no full-suite evidence dossier or per-round diary.
 
-## B Review Result
+## B Review Result (record at Task end)
 
 ```text
 Reviewed: [SHA or Task Base..Head]
@@ -87,8 +90,9 @@ Authorized bug acceptance complete (standalone Tasks only): YES | NO
 Next: SAME TASK FIX LOOP | NEXT TASK | SLICE READY FOR A REVIEW | NO ACTIVE IMPLEMENTATION TASK
 ```
 
-For FIX REQUIRED give simple fix steps here; explain cause/introduction/user trigger in the review
-response. For a new plan explain usage scenario and complexity/new states/races in the response,
-not this file. No Slice closure or Roadmap update by B. For a standalone bug, B records PASS with
+For FIX REQUIRED list all known blockers in the same review and give simple fix steps here; explain
+cause/introduction/user trigger in the review response. After two fix rounds, stop and ask the user
+to reset acceptance criteria or decide whether to split/re-scope the Task. For a new plan explain the
+usage scenario and complexity/new states/races in the response, not this file. No Slice closure or Roadmap update by B. For a standalone bug, B records PASS with
 the exact reviewed Base..Head and results, then restores the compact no-active-implementation
 notice; no A Final Review/Closure Packet is needed.

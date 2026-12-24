@@ -19,8 +19,8 @@ Do not create fix ladders or archive directories of completed Task documents.
 | Role | Owns |
 |---|---|
 | A — Slice Owner / Architect / Final Reviewer | Large-version Slice outcomes, surfaces, scope/deferrals/invariants, immutable Base, Contract/Roadmap boundaries, final Base..Head review and closure; no required involvement in independent minor bugs |
-| B — Task Planner / Task Reviewer | Actual-code gap analysis, coherent Task plan, Difficulty/Test Level, acceptance, full regression, critical reproduction, Task PASS/FIX REQUIRED; Slice Closure Packet or independent minor-bug completion |
-| Developer — Implementation Role | Active Task implementation, new/changed/directly affected tests, coherent checkpoint and concise handoff |
+| B — Task Planner / Task Reviewer | Actual-code gap analysis, coherent Task plan, Difficulty/Test Level, acceptance, full regression, critical reproduction, one complete blocker list per review; Slice Closure Packet or independent minor-bug completion |
+| Developer — Implementation Role | Active Task implementation, new/changed/directly affected tests and actual candidate results shared in conversation or PR |
 
 Developer cannot approve its own Task; B cannot conduct A Final Review of the same Slice. Explicit
 user-authorized role exceptions must be disclosed. A scope/document action does not constitute
@@ -29,6 +29,9 @@ final review or acceptance. Read the corresponding [role experience](../AGENTS.m
 Roles assign responsibilities; they do not authorize spawning sub-agents or automatically starting
 another role's work. Follow the user's explicit delegation and current work boundary. A request to
 plan ends with the plan; implementation, push and deployment require their respective authorization.
+Do not make commits solely for handoff, review comments or status changes. Put process information in
+the conversation or PR. Update `TASK.md` when a Task starts and when it ends, preferably in the same
+commit as the Task's code or documentation.
 
 ## 3. State machines
 
@@ -40,7 +43,8 @@ Fix:   READY FOR A REVIEW → FIX REQUIRED → B correction Task → READY FOR A
 ```
 
 After a Slice Task PASS choose NEXT TASK or SLICE READY FOR A REVIEW. Task has no CLOSED state;
-only A closes a Slice. Independent minor bugs finish through B under §3.1.
+only A closes a Slice. Independent minor bugs finish through B under §3.1. Use intermediate Task
+statuses in conversation or PR; root `TASK.md` records the Task at start and its final result at end.
 `READY FOR B READINESS CHECK` is legacy-only and resolves on its first assessment
 to ACTIVE with a real blocker/Task, or READY FOR A REVIEW with a Closure Packet.
 
@@ -62,13 +66,19 @@ Only explicit user instruction permits suspending an unclosed Slice for another 
 4. On resumption explicitly reactivate, recover the same Task ID/Base/Goal/Scope and reassess
    intervening changes. No silent repinning, blocker reset or conversion of rejected work to PASS.
 
-### 3.1 Independent minor bugs
+### 3.1 Independent minor bugs and quick fixes
 
-For a bounded correction to existing behavior, B directly plans one Task, Developer implements it,
-and B independently reviews the entire Task Base..candidate, runs the assigned acceptance and
-returns PASS or FIX REQUIRED. A does not create/reactivate/close a Slice for this path. The same
-Task state machine, immutable Base, failure loop, safety and test ownership apply; small scope does
-not imply a lower Test Level when permissions, mutations, schema or concurrency are affected.
+For an independent bug that does not qualify for the quick path, B directly plans one Task,
+Developer implements it, and B independently reviews the entire Task Base..candidate, runs assigned
+acceptance and returns PASS or FIX REQUIRED. A does not create/reactivate/close a Slice for this path.
+The same Task state machine, immutable Base, failure loop, safety and test ownership apply.
+
+Use the quick path only for a small correction to existing behavior that has no write or destructive
+effects, permission changes, data-structure or migration changes, concurrency changes, or active
+configuration effects. Do not create or update `TASK.md` and do not request B review. Run the related
+tests and CI. The commit message states the observed problem, correction and actual verification.
+When classification is uncertain, use the Task path. This path does not change the requirement for
+independent review of Task work or full regression for high-risk changes.
 
 Use these explicit fields in the root `TASK.md`:
 
@@ -92,9 +102,8 @@ in-Slice correction in its Task, or follow the explicit user-priority suspension
 After PASS, B records the exact reviewed Base..Head, actual results and remaining limitations,
 then restores `# NO ACTIVE IMPLEMENTATION TASK` with a compact decision/checkpoint pointer.
 Do not declare Slice CLOSED or add a minor-bug closure to the large-Slice ledger. Do not plan
-additional work beyond the authorized correction. A planning-only draft may remain below the
-no-active-implementation notice, clearly marked as a draft that does not authorize implementation;
-replace that notice with the real Task metadata only when implementation work is authorized.
+additional work beyond the authorized correction. Planning-only proposals stay in the conversation
+or PR. Write `TASK.md` when implementation of the Task is authorized, then update it at completion.
 
 ## 4. Slice Contract
 
@@ -129,8 +138,10 @@ reset, restore, checkout over, clean, stash/drop or silently commit unrelated ch
 
 B starts from the committed Contract or the user-authorized independent bug scope and actual
 code/tests. Choose the largest reasonable coherent user behavior or architectural unit, across
-necessary layers. Reuse existing capabilities; do not
-split by field, assertion, internal module, UI label or optional proof.
+necessary layers. Reuse existing capabilities; do not split by field, assertion, internal module,
+UI label or optional proof. Plans that include saving or submitting an operation state observable
+acceptance criteria for timeout, unknown outcome, readback failure, duplicate submission and
+concurrent modification.
 
 A normal Slice usually needs roughly 3–7 Tasks, not a quota. More than 8 requires reassessing
 fragmentation/boundaries with A. Fixes stay in the same Task unless the goal is genuinely independent.
@@ -165,7 +176,7 @@ back to Developer. Earlier unexecuted Developer-full-suite assignments are now B
 | Stage | Responsible execution |
 |---|---|
 | Development / fixes | **Developer:** new/modified tests, known failing cases, directly affected regressions/integration and relevant changed-file checks. No full Python/Web/E2E or release matrix. |
-| Developer handoff | Freeze a coherent candidate after affected tests; record actual commands/results and known failures. Submit READY FOR B REVIEW without waiting for full regression. |
+| Developer handoff | Freeze a coherent candidate after affected tests; share its SHA, actual commands/results and known failures in conversation or PR. Do not update `TASK.md` for handoff status or wait for full regression. |
 | B Review | **B:** inspect implementation against Task, reproduce critical behavior, and run the assigned acceptance gates on the submitted candidate. T4 includes full regression before PASS. |
 | Slice Final | **B:** ensure the current Slice candidate has complete Contract-level regression/safety/packaging/native validation and record it in the Closure Packet. |
 | A Final Review | Review entire Slice Base..Head and results; independently check material uncertainties, without mechanically repeating B's full suites. |
@@ -189,7 +200,8 @@ its affected checks. Task/Slice add risk-specific commands instead of duplicatin
 |---|---|
 | Python quality | `.venv/bin/python scripts/check_governance.py`; `.venv/bin/ruff format --check .`; `.venv/bin/ruff check .`; `.venv/bin/python -m unittest discover -s tests`; `.venv/bin/python -m compileall -q mediaflow tests scripts`; `.venv/bin/python -m pip check` |
 | Example / forbidden dependencies | The shipped sample is judged by the same loader the services use: `.venv/bin/python -c "import json; from mediaflow.infrastructure.runtime_configuration import load_runtime_configuration; load_runtime_configuration(json.load(open('config/strategy.example.json', encoding='utf-8')))"`. The dependency audit `rg -n -i 'ffprobe\|ffmpeg' mediaflow pyproject.toml` must have no match (exit 1). |
-| Web (cwd `web/`) | `npm run typecheck`; `npm run lint`; `npm run format:check`; `npm run test -- run`; `npm run build`; `npm run test:e2e` |
+| Web CI (cwd `web/`) | `npm ci`; `npm run typecheck`; `npm run lint`; `npm run format:check`; `npm run test -- run`; `npm run build` |
+| Web browser acceptance (cwd `web/`) | `npm run test:e2e` for assigned Task/Slice browser journeys; isolated Python/SQLite browser harnesses run only with their exact Playwright config and spec |
 | Real application / visual | Slice-specific real Python/API/SQLite/Worker browser journeys against production assets; inspect actual desktop/narrow screenshots and interaction where required |
 | Packaging / production | `.venv/bin/python -m pip wheel . --no-deps -w dist`; `.venv/bin/python scripts/wheel_smoke_test.py <exact-wheel>`; installed consumers outside source; applicable Docker/restart proofs; `.venv/bin/python scripts/docker_release_security_smoke_test.py --image <candidate-image>` |
 | Persistence / safety | Applicable fresh/reopen/migration/failure-atomicity, RBAC, pins/fences, zero-mutation analysis, explicit authority, C→A identity and completed/uncertain non-replay checks; `git diff --check` |
@@ -213,26 +225,33 @@ Do not accept PASS labels without actual results or invent Base failures without
 ## 7. Task execution and review
 
 1. B checks governance and plans one Task in committed Slice scope or the independent minor-bug scope.
-2. Developer implements, runs affected tests, checks scope/private files and hands off an immutable
-   checkpoint with a compact report: changes, behavior, commands/results, remaining work and risks.
+2. Developer implements and runs affected tests, then shares the candidate SHA, behavior, actual
+   commands/results, remaining work and risks in the conversation or PR. Do not make a handoff-only
+   commit or update `TASK.md` for this status change.
 3. B reviews explicit SHA/Base..Head, verifies actual behavior and performs its acceptance plan.
-4. FIX REQUIRED lists only Task blockers with simple fix steps; correction remains in that Task.
+   B lists all known blocking issues together in one review.
+4. FIX REQUIRED lists actionable Task blockers; correction remains in that Task. After two fix
+   rounds, stop before a third round and explain the remaining cause to the user. The user resets
+   acceptance criteria or decides whether to split/re-scope the Task.
 5. For a Slice Task, PASS reevaluates **all** Slice outcomes/surfaces. If incomplete, next coherent
    Task; if complete, stop planning, finish Slice-final validation and submit SLICE READY FOR A REVIEW.
    For an independent minor bug, PASS completes the authorized correction and B finishes under §3.1.
 
-Task PASS does not close a Slice or update Roadmap/Progress. B results may be in review output;
-there is no mandatory standalone `docs(review)` commit. When no next Task is requested, root Task
-may become `# NO ACTIVE IMPLEMENTATION TASK` with a compact reviewed-SHA/decision pointer; the old
-Task stays in Git. A terminal PASS is not an active implementation Task for the governance guard.
+Task PASS does not close a Slice or update Roadmap/Progress. Review results and status changes
+belong in the conversation or PR, not a separate handoff/review/status commit. Update root `TASK.md`
+once at Task start and once at Task end, preferably alongside the implementation checkpoint. When no
+next Task is requested, set it to `# NO ACTIVE IMPLEMENTATION TASK`; keep the ended Task in Git.
+A terminal PASS is not an active implementation Task for the governance guard.
 
 ## 8. Git and checkpoint strategy
 
-One Task normally yields a coherent implementation checkpoint; fixes add checkpoints, never amend
-reviewed history. Inspect complete diff/manifest, status, whitespace, frozen scopes and private
-files before committing. Ordinary authorized local checkpoints need no separate approval; push,
-destructive Git and history changes require explicit user authorization. No force push or rewriting
-accepted/rejected history. Preserve reachability branches required by a Contract or user hold.
+Commit coherent implementation changes, not process transitions. Do not create commits solely for
+handoff, review comments or status changes. Put those updates in the conversation or PR, and update
+`TASK.md` only at Task start/end, preferably with the implementation. Inspect the complete
+diff/manifest, status, whitespace, frozen scopes and private files before committing. Ordinary
+authorized local checkpoints need no separate approval; pushing requires explicit user authorization.
+No force push or rewriting accepted/rejected history. Preserve reachability branches required by a
+Contract or user hold.
 
 ## 9. B stop rule and Closure Packet
 

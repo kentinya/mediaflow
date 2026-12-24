@@ -43,6 +43,32 @@ jobs:
       - name: Forbidden runtime dependency audit
         run: test -z "$(rg -n -i 'ffprobe|ffmpeg' mediaflow pyproject.toml || true)"
 
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install Web dependencies
+        run: npm ci
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Lint
+        run: npm run lint
+      - name: Formatter
+        run: npm run format:check
+      - name: Unit tests
+        run: npm run test -- run
+      - name: Build
+        run: npm run build
+
   wheel:
     needs: test
     runs-on: ubuntu-latest
