@@ -105,8 +105,6 @@ from mediaflow.domain.api_tokens import (
 )
 from mediaflow.domain.automation import (
     AutomationQueueFull,
-    WorkerReadiness,
-    WorkerStatus,
 )
 from mediaflow.domain.automation_settings import AutomationEngineSettingsError
 from mediaflow.domain.configuration_management import (
@@ -147,7 +145,7 @@ from mediaflow.domain.package_exchange import (
 from mediaflow.domain.recovery import RecoveryAdmissionError, RecoveryAdmissionReason
 from mediaflow.domain.security import ApiPermission, ResolvedApiPrincipal, SecurityAuditRecord
 from mediaflow.domain.system_settings import (
-    SystemSettingsEdit,
+    SystemSettings,
 )
 from mediaflow.domain.task_persistence import (
     SETTLED_TASK_FLOW_STATUSES,
@@ -176,6 +174,7 @@ from mediaflow.interfaces.automation_commands import AutomationCommandRoutes
 from mediaflow.interfaces.automation_inventory import AutomationInventoryCursorStale
 from mediaflow.interfaces.automation_read_routes import AutomationReadRoutes
 from mediaflow.interfaces.configuration_object_routes import ConfigurationObjectRoutes
+from mediaflow.interfaces.configuration_readiness import ConfigurationReadiness
 from mediaflow.interfaces.configuration_routes import ConfigurationRoutes
 from mediaflow.interfaces.discovery_responses import discovery_step_error, discovery_unavailable
 from mediaflow.interfaces.files_browse_routes import browse_files
@@ -197,16 +196,18 @@ from mediaflow.interfaces.pagination import (
     page_window,
     parse_bounded_limit,
 )
-from mediaflow.interfaces.rules_routes import RULE_INVENTORY_FAMILIES, RulesRoutes
+from mediaflow.interfaces.rules_routes import RulesRoutes
 from mediaflow.interfaces.runtime_publication import (
     BindingPreparationError,
     PublishSuccessor,
     publish_with_runtime_binding,
 )
 from mediaflow.interfaces.storage_routes import StorageRoutes
+from mediaflow.interfaces.system_routes import PublishSettings, SystemRoutes
 from mediaflow.interfaces.task_center_routes import TaskCenterRoutes
 from mediaflow.interfaces.v2_ui import v2_ui_asset
 from mediaflow.interfaces.webhook_publication import WebhookPublication
+from mediaflow.interfaces.worker_routes import WorkerRoutes
 
 # A submitted Task command filter is a bounded work-kind token; the repository
 # matches it against the exact command and its own ``<kind>:<identity>``
@@ -2854,54 +2855,20 @@ class MediaFlowApi:
             )
         if parts[:3] == ["api", "operations", "rules"]:
             return self._rules_routes().dispatch(parts, method, environ, start_response, principal)
-        if parts == ["api", "management", "readiness"]:
-            if method != "GET":
-                return self._error(start_response, 405, "method_not_allowed", "GET required")
-            self._require_empty_query(environ, "management readiness")
-            self._require(principal, ApiPermission.READ)
-            return self._response(
-                start_response,
-                200,
-                self._management_readiness_document(principal),
+        if management_readiness_route:
+            return self._configuration_readiness().management(
+                method, environ, start_response, principal
             )
-        if parts == ["api", "workers", "readiness"]:
-            if method != "GET":
-                return self._error(start_response, 405, "method_not_allowed", "GET required")
-            self._require_empty_query(environ, "worker readiness")
-            self._require(principal, ApiPermission.READ)
-            if self._worker_service is None:
-                return self._error(
-                    start_response,
-                    503,
-                    "service_unavailable",
-                    "processing worker service is unavailable",
-                )
-            return self._response(
+        if parts in (["api", "workers"], ["api", "workers", "readiness"]):
+            return WorkerRoutes(self._worker_service, self._configuration_service).dispatch(
+                method,
+                environ,
                 start_response,
-                200,
-                self._worker_readiness_document(principal, bounded=operations_projection),
-            )
-        if parts == ["api", "workers"]:
-            if method != "GET":
-                return self._error(start_response, 405, "method_not_allowed", "GET required")
-            limit = parse_bounded_limit(
-                parse_qs(str(environ.get("QUERY_STRING", "")), keep_blank_values=True).get(
-                    "limit", ["50"]
-                )[0],
-                "worker",
-            )
-            self._require(principal, ApiPermission.READ)
-            if self._worker_service is None:
-                return self._error(
-                    start_response,
-                    503,
-                    "service_unavailable",
-                    "processing worker service is unavailable",
-                )
-            return self._response(
-                start_response,
-                200,
-                self._workers_document(principal, limit=limit, bounded=operations_projection),
+                principal,
+                readiness=len(parts) == 3,
+                bounded=operations_projection,
+                fallback_snapshot_id=binding.snapshot_id,
+                fallback_snapshot_digest=binding.snapshot_digest,
             )
         if configuration_route:
             configuration_response = self._configuration_routes().dispatch(
@@ -2937,173 +2904,22 @@ class MediaFlowApi:
             )
         if parts == ["api", "storages"] and method == "GET":
             return self._storage_routes().form_authority(environ, start_response, principal)
-        if parts == ["api", "system", "status"]:
-            if method != "GET":
-                return self._error(start_response, 405, "method_not_allowed", "GET required")
-            self._require_empty_query(environ, "system status")
-            self._require(principal, ApiPermission.READ)
-            if binding.system_status is None:
-                if self._management_only and self._configuration_service is not None:
-                    from mediaflow.infrastructure.configuration_snapshot import (
-                        build_management_configuration_snapshot,
-                    )
-
-                    return self._response(
-                        start_response,
-                        200,
-                        build_management_configuration_snapshot(
-                            self._configuration_service.status_document()
-                        ).as_document(),
-                    )
-                return self._error(
-                    start_response, 503, "service_unavailable", "system status is unavailable"
-                )
-            return self._response(start_response, 200, binding.system_status.as_document())
-        # GET /api/system/settings
-        if (
-            len(parts) == 3
-            and parts[:2] == ["api", "system"]
-            and parts[2] == "settings"
-            and method == "GET"
-        ):
-            self._require(principal, ApiPermission.READ)
-            if self._system_settings is None:
-                return self._error(
-                    start_response,
-                    503,
-                    "service_unavailable",
-                    "system settings service is unavailable",
-                )
-            query = parse_qs(str(environ.get("QUERY_STRING", "")), keep_blank_values=True)
-            revision_id = query.get("revisionId", [None])[0]
-            try:
-                settings = self._system_settings.read_draft_or_active(revision_id)
-            except RuntimeSnapshotUnavailable as error:
-                return self._error(
-                    start_response,
-                    503,
-                    "system_settings_unavailable",
-                    str(error),
-                    details={
-                        "durableState": "system_settings_not_available",
-                        "sideEffects": "none",
-                        "retrySafe": True,
-                        "nextAction": "activate a managed configuration to access system settings",
-                    },
-                )
-            projection = settings.as_projection()
-            projection["authority"] = (
-                "MANAGED"
-                if settings.is_active
-                else ("MANAGEMENT_BOOTSTRAP" if self._management_only else "MANAGED")
+        if parts[1] == "system":
+            system_response = SystemRoutes(
+                self._configuration_service,
+                self._system_settings,
+                management_only=self._management_only,
+                apply_settings_publication=self._apply_settings_publication,
+            ).dispatch(
+                parts[2:],
+                method,
+                environ,
+                start_response,
+                principal,
+                system_status=binding.system_status,
             )
-            # Include consumption evidence.
-            evidence = self._system_settings.consumption_evidence()
-            projection["consumption"] = evidence
-            return self._response(start_response, 200, projection)
-
-        # GET /api/system/settings/reconcile?submissionId=...
-        if (
-            len(parts) == 4
-            and parts[:3] == ["api", "system", "settings"]
-            and parts[3] == "reconcile"
-            and method == "GET"
-        ):
-            self._require(principal, ApiPermission.MANAGE_CONFIGURATION)
-            if self._system_settings is None:
-                return self._error(
-                    start_response,
-                    503,
-                    "service_unavailable",
-                    "system settings service is unavailable",
-                )
-            values = parse_qs(str(environ.get("QUERY_STRING", "")), keep_blank_values=True)
-            if set(values) != {"submissionId"} or len(values["submissionId"]) != 1:
-                raise ValueError("settings reconciliation requires one submissionId")
-            result = self._system_settings.reconcile(
-                actor=principal.principal_id,
-                submission_id=values["submissionId"][0],
-            )
-            return self._response(start_response, 200, result)
-
-        # PUT /api/system/settings
-        if (
-            len(parts) == 3
-            and parts[:2] == ["api", "system"]
-            and parts[2] == "settings"
-            and method == "PUT"
-        ):
-            self._require(principal, ApiPermission.MANAGE_CONFIGURATION)
-            if self._system_settings is None:
-                return self._error(
-                    start_response,
-                    503,
-                    "service_unavailable",
-                    "system settings service is unavailable",
-                )
-            document = self._document(environ)
-            retired_draft_fields = {"revisionId", "expectedVersion", "fromActive"}
-            if retired_draft_fields.intersection(document):
-                raise ValueError(
-                    "draft settings edit parameters are retired; apply changes to the "
-                    "current Active configuration instead"
-                )
-            if not document:
-                raise ValueError("system settings apply requires at least one setting")
-            submission_id = document.get("submissionId")
-            if submission_id is not None and (
-                not isinstance(submission_id, str) or not submission_id.strip()
-            ):
-                raise ValueError("submissionId must be a non-empty string")
-            if "reconcile" in document:
-                raise ValueError(
-                    "settings reconciliation is a read-only GET; it is not a publish request"
-                )
-            expected_revision_id = document.get("expectedActiveRevisionId")
-            if expected_revision_id is not None and not isinstance(expected_revision_id, str):
-                raise ValueError("expectedActiveRevisionId must be a string")
-            expected_version = document.get("expectedActiveVersion")
-            if expected_version is not None and (
-                isinstance(expected_version, bool) or not isinstance(expected_version, int)
-            ):
-                raise ValueError("expectedActiveVersion must be an integer")
-            expected_digest = document.get("expectedActiveDigest")
-            if expected_digest is not None and not isinstance(expected_digest, str):
-                raise ValueError("expectedActiveDigest must be a string")
-            edits = self._extract_system_settings_edits(document)
-            prepared: list[_ApiRuntimeBinding] = []
-            with self._runtime_binding_lock:
-                try:
-                    updated = self._system_settings.publish(
-                        edits=edits,
-                        actor=principal.principal_id,
-                        expected_active_revision_id=expected_revision_id,
-                        expected_active_version=expected_version,
-                        expected_active_digest=expected_digest,
-                        submission_id=submission_id,
-                        before_publish=lambda revision: prepared.append(
-                            self._prepare_runtime_binding_for_revision(revision)
-                        ),
-                    )
-                except (ConfigurationActivationConflict, ConfigurationVersionConflict):
-                    self._refresh_configuration_binding_locked()
-                    raise
-                if len(prepared) != 1:
-                    raise ResourceLibrarySaveError(
-                        "resource_library_runtime_failed",
-                        "the successor runtime binding was not prepared; the previous Active "
-                        "remains in use",
-                        status=503,
-                        durable_state="active_preserved",
-                        side_effects="none; no candidate revision was persisted",
-                        next_action="correct the runtime configuration, then apply again",
-                    )
-                self._publish_runtime_binding(prepared[0])
-            response = updated.as_projection()
-            response["authority"] = "MANAGED"
-            response["published"] = True
-            response["consumption"] = self._system_settings.consumption_evidence()
-            return self._response(start_response, 200, response)
+            if system_response is not None:
+                return system_response
 
         if method == "GET" and parts[1] in {
             "resource-libraries",
@@ -3904,654 +3720,10 @@ class MediaFlowApi:
             if item.enabled and os.environ.get(item.secret_env)
         }
 
-    def _configuration_status_document(
-        self,
-        principal: ResolvedApiPrincipal,
-    ) -> dict[str, object]:
-        if self._configuration_service is None:
-            return {
-                "authority": None,
-                "managementReady": False,
-                "setupRequired": False,
-                "runtimeConfigured": False,
-                "runtimeReady": False,
-                "workflowAvailable": False,
-                "unavailableReason": "managed configuration service is unavailable",
-                "canManageConfiguration": False,
-                "canActivateConfiguration": False,
-            }
-        status = self._configuration_service.status_document()
-        status["canManageConfiguration"] = (
-            ApiPermission.MANAGE_CONFIGURATION in principal.permissions
+    def _configuration_readiness(self) -> ConfigurationReadiness:
+        return ConfigurationReadiness(
+            self._configuration_service, self._configuration_objects, self._resident_services
         )
-        status["canActivateConfiguration"] = (
-            ApiPermission.ACTIVATE_CONFIGURATION in principal.permissions
-        )
-        status["commandReadiness"] = self._command_readiness_document(principal, status)
-        status["ruleReadiness"] = self._rule_readiness_document()
-        return status
-
-    def _rule_readiness_document(
-        self,
-    ) -> dict[str, object]:
-        """Bounded rule-family readiness derived from one exact Active read.
-
-        Settings and the rules workspace must not disagree about what the runtime
-        consumes. This projection therefore reuses the
-        ``ConfigurationObjectService.active_rule_readiness`` projection — the
-        same managed Active revision read, the same reference resolution and the
-        same gap derivation, bound to the exact revision identity of that one
-        in-memory read. A concurrent activation that lands between this
-        projection's Active read and the status document's Active read therefore
-        cannot masquerade as one consistent snapshot: the status document
-        reports its own identity, the readiness reports the identity it actually
-        derived, and the frontend treats a mismatch as "refresh required" while
-        showing neither the stale counts nor the gaps as current.
-
-        Nothing is cached, generated, written or resolved in the browser, and no
-        secret, raw document or credential value crosses this boundary.
-        """
-
-        if self._configuration_objects is None:
-            rule_families = RULE_INVENTORY_FAMILIES
-            empty_families = {family: 0 for family in rule_families}
-            return {
-                "available": False,
-                "reason": "unavailable",
-                "active": None,
-                "state": "UNAVAILABLE",
-                "gaps": [],
-                "counts": empty_families,
-                "enabledCounts": dict(empty_families),
-            }
-        try:
-            return self._configuration_objects.active_rule_readiness()
-        except Exception:
-            rule_families = RULE_INVENTORY_FAMILIES
-            empty_families = {family: 0 for family in rule_families}
-            return {
-                "available": False,
-                "reason": "unavailable",
-                "active": None,
-                "state": "UNAVAILABLE",
-                "gaps": [],
-                "counts": empty_families,
-                "enabledCounts": dict(empty_families),
-            }
-
-    @staticmethod
-    def _readiness_entry(
-        *,
-        ready: bool,
-        condition: str,
-        durable_state: str,
-        next_action: str,
-        recovery_destination: str,
-        authorized: bool = True,
-    ) -> dict[str, object]:
-        return {
-            "ready": ready,
-            "condition": condition,
-            "durableState": durable_state,
-            "nextAction": next_action,
-            "recoveryDestination": recovery_destination,
-            "authorized": authorized,
-            "sideEffects": "none",
-        }
-
-    def _command_readiness_document(
-        self,
-        principal: ResolvedApiPrincipal,
-        status: dict[str, object] | None = None,
-    ) -> dict[str, object]:
-        """Bounded command facts for Settings and business-page recovery.
-
-        This projection only reads the managed Active document and in-memory
-        service availability. It never constructs a Storage/Provider, checks a
-        Webhook, grants authority or starts work.
-        """
-
-        status = status or self._configuration_service.status_document()
-        required_permissions = {
-            "storageConfiguration": frozenset(
-                {ApiPermission.MANAGE_CONFIGURATION, ApiPermission.ACTIVATE_CONFIGURATION}
-            ),
-            "libraryConfiguration": frozenset(
-                {ApiPermission.MANAGE_CONFIGURATION, ApiPermission.ACTIVATE_CONFIGURATION}
-            ),
-            "storageAccess": frozenset({ApiPermission.READ}),
-            "libraryBrowse": frozenset({ApiPermission.READ}),
-            "directTransfer": frozenset({ApiPermission.EXECUTE_MANUAL_ORGANIZE}),
-            "preview": frozenset({ApiPermission.MANAGE_MANUAL_ORGANIZE}),
-            "organize": frozenset(
-                {ApiPermission.MANAGE_MANUAL_ORGANIZE, ApiPermission.EXECUTE_MANUAL_ORGANIZE}
-            ),
-            "scheduling": frozenset({ApiPermission.GRANT_UNATTENDED_EXECUTION}),
-            "notification": frozenset({ApiPermission.MANAGE_CONFIGURATION}),
-        }
-
-        def authorized_for(key: str) -> bool:
-            return required_permissions[key].issubset(principal.permissions)
-
-        def unavailable_for(key: str, destination: str, reason: str, next_action: str):
-            authorized = authorized_for(key)
-            return self._readiness_entry(
-                ready=False,
-                condition="unauthorized" if not authorized else reason,
-                durable_state=(
-                    "the connected API principal lacks the permission required for this scope"
-                    if not authorized
-                    else reason
-                ),
-                next_action=(
-                    "contact an administrator for the required permission"
-                    if not authorized
-                    else next_action
-                ),
-                recovery_destination=destination,
-                authorized=authorized,
-            )
-
-        active = status.get("active")
-        if not isinstance(active, dict):
-            reason = (
-                "no_active_configuration" if status.get("setupRequired") else "active_unavailable"
-            )
-            next_action = (
-                "create and activate the empty baseline in Settings"
-                if reason == "no_active_configuration"
-                else "repair the Active configuration, then refresh"
-            )
-
-            return {
-                key: unavailable_for(key, "/configuration", reason, next_action)
-                for key in (
-                    "storageConfiguration",
-                    "libraryConfiguration",
-                    "storageAccess",
-                    "libraryBrowse",
-                    "directTransfer",
-                    "preview",
-                    "organize",
-                    "scheduling",
-                    "notification",
-                )
-            }
-        try:
-            revision = self._configuration_service.active()
-            document = revision.document if revision is not None else None
-        except Exception:
-            document = None
-        if not isinstance(document, dict):
-            return {
-                key: unavailable_for(
-                    key,
-                    "/configuration",
-                    "active_unavailable",
-                    "repair the Active configuration, then refresh",
-                )
-                for key in (
-                    "storageConfiguration",
-                    "libraryConfiguration",
-                    "storageAccess",
-                    "libraryBrowse",
-                    "directTransfer",
-                    "preview",
-                    "organize",
-                    "scheduling",
-                    "notification",
-                )
-            }
-
-        storages = [item for item in document.get("storages", []) if isinstance(item, dict)]
-        storage_present = bool(storages)
-        enabled_storages = {
-            item.get("id") for item in storages if item.get("enabled", True) is not False
-        }
-        resources = [
-            item for item in document.get("resourceLibraries", []) if isinstance(item, dict)
-        ]
-        media = [item for item in document.get("mediaLibraries", []) if isinstance(item, dict)]
-        resource_present = bool(resources)
-        media_present = bool(media)
-        enabled_resources = [
-            item
-            for item in resources
-            if item.get("enabled", True) is not False and item.get("storageId") in enabled_storages
-        ]
-        enabled_media = [
-            item
-            for item in media
-            if item.get("enabled", True) is not False and item.get("storageId") in enabled_storages
-        ]
-        processing = all(
-            document.get(key)
-            for key in (
-                "recognitionConfigurations",
-                "metadataPolicies",
-                "namingPolicies",
-                "classificationPolicies",
-                "organizePolicies",
-            )
-        )
-        manage = ApiPermission.MANAGE_CONFIGURATION in principal.permissions
-        activate = ApiPermission.ACTIVATE_CONFIGURATION in principal.permissions
-        preview = ApiPermission.MANAGE_MANUAL_ORGANIZE in principal.permissions
-        execute = ApiPermission.EXECUTE_MANUAL_ORGANIZE in principal.permissions
-
-        def permission(allowed: bool, destination: str, label: str):
-            if not allowed:
-                return self._readiness_entry(
-                    ready=False,
-                    condition="unauthorized",
-                    durable_state=f"{label} permission denied",
-                    next_action="contact an administrator for the required permission",
-                    recovery_destination=destination,
-                    authorized=False,
-                )
-            return None
-
-        storage_permission = permission(manage and activate, "/storage", "storage configuration")
-        library_permission = permission(
-            manage and activate, "/resourcelib/files", "library configuration"
-        )
-        storage_config = storage_permission or self._readiness_entry(
-            ready=True,
-            condition="ready",
-            durable_state="storage configuration is available",
-            next_action="add or edit a Storage",
-            recovery_destination="/storage",
-        )
-        library_config = library_permission or self._readiness_entry(
-            ready=bool(enabled_storages),
-            condition=(
-                "ready" if enabled_storages else "disabled" if storage_present else "missing"
-            ),
-            durable_state="enabled Storage is available"
-            if enabled_storages
-            else "no enabled Storage",
-            next_action="enable a Storage" if storage_present else "add a Storage",
-            recovery_destination="/storage",
-        )
-        storage_access = self._readiness_entry(
-            ready=bool(enabled_storages) and authorized_for("storageAccess"),
-            condition=(
-                "unauthorized"
-                if not authorized_for("storageAccess")
-                else "admission_ready"
-                if enabled_storages
-                else "disabled"
-                if storage_present
-                else "missing"
-            ),
-            durable_state=(
-                "Storage access permission denied"
-                if not authorized_for("storageAccess")
-                else "enabled Storage is configured; live access is verified by the command"
-                if enabled_storages
-                else "Storage definitions are disabled"
-                if storage_present
-                else "no Storage definitions"
-            ),
-            next_action=(
-                "contact an administrator for the required permission"
-                if not authorized_for("storageAccess")
-                else "enable a Storage"
-                if storage_present
-                else "add a Storage"
-            ),
-            recovery_destination="/storage",
-            authorized=authorized_for("storageAccess"),
-        )
-        browse = self._readiness_entry(
-            ready=bool(enabled_resources or enabled_media) and authorized_for("libraryBrowse"),
-            condition=(
-                "unauthorized"
-                if not authorized_for("libraryBrowse")
-                else "admission_ready"
-                if (enabled_resources or enabled_media)
-                else "disabled"
-                if (resource_present or media_present)
-                else "missing"
-            ),
-            durable_state=(
-                "library browse permission denied"
-                if not authorized_for("libraryBrowse")
-                else "browseable library configured"
-                if (enabled_resources or enabled_media)
-                else "no enabled library"
-            ),
-            next_action=(
-                "contact an administrator for the required permission"
-                if not authorized_for("libraryBrowse")
-                else "add a ResourceLibrary or MediaLibrary"
-            ),
-            recovery_destination="/resourcelib/files",
-            authorized=authorized_for("libraryBrowse"),
-        )
-        transfer = self._readiness_entry(
-            ready=bool(enabled_resources or enabled_media) and authorized_for("directTransfer"),
-            condition=(
-                "unauthorized"
-                if not authorized_for("directTransfer")
-                else "admission_ready"
-                if (enabled_resources or enabled_media)
-                else "disabled"
-                if (resource_present or media_present)
-                else "missing"
-            ),
-            durable_state=(
-                "direct transfer permission denied"
-                if not authorized_for("directTransfer")
-                else "direct transfer scope available"
-                if (enabled_resources or enabled_media)
-                else "no transfer scope"
-            ),
-            next_action=(
-                "contact an administrator for the required permission"
-                if not authorized_for("directTransfer")
-                else "add an enabled library"
-            ),
-            recovery_destination="/resourcelib/files",
-            authorized=authorized_for("directTransfer"),
-        )
-        organize_permission = permission(preview and execute, "/resourcelib/files", "Organize")
-        organize = organize_permission or self._readiness_entry(
-            ready=bool(enabled_resources and enabled_media and processing),
-            condition="ready" if enabled_resources and enabled_media and processing else "missing",
-            durable_state="organize chain and source/destination are available"
-            if enabled_resources and enabled_media and processing
-            else "source, destination or processing chain is not configured",
-            next_action="configure the missing source, destination and processing policies",
-            recovery_destination="/configuration",
-        )
-        notifications = (
-            document.get("notifications", {}).get("webhooks", [])
-            if isinstance(document.get("notifications"), dict)
-            else []
-        )
-        raw_definitions = (
-            document.get("automationTaskDefinitions", [])
-            if isinstance(document.get("automationTaskDefinitions"), list)
-            else []
-        )
-        definitions_present = bool(raw_definitions)
-        enabled_definitions = [
-            item
-            for item in raw_definitions
-            if isinstance(item, dict) and item.get("enabled", False)
-        ]
-        notification_present = bool(notifications)
-        notifications = [
-            item for item in notifications if isinstance(item, dict) and item.get("enabled", True)
-        ]
-        scheduling = self._readiness_entry(
-            ready=bool(enabled_definitions) and authorized_for("scheduling"),
-            condition=(
-                "unauthorized"
-                if not authorized_for("scheduling")
-                else "ready"
-                if enabled_definitions
-                else "disabled"
-                if definitions_present
-                else "missing"
-            ),
-            durable_state=(
-                "scheduling permission denied"
-                if not authorized_for("scheduling")
-                else "enabled Automation Task Definitions are available"
-                if enabled_definitions
-                else "no enabled Automation Task Definition"
-            ),
-            next_action=(
-                "contact an administrator for the required permission"
-                if not authorized_for("scheduling")
-                else "enable an Automation Task Definition"
-                if definitions_present
-                else "create an Automation Task Definition"
-            ),
-            recovery_destination="/operations/automation",
-            authorized=authorized_for("scheduling"),
-        )
-        notification = self._readiness_entry(
-            ready=bool(notifications) and authorized_for("notification"),
-            condition=(
-                "unauthorized"
-                if not authorized_for("notification")
-                else "ready"
-                if notifications
-                else "disabled"
-                if notification_present
-                else "missing"
-            ),
-            durable_state=(
-                "notification configuration permission denied"
-                if not authorized_for("notification")
-                else "webhook targets are configured"
-                if notifications
-                else "no webhook targets"
-            ),
-            next_action=(
-                "contact an administrator for the required permission"
-                if not authorized_for("notification")
-                else "enable a Webhook target"
-                if notification_present
-                else "add an enabled Webhook target"
-            ),
-            recovery_destination="/operations/notifications",
-            authorized=authorized_for("notification"),
-        )
-        return {
-            "storageConfiguration": storage_config,
-            "libraryConfiguration": library_config,
-            "storageAccess": storage_access,
-            "libraryBrowse": browse,
-            "directTransfer": transfer,
-            "organize": organize,
-            "scheduling": scheduling,
-            "notification": notification,
-        }
-
-    def _management_readiness_document(
-        self,
-        principal: ResolvedApiPrincipal,
-    ) -> dict[str, object]:
-        status = self._configuration_status_document(principal)
-        return {
-            "processAlive": True,
-            "managementReady": status.get("managementReady", False),
-            "setupRequired": status.get("setupRequired", False),
-            "runtimeConfigured": status.get("runtimeConfigured", False),
-            "runtimeReady": status.get("runtimeReady", False),
-            "workflowAvailable": status.get("workflowAvailable", False),
-            "businessState": status.get("businessState"),
-            "capabilities": status.get("capabilities", {}),
-            "emptyActive": status.get("emptyActive", False),
-            "authority": status.get("authority"),
-            "active": status.get("active"),
-            "lastKnownActive": status.get("lastKnownActive"),
-            "managedActivation": status.get("managedActivation", False),
-            "recoveryRequired": status.get("recoveryRequired", False),
-            "health": status.get("health"),
-            "unavailableReason": status.get("unavailableReason"),
-            "nextAction": status.get("nextAction"),
-            "canManageConfiguration": status.get("canManageConfiguration", False),
-            "canActivateConfiguration": status.get("canActivateConfiguration", False),
-            "commandReadiness": status.get("commandReadiness", {}),
-            # Infrastructure and work readiness are deliberately separate.  A
-            # correctly-waiting resident service is infrastructure-ready but has
-            # no work, and a fully configured deployment whose Scheduler is
-            # down is not infrastructure-ready even though its configuration is
-            # valid.  Conflating the two is what made the previous surfaces lie.
-            "infrastructure": self._infrastructure_readiness_document(),
-        }
-
-    def _infrastructure_readiness_document(self) -> dict[str, object]:
-        """Bounded, read-only resident-service presence for this deployment.
-
-        This is deliberately side-effect free: it reads the shared runtime
-        database only.  It never loads an Active configuration, opens a Storage
-        or Provider, sends a Webhook, admits work or migrates schema, so it is
-        safe to call during a configuration outage — which is exactly when an
-        operator most needs to know whether the rest of the deployment is
-        healthy.
-        """
-
-        service = self._resident_services
-        if service is None:
-            return {
-                "available": False,
-                "durableState": "resident service presence is unavailable in this deployment",
-                "nextAction": "start the API with the configured durable database",
-                "infrastructureReady": False,
-                "sideEffects": "none",
-            }
-        try:
-            projection = service.deployment_readiness()
-        except Exception as error:
-            # A shared-database fault during a read must stay a bounded reason,
-            # not an exception, because this document is itself the recovery
-            # surface.
-            return {
-                "available": False,
-                "durableState": (
-                    f"resident service presence could not be read ({type(error).__name__})"
-                ),
-                "nextAction": "restore database access, then refresh this status",
-                "infrastructureReady": False,
-                "sideEffects": "none",
-            }
-        return {
-            "available": True,
-            "infrastructureReady": bool(projection.get("infrastructureReady")),
-            "asOf": projection.get("asOf"),
-            "sideEffects": "none",
-            "services": projection.get("services", {}),
-        }
-
-    def _worker_readiness_document(
-        self,
-        principal: ResolvedApiPrincipal,
-        *,
-        bounded: bool = False,
-    ) -> dict[str, object]:
-        """Worker readiness document (GET /api/workers/readiness).
-
-        The bounded Operations projection keeps the readiness identity and the
-        Operator-facing next action but not the Active snapshot digest, which is
-        a fingerprint value.
-        """
-        self._require(principal, ApiPermission.READ)
-        # Readiness describes the resident process and command consumers.  It
-        # must remain observable while current Active is unavailable because
-        # already-admitted transfers may still execute their immutable pins.
-        active_snapshot_id = self._runtime_binding.snapshot_id
-        active_snapshot_digest = self._runtime_binding.snapshot_digest
-        if self._configuration_service is not None:
-            try:
-                active = self._configuration_service.active()
-            except Exception:
-                active = None
-            if active is None:
-                active_snapshot_id = None
-                active_snapshot_digest = None
-            else:
-                active_snapshot_id = active.revision_id
-                active_snapshot_digest = active.digest
-        if self._worker_service is None:
-            document: dict[str, object] = {
-                "ready": False,
-                "condition": WorkerReadiness.NO_WORKER.value,
-                "category": WorkerReadiness.NO_WORKER.value,
-                "durableState": "processing worker service is unavailable",
-                "sideEffects": "none",
-                "retrySafe": True,
-                "nextAction": "contact system administrator",
-                "activeWorkersCount": 0,
-                "activeSnapshotId": active_snapshot_id,
-                "processAlive": True,
-                "baseReadiness": {
-                    "ready": False,
-                    "registered": False,
-                    "liveWorkers": 0,
-                    "condition": WorkerReadiness.NO_WORKER.value,
-                },
-                "currentActiveAvailable": active_snapshot_id is not None,
-            }
-            if not bounded:
-                document["activeSnapshotDigest"] = active_snapshot_digest
-            return document
-        readiness = self._worker_service.evaluate_readiness(
-            active_snapshot_id=active_snapshot_id,
-            active_snapshot_digest=active_snapshot_digest,
-        )
-        document = {
-            "ready": readiness.get("ready", False),
-            "condition": readiness.get("condition", WorkerReadiness.NO_WORKER.value),
-            "category": readiness.get("condition", None) if not readiness.get("ready") else None,
-            "durableState": readiness.get("durableState", ""),
-            "sideEffects": readiness.get("sideEffects", "none"),
-            "retrySafe": readiness.get("retrySafe", True),
-            "nextAction": readiness.get("nextAction", ""),
-            "activeWorkersCount": readiness.get("liveWorkers", 0),
-            "activeSnapshotId": active_snapshot_id,
-            "expectedRuntimeSchemaVersion": readiness.get("expectedSchemaVersion"),
-            "processAlive": True,
-            "baseReadiness": {
-                "ready": readiness.get("liveWorkers", 0) > 0
-                and readiness.get("condition") != WorkerReadiness.SCHEMA_MISMATCH.value,
-                "registered": readiness.get("totalWorkers", 0) > 0,
-                "liveWorkers": readiness.get("liveWorkers", 0),
-                "condition": readiness.get("condition"),
-            },
-            "currentActiveAvailable": active_snapshot_id is not None,
-        }
-        if not bounded:
-            document["activeSnapshotDigest"] = active_snapshot_digest
-        return redact_manual_value(document)
-
-    def _workers_document(
-        self,
-        principal: ResolvedApiPrincipal,
-        limit: int = 50,
-        *,
-        bounded: bool = False,
-    ) -> dict[str, object]:
-        """Workers list document (GET /api/workers)."""
-        self._require(principal, ApiPermission.READ)
-        if self._worker_service is None:
-            return {
-                "workers": [],
-                "count": 0,
-            }
-        workers = self._worker_service.list_workers()
-        # Apply limit to the list (repository list_workers returns all, we slice)
-        limited_workers = workers[:limit]
-        return {
-            "workers": [
-                self._worker_document(worker, bounded=bounded) for worker in limited_workers
-            ],
-            "count": len(workers),
-        }
-
-    @staticmethod
-    def _worker_document(worker, *, bounded: bool = False) -> dict[str, object]:
-        document: dict[str, object] = {
-            "worker_id": worker.worker_id,
-            "label": worker.label,
-            "registered_at": worker.registered_at.isoformat(),
-            "last_heartbeat_at": worker.last_heartbeat_at.isoformat(),
-            "heartbeat_interval_seconds": worker.heartbeat_interval_seconds,
-            "supported_commands": list(worker.supported_commands),
-            "configuration_snapshot_id": worker.configuration_snapshot_id,
-            "runtime_schema_version": worker.runtime_schema_version,
-            "status": worker.status.value,
-        }
-        if not bounded:
-            # The digest is a fingerprint value and stays out of the Operations
-            # projection only; the administrative compatibility document keeps it.
-            document["configuration_snapshot_digest"] = worker.configuration_snapshot_digest
-        return redact_manual_value(document)
 
     @staticmethod
     def _require_manual_execution(principal: ResolvedApiPrincipal) -> None:
@@ -4571,9 +3743,34 @@ class MediaFlowApi:
                 webhook_publication=self._webhook_publication(),
                 test_webhook=self._notification_routes().test_revision_webhook,
             ),
-            status_document=self._configuration_status_document,
+            status_document=self._configuration_readiness().configuration_status,
             apply_document_publication=self._apply_document_publication,
         )
+
+    def _apply_settings_publication(self, publish: PublishSettings) -> SystemSettings:
+        prepared: list[_ApiRuntimeBinding] = []
+        with self._runtime_binding_lock:
+            try:
+                settings = publish(
+                    lambda revision: prepared.append(
+                        self._prepare_runtime_binding_for_revision(revision)
+                    )
+                )
+            except (ConfigurationActivationConflict, ConfigurationVersionConflict):
+                self._refresh_configuration_binding_locked()
+                raise
+            if len(prepared) != 1:
+                raise ResourceLibrarySaveError(
+                    "resource_library_runtime_failed",
+                    "the successor runtime binding was not prepared; the previous Active "
+                    "remains in use",
+                    status=503,
+                    durable_state="active_preserved",
+                    side_effects="none; no candidate revision was persisted",
+                    next_action="correct the runtime configuration, then apply again",
+                )
+            self._publish_runtime_binding(prepared[0])
+        return settings
 
     def _apply_document_publication(
         self, publish: PublishSuccessor
@@ -5646,60 +4843,6 @@ class MediaFlowApi:
         return first_value if first_value is not None else second_value
 
     _document = staticmethod(read_json_object)
-
-    @staticmethod
-    def _extract_system_settings_edits(
-        document: dict[str, object],
-    ) -> tuple[SystemSettingsEdit, ...]:
-        if not isinstance(document, dict):
-            raise ValueError("request body must be a JSON object")
-
-        if "edits" in document:
-            raw_edits = document["edits"]
-            if not isinstance(raw_edits, list) or not raw_edits:
-                raise ValueError("'edits' must be a non-empty array of objects")
-            edits = []
-            for item in raw_edits:
-                if not isinstance(item, dict):
-                    raise ValueError("each edit must be an object")
-                field_path = item.get("fieldPath") or item.get("field")
-                if not isinstance(field_path, str) or not field_path:
-                    raise ValueError("edit fieldPath is required")
-                edits.append(SystemSettingsEdit(field_path, item.get("value")))
-            return tuple(edits)
-
-        raw_settings = document.get("settings") if "settings" in document else document
-        if not isinstance(raw_settings, dict):
-            raise ValueError("'settings' must be an object")
-
-        meta_keys = {
-            "expectedVersion",
-            "expectedActiveVersion",
-            "expectedActiveRevisionId",
-            "expectedActiveDigest",
-            "revisionId",
-            "fromActive",
-            "settings",
-            "submissionId",
-            "reconcile",
-        }
-
-        edits = []
-
-        def _flatten(d: dict[str, object], prefix: str = "") -> None:
-            for key, val in d.items():
-                if prefix == "" and key in meta_keys:
-                    continue
-                path = f"{prefix}.{key}" if prefix else key
-                if isinstance(val, dict):
-                    _flatten(val, path)
-                else:
-                    edits.append(SystemSettingsEdit(path, val))
-
-        _flatten(raw_settings)
-        if not edits:
-            raise ValueError("at least one system setting edit is required")
-        return tuple(edits)
 
     @staticmethod
     def _file_stats_query(environ: dict) -> tuple[str | None, str | None]:
@@ -7099,72 +6242,5 @@ class MediaFlowApi:
         return value
 
     _response = staticmethod(json_response)
-
-    def _worker_owner_evidence(self, worker_id: str | None) -> dict[str, object]:
-        """Bound worker ownership and recovery evidence for one running Job."""
-
-        if self._worker_service is None:
-            return {}
-        if worker_id:
-            worker = self._worker_service.evaluate_worker(worker_id)
-            evidence: dict[str, object] = {
-                "workerId": worker_id,
-                "ownerStatus": worker.status.value if worker is not None else None,
-                "ownerLastHeartbeatAt": (
-                    worker.last_heartbeat_at.isoformat() if worker is not None else None
-                ),
-            }
-            condition = self._worker_unusable_condition(worker)
-            if condition is not None:
-                evidence["operationalCondition"] = condition
-            return evidence
-        readiness = self._worker_service.evaluate_readiness(
-            active_snapshot_id=self._runtime_binding.snapshot_id,
-            active_snapshot_digest=self._runtime_binding.snapshot_digest,
-        )
-        if readiness.get("ready"):
-            return {}
-        return {
-            "operationalCondition": {
-                "condition": readiness.get("condition"),
-                "stage": "running",
-                "durableState": readiness.get("durableState"),
-                "sideEffects": "none",
-                "retrySafe": True,
-                "nextAction": readiness.get("nextAction"),
-            }
-        }
-
-    @staticmethod
-    def _worker_unusable_condition(worker) -> dict[str, object] | None:
-        if worker is None:
-            return {
-                "condition": WorkerReadiness.NO_WORKER.value,
-                "stage": "running",
-                "durableState": "the owning processing worker is no longer registered",
-                "sideEffects": "none",
-                "retrySafe": True,
-                "nextAction": (
-                    "restart a resident worker with the active configuration, then inspect "
-                    "or explicitly requeue the Job"
-                ),
-            }
-        if worker.status is WorkerStatus.LIVE:
-            return None
-        durable_state = (
-            "the owning processing worker is stopped"
-            if worker.status is WorkerStatus.STOPPED
-            else "the owning processing worker has a stale heartbeat"
-        )
-        return {
-            "condition": WorkerReadiness.STALE_WORKER.value,
-            "stage": "running",
-            "durableState": durable_state,
-            "sideEffects": "none",
-            "retrySafe": True,
-            "nextAction": (
-                "restart the resident worker, then inspect or explicitly requeue the stale Job"
-            ),
-        }
 
     _error = staticmethod(error_response)

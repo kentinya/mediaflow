@@ -28,7 +28,7 @@ from mediaflow.domain.configuration_management import (
     ManagedConfigurationRevision,
     ManagedConfigurationStatus,
 )
-from mediaflow.domain.security import ApiPermission, ApiRole, ResolvedApiPrincipal
+from mediaflow.domain.security import ApiRole
 from mediaflow.infrastructure.runtime_configuration import (
     is_minimal_management_bootstrap,
     load_minimal_management_bootstrap,
@@ -102,10 +102,6 @@ class ManagementSetupTests(unittest.TestCase):
             bootstrap_database_path=self.database,
             bootstrap_document=self.bootstrap,
             management_only=True,
-        )
-        self.admin = ResolvedApiPrincipal("admin", "admin-token", frozenset(ApiPermission))
-        self.viewer = ResolvedApiPrincipal(
-            "viewer", "viewer-token", frozenset({ApiPermission.READ})
         )
         now = datetime.now(UTC)
         for account_id, username, role, token in (
@@ -223,9 +219,18 @@ class ManagementSetupTests(unittest.TestCase):
             "active": {"revisionId": "active-1"},
             "setupRequired": False,
         }
-        with patch.object(self.service, "active", return_value=active):
-            viewer = self.api._command_readiness_document(self.viewer, status)
-            admin = self.api._command_readiness_document(self.admin, status)
+        with (
+            patch.object(self.service, "active", return_value=active),
+            patch.object(self.service, "status_document", side_effect=lambda: status.copy()),
+        ):
+            viewer_status, viewer_document = request(
+                self.api, "/api/configuration/status", token="viewer-token"
+            )
+            admin_status, admin_document = request(self.api, "/api/configuration/status")
+        self.assertEqual(viewer_status, 200)
+        self.assertEqual(admin_status, 200)
+        viewer = viewer_document["commandReadiness"]
+        admin = admin_document["commandReadiness"]
         self.assertTrue(viewer["libraryBrowse"]["ready"])
         self.assertTrue(viewer["libraryBrowse"]["authorized"])
         for key in ("directTransfer", "scheduling", "notification"):
