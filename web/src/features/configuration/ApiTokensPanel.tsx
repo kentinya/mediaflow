@@ -28,7 +28,7 @@ import {
 import {
   AutomationSuccessToast,
   type AutomationSuccessToastModel,
-} from "../operations/AutomationSuccessToast";
+} from "../operations/automation/AutomationSuccessToast";
 import "./api-token-issue.css";
 import "./api-token-list.css";
 

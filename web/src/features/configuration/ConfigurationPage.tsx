@@ -34,7 +34,7 @@ import {
 import { WorkspaceTabWait } from "../../shared/ui/workspace-tab-wait";
 import { WorkspaceReloadContext } from "../../shared/ui/workspace-reload";
 import { AppearancePanel } from "../appearance/AppearancePanel";
-import { AutomationSettingsPanel } from "../operations/AutomationSettingsPanel";
+import { AutomationSettingsPanel } from "../operations/automation/AutomationSettingsPanel";
 import { ApiTokensPanel } from "./ApiTokensPanel";
 import {
   ConfigurationImportPanel,

@@ -2,12 +2,12 @@ import type { QueryClient } from "@tanstack/react-query";
 import { isRulesPolicyFamily } from "../entities/rules/rules-workspace";
 import type { WorkspaceReloadPresentation } from "../shared/ui/workspace-reload";
 import type { PrepareWorkspaceDestination } from "../shared/navigation/prepared-entry";
-import { notificationTabEntryState } from "../features/operations/notification-tab-entry";
+import { notificationTabEntryState } from "../features/operations/notifications/notification-tab-entry";
 import {
   RUN_PAGE_LIMIT,
   runInventoryRangeOptions,
-} from "../features/operations/run-query";
-import { notificationListQueryOptions } from "../features/operations/notification-query";
+} from "../features/operations/tasks/run-query";
+import { notificationListQueryOptions } from "../features/operations/notifications/notification-query";
 import {
   nextSidebarReadId,
   SIDEBAR_READ_FRESH_MS,
@@ -20,7 +20,7 @@ import {
 import { systemStatusQueryOptions } from "../features/library/system-status-query";
 import { storageFilesQueryOptions } from "../features/library/storage-files-query";
 import { rulesSidebarReadOptions } from "../features/rules/rules-inventory-data";
-import { automationDefinitionRangeOptions } from "../features/operations/automation-query";
+import { automationDefinitionRangeOptions } from "../features/operations/automation/automation-query";
 import { storageInventoryQueryOptions } from "../features/storage/storage-management-query";
 import {
   configurationStatusOptions,

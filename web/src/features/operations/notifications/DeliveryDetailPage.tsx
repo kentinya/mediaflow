@@ -1,0 +1,543 @@
+/**
+ * V2 Notification delivery detail and its exact recovery confirmation.
+ *
+ * The card opens over the filtered delivery list and reads the bounded
+ * delivery detail: durable status, attempts, response category, lease state,
+ * known receiver effects and the backend-advertised recovery actions. Only a
+ * server-advertised action for this operator appears in the footer. Opening
+ * the confirmation or cancelling it sends no command; the confirmation binds
+ * the exact delivery, action, observed status, update time and lease
+ * eligibility. A conflict keeps the card open with a read-only check of the
+ * same delivery, and a late recovery answer never rewrites a later state.
+ *
+ * A successful recovery keeps its known result even when the follow-up list
+ * read fails; the list then labels its retained rows as not current.
+ */
+
+import { useCallback, useLayoutEffect, useState } from "react";
+import {
+  useAuthGeneration,
+  useAuthToken,
+} from "../../../shared/api/auth-context";
+import {
+  fetchNotificationDeliveryDetail,
+  type NotificationDeliveryDetailRead,
+} from "../../../shared/api/notification-api";
+import type { NotificationDeliveryDetailModel } from "../../../entities/operations/notification";
+import { useNotificationOpening } from "./notification-opening";
+import { StatusBanner } from "../../../shared/ui/StatusBanner";
+import { Button } from "../../../shared/ui/Button";
+import { ScrollRegion } from "../../../shared/ui/scroll-area";
+import {
+  measureModalCardBox,
+  prefersReducedMotion,
+  type ModalCardBox,
+} from "../../../shared/ui/modal-card";
+import { CARD_OPENING_HANDOFF_MS } from "../../../shared/ui/card-opening";
+import {
+  deliveryLatestResultLabel,
+  deliveryStatusLabel,
+  deliveryTargetBlockedEvidence,
+  formatNotificationTime,
+  notificationEventLabel,
+} from "./notification-presentation";
+import {
+  NotificationCard,
+  NotificationDiscardConfirmation,
+  useNotificationCardGuard,
+} from "./notification-card";
+import { DeliveryRecoveryConfirmation } from "./DeliveryRecoveryConfirmation";
+import {
+  deliveryRecoveryActionLabel,
+  type DeliveryRecoveryAction,
+  type DeliveryRecoveryOutcome,
+} from "./delivery-recovery";
+
+const DELIVERY_READ_FAILURE_TITLES: Readonly<Record<string, string>> = {
+  forbidden: "当前账号不能读取这条投递",
+  unauthorized: "读取需要重新登录",
+  unavailable: "通知投递服务暂时不可用",
+  rejected: "这条投递当前不可读",
+  malformed: "投递读取结果无法理解",
+  not_found: "这条投递已不存在",
+};
+
+/** The one bounded reason line under this card's failure mark. */
+function deliveryFailureDetail(
+  read: NotificationDeliveryDetailRead | null,
+): string {
+  if (read === null || read.ok) return "本次读取没有完成";
+  return DELIVERY_READ_FAILURE_TITLES[read.failure.kind];
+}
+
+const DELIVERY_READ_FAILURE_NEXT_ACTIONS: Readonly<Record<string, string>> = {
+  forbidden:
+    "保持当前登录；改用有投递读取权限的账号后，从投递记录重新打开这一条。",
+  unauthorized: "通过正式登录恢复会话后，从原入口重新打开这条投递。",
+  unavailable: "确认 MediaFlow 服务可用后，从原入口重新打开这条投递。",
+  rejected: "关闭卡片，在投递记录里重新选择当前可读的投递。",
+  malformed: "关闭后从原入口重新打开；服务端可能正在更新。",
+  not_found: "关闭卡片，在投递记录里选择仍然存在的投递。",
+};
+
+/**
+ * Keep the last successfully read delivery for the same authenticated
+ * authority. A failed re-read never erases a known recovery result, and no
+ * content of another account survives a session change.
+ */
+function useRetainedDelivery(
+  value: NotificationDeliveryDetailModel | null,
+  generation: number,
+  deliveryId: string,
+): NotificationDeliveryDetailModel | null {
+  const [retained, setRetained] = useState<{
+    readonly generation: number;
+    readonly deliveryId: string;
+    readonly value: NotificationDeliveryDetailModel | null;
+  }>({ generation, deliveryId, value: null });
+  const current =
+    retained.generation === generation && retained.deliveryId === deliveryId
+      ? retained.value
+      : null;
+  // Adopt a freshly read delivery during render (React's own "adjust state
+  // when the input changes" pattern); a failed later read keeps this snapshot
+  // instead of erasing a known recovery result.
+  if (
+    value !== null &&
+    (retained.generation !== generation ||
+      retained.deliveryId !== deliveryId ||
+      retained.value !== value)
+  ) {
+    setRetained({ generation, deliveryId, value });
+  }
+  return value ?? current;
+}
+
+/** The latest recorded result, or the durable state when none was recorded. */
+function latestResultText(
+  latestResult: string | null,
+  status: string,
+  leaseState: string,
+): string {
+  if (latestResult !== null) return latestResult;
+  if (leaseState === "expired") return "没有已记录的接收结果";
+  switch (status) {
+    case "delivering":
+      return "尚无接收结果";
+    case "retry":
+      return "等待自动重试";
+    case "delivered":
+      return "已确认送达";
+    case "dead-letter":
+      return "没有已记录的接收结果";
+    default:
+      return "等待下一次投递";
+  }
+}
+
+/** One bounded caveat beside the result when the receiver effect is not proven. */
+function resultCaveat(
+  status: string,
+  leaseState: string,
+  attempts: number,
+  targetBlockedReason: string | null,
+): string | null {
+  if (targetBlockedReason !== null) return targetBlockedReason;
+  if (status === "delivering" && leaseState === "expired") {
+    return "投递租约已过期，原请求可能已到达接收端。";
+  }
+  if (status === "delivering") {
+    return "接收端尚未确认最终结果；原请求可能已到达接收端。";
+  }
+  if (status === "retry") {
+    return "自动重试仍可能让接收端收到重复请求。";
+  }
+  if (status === "dead-letter") {
+    return "没有确认成功；恢复会再次发送，接收端需要容忍重复。";
+  }
+  if (status === "pending" && attempts > 0) {
+    return "此前是否已有请求到达接收端，不能仅由当前状态证明。";
+  }
+  return null;
+}
+
+function recoveryAction(
+  model: NotificationDeliveryDetailModel,
+): DeliveryRecoveryAction | null {
+  if (model.actions.requeue?.available) return "requeue";
+  if (model.actions.resolveStale?.available) return "resolveStale";
+  return null;
+}
+
+/** A display-only copy of the detail card as it was before the switch. */
+function cloneNotificationCard(card: HTMLElement): HTMLElement {
+  const clone = card.cloneNode(true) as HTMLElement;
+  clone.className = "mf-modal-card mf-card-content-exit";
+  clone.removeAttribute("id");
+  for (const node of clone.querySelectorAll<HTMLElement>("[id]")) {
+    node.removeAttribute("id");
+  }
+  clone.setAttribute("aria-hidden", "true");
+  clone.setAttribute("inert", "");
+  clone.removeAttribute("role");
+  clone.removeAttribute("tabindex");
+  clone.removeAttribute("aria-modal");
+  clone.removeAttribute("aria-labelledby");
+  clone.removeAttribute("aria-label");
+  clone.style.animation = "none";
+  clone.style.pointerEvents = "none";
+  clone.style.margin = "0";
+  const originalScroll = card.querySelectorAll<HTMLElement>(
+    ".mf-notification-card-scroll",
+  );
+  const cloneScroll = clone.querySelectorAll<HTMLElement>(
+    ".mf-notification-card-scroll",
+  );
+  originalScroll.forEach((node, index) => {
+    const target = cloneScroll[index];
+    if (target !== undefined) target.scrollTop = node.scrollTop;
+  });
+  return clone;
+}
+
+/**
+ * The old detail content, painted inside the shrinking confirmation frame.
+ *
+ * It has no card chrome of its own: the confirmation is the one visible frame,
+ * so no second outline or independently scaled box can appear. The content
+ * stays readable until the new title, body and footer have entered.
+ */
+function RecoveryContentExit({
+  card,
+  onDone,
+}: {
+  readonly card: HTMLElement;
+  readonly onDone: () => void;
+}) {
+  useLayoutEffect(() => {
+    const target = document.querySelector<HTMLElement>(
+      ".mf-modal-layer:not([hidden]) .mf-modal-card",
+    );
+    if (target === null) {
+      onDone();
+      return undefined;
+    }
+    const host = document.createElement("div");
+    host.className = "mf-modal-visual-exit";
+    host.setAttribute("aria-hidden", "true");
+    host.appendChild(card);
+    target.appendChild(host);
+    // Both content layers switch on the same frame: the old detail stays
+    // readable through the first half, the confirmation appears at the half
+    // way point, and the card box continues to its final box.
+    const animation = card.animate(
+      [
+        { opacity: 1, offset: 0 },
+        { opacity: 1, offset: 0.4999 },
+        { opacity: 0, offset: 0.5 },
+        { opacity: 0, offset: 1 },
+      ],
+      {
+        duration: CARD_OPENING_HANDOFF_MS,
+        easing: "linear",
+        fill: "forwards",
+      },
+    );
+    const incomingAnimation = target
+      .querySelector<HTMLElement>(".mf-modal-header h2")
+      ?.getAnimations()
+      .find(
+        (candidate) =>
+          candidate instanceof CSSAnimation &&
+          candidate.animationName === "mf-card-opening-in",
+      );
+    let alignFrame: number | null = null;
+    const alignStart = () => {
+      alignFrame = null;
+      if (incomingAnimation?.startTime != null) {
+        animation.startTime = incomingAnimation.startTime;
+      }
+    };
+    if (incomingAnimation?.startTime != null) {
+      alignStart();
+    } else {
+      alignFrame = window.requestAnimationFrame(alignStart);
+    }
+    let cancelled = false;
+    void animation.finished.then(
+      () => {
+        if (!cancelled) onDone();
+      },
+      () => {
+        if (!cancelled) onDone();
+      },
+    );
+    return () => {
+      cancelled = true;
+      if (alignFrame !== null) window.cancelAnimationFrame(alignFrame);
+      animation.cancel();
+      host.remove();
+    };
+  }, [card, onDone]);
+  return null;
+}
+
+function DeliveryDetailCard({
+  deliveryId,
+  onClose,
+  onBeginRecovery,
+}: {
+  readonly deliveryId: string;
+  readonly onClose: () => void;
+  readonly onBeginRecovery: (
+    action: DeliveryRecoveryAction,
+    model: NotificationDeliveryDetailModel,
+    fromBox: ModalCardBox | null,
+    visual: HTMLElement | null,
+  ) => void;
+}) {
+  const token = useAuthToken();
+
+  // The delivery card opens with one bounded read of this exact delivery,
+  // from a list click as well as from the authenticated deep link.
+  const authGeneration = useAuthGeneration();
+  const subject = token === null ? "" : `${token.length}:${deliveryId}`;
+  const opening = useNotificationOpening<NotificationDeliveryDetailRead>({
+    subject,
+    read: (fetchImpl) =>
+      fetchNotificationDeliveryDetail(token, deliveryId, fetchImpl),
+    isFailure: (read) => !read.ok,
+  });
+  const currentRead: NotificationDeliveryDetailRead | null = opening.value;
+
+  const closeCard = () => {
+    onClose();
+  };
+  const guard = useNotificationCardGuard({
+    busy: false,
+    dirty: false,
+    onClose: closeCard,
+    onDiscard: () => undefined,
+    firstFieldId: "notification-delivery-close",
+    fallbackFocusId: "notification-deliveries-background",
+    painted: opening.phase !== "reading",
+  });
+
+  const liveModel =
+    currentRead !== null && currentRead.ok ? currentRead.model : null;
+  const readFailure =
+    currentRead !== null && !currentRead.ok ? currentRead.failure : null;
+  const model = useRetainedDelivery(liveModel, authGeneration, deliveryId);
+  // The retained row is labelled as not current only once this opening's own
+  // re-read has actually failed or timed out; while it is still in flight the
+  // card says that instead.
+  const readUnavailable = false;
+  const delivery = model?.delivery ?? null;
+  const action = model === null ? null : recoveryAction(model);
+  const latestResult =
+    delivery === null
+      ? null
+      : deliveryLatestResultLabel(
+          delivery.responseStatus,
+          delivery.failureCategory,
+        );
+  const targetBlocked =
+    model === null
+      ? null
+      : deliveryTargetBlockedEvidence(model.recovery.reason, model.nextAction);
+  const resultFallback =
+    delivery === null || model === null
+      ? "等待下一次投递"
+      : latestResultText(latestResult, delivery.status, model.lease.state);
+  const caveat =
+    delivery === null || model === null
+      ? null
+      : resultCaveat(
+          delivery.status,
+          model.lease.state,
+          delivery.attempts,
+          targetBlocked?.reason ?? null,
+        );
+
+  return (
+    <>
+      <NotificationCard
+        layerRef={guard.layerRef}
+        closing={guard.closing || guard.formExiting}
+        hidden={guard.formHidden}
+        inert={guard.formInert}
+        busy={false}
+        title="查看投递"
+        titleId="notification-delivery-title"
+        description={null}
+        closeDisabled={false}
+        onRequestClose={guard.attemptClose}
+        opening={opening}
+        openingDetail={
+          opening.phase === "failed"
+            ? deliveryFailureDetail(opening.value)
+            : null
+        }
+        accessibleName={`投递 ${deliveryId}`}
+        footer={
+          action !== null && model !== null ? (
+            <>
+              <Button
+                type="button"
+                variant="secondary"
+                id="notification-delivery-close"
+                onClick={guard.attemptClose}
+              >
+                取消
+              </Button>
+              <Button
+                type="button"
+                variant="primary"
+                id={`notification-delivery-recover-${deliveryId}`}
+                disabled={readUnavailable}
+                onClick={() => {
+                  const card =
+                    guard.layerRef.current?.querySelector<HTMLElement>(
+                      ".mf-modal-card",
+                    ) ?? null;
+                  const animate =
+                    action === "resolveStale" &&
+                    card !== null &&
+                    !prefersReducedMotion();
+                  onBeginRecovery(
+                    action,
+                    model,
+                    animate ? measureModalCardBox(card) : null,
+                    animate ? cloneNotificationCard(card) : null,
+                  );
+                }}
+              >
+                {deliveryRecoveryActionLabel(action)}
+              </Button>
+            </>
+          ) : (
+            <Button
+              type="button"
+              variant="primary"
+              id="notification-delivery-close"
+              onClick={guard.attemptClose}
+            >
+              关闭
+            </Button>
+          )
+        }
+      >
+        {readFailure !== null && model === null && (
+          <div className="mf-notification-card-status">
+            <StatusBanner
+              variant={readFailure.kind === "forbidden" ? "warning" : "error"}
+              title={DELIVERY_READ_FAILURE_TITLES[readFailure.kind]}
+            >
+              <p>{DELIVERY_READ_FAILURE_NEXT_ACTIONS[readFailure.kind]}</p>
+            </StatusBanner>
+          </div>
+        )}
+        {model !== null && delivery !== null && (
+          <ScrollRegion className="mf-notification-card-scroll" axis="y">
+            <div className="mf-notification-identity">
+              <div className="mf-notification-identity-head">
+                <strong>{notificationEventLabel(delivery.eventType)}</strong>
+                <span
+                  className={
+                    delivery.status === "dead-letter"
+                      ? "mf-notification-badge mf-notification-badge-danger"
+                      : delivery.status === "delivered"
+                        ? "mf-notification-badge mf-notification-badge-active"
+                        : "mf-notification-badge"
+                  }
+                >
+                  {deliveryStatusLabel(delivery.status)}
+                </span>
+              </div>
+            </div>
+
+            <dl className="mf-notification-facts">
+              <dt>Webhook</dt>
+              <dd>{delivery.webhookId}</dd>
+              <dt>投递标识</dt>
+              <dd>{delivery.deliveryId}</dd>
+              <dt>更新时间</dt>
+              <dd>
+                <time dateTime={delivery.updatedAt}>
+                  {formatNotificationTime(delivery.updatedAt)}
+                </time>
+              </dd>
+              <dt>已尝试</dt>
+              <dd>{delivery.attempts} 次</dd>
+              <dt>最近结果</dt>
+              <dd>
+                <span className="mf-notification-fact-result">
+                  {resultFallback}
+                </span>
+                {caveat !== null && (
+                  <span className="mf-notification-fact-note">{caveat}</span>
+                )}
+              </dd>
+            </dl>
+          </ScrollRegion>
+        )}
+      </NotificationCard>
+      <NotificationDiscardConfirmation guard={guard} />
+    </>
+  );
+}
+
+export function DeliveryDetailWorkspace({
+  deliveryId,
+  onClose,
+  onSettled,
+}: {
+  readonly deliveryId: string;
+  readonly onClose: () => void;
+  readonly onSettled: (outcome: DeliveryRecoveryOutcome) => void;
+}) {
+  const [pending, setPending] = useState<{
+    readonly action: DeliveryRecoveryAction;
+    readonly model: NotificationDeliveryDetailModel;
+    readonly fromBox: ModalCardBox | null;
+    readonly visual: HTMLElement | null;
+  } | null>(null);
+  const visualDone = useCallback(() => {
+    setPending((previous) =>
+      previous === null ? previous : { ...previous, visual: null },
+    );
+  }, []);
+
+  if (pending !== null) {
+    return (
+      <>
+        <DeliveryRecoveryConfirmation
+          action={pending.action}
+          model={pending.model}
+          handoffFrom={pending.fromBox}
+          returnFocusId={`notification-delivery-view-${deliveryId}`}
+          onCancel={onClose}
+          onSettled={onSettled}
+        />
+        {pending.visual !== null && (
+          <RecoveryContentExit card={pending.visual} onDone={visualDone} />
+        )}
+      </>
+    );
+  }
+
+  return (
+    <DeliveryDetailCard
+      deliveryId={deliveryId}
+      onClose={onClose}
+      onBeginRecovery={(action, model, fromBox, visual) =>
+        setPending({
+          action,
+          model,
+          fromBox,
+          visual,
+        })
+      }
+    />
+  );
+}

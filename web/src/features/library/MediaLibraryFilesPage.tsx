@@ -4,10 +4,10 @@ import { Icon } from "../../shared/ui/Icons";
 import { PageHeader } from "../../shared/ui/PageHeader";
 import { MediaLibraryFilesContent } from "./MediaLibraryFilesContent";
 import { useMediaLibraryBrowse } from "./use-media-library-browse";
-import { useMediaLibraryEditor } from "./use-media-library-editor";
+import { useMediaLibraryEditor } from "./use-library-editor";
 import { useMediaLibraryRemoval } from "./use-media-library-removal";
 
-export { AddMediaLibraryDrawer } from "./MediaLibraryConfigCard";
+export { AddMediaLibraryDrawer } from "./LibraryConfigCard";
 export { DeleteMediaLibraryDialog } from "./DeleteMediaLibraryDialog";
 export {
   mediaLibraryCandidateMatches,
@@ -114,7 +114,7 @@ export function MediaLibraryFilesPage() {
       <MediaLibraryFilesContent
         browse={browse}
         openDrawer={openDrawer}
-        openMediaLibraryEdit={editor.openMediaLibraryEdit}
+        openMediaLibraryEdit={editor.openEdit}
         requestRemoval={removal.requestRemoval}
         removalBusy={removal.removalBusy}
       />

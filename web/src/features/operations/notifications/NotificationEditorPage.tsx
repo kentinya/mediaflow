@@ -1,0 +1,1045 @@
+/**
+ * V2 Webhook definition editor card.
+ *
+ * The card reads the exact published Active definition with its optimistic
+ * version and keeps the saved baseline, unsaved input and the signed-test
+ * evidence visibly separate.
+ *
+ * One Save sends exactly one checked edit command against the exact Active the
+ * card read:
+ *
+ * - field refusals keep the input and expand the failing block;
+ * - a changed Active holds the card behind one explicit read-only check: when
+ *   the edited definition is unchanged it stays editable and can be saved
+ *   against the checked baseline, and when the definition itself changed the
+ *   card states that it must be closed and reopened from the inventory;
+ * - a definition removed from the Active while this request was sent is a
+ *   known refusal: the card closes with "本次未保存" and reads the real list;
+ * - a lost receipt is settled only by that request's own durable evidence
+ *   inside the shared eight second window. Matching values, a missing row or a
+ *   later publication never settle it, and the card closes with the timeout
+ *   statement while the sent write is not cancelled.
+ *
+ * Unsaved input is never submitted as if it were the baseline, stale test
+ * evidence is discarded when the input, version or definition changes, and a
+ * late response never replaces a newer context.
+ */
+
+import { ApiReadError } from "../../../shared/api/api-errors";
+import { useEffect, useRef, useState } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { useNavigate, useParams } from "@tanstack/react-router";
+import {
+  useAuthGeneration,
+  useAuthToken,
+} from "../../../shared/api/auth-context";
+import { fetchAuthenticatedPrincipal } from "../../../shared/api/principal-api";
+import { saveWebhookDefinition } from "../../../shared/api/notification-api";
+import { notificationDefinitionDetailQueryOptions } from "./notification-query";
+import { useAuthorizedReadAuthorityRecovery } from "../../../shared/auth/AuthorizedReadBoundary";
+import { useNotificationFormSignIn } from "../../../shared/auth/form-sign-in";
+import { StatusBanner } from "../../../shared/ui/StatusBanner";
+import { Button } from "../../../shared/ui/Button";
+import { ScrollRegion } from "../../../shared/ui/scroll-area";
+import {
+  buildWebhookObject,
+  canonicalWebhookForm,
+  notificationEventLabel,
+  notificationReasonLabel,
+  sameWebhookForm,
+  webhookFormFromDocument,
+  webhookFormIssueFor,
+  webhookFormIssues,
+  type WebhookFormValues,
+} from "./notification-presentation";
+import {
+  NotificationCard,
+  NotificationCardStatus,
+  NotificationDiscardConfirmation,
+  NotificationSaveReview,
+  NotificationSaveChecked,
+  NOTIFICATION_SAVE_REVIEW_CHECK_ID,
+  notificationSaveConflictFeedback,
+  notificationSavePreflightFailure,
+  notificationSaveSignInFeedback,
+  type NotificationSaveReviewState,
+  useLastSuccessfulRead,
+  useMissingObjectReadback,
+  useNotificationCardGuard,
+  useNotificationSaveFailure,
+  useNotificationListCardAddress,
+} from "./notification-card";
+import { useNotificationQueryOpening } from "./notification-opening";
+import {
+  NotificationWebhookFormFields,
+  webhookFormFieldId,
+} from "./NotificationWebhookFormFields";
+import {
+  startNotificationSubmission,
+  type NotificationSubmission,
+} from "./notification-submission";
+import {
+  newNotificationSubmissionId,
+  notificationApplyScope,
+  notificationPublicationAnswered,
+  notificationPublicationCandidateRejected,
+  notificationPublicationFailure,
+  notificationPublicationFieldIssue,
+  NOTIFICATION_CANDIDATE_REJECTED_MESSAGE,
+  readNotificationApply,
+  retainNotificationApply,
+  type PendingNotificationApply,
+} from "./notification-publication";
+import {
+  clearNotificationFormDraft,
+  readNotificationFormDraft,
+  writeNotificationFormDraft,
+} from "./notification-form-draft";
+import {
+  notificationFormOutcomeState,
+  type NotificationFormOutcome,
+} from "./notification-form-result";
+import { authStore } from "../../../shared/api/auth-store";
+import { startConfirmedDefinitionReadback } from "./notification-inventory-readback";
+
+interface SavedDefinition {
+  readonly revisionId: string;
+  readonly revisionVersion: number;
+  readonly revisionStatus: string;
+  readonly values: WebhookFormValues;
+}
+
+const ALL_FORM_FIELDS = [
+  "url",
+  "secretEnv",
+  "events",
+  "timeoutSeconds",
+  "maxAttempts",
+  "baseRetrySeconds",
+  "maxRetrySeconds",
+] as const;
+
+const NUMBER_FIELDS: ReadonlySet<string> = new Set([
+  "timeoutSeconds",
+  "maxAttempts",
+  "baseRetrySeconds",
+  "maxRetrySeconds",
+]);
+
+const SAVE_BUTTON_ID = "notification-edit-save";
+
+export function NotificationEditorPage({
+  webhookId: openedWebhookId,
+  onClose,
+  onOutcome,
+}: {
+  readonly webhookId?: string;
+  readonly onClose?: () => void;
+  readonly onOutcome?: (outcome: NotificationFormOutcome) => void;
+} = {}) {
+  const params = useParams({ strict: false }) as { webhookId?: string };
+  const webhookId = openedWebhookId ?? params.webhookId ?? "";
+  useNotificationListCardAddress();
+  const token = useAuthToken();
+  const returnToSignIn = useNotificationFormSignIn({
+    path: "/operations/notifications",
+    search: `?card=edit&id=${encodeURIComponent(webhookId)}`,
+  });
+  const navigate = useNavigate();
+  const [form, setForm] = useState<WebhookFormValues | null>(null);
+  const [baseline, setBaseline] = useState<SavedDefinition | null>(null);
+  const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
+  const [showIssues, setShowIssues] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [savePermissionDenied, setSavePermissionDenied] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [checkRequired, setCheckRequired] = useState(false);
+  const [saveReview, setSaveReview] =
+    useState<NotificationSaveReviewState>(null);
+  const {
+    feedback: saveFailure,
+    fieldIssue: saveFieldIssue,
+    setFeedback: setSaveFailure,
+    refuseField: refuseSaveField,
+    changeFields: changeSaveFields,
+  } = useNotificationSaveFailure();
+  const [saveChecked, setSaveChecked] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const checkRunRef = useRef(0);
+  const [saving, setSaving] = useState(false);
+  const [locked, setLocked] = useState(false);
+  const [draftNotice, setDraftNotice] = useState<string | null>(null);
+  /** The exact definition this card compared when a check was required. */
+  const checkedSource = useRef<SavedDefinition | null>(null);
+  const filledDraft = useRef(false);
+  /** This request settled the card: its input is never retained after it. */
+  const sealed = useRef(false);
+
+  const formRef = useRef(form);
+  const baselineRef = useRef(baseline);
+  const submissionRef = useRef<NotificationSubmission | null>(null);
+  const authGeneration = useAuthGeneration();
+  const generationRef = useRef(authGeneration);
+  useEffect(() => {
+    generationRef.current = authGeneration;
+  }, [authGeneration]);
+  useEffect(() => {
+    formRef.current = form;
+  }, [form]);
+  useEffect(() => {
+    baselineRef.current = baseline;
+  }, [baseline]);
+  useEffect(
+    () => () => {
+      submissionRef.current?.stop();
+      submissionRef.current = null;
+    },
+    [],
+  );
+  const principalQuery = useQuery({
+    queryKey: ["authenticated-principal", authGeneration],
+    queryFn: () => fetchAuthenticatedPrincipal(token),
+    enabled: token !== null,
+    retry: false,
+    refetchOnWindowFocus: false,
+    staleTime: 60_000,
+  });
+  const principalId = principalQuery.data?.principalId ?? null;
+  const applyScope = notificationApplyScope("editor", webhookId);
+
+  const definitionQuery = useQuery(
+    notificationDefinitionDetailQueryOptions(token, webhookId),
+  );
+  useAuthorizedReadAuthorityRecovery(definitionQuery);
+  // The edit card opens with the same half second / two seconds / eight seconds
+  // rules as every other read card. Both a thrown read and the bounded failure
+  // document the API publishes for an unavailable service settle this opening as
+  // a failure; only a real definition document opens the form.
+  const definitionReadFailed =
+    definitionQuery.isError || definitionQuery.data?.ok === false;
+  // This opening owns the read it started on entry: until that read settles,
+  // the card stays in its opening stages, and an answer cached from an earlier
+  // opening never presents itself as this entry's result.
+  const definitionSettled = definitionQuery.isFetchedAfterMount;
+  const opening = useNotificationQueryOpening({
+    subject: `${token === null ? "anonymous" : webhookId}`,
+    pending: !definitionSettled,
+    failed: definitionSettled && definitionReadFailed,
+    unauthorized:
+      definitionQuery.error instanceof ApiReadError &&
+      definitionQuery.error.category === "unauthorized",
+  });
+  const definitionMissing =
+    definitionQuery.data?.ok === false &&
+    definitionQuery.data.failure.kind === "not_found";
+  useMissingObjectReadback(
+    opening.phase === "failed" && definitionMissing,
+    `edit:${webhookId}`,
+  );
+
+  const liveDefinitionModel =
+    definitionQuery.data?.ok === true ? definitionQuery.data.model : null;
+  const loadedDefinition = useLastSuccessfulRead(liveDefinitionModel);
+  const readDegraded =
+    liveDefinitionModel === null && loadedDefinition !== null;
+  const definition = loadedDefinition?.webhook ?? null;
+  const activeConfiguration = definition?.activeConfiguration ?? null;
+  const serverValues =
+    definition === null ? null : webhookFormFromDocument(definition.document);
+  const currentForm = form ?? (serverValues !== null ? serverValues : null);
+  const saveAvailable = definition?.actions.edit.available === true;
+  const readOnlyDefinition =
+    definition !== null && (!saveAvailable || savePermissionDenied);
+  const dirty =
+    currentForm !== null &&
+    baseline !== null &&
+    !sameWebhookForm(currentForm, baseline.values);
+  // The card adopts the definition it read as its baseline. A changed Active
+  // while local input exists never silently replaces that input: the card
+  // keeps it and requires one explicit current-configuration check.
+  /* eslint-disable react-hooks/exhaustive-deps */
+  useEffect(() => {
+    if (loadedDefinition === null) return;
+    const currentActive = loadedDefinition.webhook.activeConfiguration;
+    const previous = baselineRef.current;
+    const local = formRef.current;
+    const hasLocalEdits =
+      previous !== null &&
+      local !== null &&
+      !sameWebhookForm(local, previous.values);
+
+    if (currentActive === null) {
+      if (hasLocalEdits) {
+        setSavedNotice(null);
+        return;
+      }
+      setBaseline(null);
+      setForm(null);
+      return;
+    }
+    const server = {
+      revisionId: currentActive.revisionId,
+      revisionVersion: currentActive.version,
+      revisionStatus: currentActive.status,
+      values: webhookFormFromDocument(loadedDefinition.webhook.document),
+    };
+    const values = server.values;
+    if (previous === null) {
+      setBaseline(server);
+      setForm(values);
+      setSavedNotice(null);
+      return;
+    }
+    if (
+      previous.revisionId === server.revisionId &&
+      previous.revisionVersion === server.revisionVersion &&
+      previous.revisionStatus === server.revisionStatus
+    ) {
+      return;
+    }
+    if (!hasLocalEdits) {
+      setBaseline(server);
+      setForm(values);
+      return;
+    }
+    setCheckRequired(true);
+    if (checkedSource.current === null) checkedSource.current = previous;
+  }, [
+    loadedDefinition?.webhook.activeConfiguration?.revisionId,
+    loadedDefinition?.webhook.activeConfiguration?.version,
+    loadedDefinition?.webhook.activeConfiguration?.status,
+  ]);
+  /* eslint-enable react-hooks/exhaustive-deps */
+
+  // A fresh successful read is the authority for whether saving is available
+  // again. A failed read leaves the 403 state in place so the card cannot
+  // present an executable form that the server just denied.
+  /* eslint-disable react-hooks/set-state-in-effect */
+  useEffect(() => {
+    if (savePermissionDenied && definition?.actions.edit.available === true) {
+      setSavePermissionDenied(false);
+    }
+  }, [
+    definitionQuery.dataUpdatedAt,
+    definition?.actions.edit.available,
+    savePermissionDenied,
+  ]);
+  /* eslint-enable react-hooks/set-state-in-effect */
+
+  // A retained draft is input only. It returns the reviewed form with the
+  // baseline it was reviewed against; a moved Active keeps the input and asks
+  // for one explicit current-configuration check before the next save.
+  /* eslint-disable react-hooks/set-state-in-effect */
+  useEffect(() => {
+    if (sealed.current) return;
+    if (filledDraft.current || principalId === null || baseline === null) {
+      return;
+    }
+    filledDraft.current = true;
+    const draft = readNotificationFormDraft(principalId, applyScope);
+    if (draft === null) return;
+    if (
+      !draft.checkAfterSignIn &&
+      draft.sourceValues !== undefined &&
+      serverValues !== null &&
+      !sameWebhookForm(draft.sourceValues, serverValues)
+    ) {
+      // The definition changed under this input; the current read is the only
+      // safe starting point, so reopening never re-binds stale values.
+      clearNotificationFormDraft(principalId, applyScope);
+      return;
+    }
+    setForm(draft.form);
+    setAdvancedOpen(draft.advancedOpen === true);
+    const retainedBaseline = {
+      ...baseline,
+      revisionId: draft.revisionId,
+      revisionVersion: draft.version,
+      values: draft.sourceValues ?? baseline.values,
+    };
+    if (draft.checkAfterSignIn) setBaseline(retainedBaseline);
+    const matches =
+      activeConfiguration !== null &&
+      activeConfiguration.revisionId === draft.revisionId &&
+      activeConfiguration.version === draft.version;
+    if (matches && !draft.checkAfterSignIn) return;
+    checkedSource.current = retainedBaseline;
+    setCheckRequired(true);
+    if (draft.checkAfterSignIn) {
+      setSaveReview(notificationSaveSignInFeedback);
+    }
+  }, [activeConfiguration, applyScope, baseline, principalId, serverValues]);
+  /* eslint-enable react-hooks/set-state-in-effect */
+
+  const saveMutation = useMutation({
+    mutationFn: (input: {
+      revisionId: string;
+      expectedVersion: number;
+      object: Record<string, unknown>;
+      values: WebhookFormValues;
+      submissionId: string;
+    }) =>
+      saveWebhookDefinition(token, {
+        revisionId: input.revisionId,
+        webhookId,
+        expectedVersion: input.expectedVersion,
+        object: input.object,
+        submissionId: input.submissionId,
+      }),
+    retry: false,
+    onMutate: () => {
+      setError(null);
+      setSavedNotice(null);
+    },
+  });
+
+  const closeCard = () => {
+    submissionRef.current?.stop();
+    submissionRef.current = null;
+    if (onClose !== undefined) {
+      onClose();
+      return;
+    }
+    void navigate({ to: "/operations/notifications" });
+  };
+  const busy = locked;
+  const guard = useNotificationCardGuard({
+    busy,
+    dirty,
+    onClose: closeCard,
+    onDiscard: () => {
+      clearNotificationFormDraft(principalId, applyScope);
+      if (baseline !== null) setForm(baseline.values);
+      setTouched(new Set());
+      setShowIssues(false);
+      setError(null);
+      setSavedNotice(null);
+      setCheckRequired(false);
+      setCheckRequired(false);
+      setDraftNotice(null);
+    },
+    firstFieldId: "notification-edit-url",
+    fallbackFocusId: "notification-definitions-background",
+    painted: opening.phase !== "reading",
+  });
+
+  const issues = currentForm === null ? [] : webhookFormIssues(currentForm);
+  const fieldIssue = (field: string): string | null =>
+    saveFieldIssue?.field === field
+      ? saveFieldIssue.message
+      : showIssues || touched.has(field)
+        ? webhookFormIssueFor(issues, field as (typeof ALL_FORM_FIELDS)[number])
+        : null;
+  const markTouched = (field: string) =>
+    setTouched((previous) => new Set(previous).add(field));
+
+  const updateForm = (patch: Partial<WebhookFormValues>) => {
+    if (currentForm === null) return;
+    changeSaveFields(patch);
+    const next = { ...currentForm, ...patch };
+    formRef.current = next;
+    setForm(next);
+    setError(null);
+    setSavedNotice(null);
+  };
+
+  const editable =
+    !readOnlyDefinition && currentForm !== null && baseline !== null;
+  const title =
+    definition === null
+      ? "编辑 Webhook 定义"
+      : readOnlyDefinition
+        ? `查看 Webhook ${definition.document.id}`
+        : `编辑 Webhook ${definition.document.id}`;
+  const titleId = "notification-edit-title";
+  const saveDisabled =
+    busy ||
+    readDegraded ||
+    checkRequired ||
+    definition === null ||
+    baseline === null ||
+    currentForm === null ||
+    readOnlyDefinition ||
+    !saveAvailable;
+
+  const definitionFailureDetail = !definitionReadFailed
+    ? null
+    : definitionMissing
+      ? "这个 Webhook 定义已不在当前配置中"
+      : "本次读取没有完成";
+
+  const finish = (outcome: NotificationFormOutcome) => {
+    // This card is settled: nothing of it may be retained or restored again.
+    sealed.current = true;
+    guard.closeAfterCommand(() => {
+      if (onOutcome !== undefined) {
+        onOutcome(outcome);
+        return;
+      }
+      void navigate({
+        to: "/operations/notifications",
+        state: notificationFormOutcomeState(outcome) as never,
+      });
+    });
+  };
+
+  /**
+   * Read the current definition once, without writing, and decide what this
+   * held card may do next: the same edited values make the freshly read Active
+   * the checked baseline, and any change to the definition itself means this
+   * input must be closed and reopened from the inventory.
+   */
+  const checkCurrent = async () => {
+    if (busy || baseline === null) return;
+    const run = ++checkRunRef.current;
+    const held = checkRequired;
+    const report = (title: string, message: string) => {
+      if (saveReview === null) setError(message);
+      else setSaveReview({ title, message });
+    };
+    setChecking(true);
+    try {
+      const refreshed = await definitionQuery.refetch();
+      if (run !== checkRunRef.current) return;
+      const latest =
+        refreshed.isSuccess && refreshed.data?.ok === true
+          ? refreshed.data.model.webhook
+          : null;
+      if (latest === null || latest.activeConfiguration === null) {
+        report(
+          "暂无法核对",
+          "核对没有完成：当前定义不可读。输入仍保留；恢复读取后再核对，不会重发原请求。",
+        );
+        return;
+      }
+      const latestValues = webhookFormFromDocument(latest.document);
+      const compared = checkedSource.current ?? baseline;
+      const unchanged = sameWebhookForm(latestValues, compared.values);
+      if (!unchanged) {
+        report(
+          "当前配置已被修改",
+          "当前定义已被修改，本次输入不会覆盖新配置。请关闭后从清单重新打开。",
+        );
+        setCheckRequired(true);
+        return;
+      }
+      const checked = {
+        revisionId: latest.activeConfiguration.revisionId,
+        revisionVersion: latest.activeConfiguration.version,
+        revisionStatus: latest.activeConfiguration.status,
+        values: latestValues,
+      };
+      setBaseline(checked);
+      baselineRef.current = checked;
+      checkedSource.current = null;
+      setCheckRequired(false);
+      setSaveReview(null);
+      setError(null);
+      if (held) {
+        setSaveChecked(true);
+      } else {
+        setDraftNotice(
+          `已核对当前配置（版本 ${checked.revisionVersion}）。确认后可明确保存。`,
+        );
+      }
+    } catch {
+      if (run !== checkRunRef.current) return;
+      report(
+        "暂无法核对",
+        "核对没有完成：读取当前定义失败。输入仍保留；恢复读取后再核对，不会重发原请求。",
+      );
+    } finally {
+      if (run === checkRunRef.current) setChecking(false);
+    }
+  };
+
+  const submit = () => {
+    if (
+      busy ||
+      readDegraded ||
+      definition === null ||
+      baseline === null ||
+      currentForm === null ||
+      readOnlyDefinition ||
+      !saveAvailable ||
+      principalId === null
+    ) {
+      return;
+    }
+    if (checkRequired) {
+      setError("配置已更新，本次未保存。请先核对当前配置。");
+      return;
+    }
+    setSaveChecked(false);
+    setSaveFailure(null);
+    setShowIssues(true);
+    setTouched(new Set(ALL_FORM_FIELDS));
+    if (issues.length > 0) {
+      setAdvancedOpen(issues.some((issue) => NUMBER_FIELDS.has(issue.field)));
+      setError("请修正标有说明的字段后再保存。");
+      const first = issues[0]!;
+      window.requestAnimationFrame(() => {
+        const field = document.getElementById(
+          webhookFormFieldId("notification-edit", first.field),
+        );
+        field?.scrollIntoView?.({ block: "nearest" });
+        field?.focus({ preventScroll: true });
+      });
+      return;
+    }
+    setError(null);
+    const submissionId = newNotificationSubmissionId();
+    if (submissionId === null) {
+      setSaveFailure(notificationSavePreflightFailure("identity"));
+      return;
+    }
+    const values = canonicalWebhookForm(currentForm);
+    const pending: PendingNotificationApply = {
+      submissionId,
+      webhookId,
+      baselineRevisionId: baseline.revisionId,
+      baselineVersion: baseline.revisionVersion,
+      action: "edit",
+      sourceWebhookId: null,
+    };
+    if (!retainNotificationApply(principalId, applyScope, pending)) {
+      setSaveFailure(notificationSavePreflightFailure("storage"));
+      return;
+    }
+    const submittedBaseline = baseline;
+    const generation = authStore.getGeneration();
+    setSavedNotice(null);
+    setSaving(false);
+    setLocked(true);
+    submissionRef.current = startNotificationSubmission({
+      send: () =>
+        saveMutation.mutateAsync({
+          revisionId: submittedBaseline.revisionId,
+          expectedVersion: submittedBaseline.revisionVersion,
+          object: buildWebhookObject(webhookId, values),
+          values,
+          submissionId,
+        }),
+      reconcile: (signal) => readNotificationApply(token, pending, signal),
+      answered: (result) =>
+        result.ok ||
+        notificationPublicationAnswered(result.status, result.code),
+      isCurrent: () => generationRef.current === generation,
+      onConfirmed: (settlement) => {
+        if (settlement.value.ok) {
+          startConfirmedDefinitionReadback(token, submissionId);
+        }
+      },
+      onProgress: () => setSaving(true),
+      onOutcome: (outcome) => {
+        submissionRef.current = null;
+        if (outcome.kind === "abandoned") {
+          setSaving(false);
+          setLocked(false);
+          return;
+        }
+        if (outcome.kind === "timeout") {
+          clearNotificationFormDraft(principalId, applyScope);
+          finish({ kind: "timeout" });
+          return;
+        }
+        const result = outcome.value;
+        if (result.ok) {
+          clearNotificationFormDraft(principalId, applyScope);
+          finish({
+            kind: "saved",
+            webhookId,
+            readbackId: submissionId,
+            evidence: { values },
+            ...(outcome.kind === "reply" && result.model !== null
+              ? {
+                  published: {
+                    revisionId: result.model.revisionId,
+                    version: result.model.version,
+                  },
+                }
+              : {}),
+          });
+          return;
+        }
+        if (result.code === "webhook_definition_not_found") {
+          // The edited definition left the exact Active this form was read
+          // from. Nothing was written; the card closes and the real list is
+          // read again.
+          clearNotificationFormDraft(principalId, applyScope);
+          finish({ kind: "removed", action: "edit", subject: webhookId });
+          return;
+        }
+        setSaving(false);
+        setLocked(false);
+        if (result.status === 401) {
+          sealed.current = true;
+          writeNotificationFormDraft(principalId, applyScope, {
+            kind: "edit",
+            subject: webhookId,
+            revisionId: submittedBaseline.revisionId,
+            version: submittedBaseline.revisionVersion,
+            form: currentForm,
+            sourceValues: submittedBaseline.values,
+            checkAfterSignIn: true,
+            advancedOpen,
+          });
+          authStore.setEntryNotice({
+            kind: "warning",
+            title: "登录已过期",
+            message: "本次编辑未提交。",
+            nextAction: "请重新登录后回到本卡核对已保留的输入，再明确保存。",
+          });
+          returnToSignIn();
+          return;
+        }
+        if (result.status === 403) {
+          setShowIssues(false);
+          setSavePermissionDenied(true);
+          setError(
+            "本次未保存：当前账号没有管理配置的权限。请改用具备配置管理权限的账号；系统没有自动重试。",
+          );
+          void definitionQuery.refetch();
+          return;
+        }
+        if (result.status === 409) {
+          checkedSource.current = submittedBaseline;
+          setCheckRequired(true);
+          setSaveReview(notificationSaveConflictFeedback);
+          return;
+        }
+        const refusedField = notificationPublicationFieldIssue(result);
+        if (refusedField !== null) {
+          if (NUMBER_FIELDS.has(refusedField.field)) setAdvancedOpen(true);
+          refuseSaveField(refusedField);
+          return;
+        }
+        if (notificationPublicationCandidateRejected(result)) {
+          setSaveFailure({
+            title:
+              outcome.kind === "evidence" ? "已确认：本次未保存" : "未保存",
+            message: NOTIFICATION_CANDIDATE_REJECTED_MESSAGE,
+          });
+          return;
+        }
+        const failure = notificationPublicationFailure(result.code);
+        if (failure !== null) {
+          setCheckRequired(true);
+          setSaveFailure({ title: "本次未保存", message: failure });
+          return;
+        }
+        setError("更改没有发布，输入已保留。请修正后重新保存。");
+      },
+    });
+  };
+
+  return (
+    <>
+      <NotificationCard
+        layerRef={guard.layerRef}
+        closing={guard.closing || guard.formExiting}
+        hidden={guard.formHidden}
+        inert={guard.formInert}
+        busy={busy}
+        savePending={locked}
+        title={editable ? "编辑定义" : title}
+        accessibleName={title}
+        titleId={titleId}
+        description={
+          definition === null
+            ? "读取当前生效配置中的这个 Webhook 定义。"
+            : readOnlyDefinition
+              ? "当前账号只能查看这个定义，不能应用修改或发送测试。"
+              : null
+        }
+        closeDisabled={busy}
+        onRequestClose={guard.attemptClose}
+        opening={opening}
+        openingDetail={definitionFailureDetail}
+        size="form"
+        footer={
+          <>
+            <div className="mf-notification-form-actions">
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={busy}
+                onClick={guard.attemptClose}
+              >
+                {editable ? "取消" : "关闭"}
+              </Button>
+              {checkRequired &&
+                editable &&
+                (saveReview === null || saveReview === "dismissed") && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    id={NOTIFICATION_SAVE_REVIEW_CHECK_ID}
+                    disabled={busy}
+                    aria-busy={checking || undefined}
+                    onClick={() => void checkCurrent()}
+                  >
+                    重新读取
+                  </Button>
+                )}
+              {definition !== null && !readOnlyDefinition && saveAvailable && (
+                <Button
+                  type="button"
+                  id={SAVE_BUTTON_ID}
+                  disabled={!locked && saveDisabled}
+                  aria-disabled={locked || undefined}
+                  onClick={submit}
+                  progress={{
+                    shown: saving,
+                    label: "正在保存",
+                    idleLabel: "保存",
+                  }}
+                >
+                  保存
+                </Button>
+              )}
+            </div>
+          </>
+        }
+      >
+        {definitionQuery.isError && loadedDefinition === null && (
+          <NotificationCardStatus variant="error" title="当前定义读取失败">
+            <p>没有读取到当前 Webhook 定义，因此不能安全编辑或应用。</p>
+            <div className="mf-actions">
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => void definitionQuery.refetch()}
+                disabled={definitionQuery.isFetching}
+              >
+                {definitionQuery.isFetching ? "正在重试…" : "重试读取"}
+              </Button>
+            </div>
+          </NotificationCardStatus>
+        )}
+        {definitionQuery.data !== undefined &&
+          definitionQuery.data.ok === false &&
+          loadedDefinition === null && (
+            <NotificationCardStatus
+              variant="error"
+              title={definitionQuery.data.failure.title}
+            >
+              <p>{definitionQuery.data.failure.nextAction}</p>
+              <div className="mf-actions">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => void definitionQuery.refetch()}
+                  disabled={definitionQuery.isFetching}
+                >
+                  {definitionQuery.isFetching ? "正在重试…" : "重试读取"}
+                </Button>
+              </div>
+            </NotificationCardStatus>
+          )}
+        {loadedDefinition !== null && definition === null && (
+          <ScrollRegion className="mf-notification-card-scroll" axis="y">
+            <StatusBanner variant="info" title="没有可编辑的定义">
+              <p>
+                当前生效配置不包含这个 Webhook
+                定义；没有渲染可填写的表单，也不会发送测试。
+              </p>
+            </StatusBanner>
+            <div className="mf-notification-actions">
+              <Button type="button" variant="secondary" onClick={closeCard}>
+                返回通知列表
+              </Button>
+            </div>
+            {error !== null && (
+              <StatusBanner variant="error" title="操作没有完成">
+                <p>{error}</p>
+              </StatusBanner>
+            )}
+          </ScrollRegion>
+        )}
+        {readOnlyDefinition && serverValues !== null && definition !== null && (
+          <ScrollRegion className="mf-notification-card-scroll" axis="y">
+            {readDegraded && (
+              <StatusBanner variant="warning" title="最新读取失败">
+                <p>
+                  显示的是上次成功读取的当前定义版本{" "}
+                  {activeConfiguration?.version ?? "未知"}
+                  。恢复读取后再核对当前权限和当前定义内容。
+                </p>
+                <div className="mf-actions">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => void definitionQuery.refetch()}
+                    disabled={definitionQuery.isFetching}
+                  >
+                    {definitionQuery.isFetching ? "正在重试…" : "重试读取"}
+                  </Button>
+                </div>
+              </StatusBanner>
+            )}
+            <StatusBanner variant="warning" title="只能查看这个当前定义">
+              <p>
+                {notificationReasonLabel(
+                  definition.actions.edit.reason ?? null,
+                  "当前账号没有保存这个当前定义的权限。",
+                )}
+              </p>
+              <p>
+                你仍可查看下列持久当前定义内容。要修改、检查或发布，请联系具备配置管理权限的管理员；此页面不会写入当前定义、发送测试或发布配置。
+              </p>
+              <div className="mf-notification-actions">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={guard.attemptClose}
+                >
+                  返回通知列表
+                </Button>
+              </div>
+            </StatusBanner>
+            {error !== null && (
+              <StatusBanner variant="error" title="当前定义操作没有完成">
+                <p>{error}</p>
+              </StatusBanner>
+            )}
+            <div className="mf-notification-detail-badges">
+              <span className="mf-notification-badge">
+                只读当前定义 · 版本 {activeConfiguration?.version ?? "未知"}
+              </span>
+              <span className="mf-notification-badge">已生效</span>
+              <span className="mf-notification-badge">已生效配置不变</span>
+            </div>
+            <section className="mf-notification-form-section">
+              <h3>当前定义内容（只读）</h3>
+              <dl className="mf-notification-facts">
+                <dt>HTTPS 接收地址</dt>
+                <dd className="mf-notification-endpoint">{serverValues.url}</dd>
+                <dt>密钥环境变量引用</dt>
+                <dd>{serverValues.secretEnv}</dd>
+                <dt>订阅事件</dt>
+                <dd>
+                  {serverValues.events.map((event) => (
+                    <span className="mf-notification-event" key={event}>
+                      {notificationEventLabel(event)}
+                    </span>
+                  ))}
+                </dd>
+                <dt>启用状态</dt>
+                <dd>{serverValues.enabled ? "已启用" : "已停用"}</dd>
+                <dt>超时与重试</dt>
+                <dd>
+                  超时 {serverValues.timeoutSeconds} 秒 · 最多尝试{" "}
+                  {serverValues.maxAttempts} 次 · 重试{" "}
+                  {serverValues.baseRetrySeconds}–{serverValues.maxRetrySeconds}{" "}
+                  秒
+                </dd>
+              </dl>
+            </section>
+          </ScrollRegion>
+        )}
+        {editable && (
+          <ScrollRegion
+            className="mf-notification-card-scroll mf-notification-form-scroll"
+            axis="y"
+          >
+            <div className="mf-notification-seamless-form">
+              {readDegraded && (
+                <StatusBanner variant="warning" title="最新读取失败">
+                  <p>
+                    显示的是上次成功读取的当前定义版本{" "}
+                    {baseline.revisionVersion}
+                    。已知保存结果仍然有效；恢复读取后再进行测试、检查或发布。
+                  </p>
+                  <div className="mf-actions">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={() => void definitionQuery.refetch()}
+                      disabled={definitionQuery.isFetching}
+                    >
+                      {definitionQuery.isFetching ? "正在重试…" : "重试读取"}
+                    </Button>
+                  </div>
+                </StatusBanner>
+              )}
+              {draftNotice !== null && error === null && (
+                <StatusBanner variant="info" title="保留的表单输入">
+                  <p>{draftNotice}</p>
+                </StatusBanner>
+              )}
+              {error !== null && (
+                <div className="mf-notification-save-feedback">
+                  <StatusBanner
+                    variant={checkRequired ? "warning" : "error"}
+                    title={checkRequired ? "配置已更新，未保存" : "本次未保存"}
+                  >
+                    <p>{error}</p>
+                  </StatusBanner>
+                </div>
+              )}
+              {definition?.document.validationError !== null &&
+                definition?.document.validationError !== undefined && (
+                  <StatusBanner variant="error" title="当前定义检查发现">
+                    <p>{definition.document.validationError}</p>
+                  </StatusBanner>
+                )}
+              {savedNotice !== null && (
+                <StatusBanner variant="success" title="已保存到当前定义">
+                  <p>{savedNotice}</p>
+                </StatusBanner>
+              )}
+
+              <NotificationWebhookFormFields
+                idPrefix="notification-edit"
+                form={currentForm}
+                events={loadedDefinition?.supportedEvents ?? []}
+                locked={locked}
+                fieldIssue={fieldIssue}
+                identifier={{
+                  kind: "fixed",
+                  value: webhookId,
+                  issue: null,
+                }}
+                onChange={(patch) => updateForm(patch)}
+                onIdentifier={() => {}}
+                onTouched={(field) => markTouched(field)}
+                advancedOpen={advancedOpen}
+                onAdvanced={setAdvancedOpen}
+              />
+            </div>
+          </ScrollRegion>
+        )}
+        {editable && (
+          <NotificationSaveReview
+            feedback={saveReview ?? saveFailure}
+            checking={checking}
+            onRecheck={checkRequired ? () => void checkCurrent() : undefined}
+            returnFocusId={
+              checkRequired
+                ? NOTIFICATION_SAVE_REVIEW_CHECK_ID
+                : saveReview !== null
+                  ? undefined
+                  : saveFieldIssue !== null
+                    ? webhookFormFieldId(
+                        "notification-edit",
+                        saveFieldIssue.field,
+                      )
+                    : SAVE_BUTTON_ID
+            }
+            revealReturnFocus={saveReview === null && saveFieldIssue !== null}
+            onDismiss={() => {
+              if (saveReview === null) setSaveFailure(null);
+              else setSaveReview("dismissed");
+            }}
+          />
+        )}
+        {saveChecked && (
+          <NotificationSaveChecked saveButtonId={SAVE_BUTTON_ID} />
+        )}
+      </NotificationCard>
+      <NotificationDiscardConfirmation guard={guard} />
+    </>
+  );
+}

@@ -125,29 +125,6 @@ function mediaLibraryRefusal(
   }
 }
 
-/** The exact card entry a pending Save belongs to. */
-export function mediaLibrarySaveKey(
-  editing: boolean,
-  libraryId: string,
-): string {
-  return editing ? `edit:${libraryId}` : "add";
-}
-
-/** One Save whose publication still needs the operator's explicit read. */
-export interface PendingMediaLibrarySave {
-  readonly mode: "unknown" | "conflict";
-  readonly message: string;
-  readonly candidate: SaveMediaLibraryOptions;
-  readonly editing: boolean;
-  /** The binding the Edit form started from; `null` for an Add. */
-  readonly baseline: {
-    readonly storageId: string;
-    readonly rootPath: string;
-  } | null;
-  /** The exact Storage options the submitted form was filled from. */
-  readonly storages: readonly SystemStorage[];
-}
-
 /**
  * Whether the exact current Active already is the submitted candidate.  Only
  * the fields a MediaLibrary Save publishes are compared, so a matching

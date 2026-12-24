@@ -44,10 +44,13 @@ import {
   readRecord,
 } from "../shared/normalize";
 import { normalizeRunProgress, type RunProgress } from "./run-detail";
+import { RUN_PROBLEM_TYPES, type RunProblemType } from "./run-problems";
 import {
   normalizeLifecycleProjection,
   type LifecycleProjection,
 } from "./lifecycle";
+
+export { RUN_PROBLEM_TYPES, type RunProblemType } from "./run-problems";
 
 /** One honest aggregate state derived from actual queue/processing evidence. */
 export const RUN_STATUSES = [
@@ -129,15 +132,6 @@ export type RunView = (typeof RUN_VIEWS)[number];
 /** The first-level Web views; management API query tokens remain separate. */
 export const PRIMARY_RUN_VIEWS = ["all", "attention"] as const;
 export type PrimaryRunView = (typeof PRIMARY_RUN_VIEWS)[number];
-
-/** The four cross-Task recovery problem types, in display order. */
-export const RUN_PROBLEM_TYPES = [
-  "recognition",
-  "metadata",
-  "classification",
-  "conflict",
-] as const;
-export type RunProblemType = (typeof RUN_PROBLEM_TYPES)[number];
 
 /** Chinese labels for the eight views, in the reference navigation order. */
 export const RUN_VIEW_LABELS: Readonly<Record<RunView, string>> = {

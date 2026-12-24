@@ -120,6 +120,9 @@ describe("AddResourceLibraryDrawer", () => {
           enabled: true,
           storageId: "local-1",
           storagePath: "incoming",
+          includeRules: [{ kind: "extension", pattern: "mkv" }],
+          excludeRules: ["*.part"],
+          stability: { minimumAgeSeconds: 30 },
         }}
         storages={storages}
         onClose={vi.fn()}
@@ -136,6 +139,9 @@ describe("AddResourceLibraryDrawer", () => {
     await user.type(screen.getByLabelText("名称 *"), "Edited Source");
     await user.click(screen.getByRole("button", { name: "下一步" }));
     expect(screen.getByLabelText("资源库根路径 *")).toHaveValue("incoming");
+    expect(screen.getByLabelText("包含规则")).toHaveValue("extension:mkv");
+    expect(screen.getByLabelText("排除规则")).toHaveValue("*.part");
+    expect(screen.getByLabelText("最小文件年龄（秒）")).toHaveValue("30");
     await user.click(screen.getByRole("button", { name: "下一步" }));
     await user.click(screen.getByRole("button", { name: "保存并激活" }));
     expect(onSave).toHaveBeenCalledWith({
@@ -144,6 +150,13 @@ describe("AddResourceLibraryDrawer", () => {
       enabled: true,
       storageId: "local-1",
       storagePath: "incoming",
+      includeRules: [{ kind: "extension", pattern: "mkv" }],
+      excludeRules: ["*.part"],
+      stability: {
+        minimumAgeSeconds: 30,
+        modifiedThresholdSeconds: 0,
+        stableSizeDurationSeconds: 0,
+      },
     });
   });
 

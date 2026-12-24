@@ -34,7 +34,7 @@ import {
   normalizeManualPreviewPlan,
   type ManualPreviewPlanModel,
 } from "./preview";
-import { RUN_PROBLEM_TYPES, type RunProblemType } from "./run";
+import { RUN_PROBLEM_TYPES, type RunProblemType } from "./run-problems";
 import {
   normalizeTaskItemRecoveryKind,
   type TaskItemRecoveryKind,

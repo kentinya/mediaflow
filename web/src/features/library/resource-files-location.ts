@@ -1,10 +1,10 @@
-import type { ManualOrganizeDialogSession } from "../operations/ManualOrganizeDialog";
+import type { ManualOrganizeDialogSession } from "../operations/organize/ManualOrganizeDialog";
 import {
   readRunDetailState,
   RUN_DETAIL_SEARCH_KEYS,
   runDetailStateSearch,
   type RunDetailState,
-} from "../operations/run-detail-state";
+} from "../operations/tasks/run-detail-state";
 
 import { isSafeRelativePath } from "./library-relative-path";
 

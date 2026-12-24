@@ -13,10 +13,10 @@ import { PageHeader } from "../../shared/ui/PageHeader";
 import { ResourceFilesContent } from "./ResourceFilesContent";
 import { useResourceFilesBrowse } from "./use-resource-files-browse";
 import { useResourceFilesOrganize } from "./use-resource-files-organize";
-import { useResourceLibraryEditor } from "./use-resource-library-editor";
+import { useResourceLibraryEditor } from "./use-library-editor";
 import { useResourceLibraryRemoval } from "./use-resource-library-removal";
 
-export { AddResourceLibraryDrawer } from "./ResourceLibraryConfigCard";
+export { AddResourceLibraryDrawer } from "./LibraryConfigCard";
 export {
   resourceLibraryCandidateMatches,
   resourceLibrarySaveFailure,
@@ -172,7 +172,7 @@ export function StorageFilesPage() {
         clearPreviewError={organize.clearPreviewError}
         startOrganize={organize.startOrganize}
         openDrawer={openDrawer}
-        openResourceLibraryEdit={editor.openResourceLibraryEdit}
+        openResourceLibraryEdit={editor.openEdit}
         requestRemoval={removal.requestRemoval}
         removalBusy={removal.removalBusy}
       />

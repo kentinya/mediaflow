@@ -116,29 +116,6 @@ function resourceLibraryRefusal(
   }
 }
 
-/** The exact card entry a pending Save belongs to. */
-export function resourceLibrarySaveKey(
-  editing: boolean,
-  libraryId: string,
-): string {
-  return editing ? `edit:${libraryId}` : "add";
-}
-
-/** One Save whose publication still needs the operator's explicit read. */
-export interface PendingResourceLibrarySave {
-  readonly mode: "unknown" | "conflict";
-  readonly message: string;
-  readonly candidate: SaveResourceLibraryOptions;
-  readonly editing: boolean;
-  /** The binding the Edit form started from; `null` for an Add. */
-  readonly baseline: {
-    readonly storageId: string;
-    readonly storagePath: string;
-  } | null;
-  /** The exact Storage options the submitted form was filled from. */
-  readonly storages: readonly SystemStorage[];
-}
-
 /** Canonical rule text, so stored and submitted shapes compare by meaning. */
 function resourceLibraryRulesKey(
   rules?: readonly (string | ResourceLibraryScanRule)[],
