@@ -882,9 +882,39 @@ test("Task59.1 ten per-file candidate decisions lead to one exact ten-item Task 
         .toBe(true);
     }
 
-    await driveDiscovery(request, true);
     const overview = card.getByRole("region", { name: "本次整理概览" });
+    if (index === 2) {
+      await card.getByRole("button", { name: "返回整理概览" }).click();
+      await expect(overview).toBeVisible();
+      await expect(overview).toContainText("分析中");
+      await expect(
+        card.getByText("正在重新分析,当前方案不可确认", { exact: true }),
+      ).toHaveCount(0);
+      await expect(
+        overview
+          .getByRole("region", { name: "就绪文件" })
+          .getByRole("button", { name: `查看 ${DIALOG_FILE(1)}` }),
+      ).toContainText("待确认");
+      await expect(
+        overview
+          .getByRole("region", { name: "已保存决定的文件" })
+          .getByRole("button", { name: `查看 ${filename}` }),
+      ).toContainText("决定已保存");
+      await expect(
+        overview
+          .getByRole("region", { name: "待处理文件" })
+          .getByRole("button", { name: `查看 ${DIALOG_FILE(3)}` }),
+      ).toContainText("待处理");
+      expect(await readOverviewCount(overview, "已选 / 可确认")).toBe("1 / 0");
+      expect(await readOverviewCount(overview, "需要处理")).toBe("8");
+    }
+    await driveDiscovery(request, true);
     await expect(overview).toBeVisible({ timeout: 30_000 });
+    if (index === 2) {
+      await expect(
+        overview.getByRole("button", { name: `查看 ${filename}` }),
+      ).toContainText("可确认", { timeout: 30_000 });
+    }
     if (index === 1) {
       await expect(card.locator(".mf-organize-stage")).not.toHaveAttribute(
         "data-reanalysis-residue",

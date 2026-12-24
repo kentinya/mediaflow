@@ -30,14 +30,17 @@ export interface FilesOverviewNotice {
   readonly text: string;
 }
 
+export type OverviewRowPhase = "saved-decision" | "awaiting-confirmation";
+
 interface ManualOrganizeOverviewProps {
   readonly preview: Pick<OrganizePreviewModel, "current" | "truncated">;
   readonly rows: readonly FilesOverviewRow[];
   readonly confirmableCount: number;
   readonly renderRow: (
     row: FilesOverviewRow,
-    reanalyzing: boolean,
+    phase: OverviewRowPhase | undefined,
   ) => ReactNode;
+  readonly taskFacts: ReadonlyMap<string, TaskItemRecoveryModel>;
   readonly selection: OrganizeDiscoveryModel["selection"] | undefined;
   readonly notice: FilesOverviewNotice | null;
   readonly blocker: {
@@ -46,7 +49,6 @@ interface ManualOrganizeOverviewProps {
   } | null;
   readonly rangeReanalysisPending: boolean;
   readonly preparationStatusRunning: boolean;
-  readonly previewSupersededByNewerPlan: boolean;
   readonly previewReadFailed: boolean;
   readonly readingPreview: boolean;
   readonly onReadPreview: () => void;
@@ -68,12 +70,12 @@ export function ManualOrganizeOverview({
   rows,
   confirmableCount,
   renderRow,
+  taskFacts,
   selection,
   notice,
   blocker,
   rangeReanalysisPending,
   preparationStatusRunning,
-  previewSupersededByNewerPlan,
   previewReadFailed,
   readingPreview,
   onReadPreview,
@@ -83,51 +85,65 @@ export function ManualOrganizeOverview({
   sourceReadFindings,
   reanalysisAction,
 }: ManualOrganizeOverviewProps) {
-  const reanalyzes = (row: FilesOverviewRow) =>
-    rangeReanalysisPending &&
-    (row.status === "ready" || row.status === "included");
-  const reanalyzingCount = rows.filter(reanalyzes).length;
-  const pendingCount =
-    rows.filter((row) => row.status === "pending").length + reanalyzingCount;
-  const includedCount = rangeReanalysisPending
-    ? 0
-    : rows.filter((row) => row.status === "included").length;
+  const analyzing = rangeReanalysisPending || preparationStatusRunning;
+  const displayRows = rows.map((row) => {
+    let phase: OverviewRowPhase | undefined;
+    if (row.item !== null && row.status !== "recorded") {
+      const fact = taskFacts.get(row.item.itemId);
+      if (
+        row.status === "pending" &&
+        fact?.checkpoint.status === "pending" &&
+        fact.checkpoint.rawStage.endsWith("_resolved") &&
+        fact.decision === null
+      ) {
+        phase = "saved-decision";
+      } else if (
+        analyzing &&
+        (row.status === "ready" ||
+          row.status === "included" ||
+          (row.item.status === "stale" &&
+            !row.item.truncated &&
+            row.item.executionState === "ready_for_explicit_authorization"))
+      ) {
+        phase = "awaiting-confirmation";
+      }
+    }
+    return { row, phase, group: phase ?? row.status };
+  });
+  const pendingCount = displayRows.filter(
+    ({ group }) => group === "pending",
+  ).length;
+  const includedCount = rows.filter((row) => row.status === "included").length;
   const recordedCount = rows.filter((row) => row.status === "recorded").length;
-  const decisionSettled = rows.some((row) => row.settled !== null);
   const readyCopy =
     includedCount > 0
       ? "核对逐项去向后，统一确认本次要整理的文件。"
       : "打开任一就绪文件并选择纳入，才可以确认整理。";
-  const staleSummary =
-    !rangeReanalysisPending && !preview.current && blocker !== null;
-  const tag = rangeReanalysisPending
-    ? "复核中"
-    : preparationStatusRunning
-      ? "分析中"
-      : staleSummary
-        ? "暂不能确认"
-        : pendingCount > 0
-          ? "复核中"
-          : confirmableCount > 0
-            ? "准备就绪"
-            : "复核结果";
-  const copy = rangeReanalysisPending
-    ? "可先处理下列文件，也可以只确认已就绪且已纳入的文件。"
-    : preparationStatusRunning
-      ? "后台正在重新分析同一准备；新的当前方案就绪前，以下内容只供核对，不能确认。"
-      : staleSummary
-        ? `${blocker.reason} ${blocker.nextAction}`
-        : pendingCount > 0
-          ? "可先处理下列文件，也可以只确认已就绪且已纳入的文件。"
-          : confirmableCount > 0
-            ? readyCopy
-            : "本次没有可确认的文件，仍可查看每项的当前状态。";
+  const staleSummary = !analyzing && !preview.current && blocker !== null;
+  const tag = analyzing
+    ? "分析中"
+    : staleSummary
+      ? "暂不能确认"
+      : pendingCount > 0
+        ? "复核中"
+        : confirmableCount > 0
+          ? "准备就绪"
+          : "复核结果";
+  const copy = analyzing
+    ? "新方案就绪后可确认整理。"
+    : staleSummary
+      ? `${blocker.reason} ${blocker.nextAction}`
+      : pendingCount > 0
+        ? "可先处理下列文件，也可以只确认已就绪且已纳入的文件。"
+        : confirmableCount > 0
+          ? readyCopy
+          : "本次没有可确认的文件，仍可查看每项的当前状态。";
   const renderGroup = (
     title: string,
-    statuses: readonly OrganizeOverviewStatus[],
+    statuses: readonly (OrganizeOverviewStatus | OverviewRowPhase)[],
   ) => {
-    const groupRows = rows.filter((row) =>
-      statuses.includes(reanalyzes(row) ? "pending" : row.status),
+    const groupRows = displayRows.filter(({ group }) =>
+      statuses.includes(group),
     );
     if (groupRows.length === 0) return null;
     return (
@@ -138,14 +154,10 @@ export function ManualOrganizeOverview({
       >
         <div className="mf-organize-overview-group-head">
           <h4>{title}</h4>
-          {title !== "待处理文件" ? (
-            <span>{groupRows.length} 项</span>
-          ) : reanalyzingCount > 0 ? (
-            <span>{reanalyzingCount} 项正在分析</span>
-          ) : null}
+          {title !== "待处理文件" ? <span>{groupRows.length} 项</span> : null}
         </div>
         <ul className="mf-organize-overview-list">
-          {groupRows.map((row) => renderRow(row, reanalyzes(row)))}
+          {groupRows.map(({ row, phase }) => renderRow(row, phase))}
         </ul>
       </section>
     );
@@ -164,28 +176,21 @@ export function ManualOrganizeOverview({
               : "blue"
         }
         icon={pendingCount === 0 && confirmableCount > 0 ? "✓" : "≡"}
-        busy={preparationStatusRunning && !rangeReanalysisPending}
+        busy={analyzing && !previewReadFailed}
         headingId="mf-organize-overview-title"
         headingRef={overviewHeadingRef}
       />
-      {rangeReanalysisPending ? (
-        previewReadFailed ? (
-          <StatusBanner variant="warning" title="新方案暂时无法读取">
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={readingPreview}
-              onClick={onReadPreview}
-            >
-              重新读取方案
-            </Button>
-          </StatusBanner>
-        ) : (
-          <div className="mf-organize-range-analysis" role="status">
-            <strong>正在重新分析</strong>
-            <p>使用原任务范围生成新摘要，完成后可重新复核。</p>
-          </div>
-        )
+      {rangeReanalysisPending && previewReadFailed ? (
+        <StatusBanner variant="warning" title="新方案暂时无法读取">
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={readingPreview}
+            onClick={onReadPreview}
+          >
+            重新读取方案
+          </Button>
+        </StatusBanner>
       ) : null}
       {notice?.kind === "warning" ? (
         <div className="mf-organize-overview-warning" role="status">
@@ -248,18 +253,14 @@ export function ManualOrganizeOverview({
           该方案摘要曾被截断，不能作为执行依据；请缩小范围后重新准备。
         </p>
       ) : null}
-      {!rangeReanalysisPending &&
-      blocker !== null &&
-      !preview.current &&
-      !decisionSettled &&
-      (previewSupersededByNewerPlan || pendingCount === 0) ? (
-        <p className="mf-organize-overview-note" role="status">
-          {blocker.reason} {blocker.nextAction}
-        </p>
-      ) : null}
       <div ref={overviewListRef} className="mf-organize-overview-groups">
         {renderGroup("待处理文件", ["pending"])}
-        {renderGroup("就绪文件", ["ready", "included"])}
+        {renderGroup("已保存决定的文件", ["saved-decision"])}
+        {renderGroup("就绪文件", [
+          "ready",
+          "included",
+          "awaiting-confirmation",
+        ])}
         {renderGroup("其余文件", ["recorded"])}
       </div>
       {selection !== undefined && selection.scopes.length > 0 ? (
@@ -302,7 +303,6 @@ export function ManualOrganizeOverviewRow({
   status,
   statusText,
   description,
-  reanalyzing,
   onOpen,
 }: {
   readonly rowKey: string;
@@ -310,7 +310,6 @@ export function ManualOrganizeOverviewRow({
   readonly status: OrganizeOverviewStatus;
   readonly statusText: string;
   readonly description: string;
-  readonly reanalyzing: boolean;
   readonly onOpen: () => void;
 }) {
   return (
@@ -322,7 +321,6 @@ export function ManualOrganizeOverviewRow({
         className="mf-organize-overview-row mf-organize-overview-file"
         data-organize-overview-item={rowKey}
         aria-label={`查看 ${filename}`}
-        disabled={reanalyzing}
         onClick={onOpen}
       >
         <span className="mf-organize-overview-file-icon" aria-hidden="true">
@@ -334,7 +332,7 @@ export function ManualOrganizeOverviewRow({
         </span>
         <span className="mf-organize-overview-side">
           <span
-            className={`mf-organize-overview-status mf-organize-overview-status-${reanalyzing ? "analyzing" : status === "included" ? "ready" : status}`}
+            className={`mf-organize-overview-status mf-organize-overview-status-${status === "included" ? "ready" : status}`}
           >
             {statusText}
           </span>
@@ -359,7 +357,7 @@ const OVERVIEW_STATUS_LABELS: Readonly<Record<OrganizeOverviewStatus, string>> =
 export function ManualOrganizeFilesOverviewRow({
   row: { item, record, settled, status, key },
   omitted,
-  reanalyzing,
+  phase,
   taskFact,
   organizeTaskId,
   organizeFlowEnded,
@@ -368,7 +366,7 @@ export function ManualOrganizeFilesOverviewRow({
 }: {
   readonly row: FilesOverviewRow;
   readonly omitted: boolean;
-  readonly reanalyzing: boolean;
+  readonly phase?: OverviewRowPhase;
   readonly taskFact: TaskItemRecoveryModel | undefined;
   readonly organizeTaskId: string | null;
   readonly organizeFlowEnded: boolean;
@@ -383,52 +381,59 @@ export function ManualOrganizeFilesOverviewRow({
     status === "pending" &&
     item.problemTaskItemId !== null &&
     problem !== null;
-  const ready = item !== null && (status === "ready" || status === "included");
-  const statusText = reanalyzing
-    ? "重新分析中"
-    : settled !== null
-      ? settled.status === "skipped"
-        ? "已跳过"
-        : "已忽略"
-      : ready
-        ? "可确认"
-        : OVERVIEW_STATUS_LABELS[status];
-  const description = reanalyzing
-    ? "普通文件 · 重新分析中"
-    : settled !== null
-      ? settledDecisionReason(settled.status)
-      : ready
-        ? omitted
-          ? "暂不纳入"
-          : [
-              operationLabel(item.operation),
-              item.title,
-              item.mediaIdentity?.year,
-            ]
-              .filter(Boolean)
-              .join(" · ")
-        : choicePending
-          ? `${filesProblemBadge(problem)} · 待处理`
-          : item !== null
-            ? status === "pending" ||
-              item.capabilities?.verdict === "capability_gap" ||
-              previewItemTechnicalStage(item) === "metadata"
-              ? overviewPendingReason(
-                  item,
-                  organizeTaskId,
-                  taskFact,
-                  organizeFlowEnded,
-                )
-              : "已受理执行 · 实际结果见原任务"
-            : "";
+  const ready =
+    item !== null &&
+    (status === "ready" ||
+      status === "included" ||
+      phase === "awaiting-confirmation");
+  const statusText =
+    phase === "saved-decision"
+      ? "待分析"
+      : phase === "awaiting-confirmation"
+        ? "待确认"
+        : settled !== null
+          ? settled.status === "skipped"
+            ? "已跳过"
+            : "已忽略"
+          : ready
+            ? "可确认"
+            : OVERVIEW_STATUS_LABELS[status];
+  const description =
+    phase === "saved-decision"
+      ? "决定已保存"
+      : settled !== null
+        ? settledDecisionReason(settled.status)
+        : ready
+          ? omitted
+            ? "暂不纳入"
+            : [
+                operationLabel(item.operation),
+                item.title,
+                item.mediaIdentity?.year,
+              ]
+                .filter(Boolean)
+                .join(" · ")
+          : choicePending
+            ? `${filesProblemBadge(problem)} · 待处理`
+            : item !== null
+              ? status === "pending" ||
+                item.capabilities?.verdict === "capability_gap" ||
+                previewItemTechnicalStage(item) === "metadata"
+                ? overviewPendingReason(
+                    item,
+                    organizeTaskId,
+                    taskFact,
+                    organizeFlowEnded,
+                  )
+                : "已受理执行 · 实际结果见原任务"
+              : "";
   return (
     <ManualOrganizeOverviewRow
       rowKey={key}
       filename={filename}
-      status={status}
+      status={phase === "awaiting-confirmation" ? "ready" : status}
       statusText={statusText}
       description={description}
-      reanalyzing={reanalyzing}
       onOpen={() => {
         if (item !== null) onOpenItem(item.itemId);
         else if (record !== null) onOpenRecord(record.taskItemId);

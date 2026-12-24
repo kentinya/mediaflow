@@ -89,10 +89,13 @@ export function ManualOrganizeDialogBody({
   }
   if (preparation.firstPlan || !plan.available) return preparation.content;
 
+  const showingOverview =
+    files.canShowPlanOverview && files.showOverview && items.length > 0;
   return (
     <>
       {!files.rangeReanalysisPending && preparation.notice}
       {preparation.running &&
+        !showingOverview &&
         !files.reanalysis &&
         !files.rangeReanalysisPending &&
         !plan.subsetPending && (
@@ -114,7 +117,7 @@ export function ManualOrganizeDialogBody({
         </StatusBanner>
       )}
       <OrganizeHistoryReminder items={items} />
-      {files.canShowPlanOverview && files.showOverview && items.length > 0
+      {showingOverview
         ? files.overview
         : step === "review"
           ? review

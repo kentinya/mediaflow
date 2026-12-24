@@ -83,6 +83,7 @@ import {
 } from "./manual-organize-item-review";
 import {
   ManualOrganizeOverview,
+  type OverviewRowPhase,
   ManualOrganizeFilesOverviewRow,
   type FilesOverviewNotice,
 } from "./ManualOrganizeOverview";
@@ -1004,13 +1005,13 @@ export function ManualOrganizeDialog({
   const renderFilesOverviewRow = (
     row: FilesOverviewRow,
     omitted = false,
-    reanalyzing = false,
+    phase?: OverviewRowPhase,
   ) => (
     <ManualOrganizeFilesOverviewRow
       key={`overview-${row.key}`}
       row={row}
       omitted={omitted}
-      reanalyzing={reanalyzing}
+      phase={phase}
       taskFact={
         row.item === null ? undefined : filesTaskItemFacts.get(row.item.itemId)
       }
@@ -1027,15 +1028,13 @@ export function ManualOrganizeDialog({
         preview={preview}
         rows={filesOverviewRows}
         confirmableCount={filesConfirmableCount}
-        renderRow={(row, reanalyzing) =>
-          renderFilesOverviewRow(row, false, reanalyzing)
-        }
+        renderRow={(row, phase) => renderFilesOverviewRow(row, false, phase)}
+        taskFacts={filesTaskItemFacts}
         selection={preparation?.selection}
         notice={filesOverviewNotice}
         blocker={filesSettledOverview ? null : confirmationBlocker}
         rangeReanalysisPending={rangeReanalysisPending}
         preparationStatusRunning={preparationStatusRunning}
-        previewSupersededByNewerPlan={previewSupersededByNewerPlan}
         previewReadFailed={previewQuery.data?.ok === false}
         readingPreview={previewQuery.isFetching}
         onReadPreview={() => void previewQuery.refetch()}

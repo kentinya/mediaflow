@@ -56,19 +56,8 @@
   overflow-wrap: anywhere;
 }
 
-.mf-organize-overview-warning p,
-.mf-organize-range-analysis p {
+.mf-organize-overview-warning p {
   margin: 2px 0 0;
-}
-
-.mf-organize-range-analysis {
-  border: 1px solid var(--theme-edge);
-  border-radius: 8px;
-  padding: 10px 12px;
-  background: var(--theme-panel);
-  color: var(--theme-accent-ink);
-  font-size: 13px;
-  line-height: 1.5;
 }
 
 .mf-organize-overview-scope {
@@ -286,8 +275,7 @@
   color: var(--theme-warn);
 }
 
-.mf-organize-overview-status-ready,
-.mf-organize-overview-status-analyzing {
+.mf-organize-overview-status-ready {
   border-color: var(--theme-edge);
   background: var(--theme-panel);
   color: var(--theme-accent-ink);
