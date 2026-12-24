@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from functools import partial
-from uuid import uuid4
 
 from mediaflow.application.accounts import AccountService
 from mediaflow.application.api_tokens import ApiTokenService
@@ -20,10 +19,9 @@ from mediaflow.application.manual_recovery_continuation import (
 from mediaflow.application.resident_services import ResidentServiceService
 from mediaflow.domain.security import ApiPermission, ResolvedApiPrincipal
 from mediaflow.infrastructure.sqlite_runtime import SCHEMA_VERSION
-from mediaflow.interfaces.api_audit import ApiAudit, skip_api_read_audit
+from mediaflow.interfaces.api_audit import ApiAudit
 from mediaflow.interfaces.api_automation import ApiAutomation, ConfiguredPermissionAuthority
 from mediaflow.interfaces.api_configuration import build_configuration_services
-from mediaflow.interfaces.api_error_responses import api_error_response
 from mediaflow.interfaces.api_http import (
     error_response,
     json_response,
@@ -35,17 +33,13 @@ from mediaflow.interfaces.api_notifications import (
     attach_api_task_terminal_notifications,
 )
 from mediaflow.interfaces.api_organizing import OrganizingPreparation, OrganizingTaskServices
-from mediaflow.interfaces.api_routing import API_ROOT, is_retired_api_path, resolve_api_route
+from mediaflow.interfaces.api_routing import resolve_api_route
 from mediaflow.interfaces.api_runtime import ApiRuntime
-from mediaflow.interfaces.authentication_routes import (
-    PUBLIC_ACCOUNT_PATHS,
-    AuthenticationRoutes,
-    expired_session_cookie,
-    same_origin_request,
-)
+from mediaflow.interfaces.api_wsgi import handle_api_request
 from mediaflow.interfaces.authentication_routes import (
     SESSION_COOKIE_NAME as SESSION_COOKIE_NAME,
 )
+from mediaflow.interfaces.authentication_routes import AuthenticationRoutes
 from mediaflow.interfaces.automation_routes import AutomationRoutes
 from mediaflow.interfaces.configuration_object_routes import ConfigurationObjectRoutes
 from mediaflow.interfaces.configuration_readiness import ConfigurationReadiness
@@ -68,17 +62,8 @@ from mediaflow.interfaces.system_routes import SystemRoutes
 from mediaflow.interfaces.task_center_routes import TaskCenterRoutes
 from mediaflow.interfaces.task_item_routes import TaskItemRoutes
 from mediaflow.interfaces.task_routes import TaskRoutes
-from mediaflow.interfaces.v2_ui import v2_ui_asset
 from mediaflow.interfaces.webhook_publication import WebhookPublication
 from mediaflow.interfaces.worker_routes import WorkerRoutes
-
-# The static policy allows Explore posters from the fixed TMDB image host.
-_V2_STATIC_CSP = (
-    "default-src 'self'; connect-src 'self'; "
-    "script-src 'self'; style-src 'self'; img-src 'self' https://image.tmdb.org; "
-    "object-src 'none'; base-uri 'none'; "
-    "frame-ancestors 'none'; form-action 'none'"
-)
 
 
 class MediaFlowApi:
@@ -250,133 +235,17 @@ class MediaFlowApi:
         )
         self._publication = RuntimePublication(self._runtime)
 
-    @staticmethod
-    def _request_path(value: object) -> str:
-        """The decoded request path.
-
-        WSGI hands ``PATH_INFO`` over as the URL bytes decoded with latin-1.
-        Restoring the UTF-8 text is what lets a published identity containing
-        non-ASCII characters address its own object; a path that is not UTF-8
-        round-trips unchanged, so every ASCII route keeps its exact value.
-        """
-
-        text = str(value)
-        try:
-            return text.encode("latin-1").decode("utf-8")
-        except UnicodeError:
-            return text
-
     def __call__(self, environ: dict, start_response: Callable) -> Iterable[bytes]:
-        method = str(environ.get("REQUEST_METHOD", "GET")).upper()
-        path = self._request_path(environ.get("PATH_INFO", "/"))
-        request_id = str(uuid4())
-        principal = None
-        try:
-            if path == "/health" and method == "GET":
-                return self._response(
-                    start_response,
-                    200,
-                    self._health_document(),
-                )
-            if path in PUBLIC_ACCOUNT_PATHS:
-                return self._authentication.account(
-                    method, path, environ, start_response, request_id
-                )
-            if path == API_ROOT or path.startswith(API_ROOT + "/"):
-                if is_retired_api_path(path):
-                    return self._error(start_response, 404, "not_found", "route was not found")
-                principal, invalid_session = self._authentication.authenticate(environ)
-                if principal is None:
-                    self._request_audit.record(
-                        environ, request_id, None, method, path, "authenticate", "denied", 401
-                    )
-                    extra_headers = (expired_session_cookie(),) if invalid_session else ()
-                    return self._error(
-                        start_response,
-                        401,
-                        "unauthorized",
-                        "sign in with an account to continue",
-                        challenge=not invalid_session,
-                        extra_headers=extra_headers,
-                    )
-                if (
-                    getattr(principal, "session_id", None) is not None
-                    and method not in {"GET", "HEAD", "OPTIONS"}
-                    and not same_origin_request(environ)
-                ):
-                    self._request_audit.record(
-                        environ,
-                        request_id,
-                        principal,
-                        method,
-                        path,
-                        "cross_site_write",
-                        "denied",
-                        403,
-                    )
-                    return self._error(
-                        start_response,
-                        403,
-                        "cross_site_write_rejected",
-                        "The write request did not come from the same origin.",
-                        details={
-                            "durableState": "no business or media state changed",
-                            "retrySafe": True,
-                            "nextAction": (
-                                "reload MediaFlow and submit the action from the open page"
-                            ),
-                        },
-                    )
-                if not skip_api_read_audit(path, method, principal):
-                    self._request_audit.record(
-                        environ, request_id, principal, method, path, "request", "started", 0
-                    )
-                statuses = []
-
-                def capture(status, headers):
-                    statuses.append(int(status.split()[0]))
-                    return start_response(status, headers)
-
-                result = self._dispatch(method, path, environ, capture, principal)
-                status = statuses[0] if statuses else 500
-                self._request_audit.record_safely(
-                    environ,
-                    request_id,
-                    principal,
-                    method,
-                    path,
-                    "request",
-                    "allowed" if status < 400 else "denied",
-                    status,
-                )
-                return result
-            # Web navigation and built static assets share the canonical root.
-            # Nothing here authenticates or resolves configuration: the SPA
-            # boundary only ever returns built artifact bytes.
-            if method != "GET":
-                return self._error(start_response, 405, "method_not_allowed", "GET required")
-            ui_asset = v2_ui_asset(path)
-            if ui_asset is None:
-                return self._error(start_response, 404, "not_found", "route was not found")
-            content_type, body = ui_asset
-            return self._static_response(
-                start_response,
-                content_type,
-                body,
-                content_security_policy=_V2_STATIC_CSP,
-            )
-        except Exception as error:
-            return api_error_response(
-                error,
-                start_response,
-                path=path,
-                method=method,
-                audit=partial(
-                    self._request_audit.record_safely, environ, request_id, principal, method, path
-                ),
-                notification_deliveries=self._notifications.deliveries,
-                delivery_lease_seconds=self._runtime.delivery_lease_seconds,
-            )
+        return handle_api_request(
+            environ,
+            start_response,
+            authentication=self._authentication,
+            request_audit=self._request_audit,
+            dispatch=self._dispatch,
+            health_document=self._health_document,
+            notification_deliveries=self._notifications.deliveries,
+            delivery_lease_seconds=self._runtime.delivery_lease_seconds,
+        )
 
     @property
     def _system_status(self):
@@ -606,31 +475,6 @@ class MediaFlowApi:
             return self._configuration_service.active() is None
         except Exception:
             return True
-
-    def _static_response(
-        self,
-        start_response: Callable,
-        content_type: str,
-        body: bytes,
-        *,
-        content_security_policy: str,
-    ) -> list[bytes]:
-        start_response(
-            "200 OK",
-            [
-                ("Content-Type", content_type),
-                ("Content-Length", str(len(body))),
-                ("Cache-Control", "no-store"),
-                (
-                    "Content-Security-Policy",
-                    content_security_policy,
-                ),
-                ("X-Content-Type-Options", "nosniff"),
-                ("Referrer-Policy", "no-referrer"),
-                ("Permissions-Policy", "camera=(), microphone=(), geolocation=()"),
-            ],
-        )
-        return [body]
 
     _require = staticmethod(require_permission)
 
