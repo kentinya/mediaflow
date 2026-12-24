@@ -1650,7 +1650,7 @@ page navigation does not start a new organizing journey or discard durable work.
 
 ### CURRENT — FileIndex 退出与两种库页实时列表（Slice45，Slice 58 更新入口）
 
-[V2-FILES-005/006](v2-requirements.md#fileindex-retirement-and-shared-live-lists--current-slice45-pass--closed) define the complete
+[V2-FILES-005/006](v2-requirements.md#libraries-and-files) define the complete
 same-library live list journey through the two library pages and their APIs and removal of all global-index
 products/consumers/schema/sync/repair/stand-ins. Browse/refresh/page creates no catalog/observations/
 work/authority, Provider/Hash or media effects; explicit work retains exact evidence/results/audit.
@@ -1659,7 +1659,7 @@ No-index real stability→summary→confirmation→execution→recovery/reopen i
 
 ### CURRENT — 独立 Preview 首次部署退出与分析统一（Slice45）
 
-[V2-OPS-013](v2-requirements.md#operations-and-tasks-redesign--current-slice-45-pass--closed) 和 RO-8 将独立 Preview 产品按
+[V2-OPS-013](v2-requirements.md#tasks-and-manual-organizing) 和 RO-8 将独立 Preview 产品按
 Scan 相同的首次部署标准移除：独立 V1/V2 页面、CLI/API、Job/Task/定时/Worker/继续路径、
 专用持久化和运行装配均不存在。旧输入普通 not-found/参数/不支持类型错误，无退役页/410/
 提示/兼容执行器或自动转成整理；不建设旧 Preview 停止/接管、迁移、历史或 V1 parity 服务。

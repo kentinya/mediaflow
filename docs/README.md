@@ -50,7 +50,7 @@
 
 ### 工作区反馈与独立验收
 
-[现行要求](v2-requirements.md#current--unified-four-workspace-card-readback-and-list-feedback-patch-20261215-1) · [共享读取和提交机制](architecture.md#shared-workspace-feedback)
+[现行要求](v2-requirements.md#shared-feedback-requirements) · [共享读取和提交机制](architecture.md#shared-workspace-feedback)
 
 | 独立修复 | 固定验收记录 |
 | --- | --- |
@@ -67,4 +67,4 @@
 
 此前的顶栏修复也有固定验收记录。[删除顶栏搜索框](https://github.com/kentinya/mediaflow/blob/c8039f1f3d7bdfdb7fd927c75f99df0cb8a9e523/TASK.md#patch-20261119-2--b-验收-pass) · [删除顶栏占位铃铛](https://github.com/kentinya/mediaflow/blob/ace169f4ee14feb4a101b7b2da2e917fe1c7c145/TASK.md#patch-20261119-1--b-验收-pass)
 
-旧设计图、既往独立修正和只读归档可在对应检查点查阅。[原设计图](https://github.com/kentinya/mediaflow/tree/31f31031ac9e65a16f5d7e5b50ae85f1c21ad761/docs/pics) · [历次修正](https://github.com/kentinya/mediaflow/blob/f1a0b10e29ec6fdbdad67fd97345065113f45626/docs/README.md#文档导航与职责) · [历史文档](history/)
+旧设计图、既往独立修正和历史文档可在 Git 检查点查阅。[原设计图](https://github.com/kentinya/mediaflow/tree/31f31031ac9e65a16f5d7e5b50ae85f1c21ad761/docs/pics) · [历次修正](https://github.com/kentinya/mediaflow/blob/f1a0b10e29ec6fdbdad67fd97345065113f45626/docs/README.md#文档导航与职责) · [历史文档](https://github.com/kentinya/mediaflow/tree/b77bceb8f1ff1f1d5af4845cb164158bf89a4e26/docs/history)
