@@ -22,7 +22,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Link, useBlocker, useLocation } from "@tanstack/react-router";
+import { Link, useLocation } from "@tanstack/react-router";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuthGeneration, useAuthToken } from "../../shared/api/auth-context";
 import type { FetchLike } from "../../shared/api/api-request";
@@ -46,7 +46,6 @@ import {
   READ_REVEAL_MINIMUM_MS,
   useReadReveal,
 } from "../../shared/ui/read-reveal";
-import { ReferenceBlockContent } from "../../shared/ui/reference-block-content";
 import { WorkspaceReadRegion } from "../../shared/ui/workspace-read-region";
 import { useInventoryReadback } from "../../shared/ui/inventory-readback";
 import {
@@ -57,18 +56,12 @@ import {
   neighboringRowEntryIds,
   rowHighlightClass,
 } from "../../shared/ui/inventory-row-feedback";
-import {
-  CardOpeningSurface,
-  type CardOpeningViewPhase,
-} from "../../shared/ui/CardOpening";
+import type { CardOpeningViewPhase } from "../../shared/ui/CardOpening";
 import { createCardReadDeadline } from "../../shared/ui/card-opening-read";
 import { startCardOpening } from "../../shared/ui/card-opening";
-import { ScrollRegion } from "../../shared/ui/scroll-area";
 import {
-  ModalCardShell,
   useModalCardExit,
   WORKSPACE_CARD_EXIT_MS,
-  useModalLayer,
 } from "../../shared/ui/modal-card";
 import { sameFormValue } from "../../shared/ui/form-values";
 import {
@@ -94,7 +87,6 @@ import {
   fetchStorageDetail,
   fetchStorageInventory,
 } from "../../shared/api/storage-management-api";
-import { useConfirmedStorageExit } from "./confirmed-storage-exit";
 import {
   STORAGE_FORM_TIMEOUT,
   waitForStorageForm,
@@ -107,12 +99,17 @@ import {
   storageInventoryQueryOptions,
 } from "./storage-management-query";
 import { StorageDetailCard, useStorageDetailCard } from "./StorageDetailCard";
+import { StorageStateBadge } from "./storage-management-presentation";
 import {
-  rootPathLabel,
-  StorageOperationProblem,
-  StorageStateBadge,
-  useStorageOpeningFocus,
-} from "./storage-management-presentation";
+  StorageLifecycleCard,
+  type StorageLifecycleConfirmation,
+} from "./StorageLifecycleCard";
+import {
+  LIFECYCLE_LABELS,
+  lifecycleFailureMessage,
+  lifecycleTarget,
+  type StorageLifecycleConfirmationAction,
+} from "./storage-lifecycle";
 import {
   StorageEditCard,
   addStorageContent,
@@ -130,44 +127,6 @@ function activeMatchesAuthority(
     active.revisionId === authority.expectedRevisionId &&
     (active.revisionSequence ?? active.version) === authority.expectedVersion
   );
-}
-
-const LIFECYCLE_LABELS = {
-  enable: "启用",
-  disable: "停用",
-  remove: "移除",
-} as const;
-
-function lifecycleFailureMessage(
-  target: StorageLifecycleTarget,
-  code: string,
-): string {
-  const label = LIFECYCLE_LABELS[target];
-  switch (code) {
-    case "storage_disable_referenced":
-      return "未停用：仍有启用的库引用此存储。请先改绑或停用对应库，再重新确认。";
-    case "configuration_object_referenced":
-      return "未移除：仍有库引用此存储。请先解除全部引用，再重新确认。";
-    case "storage_not_found":
-      return `${label}未完成：清单中已没有该存储，请查看更新后的清单。`;
-    case "forbidden":
-      return `未${label}：当前账号没有管理并激活存储配置的权限。`;
-    case "configuration_unavailable":
-      return `未${label}：当前配置不可用。请在系统设置中检查后再操作。`;
-    case "storage_validation_failed":
-      return `未${label}：配置校验未通过。请修正当前配置后再操作。`;
-    case "storage_persistence_failed":
-      return `${label}未完成：配置写入失败，本次未生效。请检查配置存储状态。`;
-    case "storage_runtime_failed":
-      return `未${label}：运行配置无法切换。请检查系统设置后再操作。`;
-    case "configuration_version_conflict":
-    case "storage_enable_stale":
-    case "storage_disable_stale":
-    case "storage_remove_stale":
-      return `${label}未完成：生效配置已变化，本次未生效。请核对更新后的清单再操作。`;
-    default:
-      return `未${label}：命令未生效。请从清单重新打开确认。`;
-  }
 }
 
 interface StorageRowItem {
@@ -487,18 +446,6 @@ function captureRemovalMotion(storageId: string): (() => boolean) | null {
   };
 }
 
-type StorageLifecycleConfirmationAction = "toggle" | "remove";
-
-type StorageLifecycleTarget = "enable" | "disable" | "remove";
-
-function lifecycleTarget(
-  action: StorageLifecycleConfirmationAction,
-  item: StorageRowItem,
-): StorageLifecycleTarget {
-  if (action === "remove") return "remove";
-  return item.enabled ? "disable" : "enable";
-}
-
 function lifecycleIntentKey(
   principalId: string,
   action: StorageLifecycleConfirmationAction,
@@ -593,338 +540,6 @@ async function availableCopyIdentity(
     if (!occupied) return { id: candidateId };
   }
   return { error: "连续 100 个复制 ID 均已占用，无法确认可用的副本标识符" };
-}
-
-function lifecycleBlockingReferences(
-  detail: StorageDetailModel,
-  target: StorageLifecycleTarget,
-) {
-  const references = [
-    ...detail.references.resourceLibraries.map((entry) => ({
-      ...entry,
-      kind: "资源库",
-    })),
-    ...detail.references.mediaLibraries.map((entry) => ({
-      ...entry,
-      kind: "媒体库",
-    })),
-  ];
-  if (target === "enable") {
-    return { references, blocked: [], incomplete: false };
-  }
-  const blocked =
-    target === "remove"
-      ? references
-      : references.filter((entry) => entry.enabled);
-  const incomplete =
-    detail.references.truncated && detail.references.total > references.length;
-  return { references, blocked, incomplete };
-}
-
-/**
- * The Enable/Disable/Remove entry point.
- *
- * Before the shared opening paints the compact stage this component mounts
- * nothing: no layer, no scroll lock, no inert list and no focus trap. The
- * visible compact card and the settled confirmation are the same card.
- */
-function StorageLifecycleCard({
-  opening,
-  ...props
-}: Parameters<typeof StorageLifecycleConfirmCard>[0]) {
-  if (opening.phase === "loading" && !opening.painted) return null;
-  return <StorageLifecycleConfirmCard opening={opening} {...props} />;
-}
-
-function StorageLifecycleConfirmCard({
-  action,
-  item,
-  entryId,
-  detail,
-  opening,
-  reading,
-  error,
-  needsVerify,
-  busy,
-  progress,
-  closing: cancelling,
-  onExitFinished,
-  onConfirm,
-  onVerify,
-  onClose,
-}: {
-  readonly action: StorageLifecycleConfirmationAction;
-  readonly item: StorageRowItem;
-  readonly entryId: string;
-  readonly detail: StorageDetailModel | null;
-  readonly opening: {
-    readonly phase: CardOpeningViewPhase | "ready" | "reading";
-    readonly shown: boolean;
-    /** The compact stage has already been painted for this read. */
-    readonly painted?: boolean;
-  };
-  readonly reading: boolean;
-  readonly error: string | null;
-  readonly needsVerify: boolean;
-  readonly busy: boolean;
-  readonly progress: boolean;
-  readonly closing: boolean;
-  readonly onExitFinished: (() => void) | null;
-  readonly onConfirm: () => void;
-  readonly onVerify: () => void;
-  readonly onClose: () => void;
-}) {
-  const closing = cancelling || onExitFinished !== null;
-  const subject = detail?.storage ?? item;
-  const layer = useModalLayer({
-    onEscape: onClose,
-    escapeDisabled: () => busy || closing,
-    invokerId: entryId,
-    fallbackFocusId: entryId,
-  });
-  // The one sent lifecycle command keeps the card and its address until its
-  // own result is handed back; after that the normal Back behavior resumes.
-  useBlocker({
-    shouldBlockFn: () => busy,
-    enableBeforeUnload: false,
-    withResolver: false,
-  });
-  useStorageOpeningFocus(layer.layerRef, opening.phase);
-  useConfirmedStorageExit(layer.layerRef, onExitFinished);
-  const target = lifecycleTarget(action, item);
-  const impact =
-    detail === null ? null : lifecycleBlockingReferences(detail, target);
-  const blocked =
-    impact !== null && (impact.blocked.length > 0 || impact.incomplete);
-  const targetReached =
-    action === "toggle" &&
-    detail !== null &&
-    detail.storage.enabled === (target === "enable");
-  const referenceOnly = blocked && !targetReached && error === null;
-  const title = referenceOnly
-    ? impact.blocked.some((entry) => entry.enabled)
-      ? "仍有启用的库引用"
-      : impact.blocked.length > 0
-        ? "仍有库引用"
-        : "库引用尚未核清"
-    : action === "remove"
-      ? "移除存储配置"
-      : target === "disable"
-        ? "停用存储"
-        : "启用存储";
-  const confirmLabel =
-    action === "remove"
-      ? "确认移除"
-      : target === "disable"
-        ? "确认停用"
-        : "确认启用";
-  const progressLabel = `正在${LIFECYCLE_LABELS[target]}`;
-  // The compact opening names the intended operation; whether an already
-  // read reference list blocks it is only known after the read settles.
-  const openingTitle =
-    target === "remove"
-      ? "移除存储配置"
-      : target === "disable"
-        ? "停用存储"
-        : "启用存储";
-  const confirmUnavailable = detail === null || blocked || targetReached;
-  const confirmLocked =
-    reading || busy || closing || needsVerify || error !== null;
-  const closeLocked = busy || closing;
-  const blockedReferences = blocked && (
-    <div>
-      {impact.blocked.length > 0 && (
-        <ul>
-          {impact.blocked.map((entry) => (
-            <li key={`${entry.kind}-${entry.id}`}>
-              {entry.kind}「{entry.name}」({entry.id}) ·{" "}
-              {entry.enabled ? "已启用" : "已停用"}
-            </li>
-          ))}
-        </ul>
-      )}
-      {impact.incomplete && (
-        <p>引用清单不完整；请先到对应库页面核对全部引用。</p>
-      )}
-    </div>
-  );
-  const openingPhase = opening.phase;
-  // The loading mark, the failure mark and the timeout mark are one compact
-  // card with its single close control; only the settled confirmation grows
-  // this same card in place.
-  const compact = openingPhase !== "ready";
-  const cardClassName = [
-    "mf-storage-lifecycle-confirm-card",
-    !compact && referenceOnly ? "mf-reference-block-card" : "",
-    compact ? "mf-card-opening-compact" : "",
-    !compact && detail === null ? "mf-storage-operation-empty" : "",
-  ]
-    .filter((value) => value !== "")
-    .join(" ");
-  return (
-    <ModalCardShell
-      workspaceExit
-      layerRef={layer.layerRef}
-      closing={closing}
-      busy={reading || busy}
-      role={
-        compact
-          ? "dialog"
-          : referenceOnly || action === "remove"
-            ? "alertdialog"
-            : "dialog"
-      }
-      title={compact ? openingTitle : title}
-      titleId="mf-storage-lifecycle-title"
-      accessibleName={`${compact ? openingTitle : title} ${subject.name}`}
-      description={`${subject.name} · ${subject.id}`}
-      closeLabel={`关闭${compact ? openingTitle : title}`}
-      closeDisabled={closeLocked}
-      keepCloseStyle
-      onRequestClose={onClose}
-      size="detail"
-      cardClassName={cardClassName}
-      bodyClassName={
-        compact ? "mf-card-opening-body" : "mf-storage-operation-body"
-      }
-      footerClassName="mf-storage-card-actions"
-      footer={
-        compact || referenceOnly ? (
-          <button
-            key="dismiss"
-            type="button"
-            className="mf-button mf-button-primary mf-card-opening-dismiss"
-            aria-disabled={closeLocked || undefined}
-            onClick={() => {
-              if (!closeLocked) onClose();
-            }}
-          >
-            关闭
-          </button>
-        ) : (
-          <>
-            <button
-              type="button"
-              className="mf-button mf-button-secondary"
-              aria-disabled={closeLocked || undefined}
-              onClick={() => {
-                if (!closeLocked) onClose();
-              }}
-            >
-              取消
-            </button>
-            <button
-              type="button"
-              className={`mf-button mf-storage-lifecycle-confirm mf-storage-form-submit ${action === "remove" ? "mf-button-danger" : "mf-button-primary"}`}
-              disabled={confirmUnavailable}
-              aria-disabled={confirmLocked || undefined}
-              aria-busy={progress || undefined}
-              aria-label={progress ? progressLabel : confirmLabel}
-              data-pending={progress || undefined}
-              onClick={() => {
-                if (!confirmLocked) onConfirm();
-              }}
-            >
-              <span
-                className="mf-storage-form-submit-labels"
-                aria-hidden="true"
-              >
-                <span className="mf-storage-form-submit-idle">
-                  {confirmLabel}
-                </span>
-                <span className="mf-storage-form-submit-progress">
-                  <span className="mf-storage-form-submit-spinner" />
-                  {progressLabel}
-                </span>
-              </span>
-            </button>
-          </>
-        )
-      }
-    >
-      <CardOpeningSurface
-        phase={openingPhase === "reading" ? "loading" : openingPhase}
-        shown={opening.shown}
-      >
-        {compact ? null : (
-          <>
-            {error !== null && (
-              <StorageOperationProblem label="存储操作问题">
-                <p>{error}</p>
-                <button
-                  type="button"
-                  className="mf-button mf-button-secondary"
-                  aria-disabled={reading || closing || undefined}
-                  onClick={() => {
-                    if (!reading && !closing) onVerify();
-                  }}
-                >
-                  重新读取
-                </button>
-              </StorageOperationProblem>
-            )}
-            {referenceOnly ? (
-              <ReferenceBlockContent label="存储库引用">
-                <p>
-                  {target === "remove"
-                    ? "本次未移除配置。请先在对应库中解除全部引用，包括已停用的库，再重新发起移除。"
-                    : impact.blocked.length > 0
-                      ? "本次未停用。请先把这些库改绑到其他已启用的存储，或停用对应库，再重新发起停用。"
-                      : "本次未停用。核对全部引用后，再重新发起停用。"}
-                </p>
-                {blockedReferences}
-              </ReferenceBlockContent>
-            ) : (
-              <ScrollRegion
-                className="mf-modal-body mf-modal-body-scroll"
-                frameClassName="mf-modal-body-frame"
-                axis="y"
-                label="存储操作确认正文"
-                focusable
-                role="region"
-              >
-                <p>
-                  {action === "remove"
-                    ? "仅移除配置，不会删除磁盘或远程存储上的文件。"
-                    : target === "disable"
-                      ? "停用后配置仍保留，新的库绑定和媒体操作不再使用此存储。"
-                      : "启用后，此存储可重新用于新的库绑定与媒体操作。"}
-                </p>
-                {detail !== null && (
-                  <>
-                    <dl className="mf-storage-detail-facts">
-                      <div className="mf-storage-detail-fact">
-                        <dt>当前位置</dt>
-                        <dd>
-                          {rootPathLabel(
-                            detail.storage.type,
-                            detail.storage.location.rootPath,
-                          )}
-                        </dd>
-                      </div>
-                      <div className="mf-storage-detail-fact">
-                        <dt>当前状态</dt>
-                        <dd>
-                          {detail.storage.enabled ? "已启用" : "已停用"} · 共{" "}
-                          {detail.references.total} 项库引用
-                        </dd>
-                      </div>
-                    </dl>
-                    {targetReached && (
-                      <p role="status">
-                        当前状态已达到本次操作意图，无需再次提交；本次只读取了当前配置。
-                      </p>
-                    )}
-                  </>
-                )}
-                {blockedReferences}
-              </ScrollRegion>
-            )}
-          </>
-        )}
-      </CardOpeningSurface>
-    </ModalCardShell>
-  );
 }
 
 interface StorageSaveFailureView extends StorageSaveNotice {
@@ -1283,24 +898,15 @@ export function StorageManagementPage() {
   );
   const [authorityRefreshRequired, setAuthorityRefreshRequired] =
     useState(false);
-  const [lifecycle, setLifecycle] = useState<{
-    readonly key: string;
-    readonly principalId: string;
-    readonly action: StorageLifecycleConfirmationAction;
-    readonly target: StorageLifecycleTarget;
-    readonly item: StorageRowItem;
-    readonly entryId: string;
-    readonly detail: StorageDetailModel | null;
-    readonly authority: StorageSaveAuthority | null;
-    readonly reading: boolean;
-    readonly error: string | null;
-    readonly readFailed?: boolean;
-    readonly timeout?: boolean;
-    /** The shared opening already painted this read's compact loading card. */
-    readonly revealed?: boolean;
-    readonly busy: boolean;
-    readonly needsVerify: boolean;
-  } | null>(null);
+  const [lifecycle, setLifecycle] = useState<
+    | (StorageLifecycleConfirmation & {
+        readonly key: string;
+        readonly principalId: string;
+        readonly item: StorageRowItem;
+        readonly authority: StorageSaveAuthority | null;
+      })
+    | null
+  >(null);
   const lifecycleInvokerRef = useRef<HTMLElement | null>(null);
   const lifecycleOpeningCancelRef = useRef<(() => void) | null>(null);
   const lifecycleRequestRef = useRef(0);
@@ -1989,24 +1595,6 @@ export function StorageManagementPage() {
   }, [drawerOpening, missingOpeningHold, viewOpeningKey]);
   const editExit = useModalCardExit(WORKSPACE_CARD_EXIT_MS);
   const lifecycleExit = useModalCardExit(WORKSPACE_CARD_EXIT_MS);
-  // The intended operation names the compact card before its read settles;
-  // the settled title follows what the read actually found.
-  const lifecycleOpeningPhase: "loading" | "ready" | "failed" | "timeout" =
-    lifecycle === null
-      ? "loading"
-      : lifecycle.readFailed
-        ? lifecycle.timeout
-          ? "timeout"
-          : "failed"
-        : lifecycle.detail !== null || lifecycle.error !== null
-          ? "ready"
-          : "loading";
-  // The entry wrappers below decide when a card becomes a visible layer:
-  // until the shared opening paints its compact stage they mount nothing, so
-  // the list keeps its keyboard, its scroll and its Tab order. The failure,
-  // timeout and settled stages are the same card and mount as soon as they are
-  // reported.
-  const lifecycleRevealed = lifecycle?.revealed === true;
   const lifecycleVisible =
     lifecycle !== null && lifecycle.principalId === token;
   const drawerOpeningPhase: CardOpeningViewPhase | "ready" | "reading" =
@@ -3123,20 +2711,7 @@ export function StorageManagementPage() {
               />
               {data?.available && lifecycleVisible && lifecycle !== null && (
                 <StorageLifecycleCard
-                  action={lifecycle.action}
-                  item={lifecycle.item}
-                  entryId={lifecycle.entryId}
-                  detail={lifecycle.detail}
-                  opening={{
-                    phase: lifecycleOpeningPhase,
-                    shown: lifecycleRevealed,
-                    painted:
-                      lifecycleOpeningPhase !== "loading" || lifecycleRevealed,
-                  }}
-                  reading={lifecycle.reading}
-                  error={lifecycle.error}
-                  needsVerify={lifecycle.needsVerify}
-                  busy={lifecycle.busy}
+                  confirmation={lifecycle}
                   progress={lifecycleProgress}
                   closing={lifecycleExit.closing}
                   onExitFinished={lifecyclePresentation?.complete ?? null}
