@@ -247,6 +247,8 @@ from mediaflow.infrastructure.sqlite_run_queries import (
     TASK_ITEM_STAGE_EVIDENCE_SELECT,
     automation_record_query_sql,
     command_family_pattern,
+    files_decision_awaiting_analysis_sql,
+    files_plan_for_item_sql,
     native_current_decision_kind_sql,
     problem_item_predicate,
     ranked_run_results_sql,
@@ -2411,7 +2413,9 @@ class SQLiteTaskRepository(SQLiteNotificationDeliveryMixin):
             self._connection.execute("BEGIN")
             try:
                 item_rows = self._connection.execute(
-                    f"SELECT * FROM task_items WHERE item_id IN ({placeholders})", values
+                    f"""SELECT i.*, {files_decision_awaiting_analysis_sql("i")} AS saved_stage
+                    FROM task_items i WHERE i.item_id IN ({placeholders})""",
+                    values,
                 ).fetchall()
                 task_ids = tuple(dict.fromkeys(row["task_id"] for row in item_rows))
                 task_placeholders = ", ".join("?" for _ in task_ids)
@@ -2504,7 +2508,7 @@ class SQLiteTaskRepository(SQLiteNotificationDeliveryMixin):
             self._connection.commit()
 
         verified_item_ids = {row["item_id"] for row in verified_rows}
-        items = {row["item_id"]: self._item(row) for row in item_rows}
+        items = {row["item_id"]: self._checkpoint_item(row) for row in item_rows}
         tasks = {row["task_id"]: self._task(row) for row in task_rows}
         results_by_item: dict[str, list[PersistentResultRecord]] = {}
         for row in result_rows:
@@ -2573,7 +2577,8 @@ class SQLiteTaskRepository(SQLiteNotificationDeliveryMixin):
             raise ValueError("checkpoint audit limit must be between 1 and 200")
         with self._lock:
             row = self._connection.execute(
-                """SELECT i.*, t.command AS task_command, t.status AS task_status,
+                f"""SELECT i.*, {files_decision_awaiting_analysis_sql("i")} AS saved_stage,
+                    t.command AS task_command, t.status AS task_status,
                     t.execute_authorized AS task_execute_authorized,
                     t.created_at AS task_created_at,
                     t.updated_at AS task_updated_at, t.started_at AS task_started_at,
@@ -2608,7 +2613,7 @@ class SQLiteTaskRepository(SQLiteNotificationDeliveryMixin):
                 row["task_configuration_snapshot_id"],
                 row["task_configuration_snapshot_digest"],
             )
-            item = self._item(row)
+            item = self._checkpoint_item(row)
             result_rows = self._connection.execute(
                 """SELECT * FROM task_results WHERE item_id=?
                 ORDER BY created_at DESC, result_id DESC LIMIT ?""",
@@ -2740,6 +2745,12 @@ class SQLiteTaskRepository(SQLiteNotificationDeliveryMixin):
                 recovery_requests=recovery_requests,
                 verified_recovery_follow_up=self.has_verified_recovery_follow_up(item_id),
             )
+
+    def _checkpoint_item(self, row: sqlite3.Row) -> PersistentTaskItem:
+        item = self._item(row)
+        if row["saved_stage"] is not None:
+            return replace(item, status=TaskItemStatus.PENDING, stage=row["saved_stage"])
+        return item
 
     def list_results(
         self,
@@ -5552,11 +5563,7 @@ class SQLiteTaskRepository(SQLiteNotificationDeliveryMixin):
                 WHERE i.task_id = ?
                   AND i.status = 'waiting_confirm'
                   AND (
-                      EXISTS (
-                          SELECT 1 FROM media_discoveries discovery
-                          WHERE discovery.organize_task_id = i.task_id
-                            AND discovery.preview_id IS NOT NULL
-                      )
+                      {files_plan_for_item_sql("i")}
                       OR EXISTS (
                           SELECT 1 FROM manual_recovery_preparations preparation
                           WHERE preparation.source_task_id = i.task_id
@@ -12883,7 +12890,7 @@ class SQLiteTaskRepository(SQLiteNotificationDeliveryMixin):
                         for value in values:
                             source = value.source
                             existing = self._connection.execute(
-                                "SELECT item_id, status FROM task_items WHERE task_id=? "
+                                "SELECT * FROM task_items WHERE task_id=? "
                                 "AND storage_id=? AND source_path=?",
                                 (discovery.organize_task_id, source.storage_id, source.path),
                             ).fetchone()
@@ -12894,9 +12901,9 @@ class SQLiteTaskRepository(SQLiteNotificationDeliveryMixin):
                                 # and effects of finished siblings are never
                                 # overwritten.  A genuine native four-type problem
                                 # was already projected onto this exact item by
-                                # ``publish_task_item_problem``, and a ready item
-                                # needs no item change: the linked plan carries the
-                                # fresh summary.  Only a real technical/planning
+                                # ``publish_task_item_problem``. A saved decision
+                                # reaches confirmation only with its own ready
+                                # plan in this publication. Technical/planning
                                 # failure has no durable home yet, so it is
                                 # synchronized onto the item this source already
                                 # owns instead of being dropped because an item
@@ -12904,6 +12911,21 @@ class SQLiteTaskRepository(SQLiteNotificationDeliveryMixin):
                                 if existing_status in SETTLED_ITEM_STATUSES:
                                     continue
                                 if value.status is ManualPreviewItemStatus.PREVIEWED:
+                                    if (
+                                        existing_status is TaskItemStatus.PENDING
+                                        and existing["stage"].endswith("_resolved")
+                                        and self._item_matches_analyzed_source(existing, source)
+                                    ):
+                                        self._connection.execute(
+                                            "UPDATE task_items SET status=?, stage=?, error=NULL, "
+                                            "updated_at=? WHERE item_id=?",
+                                            (
+                                                TaskItemStatus.WAITING_CONFIRM.value,
+                                                "waiting_confirm",
+                                                discovery.updated_at.isoformat(),
+                                                existing["item_id"],
+                                            ),
+                                        )
                                     continue
                                 if manual_preview_plan_problem(value.plan) is not None:
                                     continue
@@ -15131,7 +15153,9 @@ class SQLiteTaskRepository(SQLiteNotificationDeliveryMixin):
                 if (
                     state.mutation_in_flight
                     and close_recorded_unknown_boundary
-                    and self._recorded_unknown_boundary_is_finished_locked(task.task_id, state)
+                    and self._recorded_unknown_boundary_is_finished_locked(
+                        task.task_id, state, queue_state
+                    )
                 ):
                     # The calls of this finished pass all returned and the
                     # affected attempt recorded its own outcome; the boundary
@@ -15180,7 +15204,7 @@ class SQLiteTaskRepository(SQLiteNotificationDeliveryMixin):
                 # is only true when *every* durable sibling agrees, not just the
                 # items this caller happened to pass: a queued/processing item
                 # left outside the parameter still holds real work and its slot.
-                self._require_no_machine_items_locked(task.task_id, items)
+                self._require_no_machine_items_locked(task.task_id, items, queue_state)
                 self._require_scheduled_authority_locked(task)
                 self._connection.execute(
                     _TASK_SCHEDULED_PUBLICATION_UPDATE,
@@ -16300,7 +16324,10 @@ class SQLiteTaskRepository(SQLiteNotificationDeliveryMixin):
         return bool(row is not None and row["superseded_by_task_id"])
 
     def _recorded_unknown_boundary_is_finished_locked(
-        self, task_id: str, state: TaskSchedulingState
+        self,
+        task_id: str,
+        state: TaskSchedulingState,
+        queue_state: TaskQueueState,
     ) -> bool:
         """Whether an in-flight marker is already a recorded, finished outcome.
 
@@ -16328,18 +16355,13 @@ class SQLiteTaskRepository(SQLiteNotificationDeliveryMixin):
         ).fetchone()
         if row is None or row["status"] in _KERNEL_MACHINE_ITEM_STATUSES:
             return False
-        remaining = self._connection.execute(
-            "SELECT 1 FROM task_items WHERE task_id=? AND status IN (?,?) LIMIT 1",
-            (
-                task_id,
-                TaskItemStatus.PENDING.value,
-                TaskItemStatus.PROCESSING.value,
-            ),
-        ).fetchone()
-        return remaining is None
+        return not self._machine_items_count_locked(task_id, (), queue_state)
 
     def _require_no_machine_items_locked(
-        self, task_id: str, items: tuple[PersistentTaskItem, ...]
+        self,
+        task_id: str,
+        items: tuple[PersistentTaskItem, ...],
+        queue_state: TaskQueueState,
     ) -> None:
         """Whether every durable sibling agrees that no machine work remains.
 
@@ -16351,21 +16373,42 @@ class SQLiteTaskRepository(SQLiteNotificationDeliveryMixin):
         a stale in-memory projection.
         """
 
-        rows = self._connection.execute(
-            "SELECT item_id, status FROM task_items WHERE task_id=?", (task_id,)
-        ).fetchall()
-        statuses = {row["item_id"]: row["status"] for row in rows}
-        for item in items:
-            statuses[item.item_id] = item.status.value
-        remaining = [
-            status for status in statuses.values() if status in _KERNEL_MACHINE_ITEM_STATUSES
-        ]
+        remaining = self._machine_items_count_locked(task_id, items, queue_state)
         if remaining:
             raise TaskControlRejected(
                 "this Task still has queued or processing machine work in "
-                f"{len(remaining)} item(s); its slot is kept until every item is human-waiting, "
+                f"{remaining} item(s); its slot is kept until every item is human-waiting, "
                 "safely paused or settled"
             )
+
+    def _machine_items_count_locked(
+        self,
+        task_id: str,
+        items: tuple[PersistentTaskItem, ...],
+        queue_state: TaskQueueState,
+    ) -> int:
+        rows = self._connection.execute(
+            "SELECT item_id, status, stage FROM task_items WHERE task_id=?", (task_id,)
+        ).fetchall()
+        states = {row["item_id"]: (row["status"], row["stage"]) for row in rows}
+        states.update((item.item_id, (item.status.value, item.stage)) for item in items)
+        # Saving a Files decision does not admit another analysis pass.
+        waits_for_analysis_request = (
+            queue_state is TaskQueueState.WAITING_HUMAN
+            and self._connection.execute(
+                "SELECT 1 FROM media_discoveries WHERE organize_task_id=?", (task_id,)
+            ).fetchone()
+            is not None
+        )
+        return sum(
+            status in _KERNEL_MACHINE_ITEM_STATUSES
+            and not (
+                waits_for_analysis_request
+                and status == TaskItemStatus.PENDING.value
+                and stage.endswith("_resolved")
+            )
+            for status, stage in states.values()
+        )
 
     def _stored_uncertain_effects(self, value: object) -> bool:
         """Whether one persisted ``uncertain_effects`` document names any effect."""

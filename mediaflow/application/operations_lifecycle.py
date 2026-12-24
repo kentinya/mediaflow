@@ -608,6 +608,9 @@ def task_item_operator_document(
         "failure": bounded_failure_document(item.error),
     }
     if checkpoint is not None:
+        if document["status"] == "waiting_confirm" and checkpoint.get("status") == "pending":
+            document["status"] = checkpoint["status"]
+            document["stage"] = checkpoint["raw_stage"]
         document["checkpoint"] = checkpoint
     return document
 

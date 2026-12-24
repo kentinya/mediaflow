@@ -1236,7 +1236,9 @@ def _saved_decision_continuation_sql(item_alias: str) -> str:
     )
 
 
-def native_current_decision_kind_sql(item_alias: str) -> str:
+def native_current_decision_kind_sql(
+    item_alias: str, *, distinguish_metadata_correction: bool = False
+) -> str:
     """The newest saved four-type decision on one kernel-managed item.
 
     A Task-engine-admitted Files item keeps its own identity across the
@@ -1250,6 +1252,7 @@ def native_current_decision_kind_sql(item_alias: str) -> str:
     be published as a five-type problem.
     """
 
+    correction_kind = "metadata_correction" if distinguish_metadata_correction else "metadata"
     return f"""(SELECT newest.kind FROM (
         SELECT kind, occurred_at FROM (
             SELECT 'recognition' AS kind,
@@ -1261,7 +1264,7 @@ def native_current_decision_kind_sql(item_alias: str) -> str:
             FROM metadata_reviews
             WHERE status = 'resolved' AND item_id = {item_alias}.item_id
             UNION ALL
-            SELECT 'metadata', COALESCE(decided_at, updated_at)
+            SELECT '{correction_kind}', COALESCE(decided_at, updated_at)
             FROM metadata_corrections
             WHERE status = 'resolved' AND item_id = {item_alias}.item_id
             UNION ALL
@@ -1276,6 +1279,50 @@ def native_current_decision_kind_sql(item_alias: str) -> str:
         ORDER BY occurred_at DESC, kind DESC
         LIMIT 1
     ) newest)"""
+
+
+def files_plan_for_item_sql(item_alias: str) -> str:
+    """The linked Files Preview contains a reviewable plan for this exact source."""
+
+    return f"""EXISTS (
+        SELECT 1 FROM media_discoveries discovery
+        JOIN manual_preview_items plan ON plan.intent_id = discovery.intent_id
+        WHERE discovery.organize_task_id = {item_alias}.task_id
+          AND plan.configuration_snapshot_id = discovery.configuration_snapshot_id
+          AND plan.configuration_snapshot_digest = discovery.configuration_snapshot_digest
+          AND (plan.preview_id = discovery.preview_id
+               OR (discovery.preview_id IS NULL AND plan.current = 1))
+          AND json_extract(plan.source_json, '$.storageId') = {item_alias}.storage_id
+          AND json_extract(plan.source_json, '$.path') = {item_alias}.source_path
+          AND ({item_alias}.source_fingerprint IS NULL OR
+               json_extract(plan.source_json, '$.fingerprint') = {item_alias}.source_fingerprint)
+          AND ({item_alias}.source_occurrence_id IS NULL OR
+               json_extract(plan.source_json, '$.occurrenceId') = {item_alias}.source_occurrence_id)
+          AND json_type(plan.plan_json, '$.executionPlan') = 'object'
+          AND (plan.status = 'previewed' OR (
+            plan.status = 'stale' AND plan.truncated = 0
+            AND json_extract(plan.plan_json, '$.planStatus') IN ('ready', 'noop')
+            AND json_extract(plan.plan_json, '$.capabilities.verdict') <> 'capability_gap'
+          ))
+    )"""
+
+
+def files_decision_awaiting_analysis_sql(item_alias: str) -> str:
+    """Recognize the old subset settlement's premature confirmation projection."""
+
+    decision = native_current_decision_kind_sql(item_alias, distinguish_metadata_correction=True)
+    return f"""CASE WHEN {item_alias}.status = 'waiting_confirm'
+        AND {item_alias}.stage = 'waiting_confirm' AND {item_alias}.attempts = 0
+        AND EXISTS (SELECT 1 FROM media_discoveries d
+                    WHERE d.organize_task_id = {item_alias}.task_id)
+        AND NOT EXISTS (SELECT 1 FROM conflict_confirmations c
+                        WHERE c.item_id = {item_alias}.item_id AND c.status = 'pending')
+        AND NOT EXISTS (SELECT 1 FROM manual_execution_items e
+                        WHERE e.task_item_id = {item_alias}.item_id)
+        AND NOT EXISTS (SELECT 1 FROM task_results r WHERE r.item_id = {item_alias}.item_id)
+        AND NOT ({files_plan_for_item_sql(item_alias)})
+        THEN {decision} || '_resolved'
+    END"""
 
 
 def _native_pending_confirmation_sql(item_alias: str, problem_type: str) -> str:

@@ -21,6 +21,7 @@ from mediaflow.domain.manual_execution import (
     ManualExecution,
     ManualExecutionError,
 )
+from mediaflow.domain.manual_organize_preview import ManualPreviewItemStatus
 from mediaflow.domain.manual_recovery import (
     ManualRecoveryPreparation,
     ManualRecoveryPreparationStatus,
@@ -483,16 +484,26 @@ class ManualRecoveryContinuationService:
             )
         except LookupError:
             return None
-        input_fingerprint = ""
-        for value in preview.items:
-            source = getattr(value, "source", None)
-            matches_item = (
-                getattr(source, "path", None) == item.source_path
-                and getattr(source, "storage_id", None) == item.storage_id
-            )
-            if matches_item or not input_fingerprint:
-                input_fingerprint = value.input_fingerprint or input_fingerprint
         confirmed = execution is not None
+        plan_item = next(
+            (
+                value
+                for value in preview.items
+                if value.source.path == item.source_path
+                and value.source.storage_id == item.storage_id
+            ),
+            None,
+        )
+        if plan_item is None or (
+            not confirmed
+            and (
+                checkpoint.status != TaskItemStatus.WAITING_CONFIRM.value
+                or plan_item.status
+                not in {ManualPreviewItemStatus.PREVIEWED, ManualPreviewItemStatus.STALE}
+                or not isinstance((plan_item.plan or {}).get("executionPlan"), dict)
+            )
+        ):
+            return None
         return {
             "preparation_id": native_preparation_id(discovery.discovery_id, preview.preview_id),
             "source_task_id": discovery.organize_task_id,
@@ -502,7 +513,7 @@ class ManualRecoveryContinuationService:
             "preview_id": preview.preview_id,
             "intent_version": preview.intent_version,
             "checkpoint_version": checkpoint.checkpoint_version,
-            "input_fingerprint": input_fingerprint,
+            "input_fingerprint": plan_item.input_fingerprint,
             "configuration_snapshot_id": discovery.snapshot_id,
             "configuration_snapshot_digest": discovery.snapshot_digest,
             "actor": discovery.actor,

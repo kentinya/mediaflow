@@ -3033,6 +3033,13 @@ class MediaDiscoveryService:
         scheduling = self._analysis_scheduling(discovery)
         if scheduling is not None:
             if scheduling.queue_state is not TaskQueueState.WAITING_HUMAN:
+                if scheduling.machine_stage is TaskMachineStage.EXECUTION:
+                    return (
+                        False,
+                        "analysis_not_waiting",
+                        "wait for the confirmed subset to finish, then request analysis again",
+                        False,
+                    )
                 if scheduling.queue_state in {
                     TaskQueueState.QUEUED,
                     TaskQueueState.CLAIMED,

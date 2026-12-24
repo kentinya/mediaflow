@@ -381,18 +381,10 @@ class ManualTaskEngineWorker:
                     return self._task(claim.task_id)
                 raise
             return self._task(claim.task_id)
-        waiting = tuple(
-            self._replace_item(item, TaskItemStatus.WAITING_CONFIRM, "waiting_confirm", now)
-            for item in items
-            if item.status is TaskItemStatus.PENDING
-        )
         # The published aggregate describes the whole admitted work, so the
         # Task's own file count never collapses to the last subset that was
         # analysed or confirmed.
-        updated_task = self._with_counts(updated_task, overrides=waiting)
-        self._scheduling.publish_task(claim, updated_task, now=now)
-        for item in waiting:
-            self._scheduling.record_item(claim, item, now=now)
+        updated_task = self._with_counts(updated_task)
         try:
             self._scheduling.defer_to_human(
                 claim,
@@ -534,14 +526,17 @@ class ManualTaskEngineWorker:
         pending = tuple(value for value in items if value.status is TaskItemStatus.PENDING)
         waiting = tuple(value for value in items if value.status in _WAITING_ITEM_STATUSES)
         if pending or waiting:
-            # Sources this Task still owes — undecided siblings and confirmed
-            # scopes the pass never reached — return to human waiting on this
-            # same Task; the operator decides and continues exactly as after an
-            # ordinary subset execution.  Their independent state and the ended
-            # attempt's evidence are both preserved.
+            # Only the never-started tail of this execution had a confirmed
+            # plan. Decisions saved on other items belong to their own analysis.
+            unstarted = {
+                value.task_item_id
+                for value in projection.items
+                if value.stage == "admission_interrupted"
+            }
             converted = tuple(
                 self._replace_item(item, TaskItemStatus.WAITING_CONFIRM, "waiting_confirm", now)
                 for item in pending
+                if item.item_id in unstarted
             )
             updated = self._with_counts(
                 self._with_status(task, PersistentTaskStatus.RUNNING, now, task.error),
@@ -685,18 +680,9 @@ class ManualTaskEngineWorker:
                 # later successful sibling can never erase or mask it.  A
                 # still-processing sibling is genuine machine work and keeps the
                 # slot through the ordinary path below.
-                waiting = tuple(
-                    self._replace_item(item, TaskItemStatus.WAITING_CONFIRM, "waiting_confirm", now)
-                    for item in outstanding
-                    if item.status is TaskItemStatus.PENDING
-                )
                 updated = self._with_counts(
-                    self._with_status(task, PersistentTaskStatus.RUNNING, now, execution.error),
-                    overrides=waiting,
+                    self._with_status(task, PersistentTaskStatus.RUNNING, now, execution.error)
                 )
-                self._scheduling.publish_task(claim, updated, now=now)
-                for item in waiting:
-                    self._scheduling.record_item(claim, item, now=now)
                 try:
                     self._scheduling.defer_to_human(
                         claim,

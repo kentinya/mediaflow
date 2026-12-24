@@ -12,6 +12,7 @@ import json
 import threading
 import time
 import unittest
+from contextlib import nullcontext
 from dataclasses import replace
 from datetime import UTC, datetime
 from unittest import mock
@@ -988,6 +989,264 @@ class ManualTaskDiscoveryTests(_DiscoveryFixture):
             self.assertIs(final.status, PersistentTaskStatus.COMPLETED, final.error)
             self.assertEqual(1, len(value.repository.list_results(task_id)))
             self.assertFalse((self.source_root / "Movies/One.2001.mkv").exists())
+
+    def test_subset_settlement_keeps_a_concurrently_saved_metadata_decision_pending(self):
+        self._metadata_decision_during_subset(legacy=False)
+
+    def test_same_task_analysis_recovers_a_premature_waiting_confirmation(self):
+        self._metadata_decision_during_subset(legacy=True)
+
+    def test_ended_unknown_subset_preserves_pending_decision_without_replay(self):
+        self._metadata_decision_during_subset(legacy=False, fail_publication=True)
+
+    def _metadata_decision_during_subset(self, *, legacy, fail_publication=False):
+        first_path = "Movies/One.2001.mkv"
+        second_path = "Movies/Two.2002.mkv"
+        client = FakeOpenListClient()
+        client.entries["/Downloads/Movies"] = client.entry("Movies", True)
+        for path in (first_path, second_path):
+            client.entries["/Downloads/" + path] = client.entry(path.rsplit("/", 1)[1], size=512)
+        storage = OpenListStorage(
+            OpenListStorageConfig(
+                "source", "OpenList", "https://openlist.invalid", "fixture", root_path="/Downloads"
+            ),
+            client,
+            sleep=lambda _: None,
+        )
+        provider = SyntheticMetadataProvider(
+            (
+                MediaCandidate(
+                    "tmdb",
+                    "201",
+                    MediaType.MOVIE,
+                    "One",
+                    year=2001,
+                    genres=("Animation",),
+                    countries=("JP",),
+                ),
+                MediaCandidate(
+                    "tmdb",
+                    "202",
+                    MediaType.MOVIE,
+                    "Two",
+                    year=2002,
+                    genres=("Animation",),
+                    countries=("JP",),
+                ),
+                MediaCandidate(
+                    "tmdb",
+                    "203",
+                    MediaType.MOVIE,
+                    "Two",
+                    year=2002,
+                    genres=("Animation",),
+                    countries=("JP",),
+                ),
+            )
+        )
+        original_document = self.document
+
+        def document(**kwargs):
+            result = original_document(**kwargs)
+            for library in result["mediaLibraries"]:
+                library["storageId"] = "source"
+            return result
+
+        with (
+            mock.patch.object(self, "document", document),
+            self.journey(
+                task_scheduling=True, source_storage=storage, provider=provider, attachments=True
+            ) as value,
+        ):
+            status, admitted = self._admit(value, [first_path, second_path])
+            self.assertEqual(202, status, admitted)
+            task_id = admitted["organizeTaskId"]
+            discovery = self._drive(value, task_id)
+            original_pin = (discovery.snapshot_id, discovery.snapshot_digest)
+            items = {item.source_path: item for item in value.repository.list_items(task_id)}
+            first, second = items[first_path], items[second_path]
+            self.assertIs(TaskItemStatus.WAITING_CONFIRM, first.status)
+            self.assertIs(TaskItemStatus.WAITING_METADATA, second.status)
+            status, preview = self.request(
+                value, f"/api/operations/organize/previews/{discovery.preview_id}"
+            )
+            self.assertEqual(200, status, preview)
+            (first_id,) = [
+                entry["itemId"] for entry in preview["items"] if entry["status"] == "previewed"
+            ]
+            item_path = f"/api/tasks/{task_id}/items/{second.item_id}"
+            status, checkpoint = self.request(value, item_path)
+            self.assertEqual(200, status, checkpoint)
+            saves = []
+            premature_requests = []
+            move = storage.move
+
+            def save_during_move(source, target, *, overwrite=False):
+                state = value.repository.get_task_scheduling(task_id)
+                status, decision = self.request(
+                    value,
+                    item_path + "/recovery/decision",
+                    "POST",
+                    {
+                        "kind": "metadata",
+                        "expectedCheckpointVersion": checkpoint["checkpoint_version"],
+                        "candidateRank": 1,
+                    },
+                )
+                saves.append((state, status, decision, value.repository.get_item(second.item_id)))
+                if status == 200:
+                    premature_requests.append(
+                        self.request(
+                            value,
+                            item_path + "/recovery/continue",
+                            "POST",
+                            {
+                                "expectedCheckpointVersion": decision["checkpoint"][
+                                    "checkpoint_version"
+                                ]
+                            },
+                        )
+                    )
+                return move(source, target, overwrite=overwrite)
+
+            finish = value.task_engine._finish_execution
+
+            def finish_with_old_projection(claim, execution):
+                item = value.repository.get_item(second.item_id)
+                now = value.clock()
+                # Seed an existing row as the old Worker wrote it under its claim.
+                value.task_engine._scheduling.record_item(
+                    claim,
+                    replace(
+                        item,
+                        status=TaskItemStatus.WAITING_CONFIRM,
+                        stage="waiting_confirm",
+                        updated_at=now,
+                    ),
+                    now=now,
+                )
+                return finish(claim, execution)
+
+            with (
+                mock.patch.object(storage, "move", side_effect=save_during_move),
+                mock.patch.object(
+                    value.task_engine,
+                    "_finish_execution",
+                    side_effect=finish_with_old_projection if legacy else finish,
+                ),
+                mock.patch.object(
+                    value.repository,
+                    "complete_manual_execution_item",
+                    side_effect=RuntimeError(self._PUBLICATION_FAULT),
+                )
+                if fail_publication
+                else nullcontext(),
+            ):
+                self._execute(value, task_id, preview, [first_id], steps=1)
+
+            ((state, status, decision, saved_item),) = saves
+            self.assertTrue(state.mutation_in_flight)
+            self.assertEqual(first.item_id, state.mutation_item_id)
+            self.assertEqual(200, status, decision)
+            ((status, early),) = premature_requests
+            self.assertEqual(409, status, early)
+            self.assertEqual("analysis_not_waiting", early["error"]["code"])
+            self.assertIs(TaskItemStatus.PENDING, saved_item.status)
+            self.assertEqual("metadata_resolved", saved_item.stage)
+            self.assertIs(
+                TaskQueueState.WAITING_HUMAN,
+                value.repository.get_task_scheduling(task_id).queue_state,
+            )
+            self.assertEqual(0, value.repository.count_scheduled_capacity_use())
+            parked = value.repository.get_item(second.item_id)
+            if legacy:
+                self.assertIs(TaskItemStatus.WAITING_CONFIRM, parked.status)
+            else:
+                self.assertEqual(saved_item, parked)
+            status, detail = self.request(value, item_path + "/recovery")
+            self.assertEqual(200, status, detail)
+            self.assertEqual("pending", detail["checkpoint"]["status"])
+            self.assertEqual("metadata_resolved", detail["checkpoint"]["raw_stage"])
+            self.assertIsNone(detail["manualRecoveryPreparation"])
+            self.assertFalse(detail["manualRecoveryAnalysisReady"])
+            self.assertEqual(["retry"], detail["checkpoint"]["permitted_action_ids"])
+            status, run = self.request(value, f"/api/operations/runs/{task_id}")
+            self.assertEqual(200, status, run)
+            self.assertFalse(run["progress"]["files_recovery_confirmation_pending"])
+            status, run_items = self.request(value, f"/api/operations/runs/{task_id}/items")
+            self.assertEqual(200, status, run_items)
+            second_row = next(row for row in run_items["items"] if row["item_id"] == second.item_id)
+            self.assertEqual("pending", second_row["status"])
+            self.assertEqual("metadata_resolved", second_row["stage"])
+            self.assertTrue(storage.exists(second_path))
+            self.assertFalse(storage.exists(first_path))
+            first_results = value.repository.list_results(task_id)
+            first_execution = value.repository.manual_execution_item_for_task_item(
+                task_id, first.item_id
+            )
+            if fail_publication:
+                self.assertEqual((), first_results)
+                self.assertEqual("unknown", first_execution["effect_certainty"])
+            else:
+                self.assertEqual(["SUCCESS"], [result.status for result in first_results])
+            mutations = list(value.source.mutations)
+            successor, _ = self._publish_capacity(value, 3)
+            self.assertNotEqual(discovery.snapshot_id, successor.revision_id)
+
+            status, queued = self.request(
+                value,
+                item_path + "/recovery/continue",
+                "POST",
+                {"expectedCheckpointVersion": detail["checkpoint"]["checkpoint_version"]},
+            )
+            self.assertEqual(202, status, queued)
+            self.assertIs(
+                TaskQueueState.QUEUED, value.repository.get_task_scheduling(task_id).queue_state
+            )
+            self.assertFalse(
+                self.request(value, item_path + "/recovery")[1]["manualRecoveryAnalysisReady"]
+            )
+            fresh = self._drive(value, task_id)
+            self.assertEqual(task_id, fresh.organize_task_id)
+            self.assertEqual(discovery.discovery_id, fresh.discovery_id)
+            self.assertEqual(original_pin, (fresh.snapshot_id, fresh.snapshot_digest))
+            self.assertNotEqual(discovery.preview_id, fresh.preview_id)
+            status, new_preview = self.request(
+                value, f"/api/operations/organize/previews/{fresh.preview_id}"
+            )
+            self.assertEqual(200, status, new_preview)
+            (plan,) = new_preview["items"]
+            self.assertEqual((second_path, "previewed"), (plan["source"]["path"], plan["status"]))
+            status, detail = self.request(value, item_path + "/recovery")
+            self.assertEqual(200, status, detail)
+            self.assertTrue(detail["manualRecoveryAnalysisReady"], detail)
+            summary = detail["manualRecoveryPreparation"]
+            self.assertEqual(fresh.preview_id, summary["preview_id"])
+            status, run = self.request(value, f"/api/operations/runs/{task_id}")
+            self.assertEqual(200, status, run)
+            self.assertTrue(run["progress"]["files_recovery_confirmation_pending"])
+            self.assertEqual(mutations, value.source.mutations)
+            self.assertTrue(storage.exists(second_path))
+            self.assertEqual(first_results, value.repository.list_results(task_id))
+
+            self._native_confirm(value, summary, [plan["itemId"]])
+            final = value.task_engine.run_next()
+            self.assertIs(PersistentTaskStatus.COMPLETED, final.status)
+            self.assertFalse(storage.exists(second_path))
+            by_source = {
+                result.source_path: result for result in value.repository.list_results(task_id)
+            }
+            self.assertEqual(
+                {second_path} if fail_publication else {first_path, second_path}, set(by_source)
+            )
+            if first_results:
+                self.assertEqual(first_results[0], by_source[first_path])
+            self.assertEqual("202", by_source[second_path].provider_id)
+            self.assertEqual("SUCCESS", by_source[second_path].status)
+            self.assertEqual(
+                first_execution,
+                value.repository.manual_execution_item_for_task_item(task_id, first.item_id),
+            )
 
     def test_cancel_during_first_execution_settles_the_task_and_execution(self) -> None:
         """A real two-file run observes cancellation at the next item boundary.
@@ -3874,6 +4133,7 @@ class ManualTaskDiscoveryTests(_DiscoveryFixture):
             self.assertIsNone(sibling_preparation["execution_id"])
             self.assertEqual([], sibling_preparation["selected_item_ids"])
             self.assertEqual("business_problem", sibling["recoveryKind"])
+            self.assertEqual("waiting_confirm", sibling["checkpoint"]["status"])
             self.assertEqual(["retry"], sibling["checkpoint"]["permitted_action_ids"])
             self.assertEqual("none", sibling["checkpoint"]["effects"]["certainty"])
             self.assertTrue((self.source_root / "Movies/Two.2002.mkv").exists())
