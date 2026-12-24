@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-import json
 import os
 import threading
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from functools import partial
 from urllib.parse import parse_qs, quote
 from uuid import uuid4
 
@@ -17,26 +17,20 @@ from mediaflow.application.automation_definition_occurrence import (
 )
 from mediaflow.application.automation_execution_authority import (
     AutomationExecutionAuthority,
-    AutomationExecutionIntentError,
 )
 from mediaflow.application.automation_run_once import (
     AutomationRunOnceService,
 )
 from mediaflow.application.automation_settings import (
-    AutomationSettingsPublicationError,
     AutomationSettingsService,
 )
 from mediaflow.application.automation_workspace_commands import (
     AutomationWorkspaceCommandService,
 )
 from mediaflow.application.configuration_objects import (
-    CandidateValidationFailed,
     ConfigurationObjectService,
-    WebhookDefinitionRemoved,
-    WebhookIdentifierInUse,
 )
 from mediaflow.application.configuration_snapshot import (
-    InvalidWebhookSecretReference,
     ManagedConfigurationService,
 )
 from mediaflow.application.explore import ExploreService
@@ -58,9 +52,6 @@ from mediaflow.application.notification_delivery import (
     DELIVERY_LEASE_DEFAULT_SECONDS,
     NotificationDeliveryService,
 )
-from mediaflow.application.operations_lifecycle import (
-    OperationsLifecycleConflict,
-)
 from mediaflow.application.package_exchange import PackageExchangeService
 from mediaflow.application.processing_checkpoint import ProcessingCheckpointService
 from mediaflow.application.recovery_admission import RecoveryAdmissionService
@@ -74,29 +65,17 @@ from mediaflow.application.rules_workspace_commands import (
 )
 from mediaflow.application.storage_browser import (
     RuntimeFilesBrowserService,
-    StorageBrowserError,
 )
 from mediaflow.application.system_settings import (
     SystemSettingsService,
-    SystemSettingsValidationError,
 )
-from mediaflow.application.task_item_recovery import TaskItemRecoveryError, TaskItemRecoveryService
+from mediaflow.application.task_item_recovery import TaskItemRecoveryService
 from mediaflow.application.task_scheduling import TaskSchedulingService
 from mediaflow.application.webhook_test import WebhookTestService
-from mediaflow.domain.api_tokens import (
-    ApiTokenAdmissionError,
-    AuthenticatedApiToken,
-)
-from mediaflow.domain.automation import (
-    AutomationQueueFull,
-)
-from mediaflow.domain.automation_settings import AutomationEngineSettingsError
 from mediaflow.domain.configuration_management import (
     AutomationDefinitionSaveError,
     ConfigurationActivationConflict,
-    ConfigurationFirstDraftConflict,
     ConfigurationObjectKind,
-    ConfigurationObjectReferenced,
     ConfigurationVersionConflict,
     ManagedConfigurationRevision,
     ManagedConfigurationStatus,
@@ -105,27 +84,18 @@ from mediaflow.domain.configuration_management import (
     RuntimeConfigurationNotConfigured,
     RuntimeSnapshotUnavailable,
 )
-from mediaflow.domain.explore import ExploreError, ExploreErrorCode
 from mediaflow.domain.failure import failure_document
 from mediaflow.domain.logging import LogLevel
-from mediaflow.domain.manual_organize import ManualIntentError
-from mediaflow.domain.manual_safety import redact_manual_text, redact_manual_value
-from mediaflow.domain.notification import (
-    NotificationDeliveryConflict,
-    WebhookFieldError,
-)
-from mediaflow.domain.package_exchange import (
-    PackageExchangeError,
-)
-from mediaflow.domain.recovery import RecoveryAdmissionError, RecoveryAdmissionReason
-from mediaflow.domain.security import ApiPermission, ResolvedApiPrincipal, SecurityAuditRecord
+from mediaflow.domain.manual_safety import redact_manual_value
+from mediaflow.domain.security import ApiPermission, ResolvedApiPrincipal
 from mediaflow.domain.system_settings import (
     SystemSettings,
 )
 from mediaflow.infrastructure.sqlite_runtime import SCHEMA_VERSION
 from mediaflow.infrastructure.webhook import UrllibWebhookTransport
+from mediaflow.interfaces.api_audit import ApiAudit, skip_api_read_audit
+from mediaflow.interfaces.api_error_responses import api_error_response
 from mediaflow.interfaces.api_http import (
-    ApiPermissionDenied,
     error_response,
     json_response,
     read_json_object,
@@ -142,7 +112,6 @@ from mediaflow.interfaces.authentication_routes import (
     SESSION_COOKIE_NAME as SESSION_COOKIE_NAME,
 )
 from mediaflow.interfaces.automation_commands import AutomationCommandRoutes
-from mediaflow.interfaces.automation_inventory import AutomationInventoryCursorStale
 from mediaflow.interfaces.automation_read_routes import AutomationReadRoutes
 from mediaflow.interfaces.automation_routes import AutomationRoutes
 from mediaflow.interfaces.automation_run_once_routes import AutomationRunOnceRoutes
@@ -184,18 +153,6 @@ from mediaflow.interfaces.v2_ui import v2_ui_asset
 from mediaflow.interfaces.webhook_publication import WebhookPublication
 from mediaflow.interfaces.worker_routes import WorkerRoutes
 
-# A submitted Task command filter is a bounded work-kind token; the repository
-# matches it against the exact command and its own ``<kind>:<identity>``
-# continuation family.
-# The bounded Automation definition identity grammar shared by the definition
-# reads and the execution-record selector: one URI-safe, length-bounded token.
-
-# Historical Task/Job/TaskItem/Result keys that must never leave the API: claim
-# and fence evidence, internal scope hints and fingerprint values.  The V2
-# Operations projection uses an explicit allowlist on top of this filter.
-# The current V2 static security policy. Its posters are loaded directly from
-# the fixed TMDB image host and nothing else; every other directive keeps the
-# shared static hardening.
 # The current HTTP API shares one unversioned namespace: the segments after
 # ``/api`` identify the resource family directly, and those same segments drive
 # dispatch, Active/permission decisions and audit classification. A retired
@@ -206,38 +163,12 @@ _API_ROOT = "/api"
 
 _RETIRED_API_NAMESPACES = frozenset({"v1", "v2"})
 
+# The static policy allows Explore posters from the fixed TMDB image host.
 _V2_STATIC_CSP = (
     "default-src 'self'; connect-src 'self'; "
     "script-src 'self'; style-src 'self'; img-src 'self' https://image.tmdb.org; "
     "object-src 'none'; base-uri 'none'; "
     "frame-ancestors 'none'; form-action 'none'"
-)
-
-# One normalized HTTP status per Explore failure category. Upstream TMDB
-# 401/403 surface as their own HTTP status with a ``provider_*`` body code, so
-# a client can distinguish them from this API's own ``unauthorized``/
-# ``forbidden`` answers and never clears the connected principal on an
-# upstream credential failure.
-_EXPLORE_HTTP_STATUS: dict[ExploreErrorCode, int] = {
-    ExploreErrorCode.INVALID_REQUEST: 400,
-    ExploreErrorCode.NOT_FOUND: 404,
-    ExploreErrorCode.PROVIDER_AUTHENTICATION: 401,
-    ExploreErrorCode.PROVIDER_PERMISSION: 403,
-    ExploreErrorCode.PROVIDER_RATE_LIMITED: 429,
-    ExploreErrorCode.PROVIDER_TIMEOUT: 504,
-    ExploreErrorCode.PROVIDER_UNAVAILABLE: 502,
-    ExploreErrorCode.PROVIDER_MALFORMED: 502,
-    ExploreErrorCode.PROVIDER_NOT_CONFIGURED: 503,
-}
-#: Read-only Explore failures where repeating the identical request is a
-#: useful, safe recovery without any operator configuration change.
-_EXPLORE_RETRYABLE: frozenset[ExploreErrorCode] = frozenset(
-    {
-        ExploreErrorCode.PROVIDER_RATE_LIMITED,
-        ExploreErrorCode.PROVIDER_TIMEOUT,
-        ExploreErrorCode.PROVIDER_UNAVAILABLE,
-        ExploreErrorCode.PROVIDER_MALFORMED,
-    }
 )
 
 
@@ -353,6 +284,7 @@ class MediaFlowApi:
         if not principals and account_service is None:
             raise ValueError("a database account service or focused test authority is required")
         self._repository = repository
+        self._request_audit = ApiAudit(repository)
         self._principals = principals
         self._accounts = account_service
         # Issued bearer tokens belong to the account runtime: they are minted,
@@ -369,7 +301,7 @@ class MediaFlowApi:
             api_tokens=self._api_tokens,
             principals=self._principals,
             configuration_required=self._configuration_required,
-            audit=self._audit,
+            audit=self._request_audit.record,
         )
         self._management_only = bool(management_only)
         self._attach_task_terminal_notifications()
@@ -705,6 +637,7 @@ class MediaFlowApi:
         method = str(environ.get("REQUEST_METHOD", "GET")).upper()
         path = self._request_path(environ.get("PATH_INFO", "/"))
         request_id = str(uuid4())
+        principal = None
         try:
             if path == "/health" and method == "GET":
                 return self._response(
@@ -721,7 +654,7 @@ class MediaFlowApi:
                     return self._error(start_response, 404, "not_found", "route was not found")
                 principal, invalid_session = self._authentication.authenticate(environ)
                 if principal is None:
-                    self._audit(
+                    self._request_audit.record(
                         environ, request_id, None, method, path, "authenticate", "denied", 401
                     )
                     extra_headers = (expired_session_cookie(),) if invalid_session else ()
@@ -738,7 +671,7 @@ class MediaFlowApi:
                     and method not in {"GET", "HEAD", "OPTIONS"}
                     and not same_origin_request(environ)
                 ):
-                    self._audit(
+                    self._request_audit.record(
                         environ,
                         request_id,
                         principal,
@@ -761,8 +694,8 @@ class MediaFlowApi:
                             ),
                         },
                     )
-                if not self._suppress_file_detail_audit(path, method, principal):
-                    self._audit(
+                if not skip_api_read_audit(path, method, principal):
+                    self._request_audit.record(
                         environ, request_id, principal, method, path, "request", "started", 0
                     )
                 statuses = []
@@ -773,7 +706,7 @@ class MediaFlowApi:
 
                 result = self._dispatch(method, path, environ, capture, principal)
                 status = statuses[0] if statuses else 500
-                self._safe_audit(
+                self._request_audit.record_safely(
                     environ,
                     request_id,
                     principal,
@@ -799,843 +732,17 @@ class MediaFlowApi:
                 body,
                 content_security_policy=_V2_STATIC_CSP,
             )
-        except ApiTokenAdmissionError as error:
-            self._safe_audit(
-                environ,
-                request_id,
-                locals().get("principal"),
-                method,
-                path,
-                "admission",
-                "denied",
-                error.status,
-            )
-            route = self._audit_route(path)
-            next_action = "use a current credential with permission and review the work"
-            if route.endswith("/recovery/continue"):
-                next_action = "use a current credential with permission to continue this same item"
-            elif route in {
-                "/api/operations/organize/discoveries/{id}/analyze",
-                "/api/operations/organize/intents/{id}/previews",
-            }:
-                next_action = (
-                    "use a current credential with permission to continue analysis "
-                    "of this same organizing work"
-                )
-            return self._error(
+        except Exception as error:
+            return api_error_response(
+                error,
                 start_response,
-                error.status,
-                error.code,
-                str(error),
-                details={
-                    "durableState": "no_new_work_admitted",
-                    "sideEffects": "none",
-                    "nextAction": next_action,
-                },
-            )
-        except ApiPermissionDenied as error:
-            self._safe_audit(
-                environ,
-                request_id,
-                locals().get("principal"),
-                method,
-                path,
-                "permission",
-                "denied",
-                403,
-            )
-            return self._error(start_response, 403, "forbidden", str(error))
-        except AutomationExecutionIntentError as error:
-            self._safe_audit(
-                environ,
-                request_id,
-                locals().get("principal"),
-                method,
-                path,
-                "automation-execution-intent",
-                "denied" if error.status < 500 else "error",
-                error.status,
-            )
-            details = {
-                "durableState": error.durable_state,
-                "sideEffects": "none",
-                "retrySafe": error.retry_safe,
-                "nextAction": error.next_action,
-                **error.details,
-            }
-            return self._error(
-                start_response,
-                error.status,
-                error.code,
-                str(error),
-                details=details,
-            )
-        except RecoveryAdmissionError as error:
-            reason = error.reason
-            status = (
-                404
-                if reason
-                in {
-                    RecoveryAdmissionReason.UNKNOWN_ITEM,
-                    RecoveryAdmissionReason.ITEM_TASK_MISMATCH,
-                }
-                else 503
-                if reason is RecoveryAdmissionReason.SNAPSHOT_UNAVAILABLE
-                else 403
-                if reason is RecoveryAdmissionReason.INSUFFICIENT_AUTHORITY
-                else 400
-                if reason
-                in {
-                    RecoveryAdmissionReason.INVALID_INPUT,
-                    RecoveryAdmissionReason.INVALID_ACTION,
-                    RecoveryAdmissionReason.INVALID_VERSION,
-                }
-                else 409
-            )
-            not_found = reason in {
-                RecoveryAdmissionReason.UNKNOWN_ITEM,
-                RecoveryAdmissionReason.ITEM_TASK_MISMATCH,
-            }
-            details: dict[str, object] = {"sideEffects": "none"}
-            if not not_found:
-                details["reason"] = reason.value
-            if error.current_checkpoint_version and not not_found:
-                details["currentCheckpointVersion"] = error.current_checkpoint_version
-            if error.existing_request is not None and not not_found:
-                details["existingRequest"] = error.existing_request.document()
-                details["nextAction"] = error.existing_request.next_action
-            self._safe_audit(
-                environ,
-                request_id,
-                locals().get("principal"),
-                method,
-                path,
-                "recovery-admission",
-                "denied",
-                status,
-            )
-            return self._error(
-                start_response,
-                status,
-                "not_found" if not_found else "recovery_admission_rejected",
-                "TaskItem was not found" if not_found else "recovery request was not admitted",
-                details=details,
-            )
-        except AutomationQueueFull as error:
-            self._safe_audit(
-                environ,
-                request_id,
-                locals().get("principal"),
-                method,
-                path,
-                "request",
-                "denied",
-                409,
-            )
-            return self._error(
-                start_response,
-                409,
-                "queue_full",
-                str(error),
-                details={
-                    "durableState": "no new Task or continuation was admitted",
-                    "sideEffects": "none",
-                    "retrySafe": True,
-                    "nextAction": (
-                        "wait for an active Task to finish, then submit the same request again"
-                    ),
-                },
-            )
-        except AutomationSettingsPublicationError as error:
-            # Focused engine-settings publication failure: the four-field scope,
-            # preserved previous Active and bounded next action stay explicit.
-            self._safe_audit(
-                environ,
-                request_id,
-                locals().get("principal"),
-                method,
-                path,
-                "automation-engine-settings",
-                "conflict" if error.status < 500 else "error",
-                error.status,
-            )
-            return self._error(
-                start_response,
-                error.status,
-                error.code,
-                str(error),
-                details=error.details,
-            )
-        except AutomationEngineSettingsError as error:
-            self._safe_audit(
-                environ,
-                request_id,
-                locals().get("principal"),
-                method,
-                path,
-                "automation-engine-settings",
-                "validation_failed",
-                422,
-            )
-            return self._error(
-                start_response,
-                422,
-                error.code,
-                str(error),
-                details={
-                    **error.as_detail(),
-                    "durableState": "active_unchanged",
-                    "sideEffects": "none",
-                    "retrySafe": True,
-                },
-            )
-        except AutomationDefinitionSaveError as error:
-            # Handled before the generic page-local Save family because the
-            # Automation error adds the affected definition/stage/authority state
-            # the operator needs to continue; the bounded details stay secret-free.
-            self._safe_audit(
-                environ,
-                request_id,
-                locals().get("principal"),
-                method,
-                path,
-                "automation-definition-save",
-                "conflict" if error.status < 500 else "error",
-                error.status,
-            )
-            return self._error(
-                start_response,
-                error.status,
-                error.code,
-                str(error),
-                details=error.details,
-            )
-        except RulesWorkspaceSaveError as error:
-            # Handled before the generic page-local Save family because the
-            # rules-workspace error adds the affected object/stage identity that
-            # the operator needs to continue; the bounded details stay secret-free.
-            self._safe_audit(
-                environ,
-                request_id,
-                locals().get("principal"),
-                method,
-                path,
-                "rules-workspace-save",
-                "conflict" if error.status < 500 else "error",
-                error.status,
-            )
-            return self._error(
-                start_response,
-                error.status,
-                error.code,
-                str(error),
-                details=error.details,
-            )
-        except ResourceLibrarySaveError as error:
-            self._safe_audit(
-                environ,
-                request_id,
-                locals().get("principal"),
-                method,
-                path,
-                "resource-library-save",
-                "conflict" if error.status < 500 else "error",
-                error.status,
-            )
-            return self._error(
-                start_response,
-                error.status,
-                error.code,
-                str(error),
-                details=error.details,
-            )
-        except ConfigurationActivationConflict as error:
-            self._safe_audit(
-                environ,
-                request_id,
-                locals().get("principal"),
-                method,
-                path,
-                "configuration",
-                "conflict",
-                409,
-            )
-            is_library_save = self._is_page_local_save(path, method)
-            is_document_publish = method == "POST" and path in {
-                "/api/configuration/publish",
-                "/api/configuration/packages",
-            }
-            details = {
-                key: value
-                for key, value in {
-                    "revisionId": error.revision_id,
-                    "currentRevisionId": error.current_revision_id,
-                    "currentVersion": error.current_version,
-                    "currentDigest": error.current_digest,
-                    "durableState": (
-                        "active_winner_preserved"
-                        if (is_library_save or is_document_publish) and error.current_revision_id
-                        else (
-                            "draft_preserved_active_unchanged"
-                            if error.current_revision_id
-                            else "draft_preserved"
-                        )
-                    ),
-                    "candidateState": (
-                        "not_published" if is_library_save or is_document_publish else None
-                    ),
-                    "sideEffects": "none",
-                    "retrySafe": True,
-                    "nextAction": (
-                        error.next_action
-                        or "refresh the current Active/Draft, review the diff, and revalidate"
-                    ),
-                }.items()
-                if value is not None
-            }
-            return self._error(
-                start_response,
-                409,
-                "configuration_conflict",
-                str(error),
-                details=details,
-            )
-        except ConfigurationFirstDraftConflict as error:
-            self._safe_audit(
-                environ,
-                request_id,
-                locals().get("principal"),
-                method,
-                path,
-                "configuration-first-draft",
-                "conflict",
-                409,
-            )
-            existing = error.revision.summary() if error.revision is not None else None
-            details = {
-                key: value
-                for key, value in {
-                    "revisionId": error.revision_id,
-                    "version": error.version,
-                    "digest": error.digest,
-                    "existingRevision": existing,
-                    "durableState": error.durable_state,
-                    "sideEffects": "none",
-                    "retrySafe": True,
-                    "nextAction": error.next_action,
-                    "resumeAction": (
-                        {
-                            "method": "GET",
-                            "path": (f"/api/configuration/revisions/{error.revision_id}"),
-                        }
-                        if error.revision_id
-                        else None
-                    ),
-                }.items()
-                if value is not None
-            }
-            return self._error(
-                start_response,
-                409,
-                "configuration_first_draft_conflict",
-                str(error),
-                details=details,
-            )
-        except ConfigurationVersionConflict as error:
-            self._safe_audit(
-                environ,
-                request_id,
-                locals().get("principal"),
-                method,
-                path,
-                "configuration",
-                "conflict",
-                409,
-            )
-            is_library_save = self._is_page_local_save(path, method)
-            details = {
-                key: value
-                for key, value in {
-                    "revisionId": error.revision_id,
-                    "currentVersion": error.current_version,
-                    "currentDigest": error.current_digest,
-                    "durableState": (
-                        "active_winner_preserved"
-                        if is_library_save and error.current_version is not None
-                        else error.durable_state or "draft_preserved"
-                    ),
-                    "candidateState": ("not_published" if is_library_save else None),
-                    "sideEffects": "none",
-                    "retrySafe": True,
-                    "nextAction": error.next_action
-                    or "refresh the Draft, review the current version, and edit again",
-                }.items()
-                if value is not None
-            }
-            return self._error(
-                start_response,
-                409,
-                "configuration_version_conflict",
-                str(error),
-                details=details,
-            )
-        except WebhookDefinitionRemoved as error:
-            # The submitted form named a definition that left the exact Active
-            # it was read from. Nothing was written and the served Active is
-            # intact, so the card can say this request saved nothing.
-            self._safe_audit(
-                environ,
-                request_id,
-                locals().get("principal"),
-                method,
-                path,
-                "configuration",
-                "conflict",
-                409,
-            )
-            return self._error(
-                start_response,
-                409,
-                "webhook_definition_not_found",
-                str(error),
-                details={
-                    "durableState": "active_preserved",
-                    "sideEffects": "none",
-                    "retrySafe": True,
-                    "nextAction": "read the current Webhook list; this form was not saved",
-                },
-            )
-        except WebhookIdentifierInUse as error:
-            self._safe_audit(
-                environ,
-                request_id,
-                locals().get("principal"),
-                method,
-                path,
-                "configuration",
-                "conflict",
-                409,
-            )
-            return self._error(
-                start_response,
-                409,
-                "webhook_id_already_exists",
-                str(error),
-                details={
-                    "field": "id",
-                    "durableState": "active_preserved",
-                    "sideEffects": "none",
-                    "retrySafe": True,
-                    "nextAction": "请更换标识符，再保存。",
-                },
-            )
-        except NotificationDeliveryConflict as error:
-            self._safe_audit(
-                environ,
-                request_id,
-                locals().get("principal"),
-                method,
-                path,
-                "notification-recovery",
-                "denied",
-                409,
-            )
-            details: dict[str, object] = {
-                "deliveryId": (error.delivery.delivery_id if error.delivery is not None else None),
-                "action": error.action,
-                "durableState": "delivery_preserved_no_change",
-                "sideEffects": "none",
-                "retrySafe": True,
-                "nextAction": (
-                    "reload the delivery and inspect its current durable state before "
-                    "choosing a recovery action"
+                path=path,
+                method=method,
+                audit=partial(
+                    self._request_audit.record_safely, environ, request_id, principal, method, path
                 ),
-            }
-            if error.delivery is not None:
-                details["delivery"] = self._notification_deliveries.delivery_document(
-                    error.delivery,
-                    now=datetime.now(UTC),
-                    lease_seconds=self._notification_delivery_lease_seconds(),
-                )
-            return self._error(
-                start_response,
-                409,
-                "notification_delivery_conflict",
-                str(error),
-                details=details,
-            )
-        except RuntimeConfigurationNotConfigured as error:
-            self._safe_audit(
-                environ,
-                request_id,
-                locals().get("principal"),
-                method,
-                path,
-                "runtime-admission",
-                "denied",
-                503,
-            )
-            is_library_save = self._is_page_local_save(path, method)
-            return self._error(
-                start_response,
-                503,
-                "runtime_not_configured",
-                str(error),
-                details={
-                    "managementReady": True,
-                    "setupRequired": True,
-                    "runtimeConfigured": False,
-                    "workflowAvailable": False,
-                    "durableState": (
-                        "no_active_configuration" if is_library_save else "no_workflow_work_created"
-                    ),
-                    "candidateState": "not_saved" if is_library_save else None,
-                    "sideEffects": "none",
-                    "retrySafe": True,
-                    "nextAction": (
-                        "create or resume the first setup Draft, complete guided setup, "
-                        "validate it, and activate it"
-                    ),
-                },
-            )
-        except SystemSettingsValidationError as error:
-            self._safe_audit(
-                environ,
-                request_id,
-                locals().get("principal"),
-                method,
-                path,
-                "system-settings",
-                "validation_failed",
-                422,
-            )
-            return self._error(
-                start_response,
-                422,
-                "system_settings_invalid",
-                str(error),
-                details={
-                    "errors": error.errors,
-                    "durableState": "active_preserved",
-                    "sideEffects": "none",
-                    "retrySafe": True,
-                    "nextAction": "correct invalid settings values and submit again",
-                },
-            )
-        except ConfigurationObjectReferenced as error:
-            self._safe_audit(
-                environ,
-                request_id,
-                locals().get("principal"),
-                method,
-                path,
-                "configuration",
-                "conflict",
-                409,
-            )
-            media_library_disable = (
-                method == "PUT"
-                and path.startswith("/api/media-libraries/")
-                and error.kind is ConfigurationObjectKind.MEDIA_LIBRARY
-            )
-            return self._error(
-                start_response,
-                409,
-                "configuration_object_referenced",
-                str(error),
-                details={
-                    "objectKind": error.kind.value,
-                    "objectId": error.object_id,
-                    "referenceCount": error.reference_count,
-                    "references": list(error.references),
-                    "referenceItems": [item.document() for item in error.reference_items],
-                    "referenceEvidence": (
-                        error.reference_evidence.document()
-                        if error.reference_evidence is not None
-                        else {
-                            "total": error.reference_count,
-                            "items": [{"label": label} for label in error.references],
-                            "truncated": error.references_truncated,
-                        }
-                    ),
-                    "referencesTruncated": error.references_truncated,
-                    "durableState": "active_preserved"
-                    if media_library_disable
-                    else "draft_preserved",
-                    "sideEffects": "none",
-                    "retrySafe": True,
-                    "nextAction": (
-                        "update the enabled recognition configurations or keep the library enabled"
-                        if media_library_disable
-                        else "update the references or cancel deletion"
-                    ),
-                },
-            )
-        except RuntimeSnapshotUnavailable as error:
-            self._safe_audit(
-                environ,
-                request_id,
-                locals().get("principal"),
-                method,
-                path,
-                "configuration",
-                "error",
-                503,
-            )
-            is_library_save = self._is_page_local_save(path, method)
-            active_unavailable_state = (
-                "no_active_configuration"
-                if is_library_save and error.reason == "active_missing"
-                else "managed_active_unavailable"
-            )
-            next_action = (
-                (
-                    "activate a valid managed configuration, then retry Save"
-                    if error.reason == "active_missing"
-                    else "repair or replace the unavailable Active configuration, then retry Save"
-                )
-                if is_library_save
-                else (
-                    "read configuration status and apply an explicit full replacement"
-                    if method == "POST" and path == "/api/configuration/publish"
-                    else "inspect configuration status and stage a replacement Draft"
-                )
-            )
-            details = {
-                key: value
-                for key, value in {
-                    "revisionId": error.revision_id,
-                    "version": error.version,
-                    "digest": error.digest,
-                    "reason": error.reason,
-                    "durableState": active_unavailable_state,
-                    "candidateState": "not_saved" if is_library_save else None,
-                    "sideEffects": "none",
-                    "retrySafe": True,
-                    "nextAction": next_action,
-                }.items()
-                if value is not None
-            }
-            return self._error(
-                start_response,
-                503,
-                "configuration_unavailable",
-                str(error),
-                details=details,
-            )
-        except PackageExchangeError as error:
-            self._safe_audit(
-                environ,
-                request_id,
-                locals().get("principal"),
-                method,
-                path,
-                "package-exchange",
-                "denied" if error.status < 500 else "error",
-                error.status,
-            )
-            return self._error(
-                start_response,
-                error.status,
-                error.code,
-                error.message,
-                details=error.document(),
-            )
-        except ManualIntentError as error:
-            self._safe_audit(
-                environ,
-                request_id,
-                locals().get("principal"),
-                method,
-                path,
-                "manual-intent",
-                "conflict" if error.status == 409 else "denied" if error.status < 500 else "error",
-                error.status,
-            )
-            details = {"sideEffects": "none", **error.details}
-            if error.next_action:
-                details.setdefault("nextAction", error.next_action)
-            return self._error(
-                start_response, error.status, error.code, str(error), details=details
-            )
-        except StorageBrowserError as error:
-            self._safe_audit(
-                environ,
-                request_id,
-                locals().get("principal"),
-                method,
-                path,
-                "storage-browser",
-                "denied" if error.status < 500 else "error",
-                error.status,
-            )
-            return self._error(
-                start_response,
-                error.status,
-                error.code,
-                error.message,
-                details=error.details,
-            )
-        except LookupError as error:
-            self._safe_audit(
-                environ,
-                request_id,
-                locals().get("principal"),
-                method,
-                path,
-                "request",
-                "error",
-                404,
-            )
-            return self._error(start_response, 404, "not_found", str(error))
-        except OperationsLifecycleConflict as error:
-            self._safe_audit(
-                environ,
-                request_id,
-                locals().get("principal"),
-                method,
-                path,
-                "operations-lifecycle",
-                "conflict",
-                409,
-            )
-            return self._error(
-                start_response,
-                409,
-                "lifecycle_conflict",
-                str(error),
-                details=error.document(),
-            )
-        except TaskItemRecoveryError as error:
-            self._safe_audit(
-                environ,
-                request_id,
-                locals().get("principal"),
-                method,
-                path,
-                "task-item-recovery",
-                "conflict" if error.status == 409 else "error" if error.status >= 500 else "denied",
-                error.status,
-            )
-            return self._error(
-                start_response,
-                error.status,
-                error.code,
-                str(error),
-                details={"sideEffects": "none", "nextAction": error.next_action},
-            )
-        except AutomationInventoryCursorStale as error:
-            # A bounded page whose exact boundary definition left the submitted
-            # population is a recoverable stale read, not a malformed request:
-            # the operator gets the truthful condition and a refresh action.
-            self._safe_audit(
-                environ,
-                request_id,
-                locals().get("principal"),
-                method,
-                path,
-                "request",
-                "error",
-                409,
-            )
-            return self._error(
-                start_response,
-                409,
-                "stale_page",
-                redact_manual_text(error),
-                details={
-                    "durableState": "inventory_changed_under_cursor",
-                    "sideEffects": "none",
-                    "retrySafe": True,
-                    "nextAction": (
-                        "refresh the Automation inventory to read the current page "
-                        "boundary; no work, Draft or grant was created"
-                    ),
-                },
-            )
-        except ExploreError as error:
-            # One normalized, secret-free Explore outcome: an invalid query, a
-            # genuinely missing title or one bounded upstream failure family,
-            # each with its durable state (nothing changed), retry posture and
-            # explicit next action. Upstream 401/403 keep their HTTP status but
-            # carry a ``provider_*`` body code and no local auth challenge, so
-            # a client never confuses them with this API rejecting the caller.
-            status = _EXPLORE_HTTP_STATUS[error.code]
-            self._safe_audit(
-                environ,
-                request_id,
-                locals().get("principal"),
-                method,
-                path,
-                "explore-read",
-                "denied" if status < 500 else "error",
-                status,
-            )
-            details: dict[str, object] = {
-                "sideEffects": "none",
-                "retrySafe": error.code in _EXPLORE_RETRYABLE,
-            }
-            if error.next_action is not None:
-                details["nextAction"] = error.next_action
-            return self._error(
-                start_response,
-                status,
-                error.code.value,
-                error.message,
-                details=details,
-                challenge=error.code is not ExploreErrorCode.PROVIDER_AUTHENTICATION,
-            )
-        except (ValueError, json.JSONDecodeError) as error:
-            self._safe_audit(
-                environ,
-                request_id,
-                locals().get("principal"),
-                method,
-                path,
-                "request",
-                "denied",
-                400,
-            )
-            return self._error(
-                start_response,
-                400,
-                "invalid_request",
-                redact_manual_text(error),
-                details=(
-                    {
-                        "objectKind": "Webhook",
-                        "field": "secretEnv",
-                        "reason": "invalid_environment_variable_name",
-                    }
-                    if isinstance(error, InvalidWebhookSecretReference)
-                    else {"field": error.field}
-                    if isinstance(error, WebhookFieldError)
-                    else {
-                        "objectKind": "Webhook",
-                        "reason": "candidate_validation_failed",
-                    }
-                    if isinstance(error, CandidateValidationFailed) and "/objects/webhooks" in path
-                    else None
-                ),
-            )
-        except Exception:
-            # One bounded, secret-free diagnostic only: the operator-facing JSON
-            # error and the durable audit row already carry the request identity
-            # and the exact route.  The raw exception chain may contain
-            # credential-shaped content, so it is never written to any log or
-            # stream (AGENTS logging invariant, REQ-LOG-003).
-            self._safe_audit(
-                environ,
-                request_id,
-                locals().get("principal"),
-                method,
-                path,
-                "request",
-                "error",
-                500,
-            )
-            return self._error(
-                start_response, 500, "internal_error", "request failed (details redacted)"
+                notification_deliveries=self._notification_deliveries,
+                delivery_lease_seconds=self._notification_delivery_lease_seconds,
             )
 
     @property
@@ -2385,33 +1492,6 @@ class MediaFlowApi:
             return False
 
     @staticmethod
-    def _is_page_local_save(path: str, method: str) -> bool:
-        """Whether the request is a page-local checked Save command.
-
-        The Files ResourceLibrary, MediaLibrary and Storage workspace saves
-        capture the save-time Active, run the checked admission gates and
-        publish one atomic successor, so their conflict/unavailable failures
-        report the candidate truthfully (`not_published` / `not_saved`) instead
-        of a generic Draft-only state.  The V2 rules-workspace object commands
-        are the same class of page-local publication intent, so they report it
-        the same way.
-        """
-
-        if path in (
-            "/api/resource-libraries",
-            "/api/media-libraries",
-            "/api/storages",
-        ):
-            return method == "POST"
-        if method in {"POST", "PUT", "DELETE"} and path.startswith(
-            "/api/operations/rules/objects/"
-        ):
-            return True
-        if path.startswith("/api/operations/automation/definitions"):
-            return method in {"POST", "PUT", "DELETE"} and not path.endswith("schedule-preview")
-        return method == "PUT" and path.startswith("/api/storages/")
-
-    @staticmethod
     def _is_workflow_producing_route(method: str, parts: list[str]) -> bool:
         if method in {"GET", "HEAD", "OPTIONS"}:
             return False
@@ -2570,268 +1650,6 @@ class MediaFlowApi:
             tuple(getattr(runtime_configuration, "automation_task_definitions", ())),
         )
 
-    def _audit(
-        self,
-        environ,
-        request_id,
-        principal,
-        method,
-        path,
-        action,
-        outcome,
-        status,
-    ) -> None:
-        source_parts = str(environ.get("REMOTE_ADDR", "")).split()
-        source = source_parts[0][:128] if source_parts else None
-        self._repository.append_security_audit(
-            SecurityAuditRecord(
-                str(uuid4()),
-                datetime.now(UTC),
-                principal.principal_id if principal else None,
-                method[:16],
-                self._audit_route(path),
-                action,
-                outcome,
-                status,
-                request_id,
-                source,
-            )
-        )
-
-    @staticmethod
-    def _audit_route(path: str) -> str:
-        parts = [part for part in path.split("/") if part]
-        if len(parts) == 6 and parts[:3] == ["api", "operations", "organize"]:
-            family, action = parts[3], parts[5]
-            if (family, action) in {("discoveries", "analyze"), ("intents", "previews")}:
-                return f"/api/operations/organize/{family}/{{id}}/{action}"
-        if (
-            len(parts) >= 3
-            and parts[:2] == ["api", "operations"]
-            and parts[2] in {"tasks", "workers"}
-        ):
-            # The V2 Operations read alias names its own bounded projection
-            # without publishing an object identifier in audit evidence.
-            kind = parts[2]
-            if len(parts) == 3:
-                return f"/api/operations/{kind}"
-            if len(parts) == 4:
-                if kind == "workers" and parts[3] == "readiness":
-                    return "/api/operations/workers/readiness"
-                return f"/api/operations/{kind}/{{id}}"
-            return "/api/<unmatched>"
-        if len(parts) == 3 and parts[:2] == ["api", "operations"] and parts[2] == "problem-items":
-            return "/api/operations/problem-items"
-        if len(parts) >= 3 and parts[:2] == ["api", "operations"] and parts[2] == "runs":
-            # The unified run detail reads name their own bounded operator
-            # surface without publishing run, Task, Job or item identifiers
-            # in audit evidence.
-            if len(parts) == 3:
-                return "/api/operations/runs"
-            if len(parts) == 4:
-                return "/api/operations/runs/{id}"
-            if len(parts) == 5 and parts[4] in {"items", "records", "export", "problem-items"}:
-                return f"/api/operations/runs/{{id}}/{parts[4]}"
-            if len(parts) == 6 and parts[4] == "items":
-                return "/api/operations/runs/{id}/items/{itemId}"
-            return "/api/<unmatched>"
-        exact = {
-            ("api", "tasks"),
-            ("api", "notifications"),
-            ("api", "logs"),
-            ("api", "resource-libraries"),
-            ("api", "storages"),
-            ("api", "security-audit"),
-            ("api", "system", "status"),
-            ("api", "configuration", "packages"),
-            ("api", "configuration", "packages", "export", "configuration"),
-            ("api", "configuration", "packages", "export", "results"),
-            ("api", "automation", "task-definitions"),
-            ("api", "files"),
-            ("api", "storage", "files"),
-            ("api", "media-libraries"),
-        }
-        key = tuple(parts)
-        if key in exact:
-            return "/" + "/".join(parts)
-        if len(parts) == 3 and parts[:2] == ["api", "tasks"]:
-            return f"/api/{parts[1]}/{{id}}"
-        if len(parts) == 4 and parts[:3] == ["api", "automation", "task-definitions"]:
-            return "/api/automation/task-definitions/{id}"
-        if (
-            len(parts) == 5
-            and parts[:3] == ["api", "automation", "task-definitions"]
-            and parts[4] == "occurrences"
-        ):
-            return "/api/automation/task-definitions/{id}/occurrences"
-        if (
-            len(parts) == 5
-            and parts[:3] == ["api", "automation", "task-definitions"]
-            and parts[4] == "preview"
-        ):
-            return "/api/automation/task-definitions/{id}/preview"
-        if (
-            len(parts) == 5
-            and parts[:3] == ["api", "automation", "task-definitions"]
-            and parts[4] == "previews"
-        ):
-            return "/api/automation/task-definitions/{id}/previews"
-        if (
-            len(parts) >= 6
-            and parts[:3] == ["api", "automation", "task-definitions"]
-            and parts[4] == "previews"
-        ):
-            return "/api/automation/task-definitions/{id}/previews/{previewId}"
-        if (
-            len(parts) == 5
-            and parts[:3] == ["api", "automation", "task-definitions"]
-            and parts[4] in {"copy", "enable", "disable"}
-        ):
-            return f"/api/automation/task-definitions/{{id}}/{parts[4]}"
-        if len(parts) >= 4 and parts[:3] == ["api", "operations", "notifications"]:
-            # The V2 Notification projections name their own bounded operator
-            # surface without publishing Webhook identifiers, delivery
-            # identifiers, endpoints or secret references in audit evidence.
-            if len(parts) == 4 and parts[3] == "webhooks":
-                return "/api/operations/notifications/webhooks"
-            if parts[3] == "webhooks" and len(parts) == 5:
-                return "/api/operations/notifications/webhooks/{id}"
-            if parts[3] == "webhooks" and len(parts) == 6 and parts[5] == "test":
-                return "/api/operations/notifications/webhooks/{id}/test"
-            if parts[3] == "deliveries" and len(parts) == 5:
-                return "/api/operations/notifications/deliveries/{id}"
-            return "/api/<unmatched>"
-        if len(parts) >= 3 and parts[:3] == ["api", "operations", "storage-management"]:
-            # The V2 Storage management projections name their own bounded
-            # operator surface without publishing revision identities or
-            # Storage IDs in audit evidence.
-            if len(parts) == 4 and parts[3] == "inventory":
-                return "/api/operations/storage-management/inventory"
-            if parts[3:] == ["submission"]:
-                return "/api/operations/storage-management/submission"
-            if len(parts) == 5 and parts[3] == "storage":
-                return "/api/operations/storage-management/storage/{id}"
-            if len(parts) == 6 and parts[3] == "storage" and parts[5] == "check":
-                return "/api/operations/storage-management/storage/{id}/check"
-            return "/api/<unmatched>"
-        if len(parts) >= 3 and parts[:3] == ["api", "operations", "rules"]:
-            # The rules-workspace surfaces name their own bounded operator route so
-            # neither a family-specific object ID nor a revision identity appears in
-            # security audit evidence.
-            if len(parts) == 4 and parts[3] == "inventory":
-                return "/api/operations/rules/inventory"
-            if len(parts) == 4 and parts[3] == "recognition-configurations":
-                return "/api/operations/rules/recognition-configurations"
-            if len(parts) == 5 and parts[3] == "recognition-configurations":
-                if parts[4] in {"editor", "submission"}:
-                    return f"/api/operations/rules/recognition-configurations/{parts[4]}"
-            if len(parts) == 4 and parts[3] == "form-authority":
-                return "/api/operations/rules/form-authority"
-            if len(parts) == 5 and parts[3] == "previews":
-                return f"/api/operations/rules/previews/{parts[4]}"
-            if parts[3] == "objects":
-                if parts[4:] == ["submission"]:
-                    return "/api/operations/rules/objects/submission"
-                if len(parts) == 5:
-                    return "/api/operations/rules/objects/{family}"
-                if len(parts) == 6:
-                    return "/api/operations/rules/objects/{family}/{id}"
-                if len(parts) == 7 and parts[6] in {"copy", "impact", "disable-impact"}:
-                    return f"/api/operations/rules/objects/{{family}}/{{id}}/{parts[6]}"
-                if len(parts) == 8 and parts[6] == "state" and parts[7] in {"enable", "disable"}:
-                    return f"/api/operations/rules/objects/{{family}}/{{id}}/state/{parts[7]}"
-            return "/api/<unmatched>"
-        if (
-            len(parts) == 7
-            and parts[:2] == ["api", "tasks"]
-            and parts[3] == "items"
-            and parts[5:7] in (["recovery", "decision"], ["recovery", "metadata-search"])
-        ):
-            return f"/api/tasks/{{task_id}}/items/{{item_id}}/recovery/{parts[6]}"
-        if len(parts) == 5 and parts[:2] == ["api", "tasks"] and parts[3] == "items":
-            return "/api/tasks/{task_id}/items/{item_id}"
-        if (
-            len(parts) == 6
-            and parts[:2] == ["api", "tasks"]
-            and parts[3] == "items"
-            and parts[5] == "recovery"
-        ):
-            return "/api/tasks/{task_id}/items/{item_id}/recovery"
-        if (
-            len(parts) == 7
-            and parts[:2] == ["api", "tasks"]
-            and parts[3] == "items"
-            and parts[5:7] == ["recovery", "continue"]
-        ):
-            return "/api/tasks/{task_id}/items/{item_id}/recovery/continue"
-        if (
-            len(parts) == 7
-            and parts[:2] == ["api", "tasks"]
-            and parts[3] == "items"
-            and parts[5:7] == ["recovery", "prepare-summary"]
-        ):
-            return "/api/tasks/{task_id}/items/{item_id}/recovery/prepare-summary"
-        if len(parts) == 4 and parts[:2] == ["api", "tasks"] and parts[3] == "cancel":
-            return f"/api/tasks/{{id}}/{parts[3]}"
-        if (
-            len(parts) == 3
-            and parts[:2] == ["api", "explore"]
-            and parts[2]
-            in {
-                "browse",
-                "search",
-                "options",
-            }
-        ):
-            # Explore reads are audited by operation: no keyword or filter
-            # value enters security-audit route evidence.
-            return f"/api/explore/{parts[2]}"
-        if len(parts) == 4 and parts[:2] == ["api", "explore"]:
-            # The work identity is logged through its immutable type+id shape,
-            # never through a search keyword.
-            return "/api/explore/{mediaType}/{id}"
-        if (
-            len(parts) == 4
-            and parts[:2]
-            in (
-                ["api", "files"],
-                ["api", "resource-libraries"],
-            )
-            and parts[3] in {"preview", "previews"}
-        ):
-            return f"/api/{parts[1]}/{{id}}/{parts[3]}"
-        if len(parts) == 3 and parts[:2] == ["api", "resource-libraries"]:
-            return "/api/resource-libraries/{id}"
-        if len(parts) == 3 and parts[:2] == ["api", "storages"]:
-            # The Storage Add/Edit surface is audited by template so the exact
-            # Storage ID never appears in security audit route evidence.
-            return "/api/storages/{id}"
-        if (
-            len(parts) == 4
-            and parts[:2] == ["api", "storages"]
-            and parts[3] in {"copy", "enable", "disable"}
-        ):
-            return f"/api/storages/{{id}}/{parts[3]}"
-        if len(parts) == 4 and parts[:2] == ["api", "storages"] and parts[3] == "edit":
-            return "/api/storages/{id}/edit"
-        if (
-            len(parts) == 5
-            and parts[:2] == ["api", "resource-libraries"]
-            and parts[3:] == ["files", "organize"]
-        ):
-            return "/api/resource-libraries/{id}/files/organize"
-        if len(parts) == 4 and parts[:2] == ["api", "media-libraries"] and parts[3] == "files":
-            return "/api/media-libraries/{id}/files"
-        if (
-            len(parts) == 4
-            and parts[:2] == ["api", "media-libraries"]
-            and parts[3] == "removal-preview"
-        ):
-            return "/api/media-libraries/{id}/removal-preview"
-        if len(parts) == 3 and parts[:2] == ["api", "media-libraries"]:
-            return "/api/media-libraries/{id}"
-        return "/api/<unmatched>"
-
     @staticmethod
     def _explore_query(environ: dict) -> dict[str, list[str]]:
         """One bounded raw query dictionary; duplicate/unknown field checks
@@ -2918,14 +1736,6 @@ class MediaFlowApi:
 
     _page_cursor = staticmethod(page_cursor)
 
-    def _safe_audit(self, *args) -> None:
-        try:
-            if len(args) >= 6 and self._suppress_file_detail_audit(args[4], args[3], args[2]):
-                return
-            self._audit(*args)
-        except Exception:
-            pass
-
     @staticmethod
     def _is_retired_api_path(path: str) -> bool:
         """Whether the request targets a retired versioned API prefix.
@@ -2938,46 +1748,6 @@ class MediaFlowApi:
 
         parts = [part for part in path.split("/") if part]
         return len(parts) >= 2 and parts[1] in _RETIRED_API_NAMESPACES
-
-    @staticmethod
-    def _suppress_file_detail_audit(path: str, method: str, principal) -> bool:
-        """Read-only journey projections must not create durable audit mutations.
-
-        A browser session's page reads only project already durable state, so
-        they add no audit noise.  An issued API token is an independent script
-        identity whose successful calls are the operator's audit evidence, so
-        every token read is recorded with its stable token ID.
-        """
-
-        if method != "GET" or principal is None:
-            return False
-        if isinstance(principal, AuthenticatedApiToken):
-            return False
-        if ApiPermission.READ not in getattr(principal, "permissions", ()):
-            return False
-        parts = [part for part in str(path).split("/") if part]
-        if parts in (
-            ["api", "management", "readiness"],
-            ["api", "workers", "readiness"],
-            ["api", "workers"],
-        ):
-            return True
-        if parts[:2] == ["api", "tasks"]:
-            return True
-        if parts[:3] == ["api", "automation", "task-definitions"] and (
-            len(parts) in {3, 4} or (len(parts) == 5 and parts[4] == "occurrences")
-        ):
-            return True
-        return (
-            parts == ["api", "storage", "files"]
-            or (
-                len(parts) == 4
-                and parts[:2] == ["api", "resource-libraries"]
-                and parts[3] == "files"
-            )
-            or parts == ["api", "media-libraries"]
-            or (len(parts) == 4 and parts[:2] == ["api", "media-libraries"] and parts[3] == "files")
-        )
 
     _document = staticmethod(read_json_object)
 
@@ -3087,7 +1857,7 @@ class MediaFlowApi:
                 refresh_binding=self._refresh_configuration_binding_locked,
                 prepare_binding=self._prepare_runtime_binding_for_revision,
                 adopt_binding=self._publish_runtime_binding,
-                audit=self._safe_audit,
+                audit=self._request_audit.record_safely,
             ),
         )
 
