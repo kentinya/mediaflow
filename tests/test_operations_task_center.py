@@ -86,6 +86,7 @@ from mediaflow.domain.task_persistence import (
 from mediaflow.infrastructure.sqlite_runtime import SQLiteTaskRepository
 from mediaflow.interfaces.pagination import decode_directional_cursor
 from mediaflow.interfaces.service_api import MediaFlowApi
+from mediaflow.interfaces.task_center_routes import public_run_summary
 
 NOW = datetime(2026, 10, 20, 12, 0, tzinfo=UTC)
 
@@ -506,7 +507,7 @@ class TaskCenterViewTests(_TaskCenterTestCase):
         self.assertEqual("authorized_population", page["summary"]["source_options_scope"])
 
     def test_redacted_source_options_are_not_selectable_filters(self) -> None:
-        summary = MediaFlowApi._public_operations_run_summary(
+        summary = public_run_summary(
             {
                 "available": True,
                 "sources": [

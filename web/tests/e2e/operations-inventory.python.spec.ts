@@ -6863,13 +6863,29 @@ test("PATCH-20261113-3 initial manual preparation remains reachable in place fro
   const exportButton = toolbar.getByRole("button", { name: "导出结果 JSON" });
   await expect(exportButton).toBeDisabled();
   await expect(toolbar.getByText("此任务尚无可导出的结果记录。")).toBeVisible();
-  expect(
-    await toolbar.evaluate((nav) =>
-      Array.from(nav.querySelectorAll("button, a")).map((element) =>
-        (element.textContent ?? "").trim(),
-      ),
-    ),
-  ).toEqual(["任务详情", "操作记录", "继续整理", "取消运行", "导出结果 JSON"]);
+  // Measure the desktop row in one frame while the detail card animates in.
+  const toolbarControls = await toolbar.evaluate((nav) =>
+    Array.from(nav.querySelectorAll("button, a"), (element) => {
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return { label: (element.textContent ?? "").trim(), x, y, width, height };
+    }),
+  );
+  expect(toolbarControls.map(({ label }) => label)).toEqual([
+    "任务详情",
+    "操作记录",
+    "继续整理",
+    "取消运行",
+    "导出结果 JSON",
+  ]);
+  const [detailTabBox, , continueBox, cancelBox, exportBox] = toolbarControls;
+  for (const { width, height } of toolbarControls) {
+    expect(width).toBeGreaterThan(0);
+    expect(height).toBeGreaterThan(0);
+  }
+  expect(Math.abs(continueBox.y - detailTabBox.y)).toBeLessThanOrEqual(4);
+  expect(continueBox.x).toBeLessThan(cancelBox.x);
+  expect(cancelBox.x).toBeLessThan(exportBox.x);
+  expect(continueBox.x).toBeGreaterThan(detailTabBox.x);
 
   const actions = toolbar.locator(".mf-run-tab-actions");
   const detailTab = toolbar.getByRole("button", { name: "任务详情" });
@@ -6882,22 +6898,6 @@ test("PATCH-20261113-3 initial manual preparation remains reachable in place fro
     });
   };
 
-  // Desktop: the two tabs stay left, the task actions and export share their
-  // right-hand row.
-  const detailTabBox = await detailTab.boundingBox();
-  const continueBox = await continueLink.boundingBox();
-  const cancelBox = await cancelButton.boundingBox();
-  const exportBox = await exportButton.boundingBox();
-  expect(detailTabBox).not.toBeNull();
-  expect(continueBox).not.toBeNull();
-  expect(cancelBox).not.toBeNull();
-  expect(exportBox).not.toBeNull();
-  expect(
-    Math.abs((continueBox?.y ?? 0) - (detailTabBox?.y ?? 0)),
-  ).toBeLessThanOrEqual(4);
-  expect(continueBox?.x ?? 0).toBeLessThan(cancelBox?.x ?? 0);
-  expect(cancelBox?.x ?? 0).toBeLessThan(exportBox?.x ?? 0);
-  expect(continueBox?.x ?? 0).toBeGreaterThan(detailTabBox?.x ?? 0);
   await screenshot("desktop-detail");
 
   // 操作记录 reads the same toolbar on desktop.

@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from mediaflow.application.operations_lifecycle import (
+    TaskLifecycleService,
     bounded_identity_path,
+    task_lifecycle_document,
 )
 from mediaflow.domain.manual_safety import redact_manual_value
 from mediaflow.domain.operations_run import DISCOVERY_COMMAND_LABEL, known_command_label
-from mediaflow.domain.security import ApiPermission
+from mediaflow.domain.security import ApiPermission, ResolvedApiPrincipal
 
 
 def operations_run_document(overview) -> dict[str, object]:
@@ -100,3 +102,24 @@ def active_configuration_document(active) -> dict | None:
         "revisionSequence": active.revision_sequence,
         "status": active.status.value,
     }
+
+
+def task_lifecycle_for_principal(
+    service: TaskLifecycleService,
+    task,
+    principal: ResolvedApiPrincipal,
+    *,
+    results=(),
+    results_complete: bool = True,
+) -> dict[str, object]:
+    """Project the lifecycle controls for one exact Task and principal."""
+
+    return redact_manual_value(
+        task_lifecycle_document(
+            task,
+            tuple(results),
+            permissions=principal.permissions,
+            execution=service.execution_context(task),
+            results_complete=results_complete,
+        )
+    )

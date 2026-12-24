@@ -13,6 +13,7 @@ from mediaflow.interfaces.pagination import (
     encode_cursor,
 )
 
+TASK_COMMAND_FILTER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}")
 RUN_DEFINITION_FILTER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}")
 RUN_STATUS_FILTER_VALUES = frozenset(value.value for value in OperationsRunStatus)
 
