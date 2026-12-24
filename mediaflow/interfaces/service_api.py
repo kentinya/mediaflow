@@ -16,9 +16,6 @@ from mediaflow.application.automation_definition_occurrence import (
 from mediaflow.application.automation_execution_authority import (
     AutomationExecutionAuthority,
 )
-from mediaflow.application.automation_run_once import (
-    AutomationRunOnceService,
-)
 from mediaflow.application.automation_settings import (
     AutomationSettingsService,
 )
@@ -38,10 +35,6 @@ from mediaflow.application.manual_organize_preview import ManualOrganizePreviewS
 from mediaflow.application.manual_recovery_continuation import (
     ManualRecoveryContinuationService,
 )
-from mediaflow.application.manual_task_continuation import (
-    ManualTaskContinuationService,
-)
-from mediaflow.application.media_discovery import MediaDiscoveryService
 from mediaflow.application.notification import (
     NotificationPublisher,
     task_terminal_observer,
@@ -50,8 +43,6 @@ from mediaflow.application.notification_delivery import (
     NotificationDeliveryService,
 )
 from mediaflow.application.package_exchange import PackageExchangeService
-from mediaflow.application.processing_checkpoint import ProcessingCheckpointService
-from mediaflow.application.recovery_admission import RecoveryAdmissionService
 from mediaflow.application.resident_services import ResidentServiceService
 from mediaflow.application.rules_object_analysis import RulesObjectAnalysisService
 from mediaflow.application.rules_workspace_commands import (
@@ -60,8 +51,6 @@ from mediaflow.application.rules_workspace_commands import (
 from mediaflow.application.system_settings import (
     SystemSettingsService,
 )
-from mediaflow.application.task_item_recovery import TaskItemRecoveryService
-from mediaflow.application.task_scheduling import TaskSchedulingService
 from mediaflow.application.webhook_test import WebhookTestService
 from mediaflow.domain.failure import failure_document
 from mediaflow.domain.logging import LogLevel
@@ -78,6 +67,7 @@ from mediaflow.interfaces.api_http import (
     require_empty_query,
     require_permission,
 )
+from mediaflow.interfaces.api_organizing import OrganizingPreparation, OrganizingTaskServices
 from mediaflow.interfaces.api_routing import API_ROOT, is_retired_api_path, resolve_api_route
 from mediaflow.interfaces.api_runtime import ApiRuntime
 from mediaflow.interfaces.authentication_routes import (
@@ -258,64 +248,19 @@ class MediaFlowApi:
         # (focused tests still inject their own).
         if storage_browser_cursor_secret is None and configuration_service is not None:
             storage_browser_cursor_secret = configuration_service.storage_browser_cursor_key()
-        self._manual_intents = manual_intent_service
-        if self._manual_intents is None and configuration_service is not None:
-            self._manual_intents = ManualOrganizeIntentService(
-                repository,
-                configuration_service,
-                storage_factory=lambda runtime, ids: runtime.create_storages(
-                    external=self._storage_adapters, storage_ids=ids
-                ),
-            )
-        self._manual_previews = manual_preview_service
-        if self._manual_previews is None and self._manual_intents is not None:
-            self._manual_previews = ManualOrganizePreviewService(
-                repository,
-                self._manual_intents,
-                configuration_service=configuration_service,
-                metadata_provider_registry_factory=metadata_provider_registry_factory,
-            )
-        # The RO-6 bounded selected-scope discovery stage shares this API's
-        # exact pinned Active revision and Storage adapters, and hands its frozen
-        # source list to the same manual intent authority.  It grants no
-        # execution permission and performs metadata-only Storage reads.
-        self._media_discovery = media_discovery_service
-        if self._media_discovery is None and self._manual_intents is not None:
-            self._media_discovery = MediaDiscoveryService(
-                repository,
-                self._manual_intents,
-                configuration_service=configuration_service,
-                preview_service=self._manual_previews,
-                storage_factory=lambda runtime, ids: runtime.create_storages(
-                    external=self._storage_adapters, storage_ids=ids
-                ),
-            )
-        # Definition-bound Run once composes the existing bounded discovery, the
-        # existing manual intent admission and the existing exact Preview.  It
-        # adds no second queue, no dummy Job and no mutation authority: only the
-        # separate explicit execution confirmation can reach OrganizerExecutor.
-        self._automation_run_once = automation_run_once_service
-        if (
-            self._automation_run_once is None
-            and self._media_discovery is not None
-            and self._manual_previews is not None
-        ):
-            self._automation_run_once = AutomationRunOnceService(
-                self._media_discovery,
-                self._manual_previews,
-                repository=repository,
-                configuration_service=configuration_service,
-            )
-        if self._automation_run_once is not None:
-            binder = getattr(self._automation_run_once, "bind_execution_authority", None)
-            if callable(binder):
-                binder(
-                    repository,
-                    configuration_service,
-                    _CurrentConfiguredPermissionAuthority(
-                        self._principals, configuration_service, self._accounts
-                    ),
-                )
+        self._organizing_preparation = OrganizingPreparation(
+            repository,
+            configuration_service=configuration_service,
+            metadata_provider_registry_factory=metadata_provider_registry_factory,
+            storage_adapters=self._storage_adapters,
+            run_once_authority_factory=lambda: _CurrentConfiguredPermissionAuthority(
+                self._principals, configuration_service, self._accounts
+            ),
+            intents=manual_intent_service,
+            previews=manual_preview_service,
+            discovery=media_discovery_service,
+            run_once=automation_run_once_service,
+        )
         self._configuration_objects = (
             ConfigurationObjectService(
                 configuration_service,
@@ -414,66 +359,16 @@ class MediaFlowApi:
         # that constructs the API without a durable database still answers the
         # configuration surfaces it always supported.
         self._resident_services = resident_services
-        snapshot_validator = (
-            configuration_service.validate_runtime_snapshot
-            if configuration_service is not None
-            else recovery_snapshot_validator
-        )
-        self._checkpoint_service = ProcessingCheckpointService(
+        self._organizing_tasks = OrganizingTaskServices(
             repository,
-            snapshot_validator=snapshot_validator,
-        )
-        # One newly admitted Files manual Task continues its own review instead
-        # of minting a legacy recovery Job: this boundary re-registers that same
-        # Task's zero-mutation analysis through the scheduling kernel.  Work
-        # admitted before the kernel switch keeps its original Job path.  A
-        # Scheduler/Run once admitted Task re-enters its own analysis through
-        # the same kernel; the factory keeps the shared capacity current with
-        # the Active runtime binding.
-        self._manual_task_continuation = ManualTaskContinuationService(
-            repository,
-            self._media_discovery,
-            checkpoint_service=self._checkpoint_service,
-            scheduling=lambda: TaskSchedulingService(
-                repository,
-                capacity=self._runtime.binding.maximum_active_jobs,
-            ),
-        )
-        self._task_item_recovery = TaskItemRecoveryService(
-            repository,
-            checkpoint_service=self._checkpoint_service,
+            self._organizing_preparation,
             configuration_service=configuration_service,
             metadata_provider_registry_factory=metadata_provider_registry_factory,
+            recovery_snapshot_validator=recovery_snapshot_validator,
+            scheduling_capacity=lambda: self._runtime.binding.maximum_active_jobs,
+            execution=manual_execution_service,
+            recovery=manual_recovery_service,
         )
-        self._manual_execution = manual_execution_service
-        if self._manual_execution is None and self._manual_previews is not None:
-            self._manual_execution = ManualOrganizeExecutionService(
-                repository,
-                self._manual_previews,
-                self._manual_intents,
-                checkpoint_service=self._checkpoint_service,
-            )
-        if self._manual_execution is not None:
-            # A summary was prepared under its own immutable pin.  Confirming it
-            # re-enters today's shared organizing queue, so admission must read
-            # the current refreshed system allowance rather than that old pin.
-            binder = getattr(self._manual_execution, "bind_scheduling_capacity", None)
-            if callable(binder):
-                binder(lambda: self._runtime.binding.maximum_active_jobs)
-        self._manual_recovery = manual_recovery_service
-        if (
-            self._manual_recovery is None
-            and self._manual_intents is not None
-            and self._manual_previews is not None
-            and self._manual_execution is not None
-        ):
-            self._manual_recovery = ManualRecoveryContinuationService(
-                repository,
-                intent_service=self._manual_intents,
-                preview_service=self._manual_previews,
-                execution_service=self._manual_execution,
-                checkpoint_service=self._checkpoint_service,
-            )
         from mediaflow.application.automation_execution_intent import (
             assert_schedule_continuity,
             live_definition,
@@ -510,7 +405,7 @@ class MediaFlowApi:
             else None,
         )
         self._automation_occurrences = AutomationDefinitionOccurrenceService(repository)
-        self._automation_occurrences.attach_checkpoint_service(self._checkpoint_service)
+        self._automation_occurrences.attach_checkpoint_service(self._organizing_tasks.checkpoints)
         # The V2 Automation workspace reuses the same managed-object authority as
         # the current API/CLI, so one checked Save cannot diverge from normalization,
         # validation, audit, concurrency or checked activation semantics; it only
@@ -528,11 +423,6 @@ class MediaFlowApi:
             self._automation_workspace.bind_occurrence_store(
                 lambda definition_id: self._automation_occurrences.latest(definition_id)
             )
-        self._recovery_admission = RecoveryAdmissionService(
-            repository,
-            snapshot_validator=snapshot_validator,
-            checkpoint_service=self._checkpoint_service,
-        )
         self._worker_service = worker_service
         if self._worker_service is None:
             try:
@@ -1239,61 +1129,66 @@ class MediaFlowApi:
         return storage_id, path, values.get("resourceLibrary", [None])[0]
 
     def _manual_organize_routes(self) -> ManualOrganizeRoutes:
+        preparation = self._organizing_preparation
+        tasks = self._organizing_tasks
         return ManualOrganizeRoutes(
-            intents=self._manual_intents,
-            previews=self._manual_previews,
-            executions=self._manual_execution,
-            recovery=self._manual_recovery,
-            discovery=self._media_discovery,
+            intents=preparation.intents,
+            previews=preparation.previews,
+            executions=tasks.execution,
+            recovery=tasks.recovery,
+            discovery=preparation.discovery,
             documents=ManualOrganizeDocuments(
                 self._repository,
                 worker_service=self._worker_service,
-                intents=self._manual_intents,
-                previews=self._manual_previews,
-                executions=self._manual_execution,
-                discovery=self._media_discovery,
+                intents=preparation.intents,
+                previews=preparation.previews,
+                executions=tasks.execution,
+                discovery=preparation.discovery,
             ),
         )
 
     def _manual_discovery_routes(self) -> ManualDiscoveryRoutes:
         return ManualDiscoveryRoutes(
-            self._media_discovery,
+            self._organizing_preparation.discovery,
             ManualDiscoveryDocuments(
                 self._repository,
                 worker_service=self._worker_service,
-                discovery=self._media_discovery,
+                discovery=self._organizing_preparation.discovery,
             ),
         )
 
     def _task_routes(self) -> TaskRoutes:
         return TaskRoutes(
             repository=self._repository,
-            checkpoints=self._checkpoint_service,
-            manual_execution=self._manual_execution,
+            checkpoints=self._organizing_tasks.checkpoints,
+            manual_execution=self._organizing_tasks.execution,
             runtime_snapshot_validator=self._runtime_snapshot_validator,
         )
 
     def _task_item_routes(self) -> TaskItemRoutes:
+        tasks = self._organizing_tasks
         return TaskItemRoutes(
-            checkpoints=self._checkpoint_service,
-            item_recovery=self._task_item_recovery,
-            recovery_admission=self._recovery_admission,
-            manual_execution=self._manual_execution,
-            manual_recovery=self._manual_recovery,
-            manual_task_continuation=self._manual_task_continuation,
+            checkpoints=tasks.checkpoints,
+            item_recovery=tasks.item_recovery,
+            recovery_admission=tasks.recovery_admission,
+            manual_execution=tasks.execution,
+            manual_recovery=tasks.recovery,
+            manual_task_continuation=tasks.continuation,
         )
 
     def _task_center_routes(self) -> TaskCenterRoutes:
         return TaskCenterRoutes(
             repository=self._repository,
-            checkpoint_service=self._checkpoint_service,
-            task_item_recovery=self._task_item_recovery,
+            checkpoint_service=self._organizing_tasks.checkpoints,
+            task_item_recovery=self._organizing_tasks.item_recovery,
             package_exchange=self._package_exchange,
             runtime_snapshot_validator=self._runtime_snapshot_validator,
         )
 
     def _automation_routes(self) -> AutomationRoutes:
-        run_once = AutomationRunOnceRoutes(self._automation_run_once, self._media_discovery)
+        run_once = AutomationRunOnceRoutes(
+            self._organizing_preparation.run_once, self._organizing_preparation.discovery
+        )
         return AutomationRoutes(
             configuration_objects=self._configuration_objects,
             refresh_binding=self._runtime.refresh,
@@ -1323,7 +1218,7 @@ class MediaFlowApi:
             configuration_objects=self._configuration_objects,
             occurrences=self._automation_occurrences,
             workspace=self._automation_workspace,
-            run_once=self._automation_run_once,
+            run_once=self._organizing_preparation.run_once,
             now=self._automation_now,
             timezone_name=self._automation_system_timezone,
         )

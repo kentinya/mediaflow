@@ -384,7 +384,7 @@ class _JourneyFixtureMixin:
                 task_engine=ManualTaskEngineWorker(
                     repository,
                     TaskSchedulingService(repository, capacity=100),
-                    api._media_discovery,
+                    api._organizing_preparation.discovery,
                     execution,
                     worker_id="worker-1",
                     notice=lambda line: None,
@@ -529,7 +529,7 @@ class _JourneyFixtureMixin:
             lease_seconds=60,
         )
         self.assertIsNotNone(claimed)
-        value.api._media_discovery.run_claimed(
+        value.api._organizing_preparation.discovery.run_claimed(
             stored.discovery_id,
             worker_id="retired-discovery-worker",
             claim_token=token,
@@ -593,12 +593,12 @@ class _JourneyFixtureMixin:
     def _drive_intent_analysis(value, discovery_id, *, steps=8):
         """Drive the resident Task engine until the run links its exact plan."""
 
-        current = value.api._media_discovery.get(discovery_id)
+        current = value.api._organizing_preparation.discovery.get(discovery_id)
         for _index in range(steps):
             advanced = value.task_engine.run_next()
             if advanced is None:
                 raise AssertionError("the intent analysis Task was not claimable")
-            current = value.api._media_discovery.get(discovery_id)
+            current = value.api._organizing_preparation.discovery.get(discovery_id)
             if current.terminal or current.preview_id is not None:
                 break
         else:
@@ -1403,7 +1403,9 @@ class V2ManualOrganizeJourneyTests(_JourneyFixtureMixin, unittest.TestCase):
             )
             self.assertEqual(201, status, repeated)
             self.assertEqual(first["analysis"]["discoveryId"], repeated["analysis"]["discoveryId"])
-            discovery = value.api._media_discovery.get(first["analysis"]["discoveryId"])
+            discovery = value.api._organizing_preparation.discovery.get(
+                first["analysis"]["discoveryId"]
+            )
             self.assertIsNotNone(discovery.organize_task_id)
             tasks = value.repository.list_tasks()
             self.assertEqual(1, len(tasks))
@@ -1737,7 +1739,9 @@ class V2ManualOrganizeJourneyTests(_JourneyFixtureMixin, unittest.TestCase):
             self.assertEqual("analyzing", analysis["analysis"]["phase"])
             self.assertIsNone(analysis["analysis"]["previewId"])
             self.assertIsNone(analysis["latestPlan"])
-            discovery = value.api._media_discovery.get(analysis["analysis"]["discoveryId"])
+            discovery = value.api._organizing_preparation.discovery.get(
+                analysis["analysis"]["discoveryId"]
+            )
             self.assertIsNotNone(discovery.organize_task_id)
             self.assertEqual(
                 "pending", value.repository.get_task(discovery.organize_task_id).status.value
@@ -1823,7 +1827,7 @@ class V2ManualOrganizeJourneyTests(_JourneyFixtureMixin, unittest.TestCase):
             # The blocked analysis published its own pending conflict decision on
             # the exact Task item; that recorded decision is what the operator
             # resolves through the shared conflict service.
-            task_id = value.api._media_discovery.discovery_for_intent(
+            task_id = value.api._organizing_preparation.discovery.discovery_for_intent(
                 intent["intentId"]
             ).organize_task_id
             self.assertIsNotNone(task_id)
@@ -2799,7 +2803,7 @@ class FilesAdmissionJourneyTests(_JourneyFixtureMixin, unittest.TestCase):
                     task_engine=ManualTaskEngineWorker(
                         repository,
                         TaskSchedulingService(repository, capacity=100),
-                        api._media_discovery,
+                        api._organizing_preparation.discovery,
                         execution,
                         worker_id="worker-1",
                         notice=lambda line: None,

@@ -1367,7 +1367,7 @@ class TransitionBoundaryTests(unittest.TestCase):
             # scheduling row for its Run once admission principal.
             "application/automation_execution_authority.py",
             "resident_entry.py",
-            "interfaces/service_api.py",
+            "interfaces/api_organizing.py",
             "domain/task_scheduling.py",
             "application/task_scheduling.py",
             *runtime_modules,

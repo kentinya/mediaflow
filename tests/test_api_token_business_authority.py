@@ -348,8 +348,8 @@ class ApiTokenBusinessAuthorityTests(ApiTokenFixture):
             worker = ManualTaskEngineWorker(
                 runtime,
                 TaskSchedulingService(runtime, capacity=100),
-                api._media_discovery,
-                api._manual_execution,
+                api._organizing_preparation.discovery,
+                api._organizing_tasks.execution,
                 worker_id=worker_id,
             )
             admitted = self._call(
@@ -456,8 +456,8 @@ class ApiTokenBusinessAuthorityTests(ApiTokenFixture):
             worker = ManualTaskEngineWorker(
                 runtime,
                 TaskSchedulingService(runtime, capacity=100),
-                api._media_discovery,
-                api._manual_execution,
+                api._organizing_preparation.discovery,
+                api._organizing_tasks.execution,
                 worker_id="token-worker",
             )
             intent = self._call(
@@ -484,7 +484,9 @@ class ApiTokenBusinessAuthorityTests(ApiTokenFixture):
             self._call(api, "POST", analysis_path, 403, analysis_body, token=reader)
             self.assertEqual((), runtime.list_tasks())
             analysis = self._call(api, "POST", analysis_path, 201, analysis_body, token=admin)
-            discovery = api._media_discovery.get(analysis["analysis"]["discoveryId"])
+            discovery = api._organizing_preparation.discovery.get(
+                analysis["analysis"]["discoveryId"]
+            )
             self.assertEqual("analyzing", analysis["analysis"]["phase"])
             task = runtime.get_task(discovery.organize_task_id)
             self.assertEqual(active.revision_id, task.configuration_snapshot_id)
@@ -501,7 +503,7 @@ class ApiTokenBusinessAuthorityTests(ApiTokenFixture):
             self.assertEqual(task, runtime.get_task(task.task_id))
             for _ in range(8):
                 self.assertIsNotNone(worker.run_next())
-                discovery = api._media_discovery.get(discovery.discovery_id)
+                discovery = api._organizing_preparation.discovery.get(discovery.discovery_id)
                 if discovery.preview_id is not None:
                     break
             self.assertIsNotNone(discovery.preview_id)

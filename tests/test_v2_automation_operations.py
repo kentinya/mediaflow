@@ -265,12 +265,12 @@ class AutomationOperatorJourneyTests(unittest.TestCase):
                 yield value
 
     def _seed_retained_analysis_plan(self, value, *, definition_id: str = _DEFINITION["id"]) -> str:
-        discovery = value.api._media_discovery.admit_definition_run_once(
+        discovery = value.api._organizing_preparation.discovery.admit_definition_run_once(
             definition_id=definition_id, actor="admin"
         )
         for index in range(16):
             result = claim_and_run(
-                value.api._media_discovery,
+                value.api._organizing_preparation.discovery,
                 worker_id=f"analysis-worker-{index}",
                 claim_token=f"analysis-token-{index}",
             )
@@ -280,13 +280,13 @@ class AutomationOperatorJourneyTests(unittest.TestCase):
                 break
         else:
             raise AssertionError("shared analysis did not settle in the step budget")
-        current = value.api._media_discovery.get(discovery.discovery_id)
-        frozen = value.api._media_discovery.finalize(
+        current = value.api._organizing_preparation.discovery.get(discovery.discovery_id)
+        frozen = value.api._organizing_preparation.discovery.finalize(
             discovery.discovery_id, actor="admin", expected_version=current.version
         )
         self.assertIsNone(frozen.organize_task_id)
-        intent = value.api._manual_intents.get(frozen.intent_id)
-        preview = value.api._manual_previews.create(
+        intent = value.api._organizing_preparation.intents.get(frozen.intent_id)
+        preview = value.api._organizing_preparation.previews.create(
             intent.intent_id, expected_version=intent.version, actor="admin"
         )
         self.assertTrue(preview.zero_mutation)

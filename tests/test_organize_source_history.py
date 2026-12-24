@@ -1508,7 +1508,7 @@ class AutomaticAdmissionHistoryRaceTests(_SourceHistoryJourneyTests):
 
                     # A deliberate Files request for the same version, through
                     # the real API and the real manual Task engine.
-                    value.api._manual_execution._clock = self.clock
+                    value.api._organizing_tasks.execution._clock = self.clock
                     status, admitted = self.request(
                         value,
                         "POST",
@@ -1537,7 +1537,7 @@ class AutomaticAdmissionHistoryRaceTests(_SourceHistoryJourneyTests):
                             value.repository, capacity=100, locks=value.repository
                         ),
                         value.discovery,
-                        value.api._manual_execution,
+                        value.api._organizing_tasks.execution,
                         worker_id="manual-race-worker",
                         clock=self.clock,
                         notice=lambda line: None,

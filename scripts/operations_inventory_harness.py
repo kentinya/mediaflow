@@ -3419,7 +3419,7 @@ def run_manual_organize_once(state: AppState) -> dict[str, str]:
             raise RuntimeError("Manual Organize admission returned no durable execution link")
 
         completed = ManualOrganizeExecutionWorker(
-            state.api._manual_execution,
+            state.api._organizing_tasks.execution,
             worker_id="harness-manual-worker",
             notice=lambda _line: None,
         ).run_next()
@@ -3494,8 +3494,8 @@ def _run_manual_task_once(state: AppState, *, task_id: str | None = None):
     worker = ManualTaskEngineWorker(
         state.repository,
         scheduling,
-        state.api._media_discovery,
-        state.api._manual_execution,
+        state.api._organizing_preparation.discovery,
+        state.api._organizing_tasks.execution,
         worker_id="harness-manual-worker",
         automatic_runner=_automatic_task_runner(
             state.repository, str(state.managed.config_path), scheduling
@@ -3614,7 +3614,7 @@ def release_primary_limit_settlement_gate(state: AppState) -> dict[str, object]:
 
 
 def _run_discovery_step(state: AppState, *, task_id: str | None = None):
-    service = state.api._media_discovery
+    service = state.api._organizing_preparation.discovery
     gate = state.preparation_freeze_gate
     persist_frozen = getattr(service, "_persist_frozen", None)
     if gate is not None and callable(persist_frozen):
@@ -3673,7 +3673,7 @@ def run_discovery_worker_once(state: AppState) -> dict[str, object]:
     journey can observe the real durable stages.
     """
 
-    service = getattr(state.api, "_media_discovery", None)
+    service = state.api._organizing_preparation.discovery
     if service is None:
         return {"advanced": False, "reason": "no media discovery service"}
     with state._manual_lock:
@@ -3705,7 +3705,7 @@ def run_discovery_worker_for(state: AppState, *, discovery_id: str) -> dict[str,
     fabricates a stage.
     """
 
-    service = getattr(state.api, "_media_discovery", None)
+    service = state.api._organizing_preparation.discovery
     if service is None:
         return {"advanced": False, "reason": "no media discovery service"}
     with state._manual_lock:
@@ -3742,7 +3742,7 @@ def run_manual_worker_once(state: AppState) -> dict[str, object]:
     """Claim one UI-admitted execution and complete it with the real Worker."""
 
     with state._manual_lock:
-        manual_execution = state.api._manual_execution
+        manual_execution = state.api._organizing_tasks.execution
         actual_executor = manual_execution._executor
         fail_before_mutation = getattr(state, "fail_next_manual_execution", False)
         if fail_before_mutation:
@@ -3846,7 +3846,7 @@ def run_run_once_two_failure_worker(state: AppState, *, execution_id: str) -> di
     if not execution_id:
         return {"completed": False, "reason": "executionId is required"}
     with state._manual_lock:
-        manual_execution = state.api._manual_execution
+        manual_execution = state.api._organizing_tasks.execution
         if manual_execution is None:
             return {"completed": False, "reason": "manual execution service unavailable"}
         execution = manual_execution.get(execution_id)
@@ -3903,7 +3903,7 @@ def run_run_once_mixed_worker(state: AppState, *, execution_id: str) -> dict[str
     if not execution_id:
         return {"completed": False, "reason": "executionId is required"}
     with state._manual_lock:
-        manual_execution = state.api._manual_execution
+        manual_execution = state.api._organizing_tasks.execution
         if manual_execution is None:
             return {"completed": False, "reason": "manual execution service unavailable"}
         execution = manual_execution.get(execution_id)
@@ -4111,7 +4111,7 @@ def seed_recorded_unknown_history(state: AppState, *, filename: str) -> dict[str
         )
         if status != 202 or not execution.get("executionId"):
             raise RuntimeError(f"source-history execution admission failed: {status}")
-        manual_execution = state.api._manual_execution
+        manual_execution = state.api._organizing_tasks.execution
         actual_executor = manual_execution._executor
         manual_execution._executor = _RecordedUnknownFailureExecutor()
         try:
@@ -4252,7 +4252,7 @@ def seed_batch_summary_recovery(state: AppState) -> dict[str, object]:
         )
         if status != 202:
             raise RuntimeError(f"batch summary admission failed: {status}")
-        manual_execution = state.api._manual_execution
+        manual_execution = state.api._organizing_tasks.execution
         actual_executor = manual_execution._executor
         manual_execution._executor = _PreMutationFailureExecutor()
         try:
@@ -5521,7 +5521,7 @@ def run_automation_run_once_worker(
 
     # A Run once URL may still carry its bounded discovery identity: advance
     # that production discovery Task rather than inventing a Job.
-    service = getattr(state.api, "_media_discovery", None)
+    service = state.api._organizing_preparation.discovery
     if service is None or not discovery_id:
         return {"advanced": False, "reason": "Run once Task was not found"}
     discovery = state.repository.get_media_discovery(discovery_id)
@@ -5546,8 +5546,8 @@ def automation_run_once_state(state: AppState, *, discovery_id: str) -> dict[str
     task = state.repository.get_task(discovery_id)
     scheduling = state.repository.get_task_scheduling(discovery_id)
     if task is not None and scheduling is not None:
-        document = state.api._automation_run_once.document(
-            state.api._automation_run_once.get(discovery_id)
+        document = state.api._organizing_preparation.run_once.document(
+            state.api._organizing_preparation.run_once.get(discovery_id)
         )
         items = state.repository.list_items(task.task_id)
         return {
@@ -5563,7 +5563,7 @@ def automation_run_once_state(state: AppState, *, discovery_id: str) -> dict[str
             ],
         }
 
-    service = getattr(state.api, "_media_discovery", None)
+    service = state.api._organizing_preparation.discovery
     if service is None or not discovery_id:
         return {"found": False}
     try:

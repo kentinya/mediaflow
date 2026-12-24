@@ -269,7 +269,7 @@ class ManualOperationsContractTests(unittest.TestCase):
                     task_engine=ManualTaskEngineWorker(
                         repository,
                         TaskSchedulingService(repository, capacity=100),
-                        api._media_discovery,
+                        api._organizing_preparation.discovery,
                         execution,
                         worker_id="contract-worker",
                         notice=lambda line: None,
@@ -339,7 +339,7 @@ class ManualOperationsContractTests(unittest.TestCase):
         self.assertEqual(201, status)
         analysis = organize_analysis["analysis"]
         self.assertEqual("analyzing", analysis["phase"])
-        analysis_run = api._media_discovery
+        analysis_run = api._organizing_preparation.discovery
         preview_id = None
         for _index in range(8):
             advanced = value.task_engine.run_next()
