@@ -110,7 +110,6 @@ from mediaflow.domain.api_tokens import (
 )
 from mediaflow.domain.automation import (
     AutomationQueueFull,
-    AutomationTaskDefinition,
     WorkerReadiness,
     WorkerStatus,
 )
@@ -171,13 +170,8 @@ from mediaflow.interfaces.api_http import (
     require_permission,
 )
 from mediaflow.interfaces.automation_commands import AutomationCommandRoutes
-from mediaflow.interfaces.automation_inventory import (
-    AutomationInventory,
-    AutomationInventoryCursorStale,
-    automation_definition_document,
-    automation_occurrence_document,
-)
-from mediaflow.interfaces.automation_records import AutomationRecords
+from mediaflow.interfaces.automation_inventory import AutomationInventoryCursorStale
+from mediaflow.interfaces.automation_read_routes import AutomationReadRoutes
 from mediaflow.interfaces.discovery_responses import discovery_step_error, discovery_unavailable
 from mediaflow.interfaces.files_browse_routes import browse_files
 from mediaflow.interfaces.library_configuration_routes import LibraryConfigurationRoutes
@@ -186,7 +180,6 @@ from mediaflow.interfaces.operations_runs import (
     TASK_COMMAND_FILTER,
 )
 from mediaflow.interfaces.operator_documents import (
-    active_configuration_document,
     permission_unavailable_reason,
     task_lifecycle_for_principal,
 )
@@ -2646,171 +2639,13 @@ class MediaFlowApi:
             return self._automation_command_routes().run_once_detail(
                 parts[4], parts[5], method, environ, start_response, principal
             )
-        if parts == ["api", "automation", "task-definitions"] and method == "GET":
-            self._require(principal, ApiPermission.READ)
-            if self._configuration_service is None or self._configuration_objects is None:
-                return self._error(
-                    start_response,
-                    503,
-                    "service_unavailable",
-                    "managed configuration service is unavailable",
-                )
-            active = self._automation_revision(environ)
-            if active is None:
-                return self._response(
-                    start_response,
-                    200,
-                    {"configuration": None, "items": [], "total": 0, "truncated": False},
-                )
-            detail = self._configuration_objects.revision_detail(active.revision_id)
-            all_items = detail["objects"].get("automationTaskDefinitions", [])
-            items = self._automation_occurrences.project_definitions(
-                all_items[:100],
-                configuration=active.summary(),
-            )
-            return self._response(
-                start_response,
-                200,
-                {
-                    "configuration": active.summary(),
-                    "items": items,
-                    "total": len(all_items),
-                    "truncated": len(all_items) > len(items),
-                },
-            )
         if (
-            len(parts) == 4
+            method == "GET"
             and parts[:3] == ["api", "automation", "task-definitions"]
-            and method == "GET"
+            and (len(parts) in {3, 4} or (len(parts) == 5 and parts[4] == "occurrences"))
         ):
-            self._require(principal, ApiPermission.READ)
-            if self._configuration_service is None or self._configuration_objects is None:
-                return self._error(
-                    start_response,
-                    503,
-                    "service_unavailable",
-                    "managed configuration service is unavailable",
-                )
-            active = self._automation_revision(environ)
-            if active is None:
-                raise LookupError(f"automationTaskDefinitions {parts[3]!r} was not found")
-            detail = self._configuration_objects.revision_detail(active.revision_id)
-            item = next(
-                (
-                    candidate
-                    for candidate in detail["objects"].get("automationTaskDefinitions", [])
-                    if candidate.get("id") == parts[3]
-                ),
-                None,
-            )
-            historical = False
-            if item is None:
-                # Retained history: resolve a removed definition from its newest
-                # published non-Active revision backed by durable activation
-                # evidence (pinned by the retained occurrence when one exists),
-                # so the durable detail read stays truthful after removal and
-                # restart and never substitutes an unpublished Draft candidate.
-                projection = (
-                    self._automation_workspace.historical_definition(
-                        parts[3],
-                        occurrence=self._automation_occurrences.latest(parts[3]),
-                    )
-                    if self._automation_workspace is not None
-                    else None
-                )
-                if projection is None:
-                    raise LookupError(f"automationTaskDefinitions {parts[3]!r} was not found")
-                item = projection.get("definition")
-                historical = True
-            item = self._automation_occurrences.project_definition(
-                item,
-                configuration=active.summary(),
-            )
-            if historical:
-                item["definitionState"] = "historical"
-                item["historicalState"] = "removed"
-            return self._response(
-                start_response,
-                200,
-                {"configuration": active.summary(), "definition": item},
-            )
-        if (
-            len(parts) == 5
-            and parts[:3] == ["api", "automation", "task-definitions"]
-            and parts[4] == "occurrences"
-            and method == "GET"
-        ):
-            self._require(principal, ApiPermission.READ)
-            if self._configuration_service is None or self._configuration_objects is None:
-                return self._error(
-                    start_response,
-                    503,
-                    "service_unavailable",
-                    "managed configuration service is unavailable",
-                )
-            active = self._automation_revision({**environ, "QUERY_STRING": ""})
-            if active is None:
-                raise LookupError(f"automationTaskDefinitions {parts[3]!r} was not found")
-            detail = self._configuration_objects.revision_detail(active.revision_id)
-            definition = next(
-                (
-                    candidate
-                    for candidate in detail["objects"].get("automationTaskDefinitions", [])
-                    if candidate.get("id") == parts[3]
-                ),
-                None,
-            )
-            if definition is None:
-                # Retained history: a removed definition's occurrence history
-                # stays readable from durable published evidence, never from an
-                # unpublished Draft candidate.
-                projection = (
-                    self._automation_workspace.historical_definition(
-                        parts[3],
-                        occurrence=self._automation_occurrences.latest(parts[3]),
-                    )
-                    if self._automation_workspace is not None
-                    else None
-                )
-                if projection is None:
-                    raise LookupError(f"automationTaskDefinitions {parts[3]!r} was not found")
-            limit, cursor = self._scoped_page_query(
-                environ,
-                "automation_definition_occurrences",
-                parts[3],
-                "automation occurrence",
-            )
-            values = self._list_page(
-                lambda **kwargs: self._automation_occurrences.list(parts[3], **kwargs),
-                limit,
-                cursor,
-            )
-            page, has_previous, has_next = self._page_window(values, limit, cursor)
-            return self._response(
-                start_response,
-                200,
-                {
-                    "definitionId": parts[3],
-                    "historicalState": "removed" if definition is None else None,
-                    "configuration": active.summary(),
-                    "items": self._automation_occurrences.project_occurrences(page),
-                    "limit": limit,
-                    "truncated": has_next,
-                    "previous_cursor": self._page_cursor(
-                        "automation_definition_occurrences",
-                        page,
-                        has_previous,
-                        CursorDirection.PREVIOUS,
-                        scope=parts[3],
-                    ),
-                    "next_cursor": self._page_cursor(
-                        "automation_definition_occurrences",
-                        page,
-                        has_next,
-                        CursorDirection.NEXT,
-                        scope=parts[3],
-                    ),
-                },
+            return self._automation_read_routes().managed_definitions(
+                parts, environ, start_response, principal
             )
         if parts == ["api", "automation", "task-definitions"] and method == "POST":
             self._require(principal, ApiPermission.MANAGE_CONFIGURATION)
@@ -2975,7 +2810,7 @@ class MediaFlowApi:
             ["api", "operations", "automation", "metrics"],
             ["api", "operations", "automation", "records"],
         ) and method in {"GET", "POST", "PUT", "DELETE"}:
-            return self._automation_operations_projection(
+            return self._automation_read_routes().operations(
                 parts, method, environ, start_response, principal
             )
         if parts[:4] == [
@@ -7284,24 +7119,6 @@ class MediaFlowApi:
         require_cancellable(task)
         return service.cancel(task_id, expected_version=expected_version)
 
-    @staticmethod
-    def _scoped_page_query(
-        environ: dict, kind: str, scope: str, resource: str
-    ) -> tuple[int, DecodedCursor | None]:
-        values = parse_qs(str(environ.get("QUERY_STRING", "")), keep_blank_values=True)
-        if set(values).difference({"limit", "cursor"}) or any(
-            len(value) != 1 for value in values.values()
-        ):
-            raise ValueError(f"{resource} query accepts limit and cursor once")
-        limit = parse_bounded_limit(values.get("limit", ["100"])[0], resource)
-        raw_cursor = values.get("cursor")
-        cursor = (
-            decode_directional_cursor(raw_cursor[0], kind, expected_scope=scope)
-            if raw_cursor
-            else None
-        )
-        return limit, cursor
-
     def _notification_delivery_lease_seconds(self) -> float:
         """Return the signed delivery lease window used for staleness evidence.
 
@@ -7854,170 +7671,6 @@ class MediaFlowApi:
         if not edits:
             raise ValueError("at least one system setting edit is required")
         return tuple(edits)
-
-    def _automation_revision(self, environ: dict):
-        """Resolve one explicit managed revision for Automation inspection."""
-
-        if self._configuration_service is None:
-            return None
-        values = parse_qs(str(environ.get("QUERY_STRING", "")), keep_blank_values=True)
-        if set(values).difference({"revisionId"}) or any(
-            len(value) != 1 for value in values.values()
-        ):
-            raise ValueError("Automation Task Definition query accepts one revisionId")
-        revision_id = values.get("revisionId", [None])[0]
-        if revision_id:
-            return self._configuration_service.require(revision_id)
-        # Without an explicit revision selector this surface is the runtime
-        # Automation view, so only the immutable Active snapshot may be
-        # presented. A latest Draft/Validated revision is not an Active
-        # authority and must not be labelled or consumed as one.
-        return self._configuration_service.active()
-
-    def _automation_definition_context(self, environ: dict, definition_id: str):
-        """Return the immutable Active revision, raw definition, and validated domain value."""
-
-        if self._configuration_service is None or self._configuration_objects is None:
-            raise AutomationExecutionIntentError(
-                "managed configuration service is unavailable",
-                code="service_unavailable",
-                status=503,
-                durable_state="no grant or media effect was created",
-                next_action="restore the managed configuration service, then retry",
-            )
-        active = self._automation_revision({**environ, "QUERY_STRING": ""})
-        if active is None:
-            raise LookupError(f"automationTaskDefinitions {definition_id!r} was not found")
-        detail = self._configuration_objects.revision_detail(active.revision_id)
-        raw = next(
-            (
-                candidate
-                for candidate in detail["objects"].get("automationTaskDefinitions", [])
-                if candidate.get("id") == definition_id
-            ),
-            None,
-        )
-        if raw is None:
-            raise LookupError(f"automationTaskDefinitions {definition_id!r} was not found")
-        objects = detail["objects"]
-        resources = objects.get("resourceLibraries")
-        definition = AutomationTaskDefinition.from_document(
-            raw,
-            **({"resource_libraries": resources} if resources is not None else {}),
-        )
-        return active, raw, definition
-
-    def _automation_definition_context_historical(self, environ: dict, definition_id: str):
-        """Read context plus durable historical evidence for retained history.
-
-        Resolution order is Active, then the newest published non-Active
-        revision backed by durable activation evidence (pinned by the
-        definition's latest occurrence when one exists).  An unpublished Draft
-        candidate is never substituted: it was never the published
-        configuration the removed run used.  Returns
-        ``(active, raw, definition, historical)``; grants no authority and
-        creates nothing.  Mutating journeys must not use this helper: granting
-        or previewing a removed definition stays impossible.
-        """
-
-        try:
-            active, raw, definition = self._automation_definition_context(environ, definition_id)
-            return active, raw, definition, False
-        except LookupError:
-            pass
-        if self._automation_workspace is None:
-            raise LookupError(f"automationTaskDefinitions {definition_id!r} was not found")
-        historical_projection = self._automation_workspace.historical_definition(
-            definition_id, occurrence=self._automation_occurrences.latest(definition_id)
-        )
-        if historical_projection is None:
-            raise LookupError(f"automationTaskDefinitions {definition_id!r} was not found")
-        active = self._automation_revision({**environ, "QUERY_STRING": ""})
-        raw = historical_projection.get("definition")
-        if not isinstance(raw, dict):
-            raise LookupError(f"automationTaskDefinitions {definition_id!r} was not found")
-        try:
-            definition = AutomationTaskDefinition.from_document(raw)
-        except (TypeError, ValueError) as error:
-            raise LookupError(
-                f"automationTaskDefinitions {definition_id!r} was not found"
-            ) from error
-        return active, raw, definition, True
-
-    def _automation_definition_resolution(self, definition_id: str, start_response: Callable):
-        """Resolve a definition from the Active revision, then durable history.
-
-        Returns ``(active, raw, definition, in_active, historical)``.  The
-        current Active configuration is the only source for a live definition;
-        a removed definition resolves from the newest published non-Active
-        revision backed by durable activation evidence (pinned by the retained
-        occurrence when one exists), so retained occurrence/history links stay
-        readable after removal and restart — always labelled historical and
-        never substituted for today's configuration or revived as authority.
-        Returns the bounded 503 response when the configuration read fails
-        (callers must return it unchanged); a definition found in no source
-        raises ``LookupError`` exactly as the Active-only context did.
-        """
-
-        if self._configuration_service is None or self._configuration_objects is None:
-            return self._error(
-                start_response,
-                503,
-                "service_unavailable",
-                "managed configuration service is unavailable",
-            )
-        try:
-            active = self._configuration_service.active()
-            raw = None
-            definition = None
-            detail = None
-            if active is not None:
-                detail = self._configuration_objects.revision_detail(active.revision_id)
-                raw = next(
-                    (
-                        candidate
-                        for candidate in detail["objects"].get("automationTaskDefinitions", [])
-                        if isinstance(candidate, dict) and candidate.get("id") == definition_id
-                    ),
-                    None,
-                )
-        except Exception:
-            return self._error(
-                start_response,
-                503,
-                "service_unavailable",
-                "managed configuration service is unavailable",
-            )
-        in_active = raw is not None
-        historical = False
-        if raw is not None:
-            resources = detail["objects"].get("resourceLibraries")
-            definition = AutomationTaskDefinition.from_document(
-                raw,
-                **({"resource_libraries": resources} if resources is not None else {}),
-            )
-        if raw is None:
-            # Last resort: the durable historical evidence.  A removed
-            # definition's newest published revision keeps its exact name,
-            # scope, mode and schedule readable so retained occurrences and
-            # linked results resolve without substituting current
-            # configuration.  This is a bounded read-only fallback; it grants
-            # no authority and creates nothing.
-            historical_projection = (
-                self._automation_workspace.historical_definition(
-                    definition_id,
-                    occurrence=self._automation_occurrences.latest(definition_id),
-                )
-                if self._automation_workspace is not None
-                else None
-            )
-            if historical_projection is not None:
-                raw = historical_projection.get("definition")
-                historical = True
-                in_active = False
-        if raw is None:
-            raise LookupError(f"automationTaskDefinitions {definition_id!r} was not found")
-        return active, raw, definition, in_active, historical
 
     @staticmethod
     def _file_stats_query(environ: dict) -> tuple[str | None, str | None]:
@@ -9099,80 +8752,17 @@ class MediaFlowApi:
     ) -> bool:
         return permission in getattr(principal, "permissions", frozenset())
 
-    def _automation_operations_projection(
-        self,
-        parts: list[str],
-        method: str,
-        environ: dict,
-        start_response: Callable,
-        principal: ResolvedApiPrincipal,
-    ):
-        """Dispatch the bounded V2 Automation operator projections.
-
-        The read documents are the exact, digest-free evidence the Web journey
-        consumes. The raw managed-configuration and automation documents stay
-        on the existing /api/automation and /api/configuration surfaces.
-        """
-
-        if len(parts) == 6 and parts[5] in {"draft", "activate-draft"}:
-            return self._error(start_response, 404, "not_found", "route was not found")
-        if method != "GET":
-            return self._error(start_response, 405, "method_not_allowed", "GET required")
-        if (
-            parts
-            in (
-                ["api", "operations", "automation", "metrics"],
-                ["api", "operations", "automation", "records"],
-            )
-            and method == "GET"
-        ):
-            # The two Automation read-model surfaces need no managed
-            # configuration service: a definition inventory without Active
-            # configuration and an execution-record history of removed
-            # definitions are exactly the states the operator must still be
-            # able to read truthfully.
-            self._require(principal, ApiPermission.READ)
-            if parts[3] == "metrics":
-                self._require_empty_query(environ, "automation metrics")
-                return self._response(start_response, 200, self._automation_metrics_document())
-            document = AutomationRecords(self._repository).page(
-                str(environ.get("QUERY_STRING", "")), principal.principal_id
-            )
-            if document is None:
-                return self._error(
-                    start_response,
-                    503,
-                    "service_unavailable",
-                    "Automation execution records are unavailable for this runtime",
-                )
-            return self._response(start_response, 200, document)
-        self._require(principal, ApiPermission.READ)
-        if self._configuration_service is None or self._configuration_objects is None:
-            return self._error(
-                start_response,
-                503,
-                "service_unavailable",
-                "managed configuration service is unavailable",
-            )
-        if len(parts) == 4:
-            inventory = AutomationInventory(
-                self._configuration_service,
-                self._configuration_objects,
-                self._automation_occurrences,
-                self._repository,
-            )
-            document = inventory.page(
-                str(environ.get("QUERY_STRING", "")), principal, self._automation_metrics_document
-            )
-            return self._response(start_response, 200, document)
-        if len(parts) == 5:
-            self._require_empty_query(environ, "operations automation definition")
-            return self._automation_definition_operator_detail(parts[4], start_response, principal)
-        if len(parts) == 6 and parts[5] == "occurrences":
-            return self._automation_definition_operator_occurrences(
-                parts[4], environ, start_response, principal
-            )
-        return self._error(start_response, 404, "not_found", "route was not found")
+    def _automation_read_routes(self) -> AutomationReadRoutes:
+        return AutomationReadRoutes(
+            repository=self._repository,
+            managed=self._configuration_service,
+            configuration_objects=self._configuration_objects,
+            occurrences=self._automation_occurrences,
+            workspace=self._automation_workspace,
+            run_once=self._automation_run_once,
+            now=self._automation_now,
+            timezone_name=self._automation_system_timezone,
+        )
 
     def _automation_now(self) -> datetime:
         """The single evaluation instant the Automation cards are computed at.
@@ -9208,12 +8798,6 @@ class MediaFlowApi:
                 if isinstance(candidate, str) and candidate.strip():
                     return candidate.strip()
         return "UTC"
-
-    def _automation_metrics_document(self) -> dict[str, object]:
-        timezone_name = self._automation_system_timezone()
-        return AutomationRecords(self._repository).metrics(
-            now=self._automation_now(), timezone_name=timezone_name
-        )
 
     def _apply_automation_publication(
         self, publish: PublishSuccessor, object_id: str | None
@@ -9269,126 +8853,6 @@ class MediaFlowApi:
                 retry_safe=error.retry_safe,
                 next_action=error.next_action,
             ) from error
-
-    def _automation_definition_operator_detail(
-        self, definition_id: str, start_response: Callable, principal: ResolvedApiPrincipal
-    ) -> None:
-        resolution = self._automation_definition_resolution(definition_id, start_response)
-        if not isinstance(resolution, tuple):
-            return resolution
-        active, raw, _definition, in_active, historical = resolution
-        projected = self._automation_occurrences.project_definition(
-            raw,
-            configuration=active.summary(),
-        )
-        operator = automation_definition_document(
-            projected,
-            principal=principal,
-            active=active,
-            in_active=in_active,
-            historical=historical,
-        )
-        return self._response(
-            start_response,
-            200,
-            {
-                "definition": operator,
-                "activeConfiguration": active_configuration_document(active),
-            },
-        )
-
-    def _automation_definition_operator_occurrences(
-        self,
-        definition_id: str,
-        environ: dict,
-        start_response: Callable,
-        principal: ResolvedApiPrincipal,
-    ) -> None:
-        resolution = self._automation_definition_resolution(definition_id, start_response)
-        if not isinstance(resolution, tuple):
-            return resolution
-        active, _raw, _definition, _in_active, historical = resolution
-        limit, cursor = self._scoped_page_query(
-            environ,
-            "automation_definition_occurrences",
-            definition_id,
-            "automation occurrence",
-        )
-        values = self._list_page(
-            lambda **kwargs: self._automation_occurrences.list(definition_id, **kwargs),
-            limit,
-            cursor,
-        )
-        page, has_previous, has_next = self._page_window(values, limit, cursor)
-        items = [
-            automation_occurrence_document(item)
-            for item in self._automation_occurrences.project_occurrences(page)
-        ]
-        # Definition-bound Run once admissions are durable *manual* runs of this
-        # same definition.  They are published in the same history next to the
-        # scheduled occurrences, distinguished by their explicit trigger, and
-        # they are never counted as scheduled occurrences.
-        manual_runs = self._automation_run_once_history(definition_id)
-        return self._response(
-            start_response,
-            200,
-            {
-                "definitionId": definition_id,
-                "historicalState": "removed" if historical else None,
-                "activeConfiguration": active_configuration_document(active),
-                "items": items,
-                "manualRuns": manual_runs,
-                "limit": limit,
-                "truncated": has_next,
-                "previous_cursor": self._page_cursor(
-                    "automation_definition_occurrences",
-                    page,
-                    has_previous,
-                    CursorDirection.PREVIOUS,
-                    scope=definition_id,
-                ),
-                "next_cursor": self._page_cursor(
-                    "automation_definition_occurrences",
-                    page,
-                    has_next,
-                    CursorDirection.NEXT,
-                    scope=definition_id,
-                ),
-            },
-        )
-
-    def _automation_run_once_history(self, definition_id: str) -> list[dict[str, object]]:
-        """Bounded durable manual Run once entries for one definition's history.
-
-        Each entry is the *actual* admitted manual run, read from its durable
-        definition origin.  It is distinguished from a scheduled occurrence by
-        its explicit ``manual`` trigger and it never claims a schedule
-        occurrence, so the definition's history counts each run once.
-        """
-
-        service = getattr(self, "_automation_run_once", None)
-        reader = getattr(self._repository, "list_definition_run_once_discoveries", None)
-        if service is None or not callable(reader):
-            return []
-        try:
-            values = reader(definition_id, limit=50)
-        except Exception:
-            return []
-        task_reader = getattr(service, "list_task_executions", None)
-        if callable(task_reader):
-            values = (*task_reader(definition_id, limit=50), *values)
-        items = []
-        for value in values:
-            document = service.document(value)
-            items.append(
-                {
-                    "runId": document["discoveryId"],
-                    "status": document["status"],
-                    "taskId": document.get("taskId"),
-                    "kind": document.get("executionKind", "analysis"),
-                }
-            )
-        return items[:50]
 
     def _rules_routes(self) -> RulesRoutes:
         return RulesRoutes(
