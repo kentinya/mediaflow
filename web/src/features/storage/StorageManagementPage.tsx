@@ -21,8 +21,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type ReactNode,
-  type RefObject,
 } from "react";
 import { Link, useBlocker, useLocation } from "@tanstack/react-router";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
@@ -74,10 +72,10 @@ import {
 } from "../../shared/ui/modal-card";
 import { sameFormValue } from "../../shared/ui/form-values";
 import {
-  PROVIDER_ROOT_LABEL,
   type StorageDetailModel,
   type StorageActiveIdentity,
   type StorageInventoryModel,
+  type StorageLocation,
 } from "../../entities/storage/storage-management";
 import type {
   StorageFieldValue,
@@ -108,11 +106,13 @@ import {
   storageInventoryPagesShareActive,
   storageInventoryQueryOptions,
 } from "./storage-management-query";
+import { StorageDetailCard, useStorageDetailCard } from "./StorageDetailCard";
 import {
-  useStorageDetailCheck,
-  type StorageDetailNotice,
-  type StorageViewIntent,
-} from "./storage-detail-check";
+  rootPathLabel,
+  StorageOperationProblem,
+  StorageStateBadge,
+  useStorageOpeningFocus,
+} from "./storage-management-presentation";
 import {
   StorageEditCard,
   addStorageContent,
@@ -121,19 +121,6 @@ import {
   type StorageDrawerContent,
   type StorageSaveNotice,
 } from "./StorageEditDrawer";
-
-const PROVIDER_TYPE_LABELS: Readonly<Record<string, string>> = {
-  local: "本地存储",
-  smb: "SMB",
-  openlist: "OpenList",
-  s3: "S3",
-  r2: "R2",
-  "s3-compatible": "S3 兼容",
-};
-
-function providerTypeLabel(type: string): string {
-  return PROVIDER_TYPE_LABELS[type] ?? type;
-}
 
 function activeMatchesAuthority(
   active: StorageActiveIdentity,
@@ -183,82 +170,13 @@ function lifecycleFailureMessage(
   }
 }
 
-/**
- * Label one stored provider root for operator-facing text.
- *
- * OpenList resolves both an empty root and a stored `/` to the same service
- * root, so both are shown as the same provider root instead of repeating a `/`
- * that reads like a subdirectory. A genuinely empty root of any remote provider
- * is its provider root too; every other stored root keeps its own characters.
- * Local roots are execution-environment paths and are shown as stored.
- */
-function storedRootLabel(type: string, rootPath: string): string {
-  if (rootPath === "") return PROVIDER_ROOT_LABEL;
-  if (type === "openlist" && rootPath === "/") return PROVIDER_ROOT_LABEL;
-  return rootPath;
-}
-
-/**
- * Render one provider-safe location for display.
- *
- * The stored root characters are shown as the Active snapshot holds them, and
- * the two OpenList spellings of its service root share one label. The operator
- * can still tell the provider root apart from a real subdirectory without
- * opening the detail view.
- */
-function locationLabel(
-  type: string,
-  location: StorageDetailSafeLocation,
-): string {
-  if (location.kind === "local") {
-    return location.rootPath === "" ? "/" : location.rootPath;
-  }
-  const parts: string[] = [];
-  if (location.endpoint) parts.push(location.endpoint);
-  if (location.host) {
-    parts.push(
-      location.share ? `${location.host}/${location.share}` : location.host,
-    );
-  }
-  if (location.bucket) parts.push(location.bucket);
-  const rootLabel = storedRootLabel(type, location.rootPath);
-  if (parts.length === 0) {
-    return rootLabel;
-  }
-  return `${parts.join(" · ")} / ${rootLabel}`;
-}
-
-/**
- * Label one stored root for operator-facing text outside the location cell.
- *
- * Local roots are execution-environment paths and are never empty, so they are
- * shown as stored. A provider root shows the explicit provider-root label
- * instead of an empty cell or a misleading `/`.
- */
-function rootPathLabel(type: string, rootPath: string): string {
-  if (type === "local") {
-    return rootPath === "" ? "/" : rootPath;
-  }
-  return storedRootLabel(type, rootPath);
-}
-
-interface StorageDetailSafeLocation {
-  readonly kind: "local" | "remote";
-  readonly rootPath: string;
-  readonly host?: string;
-  readonly share?: string;
-  readonly bucket?: string;
-  readonly endpoint?: string;
-  readonly region?: string;
-}
-
 interface StorageRowItem {
   readonly id: string;
   readonly name: string;
   readonly type: string;
   readonly enabled: boolean;
   readonly readOnly: boolean;
-  readonly location: StorageDetailSafeLocation;
+  readonly location: StorageLocation;
 }
 
 function toRowItem(
@@ -464,18 +382,6 @@ function InventoryContinuation({
   );
 }
 
-function StateBadge({ enabled }: { readonly enabled: boolean }) {
-  return enabled ? (
-    <span className="mf-storage-state mf-storage-state-enabled">
-      <span className="mf-storage-state-dot" aria-hidden="true" /> 已启用
-    </span>
-  ) : (
-    <span className="mf-storage-state mf-storage-state-disabled">
-      <span className="mf-storage-state-dot" aria-hidden="true" /> 已停用
-    </span>
-  );
-}
-
 function StorageInventoryCards({
   items,
   canManage,
@@ -517,7 +423,7 @@ function StorageInventoryCards({
             <code title={item.id}>{item.id}</code>
           </div>
           <div className="mf-workspace-card-state">
-            <StateBadge enabled={item.enabled} />
+            <StorageStateBadge enabled={item.enabled} />
           </div>
           <div className="mf-rules-actions mf-workspace-card-actions">
             <button
@@ -713,22 +619,6 @@ function lifecycleBlockingReferences(
   const incomplete =
     detail.references.truncated && detail.references.total > references.length;
   return { references, blocked, incomplete };
-}
-
-function useStorageOpeningFocus(
-  layerRef: RefObject<HTMLDivElement | null>,
-  phase: CardOpeningViewPhase | "ready" | "reading",
-) {
-  useLayoutEffect(() => {
-    const layer = layerRef.current;
-    // On entry, or when a focused control is removed at handoff, land on
-    // Close. A control that survives the handoff keeps the operator's focus.
-    if (layer !== null && !layer.contains(document.activeElement)) {
-      layer
-        .querySelector<HTMLButtonElement>(".mf-modal-close")
-        ?.focus({ preventScroll: true });
-    }
-  }, [layerRef, phase]);
 }
 
 /**
@@ -959,7 +849,7 @@ function StorageLifecycleConfirmCard({
         {compact ? null : (
           <>
             {error !== null && (
-              <StorageProblem label="存储操作问题">
+              <StorageOperationProblem label="存储操作问题">
                 <p>{error}</p>
                 <button
                   type="button"
@@ -971,7 +861,7 @@ function StorageLifecycleConfirmCard({
                 >
                   重新读取
                 </button>
-              </StorageProblem>
+              </StorageOperationProblem>
             )}
             {referenceOnly ? (
               <ReferenceBlockContent label="存储库引用">
@@ -1034,303 +924,6 @@ function StorageLifecycleConfirmCard({
         )}
       </CardOpeningSurface>
     </ModalCardShell>
-  );
-}
-
-/**
- * The View entry point.
- *
- * The silent first half second of a View mount nothing: no layer, no scroll
- * lock, no inert list and no focus trap. The visible compact card and the
- * settled detail are the same card, and the list keeps its keyboard until that
- * card can be seen.
- */
-function StorageDetailEntry({
-  opening,
-  ...props
-}: Parameters<typeof StorageDetailCard>[0]) {
-  if (opening.phase === "loading" && !opening.painted) return null;
-  return <StorageDetailCard opening={opening} {...props} />;
-}
-
-function StorageDetailCard({
-  detail,
-  entryId,
-  notice,
-  opening,
-  openingDetail,
-  closing,
-  onClose,
-}: {
-  readonly detail: StorageDetailModel | null;
-  /** The list entry this View was invoked from, before any content arrived. */
-  readonly entryId: string;
-  readonly notice: StorageDetailNotice | null;
-  readonly opening: {
-    readonly phase: "loading" | "failed" | "timeout" | "ready";
-    readonly shown: boolean;
-    /** The compact stage has already been painted for this read. */
-    readonly painted?: boolean;
-  };
-  readonly openingDetail?: string | null;
-  readonly closing: boolean;
-  readonly onClose: () => void;
-}) {
-  const card = useModalLayer({
-    onEscape: onClose,
-    escapeDisabled: () => closing,
-    invokerId: entryId,
-    fallbackFocusId: entryId,
-  });
-  useStorageOpeningFocus(card.layerRef, opening.phase);
-  const ready = opening.phase === "ready" && detail !== null;
-  const title = "查看存储";
-  const compact = opening.phase !== "ready";
-  const cardClassName = [
-    "mf-rules-form-card",
-    "mf-rules-form-card-complex",
-    "mf-unified-card",
-    "mf-storage-detail-card",
-    compact ? "mf-card-opening-compact" : "",
-  ]
-    .filter((value) => value !== "")
-    .join(" ");
-  return (
-    <ModalCardShell
-      workspaceExit
-      layerRef={card.layerRef}
-      closing={closing}
-      busy={opening.phase === "loading"}
-      title={title}
-      titleId="mf-storage-detail-title"
-      accessibleName={ready ? `存储详情 ${detail.storage.name}` : undefined}
-      description={null}
-      closeLabel={ready ? "关闭存储详情" : "关闭查看存储"}
-      closeDisabled={closing}
-      keepCloseStyle
-      onRequestClose={onClose}
-      size="detail"
-      cardClassName={cardClassName}
-      bodyClassName={
-        ready ? "mf-storage-operation-body" : "mf-card-opening-body"
-      }
-      footerClassName="mf-storage-card-actions"
-      footer={
-        <button
-          type="button"
-          className={`mf-button mf-button-primary${compact ? " mf-card-opening-dismiss" : ""}`}
-          aria-disabled={closing || undefined}
-          onClick={() => {
-            if (!closing) onClose();
-          }}
-        >
-          关闭
-        </button>
-      }
-    >
-      <CardOpeningSurface
-        phase={opening.phase}
-        shown={opening.shown}
-        detail={opening.phase === "failed" ? (openingDetail ?? null) : null}
-      >
-        {ready ? (
-          <>
-            {notice !== null && (
-              <StorageProblem label="存储详情问题">
-                <h3>{notice.title}</h3>
-                <p>{notice.summary}</p>
-              </StorageProblem>
-            )}
-            <ScrollRegion
-              className="mf-modal-body mf-modal-body-scroll"
-              frameClassName="mf-modal-body-frame"
-              axis="y"
-              label="存储详情正文"
-              focusable
-              role="region"
-            >
-              <StorageDetailFacts detail={detail} />
-            </ScrollRegion>
-          </>
-        ) : null}
-      </CardOpeningSurface>
-    </ModalCardShell>
-  );
-}
-
-function StorageProblem({
-  label,
-  children,
-}: {
-  readonly label: string;
-  readonly children: ReactNode;
-}) {
-  return (
-    <div className="mf-storage-operation-problem">
-      <section
-        className="mf-storage-save-layer mf-storage-operation-notice is-error"
-        role="alert"
-        aria-label={label}
-      >
-        {children}
-      </section>
-    </div>
-  );
-}
-
-const CAPABILITY_LABELS: Readonly<Record<string, string>> = {
-  can_move: "移动",
-  can_copy: "复制",
-  can_delete: "删除",
-  can_hard_link: "硬链接",
-  can_soft_link: "软链接",
-};
-
-function StorageDetailFacts({
-  detail,
-}: {
-  readonly detail: StorageDetailModel;
-}) {
-  const storage = detail.storage;
-  const capabilities = Object.entries(storage.capabilities)
-    .filter(([, value]) => value)
-    .map(([key]) => CAPABILITY_LABELS[key] ?? key);
-  const references = [
-    ...detail.references.resourceLibraries.map((entry) => ({
-      ...entry,
-      kind: "资源库",
-    })),
-    ...detail.references.mediaLibraries.map((entry) => ({
-      ...entry,
-      kind: "媒体库",
-    })),
-  ];
-  const omitted = Math.max(0, detail.references.total - references.length);
-  return (
-    <div className="mf-storage-detail-grid">
-      <section
-        className="mf-storage-detail-section"
-        aria-labelledby="mf-storage-detail-facts"
-      >
-        <h3 id="mf-storage-detail-facts">基本信息</h3>
-        <dl className="mf-storage-detail-facts">
-          <div className="mf-storage-detail-fact">
-            <dt>存储</dt>
-            <dd>
-              {storage.name} · {providerTypeLabel(storage.type)} ·{" "}
-              <code>{storage.id}</code>
-            </dd>
-          </div>
-          <div className="mf-storage-detail-fact">
-            <dt>配置状态</dt>
-            <dd className="mf-storage-detail-badges">
-              <StateBadge enabled={storage.enabled} />
-              {storage.readOnly && (
-                <span className="mf-storage-readonly-tag">只读</span>
-              )}
-            </dd>
-          </div>
-          <div className="mf-storage-detail-fact">
-            <dt>根路径 / 位置</dt>
-            <dd>
-              <code className="mf-storage-detail-path">
-                {locationLabel(storage.type, storage.location)}
-              </code>
-            </dd>
-          </div>
-          <div className="mf-storage-detail-fact">
-            <dt>适配器声明能力</dt>
-            <dd>
-              {!storage.capabilitiesKnown ? (
-                "暂无适配器能力声明"
-              ) : capabilities.length === 0 ? (
-                "适配器声明无写入能力"
-              ) : (
-                <div className="mf-storage-detail-badges">
-                  {capabilities.map((capability) => (
-                    <span className="mf-storage-detail-pill" key={capability}>
-                      {capability}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </dd>
-          </div>
-          {storage.secretReadiness.length > 0 && (
-            <div className="mf-storage-detail-fact">
-              <dt>凭据引用</dt>
-              <dd>
-                <ul className="mf-storage-detail-credentials">
-                  {storage.secretReadiness.map((entry) => (
-                    <li key={entry.field}>
-                      <span>{entry.field}</span>
-                      <span
-                        className={
-                          entry.state === "SET"
-                            ? "mf-storage-credential-ready"
-                            : "mf-storage-credential-missing"
-                        }
-                      >
-                        {entry.state === "SET" ? "已就绪" : "缺失"}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </dd>
-            </div>
-          )}
-        </dl>
-      </section>
-      <section
-        className="mf-storage-detail-section"
-        aria-labelledby="mf-storage-detail-references"
-      >
-        <div className="mf-storage-detail-section-heading">
-          <h3 id="mf-storage-detail-references">引用情况</h3>
-          <span>共 {detail.references.total} 项</span>
-        </div>
-        <dl className="mf-storage-detail-counts">
-          <div>
-            <dt>资源库</dt>
-            <dd>{storage.references.resourceLibraries}</dd>
-          </div>
-          <div>
-            <dt>媒体库</dt>
-            <dd>{storage.references.mediaLibraries}</dd>
-          </div>
-        </dl>
-        {references.length === 0 ? (
-          <p className="mf-storage-detail-empty">暂无库引用</p>
-        ) : (
-          <ul className="mf-storage-detail-references">
-            {references.map((entry) => (
-              <li key={`${entry.kind}-${entry.id}`}>
-                <div className="mf-storage-detail-reference-heading">
-                  <div>
-                    <span className="mf-storage-detail-reference-kind">
-                      {entry.kind}
-                    </span>
-                    <span className="mf-storage-detail-reference-name">
-                      {entry.name}
-                    </span>
-                  </div>
-                  <StateBadge enabled={entry.enabled} />
-                </div>
-                <code>{entry.id}</code>
-                <code className="mf-storage-detail-path">
-                  {entry.path === "" ? "/" : `/${entry.path}`}
-                </code>
-              </li>
-            ))}
-          </ul>
-        )}
-        {detail.references.truncated && (
-          <p className="mf-storage-ref-truncated" role="note">
-            当前列出 {references.length} 项，其余 {omitted} 项未展示。
-          </p>
-        )}
-      </section>
-    </div>
   );
 }
 
@@ -1603,11 +1196,6 @@ export function StorageManagementPage() {
     }>
   >(() => Promise.resolve({ isError: false }));
   const refetchInventory = useCallback(() => inventoryRefetchRef.current(), []);
-  const [detailIntent, setDetailIntent] = useState<StorageViewIntent | null>(
-    null,
-  );
-  const detailIntentIdRef = useRef(0);
-
   // A prepared form and the exact Active it can save against open together.
   const [drawer, setDrawer] = useState<StorageDrawerState>({
     open: false,
@@ -2337,19 +1925,14 @@ export function StorageManagementPage() {
       }),
     [queryClient],
   );
-  const activeDetailIntent =
-    detailIntent !== null && detailIntent.principalId === token
-      ? detailIntent
-      : null;
-  const detailRead = useStorageDetailCheck(
-    activeDetailIntent,
-    refreshInventoryAuthority,
-  );
-  const withdrawDetail = detailRead.withdraw;
-  const discardDetailIntent = useCallback(() => {
-    withdrawDetail();
-    setDetailIntent(null);
-  }, [withdrawDetail]);
+  const {
+    storageId: viewedStorageId,
+    openingKey: viewOpeningKey,
+    openingMissing: viewOpeningMissing,
+    open: openDetail,
+    discard: discardDetailIntent,
+    cardProps: detailCardProps,
+  } = useStorageDetailCard(token, refreshInventoryAuthority);
 
   useEffect(() => {
     shownInventoryRef.current = shownInventory;
@@ -2357,19 +1940,13 @@ export function StorageManagementPage() {
   // The missing View/Edit/Copy failure mark starts one list reread at its
   // appearance; the old list stays held until that card finishes leaving.
   useEffect(() => {
-    const viewKey =
-      activeDetailIntent !== null &&
-      detailRead.phase === "failed" &&
-      detailRead.missing
-        ? `view:${activeDetailIntent.intentId}`
-        : null;
     const drawerKey =
       drawerOpening?.principalId === token &&
       drawerOpening.phase === "failed" &&
       drawerOpening.missing
         ? `drawer:${drawerOpening.sequence}`
         : null;
-    const key = viewKey ?? drawerKey;
+    const key = (viewOpeningMissing ? viewOpeningKey : null) ?? drawerKey;
     if (
       token === null ||
       key === null ||
@@ -2387,21 +1964,17 @@ export function StorageManagementPage() {
     }
     void refetchInventory();
   }, [
-    activeDetailIntent,
-    detailRead.missing,
-    detailRead.phase,
     drawerOpening,
     refetchInventory,
     token,
+    viewOpeningKey,
+    viewOpeningMissing,
   ]);
   // Release the held list only after the failed card has finished exiting.
   useEffect(() => {
     if (missingOpeningHold === null) return;
     if (missingOpeningHold.key.startsWith("view:")) {
-      if (
-        activeDetailIntent === null ||
-        `view:${activeDetailIntent.intentId}` !== missingOpeningHold.key
-      ) {
+      if (viewOpeningKey !== missingOpeningHold.key) {
         // eslint-disable-next-line react-hooks/set-state-in-effect -- The View exit completion releases its held list.
         setMissingOpeningHold(null);
       }
@@ -2413,19 +1986,7 @@ export function StorageManagementPage() {
     ) {
       setMissingOpeningHold(null);
     }
-  }, [activeDetailIntent, drawerOpening, missingOpeningHold]);
-  useEffect(() => {
-    if (activeDetailIntent === null) return undefined;
-    if (detailRead.phase !== "reading" && detailRead.phase !== "loading") {
-      return undefined;
-    }
-    const cancelOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") discardDetailIntent();
-    };
-    document.addEventListener("keydown", cancelOnEscape);
-    return () => document.removeEventListener("keydown", cancelOnEscape);
-  }, [activeDetailIntent, detailRead.phase, discardDetailIntent]);
-  const detailExit = useModalCardExit(WORKSPACE_CARD_EXIT_MS);
+  }, [drawerOpening, missingOpeningHold, viewOpeningKey]);
   const editExit = useModalCardExit(WORKSPACE_CARD_EXIT_MS);
   const lifecycleExit = useModalCardExit(WORKSPACE_CARD_EXIT_MS);
   // The intended operation names the compact card before its read settles;
@@ -2448,9 +2009,6 @@ export function StorageManagementPage() {
   const lifecycleRevealed = lifecycle?.revealed === true;
   const lifecycleVisible =
     lifecycle !== null && lifecycle.principalId === token;
-  const detailOpeningPhase: "loading" | "ready" | "failed" | "timeout" =
-    detailRead.phase === "reading" ? "loading" : detailRead.phase;
-  const detailVisible = activeDetailIntent !== null;
   const drawerOpeningPhase: CardOpeningViewPhase | "ready" | "reading" =
     drawer.open ? "ready" : (drawerOpening?.phase ?? "reading");
   const drawerOpeningKind: "add" | "edit" | "copy" = drawer.open
@@ -3195,15 +2753,6 @@ export function StorageManagementPage() {
     void loadLifecycleConfirmation(lifecycle.item, requestId, lifecycle.key);
   }, [lifecycle, loadLifecycleConfirmation]);
 
-  const closeDetailCard = useCallback(() => {
-    // The close gesture immediately withdraws this View: its pending read can
-    // no longer swap the compact card for a detail or admit a new check while
-    // the exit animation still plays. An already submitted check keeps its
-    // own lifecycle.
-    withdrawDetail();
-    detailExit.beginClose(discardDetailIntent);
-  }, [withdrawDetail, detailExit, discardDetailIntent]);
-
   const closeDrawer = useCallback(() => {
     drawerOpeningCancelRef.current?.();
     drawerOpeningCancelRef.current = null;
@@ -3666,18 +3215,11 @@ export function StorageManagementPage() {
                     updatedStorageId={revealedRowId}
                     onView={(id) => {
                       if (data.active === null || token === null) return;
-                      if (activeDetailIntent?.storageId === id) return;
+                      if (viewedStorageId === id) return;
                       setStorageToast(null);
                       abandonDrawerPreflight();
                       abandonLifecyclePreflight();
-                      withdrawDetail();
-                      setDetailIntent({
-                        intentId: ++detailIntentIdRef.current,
-                        principalId: token,
-                        storageId: id,
-                        entryId: `mf-view-storage-${id}`,
-                        active: data.active,
-                      });
+                      openDetail(token, id, data.active);
                     }}
                     onEdit={(id) =>
                       void openDrawer({ kind: "edit", storageId: id })
@@ -3721,26 +3263,9 @@ export function StorageManagementPage() {
                 )}
               {data?.available && (
                 <>
-                  {detailVisible ? (
-                    <StorageDetailEntry
-                      detail={detailRead.detail}
-                      entryId={
-                        detailRead.entryId ??
-                        `mf-view-storage-${activeDetailIntent.storageId}`
-                      }
-                      notice={detailRead.notice}
-                      openingDetail={
-                        detailRead.missing ? "存储已不在当前配置中" : null
-                      }
-                      opening={{
-                        phase: detailOpeningPhase,
-                        shown: detailRead.shown,
-                        painted: detailRead.phase !== "reading",
-                      }}
-                      onClose={closeDetailCard}
-                      closing={detailExit.closing}
-                    />
-                  ) : null}
+                  {detailCardProps !== null && (
+                    <StorageDetailCard {...detailCardProps} />
+                  )}
                   {drawerOpening?.principalId === token &&
                     (drawer.open || drawerOpening !== null) && (
                       <StorageEditCard
