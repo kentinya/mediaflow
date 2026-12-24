@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import json
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
@@ -239,3 +240,55 @@ def parse_bounded_limit(raw: str, resource: str) -> int:
     if limit < 1 or limit > 100:
         raise ValueError(f"{resource} limit must be between 1 and 100")
     return limit
+
+
+def page_window(values, limit: int, cursor: DecodedCursor | None):
+    if cursor is not None and cursor.direction is CursorDirection.PREVIOUS:
+        page = values[-limit:]
+        return page, len(values) > limit, bool(page)
+    page = values[:limit]
+    return page, bool(cursor and page), len(values) > limit
+
+
+def page_cursor(
+    kind: str,
+    page: tuple | list,
+    available: bool,
+    direction: CursorDirection,
+    *,
+    scope: str | None = None,
+) -> str | None:
+    if not available or not page:
+        return None
+    record = page[0] if direction is CursorDirection.PREVIOUS else page[-1]
+    attribute = {
+        "tasks": "task_id",
+        "run_items": "item_id",
+        "run_problem_items": "item_id",
+        "run_records": "record_id",
+        "task_items": "item_id",
+        "task_results": "result_id",
+        "notification_deliveries": "delivery_id",
+        "automation_definition_occurrences": "occurrence_id",
+        "operational_logs": "log_id",
+    }[kind]
+    identifier = getattr(record, attribute)
+    timestamp = (
+        record.emitted_at
+        if kind == "automation_definition_occurrences"
+        else record.occurred_at
+        if kind in {"operational_logs", "run_records"}
+        else record.created_at
+    )
+    return encode_cursor(kind, timestamp, identifier, direction, scope=scope)
+
+
+def list_page(list_values: Callable, limit: int, cursor: DecodedCursor | None):
+    if cursor is None:
+        return list_values(limit=limit + 1)
+    boundary = (
+        {"after": cursor.position}
+        if cursor.direction is CursorDirection.NEXT
+        else {"before": cursor.position}
+    )
+    return list_values(limit=limit + 1, **boundary)

@@ -114,7 +114,7 @@ from mediaflow.application.system_settings import (
 )
 from mediaflow.application.task_item_recovery import TaskItemRecoveryError, TaskItemRecoveryService
 from mediaflow.application.task_scheduling import TaskSchedulingService
-from mediaflow.application.webhook_test import WebhookTestService, webhook_events_supported
+from mediaflow.application.webhook_test import WebhookTestService
 from mediaflow.domain.accounts import AccountAuthenticationError, AuthenticatedAccount
 from mediaflow.domain.api_tokens import (
     ApiTokenAdmissionError,
@@ -159,7 +159,6 @@ from mediaflow.domain.media_discovery import (
 )
 from mediaflow.domain.notification import (
     NotificationDeliveryConflict,
-    NotificationDeliveryStatus,
     WebhookFieldError,
 )
 from mediaflow.domain.operations_run import (
@@ -202,6 +201,7 @@ from mediaflow.interfaces.automation_inventory import (
 )
 from mediaflow.interfaces.automation_records import AutomationRecords
 from mediaflow.interfaces.discovery_responses import discovery_step_error, discovery_unavailable
+from mediaflow.interfaces.notification_routes import NotificationRoutes
 from mediaflow.interfaces.operations_runs import (
     RUN_DEFINITION_FILTER,
     RUN_STATUS_FILTER_VALUES,
@@ -218,9 +218,13 @@ from mediaflow.interfaces.pagination import (
     DecodedCursor,
     decode_directional_cursor,
     encode_cursor,
+    list_page,
+    page_cursor,
+    page_window,
     parse_bounded_limit,
 )
 from mediaflow.interfaces.v2_ui import v2_ui_asset
+from mediaflow.interfaces.webhook_publication import WebhookPublication
 
 # A submitted Task command filter is a bounded work-kind token; the repository
 # matches it against the exact command and its own ``<kind>:<identity>``
@@ -388,8 +392,6 @@ class MediaFlowApi:
     #: Deterministic page limit for the Operations Notification list: the
     #: published Webhook definitions share one bounded page that matches the
     #: frontend normalizer contract (more than 100 items fails closed).
-    NOTIFICATION_DEFINITIONS_PAGE_LIMIT = 100
-
     #: The supported ResourceLibrary include/exclude/stability policy fields the
     #: Files Save/edit surface accepts alongside the five immutable basics.  A
     #: request that omits them preserves the exact existing object, so every
@@ -3016,7 +3018,7 @@ class MediaFlowApi:
             "GET",
             "POST",
         }:
-            return self._notification_operations_projection(
+            return self._notification_routes().operations(
                 parts, method, environ, start_response, principal
             )
         if parts[:3] == ["api", "operations", "storage-management"] and method in {
@@ -3981,7 +3983,7 @@ class MediaFlowApi:
                 webhook_id = value.get("id")
                 if not isinstance(webhook_id, str) or not webhook_id:
                     raise ValueError("Webhook definition requires a non-empty id")
-                revision, submission_id = self._publish_webhook_object(
+                revision, submission_id = self._webhook_publication().publish_object(
                     document=document,
                     expected=expected,
                     value=value,
@@ -4092,7 +4094,7 @@ class MediaFlowApi:
                         source_revision_id=parts[3],
                     )
                 else:
-                    revision = self._publish_webhook_form(
+                    revision = self._webhook_publication().publish_form(
                         action="copy",
                         object_id=parts[6],
                         value=None,
@@ -4113,7 +4115,7 @@ class MediaFlowApi:
                 allowed = {"expectedVersion", "submissionId"}
                 if set(document).difference(allowed):
                     raise ValueError("Webhook enable/disable fields are invalid")
-                revision, submission_id = self._publish_webhook_object(
+                revision, submission_id = self._webhook_publication().publish_object(
                     document=document,
                     expected=expected,
                     value=None,
@@ -4211,7 +4213,7 @@ class MediaFlowApi:
                 }
             submission_id = None
             if webhook_kind:
-                revision, submission_id = self._publish_webhook_object(
+                revision, submission_id = self._webhook_publication().publish_object(
                     document=document,
                     expected=expected,
                     value=value,
@@ -4286,7 +4288,7 @@ class MediaFlowApi:
             if isinstance(expected, bool) or not isinstance(expected, int):
                 raise ValueError("configuration expectedVersion must be an integer")
             if webhook_kind:
-                revision, submission_id = self._publish_webhook_object(
+                revision, submission_id = self._webhook_publication().publish_object(
                     document=document,
                     expected=expected,
                     value=None,
@@ -4323,33 +4325,9 @@ class MediaFlowApi:
             and parts[7] == "test"
             and method == "POST"
         ):
-            # Explicit bounded Webhook test against the exact managed revision.
-            # It sends one signed request, never enqueues a delivery, never
-            # retries and never mutates configuration, Storage or media work.
-            self._require(principal, ApiPermission.MANAGE_CONFIGURATION)
-            if self._webhook_tests is None:
-                return self._error(
-                    start_response,
-                    503,
-                    "service_unavailable",
-                    "managed Webhook test service is unavailable",
-                )
-            document = self._document(environ)
-            if set(document) != {"expectedVersion", "expectedDigest"}:
-                raise ValueError("Webhook test requires expectedVersion and expectedDigest")
-            expected = document["expectedVersion"]
-            if isinstance(expected, bool) or not isinstance(expected, int):
-                raise ValueError("Webhook test expectedVersion must be an integer")
-            if not isinstance(document["expectedDigest"], str):
-                raise ValueError("Webhook test expectedDigest is required")
-            result = self._webhook_tests.test(
-                parts[3],
-                parts[6],
-                expected_version=expected,
-                expected_digest=document["expectedDigest"],
-                actor=principal.principal_id,
+            return self._notification_routes().test_revision_webhook(
+                parts[3], parts[6], environ, start_response, principal
             )
-            return self._response(start_response, 200, result)
         if (
             len(parts) == 5
             and parts[:2] == ["api", "configuration"]
@@ -6008,68 +5986,10 @@ class MediaFlowApi:
                 },
             )
         if parts == ["api", "notifications"] and method == "GET":
-            limit, delivery_status, cursor = self._notification_query(environ)
-            scope = delivery_status.value if delivery_status else "all"
-            values = self._list_page(
-                lambda **kwargs: self._repository.list_deliveries(status=delivery_status, **kwargs),
-                limit,
-                cursor,
-            )
-            page, has_previous, has_next = self._page_window(values, limit, cursor)
-            return self._response(
-                start_response,
-                200,
-                {
-                    "limit": limit,
-                    "status": delivery_status.value if delivery_status else None,
-                    "previous_cursor": self._page_cursor(
-                        "notification_deliveries",
-                        page,
-                        has_previous,
-                        CursorDirection.PREVIOUS,
-                        scope=scope,
-                    ),
-                    "next_cursor": self._page_cursor(
-                        "notification_deliveries",
-                        page,
-                        has_next,
-                        CursorDirection.NEXT,
-                        scope=scope,
-                    ),
-                    "items": [
-                        {
-                            "deliveryId": item.delivery_id,
-                            "webhookId": item.webhook_id,
-                            "eventId": item.event_id,
-                            "eventType": item.event_type.value,
-                            "status": item.status.value,
-                            "attempts": item.attempts,
-                            "nextAttemptAt": item.next_attempt_at.isoformat(),
-                            "createdAt": item.created_at.isoformat(),
-                            "updatedAt": item.updated_at.isoformat(),
-                            "deliveredAt": (
-                                item.delivered_at.isoformat() if item.delivered_at else None
-                            ),
-                            "failureCategory": item.failure_category,
-                            "responseStatus": item.response_status,
-                        }
-                        for item in page
-                    ],
-                },
-            )
+            return self._notification_routes().list_deliveries(environ, start_response)
         if len(parts) == 3 and parts[:2] == ["api", "notifications"] and method == "GET":
-            # One bounded delivery detail projection.  The application service
-            # derives lease/staleness, known effects, retry safety and the
-            # explicitly available recovery actions; viewing never mutates.
-            self._require(principal, ApiPermission.READ)
-            self._require_empty_query(environ, "notification delivery detail")
-            return self._response(
-                start_response,
-                200,
-                self._notification_deliveries.detail(
-                    parts[2],
-                    lease_seconds=self._notification_delivery_lease_seconds(),
-                ),
+            return self._notification_routes().delivery(
+                parts[2], environ, start_response, principal
             )
         if (
             len(parts) == 4
@@ -6077,33 +5997,9 @@ class MediaFlowApi:
             and parts[3] in {"requeue", "resolve-stale"}
             and method == "POST"
         ):
-            # Explicit delivery recovery actions (dead-letter requeue and
-            # expired-lease stale recovery).  Both are optimistic-concurrency
-            # state transitions scoped to the exact delivery identity; they
-            # never create a second row, never touch siblings and never mutate
-            # Webhook definitions, configuration, Storage or media work.
-            self._require(principal, ApiPermission.MANAGE_CONFIGURATION)
-            self._require_empty_query(environ, "notification delivery recovery")
-            document = self._document(environ)
-            if set(document) != {"expectedStatus", "expectedUpdatedAt"}:
-                raise ValueError("delivery recovery requires expectedStatus and expectedUpdatedAt")
-            if parts[3] == "requeue":
-                result = self._notification_deliveries.requeue_dead_letter(
-                    parts[2],
-                    expected_status=document["expectedStatus"],
-                    expected_updated_at=document["expectedUpdatedAt"],
-                    lease_seconds=self._notification_delivery_lease_seconds(),
-                    actor=principal.principal_id,
-                )
-            else:
-                result = self._notification_deliveries.resolve_stale(
-                    parts[2],
-                    expected_status=document["expectedStatus"],
-                    expected_updated_at=document["expectedUpdatedAt"],
-                    lease_seconds=self._notification_delivery_lease_seconds(),
-                    actor=principal.principal_id,
-                )
-            return self._response(start_response, 200, result)
+            return self._notification_routes().recover_delivery(
+                parts[2], parts[3], environ, start_response, principal
+            )
         if parts == ["api", "logs"] and method == "GET":
             limit, minimum_level, cursor = self._log_query(environ)
             scope = minimum_level.name if minimum_level else "all"
@@ -8132,36 +8028,6 @@ class MediaFlowApi:
         return DELIVERY_LEASE_DEFAULT_SECONDS
 
     @staticmethod
-    def _notification_query(
-        environ: dict,
-    ) -> tuple[int, NotificationDeliveryStatus | None, DecodedCursor | None]:
-        values = parse_qs(str(environ.get("QUERY_STRING", "")), keep_blank_values=True)
-        if set(values).difference({"limit", "status", "cursor"}) or any(
-            len(value) != 1 for value in values.values()
-        ):
-            raise ValueError("notification query accepts limit, status, and cursor once")
-        limit = parse_bounded_limit(values.get("limit", ["100"])[0], "notification")
-        raw_status = values.get("status")
-        if raw_status is None or raw_status[0] == "all":
-            status = None
-        else:
-            try:
-                status = NotificationDeliveryStatus(raw_status[0])
-            except ValueError as error:
-                raise ValueError("notification status is invalid") from error
-        raw_cursor = values.get("cursor")
-        cursor = (
-            decode_directional_cursor(
-                raw_cursor[0],
-                "notification_deliveries",
-                expected_scope=status.value if status else "all",
-            )
-            if raw_cursor
-            else None
-        )
-        return limit, status, cursor
-
-    @staticmethod
     def _log_query(environ: dict) -> tuple[int, LogLevel | None, DecodedCursor | None]:
         values = parse_qs(str(environ.get("QUERY_STRING", "")), keep_blank_values=True)
         if set(values).difference({"limit", "level", "cursor"}) or any(
@@ -8267,57 +8133,11 @@ class MediaFlowApi:
             else None,
         )
 
-    @staticmethod
-    def _list_page(list_values: Callable, limit: int, cursor: DecodedCursor | None):
-        if cursor is None:
-            return list_values(limit=limit + 1)
-        boundary = (
-            {"after": cursor.position}
-            if cursor.direction is CursorDirection.NEXT
-            else {"before": cursor.position}
-        )
-        return list_values(limit=limit + 1, **boundary)
+    _list_page = staticmethod(list_page)
 
-    @staticmethod
-    def _page_window(values, limit: int, cursor: DecodedCursor | None):
-        if cursor is not None and cursor.direction is CursorDirection.PREVIOUS:
-            page = values[-limit:]
-            return page, len(values) > limit, bool(page)
-        page = values[:limit]
-        return page, bool(cursor and page), len(values) > limit
+    _page_window = staticmethod(page_window)
 
-    @staticmethod
-    def _page_cursor(
-        kind: str,
-        page: tuple | list,
-        available: bool,
-        direction: CursorDirection,
-        *,
-        scope: str | None = None,
-    ) -> str | None:
-        if not available or not page:
-            return None
-        record = page[0] if direction is CursorDirection.PREVIOUS else page[-1]
-        attribute = {
-            "tasks": "task_id",
-            "run_items": "item_id",
-            "run_problem_items": "item_id",
-            "run_records": "record_id",
-            "task_items": "item_id",
-            "task_results": "result_id",
-            "notification_deliveries": "delivery_id",
-            "automation_definition_occurrences": "occurrence_id",
-            "operational_logs": "log_id",
-        }[kind]
-        identifier = getattr(record, attribute)
-        timestamp = (
-            record.emitted_at
-            if kind == "automation_definition_occurrences"
-            else record.occurred_at
-            if kind in {"operational_logs", "run_records"}
-            else record.created_at
-        )
-        return encode_cursor(kind, timestamp, identifier, direction, scope=scope)
+    _page_cursor = staticmethod(page_cursor)
 
     @classmethod
     def _storage_browser_query(cls, environ: dict) -> dict[str, object]:
@@ -13671,833 +13491,18 @@ class MediaFlowApi:
         )
         return self._response(start_response, 200, response or {})
 
-    # ------------------------------------------------------------------
-    # V2 Notification operations projections (bounded, digest-free)
-
-    def _notification_operations_projection(
-        self,
-        parts: list[str],
-        method: str,
-        environ: dict,
-        start_response: Callable,
-        principal: ResolvedApiPrincipal,
-    ):
-        """Dispatch the bounded V2 Notification operator projections.
-
-        The read documents are the exact, digest-free Webhook evidence the Web
-        journey consumes; the raw managed-configuration documents stay on the
-        existing /api/configuration surfaces. The two mutations here are
-        the digest-free exact-revision Webhook test and the Webhook-object-
-        scoped checked activation: the browser submits only the advertised
-        revision identity and optimistic version, while the configuration
-        digest and the resolved secret remain server-side. Delivery reads
-        compose the existing NotificationDeliveryService authority and add
-        only permission-aware recovery action metadata.
-        """
-
-        if parts[3] == "deliveries":
-            if method != "GET":
-                return self._error(start_response, 405, "method_not_allowed", "GET required")
-            if len(parts) != 5:
-                return self._error(start_response, 404, "not_found", "route was not found")
-            self._require(principal, ApiPermission.READ)
-            self._require_empty_query(environ, "operations notification delivery detail")
-            return self._notification_delivery_operator_detail(parts[4], start_response, principal)
-        if parts[3] != "webhooks" or len(parts) > 6:
-            return self._error(start_response, 404, "not_found", "route was not found")
-        if len(parts) == 6 and method == "POST" and parts[5] == "test":
-            self._require(principal, ApiPermission.MANAGE_CONFIGURATION)
-            self._require(principal, ApiPermission.ACTIVATE_CONFIGURATION)
-            return self._notification_webhook_operator_test(
-                parts[4], environ, start_response, principal
-            )
-        if len(parts) == 6:
-            # Retired draft/activate-draft commands are unknown entries, not
-            # method variants of a supported route.
-            return self._error(start_response, 404, "not_found", "route was not found")
-        if method != "GET":
-            return self._error(start_response, 405, "method_not_allowed", "GET required")
-        self._require(principal, ApiPermission.READ)
-        if self._configuration_service is None or self._configuration_objects is None:
-            return self._error(
-                start_response,
-                503,
-                "service_unavailable",
-                "managed configuration service is unavailable",
-            )
-        if len(parts) == 4:
-            bounds = self._notification_webhooks_inventory_query(environ)
-            return self._notification_webhooks_operator_page(
-                environ, start_response, principal, bounds
-            )
-        if len(parts) == 5:
-            self._require_empty_query(environ, "operations notification definition")
-            return self._notification_webhook_operator_detail(parts[4], start_response, principal)
-        return self._error(start_response, 404, "not_found", "route was not found")
-
-    def _notification_webhook_resolution(self, webhook_id: str, start_response: Callable):
-        """Resolve a Webhook definition from the current published revision.
-
-        Returns ``(active, raw)`` where ``raw`` is the bounded projected
-        definition from the immutable Active configuration. Webhook
-        definitions are published directly, so there is no open successor
-        Draft to resolve. Returns the bounded 503 response when the
-        configuration read fails (callers must return it unchanged); a
-        definition that is not in the Active revision raises ``LookupError``
-        exactly as the Automation resolution does.
-        """
-
-        if self._configuration_service is None or self._configuration_objects is None:
-            return self._error(
-                start_response,
-                503,
-                "service_unavailable",
-                "managed configuration service is unavailable",
-            )
-        try:
-            active = self._configuration_service.active()
-        except Exception:
-            return self._error(
-                start_response,
-                503,
-                "service_unavailable",
-                "managed configuration service is unavailable",
-            )
-        raw = None
-        if active is not None:
-            projected = self._configuration_objects.revision_detail(active.revision_id)[
-                "objects"
-            ].get("webhooks", [])
-            raw = next(
-                (
-                    item
-                    for item in projected
-                    if isinstance(item, dict) and item.get("id") == webhook_id
-                ),
-                None,
-            )
-        if raw is None:
-            raise LookupError(f"webhooks {webhook_id!r} was not found")
-        return active, raw
-
-    def _notification_webhook_publish_reason(
-        self,
-        principal: ResolvedApiPrincipal,
-    ) -> str | None:
-        """The one reason a definition mutation is unavailable, if any."""
-
-        if ApiPermission.MANAGE_CONFIGURATION not in principal.permissions:
-            return permission_unavailable_reason(
-                False,
-                ApiPermission.MANAGE_CONFIGURATION,
-                "the connected API principal cannot manage Webhook Definitions",
-            )
-        if ApiPermission.ACTIVATE_CONFIGURATION not in principal.permissions:
-            return permission_unavailable_reason(
-                False,
-                ApiPermission.ACTIVATE_CONFIGURATION,
-                "the connected API principal cannot publish configuration changes",
-            )
-        return None
-
-    def _notification_webhook_actions(
-        self,
-        webhook_id: str,
-        principal: ResolvedApiPrincipal,
-        *,
-        active,
-    ) -> dict:
-        """Backend-authoritative actions for one published Webhook document.
-
-        Every mutation is bound to the exact published Active revision and
-        requires both configuration-management and publication permission.
-        The signed test is the one bounded probe; it never publishes.
-        """
-
-        publish_reason = self._notification_webhook_publish_reason(principal)
-        revision_id = active.revision_id if active is not None else None
-        test_reason = publish_reason
-        return {
-            "detail": {
-                "available": True,
-                "reason": None,
-                "method": "GET",
-                "path": f"/api/operations/notifications/webhooks/{webhook_id}",
-                "sideEffects": "none",
-                "durableOutcome": None,
-                "nextAction": "inspect the exact bounded Webhook definition state",
-            },
-            "test": {
-                "available": test_reason is None,
-                "reason": test_reason,
-                "method": "POST",
-                "path": f"/api/operations/notifications/webhooks/{webhook_id}/test",
-                "sideEffects": "one_signed_test_request",
-                "durableOutcome": (
-                    "no durable change; only the bounded test outcome category is returned"
-                ),
-                "nextAction": (
-                    "test the exact current form after reviewing its endpoint and secret readiness"
-                ),
-            },
-            "edit": {
-                "available": publish_reason is None,
-                "reason": publish_reason,
-                "method": "PUT",
-                "path": (
-                    f"/api/configuration/revisions/{revision_id}/objects/webhooks/{webhook_id}"
-                    if revision_id is not None
-                    else None
-                ),
-                "sideEffects": "none",
-                "durableOutcome": (
-                    "the definition is validated and published as the new "
-                    "immutable Active configuration"
-                ),
-                "nextAction": "save the form to publish the definition",
-            },
-            "copy": {
-                "available": publish_reason is None,
-                "reason": publish_reason,
-                "method": "POST",
-                "path": (
-                    f"/api/configuration/revisions/{revision_id}/objects/webhooks/{webhook_id}/copy"
-                    if revision_id is not None
-                    else None
-                ),
-                "sideEffects": "none",
-                "durableOutcome": (
-                    "a copied, disabled Webhook definition is validated and published "
-                    "as the new immutable Active configuration"
-                ),
-                "nextAction": "open the disabled copy to edit it",
-            },
-            "enable": {
-                "available": publish_reason is None,
-                "reason": publish_reason,
-                "method": "POST",
-                "path": (
-                    f"/api/configuration/revisions/{revision_id}/objects/"
-                    f"webhooks/{webhook_id}/enable"
-                    if revision_id is not None
-                    else None
-                ),
-                "requiresConfirmation": True,
-                "sideEffects": "none",
-                "durableOutcome": (
-                    "the definition is enabled in the new immutable Active configuration; "
-                    "no notification is sent and no media work is created"
-                ),
-                "nextAction": "review the published state; the change is already effective",
-            },
-            "disable": {
-                "available": publish_reason is None,
-                "reason": publish_reason,
-                "method": "POST",
-                "path": (
-                    f"/api/configuration/revisions/{revision_id}/objects/"
-                    f"webhooks/{webhook_id}/disable"
-                    if revision_id is not None
-                    else None
-                ),
-                "requiresConfirmation": True,
-                "sideEffects": "none",
-                "durableOutcome": (
-                    "the definition is disabled in the new immutable Active configuration; "
-                    "no notification is sent and no media work is created"
-                ),
-                "nextAction": "review the published state; the change is already effective",
-            },
-            "delete": {
-                "available": publish_reason is None,
-                "reason": publish_reason,
-                "method": "DELETE",
-                "path": (
-                    f"/api/configuration/revisions/{revision_id}/objects/webhooks/{webhook_id}"
-                    if revision_id is not None
-                    else None
-                ),
-                "requiresConfirmation": True,
-                "sideEffects": "none",
-                "durableOutcome": (
-                    "the definition leaves the new immutable Active configuration; "
-                    "existing deliveries and their recorded effects are retained"
-                ),
-                "nextAction": (
-                    "review the current Webhook list; existing delivery records stay readable"
-                ),
-            },
-        }
-
-    def _notification_webhook_operator_document(
-        self,
-        raw: dict,
-        *,
-        principal: ResolvedApiPrincipal,
-        active,
-    ) -> dict:
-        """Bounded, digest-free V2 operator projection for one published definition."""
-
-        webhook_id = str(raw.get("id", ""))
-        operator = dict(raw)
-        operator["activeConfiguration"] = active_configuration_document(active)
-        operator["actions"] = self._notification_webhook_actions(
-            webhook_id, principal, active=active
-        )
-        return operator
-
-    @classmethod
-    def _notification_webhooks_inventory_query(cls, environ: dict) -> dict[str, object]:
-        """Parse the optional bounded continuation of the definitions list.
-
-        No query keeps the complete first-page contract. The only accepted
-        fields are one bounded ``limit`` and one ``after`` cursor naming an
-        already-read definition; anything else is refused instead of ignored.
-        """
-
-        query = parse_qs(str(environ.get("QUERY_STRING", "")), keep_blank_values=True)
-        if set(query).difference({"after", "limit"}) or any(
-            len(value) != 1 for value in query.values()
-        ):
-            raise ValueError("operations notification definitions accepts after and limit once")
-        limit = parse_bounded_limit(
-            query.get("limit", [str(cls.NOTIFICATION_DEFINITIONS_PAGE_LIMIT)])[0],
-            "operations notification definitions",
-        )
-        after = query.get("after", [None])[0]
-        if after is not None and (not after or len(after) > 64 or "\0" in after):
-            raise ValueError("operations notification definitions cursor is invalid")
-        return {"limit": limit, "after": after}
-
-    def _notification_webhooks_operator_page(
-        self,
-        environ: dict,
-        start_response: Callable,
-        principal: ResolvedApiPrincipal,
-        bounds: dict[str, object] | None = None,
-    ) -> None:
-        active = self._configuration_service.active()
-        manage = ApiPermission.MANAGE_CONFIGURATION in principal.permissions
-        activate_permitted = ApiPermission.ACTIVATE_CONFIGURATION in principal.permissions
-        if active is None:
-            if not manage:
-                create_reason = permission_unavailable_reason(
-                    False,
-                    ApiPermission.MANAGE_CONFIGURATION,
-                    "the connected API principal cannot create Webhook Definitions",
-                )
-            elif not activate_permitted:
-                create_reason = permission_unavailable_reason(
-                    False,
-                    ApiPermission.ACTIVATE_CONFIGURATION,
-                    "the connected API principal cannot publish configuration changes",
-                )
-            else:
-                create_reason = (
-                    "no Active configuration exists; managed configuration setup owns "
-                    "the first publication"
-                )
-            return self._response(
-                start_response,
-                200,
-                {
-                    "activeConfiguration": None,
-                    "items": [],
-                    "total": 0,
-                    "returned": 0,
-                    "truncated": False,
-                    "hasMore": False,
-                    "nextAfter": None,
-                    "supportedEvents": list(webhook_events_supported()),
-                    "actions": {
-                        "create": {
-                            "available": False,
-                            "reason": create_reason,
-                            "method": "POST",
-                            "path": None,
-                            "sideEffects": "none",
-                            "durableOutcome": "none",
-                            "nextAction": (
-                                "complete managed configuration setup, then create and "
-                                "apply Webhook definitions"
-                            ),
-                        },
-                    },
-                },
-            )
-        detail = self._configuration_objects.revision_detail(active.revision_id)
-        all_items = sorted(
-            (value for value in detail["objects"].get("webhooks", []) if isinstance(value, dict)),
-            key=lambda value: str(value.get("id", "")),
-        )
-        selection = bounds or {
-            "limit": self.NOTIFICATION_DEFINITIONS_PAGE_LIMIT,
-            "after": None,
-        }
-        limit = int(selection.get("limit") or self.NOTIFICATION_DEFINITIONS_PAGE_LIMIT)
-        after = selection.get("after")
-        start = 0
-        if after is not None:
-            start = next(
-                (index + 1 for index, value in enumerate(all_items) if value.get("id") == after),
-                -1,
-            )
-            if start < 0:
-                raise ValueError("operations notification definitions cursor is not in the Active")
-        active_page = all_items[start : start + limit]
-        has_more = start + len(active_page) < len(all_items)
-        next_after = str(active_page[-1].get("id")) if has_more and active_page else None
-        items = [
-            self._notification_webhook_operator_document(
-                value,
-                principal=principal,
-                active=active,
-            )
-            for value in active_page
-            if isinstance(value, dict)
-        ]
-        if not manage:
-            create_reason = permission_unavailable_reason(
-                False,
-                ApiPermission.MANAGE_CONFIGURATION,
-                "the connected API principal cannot create Webhook Definitions",
-            )
-        elif not activate_permitted:
-            create_reason = permission_unavailable_reason(
-                False,
-                ApiPermission.ACTIVATE_CONFIGURATION,
-                "the connected API principal cannot publish configuration changes",
-            )
-        else:
-            create_reason = None
-        return self._response(
-            start_response,
-            200,
-            {
-                "activeConfiguration": active_configuration_document(active),
-                "items": items,
-                "total": len(all_items),
-                "returned": len(items),
-                "truncated": has_more,
-                "hasMore": has_more,
-                "nextAfter": next_after,
-                "supportedEvents": list(webhook_events_supported()),
-                "actions": {
-                    "create": {
-                        "available": create_reason is None,
-                        "reason": create_reason,
-                        "method": "POST",
-                        "path": (
-                            f"/api/configuration/revisions/{active.revision_id}/objects/webhooks"
-                        ),
-                        "sideEffects": "none",
-                        "durableOutcome": (
-                            "the Webhook definition is validated and published "
-                            "as a new immutable Active configuration"
-                        ),
-                        "nextAction": "apply the definition; it becomes effective immediately",
-                    },
-                },
-            },
+    def _notification_routes(self) -> NotificationRoutes:
+        return NotificationRoutes(
+            repository=self._repository,
+            configuration_service=self._configuration_service,
+            configuration_objects=self._configuration_objects,
+            webhook_tests=self._webhook_tests,
+            notification_deliveries=self._notification_deliveries,
+            delivery_lease_seconds=self._notification_delivery_lease_seconds,
         )
 
-    def _notification_webhook_operator_detail(
-        self, webhook_id: str, start_response: Callable, principal: ResolvedApiPrincipal
-    ) -> None:
-        resolution = self._notification_webhook_resolution(webhook_id, start_response)
-        if not isinstance(resolution, tuple):
-            return resolution
-        active, raw = resolution
-        return self._response(
-            start_response,
-            200,
-            {
-                "webhook": self._notification_webhook_operator_document(
-                    raw,
-                    principal=principal,
-                    active=active,
-                ),
-                "activeConfiguration": active_configuration_document(active),
-                "supportedEvents": list(webhook_events_supported()),
-            },
-        )
-
-    def _notification_webhook_operator_test(
-        self,
-        webhook_id: str,
-        environ: dict,
-        start_response: Callable,
-        principal: ResolvedApiPrincipal,
-    ) -> None:
-        """Run the explicit signed Webhook test bound to one exact revision.
-
-        The browser submits only the advertised revision identity and
-        optimistic version. The configuration digest is resolved server-side
-        from the exact revision and handed to the existing signed-test
-        service, so the browser neither receives nor submits a digest, and
-        the resolved secret never leaves the process.
-        """
-
-        if self._webhook_tests is None or self._configuration_service is None:
-            return self._error(
-                start_response,
-                503,
-                "service_unavailable",
-                "managed Webhook test service is unavailable",
-            )
-        self._require_empty_query(environ, "operations notification Webhook test")
-        document = self._document(environ)
-        form_mode = "webhook" in document
-        if form_mode:
-            if set(document) != {"webhook", "expectedRevisionId", "expectedVersion"}:
-                raise ValueError(
-                    "Webhook form test requires the current form, expectedRevisionId and "
-                    "expectedVersion"
-                )
-            webhook = document["webhook"]
-            if not isinstance(webhook, dict):
-                raise ValueError("Webhook test form must be an object")
-        elif set(document) != {"expectedRevisionId", "expectedVersion"}:
-            raise ValueError(
-                "Webhook test requires the current form or expectedRevisionId and expectedVersion"
-            )
-        expected_revision_id = document["expectedRevisionId"]
-        if not isinstance(expected_revision_id, str) or not expected_revision_id.strip():
-            raise ValueError("Webhook test expectedRevisionId must be a non-empty string")
-        expected = document["expectedVersion"]
-        if isinstance(expected, bool) or not isinstance(expected, int):
-            raise ValueError("Webhook test expectedVersion must be an integer")
-        revision = self._configuration_service.require(expected_revision_id)
-        if revision.version != expected:
-            return self._webhook_test_stale_response(
-                start_response,
-                revision_id=revision.revision_id,
-                current_version=revision.version,
-            )
-        if form_mode:
-            # A create form names a definition that does not exist yet, so the
-            # form test binds only to the exact currently advertised Active
-            # baseline that the editor is editing against.
-            active = self._configuration_service.active()
-            if (
-                active is None
-                or active.revision_id != expected_revision_id
-                or active.version != expected
-            ):
-                return self._webhook_test_stale_response(
-                    start_response,
-                    revision_id=active.revision_id if active is not None else None,
-                    current_version=active.version if active is not None else None,
-                )
-            result = self._webhook_tests.test_definition(
-                webhook,
-                webhook_id=webhook_id,
-                actor=principal.principal_id,
-                baseline=active,
-            )
-            result["revision"] = {
-                "revisionId": active.revision_id,
-                "version": active.version,
-                "status": active.status.value,
-            }
-            return self._response(start_response, 200, result)
-        # A valid historical revision with a matching version is still not the
-        # displayed revision: only the exact currently advertised Active
-        # revision that contains this definition may be tested, and the
-        # rejection happens before any transport invocation.
-        resolution = self._notification_webhook_resolution(webhook_id, start_response)
-        if not isinstance(resolution, tuple):
-            return resolution
-        active, _raw = resolution
-        advertised = set()
-        if active is not None:
-            advertised.add(active.revision_id)
-        if expected_revision_id not in advertised:
-            return self._webhook_test_stale_response(
-                start_response,
-                revision_id=active.revision_id if active is not None else None,
-                current_version=active.version if active is not None else None,
-            )
-        result = self._webhook_tests.test(
-            expected_revision_id,
-            webhook_id,
-            expected_version=expected,
-            expected_digest=revision.digest,
-            actor=principal.principal_id,
-        )
-        # The digest is server-side binding evidence for the existing managed
-        # surfaces; the bounded operator outcome never carries it.
-        revision_evidence = dict(result.get("revision") or {})
-        revision_evidence.pop("digest", None)
-        result["revision"] = revision_evidence
-        return self._response(start_response, 200, result)
-
-    def _webhook_test_stale_response(
-        self,
-        start_response: Callable,
-        *,
-        revision_id: str | None,
-        current_version: int | None,
-    ):
-        return self._error(
-            start_response,
-            409,
-            "configuration_version_conflict",
-            "the selected Webhook revision is stale; reload before testing",
-            details={
-                "revisionId": revision_id,
-                "currentVersion": current_version,
-                "durableState": "no test request was sent",
-                "sideEffects": "none",
-                "retrySafe": True,
-                "nextAction": (
-                    "reload the Webhook definition, then test the exact current revision again"
-                ),
-            },
-        )
-
-    def _publish_webhook_form(
-        self,
-        *,
-        submission_id: str | None,
-        target_id: str | None,
-        actor: str,
-        action: str,
-        object_id: str | None,
-        expected_version: int,
-        source_revision_id: str,
-        receipt_action: str | None = None,
-        **kwargs,
-    ):
-        receipt_action = receipt_action or (
-            "copy" if action == "copy" else "guided_update" if object_id else "guided_create"
-        )
-        context = {
-            "submissionId": submission_id,
-            "baselineRevisionId": source_revision_id,
-            "baselineVersion": expected_version,
-        }
-        rolled_back = False
-        prepared = False
-
-        def record_prepared() -> None:
-            nonlocal prepared
-            prepared = True
-
-        def record_rollback() -> None:
-            nonlocal rolled_back
-            rolled_back = True
-
-        try:
-            return self._publish_configuration_object(
-                ConfigurationObjectKind.WEBHOOK_DEFINITION,
-                actor=actor,
-                action=action,
-                object_id=object_id,
-                expected_version=expected_version,
-                source_revision_id=source_revision_id,
-                audit_metadata=context if submission_id is not None else None,
-                on_prepared=record_prepared,
-                on_rollback=record_rollback,
-                **kwargs,
-            )
-        except Exception as error:
-            if rolled_back:
-                refusal = ResourceLibrarySaveError(
-                    "webhook_persistence_failed",
-                    "the Webhook publication was rolled back",
-                    status=503,
-                    durable_state="active_preserved",
-                    side_effects="none",
-                    next_action="restore configuration database writes, then read Active",
-                )
-            elif (
-                isinstance(error, ResourceLibrarySaveError)
-                and error.code == "resource_library_runtime_failed"
-            ):
-                refusal = ResourceLibrarySaveError(
-                    "webhook_runtime_failed",
-                    "the Webhook candidate could not be bound to the runtime",
-                    status=503,
-                    durable_state="active_preserved",
-                    side_effects="none",
-                    next_action="restore configuration runtime readiness, then read Active",
-                )
-            else:
-                refusal = error
-
-            if isinstance(refusal, ResourceLibrarySaveError):
-                code = refusal.code
-            elif isinstance(error, WebhookDefinitionRemoved):
-                code = "webhook_definition_not_found"
-            elif isinstance(error, LookupError):
-                # The selected definition left the exact Active this command was
-                # submitted against. Nothing was written, and the operator needs
-                # this request's own durable answer instead of a silent 404.
-                code = "webhook_definition_not_found"
-            elif isinstance(error, WebhookIdentifierInUse):
-                code = "webhook_id_already_exists"
-            elif isinstance(error, (ConfigurationActivationConflict, ConfigurationVersionConflict)):
-                code = "configuration_version_conflict"
-            elif isinstance(error, ValueError) and not prepared:
-                code = "invalid_request"
-            else:
-                code = None
-            if (
-                code is not None
-                and submission_id is not None
-                and target_id is not None
-                and self._system_settings is not None
-            ):
-                self._system_settings.record_submission_outcome(
-                    actor=actor,
-                    submission_id=submission_id,
-                    stage="publish",
-                    next_action="review the reported condition before saving again",
-                    kind=ConfigurationObjectKind.WEBHOOK_DEFINITION.value,
-                    object_id=target_id,
-                    action=receipt_action,
-                    extra={
-                        **context,
-                        "sourceId": object_id if action == "copy" else None,
-                        "code": code,
-                        **(
-                            {"field": error.field}
-                            if code == "invalid_request" and isinstance(error, WebhookFieldError)
-                            else {}
-                        ),
-                        **(
-                            {"reason": "candidate_validation_failed"}
-                            if isinstance(error, CandidateValidationFailed)
-                            else {}
-                        ),
-                    },
-                )
-            if refusal is not error:
-                raise refusal from error
-            if code is None and isinstance(error, ValueError):
-                raise RuntimeError("Webhook publication outcome is unconfirmed") from error
-            raise
-
-    def _publish_webhook_object(
-        self,
-        *,
-        document: dict,
-        expected: int,
-        value: dict | None,
-        source_revision_id: str,
-        principal: ResolvedApiPrincipal,
-        webhook_id: str,
-        action: str,
-        delete: bool = False,
-    ) -> tuple[object, str | None]:
-        """Publish one Webhook command and retain its exact submission outcome.
-
-        ``action`` is the configuration command this call performs (``save``,
-        ``enable``, ``disable`` or ``remove``); the receipt action recorded
-        beside the retained request identity names the operator action the
-        browser submitted, so a lost reply is only ever reconciled against the
-        same operator, object and action.
-        """
-
-        submission_id = document.get("submissionId")
-        if submission_id is not None and (
-            not isinstance(submission_id, str) or not submission_id.strip()
-        ):
-            raise ValueError("submissionId must be a non-empty string")
-        # Only a form command submits replacement values. Enable, disable and
-        # delete compose their candidate from the stored definition, and the
-        # removal command reports no published object back at all.
-        receipt_action = {
-            "create": "guided_create",
-            "save": "guided_update",
-            "enable": "enable",
-            "disable": "disable",
-            "remove": "guided_delete",
-        }[action]
-        revision = self._publish_webhook_form(
-            object_id=webhook_id if action != "create" else None,
-            value=value if action in {"create", "save"} else None,
-            expected_version=expected,
-            actor=principal.principal_id,
-            action=action,
-            source_revision_id=source_revision_id,
-            submission_id=submission_id,
-            target_id=webhook_id,
-            receipt_action=receipt_action,
-            **({} if not delete else {"delete": True}),
-        )
-        return revision, submission_id
-
-    def _notification_delivery_operator_detail(
-        self, delivery_id: str, start_response: Callable, principal: ResolvedApiPrincipal
-    ) -> None:
-        """Bounded delivery detail with permission-aware recovery actions.
-
-        The durable document comes from the shared NotificationDeliveryService
-        authority; this projection only adds backend-authoritative action
-        metadata so the Web journey can hide recovery controls with a truthful
-        reason when the connected principal lacks the recovery permission.
-        """
-
-        detail = self._notification_deliveries.detail(
-            delivery_id,
-            lease_seconds=self._notification_delivery_lease_seconds(),
-        )
-        manage = ApiPermission.MANAGE_CONFIGURATION in principal.permissions
-        available = set(detail.get("recovery", {}).get("availableActions") or [])
-        actions: dict[str, object] = {}
-        if "requeue-dead-letter" in available:
-            actions["requeue"] = {
-                "available": manage,
-                "reason": (
-                    None
-                    if manage
-                    else permission_unavailable_reason(
-                        manage,
-                        ApiPermission.MANAGE_CONFIGURATION,
-                        "the connected API principal cannot recover notification deliveries",
-                    )
-                ),
-                "method": "POST",
-                "path": f"/api/notifications/{delivery_id}/requeue",
-                "requiresConfirmation": True,
-                "sideEffects": "delivery_queue_state_only",
-                "durableOutcome": (
-                    "the dead-letter delivery returns to pending with the same identity; "
-                    "attempts are reset"
-                ),
-                "nextAction": (
-                    "confirm the requeue, then refresh this delivery to watch the worker reclaim it"
-                ),
-            }
-        if "resolve-stale" in available:
-            actions["resolveStale"] = {
-                "available": manage,
-                "reason": (
-                    None
-                    if manage
-                    else permission_unavailable_reason(
-                        manage,
-                        ApiPermission.MANAGE_CONFIGURATION,
-                        "the connected API principal cannot recover notification deliveries",
-                    )
-                ),
-                "method": "POST",
-                "path": f"/api/notifications/{delivery_id}/resolve-stale",
-                "requiresConfirmation": True,
-                "sideEffects": "delivery_queue_state_only",
-                "durableOutcome": (
-                    "the expired-lease delivery returns to pending with the same identity "
-                    "and attempts"
-                ),
-                "nextAction": (
-                    "confirm the stale resolution, then refresh this delivery to watch the "
-                    "worker reclaim it"
-                ),
-            }
-        detail["actions"] = actions
-        return self._response(start_response, 200, detail)
+    def _webhook_publication(self) -> WebhookPublication:
+        return WebhookPublication(self._publish_configuration_object, self._system_settings)
 
     def _pipeline_evidence_value(evidence) -> dict:
         return evidence.document()
