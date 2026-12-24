@@ -10,11 +10,11 @@ import {
   ManualOrganizeDialog,
   type ManualOrganizeDialogSession,
 } from "../operations/ManualOrganizeDialog";
+import { RunDetailPanel } from "../operations/RunDetailPanel";
 import {
   EMPTY_RUN_CONTROL_SESSION,
-  RunDetailPanel,
   type RunControlSession,
-} from "../operations/OperationsLanding";
+} from "../operations/use-run-detail-lifecycle";
 import { readRunDetailState } from "../operations/run-detail-state";
 import { runOverviewQueryOptions } from "../operations/run-query";
 import { TaskItemRecoverySessionProvider } from "../operations/task-item-recovery-session";
