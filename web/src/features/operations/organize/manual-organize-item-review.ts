@@ -1,6 +1,12 @@
+import type {
+  OrganizeIntentItemModel,
+  OrganizeIntentModel,
+} from "../../../entities/operations/organize";
+import type { FileDraft } from "./use-manual-organize-correction";
 import type { ManualPreviewItemModel } from "../../../entities/operations/preview";
 import type { TaskItemRecoveryModel } from "../../../entities/operations/task-item-recovery";
 import {
+  metadataKey,
   metadataTechnicalFailureSummary,
   previewItemTechnicalStage,
 } from "./manual-organize-review-text";
@@ -197,4 +203,48 @@ export function overviewPendingReason(
   }
   if (item.failure !== null) return item.failure.message;
   return item.nextAction ?? "该文件当前未就绪；核对当前事实后重新分析。";
+}
+
+/** The editable fields and validation for the current file's saved choice. */
+export function getManualOrganizeReviewDraft(
+  item: OrganizeIntentItemModel | undefined,
+  draft: FileDraft | undefined,
+  recognitionTypes:
+    OrganizeIntentModel["options"]["recognitionTypes"] | undefined,
+) {
+  const recognitionOptions = (recognitionTypes ?? []).filter(
+    (value) => value.enabled,
+  );
+  const savedRecognitionId = item?.choice.recognitionTypeId ?? "";
+  const savedMetadataKey =
+    item?.choice.metadata == null ? "" : metadataKey(item.choice.metadata);
+  const recognitionTypeId = draft?.recognitionTypeId ?? savedRecognitionId;
+  const metadata = draft?.metadataKey ?? savedMetadataKey;
+  const dirty =
+    recognitionTypeId !== savedRecognitionId || metadata !== savedMetadataKey;
+  const selected = recognitionOptions.find(
+    (value) => value.id === recognitionTypeId,
+  );
+
+  return {
+    saved: {
+      recognitionTypeId: savedRecognitionId,
+      metadataKey: savedMetadataKey,
+    },
+    values: { recognitionTypeId, metadataKey: metadata },
+    dirty,
+    recognitionOptions,
+    mappingComplete:
+      selected !== undefined &&
+      selected.namingPolicyId !== null &&
+      selected.classificationPolicyId !== null &&
+      selected.organizePolicyId !== null,
+    invalidMetadata:
+      dirty &&
+      metadata !== "" &&
+      item !== undefined &&
+      item.allowedMetadataIdentities.every(
+        (value) => metadataKey(value) !== metadata,
+      ),
+  };
 }
