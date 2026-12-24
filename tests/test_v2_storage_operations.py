@@ -296,7 +296,7 @@ class StorageOperationsJourney(unittest.TestCase):
         )
 
     def tearDown(self) -> None:
-        self.objects._setup_check_executor.shutdown(wait=True)
+        self.objects._diagnostics._executor.shutdown(wait=True)
         self.repository.close()
         self.configuration_repository.close()
         self.directory.cleanup()
@@ -633,7 +633,7 @@ class StorageOperationsJourney(unittest.TestCase):
                 # zero-Storage-read configuration projection.
                 self.assertEqual(set(self.nas.mutation_calls.values()), {0})
             finally:
-                objects._setup_check_executor.shutdown(wait=True)
+                objects._diagnostics._executor.shutdown(wait=True)
                 task_repository.close()
                 repository.close()
         finally:
@@ -642,7 +642,7 @@ class StorageOperationsJourney(unittest.TestCase):
     def test_inventory_without_active_and_setup_authority_is_not_an_empty_list(self) -> None:
         self.configuration_repository.close()
         self.repository.close()
-        self.objects._setup_check_executor.shutdown(wait=True)
+        self.objects._diagnostics._executor.shutdown(wait=True)
         self.directory.cleanup()
         # A fresh management-only bootstrap has no Active configuration.
         directory = tempfile.TemporaryDirectory()
@@ -703,7 +703,7 @@ class StorageOperationsJourney(unittest.TestCase):
 
         self.configuration_repository.close()
         self.repository.close()
-        self.objects._setup_check_executor.shutdown(wait=True)
+        self.objects._diagnostics._executor.shutdown(wait=True)
         self.directory.cleanup()
         directory = tempfile.TemporaryDirectory()
         try:
@@ -805,7 +805,7 @@ class StorageOperationsJourney(unittest.TestCase):
                 try:
                     inventory = objects.active_storage_management()
                 finally:
-                    objects._setup_check_executor.shutdown(wait=True)
+                    objects._diagnostics._executor.shutdown(wait=True)
             self.assertFalse(inventory["available"])
             self.assertEqual(inventory["reason"], "no_active")
             # The managed-activation marker is what makes this a recovery rather

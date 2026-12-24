@@ -1662,11 +1662,11 @@ class ManagedDestinationPrecheckTests(unittest.TestCase):
 
             repository, _, objects, draft = self._open(root)
             try:
-                self.assertTrue(objects._acquire_setup_check())
+                self.assertTrue(objects._diagnostics.try_acquire())
                 occupied = self._run(objects, draft)
                 self.assertEqual(occupied.failure_category, "capacity_unavailable")
                 self.assertIsNone(repository.get_destination_precheck(draft.revision_id))
-                objects._release_setup_check()
+                objects._diagnostics.release()
             finally:
                 repository.close()
 

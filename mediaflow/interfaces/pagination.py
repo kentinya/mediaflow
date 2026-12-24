@@ -229,3 +229,13 @@ def _validate_position(created_at: datetime, record_id: str) -> None:
         raise ValueError("cursor timestamp must use UTC")
     if not _CURSOR_ID.fullmatch(record_id):
         raise ValueError("cursor record ID is invalid")
+
+
+def parse_bounded_limit(raw: str, resource: str) -> int:
+    try:
+        limit = int(raw)
+    except ValueError as error:
+        raise ValueError(f"{resource} limit must be an integer") from error
+    if limit < 1 or limit > 100:
+        raise ValueError(f"{resource} limit must be between 1 and 100")
+    return limit

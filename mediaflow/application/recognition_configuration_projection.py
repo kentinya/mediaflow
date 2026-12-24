@@ -5,7 +5,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TypedDict
 
-from mediaflow.application.configuration_objects import ConfigurationObjectService
+from mediaflow.application.configuration_values import (
+    canonical_objects,
+)
 from mediaflow.domain.configuration_management import RuntimeSnapshotUnavailable
 from mediaflow.infrastructure.strategy_user_configuration import RECOGNITION_REFERENCE_SECTIONS
 
@@ -57,22 +59,16 @@ def _condition_document(value: object) -> dict[str, object]:
 def recognition_configuration_rows(
     document: Mapping[str, object],
 ) -> list[RecognitionConfigurationRow]:
-    return [
-        _row(item)
-        for item in ConfigurationObjectService._canonical_objects(
-            document, "recognitionConfigurations"
-        )
-    ]
+    return [_row(item) for item in canonical_objects(document, "recognitionConfigurations")]
 
 
 def recognition_configuration_detail(
     document: Mapping[str, object], object_id: str
 ) -> dict[str, object]:
-    objects = ConfigurationObjectService._canonical_objects
     subject = next(
         (
             item
-            for item in objects(document, "recognitionConfigurations")
+            for item in canonical_objects(document, "recognitionConfigurations")
             if item["id"] == object_id
         ),
         None,
@@ -97,7 +93,10 @@ def recognition_configuration_detail(
             continue
         policy_id = subject.get(field)
         policy = (
-            next((item for item in objects(document, section) if item["id"] == policy_id), None)
+            next(
+                (item for item in canonical_objects(document, section) if item["id"] == policy_id),
+                None,
+            )
             if policy_id
             else None
         )
@@ -116,9 +115,8 @@ def recognition_configuration_detail(
 def _destination(document: Mapping[str, object], target: object) -> dict[str, object]:
     if target is None:
         return {"state": "unconfigured", "library": None}
-    objects = ConfigurationObjectService._canonical_objects
     library = next(
-        (item for item in objects(document, "mediaLibraries") if item["id"] == target),
+        (item for item in canonical_objects(document, "mediaLibraries") if item["id"] == target),
         None,
     )
     if library is None:

@@ -1332,6 +1332,11 @@ class TransitionBoundaryTests(unittest.TestCase):
         """
 
         package = Path(mediaflow_package_path()).parent
+        runtime_modules = (
+            "infrastructure/sqlite_runtime.py",
+            # The adapter and schema name the kernel's scheduling table.
+            "infrastructure/sqlite_runtime_schema.py",
+        )
         expected = {
             "application/automation.py",
             # Task47.3: definition Run once admits through the shared kernel
@@ -1365,7 +1370,7 @@ class TransitionBoundaryTests(unittest.TestCase):
             "interfaces/service_api.py",
             "domain/task_scheduling.py",
             "application/task_scheduling.py",
-            "infrastructure/sqlite_runtime.py",
+            *runtime_modules,
         }
         markers = ("task_scheduling", "TaskSchedulingService", "claim_next_scheduled_task")
         consumers = {
@@ -1376,9 +1381,11 @@ class TransitionBoundaryTests(unittest.TestCase):
         self.assertEqual(consumers, expected)
         # The independent discovery/execution queues are gone; no second
         # global claim can bypass the Task scheduling kernel.
-        runtime = (package / "infrastructure" / "sqlite_runtime.py").read_text(encoding="utf-8")
-        self.assertNotIn("def claim_next_media_discovery", runtime)
-        self.assertNotIn("def claim_next_manual_execution", runtime)
+        for module in (*runtime_modules, "infrastructure/sqlite_run_queries.py"):
+            with self.subTest(module=module):
+                runtime = (package / module).read_text(encoding="utf-8")
+                self.assertNotIn("def claim_next_media_discovery", runtime)
+                self.assertNotIn("def claim_next_manual_execution", runtime)
 
 
 if __name__ == "__main__":

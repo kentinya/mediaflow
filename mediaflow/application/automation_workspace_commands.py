@@ -37,6 +37,9 @@ from uuid import NAMESPACE_URL, uuid5
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from mediaflow.application.configuration_objects import ConfigurationObjectService
+from mediaflow.application.configuration_values import (
+    canonical_objects,
+)
 from mediaflow.domain.automation import AutomationTaskDefinition, AutomationTaskRunMode
 from mediaflow.domain.configuration_management import (
     AutomationDefinitionSaveError,
@@ -306,7 +309,7 @@ class AutomationWorkspaceCommandService:
                 "storageId": _bounded(item.get("storageId"), MAX_DEFINITION_ID_LENGTH),
                 "storagePath": _bounded(item.get("storagePath"), MAX_DEFINITION_SCOPE_LENGTH),
             }
-            for item in self._objects._canonical_objects(active.document, "resourceLibraries")
+            for item in canonical_objects(active.document, "resourceLibraries")
         ]
         if permissions is None:
             # Direct service use (tests, internal callers) keeps the historic
@@ -2418,8 +2421,7 @@ class AutomationWorkspaceCommandService:
         object_id: str | None,
     ) -> None:
         resources = {
-            str(item.get("id")): item
-            for item in self._objects._canonical_objects(document, "resourceLibraries")
+            str(item.get("id")): item for item in canonical_objects(document, "resourceLibraries")
         }
         reference = str(value.get("resourceLibraryId") or "")
         target = resources.get(reference)

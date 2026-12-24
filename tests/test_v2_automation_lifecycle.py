@@ -28,6 +28,7 @@ from mediaflow.application.configuration_snapshot import ManagedConfigurationSer
 from mediaflow.domain.security import ApiPermission, ApiRole, ResolvedApiPrincipal
 from mediaflow.infrastructure.sqlite_configuration_management import SQLiteConfigurationRepository
 from mediaflow.infrastructure.sqlite_runtime import SQLiteTaskRepository
+from mediaflow.interfaces.automation_inventory import AutomationInventory
 from mediaflow.interfaces.service_api import MediaFlowApi
 from tests.account_fixtures import AccountSessions
 
@@ -752,7 +753,7 @@ class AutomationLifecycleApiTests(unittest.TestCase):
             patch(
                 "mediaflow.application.automation_workspace_commands.AUTOMATION_DEFINITION_CAP", 2
             ),
-            patch.object(MediaFlowApi, "_AUTOMATION_INVENTORY_CAP", 2),
+            patch.object(AutomationInventory, "_AUTOMATION_INVENTORY_CAP", 2),
         ):
             for definition_id, name in (("first", "A"), ("second", "Z")):
                 status, body = self.request(

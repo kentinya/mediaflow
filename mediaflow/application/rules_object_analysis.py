@@ -36,6 +36,9 @@ from mediaflow.application.classification import (
     ClassificationPreviewService,
 )
 from mediaflow.application.configuration_objects import ConfigurationObjectService
+from mediaflow.application.configuration_values import (
+    canonical_objects,
+)
 from mediaflow.application.media_parser import MediaParserService
 from mediaflow.application.metadata import (
     CandidateMatcher,
@@ -346,7 +349,7 @@ class RulesObjectAnalysisService:
     def _submitted_object(
         revision: ManagedConfigurationRevision, section: str, object_id: str | None
     ) -> dict[str, object] | None:
-        values = ConfigurationObjectService._canonical_objects(revision.document, section)
+        values = canonical_objects(revision.document, section)
         if object_id is None:
             # A create/copy candidate stages exactly one new object in the section;
             # the highest-ordered new row is the submitted candidate.
@@ -385,7 +388,7 @@ class RulesObjectAnalysisService:
         )
         policies = tuple(
             self._objects._metadata_policy_from_value(item)
-            for item in self._objects._canonical_objects(revision.document, "metadataPolicies")
+            for item in canonical_objects(revision.document, "metadataPolicies")
         )
         registry = MetadataPolicyRegistry(policies)
         policy = registry.resolve(str(normalized["id"]))
@@ -779,7 +782,7 @@ class RulesObjectAnalysisService:
             raise ValueError("NamingPolicy test requires a typed movie/TV sample")
         policies = tuple(
             self._objects._naming_policy(item)
-            for item in self._objects._canonical_objects(revision.document, "namingPolicies")
+            for item in canonical_objects(revision.document, "namingPolicies")
         )
         policy_id = str(stored.get("id"))
         normalized_input, context = self._objects._naming_context(sample)
@@ -844,9 +847,7 @@ class RulesObjectAnalysisService:
             raise ValueError("ClassificationPolicy test requires a typed identity sample")
         policies = tuple(
             self._objects._classification_policy(item)
-            for item in self._objects._canonical_objects(
-                revision.document, "classificationPolicies"
-            )
+            for item in canonical_objects(revision.document, "classificationPolicies")
         )
         policy_id = str(stored.get("id"))
         _, context = self._objects._classification_context(sample)

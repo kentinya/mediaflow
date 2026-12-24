@@ -229,7 +229,7 @@ class StoragePageLocalSaveTests(unittest.TestCase):
         )
 
     def tearDown(self) -> None:
-        self.objects._setup_check_executor.shutdown(wait=True)
+        self.objects._diagnostics._executor.shutdown(wait=True)
 
     def _evidence_gates(self, revision) -> None:
         for storage_id in ("source-storage", "media-target"):

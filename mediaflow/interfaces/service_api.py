@@ -8,12 +8,11 @@ import re
 import threading
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import asdict, dataclass, replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from enum import Enum
 from http.cookies import SimpleCookie
 from urllib.parse import parse_qs, quote, urlsplit
 from uuid import uuid4
-from zoneinfo import ZoneInfo
 
 from mediaflow.application.accounts import AccountService
 from mediaflow.application.api_tokens import ApiTokenService
@@ -25,7 +24,6 @@ from mediaflow.application.automation_execution_authority import (
     AutomationExecutionAuthority,
     AutomationExecutionIntentError,
 )
-from mediaflow.application.automation_record_display import automation_record_display
 from mediaflow.application.automation_run_once import (
     AutomationRunOnceError,
     AutomationRunOnceService,
@@ -35,7 +33,6 @@ from mediaflow.application.automation_settings import (
     AutomationSettingsService,
 )
 from mediaflow.application.automation_workspace_commands import (
-    AUTOMATION_DEFINITION_CAP,
     AUTOMATION_DEFINITION_FORM_FIELDS,
     AutomationWorkspaceCommandService,
 )
@@ -48,6 +45,10 @@ from mediaflow.application.configuration_objects import (
 from mediaflow.application.configuration_snapshot import (
     InvalidWebhookSecretReference,
     ManagedConfigurationService,
+)
+from mediaflow.application.configuration_values import (
+    canonical_objects,
+    is_canonical_object_id,
 )
 from mediaflow.application.explore import ExploreService
 from mediaflow.application.manual_organize import ManualOrganizeIntentService
@@ -163,15 +164,12 @@ from mediaflow.domain.notification import (
     WebhookFieldError,
 )
 from mediaflow.domain.operations_run import (
-    DISCOVERY_COMMAND_LABEL,
     RECOVERY_PROBLEM_TYPES,
     RUN_DISPOSITIONS,
     RUN_RECORD_KINDS,
     OperationsRunRecord,
-    OperationsRunStatus,
     OperationsRunTrigger,
     OperationsRunView,
-    known_command_label,
 )
 from mediaflow.domain.package_exchange import (
     MAX_CONFIGURATION_PACKAGE_BYTES,
@@ -188,11 +186,30 @@ from mediaflow.domain.task_persistence import (
 )
 from mediaflow.infrastructure.sqlite_runtime import SCHEMA_VERSION
 from mediaflow.infrastructure.webhook import UrllibWebhookTransport
+from mediaflow.interfaces.automation_inventory import (
+    AutomationInventory,
+    AutomationInventoryCursorStale,
+    automation_definition_document,
+    automation_occurrence_document,
+)
+from mediaflow.interfaces.automation_records import AutomationRecords
+from mediaflow.interfaces.operations_runs import (
+    RUN_DEFINITION_FILTER,
+    RUN_STATUS_FILTER_VALUES,
+    run_page_cursor,
+    run_time_filter,
+)
+from mediaflow.interfaces.operator_documents import (
+    active_configuration_document,
+    operations_run_document,
+    permission_unavailable_reason,
+)
 from mediaflow.interfaces.pagination import (
     CursorDirection,
     DecodedCursor,
     decode_directional_cursor,
     encode_cursor,
+    parse_bounded_limit,
 )
 from mediaflow.interfaces.v2_ui import v2_ui_asset
 
@@ -202,7 +219,6 @@ from mediaflow.interfaces.v2_ui import v2_ui_asset
 _TASK_COMMAND_FILTER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}")
 # The bounded Automation definition identity grammar shared by the definition
 # reads and the execution-record selector: one URI-safe, length-bounded token.
-_AUTOMATION_DEFINITION_FILTER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}")
 
 # Historical Task/Job/TaskItem/Result keys that must never leave the API: claim
 # and fence evidence, internal scope hints and fingerprint values.  The V2
@@ -335,15 +351,6 @@ class _CurrentConfiguredPermissionAuthority:
 
         runtime = load_runtime_configuration(active.document)
         return runtime.api_principals
-
-
-class _AutomationInventoryCursorStale(ValueError):
-    """A definition page cursor whose exact boundary left the submitted population.
-
-    This is a *recoverable* read condition: the inventory changed under a
-    bounded page, so the operator gets an explicit stale-page read with a
-    refresh action instead of a silently different page or a generic rejection.
-    """
 
 
 @dataclass(frozen=True)
@@ -1580,7 +1587,7 @@ class MediaFlowApi:
                 str(error),
                 details={"sideEffects": "none", "nextAction": error.next_action},
             )
-        except _AutomationInventoryCursorStale as error:
+        except AutomationInventoryCursorStale as error:
             # A bounded page whose exact boundary definition left the submitted
             # population is a recoverable stale read, not a malformed request:
             # the operator gets the truthful condition and a refresh action.
@@ -2282,7 +2289,7 @@ class MediaFlowApi:
                 raise ValueError(
                     "operations organize execution list query contains unsupported fields"
                 )
-            limit = self._parse_bounded_limit(values.get("limit", ["50"])[0], "execution")
+            limit = parse_bounded_limit(values.get("limit", ["50"])[0], "execution")
             preview_id = values.get("previewId", [None])[0]
             intent_id = values.get("intentId", [None])[0]
             reader = None
@@ -3087,7 +3094,7 @@ class MediaFlowApi:
         if parts == ["api", "workers"]:
             if method != "GET":
                 return self._error(start_response, 405, "method_not_allowed", "GET required")
-            limit = self._parse_bounded_limit(
+            limit = parse_bounded_limit(
                 parse_qs(str(environ.get("QUERY_STRING", "")), keep_blank_values=True).get(
                     "limit", ["50"]
                 )[0],
@@ -4539,9 +4546,7 @@ class MediaFlowApi:
                 self._publish_runtime_binding(prepared[0])
             resource = next(
                 item
-                for item in self._configuration_objects._canonical_objects(
-                    revision.document, "resourceLibraries"
-                )
+                for item in canonical_objects(revision.document, "resourceLibraries")
                 if item.get("id") == parts[2]
             )
             return self._response(
@@ -4642,9 +4647,7 @@ class MediaFlowApi:
                 self._publish_runtime_binding(prepared[0])
             resource = next(
                 item
-                for item in self._configuration_objects._canonical_objects(
-                    revision.document, "resourceLibraries"
-                )
+                for item in canonical_objects(revision.document, "resourceLibraries")
                 if item.get("id") == candidate["id"]
             )
             return self._response(
@@ -4856,9 +4859,7 @@ class MediaFlowApi:
                 self._publish_runtime_binding(prepared[0])
             library = next(
                 item
-                for item in self._configuration_objects._canonical_objects(
-                    revision.document, "mediaLibraries"
-                )
+                for item in canonical_objects(revision.document, "mediaLibraries")
                 if item.get("id") == parts[2]
             )
             return self._response(
@@ -4937,9 +4938,7 @@ class MediaFlowApi:
                 self._publish_runtime_binding(prepared[0])
             library = next(
                 item
-                for item in self._configuration_objects._canonical_objects(
-                    revision.document, "mediaLibraries"
-                )
+                for item in canonical_objects(revision.document, "mediaLibraries")
                 if item.get("id") == candidate["id"]
             )
             return self._response(
@@ -8139,7 +8138,7 @@ class MediaFlowApi:
             len(value) != 1 for value in values.values()
         ):
             raise ValueError(f"{resource} query accepts limit and cursor once")
-        limit = MediaFlowApi._parse_bounded_limit(values.get("limit", ["100"])[0], resource)
+        limit = parse_bounded_limit(values.get("limit", ["100"])[0], resource)
         raw_cursor = values.get("cursor")
         cursor = (
             decode_directional_cursor(raw_cursor[0], kind, expected_scope=scope)
@@ -8173,7 +8172,7 @@ class MediaFlowApi:
             len(value) != 1 for value in values.values()
         ):
             raise ValueError("notification query accepts limit, status, and cursor once")
-        limit = MediaFlowApi._parse_bounded_limit(values.get("limit", ["100"])[0], "notification")
+        limit = parse_bounded_limit(values.get("limit", ["100"])[0], "notification")
         raw_status = values.get("status")
         if raw_status is None or raw_status[0] == "all":
             status = None
@@ -8201,7 +8200,7 @@ class MediaFlowApi:
             len(value) != 1 for value in values.values()
         ):
             raise ValueError("log query accepts limit, level, and cursor once")
-        limit = MediaFlowApi._parse_bounded_limit(values.get("limit", ["100"])[0], "log")
+        limit = parse_bounded_limit(values.get("limit", ["100"])[0], "log")
         raw_level = values.get("level", ["all"])[0]
         if raw_level == "all":
             level = None
@@ -8229,9 +8228,7 @@ class MediaFlowApi:
             len(value) != 1 for value in values.values()
         ):
             raise ValueError(f"{resource} query accepts limit and cursor once")
-        limit = MediaFlowApi._parse_bounded_limit(
-            values.get("limit", ["100"])[0], resource.rstrip("s")
-        )
+        limit = parse_bounded_limit(values.get("limit", ["100"])[0], resource.rstrip("s"))
         raw_cursor = values.get("cursor")
         return limit, decode_directional_cursor(raw_cursor[0], resource) if raw_cursor else None
 
@@ -8252,7 +8249,7 @@ class MediaFlowApi:
             len(value) != 1 for value in values.values()
         ):
             raise ValueError("task query accepts limit, cursor, status, and command once")
-        limit = MediaFlowApi._parse_bounded_limit(values.get("limit", ["100"])[0], "task")
+        limit = parse_bounded_limit(values.get("limit", ["100"])[0], "task")
         raw_status = values.get("status", ["all"])[0]
         if raw_status in {"", "all"}:
             status = None
@@ -8292,8 +8289,8 @@ class MediaFlowApi:
         raw_item_cursor = values.get("itemCursor")
         raw_result_cursor = values.get("resultCursor")
         return (
-            MediaFlowApi._parse_bounded_limit(values.get("itemLimit", ["100"])[0], "task item"),
-            MediaFlowApi._parse_bounded_limit(values.get("resultLimit", ["100"])[0], "task result"),
+            parse_bounded_limit(values.get("itemLimit", ["100"])[0], "task item"),
+            parse_bounded_limit(values.get("resultLimit", ["100"])[0], "task result"),
             decode_directional_cursor(raw_item_cursor[0], "task_items")
             if raw_item_cursor
             else None,
@@ -8354,16 +8351,6 @@ class MediaFlowApi:
         )
         return encode_cursor(kind, timestamp, identifier, direction, scope=scope)
 
-    @staticmethod
-    def _parse_bounded_limit(raw: str, resource: str) -> int:
-        try:
-            limit = int(raw)
-        except ValueError as error:
-            raise ValueError(f"{resource} limit must be an integer") from error
-        if limit < 1 or limit > 100:
-            raise ValueError(f"{resource} limit must be between 1 and 100")
-        return limit
-
     @classmethod
     def _storage_browser_query(cls, environ: dict) -> dict[str, object]:
         query = parse_qs(str(environ.get("QUERY_STRING", "")), keep_blank_values=True)
@@ -8374,7 +8361,7 @@ class MediaFlowApi:
         if not storage_id:
             raise ValueError("Storage browser storageId is required")
         path = query.get("path", [""])[0]
-        limit = cls._parse_bounded_limit(query.get("limit", ["50"])[0], "Storage browser")
+        limit = parse_bounded_limit(query.get("limit", ["50"])[0], "Storage browser")
         cursor = query.get("cursor", [None])[0]
         if cursor == "":
             raise ValueError("Storage browser cursor must not be empty")
@@ -8436,7 +8423,7 @@ class MediaFlowApi:
         return {
             "resource_library_id": resource_library_id,
             "path": query.get("path", [""])[0],
-            "limit": cls._parse_bounded_limit(query.get("limit", ["50"])[0], "Files"),
+            "limit": parse_bounded_limit(query.get("limit", ["50"])[0], "Files"),
             "cursor": cursor,
         }
 
@@ -8454,7 +8441,7 @@ class MediaFlowApi:
         return {
             "media_library_id": media_library_id,
             "path": query.get("path", [""])[0],
-            "limit": cls._parse_bounded_limit(query.get("limit", ["50"])[0], "Files"),
+            "limit": parse_bounded_limit(query.get("limit", ["50"])[0], "Files"),
             "cursor": cursor,
         }
 
@@ -8475,7 +8462,7 @@ class MediaFlowApi:
             "storage_id": storage_id,
             "resource_library_id": query.get("resourceLibrary", [None])[0],
             "path": query.get("path", [""])[0],
-            "limit": cls._parse_bounded_limit(query.get("limit", ["50"])[0], "Files"),
+            "limit": parse_bounded_limit(query.get("limit", ["50"])[0], "Files"),
             "cursor": cursor,
         }
 
@@ -9708,7 +9695,7 @@ class MediaFlowApi:
         # operator can make a legal identity correction without inventing a
         # provider payload or falling back to the standalone intent editor.
         self._attach_allowed_metadata_identities(document, items, intent)
-        choice_reason = self._organize_unavailable_reason(
+        choice_reason = permission_unavailable_reason(
             manage_permitted,
             ApiPermission.MANAGE_MANUAL_ORGANIZE,
             "the connected API principal cannot edit this manual intent",
@@ -9983,268 +9970,11 @@ class MediaFlowApi:
                 if isinstance(value, dict)
             ]
 
-    def _organize_unavailable_reason(
-        self, permitted: bool, permission: ApiPermission, message: str
-    ) -> str | None:
-        if permitted:
-            return None
-        return f"{message} (required permission: {permission.value})"
-
     def _organize_intent_limit(self) -> int:
         limit = getattr(self._manual_intents, "MAX_ITEMS", None)
         return limit if isinstance(limit, int) else 0
 
-    _AUTOMATION_OPERATOR_DENIED_KEYS = frozenset(
-        {
-            "plan",
-            "planFingerprint",
-            "sourceFingerprint",
-            "storageFingerprint",
-            "definitionFingerprint",
-            "definitionCurrentFingerprint",
-            "configurationRevisionDigest",
-            "configurationSnapshotDigest",
-            "digest",
-        }
-    )
-
-    @classmethod
-    def _strip_automation_operator_evidence(
-        cls, value: object, *, drop_definition_version: bool = False
-    ) -> object:
-        """Rebuild operator evidence without digests, fingerprints or raw plans.
-
-        The V2 Automation journey consumes bounded operator projections. The
-        revision digests, definition fingerprints, source fingerprints and
-        organize plans that the managed-configuration and automation services
-        publish are server-side binding evidence; they stay on the existing
-        surfaces and never enter these documents.
-        """
-
-        if isinstance(value, dict):
-            return {
-                key: cls._strip_automation_operator_evidence(
-                    item, drop_definition_version=drop_definition_version
-                )
-                for key, item in value.items()
-                if key not in cls._AUTOMATION_OPERATOR_DENIED_KEYS
-                and not (drop_definition_version and key == "definitionVersion")
-            }
-        if isinstance(value, list):
-            return [
-                cls._strip_automation_operator_evidence(
-                    item, drop_definition_version=drop_definition_version
-                )
-                for item in value
-            ]
-        return value
-
-    @staticmethod
-    def _automation_active_configuration(active) -> dict | None:
-        """The exact immutable Active identity, without its digest evidence."""
-
-        if active is None:
-            return None
-        return {
-            "revisionId": active.revision_id,
-            "version": active.version,
-            "revisionSequence": active.revision_sequence,
-            "status": active.status.value,
-        }
-
-    @staticmethod
-    def _automation_resource_library_options(objects: object) -> list[dict]:
-        """Bounded ResourceLibrary options for the definition form."""
-
-        values = objects.get("resourceLibraries") if isinstance(objects, dict) else None
-        options: list[dict] = []
-        for value in values or []:
-            if not isinstance(value, dict) or not isinstance(value.get("id"), str):
-                continue
-            options.append(
-                {
-                    "id": value["id"],
-                    "name": value.get("name") if isinstance(value.get("name"), str) else None,
-                    "enabled": value.get("enabled") is True,
-                }
-            )
-        return options[:100]
-
-    def _automation_definition_actions(
-        self,
-        definition_id: str,
-        principal: ResolvedApiPrincipal,
-        *,
-        active,
-        in_active: bool = True,
-    ) -> dict:
-        """Backend-authoritative action metadata for one Active definition.
-
-        Every advertised command consumes the current published definition
-        directly; retained history is read-only and is never substituted for a
-        definition that can still be copied or run.
-        """
-
-        permissions = principal.permissions
-        manage = ApiPermission.MANAGE_CONFIGURATION in permissions
-        run_once_reason = self._organize_unavailable_reason(
-            ApiPermission.EXECUTE_MANUAL_ORGANIZE in permissions,
-            ApiPermission.EXECUTE_MANUAL_ORGANIZE,
-            "the connected API principal cannot execute an organizing Run once",
-        )
-        not_active_reason = (
-            "this definition was removed; retained history is read-only and cannot be run"
-        )
-        return {
-            "detail": {
-                "available": True,
-                "reason": None,
-                "method": "GET",
-                "path": (f"/api/operations/automation/task-definitions/{definition_id}"),
-                "sideEffects": "none",
-                "durableOutcome": None,
-                "nextAction": ("inspect the durable definition, schedule and occurrence state"),
-            },
-            "occurrences": {
-                "available": True,
-                "reason": None,
-                "method": "GET",
-                "path": (
-                    f"/api/operations/automation/task-definitions/{definition_id}/occurrences"
-                ),
-                "sideEffects": "none",
-                "durableOutcome": None,
-                "nextAction": "inspect the bounded occurrence history and its linked work",
-            },
-            "runOnce": {
-                # Definition-bound Run once.  The backend derives the manifest
-                # from the published definition's own ResourceLibrary/sub-scope,
-                # so no file picker is involved.  A *disabled* published schedule
-                # is explicitly runnable once; retained history is not.
-                "available": run_once_reason is None and in_active,
-                "reason": run_once_reason if in_active else not_active_reason,
-                "method": "POST",
-                "path": f"/api/operations/automation/task-definitions/{definition_id}/run-once",
-                "sideEffects": "none",
-                "durableOutcome": (
-                    "a durable organizing task for the saved scope is admitted and executed "
-                    "through the existing Worker after complete scope and plan checks"
-                ),
-                "nextAction": (
-                    "start Run once and inspect progress, independent results and "
-                    "recovery in its linked task"
-                ),
-            },
-            "copy": {
-                "available": manage and in_active,
-                "reason": (
-                    self._organize_unavailable_reason(
-                        manage,
-                        ApiPermission.MANAGE_CONFIGURATION,
-                        "the connected API principal cannot copy Automation Task Definitions",
-                    )
-                    if not manage
-                    else (
-                        None
-                        if in_active
-                        else "this definition was removed; retained history is read-only"
-                    )
-                ),
-                "method": "POST",
-                "path": f"/api/automation/task-definitions/{definition_id}/copy",
-                "sideEffects": "none",
-                "durableOutcome": (
-                    "the copied definition is validated and published as the new Active"
-                ),
-                "nextAction": "open the copied definition, then apply any wanted change",
-            },
-        }
-
-    @staticmethod
-    def _automation_operator_execution_state(operator, *, historical):
-        state = (
-            "historical"
-            if historical
-            else "enabled"
-            if operator.get("enabled") is True
-            else "disabled"
-        )
-        operator["executionReadiness"] = {
-            "state": state,
-            "explanation": {
-                "enabled": "The saved schedule is enabled. Each run still checks current "
-                "execution permission, source availability and its actual plans before effects.",
-                "disabled": "The saved schedule is disabled; it emits no new scheduled work.",
-                "historical": "This definition was removed; retained history is read-only.",
-                "unavailable": "The saved definition cannot currently be consumed safely.",
-            }[state],
-            "nextAction": (
-                "inspect retained results; removed work is never restarted by reading history"
-                if historical
-                else "review the saved scope and limits in the checked definition editor"
-            ),
-        }
-        return operator
-
-    def _automation_definition_operator_document(
-        self,
-        document: dict,
-        *,
-        principal: ResolvedApiPrincipal,
-        active=None,
-        in_active: bool = True,
-        historical: bool = False,
-    ) -> dict:
-        """Bounded, digest-free V2 operator projection for one definition."""
-
-        definition_id = str(document.get("id", ""))
-        operator = self._strip_automation_operator_evidence(document)
-        if historical:
-            # A removed definition is retained history: truthful labelling,
-            # never Active state, never revived authority.
-            operator["definitionState"] = "historical"
-            operator["historicalState"] = "removed"
-            operator["activeConfiguration"] = self._automation_active_configuration(active)
-            operator["actions"] = self._automation_definition_actions(
-                definition_id,
-                principal,
-                active=active,
-                in_active=False,
-            )
-            return self._automation_operator_execution_state(operator, historical=True)
-        operator["definitionState"] = "active"
-        operator["activeConfiguration"] = self._automation_active_configuration(active)
-        operator["actions"] = self._automation_definition_actions(
-            definition_id,
-            principal,
-            active=active,
-            in_active=in_active,
-        )
-        return self._automation_operator_execution_state(operator, historical=False)
-
-    def _automation_occurrence_operator_document(self, document: dict) -> dict:
-        """Bounded occurrence projection with exact linked-work transports."""
-
-        operator = self._strip_automation_operator_evidence(document)
-        actions: dict[str, object] = {}
-        task_id = operator.get("taskId")
-        if isinstance(task_id, str) and task_id:
-            actions["task"] = {
-                "available": True,
-                "reason": None,
-                "method": "GET",
-                "path": f"/api/operations/tasks/{task_id}",
-                "sideEffects": "none",
-                "durableOutcome": None,
-                "nextAction": None,
-            }
-        operator["actions"] = actions
-        return operator
-
     # -- Unified Operations run inventory (Slice 42 RO-1/RO-2) ------------
-
-    _RUNS_STATUS_FILTER_VALUES = frozenset(value.value for value in OperationsRunStatus)
-    _RUNS_TIME_FILTER = re.compile(r"\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|\+00:00)?)?")
 
     def _operations_problem_files_projection(
         self,
@@ -10296,7 +10026,7 @@ class MediaFlowApi:
             item = record.item
             items.append(
                 {
-                    "run": self._operations_run_document(record.overview),
+                    "run": operations_run_document(record.overview),
                     "item": self._task_item_document(
                         item,
                         bounded=True,
@@ -10340,7 +10070,7 @@ class MediaFlowApi:
         allowed = {"limit", "cursor", "problem", "from", "to"}
         if set(values).difference(allowed) or any(len(value) != 1 for value in values.values()):
             raise ValueError("problem file query accepts limit, cursor, problem, from, and to once")
-        limit = cls._parse_bounded_limit(values.get("limit", ["20"])[0], "problem file")
+        limit = parse_bounded_limit(values.get("limit", ["20"])[0], "problem file")
         raw_problem = values.get("problem", [""])[0]
         if raw_problem in {"", "all"}:
             problem_type = None
@@ -10348,8 +10078,8 @@ class MediaFlowApi:
             problem_type = raw_problem
         else:
             raise ValueError("problem file type is invalid")
-        created_after = cls._run_time_filter(values.get("from", [""])[0], "from")
-        created_before = cls._run_time_filter(values.get("to", [""])[0], "to")
+        created_after = run_time_filter(values.get("from", [""])[0], "from")
+        created_before = run_time_filter(values.get("to", [""])[0], "to")
         scope = ";".join(
             (
                 f"principal={principal_id}",
@@ -10467,7 +10197,7 @@ class MediaFlowApi:
                 "operations runs query accepts limit, cursor, status, command, q, from, to, "
                 "attention, view, problem, source, definition, and trigger once"
             )
-        limit = MediaFlowApi._parse_bounded_limit(values.get("limit", ["50"])[0], "run")
+        limit = parse_bounded_limit(values.get("limit", ["50"])[0], "run")
         raw_view = values.get("view", ["all"])[0]
         if raw_view in {"", "all"}:
             view = None
@@ -10496,7 +10226,7 @@ class MediaFlowApi:
         raw_status = values.get("status", [""])[0]
         if raw_status in {"", "all"}:
             status = None
-        elif raw_status in cls._RUNS_STATUS_FILTER_VALUES:
+        elif raw_status in RUN_STATUS_FILTER_VALUES:
             status = raw_status
         else:
             raise ValueError("operations run status filter is invalid")
@@ -10534,7 +10264,7 @@ class MediaFlowApi:
         # is submitted.
         raw_definition = values.get("definition", [""])[0]
         definition_id = None if raw_definition in {"", "all"} else raw_definition
-        if definition_id is not None and not _AUTOMATION_DEFINITION_FILTER.fullmatch(definition_id):
+        if definition_id is not None and not RUN_DEFINITION_FILTER.fullmatch(definition_id):
             raise ValueError("operations run definition filter is invalid")
         raw_trigger = values.get("trigger", [""])[0]
         if raw_trigger in {"", "all"}:
@@ -10543,8 +10273,8 @@ class MediaFlowApi:
             trigger = raw_trigger
         else:
             raise ValueError("operations run trigger filter is invalid")
-        created_after = cls._run_time_filter(values.get("from", [""])[0], "from")
-        created_before = cls._run_time_filter(values.get("to", [""])[0], "to")
+        created_after = run_time_filter(values.get("from", [""])[0], "from")
+        created_before = run_time_filter(values.get("to", [""])[0], "to")
         scope = cls._operations_runs_scope(
             principal_id=principal_id,
             status=status,
@@ -10585,35 +10315,6 @@ class MediaFlowApi:
             "created_before": created_before,
             "scope": scope,
         }
-
-    @staticmethod
-    def _run_time_filter(raw: str, field: str) -> datetime | None:
-        """Parse one bounded creation-time boundary.
-
-        Only UTC ISO-8601 forms are accepted; anything else is a rejected
-        filter value rather than an ignored one, so a silent filter mismatch
-        can never look like an empty population.
-        """
-
-        if raw in {"", "all"}:
-            return None
-        # parse_qs has already decoded the query string, so a literal "+"
-        # arrived as a space; restore the UTC designator before validating.
-        raw = raw.replace(" 00:00", "+00:00").replace(" ", "+")
-        if not MediaFlowApi._RUNS_TIME_FILTER.fullmatch(raw):
-            raise ValueError(f"operations run {field} filter is invalid")
-        normalized = raw.replace("Z", "+00:00")
-        if "T" not in normalized:
-            normalized = normalized.replace("+00:00", "") + "T00:00:00+00:00"
-        elif not normalized.endswith("+00:00"):
-            normalized += "+00:00"
-        try:
-            parsed = datetime.fromisoformat(normalized)
-        except ValueError as error:
-            raise ValueError(f"operations run {field} filter is invalid") from error
-        if parsed.utcoffset() != timedelta(0):
-            raise ValueError(f"operations run {field} filter must use UTC")
-        return parsed
 
     @staticmethod
     def _operations_runs_scope(
@@ -10753,10 +10454,10 @@ class MediaFlowApi:
                     "unified job/task run inventory, deduplicated by explicit task linkage"
                 ),
                 "sideEffects": "none",
-                "previous_cursor": self._run_page_cursor(
+                "previous_cursor": run_page_cursor(
                     page, has_previous, CursorDirection.PREVIOUS, scope
                 ),
-                "next_cursor": self._run_page_cursor(page, has_next, CursorDirection.NEXT, scope),
+                "next_cursor": run_page_cursor(page, has_next, CursorDirection.NEXT, scope),
             },
         )
 
@@ -11125,9 +10826,7 @@ class MediaFlowApi:
         allowed = {"limit", "cursor", "problem"}
         if set(values).difference(allowed) or any(len(value) != 1 for value in values.values()):
             raise ValueError("run problem item query accepts limit, cursor, and problem once")
-        limit = MediaFlowApi._parse_bounded_limit(
-            values.get("limit", ["20"])[0], "run problem item"
-        )
+        limit = parse_bounded_limit(values.get("limit", ["20"])[0], "run problem item")
         problem = values.get("problem", [""])[0]
         if problem not in RECOVERY_PROBLEM_TYPES:
             raise ValueError("run problem item type is invalid")
@@ -11165,7 +10864,7 @@ class MediaFlowApi:
         allowed = {"limit", "cursor", "status"}
         if set(values).difference(allowed) or any(len(value) != 1 for value in values.values()):
             raise ValueError("run item query accepts limit, cursor, and status once")
-        limit = MediaFlowApi._parse_bounded_limit(values.get("limit", ["20"])[0], "run item")
+        limit = parse_bounded_limit(values.get("limit", ["20"])[0], "run item")
         raw_status = values.get("status", [""])[0]
         if raw_status in {"", "all"}:
             disposition = None
@@ -11192,7 +10891,7 @@ class MediaFlowApi:
         allowed = {"limit", "cursor", "kind"}
         if set(values).difference(allowed) or any(len(value) != 1 for value in values.values()):
             raise ValueError("run record query accepts limit, cursor, and kind once")
-        limit = MediaFlowApi._parse_bounded_limit(values.get("limit", ["20"])[0], "run record")
+        limit = parse_bounded_limit(values.get("limit", ["20"])[0], "run record")
         raw_kind = values.get("kind", [""])[0]
         if raw_kind in {"", "all"}:
             kind = None
@@ -11639,99 +11338,11 @@ class MediaFlowApi:
         )
         return self._response(start_response, 200, package)
 
-    @staticmethod
-    def _run_page_cursor(
-        page: tuple,
-        available: bool,
-        direction: CursorDirection,
-        scope: str,
-    ) -> str | None:
-        if not available or not page:
-            return None
-        record = page[0] if direction is CursorDirection.PREVIOUS else page[-1]
-        return encode_cursor(
-            "operations_runs",
-            record.created_at,
-            record.run_id,
-            direction,
-            scope=scope,
-        )
-
     def _task_center_run_document(self, overview) -> dict[str, object]:
-        document = self._operations_run_document(overview)
+        document = operations_run_document(overview)
         counts = overview.file_result_counts
         document["file_result_counts"] = dict(counts) if counts is not None else None
         return document
-
-    def _operations_run_document(self, overview) -> dict[str, object]:
-        """One bounded, secret-free inventory/overview run document.
-
-        The raw scope path is never published: only the bounded relative
-        scope identity survives redaction, and an unknown legacy command gets
-        an honest ``recognizedCommand: false`` label rather than a guessed
-        business meaning.
-        """
-
-        command = overview.command
-        label = known_command_label(command) if command else None
-        if overview.run_kind == "discovery":
-            # A bounded discovery carries no Task command family; its bounded
-            # business label is the discovery kind label the inventory
-            # derives from its own durable record.
-            label = DISCOVERY_COMMAND_LABEL
-        document: dict[str, object] = {
-            "run_kind": overview.run_kind,
-            "run_id": overview.run_id,
-            "command": command,
-            "command_label": label,
-            "recognized_command": overview.recognized_command and label is not None,
-            "status": overview.status.value,
-            "trigger": overview.trigger.value,
-            "created_at": overview.created_at.isoformat(),
-            "updated_at": overview.updated_at.isoformat(),
-            "task_id": overview.task_id,
-            "schedule_id": overview.schedule_id,
-            "definition_id": overview.definition_id,
-            "source_scope": bounded_identity_path(overview.source_scope),
-            "target_scope": bounded_identity_path(overview.target_scope),
-            "library_kind": overview.library_kind.value if overview.library_kind else None,
-            "total_items": overview.total_items,
-            "completed_items": overview.completed_items,
-            "failed_items": overview.failed_items,
-            "processed_items": overview.processed_items,
-            # Retain the status and evidence counters for existing consumers.
-            # The result card and ended list use the separate formal counts.
-            "success_items": overview.success_items,
-            "partial_items": overview.partial_items,
-            "uncertain_effect_items": overview.uncertain_effect_items,
-            "missing_result_items": overview.missing_result_items,
-            "current_stage": overview.current_stage,
-            "attention": overview.attention,
-            "problem_types": list(overview.problem_types),
-            "recovered_completion": overview.recovered_completion,
-            "problem_file_counts": dict(overview.problem_file_counts),
-            "attention_reason": overview.attention_reason,
-            "attention_failure_category": overview.attention_failure_category,
-            "attention_failure_next_action": overview.attention_failure_next_action,
-            "configuration_snapshot_id": overview.configuration_snapshot_id,
-            "worker_id": overview.worker_id,
-            # The durable *manual* definition origin of a deliberate Run once,
-            # or absent for an ordinary Files/CLI run.  It is admission-written
-            # immutable evidence, so Automation history and Operations can reach
-            # the same durable execution without a dummy Job or a read-time
-            # guess from today's Active configuration.
-            "manualDefinitionOrigin": (
-                {
-                    "kind": overview.origin_kind or "definition-run-once",
-                    "definitionId": overview.origin_definition_id,
-                    "definitionName": overview.origin_definition_name,
-                }
-                if overview.origin_definition_id
-                else None
-            ),
-            "sideEffects": "none",
-        }
-        return redact_manual_value(document)
 
     def _automation_engine_settings_projection(
         self,
@@ -11880,9 +11491,6 @@ class MediaFlowApi:
         The read documents are the exact, digest-free evidence the Web journey
         consumes. The raw managed-configuration and automation documents stay
         on the existing /api/automation and /api/configuration surfaces.
-        The one mutation here is the automation-scoped checked activation: it
-        composes the existing read-only Storage/strategy/destination checks
-        server-side so the browser never handles a revision digest.
         """
 
         if len(parts) == 6 and parts[5] in {"draft", "activate-draft"}:
@@ -11906,7 +11514,17 @@ class MediaFlowApi:
             if parts[3] == "metrics":
                 self._require_empty_query(environ, "automation metrics")
                 return self._response(start_response, 200, self._automation_metrics_document())
-            return self._automation_records_page(environ, start_response, principal)
+            document = AutomationRecords(self._repository).page(
+                str(environ.get("QUERY_STRING", "")), principal.principal_id
+            )
+            if document is None:
+                return self._error(
+                    start_response,
+                    503,
+                    "service_unavailable",
+                    "Automation execution records are unavailable for this runtime",
+                )
+            return self._response(start_response, 200, document)
         self._require(principal, ApiPermission.READ)
         if self._configuration_service is None or self._configuration_objects is None:
             return self._error(
@@ -11916,7 +11534,16 @@ class MediaFlowApi:
                 "managed configuration service is unavailable",
             )
         if len(parts) == 4:
-            return self._automation_definitions_operator_page(environ, start_response, principal)
+            inventory = AutomationInventory(
+                self._configuration_service,
+                self._configuration_objects,
+                self._automation_occurrences,
+                self._repository,
+            )
+            document = inventory.page(
+                str(environ.get("QUERY_STRING", "")), principal, self._automation_metrics_document
+            )
+            return self._response(start_response, 200, document)
         if len(parts) == 5:
             self._require_empty_query(environ, "operations automation definition")
             return self._automation_definition_operator_detail(parts[4], start_response, principal)
@@ -11925,39 +11552,6 @@ class MediaFlowApi:
                 parts[4], environ, start_response, principal
             )
         return self._error(start_response, 404, "not_found", "route was not found")
-
-    # ------------------------------------------------------------------
-    # Automation inventory/records/metrics reads (RO-1/RO-5 read model)
-    # ------------------------------------------------------------------
-
-    _AUTOMATION_DEFINITIONS_QUERY_FIELDS = frozenset(
-        {
-            "limit",
-            "cursor",
-            "q",
-            "enabled",
-            "library",
-            "sort",
-            "direction",
-        }
-    )
-    _AUTOMATION_RUNS_QUERY_FIELDS = frozenset(
-        {
-            "limit",
-            "cursor",
-            "direction",
-            "definition",
-            "trigger",
-            "status",
-            "outcome",
-            "from",
-            "to",
-        }
-    )
-    #: Bounded Automation inventory orderings; each has one deterministic tie.
-    _AUTOMATION_DEFINITION_SORTS = frozenset(
-        {"id", "name", "enabled", "nextRun", "latest", "limit", "published"}
-    )
 
     def _automation_now(self) -> datetime:
         """The single evaluation instant the Automation cards are computed at.
@@ -11994,889 +11588,15 @@ class MediaFlowApi:
                     return candidate.strip()
         return "UTC"
 
-    @staticmethod
-    def _automation_metric_windows(now: datetime, timezone_name: str) -> dict[str, object]:
-        """Month-to-date and clamped previous-period windows in one system zone.
-
-        Both windows are derived from the *same* evaluation instant and the
-        *same* configured IANA zone, so a DST transition, a leap day or an
-        unequal month length cannot make the comparison period longer than the
-        elapsed current period.  The windows are returned as absolute UTC
-        instants (half-open) together with the exact local boundaries the
-        operator can verify.
-        """
-
-        try:
-            zone = ZoneInfo(timezone_name)
-        except Exception:
-            zone = ZoneInfo("UTC")
-            timezone_name = "UTC"
-        local_now = now.astimezone(zone)
-        start_local = local_now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-        if start_local.month == 12:
-            next_start_local = start_local.replace(year=start_local.year + 1, month=1)
-        else:
-            next_start_local = start_local.replace(month=start_local.month + 1)
-        if start_local.month == 1:
-            previous_start_local = start_local.replace(year=start_local.year - 1, month=12)
-        else:
-            previous_start_local = start_local.replace(month=start_local.month - 1)
-        # The previous month's comparable elapsed period, clamped to that
-        # month's own end: short months and month-length differences never
-        # stretch the comparison past a complete previous period.
-        elapsed_seconds = (local_now - start_local).total_seconds()
-        previous_period_end = previous_start_local + timedelta(seconds=elapsed_seconds)
-        if previous_period_end > start_local:
-            previous_period_end = start_local
-        return {
-            "timezone": timezone_name,
-            "evaluatedAt": local_now.isoformat(),
-            "current": {
-                "startLocal": start_local.isoformat(),
-                "endLocal": local_now.isoformat(),
-                "nextPeriodStartLocal": next_start_local.isoformat(),
-                "start": start_local.astimezone(UTC),
-                "end": local_now.astimezone(UTC),
-            },
-            "previous": {
-                "startLocal": previous_start_local.isoformat(),
-                "endLocal": previous_period_end.astimezone(zone).isoformat(),
-                "start": previous_start_local.astimezone(UTC),
-                "end": previous_period_end.astimezone(UTC),
-            },
-        }
-
     def _automation_metrics_document(self) -> dict[str, object]:
-        """The four full-population Automation cards (RO-1 metric contract).
-
-        Every number is read from the shared deduplicated admitted-run
-        population in one snapshot, so the cards never derive from the current
-        browser page, the list filters or one definition's history.  A missing
-        denominator or an unavailable query is published as explicitly
-        unavailable/``None`` — never as a fabricated zero or percentage.
-        """
-
-        repository = self._repository
-        reader = getattr(repository, "automation_run_metrics", None)
         timezone_name = self._automation_system_timezone()
-        now = self._automation_now()
-        windows = self._automation_metric_windows(now, timezone_name)
-        current = windows["current"]
-        previous = windows["previous"]
-        base: dict[str, object] = {
-            "available": False,
-            "successRate": None,
-            "evaluatedCount": None,
-            "scope": "full_authorized_population",
-            "basis": (
-                "each original admitted run counted once by its durable admission "
-                "timestamp in the configured system timezone"
-            ),
-            "timezone": timezone_name,
-            "cronTimezoneNote": (
-                "Cron definition timezones stay separate from this system calendar"
-            ),
-            "evaluatedAt": windows["evaluatedAt"],
-            "windows": {
-                "current": {
-                    "start": current["start"].isoformat(),
-                    "end": current["end"].isoformat(),
-                    "startLocal": current["startLocal"],
-                    "endLocal": current["endLocal"],
-                    "nextPeriodStartLocal": current["nextPeriodStartLocal"],
-                },
-                "previous": {
-                    "start": previous["start"].isoformat(),
-                    "end": previous["end"].isoformat(),
-                    "startLocal": previous["startLocal"],
-                    "endLocal": previous["endLocal"],
-                },
-            },
-            "sideEffects": "none",
-        }
-        if repository is None or not callable(reader):
-            base["nextAction"] = (
-                "restore the runtime database read model, then refresh the Automation cards"
-            )
-            base["denominatorStatement"] = "unavailable"
-            return base
-        try:
-            values = reader(
-                current_start=current["start"],
-                current_end=current["end"],
-                previous_start=previous["start"],
-                previous_end=previous["end"],
-            )
-        except Exception:
-            base["nextAction"] = "inspect the runtime database, then refresh the Automation cards"
-            base["denominatorStatement"] = "unavailable"
-            return base
-        admitted = int(values.get("currentAdmitted", 0))
-        previous_admitted = int(values.get("previousAdmitted", 0))
-        terminal = int(values.get("currentTerminal", 0))
-        completed = int(values.get("currentCompleted", 0))
-        no_work = int(values.get("currentNoWork", 0))
-        failed = int(values.get("currentFailed", 0))
-        cancelled = int(values.get("currentCancelled", 0))
-        uncertain = int(values.get("currentUncertain", 0))
-        active = int(values.get("currentActive", 0))
-        unavailable = int(values.get("currentUnavailable", 0))
-        # Slice48 RO-4: the rate's denominator is the evaluated Task-flow
-        # population (completed + failed), never the all-ended count.  The
-        # latter stays available for the separate records/ended display.
-        evaluated = int(values.get("currentEvaluated", completed + failed))
-        base.update(
-            {
-                "available": True,
-                "monthToDateAdmitted": admitted,
-                "previousPeriodAdmitted": previous_admitted,
-                "comparisonAvailable": previous_admitted > 0,
-                "comparisonUnavailableReason": (
-                    None if previous_admitted > 0 else "no_comparable_previous_period"
-                ),
-                "monthToDateTerminal": terminal,
-                "monthToDateActive": active,
-                "monthToDateUnavailable": unavailable,
-                "evaluatedCount": evaluated,
-                "monthToDateNoWork": no_work,
-                "monthToDateFailed": failed,
-                "monthToDateCancelled": cancelled,
-                "monthToDateUncertain": uncertain,
-                "denominatorStatement": (
-                    "completed plus failed Task flow results in the current "
-                    f"local month ({evaluated})"
-                    if evaluated > 0
-                    else "no completed or failed Task flow result in the current local month"
-                ),
-                "successRate": (completed / evaluated if evaluated > 0 else None),
-                "completedCount": completed,
-                "noWorkCount": no_work,
-                "noWorkStatement": (
-                    "no work means the completed Task had no admitted source or its "
-                    "whole source population was excluded by recorded history; zero "
-                    "successful files, all-failed/all-skipped work, unknown effects and "
-                    "absent file results never prove no work"
-                ),
-            }
+        return AutomationRecords(self._repository).metrics(
+            now=self._automation_now(), timezone_name=timezone_name
         )
-        return base
-
-    def _automation_metric_window_document(self) -> dict[str, object]:
-        return self._automation_metrics_document()
-
-    @classmethod
-    def _automation_records_query(cls, environ: dict, principal_id: str) -> dict[str, object]:
-        """Bounded admitted-run record filters plus their principal-bound cursor.
-
-        Every selector is one of the durable identities the shared run
-        population exposes; an unknown or contradictory value is a rejected
-        filter, never a silently different population.  A recovery attempt is a
-        distinct admission with its own identity, so it appears as its own
-        record and never replaces or duplicates the original.
-        """
-
-        values = parse_qs(str(environ.get("QUERY_STRING", "")), keep_blank_values=True)
-        if set(values).difference(cls._AUTOMATION_RUNS_QUERY_FIELDS) or any(
-            len(value) != 1 for value in values.values()
-        ):
-            raise ValueError(
-                "automation records query accepts limit, cursor, direction, definition, "
-                "trigger, status, outcome, from, and to once"
-            )
-        limit = cls._parse_bounded_limit(values.get("limit", ["20"])[0], "automation record")
-        raw_direction = values.get("direction", ["next"])[0]
-        if raw_direction not in {"next", "previous"}:
-            raise ValueError("automation record direction is invalid")
-        raw_definition = values.get("definition", [""])[0]
-        definition_id = None if raw_definition in {"", "all"} else raw_definition
-        if definition_id is not None and not _AUTOMATION_DEFINITION_FILTER.fullmatch(definition_id):
-            raise ValueError("automation record definition filter is invalid")
-        raw_trigger = values.get("trigger", [""])[0]
-        if raw_trigger in {"", "all"}:
-            trigger = None
-        elif raw_trigger in {item.value for item in OperationsRunTrigger}:
-            trigger = raw_trigger
-        else:
-            raise ValueError("automation record trigger filter is invalid")
-        raw_status = values.get("status", [""])[0]
-        if raw_status in {"", "all"}:
-            status = None
-        elif raw_status in cls._RUNS_STATUS_FILTER_VALUES:
-            status = raw_status
-        else:
-            raise ValueError("automation record status filter is invalid")
-        raw_outcome = values.get("outcome", [""])[0]
-        outcome = None if raw_outcome in {"", "all"} else raw_outcome
-        if outcome is not None and outcome not in {
-            "completed",
-            "failed",
-            "pending",
-            "running",
-            "waiting",
-            "cancelled",
-            "unknown",
-        }:
-            raise ValueError("automation record outcome filter is invalid")
-        created_after = cls._run_time_filter(values.get("from", [""])[0], "from")
-        created_before = cls._run_time_filter(values.get("to", [""])[0], "to")
-        if created_after is not None and created_before is not None:
-            if created_after > created_before:
-                raise ValueError("automation record time window is inverted")
-        scope = ";".join(
-            (
-                f"principal={principal_id}",
-                "kind=automation-records",
-                f"definition={definition_id or 'all'}",
-                f"trigger={trigger or 'all'}",
-                f"status={status or 'all'}",
-                *((f"outcome={outcome}",) if outcome is not None else ()),
-                f"from={created_after.isoformat() if created_after else ''}",
-                f"to={created_before.isoformat() if created_before else ''}",
-            )
-        )
-        raw_cursor = values.get("cursor", [""])[0]
-        cursor = (
-            decode_directional_cursor(raw_cursor, "operations_runs", expected_scope=scope)
-            if raw_cursor
-            else None
-        )
-        if cursor is not None and cursor.direction.value != raw_direction:
-            raise ValueError("automation record direction does not match its cursor")
-        return {
-            "limit": limit,
-            "direction": raw_direction,
-            "definition_id": definition_id,
-            "trigger": trigger,
-            "status": status,
-            "outcome": outcome,
-            "created_after": created_after,
-            "created_before": created_before,
-            "cursor": cursor,
-            "scope": scope,
-        }
 
     #: The scheduler diagnostic outcomes that are *not* admitted runs.  They are
     #: durable due-state evidence that the Scheduler blocked or skipped an
     #: emission; they never became a Job, Task or execution.
-    _AUTOMATION_BLOCKED_OUTCOMES = frozenset(
-        {
-            "blocked",
-            "disabled",
-            "unsupported",
-            "failed",
-        }
-    )
-
-    def _automation_records_page(
-        self, environ: dict, start_response: Callable, principal: ResolvedApiPrincipal
-    ):
-        """One bounded page of admitted Automation runs (RO-5 read model).
-
-        The records read is the *shared* deduplicated run population restricted
-        to runs with a durable Automation origin, so a linked Job→Task pair
-        stays one identity with one count, a pre-Task failure stays visible and
-        a definition that has since been renamed or removed still resolves
-        through its admission-written identity.  Every row is read-only: no
-        analysis, no admission, no Provider/Storage access and no authority.
-        """
-
-        repository = self._repository
-        window_reader = getattr(repository, "operations_runs_window", None)
-        if repository is None or not callable(window_reader):
-            return self._error(
-                start_response,
-                503,
-                "service_unavailable",
-                "Automation execution records are unavailable for this runtime",
-            )
-        query = self._automation_records_query(environ, principal.principal_id)
-        # The mandatory original-Automation-admission population predicate: an
-        # ordinary Files/CLI run, a standalone manual organize Task, a
-        # preparation-only discovery/analysis, a rejected or blocked attempt and
-        # a Task Center recovery follow-up are never Automation execution
-        # records.  It is applied as a population predicate *before* the page
-        # window, the filtered total, the status partitions and the metrics, so
-        # no optional definition/trigger filter can accidentally widen it.
-        arguments: dict[str, object] = {
-            "limit": query["limit"],
-            "status": query["status"],
-            "created_after": query["created_after"],
-            "created_before": query["created_before"],
-            "definition_id": query["definition_id"],
-            "trigger": query["trigger"],
-            "automation_admissions": True,
-            "record_evidence": True,
-            "record_outcome": query["outcome"],
-        }
-        cursor = query["cursor"]
-        if cursor is not None and cursor.direction is CursorDirection.PREVIOUS:
-            window = window_reader(before=cursor.position, **arguments)
-        else:
-            window = window_reader(after=cursor.position if cursor else None, **arguments)
-        page = window.page
-        handling = self._automation_handling_evidence(page)
-        failure_evidence = self._automation_failure_evidence(page)
-        rows = [
-            self._automation_record_document(
-                item,
-                principal,
-                handling.get(item.run_id),
-                failure_evidence.get(item.task_id) if item.task_id else None,
-            )
-            for item in page
-        ]
-        scope = query["scope"]
-        return self._response(
-            start_response,
-            200,
-            {
-                "items": rows,
-                "limit": query["limit"],
-                "definition": query["definition_id"],
-                "trigger": query["trigger"],
-                "status": query["status"],
-                "outcome": query["outcome"],
-                "from": (query["created_after"].isoformat() if query["created_after"] else None),
-                "to": (query["created_before"].isoformat() if query["created_before"] else None),
-                "total": window.total,
-                "statusCounts": window.status_counts,
-                "truncated": bool(window.has_next),
-                "population": ("admitted Automation runs deduplicated by explicit task linkage"),
-                "historyBasis": (
-                    "definition/name/scope/version from the durable admission, never "
-                    "backfilled from the current Active configuration"
-                ),
-                "sideEffects": "none",
-                "previous_cursor": self._run_page_cursor(
-                    page, bool(window.has_previous), CursorDirection.PREVIOUS, scope
-                ),
-                "next_cursor": self._run_page_cursor(
-                    page, bool(window.has_next), CursorDirection.NEXT, scope
-                ),
-            },
-        )
-
-    def _automation_handling_evidence(self, page) -> dict[str, dict]:
-        """Durable follow-up evidence for one page of original runs.
-
-        The read is batched per page and keyed by the run's own durable Task
-        identity, so no unbounded scan happens.  An unavailable read is
-        reported explicitly instead of being presented as "no follow-up".
-        """
-
-        repository = self._repository
-        reader = getattr(repository, "automation_linked_handling", None)
-        if not callable(reader):
-            return {}
-        task_ids = tuple(
-            dict.fromkeys(item.task_id for item in page if getattr(item, "task_id", None))
-        )
-        if not task_ids:
-            # Every run on this page is still pre-Task: there is nothing a
-            # follow-up could link to, and "unhandled" is the honest state.
-            return {}
-        unavailable = {
-            "state": "unavailable",
-            "attempts": 0,
-            "latestKind": None,
-            "latestStatus": None,
-            # An unavailable read proves nothing about coverage, so the counts
-            # are explicitly absent-from-zero rather than a fabricated 0/0.
-            "affectedItems": None,
-            "resolvedItems": None,
-            "unresolvedItems": None,
-            "nextAction": (
-                "the linked follow-up state could not be read; reload this record and, if it "
-                "stays unavailable, inspect the exact Task Center run"
-            ),
-        }
-        try:
-            by_task = reader(task_ids)
-        except Exception:
-            # A failed read is never "no follow-up" and never "unhandled": the
-            # operator must not be told there is nothing to handle when the
-            # evidence simply could not be read.
-            return {item.run_id: dict(unavailable) for item in page}
-        if not isinstance(by_task, dict):
-            return {item.run_id: dict(unavailable) for item in page}
-        handling: dict[str, dict] = {}
-        for item in page:
-            if not item.task_id:
-                # A pre-Task run genuinely has nothing a follow-up could link
-                # to yet, so "unhandled" is the honest state.
-                handling[item.run_id] = {
-                    "state": "unhandled",
-                    "attempts": 0,
-                    "latestKind": None,
-                    "latestStatus": None,
-                    "affectedItems": 0,
-                    "resolvedItems": 0,
-                    "unresolvedItems": 0,
-                    "nextAction": (
-                        "open the exact Task Center run once this admission acquires its Task"
-                    ),
-                }
-                continue
-            evidence = by_task.get(item.task_id)
-            handling[item.run_id] = evidence if isinstance(evidence, dict) else dict(unavailable)
-        return handling
-
-    def _automation_failure_evidence(self, page) -> dict[str, dict]:
-        """Batched concrete per-item failure evidence for this page's runs.
-
-        A records read must tell the operator why an affected item failed and
-        what is known about its effects, using the durable evidence that already
-        exists on the linked Task's failed/partial items and their Results.  The
-        read is batched per page and bounded, and an unavailable read stays
-        explicitly unavailable rather than being published as "no failure".
-        """
-
-        repository = self._repository
-        reader = getattr(repository, "automation_record_failure_evidence", None)
-        if not callable(reader):
-            return {}
-        task_ids = tuple(
-            dict.fromkeys(item.task_id for item in page if getattr(item, "task_id", None))
-        )
-        if not task_ids:
-            return {}
-        try:
-            return reader(task_ids)
-        except Exception:
-            return {}
-
-    def _automation_record_document(
-        self,
-        overview,
-        principal: ResolvedApiPrincipal,
-        handling: dict | None = None,
-        failure_evidence: dict | None = None,
-    ) -> dict[str, object]:
-        """One read-only Automation execution record with its exact next action.
-
-        The record reports the *original* durable outcome, its real execution
-        window, reached bound, item evidence, stage/reason and known effects,
-        plus its separately linked follow-up handling state and the exact legal
-        next action.  It never embeds a file-decision form, re-analysis,
-        continue/cancel, retry command or recovery execution: after a
-        durable formal organizing Task exists, all of that belongs to the exact
-        native Task Center run.
-        """
-
-        document = self._operations_run_document(overview)
-        task_center = (
-            {"runId": overview.task_id, "path": f"/api/operations/runs/{overview.task_id}"}
-            if overview.task_id
-            else None
-        )
-        route = self._automation_record_route(overview)
-        document["recordId"] = overview.run_id
-        document["origin"] = (
-            {
-                "kind": overview.origin_kind,
-                "definitionId": overview.origin_definition_id,
-                "definitionName": overview.origin_definition_name,
-            }
-            if overview.origin_definition_id
-            else None
-        )
-        # The real execution window.  A pending/queued row has none, and
-        # ``created_at``/``updated_at`` are never relabelled as execution start
-        # or end.  A Task whose first automatic execution stage already ended
-        # publishes that stage's own frozen window: the original run's real
-        # start and end, never a later recovery's settlement time.
-        evidence = overview.automation_record_evidence or {}
-        document["executionStartedAt"] = evidence.get("record_started_at") or (
-            overview.execution_started_at.isoformat()
-            if overview.execution_started_at is not None
-            else None
-        )
-        document["executionFinishedAt"] = evidence.get("record_finished_at") or (
-            overview.execution_finished_at.isoformat()
-            if overview.execution_finished_at is not None
-            else None
-        )
-        document["historyContext"] = {
-            "definitionId": overview.definition_id or overview.origin_definition_id,
-            "definitionName": overview.origin_definition_name,
-            "sourceScope": document.get("source_scope"),
-            "trigger": overview.trigger.value,
-            "scheduleId": overview.schedule_id,
-            "recoveredFrom": None,
-        }
-        # The result envelope: the original outcome plus the durable item
-        # evidence behind it.  A completed queue/admission row and a no-work
-        # completion are explicitly distinguished from organizing success.
-        document["result"] = {
-            "status": overview.status.value,
-            "organized": overview.organized_successfully,
-            "noWork": overview.no_work_completion,
-            "successItems": overview.organization_success_items,
-            "uncertainSuccessItems": overview.uncertain_success_items,
-            "reachedItemBound": overview.reached_item_bound,
-            "admittedItemBound": overview.admitted_item_bound,
-            "statement": self._automation_record_result_statement(overview),
-        }
-        failure_stage = self._automation_record_failure_stage(overview, failure_evidence)
-        document["failureStage"] = failure_stage
-        document["recordOutcome"] = automation_record_display(
-            overview,
-            failure_evidence,
-            fallback_category=(
-                str(failure_stage["category"])
-                if failure_stage is not None and failure_stage.get("category")
-                else None
-            ),
-        )
-        document["nextAction"] = route["next_action"]
-        # The separately linked follow-up handling state.  It never rewrites the
-        # original outcome; a recovery attempt is not a new scheduled trigger and
-        # a changed current Task status cannot prove recovery success.
-        document["handling"] = handling or {
-            # No linked follow-up is a truthful state, not a failed read: a
-            # pre-Task admission simply has nothing a repair could attach to yet.
-            "state": "unhandled",
-            "attempts": 0,
-            "latestKind": None,
-            "latestStatus": None,
-            "affectedItems": 0,
-            "resolvedItems": 0,
-            "unresolvedItems": 0,
-            "nextAction": ("open the exact Task Center run once this admission acquires its Task"),
-        }
-        document["handoff"] = {
-            # Ownership is determined by the durable formal-execution evidence,
-            # never by the first media mutation and never by an absent Task
-            # link alone.
-            "ownership": route["ownership"],
-            "formalExecution": route["formal_execution"],
-            "durableState": route["durable_state"],
-            "explanation": route["explanation"],
-            "taskCenter": task_center,
-            "definitionSettings": (
-                f"/operations/automation/lifecycle/"
-                f"{overview.definition_id or overview.origin_definition_id}"
-                if (overview.definition_id or overview.origin_definition_id)
-                else None
-            ),
-            "supportedCommand": route["supported_command"],
-            "supportedCommandPath": route["supported_command_path"],
-            "startAgainAllowed": False,
-            "retryExplanation": route["retry_explanation"],
-        }
-        return document
-
-    @staticmethod
-    def _automation_record_result_statement(overview) -> str:
-        """One bounded, truthful statement of what this run's result means."""
-
-        if overview.organized_successfully:
-            return f"已整理 {overview.organization_success_items} 个条目" + (
-                f"（另有 {overview.uncertain_success_items} 个条目效果不确定，不计为成功）"
-                if overview.uncertain_success_items
-                else ""
-            )
-        if overview.no_work_completion:
-            status = overview.status.value
-            if status == "completed":
-                return "本次执行已完成，但没有产生已整理的条目（无工作完成）"
-            return "本次执行尚未产生已整理的条目"
-        if overview.status.value == "completed":
-            # Slice 48 RO-4: a completed flow with zero proven success (all
-            # failed/partial/skipped files) is neither no-work nor execution
-            # failure — the file facts stay independently readable.
-            return (
-                f"本次已结束；已整理 {overview.organization_success_items} 个条目"
-                + (
-                    f"（另有 {overview.uncertain_success_items} 个条目效果不确定）"
-                    if overview.uncertain_success_items
-                    else ""
-                )
-                + "；逐项结果在任务中心查看"
-            )
-        if overview.uncertain_success_items:
-            return (
-                f"有 {overview.uncertain_success_items} 个条目效果不确定，"
-                "不会被当作整理成功；请在任务中心核对已知效果"
-            )
-        if overview.status.value == "partial_success":
-            return "部分条目已整理，其余条目有独立结果；请在任务中心查看逐项结果"
-        if overview.status.value == "failed":
-            return "本次执行失败；已受理的运行和逐项结果仍然保留，请在任务中心查看原因"
-        if overview.status.value == "cancelled":
-            return "本次执行已取消；已完成的效果保持不变，未执行的部分没有被重放"
-        return "本次执行仍在进行或等待，逐项结果会在任务中心更新"
-
-    def _automation_record_failure_stage(
-        self, overview, failure_evidence: dict | None = None
-    ) -> dict[str, object] | None:
-        """The bounded failure stage/reason of one record, or ``None``.
-
-        Two truthful shapes exist:
-
-        - a proven settled **pre-start** failure publishes the structured
-          durable category and next action the Job itself recorded;
-        - a **formal Task** failure publishes the concrete evidence that already
-          exists on its failed/partial items and their Results: the bounded
-          failure category/message, the durable stage, the per-item known or
-          uncertain effects and the exact safe next action.
-
-        No raw exception text is ever published, and admission completion is
-        never a failure stage.  When the linked evidence cannot be read the
-        record says so explicitly instead of silently showing no reason.
-        """
-
-        # A settled pre-start failure keeps its structured durable repair facts
-        # for this explicit administrative handoff, even though Task Center
-        # RO-4 does not treat it as a fifth attention type.
-        if (
-            not overview.task_id
-            and overview.attention_failure_category
-            and overview.attention_failure_next_action
-            and overview.status.value == "failed"
-        ):
-            return {
-                "stage": "before_formal_execution",
-                "category": overview.attention_failure_category,
-                "nextAction": overview.attention_failure_next_action,
-                "statement": ("整理开始前失败：没有创建正式整理任务，也没有产生媒体效果"),
-                # Publish the same closed shape as every other failure stage:
-                # there are no items or effects, and the read is available.  A
-                # strict Web consumer can therefore render this durable
-                # pre-start fact instead of rejecting the whole records page.
-                "items": [],
-                "effects": {"none": 0, "known": 0, "uncertain": 0, "partial": 0},
-                "itemsTruncated": False,
-                "unavailable": False,
-            }
-        if overview.status.value not in {"failed", "partial_success"}:
-            return None
-        if not overview.task_id:
-            return None
-        items = (failure_evidence or {}).get("items") or []
-        # ``bounded_failure_document`` decodes this backend's own envelope and
-        # otherwise classifies the persisted value into the same closed set, so
-        # a legacy or adapter-written error column never surfaces raw text.
-        decoded = [
-            (value, bounded_failure_document(value.get("error")) if value.get("error") else None)
-            for value in items
-            if isinstance(value, dict)
-        ]
-        explained = [(value, document) for value, document in decoded if document is not None]
-        lead = next((document for _value, document in explained if document), None)
-        stage_values = [
-            str(value["stage"])
-            for value, _document in decoded
-            if value.get("stage") not in {None, ""}
-        ]
-        stage = (
-            f"{overview.current_stage}_stage"
-            if overview.current_stage
-            else (f"{stage_values[0]}_stage" if stage_values else "linked_task_stage")
-        )
-        if not items:
-            # A Task that failed before producing an item can still carry the
-            # bounded structured evidence of that stage.  Publish it through the
-            # same closed failure shape instead of claiming the reason is
-            # unreadable.
-            task = self._repository.get_task(overview.task_id)
-            task_failure = (
-                bounded_failure_document(task.error) if task is not None and task.error else None
-            )
-            if task_failure is not None:
-                return {
-                    "stage": stage,
-                    "category": task_failure.get("category"),
-                    "nextAction": task_failure.get("nextAction"),
-                    "statement": task_failure.get("message")
-                    or "正式整理任务在产生逐项结果前失败；已完成的效果保持不变",
-                    "unavailable": False,
-                    "items": [],
-                    "effects": {"none": 0, "known": 0, "uncertain": 0, "partial": 0},
-                    "itemsTruncated": False,
-                }
-            # The same closed shape as an inspectable failure, with every
-            # count explicitly absent-from-zero: a Web consumer must not have to
-            # guess which keys a partially-unavailable document carries.
-            return {
-                "stage": stage,
-                "category": None,
-                "nextAction": None,
-                "statement": (
-                    "正式整理任务已经存在，但持久化的逐项失败原因当前不可读；"
-                    "请在任务中心核对该运行的条目证据"
-                ),
-                "unavailable": True,
-                "items": [],
-                "effects": {"none": 0, "known": 0, "uncertain": 0, "partial": 0},
-                "itemsTruncated": False,
-            }
-        # The effect partition covers the whole durable failed/partial item
-        # population (the repository computes it separately from the bounded
-        # sample), so a count is never silently the sample size.
-        raw_effects = (failure_evidence or {}).get("effects") or {}
-        effects = {
-            key: int(raw_effects.get(key) or 0) for key in ("none", "known", "uncertain", "partial")
-        }
-        item_documents = [
-            {
-                "itemId": value.get("itemId"),
-                "status": value.get("status"),
-                "stage": value.get("stage"),
-                "destination": value.get("destination"),
-                "category": (document or {}).get("category"),
-                "message": (document or {}).get("message"),
-                "durableState": (document or {}).get("durableState"),
-                "sideEffects": (document or {}).get("sideEffects"),
-                "retrySafe": (document or {}).get("retrySafe"),
-                "nextAction": (document or {}).get("nextAction"),
-                "effectCertainty": value.get("effectCertainty"),
-                # Whether this entry is the durable failed/partial Result (its
-                # own status and effect certainty) or the current TaskItem
-                # fallback, which exists only because no such Result does.
-                "statusSource": value.get("statusSource"),
-            }
-            for value, document in decoded
-        ]
-        affected = (failure_evidence or {}).get("failedItems") or 0
-        affected += (failure_evidence or {}).get("partialItems") or 0
-        affected = affected or len(items)
-        statement = (
-            f"正式整理任务中有 {affected} 个条目失败或部分完成，原因与已知效果已记录"
-            if lead is None
-            else f"正式整理任务中有 {affected} 个条目失败或部分完成：{lead['message']}"
-        )
-        return {
-            "stage": stage,
-            "category": (lead or {}).get("category"),
-            "nextAction": (lead or {}).get("nextAction"),
-            "statement": statement,
-            "items": item_documents,
-            "effects": effects,
-            "itemsTruncated": bool((failure_evidence or {}).get("truncated")),
-            "unavailable": False,
-        }
-
-    @staticmethod
-    def _automation_record_route(overview) -> dict[str, object]:
-        """Classify one record's recovery ownership from durable evidence only.
-
-        Three disjoint cases are published:
-
-        - ``task_center``: a formal organizing Task exists (including one that
-          failed during scanning/recognition/metadata/planning before any
-          mutation).  Every execution/recovery command belongs to that Task.
-        - ``prestart_repair``: a proven settled pre-start failure with a stable
-          failure category and next action, no Task and no claimed/queued work.
-          Only the existing supported definition command may be used again, and
-          only after the command owner revalidates the current context.
-        - ``reconcile``: an ambiguous handoff or unknown effect.  The operator
-          must reconcile/investigate before any further command; no start-again
-          retry is offered.
-        """
-
-        has_task = overview.task_id is not None
-        if has_task:
-            return {
-                "ownership": "task_center",
-                "formal_execution": True,
-                "durable_state": "formal_execution_exists",
-                "explanation": (
-                    "a durable organizing Task exists for this run; its plan, per-item "
-                    "results and every recovery command belong to that exact Task Center run"
-                ),
-                "supported_command": None,
-                "supported_command_path": None,
-                "next_action": {
-                    "kind": "task-center-run",
-                    "runId": overview.task_id,
-                    "statement": ("在一次正式整理任务中选择安全动作，例如重新分析、继续或恢复条目"),
-                },
-                "retry_explanation": (
-                    "Task Center owns recovery for this run; successful or uncertain "
-                    "effects are never replayed from Automation"
-                ),
-            }
-        status = overview.status.value
-        if status in {"pending", "running", "waiting"}:
-            return {
-                "ownership": "reconcile",
-                "formal_execution": False,
-                "durable_state": "attempt_in_progress",
-                "explanation": (
-                    "this admission is still queued, claimed or running; it is not a "
-                    "settled pre-start failure and no second attempt may be started"
-                ),
-                "supported_command": None,
-                "supported_command_path": None,
-                "next_action": {
-                    "kind": "wait",
-                    "statement": "等待这次执行结束，再重新读取该记录；当前不能再次发起",
-                },
-                "retry_explanation": (
-                    "wait for this attempt to settle; a settled record can then be "
-                    "reconciled and, if provably pre-start, re-run deliberately"
-                ),
-            }
-        if (
-            status == "failed"
-            and not has_task
-            and overview.attention_failure_category
-            and overview.attention_failure_next_action
-        ):
-            definition_id = overview.definition_id or overview.origin_definition_id
-            command = "run-once" if overview.origin_definition_id else "scheduled-evaluation"
-            return {
-                "ownership": "prestart_repair",
-                "formal_execution": False,
-                "durable_state": "settled_before_formal_execution",
-                "explanation": (
-                    "this admission failed before any formal organizing execution or "
-                    "media effect; repair the stated prerequisite, then deliberately "
-                    "start a new run from the definition"
-                ),
-                "supported_command": command,
-                "supported_command_path": (
-                    f"/operations/automation/lifecycle/{definition_id}" if definition_id else None
-                ),
-                "definition_settings": definition_id,
-                "next_action": {
-                    "kind": "repair-prerequisite",
-                    "definitionId": definition_id,
-                    "category": overview.attention_failure_category,
-                    "statement": (
-                        overview.attention_failure_next_action
-                        or "修复失败阶段指出的前置条件，再显式重新发起一次"
-                    ),
-                },
-                "retry_explanation": (
-                    "the existing supported definition command may be used again after "
-                    "the prerequisite is repaired and the current scope, pins and "
-                    "authority are revalidated; this record stays as the historical fact"
-                ),
-            }
-        return {
-            "ownership": "reconcile",
-            "formal_execution": False,
-            "durable_state": "handoff_uncertain",
-            "explanation": (
-                "no durable Task proves a formal execution, but the handoff or its "
-                "effects cannot be proven absent; investigate before any command"
-            ),
-            "supported_command": None,
-            "supported_command_path": None,
-            "next_action": {
-                "kind": "investigate",
-                "statement": (
-                    "先核对这次执行的持久证据（是否有正式任务或已知媒体效果），确认之前不要重试"
-                ),
-            },
-            "retry_explanation": (
-                "start-again is refused while the handoff is ambiguous; reconcile the "
-                "durable evidence first and preserve this record"
-            ),
-        }
-
     def _automation_run_once_projection(
         self,
         definition_id: str,
@@ -14002,445 +12722,7 @@ class MediaFlowApi:
                 next_action=error.next_action,
             ) from error
 
-    #: Bounded upper bound of one Automation inventory read.  The managed
-    #: configuration document is itself bounded, so this only protects the read
-    #: from a corrupt/unduly large section: it never truncates a supported page.
-    _AUTOMATION_INVENTORY_CAP = AUTOMATION_DEFINITION_CAP
-
-    @classmethod
-    def _automation_definitions_query(cls, environ: dict, principal_id: str) -> dict[str, object]:
-        """Submitted Automation inventory filters plus their principal-bound cursor.
-
-        The inventory is a bounded, server-side query over **every** authorized
-        Active definition: search, enablement/source filters, a stable total
-        ordering and a page cursor that is bound to the exact filter state and
-        reading principal.  A cursor minted for one filter state or principal is
-        therefore refused instead of silently returning a different population.
-        """
-
-        values = parse_qs(str(environ.get("QUERY_STRING", "")), keep_blank_values=True)
-        if set(values).difference(cls._AUTOMATION_DEFINITIONS_QUERY_FIELDS) or any(
-            len(value) != 1 for value in values.values()
-        ):
-            raise ValueError(
-                "automation definitions query accepts limit, cursor, q, enabled, library, "
-                "sort, and direction once"
-            )
-        limit = cls._parse_bounded_limit(values.get("limit", ["20"])[0], "automation definition")
-        raw_search = values.get("q", [""])[0].strip()
-        if len(raw_search) > 128:
-            raise ValueError("automation definition search text is too long")
-        search = raw_search or None
-        raw_enabled = values.get("enabled", [""])[0]
-        if raw_enabled in {"", "all"}:
-            enabled = None
-        elif raw_enabled in {"true", "yes"}:
-            enabled = True
-        elif raw_enabled in {"false", "no"}:
-            enabled = False
-        else:
-            raise ValueError("automation definition enabled filter is invalid")
-        raw_library = values.get("library", [""])[0]
-        library = None if raw_library in {"", "all"} else raw_library
-        if library is not None and not _AUTOMATION_DEFINITION_FILTER.fullmatch(library):
-            raise ValueError("automation definition library filter is invalid")
-        sort = values.get("sort", ["name"])[0]
-        if sort not in cls._AUTOMATION_DEFINITION_SORTS:
-            raise ValueError("automation definition sort is invalid")
-        raw_direction = values.get("direction", [""])[0]
-        if raw_direction in {"", "auto"}:
-            # The default order visits the most operationally relevant rows
-            # first for schedule/result orderings and alphabetical otherwise.
-            direction = "desc" if sort in {"nextRun", "latest"} else "asc"
-        elif raw_direction in {"asc", "desc"}:
-            direction = raw_direction
-        else:
-            raise ValueError("automation definition direction is invalid")
-        scope = ";".join(
-            (
-                f"principal={principal_id}",
-                "kind=automation-definitions",
-                f"q={search or ''}",
-                f"enabled={'all' if enabled is None else str(enabled).lower()}",
-                f"library={library or 'all'}",
-                f"sort={sort}",
-                f"direction={direction}",
-            )
-        )
-        raw_cursor = values.get("cursor", [""])[0]
-        cursor = (
-            decode_directional_cursor(raw_cursor, "automation_definitions", expected_scope=scope)
-            if raw_cursor
-            else None
-        )
-        return {
-            "limit": limit,
-            "search": search,
-            "enabled": enabled,
-            "library": library,
-            "sort": sort,
-            "direction": direction,
-            "cursor": cursor,
-            "scope": scope,
-        }
-
-    @staticmethod
-    def _automation_inventory_sort_key(document: dict, sort: str, latest: dict | None = None):
-        """One stable, total ordering key over a projected definition document.
-
-        ``latest`` is the definition's authoritative latest *original admitted*
-        run (manual or scheduled) — the same value the row publishes — so the
-        ``最近结果`` ordering sorts by the actual latest processing outcome. A
-        manual-only history is therefore ordered by its real admission instead
-        of by an empty scheduled occurrence, and a never-run or unreadable row
-        sorts by the empty key instead of borrowing an unrelated diagnostic.
-        The definition identity is the deterministic tie in every ordering.
-        """
-
-        body = document
-        occurrence = document.get("occurrenceState") or {}
-        if sort == "id":
-            return str(body.get("id", ""))
-        if sort == "enabled":
-            return (1 if body.get("enabled") is True else 0, str(body.get("id", "")))
-        if sort == "nextRun":
-            return (str(occurrence.get("nextRunAt") or ""), str(body.get("id", "")))
-        if sort == "latest":
-            admitted_at = ""
-            if isinstance(latest, dict) and latest.get("unavailable") is not True:
-                value = latest.get("admittedAt")
-                if isinstance(value, str):
-                    admitted_at = value
-            return (admitted_at, str(body.get("id", "")))
-        if sort == "limit":
-            return (int(body.get("itemLimit") or 0), str(body.get("id", "")))
-        return (str(body.get("name", "")).casefold(), str(body.get("id", "")))
-
-    def _automation_definitions_operator_page(
-        self, environ: dict, start_response: Callable, principal: ResolvedApiPrincipal
-    ) -> None:
-        query = self._automation_definitions_query(environ, principal.principal_id)
-        metrics = self._automation_metrics_document()
-        active = self._configuration_service.active()
-        if active is None:
-            manage = ApiPermission.MANAGE_CONFIGURATION in principal.permissions
-            return self._response(
-                start_response,
-                200,
-                {
-                    "activeConfiguration": None,
-                    "items": [],
-                    "total": 0,
-                    "truncated": False,
-                    "metrics": {
-                        **metrics,
-                        "inventory": self._automation_inventory_counts([]),
-                    },
-                    "inventoryCounts": self._automation_inventory_counts([]),
-                    "latestAdmittedRuns": {},
-                    "query": self._automation_inventory_query_echo(query),
-                    "itemsTruncatedByCap": False,
-                    "previous_cursor": None,
-                    "next_cursor": None,
-                    "resourceLibraryOptions": [],
-                    "actions": {
-                        "create": {
-                            "available": False,
-                            "reason": (
-                                self._organize_unavailable_reason(
-                                    manage,
-                                    ApiPermission.MANAGE_CONFIGURATION,
-                                    "the connected API principal cannot create "
-                                    "Automation Task Definitions",
-                                )
-                                if not manage
-                                else "no Active configuration exists; initialize "
-                                "configuration in System Settings first"
-                            ),
-                            "method": "POST",
-                            "path": "/api/automation/task-definitions",
-                            "sideEffects": "none",
-                            "durableOutcome": (
-                                "the bounded definition is validated and published as "
-                                "the new Active"
-                            ),
-                            "nextAction": (
-                                "complete configuration initialization in System Settings, "
-                                "then create the definition"
-                            ),
-                        },
-                    },
-                },
-            )
-        detail = self._configuration_objects.revision_detail(active.revision_id)
-        all_items = detail["objects"].get("automationTaskDefinitions", [])
-        # Focused publication appends new definitions and edits in place.
-        position = {str(item["id"]): index for index, item in enumerate(all_items)}
-        at_capacity = len(all_items) >= self._AUTOMATION_INVENTORY_CAP
-        projected = self._automation_occurrences.project_definitions(
-            all_items,
-            configuration=active.summary(),
-        )
-        items = [
-            self._automation_definition_operator_document(
-                value,
-                principal=principal,
-                active=active,
-            )
-            for value in projected
-        ]
-        # The complete published inventory is the filter/search/sort basis; the
-        # bounded page below is only a window over it, so no published
-        # definition is hidden behind a hidden prefix.
-        capped = len(items) > self._AUTOMATION_INVENTORY_CAP
-        if capped:
-            items = items[: self._AUTOMATION_INVENTORY_CAP]
-        # The full-population inventory aggregates are computed from the complete
-        # published definition population the backend holds, *before* the
-        # submitted filters and the page window.  A filtered or paged read
-        # therefore never changes the cards.
-        inventory_counts = self._automation_inventory_counts(items)
-        # The latest processing outcome/time is the newest *original admitted* run
-        # per definition, whether scheduled or manual, so a manual-only history is
-        # never hidden behind an empty scheduled-occurrence projection.
-        latest_runs = self._automation_latest_runs(items)
-        filtered = [item for item in items if self._automation_definition_matches(item, query)]
-        ordered = sorted(
-            filtered,
-            key=(
-                (lambda item: -position[str(item.get("id"))])
-                if query["sort"] == "published"
-                else lambda item: self._automation_inventory_sort_key(
-                    item, query["sort"], latest_runs.get(str(item.get("id", "")))
-                )
-            ),
-            reverse=query["direction"] == "desc",
-        )
-        total = len(ordered)
-        cursor = query["cursor"]
-        page, has_previous, has_next = self._automation_inventory_window(
-            ordered, query["limit"], cursor
-        )
-        scope = query["scope"]
-        manage = ApiPermission.MANAGE_CONFIGURATION in principal.permissions
-        return self._response(
-            start_response,
-            200,
-            {
-                "activeConfiguration": self._automation_active_configuration(active),
-                "items": page,
-                "total": total,
-                "truncated": has_next or capped,
-                "metrics": {**metrics, "inventory": inventory_counts},
-                "inventoryCounts": inventory_counts,
-                "latestAdmittedRuns": latest_runs,
-                "query": self._automation_inventory_query_echo(query),
-                "itemsTruncatedByCap": capped,
-                "previous_cursor": self._automation_inventory_cursor(
-                    page, has_previous, CursorDirection.PREVIOUS, scope, query["sort"]
-                ),
-                "next_cursor": self._automation_inventory_cursor(
-                    page, has_next, CursorDirection.NEXT, scope, query["sort"]
-                ),
-                "resourceLibraryOptions": self._automation_resource_library_options(
-                    detail["objects"]
-                ),
-                "capacityReached": at_capacity,
-                "actions": {
-                    "create": {
-                        "available": manage and not at_capacity,
-                        "reason": (
-                            "已达到自动化任务上限，请先移除不用的任务。"
-                            if manage and at_capacity
-                            else self._organize_unavailable_reason(
-                                manage,
-                                ApiPermission.MANAGE_CONFIGURATION,
-                                "the connected API principal cannot create Automation "
-                                "Task Definitions",
-                            )
-                        ),
-                        "method": "POST",
-                        "path": "/api/automation/task-definitions",
-                        "sideEffects": "none",
-                        "durableOutcome": (
-                            "the bounded definition is validated and published as the new Active"
-                        ),
-                        "nextAction": "apply the definition; it becomes effective immediately",
-                    },
-                },
-            },
-        )
-
-    @staticmethod
-    def _automation_inventory_counts(items: list[dict]) -> dict[str, object]:
-        """Full-population definition aggregates, independent of any filter.
-
-        ``published`` counts the definitions that exist in the exact current
-        Active configuration; ``enabled`` counts those whose schedule is
-        enabled. None of these numbers is derived from a page.
-        """
-
-        published = 0
-        enabled = 0
-        for item in items:
-            published += 1
-            document = item.get("document")
-            body = document if isinstance(document, dict) else item
-            if body.get("enabled") is True:
-                enabled += 1
-        return {
-            "published": published,
-            "enabled": enabled,
-            "total": published,
-            "basis": "exact_current_active",
-            "scope": "full_authorized_population",
-        }
-
-    def _automation_latest_runs(self, items: list[dict]) -> dict[str, dict[str, object]]:
-        """Latest original admitted run per definition, from one durable read.
-
-        The durable read returns the newest *original admitted* run per
-        definition whether the Scheduler emitted it or the operator deliberately
-        started it once, so a manual-only history reports its real latest
-        result.  A successful read that simply holds no run for a definition is
-        a legitimate empty history ("no execution yet"), which is a different
-        fact from an unreadable history; only a failed/unavailable read is
-        published as ``unavailable``.  No scheduled-occurrence diagnostic is
-        merged in, so a blocked/disabled emission that never became an admitted
-        run can never masquerade as a processing result.
-        """
-
-        reader = getattr(self._repository, "automation_latest_admitted_runs", None)
-        admitted: dict[str, dict[str, object]] | None = None
-        if callable(reader):
-            try:
-                value = reader()
-            except Exception:
-                # A failed read stays explicitly unavailable per definition; it
-                # is never published as an empty ("no execution yet") history.
-                admitted = None
-            else:
-                admitted = value if isinstance(value, dict) else None
-        latest: dict[str, dict[str, object]] = {}
-        for item in items:
-            definition_id = str(item.get("id", ""))
-            if not definition_id:
-                continue
-            run = admitted.get(definition_id) if admitted is not None else None
-            if isinstance(run, dict) and run:
-                latest[definition_id] = dict(run)
-                continue
-            if admitted is None:
-                latest[definition_id] = {
-                    "definitionId": definition_id,
-                    "unavailable": True,
-                    "nextAction": (
-                        "the durable admitted-run history could not be read; refresh "
-                        "to re-read this definition's latest result"
-                    ),
-                }
-        return latest
-
-    @staticmethod
-    def _automation_definition_matches(document: dict, query: dict) -> bool:
-        """Whether one projected definition document satisfies the submitted filters.
-
-        The predicate is the exact server-side filter basis: the same fields the
-        page renders (name, id, source library, scope, schedule text) form the
-        search text, and enablement/source are the published document values.
-        """
-
-        body = document
-        enabled = query["enabled"]
-        if enabled is not None and (body.get("enabled") is True) != enabled:
-            return False
-        library = query["library"]
-        if library is not None and body.get("resourceLibraryId") != library:
-            return False
-        search = query["search"]
-        if search is not None:
-            haystack = " ".join(
-                str(value)
-                for value in (
-                    body.get("name"),
-                    body.get("id"),
-                    body.get("resourceLibraryId"),
-                    body.get("sourceScope"),
-                    body.get("cron"),
-                    body.get("timezone"),
-                )
-                if value is not None
-            ).casefold()
-            if search.casefold() not in haystack:
-                return False
-        return True
-
     #: The documentary cursor timestamp for the id-only Automation inventory.
-    #: Definitions carry no admission time, so the durable boundary is the
-    #: definition identity itself; the field satisfies the shared directional
-    #: cursor format without claiming a timestamp it does not have.
-    _AUTOMATION_INVENTORY_CURSOR_EPOCH = datetime(2026, 1, 1, tzinfo=UTC)
-
-    def _automation_inventory_window(self, ordered: list, limit: int, cursor):
-        """One page window over the ordered inventory with honest neighbours.
-
-        The cursor names the exact boundary definition it was minted from, so a
-        page boundary never shifts because another definition was published:
-        the window starts strictly after (or before) that durable identity in
-        the freshly ordered population.  A boundary identity that no longer
-        exists in the submitted population is reported as a stale cursor for a
-        bounded refresh instead of silently returning a different page.
-        """
-
-        if cursor is None:
-            page = ordered[:limit]
-            return page, False, len(ordered) > limit
-        ids = [str(item.get("id", "")) for item in ordered]
-        if cursor.record_id not in ids:
-            raise _AutomationInventoryCursorStale(
-                "the definition this page cursor was minted from is no longer in the "
-                "submitted population"
-            )
-        index = ids.index(cursor.record_id)
-        if cursor.direction is CursorDirection.PREVIOUS:
-            end = index
-            start = max(0, end - limit)
-            return ordered[start:end], start > 0, bool(ordered[end:])
-        start = index + 1
-        end = start + limit
-        return ordered[start:end], True, len(ordered) > end
-
-    def _automation_inventory_cursor(
-        self, page: list, available: bool, direction: CursorDirection, scope: str, sort: str
-    ) -> str | None:
-        if not available or not page:
-            return None
-        record = page[0] if direction is CursorDirection.PREVIOUS else page[-1]
-        identity = str(record.get("id", ""))
-        if not identity:
-            return None
-        return encode_cursor(
-            "automation_definitions",
-            self._AUTOMATION_INVENTORY_CURSOR_EPOCH,
-            identity,
-            direction,
-            scope=scope,
-        )
-
-    @staticmethod
-    def _automation_inventory_query_echo(query: dict) -> dict[str, object]:
-        """The exact submitted read basis, echoed for a rebuildable refresh."""
-
-        return {
-            "q": query["search"],
-            "enabled": query["enabled"],
-            "library": query["library"],
-            "sort": query["sort"],
-            "direction": query["direction"],
-            "limit": query["limit"],
-            "scope": "full_authorized_population",
-        }
-
     def _automation_definition_operator_detail(
         self, definition_id: str, start_response: Callable, principal: ResolvedApiPrincipal
     ) -> None:
@@ -14452,7 +12734,7 @@ class MediaFlowApi:
             raw,
             configuration=active.summary(),
         )
-        operator = self._automation_definition_operator_document(
+        operator = automation_definition_document(
             projected,
             principal=principal,
             active=active,
@@ -14464,7 +12746,7 @@ class MediaFlowApi:
             200,
             {
                 "definition": operator,
-                "activeConfiguration": self._automation_active_configuration(active),
+                "activeConfiguration": active_configuration_document(active),
             },
         )
 
@@ -14492,7 +12774,7 @@ class MediaFlowApi:
         )
         page, has_previous, has_next = self._page_window(values, limit, cursor)
         items = [
-            self._automation_occurrence_operator_document(item)
+            automation_occurrence_document(item)
             for item in self._automation_occurrences.project_occurrences(page)
         ]
         # Definition-bound Run once admissions are durable *manual* runs of this
@@ -14506,7 +12788,7 @@ class MediaFlowApi:
             {
                 "definitionId": definition_id,
                 "historicalState": "removed" if historical else None,
-                "activeConfiguration": self._automation_active_configuration(active),
+                "activeConfiguration": active_configuration_document(active),
                 "items": items,
                 "manualRuns": manual_runs,
                 "limit": limit,
@@ -15438,13 +13720,9 @@ class MediaFlowApi:
             if set(values) != {"id"}:
                 raise ValueError("recognition configuration detail cannot be paged")
             return values["id"][0], None
-        limit = cls._parse_bounded_limit(
-            values.get("limit", ["100"])[0], "recognition configurations"
-        )
+        limit = parse_bounded_limit(values.get("limit", ["100"])[0], "recognition configurations")
         after = values.get("after", [None])[0]
-        if "after" in values and (
-            after is None or not ConfigurationObjectService.is_canonical_object_id(after)
-        ):
+        if "after" in values and (after is None or not is_canonical_object_id(after)):
             raise ValueError("recognition configuration cursor is invalid")
         return None, {"limit": limit, "after": after}
 
@@ -15655,9 +13933,7 @@ class MediaFlowApi:
     ):
         """One bounded Save document so the page can refresh from the successor it published."""
 
-        published = self._configuration_objects._canonical_objects(
-            revision.document, rules_family_section(family)
-        )
+        published = canonical_objects(revision.document, rules_family_section(family))
         item = next(
             (value for value in published if str(value.get("id")) == str(subject_id)),
             None,
@@ -15765,16 +14041,15 @@ class MediaFlowApi:
             if family is None:
                 raise ValueError("Rules inventory exact read requires one family")
             exact_id = query["id"][0]
-            if not ConfigurationObjectService.is_canonical_object_id(exact_id):
+            if not is_canonical_object_id(exact_id):
                 raise ValueError("Rules inventory object id is invalid")
         elif "limit" in query or "after" in query:
             if family is None:
                 raise ValueError("Rules inventory pagination requires one family")
-            limit = self._parse_bounded_limit(query.get("limit", ["100"])[0], "Rules inventory")
+            limit = parse_bounded_limit(query.get("limit", ["100"])[0], "Rules inventory")
             after_value = query.get("after", [None])[0]
             if "after" in query and (
-                after_value is None
-                or not ConfigurationObjectService.is_canonical_object_id(after_value)
+                after_value is None or not is_canonical_object_id(after_value)
             ):
                 raise ValueError("Rules inventory cursor is invalid")
             after = after_value
@@ -16215,9 +14490,7 @@ class MediaFlowApi:
 
         storage = next(
             item
-            for item in self._configuration_objects._canonical_objects(
-                revision.document, "storages"
-            )
+            for item in canonical_objects(revision.document, "storages")
             if item.get("id") == storage_id
         )
         return self._response(
@@ -16266,7 +14539,7 @@ class MediaFlowApi:
         family = query.get("family", [None])[0] or None
         if family is not None and family not in cls._STORAGE_INVENTORY_FAMILIES:
             raise ValueError("Storage inventory family is not a supported provider family")
-        limit = cls._parse_bounded_limit(query.get("limit", ["100"])[0], "Storage inventory")
+        limit = parse_bounded_limit(query.get("limit", ["100"])[0], "Storage inventory")
         after = query.get("after", [None])[0]
         if after is not None and (not after or len(after) > 64 or "\0" in after):
             raise ValueError("Storage inventory cursor must be a bounded Storage ID")
@@ -16665,13 +14938,13 @@ class MediaFlowApi:
         """The one reason a definition mutation is unavailable, if any."""
 
         if ApiPermission.MANAGE_CONFIGURATION not in principal.permissions:
-            return self._organize_unavailable_reason(
+            return permission_unavailable_reason(
                 False,
                 ApiPermission.MANAGE_CONFIGURATION,
                 "the connected API principal cannot manage Webhook Definitions",
             )
         if ApiPermission.ACTIVATE_CONFIGURATION not in principal.permissions:
-            return self._organize_unavailable_reason(
+            return permission_unavailable_reason(
                 False,
                 ApiPermission.ACTIVATE_CONFIGURATION,
                 "the connected API principal cannot publish configuration changes",
@@ -16818,7 +15091,7 @@ class MediaFlowApi:
 
         webhook_id = str(raw.get("id", ""))
         operator = dict(raw)
-        operator["activeConfiguration"] = self._automation_active_configuration(active)
+        operator["activeConfiguration"] = active_configuration_document(active)
         operator["actions"] = self._notification_webhook_actions(
             webhook_id, principal, active=active
         )
@@ -16838,7 +15111,7 @@ class MediaFlowApi:
             len(value) != 1 for value in query.values()
         ):
             raise ValueError("operations notification definitions accepts after and limit once")
-        limit = cls._parse_bounded_limit(
+        limit = parse_bounded_limit(
             query.get("limit", [str(cls.NOTIFICATION_DEFINITIONS_PAGE_LIMIT)])[0],
             "operations notification definitions",
         )
@@ -16859,13 +15132,13 @@ class MediaFlowApi:
         activate_permitted = ApiPermission.ACTIVATE_CONFIGURATION in principal.permissions
         if active is None:
             if not manage:
-                create_reason = self._organize_unavailable_reason(
+                create_reason = permission_unavailable_reason(
                     False,
                     ApiPermission.MANAGE_CONFIGURATION,
                     "the connected API principal cannot create Webhook Definitions",
                 )
             elif not activate_permitted:
-                create_reason = self._organize_unavailable_reason(
+                create_reason = permission_unavailable_reason(
                     False,
                     ApiPermission.ACTIVATE_CONFIGURATION,
                     "the connected API principal cannot publish configuration changes",
@@ -16935,13 +15208,13 @@ class MediaFlowApi:
             if isinstance(value, dict)
         ]
         if not manage:
-            create_reason = self._organize_unavailable_reason(
+            create_reason = permission_unavailable_reason(
                 False,
                 ApiPermission.MANAGE_CONFIGURATION,
                 "the connected API principal cannot create Webhook Definitions",
             )
         elif not activate_permitted:
-            create_reason = self._organize_unavailable_reason(
+            create_reason = permission_unavailable_reason(
                 False,
                 ApiPermission.ACTIVATE_CONFIGURATION,
                 "the connected API principal cannot publish configuration changes",
@@ -16952,7 +15225,7 @@ class MediaFlowApi:
             start_response,
             200,
             {
-                "activeConfiguration": self._automation_active_configuration(active),
+                "activeConfiguration": active_configuration_document(active),
                 "items": items,
                 "total": len(all_items),
                 "returned": len(items),
@@ -16995,7 +15268,7 @@ class MediaFlowApi:
                     principal=principal,
                     active=active,
                 ),
-                "activeConfiguration": self._automation_active_configuration(active),
+                "activeConfiguration": active_configuration_document(active),
                 "supportedEvents": list(webhook_events_supported()),
             },
         )
@@ -17331,7 +15604,7 @@ class MediaFlowApi:
                 "reason": (
                     None
                     if manage
-                    else self._organize_unavailable_reason(
+                    else permission_unavailable_reason(
                         manage,
                         ApiPermission.MANAGE_CONFIGURATION,
                         "the connected API principal cannot recover notification deliveries",
@@ -17355,7 +15628,7 @@ class MediaFlowApi:
                 "reason": (
                     None
                     if manage
-                    else self._organize_unavailable_reason(
+                    else permission_unavailable_reason(
                         manage,
                         ApiPermission.MANAGE_CONFIGURATION,
                         "the connected API principal cannot recover notification deliveries",

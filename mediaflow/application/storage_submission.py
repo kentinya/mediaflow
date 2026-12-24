@@ -2,8 +2,8 @@
 
 from dataclasses import dataclass, field
 
-from mediaflow.application.configuration_objects import ConfigurationObjectService
 from mediaflow.application.configuration_submission import ConfigurationSubmission
+from mediaflow.application.configuration_values import canonical_objects
 
 
 @dataclass(frozen=True)
@@ -39,17 +39,20 @@ class StorageSubmission(ConfigurationSubmission):
                 return receipt
             managed.verify_integrity(published)
             storage_id = change["storageId"]
-            objects = ConfigurationObjectService._canonical_objects
             original = next(
                 (
                     item
-                    for item in objects(published.document, "storages")
+                    for item in canonical_objects(published.document, "storages")
                     if item["id"] == storage_id
                 ),
                 None,
             )
             current = next(
-                (item for item in objects(active.document, "storages") if item["id"] == storage_id),
+                (
+                    item
+                    for item in canonical_objects(active.document, "storages")
+                    if item["id"] == storage_id
+                ),
                 None,
             )
             if current != original:

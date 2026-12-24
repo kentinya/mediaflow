@@ -15,6 +15,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import uuid4
 
+from mediaflow.application.configuration_diagnostics import ConfigurationDiagnostics
 from mediaflow.application.configuration_objects import ConfigurationObjectService
 from mediaflow.application.configuration_snapshot import ManagedConfigurationService
 from mediaflow.application.metadata import MetadataProviderRegistry
@@ -2894,7 +2895,7 @@ class ConfigurationObjectJourneyTests(unittest.TestCase):
                 validated = service.validate(draft.revision_id, actor="tester")
                 with (
                     patch(
-                        "mediaflow.application.configuration_objects.load_runtime_configuration",
+                        "mediaflow.application.configuration_diagnostics.load_runtime_configuration",
                         return_value=SimpleNamespace(
                             create_storages=lambda **kwargs: {
                                 "source-storage": ProbeStorage(),
@@ -2903,9 +2904,9 @@ class ConfigurationObjectJourneyTests(unittest.TestCase):
                         ),
                     ),
                     patch.object(
-                        ConfigurationObjectService,
+                        ConfigurationDiagnostics,
                         "_check_path",
-                        wraps=ConfigurationObjectService._check_path,
+                        wraps=ConfigurationDiagnostics._check_path,
                     ) as checked_path,
                 ):
                     evidence = objects.local_check(
@@ -2990,7 +2991,7 @@ class ConfigurationObjectJourneyTests(unittest.TestCase):
                     draft = service.import_draft(document, actor="tester")
                     validated = service.validate(draft.revision_id, actor="tester")
                     with patch(
-                        "mediaflow.application.configuration_objects.load_runtime_configuration",
+                        "mediaflow.application.configuration_diagnostics.load_runtime_configuration",
                         side_effect=load_runtime,
                     ):
                         started = time.monotonic()
@@ -3080,7 +3081,7 @@ class ConfigurationObjectJourneyTests(unittest.TestCase):
                 draft = service.import_draft(document, actor="tester")
                 validated = service.validate(draft.revision_id, actor="tester")
                 with patch(
-                    "mediaflow.application.configuration_objects.load_runtime_configuration",
+                    "mediaflow.application.configuration_diagnostics.load_runtime_configuration",
                     side_effect=load_runtime,
                 ):
                     timed_out = objects.local_check(
@@ -3168,7 +3169,7 @@ class ConfigurationObjectJourneyTests(unittest.TestCase):
                 draft = service.import_draft(document, actor="tester")
                 validated = service.validate(draft.revision_id, actor="tester")
                 with patch(
-                    "mediaflow.application.configuration_objects.load_runtime_configuration",
+                    "mediaflow.application.configuration_diagnostics.load_runtime_configuration",
                     side_effect=AssertionError("stale identity must not construct Runtime"),
                 ):
                     with self.assertRaises(ConfigurationVersionConflict):
@@ -3210,7 +3211,7 @@ class ConfigurationObjectJourneyTests(unittest.TestCase):
                 draft = service.import_draft(document, actor="tester")
                 validated = service.validate(draft.revision_id, actor="tester")
                 with patch(
-                    "mediaflow.application.configuration_objects.load_runtime_configuration",
+                    "mediaflow.application.configuration_diagnostics.load_runtime_configuration",
                     side_effect=blocked_loader,
                 ):
                     status, response = request(
@@ -3271,7 +3272,7 @@ class ConfigurationObjectJourneyTests(unittest.TestCase):
                 draft = service.import_draft(document, actor="tester")
                 validated = service.validate(draft.revision_id, actor="tester")
                 with patch(
-                    "mediaflow.application.configuration_objects.load_runtime_configuration",
+                    "mediaflow.application.configuration_diagnostics.load_runtime_configuration",
                     return_value=runtime,
                 ):
                     failed = objects.local_check(
@@ -3307,7 +3308,7 @@ class ConfigurationObjectJourneyTests(unittest.TestCase):
                 )
                 revalidated = service.validate(corrected.revision_id, actor="tester")
                 with patch(
-                    "mediaflow.application.configuration_objects.load_runtime_configuration",
+                    "mediaflow.application.configuration_diagnostics.load_runtime_configuration",
                     return_value=runtime,
                 ):
                     recovered = objects.local_check(
@@ -3340,7 +3341,7 @@ class ConfigurationObjectJourneyTests(unittest.TestCase):
                 draft = service.import_draft(document, actor="tester")
                 validated = service.validate(draft.revision_id, actor="tester")
                 with patch.object(
-                    objects,
+                    objects._diagnostics,
                     "_run_local_check",
                     side_effect=RuntimeError("SECRET-WORKER-DETAIL"),
                 ):
@@ -3451,7 +3452,7 @@ class ConfigurationObjectJourneyTests(unittest.TestCase):
                 draft = service.import_draft(document, actor="tester")
                 validated = service.validate(draft.revision_id, actor="tester")
                 with patch(
-                    "mediaflow.application.configuration_objects.load_runtime_configuration",
+                    "mediaflow.application.configuration_diagnostics.load_runtime_configuration",
                     return_value=runtime,
                 ):
                     status, response = request(
@@ -3510,7 +3511,7 @@ class ConfigurationObjectJourneyTests(unittest.TestCase):
                 draft = service.import_draft(document, actor="tester")
                 validated = service.validate(draft.revision_id, actor="tester")
                 with patch(
-                    "mediaflow.application.configuration_objects.load_runtime_configuration",
+                    "mediaflow.application.configuration_diagnostics.load_runtime_configuration",
                     return_value=runtime,
                 ):
                     failed = objects.local_check(

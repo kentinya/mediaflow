@@ -283,7 +283,7 @@ class StorageSetupCheckTests(unittest.TestCase):
             with (
                 patch.dict(os.environ, self._environment(), clear=False),
                 patch(
-                    "mediaflow.application.configuration_objects.load_runtime_configuration",
+                    "mediaflow.application.configuration_diagnostics.load_runtime_configuration",
                     side_effect=AssertionError("full runtime loader reached"),
                 ),
             ):
@@ -400,7 +400,7 @@ class StorageSetupCheckTests(unittest.TestCase):
                 )
                 try:
                     with patch(
-                        "mediaflow.application.configuration_objects.create_storage_from_definition",
+                        "mediaflow.application.configuration_diagnostics.create_storage_from_definition",
                         side_effect=AssertionError("adapter construction reached"),
                     ):
                         evidence = self._check(objects, revision, "smb-check")
@@ -601,7 +601,7 @@ class StorageSetupCheckTests(unittest.TestCase):
                     finally:
                         connection.close()
                 finally:
-                    objects._setup_check_executor.shutdown(wait=True)
+                    objects._diagnostics._executor.shutdown(wait=True)
             repository.close()
 
 

@@ -13,6 +13,7 @@ from unittest.mock import patch
 from mediaflow.application import configuration_objects as configuration_objects_module
 from mediaflow.application.configuration_objects import ConfigurationObjectService
 from mediaflow.application.configuration_snapshot import ManagedConfigurationService
+from mediaflow.application.configuration_values import storage_options, storage_secret_readiness
 from mediaflow.application.metadata import MetadataProviderRegistry
 from mediaflow.domain.configuration_management import (
     ConfigurationActivationConflict,
@@ -251,9 +252,9 @@ class DestinationPrecheckActivationTests(unittest.TestCase):
                 storage_type=str(storage.get("type", "local")).lower() or "local",
                 secret_readiness=tuple(
                     dict(entry)
-                    for entry in ConfigurationObjectService._storage_secret_readiness(
+                    for entry in storage_secret_readiness(
                         str(storage.get("type", "local")).lower() or "local",
-                        ConfigurationObjectService._storage_options(storage),
+                        storage_options(storage),
                     )
                 ),
             )

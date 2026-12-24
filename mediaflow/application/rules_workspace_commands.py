@@ -11,6 +11,10 @@ from mediaflow.application.configuration_objects import ConfigurationObjectServi
 from mediaflow.application.configuration_snapshot import (
     ManagedConfigurationService,
 )
+from mediaflow.application.configuration_values import (
+    canonical_objects,
+    is_canonical_object_id,
+)
 from mediaflow.application.naming import SUPPORTED_VARIABLES
 from mediaflow.application.recognition_configuration_projection import (
     recognition_configuration_detail,
@@ -403,8 +407,7 @@ class RulesWorkspaceCommandService:
             spec, active, expected_revision_id, expected_version, expected_digest
         )
         current = {
-            str(item["id"]): item
-            for item in self._objects._canonical_objects(active.document, spec.section)
+            str(item["id"]): item for item in canonical_objects(active.document, spec.section)
         }
         stored = current.get(object_id) if object_id is not None else None
         if object_id is not None and stored is None:
@@ -737,7 +740,7 @@ class RulesWorkspaceCommandService:
                 # formula, so the operator must be able to see the actual value.
                 "rootPath": _bounded(item.get("rootPath"), 512),
             }
-            for item in self._objects._canonical_objects(active.document, "mediaLibraries")
+            for item in canonical_objects(active.document, "mediaLibraries")
         ]
         resource_libraries = [
             {
@@ -747,7 +750,7 @@ class RulesWorkspaceCommandService:
                 "storageId": _bounded(item.get("storageId"), MAX_RULES_OBJECT_ID_LENGTH),
                 "rootPath": _bounded(item.get("rootPath"), 512),
             }
-            for item in self._objects._canonical_objects(active.document, "resourceLibraries")
+            for item in canonical_objects(active.document, "resourceLibraries")
         ]
         providers = [
             {
@@ -769,7 +772,7 @@ class RulesWorkspaceCommandService:
                     "name": _bounded(item.get("name"), 120) or str(item.get("id")),
                     "enabled": item.get("enabled", True) is not False,
                 }
-                for item in self._objects._canonical_objects(active.document, section)
+                for item in canonical_objects(active.document, section)
             ]
             for family, section in (
                 ("metadataPolicies", "metadataPolicies"),
@@ -852,9 +855,7 @@ class RulesWorkspaceCommandService:
         stays the ordinary not-found answer instead of a second, narrower
         grammar that would hide a legal row.
         """
-        if object_id is not None and not ConfigurationObjectService.is_canonical_object_id(
-            object_id
-        ):
+        if object_id is not None and not is_canonical_object_id(object_id):
             raise ValueError("recognition configuration ID is invalid")
         active = self._require_active_read("recognition configurations")
         identity = {
@@ -903,7 +904,7 @@ class RulesWorkspaceCommandService:
             if action == "copy":
                 value.update(
                     id=self._allocate_copy_id(
-                        object_id, self._objects._canonical_objects(active.document, spec.section)
+                        object_id, canonical_objects(active.document, spec.section)
                     ),
                     name=f"{stored['name'][:509]} 副本",
                     enabled=False,
@@ -921,7 +922,7 @@ class RulesWorkspaceCommandService:
                         "enabled": item.get("enabled", True),
                         **({"rootPath": item["rootPath"]} if field == "mediaLibraryId" else {}),
                     }
-                    for item in self._objects._canonical_objects(active.document, section)
+                    for item in canonical_objects(active.document, section)
                 ]
                 for field, section in RECOGNITION_REFERENCE_SECTIONS.items()
             },
@@ -1040,7 +1041,7 @@ class RulesWorkspaceCommandService:
 
         active, spec, stored = self._active_object(family, object_id, "copy")
         values = self._form_projection(spec, stored)
-        section_values = self._objects._canonical_objects(active.document, spec.section)
+        section_values = canonical_objects(active.document, spec.section)
         candidate_id = self._allocate_copy_id(str(stored["id"]), section_values)
         values["id"] = candidate_id
         source_name = str(stored.get("name") or stored["id"])
@@ -1324,7 +1325,7 @@ class RulesWorkspaceCommandService:
         self._assert_current_authority(
             spec, active, expected_revision_id, expected_version, expected_digest
         )
-        section_values = self._objects._canonical_objects(active.document, spec.section)
+        section_values = canonical_objects(active.document, spec.section)
         current = {str(item["id"]): item for item in section_values}
 
         if delete:
@@ -1632,7 +1633,7 @@ class RulesWorkspaceCommandService:
         self._assert_current_authority(
             spec, active, expected_revision_id, expected_version, expected_digest
         )
-        for item in self._objects._canonical_objects(active.document, spec.section):
+        for item in canonical_objects(active.document, spec.section):
             if str(item.get("id")) == object_id:
                 return active, spec, item
         raise self._not_found(spec, object_id, action)
@@ -1648,7 +1649,7 @@ class RulesWorkspaceCommandService:
 
     @staticmethod
     def _identifier(spec: _FamilySpec, object_id: object, action: str) -> None:
-        valid = ConfigurationObjectService.is_canonical_object_id(object_id)
+        valid = is_canonical_object_id(object_id)
         if not valid:
             raise RulesWorkspaceSaveError(
                 "rules_invalid_request",
@@ -1664,7 +1665,7 @@ class RulesWorkspaceCommandService:
     def _stored_object(
         self, active: ManagedConfigurationRevision, spec: _FamilySpec, object_id: str
     ) -> dict[str, object]:
-        for item in self._objects._canonical_objects(active.document, spec.section):
+        for item in canonical_objects(active.document, spec.section):
             if str(item.get("id")) == object_id:
                 return item
         raise LookupError(f"{spec.section} {object_id!r} was not found in the Active configuration")
@@ -1775,9 +1776,7 @@ class RulesWorkspaceCommandService:
     ) -> None:
         if spec.family == RECOGNITION_FAMILY:
             catalogs = {
-                field: {
-                    item["id"]: item for item in self._objects._canonical_objects(document, section)
-                }
+                field: {item["id"]: item for item in canonical_objects(document, section)}
                 for field, section in RECOGNITION_REFERENCE_SECTIONS.items()
             }
             failure = recognition_reference_failure(value, catalogs)
@@ -1852,7 +1851,7 @@ class RulesWorkspaceCommandService:
         self, active: ManagedConfigurationRevision, section: str, item_id: str
     ) -> str:
         try:
-            candidates = self._objects._canonical_objects(active.document, section)
+            candidates = canonical_objects(active.document, section)
         except (ValueError, KeyError):
             candidates = []
         for item in candidates:
