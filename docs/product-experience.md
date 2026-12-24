@@ -285,7 +285,7 @@ Dashboard API／CLI 也按用户明确要求完全退出：正常配置／合法
 不再要求使用旧接口或命令。任务中心／自动化／通知／系统状态仍提供各自已有信息，
 耐久任务／结果／审计历史保留，不因删除面板清除记录或新增替代统计平台。
 新数据源、推荐榜单、个人清单、演员／相似作品和完整季集浏览不在本 Slice。后端与图片边界见
-[Architecture CURRENT](architecture.md#current--v2-explore-homepage-slice51-pass--closed)。
+[Architecture](architecture.md#explore-and-provider-interface)。
 
 ## CURRENT — V2 dialog, readability and navigation experience (Slice50 PASS / CLOSED)
 
@@ -1081,8 +1081,8 @@ index fallback. Listing creates no catalog/observation/work/result/authority or 
 effects and does not initialize or upgrade a database.
 
 FileIndex products, global catalogs, repositories, schema and sync/reprocess/repair dependencies
-are removed. Old indexed inputs provide library-browse/Task Center guidance without a compatibility
-engine. Explicit organizing/maintenance/recovery retains work-scoped source evidence, plans, pins,
+are removed. Old FileIndex Web addresses show the generic not-found page and old API routes return
+404. Explicit organizing/maintenance/recovery retains work-scoped source evidence, plans, pins,
 results and audit; no existing runtime data or media is cleared.
 
 ## Manual organize
@@ -1650,16 +1650,16 @@ page navigation does not start a new organizing journey or discard durable work.
 
 ### CURRENT — FileIndex 退出与两种库页实时列表（Slice45，Slice 58 更新入口）
 
-[FileIndex retirement design](file-index-retirement-spec.md) and `V2-FILES-005/006` define the complete
+[V2-FILES-005/006](v2-requirements.md#fileindex-retirement-and-shared-live-lists--current-slice45-pass--closed) define the complete
 same-library live list journey through the two library pages and their APIs and removal of all global-index
 products/consumers/schema/sync/repair/stand-ins. Browse/refresh/page creates no catalog/observations/
 work/authority, Provider/Hash or media effects; explicit work retains exact evidence/results/audit.
-Old indexed inputs offer library browsing/Task Center guidance, no compatibility engine or data clear.
+Old indexed inputs use the normal not-found behavior described in [Live lists without FileIndex](#current--live-lists-without-fileindex).
 No-index real stability→summary→confirmation→execution→recovery/reopen is covered by acceptance.
 
 ### CURRENT — 独立 Preview 首次部署退出与分析统一（Slice45）
 
-[Preview 退役设计](preview-retirement-spec.md)、`V2-OPS-013` 和 RO-8 将独立 Preview 产品按
+[V2-OPS-013](v2-requirements.md#operations-and-tasks-redesign--current-slice-45-pass--closed) 和 RO-8 将独立 Preview 产品按
 Scan 相同的首次部署标准移除：独立 V1/V2 页面、CLI/API、Job/Task/定时/Worker/继续路径、
 专用持久化和运行装配均不存在。旧输入普通 not-found/参数/不支持类型错误，无退役页/410/
 提示/兼容执行器或自动转成整理；不建设旧 Preview 停止/接管、迁移、历史或 V1 parity 服务。

@@ -222,7 +222,7 @@ acceptance facts remain in Git and Progress; no old-task/cross-version upgrade o
 | V2-AUTO-016 | 旧“打开”Web功能及其专属链路退出。 | 删除列表“打开”，名称为普通文本；旧 definition／editor 页面、路由、导航身份、入口和专属客户端依赖退出，旧地址普通未找到，无别名／重定向。历史页面返回合法列表／记录。保留现有新建／编辑卡及深链、保存／启停、复制／运行一次、执行记录／Task、未知请求核对和共享管理 API，不删除历史或扩展后端退役范围。 |
 
 完整现行旅程见 [Product Experience CURRENT](product-experience.md#current--slice52-experience-refinement-slice52-pass--closed)，
-技术边界见 [Architecture CURRENT](architecture.md#current--slice52-experience-refinement-slice52-pass--closed)。
+技术边界见 [Architecture](architecture.md#shared-workspace-feedback)。
 首个 Task 由用户授权 A 代 B 规划，例外仅限规划；后续实施分别获授权，B 独立验收与
 A 独立终审已完成。实际结果、非阻塞失败、复用和证据限制见 Contract／B Closure Packet。
 
@@ -258,7 +258,7 @@ A 独立终审已完成。实际结果、非阻塞失败、复用和证据限制
 | V2-EXPLORE-011 | Dashboard API／CLI 和专属实现完全退出，无兼容。 | 删除 `/api/dashboard`、`mediaflow dashboard` 的注册／分派／参数／help／渲染、专属模型／服务／repository 聚合及 runtime 注入。正常配置和合法身份下以通用未知路由 404、CLI help 注销／解析层未知命令和代码引用清理共同证明退出，不以非 200／非零退出或全仓字符串消失代替。无别名、410／说明页、空成功、替代接口或兼容；旧请求不额外触发 Provider／媒体／任务／配置业务，公共解析／鉴权／审计／日志／初始化允许。清理全部旧消费者，包括 V1 窄耦合和探针；共享统计／组件与持久历史保留，不清库或新增迁移。 |
 
 完整旅程见 [Product Experience CURRENT](product-experience.md#current--v2-explore-homepage-slice51-pass--closed)，
-技术契约见 [Architecture CURRENT](architecture.md#current--v2-explore-homepage-slice51-pass--closed)。
+技术契约见 [Architecture](architecture.md#explore-and-provider-interface)。
 新源、推荐榜单、订阅／收藏、资源站搜索／下载／播放、演员／相似作品、完整季集浏览及
 本地拥有状态都不在首期。Dashboard API／CLI 及专属后端退出已经用户明确授权，不再保留；
 V1 只清理 Dashboard 消费者，不新增 V1 探索或其他 V1 修复／重设计。
@@ -298,7 +298,7 @@ B 最终包 `60798c3e50fdc62a6d46b6ee439e2406751ecfd3:TASK.md`。下表全部为
 五态 Task/文件结果分离、四类恢复、配置/执行权限和非重放，不新增引擎/状态/恢复或设置。
 自动化新建/编辑补充仅修正共享卡片的布局稳定性，视觉基准与已有业务字段/命令保持。
 完整 [CURRENT 旅程](product-experience.md#current--v2-dialog-readability-and-navigation-experience-slice50-pass--closed)
-与 [CURRENT 架构](architecture.md#current--v2-dialog-readability-and-navigation-experience-slice50-pass--closed)
+与 [架构](architecture.md#shared-workspace-feedback)
 共同解释现行行为；更早的 CURRENT 业务/安全契约在不冲突的部分继续适用。
 
 ## CURRENT — Storage Management Workspace (Slice 64 PASS / CLOSED)
@@ -517,7 +517,7 @@ supersede its earlier copy edit link, manual receipt checks and definition pagin
 exact-source Copy, publication authority or the original acceptance record.
 
 The [CURRENT journey](product-experience.md#current--automation-forms-and-direct-run-once-slice49-pass--closed)
-and [CURRENT architecture](architecture.md#current--automation-forms-and-direct-run-once-slice49-pass--closed)
+and [architecture](architecture.md#automation-and-unattended-execution)
 define the accepted behavior. Five-state flow, independent file outcomes and the due-plus-Run-once
 rate under `V2-TASK-012–014` / `V2-AUTO-012` remain unchanged. Original acceptance facts and the
 Contract's deferrals remain; this is development acceptance, not a release or deployment.
@@ -544,7 +544,7 @@ file/effect history and all unchanged safety remain.
 Fresh initialization/new work/same-version restart must preserve the new flow and independent
 results. Old-task/status conversion, cross-version upgrade/rollback, data clearing and history
 relabelling are not selected. The [CURRENT journey](product-experience.md#current--task-flow-status-and-automation-success-rate-slice48-pass--closed)
-and [CURRENT architecture](architecture.md#current--task-flow-status-and-automation-success-rate-slice48-pass--closed)
+and [architecture](architecture.md#durable-tasks-results-and-recovery)
 define completion/failure boundaries; the committed Slice owns scope and proof.
 
 ## Unified Task scheduling and organizing — CURRENT (Slice47 PASS / CLOSED)
@@ -792,8 +792,8 @@ Files/Run once Task owns its real analysis-stage business problems under V2-OPS-
 The user-approved 2026-10-18 amendment adds complete FileIndex retirement to current Slice45.
 It supersedes V1 global indexing, FileIndex catalog/detail/statistics, automatic result sync and
 optional indexed Files feedback; it preserves supported Task/Result/pin/audit/permission/source
-safety and actual internal stability. [The retirement design](file-index-retirement-spec.md)
-defines the accepted live-list journey and the current Web/API entrances. Closure facts live in Progress and the Slice.
+safety and actual internal stability. See [the live-list journey](product-experience.md#current--live-lists-without-fileindex)
+and [the application contract](architecture.md#libraries-and-live-browsing).
 
 | ID | Requirement | Acceptance meaning |
 |---|---|---|
@@ -853,7 +853,7 @@ product requirements here. Python authority, authentication and the current V2 s
 ## UI-V2 Files Contract — 2026-09-14
 
 The accepted baseline is consolidated in [Product Experience](product-experience.md#real-storage-files),
-[Architecture](architecture.md#ui-v2-files-and-manual-organize-authority-update--2026-09-13) and
+[Architecture](architecture.md#manual-organize) and
 [the Files specification](file-page-visual-spec.md). ResourceLibrary/live Storage owns physical
 entries, exact relative paths and server-derived SourceIdentity; browser FileID/fingerprints or
 FileIndex membership never confer listing/organizing/execution authority. Same-kind bounded ordinary
@@ -961,7 +961,7 @@ from its row on the current list.
 [Disable acceptance](https://github.com/kentinya/mediaflow/blob/a671dfff5cb0df0b79e143b2d11310d173f80a73/TASK.md)
 
 The [current journey](product-experience.md#recognition-and-rules) and
-[current architecture](architecture.md#current--unified-recognition-configuration-slice-61-pass--closed)
+[current architecture](architecture.md#recognition-configuration-and-rules)
 carry forward unaffected Slice54 behavior. Slice54 selected no new Provider, Storage operation, schema, permission/publication protocol,
 rule domain, execution engine or recovery model is selected. Other pages and the accepted Slice53
 journey keep their behavior. Backend/API retirement, broad inventory/Overview redesign and

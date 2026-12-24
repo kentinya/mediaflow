@@ -236,7 +236,7 @@ references. Reusing downstream policies never changes the recognition ID.
 The five inventories load in ascending ID order. The Web reads each batch from one Active
 and obtains the editor fields and options for the same version. IDs are nonblank and at most
 64 characters. They exclude `/`, `\` and NUL. Chinese characters, punctuation and boundary
-spaces are preserved. See [Rules inventory and cursors](architecture.md#current--unified-recognition-configuration-slice-61-pass--closed).
+spaces are preserved. See [Rules inventory and cursors](architecture.md#recognition-configuration-and-rules).
 
 Add, Copy, Edit, Enable, Disable and Remove each use one locally validated atomic publication
 where available. Final confirmation submits the checked version directly. The backend checks
