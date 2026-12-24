@@ -475,7 +475,7 @@ class AutomationSettingsSaveTests(unittest.TestCase):
 
         before = self.fixture.configuration.active()
 
-        original = self.fixture.api._prepare_runtime_binding_for_revision
+        original = self.fixture.api._runtime.prepare
 
         def failing_prepare(revision):
             raise ResourceLibrarySaveError(
@@ -487,13 +487,13 @@ class AutomationSettingsSaveTests(unittest.TestCase):
                 next_action="correct the runtime configuration and retry",
             )
 
-        self.fixture.api._prepare_runtime_binding_for_revision = failing_prepare
+        self.fixture.api._runtime.prepare = failing_prepare
         try:
             status, data = self.fixture.submit(
                 self.fixture.full(**{"automation.maximumActiveJobs": 31})
             )
         finally:
-            self.fixture.api._prepare_runtime_binding_for_revision = original
+            self.fixture.api._runtime.prepare = original
 
         self.assertEqual(status, 503, data)
         self.assertEqual(data["error"]["code"], "automation_settings_runtime_failed")
@@ -518,7 +518,7 @@ class AutomationSettingsSaveTests(unittest.TestCase):
         # This API process still serves the pre-Save Active binding, never the
         # rejected candidate (the save-time refresh may have rebound it to the
         # same Active the predecessor was read from).
-        binding = self.fixture.api._runtime_binding
+        binding = self.fixture.api._runtime.binding
         self.assertEqual(binding.maximum_active_jobs, 100)
         self.assertEqual(binding.snapshot_id, before.revision_id)
 
@@ -527,7 +527,7 @@ class AutomationSettingsSaveTests(unittest.TestCase):
             self.fixture.full(**{"automation.maximumActiveJobs": 33})
         )
         self.assertEqual(status, 201, data)
-        binding = self.fixture.api._runtime_binding
+        binding = self.fixture.api._runtime.binding
         self.assertEqual(binding.maximum_active_jobs, 33)
         self.assertEqual(
             binding.snapshot_id,
@@ -805,18 +805,18 @@ class AutomationSettingsReconcileTests(unittest.TestCase):
     def test_lost_runtime_prepare_failure_reconciles_and_preserves_active(self) -> None:
         """B43.4-R5: a completed ``prepare`` fault also needs a terminal answer."""
 
-        original = self.fixture.api._prepare_runtime_binding_for_revision
+        original = self.fixture.api._runtime.prepare
         before = self.fixture.configuration.active()
 
         def failing_prepare(revision):
             raise RuntimeError("runtime adapters could not be constructed")
 
-        self.fixture.api._prepare_runtime_binding_for_revision = failing_prepare
+        self.fixture.api._runtime.prepare = failing_prepare
         values = self.fixture.full(**{"automation.maximumActiveJobs": 62})
         try:
             status, failed = self.fixture.submit(values, submissionId="admin-prepare-fault-1")
         finally:
-            self.fixture.api._prepare_runtime_binding_for_revision = original
+            self.fixture.api._runtime.prepare = original
         self.assertEqual(status, 503, failed)
         self.assertEqual(failed["error"]["details"]["stage"], "prepare")
         self.assertEqual(self.fixture.configuration.active().revision_id, before.revision_id)

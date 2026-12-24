@@ -1534,7 +1534,7 @@ class WebhookCopyFormTests(unittest.TestCase):
             harness = NotificationHarness(directory)
             try:
                 before = harness.configuration.active()
-                build_binding = harness.api._build_runtime_binding
+                build_binding = harness.api._runtime.build_binding
 
                 def reject_successor(**binding):
                     if binding["snapshot_id"] != before.revision_id:
@@ -1544,7 +1544,7 @@ class WebhookCopyFormTests(unittest.TestCase):
                 for form in ({}, {"object": _webhook_document(id="reviewed-copy")}):
                     with self.subTest(editable=bool(form)):
                         with patch.object(
-                            harness.api, "_build_runtime_binding", side_effect=reject_successor
+                            harness.api._runtime, "build_binding", side_effect=reject_successor
                         ):
                             status, result = self._copy(harness, **form)
                         self.assertEqual(status, 503, result)

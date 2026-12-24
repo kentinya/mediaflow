@@ -167,8 +167,8 @@ def admit_organize_job(api, *, limit: int = 1):
     from mediaflow.domain.task_persistence import RunDisplayContext
     from mediaflow.domain.task_scheduling import TaskTrigger
 
-    api._refresh_configuration_binding()
-    binding = api._runtime_binding
+    api._runtime.refresh()
+    binding = api._runtime.binding
     task, state = build_scheduled_task_admission(
         "organize",
         execute_authorized=True,

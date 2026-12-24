@@ -371,7 +371,7 @@ class SystemSettingsManagementTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             api, service, active, repo = setup_test_api(directory)
             stale_binding = replace(
-                api._runtime_binding,
+                api._runtime.binding,
                 runtime_settings={
                     "snapshotId": "stale-revision",
                     "digest": "stale-digest",
@@ -379,8 +379,8 @@ class SystemSettingsManagementTests(unittest.TestCase):
                 },
             )
             with (
-                patch.object(api, "_refresh_configuration_binding", return_value=stale_binding),
-                patch.object(api, "_runtime_binding", stale_binding),
+                patch.object(api._runtime, "refresh", return_value=stale_binding),
+                patch.object(api._runtime, "binding", stale_binding),
             ):
                 status, data = request(api, "/api/system/settings")
             self.assertEqual(status, 200)

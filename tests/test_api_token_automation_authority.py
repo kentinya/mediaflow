@@ -167,7 +167,7 @@ class ApiTokenAutomationAuthorityTests(business.ApiTokenFixture):
             self.assertEqual(before, managed.active())
 
             # The API's normal runtime preparation returns before the final SQLite publish.
-            prepare = api._prepare_runtime_binding_for_revision
+            prepare = api._runtime.prepare
             stale = self._issue(api, "revoked before final publish")
 
             def prepare_then_revoke(candidate):
@@ -175,7 +175,7 @@ class ApiTokenAutomationAuthorityTests(business.ApiTokenFixture):
                 self._set_token_state(api, runtime, stale, "revoked")
                 return binding
 
-            with patch.object(api, "_prepare_runtime_binding_for_revision", prepare_then_revoke):
+            with patch.object(api._runtime, "prepare", prepare_then_revoke):
                 self._create(api, managed, stale, enabled=True, status=401)
             self.assertEqual(before, managed.active())
             self.assertEqual((), runtime.list_tasks())

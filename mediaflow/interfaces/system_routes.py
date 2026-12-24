@@ -21,8 +21,7 @@ from mediaflow.interfaces.api_http import (
     require_empty_query,
     require_permission,
 )
-
-PublishSettings = Callable[[Callable[[object], None]], SystemSettings]
+from mediaflow.interfaces.runtime_publication import PublishSettings
 
 
 class SystemRoutes:

@@ -360,7 +360,7 @@ class StoragePageLocalSaveTests(unittest.TestCase):
         published = self.configuration.active()
         self.assertEqual(receipt["revisionId"], published.revision_id)
         self.assertEqual(receipt["revisionSequence"], published.revision_sequence)
-        self.assertEqual(self.api._runtime_binding.snapshot_id, published.revision_id)
+        self.assertEqual(self.api._runtime.binding.snapshot_id, published.revision_id)
 
         audit = self.configuration_repository.get_configuration_audit(
             StorageSubmission("admin", submission_id).audit_id
@@ -449,7 +449,7 @@ class StoragePageLocalSaveTests(unittest.TestCase):
         marker.write_bytes(b"unchanged media")
         active = self.configuration.active()
         self.assertEqual(self.active_identity()["revisionId"], active.revision_id)
-        binding = self.api._runtime_binding
+        binding = self.api._runtime.binding
         self.assertEqual(binding.snapshot_id, active.revision_id)
         revisions = self.configuration_repository.list_revisions()
         audits = self.configuration_repository.list_revision_audits(active.revision_id)
@@ -527,7 +527,7 @@ class StoragePageLocalSaveTests(unittest.TestCase):
                         self.configuration_repository.list_revision_audits(active.revision_id),
                         audits,
                     )
-                    self.assertIs(self.api._runtime_binding, binding)
+                    self.assertIs(self.api._runtime.binding, binding)
                     self.assertEqual(marker.read_bytes(), b"unchanged media")
         self.assertEqual(self.source.mutations + self.target.mutations, [])
 
@@ -667,7 +667,7 @@ class StoragePageLocalSaveTests(unittest.TestCase):
         self.assertEqual((status, receipt["state"]), (200, "COMMITTED"))
         self.assertEqual(receipt["revisionId"], self.configuration.active().revision_id)
         self.assertEqual(request(self.api, INVENTORY_ROUTE)[0], 200)
-        self.assertEqual(self.api._runtime_binding.snapshot_id, receipt["revisionId"])
+        self.assertEqual(self.api._runtime.binding.snapshot_id, receipt["revisionId"])
 
     def test_in_flight_form_writes_from_one_active_cannot_both_publish(self):
         repository = SQLiteConfigurationRepository(self.root / "configuration.sqlite3")
@@ -697,14 +697,14 @@ class StoragePageLocalSaveTests(unittest.TestCase):
         ]
         with (
             patch.object(
-                self.api,
-                "_prepare_storage_binding_for_revision",
-                synchronize(self.api._prepare_storage_binding_for_revision),
+                self.api._runtime,
+                "prepare",
+                synchronize(self.api._runtime.prepare),
             ),
             patch.object(
-                second,
-                "_prepare_storage_binding_for_revision",
-                synchronize(second._prepare_storage_binding_for_revision),
+                second._runtime,
+                "prepare",
+                synchronize(second._runtime.prepare),
             ),
             ThreadPoolExecutor(max_workers=2) as threads,
         ):
@@ -1284,7 +1284,7 @@ class StoragePageLocalSaveTests(unittest.TestCase):
         self.assertEqual(status, 200, saved)
         active = saved["active"]
         self.assertEqual(self.configuration.active().revision_id, active["revisionId"])
-        self.assertEqual(self.api._runtime_binding.snapshot_id, active["revisionId"])
+        self.assertEqual(self.api._runtime.binding.snapshot_id, active["revisionId"])
         self.assertEqual(self.storage_of("source-storage")["rootPath"], str(path))
         self.assertEqual(self.source.read_calls + self.target.read_calls, [])
         self.assertIsNone(
@@ -1540,7 +1540,7 @@ class StoragePageLocalSaveTests(unittest.TestCase):
         self.assertEqual(response["error"]["code"], "storage_validation_failed")
 
         # The process runtime binding stays the previous usable Active.
-        self.assertEqual(self.api._runtime_binding.snapshot_id, self.active.revision_id)
+        self.assertEqual(self.api._runtime.binding.snapshot_id, self.active.revision_id)
         # None of the failed admissions mutated Storage or created workflow work.
         self.assertEqual(self.source.mutations, [])
         self.assertEqual(self.target.mutations, [])
@@ -1553,15 +1553,15 @@ class StoragePageLocalSaveTests(unittest.TestCase):
 
     def test_runtime_binding_preparation_failure_is_reported_without_publication(self) -> None:
         # Warm the process binding from the current Active first, so the only
-        # remaining `_build_runtime_binding` call is the successor publication
+        # remaining `build_binding` call is the successor publication
         # step inside Save itself (the same boundary the runtime-binding
         # failure must be reported at).
         warm_status, _inventory = request(self.api, INVENTORY_ROUTE)
         self.assertEqual(warm_status, 200)
-        self.assertIsNotNone(self.api._runtime_binding.files_browser)
+        self.assertIsNotNone(self.api._runtime.binding.files_browser)
         with patch.object(
-            self.api,
-            "_build_runtime_binding",
+            self.api._runtime,
+            "build_binding",
             side_effect=RuntimeError("simulated runtime failure"),
         ):
             status, response = request(
@@ -1573,7 +1573,7 @@ class StoragePageLocalSaveTests(unittest.TestCase):
         # The Active pointer never moved, the process keeps serving the
         # previous binding, and the candidate is not presented as published.
         self.assertEqual(self.configuration.active().revision_id, self.active.revision_id)
-        self.assertEqual(self.api._runtime_binding.snapshot_id, self.active.revision_id)
+        self.assertEqual(self.api._runtime.binding.snapshot_id, self.active.revision_id)
         self.assertIsNone(self.storage_of("runtime-failure"))
 
     def test_partial_management_authority_cannot_publish_a_successor(self) -> None:
@@ -2064,7 +2064,7 @@ class StoragePageLocalSaveTests(unittest.TestCase):
                 self.assertEqual((status, receipt["state"]), (200, "COMMITTED"), receipt)
                 published = self.configuration.active()
                 self.assertEqual(receipt["revisionId"], published.revision_id)
-                self.assertEqual(self.api._runtime_binding.snapshot_id, published.revision_id)
+                self.assertEqual(self.api._runtime.binding.snapshot_id, published.revision_id)
                 audit = self.configuration_repository.get_configuration_audit(
                     StorageSubmission("admin", submission_id).audit_id
                 )
@@ -2169,7 +2169,7 @@ class StoragePageLocalSaveTests(unittest.TestCase):
                 )
                 self.assertEqual(self.configuration.active(), active)
                 self.assertEqual(self.configuration_repository.list_revisions(), revisions)
-                self.assertEqual(self.api._runtime_binding.snapshot_id, active.revision_id)
+                self.assertEqual(self.api._runtime.binding.snapshot_id, active.revision_id)
                 self.assertEqual(marker.read_bytes(), b"unchanged media")
                 return authority
 
@@ -2461,7 +2461,7 @@ class StoragePageLocalSaveTests(unittest.TestCase):
             self.assertEqual(status, 200, result)
             probe.assert_not_called()
         self.assertEqual(self.storage_of("first")["rootPath"], value["rootPath"])
-        self.assertEqual(self.api._runtime_binding.snapshot_id, result["revisionId"])
+        self.assertEqual(self.api._runtime.binding.snapshot_id, result["revisionId"])
         self.assertIsNotNone(self.storage_of("winner"))
 
     def test_missing_smb_credentials_do_not_block_copy_toggle_or_library_rebinding(self):

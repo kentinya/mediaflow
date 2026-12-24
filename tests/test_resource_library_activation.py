@@ -635,10 +635,10 @@ class ResourceLibraryActivationTests(unittest.TestCase):
             _repository, service, _objects, active, _runtime_repository, api = values
             status, response = request(api, "/api/resource-libraries/source/files")
             self.assertEqual(status, 200, response)
-            self.assertEqual(api._runtime_binding.snapshot_id, active.revision_id)
+            self.assertEqual(api._runtime.binding.snapshot_id, active.revision_id)
             with patch.object(
-                api,
-                "_build_runtime_binding",
+                api._runtime,
+                "build_binding",
                 side_effect=RuntimeError("simulated runtime publication failure"),
             ):
                 status, response = request(
@@ -705,8 +705,8 @@ class ResourceLibraryActivationTests(unittest.TestCase):
                 return service.active()
 
             with patch.object(
-                api,
-                "_prepare_runtime_binding_for_revision",
+                api._runtime,
+                "prepare",
                 side_effect=competing_winner,
             ):
                 status, response = request(
@@ -723,7 +723,7 @@ class ResourceLibraryActivationTests(unittest.TestCase):
             self.assertEqual(response["error"]["details"]["candidateState"], "not_published")
             winner = service.active()
             self.assertNotEqual(winner.revision_id, active.revision_id)
-            self.assertEqual(api._runtime_binding.snapshot_id, winner.revision_id)
+            self.assertEqual(api._runtime.binding.snapshot_id, winner.revision_id)
             self.assertNotIn(
                 "race-library",
                 [item["id"] for item in winner.document["resourceLibraries"]],
@@ -773,7 +773,7 @@ class ResourceLibraryActivationTests(unittest.TestCase):
             self.assertEqual(response["error"]["details"]["candidateState"], "not_published")
             self.assertEqual(service.active().revision_id, winner_holder[0].revision_id)
             self.assertNotEqual(service.active().revision_id, active.revision_id)
-            self.assertEqual(api._runtime_binding.snapshot_id, winner_holder[0].revision_id)
+            self.assertEqual(api._runtime.binding.snapshot_id, winner_holder[0].revision_id)
             self.assertNotIn(
                 "version-race-library",
                 [item["id"] for item in service.active().document["resourceLibraries"]],

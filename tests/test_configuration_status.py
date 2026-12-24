@@ -453,7 +453,7 @@ class ConfigurationPublicationTests(unittest.TestCase):
         stderr = io.StringIO()
         with patch(
             "mediaflow.production_wsgi.serve",
-            side_effect=lambda app, **_: bindings.append(app._runtime_binding),
+            side_effect=lambda app, **_: bindings.append(app._runtime.binding),
         ):
             code = run_api_entry(config, stderr=stderr, skip_preflight=False)
         self.assertEqual(0, code, stderr.getvalue())
@@ -487,7 +487,7 @@ class ConfigurationPublicationTests(unittest.TestCase):
                 patch.object(SQLiteConfigurationRepository, "publish_revision_with_audit", commit),
                 patch(
                     "mediaflow.production_wsgi.serve",
-                    side_effect=lambda app, **_: bindings.append(app._runtime_binding),
+                    side_effect=lambda app, **_: bindings.append(app._runtime.binding),
                 ),
                 patch.object(
                     RuntimeConfiguration,
@@ -620,7 +620,7 @@ class ConfigurationPublicationTests(unittest.TestCase):
                 self.assertEqual(201, code, result)
                 (registration,) = app._repository.list_resident_services()
                 self.assertEqual(
-                    app._runtime_binding.snapshot_id, registration.configuration_snapshot_id
+                    app._runtime.binding.snapshot_id, registration.configuration_snapshot_id
                 )
 
             with patch("mediaflow.production_wsgi.serve", side_effect=setup_admin) as serve:
@@ -644,7 +644,7 @@ class ConfigurationPublicationTests(unittest.TestCase):
             applied = {}
 
             def recover(app, **_):
-                self.assertIsNone(app._runtime_binding.snapshot_id)
+                self.assertIsNone(app._runtime.binding.snapshot_id)
                 (registration,) = [
                     item
                     for item in app._repository.list_resident_services()
@@ -690,9 +690,9 @@ class ConfigurationPublicationTests(unittest.TestCase):
                 self.assertTrue(current["runtimeConfigured"])
                 self.assertEqual(replacement["revisionId"], current["active"]["revisionId"])
                 self.assertEqual(replacement["digest"], current["active"]["digest"])
-                self.assertEqual(replacement["revisionId"], app._runtime_binding.snapshot_id)
-                self.assertEqual(replacement["digest"], app._runtime_binding.snapshot_digest)
-                self.assertEqual(101, app._runtime_binding.maximum_active_jobs)
+                self.assertEqual(replacement["revisionId"], app._runtime.binding.snapshot_id)
+                self.assertEqual(replacement["digest"], app._runtime.binding.snapshot_digest)
+                self.assertEqual(101, app._runtime.binding.maximum_active_jobs)
                 applied.update(replacement)
 
             stderr = io.StringIO()

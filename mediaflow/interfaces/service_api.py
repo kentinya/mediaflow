@@ -1,9 +1,7 @@
 from __future__ import annotations
 
 import os
-import threading
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from functools import partial
 from urllib.parse import parse_qs, quote
@@ -49,7 +47,6 @@ from mediaflow.application.notification import (
     task_terminal_observer,
 )
 from mediaflow.application.notification_delivery import (
-    DELIVERY_LEASE_DEFAULT_SECONDS,
     NotificationDeliveryService,
 )
 from mediaflow.application.package_exchange import PackageExchangeService
@@ -63,9 +60,6 @@ from mediaflow.application.rules_workspace_commands import (
 from mediaflow.application.rules_workspace_commands import (
     RulesWorkspaceCommandService,
 )
-from mediaflow.application.storage_browser import (
-    RuntimeFilesBrowserService,
-)
 from mediaflow.application.system_settings import (
     SystemSettingsService,
 )
@@ -73,14 +67,6 @@ from mediaflow.application.task_item_recovery import TaskItemRecoveryService
 from mediaflow.application.task_scheduling import TaskSchedulingService
 from mediaflow.application.webhook_test import WebhookTestService
 from mediaflow.domain.configuration_management import (
-    AutomationDefinitionSaveError,
-    ConfigurationActivationConflict,
-    ConfigurationObjectKind,
-    ConfigurationVersionConflict,
-    ManagedConfigurationRevision,
-    ManagedConfigurationStatus,
-    ResourceLibrarySaveError,
-    RulesWorkspaceSaveError,
     RuntimeConfigurationNotConfigured,
     RuntimeSnapshotUnavailable,
 )
@@ -88,9 +74,6 @@ from mediaflow.domain.failure import failure_document
 from mediaflow.domain.logging import LogLevel
 from mediaflow.domain.manual_safety import redact_manual_value
 from mediaflow.domain.security import ApiPermission, ResolvedApiPrincipal
-from mediaflow.domain.system_settings import (
-    SystemSettings,
-)
 from mediaflow.infrastructure.sqlite_runtime import SCHEMA_VERSION
 from mediaflow.infrastructure.webhook import UrllibWebhookTransport
 from mediaflow.interfaces.api_audit import ApiAudit, skip_api_read_audit
@@ -102,6 +85,7 @@ from mediaflow.interfaces.api_http import (
     require_empty_query,
     require_permission,
 )
+from mediaflow.interfaces.api_runtime import ApiRuntime
 from mediaflow.interfaces.authentication_routes import (
     PUBLIC_ACCOUNT_PATHS,
     AuthenticationRoutes,
@@ -140,12 +124,10 @@ from mediaflow.interfaces.pagination import (
 )
 from mediaflow.interfaces.rules_routes import RulesRoutes
 from mediaflow.interfaces.runtime_publication import (
-    BindingPreparationError,
-    PublishSuccessor,
-    publish_with_runtime_binding,
+    RuntimePublication,
 )
 from mediaflow.interfaces.storage_routes import StorageRoutes
-from mediaflow.interfaces.system_routes import PublishSettings, SystemRoutes
+from mediaflow.interfaces.system_routes import SystemRoutes
 from mediaflow.interfaces.task_center_routes import TaskCenterRoutes
 from mediaflow.interfaces.task_item_routes import TaskItemRoutes
 from mediaflow.interfaces.task_routes import TaskRoutes
@@ -215,25 +197,6 @@ class _CurrentConfiguredPermissionAuthority:
 
         runtime = load_runtime_configuration(active.document)
         return runtime.api_principals
-
-
-@dataclass(frozen=True)
-class _ApiRuntimeBinding:
-    """One immutable set of config-derived API behavior and its snapshot pin."""
-
-    snapshot_id: str | None
-    snapshot_digest: str | None
-    maximum_active_jobs: int
-    system_status: object | None
-    metadata_policies: tuple
-    files_browser: RuntimeFilesBrowserService | None = None
-    runtime_settings: dict[str, object] | None = None
-    #: The saved Automation Task Definitions of this exact Active revision and a
-    #: checker that proves one mutation-authorized Task still holds its live
-    #: reusable authority.  Both belong to the revision, not to the process, so
-    #: a continuation can never be advertised or admitted under another
-    #: revision's definitions.
-    automation_task_definitions: tuple = ()
 
 
 class MediaFlowApi:
@@ -311,8 +274,6 @@ class MediaFlowApi:
         # (focused tests still inject their own).
         if storage_browser_cursor_secret is None and configuration_service is not None:
             storage_browser_cursor_secret = configuration_service.storage_browser_cursor_key()
-        self._storage_browser_cursor_secret = storage_browser_cursor_secret
-        self._maximum_active_jobs_override = maximum_active_jobs
         self._manual_intents = manual_intent_service
         if self._manual_intents is None and configuration_service is not None:
             self._manual_intents = ManualOrganizeIntentService(
@@ -401,7 +362,7 @@ class MediaFlowApi:
         self._system_settings = (
             SystemSettingsService(
                 configuration_service,
-                runtime_snapshot_provider=lambda: self._runtime_settings_evidence(),
+                runtime_snapshot_provider=lambda: self._runtime.binding.runtime_settings,
             )
             if configuration_service is not None
             else None
@@ -465,8 +426,6 @@ class MediaFlowApi:
                 and is_minimal_management_bootstrap(bootstrap_document)
             )
         )
-        self._configuration_snapshot_id = configuration_snapshot_id
-        self._configuration_snapshot_digest = configuration_snapshot_digest
         # Resident-service presence is optional so an embedded/WSGI deployment
         # that constructs the API without a durable database still answers the
         # configuration surfaces it always supported.
@@ -493,7 +452,7 @@ class MediaFlowApi:
             checkpoint_service=self._checkpoint_service,
             scheduling=lambda: TaskSchedulingService(
                 repository,
-                capacity=self._runtime_binding.maximum_active_jobs,
+                capacity=self._runtime.binding.maximum_active_jobs,
             ),
         )
         self._task_item_recovery = TaskItemRecoveryService(
@@ -516,7 +475,7 @@ class MediaFlowApi:
             # the current refreshed system allowance rather than that old pin.
             binder = getattr(self._manual_execution, "bind_scheduling_capacity", None)
             if callable(binder):
-                binder(lambda: self._runtime_binding.maximum_active_jobs)
+                binder(lambda: self._runtime.binding.maximum_active_jobs)
         self._manual_recovery = manual_recovery_service
         if (
             self._manual_recovery is None
@@ -606,16 +565,18 @@ class MediaFlowApi:
                     # database this process actually opened.
                     runtime_schema_version=SCHEMA_VERSION,
                 )
-        self._runtime_binding_lock = threading.RLock()
-        self._runtime_binding = self._build_runtime_binding(
+        self._runtime = ApiRuntime(
+            configuration_service,
+            storage_adapters=self._storage_adapters,
+            storage_browser_cursor_secret=storage_browser_cursor_secret,
+            maximum_active_jobs_override=maximum_active_jobs,
+            initial_maximum_active_jobs=initial_maximum_active_jobs,
             snapshot_id=configuration_snapshot_id,
             snapshot_digest=configuration_snapshot_digest,
-            maximum_active_jobs=(
-                initial_maximum_active_jobs if maximum_active_jobs is None else maximum_active_jobs
-            ),
             system_status=system_status,
             metadata_policies=tuple(metadata_policies),
         )
+        self._publication = RuntimePublication(self._runtime)
 
     @staticmethod
     def _request_path(value: object) -> str:
@@ -742,14 +703,14 @@ class MediaFlowApi:
                     self._request_audit.record_safely, environ, request_id, principal, method, path
                 ),
                 notification_deliveries=self._notification_deliveries,
-                delivery_lease_seconds=self._notification_delivery_lease_seconds,
+                delivery_lease_seconds=self._runtime.delivery_lease_seconds,
             )
 
     @property
     def _system_status(self):
         """Compatibility diagnostic backed by the current atomic binding."""
 
-        return self._runtime_binding.system_status
+        return self._runtime.binding.system_status
 
     def _dispatch(
         self,
@@ -867,7 +828,7 @@ class MediaFlowApi:
             and not resource_library_save_route
         ):
             raise RuntimeConfigurationNotConfigured()
-        binding = self._runtime_binding
+        binding = self._runtime.binding
         if (
             not configuration_route
             and not recognition_submission_route
@@ -896,7 +857,7 @@ class MediaFlowApi:
                 }
             )
             if not transfer_observation:
-                binding = self._refresh_configuration_binding()
+                binding = self._runtime.refresh()
             else:
                 # One progress read converges back to the live binding as soon
                 # as a valid Active exists again, and a lost or unreadable
@@ -905,9 +866,9 @@ class MediaFlowApi:
                 # restart), and the route below still answers from durable
                 # Task state.
                 try:
-                    binding = self._refresh_configuration_binding()
+                    binding = self._runtime.refresh()
                 except Exception:
-                    binding = self._runtime_binding
+                    binding = self._runtime.binding
         if parts[:3] == ["api", "operations", "organize"]:
             if parts[3:4] == ["discoveries"]:
                 organize_response = self._manual_discovery_routes().dispatch(
@@ -994,7 +955,7 @@ class MediaFlowApi:
                 return configuration_response
         if parts[1] in {"resource-libraries", "media-libraries"}:
             libraries = LibraryConfigurationRoutes(
-                self._configuration_objects, self._apply_library_publication
+                self._configuration_objects, self._publication.publish_library
             )
             library_response = libraries.dispatch(parts, method, environ, start_response, principal)
             if library_response is not None:
@@ -1025,7 +986,7 @@ class MediaFlowApi:
                 self._configuration_service,
                 self._system_settings,
                 management_only=self._management_only,
-                apply_settings_publication=self._apply_settings_publication,
+                apply_settings_publication=self._publication.publish_settings,
             ).dispatch(
                 parts[2:],
                 method,
@@ -1316,166 +1277,16 @@ class MediaFlowApi:
             system_settings=self._system_settings,
             objects=ConfigurationObjectRoutes(
                 configuration_objects=self._configuration_objects,
-                publish_configuration_object=self._publish_configuration_object,
-                refresh_configuration_binding=self._refresh_configuration_binding,
+                publish_configuration_object=partial(
+                    self._publication.publish_object, self._configuration_objects
+                ),
+                refresh_configuration_binding=self._runtime.refresh,
                 webhook_publication=self._webhook_publication(),
                 test_webhook=self._notification_routes().test_revision_webhook,
             ),
             status_document=self._configuration_readiness().configuration_status,
-            apply_document_publication=self._apply_document_publication,
+            apply_document_publication=self._publication.publish_document,
         )
-
-    def _apply_settings_publication(self, publish: PublishSettings) -> SystemSettings:
-        prepared: list[_ApiRuntimeBinding] = []
-        with self._runtime_binding_lock:
-            try:
-                settings = publish(
-                    lambda revision: prepared.append(
-                        self._prepare_runtime_binding_for_revision(revision)
-                    )
-                )
-            except (ConfigurationActivationConflict, ConfigurationVersionConflict):
-                self._refresh_configuration_binding_locked()
-                raise
-            if len(prepared) != 1:
-                raise ResourceLibrarySaveError(
-                    "resource_library_runtime_failed",
-                    "the successor runtime binding was not prepared; the previous Active "
-                    "remains in use",
-                    status=503,
-                    durable_state="active_preserved",
-                    side_effects="none; no candidate revision was persisted",
-                    next_action="correct the runtime configuration, then apply again",
-                )
-            self._publish_runtime_binding(prepared[0])
-        return settings
-
-    def _apply_document_publication(
-        self, publish: PublishSuccessor
-    ) -> ManagedConfigurationRevision:
-        prepared: list[_ApiRuntimeBinding] = []
-        with self._runtime_binding_lock:
-            revision = publish(
-                lambda candidate: prepared.append(
-                    self._prepare_runtime_binding_for_revision(candidate)
-                )
-            )
-            if len(prepared) != 1:
-                raise RuntimeSnapshotUnavailable(
-                    "the replacement runtime binding was not prepared; no Active was published",
-                    reason="runtime_unavailable",
-                )
-            self._publish_runtime_binding(prepared[0])
-        return revision
-
-    def _publish_configuration_object(
-        self,
-        kind: ConfigurationObjectKind,
-        *,
-        on_prepared: Callable[[], None] | None = None,
-        **kwargs,
-    ):
-        if kind not in ConfigurationObjectService.LOCAL_PUBLICATION_KINDS:
-            return self._configuration_objects.publish_object(kind, **kwargs)
-        with self._runtime_binding_lock:
-            self._refresh_configuration_binding_locked()
-            prepared = []
-
-            def prepare(revision) -> None:
-                prepared.append(self._prepare_runtime_binding_for_revision(revision))
-                if on_prepared is not None:
-                    on_prepared()
-
-            try:
-                revision = self._configuration_objects.publish_object(
-                    kind, **kwargs, before_publish=prepare
-                )
-            except (ConfigurationActivationConflict, ConfigurationVersionConflict):
-                self._refresh_configuration_binding_locked()
-                raise
-            self._publish_runtime_binding(prepared[0])
-            return revision
-
-    def _prepare_runtime_binding_for_revision(self, revision):
-        """Build a candidate runtime binding before publishing its Active pointer."""
-
-        if self._configuration_service is None:
-            return self._runtime_binding
-        from mediaflow.infrastructure.configuration_snapshot import build_configuration_snapshot
-        from mediaflow.infrastructure.runtime_configuration import (
-            load_managed_runtime_configuration,
-            with_managed_snapshot,
-        )
-
-        try:
-            self._configuration_service.verify_integrity(revision)
-            runtime = with_managed_snapshot(
-                load_managed_runtime_configuration(
-                    revision.document,
-                    bootstrap_database_path=(
-                        self._configuration_service.bootstrap_database_path
-                        or getattr(
-                            getattr(self._configuration_service, "_repository", None),
-                            "database_path",
-                            "",
-                        )
-                    ),
-                ),
-                snapshot_id=revision.revision_id,
-                digest=revision.digest,
-                version=revision.version,
-            )
-            system_status = build_configuration_snapshot(runtime)
-            maximum_active_jobs = (
-                self._maximum_active_jobs_override
-                if self._maximum_active_jobs_override is not None
-                else runtime.automation_maximum_active_jobs
-            )
-            # The repository will assign the persisted ACTIVE status after this
-            # callback.  RuntimeFilesBrowserService still needs the exact
-            # immutable identity and an Active lifecycle marker during preflight.
-            runtime_revision = replace(
-                revision,
-                status=ManagedConfigurationStatus.ACTIVE,
-                activated_at=revision.activated_at or datetime.now(UTC),
-            )
-            return self._build_runtime_binding(
-                snapshot_id=revision.revision_id,
-                snapshot_digest=revision.digest,
-                maximum_active_jobs=maximum_active_jobs,
-                system_status=system_status,
-                metadata_policies=runtime.strategy.metadata_policies,
-                runtime_revision=runtime_revision,
-                runtime_configuration=runtime,
-            )
-        except ResourceLibrarySaveError:
-            raise
-        except Exception as error:
-            raise ResourceLibrarySaveError(
-                "resource_library_runtime_failed",
-                "the successor configuration could not be bound to the runtime; the previous "
-                "Active remains in use",
-                status=503,
-                revision_id=getattr(revision, "revision_id", None),
-                durable_state="active_preserved",
-                side_effects="none",
-                next_action="correct the runtime configuration, refresh, and retry Save",
-            ) from error
-
-    def _publish_runtime_binding(self, binding: _ApiRuntimeBinding) -> None:
-        self._runtime_binding = binding
-        # Compatibility diagnostics only; request behavior uses the single
-        # immutable binding above rather than these individual attributes.
-        self._configuration_snapshot_id = binding.snapshot_id
-        self._configuration_snapshot_digest = binding.snapshot_digest
-
-    def _refresh_configuration_binding(self) -> _ApiRuntimeBinding:
-        with self._runtime_binding_lock:
-            return self._refresh_configuration_binding_locked()
-
-    def _runtime_settings_evidence(self) -> dict[str, object] | None:
-        binding = getattr(self, "_runtime_binding", None)
-        return binding.runtime_settings if binding is not None else None
 
     def _is_management_only_setup(self) -> bool:
         if not self._management_only:
@@ -1511,145 +1322,6 @@ class MediaFlowApi:
             return True
         return False
 
-    def _refresh_configuration_binding_locked(self) -> _ApiRuntimeBinding:
-        if self._configuration_service is None:
-            return self._runtime_binding
-        active = self._configuration_service.active()
-        if active is None and self._configuration_service.has_managed_activation():
-            marker = self._configuration_service.last_known_active()
-            raise RuntimeSnapshotUnavailable(
-                "managed Active configuration is unavailable; runtime is fail-closed",
-                revision_id=marker.get("revisionId") if marker else None,
-                version=(marker.get("revisionSequence", marker.get("version")) if marker else None),
-                digest=marker.get("digest") if marker else None,
-                reason="active_missing",
-            )
-        runtime = None
-        refreshed_status = None
-        if active is not None:
-            self._configuration_service.verify_integrity(active)
-            from mediaflow.infrastructure.configuration_snapshot import build_configuration_snapshot
-            from mediaflow.infrastructure.runtime_configuration import with_managed_snapshot
-
-            try:
-                runtime = with_managed_snapshot(
-                    self._configuration_service.load_published_runtime(active.document),
-                    snapshot_id=active.revision_id,
-                    digest=active.digest,
-                    version=active.version,
-                )
-                refreshed_status = build_configuration_snapshot(runtime)
-            except Exception as error:
-                raise RuntimeSnapshotUnavailable(
-                    f"managed Active configuration {active.revision_id!r} is unavailable: "
-                    f"{type(error).__name__}",
-                    revision_id=active.revision_id,
-                    version=active.revision_sequence,
-                    digest=active.digest,
-                    reason="runtime_invalid",
-                ) from error
-        snapshot_id = active.revision_id if active else None
-        digest = active.digest if active else None
-        current = self._runtime_binding
-        if (
-            snapshot_id == current.snapshot_id
-            and digest == current.snapshot_digest
-            and (runtime is None or (current.files_browser is not None))
-        ):
-            return current
-        if runtime is None or refreshed_status is None:
-            return current
-        if snapshot_id != current.snapshot_id:
-            self._maximum_active_jobs_override = None
-        # Construct every config-derived behavior before publishing one pointer.
-        # A request captures this immutable binding and cannot combine a new pin
-        # with admission or execute settings retained from the previous Active.
-        candidate = self._build_runtime_binding(
-            snapshot_id=snapshot_id,
-            snapshot_digest=digest,
-            maximum_active_jobs=(
-                self._maximum_active_jobs_override
-                if self._maximum_active_jobs_override is not None
-                else runtime.automation_maximum_active_jobs
-            ),
-            system_status=refreshed_status,
-            metadata_policies=runtime.strategy.metadata_policies,
-            runtime_revision=active,
-            runtime_configuration=runtime,
-        )
-        self._runtime_binding = candidate
-        # Compatibility diagnostics only; request behavior uses the single
-        # immutable binding above rather than these individual attributes.
-        self._configuration_snapshot_id = snapshot_id
-        self._configuration_snapshot_digest = digest
-        return candidate
-
-    def _build_runtime_binding(
-        self,
-        *,
-        snapshot_id: str | None,
-        snapshot_digest: str | None,
-        maximum_active_jobs: int,
-        system_status,
-        metadata_policies: tuple,
-        runtime_revision=None,
-        runtime_configuration=None,
-    ) -> _ApiRuntimeBinding:
-        files_browser = None
-        if runtime_revision is not None and runtime_configuration is not None:
-            files_browser = RuntimeFilesBrowserService(
-                self._configuration_service,
-                active_revision=runtime_revision,
-                runtime_configuration=runtime_configuration,
-                storage_adapters=self._storage_adapters,
-                cursor_secret=self._storage_browser_cursor_secret,
-            )
-        runtime_settings = None
-        if runtime_configuration is not None:
-            retry = runtime_configuration.workflow_retry_policy
-            runtime_settings = {
-                "snapshotId": snapshot_id,
-                "digest": snapshot_digest,
-                "settings": {
-                    "automation.workerPollSeconds": runtime_configuration.worker_poll_seconds,
-                    "automation.schedulerPollSeconds": (
-                        runtime_configuration.scheduler_poll_seconds
-                    ),
-                    "automation.maximumActiveJobs": (
-                        runtime_configuration.automation_maximum_active_jobs
-                    ),
-                    "operationalLogging.enabled": runtime_configuration.operational_logging_enabled,
-                    "operationalLogging.minimumLevel": (
-                        runtime_configuration.operational_logging_minimum_level.name
-                    ),
-                    "operationalLogging.retentionDays": (
-                        runtime_configuration.operational_logging_retention_days
-                    ),
-                    "operationalLogging.maximumRecords": (
-                        runtime_configuration.operational_logging_maximum_records
-                    ),
-                    "workflowRetry.enabled": retry.enabled,
-                    "workflowRetry.maxAttempts": retry.max_attempts,
-                    "workflowRetry.baseDelaySeconds": retry.base_delay_seconds,
-                    "workflowRetry.maxDelaySeconds": retry.max_delay_seconds,
-                    "workflowRetry.jitterRatio": retry.jitter_ratio,
-                    "notifications.pollSeconds": runtime_configuration.notification_poll_seconds,
-                    "notifications.deliveryLeaseSeconds": (
-                        runtime_configuration.notification_delivery_lease_seconds
-                    ),
-                },
-            }
-        return _ApiRuntimeBinding(
-            snapshot_id,
-            snapshot_digest,
-            maximum_active_jobs,
-            system_status,
-            tuple(metadata_policies),
-            files_browser,
-            runtime_settings,
-            tuple(getattr(runtime_configuration, "automation_task_definitions", ())),
-        )
-
     @staticmethod
     def _explore_query(environ: dict) -> dict[str, list[str]]:
         """One bounded raw query dictionary; duplicate/unknown field checks
@@ -1674,22 +1346,6 @@ class MediaFlowApi:
             raise ValueError("invalid Content-Length") from error
         if length != 0:
             raise ValueError(f"{resource} body must be empty")
-
-    def _notification_delivery_lease_seconds(self) -> float:
-        """Return the signed delivery lease window used for staleness evidence.
-
-        Prefer the lease actually consumed by the Notification Worker from the
-        current managed Active runtime configuration; fall back to the shared
-        domain default when no Active runtime snapshot is available to this
-        surface (for example the management-only harness).
-        """
-
-        settings = getattr(self._runtime_binding, "runtime_settings", None)
-        if isinstance(settings, dict):
-            value = settings.get("settings", {}).get("notifications.deliveryLeaseSeconds")
-            if isinstance(value, (int, float)) and not isinstance(value, bool):
-                return float(value)
-        return DELIVERY_LEASE_DEFAULT_SECONDS
 
     @staticmethod
     def _log_query(environ: dict) -> tuple[int, LogLevel | None, DecodedCursor | None]:
@@ -1841,22 +1497,22 @@ class MediaFlowApi:
         run_once = AutomationRunOnceRoutes(self._automation_run_once, self._media_discovery)
         return AutomationRoutes(
             configuration_objects=self._configuration_objects,
-            refresh_binding=self._refresh_configuration_binding,
+            refresh_binding=self._runtime.refresh,
             reads=self._automation_read_routes(),
             commands=AutomationCommandRoutes(
                 workspace=self._automation_workspace,
                 managed=self._configuration_service,
                 configuration_objects=self._configuration_objects,
                 run_once=run_once,
-                apply_publication=self._apply_automation_publication,
+                apply_publication=self._publication.publish_automation,
             ),
             run_once=run_once,
             settings=AutomationSettingsRoutes(
                 self._automation_settings,
-                binding_lock=self._runtime_binding_lock,
-                refresh_binding=self._refresh_configuration_binding_locked,
-                prepare_binding=self._prepare_runtime_binding_for_revision,
-                adopt_binding=self._publish_runtime_binding,
+                binding_lock=self._runtime.lock,
+                refresh_binding=self._runtime.refresh_locked,
+                prepare_binding=self._runtime.prepare,
+                adopt_binding=self._runtime.adopt,
                 audit=self._request_audit.record_safely,
             ),
         )
@@ -1892,7 +1548,7 @@ class MediaFlowApi:
         the metric level, so a card never silently pretends a different zone.
         """
 
-        binding = getattr(self, "_runtime_binding", None)
+        binding = self._runtime.binding
         configuration = getattr(binding, "runtime_configuration", None)
         timezone = getattr(configuration, "timezone", None)
         if isinstance(timezone, str) and timezone.strip():
@@ -1908,160 +1564,21 @@ class MediaFlowApi:
                     return candidate.strip()
         return "UTC"
 
-    def _apply_automation_publication(
-        self, publish: PublishSuccessor, object_id: str | None
-    ) -> ManagedConfigurationRevision:
-        def preparation_error(
-            _revision: ManagedConfigurationRevision,
-        ) -> AutomationDefinitionSaveError:
-            return AutomationDefinitionSaveError(
-                "automation_definition_runtime_failed",
-                "the successor runtime binding was not prepared; the previous Active "
-                "remains in use",
-                status=503,
-                definition_id=object_id,
-                stage="activate",
-                durable_state="active_preserved",
-                next_action="refresh the current Active configuration and retry",
-            )
-
-        return publish_with_runtime_binding(
-            publish,
-            lock=self._runtime_binding_lock,
-            refresh=self._refresh_configuration_binding_locked,
-            prepare_binding=self._prepare_automation_binding_for_revision,
-            adopt_binding=self._publish_runtime_binding,
-            preparation_error=preparation_error,
-        )
-
-    def _prepare_automation_binding_for_revision(self, revision):
-        """Bind the Automation successor to runtime, or fail with its own code."""
-
-        try:
-            return self._prepare_runtime_binding_for_revision(revision)
-        except ResourceLibrarySaveError as error:
-            if error.code != "resource_library_runtime_failed":
-                raise
-            raise AutomationDefinitionSaveError(
-                "automation_definition_runtime_failed",
-                str(error),
-                status=error.status,
-                revision_id=error.revision_id,
-                durable_state=error.durable_state,
-                side_effects=error.side_effects,
-                retry_safe=error.retry_safe,
-                next_action=error.next_action,
-            ) from error
-
     def _rules_routes(self) -> RulesRoutes:
         return RulesRoutes(
             configuration_service=self._configuration_service,
             configuration_objects=self._configuration_objects,
             workspace=self._rules_workspace,
             analysis=self._rules_analysis,
-            apply_publication=self._apply_rules_publication,
+            apply_publication=self._publication.publish_rules,
         )
-
-    def _apply_rules_publication(
-        self, publish: PublishSuccessor, family: str | None, object_id: str | None
-    ) -> ManagedConfigurationRevision:
-        def preparation_error(_revision: ManagedConfigurationRevision) -> RulesWorkspaceSaveError:
-            return RulesWorkspaceSaveError(
-                "rules_runtime_failed",
-                "the successor runtime binding was not prepared; the previous Active "
-                "remains in use",
-                status=503,
-                object_kind=family,
-                object_id=object_id,
-                stage="activate",
-                durable_state="active_preserved",
-                next_action="refresh the current Active configuration and retry Save",
-            )
-
-        return publish_with_runtime_binding(
-            publish,
-            lock=self._runtime_binding_lock,
-            refresh=self._refresh_configuration_binding_locked,
-            prepare_binding=self._prepare_rules_binding_for_revision,
-            adopt_binding=self._publish_runtime_binding,
-            preparation_error=preparation_error if family is not None else None,
-        )
-
-    def _prepare_rules_binding_for_revision(self, revision):
-        """Bind the rules successor to runtime, or fail with its own code."""
-
-        try:
-            return self._prepare_runtime_binding_for_revision(revision)
-        except ResourceLibrarySaveError as error:
-            if error.code != "resource_library_runtime_failed":
-                raise
-            raise RulesWorkspaceSaveError(
-                "rules_runtime_failed",
-                str(error),
-                status=error.status,
-                stage="bind",
-                revision_id=error.revision_id,
-                durable_state=error.durable_state,
-                side_effects=error.side_effects,
-                retry_safe=error.retry_safe,
-                next_action=error.next_action,
-            ) from error
 
     def _storage_routes(self) -> StorageRoutes:
         return StorageRoutes(
             configuration_service=self._configuration_service,
             configuration_objects=self._configuration_objects,
-            apply_publication=self._apply_storage_publication,
+            apply_publication=self._publication.publish_storage,
         )
-
-    def _apply_library_publication(
-        self, publish: PublishSuccessor, preparation_error: BindingPreparationError
-    ) -> ManagedConfigurationRevision:
-        return publish_with_runtime_binding(
-            publish,
-            lock=self._runtime_binding_lock,
-            refresh=self._refresh_configuration_binding_locked,
-            prepare_binding=self._prepare_runtime_binding_for_revision,
-            adopt_binding=self._publish_runtime_binding,
-            preparation_error=preparation_error,
-        )
-
-    def _apply_storage_publication(
-        self, publish: PublishSuccessor, *, refresh_on_conflict: bool
-    ) -> ManagedConfigurationRevision:
-        return publish_with_runtime_binding(
-            publish,
-            lock=self._runtime_binding_lock,
-            refresh=self._refresh_configuration_binding_locked,
-            prepare_binding=self._prepare_storage_binding_for_revision,
-            adopt_binding=self._publish_runtime_binding,
-            refresh_on_conflict=refresh_on_conflict,
-        )
-
-    def _prepare_storage_binding_for_revision(self, revision):
-        """Bind the Storage Save successor to runtime, or fail with its own code.
-
-        The shared runtime-binding preparation is authoritative; only the
-        bounded failure identity differs, so a Storage Save runtime error
-        reports `storage_runtime_failed` instead of borrowing the
-        ResourceLibrary code family.
-        """
-
-        try:
-            return self._prepare_runtime_binding_for_revision(revision)
-        except ResourceLibrarySaveError as error:
-            if error.code != "resource_library_runtime_failed":
-                raise
-            raise ResourceLibrarySaveError(
-                "storage_runtime_failed",
-                str(error),
-                status=error.status,
-                revision_id=error.revision_id,
-                durable_state=error.durable_state,
-                side_effects=error.side_effects,
-                retry_safe=error.retry_safe,
-                next_action=error.next_action,
-            ) from error
 
     def _notification_routes(self) -> NotificationRoutes:
         return NotificationRoutes(
@@ -2070,11 +1587,14 @@ class MediaFlowApi:
             configuration_objects=self._configuration_objects,
             webhook_tests=self._webhook_tests,
             notification_deliveries=self._notification_deliveries,
-            delivery_lease_seconds=self._notification_delivery_lease_seconds,
+            delivery_lease_seconds=self._runtime.delivery_lease_seconds,
         )
 
     def _webhook_publication(self) -> WebhookPublication:
-        return WebhookPublication(self._publish_configuration_object, self._system_settings)
+        return WebhookPublication(
+            partial(self._publication.publish_object, self._configuration_objects),
+            self._system_settings,
+        )
 
     def _pipeline_evidence_value(evidence) -> dict:
         return evidence.document()

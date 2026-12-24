@@ -276,8 +276,8 @@ def submit_organize_job(api, *, limit=None):
 
     limit = 1 if limit is None else limit
     try:
-        api._refresh_configuration_binding()
-        binding = api._runtime_binding
+        api._runtime.refresh()
+        binding = api._runtime.binding
     except RuntimeSnapshotUnavailable as error:
         return 503, {
             "error": {
@@ -1462,7 +1462,7 @@ class ManagedConfigurationSnapshotTests(unittest.TestCase):
                     self.assertTrue(body["error"]["details"]["retrySafe"])
                 self.assertEqual(task_repository.list_tasks(), ())
                 self.assertEqual(
-                    api._configuration_snapshot_id,
+                    api._runtime.binding.snapshot_id,
                     None,
                     "a rejected Active must not be cached as the API runtime identity",
                 )

@@ -614,8 +614,8 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
                 "rules_persistence_failed",
             ),
             (
-                self.api,
-                "_build_runtime_binding",
+                self.api._runtime,
+                "build_binding",
                 RuntimeError("binding unavailable"),
                 "rules_runtime_failed",
             ),
@@ -854,8 +854,8 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
                 "rules_persistence_failed",
             ),
             (
-                self.api,
-                "_build_runtime_binding",
+                self.api._runtime,
+                "build_binding",
                 RuntimeError("binding unavailable"),
                 "rules_runtime_failed",
             ),
@@ -1550,7 +1550,7 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
             self.assertEqual(status, 200, enabled)
             self.assertTrue(enabled["object"]["enabled"])
             self.assertEqual(
-                self.api._runtime_binding.snapshot_id, self.configuration.active().revision_id
+                self.api._runtime.binding.snapshot_id, self.configuration.active().revision_id
             )
         self.assertEqual(self.configuration._transient_revisions, {})
         self.assertEqual(self.provider_calls, [])
@@ -1706,8 +1706,8 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
         runtime = self.configuration.active()
         assert runtime is not None
         self.assertEqual(runtime.revision_id, published.revision_id)
-        self.assertEqual(self.api._runtime_binding.snapshot_id, published.revision_id)
-        self.assertEqual(self.api._runtime_binding.snapshot_digest, published.digest)
+        self.assertEqual(self.api._runtime.binding.snapshot_id, published.revision_id)
+        self.assertEqual(self.api._runtime.binding.snapshot_digest, published.digest)
 
     def test_save_starts_no_task_job_provider_call_or_storage_mutation(self) -> None:
         tasks_before = len(self.runtime_repository.list_tasks(limit=50))

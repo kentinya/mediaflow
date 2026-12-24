@@ -613,8 +613,8 @@ class MediaLibraryActivationTests(unittest.TestCase):
                 )
 
             with patch.object(
-                api,
-                "_prepare_runtime_binding_for_revision",
+                api._runtime,
+                "prepare",
                 side_effect=competing_winner,
             ):
                 status, response = request(
@@ -631,7 +631,7 @@ class MediaLibraryActivationTests(unittest.TestCase):
             self.assertEqual(response["error"]["details"]["candidateState"], "not_published")
             winner = service.active()
             self.assertNotEqual(winner.revision_id, active.revision_id)
-            self.assertEqual(api._runtime_binding.snapshot_id, winner.revision_id)
+            self.assertEqual(api._runtime.binding.snapshot_id, winner.revision_id)
             self.assertNotIn(
                 "race-library",
                 [item["id"] for item in winner.document["mediaLibraries"]],
@@ -655,8 +655,8 @@ class MediaLibraryActivationTests(unittest.TestCase):
             self._save_media_library(api, "warmup")
             warm_active = service.active()
             with patch.object(
-                api,
-                "_build_runtime_binding",
+                api._runtime,
+                "build_binding",
                 side_effect=RuntimeError("simulated runtime publication failure"),
             ):
                 status, response = request(

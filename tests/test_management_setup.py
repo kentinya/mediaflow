@@ -277,8 +277,8 @@ class ManagementSetupTests(unittest.TestCase):
             self.assertFalse(health["configurationRequired"])
             service = app._configuration_service
             (initial,) = service.repository.list_revisions()
-            self.assertEqual(initial.revision_id, app._runtime_binding.snapshot_id)
-            self.assertEqual(initial.digest, app._runtime_binding.snapshot_digest)
+            self.assertEqual(initial.revision_id, app._runtime.binding.snapshot_id)
+            self.assertEqual(initial.digest, app._runtime.binding.snapshot_digest)
             self.assertFalse(hasattr(app, "_file_catalog"))
             self.assertFalse(hasattr(app, "_file_index"))
 
