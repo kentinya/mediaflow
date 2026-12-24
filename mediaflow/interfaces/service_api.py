@@ -144,6 +144,9 @@ from mediaflow.interfaces.authentication_routes import (
 from mediaflow.interfaces.automation_commands import AutomationCommandRoutes
 from mediaflow.interfaces.automation_inventory import AutomationInventoryCursorStale
 from mediaflow.interfaces.automation_read_routes import AutomationReadRoutes
+from mediaflow.interfaces.automation_routes import AutomationRoutes
+from mediaflow.interfaces.automation_run_once_routes import AutomationRunOnceRoutes
+from mediaflow.interfaces.automation_settings_routes import AutomationSettingsRoutes
 from mediaflow.interfaces.configuration_object_routes import ConfigurationObjectRoutes
 from mediaflow.interfaces.configuration_readiness import ConfigurationReadiness
 from mediaflow.interfaces.configuration_routes import ConfigurationRoutes
@@ -1825,239 +1828,18 @@ class MediaFlowApi:
                 )
             if task_response is not None:
                 return task_response
-        if (
-            len(parts) == 6
-            and parts[:4] == ["api", "operations", "automation", "task-definitions"]
-            and parts[5] == "run-once"
-            and method in {"GET", "POST"}
-        ):
-            # Definition-bound Run once on the V2 operator surface.  The POST
-            # admits (or reconciles) one durable discovery derived from the
-            # *published definition's own* ResourceLibrary/sub-scope; the GET
-            # reads it back.  Neither the browser nor the URL supplies the
-            # manifest, so no file picker and no hand-selected subset is
-            # involved, and no execution authority is created here.
-            return self._automation_command_routes().run_once(
-                parts[4], method, environ, start_response, principal
-            )
-        if (
-            len(parts) == 4
-            and parts[:3] == ["api", "operations", "automation"]
-            and parts[3] == "run-once"
-            and method == "GET"
-        ):
-            return self._automation_command_routes().list_runs(environ, start_response, principal)
-        if (
-            len(parts) == 5
-            and parts[:3] == ["api", "operations", "automation"]
-            and parts[3] == "run-once"
-            and method == "GET"
-        ):
-            return self._automation_command_routes().run_once_detail(
-                parts[4], None, method, environ, start_response, principal
-            )
-        if (
-            len(parts) == 6
-            and parts[:3] == ["api", "operations", "automation"]
-            and parts[3] == "run-once"
-            and method == "POST"
-            and parts[5] in {"cancel", "finalize"}
-        ):
-            return self._automation_command_routes().run_once_detail(
-                parts[4], parts[5], method, environ, start_response, principal
-            )
-        if (
-            method == "GET"
-            and parts[:3] == ["api", "automation", "task-definitions"]
-            and (len(parts) in {3, 4} or (len(parts) == 5 and parts[4] == "occurrences"))
-        ):
-            return self._automation_read_routes().managed_definitions(
-                parts, environ, start_response, principal
-            )
-        if parts == ["api", "automation", "task-definitions"] and method == "POST":
-            self._require(principal, ApiPermission.MANAGE_CONFIGURATION)
-            self._require(principal, ApiPermission.ACTIVATE_CONFIGURATION)
-            if self._configuration_objects is None:
-                return self._error(
-                    start_response,
-                    503,
-                    "service_unavailable",
-                    "managed configuration service is unavailable",
-                )
-            document = self._document(environ)
-            if set(document).difference({"revisionId", "expectedVersion", "object", "definition"}):
-                raise ValueError("Automation Task Definition create fields are invalid")
-            revision_id = document.get("revisionId")
-            expected = document.get("expectedVersion")
-            if not isinstance(revision_id, str) or not revision_id:
-                raise ValueError("Automation Task Definition revisionId is required")
-            if isinstance(expected, bool) or not isinstance(expected, int):
-                raise ValueError("configuration expectedVersion must be an integer")
-            if "object" in document and "definition" in document:
-                raise ValueError("Automation Task Definition may specify only object")
-            value = document.get("object", document.get("definition"))
-            if not isinstance(value, dict):
-                raise ValueError("Automation Task Definition must be an object")
-            revision = self._configuration_objects.publish_object(
-                ConfigurationObjectKind.SCHEDULE,
-                object_id=None,
-                value=value,
-                expected_version=expected,
-                actor=principal.principal_id,
-                action="save",
-                source_revision_id=revision_id,
-            )
-            self._refresh_configuration_binding()
-            values = revision.document.get("automationTaskDefinitions", [])
-            response = revision.summary()
-            response["configurationRevisionId"] = revision.revision_id
-            response["automationTaskDefinition"] = values[-1] if values else None
-            return self._response(start_response, 200, response)
-        if (
-            len(parts) == 4
-            and parts[:3] == ["api", "automation", "task-definitions"]
-            and method == "PUT"
-        ):
-            self._require(principal, ApiPermission.MANAGE_CONFIGURATION)
-            self._require(principal, ApiPermission.ACTIVATE_CONFIGURATION)
-            if self._configuration_objects is None:
-                return self._error(
-                    start_response,
-                    503,
-                    "service_unavailable",
-                    "managed configuration service is unavailable",
-                )
-            document = self._document(environ)
-            if set(document).difference({"revisionId", "expectedVersion", "object", "definition"}):
-                raise ValueError("Automation Task Definition update fields are invalid")
-            revision_id = document.get("revisionId")
-            expected = document.get("expectedVersion")
-            if not isinstance(revision_id, str) or not revision_id:
-                raise ValueError("Automation Task Definition revisionId is required")
-            if isinstance(expected, bool) or not isinstance(expected, int):
-                raise ValueError("configuration expectedVersion must be an integer")
-            if "object" in document and "definition" in document:
-                raise ValueError("Automation Task Definition may specify only object")
-            value = document.get("object", document.get("definition"))
-            if not isinstance(value, dict):
-                raise ValueError("Automation Task Definition must be an object")
-            revision = self._configuration_objects.publish_object(
-                ConfigurationObjectKind.SCHEDULE,
-                object_id=parts[3],
-                value=value,
-                expected_version=expected,
-                actor=principal.principal_id,
-                action="save",
-                source_revision_id=revision_id,
-            )
-            self._refresh_configuration_binding()
-            definition = next(
-                (
-                    item
-                    for item in revision.document.get("automationTaskDefinitions", [])
-                    if item.get("id") == parts[3]
-                ),
-                None,
-            )
-            response = revision.summary()
-            response["configurationRevisionId"] = revision.revision_id
-            response["automationTaskDefinition"] = definition
-            return self._response(start_response, 200, response)
-        if (
-            len(parts) == 5
-            and parts[:3] == ["api", "automation", "task-definitions"]
-            and parts[4] in {"copy", "enable", "disable"}
-            and method == "POST"
-        ):
-            self._require(principal, ApiPermission.MANAGE_CONFIGURATION)
-            if self._configuration_objects is None:
-                return self._error(
-                    start_response,
-                    503,
-                    "service_unavailable",
-                    "managed configuration service is unavailable",
-                )
-            document = self._document(environ)
-            revision_id = document.get("revisionId")
-            expected = document.get("expectedVersion")
-            if not isinstance(revision_id, str) or not revision_id:
-                raise ValueError("Automation Task Definition revisionId is required")
-            if isinstance(expected, bool) or not isinstance(expected, int):
-                raise ValueError("configuration expectedVersion must be an integer")
-            action = parts[4]
-            if action == "copy":
-                allowed = {"revisionId", "expectedVersion", "newId", "id", "newName", "name"}
-                if set(document).difference(allowed):
-                    raise ValueError("Automation Task Definition copy fields are invalid")
-                new_id = document.get("newId", document.get("id"))
-                new_name = document.get("newName", document.get("name"))
-                if new_id is not None and not isinstance(new_id, str):
-                    raise ValueError("Automation Task Definition copied id must be a string")
-                if new_name is not None and not isinstance(new_name, str):
-                    raise ValueError("Automation Task Definition copied name must be a string")
-                revision = self._configuration_objects.publish_object(
-                    ConfigurationObjectKind.SCHEDULE,
-                    object_id=parts[3],
-                    value=None,
-                    expected_version=expected,
-                    actor=principal.principal_id,
-                    action="copy",
-                    new_object_id=new_id,
-                    new_name=new_name,
-                    source_revision_id=revision_id,
-                )
-            else:
-                if set(document) != {"revisionId", "expectedVersion"}:
-                    raise ValueError(
-                        "Automation Task Definition enable/disable requires revisionId "
-                        "and expectedVersion"
-                    )
-                revision = self._configuration_objects.publish_object(
-                    ConfigurationObjectKind.SCHEDULE,
-                    object_id=parts[3],
-                    value=None,
-                    expected_version=expected,
-                    actor=principal.principal_id,
-                    action=action,
-                    source_revision_id=revision_id,
-                )
-            definitions = revision.document.get("automationTaskDefinitions", [])
-            target_id = parts[3] if action != "copy" else None
-            definition = (
-                next((item for item in definitions if item.get("id") == target_id), None)
-                if target_id is not None
-                else (definitions[-1] if definitions else None)
-            )
-            response = revision.summary()
-            response["configurationRevisionId"] = revision.revision_id
-            response["automationTaskDefinition"] = definition
-            return self._response(start_response, 200, response)
-        if parts[:4] in (
-            ["api", "operations", "automation", "task-definitions"],
-            ["api", "operations", "automation", "metrics"],
-            ["api", "operations", "automation", "records"],
-        ) and method in {"GET", "POST", "PUT", "DELETE"}:
-            return self._automation_read_routes().operations(
+        if automation_definition_route:
+            automation_response = self._automation_routes().managed_definitions(
                 parts, method, environ, start_response, principal
             )
-        if parts[:4] == [
-            "api",
-            "operations",
-            "automation",
-            "definitions",
-        ] and method in {"GET", "POST", "PUT", "DELETE"}:
-            return self._automation_command_routes().definitions(
+            if automation_response is not None:
+                return automation_response
+        if parts[:3] == ["api", "operations", "automation"]:
+            automation_response = self._automation_routes().operations(
                 parts, method, environ, start_response, principal
             )
-        if parts == [
-            "api",
-            "operations",
-            "automation",
-            "settings",
-        ] and method in {"GET", "PUT"}:
-            return self._automation_engine_settings_projection(
-                method, environ, start_response, principal
-            )
+            if automation_response is not None:
+                return automation_response
         if parts[:3] == ["api", "operations", "notifications"] and method in {
             "GET",
             "POST",
@@ -3285,139 +3067,29 @@ class MediaFlowApi:
             runtime_snapshot_validator=self._runtime_snapshot_validator,
         )
 
-    def _automation_engine_settings_projection(
-        self,
-        method: str,
-        environ: dict,
-        start_response: Callable,
-        principal: ResolvedApiPrincipal,
-    ):
-        """The focused four-field engine settings read and checked Save.
-
-        This is a distinct contract from the generic managed Settings editor:
-        ``GET`` states the published target plus each live consumer's own
-        adoption, and ``PUT`` publishes exactly these four fields from the
-        checked Active.  The generic ``/api/system/settings`` Draft semantics
-        stay unchanged and keep their own validation/activation journey.
-        """
-
-        service = getattr(self, "_automation_settings", None)
-        if service is None:
-            return self._error(
-                start_response,
-                503,
-                "service_unavailable",
-                "managed configuration service is unavailable",
-            )
-        if method == "GET":
-            self._require(principal, ApiPermission.READ)
-            self._require_empty_query(environ, "automation engine settings")
-            document = service.read()
-            document["authority"] = "MANAGED"
-            document["canManage"] = self._principal_has_permission(
-                principal, ApiPermission.MANAGE_CONFIGURATION
-            )
-            return self._response(start_response, 200, document)
-        self._require(principal, ApiPermission.MANAGE_CONFIGURATION)
-        document = self._document(environ)
-        expected: dict[str, object] = {}
-        for key in ("expectedRevisionId", "expectedRevisionVersion", "expectedDigest"):
-            value = document.pop(key, None)
-            if value is None:
-                continue
-            if key == "expectedRevisionVersion":
-                if isinstance(value, bool) or not isinstance(value, int):
-                    raise ValueError(f"{key} must be an integer")
-            elif not isinstance(value, str):
-                raise ValueError(f"{key} must be a string")
-            expected[key] = value
-        # The client-generated submission identity names exactly this request, so
-        # a lost response is reconciled against *its own* durable evidence rather
-        # than against equal values that another writer published.
-        submission_id = document.pop("submissionId", None)
-        # An unknown submission is reconciled by reading durable evidence, never
-        # by re-submitting the mutation automatically.
-        if document.pop("reconcile", False) is True:
-            payload = document.pop("settings", document)
-            result = service.reconcile(
-                payload,
-                actor=principal.principal_id,
-                submission_id=submission_id,
-            )
-            return self._response(start_response, 200, result)
-        prepared: list[_ApiRuntimeBinding] = []
-        with self._runtime_binding_lock:
-            # Pin this process to the same save-time Active the predecessor was
-            # observed from, exactly like every other checked Save.
-            self._refresh_configuration_binding_locked()
-            try:
-                result = service.save(
-                    document,
-                    actor=principal.principal_id,
-                    expected_revision_id=expected.get("expectedRevisionId"),  # type: ignore[arg-type]
-                    expected_version=expected.get("expectedRevisionVersion"),  # type: ignore[arg-type]
-                    expected_digest=expected.get("expectedDigest"),  # type: ignore[arg-type]
-                    submission_id=submission_id,  # type: ignore[arg-type]
-                    before_publish=lambda revision: prepared.append(
-                        self._prepare_runtime_binding_for_revision(revision)
-                    ),
-                )
-            except (ConfigurationActivationConflict, ConfigurationVersionConflict):
-                # The repository fences concurrency authoritatively: consume the
-                # winning Active before returning the stale/conflict result.
-                self._refresh_configuration_binding_locked()
-                raise
-            except AutomationSettingsPublicationError as error:
-                self._safe_audit(
-                    environ,
-                    None,
-                    principal,
-                    method,
-                    "/api/operations/automation/settings",
-                    "automation-engine-settings",
-                    "conflict" if error.status < 500 else "error",
-                    error.status,
-                )
-                return self._error(
-                    start_response,
-                    error.status,
-                    error.code,
-                    str(error),
-                    details=error.details,
-                )
-            if result.get("published") is True:
-                if len(prepared) != 1:
-                    # Publication prepared no binding: this process must not claim
-                    # it now serves the new Active.
-                    self._refresh_configuration_binding_locked()
-                    raise AutomationSettingsPublicationError(
-                        "automation_settings_runtime_failed",
-                        "the successor runtime binding was not prepared; the previous Active "
-                        "remains in use",
-                        status=503,
-                        stage="prepare",
-                        durable_state="active_preserved",
-                        side_effects=(
-                            "successor_draft_and_read_only_evidence_retained; "
-                            "Active pointer unchanged"
-                        ),
-                        next_action=(
-                            "correct the runtime configuration, refresh the published values and "
-                            "save again"
-                        ),
-                    )
-                # Publish the newly prepared runtime binding exactly like every
-                # other checked Save, so this API process then reads the new Active.
-                self._publish_runtime_binding(prepared[0])
-        result["sideEffects"] = result.get("sideEffects", "none")
-        result["readback"] = service.read()
-        return self._response(start_response, 201 if result.get("published") else 200, result)
-
-    @staticmethod
-    def _principal_has_permission(
-        principal: ResolvedApiPrincipal, permission: ApiPermission
-    ) -> bool:
-        return permission in getattr(principal, "permissions", frozenset())
+    def _automation_routes(self) -> AutomationRoutes:
+        run_once = AutomationRunOnceRoutes(self._automation_run_once, self._media_discovery)
+        return AutomationRoutes(
+            configuration_objects=self._configuration_objects,
+            refresh_binding=self._refresh_configuration_binding,
+            reads=self._automation_read_routes(),
+            commands=AutomationCommandRoutes(
+                workspace=self._automation_workspace,
+                managed=self._configuration_service,
+                configuration_objects=self._configuration_objects,
+                run_once=run_once,
+                apply_publication=self._apply_automation_publication,
+            ),
+            run_once=run_once,
+            settings=AutomationSettingsRoutes(
+                self._automation_settings,
+                binding_lock=self._runtime_binding_lock,
+                refresh_binding=self._refresh_configuration_binding_locked,
+                prepare_binding=self._prepare_runtime_binding_for_revision,
+                adopt_binding=self._publish_runtime_binding,
+                audit=self._safe_audit,
+            ),
+        )
 
     def _automation_read_routes(self) -> AutomationReadRoutes:
         return AutomationReadRoutes(
@@ -3490,16 +3162,6 @@ class MediaFlowApi:
             prepare_binding=self._prepare_automation_binding_for_revision,
             adopt_binding=self._publish_runtime_binding,
             preparation_error=preparation_error,
-        )
-
-    def _automation_command_routes(self) -> AutomationCommandRoutes:
-        return AutomationCommandRoutes(
-            workspace=self._automation_workspace,
-            managed=self._configuration_service,
-            configuration_objects=self._configuration_objects,
-            run_once=self._automation_run_once,
-            discovery=self._media_discovery,
-            apply_publication=self._apply_automation_publication,
         )
 
     def _prepare_automation_binding_for_revision(self, revision):
