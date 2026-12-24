@@ -6,7 +6,7 @@ import json
 import os
 import re
 import threading
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from enum import Enum
@@ -46,7 +46,6 @@ from mediaflow.application.configuration_snapshot import (
 )
 from mediaflow.application.configuration_values import (
     canonical_objects,
-    is_canonical_object_id,
 )
 from mediaflow.application.explore import ExploreService
 from mediaflow.application.manual_organize import ManualOrganizeIntentService
@@ -92,7 +91,6 @@ from mediaflow.application.operations_lifecycle import (
 )
 from mediaflow.application.package_exchange import PackageExchangeService
 from mediaflow.application.processing_checkpoint import ProcessingCheckpointService
-from mediaflow.application.recognition_submission import RecognitionSubmission
 from mediaflow.application.recovery_admission import RecoveryAdmissionService
 from mediaflow.application.resident_services import ResidentServiceService
 from mediaflow.application.rules_object_analysis import RulesObjectAnalysisService
@@ -101,7 +99,6 @@ from mediaflow.application.rules_workspace_commands import (
 )
 from mediaflow.application.rules_workspace_commands import (
     RulesWorkspaceCommandService,
-    rules_family_section,
 )
 from mediaflow.application.storage_browser import (
     RuntimeFilesBrowserService,
@@ -192,7 +189,7 @@ from mediaflow.interfaces.api_http import (
     require_empty_query,
     require_permission,
 )
-from mediaflow.interfaces.automation_commands import AutomationCommandRoutes, PublishSuccessor
+from mediaflow.interfaces.automation_commands import AutomationCommandRoutes
 from mediaflow.interfaces.automation_inventory import (
     AutomationInventory,
     AutomationInventoryCursorStale,
@@ -223,6 +220,8 @@ from mediaflow.interfaces.pagination import (
     page_window,
     parse_bounded_limit,
 )
+from mediaflow.interfaces.rules_routes import RULE_INVENTORY_FAMILIES, RulesRoutes
+from mediaflow.interfaces.runtime_publication import PublishSuccessor, publish_with_runtime_binding
 from mediaflow.interfaces.v2_ui import v2_ui_asset
 from mediaflow.interfaces.webhook_publication import WebhookPublication
 
@@ -3037,9 +3036,7 @@ class MediaFlowApi:
                 parts, method, environ, start_response, principal
             )
         if parts[:3] == ["api", "operations", "rules"]:
-            return self._rules_operations_projection(
-                parts, method, environ, start_response, principal
-            )
+            return self._rules_routes().dispatch(parts, method, environ, start_response, principal)
         if parts == ["api", "management", "readiness"]:
             if method != "GET":
                 return self._error(start_response, 405, "method_not_allowed", "GET required")
@@ -6659,7 +6656,7 @@ class MediaFlowApi:
         """
 
         if self._configuration_objects is None:
-            rule_families = self._RULE_INVENTORY_FAMILY_ORDER
+            rule_families = RULE_INVENTORY_FAMILIES
             empty_families = {family: 0 for family in rule_families}
             return {
                 "available": False,
@@ -6673,7 +6670,7 @@ class MediaFlowApi:
         try:
             return self._configuration_objects.active_rule_readiness()
         except Exception:
-            rule_families = self._RULE_INVENTORY_FAMILY_ORDER
+            rule_families = RULE_INVENTORY_FAMILIES
             empty_families = {family: 0 for family in rule_families}
             return {
                 "available": False,
@@ -11327,41 +11324,29 @@ class MediaFlowApi:
             now=self._automation_now(), timezone_name=timezone_name
         )
 
-    #: The scheduler diagnostic outcomes that are *not* admitted runs.  They are
-    #: durable due-state evidence that the Scheduler blocked or skipped an
-    #: emission; they never became a Job, Task or execution.
     def _apply_automation_publication(
         self, publish: PublishSuccessor, object_id: str | None
     ) -> ManagedConfigurationRevision:
-        """Prepare and adopt the published revision under the shared runtime lock."""
+        def preparation_error() -> AutomationDefinitionSaveError:
+            return AutomationDefinitionSaveError(
+                "automation_definition_runtime_failed",
+                "the successor runtime binding was not prepared; the previous Active "
+                "remains in use",
+                status=503,
+                definition_id=object_id,
+                stage="activate",
+                durable_state="active_preserved",
+                next_action="refresh the current Active configuration and retry",
+            )
 
-        prepared: list[_ApiRuntimeBinding] = []
-
-        def prepare(successor: ManagedConfigurationRevision) -> None:
-            prepared.append(self._prepare_automation_binding_for_revision(successor))
-
-        with self._runtime_binding_lock:
-            self._refresh_configuration_binding_locked()
-            try:
-                revision = publish(prepare)
-            except (ConfigurationActivationConflict, ConfigurationVersionConflict):
-                # A conflict is fenced by the repository. Adopt the winning Active
-                # before returning the refusal.
-                self._refresh_configuration_binding_locked()
-                raise
-            if len(prepared) != 1:
-                raise AutomationDefinitionSaveError(
-                    "automation_definition_runtime_failed",
-                    "the successor runtime binding was not prepared; the previous Active "
-                    "remains in use",
-                    status=503,
-                    definition_id=object_id,
-                    stage="activate",
-                    durable_state="active_preserved",
-                    next_action="refresh the current Active configuration and retry",
-                )
-            self._publish_runtime_binding(prepared[0])
-        return revision
+        return publish_with_runtime_binding(
+            publish,
+            lock=self._runtime_binding_lock,
+            refresh=self._refresh_configuration_binding_locked,
+            prepare_binding=self._prepare_automation_binding_for_revision,
+            adopt_binding=self._publish_runtime_binding,
+            preparation_error=preparation_error,
+        )
 
     def _automation_command_routes(self) -> AutomationCommandRoutes:
         return AutomationCommandRoutes(
@@ -11512,1153 +11497,38 @@ class MediaFlowApi:
             )
         return items[:50]
 
-    # ------------------------------------------------------------------
-    # V2 Rules workspace read projection (bounded, secret-free)
-
-    _RULE_INVENTORY_FAMILY_ORDER = (
-        "recognitionConfigurations",
-        "metadataPolicies",
-        "namingPolicies",
-        "classificationPolicies",
-        "organizePolicies",
-    )
-    _RULE_INVENTORY_FAMILIES = frozenset(_RULE_INVENTORY_FAMILY_ORDER)
-
-    def _rules_operations_projection(
-        self,
-        parts: list[str],
-        method: str,
-        environ: dict,
-        start_response: Callable,
-        principal: ResolvedApiPrincipal,
-    ):
-        """One authenticated surface for the V2 rules workspace reads and Save.
-
-        The inventory read keeps its existing GET-only contract; the typed object
-        commands reuse the same application service, permissions, validation, audit
-        and concurrency boundaries as `/api/configuration/*`, V1, the CLI and the
-        runtime.  Nothing here creates a scan, Task, Job, schedule occurrence,
-        notification, Provider call or Storage mutation.
-        """
-
-        if parts[:4] == ["api", "operations", "rules", "inventory"]:
-            if parts != ["api", "operations", "rules", "inventory"]:
-                return self._error(start_response, 404, "not_found", "route was not found")
-            if method != "GET":
-                return self._error(start_response, 405, "method_not_allowed", "GET required")
-            self._require(principal, ApiPermission.READ)
-            return self._rules_inventory_operator_page(environ, start_response, principal)
-        if self._rules_workspace is None:
-            return self._error(
-                start_response,
-                503,
-                "service_unavailable",
-                "managed configuration service is unavailable",
-            )
-        if parts[:4] == ["api", "operations", "rules", "recognition-configurations"]:
-            return self._recognition_configuration_command(
-                parts[4:], method, environ, start_response, principal
-            )
-        if parts == ["api", "operations", "rules", "form-authority"]:
-            if method != "GET":
-                return self._error(start_response, 405, "method_not_allowed", "GET required")
-            self._require_empty_query(environ, "rules form authority")
-            self._require(principal, ApiPermission.READ)
-            return self._rules_document(
-                start_response, lambda: self._rules_workspace.form_authority()
-            )
-        if len(parts) == 5 and parts[3] == "previews" and method == "POST":
-            return self._rules_preview_command(parts, environ, start_response, principal)
-        if len(parts) == 5 and parts[3] == "analysis" and method == "POST":
-            return self._rules_analysis_command(parts, environ, start_response, principal)
-        if parts == ["api", "operations", "rules", "complete-flow"] and method == "POST":
-            return self._rules_complete_flow_command(environ, start_response, principal)
-        if parts == ["api", "operations", "rules", "objects", "submission"] and method == "GET":
-            self._require(principal, ApiPermission.READ)
-            query = parse_qs(str(environ.get("QUERY_STRING", "")), keep_blank_values=True)
-            if set(query) != {"submissionId"} or len(query["submissionId"]) != 1:
-                raise ValueError("rules policy outcome requires exactly one submissionId")
-            submission = RecognitionSubmission(
-                principal.principal_id, query["submissionId"][0], scope="rules-policy"
-            )
-            return self._response(
-                start_response,
-                200,
-                {
-                    **submission.read(self._configuration_service),
-                    "submissionId": submission.submission_id,
-                },
-            )
-        if len(parts) >= 5 and parts[3] == "objects" and parts[4] in RULE_WORKSPACE_FAMILIES:
-            return self._rules_object_command(parts, method, environ, start_response, principal)
-        if len(parts) >= 4 and parts[3] == "objects":
-            # A typed family the workspace does not author (recognition rules and
-            # type bindings stay a later in-Slice unit, and any other configuration
-            # kind keeps its existing managed surface).
-            return self._error(
-                start_response,
-                404,
-                "not_found",
-                "route was not found",
-                details={
-                    "objectKind": parts[4] if len(parts) > 4 else None,
-                    "durableState": "active_unchanged",
-                    "sideEffects": "none",
-                    "retrySafe": True,
-                    "nextAction": (
-                        "choose one of the typed rule families this workspace edits: "
-                        + ", ".join(RULE_WORKSPACE_FAMILIES)
-                    ),
-                },
-            )
-        return self._error(start_response, 404, "not_found", "route was not found")
-
-    def _rules_preview_command(
-        self,
-        parts: list[str],
-        environ: dict,
-        start_response: Callable,
-        principal: ResolvedApiPrincipal,
-    ):
-        """V2 typed, exact-revision preview surface.
-
-        The command envelope is deliberately strict. Preview requests carry the
-        inspected revision identity, while the application service owns all
-        parsing, provider and policy semantics. No route here creates work or
-        grants execution authority.
-        """
-        self._require_empty_query(environ, "rules preview")
-        self._require(principal, ApiPermission.MANAGE_CONFIGURATION)
-        kind = parts[4]
-        allowed = {
-            "strategy": {
-                "expectedRevisionId",
-                "expectedVersion",
-                "expectedDigest",
-                "candidate",
-                "resourceLibraryId",
-                "syntheticPath",
-                "liveMetadata",
-            },
-            "metadata": {
-                "expectedRevisionId",
-                "expectedVersion",
-                "expectedDigest",
-                "candidate",
-                "policyId",
-                "resourceLibraryId",
-                "syntheticPath",
-                "liveMetadata",
-            },
-            "naming": {
-                "expectedRevisionId",
-                "expectedVersion",
-                "expectedDigest",
-                "candidate",
-                "policySelection",
-                "sample",
-            },
-            "classification": {
-                "expectedRevisionId",
-                "expectedVersion",
-                "expectedDigest",
-                "candidate",
-                "policySelection",
-                "sample",
-            },
-            "organize": {
-                "expectedRevisionId",
-                "expectedVersion",
-                "expectedDigest",
-                "candidate",
-                "recognitionType",
-                "resourceLibraryId",
-                "syntheticPath",
-                "sample",
-            },
-        }
-        if kind not in allowed:
-            return self._error(start_response, 404, "not_found", "preview route was not found")
-        document = self._document(environ)
-        if set(document) != allowed[kind]:
-            raise ValueError(f"rules {kind} preview contains unsupported or missing fields")
-        revision_id = document["expectedRevisionId"]
-        version = document["expectedVersion"]
-        digest = document["expectedDigest"]
-        if not isinstance(revision_id, str) or not revision_id.strip():
-            raise ValueError("expectedRevisionId must be a non-empty string")
-        if isinstance(version, bool) or not isinstance(version, int) or version < 1:
-            raise ValueError("expectedVersion must be a positive integer")
-        if not isinstance(digest, str) or not digest.strip():
-            raise ValueError("expectedDigest must be a non-empty string")
-        candidate = document["candidate"]
-        if not isinstance(candidate, dict) or set(candidate) != {"family", "objectId", "values"}:
-            raise ValueError("preview candidate requires family, objectId, and values")
-        if not isinstance(candidate["family"], str) or not isinstance(candidate["values"], dict):
-            raise ValueError("preview candidate family and values are required")
-        if candidate["objectId"] is not None and not isinstance(candidate["objectId"], str):
-            raise ValueError("preview candidate objectId must be text or null")
-        staged = self._rules_workspace.stage_preview_candidate(
-            candidate["family"],
-            candidate["values"],
-            actor=principal.principal_id,
-            expected_revision_id=revision_id,
-            expected_version=version,
-            expected_digest=digest,
-            object_id=candidate["objectId"],
-        )
-        try:
-            revision_id = staged.revision_id
-            version = staged.version
-            digest = staged.digest
-            if kind in {"naming", "classification", "organize"} and not isinstance(
-                document["sample"], dict
-            ):
-                raise ValueError("preview sample must be an object")
-            policy_selection = None
-            if kind in {"naming", "classification"}:
-                policy_selection = document["policySelection"]
-                if not isinstance(policy_selection, dict):
-                    raise ValueError("policySelection must be an object")
-                mode = policy_selection.get("mode")
-                if mode == "direct":
-                    if (
-                        set(policy_selection) != {"mode", "policyId"}
-                        or not isinstance(policy_selection.get("policyId"), str)
-                        or not policy_selection["policyId"].strip()
-                    ):
-                        raise ValueError("direct policySelection requires policyId")
-                elif mode == "binding":
-                    if (
-                        set(policy_selection) != {"mode", "recognitionType"}
-                        or not isinstance(policy_selection.get("recognitionType"), str)
-                        or not policy_selection["recognitionType"].strip()
-                    ):
-                        raise ValueError("binding policySelection requires recognitionType")
-                else:
-                    raise ValueError("policySelection mode must be direct or binding")
-            if kind in {"strategy", "metadata", "organize"}:
-                if (
-                    not isinstance(document["resourceLibraryId"], str)
-                    or not document["resourceLibraryId"].strip()
-                ):
-                    raise ValueError("resourceLibraryId must be a non-empty string")
-                if (
-                    not isinstance(document["syntheticPath"], str)
-                    or not document["syntheticPath"].strip()
-                ):
-                    raise ValueError("syntheticPath must be a non-empty string")
-                if kind != "organize" and not isinstance(document["liveMetadata"], bool):
-                    raise ValueError("liveMetadata must be a boolean")
-            if kind == "metadata":
-                if not isinstance(document["policyId"], str) or not document["policyId"].strip():
-                    raise ValueError("policyId must be a non-empty string")
-                evidence = self._rules_workspace.preview_metadata(
-                    revision_id,
-                    expected_version=version,
-                    expected_digest=digest,
-                    actor=principal.principal_id,
-                    policy_id=document["policyId"],
-                    resource_library_id=document["resourceLibraryId"],
-                    synthetic_path=document["syntheticPath"],
-                    live_metadata=document["liveMetadata"],
-                )
-            elif kind == "strategy":
-                evidence = self._rules_workspace.preview_strategy(
-                    revision_id,
-                    expected_version=version,
-                    expected_digest=digest,
-                    actor=principal.principal_id,
-                    resource_library_id=document["resourceLibraryId"],
-                    synthetic_path=document["syntheticPath"],
-                    live_metadata=document["liveMetadata"],
-                )
-            elif kind == "naming":
-                assert isinstance(policy_selection, dict)
-                if policy_selection["mode"] == "binding":
-                    evidence = self._rules_workspace.preview_naming_for_type(
-                        revision_id,
-                        expected_version=version,
-                        expected_digest=digest,
-                        actor=principal.principal_id,
-                        recognition_type=policy_selection["recognitionType"],
-                        sample=document["sample"],
-                    )
-                else:
-                    evidence = self._rules_workspace.preview_naming(
-                        revision_id,
-                        expected_version=version,
-                        expected_digest=digest,
-                        actor=principal.principal_id,
-                        policy_id=policy_selection["policyId"],
-                        sample=document["sample"],
-                    )
-            elif kind == "classification":
-                assert isinstance(policy_selection, dict)
-                if policy_selection["mode"] == "binding":
-                    evidence = self._rules_workspace.preview_classification_for_type(
-                        revision_id,
-                        expected_version=version,
-                        expected_digest=digest,
-                        actor=principal.principal_id,
-                        recognition_type=policy_selection["recognitionType"],
-                        sample=document["sample"],
-                    )
-                else:
-                    evidence = self._rules_workspace.preview_classification(
-                        revision_id,
-                        expected_version=version,
-                        expected_digest=digest,
-                        actor=principal.principal_id,
-                        policy_id=policy_selection["policyId"],
-                        sample=document["sample"],
-                    )
-            else:
-                evidence = self._rules_workspace.explain_organize(
-                    revision_id,
-                    expected_version=version,
-                    expected_digest=digest,
-                    actor=principal.principal_id,
-                    recognition_type=document["recognitionType"],
-                    resource_library_id=document["resourceLibraryId"],
-                    synthetic_path=document["syntheticPath"],
-                    sample=document["sample"],
-                )
-            response_document = evidence if isinstance(evidence, dict) else evidence.document()
-            response_document["candidateState"] = "check_only"
-            if kind in {"strategy", "metadata"} and isinstance(
-                response_document.get("result"), dict
-            ):
-                response_document["result"]["source"] = {
-                    "resourceLibraryId": document["resourceLibraryId"],
-                    "syntheticPath": document["syntheticPath"],
-                }
-            return self._response(start_response, 200, response_document)
-        finally:
-            self._configuration_objects._managed.release_transient_revision(staged.revision_id)
-
-    def _rules_analysis_command(
-        self,
-        parts: list[str],
-        environ: dict,
-        start_response: Callable,
-        principal: ResolvedApiPrincipal,
-    ):
-        """One explicit object-scoped local test of the exact submitted candidate.
-
-        The submitted unsaved object is staged as one non-Active candidate from one
-        exact captured Active identity, then analysed by its own family boundary.
-        The route creates no executable work, changes no Active revision, mutates no
-        Storage and never calls a Provider unless the operator explicitly requested
-        the family's live Metadata test.
-        """
-
-        self._require_empty_query(environ, "rules object analysis")
-        self._require(principal, ApiPermission.MANAGE_CONFIGURATION)
-        if self._rules_analysis is None:
-            return self._error(
-                start_response,
-                503,
-                "service_unavailable",
-                "managed configuration service is unavailable",
-            )
-        family = parts[4]
-        if family not in RULE_WORKSPACE_FAMILIES:
-            return self._error(start_response, 404, "not_found", "preview route was not found")
-        allowed = {
-            "expectedRevisionId",
-            "expectedVersion",
-            "expectedDigest",
-            "candidate",
-            "sample",
-            "liveMetadata",
-            "diagnostic",
-        }
-        document = self._document(environ)
-        if set(document) != allowed:
-            # `diagnostic` is optional for existing API/CLI/DryRun callers; the
-            # historical six-field envelope keeps working unchanged.
-            if set(document) != allowed - {"diagnostic"}:
-                raise ValueError("rules object analysis contains unsupported or missing fields")
-            document = {**document, "diagnostic": None}
-        revision_id = document["expectedRevisionId"]
-        version = document["expectedVersion"]
-        digest = document["expectedDigest"]
-        if not isinstance(revision_id, str) or not revision_id.strip():
-            raise ValueError("expectedRevisionId must be a non-empty string")
-        if isinstance(version, bool) or not isinstance(version, int) or version < 1:
-            raise ValueError("expectedVersion must be a positive integer")
-        if not isinstance(digest, str) or not digest.strip():
-            raise ValueError("expectedDigest must be a non-empty string")
-        candidate = document["candidate"]
-        if not isinstance(candidate, dict) or set(candidate) != {"family", "objectId", "values"}:
-            raise ValueError("analysis candidate requires family, objectId, and values")
-        if candidate["family"] != family:
-            raise ValueError("analysis candidate family must match the requested family")
-        if not isinstance(candidate["values"], dict):
-            raise ValueError("analysis candidate values are required")
-        if candidate["objectId"] is not None and not isinstance(candidate["objectId"], str):
-            raise ValueError("analysis candidate objectId must be text or null")
-        sample = document["sample"]
-        if sample is not None and not isinstance(sample, dict):
-            raise ValueError("analysis sample must be an object or null")
-        live_metadata = document["liveMetadata"]
-        if not isinstance(live_metadata, bool):
-            raise ValueError("liveMetadata must be a boolean")
-        diagnostic = document["diagnostic"]
-        if diagnostic is not None:
-            if diagnostic not in {"connectivity", "query"}:
-                raise ValueError("diagnostic must be connectivity, query or null")
-            if family != "metadataPolicies":
-                raise ValueError("diagnostic is only available for the MetadataPolicy test")
-        # A live Provider test is the only analysis that may construct a Provider,
-        # and only for the MetadataPolicy family.
-        if live_metadata and family != "metadataPolicies":
-            raise ValueError("liveMetadata is only available for the MetadataPolicy test")
-        staged = self._rules_workspace.stage_analysis_candidate(
-            family,
-            candidate["values"],
-            actor=principal.principal_id,
-            expected_revision_id=revision_id,
-            expected_version=version,
-            expected_digest=digest,
-            object_id=candidate["objectId"],
-        )
-        try:
-            result = self._rules_analysis.analyze(
-                family,
-                revision_id=staged.revision_id,
-                object_id=candidate["objectId"],
-                sample=sample,
-                live_metadata=live_metadata,
-                diagnostic=diagnostic,
-            )
-            response_document = result.document()
-            response_document["revisionId"] = staged.revision_id
-            response_document["revisionVersion"] = staged.version
-            response_document["revisionDigest"] = staged.digest
-            response_document["testedAt"] = datetime.now(UTC).isoformat()
-            response_document["testedObject"] = {
-                "family": family,
-                "objectId": candidate["objectId"],
-            }
-            return self._response(start_response, 200, response_document)
-        finally:
-            self._configuration_objects._managed.release_transient_revision(staged.revision_id)
-
-    def _rules_complete_flow_command(
-        self,
-        environ: dict,
-        start_response: Callable,
-        principal: ResolvedApiPrincipal,
-    ):
-        """The separately labelled complete-flow check from Rules Overview.
-
-        It reuses the complete Python chain and reports truthful missing-stage
-        blockers. It never grants execution authority, starts work or mutates
-        media; a live Metadata identity stays separately explicit.
-        """
-
-        self._require_empty_query(environ, "rules complete flow")
-        self._require(principal, ApiPermission.MANAGE_CONFIGURATION)
-        if self._rules_analysis is None:
-            return self._error(
-                start_response,
-                503,
-                "service_unavailable",
-                "managed configuration service is unavailable",
-            )
-        allowed = {
-            "expectedRevisionId",
-            "expectedVersion",
-            "expectedDigest",
-            "resourceLibraryId",
-            "syntheticPath",
-            "liveMetadata",
-            "syntheticIdentity",
-        }
-        document = self._document(environ)
-        if set(document) != allowed:
-            raise ValueError("rules complete flow contains unsupported or missing fields")
-        revision_id = document["expectedRevisionId"]
-        version = document["expectedVersion"]
-        digest = document["expectedDigest"]
-        if not isinstance(revision_id, str) or not revision_id.strip():
-            raise ValueError("expectedRevisionId must be a non-empty string")
-        if isinstance(version, bool) or not isinstance(version, int) or version < 1:
-            raise ValueError("expectedVersion must be a positive integer")
-        if not isinstance(digest, str) or not digest.strip():
-            raise ValueError("expectedDigest must be a non-empty string")
-        library_id = document["resourceLibraryId"]
-        synthetic_path = document["syntheticPath"]
-        if not isinstance(library_id, str) or not library_id.strip() or len(library_id) > 128:
-            raise ValueError("resourceLibraryId must be a bounded non-empty string")
-        if (
-            not isinstance(synthetic_path, str)
-            or not synthetic_path.strip()
-            or len(synthetic_path) > 4096
-            or "\x00" in synthetic_path
-        ):
-            raise ValueError("syntheticPath must be bounded, non-empty, and NUL-free")
-        live_metadata = document["liveMetadata"]
-        if not isinstance(live_metadata, bool):
-            raise ValueError("liveMetadata must be a boolean")
-        identity = document["syntheticIdentity"]
-        if identity is not None and not isinstance(identity, dict):
-            raise ValueError("syntheticIdentity must be an object or null")
-        if identity is not None and live_metadata:
-            raise ValueError("syntheticIdentity cannot be combined with liveMetadata")
-        # The complete-flow entry deliberately analyses the *current Active*
-        # configuration graph rather than a staged object candidate: it is the
-        # combined processing check, not one object's local test.  It therefore
-        # only verifies the observed Active identity and performs no publication.
-        active = self._configuration_objects._managed.active()
-        if active is None:
-            return self._error(
-                start_response,
-                409,
-                "no_active_configuration",
-                "no Active configuration exists; complete-flow analysis is unavailable",
-                details={
-                    "durableState": "active_unchanged",
-                    "sideEffects": "none",
-                    "retrySafe": True,
-                    "nextAction": (
-                        "publish an Active configuration, then run the complete-flow check"
-                    ),
-                },
-            )
-        observed_version = active.revision_sequence or active.version
-        if (
-            revision_id != active.revision_id
-            or version != observed_version
-            or digest != active.digest
-        ):
-            return self._error(
-                start_response,
-                409,
-                "configuration_version_conflict",
-                "complete-flow analysis requires the exact current Active; reload before checking",
-                details={
-                    "currentRevisionId": active.revision_id,
-                    "currentVersion": observed_version,
-                    "currentDigest": active.digest,
-                    "durableState": "active_preserved",
-                    "sideEffects": "none",
-                    "retrySafe": True,
-                    "nextAction": "reload the Active configuration, then explicitly rerun",
-                },
-            )
-        result = self._rules_analysis.complete_flow(
-            revision_id=active.revision_id,
-            resource_library_id=library_id,
-            synthetic_path=synthetic_path,
-            live_metadata=live_metadata,
-            synthetic_identity=identity,
-        )
-        response_document = result.document()
-        response_document["revisionId"] = active.revision_id
-        response_document["revisionVersion"] = observed_version
-        response_document["revisionDigest"] = active.digest
-        response_document["testedAt"] = datetime.now(UTC).isoformat()
-        response_document["entry"] = "complete_flow_check"
-        response_document["executionAuthorityGranted"] = "none"
-        return self._response(start_response, 200, response_document)
-
-    def _recognition_configuration_command(
-        self, tail: list[str], method: str, environ: dict, start_response, principal
-    ):
-        actor = principal.principal_id
-        managed = self._configuration_service
-        if tail == ["submission"] and method == "GET":
-            self._require(principal, ApiPermission.READ)
-            query = parse_qs(str(environ.get("QUERY_STRING", "")), keep_blank_values=True)
-            if set(query) != {"submissionId"} or len(query["submissionId"]) != 1:
-                raise ValueError("recognition outcome requires exactly one submissionId")
-            submission = RecognitionSubmission(actor, query["submissionId"][0])
-            try:
-                result = submission.read(managed)
-            except Exception:
-                result = {"state": "UNRESOLVED"}
-            return self._response(
-                start_response, 200, {**result, "submissionId": submission.submission_id}
-            )
-        if tail == ["editor"] and method == "GET":
-            self._require(principal, ApiPermission.READ)
-            query = parse_qs(str(environ.get("QUERY_STRING", "")), keep_blank_values=True)
-            if (
-                "action" not in query
-                or set(query) - {"action", "id"}
-                or any(len(values) != 1 for values in query.values())
-            ):
-                raise ValueError("recognition editor requires one action and optional id")
-            return self._rules_document(
-                start_response,
-                lambda: self._rules_workspace.recognition_editor(
-                    query["action"][0], query.get("id", [None])[0]
-                ),
-            )
-        if tail:
-            return self._error(start_response, 404, "not_found", "route was not found")
-        if method == "GET":
-            self._require(principal, ApiPermission.READ)
-            object_id, pagination = self._recognition_configuration_query(environ)
-            if pagination is None:
-                return self._rules_document(
-                    start_response,
-                    lambda: self._rules_workspace.recognition_configurations(object_id),
-                )
-
-            def produce():
-                document = self._rules_workspace.recognition_configurations(
-                    limit=pagination["limit"],
-                    after=pagination["after"],
-                )
-                return {
-                    **document,
-                    "canManage": {
-                        ApiPermission.MANAGE_CONFIGURATION,
-                        ApiPermission.ACTIVATE_CONFIGURATION,
-                    }.issubset(principal.permissions),
-                }
-
-            return self._rules_document(start_response, produce)
-        if method != "POST":
-            return self._error(start_response, 405, "method_not_allowed", "GET or POST required")
-        self._require_empty_query(environ, "recognition configuration command")
-        command = self._document(environ)
-        submission = RecognitionSubmission(actor, command.pop("submissionId", None))
-        context = submission.context(command)
-
-        try:
-            self._require(principal, ApiPermission.MANAGE_CONFIGURATION)
-            self._require(principal, ApiPermission.ACTIVATE_CONFIGURATION)
-        except ApiPermissionDenied:
-            submission.refuse(managed, context, {"code": "forbidden", "status": 403})
-            raise
-
-        result = submission.read(managed, request_digest=context["requestDigest"])
-        if result["state"] == "UNRESOLVED":
-            prepared = []
-            try:
-                with self._runtime_binding_lock:
-                    self._refresh_configuration_binding_locked()
-                    try:
-                        revision = self._rules_workspace.publish_recognition(
-                            command,
-                            submission,
-                            context,
-                            lambda successor: prepared.append(
-                                self._prepare_rules_binding_for_revision(successor)
-                            ),
-                        )
-                    except (ConfigurationActivationConflict, ConfigurationVersionConflict):
-                        self._refresh_configuration_binding_locked()
-                        raise
-                    self._publish_runtime_binding(prepared[0])
-                result = {"state": "COMMITTED", "revisionId": revision.revision_id}
-            except (
-                RulesWorkspaceSaveError,
-                AutomationDefinitionSaveError,
-                ConfigurationActivationConflict,
-                ConfigurationVersionConflict,
-                RuntimeSnapshotUnavailable,
-                LookupError,
-                ValueError,
-            ) as error:
-                result = submission.refuse(managed, context, self._recognition_refusal(error))
-        status = {
-            "COMMITTED": 200,
-            "MISMATCH": 409,
-            "UNRESOLVED": 503,
-        }.get(result["state"])
-        if status is None:
-            status = result["failure"]["status"]
-        return self._response(
-            start_response, status, {**result, "submissionId": submission.submission_id}
+    def _rules_routes(self) -> RulesRoutes:
+        return RulesRoutes(
+            configuration_service=self._configuration_service,
+            configuration_objects=self._configuration_objects,
+            workspace=self._rules_workspace,
+            analysis=self._rules_analysis,
+            apply_publication=self._apply_rules_publication,
         )
 
-    @staticmethod
-    def _recognition_refusal(error: Exception) -> dict[str, object]:
-        if isinstance(error, (RulesWorkspaceSaveError, AutomationDefinitionSaveError)):
-            result = {"code": error.code, "status": error.status, "stage": error.stage}
-            if error.code == "rules_reference_unavailable":
-                result["field"] = str(error).split(" ", 1)[0]
-            if isinstance(error, RulesWorkspaceSaveError) and error.field_issue is not None:
-                result.update(error.field_issue)
-            return result
-        if isinstance(error, (ConfigurationActivationConflict, ConfigurationVersionConflict)):
-            return {"code": "configuration_version_conflict", "status": 409, "stage": "activate"}
-        if isinstance(error, LookupError):
-            return {"code": "rules_object_not_found", "status": 404, "stage": "compose"}
-        if isinstance(error, RuntimeSnapshotUnavailable):
-            return {"code": "configuration_unavailable", "status": 503, "stage": "read"}
-        return {"code": "rules_invalid_request", "status": 400, "stage": "compose"}
-
-    def _rules_object_command(
-        self,
-        parts: list[str],
-        method: str,
-        environ: dict,
-        start_response: Callable,
-        principal: ResolvedApiPrincipal,
-    ):
-        """Typed object reads and the one explicit Save-and-activate command."""
-
-        family = parts[4]
-        if len(parts) == 5:
-            if method != "POST":
-                return self._error(
-                    start_response, 405, "method_not_allowed", "POST required for a new object"
-                )
-            self._require_empty_query(environ, "rules object Save")
-            return self._rules_object_write(start_response, principal, environ, family)
-        if len(parts) == 6:
-            object_id = parts[5]
-            if method == "GET":
-                self._require_empty_query(environ, "rules object projection")
-                self._require(principal, ApiPermission.READ)
-                return self._rules_document(
-                    start_response,
-                    lambda: self._rules_workspace.edit_projection(family, object_id),
-                )
-            if method in {"PUT", "DELETE"}:
-                self._require_empty_query(environ, "rules object command")
-                return self._rules_object_write(
-                    start_response, principal, environ, family, object_id, save=method == "PUT"
-                )
-            return self._error(
-                start_response,
-                405,
-                "method_not_allowed",
-                "GET, PUT or DELETE required for one rules object",
-            )
-        if len(parts) == 7 and parts[6] in {"copy", "impact", "disable-impact"}:
-            if method != "GET":
-                return self._error(
-                    start_response, 405, "method_not_allowed", "GET required for a candidate read"
-                )
-            self._require_empty_query(
-                environ,
-                "rules object copy candidate" if parts[6] == "copy" else "rules object impact",
-            )
-            self._require(principal, ApiPermission.READ)
-
-            def produce():
-                if parts[6] == "copy":
-                    return self._rules_workspace.copy_projection(family, parts[5])
-                return self._rules_workspace.removal_impact(
-                    family, parts[5], disabling=parts[6] == "disable-impact"
-                )
-
-            return self._rules_document(start_response, produce)
-        if len(parts) == 8 and parts[6] == "state" and parts[7] in {"enable", "disable"}:
-            if method != "POST":
-                return self._error(
-                    start_response, 405, "method_not_allowed", "POST required for a state change"
-                )
-            self._require_empty_query(environ, "rules object state change")
-            return self._rules_object_write(
-                start_response,
-                principal,
-                environ,
-                family,
-                parts[5],
-                save=False,
-                state=parts[7] == "enable",
-            )
-        return self._error(start_response, 404, "not_found", "route was not found")
-
-    def _rules_object_write(
-        self, start_response, principal, environ, family, object_id=None, *, save=True, state=None
-    ):
-        document = self._document(environ)
-        if "submissionId" not in document:
-            self._require(principal, ApiPermission.MANAGE_CONFIGURATION)
-            self._require(principal, ApiPermission.ACTIVATE_CONFIGURATION)
-            value, authority = self._rules_command_envelope(
-                document, object_id, object=save, enabled=state
-            )
-            return self._rules_publish(
-                start_response,
-                principal,
-                family=family,
-                object_id=object_id,
-                value=value,
-                authority=authority,
-                state=state,
-            )
-
-        submission = RecognitionSubmission(
-            principal.principal_id, document.pop("submissionId"), scope="rules-policy"
-        )
-        source_id = document.get("sourceId")
-        action = (
-            ("enable" if state else "disable")
-            if state is not None
-            else "remove"
-            if not save
-            else "edit"
-            if object_id is not None
-            else "copy"
-            if "sourceId" in document
-            else "create"
-        )
-        context = submission.context(
-            {
-                "family": family,
-                "objectId": object_id,
-                "action": action,
-                "command": document,
-            }
-        )
-        managed = self._configuration_service
-        try:
-            self._require(principal, ApiPermission.MANAGE_CONFIGURATION)
-            self._require(principal, ApiPermission.ACTIVATE_CONFIGURATION)
-        except ApiPermissionDenied:
-            submission.refuse(managed, context, {"code": "forbidden", "status": 403})
-            raise
-
-        result = submission.read(managed, request_digest=context["requestDigest"])
-        if result["state"] == "UNRESOLVED":
-            try:
-                if action == "copy":
-                    if not isinstance(source_id, str):
-                        raise ValueError("copy requires a sourceId")
-                    document.pop("sourceId")
-                value, authority = self._rules_command_envelope(
-                    document, object_id, object=save, enabled=state
-                )
-                revision = self._rules_publish(
-                    start_response,
-                    principal,
-                    family=family,
-                    object_id=object_id,
-                    value=value,
-                    authority=authority,
-                    state=state,
-                    source_id=source_id if action == "copy" else None,
-                    audit_id=submission.audit_id,
-                    audit_metadata={
-                        **context,
-                        "family": family,
-                        "sourceId": source_id if action == "copy" else None,
-                    },
-                )
-                result = {"state": "COMMITTED", "revisionId": revision.revision_id}
-            except (
-                RulesWorkspaceSaveError,
-                AutomationDefinitionSaveError,
-                ConfigurationActivationConflict,
-                ConfigurationVersionConflict,
-                RuntimeSnapshotUnavailable,
-                LookupError,
-                ValueError,
-            ) as error:
-                result = submission.refuse(managed, context, self._recognition_refusal(error))
-
-        status = {"COMMITTED": 200, "MISMATCH": 409, "UNRESOLVED": 503}.get(result["state"])
-        if status is None:
-            status = result["failure"]["status"]
-        return self._response(
-            start_response, status, {**result, "submissionId": submission.submission_id}
-        )
-
-    @classmethod
-    def _recognition_configuration_query(
-        cls, environ: dict
-    ) -> tuple[str | None, dict[str, object] | None]:
-        """The exact recognition identity or bounded continuation this read addresses.
-
-        The inventory read carries no query; a detail read carries exactly one
-        ``id``; a paged read carries bounded ``limit``/``after`` continuation
-        fields. An unknown key, a repeated value, a blank value or an
-        incompatible combination never reaches the projection, so a malformed
-        address cannot be read as another object or another page.
-        """
-
-        values = parse_qs(str(environ.get("QUERY_STRING", "")), keep_blank_values=True)
-        if not values:
-            return None, None
-        if any(len(items) != 1 for items in values.values()):
-            raise ValueError("recognition configurations accept each query field once")
-        if set(values).difference({"id", "limit", "after"}):
-            raise ValueError("recognition configurations accept id, limit and after")
-        if "id" in values:
-            if set(values) != {"id"}:
-                raise ValueError("recognition configuration detail cannot be paged")
-            return values["id"][0], None
-        limit = parse_bounded_limit(values.get("limit", ["100"])[0], "recognition configurations")
-        after = values.get("after", [None])[0]
-        if "after" in values and (after is None or not is_canonical_object_id(after)):
-            raise ValueError("recognition configuration cursor is invalid")
-        return None, {"limit": limit, "after": after}
-
-    def _rules_document(self, start_response: Callable, produce: Callable[[], dict]):
-        try:
-            return self._response(start_response, 200, produce())
-        except LookupError as error:
-            return self._error(
-                start_response,
-                404,
-                "not_found",
-                str(error),
-                details={
-                    "durableState": "active_unchanged",
-                    "sideEffects": "none",
-                    "retrySafe": True,
-                    "nextAction": (
-                        "refresh the Active rules inventory and choose an existing object"
-                    ),
-                },
-            )
-        except RuntimeSnapshotUnavailable as error:
-            return self._error(
-                start_response,
-                503,
-                "configuration_unavailable",
-                str(error),
-                details={
-                    "reason": error.reason,
-                    "durableState": "no_active_configuration"
-                    if error.reason == "active_missing"
-                    else "managed_active_unavailable",
-                    "sideEffects": "none",
-                    "retrySafe": True,
-                    "nextAction": (
-                        "complete first setup in Settings and activate a configuration, then "
-                        "return to the rules workspace"
-                        if error.reason == "active_missing"
-                        else "repair or replace the unavailable Active configuration, then refresh"
-                    ),
-                },
-            )
-
-    @staticmethod
-    def _rules_command_envelope(
-        document: dict,
-        object_id: str | None,
-        *,
-        object: bool = True,
-        enabled: bool | None = None,
-    ) -> tuple[dict | None, tuple[str, int, str]]:
-        """Validate the bounded command envelope before it reaches the application.
-
-        Exactly the advertised fields are accepted: the typed object for a Save, the
-        boolean intent for a state change, and the observed Active identity for every
-        command.  A missing or extra key is rejected rather than ignored, so a stale or
-        partially-built browser request can never publish a different successor than
-        the operator reviewed.
-        """
-
-        fields = {"expectedRevisionId", "expectedVersion", "expectedDigest"}
-        if object:
-            fields.add("object")
-        if enabled is not None:
-            fields.add("enabled")
-        if set(document) != fields:
-            raise ValueError(
-                "rules object command requires only the typed command fields and the exact "
-                "Active identity"
-            )
-        expected_revision_id = document["expectedRevisionId"]
-        if not isinstance(expected_revision_id, str) or not expected_revision_id.strip():
-            raise ValueError("expectedRevisionId must be a non-empty string")
-        expected_digest = document["expectedDigest"]
-        if not isinstance(expected_digest, str) or not expected_digest.strip():
-            raise ValueError("expectedDigest must be a non-empty string")
-        expected_version = document["expectedVersion"]
-        if isinstance(expected_version, bool) or not isinstance(expected_version, int):
-            raise ValueError("expectedVersion must be an integer")
-        if enabled is not None and document["enabled"] is not enabled:
-            raise ValueError("rules state change does not match the requested verb")
-        value = document.get("object") if object else None
-        if object and not isinstance(value, dict):
-            raise ValueError("rules object command requires a typed object")
-        if object and object_id is not None and value.get("id") != object_id:
-            raise RulesWorkspaceSaveError(
-                "rules_id_immutable",
-                "the object ID is immutable; an edit may only address the object it opened",
-                status=400,
-                object_id=object_id,
-                stage="compose",
-                durable_state="active_unchanged",
-                side_effects="none",
-                next_action="keep the object ID and correct the editable fields instead",
-            )
-        return (value if object else None), (
-            expected_revision_id,
-            expected_version,
-            expected_digest,
-        )
-
-    def _rules_publish(
-        self,
-        start_response: Callable,
-        principal: ResolvedApiPrincipal,
-        *,
-        family: str,
-        object_id: str | None,
-        value: dict | None,
-        authority: tuple[str, int, str],
-        state: bool | None = None,
-        source_id: str | None = None,
-        audit_id: str | None = None,
-        audit_metadata: Mapping[str, object] | None = None,
-    ):
-        prepared: list[_ApiRuntimeBinding] = []
-        publication = {
-            "audit_id": audit_id,
-            "audit_metadata": audit_metadata,
-            "before_publish": lambda successor: prepared.append(
-                self._prepare_rules_binding_for_revision(successor)
-            ),
-        }
-        with self._runtime_binding_lock:
-            # Pin the process to the save-time Active before any successor work so a
-            # failed Save leaves a usable old binding and a competing winner can be
-            # consumed explicitly below.
-            self._refresh_configuration_binding_locked()
-            try:
-                if state is not None:
-                    revision = self._rules_workspace.set_enabled(
-                        family,
-                        str(object_id),
-                        enabled=state,
-                        actor=principal.principal_id,
-                        expected_revision_id=authority[0],
-                        expected_version=authority[1],
-                        expected_digest=authority[2],
-                        **publication,
-                    )
-                elif value is None:
-                    revision = self._rules_workspace.remove_object(
-                        family,
-                        str(object_id),
-                        actor=principal.principal_id,
-                        expected_revision_id=authority[0],
-                        expected_version=authority[1],
-                        expected_digest=authority[2],
-                        **publication,
-                    )
-                else:
-                    revision = self._rules_workspace.save_object(
-                        family,
-                        value,
-                        actor=principal.principal_id,
-                        expected_revision_id=authority[0],
-                        expected_version=authority[1],
-                        expected_digest=authority[2],
-                        object_id=object_id,
-                        source_id=source_id,
-                        **publication,
-                    )
-            except (ConfigurationActivationConflict, ConfigurationVersionConflict):
-                # The repository fences concurrency authoritatively: consume the
-                # winning Active before returning the stale/conflict result.
-                self._refresh_configuration_binding_locked()
-                raise
-            if len(prepared) != 1:
-                raise RulesWorkspaceSaveError(
-                    "rules_runtime_failed",
-                    (
-                        "the successor runtime binding was not prepared; the previous Active "
-                        "remains in use"
-                    ),
-                    status=503,
-                    object_kind=family,
-                    object_id=object_id,
-                    stage="activate",
-                    durable_state="active_preserved",
-                    next_action="refresh the current Active configuration and retry Save",
-                )
-            self._publish_runtime_binding(prepared[0])
-        if audit_id is not None:
-            return revision
-        # A create carries its new identity in the typed object rather than in the
-        # route, so the echoed subject is resolved from the published successor itself.
-        subject_id = object_id
-        if subject_id is None and isinstance(value, dict):
-            candidate_id = value.get("id")
-            if isinstance(candidate_id, str):
-                subject_id = candidate_id
-        return self._rules_save_response(
-            start_response,
-            revision,
-            family,
-            subject_id,
-            action="state" if state is not None else ("remove" if value is None else "save"),
-        )
-
-    def _rules_save_response(
-        self,
-        start_response: Callable,
-        revision,
-        family: str,
-        subject_id: str | None,
-        *,
-        action: str,
-    ):
-        """One bounded Save document so the page can refresh from the successor it published."""
-
-        published = canonical_objects(revision.document, rules_family_section(family))
-        item = next(
-            (value for value in published if str(value.get("id")) == str(subject_id)),
-            None,
-        )
-        if action != "remove" and item is None:
-            # Publication succeeded but the intended object is absent from the new
-            # Active: that is a truth the operator must see, never a silent success.
-            raise RulesWorkspaceSaveError(
+    def _apply_rules_publication(
+        self, publish: PublishSuccessor, family: str | None, object_id: str | None
+    ) -> ManagedConfigurationRevision:
+        def preparation_error() -> RulesWorkspaceSaveError:
+            return RulesWorkspaceSaveError(
                 "rules_runtime_failed",
-                (
-                    "the successor was published but does not contain the intended object; "
-                    "verify the current Active rules inventory"
-                ),
+                "the successor runtime binding was not prepared; the previous Active "
+                "remains in use",
                 status=503,
                 object_kind=family,
-                object_id=subject_id,
+                object_id=object_id,
                 stage="activate",
-                durable_state="successor_published",
-                side_effects="configuration_only",
-                retry_safe=False,
-                next_action="refresh the Active rules inventory and verify the current objects",
+                durable_state="active_preserved",
+                next_action="refresh the current Active configuration and retry Save",
             )
-        if action == "remove" and item is not None:
-            raise RulesWorkspaceSaveError(
-                "rules_runtime_failed",
-                "the successor was published but still contains the object; verify current Active",
-                status=503,
-                object_kind=family,
-                object_id=subject_id,
-                stage="activate",
-                durable_state="successor_published",
-                side_effects="configuration_only",
-                retry_safe=False,
-                next_action="refresh the Active rules inventory and verify the current objects",
-            )
-        return self._response(
-            start_response,
-            200,
-            {
-                "family": family,
-                "action": action,
-                "object": item,
-                "removed": {"id": subject_id} if action == "remove" else None,
-                "active": revision.summary(),
-                "configuration": {
-                    "authority": "MANAGED",
-                    "revisionId": revision.revision_id,
-                    "version": revision.version,
-                    "digest": revision.digest,
-                },
-                "sideEffects": "configuration_only",
-                "nextAction": (
-                    "refresh the Active rules inventory; the published successor is the "
-                    "configuration runtime consumes"
-                ),
-            },
+
+        return publish_with_runtime_binding(
+            publish,
+            lock=self._runtime_binding_lock,
+            refresh=self._refresh_configuration_binding_locked,
+            prepare_binding=self._prepare_rules_binding_for_revision,
+            adopt_binding=self._publish_runtime_binding,
+            preparation_error=preparation_error if family is not None else None,
         )
 
     def _prepare_rules_binding_for_revision(self, revision):
@@ -12680,92 +11550,6 @@ class MediaFlowApi:
                 retry_safe=error.retry_safe,
                 next_action=error.next_action,
             ) from error
-
-    def _rules_inventory_operator_page(
-        self, environ: dict, start_response: Callable, principal: ResolvedApiPrincipal
-    ):
-        query = parse_qs(str(environ.get("QUERY_STRING", "")), keep_blank_values=True)
-        if set(query).difference({"family", "q", "enabled", "limit", "after", "id"}) or any(
-            len(values) != 1 for values in query.values()
-        ):
-            raise ValueError(
-                "Rules inventory query accepts family, q, enabled, limit, after and id once"
-            )
-        family = query.get("family", [None])[0] or None
-        if family is not None and family not in self._RULE_INVENTORY_FAMILIES:
-            raise ValueError("Rules inventory family is unsupported")
-        search = query.get("q", [""])[0]
-        if len(search) > 256 or "\0" in search:
-            raise ValueError("Rules inventory search must be at most 256 characters")
-        enabled_value = query.get("enabled", [None])[0]
-        if enabled_value not in {None, "", "true", "false"}:
-            raise ValueError("Rules inventory enabled filter must be true or false")
-        enabled = None if enabled_value in {None, ""} else enabled_value == "true"
-        exact_id: str | None = None
-        limit: int | None = None
-        after: str | None = None
-        if "id" in query:
-            if set(query).intersection({"q", "enabled", "limit", "after"}):
-                raise ValueError("Rules inventory exact read cannot mix q, enabled or pagination")
-            if family is None:
-                raise ValueError("Rules inventory exact read requires one family")
-            exact_id = query["id"][0]
-            if not is_canonical_object_id(exact_id):
-                raise ValueError("Rules inventory object id is invalid")
-        elif "limit" in query or "after" in query:
-            if family is None:
-                raise ValueError("Rules inventory pagination requires one family")
-            limit = parse_bounded_limit(query.get("limit", ["100"])[0], "Rules inventory")
-            after_value = query.get("after", [None])[0]
-            if "after" in query and (
-                after_value is None or not is_canonical_object_id(after_value)
-            ):
-                raise ValueError("Rules inventory cursor is invalid")
-            after = after_value
-        if self._configuration_objects is None:
-            return self._error(
-                start_response,
-                503,
-                "service_unavailable",
-                "managed configuration service is unavailable",
-            )
-        try:
-            document = self._configuration_objects.active_rules_workspace(
-                family=family,
-                query=search,
-                enabled=enabled,
-                limit=limit,
-                after=after,
-                exact_id=exact_id,
-            )
-        except Exception:
-            return self._error(
-                start_response,
-                503,
-                "service_unavailable",
-                "Rules inventory is unavailable",
-                details={
-                    "durableState": "Active configuration remains unchanged",
-                    "sideEffects": "none",
-                    "retrySafe": True,
-                    "nextAction": "inspect Settings and refresh after Active is available",
-                },
-            )
-        return self._response(
-            start_response,
-            200,
-            {
-                **document,
-                # The typed object commands reuse the existing managed-configuration
-                # authority; this read only reports whether the connected principal may
-                # attempt them, so the page never presents a Save it cannot complete and
-                # never decides permissions in the browser.
-                "canManage": {
-                    ApiPermission.MANAGE_CONFIGURATION,
-                    ApiPermission.ACTIVATE_CONFIGURATION,
-                }.issubset(principal.permissions),
-            },
-        )
 
     # ------------------------------------------------------------------
     # V2 Storage management operations projections (bounded, secret-free)

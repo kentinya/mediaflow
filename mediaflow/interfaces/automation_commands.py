@@ -34,10 +34,7 @@ from mediaflow.interfaces.api_http import (
     require_permission,
 )
 from mediaflow.interfaces.discovery_responses import discovery_step_error, discovery_unavailable
-
-PublishSuccessor = Callable[
-    [Callable[[ManagedConfigurationRevision], None]], ManagedConfigurationRevision
-]
+from mediaflow.interfaces.runtime_publication import PublishSuccessor
 
 
 class AutomationCommandRoutes:
