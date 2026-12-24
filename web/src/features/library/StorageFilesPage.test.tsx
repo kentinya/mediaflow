@@ -866,7 +866,9 @@ describe("Files entry state and ResourceLibrary strip", () => {
             nextBefore: null,
           });
         }
-        const payload = await (await options.onDiscoveries(query)).json();
+        const response = await options.onDiscoveries(query);
+        if (!response.ok) return response;
+        const payload = await response.json();
         return jsonResponse({
           ...payload,
           journey: "files-organize-work",
@@ -2346,9 +2348,7 @@ describe("Files entry state and ResourceLibrary strip", () => {
     // The admission is never replayed, and the page never navigates to the
     // other binding's discovery. Instead it explains the unresolved state.
     await waitFor(() => expect(discoveryPosts).toHaveLength(1));
-    expect(await screen.findByText("正在核对原整理请求")).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "核对原请求" }));
-    expect(screen.getByText("正在核对原整理请求")).toBeVisible();
+    expect(await screen.findByText("未查到原整理请求的受理记录")).toBeVisible();
     expect(discoveryPosts).toHaveLength(1);
     expect(screen.queryByRole("heading", { name: "整理发现" })).toBeNull();
   });
@@ -2456,20 +2456,15 @@ describe("Files entry state and ResourceLibrary strip", () => {
     await user.click(screen.getByRole("button", { name: "批量整理" }));
 
     await waitFor(() => expect(discoveryPosts).toHaveLength(1));
-    expect(await screen.findByText("正在核对原整理请求")).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "核对原请求" }));
-    expect(screen.getByText("正在核对原整理请求")).toBeVisible();
+    expect(await screen.findByText("未查到原整理请求的受理记录")).toBeVisible();
     expect(discoveryPosts).toHaveLength(1);
     expect(screen.queryByRole("heading", { name: "整理发现" })).toBeNull();
   });
 
-  it("points an unreadable admission readback at the Task Center without resubmitting", async () => {
-    // The admission response was lost and the reconciling read itself failed.
-    // Nothing proves an admission, so the page states that the intake is
-    // unconfirmed and names the existing durable surface that can still show
-    // admitted work.  It never resubmits and never points at a removed area.
+  it("stops showing progress after an ambiguous 503 and retries only the exact read", async () => {
     const user = userEvent.setup();
     const discoveryPosts: Record<string, unknown>[] = [];
+    const requestIds: (string | null)[] = [];
     vi.stubGlobal(
       "fetch",
       stripFetchMock({
@@ -2477,10 +2472,13 @@ describe("Files entry state and ResourceLibrary strip", () => {
         onFiles: () => jsonResponse(filesPayload("lib-a", "Recover")),
         onDiscovery: (body) => {
           discoveryPosts.push(body);
-          throw new TypeError("simulated lost discovery admission response");
+          return jsonResponse({ error: "gateway unavailable" }, 503);
         },
-        onDiscoveries: () => {
-          throw new TypeError("simulated unreadable organize-work readback");
+        onDiscoveries: (query) => {
+          requestIds.push(query.get("requestId"));
+          return requestIds.length === 1
+            ? jsonResponse({ error: { code: "service_unavailable" } }, 503)
+            : jsonResponse({ items: [] });
         },
       }),
     );
@@ -2496,11 +2494,67 @@ describe("Files entry state and ResourceLibrary strip", () => {
     await user.click(screen.getByRole("button", { name: "批量整理" }));
 
     await waitFor(() => expect(discoveryPosts).toHaveLength(1));
-    expect(await screen.findByText("正在核对原整理请求")).toBeVisible();
+    expect(await screen.findByText("暂时无法核对原整理请求")).toBeVisible();
+    expect(screen.getByText(/关闭后到任务中心查看/)).toBeVisible();
+    expect(screen.queryByText("正在核对原请求")).toBeNull();
     await user.click(screen.getByRole("button", { name: "核对原请求" }));
-    expect(screen.getByText("正在核对原整理请求")).toBeVisible();
+    expect(await screen.findByText("未查到原整理请求的受理记录")).toBeVisible();
     expect(discoveryPosts).toHaveLength(1);
+    expect(requestIds).toEqual([
+      discoveryPosts[0]?.requestId,
+      discoveryPosts[0]?.requestId,
+    ]);
+    await user.click(screen.getByRole("button", { name: /^关闭$/ }));
+    expect(
+      within(screen.getByRole("row", { name: /文件条目 Recover/ })).getByRole(
+        "checkbox",
+      ),
+    ).toBeChecked();
   });
+
+  it.each([
+    ["service_unavailable", "no_discovery_created", "整理服务暂不可用"],
+    ["runtime_not_configured", "no_workflow_work_created", "运行配置尚未生效"],
+  ])(
+    "shows the explicit %s refusal without checking for a task",
+    async (code, durableState, message) => {
+      const user = userEvent.setup();
+      const fetchMock = stripFetchMock({
+        status: activeStatus([libraryItem("lib-a", "local-1")]),
+        onFiles: () => jsonResponse(filesPayload("lib-a", "Recover")),
+        onDiscovery: () =>
+          jsonResponse(
+            {
+              error: {
+                code,
+                details: { durableState, sideEffects: "none", retrySafe: true },
+              },
+            },
+            503,
+          ),
+      });
+      vi.stubGlobal("fetch", fetchMock);
+      authStore.setToken("test-token");
+      renderWithProviders(<StorageFilesPage />);
+
+      const selection = within(
+        await screen.findByRole("row", { name: /文件条目 Recover/ }),
+      ).getByRole("checkbox");
+      await user.click(selection);
+      await user.click(screen.getByRole("button", { name: "批量整理" }));
+
+      expect(
+        await screen.findByText(new RegExp(`${message}，本次未创建整理任务`)),
+      ).toBeVisible();
+      expect(screen.queryByRole("dialog", { name: "整理所选文件" })).toBeNull();
+      expect(selection).toBeChecked();
+      expect(
+        fetchMock.mock.calls.filter(([url]) =>
+          String(url).includes("/files/organize-work"),
+        ),
+      ).toHaveLength(0);
+    },
+  );
 
   it("recovers a lost discovery admission only for its own proved request", async () => {
     // The readback record that echoes *this* request's identity is the proved

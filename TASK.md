@@ -1,4 +1,30 @@
-# 前端回归测试对齐
+# 批量整理受理回读与设置页语义修正
+
+```text
+Task ID: web-organize-admission-recovery
+Task Type: STANDALONE MINOR BUG
+Parent Slice: NONE
+Status: READY FOR B REVIEW
+Task Base: 571cd7fabfee7c7a392f4c078275ea34eb3eeaa5
+Difficulty: Medium
+Test Level: T3
+Planner / Reviewer: B
+```
+
+在干净的 `main` 上修复用户报告的三个问题。Files 的「批量整理」收到 503 后，
+按服务端的明确拒绝证据显示未受理，或按原请求 ID 只读核对。区分读取失败、查无记录和精确匹配，
+核对失败或超时时保留选择并提供关闭和再次核对。验证只提交一次，已受理时恢复原整理准备。
+系统设置由 AppShell 提供唯一主内容区。用 Prettier 修正检查报出的五个文件。
+
+Developer 验证 Files、手动整理弹卡和设置页单测、受影响浏览器场景、类型、构建、格式和治理。
+B review 在精确候选上核对后端拒绝证据及真实 API 的核对失败和恢复旅程，并检查设置页地标。
+
+本地验证通过 157 项 Vitest、56 项模拟 API 浏览器用例及 5 项真实 API 浏览器用例。
+生产资产验证从 Files 提交、核对收到 503、恢复同一个已受理任务和继续读取方案，
+并覆盖设置页桌面与 390px 的正常操作。类型、改动文件 ESLint、全量 Prettier、构建和治理通过。
+用户环境触发 503 的服务端原因尚未确认。
+
+## 既有记录 — 前端回归测试对齐
 
 ```text
 Task ID: web-regression-alignment

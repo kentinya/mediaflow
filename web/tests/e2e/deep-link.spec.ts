@@ -105,9 +105,7 @@ test("sign in from root opens the Explore homepage and stays oriented", async ({
   await expect(
     page.getByRole("button", { name: /深空回声/ }).first(),
   ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "账号菜单" }),
-  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "账号菜单" })).toBeVisible();
   const storage = await page.evaluate(() => ({
     local: window.localStorage.length,
     session: window.sessionStorage.length,
@@ -301,9 +299,7 @@ test("403 is visibly distinct from 401 and retains the authenticated account", a
   await expect(page.getByRole("heading", { name: "身份被拒绝" })).toHaveCount(
     0,
   );
-  await expect(
-    page.getByRole("button", { name: "账号菜单" }),
-  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "账号菜单" })).toBeVisible();
   await expect(page.getByText(LIMITED_TOKEN)).toHaveCount(0);
 
   await forbiddenBanner
@@ -314,9 +310,7 @@ test("403 is visibly distinct from 401 and retains the authenticated account", a
   // The still-valid session is retained, so the entry continues the same
   // authenticated route rather than pretending the sign-in failed. The
   // operator explicitly signs out from the account menu before switching.
-  await expect(
-    page.getByRole("button", { name: "账号菜单" }),
-  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "账号菜单" })).toBeVisible();
   await signOut(page);
   await submitSignIn(page, accountForToken(VIEWER_TOKEN));
   await expect(page.getByRole("region", { name: "探索" })).toBeVisible();

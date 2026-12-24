@@ -1187,7 +1187,12 @@ function mediaLibraryEntries(libraryId, path) {
     }
     if (path === `Breaking Bad/Season 1/${LONG_MEDIA_DIRECTORY}`) {
       return [
-        fileEntry("notes.txt", `${path}/notes.txt`, 512, REFERENCE_MODIFIED_LATEST),
+        fileEntry(
+          "notes.txt",
+          `${path}/notes.txt`,
+          512,
+          REFERENCE_MODIFIED_LATEST,
+        ),
       ];
     }
     return [];
@@ -10509,9 +10514,7 @@ const server = createServer(async (req, res) => {
     );
     return;
   }
-  const detailMatch = url.pathname.match(
-    /^\/api\/files\/(?!by-source$)(.+)$/,
-  );
+  const detailMatch = url.pathname.match(/^\/api\/files\/(?!by-source$)(.+)$/);
   if (detailMatch !== null) {
     if (req.method !== "GET") {
       res.writeHead(405, { "Content-Type": "text/plain; charset=utf-8" });
@@ -11846,12 +11849,11 @@ const server = createServer(async (req, res) => {
         return;
       }
     }
-    let items = [...FAKE_TASKS]
-      .sort((left, right) =>
-        left.created_at === right.created_at
-          ? right.task_id.localeCompare(left.task_id)
-          : right.created_at.localeCompare(left.created_at),
-      );
+    let items = [...FAKE_TASKS].sort((left, right) =>
+      left.created_at === right.created_at
+        ? right.task_id.localeCompare(left.task_id)
+        : right.created_at.localeCompare(left.created_at),
+    );
     if (status !== null) {
       items = items.filter((task) => task.status === status);
     }

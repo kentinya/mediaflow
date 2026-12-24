@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import type { OrganizePreviewModel } from "../../../entities/operations/organize";
 import { fetchFilesOrganizeWork } from "../../../shared/api/files-organize-api";
+import { readOpeningCard } from "../../../shared/ui/card-opening-read";
 import { useReadReveal } from "../../../shared/ui/read-reveal";
 import { mediaLibraryListQueryOptions } from "../../library/media-library-query";
 import { systemStatusQueryOptions } from "../../library/system-status-query";
@@ -23,6 +24,8 @@ export type ManualOrganizeDialogSession =
       readonly requestId?: string;
     }
   | { readonly phase: "admitted"; readonly discoveryId: string };
+
+export type OriginalRequestReadState = "checking" | "unavailable" | "not-found";
 
 interface ManualOrganizePlanOptions {
   readonly token: string | null;
@@ -56,17 +59,41 @@ export function useManualOrganizePlan({
   );
   const originalRequestRead = useQuery({
     queryKey: ["files-organize-original-request", token, originalRequest],
-    queryFn: () => fetchFilesOrganizeWork(token, originalRequest!),
+    queryFn: ({ signal }) =>
+      readOpeningCard(
+        (read) => fetchFilesOrganizeWork(token, originalRequest!, read),
+        signal,
+      ),
     enabled: token !== null && originalRequest !== null,
     retry: false,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });
-  const originalDiscoveryId = originalRequestRead.data?.ok
-    ? originalRequestRead.data.items.find(
-        (item) => item.admissionRequestId === originalRequest?.requestId,
-      )?.discoveryId
-    : undefined;
+  const originalDiscoveryId =
+    originalRequest !== null && originalRequestRead.data?.ok
+      ? originalRequestRead.data.items.find(
+          (item) =>
+            item.admissionRequestId === originalRequest.requestId &&
+            item.resourceLibraryId === originalRequest.resourceLibraryId &&
+            item.discoveryId !== "",
+        )?.discoveryId
+      : undefined;
+  let originalRequestState: OriginalRequestReadState | null = null;
+  if (originalRequest !== null) {
+    if (
+      originalDiscoveryId !== undefined ||
+      (token !== null &&
+        !originalRequestRead.isPaused &&
+        (originalRequestRead.isFetching || originalRequestRead.isPending))
+    ) {
+      originalRequestState = "checking";
+    } else {
+      originalRequestState =
+        originalRequestRead.isError || originalRequestRead.data?.ok !== true
+          ? "unavailable"
+          : "not-found";
+    }
+  }
   useEffect(() => {
     if (originalDiscoveryId !== undefined)
       onPreparationFound?.(originalDiscoveryId);
@@ -179,7 +206,7 @@ export function useManualOrganizePlan({
     preparationRead,
     subset,
     discoveryId,
-    checkingOriginalRequest: originalRequest !== null,
+    originalRequestState,
     originalRequestRead,
     initialFilesSubmission,
     submittingFeedback,

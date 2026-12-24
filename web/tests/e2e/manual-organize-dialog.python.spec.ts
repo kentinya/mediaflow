@@ -3039,7 +3039,7 @@ test("keeps the compact first-plan preparation while the linked summary response
   await expect(card.getByText(actionFile).first()).toBeVisible();
 });
 
-test("Task59.1 keeps the same preparation and re-reads its exact summary after a failed read", async ({
+test("keeps the same preparation across admission and summary read failures", async ({
   page,
   request,
 }) => {
@@ -3050,12 +3050,41 @@ test("Task59.1 keeps the same preparation and re-reads its exact summary after a
   const commands = recordCommands(page);
   await openDialogDirectory(page, retryFile);
   await selectFiles(page, [retryFile]);
+
+  const unavailable = {
+    status: 503,
+    json: { error: { code: "unavailable" } },
+  };
+  let admittedId: string | undefined;
+  await page.route(/\/files\/discoveries$/, async (route) => {
+    const response = await route.fetch();
+    expect(response.status()).toBe(202);
+    admittedId = (await response.json()).discoveryId;
+    await route.fulfill(unavailable);
+  });
+  await page.route(
+    /\/files\/organize-work\?requestId=/,
+    (route) => route.fulfill(unavailable),
+    { times: 1 },
+  );
   await page.getByRole("button", { name: "批量整理" }).click();
   const card = page.getByRole("dialog", { name: "整理所选文件" });
-  await expect(card).toBeVisible();
+  await expect(card.getByText("暂时无法核对原整理请求")).toBeVisible();
+  await expect(card.getByText("正在核对原请求")).toHaveCount(0);
+  await expect(card.locator(".mf-organize-preparation-spinner")).toHaveCount(0);
+  await card.getByRole("button", { name: "核对原请求" }).click();
   await expect(page).toHaveURL(/organizeDiscovery=/);
   const discoveryId = new URL(page.url()).searchParams.get("organizeDiscovery");
-  expect(discoveryId).toBeTruthy();
+  expect(discoveryId).toBe(admittedId);
+  const originalRequest = commands.find((command) =>
+    command.path.endsWith("/files/discoveries"),
+  )?.body?.requestId;
+  expect(originalRequest).toEqual(expect.any(String));
+  expect(
+    commands
+      .filter((command) => command.path.endsWith("/files/organize-work"))
+      .map((command) => new URLSearchParams(command.search).get("requestId")),
+  ).toEqual([originalRequest, originalRequest]);
 
   let failedOnce = false;
   await page.route(

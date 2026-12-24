@@ -12,6 +12,7 @@ import {
   presentManualOrganizePreparation,
 } from "./manual-organize-preparation-presentation";
 import type { SaveNotice } from "./use-manual-organize-correction";
+import type { OriginalRequestReadState } from "./use-manual-organize-plan";
 
 export const FILES_PREPARATION_STAGE_MINIMUM_MS = 700;
 
@@ -25,7 +26,7 @@ interface ManualOrganizePreparationViewOptions {
   readonly submitting: SubmittedScope | null;
   readonly initialFilesSubmission: SubmittedScope | null;
   readonly submittingFeedback: boolean;
-  readonly checkingOriginalRequest: boolean;
+  readonly originalRequestState: OriginalRequestReadState | null;
   readonly preparation: OrganizeDiscoveryModel | undefined;
   readonly preparationUnavailable: boolean;
   readonly preparationEnteredReview: boolean;
@@ -63,7 +64,7 @@ export function useManualOrganizePreparationView({
   submitting,
   initialFilesSubmission,
   submittingFeedback,
-  checkingOriginalRequest,
+  originalRequestState,
   preparation,
   preparationUnavailable,
   preparationEnteredReview,
@@ -153,7 +154,7 @@ export function useManualOrganizePreparationView({
           preparation?.progress.materialRefusal != null)));
   const preparationFeedbackAvailable =
     !organizeFlowEnded &&
-    !checkingOriginalRequest &&
+    originalRequestState === null &&
     !preparationUnavailable &&
     !preparationHandoffReadFailed &&
     !workerCheckRequired &&
@@ -170,7 +171,7 @@ export function useManualOrganizePreparationView({
         ? initialFilesSubmission
         : null;
   const showingOriginalScope =
-    checkingOriginalRequest ||
+    originalRequestState !== null ||
     (submitting === null &&
       displayedSubmission !== null &&
       !showSubmittingFeedback);
@@ -228,7 +229,7 @@ export function useManualOrganizePreparationView({
       preparationStoppedTitle,
       primaryLimitAwaitingSettlement,
       preparationTwoStep,
-      checkingOriginalRequest: checkingOriginalRequest,
+      originalRequestState,
       submitting: submitting !== null,
       showSubmittingFeedback,
       preparationWorkerBlocking,
@@ -259,7 +260,7 @@ export function useManualOrganizePreparationView({
           preparation?.previewId != null)
       }
       showRecovery={
-        checkingOriginalRequest ||
+        originalRequestState !== null ||
         preparationWorkerBlocking ||
         preparationSummaryReadFailed ||
         preparationSourceReadIncomplete ||
@@ -274,7 +275,7 @@ export function useManualOrganizePreparationView({
           : preparationResourceLibraryName
       }
       scope={{
-        originalRequest: checkingOriginalRequest,
+        originalRequest: originalRequestState !== null,
         showingOriginalScope,
         preparationScopeSummary,
         submittingPaths,

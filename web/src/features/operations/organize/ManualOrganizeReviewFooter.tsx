@@ -199,7 +199,9 @@ export function ManualOrganizePreparationFooter({
   return (
     <>
       <span className="mf-dashboard-meta">
-        {recovery?.originalRequest ? "正在核对原请求" : "此阶段无媒体变更"}
+        {recovery?.originalRequest && recovery.busy
+          ? "正在核对原请求"
+          : "此阶段无媒体变更"}
       </span>
       <span className="mf-modal-footer-spacer" />
       <Button

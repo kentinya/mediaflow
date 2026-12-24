@@ -79,6 +79,9 @@ test.describe("Settings direct publication", () => {
     page,
   }) => {
     await openSettings(page);
+    const main = page.getByRole("main");
+    await expect(main).toHaveCount(1);
+    await expect(main.getByRole("heading", { name: "系统设置" })).toBeVisible();
     const activeJson = page.getByLabel("系统配置 JSON", { exact: true });
     await expect(page.getByLabel("配置状态摘要")).toHaveCount(0);
     // The retired configuration refresh entry is gone; the scoped-token card's

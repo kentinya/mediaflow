@@ -1,4 +1,5 @@
 import type { OrganizeDiscoveryModel } from "../../../entities/operations/discovery";
+import type { OriginalRequestReadState } from "./use-manual-organize-plan";
 
 interface PreparationStopReasons {
   readonly primaryLimitStopped: boolean;
@@ -20,7 +21,7 @@ interface ManualOrganizePreparationPresentationOptions extends PreparationStopRe
   readonly preparationStoppedTitle: string | null;
   readonly primaryLimitAwaitingSettlement: boolean;
   readonly preparationTwoStep: boolean;
-  readonly checkingOriginalRequest: boolean;
+  readonly originalRequestState: OriginalRequestReadState | null;
   readonly submitting: boolean;
   readonly showSubmittingFeedback: boolean;
   readonly preparationWorkerBlocking: boolean;
@@ -81,7 +82,7 @@ export function describePreparationScope(
 function preparationStepFor({
   preparation,
   preparationTwoStep,
-  checkingOriginalRequest,
+  originalRequestState,
   preparationWorkerBlocking,
   preparationStoppedTitle,
   preparationSummaryReadFailed,
@@ -89,7 +90,7 @@ function preparationStepFor({
   showSubmittingFeedback,
   submitting,
 }: ManualOrganizePreparationPresentationOptions): 1 | 2 | null {
-  if (!preparationTwoStep || checkingOriginalRequest) return null;
+  if (!preparationTwoStep || originalRequestState !== null) return null;
   if (
     preparationWorkerBlocking ||
     preparationStoppedTitle !== null ||
@@ -125,7 +126,7 @@ function preparationStatusFor({
   preparationSummaryReadFailed,
   preparationManualAnalysisAvailable,
   preparationNoPrimarySources,
-  checkingOriginalRequest,
+  originalRequestState,
   showSubmittingFeedback,
   submitting,
   preparationSourceReadIncomplete,
@@ -182,12 +183,23 @@ function preparationStatusFor({
       icon: preparation?.status === "cancelled" ? "■" : "!",
     };
   }
-  if (checkingOriginalRequest) {
+  if (originalRequestState === "checking") {
     return {
       title: "正在核对原整理请求",
       copy: "系统正在读取原提交的受理结果。核对期间保留原选择。",
       tone: "amber",
       busy: true,
+    };
+  }
+  if (originalRequestState !== null) {
+    return {
+      title:
+        originalRequestState === "unavailable"
+          ? "暂时无法核对原整理请求"
+          : "未查到原整理请求的受理记录",
+      copy: "原选择已保留。可以再次核对，也可以关闭后到任务中心查看。",
+      tone: "amber",
+      busy: false,
     };
   }
   if (showSubmittingFeedback || submitting) {
@@ -277,7 +289,7 @@ function preparationProgressFor({
   preparation,
   showSubmittingFeedback,
   preparationWorkerBlocking,
-  checkingOriginalRequest,
+  originalRequestState,
   submitting,
   preparationStoppedTitle,
   primaryLimitStopped,
@@ -289,11 +301,9 @@ function preparationProgressFor({
   if (showSubmittingFeedback) return "等待受理结果";
   if (preparationWorkerBlocking) return "当前等待后台恢复";
   if (preparation === undefined) {
-    return checkingOriginalRequest
-      ? "原请求结果待核对"
-      : submitting
-        ? "等待受理结果"
-        : "正在读取";
+    if (originalRequestState === "checking") return "原请求结果待核对";
+    if (originalRequestState !== null) return "受理结果未确认";
+    return submitting ? "等待受理结果" : "正在读取";
   }
   if (preparationStoppedTitle !== null) {
     return primaryLimitStopped

@@ -301,11 +301,11 @@ export function ConfigurationPage() {
   // authentication boundary owns the page and no section chrome is shown.
   if (token === null) {
     return (
-      <main className="mf-page mf-settings-page">
+      <div className="mf-page mf-settings-page">
         <AuthorizedReadBoundary query={query} unavailableTitle="配置状态不可用">
           {() => null}
         </AuthorizedReadBoundary>
-      </main>
+      </div>
     );
   }
 
@@ -329,7 +329,7 @@ export function ConfigurationPage() {
   );
 
   return (
-    <main
+    <div
       className="mf-page mf-settings-page"
       data-page-reload={
         reloadPresentation === "page" && reloadPending
@@ -498,6 +498,6 @@ export function ConfigurationPage() {
           onCancel={closeDecision}
         />
       )}
-    </main>
+    </div>
   );
 }

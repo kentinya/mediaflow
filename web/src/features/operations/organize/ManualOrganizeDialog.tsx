@@ -144,7 +144,7 @@ export function ManualOrganizeDialog({
     preparationRead,
     subset,
     discoveryId,
-    checkingOriginalRequest,
+    originalRequestState,
     originalRequestRead,
     initialFilesSubmission,
     submittingFeedback,
@@ -562,7 +562,7 @@ export function ManualOrganizeDialog({
   });
 
   const closeLocked =
-    (session.phase === "submitting" && !checkingOriginalRequest) ||
+    (session.phase === "submitting" && originalRequestState === null) ||
     saveMutation.isPending ||
     executePending ||
     sourceCancelPending ||
@@ -946,7 +946,7 @@ export function ManualOrganizeDialog({
     submitting: session.phase === "submitting" ? session : null,
     initialFilesSubmission,
     submittingFeedback,
-    checkingOriginalRequest: checkingOriginalRequest,
+    originalRequestState,
     preparation,
     preparationUnavailable,
     preparationEnteredReview,
@@ -1373,23 +1373,25 @@ export function ManualOrganizeDialog({
         terminalFirstScreen: preparationTerminalFirstScreenFooter,
         ended: organizeFlowEnded,
         recovery:
-          checkingOriginalRequest ||
+          originalRequestState !== null ||
           ((preparationSummaryReadFailed || preparationWorkerBlocking) &&
             firstPlanPreparationView &&
             !organizeFlowEnded)
             ? {
-                originalRequest: checkingOriginalRequest,
+                originalRequest: originalRequestState !== null,
                 workerBlocking: preparationWorkerBlocking,
                 busy:
-                  preparationWorkerBlocking &&
-                  preparationRead.workerReadPending,
-                disabled: checkingOriginalRequest
-                  ? originalRequestRead.isFetching
-                  : preparationWorkerBlocking
-                    ? preparationRead.workerReadPending
-                    : previewQuery.isFetching,
+                  originalRequestState === "checking" ||
+                  (preparationWorkerBlocking &&
+                    preparationRead.workerReadPending),
+                disabled:
+                  originalRequestState !== null
+                    ? originalRequestRead.isFetching
+                    : preparationWorkerBlocking
+                      ? preparationRead.workerReadPending
+                      : previewQuery.isFetching,
                 onRead: () => {
-                  if (checkingOriginalRequest)
+                  if (originalRequestState !== null)
                     void originalRequestRead.refetch();
                   else if (preparationWorkerBlocking)
                     preparationRead.checkWorker();

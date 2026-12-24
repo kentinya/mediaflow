@@ -12952,7 +12952,10 @@ html:root
     textarea,
     select
   ):focus-visible {
-  outline: var(--form-focus-outline, 1px solid var(--theme-muted, var(--muted)));
+  outline: var(
+    --form-focus-outline,
+    1px solid var(--theme-muted, var(--muted))
+  );
   outline-offset: 0;
 }
 
@@ -14150,8 +14153,7 @@ html[data-appearance-scheme="light"] .mf-entry-command pre {
     padding-bottom: 44px;
   }
 
-  .mf-files:has(.mf-files-batch-action > span)
-    .mf-files-table-scroll {
+  .mf-files:has(.mf-files-batch-action > span) .mf-files-table-scroll {
     padding-bottom: 78px;
   }
 }

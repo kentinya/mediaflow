@@ -9,7 +9,7 @@ import {
   operationsMutationHeaders,
   type FetchLike,
 } from "./api-request";
-import { discoveryErrorResult } from "./discovery-error";
+import { discoveryErrorResult, optionalRecord } from "./discovery-error";
 
 export interface FilesOrganizeAdmissionOptions {
   readonly resourceLibraryId: string;
@@ -43,6 +43,8 @@ export type FilesDiscoveryAdmissionResult =
       readonly status: number;
       readonly code: string;
       readonly nextAction: string | null;
+      /** The admission endpoint explicitly refused before creating work. */
+      readonly notAdmitted?: true;
       /**
        * The backend's bounded refusal reason from `error.details.reason`, when
        * it published one.  A refusal of a whole selection (nothing was
@@ -114,27 +116,25 @@ export async function submitFilesDiscovery(
     };
   }
   if (!response.ok) {
-    const record = readRecord(payload, "discoveryError");
-    const error = readRecord(record["error"], "discoveryError.error");
-    const detailRecord = error["details"];
-    const reason =
-      detailRecord !== null && typeof detailRecord === "object"
-        ? (detailRecord as Record<string, unknown>)["reason"]
-        : null;
+    const error = optionalRecord(optionalRecord(payload)?.["error"]);
+    const details = optionalRecord(error?.["details"]);
+    const reason = details?.["reason"];
+    const notAdmitted =
+      response.status === 503 &&
+      details?.["retrySafe"] === true &&
+      details["sideEffects"] === "none" &&
+      ((error?.["code"] === "service_unavailable" &&
+        details["durableState"] === "no_discovery_created") ||
+        (error?.["code"] === "runtime_not_configured" &&
+          details["durableState"] === "no_workflow_work_created"));
     return {
-      ok: false,
-      status: response.status,
-      code:
-        typeof error["code"] === "string"
-          ? error["code"]
-          : "discovery_rejected",
-      nextAction:
-        typeof error["nextAction"] === "string" ? error["nextAction"] : null,
+      ...discoveryErrorResult(response.status, payload),
       reason: typeof reason === "string" && reason.length > 0 ? reason : null,
+      ...(notAdmitted ? { notAdmitted: true } : {}),
     };
   }
-  const record = readRecord(payload, "discovery");
-  const discoveryId = record["discoveryId"];
+  const record = optionalRecord(payload);
+  const discoveryId = record?.["discoveryId"];
   if (typeof discoveryId !== "string" || discoveryId.length === 0) {
     return {
       ok: false,
@@ -143,13 +143,15 @@ export async function submitFilesDiscovery(
       nextAction: null,
     };
   }
-  const selection = readRecord(record["selection"], "discovery.selection");
-  const echoed = record["admissionRequestId"];
+  const selection = optionalRecord(record?.["selection"]);
+  const echoed = record?.["admissionRequestId"];
   return {
     ok: true,
     discoveryId,
     scopeCount:
-      typeof selection["scopeCount"] === "number" ? selection["scopeCount"] : 0,
+      typeof selection?.["scopeCount"] === "number"
+        ? selection["scopeCount"]
+        : 0,
     admissionRequestId: typeof echoed === "string" ? echoed : null,
   };
 }

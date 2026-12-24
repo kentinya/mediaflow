@@ -448,9 +448,7 @@ test.describe("manual organize journey", () => {
     await expect(
       page.getByRole("heading", { name: "Route not found" }),
     ).toBeVisible();
-    await expect(
-      page.getByRole("button", { name: "账号菜单" }),
-    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "账号菜单" })).toBeVisible();
     await expect(
       page.getByRole("heading", { name: "整理执行情况" }),
     ).toHaveCount(0);

@@ -526,9 +526,7 @@ test("MediaLibrary browser reload covers both reads with the shared wait line", 
   const line = page.locator(".mf-shell-page-wait .mf-workspace-tab-wait");
   try {
     await page.reload();
-    await expect(
-      page.getByRole("button", { name: "账号菜单" }),
-    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "账号菜单" })).toBeVisible();
     await expect(line).toBeVisible();
     await expect(line).toHaveCSS("height", "2px");
     expect(

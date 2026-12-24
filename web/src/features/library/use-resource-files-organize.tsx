@@ -109,14 +109,6 @@ function discoveryAdmissionFailureMessage(
     case "forbidden":
     case "permission_denied":
       return "当前账号没有创建整理任务的权限。";
-    case "storage_unavailable":
-    case "transport_unavailable":
-    case "service_unavailable":
-      // A lost/failed admission response is an unknown outcome, never a
-      // promise that no work was created: the admission may already be
-      // durable. The reconciliation read below locates the original record
-      // before any resubmission is allowed.
-      return "暂时无法确认发现申请结果;正在读取同一申请的持久状态,不会重复创建。";
     default:
       return "无法开始整理发现，请刷新后重试。";
   }
@@ -214,10 +206,13 @@ export function useResourceFilesOrganize({
         ...(requestId === null ? {} : { requestId }),
       });
       if (!admitted.ok) {
-        const message = discoveryAdmissionFailureMessage(
-          admitted.code,
-          admitted.reason,
-        );
+        if (admitted.notAdmitted) {
+          throw new Error(
+            admitted.code === "runtime_not_configured"
+              ? "运行配置尚未生效，本次未创建整理任务。请在系统设置中恢复运行配置后重新提交。"
+              : "整理服务暂不可用，本次未创建整理任务。请在服务恢复后重新提交。",
+          );
+        }
         if (
           admitted.status === 0 ||
           admitted.status >= 500 ||
@@ -234,10 +229,16 @@ export function useResourceFilesOrganize({
           // re-admits the same relative scope under a different pin, so
           // navigating there would present another live source context as the
           // recovered request.  Nothing here resubmits.
-          if (requestId === null) throw new Error(message);
+          if (requestId === null) {
+            throw new Error(
+              "无法确认整理请求是否受理。请先到任务中心查看本次整理。",
+            );
+          }
           return { kind: "unknown" as const, libraryId, paths, requestId };
         }
-        throw new Error(message);
+        throw new Error(
+          discoveryAdmissionFailureMessage(admitted.code, admitted.reason),
+        );
       }
       return { kind: "discovery" as const, id: admitted.discoveryId };
     },
