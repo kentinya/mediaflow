@@ -55,9 +55,6 @@ from mediaflow.application.recovery_admission import RecoveryAdmissionService
 from mediaflow.application.resident_services import ResidentServiceService
 from mediaflow.application.rules_object_analysis import RulesObjectAnalysisService
 from mediaflow.application.rules_workspace_commands import (
-    RULE_FAMILIES as RULE_WORKSPACE_FAMILIES,
-)
-from mediaflow.application.rules_workspace_commands import (
     RulesWorkspaceCommandService,
 )
 from mediaflow.application.system_settings import (
@@ -66,10 +63,6 @@ from mediaflow.application.system_settings import (
 from mediaflow.application.task_item_recovery import TaskItemRecoveryService
 from mediaflow.application.task_scheduling import TaskSchedulingService
 from mediaflow.application.webhook_test import WebhookTestService
-from mediaflow.domain.configuration_management import (
-    RuntimeConfigurationNotConfigured,
-    RuntimeSnapshotUnavailable,
-)
 from mediaflow.domain.failure import failure_document
 from mediaflow.domain.logging import LogLevel
 from mediaflow.domain.manual_safety import redact_manual_value
@@ -85,6 +78,7 @@ from mediaflow.interfaces.api_http import (
     require_empty_query,
     require_permission,
 )
+from mediaflow.interfaces.api_routing import API_ROOT, is_retired_api_path, resolve_api_route
 from mediaflow.interfaces.api_runtime import ApiRuntime
 from mediaflow.interfaces.authentication_routes import (
     PUBLIC_ACCOUNT_PATHS,
@@ -134,16 +128,6 @@ from mediaflow.interfaces.task_routes import TaskRoutes
 from mediaflow.interfaces.v2_ui import v2_ui_asset
 from mediaflow.interfaces.webhook_publication import WebhookPublication
 from mediaflow.interfaces.worker_routes import WorkerRoutes
-
-# The current HTTP API shares one unversioned namespace: the segments after
-# ``/api`` identify the resource family directly, and those same segments drive
-# dispatch, Active/permission decisions and audit classification. A retired
-# versioned prefix is an ordinary unknown route: it ends with the JSON 404
-# before authentication, so no old client can reach a business service.
-_API_ROOT = "/api"
-
-
-_RETIRED_API_NAMESPACES = frozenset({"v1", "v2"})
 
 # The static policy allows Explore posters from the fixed TMDB image host.
 _V2_STATIC_CSP = (
@@ -610,8 +594,8 @@ class MediaFlowApi:
                 return self._authentication.account(
                     method, path, environ, start_response, request_id
                 )
-            if path == _API_ROOT or path.startswith(_API_ROOT + "/"):
-                if self._is_retired_api_path(path):
+            if path == API_ROOT or path.startswith(API_ROOT + "/"):
+                if is_retired_api_path(path):
                     return self._error(start_response, 404, "not_found", "route was not found")
                 principal, invalid_session = self._authentication.authenticate(environ)
                 if principal is None:
@@ -720,155 +704,17 @@ class MediaFlowApi:
         start_response: Callable,
         principal: ResolvedApiPrincipal,
     ):
-        parts = [part for part in path.split("/") if part]
-        operations_projection = False
-        if (
-            len(parts) >= 3
-            and parts[:2] == ["api", "operations"]
-            and parts[2] in {"tasks", "workers"}
-        ):
-            # The V2 Operations workspace reads one explicit bounded operator
-            # projection.  The current /api/tasks and /api/workers reads keep
-            # their own documents with their historical fields; this alias
-            # never publishes a raw durable error, a fingerprint value or a
-            # configured display root.
-            operations_projection = True
-            parts = ["api", *parts[2:]]
-        # Unknown namespaces never resolve Active configuration or adapters.
-        supported_roots = {
-            "auth",
-            "automation",
-            "configuration",
-            "explore",
-            "files",
-            "logs",
-            "management",
-            "media-libraries",
-            "notifications",
-            "operations",
-            "recovery",
-            "resource-libraries",
-            "security-audit",
-            "storage",
-            "storages",
-            "system",
-            "tasks",
-            "workers",
-        }
-        supported_operations = {
-            "automation",
-            "notifications",
-            "organize",
-            "problem-items",
-            "rules",
-            "runs",
-            "storage-management",
-        }
-        if (
-            len(parts) < 2
-            or parts[1] not in supported_roots
-            or (
-                parts[1] == "operations"
-                and (len(parts) < 3 or parts[2] not in supported_operations)
-            )
-        ):
+        route = resolve_api_route(
+            method,
+            path,
+            runtime=self._runtime,
+            configuration_service=self._configuration_service,
+            management_only=self._management_only,
+        )
+        if route is None:
             return self._error(start_response, 404, "not_found", "route was not found")
-        configuration_route = parts[:2] == ["api", "configuration"]
-        recognition_path = ["api", "operations", "rules", "recognition-configurations"]
-        recognition_submission_route = (method == "POST" and parts == recognition_path) or (
-            method == "GET" and parts == [*recognition_path, "submission"]
-        )
-        policy_path = ["api", "operations", "rules", "objects"]
-        policy_submission_route = (method == "GET" and parts == [*policy_path, "submission"]) or (
-            method in {"POST", "PUT", "DELETE"}
-            and parts[:4] == policy_path
-            and len(parts) >= 5
-            and parts[4] in RULE_WORKSPACE_FAMILIES
-        )
-        storage_form_route = parts[:2] == ["api", "storages"] and (
-            (method == "POST" and (len(parts) == 2 or (len(parts) == 4 and parts[3] == "copy")))
-            or (method == "PUT" and len(parts) == 3)
-        )
-        storage_lifecycle_route = parts[:2] == ["api", "storages"] and (
-            (method == "POST" and len(parts) == 4 and parts[3] in {"enable", "disable"})
-            or (method == "DELETE" and len(parts) == 3)
-        )
-        storage_submission_route = method == "GET" and parts == [
-            "api",
-            "operations",
-            "storage-management",
-            "submission",
-        ]
-        automation_definition_route = parts[:3] == [
-            "api",
-            "automation",
-            "task-definitions",
-        ]
-        management_readiness_route = parts == ["api", "management", "readiness"]
-        task_read_route = parts[:2] == ["api", "tasks"] and method == "GET"
-        # The unified run inventory reads durable repository rows only: it
-        # resolves no configuration, so a missing or unreadable current Active
-        # must never hide historical runs.  Like the Task read it shares the
-        # same durable basis, it skips the Active refresh entirely instead of
-        # failing closed on a route that needs no binding.
-        operations_runs_read_route = (
-            len(parts) >= 3
-            and parts[:2] == ["api", "operations"]
-            and parts[2] in {"runs", "problem-items"}
-            and method == "GET"
-        )
-        worker_route = parts[:2] == ["api", "workers"]
-        resource_library_save_route = parts == ["api", "resource-libraries"] and method == "POST"
-        if (
-            not recognition_submission_route
-            and not storage_form_route
-            and not storage_submission_route
-            and self._is_management_only_setup()
-            and self._is_workflow_producing_route(method, parts)
-            and not resource_library_save_route
-        ):
-            raise RuntimeConfigurationNotConfigured()
-        binding = self._runtime.binding
-        if (
-            not configuration_route
-            and not recognition_submission_route
-            and not policy_submission_route
-            and not storage_form_route
-            and not storage_lifecycle_route
-            and not storage_submission_route
-            and not management_readiness_route
-            and not automation_definition_route
-            and not task_read_route
-            and not worker_route
-            and not operations_runs_read_route
-        ):
-            # Transfer observation is a durable read of an already-admitted
-            # task.  Keep the last published binding so a missing current
-            # Active cannot hide valid older pinned progress; admission and
-            # other workflow routes still refresh and fail closed normally.
-            transfer_observation = (
-                method == "GET"
-                and len(parts) in {6}
-                and parts[3:5] == ["files", "transfers"]
-                and tuple(parts[:2])
-                in {
-                    ("api", "resource-libraries"),
-                    ("api", "media-libraries"),
-                }
-            )
-            if not transfer_observation:
-                binding = self._runtime.refresh()
-            else:
-                # One progress read converges back to the live binding as soon
-                # as a valid Active exists again, and a lost or unreadable
-                # Active never turns into a lost durable view: this process
-                # keeps its last published binding (or none at all after a
-                # restart), and the route below still answers from durable
-                # Task state.
-                try:
-                    binding = self._runtime.refresh()
-                except Exception:
-                    binding = self._runtime.binding
+        parts = route.parts
+        binding = route.binding
         if parts[:3] == ["api", "operations", "organize"]:
             if parts[3:4] == ["discoveries"]:
                 organize_response = self._manual_discovery_routes().dispatch(
@@ -892,11 +738,11 @@ class MediaFlowApi:
                     environ,
                     start_response,
                     principal,
-                    bounded=operations_projection,
+                    bounded=route.operations_projection,
                 )
             if task_response is not None:
                 return task_response
-        if automation_definition_route:
+        if route.automation_definition:
             automation_response = self._automation_routes().managed_definitions(
                 parts, method, environ, start_response, principal
             )
@@ -932,7 +778,7 @@ class MediaFlowApi:
             )
         if parts[:3] == ["api", "operations", "rules"]:
             return self._rules_routes().dispatch(parts, method, environ, start_response, principal)
-        if management_readiness_route:
+        if route.management_readiness:
             return self._configuration_readiness().management(
                 method, environ, start_response, principal
             )
@@ -943,11 +789,11 @@ class MediaFlowApi:
                 start_response,
                 principal,
                 readiness=len(parts) == 3,
-                bounded=operations_projection,
+                bounded=route.operations_projection,
                 fallback_snapshot_id=binding.snapshot_id,
                 fallback_snapshot_digest=binding.snapshot_digest,
             )
-        if configuration_route:
+        if route.configuration:
             configuration_response = self._configuration_routes().dispatch(
                 parts, method, environ, start_response, principal
             )
@@ -960,7 +806,7 @@ class MediaFlowApi:
             library_response = libraries.dispatch(parts, method, environ, start_response, principal)
             if library_response is not None:
                 return library_response
-        if storage_form_route:
+        if route.storage_form:
             action = "edit" if method == "PUT" else "copy" if len(parts) == 4 else "add"
             return self._storage_routes().write_form(
                 start_response, principal, environ, action, parts[2] if len(parts) > 2 else None
@@ -974,7 +820,7 @@ class MediaFlowApi:
             return self._storage_routes().edit_projection(
                 parts[2], environ, start_response, principal
             )
-        if storage_lifecycle_route:
+        if route.storage_lifecycle:
             action = "remove" if method == "DELETE" else parts[3]
             return self._storage_routes().write_lifecycle(
                 start_response, principal, environ, action, parts[2]
@@ -1288,40 +1134,6 @@ class MediaFlowApi:
             apply_document_publication=self._publication.publish_document,
         )
 
-    def _is_management_only_setup(self) -> bool:
-        if not self._management_only:
-            return False
-        if self._configuration_service is None:
-            return True
-        try:
-            if self._configuration_service.active() is not None:
-                return False
-            return not self._configuration_service.has_managed_activation()
-        except RuntimeSnapshotUnavailable:
-            # A prior managed installation is a recovery/unavailable state;
-            # the normal binding refresh will return that more specific error.
-            return False
-
-    @staticmethod
-    def _is_workflow_producing_route(method: str, parts: list[str]) -> bool:
-        if method in {"GET", "HEAD", "OPTIONS"}:
-            return False
-        if parts[:2] == ["api", "configuration"]:
-            return False
-        if parts[:2] == ["api", "system"]:
-            return False
-        if parts == ["api", "management", "readiness"]:
-            return False
-        if tuple(parts[:2]) in {
-            ("api", "tasks"),
-            ("api", "resource-libraries"),
-            ("api", "automation"),
-            ("api", "files"),
-            ("api", "recovery"),
-        }:
-            return True
-        return False
-
     @staticmethod
     def _explore_query(environ: dict) -> dict[str, list[str]]:
         """One bounded raw query dictionary; duplicate/unknown field checks
@@ -1391,19 +1203,6 @@ class MediaFlowApi:
     _page_window = staticmethod(page_window)
 
     _page_cursor = staticmethod(page_cursor)
-
-    @staticmethod
-    def _is_retired_api_path(path: str) -> bool:
-        """Whether the request targets a retired versioned API prefix.
-
-        The canonical namespace is flat, so a second segment that names a
-        retired version is never a resource family. Recognizing it here keeps
-        every old read and write an unknown route with no authentication,
-        Active resolution or business effect.
-        """
-
-        parts = [part for part in path.split("/") if part]
-        return len(parts) >= 2 and parts[1] in _RETIRED_API_NAMESPACES
 
     _document = staticmethod(read_json_object)
 
