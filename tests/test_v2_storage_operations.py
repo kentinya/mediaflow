@@ -871,8 +871,10 @@ class StorageOperationsJourney(unittest.TestCase):
         )
         statuses: list[str] = []
         with patch.object(self.configuration, "active", side_effect=[active, newer]) as read_active:
-            response = self.api._storage_detail_operator_document(
-                "nas",
+            response = self.api._storage_routes().operations(
+                DETAIL_ROUTE.format(storage_id="nas").strip("/").split("/"),
+                "GET",
+                {},
                 lambda status, _headers: statuses.append(status),
                 ResolvedApiPrincipal(ADMIN_TOKEN, ADMIN_TOKEN, frozenset(ApiPermission)),
             )

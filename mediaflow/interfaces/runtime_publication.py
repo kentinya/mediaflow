@@ -26,6 +26,7 @@ def publish_with_runtime_binding(
     prepare_binding: Callable[[ManagedConfigurationRevision], Binding],
     adopt_binding: Callable[[Binding], None],
     preparation_error: Callable[[], Exception] | None = None,
+    refresh_on_conflict: bool = True,
 ) -> ManagedConfigurationRevision:
     """Prepare the successor before commit and adopt its binding under the shared lock."""
 
@@ -39,7 +40,8 @@ def publish_with_runtime_binding(
         try:
             revision = publish(prepare)
         except (ConfigurationActivationConflict, ConfigurationVersionConflict):
-            refresh()
+            if refresh_on_conflict:
+                refresh()
             raise
         if preparation_error is not None and len(prepared) != 1:
             raise preparation_error()
