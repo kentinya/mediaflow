@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AUTOMATION_RECEIPT_PENDING } from "./automation-receipt";
 
 export interface AutomationSuccessToastModel {
   readonly sequence: number;
@@ -151,4 +152,79 @@ export function AutomationSuccessToast({
       </div>
     </div>
   );
+}
+
+export function useAutomationWorkspaceFeedback() {
+  const toastSequence = useRef(0);
+  const [successToast, setSuccessToast] =
+    useState<AutomationSuccessToastModel | null>(null);
+  const showFeedback = useCallback(
+    (message: string, tone?: "error" | "warning", afterCardExit?: boolean) => {
+      setSuccessToast((current) =>
+        current !== null &&
+        current.message === message &&
+        current.tone === tone &&
+        current.afterCardExit === afterCardExit
+          ? current
+          : {
+              message,
+              tone,
+              sequence: ++toastSequence.current,
+              ...(afterCardExit === true ? { afterCardExit } : {}),
+            },
+      );
+    },
+    [setSuccessToast],
+  );
+  const showLifecycleFeedback = useCallback(
+    (message: string, tone?: "error" | "warning", startAtEntry?: boolean) => {
+      setSuccessToast((current) =>
+        current !== null &&
+        current.message === message &&
+        current.tone === tone &&
+        current.variant === "lifecycle" &&
+        current.startAtEntry === startAtEntry
+          ? current
+          : {
+              message,
+              tone,
+              variant: "lifecycle",
+              sequence: ++toastSequence.current,
+              ...(startAtEntry === true ? { startAtEntry } : {}),
+            },
+      );
+    },
+    [setSuccessToast],
+  );
+  const showSaveFeedback = useCallback(
+    (message: string, tone?: "error" | "warning") => {
+      setSuccessToast((current) =>
+        current !== null &&
+        current.message === message &&
+        current.tone === tone &&
+        current.variant === "save"
+          ? current
+          : {
+              message,
+              tone,
+              variant: "save",
+              sequence: ++toastSequence.current,
+            },
+      );
+    },
+    [setSuccessToast],
+  );
+  const onReceiptPending = useCallback(
+    () => showFeedback(AUTOMATION_RECEIPT_PENDING, "warning"),
+    [showFeedback],
+  );
+
+  return {
+    successToast,
+    closeToast: () => setSuccessToast(null),
+    showFeedback,
+    showLifecycleFeedback,
+    showSaveFeedback,
+    onReceiptPending,
+  };
 }
