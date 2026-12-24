@@ -12,7 +12,7 @@ import {
   authorityIdentity,
   type RuleFormAuthority,
 } from "../../entities/rules/rules-form";
-import { GENRE_OPTIONS } from "./RulesObjectForm";
+import { GENRE_OPTIONS } from "./classification-condition-options";
 
 /**
  * The separately labelled RO-4 complete-flow check, reached only from Rules

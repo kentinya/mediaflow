@@ -3,7 +3,7 @@ import type {
   RuleFormFamily,
 } from "../../entities/rules/rules-form";
 import { registerPrincipalSessionDataCleaner } from "../../shared/auth/principal-session-data";
-import type { FormValues } from "./RulesObjectForm";
+import type { FormValues } from "./rules-policy-form-fields";
 import { rulesCardSubject, type RulesCardSession } from "./rules-card-session";
 
 export type RulePolicyAction =

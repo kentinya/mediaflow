@@ -42,7 +42,8 @@ import { ScrollRegion } from "../../shared/ui/scroll-area";
 import type { RecognitionNotice } from "./RecognitionConfigurationCard";
 import { OpeningState } from "./RecognitionConfigurationRead";
 import { MetadataDiagnostics } from "./MetadataDiagnostics";
-import { RulesObjectForm, type FormValues } from "./RulesObjectForm";
+import { RulesObjectForm } from "./RulesObjectForm";
+import type { FormValues } from "./rules-policy-form-fields";
 import { RulesObjectTestPanel } from "./RulesObjectTestPanel";
 import {
   RECOGNITION_RETURN_TIMEOUT,

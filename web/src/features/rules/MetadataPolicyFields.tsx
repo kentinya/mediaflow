@@ -1,0 +1,99 @@
+import {
+  RuleFormSection,
+  policyFormFields,
+  textOf,
+  type PolicyFormProps,
+} from "./rules-policy-form-fields";
+
+export function MetadataPolicyFields(props: PolicyFormProps) {
+  const { authority, values } = props;
+  const { text, number, select, enableSwitch, enabledHint, requiredHint } =
+    policyFormFields(props);
+  const readiness = authority.providers.find(
+    (item) => item.providerId === textOf(values.providerId),
+  );
+  const readinessState =
+    readiness && readiness.readiness.length > 0 ? (
+      <div
+        className="mf-rules-secret-readiness mf-rules-field-full"
+        key="secretReadiness"
+        role="status"
+      >
+        <span>Provider 凭据状态</span>
+        <ul>
+          {readiness.readiness.map((entry) => (
+            <li key={entry.field}>
+              <code>{entry.field}</code>
+              <span
+                className={
+                  entry.state === "SET" ? "mf-rule-enabled" : "mf-rule-disabled"
+                }
+              >
+                {entry.state === "SET" ? "已配置" : "未配置"}
+              </span>
+            </li>
+          ))}
+        </ul>
+        {readiness.readiness.some((entry) => entry.state === "UNSET") ? (
+          <small>在线测试需要在部署环境中配置凭据。</small>
+        ) : null}
+      </div>
+    ) : null;
+  return (
+    <>
+      <RuleFormSection
+        key="basic"
+        title="基本信息"
+        step={1}
+        action={enableSwitch()}
+      >
+        {text("name", requiredHint("name"), true)}
+        {text("id", requiredHint("id"), true)}
+        {enabledHint}
+      </RuleFormSection>
+      <RuleFormSection key="provider" title="元数据服务与查询类型" step={2}>
+        {select(
+          "providerId",
+          authority.providers.map((item) => item.providerId),
+          undefined,
+          "仅显示已配置的服务。",
+          true,
+        )}
+        {select("mediaQueryType", authority.enums.mediaQueryTypes, {
+          movie: "仅电影",
+          tv: "仅电视剧",
+          auto: "自动",
+          none: "不查询",
+        })}
+        {readinessState}
+      </RuleFormSection>
+      <RuleFormSection key="locale" title="语言与地区" step={3}>
+        {text("language", "例如 zh-CN")}
+        {text("region", "例如 CN")}
+      </RuleFormSection>
+      <RuleFormSection key="matching" title="候选接受与匹配" step={4}>
+        {number("automaticThreshold", 0, 100, "达到该分数自动接受")}
+        {number("confirmationThreshold", 0, 100, "低于该分数直接拒绝")}
+        {number(
+          "minimumScoreGap",
+          0,
+          100,
+          "第一与第二候选的最小分差,单位为分数",
+        )}
+      </RuleFormSection>
+      <RuleFormSection key="limits" title="请求限制" step={5}>
+        {number("timeout", 1, 120, "单次 Provider 请求超时,单位为秒")}
+        {number("retryCount", 0, 10, "单次请求的最大重试次数")}
+        {number("maxSearchPages", 1, 10, "最大搜索页数")}
+        {number("maxCandidates", 1, 100, "返回的候选上限")}
+        {number(
+          "maxProviderRequests",
+          1,
+          100,
+          "单次查询的最大 Provider 请求数",
+        )}
+        {number("maxCandidateEnrichments", 0, 100, "最大候选补全数")}
+      </RuleFormSection>
+    </>
+  );
+}

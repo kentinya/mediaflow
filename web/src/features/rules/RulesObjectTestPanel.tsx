@@ -10,7 +10,7 @@ import {
   type RulesAnalysisModel,
 } from "../../shared/api/rules-analysis-api";
 import { RULE_FAMILY_LABELS } from "../../entities/rules/rules-workspace";
-import type { FormValues } from "./RulesObjectForm";
+import type { FormValues } from "./rules-policy-form-fields";
 
 /**
  * RO-4 object-scoped local test.
