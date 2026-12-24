@@ -3,7 +3,6 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 from functools import partial
-from urllib.parse import parse_qs, quote
 from uuid import uuid4
 
 from mediaflow.application.accounts import AccountService
@@ -29,9 +28,6 @@ from mediaflow.application.manual_recovery_continuation import (
     ManualRecoveryContinuationService,
 )
 from mediaflow.application.resident_services import ResidentServiceService
-from mediaflow.domain.failure import failure_document
-from mediaflow.domain.logging import LogLevel
-from mediaflow.domain.manual_safety import redact_manual_value
 from mediaflow.domain.security import ApiPermission, ResolvedApiPrincipal
 from mediaflow.infrastructure.sqlite_runtime import SCHEMA_VERSION
 from mediaflow.interfaces.api_audit import ApiAudit, skip_api_read_audit
@@ -40,7 +36,6 @@ from mediaflow.interfaces.api_error_responses import api_error_response
 from mediaflow.interfaces.api_http import (
     error_response,
     json_response,
-    read_json_object,
     require_empty_query,
     require_permission,
 )
@@ -71,23 +66,12 @@ from mediaflow.interfaces.configuration_routes import ConfigurationRoutes
 from mediaflow.interfaces.explore_routes import read_explore
 from mediaflow.interfaces.files_browse_routes import browse_files
 from mediaflow.interfaces.library_configuration_routes import LibraryConfigurationRoutes
+from mediaflow.interfaces.log_routes import read_operational_logs, read_security_audit
 from mediaflow.interfaces.manual_discovery_documents import ManualDiscoveryDocuments
 from mediaflow.interfaces.manual_discovery_routes import ManualDiscoveryRoutes
 from mediaflow.interfaces.manual_organize_documents import ManualOrganizeDocuments
 from mediaflow.interfaces.manual_organize_routes import ManualOrganizeRoutes
 from mediaflow.interfaces.notification_routes import NotificationRoutes
-from mediaflow.interfaces.operator_documents import (
-    operator_record_value,
-)
-from mediaflow.interfaces.pagination import (
-    CursorDirection,
-    DecodedCursor,
-    decode_directional_cursor,
-    list_page,
-    page_cursor,
-    page_window,
-    parse_bounded_limit,
-)
 from mediaflow.interfaces.rules_routes import RulesRoutes
 from mediaflow.interfaces.runtime_publication import (
     RuntimePublication,
@@ -675,17 +659,7 @@ class MediaFlowApi:
                     environ, start_response, principal, parts[2]
                 )
         if parts == ["api", "security-audit"] and method == "GET":
-            self._require(principal, ApiPermission.READ_SECURITY_AUDIT)
-            return self._response(
-                start_response,
-                200,
-                {
-                    "items": [
-                        operator_record_value(item)
-                        for item in self._repository.list_security_audit()
-                    ]
-                },
-            )
+            return read_security_audit(self._repository, start_response, principal)
         if parts == ["api", "auth", "tokens"] or (
             len(parts) == 5 and parts[:3] == ["api", "auth", "tokens"] and parts[4] == "revoke"
         ):
@@ -703,6 +677,8 @@ class MediaFlowApi:
             )
         if parts[:2] == ["api", "explore"] and method == "GET":
             return read_explore(self._explore, parts[2:], environ, start_response, principal)
+        if parts == ["api", "logs"] and method == "GET":
+            return read_operational_logs(self._repository, environ, start_response, principal)
         if method == "GET":
             self._require(principal, ApiPermission.READ)
         if parts[1] == "notifications":
@@ -711,48 +687,6 @@ class MediaFlowApi:
             )
             if delivery_response is not None:
                 return delivery_response
-        if parts == ["api", "logs"] and method == "GET":
-            limit, minimum_level, cursor = self._log_query(environ)
-            scope = minimum_level.name if minimum_level else "all"
-            values = self._list_page(
-                lambda **kwargs: self._repository.list_operational_logs(
-                    minimum_level=minimum_level, **kwargs
-                ),
-                limit,
-                cursor,
-            )
-            page, has_previous, has_next = self._page_window(values, limit, cursor)
-            return self._response(
-                start_response,
-                200,
-                {
-                    "items": [
-                        {
-                            "log_id": item.log_id,
-                            "occurred_at": item.occurred_at.isoformat(),
-                            "level": item.level.name,
-                            "component": item.component,
-                            "event": item.event,
-                            "task_id": item.task_id,
-                            "plan_id": item.plan_id,
-                            "status": item.status,
-                        }
-                        for item in page
-                    ],
-                    "limit": limit,
-                    "level": minimum_level.name if minimum_level else None,
-                    "previous_cursor": self._page_cursor(
-                        "operational_logs",
-                        page,
-                        has_previous,
-                        CursorDirection.PREVIOUS,
-                        scope=scope,
-                    ),
-                    "next_cursor": self._page_cursor(
-                        "operational_logs", page, has_next, CursorDirection.NEXT, scope=scope
-                    ),
-                },
-            )
         return self._error(start_response, 404, "not_found", "route was not found")
 
     def _health_document(self) -> dict:
@@ -774,28 +708,6 @@ class MediaFlowApi:
             return self._configuration_service.active() is None
         except Exception:
             return True
-
-    @staticmethod
-    def _stream_response(
-        start_response: Callable,
-        status: int,
-        headers: list[tuple[str, str]],
-        body: Iterable[bytes],
-    ) -> Iterable[bytes]:
-        """Commit one bounded streaming response body.
-
-        The headers are fixed before the first byte is produced (admission
-        already ran with zero mutation), so the body generator is the only
-        thing that runs after ``start_response``.  WSGI servers with chunked
-        transfer encoding carry the archive case without a Content-Length.
-        """
-
-        start_response(f"{status} OK", headers)
-        return body
-
-    @staticmethod
-    def _rfc5987(value: str) -> str:
-        return quote(value, safe="")
 
     def _static_response(
         self,
@@ -851,97 +763,6 @@ class MediaFlowApi:
         )
 
     _require_empty_query = staticmethod(require_empty_query)
-
-    @staticmethod
-    def _require_empty_body(environ: dict, resource: str) -> None:
-        raw_length = str(environ.get("CONTENT_LENGTH", "")).strip()
-        if not raw_length:
-            return
-        try:
-            length = int(raw_length)
-        except ValueError as error:
-            raise ValueError("invalid Content-Length") from error
-        if length != 0:
-            raise ValueError(f"{resource} body must be empty")
-
-    @staticmethod
-    def _log_query(environ: dict) -> tuple[int, LogLevel | None, DecodedCursor | None]:
-        values = parse_qs(str(environ.get("QUERY_STRING", "")), keep_blank_values=True)
-        if set(values).difference({"limit", "level", "cursor"}) or any(
-            len(value) != 1 for value in values.values()
-        ):
-            raise ValueError("log query accepts limit, level, and cursor once")
-        limit = parse_bounded_limit(values.get("limit", ["100"])[0], "log")
-        raw_level = values.get("level", ["all"])[0]
-        if raw_level == "all":
-            level = None
-        else:
-            try:
-                level = LogLevel[raw_level]
-            except KeyError as error:
-                raise ValueError("log level is invalid") from error
-        raw_cursor = values.get("cursor")
-        cursor = (
-            decode_directional_cursor(
-                raw_cursor[0],
-                "operational_logs",
-                expected_scope=level.name if level else "all",
-            )
-            if raw_cursor
-            else None
-        )
-        return limit, level, cursor
-
-    @staticmethod
-    def _collection_page(environ: dict, resource: str) -> tuple[int, DecodedCursor | None]:
-        values = parse_qs(str(environ.get("QUERY_STRING", "")), keep_blank_values=True)
-        if set(values).difference({"limit", "cursor"}) or any(
-            len(value) != 1 for value in values.values()
-        ):
-            raise ValueError(f"{resource} query accepts limit and cursor once")
-        limit = parse_bounded_limit(values.get("limit", ["100"])[0], resource.rstrip("s"))
-        raw_cursor = values.get("cursor")
-        return limit, decode_directional_cursor(raw_cursor[0], resource) if raw_cursor else None
-
-    _list_page = staticmethod(list_page)
-
-    _page_window = staticmethod(page_window)
-
-    _page_cursor = staticmethod(page_cursor)
-
-    _document = staticmethod(read_json_object)
-
-    @staticmethod
-    def _file_stats_query(environ: dict) -> tuple[str | None, str | None]:
-        values = parse_qs(str(environ.get("QUERY_STRING", "")), keep_blank_values=True)
-        allowed = {"resourceLibrary", "storage"}
-        if set(values).difference(allowed) or any(len(value) != 1 for value in values.values()):
-            raise ValueError("file stats query accepts resourceLibrary and storage once")
-        return values.get("resourceLibrary", [None])[0], values.get("storage", [None])[0]
-
-    @staticmethod
-    def _file_resource_query(environ: dict) -> str | None:
-        values = parse_qs(str(environ.get("QUERY_STRING", "")), keep_blank_values=True)
-        if set(values).difference({"resourceLibrary"}) or any(
-            len(value) != 1 for value in values.values()
-        ):
-            raise ValueError("file detail query accepts resourceLibrary once")
-        return values.get("resourceLibrary", [None])[0]
-
-    @staticmethod
-    def _file_by_source_query(environ: dict) -> tuple[str, str, str | None]:
-        values = parse_qs(str(environ.get("QUERY_STRING", "")), keep_blank_values=True)
-        if set(values).difference({"storageId", "path", "resourceLibrary"}) or any(
-            len(value) != 1 for value in values.values()
-        ):
-            raise ValueError(
-                "file by-source query accepts storageId, path, and resourceLibrary once"
-            )
-        storage_id = values.get("storageId", [None])[0]
-        path = values.get("path", [None])[0]
-        if not storage_id or not path:
-            raise ValueError("file by-source query requires storageId and path")
-        return storage_id, path, values.get("resourceLibrary", [None])[0]
 
     def _manual_organize_routes(self) -> ManualOrganizeRoutes:
         preparation = self._organizing_preparation
@@ -1104,76 +925,6 @@ class MediaFlowApi:
             partial(self._publication.publish_object, self._configuration_services.objects),
             self._configuration_services.system_settings,
         )
-
-    def _pipeline_evidence_value(evidence) -> dict:
-        return evidence.document()
-
-    @staticmethod
-    def _file_detail_item_value(item) -> dict:
-        return {
-            "taskId": item.task_id,
-            "itemId": item.item_id,
-            "status": item.status,
-            "stage": item.stage,
-            "updatedAt": item.updated_at.isoformat(),
-            "sourceStorageId": item.source_storage_id,
-            "resourceLibraryId": item.resource_library_id,
-            "sourcePath": item.source_path,
-            "sourceOccurrenceId": item.source_occurrence_id,
-            "sourceFingerprint": item.source_fingerprint,
-            "sourceFingerprintState": item.source_fingerprint_state,
-            "checkpoint": item.checkpoint,
-        }
-
-    @staticmethod
-    def _file_result_value(
-        result,
-        *,
-        include_source: bool = True,
-        latest: bool = False,
-        relevance: str | None = None,
-    ) -> dict:
-        document = {
-            "resultId": result.result_id,
-            "taskId": result.task_id,
-            "itemId": result.item_id,
-            "status": result.status,
-            "recognitionType": result.recognition_type,
-            "provider": result.provider,
-            "providerId": result.provider_id,
-            "title": result.title,
-            "metadataPolicyId": result.metadata_policy_id,
-            "namingPolicyId": result.naming_policy_id,
-            "classificationPolicyId": result.classification_policy_id,
-            "organizePolicyId": result.organize_policy_id,
-            "operation": result.operation,
-            "destinationStorageId": result.destination_storage_id,
-            "destinationPath": result.destination_path,
-            "createdAt": result.created_at.isoformat(),
-            "retryAttempts": result.retry_attempts,
-            "cleanupStatus": result.cleanup_status,
-            "error": result.error,
-            "sourceOccurrenceId": result.source_occurrence_id,
-            "sourceFingerprint": result.source_fingerprint,
-            "sourceFingerprintState": result.source_fingerprint_state,
-        }
-        explanation = failure_document(result.error)
-        if explanation is not None:
-            document["failureExplanation"] = explanation
-        if include_source:
-            document["sourceStorageId"] = result.source_storage_id
-            document["sourcePath"] = result.source_path
-        if not latest:
-            document["effectCertainty"] = result.effect_certainty
-            document["uncertainEffects"] = list(result.uncertain_effects)
-            document["completedOperations"] = list(result.completed_operations)
-            document["attachmentCount"] = result.attachment_count
-            document["primaryCompleted"] = result.primary_completed
-            document["attachmentResults"] = list(result.attachment_results)
-        if relevance is not None:
-            document["relevance"] = relevance
-            document["current"] = relevance == "current"
-        return redact_manual_value(document)
 
     _response = staticmethod(json_response)
 
