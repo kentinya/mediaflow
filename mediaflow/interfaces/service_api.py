@@ -4,9 +4,8 @@ import json
 import os
 import threading
 from collections.abc import Callable, Iterable
-from dataclasses import asdict, dataclass, replace
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from enum import Enum
 from urllib.parse import parse_qs, quote
 from uuid import uuid4
 
@@ -45,11 +44,9 @@ from mediaflow.application.manual_organize import ManualOrganizeIntentService
 from mediaflow.application.manual_organize_execution import ManualOrganizeExecutionService
 from mediaflow.application.manual_organize_preview import ManualOrganizePreviewService
 from mediaflow.application.manual_recovery_continuation import (
-    ManualRecoveryContinuationError,
     ManualRecoveryContinuationService,
 )
 from mediaflow.application.manual_task_continuation import (
-    ManualTaskContinuationError,
     ManualTaskContinuationService,
 )
 from mediaflow.application.media_discovery import MediaDiscoveryService
@@ -63,13 +60,6 @@ from mediaflow.application.notification_delivery import (
 )
 from mediaflow.application.operations_lifecycle import (
     OperationsLifecycleConflict,
-    TaskLifecycleService,
-    bounded_failure_document,
-    bounded_identity_path,
-    require_cancellable,
-    task_item_operator_document,
-    task_operator_document,
-    task_result_operator_document,
 )
 from mediaflow.application.package_exchange import PackageExchangeService
 from mediaflow.application.processing_checkpoint import ProcessingCheckpointService
@@ -132,9 +122,6 @@ from mediaflow.domain.security import ApiPermission, ResolvedApiPrincipal, Secur
 from mediaflow.domain.system_settings import (
     SystemSettings,
 )
-from mediaflow.domain.task_persistence import (
-    PersistentTaskStatus,
-)
 from mediaflow.infrastructure.sqlite_runtime import SCHEMA_VERSION
 from mediaflow.infrastructure.webhook import UrllibWebhookTransport
 from mediaflow.interfaces.api_http import (
@@ -167,11 +154,8 @@ from mediaflow.interfaces.manual_discovery_routes import ManualDiscoveryRoutes
 from mediaflow.interfaces.manual_organize_documents import ManualOrganizeDocuments
 from mediaflow.interfaces.manual_organize_routes import ManualOrganizeRoutes
 from mediaflow.interfaces.notification_routes import NotificationRoutes
-from mediaflow.interfaces.operations_runs import (
-    TASK_COMMAND_FILTER,
-)
 from mediaflow.interfaces.operator_documents import (
-    task_lifecycle_for_principal,
+    operator_record_value,
 )
 from mediaflow.interfaces.pagination import (
     CursorDirection,
@@ -191,6 +175,8 @@ from mediaflow.interfaces.runtime_publication import (
 from mediaflow.interfaces.storage_routes import StorageRoutes
 from mediaflow.interfaces.system_routes import PublishSettings, SystemRoutes
 from mediaflow.interfaces.task_center_routes import TaskCenterRoutes
+from mediaflow.interfaces.task_item_routes import TaskItemRoutes
+from mediaflow.interfaces.task_routes import TaskRoutes
 from mediaflow.interfaces.v2_ui import v2_ui_asset
 from mediaflow.interfaces.webhook_publication import WebhookPublication
 from mediaflow.interfaces.worker_routes import WorkerRoutes
@@ -250,26 +236,6 @@ _EXPLORE_RETRYABLE: frozenset[ExploreErrorCode] = frozenset(
         ExploreErrorCode.PROVIDER_MALFORMED,
     }
 )
-
-_HIDDEN_DOCUMENT_FIELDS = frozenset(
-    {
-        "claim_token",
-        "scope_path",
-        "source_scope",
-        "definition_fingerprint",
-        "source_fingerprint",
-        "source_occurrence_id",
-        # The exact file-lock owner generation is an execution fence, not an
-        # operator value: it must never appear in a Files/Operations document.
-        "lock_owner_token",
-    }
-)
-
-
-def _collection_scope(status: str | None, command: str | None) -> str:
-    """Deterministic cursor scope binding the submitted collection filters."""
-
-    return f"status={status or 'all'};command={command or 'all'}"
 
 
 class _CurrentConfiguredPermissionAuthority:
@@ -1843,152 +1809,22 @@ class MediaFlowApi:
                 )
             if organize_response is not None:
                 return organize_response
-        if (
-            len(parts) == 6
-            and parts[:2] == ["api", "tasks"]
-            and parts[3] == "items"
-            and parts[5] == "recovery"
-            and method == "GET"
-        ):
-            self._require(principal, ApiPermission.READ)
-            self._require_empty_query(environ, "task item recovery detail")
-            value = self._task_item_recovery.detail(parts[2], parts[4])
-            if self._manual_recovery is not None:
-                value["manualRecoveryPreparation"] = (
-                    self._manual_recovery.discovery_for_preparation(parts[2], parts[4])
-                )
-                value["manualRecoveryAvailable"] = self._manual_recovery.supports_source_item(
-                    parts[2], parts[4]
-                )
-                value["manualRecoveryAnalysisReady"] = (
-                    self._manual_recovery.analysis_summary_available(parts[2], parts[4])
+        if parts[:2] == ["api", "tasks"]:
+            if parts[3:4] == ["items"]:
+                task_response = self._task_item_routes().dispatch(
+                    parts[4:], method, environ, start_response, principal, parts[2]
                 )
             else:
-                value["manualRecoveryAvailable"] = False
-                value["manualRecoveryAnalysisReady"] = False
-            return self._response(start_response, 200, redact_manual_value(value))
-        if (
-            len(parts) == 7
-            and parts[:2] == ["api", "tasks"]
-            and parts[3] == "items"
-            and parts[5:7] == ["recovery", "decision"]
-            and method == "POST"
-        ):
-            self._require_empty_query(environ, "task item review decision")
-            document = self._document(environ)
-            kind = document.get("kind")
-            permission = {
-                "recognition": ApiPermission.RESOLVE_RECOGNITION_REVIEW,
-                "metadata": ApiPermission.RESOLVE_METADATA_REVIEW,
-                "metadata_correction": ApiPermission.RESOLVE_METADATA_REVIEW,
-                "classification": ApiPermission.RESOLVE_CLASSIFICATION_REVIEW,
-                "conflict": ApiPermission.RESOLVE_CONFIRMATION,
-            }.get(kind)
-            if permission is None:
-                raise ValueError("task item decision kind is invalid")
-            self._require(principal, permission)
-            fields = {
-                "recognition": {"kind", "expectedCheckpointVersion", "recognitionTypeId", "note"},
-                "metadata": {"kind", "expectedCheckpointVersion", "candidateRank", "note"},
-                "metadata_correction": {
-                    "kind",
-                    "expectedCheckpointVersion",
-                    "query",
-                    "year",
-                    "mediaType",
-                    "providerId",
-                    "note",
-                },
-                "classification": {"kind", "expectedCheckpointVersion", "choiceRank", "note"},
-                "conflict": {
-                    "kind",
-                    "expectedCheckpointVersion",
-                    "strategy",
-                    "confirmOverwrite",
-                    "note",
-                },
-            }[kind]
-            if set(document).difference(fields) or not {
-                "kind",
-                "expectedCheckpointVersion",
-            }.issubset(document):
-                raise ValueError("task item decision fields are invalid")
-            expected = document["expectedCheckpointVersion"]
-            if not isinstance(expected, str) or not expected.strip():
-                raise ValueError("expectedCheckpointVersion is required")
-            decision_fields = {
-                "recognitionTypeId": "recognition_type_id",
-                "candidateRank": "candidate_rank",
-                "choiceRank": "choice_rank",
-                "mediaType": "media_type",
-                "providerId": "provider_id",
-                "confirmOverwrite": "confirm_overwrite",
-            }
-            decision = {
-                decision_fields.get(key, key): value
-                for key, value in document.items()
-                if key not in {"kind", "expectedCheckpointVersion"}
-            }
-            result = self._task_item_recovery.resolve(
-                parts[2],
-                parts[4],
-                kind=kind,
-                expected_checkpoint_version=expected,
-                actor=principal.principal_id,
-                decision=decision,
-            )
-            recovery = self._task_item_recovery.detail(parts[2], parts[4])
-            if self._manual_recovery is not None:
-                recovery["manualRecoveryPreparation"] = (
-                    self._manual_recovery.discovery_for_preparation(parts[2], parts[4])
+                task_response = self._task_routes().dispatch(
+                    parts[2:],
+                    method,
+                    environ,
+                    start_response,
+                    principal,
+                    bounded=operations_projection,
                 )
-                recovery["manualRecoveryAvailable"] = self._manual_recovery.supports_source_item(
-                    parts[2], parts[4]
-                )
-                recovery["manualRecoveryAnalysisReady"] = (
-                    self._manual_recovery.analysis_summary_available(parts[2], parts[4])
-                )
-            else:
-                recovery["manualRecoveryAvailable"] = False
-                recovery["manualRecoveryAnalysisReady"] = False
-            return self._response(
-                start_response,
-                200,
-                redact_manual_value(
-                    {
-                        **recovery,
-                        "decision_kind": kind,
-                        "decision_result": self._value(result),
-                    }
-                ),
-            )
-        if (
-            len(parts) == 7
-            and parts[:2] == ["api", "tasks"]
-            and parts[3] == "items"
-            and parts[5:7] == ["recovery", "metadata-search"]
-            and method == "POST"
-        ):
-            self._require(principal, ApiPermission.RESOLVE_METADATA_REVIEW)
-            self._require_empty_query(environ, "task item Metadata search")
-            document = self._document(environ)
-            # ``year`` is optional: a legacy body without it keeps the
-            # historical original-year semantics, while an explicit JSON null
-            # searches without a year. Any other unknown field is refused.
-            if set(document) not in (
-                {"expectedCheckpointVersion", "query", "mediaType"},
-                {"expectedCheckpointVersion", "query", "mediaType", "year"},
-            ):
-                raise ValueError("task item Metadata search fields are invalid")
-            value = self._task_item_recovery.metadata_search(
-                parts[2],
-                parts[4],
-                expected_checkpoint_version=document["expectedCheckpointVersion"],
-                query=document["query"],
-                media_type=document["mediaType"],
-                **({"year": document["year"]} if "year" in document else {}),
-            )
-            return self._response(start_response, 200, redact_manual_value(value))
+            if task_response is not None:
+                return task_response
         if (
             len(parts) == 6
             and parts[:4] == ["api", "operations", "automation", "task-definitions"]
@@ -2341,7 +2177,12 @@ class MediaFlowApi:
             return self._response(
                 start_response,
                 200,
-                {"items": [self._value(item) for item in self._repository.list_security_audit()]},
+                {
+                    "items": [
+                        operator_record_value(item)
+                        for item in self._repository.list_security_audit()
+                    ]
+                },
             )
         if parts == ["api", "auth", "tokens"] or (
             len(parts) == 5 and parts[:3] == ["api", "auth", "tokens"] and parts[4] == "revoke"
@@ -2387,371 +2228,6 @@ class MediaFlowApi:
             return self._response(start_response, 200, document)
         if method == "GET":
             self._require(principal, ApiPermission.READ)
-        if parts == ["api", "tasks"] and method == "GET":
-            task_status, task_command, limit, cursor = self._task_collection_query(environ)
-            scope = _collection_scope(task_status.value if task_status else None, task_command)
-            values = self._list_page(
-                lambda **kwargs: self._repository.list_tasks(
-                    status=task_status.value if task_status else None,
-                    command=task_command,
-                    **kwargs,
-                ),
-                limit,
-                cursor,
-            )
-            page, has_previous, has_next = self._page_window(values, limit, cursor)
-            return self._response(
-                start_response,
-                200,
-                {
-                    "items": [
-                        self._task_document(item, bounded=operations_projection) for item in page
-                    ],
-                    "limit": limit,
-                    "status": task_status.value if task_status else None,
-                    "command": task_command,
-                    "truncated": has_next,
-                    "previous_cursor": self._page_cursor(
-                        "tasks",
-                        page,
-                        has_previous,
-                        CursorDirection.PREVIOUS,
-                        scope=scope,
-                    ),
-                    "next_cursor": self._page_cursor(
-                        "tasks", page, has_next, CursorDirection.NEXT, scope=scope
-                    ),
-                },
-            )
-        if (
-            len(parts) == 5
-            and parts[:2] == ["api", "tasks"]
-            and parts[3] == "items"
-            and method == "GET"
-        ):
-            self._require(principal, ApiPermission.READ)
-            self._require_empty_query(environ, "task checkpoint")
-            checkpoint = self._checkpoint_service.get(parts[4], task_id=parts[2])
-            value = checkpoint.document()
-            if self._manual_execution is not None:
-                value["manualExecutionDiscovery"] = self._manual_execution.discovery_for_task_item(
-                    parts[2], parts[4]
-                )
-            if self._manual_recovery is not None:
-                value["manualRecoveryPreparation"] = (
-                    self._manual_recovery.discovery_for_preparation(parts[2], parts[4])
-                )
-            return self._response(start_response, 200, value)
-        if (
-            len(parts) == 6
-            and parts[:2] == ["api", "tasks"]
-            and parts[3] == "items"
-            and parts[5] == "recovery"
-            and method == "POST"
-        ):
-            self._require(principal, ApiPermission.SUBMIT_DRY_RUN)
-            self._require_empty_query(environ, "task item recovery")
-            document = self._document(environ)
-            allowed = {"actionId", "expectedCheckpointVersion", "note"}
-            if set(document).difference(allowed):
-                raise ValueError("task item recovery request fields are invalid")
-            if "actionId" not in document or "expectedCheckpointVersion" not in document:
-                raise ValueError(
-                    "task item recovery requires actionId and expectedCheckpointVersion"
-                )
-            action_id = document["actionId"]
-            expected = document["expectedCheckpointVersion"]
-            if not isinstance(action_id, str) or not action_id.strip():
-                raise ValueError("recovery actionId is required")
-            if not isinstance(expected, str) or not expected.strip():
-                raise ValueError("expectedCheckpointVersion is required")
-            if (
-                "note" in document
-                and document["note"] is not None
-                and not isinstance(document["note"], str)
-            ):
-                raise ValueError("recovery note must be a string")
-            request = self._recovery_admission.admit(
-                parts[2],
-                parts[4],
-                action_id=action_id,
-                expected_checkpoint_version=expected,
-                actor=principal.principal_id,
-                note=document.get("note"),
-            )
-            value = request.document()
-            return self._response(
-                start_response,
-                200,
-                {
-                    "request": value,
-                    "requestId": request.request_id,
-                    "taskId": request.task_id,
-                    "itemId": request.item_id,
-                    "actionId": request.action_id,
-                    "status": request.status.value,
-                    "checkpointVersion": request.checkpoint_version,
-                    "nextAction": request.next_action,
-                    "sideEffects": "none",
-                },
-            )
-        if (
-            len(parts) == 7
-            and parts[:2] == ["api", "tasks"]
-            and parts[3] == "items"
-            and parts[5:7] == ["recovery", "continue"]
-            and method == "POST"
-        ):
-            self._require(principal, ApiPermission.SUBMIT_DRY_RUN)
-            self._require_empty_query(environ, "task item recovery continuation")
-            document = self._document(environ)
-            allowed = {"expectedCheckpointVersion"}
-            if set(document).difference(allowed):
-                raise ValueError("task item recovery continuation request fields are invalid")
-            if set(document) != allowed:
-                raise ValueError(
-                    "task item recovery continuation requires expectedCheckpointVersion"
-                )
-            expected = document["expectedCheckpointVersion"]
-            if not isinstance(expected, str) or not expected.strip():
-                raise ValueError("expectedCheckpointVersion is required")
-            native = getattr(self, "_manual_task_continuation", None)
-            if native is not None and native.applies(parts[2]):
-                # RO-1/RO-3: this Task is its own scheduling authority, so the
-                # operator's saved decision continues *this* Task's bounded
-                # analysis.  No Job, child Task or execution authority is
-                # created; the same Task keeps its identity, pin and evidence.
-                try:
-                    continuation = native.continue_analysis(
-                        parts[2],
-                        parts[4],
-                        expected_checkpoint_version=expected,
-                        actor=principal.principal_id,
-                        api_token_id=principal.token_id
-                        if isinstance(principal, AuthenticatedApiToken)
-                        else None,
-                    )
-                except ManualTaskContinuationError as error:
-                    return self._error(
-                        start_response,
-                        error.status,
-                        error.code,
-                        str(error),
-                        details={
-                            "nextAction": error.next_action,
-                            "durableState": "rejected_without_mutation",
-                            "sideEffects": "none",
-                            "retrySafe": error.status < 500,
-                            **error.details,
-                        },
-                    )
-                return self._response(
-                    start_response,
-                    202,
-                    {**continuation.document(), "executionMethod": "task_engine"},
-                )
-            return self._error(
-                start_response,
-                409,
-                "continuation_unavailable",
-                "this Task has no current same-Task analysis to continue",
-                details={
-                    "durableState": "unchanged",
-                    "sideEffects": "none",
-                    "retrySafe": False,
-                    "nextAction": (
-                        "open the Task's current item checkpoint and use its supported "
-                        "same-Task recovery action"
-                    ),
-                },
-            )
-        if (
-            len(parts) == 7
-            and parts[:2] == ["api", "tasks"]
-            and parts[3] == "items"
-            and parts[5:7] == ["recovery", "prepare-summary"]
-            and method == "POST"
-        ):
-            self._require_manual_execution(principal)
-            if self._manual_recovery is None:
-                return self._error(
-                    start_response,
-                    503,
-                    "service_unavailable",
-                    "manual recovery continuation service is unavailable",
-                )
-            self._require_empty_query(environ, "manual recovery plan summary preparation")
-            document = self._document(environ)
-            if set(document) != {"expectedCheckpointVersion"}:
-                raise ValueError(
-                    "manual recovery plan summary preparation requires only "
-                    "expectedCheckpointVersion"
-                )
-            expected = document["expectedCheckpointVersion"]
-            if not isinstance(expected, str) or not expected.strip():
-                raise ValueError("expectedCheckpointVersion is required")
-            # The kernel-managed Task's own linked Files/automatic continuation
-            # summary already *is* the durable zero-mutation summary.  Preparing
-            # it is a bounded read: no second preparation, authority or mutation
-            # is made.
-            try:
-                native = self._manual_recovery.prepare_native_summary(
-                    parts[2],
-                    parts[4],
-                    expected_checkpoint_version=expected,
-                    actor=principal.principal_id,
-                )
-            except ManualRecoveryContinuationError as error:
-                return self._error(
-                    start_response,
-                    error.status,
-                    error.code,
-                    str(error),
-                    details={
-                        "nextAction": error.next_action,
-                        "durableState": "rejected_without_mutation",
-                        "sideEffects": "none",
-                        "retrySafe": error.status < 500,
-                        **error.details,
-                    },
-                )
-            return self._response(
-                start_response,
-                201,
-                redact_manual_value(
-                    {
-                        **native,
-                        "hasExecutionAuthority": False,
-                        "sideEffects": "none",
-                        "executionMode": "not_authorized_yet",
-                    }
-                ),
-            )
-        if (
-            len(parts) == 4
-            and parts[:2] == ["api", "tasks"]
-            and parts[3] == "cancel"
-            and method == "POST"
-        ):
-            # Cooperative Task cancellation.  It keeps its safe boundary; a
-            # four-type problem continues through its own decision journey.
-            self._require(principal, ApiPermission.CANCEL_JOB)
-            self._require_empty_query(environ, f"Task {parts[3]}")
-            expected_version = self._control_version(environ, f"Task {parts[3]} control")
-            service = TaskLifecycleService(
-                self._repository,
-                snapshot_validator=self._runtime_snapshot_validator,
-                mutation_authority=None,
-            )
-            task = self._cancel_task(service, parts[2], expected_version, binding)
-            lifecycle = task_lifecycle_for_principal(
-                service, task, principal, results=service.results(task.task_id)
-            )
-            return self._response(
-                start_response,
-                200,
-                {
-                    "action": "cancel",
-                    "taskId": task.task_id,
-                    "task": task_operator_document(task),
-                    "lifecycle": lifecycle,
-                    "durableOutcome": next(
-                        (
-                            item["durableOutcome"]
-                            for item in lifecycle["actions"]
-                            if item["action"] == "cancel"
-                        ),
-                        None,
-                    ),
-                    "sideEffects": "none",
-                    "retrySafe": False,
-                    "nextAction": lifecycle["nextAction"],
-                },
-            )
-        if len(parts) == 3 and parts[:2] == ["api", "tasks"] and method == "GET":
-            item_limit, result_limit, item_cursor, result_cursor = self._task_detail_page(environ)
-            task = self._repository.get_task(parts[2])
-            if task is None:
-                raise LookupError(f"task {parts[2]!r} was not found")
-            items = self._list_page(
-                lambda **kwargs: self._repository.list_items(task.task_id, **kwargs),
-                item_limit,
-                item_cursor,
-            )
-            results = self._list_page(
-                lambda **kwargs: self._repository.list_results(task.task_id, **kwargs),
-                result_limit,
-                result_cursor,
-            )
-            item_page, has_previous_items, has_next_items = self._page_window(
-                items, item_limit, item_cursor
-            )
-            result_page, has_previous_results, has_next_results = self._page_window(
-                results, result_limit, result_cursor
-            )
-            checkpoint_items = []
-            for item in item_page:
-                checkpoint_items.append(
-                    self._task_item_document(
-                        item,
-                        bounded=operations_projection,
-                        checkpoint=self._checkpoint_service.summary(
-                            item.item_id, task_id=task.task_id
-                        ),
-                    )
-                )
-            manual_discovery = (
-                self._manual_execution.discovery_for_task(task.task_id)
-                if self._manual_execution is not None
-                else None
-            )
-            return self._response(
-                start_response,
-                200,
-                {
-                    **self._task_document(task, bounded=operations_projection),
-                    "items": checkpoint_items,
-                    "results": [
-                        self._task_result_document(item, bounded=operations_projection)
-                        for item in result_page
-                    ],
-                    "manualExecutionDiscovery": manual_discovery,
-                    "item_limit": item_limit,
-                    "result_limit": result_limit,
-                    "items_truncated": has_next_items,
-                    "results_truncated": has_next_results,
-                    "previous_item_cursor": self._page_cursor(
-                        "task_items", item_page, has_previous_items, CursorDirection.PREVIOUS
-                    ),
-                    "previous_result_cursor": self._page_cursor(
-                        "task_results",
-                        result_page,
-                        has_previous_results,
-                        CursorDirection.PREVIOUS,
-                    ),
-                    "next_item_cursor": self._page_cursor(
-                        "task_items", item_page, has_next_items, CursorDirection.NEXT
-                    ),
-                    "next_result_cursor": self._page_cursor(
-                        "task_results", result_page, has_next_results, CursorDirection.NEXT
-                    ),
-                    "lifecycle": redact_manual_value(
-                        task_lifecycle_for_principal(
-                            TaskLifecycleService(
-                                self._repository,
-                                snapshot_validator=(self._runtime_snapshot_validator),
-                                mutation_authority=None,
-                            ),
-                            task,
-                            principal,
-                            results=tuple(result_page),
-                            # Effect certainty is claimed only from a view that
-                            # provably holds every durable Result.
-                            results_complete=result_cursor is None and not has_next_results,
-                        )
-                    ),
-                },
-            )
         if parts == ["api", "notifications"] and method == "GET":
             return self._notification_routes().list_deliveries(environ, start_response)
         if len(parts) == 3 and parts[:2] == ["api", "notifications"] and method == "GET":
@@ -2942,11 +2418,6 @@ class MediaFlowApi:
         return ConfigurationReadiness(
             self._configuration_service, self._configuration_objects, self._resident_services
         )
-
-    @staticmethod
-    def _require_manual_execution(principal: ResolvedApiPrincipal) -> None:
-        if ApiPermission.EXECUTE_MANUAL_ORGANIZE not in principal.permissions:
-            raise ApiPermissionDenied("principal lacks execute_manual_organize permission")
 
     def _configuration_routes(self) -> ConfigurationRoutes:
         return ConfigurationRoutes(
@@ -3604,118 +3075,6 @@ class MediaFlowApi:
         if length != 0:
             raise ValueError(f"{resource} body must be empty")
 
-    @staticmethod
-    def _control_version(environ: dict, resource: str) -> str | None:
-        """Read the optional optimistic-concurrency body of a lifecycle control.
-
-        An empty body keeps the pre-existing cancellation contract working.
-        When a body is supplied it must carry exactly the version the operator
-        read, so a control submitted against a state that has already changed is
-        rejected before any durable transition.
-        """
-
-        raw_length = str(environ.get("CONTENT_LENGTH", "")).strip()
-        if not raw_length:
-            return None
-        try:
-            length = int(raw_length)
-        except ValueError as error:
-            raise ValueError("invalid Content-Length") from error
-        if length == 0:
-            return None
-        document = MediaFlowApi._document(environ)
-        if set(document) != {"expectedUpdatedAt"}:
-            raise ValueError(f"{resource} accepts only expectedUpdatedAt")
-        expected = document["expectedUpdatedAt"]
-        if (
-            not isinstance(expected, str)
-            or not expected.strip()
-            or len(expected) > 128
-            or not expected.isascii()
-        ):
-            raise ValueError("expectedUpdatedAt must be the version read by the operator")
-        return expected
-
-    @classmethod
-    def _compatibility_document(cls, value) -> dict[str, object]:
-        """Keep the historical document keys without the forbidden values.
-
-        Existing clients may read these documents, so the historical field names
-        are preserved.  Internal claim/fence, scope and fingerprint values never
-        belong in an operator document, and a raw durable error is replaced by
-        the normalized failure message plus the bounded failure evidence: a
-        legacy or externally written row must never echo a credential, a private
-        path or raw adapter text through this API.
-        """
-
-        document = {
-            key: item
-            for key, item in cls._value(value).items()
-            if key not in _HIDDEN_DOCUMENT_FIELDS
-        }
-        raw_error = getattr(value, "error", None)
-        failure = bounded_failure_document(raw_error)
-        if "error" in document:
-            document["error"] = None if failure is None else failure["message"]
-        if failure is not None:
-            document["failure"] = failure
-        for key in (
-            "failure_category",
-            "failure_durable_state",
-            "failure_side_effects",
-            "failure_next_action",
-        ):
-            if key in document and isinstance(document[key], str):
-                # Structured failure evidence is app-authored and bounded, but a
-                # legacy or externally written row must not smuggle a credential
-                # through it either.
-                document[key] = redact_manual_text(document[key], limit=512) or None
-        return document
-
-    @classmethod
-    def _task_document(cls, task, *, bounded: bool) -> dict[str, object]:
-        return task_operator_document(task) if bounded else cls._compatibility_document(task)
-
-    @classmethod
-    def _task_item_document(
-        cls, item, *, bounded: bool, checkpoint: dict[str, object] | None = None
-    ) -> dict[str, object]:
-        if bounded:
-            return task_item_operator_document(item, checkpoint=checkpoint)
-        document = cls._compatibility_document(item)
-        for key in ("source_path", "destination_path"):
-            if key in document:
-                # A persisted identity column that is not a provably
-                # Storage-relative identity fails closed in the compatibility
-                # read too; bounded consumers render source_display, not this.
-                document[key] = bounded_identity_path(document[key])
-        if checkpoint is not None:
-            document["checkpoint"] = checkpoint
-        return document
-
-    @classmethod
-    def _task_result_document(cls, result, *, bounded: bool) -> dict[str, object]:
-        if bounded:
-            return task_result_operator_document(result)
-        document = cls._compatibility_document(result)
-        for key in ("source_path", "destination_path"):
-            if key in document:
-                document[key] = bounded_identity_path(document[key])
-        return document
-
-    def _cancel_task(
-        self,
-        service: TaskLifecycleService,
-        task_id: str,
-        expected_version: str | None,
-        binding,
-    ):
-        """Cancel one Task through the execution path that really observes it."""
-
-        task = service.require(task_id)
-        require_cancellable(task)
-        return service.cancel(task_id, expected_version=expected_version)
-
     def _notification_delivery_lease_seconds(self) -> float:
         """Return the signed delivery lease window used for staleness evidence.
 
@@ -3770,73 +3129,6 @@ class MediaFlowApi:
         limit = parse_bounded_limit(values.get("limit", ["100"])[0], resource.rstrip("s"))
         raw_cursor = values.get("cursor")
         return limit, decode_directional_cursor(raw_cursor[0], resource) if raw_cursor else None
-
-    @staticmethod
-    def _task_collection_query(
-        environ: dict,
-    ) -> tuple[PersistentTaskStatus | None, str | None, int, DecodedCursor | None]:
-        """Bounded Task collection filter state plus its filter-bound cursor.
-
-        The submitted filters are part of the cursor scope, so a cursor minted
-        for one filter state is rejected as soon as the submitted status or
-        command differs, and a cursor minted without filters is rejected when
-        filters are submitted.
-        """
-
-        values = parse_qs(str(environ.get("QUERY_STRING", "")), keep_blank_values=True)
-        if set(values).difference({"limit", "cursor", "status", "command"}) or any(
-            len(value) != 1 for value in values.values()
-        ):
-            raise ValueError("task query accepts limit, cursor, status, and command once")
-        limit = parse_bounded_limit(values.get("limit", ["100"])[0], "task")
-        raw_status = values.get("status", ["all"])[0]
-        if raw_status in {"", "all"}:
-            status = None
-        else:
-            try:
-                status = PersistentTaskStatus(raw_status)
-            except ValueError as error:
-                raise ValueError("task status is invalid") from error
-        raw_command = values.get("command", [""])[0]
-        command = None if raw_command in {"", "all"} else raw_command
-        if command is not None and not TASK_COMMAND_FILTER.fullmatch(command):
-            raise ValueError("task command filter is invalid")
-        scope = _collection_scope(status.value if status else None, command)
-        raw_cursor = values.get("cursor")
-        cursor = (
-            decode_directional_cursor(
-                raw_cursor[0],
-                "tasks",
-                expected_scope=scope,
-                # Without a submitted filter the collection keeps the
-                # pre-existing unfiltered cursor contract.
-                scope_optional=status is None and command is None,
-            )
-            if raw_cursor
-            else None
-        )
-        return status, command, limit, cursor
-
-    @staticmethod
-    def _task_detail_page(
-        environ: dict,
-    ) -> tuple[int, int, DecodedCursor | None, DecodedCursor | None]:
-        values = parse_qs(str(environ.get("QUERY_STRING", "")), keep_blank_values=True)
-        allowed = {"itemLimit", "resultLimit", "itemCursor", "resultCursor"}
-        if set(values).difference(allowed) or any(len(value) != 1 for value in values.values()):
-            raise ValueError("task detail query fields must be supported and specified once")
-        raw_item_cursor = values.get("itemCursor")
-        raw_result_cursor = values.get("resultCursor")
-        return (
-            parse_bounded_limit(values.get("itemLimit", ["100"])[0], "task item"),
-            parse_bounded_limit(values.get("resultLimit", ["100"])[0], "task result"),
-            decode_directional_cursor(raw_item_cursor[0], "task_items")
-            if raw_item_cursor
-            else None,
-            decode_directional_cursor(raw_result_cursor[0], "task_results")
-            if raw_result_cursor
-            else None,
-        )
 
     _list_page = staticmethod(list_page)
 
@@ -3964,6 +3256,24 @@ class MediaFlowApi:
                 worker_service=self._worker_service,
                 discovery=self._media_discovery,
             ),
+        )
+
+    def _task_routes(self) -> TaskRoutes:
+        return TaskRoutes(
+            repository=self._repository,
+            checkpoints=self._checkpoint_service,
+            manual_execution=self._manual_execution,
+            runtime_snapshot_validator=self._runtime_snapshot_validator,
+        )
+
+    def _task_item_routes(self) -> TaskItemRoutes:
+        return TaskItemRoutes(
+            checkpoints=self._checkpoint_service,
+            item_recovery=self._task_item_recovery,
+            recovery_admission=self._recovery_admission,
+            manual_execution=self._manual_execution,
+            manual_recovery=self._manual_recovery,
+            manual_task_continuation=self._manual_task_continuation,
         )
 
     def _task_center_routes(self) -> TaskCenterRoutes:
@@ -4403,28 +3713,6 @@ class MediaFlowApi:
             document["relevance"] = relevance
             document["current"] = relevance == "current"
         return redact_manual_value(document)
-
-    @classmethod
-    def _value(cls, value):
-        if hasattr(value, "__dataclass_fields__"):
-            document = {
-                key: cls._value(item)
-                for key, item in asdict(value).items()
-                if key not in {"claim_token", "scope_path"}
-            }
-            explanation = failure_document(document.get("error"))
-            if explanation is not None:
-                document["failureExplanation"] = explanation
-            return document
-        if isinstance(value, datetime):
-            return value.isoformat()
-        if isinstance(value, Enum):
-            return value.value
-        if isinstance(value, tuple):
-            return [cls._value(item) for item in value]
-        if isinstance(value, dict):
-            return {str(key): cls._value(item) for key, item in value.items()}
-        return value
 
     _response = staticmethod(json_response)
 

@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
+from datetime import datetime
+from enum import Enum
+
 from mediaflow.application.operations_lifecycle import (
     TaskLifecycleService,
     bounded_identity_path,
     task_lifecycle_document,
 )
+from mediaflow.domain.failure import failure_document
 from mediaflow.domain.manual_safety import redact_manual_value
 from mediaflow.domain.operations_run import DISCOVERY_COMMAND_LABEL, known_command_label
 from mediaflow.domain.security import ApiPermission, ResolvedApiPrincipal
@@ -123,3 +128,27 @@ def task_lifecycle_for_principal(
             results_complete=results_complete,
         )
     )
+
+
+def operator_record_value(value):
+    """Serialize durable record values for the HTTP interface."""
+
+    if hasattr(value, "__dataclass_fields__"):
+        document = {
+            key: operator_record_value(item)
+            for key, item in asdict(value).items()
+            if key not in {"claim_token", "scope_path"}
+        }
+        explanation = failure_document(document.get("error"))
+        if explanation is not None:
+            document["failureExplanation"] = explanation
+        return document
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if isinstance(value, Enum):
+        return value.value
+    if isinstance(value, tuple):
+        return [operator_record_value(item) for item in value]
+    if isinstance(value, dict):
+        return {str(key): operator_record_value(item) for key, item in value.items()}
+    return value
