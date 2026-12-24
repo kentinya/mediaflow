@@ -5,8 +5,7 @@ This file is the compact large-Slice ledger. Closure rules live only in
 
 ## Current development pointer
 
-[Slice 66](../SLICE.md) is **PASS / CLOSED**. No implementation Task is active.
-Next action: A selects the next large Slice.
+[Slice 67](../SLICE.md) is **ACTIVE**. The latest accepted closure is Slice 66.
 
 ## Latest accepted closure — Slice 66
 
