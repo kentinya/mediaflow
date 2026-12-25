@@ -176,10 +176,11 @@ ID and exact Active. They record bounded diagnostic evidence without publishing 
 starting media work or mutating Storage. Publication does not require Storage diagnostics.
 
 OpenList metadata/stat reads use paged directory metadata. Content reads use the explicit content
-endpoint and streaming path. Native Move/Rename retains source and conflict checks, provider response
-handling and outcome verification. A timed-out native operation is recorded as unverified and ends
-that file before a subsequent path operation. A sibling with disjoint paths may continue only after
-the original attempt has durably settled and all checks pass.
+endpoint and streaming path. OpenList sends its token only to the configured origin (scheme, host
+and port), including when following redirects. Native Move/Rename retains source and conflict checks,
+provider response handling and outcome verification. A timed-out native operation is recorded as
+unverified and ends that file before a subsequent path operation. A sibling with disjoint paths may
+continue only after the original attempt has durably settled and all checks pass.
 
 ## Libraries and live browsing
 

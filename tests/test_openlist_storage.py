@@ -6,6 +6,7 @@ import threading
 import unittest
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest.mock import patch
 from urllib.parse import quote
 
 from mediaflow.domain.storage import StorageEntryType, StorageError, StorageErrorCode
@@ -917,6 +918,75 @@ class _OpenListHttpServer:
 
 
 class HttpOpenListStorageTests(unittest.TestCase):
+    def test_download_sends_openlist_token_only_to_configured_origin(self) -> None:
+        import httpx
+
+        origin = "http://openlist.example.test"
+        base_url = f"{origin}/mount"
+        token = "fixture-token"
+        local = f"{origin}:80/mount/raw/a.mkv"
+        cdn = "https://cdn.example.test/a.mkv?signature=fixture"
+        other_port = "http://openlist.example.test:8080/a.mkv"
+        other_scheme = "https://openlist.example.test/a.mkv"
+        cases = (
+            ((local,), (token,)),
+            ((cdn,), (None,)),
+            ((other_port,), (None,)),
+            ((other_scheme,), (None,)),
+            ((local, f"{origin}/next", cdn), (token, token, None)),
+            ((local, other_scheme), (token, None)),
+            ((cdn, local), (None, None)),
+        )
+        client_class = httpx.Client
+        for urls, expected_auth in cases:
+            with self.subTest(urls=urls):
+                requests: list[httpx.Request] = []
+
+                def handle(request: httpx.Request) -> httpx.Response:
+                    requests.append(request)
+                    if request.method == "POST":
+                        return httpx.Response(
+                            200,
+                            json={
+                                "code": 200,
+                                "data": {
+                                    "name": "a.mkv",
+                                    "size": 6,
+                                    "is_dir": False,
+                                    "modified": "2026-01-01T00:00:00Z",
+                                    "raw_url": urls[0],
+                                },
+                            },
+                        )
+                    hop = len(requests) - 2
+                    if hop + 1 < len(urls):
+                        return httpx.Response(302, headers={"Location": urls[hop + 1]})
+                    return httpx.Response(200, content=b"abcdef")
+
+                config = OpenListStorageConfig("test", "OpenList", base_url, token, max_retries=0)
+                with patch(
+                    "httpx.Client",
+                    side_effect=lambda **kwargs: client_class(
+                        transport=httpx.MockTransport(handle), **kwargs
+                    ),
+                ):
+                    storage = OpenListStorage(config)
+                try:
+                    with storage.read("a.mkv") as stream:
+                        self.assertEqual(b"abcdef", stream.read())
+                finally:
+                    storage.close()
+
+                api, *downloads = requests
+                self.assertEqual("POST", api.method)
+                self.assertEqual(f"{base_url}/api/fs/get", str(api.url))
+                self.assertEqual(token, api.headers.get("Authorization"))
+                self.assertEqual(list(map(httpx.URL, urls)), [item.url for item in downloads])
+                self.assertTrue(all(item.method == "GET" for item in downloads))
+                self.assertEqual(
+                    expected_auth, tuple(item.headers.get("Authorization") for item in downloads)
+                )
+
     def _start(self, entries: dict[str, tuple[bool, bytes]], *, get_mode: str = "http_405"):
         server = _OpenListHttpServer(entries, get_mode=get_mode).start()
         self.addCleanup(server._thread.join, 5)

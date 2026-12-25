@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import PurePosixPath
-from typing import BinaryIO, Protocol, TypeVar, cast
+from typing import TYPE_CHECKING, BinaryIO, Protocol, TypeVar, cast
 from urllib.parse import quote, urlparse
 
 from mediaflow.domain.storage import (
@@ -23,6 +23,9 @@ from mediaflow.domain.storage import (
     check_storage_mutation_guard,
     has_absolute_or_uri_prefix,
 )
+
+if TYPE_CHECKING:
+    import httpx
 
 Result = TypeVar("Result")
 
@@ -627,13 +630,24 @@ class HttpOpenListClient:
             raise RuntimeError("install mediaflow[openlist] to use OpenListStorage") from error
         self._httpx = httpx
         self._base_url = config.base_url.rstrip("/")
+        base_url = httpx.URL(self._base_url)
+        self._origin = (base_url.scheme, base_url.netloc)
+        self._authorization = {"Authorization": config.token}
         self._root_path = OpenListStorage._normalize_root(config.root_path)
         self._page_size = config.page_size
         self._client = httpx.Client(
-            headers={"Authorization": config.token},
             timeout=httpx.Timeout(config.request_timeout, connect=config.connect_timeout),
             follow_redirects=True,
+            event_hooks={"request": [self._strip_off_origin_authorization]},
         )
+
+    def _is_same_origin(self, url: httpx.URL) -> bool:
+        return (url.scheme, url.netloc) == self._origin
+
+    def _strip_off_origin_authorization(self, request: httpx.Request) -> None:
+        # Also runs on redirects, including HTTP-to-HTTPS upgrades.
+        if not self._is_same_origin(request.url):
+            request.headers.pop("Authorization", None)
 
     def health(self) -> None:
         response = self._request("GET", "/ping", envelope=False)
@@ -703,6 +717,8 @@ class HttpOpenListClient:
             raise OpenListClientError(OpenListClientErrorKind.INVALID_RESPONSE)
         try:
             request = self._client.build_request("GET", item.raw_url)
+            if self._is_same_origin(request.url):
+                request.headers.update(self._authorization)
             response = self._client.send(request, stream=True)
             self._check_status(response)
             return cast(BinaryIO, _HttpxStream(response))
@@ -785,10 +801,23 @@ class HttpOpenListClient:
     def _json(self, method: str, endpoint: str, body: dict[str, object]) -> object:
         return self._envelope(self._request(method, endpoint, json=body))
 
-    def _request(self, method: str, endpoint: str, *, envelope: bool = True, **kwargs: object):
+    def _request(
+        self,
+        method: str,
+        endpoint: str,
+        *,
+        envelope: bool = True,
+        headers: dict[str, str] | None = None,
+        **kwargs: object,
+    ):
         del envelope
         try:
-            response = self._client.request(method, f"{self._base_url}{endpoint}", **kwargs)
+            response = self._client.request(
+                method,
+                f"{self._base_url}{endpoint}",
+                headers={**(headers or {}), **self._authorization},
+                **kwargs,
+            )
             self._check_status(response)
             return response
         except self._httpx.TimeoutException as error:
