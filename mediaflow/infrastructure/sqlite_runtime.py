@@ -79,9 +79,9 @@ from mediaflow.infrastructure.sqlite_manual_execution import (
 )
 from mediaflow.infrastructure.sqlite_manual_plans import SQLiteManualPlanMixin
 from mediaflow.infrastructure.sqlite_notification_deliveries import SQLiteNotificationDeliveryMixin
-from mediaflow.infrastructure.sqlite_operational_logs import SQLiteOperationalLogMixin
+from mediaflow.infrastructure.sqlite_operational_logs import SQLiteOperationalLogRepository
 from mediaflow.infrastructure.sqlite_operations_reads import SQLiteOperationsReadRepository
-from mediaflow.infrastructure.sqlite_resident_services import SQLiteResidentServiceMixin
+from mediaflow.infrastructure.sqlite_resident_services import SQLiteResidentServiceRepository
 from mediaflow.infrastructure.sqlite_run_queries import (
     command_family_pattern,
     files_decision_awaiting_analysis_sql,
@@ -195,8 +195,6 @@ _RUN_TERMINAL_STATUSES = frozenset(
 
 class SQLiteTaskRepository(
     SQLiteNotificationDeliveryMixin,
-    SQLiteResidentServiceMixin,
-    SQLiteOperationalLogMixin,
     SQLiteTaskReviewMixin,
     SQLiteAutomationScheduleMixin,
     SQLiteManualPlanMixin,
@@ -262,6 +260,31 @@ class SQLiteTaskRepository(
         self.has_resolved_four_type_decision = reads.has_resolved_four_type_decision
         self.has_verified_recovery_follow_up = reads.has_verified_recovery_follow_up
         self.operations_run_records_window = reads.operations_run_records_window
+
+        self._operational_logs = logs = SQLiteOperationalLogRepository(self._connection, self._lock)
+        self.append_operational_log = logs.append_operational_log
+        self.list_operational_logs = logs.list_operational_logs
+        self.list_operational_logs_for_plan = logs.list_operational_logs_for_plan
+        self.prune_operational_logs = logs.prune_operational_logs
+
+        self._resident_services = services = SQLiteResidentServiceRepository(
+            self._connection, self._lock
+        )
+        self.register_worker = services.register_worker
+        self.heartbeat_worker = services.heartbeat_worker
+        self.stop_worker = services.stop_worker
+        self.get_worker = services.get_worker
+        self.list_workers = services.list_workers
+        self.register_resident_service = services.register_resident_service
+        self.heartbeat_resident_service = services.heartbeat_resident_service
+        self.stop_resident_service = services.stop_resident_service
+        self.get_resident_service = services.get_resident_service
+        self.list_resident_services = services.list_resident_services
+        self.set_resident_service_wait_state = services.set_resident_service_wait_state
+        self.get_resident_service_wait_state = services.get_resident_service_wait_state
+        self.record_resident_settings_adoption = services.record_resident_settings_adoption
+        self.list_resident_settings_adoption = services.list_resident_settings_adoption
+
         # Post-commit observers for one Task's terminal persistence boundary.
         # They publish the already-supported Webhook events from the settled
         # Task fact; they never write the media result, so a notification fault

@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import io
 import json
+import sqlite3
 import tempfile
 import unittest
 from datetime import UTC, datetime, timedelta
@@ -179,6 +180,40 @@ class OperationalLoggingTests(unittest.TestCase):
                 self.assertEqual(repository.list_operational_logs(limit=10)[0].log_id, "log-2")
             with SQLiteTaskRepository(database) as reopened:
                 self.assertEqual(reopened.list_operational_logs(limit=10)[0].log_id, "log-2")
+
+    def test_pruning_rolls_back_age_deletion_when_count_deletion_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory, "runtime.sqlite3")
+            with SQLiteTaskRepository(database) as repository:
+                for rank in range(3):
+                    repository.append_operational_log(
+                        OperationalLogRecord(
+                            f"log-{rank}",
+                            NOW + timedelta(days=rank),
+                            LogLevel.INFO,
+                            "worker",
+                            "scan.completed",
+                        )
+                    )
+                repository._connection.execute(
+                    """
+                    CREATE TEMP TRIGGER reject_count_prune
+                    BEFORE DELETE ON operational_logs
+                    WHEN OLD.log_id = 'log-1'
+                    BEGIN
+                        SELECT RAISE(ABORT, 'count prune failed');
+                    END
+                    """
+                )
+                with self.assertRaisesRegex(sqlite3.IntegrityError, "count prune failed"):
+                    repository.prune_operational_logs(
+                        before=NOW + timedelta(hours=1), maximum_records=1
+                    )
+            with SQLiteTaskRepository(database, read_only=True) as reopened:
+                self.assertEqual(
+                    [item.log_id for item in reopened.list_operational_logs(limit=10)],
+                    ["log-2", "log-1", "log-0"],
+                )
 
     def test_configuration_and_local_read_boundaries_are_bounded(self) -> None:
         document = json.loads(Path("config/strategy.example.json").read_text(encoding="utf-8"))

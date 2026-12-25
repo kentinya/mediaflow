@@ -85,6 +85,7 @@ from mediaflow.domain.task_scheduling import (
     require_preserved_item_source,
     require_result_matches_item_source,
 )
+from mediaflow.infrastructure.sqlite_resident_services import processing_worker_from_row
 from mediaflow.infrastructure.sqlite_run_queries import (
     TASK_ITEM_STAGE_EVIDENCE_SELECT,
 )
@@ -2086,7 +2087,7 @@ class SQLiteTaskQueueMixin:
         ).fetchone()
         if row is None or row["status"] == WorkerStatus.STOPPED.value:
             raise TaskWorkerRejected(f"worker {worker_id!r} is not registered or is stopped")
-        worker = self._processing_worker(row)
+        worker = processing_worker_from_row(row)
         if worker.runtime_schema_version != SCHEMA_VERSION:
             raise TaskWorkerRejected(
                 f"worker {worker_id!r} is bound to unsupported runtime schema "

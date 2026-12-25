@@ -35,11 +35,27 @@ from mediaflow.infrastructure.sqlite_runtime_schema import (
 )
 
 
-class SQLiteResidentServiceMixin:
+def processing_worker_from_row(row: sqlite3.Row) -> ProcessingWorker:
+    return ProcessingWorker(
+        worker_id=row["worker_id"],
+        label=row["label"],
+        registered_at=datetime.fromisoformat(row["registered_at"]),
+        heartbeat_interval_seconds=float(row["heartbeat_interval_seconds"]),
+        supported_commands=tuple(json.loads(row["supported_commands"])),
+        configuration_snapshot_id=row["configuration_snapshot_id"],
+        configuration_snapshot_digest=row["configuration_snapshot_digest"],
+        runtime_schema_version=int(row["runtime_schema_version"]),
+        last_heartbeat_at=datetime.fromisoformat(row["last_heartbeat_at"]),
+        status=WorkerStatus(row["status"]),
+    )
+
+
+class SQLiteResidentServiceRepository:
     """Worker and resident service registration, liveness and settings evidence."""
 
-    _connection: sqlite3.Connection
-    _lock: RLock
+    def __init__(self, connection: sqlite3.Connection, lock: RLock) -> None:
+        self._connection = connection
+        self._lock = lock
 
     def register_worker(
         self,
@@ -117,7 +133,7 @@ class SQLiteResidentServiceMixin:
             row = self._connection.execute(
                 "SELECT * FROM processing_workers WHERE worker_id=?", (normalized_worker_id,)
             ).fetchone()
-        return self._processing_worker(row)
+        return processing_worker_from_row(row)
 
     def heartbeat_worker(self, worker_id: str, now: datetime) -> bool:
         with self._lock, self._connection:
@@ -146,36 +162,21 @@ class SQLiteResidentServiceMixin:
             row = self._connection.execute(
                 "SELECT * FROM processing_workers WHERE worker_id=?", (worker_id,)
             ).fetchone()
-        return self._processing_worker(row)
+        return processing_worker_from_row(row)
 
     def get_worker(self, worker_id: str) -> ProcessingWorker | None:
         with self._lock:
             row = self._connection.execute(
                 "SELECT * FROM processing_workers WHERE worker_id=?", (worker_id,)
             ).fetchone()
-        return self._processing_worker(row) if row else None
+        return processing_worker_from_row(row) if row else None
 
     def list_workers(self) -> tuple[ProcessingWorker, ...]:
         with self._lock:
             rows = self._connection.execute(
                 "SELECT * FROM processing_workers ORDER BY registered_at DESC, worker_id ASC"
             ).fetchall()
-        return tuple(self._processing_worker(row) for row in rows)
-
-    @staticmethod
-    def _processing_worker(row: sqlite3.Row) -> ProcessingWorker:
-        return ProcessingWorker(
-            worker_id=row["worker_id"],
-            label=row["label"],
-            registered_at=datetime.fromisoformat(row["registered_at"]),
-            heartbeat_interval_seconds=float(row["heartbeat_interval_seconds"]),
-            supported_commands=tuple(json.loads(row["supported_commands"])),
-            configuration_snapshot_id=row["configuration_snapshot_id"],
-            configuration_snapshot_digest=row["configuration_snapshot_digest"],
-            runtime_schema_version=int(row["runtime_schema_version"]),
-            last_heartbeat_at=datetime.fromisoformat(row["last_heartbeat_at"]),
-            status=WorkerStatus(row["status"]),
-        )
+        return tuple(processing_worker_from_row(row) for row in rows)
 
     # -- Resident service presence -----------------------------------------
     #
