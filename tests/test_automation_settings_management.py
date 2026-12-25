@@ -17,6 +17,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
+from mediaflow.application.accounts import AccountService
+from mediaflow.application.api_tokens import ApiTokenService
 from mediaflow.application.configuration_snapshot import ManagedConfigurationService
 from mediaflow.domain.automation_settings import ENGINE_FIELD_PATHS
 from mediaflow.domain.configuration_integrity import (
@@ -49,7 +51,7 @@ def example_document() -> dict:
     return json.loads(Path("config/strategy.example.json").read_text(encoding="utf-8"))
 
 
-def request(api, path, *, method="GET", body=b"", token="admin-token", query=""):
+def request(api, path, *, method="GET", body=b"", token="admin-token", query="", cookie=None):
     if "?" in path and not query:
         path, query = path.split("?", 1)
     statuses = []
@@ -60,8 +62,11 @@ def request(api, path, *, method="GET", body=b"", token="admin-token", query="")
         "CONTENT_LENGTH": str(len(body)),
         "wsgi.input": io.BytesIO(body),
         "REMOTE_ADDR": "127.0.0.1",
-        "HTTP_AUTHORIZATION": f"Bearer {token}" if token else "",
     }
+    if token:
+        environment["HTTP_AUTHORIZATION"] = f"Bearer {token}"
+    if cookie:
+        environment["HTTP_COOKIE"] = cookie
     payload = b"".join(api(environment, lambda status, headers: statuses.append(status)))
     return int(statuses[0].split()[0]), json.loads(payload)
 
@@ -206,6 +211,78 @@ class AutomationSettingsReadTests(unittest.TestCase):
         status, _data = request(self.fixture.api, SETTINGS, token=None)
         self.assertEqual(status, 401)
 
+    def test_operations_polls_are_quiet_only_for_successful_browser_reads(self) -> None:
+        repository = self.fixture.repository
+        accounts = AccountService(repository)
+        code, _ = accounts.issue_first_admin_code()
+        grant = accounts.bootstrap(code=code, username="admin", password="test-password")
+        cookie = f"mediaflow_session={grant.token}"
+        script = ApiTokenService(repository).issue(
+            account_id=grant.account.account_id, name="monitor", scope="read_only"
+        )
+        api = MediaFlowApi(
+            repository, account_service=accounts, configuration_service=self.fixture.configuration
+        )
+        paths = (
+            SETTINGS,
+            "/api/operations/automation/task-definitions",
+            "/api/operations/automation/metrics",
+            "/api/operations/automation/records",
+            "/api/operations/tasks",
+            "/api/operations/workers",
+            "/api/operations/workers/readiness",
+            "/api/operations/runs",
+            "/api/operations/problem-items",
+        )
+        before = repository.list_security_audit()
+        for path in paths:
+            with self.subTest(path=path):
+                for _ in range(2):
+                    status, document = request(api, path, token=None, cookie=cookie)
+                    self.assertEqual(200, status, document)
+        self.assertEqual(before, repository.list_security_audit())
+
+        for path in paths:
+            with self.subTest(path=path):
+                status, document = request(api, path, token=script.token, cookie=cookie)
+                self.assertEqual(200, status, document)
+        expected = {(path, "allowed", 200) for path in paths}
+        records = repository.list_security_audit()
+        self.assertEqual(
+            expected,
+            {
+                (row.route, row.outcome, row.http_status)
+                for row in records
+                if row.http_status == 200
+            },
+        )
+        self.assertTrue(all(row.principal_id == script.record.token_id for row in records))
+
+        unknown = "/api/operations/automation/task-definitions/private-name/occurrences"
+        for path, method, token, query, template, outcome, expected_status in (
+            (SETTINGS, "GET", None, "invalid=1", SETTINGS, "denied", 400),
+            (SETTINGS, "GET", "invalid-token", "", SETTINGS, "denied", 401),
+            (SETTINGS, "PUT", script.token, "", SETTINGS, "denied", 403),
+            (
+                unknown,
+                "GET",
+                None,
+                "",
+                "/api/operations/automation/task-definitions/{id}/occurrences",
+                "error",
+                404,
+            ),
+        ):
+            with self.subTest(method=method, path=path):
+                status, document = request(
+                    api, path, method=method, token=token, cookie=cookie, query=query
+                )
+                self.assertEqual(expected_status, status, document)
+                latest = repository.list_security_audit(limit=1)[0]
+                self.assertEqual(
+                    (template, outcome, status), (latest.route, latest.outcome, latest.http_status)
+                )
+
     def test_capacity_fields_are_api_local_and_never_gate_cadence_adoption(self) -> None:
         status, data = request(self.fixture.api, SETTINGS)
         self.assertEqual(status, 200)
@@ -243,6 +320,16 @@ class AutomationSettingsSaveTests(unittest.TestCase):
         )
         self.assertEqual(status, 201, data)
         self.assertTrue(data["published"])
+        wrote = self.fixture.repository.list_security_audit(limit=1)[0]
+        self.assertEqual(
+            (SETTINGS, "PUT", "allowed", 201),
+            (
+                wrote.route,
+                wrote.method,
+                wrote.outcome,
+                wrote.http_status,
+            ),
+        )
         after = self.fixture.configuration.active()
         self.assertNotEqual(after.revision_id, before.revision_id)
         self.assertEqual(after.document["automation"]["maximumActiveJobs"], 42)

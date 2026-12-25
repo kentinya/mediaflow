@@ -366,6 +366,10 @@ Operational logs are bounded and redacted, with TRACE/DEBUG/INFO/WARN/ERROR leve
 configuration audits are separate durable projections. Never log passwords, API keys, tokens,
 authorization headers, cookies or secret values.
 
+Routine successful Web session reads for Operations polling do not write security audit rows.
+Issued API token requests, failed Operations reads and writes still produce bounded audit evidence.
+Operational-log retention does not delete security audit history.
+
 ## Shared workspace feedback
 
 Rules, Storage, Notifications, Automation and Task Center reuse shared Web feedback timing and

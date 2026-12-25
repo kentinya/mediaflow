@@ -17,6 +17,7 @@ from mediaflow.infrastructure.sqlite_configuration_management import (
     SQLiteConfigurationRepository,
 )
 from mediaflow.infrastructure.sqlite_runtime import SCHEMA_VERSION, SQLiteTaskRepository
+from mediaflow.interfaces.api_audit import audit_route
 from mediaflow.interfaces.service_api import MediaFlowApi
 
 PERMISSIONS = {
@@ -68,6 +69,29 @@ def request(api, method, path, *, token=None, document=None, execution_token=Non
 
 
 class ApiSecurityTests(unittest.TestCase):
+    def test_operations_audit_templates_preserve_actions_not_identifiers(self) -> None:
+        for prefix, path, expected in (
+            ("automation", "definitions/private/copy", "definitions/{id}/copy"),
+            (
+                "automation",
+                "definitions/private/run-once/finalize",
+                "definitions/{id}/run-once/finalize",
+            ),
+            ("automation", "run-once/private", "run-once/{id}"),
+            ("automation", "definitions/schedule-preview", "definitions/schedule-preview"),
+            ("tasks", "private/items/confidential/recovery", "{task_id}/items/{item_id}/recovery"),
+            ("tasks", "private/cancel", "{id}/cancel"),
+        ):
+            with self.subTest(prefix=prefix, path=path):
+                base = f"/api/operations/{prefix}"
+                self.assertEqual(f"{base}/{expected}", audit_route(f"{base}/{path}"))
+        for path in (
+            "/api/operations/automation/definitions/private/unknown",
+            "/api/operations/workers/private",
+            "/api/operations/unknown",
+        ):
+            self.assertEqual("/api/<unmatched>", audit_route(path))
+
     def test_canonical_example_has_no_deployment_identity_and_retired_token_env_is_rejected(
         self,
     ) -> None:

@@ -18,6 +18,35 @@ from mediaflow.domain.security import (
 AuditPrincipal = ResolvedApiPrincipal | AuthenticatedAccount | AuthenticatedApiToken | None
 AuditOutcome = Callable[[str, str, int], None]
 
+_AUTOMATION = "/api/operations/automation"
+_QUIET_OPERATIONS_READS = frozenset(
+    {
+        f"{_AUTOMATION}/settings",
+        f"{_AUTOMATION}/metrics",
+        f"{_AUTOMATION}/records",
+        f"{_AUTOMATION}/task-definitions",
+        f"{_AUTOMATION}/task-definitions/{{id}}",
+        f"{_AUTOMATION}/task-definitions/{{id}}/occurrences",
+        f"{_AUTOMATION}/task-definitions/{{id}}/run-once",
+        f"{_AUTOMATION}/definitions/{{id}}/run-once",
+        f"{_AUTOMATION}/run-once",
+        f"{_AUTOMATION}/run-once/{{id}}",
+        "/api/operations/tasks",
+        "/api/operations/tasks/{id}",
+        "/api/operations/tasks/{task_id}/items/{item_id}",
+        "/api/operations/tasks/{task_id}/items/{item_id}/recovery",
+        "/api/operations/workers",
+        "/api/operations/workers/readiness",
+        "/api/operations/problem-items",
+        "/api/operations/runs",
+        "/api/operations/runs/{id}",
+        "/api/operations/runs/{id}/items",
+        "/api/operations/runs/{id}/items/{itemId}",
+        "/api/operations/runs/{id}/records",
+        "/api/operations/runs/{id}/problem-items",
+    }
+)
+
 
 class ApiAudit:
     def __init__(self, repository: SecurityAuditRepository) -> None:
@@ -63,7 +92,7 @@ class ApiAudit:
         status: int,
     ) -> None:
         try:
-            if not skip_api_read_audit(path, method, principal):
+            if not skip_api_read_audit(path, method, principal, status=status):
                 self.record(environ, request_id, principal, method, path, action, outcome, status)
         except Exception:
             pass
@@ -71,21 +100,17 @@ class ApiAudit:
 
 def audit_route(path: str) -> str:
     parts = [part for part in path.split("/") if part]
+    if parts[:3] == ["api", "operations", "automation"]:
+        return _automation_audit_route(parts[3:])
     if len(parts) == 6 and parts[:3] == ["api", "operations", "organize"]:
         family, action = parts[3], parts[5]
         if (family, action) in {("discoveries", "analyze"), ("intents", "previews")}:
             return f"/api/operations/organize/{family}/{{id}}/{action}"
-    if len(parts) >= 3 and parts[:2] == ["api", "operations"] and parts[2] in {"tasks", "workers"}:
-        # The V2 Operations read alias names its own bounded projection
-        # without publishing an object identifier in audit evidence.
-        kind = parts[2]
-        if len(parts) == 3:
-            return f"/api/operations/{kind}"
-        if len(parts) == 4:
-            if kind == "workers" and parts[3] == "readiness":
-                return "/api/operations/workers/readiness"
-            return f"/api/operations/{kind}/{{id}}"
-        return "/api/<unmatched>"
+    if parts[:3] == ["api", "operations", "tasks"]:
+        template = audit_route("/api/" + "/".join(parts[2:]))
+        if template.startswith("/api/tasks"):
+            return "/api/operations" + template.removeprefix("/api")
+        return template
     if len(parts) == 3 and parts[:2] == ["api", "operations"] and parts[2] == "problem-items":
         return "/api/operations/problem-items"
     if len(parts) >= 3 and parts[:2] == ["api", "operations"] and parts[2] == "runs":
@@ -103,6 +128,10 @@ def audit_route(path: str) -> str:
         return "/api/<unmatched>"
     exact = {
         ("api", "tasks"),
+        ("api", "workers"),
+        ("api", "workers", "readiness"),
+        ("api", "operations", "workers"),
+        ("api", "operations", "workers", "readiness"),
         ("api", "notifications"),
         ("api", "logs"),
         ("api", "resource-libraries"),
@@ -299,7 +328,52 @@ def audit_route(path: str) -> str:
     return "/api/<unmatched>"
 
 
-def skip_api_read_audit(path: str, method: str, principal: AuditPrincipal) -> bool:
+def _automation_audit_route(path: list[str]) -> str:
+    if len(path) == 1 and path[0] in {
+        "settings",
+        "metrics",
+        "records",
+        "task-definitions",
+        "definitions",
+        "run-once",
+    }:
+        return f"{_AUTOMATION}/{path[0]}"
+    if len(path) == 2:
+        if path == ["definitions", "schedule-preview"]:
+            return f"{_AUTOMATION}/definitions/schedule-preview"
+        if path[0] in {"task-definitions", "definitions", "run-once"}:
+            return f"{_AUTOMATION}/{path[0]}/{{id}}"
+    if len(path) == 3:
+        family, _, action = path
+        if (
+            (family == "task-definitions" and action in {"occurrences", "run-once"})
+            or (family == "run-once" and action in {"cancel", "finalize"})
+            or (
+                family == "definitions"
+                and action
+                in {
+                    "publication-intent",
+                    "copy-candidate",
+                    "copy-intent",
+                    "removal-intent",
+                    "run-once",
+                    "removal-impact",
+                    "copy",
+                    "enable",
+                    "disable",
+                }
+            )
+        ):
+            return f"{_AUTOMATION}/{family}/{{id}}/{action}"
+    if len(path) == 4 and path[0] == "definitions" and path[2] == "run-once":
+        if path[3] in {"cancel", "finalize"}:
+            return f"{_AUTOMATION}/definitions/{{id}}/run-once/{path[3]}"
+    return "/api/<unmatched>"
+
+
+def skip_api_read_audit(
+    path: str, method: str, principal: AuditPrincipal, *, status: int = 0
+) -> bool:
     """Read-only journey projections must not create durable audit mutations.
 
     A browser session's page reads only project already durable state, so
@@ -315,6 +389,9 @@ def skip_api_read_audit(path: str, method: str, principal: AuditPrincipal) -> bo
     if ApiPermission.READ not in getattr(principal, "permissions", ()):
         return False
     parts = [part for part in str(path).split("/") if part]
+    if parts[:2] == ["api", "operations"]:
+        # Omit the start row before dispatch, but retain any refusal or error.
+        return status < 400 and audit_route(path) in _QUIET_OPERATIONS_READS
     if parts in (
         ["api", "management", "readiness"],
         ["api", "workers", "readiness"],
