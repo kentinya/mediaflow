@@ -1,12 +1,8 @@
-# MediaFlow Slice Closure Ledger
+# MediaFlow Historical Acceptance Records
 
-This file is the compact large-Slice ledger. Closure rules live only in
-[the development workflow](development-workflow.md). Git retains detailed Task and review history.
-
-## Current development pointer
-
-[Slice 66](../SLICE.md) is **PASS / CLOSED**. No implementation Task is active.
-Next action: A selects the next large Slice.
+This file preserves historical acceptance evidence, not current work scope. See
+[`TASK.md`](../TASK.md) for current work and Git for detailed decisions, including the
+[last Slice contract](https://github.com/kentinya/mediaflow/blob/b988ba3d75ee998dcb3832f1c52cba7aaa5266ca/SLICE.md).
 
 ## Latest accepted closure — Slice 66
 
@@ -166,8 +162,6 @@ Historical43 hold/resumption/integration and44 review details remain at
 `22a23cc61686eb2c72ce56ea0b6cc3dea4380bf4:docs/reviews/`; original identities and preservation
 refs remain in their Contracts and owner-local backups. All earlier failures, skips, evidence limits
 and explicit role/test-allocation exceptions remain disclosed, never erased or recast as acceptance.
-Current test ownership follows [Development Workflow](development-workflow.md), without changing
-past evidence.
 
 ## Closure Ledger
 

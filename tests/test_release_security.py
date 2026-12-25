@@ -14,11 +14,12 @@ REQUIRED_RELEASE_QUALITY_COMMANDS = (
     ".venv/bin/python -m unittest discover -s tests",
     ".venv/bin/python -m compileall -q mediaflow tests scripts",
 )
+TASK_VALIDATION_HEADING = "## Acceptance and checks"
 
 
 class ReleaseSecurityPolicyTests(unittest.TestCase):
     def assert_release_quality_gate_documentation(self, task: str) -> None:
-        """Keep Task test ownership explicit without copying shared full gates."""
+        """Keep affected checks and acceptance gates visible without copying commands."""
 
         first_nonempty_line = next(
             (line.strip() for line in task.splitlines() if line.strip()),
@@ -26,34 +27,9 @@ class ReleaseSecurityPolicyTests(unittest.TestCase):
         )
         if first_nonempty_line == NO_ACTIVE_TASK_HEADING:
             return
-        self.assertNotEqual(first_nonempty_line, "", "TASK.md must declare a lifecycle state")
+        self.assertTrue(first_nonempty_line.startswith("# Task: "))
         self.assertIn("docs/development-workflow.md", task)
-        self.assertTrue(
-            any(
-                marker in task
-                for marker in (
-                    "### Developer — affected tests",
-                    "**Developer — affected tests",
-                    "### Developer — 新增／修改与直接受影响测试",
-                    "**Developer — 新增／修改与直接受影响测试",
-                    "**Developer** 运行受影响测试",
-                )
-            ),
-            "the active Task must document Developer's affected-test ownership",
-        )
-        self.assertTrue(
-            any(
-                marker in task
-                for marker in (
-                    "### B — independent acceptance / full regression",
-                    "### B — acceptance and full regression",
-                    "**B — acceptance",
-                    "**B — 独立验收与完整回归",
-                    "**B** 对候选版本",
-                )
-            ),
-            "the active Task must document B's acceptance/full-regression ownership",
-        )
+        self.assertIn(TASK_VALIDATION_HEADING, task.splitlines())
 
     def test_dockerignore_covers_private_state_and_dockerfile_copies_only_runtime(self) -> None:
         dockerignore = (ROOT / ".dockerignore").read_text(encoding="utf-8")
@@ -153,9 +129,7 @@ class ReleaseSecurityPolicyTests(unittest.TestCase):
         self.assert_release_quality_gate_documentation(task)
 
     def test_no_active_task_is_legal_without_task_execution_commands(self) -> None:
-        self.assert_release_quality_gate_documentation(
-            f"{NO_ACTIVE_TASK_HEADING}\n\nNext Action: A SELECTS THE NEXT LARGE SLICE\n"
-        )
+        self.assert_release_quality_gate_documentation(f"{NO_ACTIVE_TASK_HEADING}\n")
 
     def test_shared_workflow_retains_every_release_quality_command(self) -> None:
         workflow = (ROOT / "docs/development-workflow.md").read_text(encoding="utf-8")
@@ -163,17 +137,13 @@ class ReleaseSecurityPolicyTests(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertIn(command, workflow)
 
-    def test_task_template_separates_developer_tests_from_b_acceptance(self) -> None:
+    def test_task_template_references_shared_validation(self) -> None:
         template = (ROOT / "Task/TEMPLATE.md").read_text(encoding="utf-8")
         self.assert_release_quality_gate_documentation(template)
 
-    def test_active_task_references_shared_gates_and_names_test_owners(self) -> None:
-        required = (
-            "docs/development-workflow.md#6-test-levels",
-            "### Developer — affected tests",
-            "### B — acceptance and full regression",
-        )
-        active_task = "# Task 99.1 — Test fixture\n\n" + "\n".join(required)
+    def test_active_task_references_shared_gates_and_documents_validation(self) -> None:
+        required = (TASK_VALIDATION_HEADING, "Use the gates in `docs/development-workflow.md`.")
+        active_task = "# Task: Test fixture\n\n" + "\n".join(required)
         self.assert_release_quality_gate_documentation(active_task)
 
         for declaration in required:
@@ -185,7 +155,7 @@ class ReleaseSecurityPolicyTests(unittest.TestCase):
 
         with self.assertRaises(AssertionError):
             self.assert_release_quality_gate_documentation(
-                "# Task 99.1 — Malformed fixture\n\nNO ACTIVE IMPLEMENTATION TASK\n"
+                "# Task: Malformed fixture\n\nNO ACTIVE IMPLEMENTATION TASK\n"
             )
 
 

@@ -5,7 +5,7 @@
 - V1 需求和范围见本文件。
 - V2 当前扩展和替代规则见 [V2 Requirements](v2-requirements.md)。V2 只覆盖明确列出的 V1 含义，其余 V1 约束继续有效。
 - 完整用户旅程见 [Product Experience](product-experience.md)，当前架构见 [Architecture](architecture.md)。
-- 当前 Slice、Task 和交付状态分别由 [SLICE.md](../SLICE.md)、[TASK.md](../TASK.md)、[Roadmap](roadmap.md) 和 [Progress](progress.md) 管理。
+- 当前开发范围见 [TASK.md](../TASK.md)，既往交付见[历史验收](progress.md)。
 
 ## 范围词汇
 

@@ -1,8 +1,7 @@
 # AGENTS.md
 
-MediaFlow is an automated media library organizer. Implement only the current authorized Task
-inside a committed Slice or independent minor-bug scope, or a qualifying workflow quick fix. Do not
-implement the whole project or make unrelated refactors.
+MediaFlow is an automated media library organizer. Implement only the authorized Task or a
+qualifying small fix. Do not implement the whole project or make unrelated refactors.
 
 Do not add defensive language or excessive explanations to plans, reviews, handoffs, replies, or product copy.
 
@@ -13,9 +12,8 @@ invent entry points, or use scenarios that cannot occur in real usage.
 
 ## Read before work
 
-Read this file, [Development Workflow](docs/development-workflow.md), committed `HEAD:SLICE.md`,
-the active `TASK.md` if any, and the experience for your role. Check the current pointers in
-[Roadmap](docs/roadmap.md) and [Progress](docs/progress.md).
+Read this file, [Development Workflow](docs/development-workflow.md) and the current
+[`TASK.md`](TASK.md).
 
 Read the applicable functional sections and referenced stable requirement IDs before planning or
 implementation. Use this map, then follow any references needed to understand the authorized work.
@@ -28,26 +26,22 @@ implementation. Use this map, then follow any references needed to understand th
 | Configuration, Storage, libraries, Rules or Explore | The matching [configuration](docs/v2-platform-requirements.md#configuration-and-runtime), [libraries](docs/v2-platform-requirements.md#libraries-and-files), or [recognition](docs/v2-platform-requirements.md#rules-and-recognition) section; the complete matching [Product Experience](docs/product-experience.md) journey; affected [Architecture](docs/architecture.md) CURRENT/TARGET sections |
 | Files, manual organize, Tasks, recovery, Automation or Notifications | The matching [tasks and manual organizing](docs/v2-operations-requirements.md#tasks-and-manual-organizing) or [automation and notifications](docs/v2-operations-requirements.md#automation-and-notifications) section; the complete affected [Product Experience](docs/product-experience.md) journey; affected [Architecture](docs/architecture.md) contract |
 | Architecture or domain boundary | The affected CURRENT/TARGET section in [Architecture](docs/architecture.md), plus the applicable functional V1 table in [Requirements](docs/requirements.md) and V2 section in [platform](docs/v2-platform-requirements.md) or [operations](docs/v2-operations-requirements.md) requirements |
-| Workflow, tests, review or Git lifecycle | [Development Workflow](docs/development-workflow.md) and the applicable [role experience](docs/agent-experience/) |
+| Workflow, tests, review or Git lifecycle | [Development Workflow](docs/development-workflow.md) |
 
 Follow references needed to resolve the Task boundary and relevant requirement IDs. Unrelated
 functional sections and historical evidence need not be reread on every turn.
 
 ## Authority
 
-1. This file: permanent safety, architecture, roles and scope control.
+1. This file: permanent safety, architecture and scope control.
 2. `docs/development-workflow.md`: sole lifecycle, testing, Git, review and closure authority.
 3. Requirements: complete canonical V1 scope and stable engineering/UX IDs.
 4. Product Experience: user journeys and completion semantics.
 5. V2 Requirements and Architecture: V2 extensions and CURRENT/TARGET design.
-6. Roadmap: large-Slice priority/status; Progress: accepted closure ledger.
-7. `SLICE.md`: A-owned user outcome, surfaces, boundaries, invariants, deferrals and acceptance.
-8. `TASK.md`: B-owned coherent implementation unit within a Slice or an independent minor bug,
-   or a no-active-implementation notice.
+6. `TASK.md`: the authorized change, its boundaries and acceptance, or a no-active-implementation notice.
 
 Lower documents may narrow work but cannot weaken higher safety or user outcomes. Broad product
-scope does not authorize work outside the Task's Slice or independent bug boundary; a Task cannot
-expand or close a parent or previously accepted Slice.
+scope does not authorize work beyond the requested change.
 Current documents retain current rules and decisions; detailed development history belongs in Git.
 
 ## Global AI development principles
@@ -192,40 +186,22 @@ still produce RecognitionType C. Cover this in automated tests.
 - Log levels: TRACE/DEBUG/INFO/WARN/ERROR; normal mode INFO, debug mode useful processing details.
   Never log passwords, API keys, tokens, secrets, authorization headers or cookies.
 
-## Testing and roles
+## Testing
 
 Every feature includes automated success, invalid-input, conflict, failure and important-edge-case
 coverage. Filesystem tests use temporary roots; unit tests use mocks/fakes/local servers rather
-than production SMB/OpenList/S3/TMDB or user media. Test ownership and levels live only in the
-[workflow](docs/development-workflow.md#6-test-levels): Developer runs new/changed and directly
-affected tests; B owns full regression and acceptance gates.
-
-- **A — Slice Owner / Architect / Final Reviewer:** owns large-version Slice outcomes/boundaries,
-  Roadmap boundaries and final Base..Head acceptance; only A declares a Slice `PASS / CLOSED`.
-  Independent minor bugs do not require A involvement.
-  Read [A experience](docs/agent-experience/slice-owner-architect-final-reviewer.md).
-- **B — Task Planner / Task Reviewer:** plans coherent Tasks, Difficulty/Test Level and detailed
-  actionable steps; reviews actual checkpoints; keeps fixes in the same Task. After PASS, reevaluate
-  all Slice outcomes and stop planning when they are satisfied. For an independent minor bug,
-  B directly plans, independently reviews and finishes the authorized Task under the workflow.
-  Read [B experience](docs/agent-experience/task-planner-reviewer.md).
-- **Developer — Implementation Role:** implements only the active Task or qualifying quick fix,
-  preserves safety and runs its required tests. Shares candidate and actual results in the
-  conversation or PR without a handoff-only commit. Does not plan the next Task, change Slice/Roadmap
-  boundaries, self-approve or close a Slice.
-  Read [Developer experience](docs/agent-experience/developer-implementation-role.md).
+than production SMB/OpenList/S3/TMDB or user media. Run affected tests and the acceptance gates
+for the applicable [test level](docs/development-workflow.md#4-test-levels), and report actual results.
 
 ## Scope and workspace control
 
 Create a new Git branch only when the user explicitly writes “开一个不同Git分支”. This also
 applies to creating a branch when adding a worktree.
 
-Before Task planning or implementation run `python3 scripts/check_governance.py`. For Slice Tasks,
-committed `HEAD:SLICE.md` is the scope authority; an uncheckpointed Contract is a draft. Independent
-minor bugs use the user-authorized scope and explicit standalone Task defined in the workflow.
+Before Task planning or implementation run `python3 scripts/check_governance.py`.
 Record branch/HEAD and pre-existing dirty files, and preserve them. Never
-reset/restore/checkout/clean/stash-drop unrelated
-work or silently include it in a checkpoint. Keep private configuration ignored/untracked/unstaged.
+reset/restore/checkout/clean/stash-drop unrelated work or silently include it in a checkpoint.
+Keep private configuration ignored/untracked/unstaged.
 
 No work outside the authorized Task boundary, no large unrelated refactors, no history rewriting or
 unauthorized push. Necessary architecture changes preserve compatibility where practical and

@@ -43,10 +43,10 @@
 
 | 文档 | 内容 |
 | --- | --- |
-| [开发约束](../AGENTS.md) · [开发流程](development-workflow.md) | 职责、范围、测试、审查和关闭。 |
+| [开发约束](../AGENTS.md) · [开发流程](development-workflow.md) | 授权范围、实施、验证和收尾。 |
 | [需求与稳定 ID](requirements.md) · [现行要求修订](v2-requirements.md) · [架构](architecture.md) | 产品范围、现行契约与组件边界。 |
-| [路线图](roadmap.md) · [验收账本](progress.md) | 大版本优先级、已接受范围及固定验收记录。 |
-| [当前 Slice](../SLICE.md) · [当前 Task](../TASK.md) · [Task 模板](../Task/TEMPLATE.md) | 开发范围和当前状态。 |
+| [当前 Task](../TASK.md) · [Task 模板](../Task/TEMPLATE.md) | 当前授权范围和验收。 |
+| [历史验收](progress.md) | 已交付范围和固定验收记录。 |
 
 ### 工作区反馈与独立验收
 

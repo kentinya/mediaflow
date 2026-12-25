@@ -3,13 +3,11 @@
 @AGENTS.md
 
 Follow [AGENTS.md](AGENTS.md) and the sole [Development Workflow](docs/development-workflow.md).
-Committed `SLICE.md` plus the active `TASK.md` define Slice implementation scope. Independent
-minor bugs use the user-authorized standalone Task under the workflow, with B owning completion.
-Role assignment alone does not authorize sub-agent creation or implementation of a planning-only request.
+Use `TASK.md` for the authorized implementation scope. A planning-only request does not authorize
+implementation. Delegate only when explicitly requested.
 
-Proceed autonomously through authorized in-scope work, affected tests, necessary fixes and handoff.
-Developer runs new/changed/directly affected tests; B runs full regression and acceptance. Do not
-ask whether to continue an obvious authorized step or run the assigned tests.
+Proceed through authorized in-scope work, necessary fixes, affected tests and applicable acceptance
+gates. Report actual results. Do not ask whether to continue an obvious authorized step.
 
 Ask only for material ambiguity, missing external authority/credentials, destructive effects or
 risk of overwriting unrelated work. Before planning/implementation run `scripts/check_governance.py`

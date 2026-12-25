@@ -8,8 +8,7 @@ Current route: `/resourcelib/files`; MediaLibrary has its
 [separate specification](media-library-page-visual-spec.md). Old library URLs provide route recovery.
 
 This file owns Files/shared-shell composition and controlled visual acceptance, not live work scope.
-[SLICE.md](../SLICE.md) and [TASK.md](../TASK.md) identify authorized work under the
-[workflow](development-workflow.md); [Progress](progress.md) records large-Slice acceptance.
+[TASK.md](../TASK.md) identifies authorized work under the [workflow](development-workflow.md).
 The [accepted browse correction](https://github.com/kentinya/mediaflow/blob/53bcc0a3d6e6506bec23dfa92aa35e27cc1864f5/TASK.md#patch-20261113-2--b-pass)
 records the notice removal, shared list/grid feedback, current-page sorting and session column widths
 specified below; it does not reopen an accepted Slice.
@@ -343,5 +342,4 @@ Upload/Download delivery facts remain in the original Git closures; neither is a
       stays within the revised Files journey.
 
 Historical browser evidence, visual differences, Task history and final review remain in Git at
-the accepted ranges listed in [Progress](progress.md). Root Slice is the current Contract, not the
-old closure packet. This document does not select the next Slice or change its product boundaries.
+the accepted ranges listed in the [historical acceptance records](progress.md).

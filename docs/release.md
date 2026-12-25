@@ -16,7 +16,7 @@
 
 ## Quality gate
 
-以拟发布的精确源码和制品为准。通过工作流规定的 Python、Web、真实浏览器、打包和安全检查，保留镜像及 wheel 标识。[测试等级与门禁](development-workflow.md#6-test-levels)
+以拟发布的精确源码和制品为准。通过工作流规定的 Python、Web、真实浏览器、打包和安全检查，保留镜像及 wheel 标识。[测试等级与门禁](development-workflow.md#4-test-levels)
 
 ```bash
 release_dir=$(mktemp -d /tmp/mediaflow-release.XXXXXX)

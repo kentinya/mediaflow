@@ -1,8 +1,7 @@
 # MediaFlow Configuration Architecture and Operator Guide
 
 This document describes the configuration behavior implemented by the current repository. It is an
-operator guide, not a Phase or Task log. Large-Slice status is maintained in
-[`roadmap.md`](roadmap.md), [`progress.md`](progress.md) and [`SLICE.md`](../SLICE.md).
+operator guide, not a development log.
 
 ## Configuration authority
 
@@ -595,7 +594,7 @@ without rechecking or replaying the old request. Publishing itself starts no med
 Scan/Preview/FileIndex retirement remains intact.
 Production uses the fixed `python -m mediaflow.resident_entry api` Waitress entry; there is no
 separate development listener or command override.
-See [Roadmap](roadmap.md), [Progress](progress.md) and [Deployment](deployment.md) for their own facts.
+See [Deployment](deployment.md) for service commands and deployment constraints.
 
 ### Operational setting meanings
 
