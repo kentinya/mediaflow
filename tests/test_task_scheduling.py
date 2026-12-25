@@ -1283,6 +1283,20 @@ class SourceVersionIntegrityTests(SchedulingKernelTestCase):
 
 
 class PortConformanceTests(unittest.TestCase):
+    def test_runtime_components_share_the_read_only_connection_and_lock(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory, "runtime.sqlite3")
+            with SQLiteTaskRepository(database):
+                pass
+            with SQLiteTaskRepository(database, read_only=True) as repository:
+                self.assertEqual((object,), SQLiteTaskRepository.__bases__)
+                for name, component in vars(repository._repositories).items():
+                    with self.subTest(component=name):
+                        self.assertIs(repository._connection, component._connection)
+                        self.assertIs(repository._lock, component._lock)
+                self.assertEqual(0, repository.operations_runs_window().total)
+                self.assertEqual((), repository.list_tasks())
+
     def test_the_sqlite_repository_implements_the_declared_port(self) -> None:
         """The application depends on the port; the port must stay truthful."""
 
@@ -1336,6 +1350,7 @@ class TransitionBoundaryTests(unittest.TestCase):
             "infrastructure/sqlite_runtime.py",
             "infrastructure/sqlite_runtime_schema.py",
             "infrastructure/sqlite_task_queue.py",
+            "infrastructure/sqlite_task_recovery.py",
             "infrastructure/sqlite_task_statements.py",
             # These transaction groups use the repository's shared Task queue.
             "infrastructure/sqlite_automation_schedule.py",

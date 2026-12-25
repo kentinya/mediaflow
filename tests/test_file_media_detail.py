@@ -803,7 +803,7 @@ class FileMediaDetailTests(unittest.TestCase):
                 )
                 evidence = build_pipeline_evidence(task, item, outcome="success")
                 with patch.object(
-                    SQLiteTaskRepository,
+                    repository._repositories.records,
                     "_evidence_values",
                     side_effect=RuntimeError("evidence persistence failed"),
                 ):

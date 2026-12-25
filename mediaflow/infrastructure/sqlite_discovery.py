@@ -13,6 +13,7 @@ import sqlite3
 from _thread import RLock
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from mediaflow.domain.manual_execution import (
@@ -75,6 +76,9 @@ from mediaflow.infrastructure.sqlite_task_statements import (
 )
 from mediaflow.infrastructure.sqlite_token_authority import require_live_api_token
 
+if TYPE_CHECKING:
+    from mediaflow.infrastructure.sqlite_runtime_repositories import SQLiteRuntimeRepositories
+
 
 def _legacy_discovery_error(raw: object) -> object:
     """Read the retired positional ``False`` admission error as "no error".
@@ -109,11 +113,15 @@ def _valid_admission_request_id(value: object) -> bool:
     return str(parsed) == value
 
 
-class SQLiteDiscoveryMixin:
+class SQLiteDiscoveryRepository:
     """Durable discovery scope, original request receipts and fenced plan publication."""
 
-    _connection: sqlite3.Connection
-    _lock: RLock
+    def __init__(
+        self, connection: sqlite3.Connection, lock: RLock, repositories: SQLiteRuntimeRepositories
+    ) -> None:
+        self._connection = connection
+        self._lock = lock
+        self._repositories = repositories
 
     # ------------------------------------------------------------------
     # Bounded media discovery (Slice 44 RO-6)
@@ -737,7 +745,7 @@ class SQLiteDiscoveryMixin:
                 )
                 if scheduling is not None:
                     if scheduling.admission_request_id is not None:
-                        existing = self._scheduled_admission_locked(
+                        existing = self._repositories.queue._scheduled_admission_locked(
                             scheduling.admission_principal, scheduling.admission_request_id
                         )
                         if existing is not None:
@@ -748,9 +756,9 @@ class SQLiteDiscoveryMixin:
                                 "this discovery admission identity already exists",
                                 details={"taskId": existing[0].task_id},
                             )
-                    if self._scheduled_capacity_use_locked() >= capacity:
+                    if self._repositories.queue._scheduled_capacity_use_locked() >= capacity:
                         raise TaskQueueFull(SHARED_TASK_CAPACITY_FULL_MESSAGE)
-                refused_sources = self._reserve_admitted_sources_locked(
+                refused_sources = self._repositories.ownership._reserve_admitted_sources_locked(
                     discovery, reserve_sources=reserve_sources
                 )
                 if refused_sources:
@@ -764,14 +772,17 @@ class SQLiteDiscoveryMixin:
                     )
                 self._connection.execute(
                     _TASK_INSERT,
-                    self._task_values(task),
+                    self._repositories.records._task_values(task),
                 )
                 if scheduling is not None:
                     self._connection.execute(
-                        _TASK_SCHEDULING_INSERT, self._scheduling_values(scheduling)
+                        _TASK_SCHEDULING_INSERT,
+                        self._repositories.queue._scheduling_values(scheduling),
                     )
                 if display is not None:
-                    self._insert_run_display_locked(task.task_id, display, task.created_at)
+                    self._repositories.records._insert_run_display_locked(
+                        task.task_id, display, task.created_at
+                    )
                 admission_signature = self._admission_signature(discovery)
                 settled_flow = sorted(value.value for value in SETTLED_TASK_FLOW_STATUSES)
                 open_match = self._connection.execute(
@@ -907,19 +918,23 @@ class SQLiteDiscoveryMixin:
                             "taskId": held,
                         },
                     )
-                if self._scheduled_capacity_use_locked() >= capacity:
+                if self._repositories.queue._scheduled_capacity_use_locked() >= capacity:
                     raise TaskQueueFull(SHARED_TASK_CAPACITY_FULL_MESSAGE)
                 self._connection.execute(
                     _TASK_INSERT,
-                    self._task_values(task),
+                    self._repositories.records._task_values(task),
                 )
                 self._connection.execute(
-                    _TASK_SCHEDULING_INSERT, self._scheduling_values(scheduling)
+                    _TASK_SCHEDULING_INSERT, self._repositories.queue._scheduling_values(scheduling)
                 )
                 if display is not None:
-                    self._insert_run_display_locked(task.task_id, display, task.created_at)
+                    self._repositories.records._insert_run_display_locked(
+                        task.task_id, display, task.created_at
+                    )
                 for item in items:
-                    self._connection.execute(_TASK_ITEM_INSERT, self._item_values(item))
+                    self._connection.execute(
+                        _TASK_ITEM_INSERT, self._repositories.records._item_values(item)
+                    )
                 cursor = self._connection.execute(
                     "UPDATE media_discoveries SET status=?, version=?, budgets_json=?, "
                     "progress_json=?, sources_json=?, intent_id=?, frozen_at=?, attempts=?, "
@@ -1063,7 +1078,7 @@ class SQLiteDiscoveryMixin:
                     # A started execution is never re-owned or replayed; its
                     # recorded attempts and effects stay exactly as they are.
                     self._connection.rollback()
-                    return self.get_manual_execution(execution_id)
+                    return self._repositories.executions.get_manual_execution(execution_id)
                 if scheduling.task_id != row["task_id"]:
                     raise ValueError("the pre-change execution Task identity does not match")
                 if scheduling.admission_principal != row["actor"]:
@@ -1080,7 +1095,7 @@ class SQLiteDiscoveryMixin:
                     or task["configuration_snapshot_digest"] != row["configuration_snapshot_digest"]
                 ):
                     raise ValueError("the pre-change execution Task is no longer its pin owner")
-                state = self._scheduled_state_locked(row["task_id"])
+                state = self._repositories.queue._scheduled_state_locked(row["task_id"])
                 if state is not None:
                     # A concurrent or repeated settlement of this same confirmed
                     # work already registered the original Task.  The first
@@ -1101,7 +1116,7 @@ class SQLiteDiscoveryMixin:
                             now=now,
                         )
                     self._connection.commit()
-                    return self.get_manual_execution(execution_id)
+                    return self._repositories.executions.get_manual_execution(execution_id)
                 authorization = self._connection.execute(
                     "SELECT status, execution_id FROM manual_execution_authorizations "
                     "WHERE authorization_id=?",
@@ -1152,10 +1167,10 @@ class SQLiteDiscoveryMixin:
                 # boundary: the pre-change admission published it RUNNING, and
                 # only this continuation may turn it back into queued machine
                 # work.
-                if self._scheduled_capacity_use_locked() >= capacity:
+                if self._repositories.queue._scheduled_capacity_use_locked() >= capacity:
                     raise TaskQueueFull(SHARED_TASK_CAPACITY_FULL_MESSAGE)
                 self._connection.execute(
-                    _TASK_SCHEDULING_INSERT, self._scheduling_values(scheduling)
+                    _TASK_SCHEDULING_INSERT, self._repositories.queue._scheduling_values(scheduling)
                 )
                 updated = self._connection.execute(
                     "UPDATE tasks SET status=?, updated_at=? WHERE task_id=? AND status=?",
@@ -1184,7 +1199,7 @@ class SQLiteDiscoveryMixin:
             except BaseException:
                 self._connection.rollback()
                 raise
-        return self.get_manual_execution(execution_id)
+        return self._repositories.executions.get_manual_execution(execution_id)
 
     def _link_confirmed_execution_discovery_locked(
         self,
@@ -1302,7 +1317,7 @@ class SQLiteDiscoveryMixin:
                     )
                 for entry in entries:
                     storage_path = canonical.get(entry.path)
-                    owned = self.find_owned_source_work(
+                    owned = self._repositories.ownership.find_owned_source_work(
                         storage_id=discovery.storage_id,
                         source_path=entry.path,
                         storage_path=storage_path,
@@ -1913,7 +1928,7 @@ class SQLiteDiscoveryMixin:
             storage_path = storage_value
             relative = library_relative(storage_value)
             recorded_fingerprint = source.get("fingerprint")
-            owned = self.find_owned_source_work(
+            owned = self._repositories.ownership.find_owned_source_work(
                 storage_id=discovery.storage_id,
                 source_path=relative,
                 storage_path=storage_path,
@@ -2037,13 +2052,13 @@ class SQLiteDiscoveryMixin:
         if not isinstance(claim_token, str) or not claim_token.strip():
             raise ValueError("media discovery claim token is invalid")
         values = tuple(plan.items)
-        self._validate_manual_preview_projection(plan, values)
+        self._repositories.plans._validate_manual_preview_projection(plan, values)
         with self._lock:
             self._connection.execute("BEGIN IMMEDIATE")
             try:
                 # The plan rows first: their guards (intent identity/version,
                 # item versions) must all hold, otherwise nothing is published.
-                self._publish_manual_preview_rows(plan, values)
+                self._repositories.plans._publish_manual_preview_rows(plan, values)
                 cursor = self._connection.execute(
                     "UPDATE media_discoveries SET status=?, version=?, progress_json=?, "
                     "sources_json=?, attempts=?, error=?, updated_at=?, preview_id=?, "
@@ -2069,7 +2084,9 @@ class SQLiteDiscoveryMixin:
                     current = self._load_media_discovery_locked(discovery.discovery_id)
                     self._raise_discovery_write_conflict(current, discovery, claim_token)
                 if discovery.organize_task_id is not None:
-                    scheduling = self._scheduled_state_locked(discovery.organize_task_id)
+                    scheduling = self._repositories.queue._scheduled_state_locked(
+                        discovery.organize_task_id
+                    )
                     if scheduling is not None:
                         if (
                             scheduling.claim_token != claim_token
@@ -2104,10 +2121,11 @@ class SQLiteDiscoveryMixin:
                                 if existing_status in SETTLED_ITEM_STATUSES:
                                     continue
                                 if value.status is ManualPreviewItemStatus.PREVIEWED:
+                                    reviews = self._repositories.reviews
                                     if (
                                         existing_status is TaskItemStatus.PENDING
                                         and existing["stage"].endswith("_resolved")
-                                        and self._item_matches_analyzed_source(existing, source)
+                                        and reviews._item_matches_analyzed_source(existing, source)
                                     ):
                                         self._connection.execute(
                                             "UPDATE task_items SET status=?, stage=?, error=NULL, "
@@ -2161,15 +2179,19 @@ class SQLiteDiscoveryMixin:
                                 source_fingerprint_state=source.occurrence_state,
                                 source_observed_at=source.observed_at,
                             )
-                            self._connection.execute(_TASK_ITEM_INSERT, self._item_values(item))
-                        self._refresh_task_item_counts_locked(discovery.organize_task_id)
+                            self._connection.execute(
+                                _TASK_ITEM_INSERT, self._repositories.records._item_values(item)
+                            )
+                        self._repositories.queue._refresh_task_item_counts_locked(
+                            discovery.organize_task_id
+                        )
                 self._connection.commit()
             except BaseException:
                 self._connection.rollback()
                 raise
         return (
             self.get_media_discovery(discovery.discovery_id),
-            self.get_manual_preview(plan.preview_id),
+            self._repositories.plans.get_manual_preview(plan.preview_id),
         )
 
     def settle_media_discovery_control(

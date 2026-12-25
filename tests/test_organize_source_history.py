@@ -1636,7 +1636,7 @@ class AutomaticAdmissionHistoryRaceTests(_SourceHistoryJourneyTests):
             provider = value.provider_registry.resolve("tmdb")
             with (
                 patch.object(
-                    value.repository,
+                    value.repository._repositories.ownership,
                     "latest_organize_source_outcome",
                     side_effect=RuntimeError("injected history read failure"),
                 ),

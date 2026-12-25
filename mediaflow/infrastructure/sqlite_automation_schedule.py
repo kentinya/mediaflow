@@ -12,6 +12,7 @@ import sqlite3
 from _thread import RLock
 from collections.abc import Iterable
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from mediaflow.domain.automation import (
     AutomationDefinitionDueState,
@@ -35,12 +36,19 @@ from mediaflow.infrastructure.sqlite_task_statements import (
     _TASK_SCHEDULING_INSERT,
 )
 
+if TYPE_CHECKING:
+    from mediaflow.infrastructure.sqlite_runtime_repositories import SQLiteRuntimeRepositories
 
-class SQLiteAutomationScheduleMixin:
+
+class SQLiteAutomationScheduleRepository:
     """Automation due state and atomic definition occurrence admission."""
 
-    _connection: sqlite3.Connection
-    _lock: RLock
+    def __init__(
+        self, connection: sqlite3.Connection, lock: RLock, repositories: SQLiteRuntimeRepositories
+    ) -> None:
+        self._connection = connection
+        self._lock = lock
+        self._repositories = repositories
 
     def get_automation_definition_due_state(
         self, definition_id: str
@@ -216,7 +224,7 @@ class SQLiteAutomationScheduleMixin:
         """
 
         require_capacity(capacity)
-        self._require_scheduled_admission_values(task, scheduling)
+        self._repositories.queue._require_scheduled_admission_values(task, scheduling)
         if occurrence.definition_id != definition_id:
             raise ValueError("automation definition occurrence identity does not match")
         if occurrence.task_id != task.task_id:
@@ -231,7 +239,7 @@ class SQLiteAutomationScheduleMixin:
         with self._lock:
             self._connection.execute("BEGIN IMMEDIATE")
             try:
-                if self._scheduled_capacity_use_locked() >= capacity:
+                if self._repositories.queue._scheduled_capacity_use_locked() >= capacity:
                     self._connection.rollback()
                     return None
                 cursor = self._connection.execute(
@@ -257,11 +265,15 @@ class SQLiteAutomationScheduleMixin:
                 if cursor.rowcount != 1:
                     self._connection.rollback()
                     return None
-                self._connection.execute(_TASK_INSERT, self._task_values(task))
-                if display is not None:
-                    self._insert_run_display_locked(task.task_id, display, task.created_at)
                 self._connection.execute(
-                    _TASK_SCHEDULING_INSERT, self._scheduling_values(scheduling)
+                    _TASK_INSERT, self._repositories.records._task_values(task)
+                )
+                if display is not None:
+                    self._repositories.records._insert_run_display_locked(
+                        task.task_id, display, task.created_at
+                    )
+                self._connection.execute(
+                    _TASK_SCHEDULING_INSERT, self._repositories.queue._scheduling_values(scheduling)
                 )
                 self._connection.execute(
                     "INSERT INTO automation_definition_occurrences "
@@ -451,9 +463,3 @@ class SQLiteAutomationScheduleMixin:
             row["next_action"],
             row["linked_failure_category"] if "linked_failure_category" in columns else None,
         )
-
-    # Compatibility spellings used by application adapters and migration probes.
-    get_automation_task_definition_due_state = get_automation_definition_due_state
-    initialize_automation_task_definition_due_state = initialize_automation_definition_due_state
-    get_latest_automation_occurrence = get_latest_automation_definition_occurrence
-    list_automation_occurrences = list_automation_definition_occurrences

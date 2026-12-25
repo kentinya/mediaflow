@@ -182,7 +182,8 @@ class ManualOrganizeExecutionWorker:
             )
             with repository._lock, repository._connection:
                 repository._connection.execute(
-                    _TASK_SCHEDULING_INSERT, repository._scheduling_values(state)
+                    _TASK_SCHEDULING_INSERT,
+                    repository._repositories.queue._scheduling_values(state),
                 )
                 repository._connection.execute(
                     "UPDATE tasks SET status='pending', updated_at=? WHERE task_id=?",

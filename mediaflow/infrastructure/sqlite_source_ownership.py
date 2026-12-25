@@ -13,6 +13,7 @@ import sqlite3
 from _thread import RLock
 from datetime import datetime
 from types import SimpleNamespace
+from typing import TYPE_CHECKING
 
 from mediaflow.domain.media_discovery import (
     DiscoveryEntryKind,
@@ -48,12 +49,19 @@ from mediaflow.infrastructure.sqlite_task_statements import (
     _TASK_ITEM_UPSERT,
 )
 
+if TYPE_CHECKING:
+    from mediaflow.infrastructure.sqlite_runtime_repositories import SQLiteRuntimeRepositories
 
-class SQLiteSourceOwnershipMixin:
+
+class SQLiteSourceOwnershipRepository:
     """Cross-entry source ownership, version matching and history reads."""
 
-    _connection: sqlite3.Connection
-    _lock: RLock
+    def __init__(
+        self, connection: sqlite3.Connection, lock: RLock, repositories: SQLiteRuntimeRepositories
+    ) -> None:
+        self._connection = connection
+        self._lock = lock
+        self._repositories = repositories
 
     def _reserve_admitted_sources_locked(
         self, discovery: MediaDiscovery, *, reserve_sources=None
@@ -164,8 +172,10 @@ class SQLiteSourceOwnershipMixin:
                 if owner is not None:
                     self._connection.rollback()
                     return owner
-                bound = self._bind_item_to_current_occurrence(item)
-                self._connection.execute(_TASK_ITEM_UPSERT, self._item_values(bound))
+                bound = self._repositories.records._bind_item_to_current_occurrence(item)
+                self._connection.execute(
+                    _TASK_ITEM_UPSERT, self._repositories.records._item_values(bound)
+                )
                 self._connection.commit()
             except BaseException:
                 self._connection.rollback()
@@ -662,7 +672,7 @@ class SQLiteSourceOwnershipMixin:
             if not applicable:
                 continue
             owner_task_id = row["task_id"]
-            state = self._scheduled_state_locked(owner_task_id)
+            state = self._repositories.queue._scheduled_state_locked(owner_task_id)
             if state is None or state.queue_state not in {
                 TaskQueueState.QUEUED,
                 TaskQueueState.CLAIMED,
@@ -706,7 +716,7 @@ class SQLiteSourceOwnershipMixin:
         human-waiting, remaining machine work keeps the claim and the slot.
         """
 
-        state = self._scheduled_state_locked(task_id)
+        state = self._repositories.queue._scheduled_state_locked(task_id)
         if state is None:
             return "missing"
         if state.mutation_item_id in handed_off_item_ids:

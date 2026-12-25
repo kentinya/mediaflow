@@ -57,11 +57,12 @@ def _historical_notification_event_type(value: str) -> NotificationEventType:
     return accepted_notification_event_type(value)
 
 
-class SQLiteNotificationDeliveryMixin:
+class SQLiteNotificationDeliveryRepository:
     """Store and fence delivery attempts using the host repository's lock."""
 
-    _connection: sqlite3.Connection
-    _lock: RLock
+    def __init__(self, connection: sqlite3.Connection, lock: RLock) -> None:
+        self._connection = connection
+        self._lock = lock
 
     def create_delivery(self, delivery: NotificationDelivery) -> bool:
         with self._lock, self._connection:

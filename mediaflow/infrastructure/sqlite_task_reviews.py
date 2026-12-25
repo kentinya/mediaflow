@@ -13,6 +13,7 @@ import sqlite3
 from _thread import RLock
 from dataclasses import replace
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 from uuid import NAMESPACE_URL, uuid5
 
 from mediaflow.domain.classification_review import (
@@ -59,6 +60,9 @@ from mediaflow.infrastructure.sqlite_task_statements import (
     _TASK_ITEM_UPSERT,
 )
 
+if TYPE_CHECKING:
+    from mediaflow.infrastructure.sqlite_runtime_repositories import SQLiteRuntimeRepositories
+
 # The durable problem row and human-waiting state of each native organizing
 # problem, used by the Files-admitted Task's own per-item projection.  A
 # repeated analysis of the same verified occurrence reuses the one unresolved
@@ -87,11 +91,15 @@ _PROBLEM_REVIEW_TABLES = {
 }
 
 
-class SQLiteTaskReviewMixin:
+class SQLiteTaskReviewRepository:
     """Four-type review, confirmation and decision evidence persistence."""
 
-    _connection: sqlite3.Connection
-    _lock: RLock
+    def __init__(
+        self, connection: sqlite3.Connection, lock: RLock, repositories: SQLiteRuntimeRepositories
+    ) -> None:
+        self._connection = connection
+        self._lock = lock
+        self._repositories = repositories
 
     def list_file_review_links(
         self, storage_id: str, path: str, *, limit: int = 100
@@ -167,7 +175,7 @@ class SQLiteTaskReviewMixin:
 
         with self._lock, self._connection:
             if evidence is not None:
-                self._append_evidence_locked(evidence)
+                self._repositories.records._append_evidence_locked(evidence)
             self._connection.execute(
                 """INSERT INTO conflict_confirmations VALUES
                 (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
@@ -244,7 +252,7 @@ class SQLiteTaskReviewMixin:
 
         with self._lock, self._connection:
             if evidence is not None:
-                self._append_evidence_locked(evidence)
+                self._repositories.records._append_evidence_locked(evidence)
             self._connection.execute(
                 """INSERT INTO metadata_corrections VALUES
                 (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
@@ -301,7 +309,7 @@ class SQLiteTaskReviewMixin:
 
     def _reopen_metadata_correction_locked(self, review, item, evidence) -> None:
         if evidence is not None:
-            self._append_evidence_locked(evidence)
+            self._repositories.records._append_evidence_locked(evidence)
         cursor = self._connection.execute(
             """UPDATE metadata_corrections SET status=?, outcome=?, updated_at=?,
             decided_at=NULL, actor=NULL
@@ -372,7 +380,7 @@ class SQLiteTaskReviewMixin:
         if source is None:
             raise ValueError("the analyzed source identity is required")
         storage_path = source.path
-        task = self.get_task(task_id)
+        task = self._repositories.records.get_task(task_id)
         if task is None:
             raise ValueError("the admitted organizing Task was not found")
         # The TaskItem identity includes the verified *occurrence*, exactly like
@@ -435,7 +443,9 @@ class SQLiteTaskReviewMixin:
                         ),
                         source_observed_at=getattr(source, "observed_at", None),
                     )
-                    self._connection.execute(_TASK_ITEM_INSERT, self._item_values(item))
+                    self._connection.execute(
+                        _TASK_ITEM_INSERT, self._repositories.records._item_values(item)
+                    )
                 self._connection.commit()
             except BaseException:
                 self._connection.rollback()
@@ -445,7 +455,7 @@ class SQLiteTaskReviewMixin:
         # exact state first.  The item was admitted by this same analysis under
         # this Task, so the transition is the shared pipeline's own boundary and
         # never reopens a settled item.
-        item = self.get_item(item_id)
+        item = self._repositories.records.get_item(item_id)
         if item is None:
             return None
         if item.status in SETTLED_ITEM_STATUSES:
@@ -480,7 +490,9 @@ class SQLiteTaskReviewMixin:
             # re-admitted Task and must not be routed through the legacy
             # unfenced writer, which now refuses a kernel-managed Task.
             with self._lock, self._connection:
-                self._connection.execute(_TASK_ITEM_UPSERT, self._item_values(item))
+                self._connection.execute(
+                    _TASK_ITEM_UPSERT, self._repositories.records._item_values(item)
+                )
         try:
             if problem == "recognition":
                 from mediaflow.application.recognition_review import RecognitionReviewService
@@ -615,7 +627,9 @@ class SQLiteTaskReviewMixin:
             error=error,
         )
         with self._lock, self._connection:
-            self._connection.execute(_TASK_ITEM_UPSERT, self._item_values(projected))
+            self._connection.execute(
+                _TASK_ITEM_UPSERT, self._repositories.records._item_values(projected)
+            )
 
     def create_recognition_review(self, review, choices, item) -> None:
         with self._lock, self._connection:
@@ -663,7 +677,7 @@ class SQLiteTaskReviewMixin:
 
         with self._lock, self._connection:
             if evidence is not None:
-                self._append_evidence_locked(evidence)
+                self._repositories.records._append_evidence_locked(evidence)
             self._connection.execute(
                 """INSERT INTO recognition_reviews VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
@@ -856,7 +870,7 @@ class SQLiteTaskReviewMixin:
 
         with self._lock, self._connection:
             if evidence is not None:
-                self._append_evidence_locked(evidence)
+                self._repositories.records._append_evidence_locked(evidence)
             self._connection.execute(
                 """INSERT INTO metadata_reviews
                 (review_id, task_id, item_id, source_storage_id, source_path, recognition_type,
@@ -956,7 +970,7 @@ class SQLiteTaskReviewMixin:
 
     def _reopen_metadata_review_locked(self, review, candidates, item, evidence) -> None:
         if evidence is not None:
-            self._append_evidence_locked(evidence)
+            self._repositories.records._append_evidence_locked(evidence)
         cursor = self._connection.execute(
             """UPDATE metadata_reviews SET query=?, outcome=?, status=?, updated_at=?,
             selected_rank=NULL, selected_provider=NULL, selected_provider_id=NULL,
@@ -1177,7 +1191,7 @@ class SQLiteTaskReviewMixin:
 
         with self._lock, self._connection:
             if evidence is not None:
-                self._append_evidence_locked(evidence)
+                self._repositories.records._append_evidence_locked(evidence)
             self._connection.execute(
                 """INSERT INTO classification_reviews
                 (review_id, task_id, item_id, source_storage_id, source_path, recognition_type,
@@ -1519,7 +1533,7 @@ class SQLiteTaskReviewMixin:
                 if cursor.rowcount != 1:
                     raise ValueError("confirmation TaskItem is not waiting for confirmation")
                 if item.status is TaskItemStatus.SKIPPED:
-                    task_settled = self._settle_last_decided_item_locked(
+                    task_settled = self._repositories.recovery._settle_last_decided_item_locked(
                         item.task_id, item.updated_at
                     )
             self._connection.execute(
@@ -1535,7 +1549,7 @@ class SQLiteTaskReviewMixin:
                 ),
             )
         if task_settled:
-            self._publish_settled_task(confirmation.task_id)
+            self._repositories.queue._publish_settled_task(confirmation.task_id)
 
     def list_confirmation_audit(self, confirmation_id: str) -> tuple[ConflictDecisionAudit, ...]:
         with self._lock:

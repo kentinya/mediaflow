@@ -658,7 +658,7 @@ class BeginScheduledItemOwnershipBoundaryTests(unittest.TestCase):
 
         task_id, claim = self._admit_and_begin("worker-1")
         with patch.object(
-            self.repository,
+            self.repository._repositories.ownership,
             "latest_organize_source_outcome",
             side_effect=RuntimeError("injected history read failure"),
         ):

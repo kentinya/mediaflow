@@ -11,8 +11,10 @@ import sqlite3
 #: generation-carrying release never matches it, so an upgraded row is neither
 #: unlocked nor broadly releasable during migration.
 from _thread import RLock
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime, timedelta
+from typing import TYPE_CHECKING
 
 from mediaflow.domain.api_tokens import (
     API_TOKEN_RUN_ONCE_ADMISSION,
@@ -100,6 +102,9 @@ from mediaflow.infrastructure.sqlite_task_statements import (
 )
 from mediaflow.infrastructure.sqlite_token_authority import require_live_api_token
 
+if TYPE_CHECKING:
+    from mediaflow.infrastructure.sqlite_runtime_repositories import SQLiteRuntimeRepositories
+
 #: TaskItem states from which a fresh attempt may start under the scheduling
 #: kernel.  A processed item that already recorded a success/ignore/dry-run is
 #: history, a waiting item needs its decision first, and a processing item is
@@ -165,11 +170,24 @@ _TERMINAL_MANUAL_EXECUTION_STATUSES = frozenset(
 )
 
 
-class SQLiteTaskQueueMixin:
+class SQLiteTaskQueueRepository:
     """Task queue admission, claim fencing and atomic progress and outcome publication."""
 
-    _connection: sqlite3.Connection
-    _lock: RLock
+    def __init__(
+        self, connection: sqlite3.Connection, lock: RLock, repositories: SQLiteRuntimeRepositories
+    ) -> None:
+        self._connection = connection
+        self._lock = lock
+        self._repositories = repositories
+        # Terminal observers run only after the queue's transaction commits.
+        self._task_terminal_observers: list[Callable[[object], None]] = []
+
+    def add_task_terminal_observer(self, observer: Callable[[object], None]) -> None:
+        """Register one post-commit observer of a settled organizing Task."""
+
+        if not callable(observer):
+            raise ValueError("a Task terminal observer must be callable")
+        self._task_terminal_observers.append(observer)
 
     # -- Task scheduling kernel (Slice 47) ----------------------------------
     #
@@ -247,9 +265,13 @@ class SQLiteTaskQueueMixin:
                         raise TaskAdmissionConflict(
                             "the request identity already admitted different work"
                         ) from error
-                self._connection.execute(_TASK_INSERT, self._task_values(task))
+                self._connection.execute(
+                    _TASK_INSERT, self._repositories.records._task_values(task)
+                )
                 if display is not None:
-                    self._insert_run_display_locked(task.task_id, display, task.created_at)
+                    self._repositories.records._insert_run_display_locked(
+                        task.task_id, display, task.created_at
+                    )
                 self._connection.execute(_TASK_SCHEDULING_INSERT, self._scheduling_values(state))
             except BaseException:
                 self._connection.rollback()
@@ -323,7 +345,7 @@ class SQLiteTaskQueueMixin:
             row = self._connection.execute(
                 "SELECT * FROM tasks WHERE task_id=?", (task_id,)
             ).fetchone()
-        return self._task(row) if row else None
+        return self._repositories.records._task(row) if row else None
 
     def get_task_scheduling(self, task_id: str) -> TaskSchedulingState | None:
         with self._lock:
@@ -356,7 +378,7 @@ class SQLiteTaskQueueMixin:
         absolutely.
         """
 
-        self._require_claim_values(worker_id, claim_token, lease_seconds)
+        self._repositories.discovery._require_claim_values(worker_id, claim_token, lease_seconds)
         if now.tzinfo is None:
             raise ValueError("Task claim timestamp needs timezone")
         expires_at = now + timedelta(seconds=float(lease_seconds))
@@ -404,7 +426,7 @@ class SQLiteTaskQueueMixin:
                 self._connection.rollback()
                 raise
             self._connection.commit()
-        return ScheduledTaskClaim(self._task(task_row), state)
+        return ScheduledTaskClaim(self._repositories.records._task(task_row), state)
 
     def claim_scheduled_task(
         self,
@@ -427,7 +449,7 @@ class SQLiteTaskQueueMixin:
         """
 
         bounded_text(task_id, "claim Task identity", maximum=200)
-        self._require_claim_values(worker_id, claim_token, lease_seconds)
+        self._repositories.discovery._require_claim_values(worker_id, claim_token, lease_seconds)
         if now.tzinfo is None:
             raise ValueError("Task claim timestamp needs timezone")
         expires_at = now + timedelta(seconds=float(lease_seconds))
@@ -475,7 +497,7 @@ class SQLiteTaskQueueMixin:
                 self._connection.rollback()
                 raise
             self._connection.commit()
-        return ScheduledTaskClaim(self._task(task_row), state)
+        return ScheduledTaskClaim(self._repositories.records._task(task_row), state)
 
     def heartbeat_scheduled_claim(
         self, fence: TaskClaimFence, *, lease_seconds: float
@@ -639,7 +661,7 @@ class SQLiteTaskQueueMixin:
         control = TaskControl(control)
         if now.tzinfo is None:
             raise ValueError("Task control timestamp needs timezone")
-        current = self.get_media_discovery(discovery.discovery_id)
+        current = self._repositories.discovery.get_media_discovery(discovery.discovery_id)
         if current is None:
             raise DiscoveryUnavailable("the discovery is no longer readable")
         if current.version != expected_version:
@@ -671,7 +693,7 @@ class SQLiteTaskQueueMixin:
         ).fetchone()
         if task_row is None:
             raise LookupError(f"task {task_id!r} was not found")
-        task = self._task(task_row)
+        task = self._repositories.records._task(task_row)
         items, queue_state = self._scheduled_control_items_locked(task, control, now)
         try:
             released = self.release_scheduled_claim(
@@ -691,7 +713,7 @@ class SQLiteTaskQueueMixin:
             return self._persist_discovery_control_display(
                 current, control, now, expected_version=expected_version
             )
-        loaded = self.get_media_discovery(discovery.discovery_id)
+        loaded = self._repositories.discovery.get_media_discovery(discovery.discovery_id)
         return loaded if loaded is not None else current
 
     def request_scheduled_task_control(
@@ -713,13 +735,13 @@ class SQLiteTaskQueueMixin:
         control = TaskControl(control)
         if now.tzinfo is None:
             raise ValueError("Task control timestamp needs timezone")
-        current = self.get_task(task_id)
+        current = self._repositories.records.get_task(task_id)
         if current is None:
             raise LookupError(f"task {task_id!r} was not found")
         if expected_version is not None and expected_version != current.updated_at.isoformat():
             raise TaskControlRejected("the Task changed before this control was submitted")
         state = self.request_scheduled_control(task_id, control, now=now)
-        discovery = self.get_media_discovery_for_task(task_id)
+        discovery = self._repositories.discovery.get_media_discovery_for_task(task_id)
         if not self._scheduled_control_settles_immediately_locked(state):
             return current
         items, queue_state = self._scheduled_control_items_locked(current, control, now)
@@ -732,7 +754,7 @@ class SQLiteTaskQueueMixin:
             expected_control_revision=state.control_revision,
             discovery=discovery,
         )
-        return self.get_task(task_id) or current
+        return self._repositories.records.get_task(task_id) or current
 
     @staticmethod
     def _scheduled_control_settles_immediately_locked(state: TaskSchedulingState) -> bool:
@@ -765,7 +787,7 @@ class SQLiteTaskQueueMixin:
             queue_state = TaskQueueState.SETTLED
         items = tuple(
             replace(item, status=target, stage=stage, updated_at=now, error=error)
-            for item in self.list_items(task.task_id)
+            for item in self._repositories.records.list_items(task.task_id)
             if item.status in wanted
         )
         return (items, queue_state)
@@ -832,7 +854,9 @@ class SQLiteTaskQueueMixin:
         """
 
         updated = self._control_discovery_projection(discovery, control, now)
-        return self.update_media_discovery(updated, expected_version=expected_version)
+        return self._repositories.discovery.update_media_discovery(
+            updated, expected_version=expected_version
+        )
 
     def _publish_discovery_control_locked(
         self,
@@ -1076,8 +1100,10 @@ class SQLiteTaskQueueMixin:
                     self._require_scheduled_item_locked(
                         task.task_id, item, stage=TaskItemPublication.PROGRESS
                     )
-                    bound = self._bind_item_to_current_occurrence(item)
-                    self._connection.execute(_TASK_ITEM_UPSERT, self._item_values(bound))
+                    bound = self._repositories.records._bind_item_to_current_occurrence(item)
+                    self._connection.execute(
+                        _TASK_ITEM_UPSERT, self._repositories.records._item_values(bound)
+                    )
                 if manual_execution is not None:
                     if (
                         state.control_request is not TaskControl.CANCEL
@@ -1191,7 +1217,7 @@ class SQLiteTaskQueueMixin:
         observers = tuple(self._task_terminal_observers)
         if not observers:
             return
-        task = self.get_task(task_id)
+        task = self._repositories.records.get_task(task_id)
         if task is None:
             return
         for observer in observers:
@@ -1434,7 +1460,7 @@ class SQLiteTaskQueueMixin:
                 ).fetchone()
                 if task_row is None:
                     raise LookupError(f"task {task_id!r} was not found")
-                task = self._task(task_row)
+                task = self._repositories.records._task(task_row)
                 if task.status is PersistentTaskStatus.CANCELLED:
                     raise TaskControlRejected(
                         "a cancelled Task is not re-queued; that is a new organizing request"
@@ -1543,7 +1569,7 @@ class SQLiteTaskQueueMixin:
                 ).fetchone()
                 if task_row is None:
                     raise LookupError(f"task {task_id!r} was not found")
-                task = self._task(task_row)
+                task = self._repositories.records._task(task_row)
                 if task.status is PersistentTaskStatus.CANCELLED:
                     raise TaskControlRejected(
                         "a cancelled Task is not re-analyzed; that is a new organizing request"
@@ -1570,7 +1596,9 @@ class SQLiteTaskQueueMixin:
                     ),
                 )
                 if cursor.rowcount != 1:
-                    current = self._load_media_discovery_locked(discovery.discovery_id)
+                    current = self._repositories.discovery._load_media_discovery_locked(
+                        discovery.discovery_id
+                    )
                     raise DiscoveryConflict(
                         "the discovery changed before this analysis was published",
                         details={
@@ -1602,7 +1630,7 @@ class SQLiteTaskQueueMixin:
                 self._connection.rollback()
                 raise
             self._connection.commit()
-        return self.get_media_discovery(discovery.discovery_id)
+        return self._repositories.discovery.get_media_discovery(discovery.discovery_id)
 
     def upsert_scheduled_item(
         self,
@@ -1623,8 +1651,10 @@ class SQLiteTaskQueueMixin:
                     self._connection.rollback()
                     return False
                 self._require_scheduled_item_locked(fence.task_id, item, stage=stage)
-                bound = self._bind_item_to_current_occurrence(item)
-                self._connection.execute(_TASK_ITEM_UPSERT, self._item_values(bound))
+                bound = self._repositories.records._bind_item_to_current_occurrence(item)
+                self._connection.execute(
+                    _TASK_ITEM_UPSERT, self._repositories.records._item_values(bound)
+                )
             except BaseException:
                 self._connection.rollback()
                 raise
@@ -1682,7 +1712,7 @@ class SQLiteTaskQueueMixin:
                 if not self._scheduled_claim_locked(fence):
                     self._connection.rollback()
                     return False, None
-                owner = self._find_owned_source_work_locked(
+                owner = self._repositories.ownership._find_owned_source_work_locked(
                     storage_id=item.storage_id,
                     source_path=item.source_path,
                     storage_path=item.source_storage_path,
@@ -1704,8 +1734,10 @@ class SQLiteTaskQueueMixin:
                 )
                 written_item = gated if gated is not None else item
                 self._require_scheduled_item_locked(fence.task_id, written_item, stage=stage)
-                bound = self._bind_item_to_current_occurrence(written_item)
-                self._connection.execute(_TASK_ITEM_UPSERT, self._item_values(bound))
+                bound = self._repositories.records._bind_item_to_current_occurrence(written_item)
+                self._connection.execute(
+                    _TASK_ITEM_UPSERT, self._repositories.records._item_values(bound)
+                )
             except BaseException:
                 self._connection.rollback()
                 raise
@@ -1728,7 +1760,7 @@ class SQLiteTaskQueueMixin:
         """
 
         try:
-            outcome = self.latest_organize_source_outcome(
+            outcome = self._repositories.ownership.latest_organize_source_outcome(
                 storage_id=item.storage_id,
                 source_path=item.source_path,
                 storage_path=item.source_storage_path,
@@ -1868,7 +1900,7 @@ class SQLiteTaskQueueMixin:
                     raise TaskSchedulingError(
                         "an outcome publication needs this TaskItem's durable row"
                     )
-                stored_item = self._item(stored_row)
+                stored_item = self._repositories.records._item(stored_row)
                 # The Result and evidence are compared with the *durable* item
                 # and Task pin, not only with the caller's projections: passing
                 # a matching item together with a Result/evidence that describes
@@ -1920,16 +1952,18 @@ class SQLiteTaskQueueMixin:
                             "configuration pin; the Result is not recorded"
                         )
                 try:
-                    self._insert_result_locked(result, allow_replace=False)
+                    self._repositories.records._insert_result_locked(result, allow_replace=False)
                 except sqlite3.IntegrityError as error:
                     raise TaskResultConflict(
                         "this TaskItem attempt already recorded its Result; a later "
                         "publication never replaces the recorded outcome"
                     ) from error
-                bound = self._bind_item_to_current_occurrence(item)
-                self._connection.execute(_TASK_ITEM_UPSERT, self._item_values(bound))
+                bound = self._repositories.records._bind_item_to_current_occurrence(item)
+                self._connection.execute(
+                    _TASK_ITEM_UPSERT, self._repositories.records._item_values(bound)
+                )
                 if evidence is not None:
-                    self._append_evidence_locked(evidence)
+                    self._repositories.records._append_evidence_locked(evidence)
                 state = self._scheduled_state_locked(fence.task_id)
                 clears_boundary = (
                     state is not None
@@ -2070,7 +2104,7 @@ class SQLiteTaskQueueMixin:
         ).fetchone()
         if task_row is None:
             return None
-        return (self._task(task_row), self._scheduling_state(row))
+        return (self._repositories.records._task(task_row), self._scheduling_state(row))
 
     def _scheduled_capacity_use_locked(self) -> int:
         row = self._connection.execute(
@@ -2370,7 +2404,7 @@ class SQLiteTaskQueueMixin:
                     "this TaskItem's source was handed off to a newer confirmed "
                     "organizing Task; the previous owner cannot start it or publish it"
                 )
-            stored = self._item(row)
+            stored = self._repositories.records._item(row)
             # Every start/progress/outcome is compared with the durable row, not
             # just with the caller's projection: a caller that swaps the item
             # object (or calls the repository directly) still cannot replace a

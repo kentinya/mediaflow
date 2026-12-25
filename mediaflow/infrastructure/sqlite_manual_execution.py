@@ -14,6 +14,7 @@ import sqlite3
 from _thread import RLock
 from dataclasses import replace
 from datetime import datetime, timedelta
+from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from mediaflow.domain.api_tokens import (
@@ -84,6 +85,9 @@ from mediaflow.infrastructure.sqlite_task_statements import (
 )
 from mediaflow.infrastructure.sqlite_token_authority import require_live_api_token
 
+if TYPE_CHECKING:
+    from mediaflow.infrastructure.sqlite_runtime_repositories import SQLiteRuntimeRepositories
+
 #: The conservative owner generation written to ``file_locks`` rows that predate
 #: schema 38.  It is a fixed, non-guessable-looking sentinel rather than NULL so
 #: the column stays ``NOT NULL`` and a legacy row keeps one stable identity; a
@@ -115,11 +119,15 @@ def _safe_json_object(raw: object) -> dict[str, object]:
     return value if isinstance(value, dict) else {}
 
 
-class SQLiteManualExecutionMixin:
+class SQLiteManualExecutionRepository:
     """Exact organizing execution admission, authorization and item outcomes."""
 
-    _connection: sqlite3.Connection
-    _lock: RLock
+    def __init__(
+        self, connection: sqlite3.Connection, lock: RLock, repositories: SQLiteRuntimeRepositories
+    ) -> None:
+        self._connection = connection
+        self._lock = lock
+        self._repositories = repositories
 
     # Exact manual execution persistence deliberately reuses the existing
     # tasks/task_items/task_results tables.  These small companion tables hold
@@ -521,7 +529,12 @@ class SQLiteManualExecutionMixin:
         if now.tzinfo is None:
             raise ValueError("manual execution admission timestamp needs timezone")
         lock_values = tuple(
-            sorted({(storage_id, self._lock_path(path)) for storage_id, path in locks})
+            sorted(
+                {
+                    (storage_id, self._repositories.records._lock_path(path))
+                    for storage_id, path in locks
+                }
+            )
         )
         with self._lock:
             self._connection.execute("BEGIN IMMEDIATE")
@@ -631,8 +644,10 @@ class SQLiteManualExecutionMixin:
                             code="preparation_stale",
                             next_action="reload the current plan summary and confirm again",
                         )
-                    context = self._get_processing_checkpoint_context_locked(
-                        preparation["source_item_id"], result_limit=32, audit_limit=64
+                    context = (
+                        self._repositories.checkpoints._get_processing_checkpoint_context_locked(
+                            preparation["source_item_id"], result_limit=32, audit_limit=64
+                        )
                     )
                     if context is None:
                         raise ManualExecutionError(
@@ -771,7 +786,7 @@ class SQLiteManualExecutionMixin:
                 # still queued/processing without a terminal outcome are never
                 # touched; their exact file locks below keep the mutex.
                 for item in items:
-                    self._hand_off_superseded_source_owner_locked(
+                    self._repositories.ownership._hand_off_superseded_source_owner_locked(
                         item.source.storage_id,
                         item.source.path,
                         item.source.path,
@@ -862,7 +877,7 @@ class SQLiteManualExecutionMixin:
                                 "reopen the Files organizing work and request a fresh summary"
                             ),
                         )
-                    scheduling = self._scheduled_state_locked(adopt_task_id)
+                    scheduling = self._repositories.queue._scheduled_state_locked(adopt_task_id)
                     # A kernel-managed Task is published RUNNING by its Worker's
                     # own `begin_work` boundary under the claim; the admission
                     # only re-registers the queued machine work.  A legacy Task
@@ -913,7 +928,10 @@ class SQLiteManualExecutionMixin:
                                 next_action="restore the configured Worker capacity and retry",
                             )
                         require_capacity(scheduling_capacity)
-                        if self._scheduled_capacity_use_locked() >= scheduling_capacity:
+                        if (
+                            self._repositories.queue._scheduled_capacity_use_locked()
+                            >= scheduling_capacity
+                        ):
                             raise TaskQueueFull(SHARED_TASK_CAPACITY_FULL_MESSAGE)
                         self._connection.execute(
                             """UPDATE task_scheduling
@@ -942,13 +960,17 @@ class SQLiteManualExecutionMixin:
                         # identity evidence (for example an automatic Task's
                         # definition origin).  A subset confirmation continues
                         # that same work and must never rewrite it.
-                        self._insert_run_display_locked(
+                        self._repositories.records._insert_run_display_locked(
                             adopt_task_id, display, execution.created_at
                         )
                 else:
-                    self._connection.execute(_TASK_INSERT, self._task_values(task))
+                    self._connection.execute(
+                        _TASK_INSERT, self._repositories.records._task_values(task)
+                    )
                     if display is not None:
-                        self._insert_run_display_locked(task.task_id, display, execution.created_at)
+                        self._repositories.records._insert_run_display_locked(
+                            task.task_id, display, execution.created_at
+                        )
                 self._connection.execute(
                     """INSERT INTO manual_executions (
                         execution_id, preview_id, intent_id, authorization_id, task_id,
@@ -964,7 +986,9 @@ class SQLiteManualExecutionMixin:
                 )
                 for item in items:
                     task_item = self._manual_task_item(item, execution, now)
-                    task_item = self._bind_item_to_current_occurrence(task_item)
+                    task_item = self._repositories.records._bind_item_to_current_occurrence(
+                        task_item
+                    )
                     existing_item = self._connection.execute(
                         "SELECT status FROM task_items WHERE task_id=? AND storage_id=? "
                         "AND source_path=?",
@@ -1022,7 +1046,7 @@ class SQLiteManualExecutionMixin:
                     )
                     self._connection.execute(
                         _TASK_ITEM_UPSERT,
-                        self._item_values(task_item),
+                        self._repositories.records._item_values(task_item),
                     )
                     self._connection.execute(
                         """INSERT INTO manual_execution_items (
@@ -1043,7 +1067,7 @@ class SQLiteManualExecutionMixin:
                     # only this execution's selected slice — so a later
                     # confirmation cannot shrink the Task's own file count or
                     # reset an earlier sibling's recorded outcome.
-                    self._refresh_task_item_counts_locked(adopt_task_id)
+                    self._repositories.queue._refresh_task_item_counts_locked(adopt_task_id)
                 consumed = self._connection.execute(
                     "UPDATE manual_execution_authorizations SET status=?, consumed_at=?, "
                     "execution_id=? WHERE authorization_id=? AND status=?",
@@ -1234,7 +1258,7 @@ class SQLiteManualExecutionMixin:
     ) -> ManualExecution | None:
         """Lease one exact admitted execution under the Task engine owner."""
 
-        self._require_claim_values(worker_id, claim_token, lease_seconds)
+        self._repositories.discovery._require_claim_values(worker_id, claim_token, lease_seconds)
         if now.tzinfo is None:
             raise ValueError("manual execution claim timestamp needs timezone")
         expires_at = now + timedelta(seconds=float(lease_seconds))
@@ -1447,15 +1471,17 @@ class SQLiteManualExecutionMixin:
                         raise TaskSchedulingError(
                             "the Task completion does not match its claim fence"
                         )
-                    if not self._scheduled_claim_locked(task_fence):
+                    if not self._repositories.queue._scheduled_claim_locked(task_fence):
                         raise TaskClaimFenceLost(
                             f"task {task.task_id!r} is no longer owned by this Worker"
                         )
-                    self._require_scheduled_item_locked(
+                    self._repositories.queue._require_scheduled_item_locked(
                         task.task_id, task_item, stage=TaskItemPublication.OUTCOME
                     )
-                    self._require_scheduled_authority_locked(task)
-                self._insert_result_locked(result, allow_replace=not kernel_managed)
+                    self._repositories.queue._require_scheduled_authority_locked(task)
+                self._repositories.records._insert_result_locked(
+                    result, allow_replace=not kernel_managed
+                )
                 if result.attachment_results:
                     for index, outcome in enumerate(result.attachment_results):
                         # Keep each existing 8-KiB audit envelope bounded without truncating paths.
@@ -1496,10 +1522,10 @@ class SQLiteManualExecutionMixin:
                                     },
                                 )
                             )
-                task_item = self._bind_item_to_current_occurrence(task_item)
+                task_item = self._repositories.records._bind_item_to_current_occurrence(task_item)
                 self._connection.execute(
                     _TASK_ITEM_UPSERT,
-                    self._item_values(task_item),
+                    self._repositories.records._item_values(task_item),
                 )
                 self._connection.execute(
                     "UPDATE manual_execution_items SET status=?, stage=?, result_id=?, "
@@ -1542,7 +1568,7 @@ class SQLiteManualExecutionMixin:
                 if kernel_managed:
                     cursor = self._connection.execute(
                         _TASK_SCHEDULED_PUBLICATION_UPDATE,
-                        self._scheduled_publication_values(task),
+                        self._repositories.queue._scheduled_publication_values(task),
                     )
                 else:
                     cursor = self._connection.execute(
@@ -1551,17 +1577,19 @@ class SQLiteManualExecutionMixin:
                         "completed_items=?, failed_items=?, error=?, "
                         "scope_path=?, item_limit=?, configuration_snapshot_id=?, "
                         "configuration_snapshot_digest=? WHERE task_id=?",
-                        (*self._task_values(task)[1:], task.task_id),
+                        (*self._repositories.records._task_values(task)[1:], task.task_id),
                     )
                 if cursor.rowcount != 1:
                     raise LookupError(f"task {task.task_id!r} was not found")
                 if kernel_managed:
-                    state = self._scheduled_state_locked(task.task_id)
+                    state = self._repositories.queue._scheduled_state_locked(task.task_id)
                     clears = (
                         state is not None
                         and state.mutation_item_id == task_item.item_id
                         and result.effect_certainty in _KERNEL_BOUNDARY_CLEARING_CERTAINTIES
-                        and not self._result_uncertain_effects_present(result.uncertain_effects)
+                        and not self._repositories.queue._result_uncertain_effects_present(
+                            result.uncertain_effects
+                        )
                         and (
                             result.effect_certainty == "verified_complete"
                             or not result.completed_operations
@@ -1602,7 +1630,12 @@ class SQLiteManualExecutionMixin:
                                 ),
                             )
                 for storage_id, path in tuple(
-                    sorted({(storage_id, self._lock_path(path)) for storage_id, path in locks})
+                    sorted(
+                        {
+                            (storage_id, self._repositories.records._lock_path(path))
+                            for storage_id, path in locks
+                        }
+                    )
                 ):
                     self._connection.execute(
                         "DELETE FROM file_locks WHERE storage_id=? AND path=? AND task_id=?",
@@ -1665,12 +1698,14 @@ class SQLiteManualExecutionMixin:
                     self._connection.commit()
                     return
                 for result in results:
-                    self._insert_result_locked(result)
+                    self._repositories.records._insert_result_locked(result)
                 for task_item in task_items:
-                    task_item = self._bind_item_to_current_occurrence(task_item)
+                    task_item = self._repositories.records._bind_item_to_current_occurrence(
+                        task_item
+                    )
                     self._connection.execute(
                         _TASK_ITEM_UPSERT,
-                        self._item_values(task_item),
+                        self._repositories.records._item_values(task_item),
                     )
                 for item in items:
                     cursor = self._connection.execute(
@@ -1722,7 +1757,7 @@ class SQLiteManualExecutionMixin:
                     "updated_at=?, started_at=?, completed_at=?, total_items=?, completed_items=?, "
                     "failed_items=?, error=?, scope_path=?, item_limit=?, "
                     "configuration_snapshot_id=?, configuration_snapshot_digest=? WHERE task_id=?",
-                    (*self._task_values(task)[1:], task.task_id),
+                    (*self._repositories.records._task_values(task)[1:], task.task_id),
                 )
                 if cursor.rowcount != 1:
                     raise LookupError(f"task {task.task_id!r} was not found")

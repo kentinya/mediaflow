@@ -12,6 +12,7 @@ import sqlite3
 #: unlocked nor broadly releasable during migration.
 from _thread import RLock
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from mediaflow.domain.manual_organize import (
     ManualChoice,
@@ -44,12 +45,19 @@ from mediaflow.infrastructure.sqlite_runtime_schema import (
     SCHEMA_VERSION as SCHEMA_VERSION,
 )
 
+if TYPE_CHECKING:
+    from mediaflow.infrastructure.sqlite_runtime_repositories import SQLiteRuntimeRepositories
 
-class SQLiteManualPlanMixin:
+
+class SQLiteManualPlanRepository:
     """Organizing intents and durable reviewed plans."""
 
-    _connection: sqlite3.Connection
-    _lock: RLock
+    def __init__(
+        self, connection: sqlite3.Connection, lock: RLock, repositories: SQLiteRuntimeRepositories
+    ) -> None:
+        self._connection = connection
+        self._lock = lock
+        self._repositories = repositories
 
     # Manual-organize intent persistence is intentionally kept on the existing
     # runtime repository.  It shares the same SQLite transaction and audit
@@ -192,7 +200,9 @@ class SQLiteManualPlanMixin:
                     ),
                 )
                 if cursor.rowcount != 1:
-                    current = self._load_media_discovery_locked(discovery.discovery_id)
+                    current = self._repositories.discovery._load_media_discovery_locked(
+                        discovery.discovery_id
+                    )
                     raise DiscoveryConflict(
                         "the discovery changed before this transition was published",
                         details={
@@ -206,7 +216,7 @@ class SQLiteManualPlanMixin:
                 self._connection.rollback()
                 raise
         return (
-            self.get_media_discovery(discovery.discovery_id),
+            self._repositories.discovery.get_media_discovery(discovery.discovery_id),
             self.get_manual_intent(intent.intent_id),
         )
 

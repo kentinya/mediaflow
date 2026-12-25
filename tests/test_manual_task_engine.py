@@ -2735,7 +2735,9 @@ class ManualTaskDiscoveryTests(_DiscoveryFixture):
             self._analyze(value, task_id, discovery)
             if legacy:
                 with mock.patch.object(
-                    value.repository, "_settle_last_decided_item_locked", return_value=False
+                    value.repository._repositories.recovery,
+                    "_settle_last_decided_item_locked",
+                    return_value=False,
                 ):
                     self._resolve_conflict(value, task_id, item, strategy="skip")
                 self.assertIs(

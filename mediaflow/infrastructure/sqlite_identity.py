@@ -28,11 +28,12 @@ from mediaflow.infrastructure.sqlite_runtime_schema import (
 )
 
 
-class SQLiteIdentityMixin:
+class SQLiteIdentityRepository:
     """Web accounts, sessions, scoped tokens and security audit persistence."""
 
-    _connection: sqlite3.Connection
-    _lock: RLock
+    def __init__(self, connection: sqlite3.Connection, lock: RLock) -> None:
+        self._connection = connection
+        self._lock = lock
 
     def count_accounts(self) -> int:
         with self._lock:

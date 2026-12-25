@@ -1986,7 +1986,7 @@ class RunOnceApiTests(unittest.TestCase):
         )
         with self.journey() as value:
             with patch.object(
-                value.repository,
+                value.repository._repositories.records,
                 "_insert_run_display_locked",
                 side_effect=RuntimeError("write failed"),
             ):
