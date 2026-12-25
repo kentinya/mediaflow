@@ -1,22 +1,18 @@
 # MediaLibrary Page Visual Specification
 
-Status: CURRENT — accepted50 cards, tree removal and loading, with Slice 60 appearance and scrolling
 Historical image only (not a current design or acceptance baseline): preserved in Git at
 `f458646d3dac280b118a511c60ec53a5d3075d67:docs/pics/媒体库页.png`.
 Desktop validation size: `1536 x 1024`
 Route: `/medialib/files`
 Current work scope: [TASK.md](../TASK.md) under the [workflow](development-workflow.md).
-The [accepted browse correction](https://github.com/kentinya/mediaflow/blob/53bcc0a3d6e6506bec23dfa92aa35e27cc1864f5/TASK.md#patch-20261113-2--b-pass)
-records the earlier shared list/grid and column-width behavior.
 
 The written composition below defines hierarchy: no card statistics or thumbnails;
 both library selectors share cards with name/selection/menu and selected context with enabled state/
 path only. Reuse the shared shell; this visual specification adds no unrelated Files business scope.
 
-## CURRENT — Slice50 弹卡、去目录树与加载体验（PASS / CLOSED）
+## 弹卡、目录浏览与加载体验
 
-[Slice50](https://github.com/kentinya/mediaflow/blob/214b69b1e64b24fc22068c2e1760cd1b0c6ac787/SLICE.md) / `V2-UX-009–012` 已于 2026-11-07 通过独立 A 终审。
-已删除本页与资源库文件页的页内左侧目录树及占位，浏览区利用释放宽度；保留全局侧栏、
+按 `V2-UX-009–012`，本页与资源库文件页不显示页内左侧目录树及占位，浏览区利用释放宽度；保留全局侧栏、
 面包屑、上一级/根目录、文件夹与滚动加载，共享顶栏仅保留账户入口，
 不新增替代树或顶栏关键词入口。
 

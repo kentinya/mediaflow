@@ -340,7 +340,7 @@ Publication and adoption are reported as separate outcomes. Each live resident i
 the value and publication identity it adopted, along with the report's freshness. Current resident
 cadences come from managed settings. Collective adoption requires a current report from every
 eligible live instance. Shared capacity is read at admission and re-entry.
-[Service cadence and adoption](deployment.md#engine-poll-cadence-adoption-slice43-pass--closed)
+[Service cadence and adoption](deployment.md#engine-poll-cadence-adoption)
 
 A healthy consumer whose value did not change re-writes its own report on the bounded refresh, so a
 live-but-idle process is not reported as stale merely because nothing changed; a failed report write
@@ -580,9 +580,9 @@ without the required origin marker.
 ## Current limitations
 
 Provider switching/new Providers, Web multi-user administration, OIDC, general Secret Store/Docker Secrets,
-automatic uncertain replay and historical rollback remain outside the accepted baseline. No arbitrary
-host paths or mutation-based capability probes. Native Settings, Rules and Slice43's Automation
-workspace are delivered on the sole current V2 Web surface. Task Center is organizing-only with
+automatic uncertain replay and historical rollback are not supported. No arbitrary
+host paths or mutation-based capability probes. Settings, Rules and Automation
+are available on the current Web interface. Task Center is organizing-only with
 eight views and four business recovery types; ordinary file work stays on its originating library page.
 Checked Enabled publication supplies scoped scheduled intent. [Automation creation/editing](product-experience.md#automation)
 uses the same list-background card: default-disabled creation can explicitly enable, and later editing
@@ -604,10 +604,7 @@ Stopped/expired registrations remain bounded diagnostic history with a true tota
 replacement can complete adoption without deleting history. Absent live consumers, unreadable
 evidence and live overridden/pending instances keep collective adoption unproven with recovery guidance.
 
-The table below describes accepted CURRENT behavior. Slice47 records the independent B/A
-acceptance, actual artifact evidence and validation limits; no production deployment is claimed.
-
-| Setting | Current code / accepted baseline meaning |
+| Setting | Current behavior |
 |---|---|
 | `workflowRetry` | `enabled` defaults false; `baseDelaySeconds`/`maxDelaySeconds` bound backoff. Read-only retry covers normalized timeout/connection/rate-limit/temporary-provider failures before planning/execution. `maxAttempts` 1–10, `maxDelaySeconds` ≤300, `jitterRatio` 0–1; never retries mutation/uncertain effects or grants execute authority. |
 | `automation.maximumFilesPerRun` | Default and maximum 100, minimum 1. Files manual organizing, Run once and scheduled runs share the published limit. |

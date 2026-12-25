@@ -1,7 +1,5 @@
 # Files Page Visual Specification
 
-Status: CURRENT — accepted50 cards, tree removal and loading, Files preparation and Task return,
-and Slice 60 shared appearance and scrolling.
 Current visual acceptance follows this written specification and actual desktop/narrow journeys.
 The obsolete design image is retained only in Git; it is no longer a design or acceptance baseline.
 Current route: `/resourcelib/files`; MediaLibrary has its
@@ -9,20 +7,10 @@ Current route: `/resourcelib/files`; MediaLibrary has its
 
 This file owns Files/shared-shell composition and controlled visual acceptance, not live work scope.
 [TASK.md](../TASK.md) identifies authorized work under the [workflow](development-workflow.md).
-The [accepted browse correction](https://github.com/kentinya/mediaflow/blob/53bcc0a3d6e6506bec23dfa92aa35e27cc1864f5/TASK.md#patch-20261113-2--b-pass)
-records the notice removal, shared list/grid feedback, current-page sorting and session column widths
-specified below; it does not reopen an accepted Slice.
-The later [toolbar/header correction](https://github.com/kentinya/mediaflow/blob/7ffe380669e50c46da15982a86e14e54228a38d8/TASK.md#patch-20261114-2--b-pass)
-records the compact sort status, shared display-settings menu and coordinated header/resize feedback.
-Original revision/delivery notes are retained at
-`865ebdce47b0b323064fd8e05fbfaa54546e6269:docs/file-page-visual-spec.md`.
 
-## CURRENT — Slice50 弹卡、去目录树与加载体验（PASS / CLOSED）
+## 弹卡、目录浏览与加载体验
 
-[Slice50](https://github.com/kentinya/mediaflow/blob/214b69b1e64b24fc22068c2e1760cd1b0c6ac787/SLICE.md) / `V2-UX-009–012` 已于 2026-11-07 通过独立 A 终审。
-本节现行呈现替换原 Directory Pane 和 Add/Edit drawer 约束；
-其他浏览、命令、真实状态及安全规则保留。旧参考图片已退出当前文档树，历史保留在 Git；
-不要求保留与现行约定冲突的树/抽屉布局。
+`V2-UX-009–012` 定义弹卡、目录浏览和加载体验；其他浏览、命令、真实状态及安全规则仍适用。
 
 - 文件与媒体库页都删除**页内**左侧目录树及占位，浏览区利用释放宽度；共享 Shell 的
   全局侧栏保留。文件夹、面包屑、上一级/根目录、选择与滚动加载继续可用，
@@ -92,12 +80,11 @@ creates/moves/migrates/deletes media. Ordinary file commands remain separate.
 
 ## Scope
 
-The accepted baseline covers the shared themes, Files body/Add/Edit cards, bounded
+This specification covers the shared themes, Files body/Add/Edit cards, bounded
 live browse/selection/common maintenance and ResourceLibrary organization. No browser Upload/Download.
-Other pages' business behavior was frozen only for that historical Slice, not every later Contract.
 Shared Python API authority, exact source/pin, RBAC, capability/confinement and OrganizerExecutor-only
-mutation govern current work. Slice45 accepted complete FileIndex retirement and same-page organizing
-analysis/confirmation; former index compatibility/sync obligations are superseded by V2-FILES-005/006.
+mutation govern current work. Organizing analysis and confirmation stay on the same page.
+FileIndex and its former compatibility/sync obligations are retired under V2-FILES-005/006.
 
 ## Historical Reference State
 
@@ -134,7 +121,7 @@ do not impose pixel-identical CSS geometry:
 | Page title block | Upper-left of the main content: `文件` followed by the subtitle |
 | Header actions | Upper-right: `+ 添加资源库` |
 | Library selector/context | Shared card strip showing the library name, with separate labeled path and state below |
-| Directory pane | Removed by accepted Slice50; no tree or blank placeholder |
+| Directory pane | No directory tree or blank placeholder |
 | File pane | Full available workarea width, containing breadcrumb, toolbar and table |
 | Batch organize | Floating `批量整理` action at the lower right when entries are selected |
 | Add/Edit library card | Centered bounded overlay with header, three-step form and reachable footer |
@@ -162,8 +149,8 @@ The shell must not acquire a second Files-only navigation model. The same shell 
 navigation frame every V2 route; Files adds no keyword field to the shared top bar.
 Icons, spacing, selected-state backgrounds and alignment follow the current shared shell.
 Exact glyph artwork, rasterization and CSS measurements may differ. The current
-product boundary intentionally removes the reference-only `系统存储` usage block because no
-supported authoritative capacity source exists; adding one is outside Slice 37.
+product boundary omits the reference-only `系统存储` usage block because no
+supported authoritative capacity source exists.
 
 ### Page Header and ResourceLibrary Summary
 
@@ -176,7 +163,7 @@ The main content shows:
 
 ### Directory Navigation
 
-Slice50 removes the page-local directory tree and its placeholder. Open folders from the live
+There is no page-local directory tree or placeholder. Open folders from the live
 listing and use exact breadcrumbs, parent/root navigation and scroll continuation. The global navigation rail remains. Old tree geometry belongs only to the
 historical Git record and is not current acceptance.
 
@@ -313,9 +300,8 @@ There is no FileIndex sync/reconciliation consumer; result/display failure never
 
 ## Acceptance
 
-The following current obligations consolidate accepted37/38/45/46/50; Slice50 replaces only the
-selected old tree/drawer geometry and adds the accepted motion/loading/stability behavior. Historical index-sync and
-Upload/Download delivery facts remain in the original Git closures; neither is a current feature:
+Verify the written layout, motion, loading and stability behavior. FileIndex sync and
+browser Upload/Download are not current features.
 
 1. Inspect actual desktop `1536 x 1024`, narrow and short-window screenshots and interactions
    against the current written composition and journey. Verify readable hierarchy, spacing,
@@ -340,6 +326,3 @@ Upload/Download delivery facts remain in the original Git closures; neither is a
 9. The implementation contains no unrelated provider, Storage-adapter or identity-system change;
       focused direct-file, ResourceLibrary activation and post-mutation reconciliation behavior
       stays within the revised Files journey.
-
-Historical browser evidence, visual differences, Task history and final review remain in Git at
-the accepted ranges listed in the [historical acceptance records](progress.md).

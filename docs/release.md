@@ -4,15 +4,7 @@
 
 ## Current V2 validation boundary
 
-当前公开入口为 Web `/` 和 API `/api/*`。当前支持全新初始化和同版本重开；启动只接受空库或本版本创建的数据库（包括本版本首次设置创建的仅配置库），其他版本创建的库在启动前拒绝并保留原文件，即使它只含当前编号的配置。需要旧数据的部署者用创建它的原版本处理原文件，本版本改用新的空数据目录；没有就地切换、降级或恢复入口。通用跨版本升级与回滚、混合版本写入和旧任务迁移均在支持范围之外。Slice 56 的入口切换验证早于本版本的 runtime schema 变化，其 Base 数据仍作为历史验证记录，但不被当前版本作为可启动数据接受。
-
-- Slice 61 和 62 分别通过独立终审。组合候选 `fde0ae2410d751f7dbfc3f14e254e299e775e3b4`
-  使用 runtime schema／store origin 62、配置库 schema 12、配置文档与配置包 schema 2。
-  只支持全新部署与同版本恢复；本次未发布或部署。[验收账本](progress.md#latest-accepted-closures--slices-61-and-62)
-- Slice 60 的已审生产构建覆盖真实认证、浏览器本地外观和九个主页面。镜像 HTTP 验据核对了入口、脚本、样式、三幅同源背景素材与现行 CSP。[固定终审记录](https://github.com/kentinya/mediaflow/blob/4b71b6e4a6bd71c5361ab5632261680b47d33f11/SLICE.md#a-final-review--pass--closed)
-- Slice 58 终审覆盖 Base `5b2e0de4ac1c9d79e3618cef82d420ae302401e7` 至实施 `5415534a38bb8e23ea64a7fd2929c9e6a59a2cad`。验证四个固定服务、首次设置与找回、停机 SQLite 恢复、原 Active 和任务固定快照的实际采用，以及通用 CLI 和配置 schema 11 切换退役。[验收记录](progress.md#prior-accepted-closure--slice-58)
-- 当前 runtime schema 只接受空库或本版本创建的数据库；上一版本生成的库在启动前被拒绝，文件字节保持不变。仅配置库同样要求本版本的 store origin 标记；上一版本首次设置生成的仅配置库不会被启动流程补建 runtime，也不会被恢复或切换。
-- 更早的结果、适用范围和测试限制可从验收账本和固定文档版本查阅。[验收账本](progress.md#closure-ledger) · [既往验证记录](https://github.com/kentinya/mediaflow/blob/a9f3022ab061c8379adfeda7d464498345e13000/docs/release.md#earlier-v2-validation)
+当前公开入口为 Web `/` 和 API `/api/*`。启动只接受空库或本版本创建的数据库；仅配置库也要求本版本的 store origin 标记。其他版本创建的库在启动前被拒绝，原文件保持不变，不会补建 runtime。需要旧数据时用创建它的原版本处理，本版本改用新的空数据目录。通用跨版本升级、回滚、混合版本写入和旧任务迁移不受支持；恢复仅支持同版本。
 
 ## Quality gate
 
@@ -35,7 +27,7 @@ wheel 检查在源码外安装并使用隔离数据库。Compose 验证使用临
 
 ## CI boundary
 
-CI 使用只读仓库权限，运行 Python 质量与测试以及 wheel 检查。网络存储和 TMDB 测试按各自条件执行，发布由维护者确认。[GitHub Actions](../.github/workflows/quality.yml)
+CI 使用只读仓库权限，运行 Python 质量与测试、wheel 安装烟测，以及 Web 类型检查（`npm run typecheck`）、Lint（`npm run lint`）、格式检查（`npm run format:check`）、Vitest（`npm run test -- run`）和生产构建（`npm run build`）。浏览器与 Docker 验证不在该流水线中。网络存储和 TMDB 测试按各自条件执行，发布由维护者确认。[GitHub Actions](../.github/workflows/quality.yml)
 
 ## Offline restore procedure
 

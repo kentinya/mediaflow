@@ -300,7 +300,7 @@ The production artifact flow is one image, two stages, one Python runtime:
   directory has no built artifact, every Web address fails closed with 404
   while `/health` and `/api/*` keep serving.
 
-## CURRENT — Resident services across empty setup and publication (Slice 40)
+## Resident services across empty setup and publication
 
 Worker/Scheduler/Notification Worker start from the deployment database locator, register durable
 heartbeats and wait without Active/media mounts. Empty Active is healthy infrastructure with
@@ -316,9 +316,9 @@ identity and reports changed/unpublished
 target as configuration failure, never retargeting. Retry/dead-letter/lease/at-least-once rules remain.
 New admission uses Active; intact older admitted pins stay valid, broken pins block before mutation.
 
-### Engine poll cadence adoption (Slice43 PASS / CLOSED)
+### Engine poll cadence adoption
 
-**Slice47 CURRENT — PASS / CLOSED:** the runtime fields use the existing System Settings page.
+The runtime fields use the existing System Settings page.
 New Files, Run once and scheduled organizing Tasks use the same published file limit.
 Shared organizing capacity covers manual/due/Run once and
 machine-work re-entry; the Worker's idle cadence covers organizing plus both library kinds' ordinary
@@ -326,7 +326,7 @@ asynchronous file work, whose admission rules stay unchanged. Scheduler cadence 
 Automation definitions. The unused `automation.staleJobAgeSeconds` parameter is retired; current
 heartbeat/lease/renewal and Provider/Storage call timeouts remain unchanged. Existing immutable
 documents may retain the ignored key without digest/pin rewriting. No no-progress observer or
-total-runtime timeout is selected. Independent B acceptance and whole-Slice A review are complete.
+total-runtime timeout is provided.
 
 `automation.workerPollSeconds` and `automation.schedulerPollSeconds` are the real resident loop
 cadences. A running Worker or Scheduler resolves the current managed Active at each safe loop
@@ -776,7 +776,7 @@ each service, and verifies scheduler idempotence, stale-owner fencing,
 uncertain-mutation refusal and notification at-least-once behavior on temporary
 isolated paths.
 
-The old-schema upgrade harness is historical and is not an accepted/current Slice47 gate.
+The old-schema upgrade harness is not a current release check.
 Fresh startup, new-work durability and same-version restart/fault proofs above define current support.
 
 The release-security harness verifies image/build-context,

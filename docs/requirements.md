@@ -5,7 +5,7 @@
 - V1 需求和范围见本文件。
 - V2 当前扩展和替代规则见 [V2 Requirements](v2-requirements.md)。V2 只覆盖明确列出的 V1 含义，其余 V1 约束继续有效。
 - 完整用户旅程见 [Product Experience](product-experience.md)，当前架构见 [Architecture](architecture.md)。
-- 当前开发范围见 [TASK.md](../TASK.md)，既往交付见[历史验收](progress.md)。
+- 当前开发范围见 [TASK.md](../TASK.md)。
 
 ## 范围词汇
 
@@ -217,7 +217,7 @@ occurrence evidence. They do not change Scheduler's timing-only responsibility o
 | ID | Scope | Requirement | Acceptance Meaning |
 | --- | --- | --- | --- |
 | REQ-SCHED-001 | REQUIRED | ResourceLibrary Automation supports automatic organization as its sole mode. | No scan-only/scan-and-plan selection, aliases, conversion or compatible Automation execution path remains. Automatic execution satisfies identity, safety, conflict and authority gates. Shared discovery/analysis/planning remains; V2-OPS-011/013 retire standalone Scan/Preview products and preserve separate scoped authority. |
-| REQ-SCHED-002 | REQUIRED | Schedules support periodic/Cron automatic organization, cache cleanup and log cleanup with configured timezone semantics; standalone scan scheduling is not part of this mode. | The user manages applicable schedules through the same configuration and Web/API authority; cleanup remains outside the active Automation Slice. |
+| REQ-SCHED-002 | REQUIRED | Schedules support periodic/Cron automatic organization, cache cleanup and log cleanup with configured timezone semantics; standalone scan scheduling is not part of this mode. | The user manages applicable schedules through the same configuration and Web/API authority; cache and log cleanup are outside the current Automation workspace. |
 | REQ-SCHED-003 | REQUIRED | Scheduler only decides when a configured Automation Task Definition is due and durably emits an idempotent Automation Job; it never chooses media policies or invokes Storage mutation. | Restart/concurrency cannot duplicate an occurrence, and Scheduler cannot bypass the normal policy, Preview or execution-authority chain. |
 | REQ-SCHED-004 | REQUIRED | An Automation Task Definition identifies the ResourceLibrary/source scope and optional sub-scope, schedule/timezone, enabled state, managed configuration authority, execution mode/authority and bounded run limits. | The user can define what source is eligible and when it runs without embedding a per-file Provider, final destination or transfer operation. |
 | REQ-SCHED-005 | REQUIRED | Every scheduled media item follows Scan, Parse, Recognition, RecognitionType, RecognitionTypePolicy, MetadataPolicy, NamingPolicy, ClassificationPolicy, OrganizePolicy, Plan/Preview, Execute and Result/Log. | Different RecognitionTypes in one occurrence may select different Providers, naming/classification policies, MediaLibraries and operations; ClassificationPolicy owns destination and OrganizePolicy owns operation. |
@@ -330,4 +330,4 @@ infrastructure do not promote them into V1 acceptance requirements.
 
 ## 需求验收规则
 
-需求只有在所有适用表面都满足其用户结果和验收含义时才算满足。内部实现、单项测试或当前 Slice 延后不能削弱需求。局部 Slice 的证据形式也不会成为永久需求，除非它用于保持上述稳定语义。
+需求只有在所有适用表面都满足其用户结果和验收含义时才算满足。内部实现、单项测试或当前 Task 的延期不能削弱需求。单个 Task 的证据形式也不会成为永久需求，除非它用于保持上述稳定语义。

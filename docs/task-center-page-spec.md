@@ -1,21 +1,15 @@
-# 任务中心最终方案 — Slice46（CURRENT / PASS / CLOSED）
+# 任务中心页面规范
 
-[Slice46 Contract](https://github.com/kentinya/mediaflow/blob/5144ab1fc2344b06194969cc2c496835729664c0/SLICE.md)
-记录原始 Base、已审实现及 A 终审；稳定要求为
-`V2-OPS-009–017`、`V2-AUTO-010/011` 和 `V2-FILES-007`。
-Slice46 于 2026-10-29 通过 A 完整范围审查。本文是现行页面/交互契约；Slice45 的九视图、
-中心新建和通用失败恢复方案保留在 Git，其退役与执行安全边界继续有效。
-后续的独立界面修正同步到下方现行行为；原 Slice 验收身份不变，独立审查记录留在 Task/Git。
+稳定要求为 `V2-OPS-009–017`、`V2-AUTO-010/011` 和 `V2-FILES-007`。任务中心不提供旧九视图、
+中心新建或通用失败恢复入口；执行安全边界继续有效。
 
-[Slice47](https://github.com/kentinya/mediaflow/blob/ba84272721961c970f1eb85d616a0d129523ab92/SLICE.md) 已于 2026-11-03 通过独立 A 终审 PASS / CLOSED。
 `V2-TASK-001–011` 以同一 Task 自身的调度/状态/记录替代 Job/Task 合并；新工作准入、
 四类决定/分析/摘要/明确确认及后续执行保留同一 Task 身份。只读原始结果保持；取消仍安全协作，Pause/resume-from-pause 已退出。系统设置和源历史处理见完整
-Product Experience 旅程，原 Slice46 接受身份不变。
+[Product Experience](product-experience.md#task-center-and-task-results)。
 
-### CURRENT — Slice50 任务详情弹卡与可读性（PASS / CLOSED）
+### 任务详情弹卡与可读性
 
-[Slice50](https://github.com/kentinya/mediaflow/blob/214b69b1e64b24fc22068c2e1760cd1b0c6ac787/SLICE.md) / `V2-UX-005/006` 对应用户第 1、2 项，已于 2026-11-07 通过独立 A 终审。
-点击任务名称在当前列表背景打开居中详情卡，列表不被挤窄；与自动化新建的遮罩、卡片层级、
+按 `V2-UX-005/006`，点击任务名称在当前列表背景打开居中详情卡，列表不被挤窄；与自动化新建的遮罩、卡片层级、
 留白/操作和进出效果协调，详情尺寸与内容按任务设计，不复制自动化表单。既有精确链接、
 刷新/认证续转与浏览器返回仍可达同一任务；关闭恢复合法视图/页/滚动/焦点。
 
@@ -29,7 +23,7 @@ Product Experience 旅程，原 Slice46 接受身份不变。
 页内视图/标签和打开/关闭任务详情不触发该整页动画，详情弹卡按本节要求进出，
 不重做本中心其他产品能力。实际桌面/390px、长内容、键盘/焦点、reduced-motion、失败/
 等待/混合文件结果及动态开关/返回须验收；旧参考图仅留在 Git，目标不受原侧详情布局约束。
-下方 CURRENT 业务规则继续适用；本次只替换详情呈现，不增加恢复能力。
+下方业务规则适用于详情弹卡；弹卡不增加恢复能力。
 
 任务中心开详情沿用共享滑入动效和开卡快回。概览与当前页签的首批数据并行读取，快速读取直接
 打开正文，慢读在同一卡片内从加载状态过渡。运行中的任务可先看实时状态，精确文件链接仍可
@@ -37,7 +31,7 @@ Product Experience 旅程，原 Slice46 接受身份不变。
 
 ### CURRENT — 任务正文与文件证据
 
-[Slice 59](https://github.com/kentinya/mediaflow/blob/7917412b7d2549280b50e22c40fb0fb0d1ca5a5c/SLICE.md#a-final-review--pass--closed) 的 `V2-OPS-021/022` 沿用外层弹卡和两页签。
+按 `V2-OPS-021/022` 沿用外层弹卡和两个页签。
 页签右侧共用操作区：符合条件才显示「继续整理」和「取消运行」，保留有界 JSON 导出；
 窄屏可换行。正文先显示流程与阶段、实际进度，随后是独立文件结果。任务详情按
 同一 TaskItem 的最新正式 Result 计数，效果未知和正式结果缺失不计入成功、部分成功或失败。
@@ -56,9 +50,9 @@ Product Experience 旅程，原 Slice46 接受身份不变。
 打开操作记录先读取当前记录范围，页签和内容一起切换。慢读时保留任务详情，在内容上沿显示共用细线。
 证据、操作记录及导出使用原任务关联，不替代原请求核对或授予执行权限。
 
-### CURRENT — Slice48 Task 流程状态（PASS / CLOSED，2026-11-04）
+### Task 流程状态
 
-[Slice48](https://github.com/kentinya/mediaflow/blob/02fb77dd713bad4dd51c29b6cfc5556ddd6d5b4e/SLICE.md) / `V2-TASK-012–014` 选择五种 Task 流程状态：pending、running、
+按 `V2-TASK-012–014`，Task 有五种流程状态：pending、running、
 completed、failed、cancelled。流程正常收尾，或文件处理因技术失败而结束本轮尝试时，均可
 显示 completed；不要求查明实际文件效果或补齐正式 Result。文件可以全部失败/部分成功/
 跳过/忽略/效果未知/结果未记录，仍照实显示，不能编造成功。Task 自身的范围、必要上下文/
@@ -72,7 +66,7 @@ Files 手动整理及普通文件操作。成功率为 completed/(completed+fail
 均不参与；没有 completed/failed 时显示暂无统计。已取消仍保留在执行记录及已结束数量中。
 完整 CURRENT 旅程/失败边界见
 [Product Experience](product-experience.md#task-center-and-task-results)。
-下方页面行为采用已接受的流程/文件分离语义；原始验收身份、尝试/文件证据和延期不改写。
+下方页面行为保持流程与文件结果分离，不改写原有尝试或文件证据。
 
 ### 页面归属与入口
 
@@ -104,8 +98,6 @@ Files 手动整理及普通文件操作。成功率为 completed/(completed+fail
 不计待处理或提前归为已结束。非法标记、缺失 run、无关联、读取失败／401／403 不猜工作、
 不创建工作、不提供失效确认；旧独立接收页及其地址、别名、重定向和认证续转均已删除，
 旧地址为普通未找到，Files 仍是唯一新整理入口。
-[原位继续 B 验收](https://github.com/kentinya/mediaflow/blob/b199b2dd4ba76a5f804cea0d2280b2707f54d357/TASK.md#patch-20261113-3--b-pass)
-记录文件选择 → 摘要 → 离开 → 原任务中心内继续 → 确认 → 准确任务结果的完整验证。
 开卡后的后台任务详情读取失败保留原卡、未保存选择及未知 Execute 的原请求核对；在卡内
 点击“重新读取任务”后继续同一上下文。首次关联读取失败仍显示读取提示。
 
@@ -141,13 +133,13 @@ Files 整理与合资格的「继续整理」共用弹窗，提示文字与左�
   不确定效果；不单独统计失败或提供通用修复/重试/核查指引。Provider 网络错误不因发生于
   元数据阶段就变成元数据决定。旧失败恢复深链只到精确历史/普通不可用，不恢复旧流程。
 
-自动化打开/保存启停、启用执行、运行一次及保留的稳定性处理按 Slice46 RO-5/AC-11–13/17–18；
-复用本页四类恢复，不引入普通手动选库入口。完整交互见 Product Experience 自动化旅程。
+自动化开卡、保存启停、定时执行、运行一次与稳定性处理见
+[自动化旅程](product-experience.md#automation)；复用本页四类恢复，不引入普通手动选库入口。
 
 ## 1. 当前呈现依据
 
 旧设计图仅留在历史。现行任务列表、Files 整理、摘要、详情及四类处理按
-[Slice 59 批准预览](https://github.com/kentinya/mediaflow/blob/7917412b7d2549280b50e22c40fb0fb0d1ca5a5c/SLICE.md#授权基线与设计依据)、本文文字契约与真实操作验收。
+[页面设计预览](https://github.com/kentinya/mediaflow/blob/7917412b7d2549280b50e22c40fb0fb0d1ca5a5c/SLICE.md#授权基线与设计依据)、本文文字契约与真实操作验收。
 桌面、窄屏和矮窗口核对信息层级、文字留白、真实结果及完整可达的操作；不用旧图示例的
 名称、数量、时间或路径充当固定数据。标签下直接显示清单，不重复视图标题／通用说明。
 
@@ -278,7 +270,7 @@ Metadata 候选/标题/年份/类型修正、合法分类目标、冲突跳过/�
 其他工作仍保留逐项结果、精确来源/计划/pin、权限/fence、审计及未知效果非重放。
 无旧 Scan 迁移、接管或历史兼容义务；不清空数据库、媒体、用户文件，不构成 V1 整体 cutover。
 
-## 7. FileIndex 完全退役与列表统一（Slice45 CURRENT）
+## 7. FileIndex 完全退役与列表统一
 
 两个库文件 API、Files 和 MediaLibrary 共用库级 live Storage 浏览；列表/分页/刷新
 不保存目录记录、扫描观察或工作，不调用 Provider/Hash，不产生执行权限或媒体变更。
@@ -286,7 +278,7 @@ FileIndex 产品、运行依赖、全局目录仓储/schema、同步/修复及�
 来源、Task/Result/checkpoint 安全证据仍保留。完整边界见
 [V2-FILES-005/006](v2-platform-requirements.md#libraries-and-files)。
 
-## 8. 独立 Preview 按 Scan 相同方式退役（Slice45 CURRENT）
+## 8. 独立 Preview 按 Scan 相同方式退役
 
 独立 Preview 的 Web/API/CLI/Job/Task/定时/Worker/恢复生命周期及专用持久化/装配已退出，
 包括 diagnostic/scheduled/definition-bound 产品。旧输入使用普通错误，不保留退役页/410/
@@ -309,6 +301,4 @@ Task 生命周期、当前问题与每项实际效果分别建模。必要增量
 验收包括两个主视图的完整授权查询、原生四类到真实完成、混合技术失败真值、普通初次确认、Files 两种
 选择语义/原子占用/真实稳定性/完整边界、丢响应及重开/重启、两种库页本地普通状态与每项结果、
 自动化保存/启停/定时/真实运行一次、权限/pin/fence/零变更分析/成功和未知不重放、退役产品继续缺席。
-真实浏览器及安装/容器证据与可复用限制见 [Progress 固定验收指针](progress.md#prior-acceptance-references)
-中的原 Slice Contract 与 B Closure Packet；无旧退役产品
-迁移/历史/V1 parity 义务，也不将可选/P2 改进当作下一 Task。
+没有已退役产品的迁移、历史承接或 V1 parity 义务；可选改进不属于上述验收范围。

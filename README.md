@@ -91,7 +91,7 @@ MEDIAFLOW_TARGET_MEDIA_ROOT=/srv/media/organized
 
 | 入口 | 可以做什么 |
 | --- | --- |
-| [自动化 → 任务列表](docs/product-experience.md#automation) | 选择资源库或子目录，设置频率和上限。新建任务默认停用。对已保存任务确认「运行一次」不会改变定时计划。 |
+| [自动化 → 任务列表](docs/product-experience.md#automation) | 选择资源库或子目录，设置执行频率。新建任务默认停用。对已保存任务确认「运行一次」不会改变定时计划。 |
 | [自动化 → 执行记录](docs/product-experience.md#automation) | 按任务、触发方式、流程结果或时间筛选，展开记录分别查看流程和文件结果。「已受理」只表示系统接受了运行请求。 |
 | [通知 → Webhook](docs/product-experience.md#notifications) | 添加 HTTPS 地址、签名密钥的环境变量名和订阅事件。保存后在对应行点「发送测试」。 |
 | [通知 → 投递记录](docs/product-experience.md#notifications) | 浏览全部状态的投递，打开详情核对结果，按提示恢复符合条件的单条投递。 |
@@ -153,6 +153,6 @@ MEDIAFLOW_API_HOST=127.0.0.1 MEDIAFLOW_API_PORT=8787 \
 
 [配置说明](docs/configuration.md) · [部署指南](docs/deployment.md) · [用户操作](docs/product-experience.md) · [任务中心](docs/task-center-page-spec.md) · [存储验收](docs/storage-acceptance.md)
 
-[架构](docs/architecture.md) · [需求](docs/requirements.md) · [V2 需求](docs/v2-requirements.md) · [构建与发布](docs/release.md) · [验收记录](docs/progress.md) · [开发约束](AGENTS.md) · [开发流程](docs/development-workflow.md)
+[架构](docs/architecture.md) · [需求](docs/requirements.md) · [V2 需求](docs/v2-requirements.md) · [构建与发布](docs/release.md) · [开发约束](AGENTS.md) · [开发流程](docs/development-workflow.md)
 
 `main` 是当前开发分支，版本定义在 [pyproject.toml](pyproject.toml)。

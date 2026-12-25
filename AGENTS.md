@@ -178,7 +178,7 @@ still produce RecognitionType C. Cover this in automated tests.
   success, partial success, failure and effect certainty remain independent results; completed flow
   never proves successful file effects, and verified file effects cannot override failed flow.
   Support cooperative cancellation and per-item decision → analysis → exact summary → explicit
-  continuation with independent outcomes and safe recovery. Under accepted `V2-TASK-003/007/010`,
+  continuation with independent outcomes and safe recovery. Under `V2-TASK-003/007/010`,
   organizing and ordinary-file Pause/resume-from-pause and the independent CLI `tasks retry-failed`
   entrance are retired. Preserve completed/uncertain effects, original pins and result history.
 - Persist each organize result: source, recognitionType, provider/providerId, namingPolicy,
@@ -195,6 +195,10 @@ for the applicable [test level](docs/development-workflow.md#4-test-levels), and
 
 ## Scope and workspace control
 
+Proceed through authorized work without asking whether to continue an obvious step. Ask when
+material ambiguity, missing authority or credentials, destructive effects, or unrelated work at
+risk requires a decision. Delegate only when explicitly requested.
+
 Create a new Git branch only when the user explicitly writes “开一个不同Git分支”. This also
 applies to creating a branch when adding a worktree.
 
@@ -203,6 +207,7 @@ Record branch/HEAD and pre-existing dirty files, and preserve them. Never
 reset/restore/checkout/clean/stash-drop unrelated work or silently include it in a checkpoint.
 Keep private configuration ignored/untracked/unstaged.
 
-No work outside the authorized Task boundary, no large unrelated refactors, no history rewriting or
-unauthorized push. Necessary architecture changes preserve compatibility where practical and
-explain/update the architecture contract. Lifecycle and checkpoint details belong to the workflow.
+Ordinary local checkpoints are allowed. Pushing, deploying, destructive Git operations and history
+rewriting require explicit authorization. Necessary architecture changes preserve compatibility
+where practical and update the architecture contract. Lifecycle and checkpoint details belong to
+the workflow.

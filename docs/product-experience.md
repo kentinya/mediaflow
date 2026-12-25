@@ -237,9 +237,6 @@ cohort is not shown as a fabricated percentage. Automation rate semantics are `V
 
 ## Automation
 
-<a id="current--automation-forms-and-direct-run-once-slice49-pass--closed"></a>
-<a id="current--complete-native-automation-workspace-accepted43-amended46"></a>
-
 Automation manages saved automatic-organization definitions and read-only execution records. Create,
 Edit and Copy use one form. New definitions default disabled. Copy creates a new disabled identity.
 An explicit create-and-enable choice requires the current permission for unattended execution.

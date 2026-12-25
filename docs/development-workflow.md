@@ -17,23 +17,21 @@ configuration. Keep any existing Task intact and run the applicable checks.
 
 ## 2. Implement and verify
 
-Run `python3 scripts/check_governance.py` before planning or implementation. It validates the active
-Task heading and full ancestor Base, or the no-active notice, plus the Markdown size limit. Record
-branch, HEAD and pre-existing changes. Preserve unrelated and private files.
+The preflight in [scope and workspace control](../AGENTS.md#scope-and-workspace-control) checks the
+active Task heading and full ancestor Base, or the no-active notice, plus the Markdown size limit.
 
 Implement the smallest complete change. Run the applicable [checks](#4-test-levels) and report
 actual results, skips and gaps. Review the exact candidate when requested or required by a gate.
 Record all known blockers; do not describe validation as independent review unless someone other
 than the implementer performed it. Do not mark work complete with unmet criteria or missing
 required checks. Keep intermediate status in the conversation or PR. When work ends, restore
-`# NO ACTIVE IMPLEMENTATION TASK` with a compact result. Do not start another Task automatically.
+`# NO ACTIVE IMPLEMENTATION TASK` with a compact result.
 
 ## 3. Git and private configuration
 
 Commit coherent changes, not handoff or status transitions by themselves. Review the diff, status
-and whitespace before committing. Do not reset, restore, clean, stash/drop or silently include
-unrelated files. Branch only on “开一个不同Git分支”; do not rewrite history, push or deploy without
-explicit authority.
+and whitespace before committing. Git permissions and workspace protection are defined in
+[AGENTS.md](../AGENTS.md#scope-and-workspace-control).
 
 Use example configs and isolated fixtures for routine validation. Do not read or modify user
 runtime databases, production media or secrets for routine checks. Keep `config/alist.json` ignored,
