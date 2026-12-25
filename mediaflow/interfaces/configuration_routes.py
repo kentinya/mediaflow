@@ -127,7 +127,7 @@ class ConfigurationRoutes:
                 "service_unavailable",
                 "managed configuration service is unavailable",
             )
-        document = read_json_object(environ)
+        document = read_json_object(environ, max_bytes=MAX_CONFIGURATION_PACKAGE_BYTES)
         allowed = {
             "document",
             "expectedActiveRevisionId",

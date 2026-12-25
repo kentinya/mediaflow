@@ -432,8 +432,10 @@ class ConfigurationPublicationTests(unittest.TestCase):
 
         return _Context()
 
-    def _request(self, api, method: str, path: str, body: dict | None = None):
-        raw = b"" if body is None else json.dumps(body).encode("utf-8")
+    def _request(self, api, method: str, path: str, body: dict | bytes | None = None):
+        raw = body
+        if not isinstance(raw, bytes):
+            raw = b"" if body is None else json.dumps(body).encode("utf-8")
         statuses: list[str] = []
         environ = {
             "REQUEST_METHOD": method,
@@ -939,6 +941,54 @@ class ConfigurationPublicationTests(unittest.TestCase):
             code = run_api_entry(config, stderr=stderr, skip_preflight=False)
         self.assertEqual(0, code, stderr.getvalue())
         server.assert_called_once()
+
+    def test_full_publication_accepts_package_size_limit_without_raising_settings_limit(
+        self,
+    ) -> None:
+        from scripts.make_deployment_config import make_deployment_configuration
+
+        with tempfile.TemporaryDirectory() as directory:
+            database, bootstrap, config = self._bootstrap(Path(directory))
+            self._boot(config)
+            with self._api(database, bootstrap) as api:
+                _, before = self._request(api, "GET", "/api/configuration/status")
+                baseline = before["active"]
+                document = make_deployment_configuration()
+                document["operationalLogging"]["retentionDays"] = 14
+                raw = json.dumps(
+                    {
+                        "document": document,
+                        "expectedActiveRevisionId": baseline["revisionId"],
+                        "expectedActiveVersion": baseline["revisionSequence"],
+                        "expectedActiveDigest": baseline["digest"],
+                    }
+                ).encode("utf-8")
+                at_limit = raw.ljust(1_500_000)
+                self.assertEqual(1_500_000, len(at_limit))
+
+                for method, path, body, limit in (
+                    ("POST", "/api/configuration/publish", at_limit + b" ", 1_500_000),
+                    ("PUT", "/api/system/settings", b"{}".ljust(16_385), 16_384),
+                ):
+                    with self.subTest(path=path):
+                        status, refused = self._request(api, method, path, body)
+                        self.assertEqual(400, status, refused)
+                        self.assertEqual("invalid_request", refused["error"]["code"])
+                        self.assertEqual(
+                            f"request body exceeds {limit} bytes", refused["error"]["message"]
+                        )
+                _, after = self._request(api, "GET", "/api/configuration/status")
+                self.assertEqual(baseline, after["active"])
+
+                status, published = self._request(
+                    api, "POST", "/api/configuration/publish", at_limit
+                )
+                self.assertEqual(200, status, published)
+                self.assertTrue(published["published"])
+                _, current = self._request(api, "GET", "/api/configuration/status")
+                self.assertNotEqual(baseline["revisionId"], published["revisionId"])
+                self.assertEqual(published["revisionId"], current["active"]["revisionId"])
+                self.assertEqual(published["digest"], current["active"]["digest"])
 
     def test_publish_and_explicit_replacement_with_missing_media_mounts(self) -> None:
         from scripts.make_deployment_config import make_deployment_configuration

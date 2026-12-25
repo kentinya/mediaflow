@@ -73,6 +73,12 @@ async function activeDocument(request: APIRequestContext, revisionId: string) {
       minimumLevel?: string;
     };
     storages: { id: string; type: string; rootPath: string }[];
+    mediaLibraries: {
+      id: string;
+      name: string;
+      storageId: string;
+      rootPath: string;
+    }[];
     webhooks?: Record<string, unknown>[];
   };
 }
@@ -2137,10 +2143,15 @@ for (const timing of ["current", "superseded", "superseded between reads"]) {
     const replaced = replacedBeforeReceipt || replacedBetweenReads;
     const initial = await activeSettings(request);
     const original = await activeDocument(request, initial.revisionId);
-    // The sample's inert examples take the harness document over the JSON
-    // endpoint's body limit. Keep the complete runtime configuration.
-    delete original._examples;
     const candidate = structuredClone(original);
+    const target = candidate.mediaLibraries[0];
+    const extraLibraries = Array.from({ length: 80 }, (_, index) => ({
+      id: `task631-library-${index}`,
+      name: `归档媒体库 ${index}`,
+      storageId: target.storageId,
+      rootPath: `Archives/Collection-${index}`,
+    }));
+    candidate.mediaLibraries.push(...extraLibraries);
     const source = candidate.storages.find(
       (storage) => storage.type === "local",
     )!;
@@ -2228,6 +2239,9 @@ for (const timing of ["current", "superseded", "superseded between reads"]) {
       }
     };
     await page.route(`**${PUBLISH_PATH}`, async (route) => {
+      expect(route.request().postDataBuffer()!.byteLength).toBeGreaterThan(
+        16_384,
+      );
       submissions.push(route.request().postDataJSON().submissionId);
       const response = await route.fetch();
       expect(response.status()).toBe(200);
@@ -2277,6 +2291,9 @@ for (const timing of ["current", "superseded", "superseded between reads"]) {
     expect(committed.revisionId).toBe(committedRevisionId);
     expect(committed.revisionVersion).toBe(initial.revisionVersion + 1);
     const readback = await activeDocument(request, committed.revisionId);
+    expect(readback.mediaLibraries).toEqual(
+      expect.arrayContaining(extraLibraries),
+    );
     expect(readback.storages.find(({ id }) => id === source.id)?.rootPath).toBe(
       source.rootPath,
     );

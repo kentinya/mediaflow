@@ -186,12 +186,16 @@ nginx proxy on the host, keep the default loopback binding and configure:
 
 ```nginx
 location / {
+    client_max_body_size 1500000;
     proxy_pass http://127.0.0.1:8080;
     proxy_set_header Host $host;
     proxy_set_header X-Forwarded-For $remote_addr;
     proxy_set_header X-Forwarded-Proto $scheme;
 }
 ```
+
+The body limit lets nginx pass full configuration publications and package imports up to MediaFlow's
+1,500,000-byte request limit. Other MediaFlow API routes keep their own limits.
 
 Set `MEDIAFLOW_API_TRUSTED_PROXY` in the mounted deployment environment file
 (`.env.mediaflow` by default), or in the API process environment for a source

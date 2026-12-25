@@ -63,6 +63,8 @@ The server validates locally, binds deployment authority and publishes atomicall
 check credentials, connections or whether a media directory exists. Check access separately from
 Storage `查看`. After publication the page reads the new Active.
 
+Full JSON publication and configuration package import both accept request bodies up to 1,500,000
+bytes. For JSON publication this includes the complete UTF-8 document and its request envelope.
 Full JSON import replaces the entire configuration, without merging. If Active changes, the form
 keeps the selected file and reads the current configuration. If the read fails, choose
 `读取当前配置`. To proceed, choose `确认整份覆盖并发布` against the version just reviewed; a further

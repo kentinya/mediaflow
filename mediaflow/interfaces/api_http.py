@@ -83,14 +83,14 @@ def require_permission(principal: ResolvedApiPrincipal, permission: ApiPermissio
         raise ApiPermissionDenied(f"principal lacks {permission.value} permission")
 
 
-def read_json_object(environ: dict) -> dict:
+def read_json_object(environ: dict, *, max_bytes: int = 16_384) -> dict:
     raw_length = environ.get("CONTENT_LENGTH", "0") or "0"
     try:
         length = int(raw_length)
     except ValueError as error:
         raise ValueError("invalid Content-Length") from error
-    if length < 0 or length > 16_384:
-        raise ValueError("request body exceeds 16384 bytes")
+    if length < 0 or length > max_bytes:
+        raise ValueError(f"request body exceeds {max_bytes} bytes")
     raw = environ["wsgi.input"].read(length)
     value = json.loads(raw.decode("utf-8"))
     if not isinstance(value, dict):
