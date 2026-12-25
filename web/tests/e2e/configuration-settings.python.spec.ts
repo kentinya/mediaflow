@@ -161,6 +161,51 @@ async function applyLogRetention(page: Page, value: number): Promise<void> {
   await expect(page.getByText("更改已应用", { exact: true })).toBeVisible();
 }
 
+test("the statistics timezone takes effect without a restart", async ({
+  page,
+  request,
+}) => {
+  await connectOn(page, "/configuration");
+  await openSection(page, "常规设置");
+  await page.getByRole("button", { name: "时区", exact: true }).click();
+  const group = page.getByRole("group", { name: "时区设置", exact: true });
+  const input = group.getByLabel("自动化统计时区");
+  await expect(input).toBeVisible();
+  await expect(page.getByLabel("系统语言")).toHaveCount(0);
+  await expect(group.getByText("重启后生效", { exact: true })).toHaveCount(0);
+
+  const before = await activeSettings(request);
+  expect(before.sections.Localization).not.toHaveProperty("locale");
+  expect(before.sections.Localization.timezone).toMatchObject({
+    boundary: "hot_consumed",
+  });
+  const original = before.sections.Localization.timezone.value;
+  const next = original === "Asia/Shanghai" ? "UTC" : "Asia/Shanghai";
+  await input.fill("Moon/Base");
+  await group.getByRole("button", { name: "应用更改" }).click();
+  await expect(group.getByText(/请填写可识别的 IANA 时区/)).toBeVisible();
+  expect((await activeSettings(request)).revisionId).toBe(before.revisionId);
+
+  await input.fill(next);
+  await group.getByRole("button", { name: "应用更改" }).click();
+  await expect(page.getByText("更改已应用", { exact: true })).toBeVisible();
+  await expect(input).toHaveValue(next);
+  const metrics = await request.get("/api/operations/automation/metrics", {
+    headers: { Authorization: `Bearer ${ADMIN_TOKEN}` },
+  });
+  expect(metrics.ok()).toBe(true);
+  expect(await metrics.json()).toMatchObject({
+    timezone: next,
+    windows: {
+      current: {
+        startLocal: expect.stringMatching(
+          next === "UTC" ? /\+00:00$/ : /\+08:00$/,
+        ),
+      },
+    },
+  });
+});
+
 test("Settings publishes the notification poll interval and reads it back", async ({
   page,
   request,

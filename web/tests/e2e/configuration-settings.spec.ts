@@ -97,7 +97,10 @@ test.describe("Settings direct publication", () => {
     await expect(activeJson).toHaveCount(0);
 
     await openSection(page, "常规设置");
-    await expect(page.getByLabel("系统语言")).toHaveValue("zh-CN");
+    await expect(page.getByLabel("自动化统计时区")).toHaveValue(
+      "Asia/Shanghai",
+    );
+    await expect(page.getByLabel("系统语言")).toHaveCount(0);
     await openLogging(page);
     await expect(page.getByLabel("启用操作日志")).toHaveValue("false");
     await expect(page.getByLabel("日志保留天数")).toHaveValue("30");
@@ -106,7 +109,8 @@ test.describe("Settings direct publication", () => {
     await expectActiveSequence(page, 4);
     await expect(activeJson).toHaveCount(0);
     await page.getByRole("button", { name: "配置 JSON", exact: true }).click();
-    await expect(activeJson).toHaveValue(/zh-CN/);
+    await expect(activeJson).toHaveValue(/Asia\/Shanghai/);
+    await expect(activeJson).not.toHaveValue(/"locale"/);
     await page.getByRole("button", { name: "收起配置内容" }).click();
     await expect(activeJson).toHaveCount(0);
   });

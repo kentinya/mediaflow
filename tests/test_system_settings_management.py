@@ -66,8 +66,8 @@ class DummyTaskRepository:
         pass
 
 
-def setup_test_api(directory: str):
-    doc = example_document()
+def setup_test_api(directory: str, **settings):
+    doc = {**example_document(), **settings}
     db_path = str(Path(directory) / "runtime.sqlite3")
     doc["persistence"]["databasePath"] = db_path
     config_repo = SQLiteConfigurationRepository(Path(directory) / "configuration.sqlite3")
@@ -107,7 +107,7 @@ class SystemSettingsManagementTests(unittest.TestCase):
 
         self.assertEqual(projection["revisionId"], "rev-1")
         self.assertEqual(projection["revisionVersion"], 1)
-        self.assertEqual(projection["settings"]["locale"], "en-US")
+        self.assertNotIn("locale", projection["settings"])
         self.assertEqual(projection["settings"]["timezone"], "UTC")
         self.assertEqual(projection["settings"]["cachePath"], ".mediaflow/cache")
         self.assertEqual(
@@ -191,11 +191,11 @@ class SystemSettingsManagementTests(unittest.TestCase):
         self.assertEqual(len(errors), 1)
         self.assertEqual(errors[0]["code"], "invalid_enum")
 
-        # Invalid locale
-        edits = (SystemSettingsEdit("locale", "not a locale!"),)
+        # Unconsumed legacy locale is not editable, even with a valid tag.
+        edits = (SystemSettingsEdit("locale", "en-US"),)
         errors = validate_settings_edit(edits, bootstrap_database_path=None)
         self.assertEqual(len(errors), 1)
-        self.assertEqual(errors[0]["code"], "invalid_locale")
+        self.assertEqual(errors[0]["code"], "field_retired")
 
         # Invalid timezone
         edits = (SystemSettingsEdit("timezone", "Moon/Base"),)
@@ -483,9 +483,9 @@ class SystemSettingsManagementTests(unittest.TestCase):
             self.assertEqual(details["digest"], active.digest)
 
             # Edit fails closed as well: no settings Draft is created.
-            body = json.dumps({"edits": [{"fieldPath": "locale", "value": "en-US"}]}).encode(
-                "utf-8"
-            )
+            body = json.dumps(
+                {"edits": [{"fieldPath": "timezone", "value": "Asia/Shanghai"}]}
+            ).encode("utf-8")
             status, _ = request(api, "/api/system/settings", method="PUT", body=body)
             self.assertEqual(status, 503)
             self.assertEqual(len(repo.list_revisions(limit=100)), rows_after_delete)
@@ -517,9 +517,9 @@ class SystemSettingsManagementTests(unittest.TestCase):
                 api,
                 "/api/system/settings",
                 method="PUT",
-                body=json.dumps({"edits": [{"fieldPath": "locale", "value": "en-US"}]}).encode(
-                    "utf-8"
-                ),
+                body=json.dumps(
+                    {"edits": [{"fieldPath": "timezone", "value": "Asia/Shanghai"}]}
+                ).encode("utf-8"),
             )
             self.assertEqual(status, 503)
             self.assertEqual(len(repo.list_revisions(limit=100)), revisions_before)
@@ -561,9 +561,9 @@ class SystemSettingsManagementTests(unittest.TestCase):
                 api,
                 "/api/system/settings",
                 method="PUT",
-                body=json.dumps({"edits": [{"fieldPath": "locale", "value": "en-US"}]}).encode(
-                    "utf-8"
-                ),
+                body=json.dumps(
+                    {"edits": [{"fieldPath": "timezone", "value": "Asia/Shanghai"}]}
+                ).encode("utf-8"),
             )
             self.assertEqual(status, 503)
             self.assertEqual(len(repo.list_revisions(limit=100)), revisions_before)
@@ -573,50 +573,91 @@ class SystemSettingsManagementTests(unittest.TestCase):
             ).fetchone()
             self.assertEqual(row["payload"], payload)
 
-    def test_api_restart_required_settings_are_not_claimed_consumed(self) -> None:
+    def test_api_applies_statistics_timezone_and_preserves_legacy_locale(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            api, service, active, repo = setup_test_api(directory)
-            body = json.dumps(
-                {
-                    "expectedActiveRevisionId": active.revision_id,
-                    "expectedActiveVersion": active.revision_sequence,
-                    "expectedActiveDigest": active.digest,
-                    "edits": [
-                        {"fieldPath": "cachePath", "value": ".mediaflow/cache-2"},
-                        {"fieldPath": "locale", "value": "zh-CN"},
-                    ],
-                }
-            ).encode("utf-8")
-            status, applied = request(api, "/api/system/settings", method="PUT", body=body)
+            api, service, active, repo = setup_test_api(directory, locale="zh-CN")
+            path = "/api/system/settings"
+            metrics_path = "/api/operations/automation/metrics"
+            status, metrics = request(api, metrics_path)
+            self.assertEqual(status, 200)
+            self.assertEqual(metrics["timezone"], "UTC")
+            self.assertTrue(metrics["windows"]["current"]["startLocal"].endswith("+00:00"))
+
+            authority = {
+                "expectedActiveRevisionId": active.revision_id,
+                "expectedActiveVersion": active.revision_sequence,
+                "expectedActiveDigest": active.digest,
+            }
+
+            def apply(*edits):
+                return request(
+                    api, path, method="PUT", body=json.dumps({**authority, "edits": edits}).encode()
+                )
+
+            revision_count = len(repo.list_revisions(limit=100))
+            for field, value, code in (
+                ("locale", "en-US", "field_retired"),
+                ("timezone", "Moon/Base", "invalid_timezone"),
+            ):
+                with self.subTest(field=field):
+                    status, error = apply({"fieldPath": field, "value": value})
+                    self.assertEqual(status, 422)
+                    self.assertEqual(error["error"]["details"]["errors"][0]["code"], code)
+                    self.assertEqual(service.active(), active)
+                    self.assertEqual(len(repo.list_revisions(limit=100)), revision_count)
+
+            status, applied = apply(
+                {"fieldPath": "cachePath", "value": ".mediaflow/cache-2"},
+                {"fieldPath": "timezone", "value": " Asia/Shanghai "},
+            )
             self.assertEqual(status, 200)
             self.assertTrue(applied["published"])
             new_id = applied["revisionId"]
             self.assertNotEqual(new_id, active.revision_id)
 
-            status, view = request(api, "/api/system/settings")
+            status, view = request(api, path)
             self.assertEqual(status, 200)
             self.assertEqual(view["revisionId"], new_id)
             self.assertTrue(view["isActive"])
             self.assertEqual(view["settings"]["cachePath"], ".mediaflow/cache-2")
-            self.assertEqual(view["settings"]["locale"], "zh-CN")
+            self.assertEqual(view["settings"]["timezone"], "Asia/Shanghai")
+            self.assertNotIn("locale", view["settings"])
             self.assertEqual(
                 view["sections"]["Database"]["cachePath"]["boundary"], "restart_required"
             )
             self.assertEqual(
-                view["sections"]["Localization"]["locale"]["boundary"], "restart_required"
+                view["sections"]["Localization"]["timezone"]["boundary"], "hot_consumed"
             )
             evidence = view["consumption"]
-            self.assertEqual(evidence["revisionId"], new_id)
             self.assertEqual(evidence["runtimeSnapshotId"], new_id)
             self.assertNotIn("cachePath", evidence["consumedFields"])
             self.assertNotIn("locale", evidence["consumedFields"])
+            self.assertIn("timezone", evidence["consumedFields"])
             self.assertIn("cachePath", evidence["restartRequiredFields"])
-            self.assertIn("locale", evidence["restartRequiredFields"])
+            self.assertNotIn("timezone", evidence["restartRequiredFields"])
+
+            status, metrics = request(api, metrics_path)
+            self.assertEqual(status, 200)
+            self.assertEqual(metrics["timezone"], "Asia/Shanghai")
+            self.assertTrue(metrics["windows"]["current"]["startLocal"].endswith("+08:00"))
 
             prior = service.require(active.revision_id)
             self.assertEqual(prior.status.value, "superseded")
-            self.assertIsNone(prior.document.get("locale"))
-            self.assertEqual(prior.document["automation"]["maximumActiveJobs"], 100)
+            self.assertEqual(prior.document, active.document)
+            self.assertEqual(service.active().document["locale"], "zh-CN")
+
+            status, package = request(api, "/api/configuration/packages/export/configuration")
+            self.assertEqual(status, 200)
+            self.assertEqual(package["payload"]["document"]["locale"], "zh-CN")
+            status, imported = request(
+                api,
+                "/api/configuration/packages",
+                method="POST",
+                body=json.dumps({"package": package}).encode(),
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual(imported["action"], "published")
+            self.assertEqual(service.active().document["locale"], "zh-CN")
 
     def test_settings_api_success_failure_and_recovery(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -704,18 +745,6 @@ class SystemSettingsManagementTests(unittest.TestCase):
         self.assertEqual(runtime.export_path, ".mediaflow/exports")
         self.assertEqual(runtime.locale, "zh-CN")
         self.assertEqual(runtime.timezone, "Asia/Shanghai")
-
-    def test_locale_and_timezone_are_explicit_restart_required(self) -> None:
-        doc = example_document()
-        projection = SystemSettings.from_document(doc).as_projection()
-        self.assertEqual(
-            projection["sections"]["Localization"]["locale"]["boundary"],
-            "restart_required",
-        )
-        self.assertEqual(
-            projection["sections"]["Localization"]["timezone"]["boundary"],
-            "restart_required",
-        )
 
 
 if __name__ == "__main__":

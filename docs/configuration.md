@@ -206,7 +206,7 @@ The two save paths use the same direct publication rule:
 
 - `运行设置` → `保存设置` publishes only the changed runtime fields through the focused checked
   command. No draft or separate activation clicks are required.
-- `常规设置` groups the wider allowlisted fields into `语言与时区`, `路径`, `日志`, `重试`
+- `常规设置` groups the wider allowlisted fields into `时区`, `路径`, `日志`, `重试`
   and `通知运行`. `应用更改` publishes only that group's changed fields; other groups'
   unsaved input stays in the form. `放弃本组修改` affects only that group. Booleans use explicit
   choices, numbers are validated without truncation or blank-to-zero conversion, and fields that
@@ -215,6 +215,10 @@ The two save paths use the same direct publication rule:
 The backend binds the exact Active baseline and validates the candidate locally. Invalid input
 or a stale baseline keeps the previous Active and the correctable input; there is no stored draft
 to resume.
+
+The published statistics timezone applies to Automation's monthly windows without a restart.
+It does not change individual definitions' Cron timezones. Existing full configuration documents
+can retain `locale` for round trips, but it is not an editable setting and does not change the UI language.
 
 The API service applies the published log retention days and record limit in the background,
 normally within a minute. Disabling new operational logs does not stop retention of existing

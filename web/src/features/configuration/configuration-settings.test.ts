@@ -13,17 +13,11 @@ import {
 
 const sections = {
   Localization: {
-    locale: {
-      label: "System locale",
-      value: "zh-CN",
-      valueType: "string",
-      boundary: "restart_required",
-    },
     timezone: {
-      label: "System timezone",
+      label: "Automation statistics timezone",
       value: "Asia/Shanghai",
       valueType: "string",
-      boundary: "restart_required",
+      boundary: "hot_consumed",
     },
   },
   Database: {
@@ -133,7 +127,7 @@ const field = (path: string) => {
 describe("configuration settings model", () => {
   it("keeps the backend sections, excludes focused and bootstrap fields, and groups in operator order", () => {
     expect(groups.map((group) => group.title)).toEqual([
-      "语言与时区",
+      "时区",
       "路径",
       "日志",
       "重试",
@@ -148,7 +142,8 @@ describe("configuration settings model", () => {
     // An allowlisted field with no Chinese presentation still exists rather
     // than being dropped from the editor.
     expect(allFields.some((item) => item.path === "historyPath")).toBe(true);
-    expect(field("locale").label).toBe("系统语言");
+    expect(field("timezone").label).toBe("自动化统计时区");
+    expect(allFields.map((item) => item.path)).not.toContain("locale");
     expect(field("operationalLogging.minimumLevel").options).toEqual([
       { value: "TRACE", label: "跟踪（TRACE）" },
       { value: "DEBUG", label: "调试（DEBUG）" },
@@ -222,7 +217,7 @@ describe("configuration settings model", () => {
       "operationalLogging.retentionDays": "45",
       "operationalLogging.minimumLevel": "DEBUG",
       // Another group's change must not be submitted by this group's Save.
-      locale: "en-US",
+      timezone: "UTC",
     };
     expect(groupChanged(logging, inputs, baseline)).toBe(true);
     expect(collectGroupEdits(logging, inputs, baseline)).toEqual({

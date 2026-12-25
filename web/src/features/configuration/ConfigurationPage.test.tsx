@@ -43,17 +43,11 @@ const principal = () => response({ principal_id: "configuration-admin" });
 
 const SECTIONS = {
   Localization: {
-    locale: {
-      label: "System locale",
-      value: "zh-CN",
-      valueType: "string",
-      boundary: "restart_required",
-    },
     timezone: {
-      label: "System timezone",
+      label: "Automation statistics timezone",
       value: "Asia/Shanghai",
       valueType: "string",
-      boundary: "restart_required",
+      boundary: "hot_consumed",
     },
   },
   Logging: {
@@ -126,8 +120,8 @@ const activeSettings = (overrides: Record<string, unknown> = {}) => ({
   consumption: {
     consumed: true,
     revisionId: "active-1",
-    hotConsumedFields: ["operationalLogging.retentionDays"],
-    restartRequiredFields: ["locale"],
+    hotConsumedFields: ["timezone", "operationalLogging.retentionDays"],
+    restartRequiredFields: [],
   },
   ...overrides,
 });
@@ -551,10 +545,8 @@ describe("V2 configuration direct publication", () => {
     vi.stubGlobal("fetch", fetchMock);
     authStore.setToken("admin-token");
     renderApp("/configuration?panel=general");
-    await userEvent.click(
-      await screen.findByRole("button", { name: "语言与时区" }),
-    );
-    const timezone = screen.getByLabelText("系统时区");
+    await userEvent.click(await screen.findByRole("button", { name: "时区" }));
+    const timezone = screen.getByLabelText("自动化统计时区");
     fireEvent.change(timezone, { target: { value: "Not/AZone" } });
     await userEvent.click(screen.getByRole("button", { name: "应用更改" }));
 
@@ -625,7 +617,7 @@ describe("V2 configuration direct publication", () => {
       ...SECTIONS,
       Localization: {
         ...SECTIONS.Localization,
-        locale: { ...SECTIONS.Localization.locale, value: "en-US" },
+        timezone: { ...SECTIONS.Localization.timezone, value: "UTC" },
       },
       Logging: {
         ...SECTIONS.Logging,
@@ -687,8 +679,8 @@ describe("V2 configuration direct publication", () => {
     await waitFor(() =>
       expect(screen.getByLabelText("日志保留天数")).toHaveValue("52"),
     );
-    await userEvent.click(screen.getByRole("button", { name: "语言与时区" }));
-    expect(screen.getByLabelText("系统语言")).toHaveValue("en-US");
+    await userEvent.click(screen.getByRole("button", { name: "时区" }));
+    expect(screen.getByLabelText("自动化统计时区")).toHaveValue("UTC");
     expect(screen.queryByText(/其他会话已修改此字段/)).toBeNull();
     await expectActiveSequence(5);
   });
@@ -699,7 +691,7 @@ describe("V2 configuration direct publication", () => {
       ...SECTIONS,
       Localization: {
         ...SECTIONS.Localization,
-        locale: { ...SECTIONS.Localization.locale, value: "en-US" },
+        timezone: { ...SECTIONS.Localization.timezone, value: "UTC" },
       },
       Logging: {
         ...SECTIONS.Logging,
@@ -771,8 +763,8 @@ describe("V2 configuration direct publication", () => {
     );
     expect(screen.getByText(/编辑基线仍为 30/)).toBeVisible();
     expect(screen.getByText(/当前生效值为 52/)).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "语言与时区" }));
-    expect(screen.getByLabelText("系统语言")).toHaveValue("en-US");
+    await userEvent.click(screen.getByRole("button", { name: "时区" }));
+    expect(screen.getByLabelText("自动化统计时区")).toHaveValue("UTC");
     await expectActiveSequence(5);
   });
 
@@ -853,7 +845,10 @@ describe("V2 configuration direct publication", () => {
     expect(screen.queryByRole("link", { name: /整理规则/ })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "配置 JSON" }));
     const activeJson = await screen.findByLabelText("系统配置 JSON");
-    expect((activeJson as HTMLTextAreaElement).value).toContain("zh-CN");
+    expect((activeJson as HTMLTextAreaElement).value).toContain(
+      "Asia/Shanghai",
+    );
+    expect((activeJson as HTMLTextAreaElement).value).not.toContain('"locale"');
     // The on-page preview carries the system-settings projection only.
     expect((activeJson as HTMLTextAreaElement).value).not.toContain(
       "recognitionConfigurations",

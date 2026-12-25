@@ -121,6 +121,10 @@ and notifications use checked publication against current Active. Unknown submis
 exact request audit and read current Active separately. Reconciliation does not automatically
 republish, rebase a stale candidate or equate historical success with current configuration.
 
+Automation's statistics calendar reads `timezone` from the current API runtime binding.
+Individual Cron definitions keep their own timezone. Legacy `locale` can round-trip in full
+managed documents, but the Settings projection and focused edits exclude it.
+
 ### Cursor-authentication key
 
 The configuration repository creates one deployment-internal `storage_browser_cursor` key with

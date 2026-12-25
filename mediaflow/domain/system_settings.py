@@ -3,7 +3,6 @@ from __future__ import annotations
 import copy
 import math
 import posixpath
-import re
 import zoneinfo
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -15,20 +14,7 @@ from mediaflow.domain.automation_settings import (
 )
 from mediaflow.domain.logging import LogLevel
 
-# Fields that can never be changed after first activation.
-BOOTSTRAP_IMMUTABLE_FIELDS: frozenset[str] = frozenset(
-    {
-        "persistence.databasePath",
-    }
-)
-
-# The shared runtime settings one focused checked Save owns.
-#
-# This is deliberately a *subset* of the editable System Settings surface: the
-# generic Draft editor keeps its own whole-document authority, while the native
-# System Settings runtime form publishes only these scalar fields.  Every value
-# here must already be a supported ``HOT_CONSUMED_FIELDS`` member, so the focused
-# command can never invent a setting boundary of its own.
+# Editable Automation fields owned by the focused checked Save.
 FOCUSED_AUTOMATION_SETTING_FIELDS: tuple[str, ...] = (
     "automation.maximumFilesPerRun",
     "automation.maximumActiveJobs",
@@ -36,10 +22,14 @@ FOCUSED_AUTOMATION_SETTING_FIELDS: tuple[str, ...] = (
     "automation.schedulerPollSeconds",
 )
 
-#: A field that was once editable/effective but is now retired.  It stays
+#: A field that was once editable but is now retired. It stays
 #: readable in an immutable historical document but can never be published or
 #: made effective again through a settings edit.
 RETIRED_SETTING_FIELDS: dict[str, str] = {
+    "locale": (
+        "this setting does not control the application language; "
+        "existing configuration documents can still carry the field"
+    ),
     "automation.staleJobAgeSeconds": (
         "this parameter is retired; existing immutable configurations remain readable with it "
         "ignored, but it cannot be edited or published"
@@ -53,39 +43,6 @@ RETIRED_SETTING_FIELDS: dict[str, str] = {
         "configurations stay readable with it ignored"
     ),
 }
-
-# Fields that require a restart/deployment to take effect.
-RESTART_REQUIRED_FIELDS: frozenset[str] = frozenset(
-    {
-        "historyPath",
-        "cachePath",
-        "logPath",
-        "exportPath",
-    }
-)
-
-# Fields consumed immediately by running runtime components.
-HOT_CONSUMED_FIELDS: frozenset[str] = frozenset(
-    {
-        "locale",
-        "timezone",
-        "automation.workerPollSeconds",
-        "automation.schedulerPollSeconds",
-        "automation.maximumFilesPerRun",
-        "automation.maximumActiveJobs",
-        "operationalLogging.enabled",
-        "operationalLogging.minimumLevel",
-        "operationalLogging.retentionDays",
-        "operationalLogging.maximumRecords",
-        "workflowRetry.enabled",
-        "workflowRetry.maxAttempts",
-        "workflowRetry.baseDelaySeconds",
-        "workflowRetry.maxDelaySeconds",
-        "workflowRetry.jitterRatio",
-        "notifications.pollSeconds",
-        "notifications.deliveryLeaseSeconds",
-    }
-)
 
 
 class SystemSettingsBoundary(StrEnum):
@@ -147,19 +104,11 @@ SYSTEM_SETTINGS_FIELDS: tuple[SystemSettingsField, ...] = tuple(
                 SystemSettingsBoundary.RESTART_REQUIRED,
                 "string",
             ),
-            # Localization
-            SystemSettingsField(
-                "locale",
-                "System locale",
-                "Localization",
-                SystemSettingsBoundary.RESTART_REQUIRED,
-                "string",
-            ),
             SystemSettingsField(
                 "timezone",
-                "System timezone",
+                "Automation statistics timezone",
                 "Localization",
-                SystemSettingsBoundary.RESTART_REQUIRED,
+                SystemSettingsBoundary.HOT_CONSUMED,
                 "string",
             ),
             # Automation
@@ -277,7 +226,6 @@ SYSTEM_SETTINGS_FIELDS: tuple[SystemSettingsField, ...] = tuple(
 )
 
 FIELD_INDEX: dict[str, SystemSettingsField] = {f.field_path: f for f in SYSTEM_SETTINGS_FIELDS}
-_LOCALE_REGEX = re.compile(r"^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$")
 
 
 @dataclass(frozen=True)
@@ -305,7 +253,6 @@ class SystemSettings:
     export_path: str | None = None
 
     # Localization
-    locale: str | None = None
     timezone: str | None = None
 
     # Automation
@@ -356,6 +303,7 @@ class SystemSettings:
         logging_cfg = document.get("operationalLogging", {})
         retry_cfg = document.get("workflowRetry", {})
         notifications = document.get("notifications", {})
+        timezone = document.get("timezone")
 
         boundaries: dict[str, SystemSettingsBoundary] = {
             f.field_path: f.boundary for f in SYSTEM_SETTINGS_FIELDS
@@ -378,8 +326,7 @@ class SystemSettings:
             cache_path=document.get("cachePath"),
             log_path=document.get("logPath"),
             export_path=document.get("exportPath"),
-            locale=document.get("locale"),
-            timezone=document.get("timezone"),
+            timezone=timezone.strip() if isinstance(timezone, str) else timezone,
             worker_poll_seconds=_float_or_none(automation.get("workerPollSeconds")),
             scheduler_poll_seconds=_float_or_none(automation.get("schedulerPollSeconds")),
             maximum_active_jobs=_int_or_none(automation.get("maximumActiveJobs")),
@@ -448,7 +395,6 @@ class SystemSettings:
             "cachePath": self.cache_path,
             "logPath": self.log_path,
             "exportPath": self.export_path,
-            "locale": self.locale,
             "timezone": self.timezone,
             "automation.workerPollSeconds": self.worker_poll_seconds,
             "automation.schedulerPollSeconds": self.scheduler_poll_seconds,
@@ -656,8 +602,6 @@ def _validate_field_value(
                 "field": field.field_path,
                 "nextAction": "send a string value",
             }
-        if field.field_path == "locale":
-            return _validate_locale(value)
         if field.field_path == "timezone":
             return _validate_timezone(value)
         if field.field_path in {
@@ -728,25 +672,6 @@ def _validate_number_bounds(field_path: str, value: float) -> dict[str, str] | N
                 "field": field_path,
                 "nextAction": "provide a ratio between 0.0 and 1.0",
             }
-    return None
-
-
-def _validate_locale(value: str) -> dict[str, str] | None:
-    stripped = value.strip()
-    if not stripped:
-        return {
-            "code": "invalid_locale",
-            "message": "locale must be a non-empty string",
-            "field": "locale",
-            "nextAction": "provide a valid locale tag such as 'en-US' or 'zh-CN'",
-        }
-    if len(stripped) > 35 or not _LOCALE_REGEX.fullmatch(stripped):
-        return {
-            "code": "invalid_locale",
-            "message": f"invalid locale format {value!r}",
-            "field": "locale",
-            "nextAction": "provide a standard BCP 47 locale such as 'en-US' or 'zh-CN'",
-        }
     return None
 
 

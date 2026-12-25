@@ -72,8 +72,7 @@ const FIELD_PRESENTATION: Readonly<Record<string, FieldPresentation>> = {
   cachePath: { label: "缓存目录" },
   logPath: { label: "日志目录" },
   exportPath: { label: "导出目录" },
-  locale: { label: "系统语言", unit: "例如 zh-CN" },
-  timezone: { label: "系统时区", unit: "例如 Asia/Shanghai" },
+  timezone: { label: "自动化统计时区", unit: "例如 Asia/Shanghai" },
   "operationalLogging.enabled": { label: "启用操作日志" },
   "operationalLogging.minimumLevel": { label: "最低日志级别" },
   "operationalLogging.retentionDays": {
@@ -143,8 +142,8 @@ interface GroupPresentation {
 
 const GROUP_PRESENTATION: Readonly<Record<string, GroupPresentation>> = {
   Localization: {
-    title: "语言与时区",
-    description: "界面语言与运行时时区；保存并激活后需要重启才会采用。",
+    title: "时区",
+    description: "用于自动化统计的月份计算，不改变定时任务的时区。",
   },
   Database: {
     title: "路径",

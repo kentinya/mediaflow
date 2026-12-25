@@ -7014,18 +7014,10 @@ function rulesSetupRevisionSummary(state) {
 const SETTINGS_FIELD_META = [
   [
     "Localization",
-    "locale",
-    "System locale",
-    "string",
-    "restart_required",
-    "zh-CN",
-  ],
-  [
-    "Localization",
     "timezone",
-    "System timezone",
+    "Automation statistics timezone",
     "string",
-    "restart_required",
+    "hot_consumed",
     "Asia/Shanghai",
   ],
   [
@@ -7537,6 +7529,7 @@ function settingsProjection(state, revisionId, isActive) {
       consumed: isActive,
       revisionId: state.active?.revisionId ?? null,
       hotConsumedFields: [
+        "timezone",
         "operationalLogging.enabled",
         "operationalLogging.retentionDays",
         "workflowRetry.enabled",
@@ -7544,8 +7537,6 @@ function settingsProjection(state, revisionId, isActive) {
         "api.remoteExecution.enabled",
       ],
       restartRequiredFields: [
-        "locale",
-        "timezone",
         "historyPath",
         "cachePath",
         "logPath",
@@ -15004,7 +14995,6 @@ const server = createServer(async (req, res) => {
           status: "active",
           digest: state.active.digest,
           document: {
-            locale: state.values.locale,
             timezone: state.values.timezone,
             operationalLogging: {
               enabled: state.values["operationalLogging.enabled"],
@@ -15024,7 +15014,6 @@ const server = createServer(async (req, res) => {
           status: state.draft.status,
           digest: `settings-draft-digest-${state.draft.version}`,
           document: {
-            locale: state.draft.values.locale,
             timezone: state.draft.values.timezone,
           },
           objects: state.objects ?? undefined,
@@ -15169,8 +15158,8 @@ const server = createServer(async (req, res) => {
         consumption: {
           consumed: true,
           revisionId: state.active.revisionId,
-          hotConsumedFields: [],
-          restartRequiredFields: ["locale"],
+          hotConsumedFields: ["timezone"],
+          restartRequiredFields: [],
         },
       });
       return;
@@ -15602,7 +15591,6 @@ const server = createServer(async (req, res) => {
         kind: "configuration",
         payload: {
           document: {
-            locale: values.locale,
             timezone: values.timezone,
             operationalLogging: {
               enabled: values["operationalLogging.enabled"],

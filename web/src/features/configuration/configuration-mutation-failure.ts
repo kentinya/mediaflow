@@ -178,8 +178,6 @@ export function backendFieldValidationMessages(
       messages[path] = `允许范围 ${field.minimum}–${field.maximum}。`;
     } else if (code === "invalid_timezone") {
       messages[path] = "请填写可识别的 IANA 时区，例如 Asia/Shanghai。";
-    } else if (code === "invalid_locale") {
-      messages[path] = "请填写标准语言标记，例如 zh-CN 或 en-US。";
     } else if (code === "unsafe_path") {
       messages[path] = "请填写不越出部署范围的安全相对路径。";
     } else if (code === "field_retired") {

@@ -232,6 +232,7 @@ class ApiRuntime:
                 "snapshotId": snapshot_id,
                 "digest": snapshot_digest,
                 "settings": {
+                    "timezone": runtime_configuration.timezone,
                     "automation.workerPollSeconds": runtime_configuration.worker_poll_seconds,
                     "automation.schedulerPollSeconds": (
                         runtime_configuration.scheduler_poll_seconds
