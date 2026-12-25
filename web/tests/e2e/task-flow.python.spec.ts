@@ -69,7 +69,6 @@ async function publishRunOnceDefinition(page: Page): Promise<string> {
   await page.getByLabel(/资源库/).selectOption({ index: 1 });
   await page.getByLabel("来源范围").selectOption("subdirectory");
   await page.getByLabel("来源子目录").fill("电影");
-  await page.getByLabel("处理上限").fill("5");
   await page.getByRole("button", { name: "创建任务" }).click();
   await expect(page.locator(".mf-automation-success-toast")).toContainText(
     "已创建",
