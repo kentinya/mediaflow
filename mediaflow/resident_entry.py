@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import ipaddress
+import logging
 import os
 import re
 import signal
@@ -18,7 +19,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from typing import TextIO
 
 from mediaflow.application.accounts import AccountService
@@ -42,6 +43,7 @@ from mediaflow.application.notification import (
     NotificationPublisher,
     NotificationWorker,
 )
+from mediaflow.application.operational_log_retention import prune_active_operational_logs
 from mediaflow.application.processing_checkpoint import ProcessingCheckpointService
 from mediaflow.application.resident_services import ResidentServiceService
 from mediaflow.application.strategy_test import strategy_runner_from_configuration
@@ -1002,15 +1004,12 @@ def _run_notification_worker(
         return 0
 
 
-def _api_resident_heartbeat(runtime, instance_id: str):
-    """Keep the API's own resident registration fresh while it serves.
+_API_HEARTBEAT_SECONDS = 5.0
+_OPERATIONAL_LOG_PRUNE_SECONDS = 60.0
 
-    The API has no work loop, so it refreshes its heartbeat on a timer in a
-    daemon thread.  A heartbeat fault is swallowed on purpose: the API must stay
-    reachable for configuration recovery even when the shared database is
-    briefly unhappy, and a later beat repairs the state.  Killing the API would
-    achieve nothing and lose the recovery surface entirely.
-    """
+
+def _api_resident_heartbeat(runtime, instance_id: str, *, maintain_logs: Callable[[], None]):
+    """Refresh API presence and run log maintenance off the request path."""
 
     class _Heartbeat:
         def __init__(self) -> None:
@@ -1018,11 +1017,22 @@ def _api_resident_heartbeat(runtime, instance_id: str):
             self._thread = threading.Thread(target=self._run, daemon=True)
 
         def _run(self) -> None:
-            while not self._stop.wait(5.0):
+            next_prune = time.monotonic()
+            while not self._stop.wait(_API_HEARTBEAT_SECONDS):
                 try:
                     runtime.service.heartbeat(instance_id)
                 except Exception:
                     continue
+                now = time.monotonic()
+                if now < next_prune:
+                    continue
+                next_prune = now + _OPERATIONAL_LOG_PRUNE_SECONDS
+                try:
+                    maintain_logs()
+                except Exception:
+                    logging.getLogger(__name__).warning(
+                        "Operational log retention could not run; it will retry"
+                    )
 
         def start(self):
             self._thread.start()
@@ -1030,7 +1040,8 @@ def _api_resident_heartbeat(runtime, instance_id: str):
 
         def stop(self) -> None:
             self._stop.set()
-            self._thread.join(timeout=6.0)
+            # Finish any in-flight database transaction before releasing the runtime lease.
+            self._thread.join()
 
     return _Heartbeat()
 
@@ -1114,6 +1125,7 @@ def _serve_api(
     with (
         SQLiteTaskRepository(configuration.database_path) as repository,
         SQLiteConfigurationRepository(configuration.database_path) as configuration_repository,
+        ExitStack() as maintenance,
     ):
         register_resident_process(
             runtime,
@@ -1157,7 +1169,16 @@ def _serve_api(
         )
         stdout.write(f"MediaFlow production API listening on {host}:{port}\n")
         stdout.flush()
-        heartbeat = _api_resident_heartbeat(runtime, instance_id)
+
+        log_repository: SQLiteTaskRepository | None = None
+
+        def maintain_logs() -> None:
+            nonlocal log_repository
+            if log_repository is None:
+                log_repository = maintenance.enter_context(runtime.repository())
+            prune_active_operational_logs(configuration_service, log_repository)
+
+        heartbeat = _api_resident_heartbeat(runtime, instance_id, maintain_logs=maintain_logs)
         heartbeat.start()
         try:
             run_server(app, host=host, port=port, threads=threads)

@@ -38,4 +38,10 @@ class OperationalLogRepository(Protocol):
         after: tuple[datetime, str] | None = None,
         before: tuple[datetime, str] | None = None,
     ) -> tuple[OperationalLogRecord, ...]: ...
-    def prune_operational_logs(self, *, before: datetime, maximum_records: int) -> int: ...
+    def prune_operational_logs(
+        self,
+        *,
+        before: datetime,
+        maximum_records: int,
+        expected_active: tuple[str, str] | None = None,
+    ) -> int: ...

@@ -147,10 +147,28 @@ class SQLiteOperationalLogRepository:
             for row in rows
         )
 
-    def prune_operational_logs(self, *, before: datetime, maximum_records: int) -> int:
+    def prune_operational_logs(
+        self,
+        *,
+        before: datetime,
+        maximum_records: int,
+        expected_active: tuple[str, str] | None = None,
+    ) -> int:
         if maximum_records < 1:
             raise ValueError("operational log maximum records must be positive")
         with self._lock, self._connection:
+            if expected_active is not None:
+                # Serialize the policy check and both deletions with publication.
+                self._connection.execute("BEGIN IMMEDIATE")
+                if (
+                    self._connection.execute(
+                        "SELECT 1 FROM managed_configuration_revisions "
+                        "WHERE revision_id=? AND digest=? AND status='active'",
+                        expected_active,
+                    ).fetchone()
+                    is None
+                ):
+                    return 0
             aged = self._connection.execute(
                 "DELETE FROM operational_logs WHERE occurred_at < ?", (before.isoformat(),)
             ).rowcount

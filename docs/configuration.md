@@ -216,6 +216,10 @@ The backend binds the exact Active baseline and validates the candidate locally.
 or a stale baseline keeps the previous Active and the correctable input; there is no stored draft
 to resume.
 
+The API service applies the published log retention days and record limit in the background,
+normally within a minute. Disabling new operational logs does not stop retention of existing
+logs. The limits do not apply to audit history or Task results.
+
 `配置内容` is closed by default. The on-page system JSON is a projection of published settings,
 not a full import document; it excludes the rule families. Use 「下载完整配置包」 for the complete
 portable, redacted Active, which includes rules but not account, session or API token state.

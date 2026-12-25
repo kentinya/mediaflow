@@ -368,7 +368,10 @@ authorization headers, cookies or secret values.
 
 Routine successful Web session reads for Operations polling do not write security audit rows.
 Issued API token requests, failed Operations reads and writes still produce bounded audit evidence.
-Operational-log retention does not delete security audit history.
+The API resident periodically applies the published operational-log retention age and count caps
+off the request path, even when new operational logging is disabled. Cleanup requires a valid
+Active policy that is still current at deletion. It does not delete security or configuration
+audits, Tasks, or Results.
 
 ## Shared workspace feedback
 

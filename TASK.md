@@ -1,10 +1,10 @@
 # NO ACTIVE IMPLEMENTATION TASK
 
-Unclassified API lookup and validation failures return fixed messages. Only reviewed input
-guidance crosses the API boundary, including configuration package rejection details.
-HTTP statuses, error codes and audit classification are unchanged. Implemented from
-`57abb620fcb0d3ec7422f8d01fd86b148e8c1278`.
+The API resident periodically prunes operational logs by the published age and count limits,
+including when new logging is disabled. Cleanup is fenced to the current Active revision and
+does not prune audits or Task evidence. Implemented from `b2470d97a9f2a3a8a7b4103c7f67224ad5db8f2b`.
 
-Validation: Python ran 2,227 tests (7 skipped); 1,959 Web unit tests, 15 real Chromium
-journeys, static checks, the production Web build and installed-wheel smoke passed.
-Docker release validation was not run because the daemon was unavailable.
+Validation: Python ran 2,231 tests (7 skipped); four real Chromium Settings journeys, production
+API startup/restart retention, static checks, Web build and installed-wheel smoke passed. The
+1,959 unchanged Web unit tests were reused. Docker release validation was not run because the
+daemon was unavailable.
