@@ -553,6 +553,39 @@ class TaskCenterViewTests(_TaskCenterTestCase):
         self.assertEqual(0, page["summary"]["total"])
         self.assertEqual([], page["summary"]["sources"])
 
+    def test_run_window_keeps_its_snapshot_during_another_repository_commit(self) -> None:
+        connection = self.repository._connection
+        self.assertEqual("wal", connection.execute("PRAGMA journal_mode=WAL").fetchone()[0])
+        first = self._task("organize", scope="Movies/first")
+        with SQLiteTaskRepository(Path(self.directory.name, "runtime.sqlite3")) as writer:
+            coordinator = PersistentTaskCoordinator(writer, writer)
+            admitted = []
+
+            def admit_after_page_read(statement: str) -> None:
+                if not admitted and statement.startswith("SELECT COUNT(*) AS total FROM ("):
+                    admitted.append(
+                        coordinator.create(
+                            "organize", execute_authorized=True, scope_path="Movies/second"
+                        )
+                    )
+
+            connection.set_trace_callback(admit_after_page_read)
+            try:
+                page = self._page()
+            finally:
+                connection.set_trace_callback(None)
+
+        self.assertEqual(1, len(admitted))
+        self.assertEqual([first.task_id], [item["task_id"] for item in page["items"]])
+        self.assertEqual(1, page["total"])
+        self.assertEqual(1, page["summary"]["total"])
+        self.assertEqual({"running": 1}, page["status_counts"])
+        refreshed = self._page()
+        self.assertEqual(2, refreshed["total"])
+        self.assertEqual(
+            {first.task_id, admitted[0].task_id}, {item["task_id"] for item in refreshed["items"]}
+        )
+
     def test_plain_queue_admission_is_not_attention(self) -> None:
         self._task("scan")
         page = self._page("view=attention")

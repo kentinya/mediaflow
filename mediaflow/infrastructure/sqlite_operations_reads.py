@@ -286,14 +286,23 @@ class OperationsRunsWindow:
     summary: dict[str, object] | None = None
 
 
-class SQLiteOperationsReadMixin:
+class SQLiteOperationsReadRepository:
     """Task Center and Automation read projections over runtime SQLite."""
 
-    _connection: sqlite3.Connection
-    _lock: RLock
-    _item: Callable[[sqlite3.Row], PersistentTaskItem]
-    _result: Callable[[sqlite3.Row], PersistentResultRecord]
-    _evidence: Callable[[sqlite3.Row], PipelineEvidence]
+    def __init__(
+        self,
+        connection: sqlite3.Connection,
+        lock: RLock,
+        *,
+        item_from_row: Callable[[sqlite3.Row], PersistentTaskItem],
+        result_from_row: Callable[[sqlite3.Row], PersistentResultRecord],
+        evidence_from_row: Callable[[sqlite3.Row], PipelineEvidence],
+    ) -> None:
+        self._connection = connection
+        self._lock = lock
+        self._item = item_from_row
+        self._result = result_from_row
+        self._evidence = evidence_from_row
 
     def list_operations_runs(
         self,

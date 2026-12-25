@@ -218,10 +218,11 @@ running, completed, failed and cancelled. Process stages and reasons distinguish
 parsing, recognition, metadata, planning, waiting and organizing. Cooperative cancellation does not
 interrupt an in-flight provider or Storage call or undo a recorded effect.
 
-The runtime repository owns the SQLite connection and lock. Read projections, identity, reviews,
-discovery, execution and scheduling have separate modules on that repository. Discovery plan rows
-and their run link commit together. A claim release commits queue state, affected Tasks and items,
-and their applicable discovery or execution projections in the same transaction.
+The runtime repository owns the SQLite connection and lock. The Task Center and Automation read
+projections run in a composed repository that shares both. Identity, reviews, discovery, execution
+and scheduling remain in separate modules on the runtime repository. Discovery plan rows and their
+run link commit together. A claim release commits queue state, affected Tasks and items, and their
+applicable discovery or execution projections in the same transaction.
 
 Task flow and individual file, attachment and operation outcomes are separate. Completed flow does
 not prove successful effects. Verified file effects do not override a failed flow. Each item's

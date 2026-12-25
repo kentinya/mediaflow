@@ -80,7 +80,7 @@ from mediaflow.infrastructure.sqlite_manual_execution import (
 from mediaflow.infrastructure.sqlite_manual_plans import SQLiteManualPlanMixin
 from mediaflow.infrastructure.sqlite_notification_deliveries import SQLiteNotificationDeliveryMixin
 from mediaflow.infrastructure.sqlite_operational_logs import SQLiteOperationalLogMixin
-from mediaflow.infrastructure.sqlite_operations_reads import SQLiteOperationsReadMixin
+from mediaflow.infrastructure.sqlite_operations_reads import SQLiteOperationsReadRepository
 from mediaflow.infrastructure.sqlite_resident_services import SQLiteResidentServiceMixin
 from mediaflow.infrastructure.sqlite_run_queries import (
     command_family_pattern,
@@ -195,7 +195,6 @@ _RUN_TERMINAL_STATUSES = frozenset(
 
 class SQLiteTaskRepository(
     SQLiteNotificationDeliveryMixin,
-    SQLiteOperationsReadMixin,
     SQLiteResidentServiceMixin,
     SQLiteOperationalLogMixin,
     SQLiteTaskReviewMixin,
@@ -233,6 +232,36 @@ class SQLiteTaskRepository(
             "mf_run_search_text", 1, run_search_identity, deterministic=True
         )
         self._lock = threading.RLock()
+        self._operations_reads = SQLiteOperationsReadRepository(
+            self._connection,
+            self._lock,
+            item_from_row=self._item,
+            result_from_row=self._result,
+            evidence_from_row=self._evidence,
+        )
+        # Keep the runtime repository's existing read interface while the projection
+        # owns its queries and uses the runtime connection and lock.
+        reads = self._operations_reads
+        self.list_operations_runs = reads.list_operations_runs
+        self.operations_runs_window = reads.operations_runs_window
+        self.operations_runs_page = reads.operations_runs_page
+        self.operations_run = reads.operations_run
+        self.operations_run_summary = reads.operations_run_summary
+        self.automation_run_metrics = reads.automation_run_metrics
+        self.automation_latest_admitted_runs = reads.automation_latest_admitted_runs
+        self.automation_linked_handling = reads.automation_linked_handling
+        self.automation_record_failure_evidence = reads.automation_record_failure_evidence
+        self.resolve_operations_run_link = reads.resolve_operations_run_link
+        self.is_task_center_run = reads.is_task_center_run
+        self.operations_run_with_progress = reads.operations_run_with_progress
+        self.operations_run_items_window = reads.operations_run_items_window
+        self.operations_run_problem_items_window = reads.operations_run_problem_items_window
+        self.operations_problem_files_window = reads.operations_problem_files_window
+        self.has_current_four_type_problem = reads.has_current_four_type_problem
+        self.has_persisted_recovery_lineage = reads.has_persisted_recovery_lineage
+        self.has_resolved_four_type_decision = reads.has_resolved_four_type_decision
+        self.has_verified_recovery_follow_up = reads.has_verified_recovery_follow_up
+        self.operations_run_records_window = reads.operations_run_records_window
         # Post-commit observers for one Task's terminal persistence boundary.
         # They publish the already-supported Webhook events from the settled
         # Task fact; they never write the media result, so a notification fault
