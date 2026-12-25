@@ -1,7 +1,8 @@
 # NO ACTIVE IMPLEMENTATION TASK
 
-`per-run-file-limit-cleanup` was implemented directly at the user's direction from base
-`79f12c3c252d35be17e1d2a3f82780295f7642ef`. The dedicated overflow failure and old Run once
-notice were removed; historical findings and incomplete-scope safeguards remain.
-Affected validation passed: 154 Python tests, three isolated Chromium journeys, Web typecheck,
-production build and changed-file checks. No independent review was performed.
+Automatic Runs once and due runs no longer spend the primary-file quota on history-gated or
+already-owned sources. Refusal evidence and the atomic admission checks remain unchanged.
+Implemented from `f352230af60a863d7c674e46daef6facce5a3162`.
+
+Validation: Python ran 2,203 tests (7 skipped); Vitest passed 1,959 tests; 23 native Chromium
+checks and the installed-wheel smoke test passed. Docker smoke was not run (daemon unavailable).

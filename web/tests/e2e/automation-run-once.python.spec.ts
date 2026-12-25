@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { accountForToken, submitSignIn } from "./auth";
 import {
   expectAutomationHandoff,
@@ -52,6 +52,7 @@ interface RunOnceState {
   readonly sourceScope?: string | null;
   readonly effectivePrimaryLimit?: number | null;
   readonly scopePath?: string | null;
+  readonly items?: Array<{ readonly path: string; readonly status: string }>;
 }
 
 interface LifecycleState {
@@ -98,6 +99,17 @@ async function engineSettings(page: Page): Promise<EngineSettings> {
   });
   expect(response.ok()).toBe(true);
   return (await response.json()) as EngineSettings;
+}
+
+async function expectSharedFileLimit(
+  page: Page,
+  dialog: Locator,
+): Promise<void> {
+  const { target } = await engineSettings(page);
+  const limit = target!.values["automation.maximumFilesPerRun"];
+  await expect(
+    dialog.getByText(`${limit} 个主文件`, { exact: true }),
+  ).toBeVisible();
 }
 
 /** Restore the published runtime values this journey lowered. */
@@ -784,7 +796,7 @@ test("[PATCH-20261215-1] [Task66.4] a timed-out Run once reopening keeps the tim
 
   await row.getByRole("button", { name: "运行一次" }).click();
   const dialog = page.getByRole("dialog", { name: "确认运行一次" });
-  await expect(dialog.getByText("9 项", { exact: true })).toBeVisible();
+  await expectSharedFileLimit(page, dialog);
   await dialog.getByRole("button", { name: "取消", exact: true }).click();
   await expect(dialog).toHaveCount(0);
   expect(
@@ -805,7 +817,7 @@ test("[PATCH-20261215-1] [Task66.4] a stale Run once card reads the updated inve
   const row = definitionRow(page);
   await row.getByRole("button", { name: "运行一次" }).click();
   const dialog = page.getByRole("dialog", { name: "确认运行一次" });
-  await expect(dialog.getByText("5 项", { exact: true })).toBeVisible();
+  await expectSharedFileLimit(page, dialog);
 
   const peerContext = await browser.newContext();
   const peer = await peerContext.newPage();
@@ -949,7 +961,7 @@ test("[PATCH-20261215-1] [Task66.5] a full organizing queue shows the closable n
     );
     await row.getByRole("button", { name: "运行一次" }).click();
     const dialog = page.getByRole("dialog", { name: "确认运行一次" });
-    await expect(dialog.getByText("5 项", { exact: true })).toBeVisible();
+    await expectSharedFileLimit(page, dialog);
     await probeRefusalEntry(page);
     await dialog.getByRole("button", { name: "确认运行" }).click();
     // The real admission boundary refuses the full queue and admits no Task.
@@ -1348,7 +1360,7 @@ test("[PATCH-20261215-1] [Task66.4] a held Run once paints only its button, then
   await row.getByRole("button", { name: "运行一次" }).click();
   const dialog = page.getByRole("dialog", { name: "确认运行一次" });
   await expect(dialog.getByText("电影", { exact: true })).toBeVisible();
-  await expect(dialog.getByText("5 项", { exact: true })).toBeVisible();
+  await expectSharedFileLimit(page, dialog);
   await expect(
     dialog.getByRole("button", { name: "取消", exact: true }),
   ).toBeFocused();
@@ -1692,6 +1704,10 @@ for (const technicalSibling of [false, true]) {
 }
 
 test("Run once uses the shared configured file limit", async ({ page }) => {
+  const fixture = await page.request.post(
+    "/__harness__/seed-run-once-mixed-scope?conflict=0",
+  );
+  expect(fixture.ok()).toBe(true);
   await publishRunOnceDefinition(page, { sourceScope: "电影" });
   const prior = (await engineSettings(page)).target!.values;
   try {
@@ -1719,12 +1735,36 @@ test("Run once uses the shared configured file limit", async ({ page }) => {
     const { taskId: id } = (await response.json()) as { taskId: string };
     expect((await runOnceState(page, id)).effectivePrimaryLimit).toBe(1);
     const result = await page.request.post(
-      `/__harness__/run-automation-run-once-worker?discoveryId=${id}`,
+      `/__harness__/run-automation-run-once-worker?discoveryId=${id}&failureFixture=first`,
     );
     expect(await result.json()).toMatchObject({
       advanced: true,
       status: "completed",
     });
+    expect((await runOnceState(page, id)).items).toMatchObject([
+      { path: "电影/One.2001.mkv", status: "failed" },
+    ]);
+
+    const nextId = await runOnceFromList(page);
+    const next = await page.request.post(
+      `/__harness__/run-automation-run-once-worker?discoveryId=${nextId}`,
+    );
+    expect(await next.json()).toMatchObject({
+      advanced: true,
+      status: "completed",
+    });
+    expect((await runOnceState(page, nextId)).items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          path: "电影/One.2001.mkv",
+          status: "skipped",
+        }),
+        expect.objectContaining({
+          path: "电影/Two.2002.mkv",
+          status: "success",
+        }),
+      ]),
+    );
   } finally {
     await restoreEngineSettings(page, prior);
   }

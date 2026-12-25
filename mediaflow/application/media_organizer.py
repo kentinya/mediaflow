@@ -165,6 +165,7 @@ class MediaOrganizerItemResult:
     retry_events: tuple[RetryEvent, ...] = ()
     evidence: PipelineEvidence | None = None
     failure: FailureExplanation | None = None
+    counts_toward_limit: bool = True
 
 
 @dataclass(frozen=True)
@@ -1056,7 +1057,7 @@ class MediaOrganizerService:
             reason=tracked.error,
             publisher=tracked.status.value,
         )
-        return MediaOrganizerItemResult(source)
+        return MediaOrganizerItemResult(source, counts_toward_limit=False)
 
     def _owned_source_item(
         self,
@@ -1098,13 +1099,14 @@ class MediaOrganizerService:
                 # ``storage_path`` is already the Storage-relative source path.
                 source_storage_path=storage_path,
             )
-        return self._failed(
+        refusal = self._failed(
             source,
             None,
             failure_explanation("source_already_organizing", durable="failed", side_effects="none"),
             tracked,
             (),
         )
+        return replace(refusal, counts_toward_limit=False)
 
     def _refused_source_item(
         self,
@@ -1308,25 +1310,26 @@ class MediaOrganizerService:
             if (library.storage_id, file.path) in (skip_sources or set()):
                 return
             source = self._display_source(file.path, library, display_root)
-            selected_count += 1
-            items.append(
-                self.process_file(
-                    source,
-                    resource_library=library,
-                    storage_path=file.path,
-                    execute=execute,
-                    source_occurrence_id=file.occurrence_id,
-                    source_fingerprint=file.fingerprint,
-                    source_fingerprint_state=file.fingerprint_state,
-                    # The discovery walk already proved this exact source stable
-                    # (or this is the configured zero-duration path), so the
-                    # durable observation start is the interval it proved.
-                    source_observed_at=file.stable_since or file.discovered_at,
-                    resolve_source_evidence=False,
-                )
+            item = self.process_file(
+                source,
+                resource_library=library,
+                storage_path=file.path,
+                execute=execute,
+                source_occurrence_id=file.occurrence_id,
+                source_fingerprint=file.fingerprint,
+                source_fingerprint_state=file.fingerprint_state,
+                # The discovery walk already proved this exact source stable
+                # (or this is the configured zero-duration path), so the
+                # durable observation start is the interval it proved.
+                source_observed_at=file.stable_since or file.discovered_at,
+                resolve_source_evidence=False,
             )
+            items.append(item)
+            if not item.counts_toward_limit:
+                return
+            selected_count += 1
             if progress:
-                progress(len(items), limit, source)
+                progress(selected_count, limit, source)
             if limit is not None and selected_count >= limit:
                 bound_reached = True
                 cancellation.cancel()
@@ -1505,23 +1508,24 @@ class MediaOrganizerService:
                 return
             if (library.storage_id, file.path) in (skip_sources or set()):
                 return
-            selected_count += 1
             source = f"{library.storage_id}:{file.path}"
-            items.append(
-                self.process_file(
-                    source,
-                    resource_library=library,
-                    storage_path=file.path,
-                    execute=execute,
-                    source_occurrence_id=file.occurrence_id,
-                    source_fingerprint=file.fingerprint,
-                    source_fingerprint_state=file.fingerprint_state,
-                    source_observed_at=file.stable_since or file.discovered_at,
-                    resolve_source_evidence=False,
-                )
+            item = self.process_file(
+                source,
+                resource_library=library,
+                storage_path=file.path,
+                execute=execute,
+                source_occurrence_id=file.occurrence_id,
+                source_fingerprint=file.fingerprint,
+                source_fingerprint_state=file.fingerprint_state,
+                source_observed_at=file.stable_since or file.discovered_at,
+                resolve_source_evidence=False,
             )
+            items.append(item)
+            if not item.counts_toward_limit:
+                return
+            selected_count += 1
             if progress:
-                progress(len(items), limit, source)
+                progress(selected_count, limit, source)
 
         for library, file in ready_files + waiting_files:
             handle(library, file)

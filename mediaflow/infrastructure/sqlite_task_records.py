@@ -20,6 +20,7 @@ from mediaflow.domain.media_evidence import (
     redact_pipeline_evidence,
 )
 from mediaflow.domain.task_persistence import (
+    NON_ORGANIZING_ITEM_STAGES,
     PersistentResultRecord,
     PersistentTask,
     PersistentTaskItem,
@@ -366,6 +367,8 @@ class SQLiteTaskRecordRepository:
         if not values:
             return result
         placeholders = ", ".join("?" for _ in values)
+        non_organizing_stages = tuple(sorted(NON_ORGANIZING_ITEM_STAGES))
+        stage_placeholders = ", ".join("?" for _ in non_organizing_stages)
         with self._lock:
             rows = self._connection.execute(
                 f"""SELECT task_id, status, COUNT(*) AS value_count
@@ -383,18 +386,21 @@ class SQLiteTaskRecordRepository:
                 )
                 SELECT i.task_id,
                        SUM(CASE WHEN r.operation='NOOP' THEN 1 ELSE 0 END) AS unchanged_count,
-                       SUM(CASE WHEN r.retry_category='unstable_source' THEN 1 ELSE 0 END)
-                           AS unstable_count
-                FROM task_items i JOIN latest r ON r.item_id=i.item_id
-                WHERE i.task_id IN ({placeholders}) AND r.row_number=1
+                       SUM(CASE WHEN i.stage IN ({stage_placeholders})
+                                     OR r.retry_category IN (
+                                         'unstable_source', 'source_already_organizing'
+                                     )
+                                THEN 1 ELSE 0 END) AS unselected_count
+                FROM task_items i LEFT JOIN latest r ON r.item_id=i.item_id AND r.row_number=1
+                WHERE i.task_id IN ({placeholders})
                 GROUP BY i.task_id""",
-                (*values, *values),
+                (*values, *non_organizing_stages, *values),
             ).fetchall()
         for row in rows:
             result[row["task_id"]][row["status"]] = int(row["value_count"])
         for row in outcome_rows:
             result[row["task_id"]]["unchanged"] = int(row["unchanged_count"] or 0)
-            result[row["task_id"]]["__unstable_source"] = int(row["unstable_count"] or 0)
+            result[row["task_id"]]["__unselected"] = int(row["unselected_count"] or 0)
         return result
 
     def list_task_items_needing_attention(

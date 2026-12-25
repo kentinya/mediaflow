@@ -507,6 +507,7 @@ class RunOnceApiTests(unittest.TestCase):
             active.version,
             resources,
             resources,
+            value.runtime.automation_maximum_files_per_run,
         )
         return IntervalScheduler(
             value.repository,
@@ -1706,6 +1707,104 @@ class RunOnceApiTests(unittest.TestCase):
             self.assertEqual(404, status)
             self.assertEqual((), value.repository.list_tasks())
             self.assertEqual([], value.source.mutations)
+
+    def _assert_failed_history_does_not_fill_batch(self, *, scheduled: bool) -> None:
+        from mediaflow.domain.task_persistence import HISTORY_EXCLUDED_ITEM_STAGE, TaskItemStatus
+
+        one = self.media("Movies/One.2001.mkv")
+        two = self.media("Movies/Two.2002.mkv")
+        with self.journey(
+            maximum_files_per_run=1,
+            source_scope="Movies",
+            definitions=self._kernel_definition_document() if scheduled else None,
+        ) as value:
+            scheduler = self.scheduled(value) if scheduled else None
+
+            def admit_batch(request_id):
+                if scheduler is not None:
+                    (occurrence,) = scheduler.tick(value.clock.now)
+                    value.clock.advance(3600)
+                    return occurrence.task_id
+                status, run = self.admit(value, request_id)
+                self.assertEqual(202, status, run)
+                return run["taskId"]
+
+            first = admit_batch("first-attempt")
+            with patch(
+                "mediaflow.application.automation_definition_execution.OrganizerExecutor.execute",
+                side_effect=RuntimeError("injected failure before media effects"),
+            ):
+                self.assertEqual(first, self.execute(value).task_id)
+            (failed,) = value.repository.list_items(first)
+            self.assertEqual("Movies/One.2001.mkv", failed.source_path)
+            self.assertIs(TaskItemStatus.FAILED, failed.status)
+            self.assertTrue(one.exists())
+            self.assertTrue(two.exists())
+            self.assertEqual([], value.source.mutations)
+
+            second = admit_batch("next-attempt")
+            self.assertEqual(second, self.execute(value).task_id)
+            by_path = {item.source_path: item for item in value.repository.list_items(second)}
+            self.assertEqual({"Movies/One.2001.mkv", "Movies/Two.2002.mkv"}, set(by_path), by_path)
+            self.assertEqual(HISTORY_EXCLUDED_ITEM_STAGE, by_path["Movies/One.2001.mkv"].stage)
+            self.assertIs(TaskItemStatus.SUCCESS, by_path["Movies/Two.2002.mkv"].status)
+            (result,) = value.repository.list_results(second)
+            self.assertEqual("Movies/Two.2002.mkv", result.source_path)
+            self.assertTrue(one.exists())
+            self.assertFalse(two.exists())
+
+            if scheduled:
+                third = admit_batch("excluded-only")
+                self.assertEqual(third, self.execute(value).task_id)
+                status, occurrences = self.request(
+                    value,
+                    "GET",
+                    "/api/operations/automation/task-definitions/nightly-kernel/occurrences",
+                )
+                self.assertEqual(200, status, occurrences)
+                summaries = {
+                    entry["outcomeSummary"]["taskId"]: entry["outcomeSummary"]
+                    for entry in occurrences["items"]
+                }
+                self.assertTrue(summaries[second]["bound"]["reached"])
+                self.assertEqual(1, summaries[third]["totalItems"])
+                self.assertFalse(summaries[third]["bound"]["reached"])
+
+    def test_run_once_history_exclusion_does_not_fill_batch(self):
+        self._assert_failed_history_does_not_fill_batch(scheduled=False)
+
+    def test_due_history_exclusion_does_not_fill_batch(self):
+        self._assert_failed_history_does_not_fill_batch(scheduled=True)
+
+    def test_run_once_owned_source_does_not_fill_batch(self):
+        one = self.media("Movies/A.Unknown.2024.mkv")
+        with self.journey(source_scope="Movies", maximum_files_per_run=1) as value:
+            status, owner = self.admit(value, "owner")
+            self.assertEqual(202, status, owner)
+            first = self.execute(value)
+            self.assertEqual(owner["taskId"], first.task_id)
+            self.assertEqual("running", first.status.value)
+            (waiting,) = value.repository.list_items(first.task_id)
+            self.assertIn(waiting.status.value, {"waiting_metadata", "waiting_metadata_correction"})
+
+            two = self.media("Movies/Two.2002.mkv")
+            status, run = self.admit(value, "independent-pass")
+            self.assertEqual(202, status, run)
+            second = self.execute(value)
+            self.assertEqual(run["taskId"], second.task_id)
+            self.assertEqual("completed", second.status.value)
+            results = {
+                result.source_path: result
+                for result in value.repository.list_results(second.task_id)
+            }
+            self.assertEqual(
+                "source_already_organizing", results["Movies/A.Unknown.2024.mkv"].retry_category
+            )
+            self.assertEqual("none", results["Movies/A.Unknown.2024.mkv"].effect_certainty)
+            self.assertEqual("success", results["Movies/Two.2002.mkv"].status)
+            self.assertEqual(waiting, value.repository.get_item(waiting.item_id))
+            self.assertTrue(one.exists())
+            self.assertFalse(two.exists())
 
     def test_automatic_folder_filtering_keeps_images_and_sidecars_out_of_primaries(self):
         self.media("One.2001.mkv")

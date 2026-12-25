@@ -5494,6 +5494,7 @@ def run_automation_run_once_worker(
                 "status": state.repository.get_task(task.task_id).status.value,
             }
         failed_sources = {
+            "first": ("One.2001.mkv",),
             "one": ("Two.2002.mkv",),
             "two": ("Two.2002.mkv", "Three.2003.mkv"),
             "third": ("Three.2003.mkv",),

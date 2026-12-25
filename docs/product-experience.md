@@ -251,8 +251,9 @@ Run once does not change the schedule and has no second initial confirmation.
 The source scope, saved definition, request, principal and Active binding remain exact. Run once and
 scheduled runs use the same per-run file limit as Files manual organizing. The confirmation card
 shows the limit from its observed Active. A run processes up to the limit and leaves the remaining
-files at the source. The automatic Worker requires a readable scope before any effects. Stability
-uses configured age/mtime and real elapsed stable-size observations.
+files at the source. Files excluded by same-version failed or partial history, or owned by another
+unfinished task, are recorded without using a slot. The automatic Worker requires a readable scope
+before any effects. Stability uses configured age/mtime and real elapsed stable-size observations.
 Unstable siblings remain independent; a necessary wait/re-scan is bounded. Provider, Storage,
 configuration, queue, capacity and permission refusals retain their actual stage and recovery.
 

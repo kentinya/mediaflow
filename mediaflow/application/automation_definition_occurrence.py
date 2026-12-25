@@ -298,8 +298,8 @@ class AutomationDefinitionOccurrenceService:
     ):
         counts = {status: int(raw_counts.get(status, 0)) for status in _SUMMARY_STATUSES}
         total = sum(counts[status.value] for status in TaskItemStatus)
-        unstable = max(0, int(raw_counts.get("__unstable_source", 0)))
-        selected = max(0, total - unstable)
+        unselected = max(0, int(raw_counts.get("__unselected", 0)))
+        selected = max(0, total - unselected)
         reached = isinstance(item_limit, int) and item_limit > 0 and selected >= item_limit
         if reached:
             statement = (
@@ -308,8 +308,8 @@ class AutomationDefinitionOccurrenceService:
             )
         elif item_limit:
             statement = f"Run did not reach the configured item bound of {item_limit}."
-            if unstable:
-                statement += " Unstable source items remain recorded and were not selected."
+            if unselected:
+                statement += " Sources excluded before processing are recorded separately."
         else:
             statement = "Run had no configured item bound."
         attention = []
