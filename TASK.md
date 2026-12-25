@@ -1,9 +1,9 @@
 # NO ACTIVE IMPLEMENTATION TASK
 
-Local Storage moves without overwrite use an atomic no-replace rename. A destination collision
-preserves both files; the organizer does not claim the competing target for rollback. Explicit
-overwrite remains unchanged. Implemented from `bf69173fc793e81bb509bc62a92b01a3eac7ca6d`.
+Production authentication rate limits distinguish clients of one explicitly trusted reverse proxy.
+The documented nginx configuration overwrites the forwarded client address; direct connections
+keep their own address. Implemented from `471f0787f4886b6ee1711b1d65e4d2445cb2a4da`.
 
-Validation on macOS: Python ran 2,210 tests (7 skipped), including the Local move and rollback
-regressions. Three native Chromium organizing checks and the installed-wheel smoke test passed.
-Linux/Docker release validation remains pending because the Docker daemon was unavailable.
+Validation: Python ran 2,213 tests (7 skipped), including real Waitress loopback coverage.
+All 17 Chromium authentication checks and the installed-wheel smoke test passed. A live
+nginx/Docker deployment was not tested (nginx and Docker daemon unavailable).

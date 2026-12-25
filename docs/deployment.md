@@ -180,28 +180,40 @@ are read only by the optional `compose.media-mounts.yaml` overlay. Defaults are
 shown in `compose.yaml` and `compose.media-mounts.yaml`. `MEDIAFLOW_API_PORT`
 changes only the published host port; the container keeps listening on `8080`,
 which is what the healthcheck requests. The default host API bind is `127.0.0.1`;
-set `MEDIAFLOW_API_BIND=0.0.0.0` only
-when the host network is a trusted LAN or the port is behind an HTTPS reverse
-proxy. MediaFlow does not provide TLS. A TLS proxy must forward the original
-scheme, for example:
+set `MEDIAFLOW_API_BIND=0.0.0.0` only for a trusted LAN or a backend network
+restricted to the reverse proxy. MediaFlow does not provide TLS. For a single
+nginx proxy on the host, keep the default loopback binding and configure:
 
 ```nginx
 location / {
     proxy_pass http://127.0.0.1:8080;
     proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $remote_addr;
     proxy_set_header X-Forwarded-Proto $scheme;
 }
 ```
 
-The production Waitress entry preserves that trusted forwarded scheme from a
-loopback/private proxy peer, so sign-in, change-password and reset responses set
-the session cookie with `Secure` over HTTPS. Direct loopback HTTP keeps the
-cookie usable without `Secure`. Same-origin write protection still compares the
-browser `Origin`/`Referer` with the forwarded `Host`; do not rewrite the host to
-a different name. `X-Forwarded-Proto` never grants an account, role or request
-authority. Startup and every new configuration input, including checked publication from System
-Settings, reject `api.principals` and `api.tokenEnv`. Remove those keys and create the first
-administrator through the Web sign-in page with
+Set `MEDIAFLOW_API_TRUSTED_PROXY` in the mounted deployment environment file
+(`.env.mediaflow` by default), or in the API process environment for a source
+installation. Use the **single IP address of the proxy connection as seen by
+Waitress**, with no port or CIDR. This is `127.0.0.1` if nginx and the API connect
+over the same loopback interface; with Docker port forwarding it can instead be
+the bridge-side peer address. Keep the backend unreachable by clients that
+could connect through that same address. Apply the nginx configuration and
+restart the API after changing its environment.
+
+nginx replaces, rather than passes through, the client's `X-Forwarded-For`.
+Waitress uses that address for authentication rate limits and audit only from
+the configured proxy peer, and honors its forwarded scheme for Secure cookies
+over HTTPS. If unset, rate limits continue to use the connection address and
+the existing loopback/private scheme-only behavior remains. Same-origin write
+protection still compares the browser `Origin`/`Referer` with `Host`; do not
+rewrite the host to a different name. Forwarded headers never grant account,
+role or request authority.
+
+Startup and every new configuration input, including checked publication from
+System Settings, reject `api.principals` and `api.tokenEnv`. Remove those keys
+and create the first administrator through the Web sign-in page with
 `python -m mediaflow.host_operations issue-setup-code` in the host maintenance
 entry.
 

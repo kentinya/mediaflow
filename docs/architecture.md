@@ -61,6 +61,10 @@ same-origin checked. Authentication resolves a Web session or Bearer token to an
 `read_only` and `admin` tokens receive backend permission sets at issuance. Only an authenticated
 Web administrator manages tokens. A token principal remains distinct from the administrator session.
 
+Authentication rate limits use the WSGI client address. The production listener accepts a forwarded
+client address only from one explicitly configured proxy peer; direct connections use their own
+address. Proxy headers do not grant account or request authority.
+
 The backend checks current authority at publication and work admission. Audits record actor and
 bounded command identity without credentials. A command binds its principal, request identity,
 validated inputs and exact Active baseline where the route defines reconciliation. Comparing a
