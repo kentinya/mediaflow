@@ -7,7 +7,7 @@ import {
 import type {
   RunInventoryRead,
   RunOverviewRead,
-} from "../../../shared/api/api-client";
+} from "../../../shared/api/run-api";
 import {
   normalizeRunInventoryPage,
   normalizeRunOverview,

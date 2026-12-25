@@ -3,7 +3,7 @@ import {
   fetchMediaLibraryFiles,
   fetchMediaLibraryList,
   mediaLibraryFilesUrl,
-} from "./api-client";
+} from "./library-browse-api";
 import {
   ApiReadError,
   MediaLibraryFilesApiError,

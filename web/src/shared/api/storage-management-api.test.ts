@@ -2,18 +2,20 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   copyStorage,
   editStorage,
-  fetchStorageCheckRun,
-  fetchStorageDetail,
   fetchStorageEdit,
-  fetchStorageInventory,
   readStorageFormSubmission,
   removeStorage,
   saveStorage,
   setStorageEnabled,
-  StorageManagementApiError,
   submitStorageForm,
   submitStorageLifecycle,
-} from "./api-client";
+} from "./storage-configuration-api";
+import {
+  fetchStorageCheckRun,
+  fetchStorageDetail,
+  fetchStorageInventory,
+  StorageManagementApiError,
+} from "./storage-management-api";
 import { authStore } from "./auth-store";
 import { newRequestId } from "./request-id";
 

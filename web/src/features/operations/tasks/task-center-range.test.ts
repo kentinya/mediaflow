@@ -1,6 +1,6 @@
 import { InfiniteQueryObserver, QueryClient } from "@tanstack/react-query";
 import { expect, it, vi } from "vitest";
-import type { OperationsRead } from "../../../shared/api/api-client";
+import type { OperationsRead } from "../../../shared/api/operations-read";
 import {
   rangeNeedsRebuild,
   taskCenterRangeOptions,

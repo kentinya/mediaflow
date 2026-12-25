@@ -5,7 +5,7 @@ import { authStore } from "../../shared/api/auth-store";
 import {
   fetchRecognitionConfiguration,
   fetchRecognitionConfigurations,
-} from "../../shared/api/api-client";
+} from "../../shared/api/recognition-configuration-api";
 import { rulesPayload } from "../../entities/rules/rules-workspace.test";
 import { renderApp } from "../../../tests/utils";
 

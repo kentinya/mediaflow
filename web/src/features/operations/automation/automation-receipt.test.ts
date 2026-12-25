@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { AutomationMutationResult } from "../../../shared/api/api-client";
+import type { ApiMutationResult as AutomationMutationResult } from "../../../shared/api/api-mutation";
 import {
   startAutomationLifecycleSubmission,
   startAutomationSaveSubmission,

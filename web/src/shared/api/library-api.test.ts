@@ -2,11 +2,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   fetchStorageFiles,
   fetchSystemStatus,
+  storageFilesUrl,
+} from "./library-browse-api";
+import {
   fetchResourceLibraryEdit,
   editResourceLibrary,
   saveResourceLibrary,
-  storageFilesUrl,
-} from "./api-client";
+} from "./library-configuration-api";
 import { StorageFilesApiError, SystemStatusApiError } from "./api-errors";
 
 const TOKEN = "memory-only-library-token";

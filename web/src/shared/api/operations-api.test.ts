@@ -5,7 +5,7 @@ import {
   mutateLifecycle,
   taskDetailUrl,
   taskListUrl,
-} from "./api-client";
+} from "./task-api";
 import { OperationsApiError } from "./api-errors";
 
 function jsonResponse(payload: unknown, status = 200): Response {

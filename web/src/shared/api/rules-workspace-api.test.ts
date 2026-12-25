@@ -1,19 +1,19 @@
 import { describe, expect, it, vi } from "vitest";
 import { rulesPayload } from "../../entities/rules/rules-workspace.test";
+import { isRulesObjectId } from "../../entities/rules/recognition-configuration";
+import { runRulesPreview } from "./rules-analysis-api";
 import {
   fetchRuleEdit,
   fetchRulesInventory,
   fetchRuleImpact,
   fetchRuleCopy,
-  isRulesObjectId,
   removeRuleObject,
-  runRulesPreview,
   rulesInventoryPath,
   RulesWorkspaceApiError,
   saveRuleObject,
   setRuleObjectEnabled,
   editRuleObject,
-} from "./api-client";
+} from "./rules-workspace-api";
 
 const AUTHORITY = {
   expectedRevisionId: "rev-1",

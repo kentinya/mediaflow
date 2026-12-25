@@ -5,7 +5,7 @@ import {
   editMediaLibrary,
   removeMediaLibrary,
   saveMediaLibrary,
-} from "./api-client";
+} from "./library-configuration-api";
 
 /**
  * MediaLibrary-scoped configuration mutations.  Every request must target the

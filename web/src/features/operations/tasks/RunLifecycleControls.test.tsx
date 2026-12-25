@@ -6,7 +6,7 @@ import type {
   LifecycleAction,
   LifecycleProjection,
 } from "../../../entities/operations/lifecycle";
-import type { LifecycleMutationResult } from "../../../shared/api/api-client";
+import type { LifecycleMutationResult } from "../../../shared/api/task-api";
 
 afterEach(() => cleanup());
 

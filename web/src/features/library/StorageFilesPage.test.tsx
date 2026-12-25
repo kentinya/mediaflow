@@ -18,7 +18,7 @@ import {
 import { renderApp, renderWithProviders } from "../../../tests/utils";
 import type { SystemStorage } from "../../entities/library/system-status";
 import { authStore } from "../../shared/api/auth-store";
-import type { SaveResourceLibraryOptions } from "../../shared/api/api-client";
+import type { SaveResourceLibraryOptions } from "../../shared/api/library-configuration-api";
 import type { LibrarySaveRecoveryView } from "./library-save-recovery";
 import {
   AddResourceLibraryDrawer,

@@ -12,7 +12,7 @@ import { useState, type ReactElement } from "react";
 import { renderWithProviders } from "../../../tests/utils";
 import type { SystemStorage } from "../../entities/library/system-status";
 import type { MediaLibraryRemovalPreviewModel } from "../../entities/library/media-library";
-import type { SaveMediaLibraryOptions } from "../../shared/api/api-client";
+import type { SaveMediaLibraryOptions } from "../../shared/api/library-configuration-api";
 import {
   AddMediaLibraryDrawer,
   DeleteMediaLibraryDialog,
