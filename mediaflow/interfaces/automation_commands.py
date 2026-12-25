@@ -439,12 +439,12 @@ class AutomationCommandRoutes:
     def _read_definition_document(self, start_response: Callable, produce: Callable[[], dict]):
         try:
             return json_response(start_response, 200, produce())
-        except LookupError as error:
+        except LookupError:
             return error_response(
                 start_response,
                 404,
                 "not_found",
-                str(error),
+                "Automation definition was not found",
                 details={
                     "durableState": "active_unchanged",
                     "sideEffects": "none",

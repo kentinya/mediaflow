@@ -327,8 +327,8 @@ class StorageRoutes:
                     ),
                 },
             )
-        except LookupError as error:
-            return error_response(start_response, 404, "not_found", str(error))
+        except LookupError:
+            return error_response(start_response, 404, "not_found", "Storage was not found")
         except Exception:
             return error_response(
                 start_response,
@@ -441,8 +441,8 @@ class StorageRoutes:
                 expected_digest=active.digest,
                 actor=principal.principal_id,
             )
-        except LookupError as error:
-            return error_response(start_response, 404, "not_found", str(error))
+        except LookupError:
+            return error_response(start_response, 404, "not_found", "Storage was not found")
         except RuntimeSnapshotUnavailable as error:
             return error_response(
                 start_response,

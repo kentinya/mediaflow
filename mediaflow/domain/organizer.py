@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     from mediaflow.domain.naming import NamingResult
 
 from mediaflow.domain.duplicates import DuplicateComparisonResult, HashPolicy
+from mediaflow.domain.input_validation import InputIssue, InputValidationError
 
 
 class OrganizeOperationType(StrEnum):
@@ -241,11 +242,11 @@ class DirectoryCleanupPolicy:
             isinstance(self.max_parent_directories, bool)
             or not 1 <= self.max_parent_directories <= 10
         ):
-            raise ValueError("cleanup maximum parent directories must be between 1 and 10")
+            raise InputValidationError(InputIssue.CLEANUP_PARENTS)
         if isinstance(self.max_entries, bool) or not 1 <= self.max_entries <= 1000:
-            raise ValueError("cleanup maximum entries must be between 1 and 1000")
+            raise InputValidationError(InputIssue.CLEANUP_ENTRIES)
         if len(self.ignore_patterns) > 32:
-            raise ValueError("cleanup supports at most 32 ignore patterns")
+            raise InputValidationError(InputIssue.CLEANUP_PATTERN_LIMIT)
         for pattern in self.ignore_patterns:
             if (
                 not pattern
@@ -255,11 +256,11 @@ class DirectoryCleanupPolicy:
                 or "\x00" in pattern
                 or pattern in {"*", "**"}
             ):
-                raise ValueError("cleanup ignore pattern is unsafe")
+                raise InputValidationError(InputIssue.CLEANUP_UNSAFE_PATTERN)
         if self.mode is not DirectoryCleanupMode.IGNORABLE and self.ignore_patterns:
-            raise ValueError("cleanup ignore patterns require ignorable mode")
+            raise InputValidationError(InputIssue.CLEANUP_IGNORABLE_MODE)
         if self.mode is DirectoryCleanupMode.IGNORABLE and not self.ignore_patterns:
-            raise ValueError("ignorable cleanup requires explicit ignore patterns")
+            raise InputValidationError(InputIssue.CLEANUP_REQUIRED_PATTERNS)
 
 
 class DirectoryCleanupStatus(StrEnum):

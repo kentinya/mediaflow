@@ -12,6 +12,7 @@ from mediaflow.domain.configuration_management import (
     ManagedConfigurationStatus,
     RuntimeSnapshotUnavailable,
 )
+from mediaflow.domain.input_validation import public_input_message
 from mediaflow.domain.package_exchange import (
     CONFIGURATION_PACKAGE_KIND,
     CONFIGURATION_PACKAGE_SCHEMA_VERSION,
@@ -412,13 +413,14 @@ class PackageExchangeService:
         ):
             raise
         except Exception as error:
+            guidance = public_input_message(error)
             raise PackageExchangeError(
                 "package import was rejected by managed configuration rules",
                 code="package_import_validation_failed",
                 status=422,
                 durable_state="active_preserved",
                 next_action="correct the configuration package, then retry",
-                details={"error": str(error)[:500]},
+                details={"error": guidance} if guidance is not None else None,
             ) from error
         result: dict[str, object] = {
             "imported": True,

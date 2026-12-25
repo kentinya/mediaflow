@@ -12,6 +12,7 @@ from mediaflow.domain.classification import (
 )
 from mediaflow.domain.configuration_integrity import MANAGED_CONFIGURATION_DOCUMENT_SCHEMA_VERSION
 from mediaflow.domain.duplicates import HashMode, HashPolicy
+from mediaflow.domain.input_validation import InputIssue, InputValidationError
 from mediaflow.domain.metadata import (
     METADATA_POLICY_CONFIGURATION_FIELDS,
     CachePolicy,
@@ -362,9 +363,7 @@ def parse_organize_policy(item: Mapping[str, Any]) -> OrganizePolicy:
         try:
             strategy = ConflictStrategy(str(raw_strategy).casefold())
         except ValueError as error:
-            raise ValueError(
-                "organize policy conflictStrategy must be skip, rename, manual, or overwrite"
-            ) from error
+            raise InputValidationError(InputIssue.ORGANIZE_CONFLICT_STRATEGY) from error
         if legacy_overwrite and strategy is not ConflictStrategy.OVERWRITE:
             raise ValueError("overwrite=true conflicts with the configured conflictStrategy")
     return OrganizePolicy(
@@ -382,14 +381,19 @@ def _attachment_policy(value: Any) -> AttachmentPolicy:
     if value is None:
         return AttachmentPolicy()
     if not isinstance(value, Mapping):
-        raise ValueError("organize policy attachments must be an object")
+        raise InputValidationError(InputIssue.ORGANIZE_ATTACHMENTS)
     allowed = {"enabled", "subtitles", "nfo", "artwork", "trailers", "otherSameStem"}
     unknown = set(value) - allowed
     if unknown:
-        raise ValueError(f"unknown attachment policy field: {sorted(unknown)[0]}")
+        raise InputValidationError(
+            InputIssue.ORGANIZE_ATTACHMENT_FIELD,
+            f"unknown attachment policy field: {sorted(unknown)[0]}",
+        )
     for key in value:
         if not isinstance(value[key], bool):
-            raise ValueError(f"attachment policy {key} must be boolean")
+            raise InputValidationError(
+                InputIssue.ORGANIZE_ATTACHMENT_BOOLEAN, f"attachment policy {key} must be boolean"
+            )
     return AttachmentPolicy(
         enabled=value.get("enabled", False),
         subtitles=value.get("subtitles", True),
@@ -404,18 +408,21 @@ def _hash_policy(value: Any) -> HashPolicy:
     if value is None:
         return HashPolicy()
     if not isinstance(value, Mapping):
-        raise ValueError("organize policy duplicateDetection must be an object")
+        raise InputValidationError(InputIssue.ORGANIZE_HASH_OBJECT)
     allowed = {"mode", "fastSampleBytes", "fullMaxFileSize", "chunkSize"}
     unknown = set(value) - allowed
     if unknown:
-        raise ValueError(f"unknown duplicateDetection field: {sorted(unknown)[0]}")
+        raise InputValidationError(
+            InputIssue.ORGANIZE_HASH_FIELD,
+            f"unknown duplicateDetection field: {sorted(unknown)[0]}",
+        )
     raw_mode = value.get("mode", "none")
     if not isinstance(raw_mode, str):
-        raise ValueError("duplicateDetection mode must be none, fast, or full")
+        raise InputValidationError(InputIssue.ORGANIZE_HASH_MODE)
     try:
         mode = HashMode(raw_mode.casefold())
     except ValueError as error:
-        raise ValueError("duplicateDetection mode must be none, fast, or full") from error
+        raise InputValidationError(InputIssue.ORGANIZE_HASH_MODE) from error
     return HashPolicy(
         mode,
         _integer(value, "fastSampleBytes", 1_048_576),
@@ -428,11 +435,14 @@ def _rollback_policy(value: Any) -> RollbackPolicy:
     if value is None:
         return RollbackPolicy()
     if not isinstance(value, Mapping):
-        raise ValueError("organize policy rollback must be an object")
+        raise InputValidationError(InputIssue.ORGANIZE_ROLLBACK_OBJECT)
     allowed = {"enabled", "cleanupCreatedDirectories"}
     unknown = set(value) - allowed
     if unknown:
-        raise ValueError(f"unknown rollback policy field: {sorted(unknown)[0]}")
+        raise InputValidationError(
+            InputIssue.ORGANIZE_ROLLBACK_FIELD,
+            f"unknown rollback policy field: {sorted(unknown)[0]}",
+        )
     return RollbackPolicy(
         _boolean(value, "enabled", False),
         _boolean(value, "cleanupCreatedDirectories", True),
@@ -443,20 +453,23 @@ def _directory_cleanup_policy(value: Any) -> DirectoryCleanupPolicy:
     if value is None:
         return DirectoryCleanupPolicy()
     if not isinstance(value, Mapping):
-        raise ValueError("sourceDirectoryCleanup must be an object")
+        raise InputValidationError(InputIssue.ORGANIZE_CLEANUP_OBJECT)
     allowed = {"mode", "maxParentDirectories", "ignorePatterns", "maxEntries"}
     if unknown := set(value) - allowed:
-        raise ValueError(f"unknown sourceDirectoryCleanup field: {sorted(unknown)[0]}")
+        raise InputValidationError(
+            InputIssue.ORGANIZE_CLEANUP_FIELD,
+            f"unknown sourceDirectoryCleanup field: {sorted(unknown)[0]}",
+        )
     raw_mode = value.get("mode", "none")
     if not isinstance(raw_mode, str):
-        raise ValueError("sourceDirectoryCleanup mode must be none, empty, or ignorable")
+        raise InputValidationError(InputIssue.ORGANIZE_CLEANUP_MODE)
     try:
         mode = DirectoryCleanupMode(raw_mode.casefold())
     except ValueError as error:
-        raise ValueError("sourceDirectoryCleanup mode must be none, empty, or ignorable") from error
+        raise InputValidationError(InputIssue.ORGANIZE_CLEANUP_MODE) from error
     patterns = value.get("ignorePatterns", [])
     if not isinstance(patterns, list) or not all(isinstance(item, str) for item in patterns):
-        raise ValueError("sourceDirectoryCleanup ignorePatterns must be an array of strings")
+        raise InputValidationError(InputIssue.ORGANIZE_CLEANUP_PATTERNS)
     return DirectoryCleanupPolicy(
         mode,
         _integer(value, "maxParentDirectories", 1),
@@ -764,7 +777,9 @@ def _organize_operation(value: str) -> OrganizeOperationType:
     try:
         return OrganizeOperationType(aliases.get(value.upper(), value.lower()))
     except ValueError as error:
-        raise ValueError(f"unsupported organize operation {value!r}") from error
+        raise InputValidationError(
+            InputIssue.ORGANIZE_UNSUPPORTED_OPERATION, f"unsupported organize operation {value!r}"
+        ) from error
 
 
 def _unique(values, key, label):

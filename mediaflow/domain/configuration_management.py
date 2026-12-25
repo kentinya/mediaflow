@@ -11,6 +11,7 @@ from enum import StrEnum
 from typing import Any, Protocol
 from urllib.parse import urlparse
 
+from mediaflow.domain.input_validation import InputIssue, InputValidationError
 from mediaflow.domain.security import ApiRole
 
 
@@ -93,7 +94,10 @@ def _deployment_principal(value: object, *, index: int) -> tuple[str, str, tuple
         )
     forbidden = _DEPLOYMENT_FORBIDDEN_PRINCIPAL_FIELDS.intersection(value)
     if forbidden:
-        raise ValueError(f"API principal field {sorted(forbidden)[0]!r} is forbidden")
+        raise InputValidationError(
+            InputIssue.FORBIDDEN_PRINCIPAL_SECRET,
+            f"API principal field {sorted(forbidden)[0]!r} is forbidden",
+        )
     roles = value.get("roles")
     if not isinstance(roles, list) or not roles:
         raise ValueError(f"API principal {index} roles must be a non-empty array")
@@ -158,8 +162,9 @@ def _deployment_authority_identity(
     if not isinstance(api, dict):
         raise ValueError(f"{label} 'api' must be an object")
     if "tokenEnv" in api:
-        raise ValueError(
-            "API tokenEnv is retired; declare api.principals with explicit roles instead"
+        raise InputValidationError(
+            InputIssue.RETIRED_TOKEN_ENV,
+            "API tokenEnv is retired; declare api.principals with explicit roles instead",
         )
     if "principals" not in api:
         return None

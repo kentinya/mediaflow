@@ -69,6 +69,7 @@ from mediaflow.domain.configuration_management import (
     StorageSetupCheckEvidence,
     validate_storage_configuration,
 )
+from mediaflow.domain.input_validation import InputIssue, InputValidationError
 from mediaflow.domain.library import ScanRule, ScanRuleKind
 from mediaflow.domain.metadata import (
     METADATA_POLICY_CONFIGURATION_FIELDS,
@@ -1766,7 +1767,10 @@ class ConfigurationObjectService(
         }[kind]
         unknown = set(value).difference(allowed)
         if unknown:
-            raise ValueError(f"{section} contains unsupported field {sorted(unknown)[0]!r}")
+            raise InputValidationError(
+                InputIssue.UNSUPPORTED_OBJECT_FIELD,
+                f"{section} contains unsupported field {sorted(unknown)[0]!r}",
+            )
         object_id = value.get("id")
         if not isinstance(object_id, str) or not object_id.strip() or len(object_id) > 64:
             raise ValueError(f"{section} id must be a bounded non-empty string")
@@ -1805,6 +1809,8 @@ class ConfigurationObjectService(
             # domain objects it builds own every bound and the overwrite cross-field rule.
             try:
                 policy = parse_organize_policy(copy.deepcopy(dict(value)))
+            except InputValidationError:
+                raise
             except ValueError as error:
                 raise ValueError(f"OrganizePolicy {cls._bounded_utf8(str(error), 384)}") from error
             if policy.operation not in {
@@ -1813,9 +1819,7 @@ class ConfigurationObjectService(
                 OrganizeOperationType.HARD_LINK,
                 OrganizeOperationType.SOFT_LINK,
             }:
-                raise ValueError(
-                    "OrganizePolicy operation must be Move, Copy, HardLink, or SoftLink"
-                )
+                raise InputValidationError(InputIssue.ORGANIZE_OPERATION)
             normalized = {
                 "id": policy.policy_id,
                 "operation": policy.operation.value,
@@ -2510,10 +2514,7 @@ class ConfigurationObjectService(
             or not path.is_absolute()
             or ".." in path.parts
         ):
-            raise ValueError(
-                "Local Storage rootPath must be a host-absolute path without NUL or parent "
-                "traversal ('..')"
-            )
+            raise InputValidationError(InputIssue.LOCAL_ROOT_PATH)
         return value
 
     @staticmethod

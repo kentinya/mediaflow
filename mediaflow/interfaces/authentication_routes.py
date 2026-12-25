@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hmac
 import ipaddress
-import json
 from collections.abc import Callable
 from datetime import UTC, datetime
 from http.cookies import SimpleCookie
@@ -18,6 +17,7 @@ from mediaflow.domain.security import ApiPermission, ResolvedApiPrincipal
 from mediaflow.interfaces.api_http import (
     ApiPermissionDenied,
     error_response,
+    invalid_request_message,
     json_response,
     read_json_object,
     require_empty_query,
@@ -354,12 +354,12 @@ class AuthenticationRoutes:
             return _cross_site_error(start_response)
         try:
             body = read_json_object(environ)
-        except (ValueError, KeyError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        except (ValueError, KeyError) as error:
             return error_response(
                 start_response,
                 422,
                 "invalid_request",
-                str(error) or "request JSON is invalid",
+                invalid_request_message(error),
                 details={
                     "durableState": "no account or session changed",
                     "retrySafe": True,
@@ -488,12 +488,12 @@ class AuthenticationRoutes:
             )
         try:
             body = read_json_object(environ)
-        except (ValueError, KeyError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        except (ValueError, KeyError) as error:
             return error_response(
                 start_response,
                 422,
                 "invalid_request",
-                str(error) or "request JSON is invalid",
+                invalid_request_message(error),
                 details={
                     "durableState": "no session or password changed",
                     "retrySafe": True,

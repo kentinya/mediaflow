@@ -36,6 +36,7 @@ from mediaflow.domain.configuration_management import (
     RuntimeSnapshotUnavailable,
 )
 from mediaflow.domain.duplicates import HashMode
+from mediaflow.domain.input_validation import InputIssue, InputValidationError
 from mediaflow.domain.metadata import (
     METADATA_POLICY_CONFIGURATION_FIELDS,
     MediaQueryType,
@@ -535,16 +536,12 @@ class RulesWorkspaceCommandService:
         sample: Mapping[str, object], recognition_type: str
     ) -> dict[str, object]:
         if not isinstance(sample, Mapping):
-            raise ValueError("bound policy preview sample must be an object")
+            raise InputValidationError(InputIssue.PREVIEW_SAMPLE_OBJECT)
         if "path" in sample:
-            raise ValueError(
-                "bound policy preview requires a typed sample so RecognitionType is explicit"
-            )
+            raise InputValidationError(InputIssue.PREVIEW_TYPED_SAMPLE)
         sample_recognition_type = sample.get("recognitionType")
         if sample_recognition_type is not None and sample_recognition_type != recognition_type:
-            raise ValueError(
-                "bound policy preview sample RecognitionType must match the selected binding"
-            )
+            raise InputValidationError(InputIssue.PREVIEW_SAMPLE_BINDING)
         return {**copy.deepcopy(dict(sample)), "recognitionType": recognition_type}
 
     def _bound_policy_id(self, revision_id: str, recognition_type: str, *, policy: str) -> str:

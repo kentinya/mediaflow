@@ -1231,11 +1231,10 @@ class ContainerArtifactTests(unittest.TestCase):
                     body={"document": candidate_with(retired)},
                 )
                 self.assertEqual(code, 400, error)
-                self.assertIn(
-                    "storages[openlist-example].baseUrl is retired",
+                self.assertEqual(
                     error["error"]["message"],
+                    "top-level Storage connection fields are retired; move them to Storage.options",
                 )
-                self.assertIn("Storage.options", error["error"]["message"])
                 code, failed = _api_json(api, "/api/configuration")
                 self.assertEqual(code, 200, failed)
                 self.assertTrue(failed["setupRequired"])

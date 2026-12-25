@@ -3,6 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 
+from mediaflow.domain.input_validation import InputIssue, InputValidationError
+
 
 class HashMode(StrEnum):
     NONE = "none"
@@ -22,13 +24,13 @@ class HashPolicy:
             raise ValueError("Hash mode must be NONE, FAST, or FULL")
         values = (self.fast_sample_bytes, self.full_max_file_size, self.chunk_size)
         if any(isinstance(value, bool) or not isinstance(value, int) for value in values):
-            raise ValueError("Hash policy limits must be integers")
+            raise InputValidationError(InputIssue.HASH_INTEGER_LIMITS)
         if not 1 <= self.fast_sample_bytes <= 64 * 1024 * 1024:
-            raise ValueError("fast Hash sample must be between 1 byte and 64 MiB")
+            raise InputValidationError(InputIssue.HASH_FAST_SAMPLE)
         if not 1 <= self.chunk_size <= 16 * 1024 * 1024:
-            raise ValueError("Hash chunk size must be between 1 byte and 16 MiB")
+            raise InputValidationError(InputIssue.HASH_CHUNK_SIZE)
         if not 1 <= self.full_max_file_size <= 16 * 1024**4:
-            raise ValueError("full Hash maximum file size is invalid")
+            raise InputValidationError(InputIssue.HASH_FULL_SIZE)
 
 
 class HashStatus(StrEnum):

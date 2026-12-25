@@ -4,6 +4,7 @@ import copy
 import io
 import json
 import os
+import sqlite3
 import tempfile
 import unittest
 from datetime import UTC, datetime
@@ -11,6 +12,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from mediaflow.application.configuration_snapshot import ManagedConfigurationService
+from mediaflow.domain.input_validation import InputIssue, InputValidationError
+from mediaflow.domain.notification import WebhookFieldError
 from mediaflow.domain.security import ApiPermission, ResolvedApiPrincipal
 from mediaflow.infrastructure.runtime_configuration import load_runtime_configuration
 from mediaflow.infrastructure.sqlite_configuration_management import (
@@ -50,8 +53,12 @@ def principals():
     )
 
 
-def request(api, method, path, *, token=None, document=None, execution_token=None):
-    body = b"" if document is None else json.dumps(document).encode()
+def request(api, method, path, *, token=None, document=None, execution_token=None, raw_body=None):
+    body = (
+        raw_body
+        if raw_body is not None
+        else (b"" if document is None else json.dumps(document).encode())
+    )
     status = []
     environ = {
         "REQUEST_METHOD": method,
@@ -69,6 +76,94 @@ def request(api, method, path, *, token=None, document=None, execution_token=Non
 
 
 class ApiSecurityTests(unittest.TestCase):
+    def test_uncaught_errors_return_only_public_messages_and_keep_audit_classification(self):
+        diagnostic = "no such column: private_schema.internal_column"
+        not_found = "requested resource was not found"
+        invalid_request = "request could not be processed"
+        cases = (
+            (LookupError(diagnostic), 404, "not_found", not_found, "error"),
+            (KeyError("internal_lookup_key"), 404, "not_found", not_found, "error"),
+            (IndexError(diagnostic), 404, "not_found", not_found, "error"),
+            (ValueError(diagnostic), 400, "invalid_request", invalid_request, "denied"),
+            (
+                ValueError(f"{InputIssue.LOCAL_ROOT_PATH.value}: {diagnostic}"),
+                400,
+                "invalid_request",
+                invalid_request,
+                "denied",
+            ),
+            (
+                WebhookFieldError("internal_lookup_key", diagnostic),
+                400,
+                "invalid_request",
+                invalid_request,
+                "denied",
+            ),
+            (
+                InputValidationError(InputIssue.LOCAL_ROOT_PATH, diagnostic),
+                400,
+                "invalid_request",
+                InputIssue.LOCAL_ROOT_PATH.value,
+                "denied",
+            ),
+            (
+                sqlite3.OperationalError(diagnostic),
+                500,
+                "internal_error",
+                "request failed (details redacted)",
+                "error",
+            ),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            with SQLiteTaskRepository(Path(directory, "runtime.sqlite3")) as repository:
+                api = MediaFlowApi(repository, principals=principals())
+                for failure, status, code, message, outcome in cases:
+                    with self.subTest(failure=type(failure).__name__, code=code):
+
+                        def read_task(_task_id):
+                            try:
+                                raise RuntimeError("private_exception_cause")
+                            except RuntimeError as cause:
+                                raise failure from cause
+
+                        with patch.object(repository, "get_task", side_effect=read_task):
+                            actual_status, body = request(
+                                api, "GET", "/api/operations/tasks/sample", token="viewer-token"
+                            )
+                        self.assertEqual(actual_status, status)
+                        self.assertEqual(body, {"error": {"code": code, "message": message}})
+                        (audit,) = repository.list_security_audit(limit=1)
+                        self.assertEqual(audit.route, "/api/operations/tasks/{id}")
+                        self.assertEqual(audit.principal_id, "viewer")
+                        self.assertEqual(
+                            (audit.action, audit.outcome, audit.http_status),
+                            ("request", outcome, status),
+                        )
+
+    def test_malformed_body_gets_fixed_request_guidance(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with SQLiteTaskRepository(Path(directory, "runtime.sqlite3")) as repository:
+                api = MediaFlowApi(repository, principals=principals())
+                for raw in (b'{"private_json_key":', b"\xff"):
+                    with self.subTest(raw=raw):
+                        status, body = request(
+                            api,
+                            "POST",
+                            "/api/tasks/sample/cancel",
+                            token="admin-token",
+                            raw_body=raw,
+                        )
+                        self.assertEqual(status, 400)
+                        self.assertEqual(
+                            body,
+                            {
+                                "error": {
+                                    "code": "invalid_request",
+                                    "message": "request body must be valid UTF-8 JSON",
+                                }
+                            },
+                        )
+
     def test_operations_audit_templates_preserve_actions_not_identifiers(self) -> None:
         for prefix, path, expected in (
             ("automation", "definitions/private/copy", "definitions/{id}/copy"),

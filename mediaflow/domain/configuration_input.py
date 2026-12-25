@@ -27,6 +27,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from mediaflow.domain.configuration_integrity import MANAGED_CONFIGURATION_DOCUMENT_SCHEMA_VERSION
+from mediaflow.domain.input_validation import InputIssue, InputValidationError
 
 #: Provider connection fields that used to live directly on a Storage object.
 #: ``storages[*].options`` is the current location.
@@ -143,10 +144,7 @@ def _reject_authority(document: Mapping[str, Any], baseline: Mapping[str, Any]) 
     if not isinstance(api, Mapping):
         return
     if "tokenEnv" in api:
-        raise ValueError(
-            "api.tokenEnv is retired; remove it from the submitted configuration. "
-            "Web accounts and server-side sessions authenticate every current entry"
-        )
+        raise InputValidationError(InputIssue.RETIRED_TOKEN_ENV)
     if "principals" not in api:
         return
     base_api = baseline.get("api")
@@ -160,11 +158,7 @@ def _reject_authority(document: Mapping[str, Any], baseline: Mapping[str, Any]) 
         api.get("principals")
     ) == _principal_identity(base_api.get("principals")):
         return
-    raise ValueError(
-        "api.principals is retired; remove it from the submitted configuration. "
-        "Create the first administrator through the Web sign-in page with a "
-        "one-time code from `python -m mediaflow.host_operations issue-setup-code`"
-    )
+    raise InputValidationError(InputIssue.RETIRED_PRINCIPALS)
 
 
 def _principal_identity(value: object):
@@ -197,9 +191,10 @@ def _reject_storage_fields(document: Mapping[str, Any], base: Mapping[str, Any])
     for item, previous in _paired_objects(document, base, "storages"):
         legacy = _STORAGE_OPTION_FIELDS.intersection(item)
         if legacy and (previous is None or item != previous):
-            raise ValueError(
+            raise InputValidationError(
+                InputIssue.RETIRED_STORAGE_FIELDS,
                 f"storages[{item.get('id', '?')}].{sorted(legacy)[0]} is retired; "
-                "put provider connection fields under Storage.options"
+                "put provider connection fields under Storage.options",
             )
 
 
@@ -226,13 +221,21 @@ def _check_classification_rules(document: Mapping[str, Any]) -> None:
         rules_path = f"classificationPolicies[{index}].rules"
         rules = policy.get("rules")
         if not isinstance(rules, list):
-            raise ValueError(f"{rules_path} must be an array")
+            raise InputValidationError(
+                InputIssue.CLASSIFICATION_RULES_ARRAY, f"{rules_path} must be an array"
+            )
         for rule_index, rule in enumerate(rules):
             if not isinstance(rule, Mapping):
-                raise ValueError(f"{rules_path}[{rule_index}] must be an object")
+                raise InputValidationError(
+                    InputIssue.CLASSIFICATION_RULE_OBJECT,
+                    f"{rules_path}[{rule_index}] must be an object",
+                )
             result = rule.get("result")
             if not isinstance(result, Mapping) or set(result) != {"path"}:
-                raise ValueError(f"{rules_path}[{rule_index}].result must contain only path")
+                raise InputValidationError(
+                    InputIssue.CLASSIFICATION_RULE_RESULT,
+                    f"{rules_path}[{rule_index}].result must contain only path",
+                )
 
 
 def _webhook_sections(document: Mapping[str, Any]):

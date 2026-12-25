@@ -16,11 +16,14 @@ from mediaflow.domain.api_tokens import ApiTokenAdmissionError
 from mediaflow.domain.automation import AutomationQueueFull
 from mediaflow.domain.explore import ExploreError, ExploreErrorCode
 from mediaflow.domain.manual_organize import ManualIntentError
-from mediaflow.domain.manual_safety import redact_manual_text
 from mediaflow.domain.notification import NotificationDeliveryConflict, WebhookFieldError
 from mediaflow.domain.recovery import RecoveryAdmissionError, RecoveryAdmissionReason
 from mediaflow.interfaces.api_audit import AuditOutcome, audit_route
-from mediaflow.interfaces.api_http import ApiPermissionDenied, error_response
+from mediaflow.interfaces.api_http import (
+    ApiPermissionDenied,
+    error_response,
+    invalid_request_message,
+)
 from mediaflow.interfaces.automation_inventory import AutomationInventoryCursorStale
 from mediaflow.interfaces.configuration_error_responses import configuration_error_response
 
@@ -50,6 +53,35 @@ _EXPLORE_RETRYABLE: frozenset[ExploreErrorCode] = frozenset(
         ExploreErrorCode.PROVIDER_MALFORMED,
     }
 )
+
+_WEBHOOK_FIELD_GUIDANCE = {
+    "url": "use an HTTPS Webhook URL with a hostname and without credentials, query or fragment",
+    "secretEnv": "Webhook secretEnv must be a valid environment variable name",
+    "events": "choose a non-empty list of distinct supported Webhook events",
+    "timeoutSeconds": "Webhook timeoutSeconds must be a bounded positive number",
+    "maxAttempts": "Webhook maxAttempts must be a bounded positive integer",
+    "baseRetrySeconds": "Webhook baseRetrySeconds must be a bounded positive number",
+    "maxRetrySeconds": (
+        "Webhook maxRetrySeconds must be a bounded positive number at least baseRetrySeconds"
+    ),
+}
+
+
+def _invalid_request(error: ValueError, path: str) -> tuple[str, dict[str, object] | None]:
+    if isinstance(error, InvalidWebhookSecretReference):
+        return _WEBHOOK_FIELD_GUIDANCE["secretEnv"], {
+            "objectKind": "Webhook",
+            "field": "secretEnv",
+            "reason": "invalid_environment_variable_name",
+        }
+    if isinstance(error, WebhookFieldError) and error.field in _WEBHOOK_FIELD_GUIDANCE:
+        return _WEBHOOK_FIELD_GUIDANCE[error.field], {"field": error.field}
+    if isinstance(error, CandidateValidationFailed) and "/objects/webhooks" in path:
+        return "the Webhook candidate failed configuration validation", {
+            "objectKind": "Webhook",
+            "reason": "candidate_validation_failed",
+        }
+    return invalid_request_message(error), None
 
 
 def api_error_response(
@@ -220,7 +252,7 @@ def api_error_response(
         )
     if isinstance(error, LookupError):
         audit("request", "error", 404)
-        return error_response(start_response, 404, "not_found", str(error))
+        return error_response(start_response, 404, "not_found", "requested resource was not found")
     if isinstance(error, OperationsLifecycleConflict):
         audit("operations-lifecycle", "conflict", 409)
         return error_response(
@@ -252,7 +284,7 @@ def api_error_response(
             start_response,
             409,
             "stale_page",
-            redact_manual_text(error),
+            "the Automation inventory changed since this page was read",
             details={
                 "durableState": "inventory_changed_under_cursor",
                 "sideEffects": "none",
@@ -288,28 +320,8 @@ def api_error_response(
         )
     if isinstance(error, ValueError):
         audit("request", "denied", 400)
-        return error_response(
-            start_response,
-            400,
-            "invalid_request",
-            redact_manual_text(error),
-            details=(
-                {
-                    "objectKind": "Webhook",
-                    "field": "secretEnv",
-                    "reason": "invalid_environment_variable_name",
-                }
-                if isinstance(error, InvalidWebhookSecretReference)
-                else {"field": error.field}
-                if isinstance(error, WebhookFieldError)
-                else {
-                    "objectKind": "Webhook",
-                    "reason": "candidate_validation_failed",
-                }
-                if isinstance(error, CandidateValidationFailed) and "/objects/webhooks" in path
-                else None
-            ),
-        )
+        message, details = _invalid_request(error, path)
+        return error_response(start_response, 400, "invalid_request", message, details=details)
     # One bounded, secret-free diagnostic only: the operator-facing JSON
     # error and the durable audit row already carry the request identity
     # and the exact route.  The raw exception chain may contain

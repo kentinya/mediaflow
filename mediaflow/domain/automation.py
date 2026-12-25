@@ -14,6 +14,7 @@ from typing import Protocol
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from mediaflow.domain.cron import CronExpression
+from mediaflow.domain.input_validation import InputIssue, InputValidationError
 
 
 class AutomationCommand(StrEnum):
@@ -40,7 +41,7 @@ class AutomationTaskRunMode(StrEnum):
     @classmethod
     def parse(cls, value: object) -> AutomationTaskRunMode:
         if not isinstance(value, str) or not value.strip() or len(value) > 64:
-            raise ValueError("Automation Task Definition mode must be bounded text")
+            raise InputValidationError(InputIssue.AUTOMATION_MODE)
         aliases = {
             "organize": cls.AUTOMATIC_ORGANIZATION,
             "automatic_organization": cls.AUTOMATIC_ORGANIZATION,
@@ -51,9 +52,7 @@ class AutomationTaskRunMode(StrEnum):
         try:
             return aliases[value.strip().lower()]
         except KeyError as error:
-            raise ValueError(
-                "unsupported Automation Task Definition mode; expected automatic-organization"
-            ) from error
+            raise InputValidationError(InputIssue.AUTOMATION_MODE) from error
 
 
 # Short aliases make the domain contract discoverable to application adapters
@@ -113,9 +112,7 @@ class AutomationTaskDefinition:
         if not isinstance(self.mode, AutomationTaskRunMode):
             object.__setattr__(self, "mode", AutomationTaskRunMode.parse(self.mode))
         if not self.mode.is_runnable:
-            raise ValueError(
-                "unsupported Automation Task Definition mode; expected automatic-organization"
-            )
+            raise InputValidationError(InputIssue.AUTOMATION_MODE)
         normalized_scope = self.normalize_scope(self.source_scope)
         object.__setattr__(self, "source_scope", normalized_scope)
         if not isinstance(self.enabled, bool):
@@ -175,14 +172,10 @@ class AutomationTaskDefinition:
             or "\\" in value
             or any(part in {"", ".", ".."} for part in value.split("/"))
         ):
-            raise ValueError(
-                "Automation Task Definition sourceScope must be a safe Storage-relative path"
-            )
+            raise InputValidationError(InputIssue.AUTOMATION_SCOPE)
         normalized = posixpath.normpath(value)
         if normalized in {"", ".", ".."} or normalized.startswith("../"):
-            raise ValueError(
-                "Automation Task Definition sourceScope must be a safe Storage-relative path"
-            )
+            raise InputValidationError(InputIssue.AUTOMATION_SCOPE)
         return normalized
 
     @classmethod
@@ -231,7 +224,7 @@ class AutomationTaskDefinition:
         if mode_value is None:
             mode_value = merged.get("runMode")
         if mode_value is None:
-            raise ValueError("Automation Task Definition mode is required")
+            raise InputValidationError(InputIssue.AUTOMATION_MODE_REQUIRED)
         limit = merged.get("itemLimit", merged.get("limit", 100))
         if "itemLimit" in merged and "limit" in merged:
             raise ValueError("Automation Task Definition may specify only itemLimit")
@@ -270,9 +263,10 @@ class AutomationTaskDefinition:
                 None,
             )
             if reference is None:
-                raise ValueError(
+                raise InputValidationError(
+                    InputIssue.AUTOMATION_UNKNOWN_LIBRARY,
                     "Automation Task Definition references unknown ResourceLibrary "
-                    f"{definition.resource_library_id!r}"
+                    f"{definition.resource_library_id!r}",
                 )
             enabled = (
                 reference.get("enabled", True)
@@ -280,7 +274,7 @@ class AutomationTaskDefinition:
                 else getattr(reference, "enabled", True)
             )
             if enabled is not True:
-                raise ValueError("Automation Task Definition ResourceLibrary must be enabled")
+                raise InputValidationError(InputIssue.AUTOMATION_DISABLED_LIBRARY)
         return definition
 
     @property

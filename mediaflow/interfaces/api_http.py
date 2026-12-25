@@ -5,12 +5,25 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 
+from mediaflow.domain.input_validation import InputIssue, InputValidationError, public_input_message
 from mediaflow.domain.manual_safety import redact_manual_text, redact_manual_value
 from mediaflow.domain.security import ApiPermission, ResolvedApiPrincipal
 
 
 class ApiPermissionDenied(RuntimeError):
     pass
+
+
+class RequestBodyTooLarge(ValueError):
+    def __init__(self, max_bytes: int) -> None:
+        self.max_bytes = max_bytes
+        super().__init__(f"request body exceeds {max_bytes} bytes")
+
+
+def invalid_request_message(error: Exception) -> str:
+    if isinstance(error, RequestBodyTooLarge) and type(error.max_bytes) is int:
+        return f"request body exceeds {error.max_bytes} bytes"
+    return public_input_message(error) or "request could not be processed"
 
 
 def json_response(
@@ -88,13 +101,16 @@ def read_json_object(environ: dict, *, max_bytes: int = 16_384) -> dict:
     try:
         length = int(raw_length)
     except ValueError as error:
-        raise ValueError("invalid Content-Length") from error
+        raise InputValidationError(InputIssue.CONTENT_LENGTH) from error
     if length < 0 or length > max_bytes:
-        raise ValueError(f"request body exceeds {max_bytes} bytes")
+        raise RequestBodyTooLarge(max_bytes)
     raw = environ["wsgi.input"].read(length)
-    value = json.loads(raw.decode("utf-8"))
+    try:
+        value = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise InputValidationError(InputIssue.INVALID_JSON) from error
     if not isinstance(value, dict):
-        raise ValueError("request JSON must be an object")
+        raise InputValidationError(InputIssue.JSON_OBJECT)
     return value
 
 

@@ -14,6 +14,7 @@ from mediaflow.application.task_runtime import PersistentTaskCoordinator
 from mediaflow.domain.configuration_management import (
     ManagedConfigurationStatus,
 )
+from mediaflow.domain.input_validation import InputIssue, InputValidationError
 from mediaflow.domain.package_exchange import (
     CONFIGURATION_PACKAGE_KIND,
     canonical_digest,
@@ -356,6 +357,36 @@ class PackageExchangeApiTests(unittest.TestCase):
                 for revision in service.repository.list_revisions()
             )
         )
+
+    def test_import_hides_internal_errors_but_preserves_reviewed_guidance(self) -> None:
+        api, service, _, active = self._bootstrap()
+        code, package = request(api, "/api/configuration/packages/export/configuration")
+        self.assertEqual(code, 200)
+
+        internal = "no such column: private_schema.internal_column"
+        for failure, expected in (
+            (KeyError("internal_lookup_key"), None),
+            (ValueError(internal), None),
+            (
+                InputValidationError(InputIssue.DISABLED_STORAGE_REFERENCE, internal),
+                InputIssue.DISABLED_STORAGE_REFERENCE.value,
+            ),
+        ):
+            with self.subTest(failure=type(failure).__name__):
+                with patch.object(service, "publish_document", side_effect=failure):
+                    code, rejected = request(
+                        api, "/api/configuration/packages", method="POST", body={"package": package}
+                    )
+                self.assertEqual(code, 422)
+                error = rejected["error"]
+                self.assertEqual(error["code"], "package_import_validation_failed")
+                self.assertEqual(
+                    error["message"], "package import was rejected by managed configuration rules"
+                )
+                self.assertEqual(error["details"].get("error"), expected)
+                self.assertEqual(error["details"]["durableState"], "active_preserved")
+                self.assertEqual(error["details"]["sideEffects"], "none")
+                self.assertEqual(service.active(), active)
 
     def test_import_publishes_changed_settings_and_rejects_draft_recovery_authority(self) -> None:
         api, service, _, active = self._bootstrap()

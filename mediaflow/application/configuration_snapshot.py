@@ -27,6 +27,7 @@ from mediaflow.domain.configuration_management import (
     bind_deployment_authority,
     portable_managed_configuration_document,
 )
+from mediaflow.domain.input_validation import InputIssue, InputValidationError
 from mediaflow.domain.notification import (
     redact_webhook_urls,
     unsafe_webhook_url_items,
@@ -191,9 +192,10 @@ def _validate_publication_dependencies(
             (kind, library_id, storage_id) not in previous_links
             or storage_id not in previously_disabled
         ):
-            raise ValueError(
+            raise InputValidationError(
+                InputIssue.DISABLED_STORAGE_REFERENCE,
                 f"{kind} {library_id!r} is enabled and references disabled Storage "
-                f"{storage_id!r}; enable the Storage or disable or rebind the library"
+                f"{storage_id!r}; enable the Storage or disable or rebind the library",
             )
 
 
@@ -1960,7 +1962,10 @@ def _reject_literal_secrets(value: object, path: str = "configuration") -> None:
             normalized = re.sub(r"[^a-z0-9]", "", key_text.lower())
             if normalized in {re.sub(r"[^a-z0-9]", "", item) for item in _SECRET_KEYS}:
                 if _ENV_FIELD.search(key_text) is None:
-                    raise ValueError(f"literal secret field is not allowed at {path}.{key_text}")
+                    raise InputValidationError(
+                        InputIssue.FORBIDDEN_CONFIGURATION_SECRET,
+                        f"literal secret field is not allowed at {path}.{key_text}",
+                    )
             _reject_literal_secrets(child, f"{path}.{key_text}")
     elif isinstance(value, list):
         for index, child in enumerate(value):

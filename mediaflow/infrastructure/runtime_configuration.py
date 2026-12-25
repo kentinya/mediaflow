@@ -18,6 +18,7 @@ from mediaflow.domain.automation_settings import (
     DEFAULT_MAXIMUM_FILES_PER_RUN,
     maximum_files_per_run,
 )
+from mediaflow.domain.input_validation import InputIssue, InputValidationError
 from mediaflow.domain.library import (
     DEFAULT_EXCLUDE_RULES,
     DEFAULT_MEDIA_EXTENSIONS,
@@ -294,12 +295,6 @@ def load_minimal_management_bootstrap(document: Any) -> ManagementBootstrapConfi
     return load_management_bootstrap(document)
 
 
-RETIRED_REMOTE_EXECUTION_MESSAGE = (
-    "api.remoteExecution is retired with the remote execution ticket and cannot be "
-    "published; remove it from the submitted configuration"
-)
-
-
 def reject_retired_remote_execution_input(document: object) -> None:
     """Refuse a newly submitted retired remote-execution ticket setting.
 
@@ -313,7 +308,7 @@ def reject_retired_remote_execution_input(document: object) -> None:
         return
     api = document.get("api")
     if isinstance(api, dict) and "remoteExecution" in api:
-        raise ValueError(RETIRED_REMOTE_EXECUTION_MESSAGE)
+        raise InputValidationError(InputIssue.RETIRED_REMOTE_EXECUTION)
 
 
 def strip_retired_remote_execution(document: dict) -> dict:

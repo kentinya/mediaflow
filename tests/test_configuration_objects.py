@@ -4346,7 +4346,10 @@ class ConfigurationObjectJourneyTests(unittest.TestCase):
                 )
                 self.assertEqual(status, 400)
                 self.assertEqual(guided_error["error"]["code"], "invalid_request")
-                self.assertIn("classificationPolicies[0].rules", guided_error["error"]["message"])
+                self.assertEqual(
+                    guided_error["error"]["message"],
+                    "classificationPolicies rules must be an array",
+                )
                 after_failure = service.require(draft.revision_id)
                 self.assertEqual(after_failure.version, before.version)
                 self.assertEqual(after_failure.digest, before.digest)
