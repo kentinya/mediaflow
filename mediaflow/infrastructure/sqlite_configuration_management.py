@@ -72,17 +72,21 @@ class SQLiteConfigurationRepository:
 
     def __init__(self, database_path: str | Path) -> None:
         self._path = Path(database_path)
-        self._database_markers = assert_supported_database(
+        assert_supported_database(
             self._path,
             current_runtime_version=SCHEMA_VERSION,
             current_configuration_version=CONFIGURATION_SCHEMA_VERSION,
         )
         self._path.parent.mkdir(parents=True, exist_ok=True)
         self._connection = sqlite3.connect(str(self._path), check_same_thread=False)
-        self._connection.row_factory = sqlite3.Row
-        self._connection.execute("PRAGMA foreign_keys = ON")
         self._lock = threading.RLock()
-        self._initialize()
+        try:
+            self._connection.row_factory = sqlite3.Row
+            self._connection.execute("PRAGMA foreign_keys = ON")
+            self._initialize()
+        except BaseException:
+            self._connection.close()
+            raise
 
     @property
     def database_path(self) -> str:
@@ -2231,33 +2235,43 @@ class SQLiteConfigurationRepository:
         return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
     def _initialize(self) -> None:
-        """Create or validate the current store in one atomic write transaction.
-
-        The write lock is acquired before the layout is read, so a second
-        service starting on the same empty path waits for the first commit and
-        then opens it as an existing store.  Table creation and the version
-        mark therefore become visible together; a failure rolls the whole
-        attempt back and leaves the previous file untouched.
-        """
+        """Validate an existing store without reserving SQLite's write lock."""
 
         with self._lock:
-            self._connection.execute("BEGIN IMMEDIATE")
-            try:
-                markers = read_database_markers_from_connection(self._connection)
-                evaluate_database_applicability(
-                    markers,
-                    current_runtime_version=SCHEMA_VERSION,
-                    current_configuration_version=CONFIGURATION_SCHEMA_VERSION,
-                )
-                self._database_markers = markers
-                if markers.configuration_version is not None:
-                    self._initialize_existing_configuration_locked()
-                else:
+            with self._connection:
+                self._connection.execute("BEGIN")
+                if self._has_configuration_schema_locked() and self._has_cursor_key_locked():
+                    return
+
+            # End the read transaction before taking the writer reservation.
+            # Another process may have initialized the store (or repaired the
+            # key) in between, so validate and check again before writing.
+            with self._connection:
+                self._connection.execute("BEGIN IMMEDIATE")
+                if not self._has_configuration_schema_locked():
                     self._initialize_new_configuration_locked()
-                self._connection.commit()
-            except BaseException:
-                self._connection.rollback()
-                raise
+                elif not self._has_cursor_key_locked():
+                    self._insert_internal_key_locked()
+
+    def _has_configuration_schema_locked(self) -> bool:
+        markers = evaluate_database_applicability(
+            read_database_markers_from_connection(self._connection),
+            current_runtime_version=SCHEMA_VERSION,
+            current_configuration_version=CONFIGURATION_SCHEMA_VERSION,
+        )
+        if markers.configuration_version is None:
+            return False
+        self._assert_current_configuration_structure_locked()
+        return True
+
+    def _has_cursor_key_locked(self) -> bool:
+        return (
+            self._connection.execute(
+                "SELECT 1 FROM managed_internal_keys WHERE key_name=?",
+                (STORAGE_BROWSER_CURSOR_KEY_NAME,),
+            ).fetchone()
+            is not None
+        )
 
     def _initialize_new_configuration_locked(self) -> None:
         """Create every current configuration structure and the mark atomically."""
@@ -2487,25 +2501,6 @@ class SQLiteConfigurationRepository:
         self._record_store_origin_locked()
         self._insert_internal_key_locked()
 
-    def _initialize_existing_configuration_locked(self) -> None:
-        """Validate one supported current store without rewriting its schema.
-
-        Runs inside the caller's write transaction.  The applicable marker is
-        the current configuration schema only: the applicability boundary
-        refuses anything older before this repository ever opens the file.
-        """
-
-        self._assert_current_configuration_structure_locked()
-        marker = self._connection.execute(
-            "SELECT version FROM schema_version WHERE component='configuration_management'"
-        ).fetchone()
-        if marker is None:
-            self._connection.execute(
-                "INSERT INTO schema_version VALUES ('configuration_management', ?)",
-                (CONFIGURATION_SCHEMA_VERSION,),
-            )
-        self._insert_internal_key_locked()
-
     def _record_store_origin_locked(self) -> None:
         """Declare that this build created or explicitly migrated the store.
 
@@ -2552,6 +2547,7 @@ class SQLiteConfigurationRepository:
             ),
             "managed_local_setup_checks": ("source_path", "destination_path"),
             "managed_storage_setup_checks": ("attempted_operations_json",),
+            "managed_internal_keys": ("key_name", "key_material", "created_at"),
         }
         for table, columns in required_columns.items():
             present = {

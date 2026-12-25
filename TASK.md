@@ -1,10 +1,10 @@
 # NO ACTIVE IMPLEMENTATION TASK
 
-Settings now applies the Automation statistics timezone without restarting. The unconsumed
-`locale` is no longer an editable setting; existing revisions and full configuration package
-round trips retain it. Implemented from `2d7736141b221487dba8d421f7d3387d23a270c9`.
+Reopening an initialized configuration store no longer requests a write lock. Schema creation and
+missing cursor-key repair still recheck and write atomically. Journal mode is unchanged.
+Implemented from `13cf0fd3578ea16bdef23f302e378f47d0d026b7`.
 
-Validation: Python discovery passed (2,231 tests, 7 skipped), as did 11 Chromium tests,
-static checks, Web build and installed-wheel checks. The Web unit suite's only failure was a
-retired-locale assertion, corrected and verified by rerunning 35 Settings tests with the other
-1,924 results unchanged. Docker release validation was not run because no daemon was running.
+Validation: the new publication regression reproduced the old five-second lock failure and passes
+with the fix. Python discovery passed (2,235 tests, 7 skipped), as did static checks, 1,959 Web unit
+tests, the Web build, 12 Chromium journeys and installed-wheel checks. Docker release validation
+was not run because no daemon was running.

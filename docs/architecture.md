@@ -108,11 +108,14 @@ publication do not admit media work or deliveries.
 
 Current supported stores use configuration schema 12 and runtime schema 62 where applicable. A
 configuration-only store carries its `store_origin` marker. Previous or incompatible schemas are
-refused before writes. Offline restore verifies a backup and publishes it to an empty controlled
-destination without overwriting the source. SQLite-internal locator history lets restored snapshots
-be consumed at the new deployment location while preserving their original bytes, IDs, digests and
-Task pins. New publications use the current locator. Backup integrity and schema applicability are
-separate checks.
+refused before writes. Reopening an initialized configuration store validates its markers,
+layout and cursor-key presence in a read transaction. Only schema creation or missing-key
+repair takes a write reservation, and both recheck the store before writing.
+
+Offline restore verifies a backup and publishes it to an empty controlled destination without
+overwriting the source. SQLite-internal locator history lets restored snapshots be consumed at the
+new deployment location while preserving their original bytes, IDs, digests and Task pins. New
+publications use the current locator. Backup integrity and schema applicability are separate checks.
 
 Explicit Storage, recognition, destination, Metadata and Webhook diagnostics retain their own
 permission and evidence boundaries. A diagnostic is not a publication prerequisite unless its
