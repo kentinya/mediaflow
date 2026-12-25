@@ -355,8 +355,10 @@ signing secret or contacts the receiver. A test is an explicit single bounded re
 create an Outbox delivery.
 
 The Notification Worker delivers durable Outbox entries using leases, bounded retry for transport
-failures and HTTP 429/5xx, and dead-letter state for other failures. It checks the current usable
-receiver configuration while retaining the delivery's original binding. Each result is written only
+failures and HTTP 429/5xx, and dead-letter state for other failures. It adopts the valid Active
+`notifications.pollSeconds` at loop boundaries without restarting or claiming work on configuration
+rechecks. It checks the current usable receiver configuration while retaining the delivery's
+original binding. Each result is written only
 by the current delivery claim. Late outcomes cannot overwrite recovered state or a later claim.
 Definition removal does not delete historical deliveries or erase previously sent requests.
 Readback and recovery are read-only until an explicitly authorized action. Webhook secrets,

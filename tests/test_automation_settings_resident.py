@@ -15,6 +15,7 @@ No production media, Storage, Provider, database or secret is touched.
 from __future__ import annotations
 
 import os
+import sqlite3
 import subprocess
 import sys
 import time
@@ -28,8 +29,10 @@ from mediaflow.application.resident_runtime import (
     register_resident_process,
     resident_instance_id,
 )
+from mediaflow.application.system_settings import SystemSettingsService
 from mediaflow.domain.automation_settings import ResidentCadence, ResidentSettingsEvidence
 from mediaflow.domain.resident_services import ResidentServiceStatus
+from mediaflow.domain.system_settings import SystemSettingsEdit
 from mediaflow.infrastructure.sqlite_configuration_management import (
     SQLiteConfigurationRepository,
 )
@@ -854,16 +857,72 @@ class ResidentLoopCadenceUnitTests(_ResidentLoopFixture):
         self.assertEqual(attempts, [0.0, 1.0])
 
 
-class NotificationWorkerTimingTests(_ResidentLoopFixture):
-    """B43.4-R3: the changed wake bound must not alter Notification timing.
+class NotificationWorkerCadenceTests(ResidentAdoptionFixture):
+    SERVICE = "notification-worker"
+    FIELD = "notifications.pollSeconds"
 
-    The shared loop is also the Notification Worker's loop, which owns no
-    engine cadence.  Its business poll deadline must therefore be exactly the
-    configured notification interval, with only bounded configuration wakes in
-    between and no extra steps.
-    """
+    def publish_setting(self, field, value):
+        with SQLiteConfigurationRepository(self.database) as repository:
+            settings = SystemSettingsService(
+                ManagedConfigurationService(repository, bootstrap_database_path=self.database)
+            )
+            before = settings.read_active()
+            return settings.publish(
+                edits=(SystemSettingsEdit(field, value),),
+                actor="test",
+                expected_active_revision_id=before.revision_id,
+                expected_active_version=before.revision_version,
+                expected_active_digest=before.revision_digest,
+            )
 
-    def test_notification_loop_preserves_its_business_cadence(self) -> None:
+    def test_running_worker_adopts_and_repolls_before_the_old_deadline(self) -> None:
+        self.publish_first_draft(self.empty_baseline())
+        old = self.publish_setting(self.FIELD, 45)
+        process = self.start(self.SERVICE)
+        initial = self.wait_adoption(self.SERVICE, old.revision_digest, self.FIELD)
+        self.assertEqual(initial.effective_values, {self.FIELD: 45.0})
+        resident = self.resident()
+
+        def wait_state():
+            return resident.wait_state(self.SERVICE, initial.instance_id)
+
+        self.wait_for(lambda: wait_state().waiting_reason == "unconfigured")
+        first_poll = wait_state().updated_at
+        unrelated = self.publish_setting("operationalLogging.maximumRecords", 1234)
+        rechecked = self.wait_adoption(
+            self.SERVICE, unrelated.revision_digest, self.FIELD, timeout=12
+        )
+        # With no targets, the real delivery step writes this wait state.
+        # Configuration/heartbeat wakes alone must not write it.
+        self.assertEqual(rechecked.effective_values, {self.FIELD: 45.0})
+        self.assertEqual(wait_state().updated_at, first_poll)
+
+        current = self.publish_setting(self.FIELD, 1)
+        adoption = self.wait_adoption(self.SERVICE, current.revision_digest, self.FIELD, timeout=12)
+        self.assertEqual(adoption.instance_id, initial.instance_id)
+        self.assertEqual(adoption.published_revision_id, current.revision_id)
+        self.assertEqual(adoption.published_revision_version, current.revision_version)
+        self.assertEqual(adoption.effective_values, {self.FIELD: 1.0})
+        self.wait_for(lambda: wait_state().updated_at > first_poll, timeout=12)
+        self.assertLess((wait_state().updated_at - first_poll).total_seconds(), 45)
+        self.assertIsNone(process.poll())
+
+        # Keep the published identity but make its contents fail integrity
+        # validation. Neither cadence adoption nor delivery may use that input.
+        with sqlite3.connect(self.database) as connection:
+            connection.execute(
+                "UPDATE managed_configuration_revisions SET digest=? WHERE revision_id=?",
+                ("0" * 64, current.revision_id),
+            )
+        self.wait_for(lambda: wait_state().waiting_reason == "configuration_unavailable", timeout=8)
+        (last_report,) = self.adoption_rows(self.SERVICE)
+        self.assertEqual(last_report.published_revision_digest, adoption.published_revision_digest)
+        self.assertEqual(last_report.effective_values, adoption.effective_values)
+        self.assertIsNone(process.poll())
+
+
+class FixedResidentLoopTimingTests(_ResidentLoopFixture):
+    def test_loop_without_a_resolver_preserves_its_business_cadence(self) -> None:
         clock = _FakeClock()
         steps: list[float] = []
 

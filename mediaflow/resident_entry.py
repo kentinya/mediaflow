@@ -925,6 +925,7 @@ def _run_notification_worker(
         ResidentLoop,
         build_resident_runtime,
         register_resident_process,
+        resident_cadence_adoption,
         resident_instance_id,
     )
     from mediaflow.infrastructure.webhook import UrllibWebhookTransport
@@ -941,6 +942,23 @@ def _run_notification_worker(
         if current is not None
         else _resident_infrastructure_defaults()[0]
     )
+
+    def resolve_published_cadence() -> tuple[str, int | None, str, float] | None:
+        with SQLiteConfigurationRepository(configuration.database_path) as repository:
+            managed = ManagedConfigurationService(
+                repository, bootstrap_database_path=configuration.database_path
+            )
+            active = managed.active()
+            if active is None:
+                return None
+            managed.verify_integrity(active)
+            resolved = managed.load_published_runtime(active.document)
+        return (
+            active.revision_id,
+            active.revision_sequence or active.version,
+            active.digest,
+            resolved.notification_poll_seconds,
+        )
 
     def resolve_targets() -> dict:
         """Resolve the current valid deliverable targets, or fail closed.
@@ -973,6 +991,13 @@ def _run_notification_worker(
             heartbeat_interval_seconds=5.0,
             snapshot_id=snapshot[0] if snapshot is not None else None,
         )
+        cadence_resolver, cadence_reporter = resident_cadence_adoption(
+            runtime,
+            "notification-worker",
+            instance_id,
+            field_path="notifications.pollSeconds",
+            published_resolver=resolve_published_cadence,
+        )
 
         def step(loop: ResidentLoop) -> int:
             try:
@@ -998,6 +1023,8 @@ def _run_notification_worker(
             stdout=stdout,
             step=step,
             describe=_resident_failure_reason,
+            cadence_resolver=cadence_resolver,
+            adoption_reporter=cadence_reporter,
         )
         processed = _run_resident(lambda stop: loop.run(stop, lambda seconds: _wait(stop, seconds)))
         stdout.write(f"Notification worker stopped; processed={processed}\n")

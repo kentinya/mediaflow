@@ -26,6 +26,7 @@ const ADMIN_TOKEN = "harness-admin-token";
 const SETTINGS_PATH = "/api/system/settings";
 const PUBLISH_PATH = "/api/configuration/publish";
 const RETENTION_PATH = "operationalLogging.retentionDays";
+const NOTIFICATION_POLL_PATH = "notifications.pollSeconds";
 
 const selectConfigurationFile = (
   input: Locator,
@@ -159,6 +160,38 @@ async function applyLogRetention(page: Page, value: number): Promise<void> {
   await page.getByRole("button", { name: "应用更改" }).click();
   await expect(page.getByText("更改已应用", { exact: true })).toBeVisible();
 }
+
+test("Settings publishes the notification poll interval and reads it back", async ({
+  page,
+  request,
+}) => {
+  const publishes = recordPublishes(page);
+  await connectOn(page, "/configuration");
+  await openSection(page, "常规设置");
+  await page.getByRole("button", { name: "通知运行", exact: true }).click();
+  const poll = page.getByLabel("通知轮询间隔");
+  const before = await activeSettings(request);
+  const current = Number(
+    before.sections.Notifications[NOTIFICATION_POLL_PATH].value,
+  );
+  const next = current === 2 ? 3 : 2;
+  await expect(poll).toHaveValue(String(current));
+  await poll.fill(String(next));
+  await page.getByRole("button", { name: "应用更改" }).click();
+  await expect(page.getByText("更改已应用", { exact: true })).toBeVisible();
+  expect(publishes).toEqual([
+    expect.objectContaining({
+      expectedActiveRevisionId: before.revisionId,
+      expectedActiveVersion: before.revisionVersion,
+      expectedActiveDigest: before.revisionDigest,
+      edits: [{ fieldPath: NOTIFICATION_POLL_PATH, value: next }],
+    }),
+  ]);
+  const after = await activeSettings(request);
+  expect(after.revisionId).not.toBe(before.revisionId);
+  expect(after.sections.Notifications[NOTIFICATION_POLL_PATH].value).toBe(next);
+  await expect(poll).toHaveValue(String(next));
+});
 
 test("desktop Settings applies the log retention directly and reads the exact Active back", async ({
   page,

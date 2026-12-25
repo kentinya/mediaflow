@@ -274,9 +274,7 @@ class ResidentLoop:
         self._step = step
         self._describe = describe
         self._last_heartbeat = 0.0
-        # Engine settings adoption is optional so a consumer with no published
-        # cadence (the Notification Worker) keeps its existing behaviour and is
-        # never asked to report a field it does not consume.
+        # A loop without a published cadence keeps its fixed poll interval.
         self._cadence_resolver = cadence_resolver
         self._adoption_reporter = adoption_reporter
         #: The exact cadence this process last installed and acknowledged.
