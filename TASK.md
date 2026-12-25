@@ -1,9 +1,9 @@
 # NO ACTIVE IMPLEMENTATION TASK
 
-Full JSON publication and configuration package import accept request bodies up to 1,500,000
-bytes. Other routes using the shared JSON reader retain the 16 KiB default. Oversized publication
-requests leave Active unchanged. Implemented from `984d85be2714ce7815ae49b3c26e7b4bee6afb86`.
+Filename parsing excludes recognized technical suffixes from release groups while retaining
+explicit group names and technical tag evidence. Implemented from
+`f0fc69938e4b370f20dcb9203856d2cc7044a475`.
 
-Validation: Python ran 2,214 tests (7 skipped); 1,959 Web unit tests, 24 Chromium Settings tests
-and the installed-wheel smoke test passed. Live nginx and Docker deployment checks were not run:
-nginx and the Docker daemon were unavailable.
+Validation: Python ran 2,217 tests (7 skipped). Four Chromium Rules/organizing tests, Web static
+checks and build, and the installed-wheel smoke test passed. Unchanged Web unit coverage
+(1,959 tests) was reused from the base. Docker release validation was not run (daemon unavailable).

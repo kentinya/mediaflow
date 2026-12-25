@@ -208,6 +208,34 @@ class MediaParserTests(unittest.TestCase):
         )
         self.assertIn("Other Movie", result.alternative_title_candidates)
 
+    def test_technical_suffixes_are_not_release_groups(self) -> None:
+        cases = (
+            ("Film.2024.WEB-DL", "source_tag", "WEB-DL"),
+            ("Film.2024.WEB.DL.wEb-dL", "source_tag", "WEB-DL"),
+            ("Film.2024.DTS-HD", "audio_codec_tag", "DTS-HD MA"),
+            ("Film.2024.DTS-HD.MA.5.1", "audio_channels_tag", "5.1"),
+            ("Film.2024.AAC-5.1", "audio_channels_tag", "5.1"),
+            ("Film.2024.2160p-HDR10", "hdr_tag", "HDR10"),
+            ("Film.2024.1080p-REPACK", "resolution_tag", "1080p"),
+        )
+        for stem, field, tag in cases:
+            with self.subTest(stem=stem):
+                result = self.parser.parse(context(stem + ".mkv"))
+                self.assertEqual(getattr(result, field), tag)
+                self.assertEqual(result.title_candidate, "Film")
+                self.assertIsNone(result.release_group)
+
+    def test_release_groups_after_technical_tags_keep_their_original_spelling(self) -> None:
+        for suffix, group in (
+            ("WEB-DL-DL", "DL"),
+            ("DTS-HD.MA.5.1-Team.One", "Team.One"),
+            ("HDR10-HDR10Fans", "HDR10Fans"),
+            ("x265-HD", "HD"),
+        ):
+            with self.subTest(suffix=suffix):
+                result = self.parser.parse(context(f"Film.2024.{suffix}.MKV"))
+                self.assertEqual(result.release_group, group)
+
     def test_invalid_and_malformed_inputs_are_safe(self) -> None:
         for filename in ("", ".", "..", "....mkv"):
             with self.subTest(filename=filename), self.assertRaises(ParserError):

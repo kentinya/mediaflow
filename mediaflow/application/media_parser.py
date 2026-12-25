@@ -90,6 +90,23 @@ NOISE_PATTERN = re.compile(
     r"(?i)(?<!\w)(?:proper|repack|rerip|internal|multi|dual|10bit|8bit)(?!\w)"
 )
 CHANNEL_PATTERN = re.compile(r"(?<!\d)(2[ .]0|5[ .]1|7[ .]1)(?!\d)")
+_TECHNICAL_TAG_PATTERNS = (
+    *(
+        pattern
+        for rules in (
+            RESOLUTION_RULES,
+            SOURCE_RULES,
+            VIDEO_RULES,
+            AUDIO_RULES,
+            HDR_RULES,
+            VERSION_RULES,
+            LANGUAGE_RULES,
+        )
+        for pattern, _ in rules
+    ),
+    CHANNEL_PATTERN,
+    NOISE_PATTERN,
+)
 STANDARD_EPISODE = re.compile(
     r"(?i)(?<![A-Za-z0-9])S(?P<season>\d{1,2})[ .-]*E(?P<first>\d{1,4})"
     r"(?P<extra>(?:[ .]*E\d{1,4})*)(?:[ ]*-[ ]*E?(?P<end>\d{1,6}))?"
@@ -140,10 +157,10 @@ class FilenameParser:
         )
         if not stem or not re.search(r"\w", stem, re.UNICODE):
             raise ParserError(ParserErrorCode.INVALID_INPUT, "filename has no parseable content")
-        normalized = FilenameNormalizer.normalize(stem)
-        return self._parse_text(actual_name, normalized, extension)
+        return self._parse_text(actual_name, stem, extension)
 
-    def _parse_text(self, original: str, normalized: str, extension: str) -> ParseResult:
+    def _parse_text(self, original: str, stem: str, extension: str) -> ParseResult:
+        normalized = FilenameNormalizer.normalize(stem)
         warnings: list[ParseWarning] = []
         evidence: list[ParseEvidence] = []
         episode = self._episode(normalized)
@@ -187,7 +204,7 @@ class FilenameParser:
         )
         boundary = min((span[0] for span in boundary_spans), default=len(normalized))
         title = _clean_title(normalized[:boundary])
-        release_group = self._release_group(original, bool(boundary_spans))
+        release_group = self._release_group(stem, normalized, bool(boundary_spans))
         if release_group and title.endswith("-" + release_group):
             title = title[: -(len(release_group) + 1)].rstrip()
         raw_region = normalized[boundary:].strip()
@@ -321,12 +338,22 @@ class FilenameParser:
         return _EpisodeInfo()
 
     @staticmethod
-    def _release_group(original: str, has_release_tag: bool) -> str | None:
+    def _release_group(stem: str, normalized: str, has_release_tag: bool) -> str | None:
         if not has_release_tag:
             return None
-        stem = original.rsplit(".", 1)[0] if "." in original else original
         match = re.search(r"-([A-Za-z0-9][A-Za-z0-9_.]{1,31})$", stem)
-        return match.group(1) if match else None
+        if not match:
+            return None
+        # The hyphen survives normalization, so this maps the group start
+        # into the text used by the existing tag rules.
+        start = len(normalized) - len(FilenameNormalizer.normalize(match[0])) + 1
+        if any(
+            tag.start() <= start < tag.end()
+            for pattern in _TECHNICAL_TAG_PATTERNS
+            for tag in pattern.finditer(normalized)
+        ):
+            return None
+        return match[1]
 
 
 @dataclass(frozen=True)

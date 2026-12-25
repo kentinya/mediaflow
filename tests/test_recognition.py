@@ -126,6 +126,18 @@ class RecognitionConditionTests(unittest.TestCase):
                     else RecognitionStatus.MATCHED,
                 )
 
+    def test_release_group_condition_does_not_match_a_source_tag_fragment(self) -> None:
+        condition = atom(ConditionField.RELEASE_GROUP, ConditionOperator.EQUALS, "DL")
+        engine = RecognitionRuleEngine(TYPES, (rule("group", "C", condition),))
+        self.assertEqual(
+            engine.recognize(parsed_context("Film.2024.WEB-DL.mkv")).status,
+            RecognitionStatus.UNRECOGNIZED,
+        )
+        self.assertEqual(
+            engine.recognize(parsed_context("Film.2024.WEB-DL-DL.mkv")).status,
+            RecognitionStatus.MATCHED,
+        )
+
     def test_season_episode_and_version_collection(self) -> None:
         file = FileContext("s", "tv", "TV/Show.S02E03.mkv", "Show.S02E03.mkv", ("TV",), "mkv")
         parsed = ParseResult("Show", season=2, episode=3, episodes=(3,), version_tags=("IMAX",))
