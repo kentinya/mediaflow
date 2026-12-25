@@ -61,6 +61,10 @@ same-origin checked. Authentication resolves a Web session or Bearer token to an
 `read_only` and `admin` tokens receive backend permission sets at issuance. Only an authenticated
 Web administrator manages tokens. A token principal remains distinct from the administrator session.
 
+Each session stores its remember choice. Browser sessions expire after 12 hours idle or 24 hours
+total; remembered sessions expire after 7 days idle or 30 days total. On opening an existing
+current store, the session mode is backfilled from the original absolute lifetime.
+
 Authentication rate limits use the WSGI client address. The production listener accepts a forwarded
 client address only from one explicitly configured proxy peer; direct connections use their own
 address. Proxy headers do not grant account or request authority.

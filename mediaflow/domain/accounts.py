@@ -10,7 +10,7 @@ persisted.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import StrEnum
 
 from mediaflow.domain.security import (
@@ -18,6 +18,15 @@ from mediaflow.domain.security import (
     ApiPermission,
     ApiRole,
 )
+
+BROWSER_IDLE = timedelta(hours=12)
+BROWSER_ABSOLUTE = timedelta(hours=24)
+REMEMBER_IDLE = timedelta(days=7)
+REMEMBER_ABSOLUTE = timedelta(days=30)
+
+
+def session_idle_limit(persistent: bool) -> timedelta:
+    return REMEMBER_IDLE if persistent else BROWSER_IDLE
 
 
 class AccountPurpose(StrEnum):
@@ -92,6 +101,7 @@ class AccountSessionRecord:
     expires_at: datetime
     absolute_expires_at: datetime
     revoked_at: datetime | None = None
+    persistent: bool = False
 
 
 @dataclass(frozen=True)

@@ -6,7 +6,7 @@ import json
 import sqlite3
 from _thread import RLock
 from dataclasses import replace
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from mediaflow.domain.accounts import (
     Account,
@@ -16,6 +16,7 @@ from mediaflow.domain.accounts import (
     AccountSessionRecord,
     AuthenticatedAccount,
     OneTimeCodeRecord,
+    session_idle_limit,
 )
 from mediaflow.domain.api_tokens import (
     ApiTokenRecord,
@@ -386,7 +387,6 @@ class SQLiteIdentityRepository:
         token_hash: str,
         *,
         now: datetime,
-        idle_limit: timedelta,
     ) -> AuthenticatedAccount | None:
         """Validate one session token digest and slide its idle boundary."""
 
@@ -409,8 +409,11 @@ class SQLiteIdentityRepository:
                     self._connection.commit()
                     return None
                 absolute = datetime.fromisoformat(row["absolute_expires_at"])
-                expires = datetime.fromisoformat(row["expires_at"])
-                if now >= absolute or now >= expires:
+                idle_limit = session_idle_limit(bool(row["persistent"]))
+                # Older code could store an idle expiry later than the issued policy allows.
+                idle_expires = datetime.fromisoformat(row["last_used_at"]) + idle_limit
+                expires = min(absolute, datetime.fromisoformat(row["expires_at"]), idle_expires)
+                if now >= expires:
                     self._connection.execute(
                         "UPDATE account_sessions SET revoked_at = ? WHERE session_id = ?",
                         (now.isoformat(), row["session_id"]),
@@ -427,21 +430,21 @@ class SQLiteIdentityRepository:
                     )
                     self._connection.commit()
                     return None
-                next_expiries = min(now + idle_limit, absolute)
+                next_expiry = min(now + idle_limit, absolute)
                 self._connection.execute(
                     """
                     UPDATE account_sessions
                     SET last_used_at = ?, expires_at = ?
                     WHERE session_id = ?
                     """,
-                    (now.isoformat(), next_expiries.isoformat(), row["session_id"]),
+                    (now.isoformat(), next_expiry.isoformat(), row["session_id"]),
                 )
                 self._connection.commit()
                 account = self._account_from_session_row(row)
                 return AuthenticatedAccount(
                     account,
                     str(row["session_id"]),
-                    next_expiries,
+                    next_expiry,
                     absolute,
                 )
             except BaseException:
@@ -621,8 +624,8 @@ class SQLiteIdentityRepository:
             """
             INSERT INTO account_sessions (
                 session_id, account_id, token_hash, created_at, last_used_at,
-                expires_at, absolute_expires_at, revoked_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                expires_at, absolute_expires_at, revoked_at, persistent
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 value.session_id,
@@ -633,6 +636,7 @@ class SQLiteIdentityRepository:
                 value.expires_at.isoformat(),
                 value.absolute_expires_at.isoformat(),
                 value.revoked_at.isoformat() if value.revoked_at else None,
+                value.persistent,
             ),
         )
 

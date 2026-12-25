@@ -19,6 +19,8 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 from mediaflow.domain.accounts import (
+    BROWSER_ABSOLUTE,
+    REMEMBER_ABSOLUTE,
     Account,
     AccountAuditRecord,
     AccountAuthenticationError,
@@ -27,6 +29,7 @@ from mediaflow.domain.accounts import (
     AuthenticatedAccount,
     OneTimeCodeRecord,
     SessionGrant,
+    session_idle_limit,
 )
 from mediaflow.domain.security import ApiPermission, ApiRole
 
@@ -34,10 +37,6 @@ PASSWORD_MINIMUM_LENGTH = 8
 PASSWORD_MAXIMUM_LENGTH = 256
 USERNAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._@+-]{0,63}$")
 ONE_TIME_CODE_TTL = timedelta(minutes=15)
-REMEMBER_IDLE = timedelta(days=7)
-REMEMBER_ABSOLUTE = timedelta(days=30)
-BROWSER_IDLE = timedelta(hours=12)
-BROWSER_ABSOLUTE = timedelta(hours=24)
 _RATE_WINDOW = timedelta(minutes=15)
 _RATE_LIMIT = 5
 _PASSWORD_ALGORITHM = "pbkdf2_sha256"
@@ -366,13 +365,7 @@ class AccountService:
     ) -> AuthenticatedAccount | None:
         if not token or len(token) > 512:
             return None
-        now = self._clock()
-        value = self._repository.authenticate_account_session(
-            hash_secret(token),
-            now=now,
-            idle_limit=self._idle_limit_for_token(token),
-        )
-        return value
+        return self._repository.authenticate_account_session(hash_secret(token), now=self._clock())
 
     def logout(self, token: str | None, *, source_address: str | None = None) -> bool:
         if not token:
@@ -524,7 +517,7 @@ class AccountService:
         self, account: Account, *, now: datetime, persistent: bool
     ) -> SessionGrant:
         token = _new_secret()
-        idle = REMEMBER_IDLE if persistent else BROWSER_IDLE
+        idle = session_idle_limit(persistent)
         absolute = REMEMBER_ABSOLUTE if persistent else BROWSER_ABSOLUTE
         absolute_expires = now + absolute
         expires = min(now + idle, absolute_expires)
@@ -547,15 +540,8 @@ class AccountService:
             now,
             grant.expires_at,
             grant.absolute_expires_at,
+            persistent=grant.persistent,
         )
-
-    @staticmethod
-    def _idle_limit_for_token(token: str) -> timedelta:
-        # The token itself does not encode the browser-session choice; the
-        # repository extends by the smaller remaining window and enforces the
-        # stored absolute boundary.  A 7-day sliding window is the safe upper
-        # bound for both choices because absolute expiry stays authoritative.
-        return REMEMBER_IDLE
 
     def _rate_key(self, scope: str, key: str) -> tuple[str, str]:
         return scope, key

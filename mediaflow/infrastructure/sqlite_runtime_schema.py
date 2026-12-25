@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 
+from mediaflow.domain.accounts import REMEMBER_ABSOLUTE
 from mediaflow.infrastructure.sqlite_applicability import (
     CONFIGURATION_TABLES,
     STORE_ORIGIN_COMPONENT,
@@ -159,6 +160,7 @@ _ACCOUNT_TABLES_CREATE = """
         expires_at TEXT NOT NULL,
         absolute_expires_at TEXT NOT NULL,
         revoked_at TEXT,
+        persistent INTEGER NOT NULL DEFAULT 0 CHECK (persistent IN (0, 1)),
         FOREIGN KEY(account_id) REFERENCES accounts(account_id)
     );
     CREATE INDEX IF NOT EXISTS account_sessions_account
@@ -983,12 +985,31 @@ def _initialize_existing_runtime(connection: sqlite3.Connection) -> None:
     _assert_current_runtime_structure(connection)
     _migrate_manual_recovery_preparation_legacy_columns(connection)
     execute_script(connection, _ACCOUNT_TABLES_CREATE)
+    _migrate_account_session_modes(connection)
     _delete_retired_file_operations(connection)
     marker = connection.execute(
         "SELECT version FROM schema_version WHERE component='runtime'"
     ).fetchone()
     if marker is None or int(marker["version"]) != SCHEMA_VERSION:
         _advance_runtime_schema_marker(connection)
+
+
+def _migrate_account_session_modes(connection: sqlite3.Connection) -> None:
+    columns = connection.execute("PRAGMA table_info(account_sessions)").fetchall()
+    if any(column["name"] == "persistent" for column in columns):
+        return
+    connection.execute(
+        "ALTER TABLE account_sessions ADD COLUMN "
+        "persistent INTEGER NOT NULL DEFAULT 0 CHECK (persistent IN (0, 1))"
+    )
+    # Absolute expiry never slides and preserves the mode chosen at issuance.
+    connection.execute(
+        """
+        UPDATE account_sessions SET persistent = 1
+        WHERE strftime('%s', absolute_expires_at) - strftime('%s', created_at) = ?
+        """,
+        (int(REMEMBER_ABSOLUTE.total_seconds()),),
+    )
 
 
 def _delete_retired_file_operations(connection: sqlite3.Connection) -> None:

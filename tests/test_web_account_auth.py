@@ -3,6 +3,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import sqlite3
 import tempfile
 import threading
 import unittest
@@ -133,6 +134,108 @@ class WebAccountAuthTests(unittest.TestCase):
         status, health, _ = request(self.api, "GET", "/health")
         self.assertEqual(200, status)
         self.assertFalse(health["firstAdministratorRequired"])
+
+    def test_session_refresh_uses_its_issued_idle_window_after_reopen(self) -> None:
+        remembered = self._admin()
+        status, _, headers = request(
+            self.api,
+            "POST",
+            "/api/auth/login",
+            origin=ORIGIN,
+            document={"username": "admin", "password": "correct-horse", "remember": False},
+        )
+        self.assertEqual(200, status)
+        browser_cookie = set_cookie(headers).split(";", 1)[0]
+        self.clock_now[0] += timedelta(hours=2)
+        with SQLiteTaskRepository(self.database) as reopened:
+            api = MediaFlowApi(
+                reopened, account_service=AccountService(reopened, clock=lambda: self.clock_now[0])
+            )
+            for cookie, idle in (
+                (browser_cookie, timedelta(hours=12)),
+                (cookie_for(remembered), timedelta(days=7)),
+            ):
+                with self.subTest(idle=idle):
+                    status, session, _ = request(api, "GET", "/api/auth/session", cookie=cookie)
+                    self.assertEqual(200, status, session)
+                    self.assertEqual((self.clock_now[0] + idle).isoformat(), session["expiresAt"])
+            self.clock_now[0] += timedelta(hours=12)
+            status, session, _ = request(api, "GET", "/api/auth/session", cookie=browser_cookie)
+            self.assertEqual(401, status, session)
+            self.assertEqual("unauthorized", session["error"]["code"])
+            status, session, _ = request(
+                api, "GET", "/api/auth/session", cookie=cookie_for(remembered)
+            )
+            self.assertEqual(200, status, session)
+            self.assertEqual("admin", session["account"]["username"])
+
+    def test_active_sessions_cannot_slide_past_their_absolute_deadlines(self) -> None:
+        remembered = self._admin()
+        browser = self.service.login(username="admin", password="correct-horse", remember=False)
+        issued = self.clock_now[0]
+        for grant, visits in (
+            (browser, (timedelta(hours=11), timedelta(hours=22))),
+            (remembered, tuple(timedelta(days=day) for day in (6, 12, 18, 24, 29))),
+        ):
+            with self.subTest(persistent=grant.persistent):
+                cookie = cookie_for(grant)
+                for offset in visits:
+                    self.clock_now[0] = issued + offset
+                    status, session, _ = request(
+                        self.api, "GET", "/api/auth/session", cookie=cookie
+                    )
+                    self.assertEqual(200, status, session)
+                self.assertEqual(grant.absolute_expires_at.isoformat(), session["expiresAt"])
+                self.clock_now[0] = grant.absolute_expires_at
+                self.assertEqual(
+                    401, request(self.api, "GET", "/api/auth/session", cookie=cookie)[0]
+                )
+
+    def test_existing_session_modes_backfill_atomically_without_extending_old_expiry(self) -> None:
+        remembered = self._admin()
+        began = self.clock_now[0]
+        browser = self.service.login(username="admin", password="correct-horse", remember=False)
+        with self.repository._connection as connection:
+            connection.execute("ALTER TABLE account_sessions DROP COLUMN persistent")
+            # Before the fix, reading the browser session extended it to the absolute limit.
+            connection.execute(
+                "UPDATE account_sessions SET last_used_at = ?, expires_at = ? WHERE session_id = ?",
+                (
+                    (began + timedelta(hours=1)).isoformat(),
+                    browser.absolute_expires_at.isoformat(),
+                    browser.session_id,
+                ),
+            )
+
+        with (
+            patch(
+                "mediaflow.infrastructure.sqlite_runtime_schema._delete_retired_file_operations",
+                side_effect=sqlite3.OperationalError("test initializer failure"),
+            ),
+            self.assertRaises(sqlite3.OperationalError),
+        ):
+            SQLiteTaskRepository(self.database)
+        columns = self.repository._connection.execute("PRAGMA table_info(account_sessions)")
+        self.assertNotIn("persistent", {row["name"] for row in columns})
+
+        self.clock_now[0] = began + timedelta(hours=13)
+        with SQLiteTaskRepository(self.database) as reopened:
+            self.assertEqual(SCHEMA_VERSION, reopened.schema_version)
+            service = AccountService(reopened, clock=lambda: self.clock_now[0])
+            api = MediaFlowApi(reopened, account_service=service)
+            self.assertEqual(
+                401, request(api, "GET", "/api/auth/session", cookie=cookie_for(browser))[0]
+            )
+            status, session, _ = request(
+                api, "GET", "/api/auth/session", cookie=cookie_for(remembered)
+            )
+            self.assertEqual(200, status, session)
+            self.assertEqual(
+                (self.clock_now[0] + timedelta(days=7)).isoformat(), session["expiresAt"]
+            )
+            self.assertEqual(
+                remembered.absolute_expires_at.isoformat(), session["absoluteExpiresAt"]
+            )
 
     def test_setup_code_single_use_and_two_codes_create_only_one_admin(self) -> None:
         first, _ = self.service.issue_first_admin_code()
