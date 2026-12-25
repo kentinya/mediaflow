@@ -208,6 +208,32 @@ class MediaParserTests(unittest.TestCase):
         )
         self.assertIn("Other Movie", result.alternative_title_candidates)
 
+    def test_frame_dimensions_do_not_supply_filename_year_candidates(self) -> None:
+        for stem, year in (
+            ("Film.1920x1080", None),
+            ("Film.1080x1920", None),
+            ("Film.2020.1920x1080", 2020),
+            ("Film.1920 X 1080.2020", 2020),
+            ("Film.2020.3840×1920", 2020),
+        ):
+            with self.subTest(stem=stem):
+                result = self.parser.parse(context(stem + ".mkv"))
+                self.assertEqual(result.year, year)
+                self.assertEqual(result.title_candidate, "Film")
+                self.assertNotIn(
+                    ParseWarningCode.MULTIPLE_YEAR_CANDIDATES,
+                    {warning.code for warning in result.warnings},
+                )
+
+    def test_frame_dimensions_do_not_pollute_parent_year_or_episode(self) -> None:
+        for directory, year in (("Show.1920x1080", None), ("Show.1920x1080.2020", 2020)):
+            with self.subTest(directory=directory):
+                result = self.parser.parse(context("1x02.mkv", directory, "Season 1"))
+                self.assertEqual(result.title_candidate, "Show")
+                self.assertEqual(result.year, year)
+                self.assertEqual(result.season, 1)
+                self.assertEqual(result.episodes, (2,))
+
     def test_technical_suffixes_are_not_release_groups(self) -> None:
         cases = (
             ("Film.2024.WEB-DL", "source_tag", "WEB-DL"),

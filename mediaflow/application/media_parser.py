@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from pathlib import PurePosixPath
 
@@ -90,6 +91,7 @@ NOISE_PATTERN = re.compile(
     r"(?i)(?<!\w)(?:proper|repack|rerip|internal|multi|dual|10bit|8bit)(?!\w)"
 )
 CHANNEL_PATTERN = re.compile(r"(?<!\d)(2[ .]0|5[ .]1|7[ .]1)(?!\d)")
+FRAME_SIZE_PATTERN = re.compile(r"(?<!\d)\d{3,5} *[xX×] *\d{3,5}(?!\d)")
 _TECHNICAL_TAG_PATTERNS = (
     *(
         pattern
@@ -105,6 +107,7 @@ _TECHNICAL_TAG_PATTERNS = (
         for pattern, _ in rules
     ),
     CHANNEL_PATTERN,
+    FRAME_SIZE_PATTERN,
     NOISE_PATTERN,
 )
 STANDARD_EPISODE = re.compile(
@@ -191,6 +194,7 @@ class FilenameParser:
             for span in (
                 episode.span,
                 year_span,
+                _span(FRAME_SIZE_PATTERN.search(normalized)),
                 _span(resolution_match),
                 _span(source_match),
                 _span(video_match),
@@ -273,10 +277,9 @@ class FilenameParser:
         )
 
     def _year(self, normalized: str) -> tuple[int | None, tuple[int, int] | None, tuple[int, ...]]:
-        matches = tuple(re.finditer(r"(?<!\d)(\d{4})(?!\d)", normalized))
         valid = tuple(
             match
-            for match in matches
+            for match in _year_matches(normalized)
             if self.options.year_min <= int(match.group(1)) <= self.options.year_max
         )
         if not valid:
@@ -405,7 +408,10 @@ class PathParser:
                 title_directory = candidate
         normalized = FilenameNormalizer.normalize(title_directory)
         year, span = self._year(normalized)
-        title = _clean_title(normalized[: span[0] if span else len(normalized)])
+        boundary = span[0] if span else len(normalized)
+        if frame_size := FRAME_SIZE_PATTERN.search(normalized):
+            boundary = min(boundary, frame_size.start())
+        title = _clean_title(normalized[:boundary])
         if title.lower() in GENERIC_DIRECTORIES:
             title = ""
         if title:
@@ -426,7 +432,7 @@ class PathParser:
         return PathParseResult(title, year, season, tuple(evidence))
 
     def _year(self, value: str) -> tuple[int | None, tuple[int, int] | None]:
-        for match in re.finditer(r"(?<!\d)(\d{4})(?!\d)", value):
+        for match in _year_matches(value):
             year = int(match.group(1))
             if self.options.year_min <= year <= self.options.year_max:
                 return year, match.span()
@@ -498,6 +504,12 @@ class MediaParserService:
         filename = self.filename_parser.parse(context)
         path = self.path_parser.parse(context)
         return ParseResultMerger.merge(filename, path)
+
+
+def _year_matches(value: str) -> Iterator[re.Match[str]]:
+    # Mask dimensions without shifting the offsets used to extract titles.
+    without_frame_sizes = FRAME_SIZE_PATTERN.sub(lambda match: " " * len(match[0]), value)
+    return re.finditer(r"(?<!\d)(\d{4})(?!\d)", without_frame_sizes)
 
 
 def _first_rule(value: str, rules):
