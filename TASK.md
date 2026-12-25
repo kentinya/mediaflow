@@ -1,8 +1,9 @@
 # NO ACTIVE IMPLEMENTATION TASK
 
-Automatic Runs once and due runs no longer spend the primary-file quota on history-gated or
-already-owned sources. Refusal evidence and the atomic admission checks remain unchanged.
-Implemented from `f352230af60a863d7c674e46daef6facce5a3162`.
+Local Storage moves without overwrite use an atomic no-replace rename. A destination collision
+preserves both files; the organizer does not claim the competing target for rollback. Explicit
+overwrite remains unchanged. Implemented from `bf69173fc793e81bb509bc62a92b01a3eac7ca6d`.
 
-Validation: Python ran 2,203 tests (7 skipped); Vitest passed 1,959 tests; 23 native Chromium
-checks and the installed-wheel smoke test passed. Docker smoke was not run (daemon unavailable).
+Validation on macOS: Python ran 2,210 tests (7 skipped), including the Local move and rollback
+regressions. Three native Chromium organizing checks and the installed-wheel smoke test passed.
+Linux/Docker release validation remains pending because the Docker daemon was unavailable.

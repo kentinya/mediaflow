@@ -2,6 +2,7 @@ import tempfile
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 from mediaflow.application.organizer import OrganizePlanner, OrganizerExecutor
 from mediaflow.domain.classification import ClassificationResult
@@ -19,7 +20,7 @@ from mediaflow.domain.organizer import (
 )
 from mediaflow.domain.recognition import RecognitionResult, RecognitionType, RecognitionTypePolicy
 from mediaflow.domain.storage import StorageError, StorageErrorCode
-from mediaflow.infrastructure.local_storage import LocalStorage
+from mediaflow.infrastructure.local_storage import LocalStorage, _native_rename_no_replace
 from mediaflow.infrastructure.openlist_storage import (
     OpenListClientError,
     OpenListClientErrorKind,
@@ -145,6 +146,67 @@ class OrganizerRollbackTest(unittest.TestCase):
         result = OrganizerExecutor().execute(plan, {"local": Exploding()})
         self.assertEqual(ExecutionStatus.DRY_RUN, result.status)
         self.assertEqual(RollbackStatus.NOT_NEEDED, result.rollback_status)
+
+    def test_move_target_collision_is_not_owned_by_rollback(self):
+        with tempfile.TemporaryDirectory() as root:
+            storage = LocalStorage("local", root)
+            plan = self._plan(OrganizeOperationType.MOVE)
+            source, target = Path(root, plan.source), Path(root, plan.target)
+            target.parent.mkdir(parents=True)
+            source.write_bytes(b"source")
+            native = _native_rename_no_replace()
+            self.assertIsNotNone(native)
+
+            def rename_with_conflict(source_path: Path, target_path: Path) -> None:
+                with target_path.open("xb") as competing_writer:
+                    competing_writer.write(b"other file")
+                native(source_path, target_path)
+
+            with patch(
+                "mediaflow.infrastructure.local_storage._native_rename_no_replace",
+                return_value=rename_with_conflict,
+            ):
+                result = OrganizerExecutor().execute(plan, {"local": storage}, execute=True)
+
+            self.assertEqual(ExecutionStatus.FAILED, result.status)
+            self.assertEqual(("destination already exists",), result.errors)
+            self.assertEqual("none", result.effect_certainty.value)
+            self.assertEqual(RollbackStatus.NOT_NEEDED, result.rollback_status)
+            self.assertEqual((), result.rollback_steps)
+            self.assertEqual(b"source", source.read_bytes())
+            self.assertEqual(b"other file", target.read_bytes())
+
+    def test_attachment_move_collision_preserves_other_file_and_continues(self):
+        with tempfile.TemporaryDirectory() as root:
+            storage = LocalStorage("local", root)
+            plan = self._with_attachments(self._plan(OrganizeOperationType.MOVE))
+            for name in ("source.mkv", "first.srt", "second.srt"):
+                Path(root, name).write_bytes(name.encode())
+            native = _native_rename_no_replace()
+            self.assertIsNotNone(native)
+
+            def rename_with_conflict(source_path: Path, target_path: Path) -> None:
+                if source_path.name == "first.srt":
+                    with target_path.open("xb") as competing_writer:
+                        competing_writer.write(b"other subtitle")
+                native(source_path, target_path)
+
+            with patch(
+                "mediaflow.infrastructure.local_storage._native_rename_no_replace",
+                return_value=rename_with_conflict,
+            ):
+                result = OrganizerExecutor().execute(plan, {"local": storage}, execute=True)
+
+            first, second = result.attachment_results
+            self.assertTrue(result.primary_completed)
+            self.assertEqual("attachment_collision", first["reason"])
+            self.assertEqual("none", first["effect_certainty"])
+            self.assertEqual("success", second["status"])
+            self.assertEqual(b"first.srt", Path(root, "first.srt").read_bytes())
+            self.assertEqual(
+                b"other subtitle",
+                Path(root, plan.attachment_plans[0].destination.path).read_bytes(),
+            )
 
     def test_copy_attachment_failure_never_compensates_verified_primary(self):
         with tempfile.TemporaryDirectory() as root:

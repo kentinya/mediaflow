@@ -1,12 +1,16 @@
 from __future__ import annotations
 
+import ctypes
+import errno
 import os
 import shutil
+import sys
 import tempfile
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
+from functools import cache
 from pathlib import Path, PurePosixPath
-from typing import BinaryIO, TypeVar
+from typing import BinaryIO, NoReturn, TypeVar
 
 from mediaflow.domain.storage import (
     StorageCapabilities,
@@ -14,11 +18,55 @@ from mediaflow.domain.storage import (
     StorageEntryType,
     StorageError,
     StorageErrorCode,
+    StorageMutationNotApplied,
     StoragePage,
     WriteSource,
 )
 
 Result = TypeVar("Result")
+
+
+@cache
+def _native_rename_no_replace() -> Callable[[Path, Path], None] | None:
+    if os.name == "nt":
+        return os.rename  # Windows rename refuses to replace an existing destination.
+    if sys.platform not in {"linux", "darwin"}:
+        return None
+
+    libc = ctypes.CDLL(None, use_errno=True)
+    try:
+        if sys.platform == "linux":
+            rename = libc.renameat2
+            rename.argtypes = (
+                ctypes.c_int,
+                ctypes.c_char_p,
+                ctypes.c_int,
+                ctypes.c_char_p,
+                ctypes.c_uint,
+            )
+            at_fdcwd, rename_noreplace = -100, 1
+
+            def invoke(source: bytes, target: bytes) -> int:
+                return rename(at_fdcwd, source, at_fdcwd, target, rename_noreplace)
+
+        else:
+            rename = libc.renamex_np
+            rename.argtypes = (ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint)
+            rename_excl = 4
+
+            def invoke(source: bytes, target: bytes) -> int:
+                return rename(source, target, rename_excl)
+
+    except AttributeError:
+        return None
+    rename.restype = ctypes.c_int
+
+    def move(source: Path, target: Path) -> None:
+        if invoke(os.fsencode(source), os.fsencode(target)) != 0:
+            error = ctypes.get_errno()
+            raise OSError(error, os.strerror(error), source, None, target)
+
+    return move
 
 
 class InvalidStoragePath(StorageError):
@@ -68,7 +116,7 @@ class LocalStorage:
     def capabilities(self) -> StorageCapabilities:
         writable = not self._read_only
         return StorageCapabilities(
-            can_move=writable,
+            can_move=writable and _native_rename_no_replace() is not None,
             can_copy=writable,
             can_delete=writable,
             can_hard_link=writable and self._can_hard_link(),
@@ -237,8 +285,30 @@ class LocalStorage:
             self._guard_target(target_path, overwrite, "move", target)
             if overwrite:
                 os.replace(source_path, target_path)
-            else:
-                source_path.rename(target_path)
+                return
+            rename = _native_rename_no_replace()
+            if rename is None:
+                self._unsupported("move", target)
+            try:
+                rename(source_path, target_path)
+            except FileExistsError as error:
+                raise StorageMutationNotApplied(
+                    StorageErrorCode.ALREADY_EXISTS,
+                    "move",
+                    target,
+                    "destination already exists",
+                    cause=error,
+                ) from error
+            except OSError as error:
+                if error.errno not in {errno.ENOSYS, errno.ENOTSUP}:
+                    raise
+                raise StorageMutationNotApplied(
+                    StorageErrorCode.UNSUPPORTED_OPERATION,
+                    "move",
+                    target,
+                    "atomic move without overwrite is not supported",
+                    cause=error,
+                ) from error
 
         self._execute("move", source, perform)
 
@@ -346,7 +416,7 @@ class LocalStorage:
         except FileNotFoundError:
             return
         if not overwrite:
-            raise StorageError(
+            raise StorageMutationNotApplied(
                 StorageErrorCode.ALREADY_EXISTS,
                 operation,
                 path,
@@ -354,8 +424,8 @@ class LocalStorage:
             )
 
     @staticmethod
-    def _unsupported(operation: str, path: str) -> None:
-        raise StorageError(
+    def _unsupported(operation: str, path: str) -> NoReturn:
+        raise StorageMutationNotApplied(
             StorageErrorCode.UNSUPPORTED_OPERATION,
             operation,
             path,

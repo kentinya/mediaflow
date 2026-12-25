@@ -86,6 +86,10 @@ class StorageError(Exception):
         self.intermediate_path = intermediate_path
 
 
+class StorageMutationNotApplied(StorageError):
+    """The adapter confirmed that the requested mutation made no changes."""
+
+
 class StorageMutationRefused(Exception):
     """A guard refused one native mutation before its request was sent.
 

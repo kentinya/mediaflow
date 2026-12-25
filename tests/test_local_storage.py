@@ -1,14 +1,21 @@
+import errno
 import hashlib
 import io
 import os
 import tempfile
 import unittest
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier
 from unittest.mock import patch
 
 from mediaflow.domain.storage import StorageEntryType, StorageError, StorageErrorCode
-from mediaflow.infrastructure.local_storage import InvalidStoragePath, LocalStorage
+from mediaflow.infrastructure.local_storage import (
+    InvalidStoragePath,
+    LocalStorage,
+    _native_rename_no_replace,
+)
 
 
 class LocalStorageTest(unittest.TestCase):
@@ -169,6 +176,79 @@ class LocalStorageTest(unittest.TestCase):
         self.assert_storage_error(
             StorageErrorCode.PATH_TRAVERSAL, self.storage.move, "source/new", "../outside"
         )
+
+    def test_concurrent_moves_to_one_target_keep_the_losing_source(self) -> None:
+        self.storage.write("first.mkv", b"first")
+        self.storage.write("second.mkv", b"second")
+        other = LocalStorage("other", self.root)
+        native = _native_rename_no_replace()
+        self.assertIsNotNone(native)
+        barrier = Barrier(2)
+
+        def ready_to_rename(source: Path, target: Path) -> None:
+            barrier.wait(timeout=5)
+            native(source, target)
+
+        def move(storage: LocalStorage, source: str) -> StorageErrorCode | None:
+            try:
+                storage.move(source, "target.mkv")
+            except StorageError as error:
+                return error.code
+            return None
+
+        with (
+            patch(
+                "mediaflow.infrastructure.local_storage._native_rename_no_replace",
+                return_value=ready_to_rename,
+            ),
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
+            first = pool.submit(move, self.storage, "first.mkv")
+            second = pool.submit(move, other, "second.mkv")
+            results = (first.result(timeout=10), second.result(timeout=10))
+
+        self.assertCountEqual([None, StorageErrorCode.ALREADY_EXISTS], results)
+        winner, loser = ("first", "second") if results[0] is None else ("second", "first")
+        self.assertEqual(winner.encode(), (self.root / "target.mkv").read_bytes())
+        self.assertFalse((self.root / f"{winner}.mkv").exists())
+        self.assertEqual(loser.encode(), (self.root / f"{loser}.mkv").read_bytes())
+
+    def test_move_without_atomic_rename_support_leaves_source_unchanged(self) -> None:
+        self.storage.write("source.mkv", b"source")
+
+        def filesystem_unsupported(source: Path, target: Path) -> None:
+            raise OSError(errno.ENOTSUP, os.strerror(errno.ENOTSUP))
+
+        for rename in (None, filesystem_unsupported):
+            with (
+                self.subTest(rename=rename),
+                patch(
+                    "mediaflow.infrastructure.local_storage._native_rename_no_replace",
+                    return_value=rename,
+                ),
+            ):
+                self.assert_storage_error(
+                    StorageErrorCode.UNSUPPORTED_OPERATION,
+                    self.storage.move,
+                    "source.mkv",
+                    "target.mkv",
+                )
+                self.assertEqual(b"source", (self.root / "source.mkv").read_bytes())
+                self.assertFalse((self.root / "target.mkv").exists())
+
+    def test_move_explicit_overwrite_replaces_target(self) -> None:
+        self.storage.write("source.mkv", b"source")
+        self.storage.write("target.mkv", b"old-target")
+        self.storage.move("source.mkv", "target.mkv", overwrite=True)
+        self.assertFalse((self.root / "source.mkv").exists())
+        self.assertEqual(b"source", (self.root / "target.mkv").read_bytes())
+
+    def test_move_directory_preserves_contents(self) -> None:
+        self.storage.create_directory("source")
+        self.storage.write("source/movie.mkv", b"media")
+        self.storage.move("source", "target")
+        self.assertFalse((self.root / "source").exists())
+        self.assertEqual(b"media", (self.root / "target/movie.mkv").read_bytes())
 
     def test_delete_is_non_recursive_and_errors_are_explicit(self) -> None:
         self.storage.write("file", b"content")

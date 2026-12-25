@@ -39,6 +39,7 @@ from mediaflow.domain.storage import (
     StorageEntryType,
     StorageError,
     StorageErrorCode,
+    StorageMutationNotApplied,
     StorageMutationRefused,
     storage_mutation_guard,
 )
@@ -583,6 +584,8 @@ class OrganizerExecutor:
             # A provider that acknowledged an earlier native request of this
             # same file records that known step beside its unknown final effect.
             completed.extend(getattr(error, "known_steps", ()))
+            if isinstance(error, StorageMutationNotApplied) and not completed:
+                mutation_attempted = False
             return self._failure_result(
                 plan,
                 started,
@@ -829,6 +832,11 @@ class OrganizerExecutor:
                 certainty = "attempted_unverified" if attempted else "none"
                 mutation_stage = error.stage
                 intermediate_path = error.intermediate_path
+            except StorageMutationNotApplied as error:
+                if error.code is StorageErrorCode.ALREADY_EXISTS:
+                    reason = "attachment_collision"
+                else:
+                    status, reason = "failed", "storage_unavailable"
             except (StorageError, RuntimeError, OSError, KeyError) as error:
                 reason = "verification_failed" if attempted else "storage_unavailable"
                 status = "failed" if attempted else "not_executed"
@@ -1322,7 +1330,9 @@ class OrganizerExecutor:
                 mutation_authority,
             )
         except (PartialExecutionError, StorageError, RuntimeError, OSError) as error:
-            if not getattr(error, "unverified_effect", False):
+            if not isinstance(error, StorageMutationNotApplied) and not getattr(
+                error, "unverified_effect", False
+            ):
                 effect = self._capture_effect(
                     plan, source, target, storage_source, storage_target, marker
                 )

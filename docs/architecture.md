@@ -165,7 +165,9 @@ unconfined filesystem access are unsupported.
 
 Mutation authority is separate from capability metadata. Overwrite and deletion require explicit
 policy and authority. No adapter may silently change the requested operation. Same-Storage native
-moves require the advertised operation. Cross-Storage Move follows the explicit copy, destination
+moves require the advertised operation. Local Move without overwrite uses an atomic no-replace
+rename and fails without a fallback if it is unsupported. A refused Move never claims the competing
+destination as an effect to roll back. Cross-Storage Move follows the explicit copy, destination
 verification and source-delete stages. A failed verification preserves the source. A known partial
 or unknown effect remains recorded for investigation and cannot be replayed without proof.
 
