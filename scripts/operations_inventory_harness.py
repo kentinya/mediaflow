@@ -7251,6 +7251,13 @@ def application(environ, start_response):
             query = urllib.parse.parse_qs(str(environ.get("QUERY_STRING", "")))
             discovery_id = (query.get("discoveryId") or [""])[0]
             document = automation_run_once_state(STATE, discovery_id=discovery_id)
+        elif path == "/__harness__/seed-automation-run-once-analysis" and method == "POST":
+            query = urllib.parse.parse_qs(str(environ.get("QUERY_STRING", "")))
+            definition_id = (query.get("definitionId") or [""])[0]
+            analysis = STATE.api._organizing_preparation.run_once.admit(
+                definition_id, actor=ADMIN_PRINCIPAL.principal_id
+            )
+            document = {"discoveryId": analysis.discovery_id}
         elif path == "/__harness__/reset-automation-definitions" and method == "POST":
             document = reset_automation_definitions(STATE)
         elif path == "/__harness__/restore-source-media" and method == "POST":

@@ -1729,3 +1729,29 @@ test("Run once uses the shared configured file limit", async ({ page }) => {
     await restoreEngineSettings(page, prior);
   }
 });
+
+test("Run once history shows the saved analysis without an overflow policy notice", async ({
+  page,
+}) => {
+  await publishRunOnceDefinition(page, { sourceScope: "电影" });
+  const seeded = await page.request.post(
+    `/__harness__/seed-automation-run-once-analysis?definitionId=${DEFINITION_ID}`,
+  );
+  expect(seeded.ok()).toBe(true);
+  const { discoveryId } = (await seeded.json()) as { discoveryId: string };
+  const before = await organizingTaskIds(page);
+
+  await connectOn(page, `/operations/automation/occurrences/${DEFINITION_ID}`);
+  await page.getByRole("link", { name: "Historical analysis" }).click();
+  await expect(page).toHaveURL(
+    `/operations/automation/run-once/${discoveryId}`,
+  );
+  const scope = page.getByRole("region", { name: "定义范围" });
+  await expect(scope.getByText("电影", { exact: true })).toBeVisible();
+  await expect(scope.getByText("本次可执行上限")).toBeVisible();
+  await expect(
+    page.getByText("这是保留的历史分析记录。", { exact: false }),
+  ).toBeVisible();
+  await expect(scope.getByText(/超出上限时/)).toHaveCount(0);
+  expect(await organizingTaskIds(page)).toEqual(before);
+});

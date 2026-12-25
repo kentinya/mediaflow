@@ -5050,7 +5050,7 @@ class ManualTaskDiscoveryTests(_DiscoveryFixture):
             poll()
             failed_task = restarted.repository.get_task(task_id)
             self.assertIs(failed_task.status, PersistentTaskStatus.FAILED)
-            self.assertEqual("preparation_primary_limit", failed_task.error)
+            self.assertEqual("preparation_scope_incomplete", failed_task.error)
             self.assertIsNotNone(failed_task.completed_at)
             self.assertIs(
                 restarted.repository.get_task_scheduling(task_id).queue_state,

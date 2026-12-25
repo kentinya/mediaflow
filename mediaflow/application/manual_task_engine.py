@@ -28,12 +28,10 @@ from mediaflow.domain.manual_execution import (
     ManualExecutionStatus,
 )
 from mediaflow.domain.media_discovery import (
-    PRIMARY_LIMIT_TASK_ERROR,
     DiscoveryStatus,
     MediaDiscovery,
     discovery_completed_without_primary_sources,
     discovery_material_refusal,
-    discovery_primary_limit_stopped,
 )
 from mediaflow.domain.task_persistence import (
     NON_ORGANIZING_ITEM_STAGES,
@@ -292,22 +290,6 @@ class ManualTaskEngineWorker:
             except TaskControlRejected:
                 pass
             return self._task(claim.task_id)
-        if (
-            discovery.status is DiscoveryStatus.PARTIAL_SUCCESS
-            and discovery.definition_origin is None
-            and discovery.intent_id is None
-            and discovery.frozen_at is None
-            and discovery.preview_id is None
-            and discovery_primary_limit_stopped(discovery.progress)
-        ):
-            # The durable walk crossed the primary-source bound.  Its recorded
-            # manifest is a truncated prefix, never an executable list, so this
-            # Task ends as a preparation failure instead of waiting for a human
-            # decision that cannot exist.  The discovery, its scope, pin and
-            # diagnostics stay untouched; the terminal Task status releases the
-            # source ownership through the same durable fact every admission
-            # reads.
-            return self._fail_primary_limit(claim)
         if discovery.status is DiscoveryStatus.FAILED:
             updated_task = self._task_for_discovery(task, discovery, now)
             items = self._terminal_items(task.task_id, TaskItemStatus.FAILED, now)
@@ -1113,28 +1095,6 @@ class ManualTaskEngineWorker:
         try:
             self._scheduling.settle(claim, task=updated, items=items, now=now)
         except TaskControlRejected:
-            pass
-        return self._task(claim.task_id)
-
-    def _fail_primary_limit(self, claim) -> PersistentTask:
-        """Publish one honest preparation failure for a truncated manifest."""
-
-        task = self._task(claim.task_id)
-        if task.status is PersistentTaskStatus.PENDING:
-            claim = self._scheduling.begin_work(
-                claim, stage=TaskMachineStage.DISCOVERY, now=self._clock()
-            )
-            task = claim.task
-        now = self._clock()
-        updated = self._with_status(
-            task, PersistentTaskStatus.FAILED, now, PRIMARY_LIMIT_TASK_ERROR
-        )
-        items = self._terminal_items(task.task_id, TaskItemStatus.FAILED, now)
-        updated = self._with_counts(updated, overrides=items)
-        try:
-            self._scheduling.settle(claim, task=updated, items=items, now=now)
-        except TaskControlRejected:
-            # An accepted control keeps priority at its own safe boundary.
             pass
         return self._task(claim.task_id)
 

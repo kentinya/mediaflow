@@ -349,10 +349,6 @@ export function AutomationRunOncePage() {
                   <dt>本次可执行上限</dt>
                   <dd>{model.effectivePrimaryLimit}</dd>
                 </dl>
-                <p>
-                  本次清单上限取定义条目上限与手动/发现上限（100）中的较小值，
-                  超出上限时不会静默截断，而是拒绝执行并提示缩小范围。
-                </p>
               </section>
 
               <section aria-label="发现进度">

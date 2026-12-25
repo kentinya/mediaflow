@@ -308,12 +308,6 @@ def discovery_budget_limited(reason: DiscoveryIncompleteReason | str) -> bool:
     return value in {item.value for item in BUDGET_LIMITED_REASONS}
 
 
-#: The bounded Task error recorded when a Files preparation stopped at the
-#: primary-source bound.  It is a machine-readable code, never a Storage path,
-#: exception text or secret.
-PRIMARY_LIMIT_TASK_ERROR = "preparation_primary_limit"
-
-
 def discovery_primary_limit_stopped(progress: DiscoveryProgress) -> bool:
     """Whether one walk durably stopped at the primary-source bound.
 
