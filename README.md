@@ -127,6 +127,8 @@ MEDIAFLOW_API_HOST=127.0.0.1 MEDIAFLOW_API_PORT=8787 \
   .venv/bin/python -m mediaflow.resident_entry api
 ```
 
+开发前端时，可在 `web/` 运行 `npm run dev`；Vite 将 `/api` 代理到这个本地 API。
+
 首次使用时，在另一个终端运行 `.venv/bin/python -m mediaflow.host_operations issue-setup-code`，回到网页创建管理员。找回密码时改用 `.venv/bin/python -m mediaflow.host_operations issue-reset-code --username '<登录名>'`。
 
 要执行整理任务，还需在独立终端启动 Worker。定时任务和 Webhook 投递各有独立的常驻服务。源码运行时，本地存储根目录填写进程可访问的主机绝对路径。

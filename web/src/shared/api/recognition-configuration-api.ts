@@ -89,7 +89,7 @@ export function fetchRecognitionEditor(
 }
 
 export async function submitRecognitionCommand(
-  token: string | null,
+  _sessionIdentity: string | null,
   submissionId: string,
   command: Readonly<Record<string, unknown>>,
   fetchImpl: FetchLike = fetch,
@@ -99,7 +99,7 @@ export async function submitRecognitionCommand(
       `${RULES_BASE}/recognition-configurations`,
       {
         method: "POST",
-        headers: operationsMutationHeaders(token),
+        headers: operationsMutationHeaders(),
         body: JSON.stringify({ ...command, submissionId }),
       },
     );
@@ -116,7 +116,7 @@ export async function submitRecognitionCommand(
 }
 
 export async function reconcileRecognitionCommand(
-  token: string | null,
+  _sessionIdentity: string | null,
   submissionId: string,
   signal?: AbortSignal,
   fetchImpl: FetchLike = fetch,
@@ -126,7 +126,7 @@ export async function reconcileRecognitionCommand(
       `${RULES_BASE}/recognition-configurations/submission?submissionId=${encodeURIComponent(submissionId)}`,
       {
         method: "GET",
-        headers: operationsHeaders(token),
+        headers: operationsHeaders(),
         cache: "no-store",
         signal,
       },

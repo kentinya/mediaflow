@@ -68,7 +68,7 @@ export function rulesInventoryPath(options: RulesInventoryQuery = {}): string {
 }
 
 export async function fetchRulesInventory(
-  token: string | null,
+  _sessionIdentity: string | null,
   options: RulesInventoryQuery = {},
   fetchImpl: FetchLike = fetch,
 ): Promise<RulesWorkspaceModel> {
@@ -76,7 +76,7 @@ export async function fetchRulesInventory(
   try {
     response = await fetchImpl(rulesInventoryPath(options), {
       method: "GET",
-      headers: operationsHeaders(token),
+      headers: operationsHeaders(),
     });
   } catch {
     throw new RulesWorkspaceApiError("unavailable");
@@ -102,7 +102,7 @@ function isRuleFormFamily(value: string): value is RuleFormFamily {
 
 /** The existing policy write routes, with one exact publication receipt. */
 export async function submitRulePolicyCommand(
-  token: string | null,
+  _sessionIdentity: string | null,
   submissionId: string,
   command: {
     family: RuleFormFamily;
@@ -126,7 +126,7 @@ export async function submitRulePolicyCommand(
     const response = await fetchImpl(url, {
       method:
         action === "edit" ? "PUT" : action === "remove" ? "DELETE" : "POST",
-      headers: operationsMutationHeaders(token),
+      headers: operationsMutationHeaders(),
       body: JSON.stringify({
         ...active,
         submissionId,
@@ -147,7 +147,7 @@ export async function submitRulePolicyCommand(
 }
 
 export async function reconcileRulePolicyCommand(
-  token: string | null,
+  _sessionIdentity: string | null,
   submissionId: string,
   signal: AbortSignal,
   fetchImpl: FetchLike = fetch,
@@ -157,7 +157,7 @@ export async function reconcileRulePolicyCommand(
       `${RULES_BASE}/objects/submission?submissionId=${encodeURIComponent(submissionId)}`,
       {
         method: "GET",
-        headers: operationsHeaders(token),
+        headers: operationsHeaders(),
         cache: "no-store",
         signal,
       },
@@ -284,7 +284,7 @@ export type RulesCommandResult =
     };
 
 async function submitRuleCommand(
-  token: string | null,
+  _sessionIdentity: string | null,
   method: "POST" | "PUT" | "DELETE",
   url: string,
   body: Record<string, unknown>,
@@ -294,7 +294,7 @@ async function submitRuleCommand(
   try {
     response = await fetchImpl(url, {
       method,
-      headers: operationsMutationHeaders(token),
+      headers: operationsMutationHeaders(),
       body: JSON.stringify(body),
     });
   } catch {

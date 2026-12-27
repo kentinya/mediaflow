@@ -11,7 +11,7 @@ REQUIRED_RELEASE_QUALITY_COMMANDS = (
     "scripts/docker_release_security_smoke_test.py",
     ".venv/bin/ruff format --check .",
     ".venv/bin/ruff check .",
-    ".venv/bin/python -m unittest discover -s tests",
+    ".venv/bin/python scripts/run_offline_tests.py",
     ".venv/bin/python -m compileall -q mediaflow tests scripts",
 )
 TASK_VALIDATION_HEADING = "## Acceptance and checks"

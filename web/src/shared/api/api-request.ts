@@ -23,19 +23,14 @@ export async function readErrorEnvelope(
   }
 }
 
-export function operationsHeaders(
-  token: string | null,
-): Record<string, string> {
-  void token;
-  const headers: Record<string, string> = { Accept: "application/json" };
-  return headers;
+// The browser uses same-origin session cookies; no credential belongs in these headers.
+export function operationsHeaders(): Record<string, string> {
+  return { Accept: "application/json" };
 }
 
-export function operationsMutationHeaders(
-  token: string | null,
-): Record<string, string> {
+export function operationsMutationHeaders(): Record<string, string> {
   return {
-    ...operationsHeaders(token),
+    ...operationsHeaders(),
     "Content-Type": "application/json",
   };
 }

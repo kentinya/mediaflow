@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from datetime import UTC, datetime
 from uuid import uuid4
@@ -18,6 +19,7 @@ from mediaflow.domain.security import (
 AuditPrincipal = ResolvedApiPrincipal | AuthenticatedAccount | AuthenticatedApiToken | None
 AuditOutcome = Callable[[str, str, int], None]
 
+_LOGGER = logging.getLogger(__name__)
 _AUTOMATION = "/api/operations/automation"
 _QUIET_OPERATIONS_READS = frozenset(
     {
@@ -91,11 +93,12 @@ class ApiAudit:
         outcome: str,
         status: int,
     ) -> None:
+        if skip_api_read_audit(path, method, principal, status=status):
+            return
         try:
-            if not skip_api_read_audit(path, method, principal, status=status):
-                self.record(environ, request_id, principal, method, path, action, outcome, status)
+            self.record(environ, request_id, principal, method, path, action, outcome, status)
         except Exception:
-            pass
+            _LOGGER.error("Security audit write failed (HTTP %d)", status)
 
 
 def audit_route(path: str) -> str:

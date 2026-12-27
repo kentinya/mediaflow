@@ -104,7 +104,7 @@ export function failureDetailsSpread(value: unknown): {
 }
 
 export async function submitApiMutation<T>(
-  token: string | null,
+  _sessionIdentity: string | null,
   method: "POST" | "PUT" | "DELETE",
   url: string,
   body: Record<string, unknown>,
@@ -115,7 +115,7 @@ export async function submitApiMutation<T>(
   try {
     response = await fetchImpl(url, {
       method,
-      headers: operationsMutationHeaders(token),
+      headers: operationsMutationHeaders(),
       body: JSON.stringify(body),
     });
   } catch {

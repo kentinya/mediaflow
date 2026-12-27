@@ -16,7 +16,7 @@
  * only the creation of new unknown-outcome work.
  */
 
-import { useQuery } from "@tanstack/react-query";
+import { skipToken, useQuery } from "@tanstack/react-query";
 import {
   fetchAuthenticatedPrincipal,
   type AuthenticatedPrincipalModel,
@@ -40,7 +40,7 @@ export function usePrincipalIdentity(): PrincipalIdentityState {
   const authGeneration = useAuthGeneration();
   const query = useQuery<AuthenticatedPrincipalModel, Error>({
     queryKey: ["authenticated-principal", authGeneration],
-    queryFn: () => fetchAuthenticatedPrincipal(token),
+    queryFn: token === null ? skipToken : () => fetchAuthenticatedPrincipal(),
     enabled: token !== null,
     retry: false,
     refetchOnWindowFocus: false,

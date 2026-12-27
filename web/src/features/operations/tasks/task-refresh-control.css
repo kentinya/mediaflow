@@ -1,0 +1,11 @@
+.mf-task-refresh-label {
+  display: inline-grid;
+}
+
+.mf-task-refresh-label > span {
+  grid-area: 1 / 1;
+}
+
+.mf-task-refresh-label > [aria-hidden="true"] {
+  visibility: hidden;
+}

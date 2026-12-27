@@ -46,7 +46,7 @@ export function taskListUrl(options: TaskListQueryOptions): string {
 }
 
 export async function fetchTaskList(
-  token: string | null,
+  _sessionIdentity: string | null,
   options: TaskListQueryOptions = {},
   fetchImpl: FetchLike = fetch,
 ): Promise<OperationsRead<TaskListPage>> {
@@ -54,7 +54,7 @@ export async function fetchTaskList(
   try {
     response = await fetchImpl(taskListUrl(options), {
       method: "GET",
-      headers: operationsHeaders(token),
+      headers: operationsHeaders(),
     });
   } catch {
     return { ok: false, failure: operationsFailure("unavailable") };
@@ -117,7 +117,7 @@ export type TaskDetailRead =
   | { readonly ok: false; readonly failure: OperationsFailure };
 
 export async function fetchTaskDetail(
-  token: string | null,
+  _sessionIdentity: string | null,
   options: TaskDetailQueryOptions,
   fetchImpl: FetchLike = fetch,
 ): Promise<TaskDetailRead> {
@@ -128,7 +128,7 @@ export async function fetchTaskDetail(
   try {
     response = await fetchImpl(taskDetailUrl(options), {
       method: "GET",
-      headers: operationsHeaders(token),
+      headers: operationsHeaders(),
     });
   } catch {
     return { ok: false, failure: operationsFailure("unavailable") };
@@ -226,7 +226,7 @@ function lifecycleFailure(status: number, body: unknown): LifecycleFailure {
  * failure and is never retried by this client or by TanStack Query.
  */
 export async function mutateLifecycle(
-  token: string | null,
+  _sessionIdentity: string | null,
   options: {
     readonly objectType: "task";
     readonly objectId: string;
@@ -246,7 +246,7 @@ export async function mutateLifecycle(
   try {
     response = await fetchImpl(url, {
       method: "POST",
-      headers: operationsMutationHeaders(token),
+      headers: operationsMutationHeaders(),
       body: JSON.stringify({ expectedUpdatedAt: options.expectedVersion }),
     });
   } catch {

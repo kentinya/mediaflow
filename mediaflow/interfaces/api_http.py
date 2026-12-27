@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from http import HTTPStatus
 
 from mediaflow.domain.input_validation import InputIssue, InputValidationError, public_input_message
 from mediaflow.domain.manual_safety import redact_manual_text, redact_manual_value
@@ -35,25 +36,12 @@ def json_response(
     extra_headers: tuple[tuple[str, str], ...] = (),
 ) -> list[bytes]:
     body = json.dumps(document, ensure_ascii=False, sort_keys=True).encode("utf-8")
-    labels = {
-        200: "OK",
-        201: "Created",
-        202: "Accepted",
-        400: "Bad Request",
-        401: "Unauthorized",
-        403: "Forbidden",
-        404: "Not Found",
-        405: "Method Not Allowed",
-        409: "Conflict",
-        410: "Gone",
-        413: "Payload Too Large",
-        422: "Unprocessable Entity",
-        429: "Too Many Requests",
-        500: "Internal Server Error",
-        502: "Bad Gateway",
-        503: "Service Unavailable",
-        504: "Gateway Timeout",
-    }
+    if not 100 <= status <= 599:
+        status = HTTPStatus.INTERNAL_SERVER_ERROR
+    try:
+        phrase = HTTPStatus(status).phrase
+    except ValueError:
+        phrase = "Unknown Status"
     headers = [
         ("Content-Type", "application/json; charset=utf-8"),
         ("Content-Length", str(len(body))),
@@ -65,7 +53,7 @@ def json_response(
     if status == 401 and challenge:
         headers.append(("WWW-Authenticate", 'Bearer realm="mediaflow"'))
     headers.extend(extra_headers)
-    start_response(f"{status} {labels[status]}", headers)
+    start_response(f"{status} {phrase}", headers)
     return [body]
 
 

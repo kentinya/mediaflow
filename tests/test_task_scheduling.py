@@ -1289,13 +1289,18 @@ class PortConformanceTests(unittest.TestCase):
             with SQLiteTaskRepository(database):
                 pass
             with SQLiteTaskRepository(database, read_only=True) as repository:
-                self.assertEqual((object,), SQLiteTaskRepository.__bases__)
                 for name, component in vars(repository._repositories).items():
                     with self.subTest(component=name):
+                        self.assertNotIsInstance(repository, type(component))
                         self.assertIs(repository._connection, component._connection)
                         self.assertIs(repository._lock, component._lock)
                 self.assertEqual(0, repository.operations_runs_window().total)
                 self.assertEqual((), repository.list_tasks())
+
+    def test_generated_sqlite_facade_matches_composed_public_methods(self) -> None:
+        from scripts.generate_sqlite_runtime_facade import _OUTPUT, generate
+
+        self.assertEqual(generate(), _OUTPUT.read_text())
 
     def test_the_sqlite_repository_implements_the_declared_port(self) -> None:
         """The application depends on the port; the port must stay truthful."""
@@ -1347,7 +1352,7 @@ class TransitionBoundaryTests(unittest.TestCase):
 
         package = Path(mediaflow_package_path()).parent
         runtime_modules = (
-            "infrastructure/sqlite_runtime.py",
+            "infrastructure/sqlite_runtime_facade.py",
             "infrastructure/sqlite_runtime_schema.py",
             "infrastructure/sqlite_task_queue.py",
             "infrastructure/sqlite_task_recovery.py",

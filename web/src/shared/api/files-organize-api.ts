@@ -63,7 +63,7 @@ export type FilesDiscoveryAdmissionResult =
  * returns promptly.  No directory is enumerated and nothing is mutated here.
  */
 export async function submitFilesDiscovery(
-  token: string | null,
+  _sessionIdentity: string | null,
   options: FilesOrganizeAdmissionOptions,
   fetchImpl: FetchLike = fetch,
 ): Promise<FilesDiscoveryAdmissionResult> {
@@ -85,7 +85,7 @@ export async function submitFilesDiscovery(
       {
         method: "POST",
         headers: {
-          ...operationsMutationHeaders(token),
+          ...operationsMutationHeaders(),
         },
         body: JSON.stringify({
           paths: [...options.paths],
@@ -180,13 +180,13 @@ export interface OrganizeDiscoveryListResult {
  * being re-admitted, so no duplicate walk is created.
  */
 export async function fetchOrganizeDiscoveries(
-  token: string | null,
+  _sessionIdentity: string | null,
   fetchImpl: FetchLike = fetch,
 ): Promise<OrganizeDiscoveryListResult> {
   let response: Response;
   try {
     response = await fetchImpl("/api/operations/organize/discoveries", {
-      headers: { ...operationsHeaders(token) },
+      headers: { ...operationsHeaders() },
     });
   } catch {
     return { ok: false, status: 0, code: "transport_unavailable", items: [] };
@@ -277,7 +277,7 @@ export interface FilesOrganizeWorkResult {
  * created.  Nothing here creates, resumes or re-submits work.
  */
 export async function fetchFilesOrganizeWork(
-  token: string | null,
+  _sessionIdentity: string | null,
   options: {
     readonly resourceLibraryId: string;
     readonly requestId?: string;
@@ -298,7 +298,7 @@ export async function fetchFilesOrganizeWork(
       `/api/resource-libraries/${encodeURIComponent(options.resourceLibraryId)}/files/organize-work${
         suffix === "" ? "" : `?${suffix}`
       }`,
-      { headers: { ...operationsHeaders(token) } },
+      { headers: { ...operationsHeaders() } },
     );
   } catch {
     return {
@@ -449,7 +449,7 @@ function normalizeFilesOrganizeWorkItem(
 
 /** Read one bounded discovery projection. */
 export async function fetchOrganizeDiscovery(
-  token: string | null,
+  _sessionIdentity: string | null,
   discoveryId: string,
   fetchImpl: FetchLike = fetch,
   requestId?: string,
@@ -462,7 +462,7 @@ export async function fetchOrganizeDiscovery(
           ? ""
           : `?requestId=${encodeURIComponent(requestId)}`
       }`,
-      { headers: { ...operationsHeaders(token) } },
+      { headers: { ...operationsHeaders() } },
     );
   } catch {
     return {
@@ -519,7 +519,7 @@ export type OrganizeDiscoveryControlResult =
  * never grant execution authority.
  */
 export async function controlOrganizeDiscovery(
-  token: string | null,
+  _sessionIdentity: string | null,
   options: OrganizeDiscoveryControlOptions,
   fetchImpl: FetchLike = fetch,
 ): Promise<OrganizeDiscoveryControlResult> {
@@ -531,7 +531,7 @@ export async function controlOrganizeDiscovery(
       )}/${options.action}`,
       {
         method: "POST",
-        headers: { ...operationsMutationHeaders(token) },
+        headers: { ...operationsMutationHeaders() },
         body: JSON.stringify({ expectedVersion: options.expectedVersion }),
       },
     );
@@ -597,7 +597,7 @@ export interface OrganizeDiscoveryAnalysisOptions {
  * links a new exact Preview.  It grants no execution authority.
  */
 export async function requestOrganizeDiscoveryAnalysis(
-  token: string | null,
+  _sessionIdentity: string | null,
   options: OrganizeDiscoveryAnalysisOptions,
   fetchImpl: FetchLike = fetch,
 ): Promise<OrganizeDiscoveryControlResult> {
@@ -609,7 +609,7 @@ export async function requestOrganizeDiscoveryAnalysis(
       )}/analyze`,
       {
         method: "POST",
-        headers: { ...operationsMutationHeaders(token) },
+        headers: { ...operationsMutationHeaders() },
         body: JSON.stringify({ expectedVersion: options.expectedVersion }),
       },
     );
@@ -653,7 +653,7 @@ export async function requestOrganizeDiscoveryAnalysis(
  * confirmed execution remain required.
  */
 export async function finalizeOrganizeDiscovery(
-  token: string | null,
+  _sessionIdentity: string | null,
   options: OrganizeDiscoveryFinalizeOptions,
   fetchImpl: FetchLike = fetch,
 ): Promise<OrganizeDiscoveryFinalizeResult> {
@@ -665,7 +665,7 @@ export async function finalizeOrganizeDiscovery(
       )}/finalize`,
       {
         method: "POST",
-        headers: { ...operationsMutationHeaders(token) },
+        headers: { ...operationsMutationHeaders() },
         body: JSON.stringify({ expectedVersion: options.expectedVersion }),
       },
     );
@@ -724,7 +724,7 @@ export type FilesOrganizeAdmissionResult =
  * server-side from the pinned Active Storage.
  */
 export async function submitFilesOrganizeIntent(
-  token: string | null,
+  _sessionIdentity: string | null,
   options: FilesOrganizeAdmissionOptions,
   fetchImpl: FetchLike = fetch,
 ): Promise<FilesOrganizeAdmissionResult> {
@@ -746,7 +746,7 @@ export async function submitFilesOrganizeIntent(
       {
         method: "POST",
         headers: {
-          ...operationsMutationHeaders(token),
+          ...operationsMutationHeaders(),
         },
         body: JSON.stringify({ paths: [...options.paths] }),
       },

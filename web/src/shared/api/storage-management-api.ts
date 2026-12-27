@@ -89,7 +89,7 @@ function storageInventoryPath(options: StorageInventoryQuery): string {
  * page never hides a configured Storage from the operator's search.
  */
 export async function fetchStorageInventory(
-  token: string | null,
+  _sessionIdentity: string | null,
   options: StorageInventoryQuery = {},
   fetchImpl: FetchLike = fetch,
 ): Promise<StorageInventoryModel> {
@@ -97,7 +97,7 @@ export async function fetchStorageInventory(
   try {
     response = await fetchImpl(storageInventoryPath(options), {
       method: "GET",
-      headers: operationsHeaders(token),
+      headers: operationsHeaders(),
     });
   } catch {
     throw new StorageManagementApiError("unavailable");
@@ -125,7 +125,7 @@ export async function fetchStorageInventory(
 }
 
 export async function fetchStorageDetail(
-  token: string | null,
+  _sessionIdentity: string | null,
   storageId: string,
   fetchImpl: FetchLike = fetch,
 ): Promise<StorageDetailModel> {
@@ -136,7 +136,7 @@ export async function fetchStorageDetail(
   try {
     response = await fetchImpl(
       `${STORAGE_MANAGEMENT_BASE}/storage/${encodeURIComponent(storageId)}`,
-      { method: "GET", headers: operationsHeaders(token) },
+      { method: "GET", headers: operationsHeaders() },
     );
   } catch {
     throw new StorageManagementApiError("unavailable");
@@ -179,7 +179,7 @@ export interface StorageCheckRunOptions {
  * write probe travels from or to the browser.
  */
 export async function fetchStorageCheckRun(
-  token: string | null,
+  _sessionIdentity: string | null,
   options: StorageCheckRunOptions,
   fetchImpl: FetchLike = fetch,
 ): Promise<
@@ -208,7 +208,7 @@ export async function fetchStorageCheckRun(
       `${STORAGE_MANAGEMENT_BASE}/storage/${encodeURIComponent(options.storageId)}/check`,
       {
         method: "POST",
-        headers: operationsMutationHeaders(token),
+        headers: operationsMutationHeaders(),
         body: JSON.stringify({
           expectedRevisionId: options.expectedRevisionId,
           expectedVersion: options.expectedVersion,

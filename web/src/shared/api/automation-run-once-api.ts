@@ -54,7 +54,7 @@ function runOnceFailure(
  * duplicate run.
  */
 export async function admitAutomationRunOnce(
-  token: string | null,
+  _sessionIdentity: string | null,
   options: {
     readonly definitionId: string;
     readonly admissionRequestId?: string | null;
@@ -101,7 +101,7 @@ export async function admitAutomationRunOnce(
       `${AUTOMATION_DEFINITIONS_BASE}/${encodeURIComponent(options.definitionId)}/run-once`,
       {
         method: "POST",
-        headers: { ...operationsMutationHeaders(token) },
+        headers: { ...operationsMutationHeaders() },
         body: JSON.stringify(body),
       },
     );
@@ -133,7 +133,7 @@ export async function admitAutomationRunOnce(
 
 /** Read one durable Run once by its discovery identity. */
 export async function fetchAutomationRunOnce(
-  token: string | null,
+  _sessionIdentity: string | null,
   discoveryId: string,
   fetchImpl: FetchLike = fetch,
 ): Promise<AutomationRunOnceReadResult> {
@@ -143,7 +143,7 @@ export async function fetchAutomationRunOnce(
   try {
     response = await fetchImpl(
       `${AUTOMATION_RUN_ONCE_BASE}/${encodeURIComponent(discoveryId)}`,
-      { headers: { ...operationsHeaders(token) } },
+      { headers: { ...operationsHeaders() } },
     );
   } catch {
     return { ok: false, status: 0, code: "transport_unavailable" };
@@ -181,7 +181,7 @@ export async function fetchAutomationRunOnce(
  * latest run.
  */
 export async function reconcileAutomationRunOnce(
-  token: string | null,
+  _sessionIdentity: string | null,
   options: {
     readonly definitionId: string;
     readonly admissionRequestId: string;
@@ -201,7 +201,7 @@ export async function reconcileAutomationRunOnce(
       `${AUTOMATION_DEFINITIONS_BASE}/${encodeURIComponent(options.definitionId)}/run-once` +
         `?admissionRequestId=${encodeURIComponent(options.admissionRequestId)}`,
       {
-        headers: { ...operationsHeaders(token) },
+        headers: { ...operationsHeaders() },
         ...(options.signal === undefined ? {} : { signal: options.signal }),
       },
     );
@@ -240,7 +240,7 @@ export async function reconcileAutomationRunOnce(
  * walk is refused instead of being frozen as a truncated prefix.
  */
 export async function controlAutomationRunOnce(
-  token: string | null,
+  _sessionIdentity: string | null,
   options: {
     readonly discoveryId: string;
     readonly action: "cancel" | "finalize";
@@ -261,7 +261,7 @@ export async function controlAutomationRunOnce(
       `${AUTOMATION_RUN_ONCE_BASE}/${encodeURIComponent(options.discoveryId)}/${options.action}`,
       {
         method: "POST",
-        headers: { ...operationsMutationHeaders(token) },
+        headers: { ...operationsMutationHeaders() },
         body: JSON.stringify({ expectedVersion: options.expectedVersion }),
       },
     );

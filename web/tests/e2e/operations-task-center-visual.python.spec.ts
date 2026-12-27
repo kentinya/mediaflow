@@ -873,3 +873,67 @@ test("[PATCH-20261215-1] [Task60.4] short menus and the automation form use the 
   });
   await page.emulateMedia({ forcedColors: "none" });
 });
+
+test("explicit Tasks refresh keeps its label overlaid and its width stable", async ({
+  page,
+}, testInfo) => {
+  await connect(page);
+  const runsUrl = /\/api\/operations\/runs(?:\?|$)/;
+  await page.route(
+    runsUrl,
+    (route) =>
+      route.fulfill({
+        status: 503,
+        json: { error: { code: "unavailable" } },
+      }),
+    { times: 1 },
+  );
+  await page.getByRole("link", { name: "任务中心", exact: true }).click();
+  const refresh = page
+    .getByRole("button", { name: "刷新", exact: true })
+    .first();
+  // The error surface may still be animating in; wait until the control is actionable.
+  await refresh.click({ trial: true });
+  const restingWidth = (await refresh.boundingBox())?.width ?? 0;
+  expect(restingWidth).toBeGreaterThan(0);
+  await expect(refresh.locator(".mf-task-refresh-label")).toHaveCSS(
+    "display",
+    "inline-grid",
+  );
+  const hiddenLabel = refresh.locator(".mf-task-refresh-label > [aria-hidden]");
+  await expect(hiddenLabel).toHaveCSS("grid-row-start", "1");
+  await expect(hiddenLabel).toHaveCSS("grid-column-start", "1");
+  await expect(hiddenLabel).toHaveCSS("visibility", "hidden");
+
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    runsUrl,
+    async (route) => {
+      await held;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  try {
+    await refresh.click();
+    const busy = page
+      .getByRole("button", { name: "刷新中…", exact: true })
+      .first();
+    await expect(busy).toBeDisabled();
+    await expect(busy).toBeVisible();
+    const busyWidth = await busy.evaluate(
+      (button) => button.getBoundingClientRect().width,
+    );
+    expect(busyWidth).toBe(restingWidth);
+    await page.screenshot({
+      path: testInfo.outputPath("task-refresh-busy.png"),
+    });
+  } finally {
+    release();
+  }
+  await expect(page.getByRole("table", { name: "运行清单" })).toBeVisible();
+  await expect(refresh).toHaveCount(0);
+});

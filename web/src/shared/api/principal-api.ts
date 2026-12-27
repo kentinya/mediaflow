@@ -7,17 +7,15 @@ export interface AuthenticatedPrincipalModel {
   readonly principalId: string;
 }
 
-/** Read the principal identity confirmed by the current backend token. */
+/** Read the principal identity confirmed by the current browser session. */
 export async function fetchAuthenticatedPrincipal(
-  token: string | null,
   fetchImpl: FetchLike = fetch,
 ): Promise<AuthenticatedPrincipalModel> {
-  if (token === null) throw new OperationsApiError("unauthorized");
   let response: Response;
   try {
     response = await fetchImpl("/api/auth/principal", {
       method: "GET",
-      headers: operationsHeaders(token),
+      headers: operationsHeaders(),
     });
   } catch {
     throw new OperationsApiError("unavailable");

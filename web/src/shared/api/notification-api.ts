@@ -41,7 +41,7 @@ export interface NotificationDefinitionsQuery {
 }
 
 export async function fetchNotificationDefinitions(
-  token: string | null,
+  _sessionIdentity: string | null,
   options: NotificationDefinitionsQuery = {},
   fetchImpl: FetchLike = fetch,
 ): Promise<NotificationDefinitionsRead> {
@@ -63,7 +63,7 @@ export async function fetchNotificationDefinitions(
       `/api/operations/notifications/webhooks${encoded === "" ? "" : `?${encoded}`}`,
       {
         method: "GET",
-        headers: operationsHeaders(token),
+        headers: operationsHeaders(),
       },
     );
   } catch {
@@ -96,7 +96,7 @@ export type NotificationDefinitionRead =
   | { readonly ok: false; readonly failure: OperationsFailure };
 
 export async function fetchNotificationDefinition(
-  token: string | null,
+  _sessionIdentity: string | null,
   webhookId: string,
   fetchImpl: FetchLike = fetch,
 ): Promise<NotificationDefinitionRead> {
@@ -107,7 +107,7 @@ export async function fetchNotificationDefinition(
   try {
     response = await fetchImpl(
       `/api/operations/notifications/webhooks/${encodeURIComponent(webhookId)}`,
-      { method: "GET", headers: operationsHeaders(token) },
+      { method: "GET", headers: operationsHeaders() },
     );
   } catch {
     return { ok: false, failure: operationsFailure("unavailable") };
@@ -146,7 +146,7 @@ export type NotificationDefinitionDetailRead =
   | { readonly ok: false; readonly failure: OperationsFailure };
 
 export async function fetchNotificationDefinitionDetail(
-  token: string | null,
+  _sessionIdentity: string | null,
   webhookId: string,
   fetchImpl: FetchLike = fetch,
 ): Promise<NotificationDefinitionDetailRead> {
@@ -157,7 +157,7 @@ export async function fetchNotificationDefinitionDetail(
   try {
     response = await fetchImpl(
       `/api/operations/notifications/webhooks/${encodeURIComponent(webhookId)}`,
-      { method: "GET", headers: operationsHeaders(token) },
+      { method: "GET", headers: operationsHeaders() },
     );
   } catch {
     return { ok: false, failure: operationsFailure("unavailable") };
@@ -200,7 +200,7 @@ export type NotificationDeliveriesRead =
   | { readonly ok: false; readonly failure: OperationsFailure };
 
 export async function fetchNotificationDeliveries(
-  token: string | null,
+  _sessionIdentity: string | null,
   options: NotificationDeliveriesQuery = {},
   fetchImpl: FetchLike = fetch,
 ): Promise<NotificationDeliveriesRead> {
@@ -213,7 +213,7 @@ export async function fetchNotificationDeliveries(
   try {
     response = await fetchImpl(`/api/notifications?${params.toString()}`, {
       method: "GET",
-      headers: operationsHeaders(token),
+      headers: operationsHeaders(),
     });
   } catch {
     return { ok: false, failure: operationsFailure("unavailable") };
@@ -245,7 +245,7 @@ export type NotificationDeliveryDetailRead =
   | { readonly ok: false; readonly failure: OperationsFailure };
 
 export async function fetchNotificationDeliveryDetail(
-  token: string | null,
+  _sessionIdentity: string | null,
   deliveryId: string,
   fetchImpl: FetchLike = fetch,
 ): Promise<NotificationDeliveryDetailRead> {
@@ -256,7 +256,7 @@ export async function fetchNotificationDeliveryDetail(
   try {
     response = await fetchImpl(
       `/api/operations/notifications/deliveries/${encodeURIComponent(deliveryId)}`,
-      { method: "GET", headers: operationsHeaders(token) },
+      { method: "GET", headers: operationsHeaders() },
     );
   } catch {
     return { ok: false, failure: operationsFailure("unavailable") };

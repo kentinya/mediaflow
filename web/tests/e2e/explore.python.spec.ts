@@ -195,6 +195,7 @@ test("the static CSP keeps every directive and adds only the fixed TMDB image so
   expect(csp).toContain("default-src 'self'");
   expect(csp).toContain("script-src 'self'");
   expect(csp).toContain("style-src 'self'");
+  expect(csp).not.toContain("'unsafe-inline'");
   expect(csp).toContain("connect-src 'self'");
   // Exactly one image source addition: no wildcard or extra origin crept in.
   const imgRule = csp
@@ -239,11 +240,13 @@ test("PATCH-20261129-1 browse, real filters, continuous results and exact detail
 
   const slider = page.getByRole("slider", { name: "最低评分" });
   await slider.press("End");
+  await expect(slider).toHaveCSS("--rating-fill", "100%");
   await expect(page.getByText("没有符合条件的作品")).toBeVisible();
   expect(browse.at(-1)?.searchParams.get("minRating")).toBe("10");
   expect(browse.at(-1)?.searchParams.has("minVotes")).toBe(false);
   expect(browse.at(-1)?.searchParams.has("year")).toBe(false);
   await slider.press("Home");
+  await expect(slider).toHaveCSS("--rating-fill", "0%");
   await expect(cards).toHaveCount(20);
   await expect(slider).toHaveAttribute("aria-valuetext", "全部");
 

@@ -24,7 +24,7 @@ async function readErrorCode(response: Response): Promise<string> {
 }
 
 export async function submitOrganizeMutation<T>(
-  token: string | null,
+  _sessionIdentity: string | null,
   url: string,
   body: Record<string, unknown>,
   normalize: (payload: unknown) => T,
@@ -34,7 +34,7 @@ export async function submitOrganizeMutation<T>(
   try {
     response = await fetchImpl(url, {
       method: "POST",
-      headers: operationsMutationHeaders(token),
+      headers: operationsMutationHeaders(),
       body: JSON.stringify(body),
     });
   } catch {

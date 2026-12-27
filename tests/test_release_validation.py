@@ -17,7 +17,7 @@ class ReleaseValidationTests(unittest.TestCase):
         for command in (
             "ruff format --check .",
             "ruff check .",
-            "python -m unittest discover -s tests",
+            "python scripts/run_offline_tests.py",
             "python -m compileall -q mediaflow tests scripts",
             "python -m pip check",
             "config/strategy.example.json",
@@ -26,7 +26,8 @@ class ReleaseValidationTests(unittest.TestCase):
         ):
             self.assertIn(command, workflow)
         self.assertIn("contents: read", workflow)
-        self.assertIn("timeout-minutes:", workflow)
+        python_job = workflow.split("\n  test:\n", 1)[1].split("\n  web:\n", 1)[0]
+        self.assertIn("timeout-minutes: 60", python_job)
         for forbidden in ("pull_request_target", "secrets.", "organize --execute", "twine upload"):
             self.assertNotIn(forbidden, workflow)
 

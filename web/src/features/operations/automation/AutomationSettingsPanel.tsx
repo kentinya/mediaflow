@@ -34,6 +34,7 @@ import {
   type RefObject,
 } from "react";
 import {
+  skipToken,
   useQuery,
   useQueryClient,
   type UseQueryResult,
@@ -302,7 +303,7 @@ export function AutomationSettingsPanel({
   // It is a read only; it never admits work or grants authority.
   const principalQuery = useQuery({
     queryKey: [...PRINCIPAL_QUERY_KEY, authGeneration],
-    queryFn: () => fetchAuthenticatedPrincipal(token),
+    queryFn: token === null ? skipToken : () => fetchAuthenticatedPrincipal(),
     enabled: token !== null,
     retry: false,
     refetchOnWindowFocus: false,

@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { Button } from "../../../shared/ui/Button";
+import "./task-refresh-control.css";
 
 /** Busy belongs to this explicit read, never to background polling. */
 export function TaskRefreshControl({
@@ -27,14 +28,9 @@ export function TaskRefreshControl({
       disabled={busy}
       aria-busy={busy}
     >
-      <span style={{ display: "inline-grid" }}>
-        <span
-          aria-hidden="true"
-          style={{ gridArea: "1 / 1", visibility: "hidden" }}
-        >
-          刷新中…
-        </span>
-        <span style={{ gridArea: "1 / 1" }}>{busy ? "刷新中…" : "刷新"}</span>
+      <span className="mf-task-refresh-label">
+        <span aria-hidden="true">刷新中…</span>
+        <span>{busy ? "刷新中…" : "刷新"}</span>
       </span>
     </Button>
   );

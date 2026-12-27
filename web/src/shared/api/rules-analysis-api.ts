@@ -55,7 +55,7 @@ function normalizeRulesPreview(value: unknown): RulesPreviewModel {
 
 /** Run one explicit V2 rules preview against an exact revision identity. */
 export async function runRulesPreview(
-  token: string | null,
+  _sessionIdentity: string | null,
   kind: RulesPreviewKind,
   body: Readonly<Record<string, unknown>>,
   fetchImpl: FetchLike = fetch,
@@ -64,7 +64,7 @@ export async function runRulesPreview(
   try {
     response = await fetchImpl(`${RULES_BASE}/previews/${kind}`, {
       method: "POST",
-      headers: operationsMutationHeaders(token),
+      headers: operationsMutationHeaders(),
       body: JSON.stringify(body),
     });
   } catch {
@@ -209,7 +209,7 @@ function normalizeRulesAnalysis(value: unknown): RulesAnalysisModel {
  * observed Active identity; nothing is remembered or replayed automatically.
  */
 export async function runRulesObjectAnalysis(
-  token: string | null,
+  _sessionIdentity: string | null,
   family: string,
   body: Readonly<Record<string, unknown>>,
   fetchImpl: FetchLike = fetch,
@@ -218,7 +218,7 @@ export async function runRulesObjectAnalysis(
   try {
     response = await fetchImpl(`${RULES_BASE}/analysis/${family}`, {
       method: "POST",
-      headers: operationsMutationHeaders(token),
+      headers: operationsMutationHeaders(),
       body: JSON.stringify(body),
     });
   } catch {
@@ -238,7 +238,7 @@ export async function runRulesObjectAnalysis(
 
 /** Run the separately labelled complete-flow check against the exact Active. */
 export async function runRulesCompleteFlow(
-  token: string | null,
+  _sessionIdentity: string | null,
   body: Readonly<Record<string, unknown>>,
   fetchImpl: FetchLike = fetch,
 ): Promise<RulesRead<RulesAnalysisModel>> {
@@ -246,7 +246,7 @@ export async function runRulesCompleteFlow(
   try {
     response = await fetchImpl(`${RULES_BASE}/complete-flow`, {
       method: "POST",
-      headers: operationsMutationHeaders(token),
+      headers: operationsMutationHeaders(),
       body: JSON.stringify(body),
     });
   } catch {

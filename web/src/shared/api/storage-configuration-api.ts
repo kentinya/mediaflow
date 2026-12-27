@@ -58,7 +58,7 @@ function validateStorageCandidate(
 
 /** Read the edit-safe typed projection of one exact Active Storage. */
 export async function fetchStorageEdit(
-  token: string | null,
+  _sessionIdentity: string | null,
   storageId: string,
   fetchImpl: FetchLike = fetch,
 ): Promise<ApiMutationResult<StorageFormModel>> {
@@ -69,7 +69,7 @@ export async function fetchStorageEdit(
   try {
     response = await fetchImpl(
       `${STORAGE_COMMAND_BASE}/${encodeURIComponent(storageId)}/edit`,
-      { method: "GET", headers: operationsHeaders(token) },
+      { method: "GET", headers: operationsHeaders() },
     );
   } catch {
     return { ok: false, status: 0, code: "transport_unavailable" };
@@ -111,14 +111,14 @@ export interface StorageSaveAuthority {
 
 /** Capture the exact Active for Add or explicit Save-outcome verification. */
 export async function fetchStorageAuthority(
-  token: string | null,
+  _sessionIdentity: string | null,
   fetchImpl: FetchLike = fetch,
 ): Promise<ApiMutationResult<StorageSaveAuthority>> {
   let response: Response;
   try {
     response = await fetchImpl(STORAGE_COMMAND_BASE, {
       method: "GET",
-      headers: operationsHeaders(token),
+      headers: operationsHeaders(),
     });
   } catch {
     return { ok: false, status: 0, code: "transport_unavailable" };
@@ -423,7 +423,7 @@ export async function submitStorageLifecycle(
 }
 
 async function writeStorageSubmission(
-  token: string | null,
+  _sessionIdentity: string | null,
   submissionId: string,
   url: string,
   method: "PUT" | "POST" | "DELETE",
@@ -433,7 +433,7 @@ async function writeStorageSubmission(
   try {
     const response = await fetchImpl(url, {
       method,
-      headers: operationsMutationHeaders(token),
+      headers: operationsMutationHeaders(),
       body: JSON.stringify({ ...body, submissionId }),
     });
     if (response.status === 401 || response.status === 403)
@@ -453,7 +453,7 @@ async function writeStorageSubmission(
 }
 
 export async function readStorageFormSubmission(
-  token: string | null,
+  _sessionIdentity: string | null,
   submissionId: string,
   signal: AbortSignal,
   fetchImpl: FetchLike = fetch,
@@ -461,7 +461,7 @@ export async function readStorageFormSubmission(
   try {
     const response = await fetchImpl(
       `${STORAGE_MANAGEMENT_BASE}/submission?submissionId=${encodeURIComponent(submissionId)}`,
-      { headers: operationsHeaders(token), cache: "no-store", signal },
+      { headers: operationsHeaders(), cache: "no-store", signal },
     );
     if (response.ok)
       return storageSubmissionReceipt(

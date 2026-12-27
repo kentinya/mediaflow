@@ -83,7 +83,7 @@ export type RunInventoryRead =
   | { readonly ok: false; readonly failure: OperationsFailure };
 
 export async function fetchRunInventory(
-  token: string | null,
+  _sessionIdentity: string | null,
   options: RunInventoryQueryOptions = {},
   fetchImpl: FetchLike = fetch,
 ): Promise<RunInventoryRead> {
@@ -91,7 +91,7 @@ export async function fetchRunInventory(
   try {
     response = await fetchImpl(runInventoryUrl(options), {
       method: "GET",
-      headers: operationsHeaders(token),
+      headers: operationsHeaders(),
     });
   } catch {
     return { ok: false, failure: operationsFailure("unavailable") };
@@ -148,7 +148,7 @@ export function runProblemFilesUrl(
 export type RunProblemFilesRead = OperationsRead<RunProblemFilesPage>;
 
 export async function fetchRunProblemFiles(
-  token: string | null,
+  _sessionIdentity: string | null,
   options: RunProblemFilesQueryOptions = {},
   fetchImpl: FetchLike = fetch,
 ): Promise<RunProblemFilesRead> {
@@ -156,7 +156,7 @@ export async function fetchRunProblemFiles(
   try {
     response = await fetchImpl(runProblemFilesUrl(options), {
       method: "GET",
-      headers: operationsHeaders(token),
+      headers: operationsHeaders(),
     });
   } catch {
     return { ok: false, failure: operationsFailure("unavailable") };
@@ -191,7 +191,7 @@ export type RunOverviewRead =
   | { readonly ok: false; readonly failure: OperationsFailure };
 
 export async function fetchRunOverview(
-  token: string | null,
+  _sessionIdentity: string | null,
   runId: string,
   fetchImpl: FetchLike = fetch,
 ): Promise<RunOverviewRead> {
@@ -202,7 +202,7 @@ export async function fetchRunOverview(
   try {
     response = await fetchImpl(
       `/api/operations/runs/${encodeURIComponent(runId)}`,
-      { method: "GET", headers: operationsHeaders(token) },
+      { method: "GET", headers: operationsHeaders() },
     );
   } catch {
     return { ok: false, failure: operationsFailure("unavailable") };
@@ -311,7 +311,7 @@ export type RunItemsRead = OperationsRead<RunItemsPage>;
 export type RunProblemItemsRead = OperationsRead<RunProblemItemsPage>;
 
 export async function fetchRunProblemItems(
-  token: string | null,
+  _sessionIdentity: string | null,
   options: RunProblemItemsQueryOptions,
   fetchImpl: FetchLike = fetch,
 ): Promise<RunProblemItemsRead> {
@@ -322,7 +322,7 @@ export async function fetchRunProblemItems(
   try {
     response = await fetchImpl(runProblemItemsUrl(options), {
       method: "GET",
-      headers: operationsHeaders(token),
+      headers: operationsHeaders(),
     });
   } catch {
     return { ok: false, failure: operationsFailure("unavailable") };
@@ -331,7 +331,7 @@ export async function fetchRunProblemItems(
 }
 
 export async function fetchRunItems(
-  token: string | null,
+  _sessionIdentity: string | null,
   options: RunItemsQueryOptions,
   fetchImpl: FetchLike = fetch,
 ): Promise<RunItemsRead> {
@@ -342,7 +342,7 @@ export async function fetchRunItems(
   try {
     response = await fetchImpl(runItemsUrl(options), {
       method: "GET",
-      headers: operationsHeaders(token),
+      headers: operationsHeaders(),
     });
   } catch {
     return { ok: false, failure: operationsFailure("unavailable") };
@@ -353,7 +353,7 @@ export async function fetchRunItems(
 export type RunRecordsRead = OperationsRead<RunRecordsPage>;
 
 export async function fetchRunRecords(
-  token: string | null,
+  _sessionIdentity: string | null,
   options: RunRecordsQueryOptions,
   fetchImpl: FetchLike = fetch,
 ): Promise<RunRecordsRead> {
@@ -364,7 +364,7 @@ export async function fetchRunRecords(
   try {
     response = await fetchImpl(runRecordsUrl(options), {
       method: "GET",
-      headers: operationsHeaders(token),
+      headers: operationsHeaders(),
     });
   } catch {
     return { ok: false, failure: operationsFailure("unavailable") };
@@ -375,7 +375,7 @@ export async function fetchRunRecords(
 export type RunItemEvidenceRead = OperationsRead<RunItemEvidence>;
 
 export async function fetchRunItemEvidence(
-  token: string | null,
+  _sessionIdentity: string | null,
   runId: string,
   itemId: string,
   fetchImpl: FetchLike = fetch,
@@ -387,7 +387,7 @@ export async function fetchRunItemEvidence(
   try {
     response = await fetchImpl(runItemEvidenceUrl(runId, itemId), {
       method: "GET",
-      headers: operationsHeaders(token),
+      headers: operationsHeaders(),
     });
   } catch {
     return { ok: false, failure: operationsFailure("unavailable") };
@@ -431,7 +431,7 @@ async function exportErrorCode(response: Response): Promise<string | null> {
 }
 
 export async function fetchRunExportPackage(
-  token: string | null,
+  _sessionIdentity: string | null,
   runId: string,
   limit = 100,
   fetchImpl: FetchLike = fetch,
@@ -447,7 +447,7 @@ export async function fetchRunExportPackage(
   try {
     response = await fetchImpl(runExportUrl(runId, limit), {
       method: "GET",
-      headers: operationsHeaders(token),
+      headers: operationsHeaders(),
     });
   } catch {
     return {

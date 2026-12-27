@@ -31,6 +31,16 @@ export default tseslint.config(
     },
   },
   {
+    files: ["src/shared/api/*.ts"],
+    rules: {
+      // Preserve wrapper call shapes while authentication is owned by the session cookie.
+      "@typescript-eslint/no-unused-vars": [
+        "error",
+        { argsIgnorePattern: "^_sessionIdentity$" },
+      ],
+    },
+  },
+  {
     files: ["tests/e2e/**/*.ts", "*.config.ts"],
     languageOptions: {
       globals: globals.node,

@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { skipToken, useQuery } from "@tanstack/react-query";
 import {
   Link,
   useBlocker,
@@ -159,7 +159,7 @@ export function ConfigurationPage() {
   const authGeneration = useAuthGeneration();
   const principalQuery = useQuery({
     queryKey: ["authenticated-principal", authGeneration],
-    queryFn: () => fetchAuthenticatedPrincipal(token),
+    queryFn: token === null ? skipToken : () => fetchAuthenticatedPrincipal(),
     enabled: token !== null,
     retry: false,
     refetchOnWindowFocus: false,

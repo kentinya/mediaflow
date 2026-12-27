@@ -30,6 +30,9 @@ RECOVERY_CASES = (
 
 TEST_SUPPORT = (
     "tests/__init__.py",
+    "tests/account_fixtures.py",
+    "tests/resident_entry_fixtures.py",
+    "tests/test_openlist_storage.py",
     "tests/test_media_discovery.py",
     "tests/task_engine_test_helpers.py",
     "tests/test_manual_task_engine.py",

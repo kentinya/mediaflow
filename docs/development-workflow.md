@@ -60,13 +60,17 @@ of copying commands; add only risk-specific checks.
 
 | Area | Commands / required behavior |
 |---|---|
-| Python quality | `.venv/bin/python scripts/check_governance.py`; `.venv/bin/ruff format --check .`; `.venv/bin/ruff check .`; `.venv/bin/python -m unittest discover -s tests`; `.venv/bin/python -m compileall -q mediaflow tests scripts`; `.venv/bin/python -m pip check` |
+| Python quality | `.venv/bin/python scripts/check_governance.py`; `.venv/bin/ruff format --check .`; `.venv/bin/ruff check .`; `.venv/bin/python scripts/run_offline_tests.py`; `.venv/bin/python -m compileall -q mediaflow tests scripts`; `.venv/bin/python -m pip check` |
 | Example / forbidden dependencies | The shipped sample is judged by the same loader the services use: `.venv/bin/python -c "import json; from mediaflow.infrastructure.runtime_configuration import load_runtime_configuration; load_runtime_configuration(json.load(open('config/strategy.example.json', encoding='utf-8')))"`. The dependency audit `rg -n -i 'ffprobe\|ffmpeg' mediaflow pyproject.toml` must have no match (exit 1). |
 | Web CI (cwd `web/`) | `npm ci`; `npm run typecheck`; `npm run lint`; `npm run format:check`; `npm run test -- run`; `npm run build` |
 | Web browser acceptance (cwd `web/`) | `npm run test:e2e` for affected browser journeys; isolated Python/SQLite browser harnesses run only with their exact Playwright config and spec |
 | Real application / visual | Affected real Python/API/SQLite/Worker browser journeys against production assets; inspect actual desktop/narrow screenshots and interaction where required |
 | Packaging / production | `.venv/bin/python -m pip wheel . --no-deps -w dist`; `.venv/bin/python scripts/wheel_smoke_test.py <exact-wheel>`; installed consumers outside source; applicable Docker/restart proofs; `.venv/bin/python scripts/docker_release_security_smoke_test.py --image <candidate-image>` |
 | Persistence / safety | Applicable fresh/reopen/migration/failure-atomicity, RBAC, pins/fences, zero-mutation analysis, explicit authority, C→A identity and completed/uncertain non-replay checks; `git diff --check` |
+
+The offline Python runner rejects and reports attempted non-loopback networking from the test
+process even when application code handles the network error. Environment-gated live acceptance
+is run separately with explicit test roots and credentials when authorized.
 
 ### Evidence and reuse
 

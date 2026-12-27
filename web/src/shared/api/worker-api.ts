@@ -10,14 +10,14 @@ import { operationsHeaders, type FetchLike } from "./api-request";
 // --- Worker readiness ---
 
 export async function fetchWorkerReadiness(
-  token: string | null,
+  _sessionIdentity: string | null,
   fetchImpl: FetchLike = fetch,
 ): Promise<WorkerReadinessModel> {
   let response: Response;
   try {
     response = await fetchImpl("/api/operations/workers/readiness", {
       method: "GET",
-      headers: operationsHeaders(token),
+      headers: operationsHeaders(),
     });
   } catch {
     throw new OperationsApiError("unavailable");
@@ -50,14 +50,14 @@ export async function fetchWorkerReadiness(
 // --- Worker list ---
 
 export async function fetchWorkerList(
-  token: string | null,
+  _sessionIdentity: string | null,
   fetchImpl: FetchLike = fetch,
 ): Promise<WorkerListModel> {
   let response: Response;
   try {
     response = await fetchImpl("/api/operations/workers", {
       method: "GET",
-      headers: operationsHeaders(token),
+      headers: operationsHeaders(),
     });
   } catch {
     throw new OperationsApiError("unavailable");

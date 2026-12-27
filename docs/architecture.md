@@ -67,7 +67,10 @@ current store, the session mode is backfilled from the original absolute lifetim
 
 Authentication rate limits use the WSGI client address. The production listener accepts a forwarded
 client address only from one explicitly configured proxy peer; direct connections use their own
-address. Proxy headers do not grant account or request authority.
+address. Proxy headers do not grant account or request authority. Each process tracks at most
+1,024 sources per login, setup or reset flow for the rolling failure window. At capacity, a new
+source gets the existing rate-limit response until a slot expires or is cleared by a success;
+live failure counters are not displaced.
 
 The backend checks current authority at publication and work admission. Audits record actor and
 bounded command identity without credentials. A command binds its principal, request identity,
@@ -253,7 +256,9 @@ interrupt an in-flight provider or Storage call or undo a recorded effect.
 
 The runtime repository is the connection and lock owner and exposes a stable facade over composed
 repositories for queueing, records, recovery, checkpoints, discovery, execution, and the other
-runtime stores. Collaborators use the same connection and lock. Transaction-owning methods call
+runtime stores. Typed facade bindings are generated from the public collaborator methods with
+`python scripts/generate_sqlite_runtime_facade.py`; a test detects drift. Collaborators use the
+same connection and lock. Transaction-owning methods call
 locked helpers on sibling repositories without opening another transaction. Discovery plan rows
 and their run link commit together. A claim release commits queue state, affected Tasks and items,
 and their applicable discovery or execution projections before notifying terminal observers.
@@ -392,6 +397,8 @@ authorization headers, cookies or secret values.
 
 Routine successful Web session reads for Operations polling do not write security audit rows.
 Issued API token requests, failed Operations reads and writes still produce bounded audit evidence.
+If best-effort outcome recording fails after dispatch, the API logs a fixed error with the HTTP
+status, without request data, exception text or any change to the original response.
 The API resident periodically applies the published operational-log retention age and count caps
 off the request path, even when new operational logging is disabled. Cleanup requires a valid
 Active policy that is still current at deletion. It does not delete security or configuration

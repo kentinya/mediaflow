@@ -94,7 +94,7 @@ export function automationDefinitionsUrl(
 }
 
 export async function fetchAutomationDefinitions(
-  token: string | null,
+  _sessionIdentity: string | null,
   options: AutomationInventoryQueryOptions = {},
   fetchImpl: FetchLike = fetch,
 ): Promise<AutomationDefinitionsRead> {
@@ -102,7 +102,7 @@ export async function fetchAutomationDefinitions(
   try {
     response = await fetchImpl(automationDefinitionsUrl(options), {
       method: "GET",
-      headers: operationsHeaders(token),
+      headers: operationsHeaders(),
     });
   } catch {
     return { ok: false, failure: operationsFailure("unavailable") };
@@ -150,7 +150,7 @@ export type AutomationTaskDefinitionRowRead =
   | { readonly ok: false; readonly failure: OperationsFailure };
 
 export async function fetchAutomationTaskDefinitionRow(
-  token: string | null,
+  _sessionIdentity: string | null,
   definitionId: string,
   fetchImpl: FetchLike = fetch,
 ): Promise<AutomationTaskDefinitionRowRead> {
@@ -161,7 +161,7 @@ export async function fetchAutomationTaskDefinitionRow(
   try {
     response = await fetchImpl(
       `/api/operations/automation/task-definitions/${encodeURIComponent(definitionId)}`,
-      { method: "GET", headers: operationsHeaders(token) },
+      { method: "GET", headers: operationsHeaders() },
     );
   } catch {
     return { ok: false, failure: operationsFailure("unavailable") };
@@ -209,14 +209,14 @@ export type AutomationMetricsRead =
   | { readonly ok: false; readonly failure: OperationsFailure };
 
 export async function fetchAutomationMetrics(
-  token: string | null,
+  _sessionIdentity: string | null,
   fetchImpl: FetchLike = fetch,
 ): Promise<AutomationMetricsRead> {
   let response: Response;
   try {
     response = await fetchImpl("/api/operations/automation/metrics", {
       method: "GET",
-      headers: operationsHeaders(token),
+      headers: operationsHeaders(),
     });
   } catch {
     return { ok: false, failure: operationsFailure("unavailable") };
@@ -285,7 +285,7 @@ export type AutomationRecordsRead =
   | { readonly ok: false; readonly failure: OperationsFailure };
 
 export async function fetchAutomationRecords(
-  token: string | null,
+  _sessionIdentity: string | null,
   options: AutomationRecordsQueryOptions = {},
   fetchImpl: FetchLike = fetch,
 ): Promise<AutomationRecordsRead> {
@@ -293,7 +293,7 @@ export async function fetchAutomationRecords(
   try {
     response = await fetchImpl(automationRecordsUrl(options), {
       method: "GET",
-      headers: operationsHeaders(token),
+      headers: operationsHeaders(),
     });
   } catch {
     return { ok: false, failure: operationsFailure("unavailable") };
@@ -332,7 +332,7 @@ export type AutomationPreviewRead =
   | { readonly ok: false; readonly failure: OperationsFailure };
 
 export async function fetchAutomationPreview(
-  token: string | null,
+  _sessionIdentity: string | null,
   definitionId: string,
   previewId: string,
   fetchImpl: FetchLike = fetch,
@@ -344,7 +344,7 @@ export async function fetchAutomationPreview(
   try {
     response = await fetchImpl(
       `/api/operations/automation/task-definitions/${encodeURIComponent(definitionId)}/previews/${encodeURIComponent(previewId)}`,
-      { method: "GET", headers: operationsHeaders(token) },
+      { method: "GET", headers: operationsHeaders() },
     );
   } catch {
     return { ok: false, failure: operationsFailure("unavailable") };
@@ -379,7 +379,7 @@ export type AutomationPreviewItemsRead =
   | { readonly ok: false; readonly failure: OperationsFailure };
 
 export async function fetchAutomationPreviewItems(
-  token: string | null,
+  _sessionIdentity: string | null,
   definitionId: string,
   previewId: string,
   options: { readonly limit?: number; readonly after?: number | null } = {},
@@ -397,7 +397,7 @@ export async function fetchAutomationPreviewItems(
   try {
     response = await fetchImpl(
       `/api/operations/automation/task-definitions/${encodeURIComponent(definitionId)}/previews/${encodeURIComponent(previewId)}/items?${params.toString()}`,
-      { method: "GET", headers: operationsHeaders(token) },
+      { method: "GET", headers: operationsHeaders() },
     );
   } catch {
     return { ok: false, failure: operationsFailure("unavailable") };
@@ -432,7 +432,7 @@ export type AutomationOccurrencesRead =
   | { readonly ok: false; readonly failure: OperationsFailure };
 
 export async function fetchAutomationOccurrences(
-  token: string | null,
+  _sessionIdentity: string | null,
   definitionId: string,
   options: {
     readonly limit?: number;
@@ -458,7 +458,7 @@ export async function fetchAutomationOccurrences(
   try {
     response = await fetchImpl(
       `/api/operations/automation/task-definitions/${encodeURIComponent(definitionId)}/occurrences?${params.toString()}`,
-      { method: "GET", headers: operationsHeaders(token) },
+      { method: "GET", headers: operationsHeaders() },
     );
   } catch {
     return { ok: false, failure: operationsFailure("unavailable") };
@@ -615,7 +615,7 @@ export function automationRejectionResult(rejection: {
 }
 
 async function fetchAutomationDocument<T>(
-  token: string | null,
+  _sessionIdentity: string | null,
   url: string,
   normalize: (payload: unknown) => T,
   fetchImpl: FetchLike,
@@ -624,7 +624,7 @@ async function fetchAutomationDocument<T>(
   try {
     response = await fetchImpl(url, {
       method: "GET",
-      headers: operationsHeaders(token),
+      headers: operationsHeaders(),
     });
   } catch {
     return { ok: false, status: 0, code: "transport_unavailable" };

@@ -1152,8 +1152,11 @@ class DueOccurrenceHistoryExclusionJourneyTests(_SourceHistoryJourneyTests):
 
             from mediaflow.application.organizer import OrganizerExecutor
 
+            attempted_execution = []
+
             class _ExplodingExecutor(OrganizerExecutor):
                 def execute(self, plan, storages, **kwargs):
+                    attempted_execution.append(plan)
                     raise RuntimeError("injected executor failure before any mutation")
 
             value.repository.register_worker(
@@ -1179,11 +1182,16 @@ class DueOccurrenceHistoryExclusionJourneyTests(_SourceHistoryJourneyTests):
             with (
                 patch("mediaflow.resident_entry._configuration", return_value=runtime),
                 patch(
+                    "mediaflow.resident_entry.metadata_provider_registry_from_environment",
+                    return_value=self.provider_registry(),
+                ),
+                patch(
                     "mediaflow.application.automation_definition_execution.OrganizerExecutor",
                     _ExplodingExecutor,
                 ),
             ):
                 worker.run_next()
+            self.assertEqual(1, len(attempted_execution))
             (failed_task,) = [
                 task for task in value.repository.list_tasks() if task.task_id == emitted[0].task_id
             ]

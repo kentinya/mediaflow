@@ -26,7 +26,7 @@ import {
 } from "./organize-mutation";
 
 export async function fetchTaskItemRecovery(
-  token: string | null,
+  _sessionIdentity: string | null,
   taskId: string,
   itemId: string,
   fetchImpl: FetchLike = fetch,
@@ -38,7 +38,7 @@ export async function fetchTaskItemRecovery(
   try {
     response = await fetchImpl(taskItemRecoveryBase(taskId, itemId), {
       method: "GET",
-      headers: operationsHeaders(token),
+      headers: operationsHeaders(),
     });
   } catch {
     return { ok: false, failure: operationsFailure("unavailable") };

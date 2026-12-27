@@ -581,3 +581,23 @@ test("[Task60.3] a finished narrow MediaLibrary root keeps its place without a f
 
   expect(writes).toEqual([]);
 });
+
+test("the Files breadcrumb disclosure is positioned under the production CSP", async ({
+  page,
+}) => {
+  const name = "这是一个非常深的目录名称 用于验证长路径换行与可读性";
+  await openWebFiles(page, "resource", "source", `Readability/${name}`);
+  const crumb = page.getByRole("button", { name, exact: true });
+  await crumb.focus();
+  const disclosure = page.getByTestId("crumb-disclosure");
+  await expect(disclosure).toHaveText(name);
+  await expect(disclosure).toHaveCSS("position", "fixed");
+  await expect(disclosure).toHaveCSS("visibility", "visible");
+  const anchor = (await crumb.boundingBox())!;
+  const floating = (await disclosure.boundingBox())!;
+  expect(Math.abs(floating.y - (anchor.y + anchor.height))).toBeLessThan(12);
+  expect(floating.x).toBeGreaterThanOrEqual(0);
+  expect(floating.x + floating.width).toBeLessThanOrEqual(760);
+  await crumb.blur();
+  await expect(disclosure).toHaveCount(0);
+});

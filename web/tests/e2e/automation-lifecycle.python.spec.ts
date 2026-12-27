@@ -4416,7 +4416,7 @@ test("[Task66.4] a lost removal receipt closes by the deadline and refresh reads
   await expect(row).toHaveCount(0);
 });
 
-test("[PATCH-20261215-1] [Task66.1] a failed list re-read keeps the saved edit visible and verifies on retry", async ({
+test("[PATCH-20261215-1] [Task66.1] a confirmed edit survives a failed list re-read and is verified on retry", async ({
   page,
 }) => {
   await publishNewDefinition(page);
@@ -4462,7 +4462,7 @@ test("[PATCH-20261215-1] [Task66.1] a failed list re-read keeps the saved edit v
       page
         .getByRole("row")
         .filter({ hasText: "Harness automation" })
-        .getByText("9", { exact: true }),
+        .getByRole("cell", { name: "每隔 32400 秒", exact: true }),
     ).toBeVisible({ timeout: 5_000 });
     await expect(page.getByText("清单读取失败", { exact: true })).toHaveCount(
       0,

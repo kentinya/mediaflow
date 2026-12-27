@@ -79,14 +79,14 @@ export type AutomationSettingsReconcile =
  * authority, which is why the page can poll it freely.
  */
 export async function fetchAutomationSettings(
-  token: string | null,
+  _sessionIdentity: string | null,
   fetchImpl: FetchLike = fetch,
 ): Promise<AutomationSettingsRead> {
   let response: Response;
   try {
     response = await fetchImpl(automationSettingsUrl, {
       method: "GET",
-      headers: operationsHeaders(token),
+      headers: operationsHeaders(),
     });
   } catch {
     return { ok: false, failure: operationsFailure("unavailable") };
@@ -126,7 +126,7 @@ export async function fetchAutomationSettings(
  * re-submitting, and this function never retries on its own.
  */
 export async function saveAutomationSettings(
-  token: string | null,
+  _sessionIdentity: string | null,
   body: Record<string, unknown>,
   fetchImpl: FetchLike = fetch,
 ): Promise<AutomationSettingsSave> {
@@ -134,7 +134,7 @@ export async function saveAutomationSettings(
   try {
     response = await fetchImpl(automationSettingsUrl, {
       method: "PUT",
-      headers: operationsMutationHeaders(token),
+      headers: operationsMutationHeaders(),
       body: JSON.stringify(body),
     });
   } catch {
@@ -226,7 +226,7 @@ function readPublishedTarget(value: unknown): PublishedTargetView | null {
 }
 
 export async function reconcileAutomationSettings(
-  token: string | null,
+  _sessionIdentity: string | null,
   body: Record<string, unknown>,
   fetchImpl: FetchLike = fetch,
 ): Promise<AutomationSettingsReconcile> {
@@ -234,7 +234,7 @@ export async function reconcileAutomationSettings(
   try {
     response = await fetchImpl(automationSettingsUrl, {
       method: "PUT",
-      headers: operationsMutationHeaders(token),
+      headers: operationsMutationHeaders(),
       body: JSON.stringify(body),
     });
   } catch {

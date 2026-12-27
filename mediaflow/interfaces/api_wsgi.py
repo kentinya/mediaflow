@@ -25,6 +25,7 @@ if TYPE_CHECKING:
 
 
 # The static policy allows Explore posters from the fixed TMDB image host.
+# React sets dynamic styles via CSSOM properties; no inline style source is needed.
 _V2_STATIC_CSP = (
     "default-src 'self'; connect-src 'self'; "
     "script-src 'self'; style-src 'self'; img-src 'self' https://image.tmdb.org; "

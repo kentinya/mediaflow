@@ -9,7 +9,11 @@ export default defineConfig({
   plugins: [react()],
   server: {
     proxy: {
-      "/api": "http://127.0.0.1:8080",
+      "/api": {
+        target: "http://127.0.0.1:8787",
+        // Cookie-authenticated writes compare Origin with the original Host.
+        changeOrigin: false,
+      },
     },
   },
 });

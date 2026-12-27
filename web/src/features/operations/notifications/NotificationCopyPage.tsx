@@ -24,7 +24,12 @@
 
 import { ApiReadError } from "../../../shared/api/api-errors";
 import { useEffect, useRef, useState } from "react";
-import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
+import {
+  skipToken,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+} from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import {
   useAuthGeneration,
@@ -207,7 +212,7 @@ export function NotificationCopyPage({
 
   const principalQuery = useQuery({
     queryKey: ["authenticated-principal", authGeneration],
-    queryFn: () => fetchAuthenticatedPrincipal(token),
+    queryFn: token === null ? skipToken : () => fetchAuthenticatedPrincipal(),
     enabled: token !== null,
     retry: false,
     refetchOnWindowFocus: false,

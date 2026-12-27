@@ -113,7 +113,7 @@ export async function rulesReadFailure(
 
 export async function readRulesDocument<T>(
   url: string,
-  token: string | null,
+  _sessionIdentity: string | null,
   normalize: (payload: unknown) => T,
   fetchImpl: FetchLike,
 ): Promise<RulesRead<T>> {
@@ -121,7 +121,7 @@ export async function readRulesDocument<T>(
   try {
     response = await fetchImpl(url, {
       method: "GET",
-      headers: operationsHeaders(token),
+      headers: operationsHeaders(),
     });
   } catch {
     return { ok: false, status: 0, code: "transport_unavailable" };

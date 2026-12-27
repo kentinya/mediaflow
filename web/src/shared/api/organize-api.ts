@@ -63,7 +63,7 @@ export type OrganizeIntentRead =
   | { readonly ok: false; readonly failure: OperationsFailure };
 
 export async function fetchOrganizeIntent(
-  token: string | null,
+  _sessionIdentity: string | null,
   intentId: string,
   fetchImpl: FetchLike = fetch,
 ): Promise<OrganizeIntentRead> {
@@ -74,7 +74,7 @@ export async function fetchOrganizeIntent(
   try {
     response = await fetchImpl(
       `/api/operations/organize/intents/${encodeURIComponent(intentId)}`,
-      { method: "GET", headers: operationsHeaders(token) },
+      { method: "GET", headers: operationsHeaders() },
     );
   } catch {
     return { ok: false, failure: operationsFailure("unavailable") };
@@ -213,7 +213,7 @@ export type OrganizePreviewRead =
   | { readonly ok: false; readonly failure: OperationsFailure };
 
 export async function fetchOrganizePreviewDetail(
-  token: string | null,
+  _sessionIdentity: string | null,
   previewId: string,
   fetchImpl: FetchLike = fetch,
 ): Promise<OrganizePreviewRead> {
@@ -224,7 +224,7 @@ export async function fetchOrganizePreviewDetail(
   try {
     response = await fetchImpl(
       `/api/operations/organize/previews/${encodeURIComponent(previewId)}`,
-      { method: "GET", headers: operationsHeaders(token) },
+      { method: "GET", headers: operationsHeaders() },
     );
   } catch {
     return { ok: false, failure: operationsFailure("unavailable") };
@@ -339,7 +339,7 @@ export type OrganizeAdmissionOutcomeRead =
  * submitted" claim or an automatic second Execute.
  */
 export async function fetchOrganizeAdmissionOutcome(
-  token: string | null,
+  _sessionIdentity: string | null,
   options: OrganizeAdmissionReconciliationOptions,
   fetchImpl: FetchLike = fetch,
 ): Promise<OrganizeAdmissionOutcomeRead> {
@@ -367,7 +367,7 @@ export async function fetchOrganizeAdmissionOutcome(
       `/api/operations/organize/previews/${encodeURIComponent(
         options.previewId,
       )}/admission?${params.toString()}`,
-      { method: "GET", headers: operationsHeaders(token) },
+      { method: "GET", headers: operationsHeaders() },
     );
   } catch {
     return { ok: false, failure: operationsFailure("unavailable") };
@@ -407,7 +407,7 @@ export interface OrganizeExecutionListQueryOptions {
 }
 
 export async function fetchOrganizeExecutions(
-  token: string | null,
+  _sessionIdentity: string | null,
   options: OrganizeExecutionListQueryOptions,
   fetchImpl: FetchLike = fetch,
 ): Promise<OperationsRead<OrganizeExecutionListPage>> {
@@ -428,7 +428,7 @@ export async function fetchOrganizeExecutions(
   try {
     response = await fetchImpl(
       `/api/operations/organize/executions?${params.toString()}`,
-      { method: "GET", headers: operationsHeaders(token) },
+      { method: "GET", headers: operationsHeaders() },
     );
   } catch {
     return { ok: false, failure: operationsFailure("unavailable") };
