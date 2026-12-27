@@ -15,6 +15,7 @@ from mediaflow.application.accounts import AccountService
 from mediaflow.application.api_tokens import ApiTokenService
 from mediaflow.domain.accounts import Account, AccountAuthenticationError
 from mediaflow.domain.security import ROLE_PERMISSIONS, ApiRole
+from mediaflow.infrastructure import sqlite_runtime_schema
 from mediaflow.infrastructure.sqlite_runtime import SCHEMA_VERSION, SQLiteTaskRepository
 from mediaflow.interfaces.service_api import MediaFlowApi
 
@@ -207,12 +208,19 @@ class WebAccountAuthTests(unittest.TestCase):
                 ),
             )
 
+        migrate = sqlite_runtime_schema._migrate_account_session_modes
+
+        def migrate_then_fail(connection: sqlite3.Connection) -> None:
+            migrate(connection)
+            raise sqlite3.OperationalError("test initializer failure")
+
         with (
-            patch(
-                "mediaflow.infrastructure.sqlite_runtime_schema._delete_retired_file_operations",
-                side_effect=sqlite3.OperationalError("test initializer failure"),
+            patch.object(
+                sqlite_runtime_schema,
+                "_migrate_account_session_modes",
+                side_effect=migrate_then_fail,
             ),
-            self.assertRaises(sqlite3.OperationalError),
+            self.assertRaisesRegex(sqlite3.OperationalError, "test initializer failure"),
         ):
             SQLiteTaskRepository(self.database)
         columns = self.repository._connection.execute("PRAGMA table_info(account_sessions)")

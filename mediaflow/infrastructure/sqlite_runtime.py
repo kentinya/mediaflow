@@ -83,7 +83,11 @@ class SQLiteTaskRepository:
         )
         self._lock = threading.RLock()
         if not read_only:
-            self._initialize()
+            try:
+                self._initialize()
+            except BaseException:
+                self._connection.close()
+                raise
         self._repositories = SQLiteRuntimeRepositories(self._connection, self._lock)
 
     @property

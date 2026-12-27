@@ -23,6 +23,7 @@ from mediaflow.infrastructure.sqlite_configuration_management import (
 )
 from mediaflow.infrastructure.sqlite_runtime import SQLiteTaskRepository
 from mediaflow.interfaces.service_api import MediaFlowApi
+from tests.test_smb_storage import FakeSMBClient
 
 NOW = datetime(2026, 9, 4, 12, tzinfo=UTC)
 
@@ -238,7 +239,16 @@ class RuntimeFilesBrowserApiTests(unittest.TestCase):
                         }
                         if kind != "s3":
                             storage["options"]["endpoint"] = "https://storage.example.invalid"
-                    with patch.dict(os.environ, environment):
+                    smb_client = FakeSMBClient()
+                    smb_client.directories.add("provider-root")
+                    smb_client.files["provider-root/fake.mkv"] = b"content"
+                    with (
+                        patch.dict(os.environ, environment),
+                        patch(
+                            "mediaflow.infrastructure.smb_storage.SmbProtocolClient",
+                            return_value=smb_client,
+                        ) as smb_factory,
+                    ):
                         with (
                             SQLiteConfigurationRepository(database) as configuration_repository,
                             SQLiteTaskRepository(database) as task_repository,
@@ -252,7 +262,9 @@ class RuntimeFilesBrowserApiTests(unittest.TestCase):
                                 task_repository,
                                 managed,
                                 document,
-                                storage_adapters={"storage": _PagedStorage()},
+                                storage_adapters=None
+                                if kind == "smb"
+                                else {"storage": _PagedStorage()},
                             )
                             status, result = _request(
                                 api,
@@ -261,6 +273,9 @@ class RuntimeFilesBrowserApiTests(unittest.TestCase):
                             self.assertEqual(status, 200)
                             self.assertEqual(result["surface"], "files")
                             self.assertEqual(result["entries"][0]["name"], "fake.mkv")
+                            if kind == "smb":
+                                smb_factory.assert_called_once()
+                                self.assertEqual(smb_client.connect_calls, 1)
 
     def test_files_is_active_storage_only_and_records_nothing(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

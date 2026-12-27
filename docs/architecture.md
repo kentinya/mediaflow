@@ -172,6 +172,12 @@ errors. There is no silent link-to-copy or link-to-move fallback. Local, SMB, Op
 adapters confine roots and normalize provider errors. Credentials and secrets are redacted. Adapter
 retry, timeout and streaming rules remain infrastructure concerns.
 
+SMB reuses a bounded worker pool across adapters and keeps each adapter's configured concurrency
+limit. A timed-out call retains its worker and permit until I/O and any late stream cleanup finish.
+Timeout is not cancellation and does not disconnect other requests from a shared session. Requests
+explicitly select their configured SMB account on a shared host. A timed-out mutation has an
+unverified outcome and is not retried.
+
 `Storage.rootPath` belongs to the adapter. ResourceLibrary storage roots and MediaLibrary roots are
 logical paths relative to their configured Storage. Organize plans preserve Storage IDs and logical
 paths, not host mount prefixes. Local roots are paths inside the execution environment and require
@@ -224,10 +230,9 @@ are reported and cannot silently become an executable prefix. Cancellation is co
 boundaries. If safe continuation cannot be proved, the work is fenced and a deliberate new Files
 submission is required.
 
-Ordinary files browsing remains separate from direct create, rename, copy, move, delete and supported
-text operations. Those commands bind current metadata evidence, exact library kind, path, Active and
-explicit intent. Longer operations use durable per-item Tasks and the resident Files Worker. Results
-and live browsing remain separate. MediaLibrary is not a manual organize source.
+Ordinary file create, rename, copy, move, delete and text operations are retired. Fresh stores omit
+`files_transfers`; a runtime reopen does not delete retired file-operation data. Results and live
+browsing remain separate. MediaLibrary is not a manual organize source.
 
 ## Durable Tasks, Results and recovery
 

@@ -376,11 +376,10 @@ The resident Worker advertises organizing support before Active. Container readi
 live schema-compatible registration for organizing. Business readiness separately evaluates the
 current Active context.
 
-To deploy the ordinary file-operation retirement, stop the previous API and Worker before starting
-the replacement services on the same database. On writable open, the runtime store removes the
-retired file-operation tasks and their results, progress and locks in one transaction. It drops
-the former `files_transfers` table. New databases omit that table. Media contents, library
-configuration, organizing history and security audit are kept.
+Ordinary file operations are retired. New databases omit `files_transfers`. Opening an existing
+runtime database does not drop that table or delete retired file-operation records.
+An existing runtime database missing `pipeline_evidence` is refused before startup publishes
+configuration or modifies the database.
 
 ## Health and readiness signals
 

@@ -142,6 +142,28 @@ def request(app, method: str, path: str, *, token: str | None = None):
 
 
 class ProductionWsgiCliTests(unittest.TestCase):
+    def test_api_start_rejects_missing_pipeline_evidence_before_publishing(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            data = Path(directory)
+            database = data / "mediaflow.sqlite3"
+            bootstrap = data / "bootstrap.json"
+            bootstrap.write_text(
+                json.dumps(make_management_bootstrap(database_path=str(database))),
+                encoding="utf-8",
+            )
+            # A Worker can initialize runtime tables before the API has published anything.
+            with SQLiteTaskRepository(database):
+                pass
+            with closing(sqlite3.connect(database)) as connection:
+                connection.execute("DROP TABLE pipeline_evidence")
+            before = database.read_bytes()
+
+            code, _, error = run_service_entry(bootstrap, data, "api")
+
+            self.assertNotEqual(0, code)
+            self.assertIn("missing current V2 tables: pipeline_evidence", error)
+            self.assertEqual(before, database.read_bytes())
+
     def test_service_start_takes_the_shared_lease_before_opening_the_store(self) -> None:
         """An occupied maintenance lease leaves an empty restore target empty.
 

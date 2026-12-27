@@ -1,11 +1,31 @@
 import errno
 import io
+import sys
+import tempfile
 import threading
 import unittest
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import UTC, datetime
+from pathlib import Path
+from unittest.mock import MagicMock, Mock, patch
 
-from mediaflow.domain.storage import StorageEntryType, StorageError, StorageErrorCode
+from mediaflow.application.organizer import OrganizerExecutor
+from mediaflow.domain.organizer import (
+    ExecutionEffectCertainty,
+    ExecutionStatus,
+    OrganizePlan,
+    PlanOperation,
+    RollbackPolicy,
+)
+from mediaflow.domain.storage import (
+    StorageEntryType,
+    StorageError,
+    StorageErrorCode,
+    StorageMutationNotApplied,
+)
+from mediaflow.infrastructure.local_storage import LocalStorage
+from mediaflow.infrastructure.smb_io import _SMBWorkers
 from mediaflow.infrastructure.smb_storage import (
     SMBClientEntry,
     SMBClientError,
@@ -46,7 +66,6 @@ class FakeSMBClient:
         self.max_active = 0
         self._active = 0
         self._lock = threading.Lock()
-        self.block_stat: threading.Event | None = None
 
     def fail(self, operation: str, *kinds: SMBClientErrorKind) -> None:
         self.failures[operation] = list(kinds)
@@ -84,8 +103,6 @@ class FakeSMBClient:
         return sorted(entries, key=lambda entry: entry.name)
 
     def stat(self, path: str) -> SMBClientEntry:
-        if self.block_stat is not None:
-            self.block_stat.wait()
         self._maybe_fail("stat")
         if path in self.files:
             return self._entry(path, StorageEntryType.FILE, len(self.files[path]))
@@ -194,21 +211,315 @@ class SMBStorageTest(unittest.TestCase):
                 client.fail("connect", client_code)
                 self.assert_error(storage_code, SMBStorage(self.config, client).connect)
 
-    def test_operation_timeout_is_enforced(self) -> None:
-        client = FakeSMBClient()
-        client.block_stat = threading.Event()
-        config = SMBStorageConfig(
-            "timeout",
-            "Timeout",
-            "host",
-            "share",
-            "user",
-            "secret",
-            operation_timeout=0.02,
+    def test_timeout_keeps_the_io_slot_until_the_worker_finishes(self) -> None:
+        storage = SMBStorage(
+            replace(self.config, operation_timeout=0.1, max_concurrency=1), self.client
         )
-        storage = SMBStorage(config, client)
-        self.assert_error(StorageErrorCode.TIMEOUT, storage.stat, "file")
-        self.assertEqual(1, client.close_calls)
+        self.client.files["root/movie.mkv"] = b"content"
+        release = threading.Event()
+        original_stat = self.client.stat
+
+        def blocked_stat(path: str) -> SMBClientEntry:
+            release.wait(5)
+            return original_stat(path)
+
+        with patch.object(self.client, "stat", side_effect=blocked_stat) as stat:
+            try:
+                for _ in range(3):
+                    self.assert_error(StorageErrorCode.TIMEOUT, storage.stat, "movie.mkv")
+                self.assertEqual(stat.call_count, 1)
+                self.assertEqual(self.client.close_calls, 0)
+            finally:
+                release.set()
+            self.assertEqual(storage.stat("movie.mkv").size, 7)
+            self.assertEqual(stat.call_count, 2)
+        storage.close()
+
+    def test_successive_operations_reuse_a_worker(self) -> None:
+        self.client.files["root/movie.mkv"] = b"content"
+        original_stat = self.client.stat
+        workers = []
+
+        def stat_on_worker(path: str) -> SMBClientEntry:
+            workers.append(threading.current_thread())
+            return original_stat(path)
+
+        with patch.object(self.client, "stat", side_effect=stat_on_worker):
+            self.storage.stat("movie.mkv")
+            self.storage.stat("movie.mkv")
+        self.assertIs(workers[0], workers[1])
+
+    def test_short_lived_adapters_share_the_worker_limit(self) -> None:
+        config = replace(self.config, operation_timeout=0.1)
+        original_stat = self.client.stat
+        release = threading.Event()
+        sibling = FakeSMBClient()
+
+        def blocked_stat(path: str) -> SMBClientEntry:
+            release.wait(5)
+            return original_stat(path)
+
+        with (
+            patch("mediaflow.infrastructure.smb_storage.SMB_WORKERS", _SMBWorkers(limit=1)),
+            patch.object(self.client, "stat", side_effect=blocked_stat) as attempt,
+        ):
+            try:
+                self.assert_error(
+                    StorageErrorCode.TIMEOUT, SMBStorage(config, self.client).stat, "slow"
+                )
+                self.assert_error(StorageErrorCode.TIMEOUT, SMBStorage(config, sibling).stat, "new")
+                self.assertEqual(attempt.call_count, 1)
+                self.assertEqual(sibling.connect_calls, 0)
+            finally:
+                release.set()
+            self.assertTrue(SMBStorage(config, sibling).exists(""))
+
+    def test_timeout_and_reconnect_do_not_close_a_sibling_stream(self) -> None:
+        storage = SMBStorage(replace(self.config, operation_timeout=0.1), self.client)
+        self.client.files["root/movie.mkv"] = b"content"
+        release = threading.Event()
+        with storage.read("movie.mkv") as stream:
+            try:
+                with patch.object(self.client, "stat", side_effect=lambda _: release.wait(5)):
+                    self.assert_error(StorageErrorCode.TIMEOUT, storage.stat, "slow")
+                    self.assertEqual(self.client.close_calls, 0)
+                    self.assertTrue(self.client.connected)
+                    self.assertEqual(stream.read(7), b"content")
+            finally:
+                release.set()
+            self.client.fail("stat", SMBClientErrorKind.CONNECTION_LOST)
+            self.assert_error(StorageErrorCode.CONNECTION_LOST, storage.stat, "movie.mkv")
+            self.assertEqual(self.client.close_calls, 0)
+        self.assertEqual(storage.stat("movie.mkv").size, 7)
+
+    def test_blocked_connect_remains_owned_until_explicit_close_can_safely_run(self) -> None:
+        storage = SMBStorage(
+            replace(self.config, connect_timeout=0.1, max_concurrency=1), self.client
+        )
+        release, closed = threading.Event(), threading.Event()
+        original_connect, original_close = self.client.connect, self.client.close
+
+        def connect(config: SMBStorageConfig) -> None:
+            release.wait(5)
+            original_connect(config)
+
+        def close() -> None:
+            original_close()
+            closed.set()
+
+        with (
+            patch.object(self.client, "connect", side_effect=connect) as attempt,
+            patch.object(self.client, "close", side_effect=close),
+        ):
+            try:
+                self.assert_error(StorageErrorCode.TIMEOUT, storage.connect)
+                self.assert_error(StorageErrorCode.TIMEOUT, storage.connect)
+                with patch.object(self.client, "move") as move:
+                    error = self.assert_error(
+                        StorageErrorCode.TIMEOUT, storage.move, "movie.mkv", "target.mkv"
+                    )
+                    self.assertIsInstance(error, StorageMutationNotApplied)
+                    move.assert_not_called()
+                storage.close()
+                self.assertEqual(attempt.call_count, 1)
+                self.assertFalse(closed.is_set())
+            finally:
+                release.set()
+            self.assertTrue(closed.wait(1))
+            self.assertFalse(self.client.connected)
+
+    def test_open_read_and_stream_read_timeouts_close_handles_after_io_finishes(self) -> None:
+        storage = SMBStorage(
+            replace(self.config, operation_timeout=0.1, max_concurrency=1), self.client
+        )
+        for opening in (True, False):
+            with self.subTest(opening=opening):
+                release = threading.Event()
+                handle = io.BytesIO(b"content")
+                try:
+                    if opening:
+
+                        def blocked_open(_: str) -> io.BytesIO:
+                            release.wait(5)
+                            return handle
+
+                        with patch.object(self.client, "open_read", side_effect=blocked_open):
+                            self.assert_error(StorageErrorCode.TIMEOUT, storage.read, "movie.mkv")
+                    else:
+                        original_read = handle.read
+
+                        def blocked_read(size: int) -> bytes:
+                            release.wait(5)
+                            return original_read(size)
+
+                        with patch.object(self.client, "open_read", return_value=handle):
+                            stream = storage.read("movie.mkv")
+                        with patch.object(handle, "read", side_effect=blocked_read), stream:
+                            self.assert_error(StorageErrorCode.TIMEOUT, stream.read, 7)
+                        self.assertTrue(stream.closed)
+                    self.assertFalse(handle.closed)
+                finally:
+                    release.set()
+                # A new call cannot acquire the sole slot before the late close.
+                self.assertTrue(storage.exists(""))
+                self.assertTrue(handle.closed)
+
+    def test_native_client_close_does_not_delete_the_shared_connection(self) -> None:
+        module = Mock()
+        with patch.dict(sys.modules, {"smbclient": module}):
+            first, second = SmbProtocolClient(), SmbProtocolClient()
+            first.connect(self.config)
+            second.connect(self.config)
+            first.close()
+            second.create_directory("root/sibling")
+        module.delete_session.assert_not_called()
+        module.makedirs.assert_called_once()
+
+    def test_native_requests_select_the_configured_account_on_a_shared_host(self) -> None:
+        module = MagicMock()
+        other = replace(self.config, username="reader", password="reader-password", domain=None)
+        with patch.dict(sys.modules, {"smbclient": module}):
+            first, second = SmbProtocolClient(), SmbProtocolClient()
+            first.connect(self.config)
+            second.connect(other)
+            first.close()
+            second.list("root")
+        module.scandir.assert_called_once_with(
+            r"\\nas.example.test\Media\root",
+            username="reader",
+            password="reader-password",
+            port=other.port,
+            connection_timeout=other.operation_timeout,
+        )
+
+    def test_stream_close_timeout_does_not_hide_an_uncertain_destination_write(self) -> None:
+        storage = SMBStorage(
+            replace(self.config, operation_timeout=0.1, max_concurrency=1), self.client
+        )
+        handle = io.BytesIO(b"content")
+        release = threading.Event()
+        original_close = handle.close
+        write_error = StorageError(
+            StorageErrorCode.TIMEOUT, "write", "target.mkv", "timeout", unverified_effect=True
+        )
+
+        def blocked_close() -> None:
+            release.wait(5)
+            original_close()
+
+        with patch.object(self.client, "open_read", return_value=handle):
+            stream = storage.read("movie.mkv")
+        with patch.object(handle, "close", side_effect=blocked_close) as close:
+            try:
+                with self.assertRaises(StorageError) as caught, stream:
+                    raise write_error
+                self.assertIs(caught.exception, write_error)
+                self.assertEqual(close.call_count, 1)
+                self.assertFalse(handle.closed)
+            finally:
+                release.set()
+            self.assertTrue(storage.exists(""))
+            self.assertTrue(handle.closed)
+
+    def test_timed_out_move_can_finish_late_and_is_not_replayed(self) -> None:
+        storage = SMBStorage(
+            replace(self.config, operation_timeout=0.1, max_concurrency=1), self.client
+        )
+        self.client.files["root/movie.mkv"] = b"content"
+        original_move = self.client.move
+        release = threading.Event()
+
+        def blocked_move(source: str, target: str, *, overwrite: bool) -> None:
+            release.wait(5)
+            original_move(source, target, overwrite=overwrite)
+
+        with patch.object(self.client, "move", side_effect=blocked_move) as move:
+            try:
+                error = self.assert_error(
+                    StorageErrorCode.TIMEOUT, storage.move, "movie.mkv", "target.mkv"
+                )
+                self.assertTrue(error.unverified_effect)
+                self.assertEqual(move.call_count, 1)
+                self.assertEqual(self.client.close_calls, 0)
+            finally:
+                release.set()
+            self.assertTrue(storage.exists("target.mkv"))
+            self.assertEqual(move.call_count, 1)
+
+    def test_source_stream_timeout_leaves_destination_write_unverified(self) -> None:
+        source = SMBStorage(replace(self.config, operation_timeout=0.1), self.client)
+        destination_client = FakeSMBClient()
+        destination = SMBStorage(self.config, destination_client)
+        handle = io.BytesIO(b"content")
+        release = threading.Event()
+
+        with patch.object(self.client, "open_read", return_value=handle):
+            stream = source.read("movie.mkv")
+        with (
+            stream,
+            patch.object(handle, "read", side_effect=lambda _: release.wait(5)),
+            patch.object(
+                destination_client, "open_write", wraps=destination_client.open_write
+            ) as write,
+        ):
+            try:
+                error = self.assert_error(
+                    StorageErrorCode.TIMEOUT, destination.write, "target.mkv", stream
+                )
+                self.assertEqual((error.operation, error.path), ("write", "target.mkv"))
+                self.assertTrue(error.unverified_effect)
+                self.assertEqual(write.call_count, 1)
+            finally:
+                release.set()
+
+    def test_cross_storage_move_keeps_verified_copy_when_smb_source_delete_times_out(self) -> None:
+        source = SMBStorage(
+            replace(self.config, operation_timeout=0.1, max_concurrency=1), self.client
+        )
+        self.client.files["root/movie.mkv"] = b"content"
+        original_delete = self.client.delete
+        release = threading.Event()
+
+        def blocked_delete(path: str, *, directory: bool) -> None:
+            release.wait(5)
+            original_delete(path, directory=directory)
+
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(self.client, "delete", side_effect=blocked_delete) as delete,
+        ):
+            target = LocalStorage("target", directory)
+            plan = OrganizePlan(
+                source.storage_id,
+                target.storage_id,
+                "movie.mkv",
+                "file.mkv",
+                "A",
+                "A",
+                "A",
+                "A",
+                operation=PlanOperation.MOVE,
+                rollback_policy=RollbackPolicy(enabled=True),
+            )
+            try:
+                result = OrganizerExecutor().execute(
+                    plan, {source.storage_id: source, target.storage_id: target}, execute=True
+                )
+                self.assertEqual(ExecutionStatus.PARTIAL, result.status)
+                self.assertEqual(("COPY",), result.completed_operations)
+                self.assertEqual(
+                    ExecutionEffectCertainty.ATTEMPTED_UNVERIFIED, result.effect_certainty
+                )
+                self.assertIn(
+                    "mutation_stage:cross_storage_delete_source", result.uncertain_effects
+                )
+                self.assertFalse(result.rollback_steps)
+                self.assertEqual(b"content", Path(directory, "file.mkv").read_bytes())
+            finally:
+                release.set()
+            self.assertFalse(source.exists("movie.mkv"))
+            self.assertEqual(b"content", Path(directory, "file.mkv").read_bytes())
+            delete.assert_called_once_with("root/movie.mkv", directory=False)
 
     def test_idempotent_operation_reconnects_once(self) -> None:
         self.client.files["root/movie.mkv"] = b"content"

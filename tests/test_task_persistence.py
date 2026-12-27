@@ -5,6 +5,7 @@ import json
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -59,6 +60,21 @@ class PersistentTaskTests(unittest.TestCase):
                 result = reopened.list_results(task.task_id)[0]
                 self.assertEqual(result.title, "千与千寻")
                 self.assertEqual(result.recognition_type, "C")
+
+    def test_reopen_rejects_missing_pipeline_evidence_without_modifying_database(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory, "runtime.sqlite3")
+            with SQLiteTaskRepository(database):
+                pass
+            with closing(sqlite3.connect(database)) as connection:
+                connection.execute("DROP TABLE pipeline_evidence")
+            before = database.read_bytes()
+
+            with self.assertRaisesRegex(ValueError, "missing current V2 tables: pipeline_evidence"):
+                with SQLiteTaskRepository(database):
+                    pass
+
+            self.assertEqual(database.read_bytes(), before)
 
     def test_lock_is_storage_aware_and_explicitly_reclaimable(self) -> None:
         now = datetime.now(UTC)

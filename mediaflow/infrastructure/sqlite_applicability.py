@@ -224,6 +224,9 @@ def evaluate_database_applicability(
         raise DatabaseApplicabilityError(
             "it contains tables but no current MediaFlow schema marker"
         )
+    if markers.runtime_version is not None and "pipeline_evidence" not in tables:
+        # API startup can publish its default configuration before opening the runtime store.
+        raise DatabaseApplicabilityError("missing current V2 tables: pipeline_evidence")
     return markers
 
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 import errno
 import shutil
 import threading
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -16,9 +17,11 @@ from mediaflow.domain.storage import (
     StorageEntryType,
     StorageError,
     StorageErrorCode,
+    StorageMutationNotApplied,
     StoragePage,
     WriteSource,
 )
+from mediaflow.infrastructure.smb_io import SMB_WORKERS, SMBDeadlineExceeded, SMBIOLease
 
 Result = TypeVar("Result")
 
@@ -112,39 +115,66 @@ class _LeasedStream:
     def __init__(
         self,
         stream: BinaryIO,
-        semaphore: threading.BoundedSemaphore,
-        timed: Callable[[Callable[[], Result], float], Result],
+        lease: SMBIOLease,
+        path: str,
         timeout: float,
     ) -> None:
         self._stream = stream
-        self._semaphore = semaphore
-        self._timed = timed
+        self._lease = lease
+        self._path = path
         self._timeout = timeout
-        self._released = False
+        self._closed = False
+        self._lock = threading.Lock()
 
     def __getattr__(self, name: str) -> object:
-        return getattr(self._stream, name)
+        attribute = getattr(self._stream, name)
+        if not callable(attribute):
+            return attribute
+        return lambda *args, **kwargs: self._invoke(lambda: attribute(*args, **kwargs))
 
     def __enter__(self) -> _LeasedStream:
         return self
 
-    def __exit__(self, *_: object) -> None:
-        self.close()
+    def __exit__(self, exception_type: type[BaseException] | None, *_: object) -> None:
+        try:
+            self.close()
+        except Exception:
+            # In a cross-Storage write, source cleanup must not hide an
+            # already reported uncertain mutation at the destination.
+            if exception_type is None:
+                raise
 
     @property
     def closed(self) -> bool:
-        return self._stream.closed
+        return self._closed
 
     def read(self, size: int = -1) -> bytes:
-        return self._timed(lambda: self._stream.read(size), self._timeout)
+        return self._invoke(lambda: self._stream.read(size))
+
+    def _invoke(self, operation: Callable[[], Result]) -> Result:
+        with self._lock:
+            if self._closed:
+                raise ValueError("SMB stream is closed")
+            try:
+                return self._lease.call(
+                    operation, self._timeout, discard=lambda _: self._stream.close()
+                )
+            except SMBDeadlineExceeded as error:
+                self._closed = True
+                self._lease.close()
+                raise _timeout_error("read", self._path) from error
 
     def close(self) -> None:
-        try:
-            self._timed(self._stream.close, self._timeout)
-        finally:
-            if not self._released:
-                self._released = True
-                self._semaphore.release()
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+            try:
+                self._lease.call(self._stream.close, self._timeout, always_run=True)
+            except SMBDeadlineExceeded as error:
+                raise _timeout_error("close", self._path) from error
+            finally:
+                self._lease.close()
 
 
 class SMBStorage:
@@ -152,7 +182,10 @@ class SMBStorage:
         self._config = config
         self._root_path = self._normalize_root(config.root_path)
         self._client = client or SmbProtocolClient()
-        self._semaphore = threading.BoundedSemaphore(config.max_concurrency)
+        self._state = threading.Condition()
+        self._active = 0
+        self._resetting = False
+        self._close_requested = False
         self._connection_lock = threading.Lock()
         self._connected = False
 
@@ -174,26 +207,83 @@ class SMBStorage:
         return StorageCapabilities(writable, writable, writable, False, False)
 
     def connect(self) -> None:
+        try:
+            with self._reserve(self._config.connect_timeout) as lease:
+                lease.call(self._ensure_connected, self._config.connect_timeout)
+        except SMBDeadlineExceeded as error:
+            raise _timeout_error("connect", "") from error
+        except SMBClientError as error:
+            raise self._storage_error("connect", "", error) from error
+
+    def _ensure_connected(self) -> None:
         with self._connection_lock:
             if self._connected:
                 return
-            try:
-                self._timed(
-                    lambda: self._client.connect(self._config), self._config.connect_timeout
-                )
-            except SMBClientError as error:
-                raise self._storage_error("connect", "", error) from error
+            self._client.connect(self._config)
             self._connected = True
 
     def close(self) -> None:
+        with self._state:
+            if self._active:
+                self._close_requested = True
+                return
+            if self._resetting:
+                return
+            self._resetting = True
+        try:
+            self._disconnect()
+        except SMBClientError as error:
+            raise self._storage_error("close", "", error) from error
+        finally:
+            self._reset_complete()
+
+    def _disconnect(self) -> None:
         with self._connection_lock:
             if self._connected:
                 try:
                     self._client.close()
-                except SMBClientError as error:
-                    raise self._storage_error("close", "", error) from error
                 finally:
                     self._connected = False
+
+    def _reset_complete(self) -> None:
+        with self._state:
+            self._resetting = False
+            self._close_requested = False
+            self._state.notify_all()
+
+    def _reserve(self, timeout: float) -> SMBIOLease:
+        deadline = time.monotonic() + timeout
+        with self._state:
+            if not self._state.wait_for(
+                lambda: (
+                    not self._resetting
+                    and not self._close_requested
+                    and self._active < self._config.max_concurrency
+                ),
+                timeout,
+            ):
+                raise SMBDeadlineExceeded
+            self._active += 1
+        try:
+            return SMB_WORKERS.acquire(max(0.0, deadline - time.monotonic()), self._release)
+        except BaseException:
+            self._release()
+            raise
+
+    def _release(self) -> None:
+        with self._state:
+            self._active -= 1
+            if self._active or not self._close_requested:
+                self._state.notify()
+                return
+            self._resetting = True
+        try:
+            self._disconnect()
+        except SMBClientError:
+            # A deferred close has no waiting caller.
+            pass
+        finally:
+            self._reset_complete()
 
     def __enter__(self) -> SMBStorage:
         self.connect()
@@ -262,33 +352,29 @@ class SMBStorage:
 
     def read(self, path: str) -> BinaryIO:
         _, remote = self._paths(path, "read")
-        self._semaphore.acquire()
         try:
-            self.connect()
-            try:
-                stream = self._timed(
-                    lambda: self._client.open_read(remote), self._config.operation_timeout
-                )
-            except SMBClientError as error:
-                if error.kind is SMBClientErrorKind.CONNECTION_LOST:
-                    self._reconnect()
-                    stream = self._timed(
-                        lambda: self._client.open_read(remote), self._config.operation_timeout
-                    )
-                else:
-                    raise
-            leased = _LeasedStream(
-                stream,
-                self._semaphore,
-                self._timed,
-                self._config.operation_timeout,
+            lease = self._reserve(self._config.operation_timeout)
+        except SMBDeadlineExceeded as error:
+            raise _timeout_error("read", path) from error
+
+        def discard(stream: BinaryIO | None) -> None:
+            if stream is not None:
+                stream.close()
+
+        try:
+            stream = self._run(
+                lease,
+                "read",
+                path,
+                lambda: self._client.open_read(remote),
+                reconnect=True,
+                discard=discard,
             )
-            return cast(BinaryIO, leased)
-        except SMBClientError as error:
-            self._semaphore.release()
-            raise self._storage_error("read", path, error) from error
+            return cast(
+                BinaryIO, _LeasedStream(stream, lease, path, self._config.operation_timeout)
+            )
         except BaseException:
-            self._semaphore.release()
+            lease.close()
             raise
 
     def write(self, path: str, data: WriteSource, *, overwrite: bool = False) -> None:
@@ -357,54 +443,70 @@ class SMBStorage:
         *,
         reconnect: bool = False,
     ) -> Result:
-        with self._semaphore:
-            self.connect()
+        try:
+            with self._reserve(self._config.operation_timeout) as lease:
+                return self._run(lease, operation_name, path, operation, reconnect=reconnect)
+        except SMBDeadlineExceeded as error:
+            raise _timeout_error(operation_name, path, not_applied=not reconnect) from error
+
+    def _run(
+        self,
+        lease: SMBIOLease,
+        operation_name: str,
+        path: str,
+        operation: Callable[[], Result],
+        *,
+        reconnect: bool,
+        discard: Callable[[Result | None], None] | None = None,
+    ) -> Result:
+        try:
+            lease.call(self._ensure_connected, self._config.connect_timeout)
+        except SMBDeadlineExceeded as error:
+            raise _timeout_error("connect", "", not_applied=not reconnect) from error
+        except SMBClientError as error:
+            if not reconnect and error.kind is SMBClientErrorKind.TIMEOUT:
+                raise _timeout_error("connect", "", not_applied=True) from error
+            raise self._storage_error("connect", "", error) from error
+        try:
             try:
-                return self._timed(operation, self._config.operation_timeout)
+                return lease.call(operation, self._config.operation_timeout, discard=discard)
             except SMBClientError as error:
-                if reconnect and error.kind is SMBClientErrorKind.CONNECTION_LOST:
-                    self._reconnect()
-                    try:
-                        return self._timed(operation, self._config.operation_timeout)
-                    except SMBClientError as retry_error:
-                        raise self._storage_error(
-                            operation_name, path, retry_error
-                        ) from retry_error
-                raise self._storage_error(operation_name, path, error) from error
+                if not reconnect or error.kind is not SMBClientErrorKind.CONNECTION_LOST:
+                    raise
+                if not lease.call(self._reconnect_if_idle, self._config.connect_timeout):
+                    raise
+                return lease.call(operation, self._config.operation_timeout, discard=discard)
+        except TimeoutError as error:
+            raise _timeout_error(operation_name, path, unverified_effect=not reconnect) from error
+        except StorageError as error:
+            if not reconnect and error.code is StorageErrorCode.TIMEOUT:
+                # A streaming write can have reached its destination before the source timed out.
+                raise _timeout_error(operation_name, path, unverified_effect=True) from error
+            raise
+        except SMBClientError as error:
+            raise self._storage_error(
+                operation_name,
+                path,
+                error,
+                unverified_effect=not reconnect and error.kind is SMBClientErrorKind.TIMEOUT,
+            ) from error
 
-    def _reconnect(self) -> None:
-        with self._connection_lock:
+    def _reconnect_if_idle(self) -> bool:
+        with self._state:
+            if self._active != 1 or self._close_requested:
+                return False
+            self._resetting = True
+        try:
             try:
-                self._client.close()
+                self._disconnect()
             except SMBClientError:
                 pass
-            self._connected = False
-        self.connect()
-
-    def _timed(self, operation: Callable[[], Result], timeout: float) -> Result:
-        completed = threading.Event()
-        results: list[Result] = []
-        errors: list[BaseException] = []
-
-        def run() -> None:
-            try:
-                results.append(operation())
-            except BaseException as error:
-                errors.append(error)
-            finally:
-                completed.set()
-
-        threading.Thread(target=run, daemon=True).start()
-        if not completed.wait(timeout):
-            try:
-                self._client.close()
-            except SMBClientError:
-                pass
-            self._connected = False
-            raise SMBClientError(SMBClientErrorKind.TIMEOUT, "SMB operation timed out")
-        if errors:
-            raise errors[0]
-        return results[0]
+            self._ensure_connected()
+            return True
+        finally:
+            with self._state:
+                self._resetting = False
+                self._state.notify_all()
 
     def _paths(self, path: str, operation: str) -> tuple[str, str]:
         logical = self._normalize_path(path, operation)
@@ -478,7 +580,9 @@ class SMBStorage:
         )
 
     @staticmethod
-    def _storage_error(operation: str, path: str, error: SMBClientError) -> StorageError:
+    def _storage_error(
+        operation: str, path: str, error: SMBClientError, *, unverified_effect: bool = False
+    ) -> StorageError:
         mapping = {
             SMBClientErrorKind.NOT_FOUND: StorageErrorCode.NOT_FOUND,
             SMBClientErrorKind.PERMISSION_DENIED: StorageErrorCode.PERMISSION_DENIED,
@@ -491,7 +595,27 @@ class SMBStorage:
             SMBClientErrorKind.UNKNOWN: StorageErrorCode.UNKNOWN,
         }
         message = f"SMB {operation} failed ({error.kind.value})"
-        return StorageError(mapping[error.kind], operation, path, message, cause=error)
+        return StorageError(
+            mapping[error.kind],
+            operation,
+            path,
+            message,
+            cause=error,
+            unverified_effect=unverified_effect,
+        )
+
+
+def _timeout_error(
+    operation: str, path: str, *, unverified_effect: bool = False, not_applied: bool = False
+) -> StorageError:
+    error_type = StorageMutationNotApplied if not_applied else StorageError
+    return error_type(
+        StorageErrorCode.TIMEOUT,
+        operation,
+        path,
+        f"SMB {operation} failed (timeout)",
+        unverified_effect=unverified_effect,
+    )
 
 
 class SmbProtocolClient:
@@ -500,6 +624,10 @@ class SmbProtocolClient:
     def __init__(self) -> None:
         self._module: object | None = None
         self._config: SMBStorageConfig | None = None
+
+    @staticmethod
+    def _username(config: SMBStorageConfig) -> str | None:
+        return f"{config.domain}\\{config.username}" if config.domain else config.username or None
 
     def connect(self, config: SMBStorageConfig) -> None:
         try:
@@ -510,11 +638,10 @@ class SmbProtocolClient:
                 "SMB support is not installed; install the 'smb' project extra",
                 cause=error,
             ) from error
-        username = f"{config.domain}\\{config.username}" if config.domain else config.username
         try:
             smbclient.register_session(
                 config.host,
-                username=username or None,
+                username=self._username(config),
                 password=config.password or None,
                 port=config.port,
                 connection_timeout=config.connect_timeout,
@@ -525,17 +652,10 @@ class SmbProtocolClient:
         self._config = config
 
     def close(self) -> None:
-        if self._module is not None:
-            try:
-                if self._config is not None:
-                    self._module.delete_session(  # type: ignore[attr-defined]
-                        self._config.host,
-                        port=self._config.port,
-                        timeout=self._config.operation_timeout,
-                    )
-            except Exception as error:
-                raise self._convert_error(error) from error
+        # smbclient owns a process-wide connection cache. Another adapter may
+        # still be using the same host and port.
         self._module = None
+        self._config = None
 
     def list(self, path: str) -> Sequence[SMBClientEntry]:
         module, unc = self._request(path)
@@ -625,6 +745,8 @@ class SmbProtocolClient:
         if self._config is None:
             return {}
         return {
+            "username": self._username(self._config),
+            "password": self._config.password or None,
             "port": self._config.port,
             "connection_timeout": self._config.operation_timeout,
         }

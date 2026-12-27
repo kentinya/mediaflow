@@ -1267,6 +1267,19 @@ class OrganizerExecutor:
                 except StorageMutationRefused:
                     raise
                 except (StorageError, RuntimeError, OSError) as error:
+                    if isinstance(error, StorageError) and error.unverified_effect:
+                        # The verified copy may be the only remaining file if the source
+                        # delete finishes late. Preserve it and record the uncertain cleanup.
+                        raise StorageError(
+                            error.code,
+                            error.operation,
+                            error.path,
+                            str(error),
+                            unverified_effect=True,
+                            known_steps=("COPY", *error.known_steps),
+                            mutation_stage=error.mutation_stage or "cross_storage_delete_source",
+                            intermediate_path=error.intermediate_path,
+                        ) from error
                     raise PartialExecutionError(str(error), ("COPY",)) from error
         elif plan.operation is PlanOperation.COPY:
             if same_storage:

@@ -3,6 +3,7 @@ from __future__ import annotations
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -18,7 +19,7 @@ from mediaflow.infrastructure.sqlite_runtime import SQLiteTaskRepository
 
 
 class RetiredFileOperationTests(unittest.TestCase):
-    def test_reopen_removes_old_work_and_keeps_organizing_work(self) -> None:
+    def test_reopen_leaves_retired_file_operations_and_organizing_history_unchanged(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             database = root / "runtime.sqlite3"
@@ -77,7 +78,7 @@ class RetiredFileOperationTests(unittest.TestCase):
                             created_at=now,
                         )
                     )
-            with sqlite3.connect(database) as connection:
+            with closing(sqlite3.connect(database)) as connection, connection:
                 self.assertIsNone(
                     connection.execute(
                         "SELECT name FROM sqlite_master WHERE name='files_transfers'"
@@ -102,7 +103,6 @@ class RetiredFileOperationTests(unittest.TestCase):
                     [(command, command, now.isoformat()) for command in commands],
                 )
 
-            with sqlite3.connect(database) as connection:
                 connection.executemany(
                     "INSERT INTO operational_logs "
                     "(log_id, occurred_at, level, component, event, task_id) "
@@ -110,27 +110,11 @@ class RetiredFileOperationTests(unittest.TestCase):
                     [(command, now.isoformat(), command) for command in commands],
                 )
 
+            before = database.read_bytes()
             for _ in range(2):
                 with SQLiteTaskRepository(database) as repository:
                     self.assertEqual(
-                        [task.task_id for task in repository.list_tasks()], ["organize"]
+                        {task.task_id for task in repository.list_tasks()}, set(commands)
                     )
-                with sqlite3.connect(database) as connection:
-                    for table in (
-                        "task_items",
-                        "task_results",
-                        "operations_run_display",
-                        "file_locks",
-                        "operational_logs",
-                    ):
-                        self.assertEqual(
-                            connection.execute(f"SELECT task_id FROM {table}").fetchall(),
-                            [("organize",)],
-                        )
-                    self.assertIsNone(
-                        connection.execute(
-                            "SELECT name FROM sqlite_master WHERE name='files_transfers'"
-                        ).fetchone()
-                    )
-                    self.assertEqual(connection.execute("PRAGMA foreign_key_check").fetchall(), [])
+                self.assertEqual(database.read_bytes(), before)
                 self.assertEqual(media.read_bytes(), b"existing media")

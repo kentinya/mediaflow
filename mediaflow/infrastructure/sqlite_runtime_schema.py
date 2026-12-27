@@ -978,15 +978,13 @@ def _initialize_existing_runtime(connection: sqlite3.Connection) -> None:
     """Validate and minimally adjust one supported current runtime database.
 
     Runs inside the caller's write transaction.  Every current structure is
-    checked before any change. Retired file-operation Tasks and their
-    per-item evidence are removed in the same transaction.
+    checked before any change.
     """
 
     _assert_current_runtime_structure(connection)
     _migrate_manual_recovery_preparation_legacy_columns(connection)
     execute_script(connection, _ACCOUNT_TABLES_CREATE)
     _migrate_account_session_modes(connection)
-    _delete_retired_file_operations(connection)
     marker = connection.execute(
         "SELECT version FROM schema_version WHERE component='runtime'"
     ).fetchone()
@@ -1010,35 +1008,6 @@ def _migrate_account_session_modes(connection: sqlite3.Connection) -> None:
         """,
         (int(REMEMBER_ABSOLUTE.total_seconds()),),
     )
-
-
-def _delete_retired_file_operations(connection: sqlite3.Connection) -> None:
-    """Remove only durable state owned by the six retired file commands."""
-
-    connection.execute("DROP TABLE IF EXISTS files_transfers")
-    retired_tasks = f"""
-        SELECT task_id FROM tasks WHERE {task_command_family_sql("command")} IN (
-            'files_direct_command', 'files_delete', 'files_transfer',
-            'media_files_direct_command', 'media_files_delete', 'media_files_transfer'
-        )
-    """
-    if connection.execute(f"{retired_tasks} LIMIT 1").fetchone() is None:
-        return
-
-    # Children and claim state go first. File locks and operational logs
-    # do not have foreign keys, but are also owned by the recorded Task.
-    for table in (
-        "file_locks",
-        "operational_logs",
-        "pipeline_evidence",
-        "task_scheduling",
-        "task_initial_executions",
-        "operations_run_display",
-        "task_results",
-        "task_items",
-        "tasks",
-    ):
-        connection.execute(f"DELETE FROM {table} WHERE task_id IN ({retired_tasks})")
 
 
 def _assert_current_runtime_structure(connection: sqlite3.Connection) -> None:

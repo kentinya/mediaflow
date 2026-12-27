@@ -213,12 +213,22 @@ for (const kind of ["resource", "media"] as const) {
     if (resource) {
       await expect(first).toBeChecked();
       await page.getByRole("checkbox", { name: "选择全部" }).check();
-      await expect(
-        page.getByRole("button", { name: "批量整理" }),
-      ).toBeDisabled();
-      await expect(
-        page.getByText("每次最多整理 100 个项目，请减少选择。"),
-      ).toBeVisible();
+      await expect(rows.getByRole("checkbox", { checked: true })).toHaveCount(
+        112,
+      );
+      const admission = page.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname ===
+            "/api/resource-libraries/source/files/discoveries" &&
+          response.request().method() === "POST",
+      );
+      await page.getByRole("button", { name: "批量整理" }).click();
+      const response = await admission;
+      expect(response.status()).toBe(202);
+      expect(await response.json()).toMatchObject({
+        selection: { scopeCount: 112, refusedCount: 0 },
+        budgets: { maxPrimarySources: 100, capPrimarySources: true },
+      });
     } else {
       await expect(page.getByRole("table").getByRole("checkbox")).toHaveCount(
         0,

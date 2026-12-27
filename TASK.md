@@ -1,10 +1,11 @@
 # NO ACTIVE IMPLEMENTATION TASK
 
-Reopening an initialized configuration store no longer requests a write lock. Schema creation and
-missing cursor-key repair still recheck and write atomically. Journal mode is unchanged.
-Implemented from `13cf0fd3578ea16bdef23f302e378f47d0d026b7`.
+Runtime startup rejects stores missing `pipeline_evidence` before configuration publication.
+Reopening preserves retired file-operation data without changing the schema version or fresh layout.
+SMB bounds in-flight I/O, preserves shared sessions on timeout, and retains the verified copy
+when cross-Storage source deletion has an unverified outcome.
+Implemented from `be4e0c269d42b177a184ab7281238a50d0e3302a`.
 
-Validation: the new publication regression reproduced the old five-second lock failure and passes
-with the fix. Python discovery passed (2,235 tests, 7 skipped), as did static checks, 1,959 Web unit
-tests, the Web build, 12 Chromium journeys and installed-wheel checks. Docker release validation
-was not run because no daemon was running.
+T4 validation passed: 155 focused tests; Python discovery (2,248 tests, 7 fixture-gated skips);
+1,959 Web unit tests and 18 Chromium journeys; isolated Samba, installed wheel and recovery,
+and Docker malformed-startup, same-version restart and release-security checks.
