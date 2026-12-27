@@ -6,10 +6,7 @@ from dataclasses import dataclass
 
 from mediaflow.application.configuration_snapshot import ManagedConfigurationService
 from mediaflow.application.rules_workspace_commands import RULE_FAMILIES as RULE_WORKSPACE_FAMILIES
-from mediaflow.domain.configuration_management import (
-    RuntimeConfigurationNotConfigured,
-    RuntimeSnapshotUnavailable,
-)
+from mediaflow.domain.configuration_management import RuntimeConfigurationNotConfigured
 from mediaflow.interfaces.api_runtime import ApiRuntime, ApiRuntimeBinding
 
 # The current HTTP API shares one unversioned namespace: the segments after
@@ -157,9 +154,9 @@ def resolve_api_route(
         not recognition_submission_route
         and not storage_form_route
         and not storage_submission_route
-        and _is_management_only_setup(configuration_service, management_only)
         and _is_workflow_producing_route(method, parts)
         and not resource_library_save_route
+        and _is_management_only_setup(configuration_service, management_only)
     ):
         raise RuntimeConfigurationNotConfigured()
     binding = runtime.binding
@@ -214,14 +211,12 @@ def _is_management_only_setup(
         return False
     if configuration_service is None:
         return True
-    try:
-        if configuration_service.active() is not None:
-            return False
-        return not configuration_service.has_managed_activation()
-    except RuntimeSnapshotUnavailable:
-        # A prior managed installation is a recovery/unavailable state;
-        # the normal binding refresh will return that more specific error.
-        return False
+    # An unreadable Active is not fresh setup. Leave decoding to the runtime
+    # refresh, which reports the specific recovery state when needed.
+    return (
+        configuration_service.active_runtime_source() is None
+        and not configuration_service.has_managed_activation()
+    )
 
 
 def _is_workflow_producing_route(method: str, parts: list[str]) -> bool:

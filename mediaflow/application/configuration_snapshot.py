@@ -23,6 +23,7 @@ from mediaflow.domain.configuration_management import (
     ManagedConfigurationRepository,
     ManagedConfigurationRevision,
     ManagedConfigurationStatus,
+    PublishedRuntimeSource,
     RuntimeSnapshotUnavailable,
     bind_deployment_authority,
     portable_managed_configuration_document,
@@ -433,7 +434,9 @@ class ManagedConfigurationService:
         reader = getattr(self._repository, "deployment_database_locations", None)
         return tuple(reader()) if callable(reader) else ()
 
-    def load_published_runtime(self, document: object) -> RuntimeConfiguration:
+    def load_published_runtime(
+        self, document: object, *, deployment_database_locations: tuple[str, ...] | None = None
+    ) -> RuntimeConfiguration:
         """Load one immutable published snapshot for actual runtime consumption.
 
         New candidate input still goes through the strict loader.  A published
@@ -447,7 +450,11 @@ class ManagedConfigurationService:
         return load_published_runtime_configuration(
             copy.deepcopy(document),
             bootstrap_database_path=self._bootstrap_database_path,
-            deployment_database_locations=self.deployment_database_locations(),
+            deployment_database_locations=(
+                self.deployment_database_locations()
+                if deployment_database_locations is None
+                else deployment_database_locations
+            ),
         )
 
     def _carry_current_deployment_locator(self, document: dict[str, object]) -> None:
@@ -1706,6 +1713,9 @@ class ManagedConfigurationService:
 
     def active(self) -> ManagedConfigurationRevision | None:
         return self._repository.get_active_revision()
+
+    def active_runtime_source(self) -> PublishedRuntimeSource | None:
+        return self._repository.get_active_runtime_source()
 
     def _safe_active(self) -> ManagedConfigurationRevision | None:
         try:

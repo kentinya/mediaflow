@@ -4,7 +4,7 @@ import copy
 import json
 import math
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import StrEnum
@@ -1721,6 +1721,15 @@ class StorageConfigurationRepository(Protocol):
     ) -> tuple[ConfigurationChangeAudit, ...]: ...
 
 
+@dataclass(frozen=True, repr=False)
+class PublishedRuntimeSource:
+    """Exact persisted Active inputs from one read, decoded only on demand."""
+
+    evidence: tuple[object, ...]
+    read_revision: Callable[[], ManagedConfigurationRevision]
+    read_database_locations: Callable[[], tuple[str, ...]]
+
+
 class ManagedConfigurationRepository(Protocol):
     def create_revision(
         self, revision: ManagedConfigurationRevision
@@ -1754,6 +1763,8 @@ class ManagedConfigurationRepository(Protocol):
     ) -> ManagedConfigurationRevision: ...
 
     def get_active_revision(self) -> ManagedConfigurationRevision | None: ...
+
+    def get_active_runtime_source(self) -> PublishedRuntimeSource | None: ...
 
     def has_managed_activation(self) -> bool: ...
 

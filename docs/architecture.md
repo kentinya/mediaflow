@@ -106,6 +106,11 @@ the initial empty business configuration for a fresh installation. A publication
 startup. A previously published but unreadable Active requires explicit recovery. Startup and
 publication do not admit media work or deliveries.
 
+API refresh reuses one verified runtime binding only when a fresh SQLite read finds the exact
+same Active row and offline-restore locator record. Unchanged requests bypass document decoding
+and the API publication lock. A miss is checked again under that lock before validation and
+installation. Missing or invalid Active is never served from the cached binding.
+
 Current supported stores use configuration schema 12 and runtime schema 62 where applicable. A
 configuration-only store carries its `store_origin` marker. Previous or incompatible schemas are
 refused before writes. Reopening an initialized configuration store validates its markers,

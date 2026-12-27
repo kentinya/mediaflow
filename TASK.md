@@ -1,11 +1,11 @@
 # NO ACTIVE IMPLEMENTATION TASK
 
-Runtime startup rejects stores missing `pipeline_evidence` before configuration publication.
-Reopening preserves retired file-operation data without changing the schema version or fresh layout.
-SMB bounds in-flight I/O, preserves shared sessions on timeout, and retains the verified copy
-when cross-Storage source deletion has an unverified outcome.
-Implemented from `be4e0c269d42b177a184ab7281238a50d0e3302a`.
+API refresh reuses the verified runtime binding while the persisted Active row and offline-restore
+locator evidence are unchanged. Cache misses validate before adoption; missing or invalid Active
+never falls back to the cached binding. Existing Task pins remain unchanged.
 
-T4 validation passed: 155 focused tests; Python discovery (2,248 tests, 7 fixture-gated skips);
-1,959 Web unit tests and 18 Chromium journeys; isolated Samba, installed wheel and recovery,
-and Docker malformed-startup, same-version restart and release-security checks.
+T4 validation: 206 focused tests; Python discovery (2,252 tests, 7 fixture-gated skips);
+Web quality gates (1,959 Vitest results reused with the same Web tree); 39 real Chromium
+journeys; installed-wheel API and recovery checks; Docker release-security and restart/fault.
+For 100 unchanged managed status requests, revision decoding, integrity checks and runtime
+loading each dropped from 100 calls to one.

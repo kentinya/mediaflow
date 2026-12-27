@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import threading
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 
 from mediaflow.application.configuration_snapshot import ManagedConfigurationService
@@ -30,6 +30,7 @@ class ApiRuntimeBinding:
     runtime_settings: dict[str, object] | None = None
     # The saved definitions from this exact Active revision.
     automation_task_definitions: tuple = ()
+    _active_evidence: tuple[object, ...] | None = field(default=None, repr=False, compare=False)
 
 
 class ApiRuntime:
@@ -133,65 +134,87 @@ class ApiRuntime:
         self.binding = binding
 
     def refresh(self) -> ApiRuntimeBinding:
+        current = self.binding
+        if self._configuration_service is None:
+            return current
+        source = self._configuration_service.active_runtime_source()
+        if source is not None and source.evidence == current._active_evidence:
+            return current
+        # A concurrent request or publisher may already have installed another
+        # binding. Re-read Active under the lock before validating or adopting.
         with self.lock:
             return self.refresh_locked()
 
     def refresh_locked(self) -> ApiRuntimeBinding:
+        current = self.binding
         if self._configuration_service is None:
-            return self.binding
-        active = self._configuration_service.active()
-        if active is None and self._configuration_service.has_managed_activation():
-            marker = self._configuration_service.last_known_active()
+            return current
+        source = self._configuration_service.active_runtime_source()
+        if source is None:
+            if (
+                current.files_browser is None
+                and not self._configuration_service.has_managed_activation()
+            ):
+                return current
+            marker = self._configuration_service.last_known_active() or {}
             raise RuntimeSnapshotUnavailable(
                 "managed Active configuration is unavailable; runtime is fail-closed",
-                revision_id=marker.get("revisionId") if marker else None,
-                version=(marker.get("revisionSequence", marker.get("version")) if marker else None),
-                digest=marker.get("digest") if marker else None,
+                revision_id=marker.get("revisionId", current.snapshot_id),
+                version=marker.get("revisionSequence", marker.get("version")),
+                digest=marker.get("digest", current.snapshot_digest),
                 reason="active_missing",
             )
-        runtime = None
-        refreshed_status = None
-        if active is not None:
-            self._configuration_service.verify_integrity(active)
-            from mediaflow.infrastructure.configuration_snapshot import build_configuration_snapshot
-            from mediaflow.infrastructure.runtime_configuration import with_managed_snapshot
+        if source.evidence == current._active_evidence:
+            return current
 
-            try:
-                runtime = with_managed_snapshot(
-                    self._configuration_service.load_published_runtime(active.document),
-                    snapshot_id=active.revision_id,
-                    digest=active.digest,
-                    version=active.version,
-                )
-                refreshed_status = build_configuration_snapshot(runtime)
-            except Exception as error:
-                raise RuntimeSnapshotUnavailable(
-                    f"managed Active configuration {active.revision_id!r} is unavailable: "
-                    f"{type(error).__name__}",
-                    revision_id=active.revision_id,
-                    version=active.revision_sequence,
-                    digest=active.digest,
-                    reason="runtime_invalid",
-                ) from error
-        snapshot_id = active.revision_id if active else None
-        digest = active.digest if active else None
-        current = self.binding
+        from mediaflow.infrastructure.configuration_snapshot import build_configuration_snapshot
+        from mediaflow.infrastructure.runtime_configuration import with_managed_snapshot
+
+        active = source.read_revision()
+        self._configuration_service.verify_integrity(active)
+        try:
+            runtime = with_managed_snapshot(
+                self._configuration_service.load_published_runtime(
+                    active.document,
+                    deployment_database_locations=(
+                        source.read_database_locations()
+                        if self._configuration_service.bootstrap_database_path is not None
+                        else ()
+                    ),
+                ),
+                snapshot_id=active.revision_id,
+                digest=active.digest,
+                version=active.version,
+            )
+            refreshed_status = build_configuration_snapshot(runtime)
+        except Exception as error:
+            raise RuntimeSnapshotUnavailable(
+                f"managed Active configuration {active.revision_id!r} is unavailable: "
+                f"{type(error).__name__}",
+                revision_id=active.revision_id,
+                version=active.revision_sequence,
+                digest=active.digest,
+                reason="runtime_invalid",
+            ) from error
         if (
-            snapshot_id == current.snapshot_id
-            and digest == current.snapshot_digest
-            and (runtime is None or (current.files_browser is not None))
+            current._active_evidence is None
+            and current.files_browser is not None
+            and current.snapshot_id == active.revision_id
+            and current.snapshot_digest == active.digest
         ):
-            return current
-        if runtime is None or refreshed_status is None:
-            return current
-        if snapshot_id != current.snapshot_id:
+            # A local publication already prepared this binding. Promote it to
+            # a cache hit only after checking the actual persisted inputs.
+            confirmed = replace(current, _active_evidence=source.evidence)
+            self.adopt(confirmed)
+            return confirmed
+        if active.revision_id != current.snapshot_id:
             self._maximum_active_jobs_override = None
         # Construct every config-derived behavior before publishing one pointer.
         # A request captures this immutable binding and cannot combine a new pin
         # with admission or execute settings retained from the previous Active.
         candidate = self.build_binding(
-            snapshot_id=snapshot_id,
-            snapshot_digest=digest,
+            snapshot_id=active.revision_id,
+            snapshot_digest=active.digest,
             maximum_active_jobs=(
                 self._maximum_active_jobs_override
                 if self._maximum_active_jobs_override is not None
@@ -201,6 +224,7 @@ class ApiRuntime:
             metadata_policies=runtime.strategy.metadata_policies,
             runtime_revision=active,
             runtime_configuration=runtime,
+            active_evidence=source.evidence,
         )
         self.adopt(candidate)
         return candidate
@@ -215,6 +239,7 @@ class ApiRuntime:
         metadata_policies: tuple,
         runtime_revision=None,
         runtime_configuration=None,
+        active_evidence: tuple[object, ...] | None = None,
     ) -> ApiRuntimeBinding:
         files_browser = None
         if runtime_revision is not None and runtime_configuration is not None:
@@ -273,6 +298,7 @@ class ApiRuntime:
             files_browser,
             runtime_settings,
             tuple(getattr(runtime_configuration, "automation_task_definitions", ())),
+            active_evidence,
         )
 
     def delivery_lease_seconds(self) -> float:

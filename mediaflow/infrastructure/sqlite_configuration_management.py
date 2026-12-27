@@ -40,6 +40,7 @@ from mediaflow.domain.configuration_management import (
     ManagedStorageConfiguration,
     NamingPreviewEvidence,
     OrganizeAuthorityEvidence,
+    PublishedRuntimeSource,
     RecognitionStrategyTestEvidence,
     RuntimeSnapshotUnavailable,
     StorageConfigurationType,
@@ -731,12 +732,42 @@ class SQLiteConfigurationRepository:
                 "ORDER BY version DESC",
                 (ManagedConfigurationStatus.ACTIVE.value,),
             ).fetchall()
+        row = self._single_active_row(rows)
+        return self._read_active_revision(row) if row is not None else None
+
+    def get_active_runtime_source(self) -> PublishedRuntimeSource | None:
+        # A single SQLite read sees the revision and the restore locator in the
+        # same committed view, even when another process writes to this store.
+        with self._lock:
+            rows = self._connection.execute(
+                """
+                SELECT revision.*, (SELECT key_material FROM managed_internal_keys
+                                    WHERE key_name=?) AS runtime_locator_evidence
+                FROM managed_configuration_revisions AS revision
+                WHERE revision.status=? ORDER BY revision.version DESC
+                """,
+                (DEPLOYMENT_LOCATION_KEY_NAME, ManagedConfigurationStatus.ACTIVE.value),
+            ).fetchall()
+        row = self._single_active_row(rows)
+        if row is None:
+            return None
+        return PublishedRuntimeSource(
+            evidence=tuple(row),
+            read_revision=lambda: self._read_active_revision(row),
+            read_database_locations=lambda: self._parse_deployment_database_locations(
+                row["runtime_locator_evidence"]
+            ),
+        )
+
+    @staticmethod
+    def _single_active_row(rows: list[sqlite3.Row]) -> sqlite3.Row | None:
         if len(rows) > 1:
             raise RuntimeError("managed configuration has more than one Active revision")
-        if not rows:
-            return None
+        return rows[0] if rows else None
+
+    def _read_active_revision(self, row: sqlite3.Row) -> ManagedConfigurationRevision:
         try:
-            return self._revision(rows[0])
+            return self._revision(row)
         except Exception as error:
             marker = self.last_known_active()
             raise RuntimeSnapshotUnavailable(
@@ -790,7 +821,12 @@ class SQLiteConfigurationRepository:
         every managed document must match the bootstrap path exactly.
         """
 
-        raw = self.internal_key(DEPLOYMENT_LOCATION_KEY_NAME)
+        return self._parse_deployment_database_locations(
+            self.internal_key(DEPLOYMENT_LOCATION_KEY_NAME)
+        )
+
+    @staticmethod
+    def _parse_deployment_database_locations(raw: bytes | None) -> tuple[str, ...]:
         if raw is None:
             return ()
         try:
