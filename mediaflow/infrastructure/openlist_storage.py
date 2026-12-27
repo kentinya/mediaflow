@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import posixpath
+import re
 import threading
 import time
 from collections.abc import Callable, Iterator, Sequence
@@ -33,6 +34,8 @@ Result = TypeVar("Result")
 #: visible to OpenList's directory cache before the next request of the same
 #: file and before that file's verification read.
 MUTATION_SETTLE_SECONDS = 0.5
+_MAX_DIRECTORY_PAGES = 100
+_CONFLICT_403 = re.compile(r"file \[[^\r\n]+\] exists", re.IGNORECASE)
 
 
 @dataclass(frozen=True, repr=False)
@@ -148,6 +151,33 @@ class OpenListClient(Protocol):
     def close(self) -> None: ...
 
 
+def _iter_directory_entries(
+    list_page: Callable[[str, int, int], OpenListPage], path: str, per_page: int
+) -> Iterator[OpenListClientEntry]:
+    """Walk a directory without treating incomplete metadata as a complete result."""
+
+    total = None
+    seen: set[str] = set()
+    for page in range(1, _MAX_DIRECTORY_PAGES + 1):
+        response = list_page(path, page, per_page)
+        if total is None:
+            total = response.total
+        offset = (page - 1) * per_page
+        if response.total != total or len(response.entries) != min(per_page, total - offset):
+            raise OpenListClientError(OpenListClientErrorKind.INVALID_RESPONSE)
+        names = {entry.name for entry in response.entries}
+        if len(names) != len(response.entries) or not seen.isdisjoint(names):
+            raise OpenListClientError(OpenListClientErrorKind.INVALID_RESPONSE)
+        seen.update(names)
+        yield from response.entries
+        if offset + len(response.entries) == total:
+            return
+    raise OpenListClientError(
+        OpenListClientErrorKind.IO_ERROR,
+        f"OpenList directory exceeds the {_MAX_DIRECTORY_PAGES}-page traversal limit",
+    )
+
+
 class _LeasedStream:
     def __init__(self, stream: BinaryIO, semaphore: threading.BoundedSemaphore) -> None:
         self._stream = stream
@@ -228,16 +258,12 @@ class OpenListStorage:
         logical, remote = self._paths(path, "list")
 
         def operation() -> Sequence[StorageEntry]:
-            result: list[StorageEntry] = []
-            page = 1
-            while True:
-                response = self._client.list_page(remote, page, self._config.page_size)
-                if response.total < 0:
-                    raise OpenListClientError(OpenListClientErrorKind.INVALID_RESPONSE)
-                result.extend(self._domain_entry(logical, item) for item in response.entries)
-                if len(result) >= response.total or not response.entries:
-                    return tuple(result)
-                page += 1
+            return tuple(
+                self._domain_entry(logical, item)
+                for item in _iter_directory_entries(
+                    self._client.list_page, remote, self._config.page_size
+                )
+            )
 
         return self._execute("list", path, operation, retry=True)
 
@@ -686,25 +712,10 @@ class HttpOpenListClient:
                 datetime(1970, 1, 1, tzinfo=UTC),
             )
         parent = str(target.parent)
-        scanned = 0
-        page = 1
-        while True:
-            listing = self.list_page(parent, page, self._page_size)
-            if len(listing.entries) > self._page_size or listing.total < scanned + len(
-                listing.entries
-            ):
-                raise OpenListClientError(OpenListClientErrorKind.INVALID_RESPONSE)
-            for item in listing.entries:
-                if item.name == target.name:
-                    return item
-            scanned += len(listing.entries)
-            if not listing.entries:
-                if scanned < listing.total:
-                    raise OpenListClientError(OpenListClientErrorKind.INVALID_RESPONSE)
-                raise OpenListClientError(OpenListClientErrorKind.NOT_FOUND)
-            if scanned >= listing.total:
-                raise OpenListClientError(OpenListClientErrorKind.NOT_FOUND)
-            page += 1
+        for item in _iter_directory_entries(self.list_page, parent, self._page_size):
+            if item.name == target.name:
+                return item
+        raise OpenListClientError(OpenListClientErrorKind.NOT_FOUND)
 
     def _get_entry(self, path: str) -> OpenListClientEntry:
         return self._entry(
@@ -837,7 +848,12 @@ class HttpOpenListClient:
             return
         retry_after = response.headers.get("Retry-After")
         delay = float(retry_after) if retry_after and retry_after.isdigit() else None
-        kind = {
+        response.close()
+        raise OpenListClientError(self._status_kind(status), retry_after=delay)
+
+    @staticmethod
+    def _status_kind(status: int) -> OpenListClientErrorKind:
+        return {
             400: OpenListClientErrorKind.INVALID_REQUEST,
             401: OpenListClientErrorKind.AUTHENTICATION_FAILED,
             403: OpenListClientErrorKind.PERMISSION_DENIED,
@@ -850,8 +866,6 @@ class HttpOpenListClient:
             if status >= 500
             else OpenListClientErrorKind.UNKNOWN,
         )
-        response.close()
-        raise OpenListClientError(kind, retry_after=delay)
 
     def _envelope(self, response: object) -> object:
         try:
@@ -870,28 +884,10 @@ class HttpOpenListClient:
 
     @staticmethod
     def _raise_business(code: int, message: object) -> None:
-        text = message.lower() if isinstance(message, str) else ""
-        if "not found" in text:
-            kind = OpenListClientErrorKind.NOT_FOUND
-        elif "exist" in text:
-            kind = OpenListClientErrorKind.ALREADY_EXISTS
-        elif code == 401:
-            kind = OpenListClientErrorKind.AUTHENTICATION_FAILED
-        elif code == 403:
-            kind = OpenListClientErrorKind.PERMISSION_DENIED
-        elif code == 404:
-            kind = OpenListClientErrorKind.NOT_FOUND
-        elif code == 409:
-            kind = OpenListClientErrorKind.ALREADY_EXISTS
-        elif code == 429:
-            kind = OpenListClientErrorKind.RATE_LIMITED
-        elif code == 400:
-            kind = OpenListClientErrorKind.INVALID_REQUEST
-        elif code >= 500:
-            kind = OpenListClientErrorKind.CONNECTION_LOST
-        else:
-            kind = OpenListClientErrorKind.UNKNOWN
-        raise OpenListClientError(kind)
+        # OpenList's native Move/Copy/Rename can report a conflict in this 403 envelope.
+        if code == 403 and isinstance(message, str) and _CONFLICT_403.fullmatch(message.strip()):
+            raise OpenListClientError(OpenListClientErrorKind.ALREADY_EXISTS)
+        raise OpenListClientError(HttpOpenListClient._status_kind(code))
 
     @staticmethod
     def _entry(data: object, parent: str) -> OpenListClientEntry:
@@ -911,8 +907,12 @@ class HttpOpenListClient:
                 or not isinstance(modified, str)
             ):
                 raise TypeError
-            timestamp = datetime.fromisoformat(modified.replace("Z", "+00:00")).astimezone(UTC)
-        except (KeyError, TypeError, ValueError) as error:
+            timestamp = datetime.fromisoformat(modified)
+            # The OpenList v4 response serializes Go time.Time with an offset.
+            if timestamp.tzinfo is None:
+                raise ValueError("OpenList modification time has no timezone offset")
+            timestamp = timestamp.astimezone(UTC)
+        except (KeyError, OverflowError, TypeError, ValueError) as error:
             raise OpenListClientError(
                 OpenListClientErrorKind.INVALID_RESPONSE, cause=error
             ) from error

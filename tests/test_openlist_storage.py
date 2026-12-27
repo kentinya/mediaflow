@@ -688,6 +688,28 @@ class HttpOpenListClientContractTests(unittest.TestCase):
             )
         self.assertEqual(OpenListClientErrorKind.ALREADY_EXISTS, raised.exception.kind)
 
+    def test_business_message_cannot_override_a_status(self) -> None:
+        for code, message, expected in (
+            (401, "user does not exist", OpenListClientErrorKind.AUTHENTICATION_FAILED),
+            (
+                403,
+                "permission denied: file [movie.mkv] exists",
+                OpenListClientErrorKind.PERMISSION_DENIED,
+            ),
+            (403, "file [movie.mkv] does not exist", OpenListClientErrorKind.PERMISSION_DENIED),
+            (403, "credentials not found", OpenListClientErrorKind.PERMISSION_DENIED),
+            (404, "storage does not exist", OpenListClientErrorKind.NOT_FOUND),
+            (409, "object not found", OpenListClientErrorKind.ALREADY_EXISTS),
+            (429, "file [movie.mkv] exists", OpenListClientErrorKind.RATE_LIMITED),
+            (500, "file [movie.mkv] exists", OpenListClientErrorKind.CONNECTION_LOST),
+        ):
+            with (
+                self.subTest(code=code, message=message),
+                self.assertRaises(OpenListClientError) as raised,
+            ):
+                self.client._envelope(FakeResponse(200, {"code": code, "message": message}))
+            self.assertEqual(expected, raised.exception.kind)
+
     def test_empty_v4_directory_null_content_maps_to_empty_page(self) -> None:
         self.client._json = lambda *_args, **_kwargs: {"content": None, "total": 0}
         self.assertEqual(OpenListPage((), 0), self.client.list_page("/empty", 1, 100))
@@ -718,6 +740,9 @@ class _OpenListHttpServer:
         self.calls: list[tuple[str, str, dict[str, object] | None]] = []
         self.raw: dict[str, bytes] = {}
         self.list_failures: dict[int, str] = {}
+        self.list_responses: dict[int, dict[str, object]] = {}
+        self.business_failures: dict[str, tuple[int, str]] = {}
+        self.modified: dict[str, str] = {}
         self._lock = threading.Lock()
         state = self
 
@@ -762,7 +787,9 @@ class _OpenListHttpServer:
                 body = json.loads(raw or b"{}")
                 self._record("POST", body)
                 with state._lock:
-                    if self.path == "/api/fs/list":
+                    if self.path in state.business_failures:
+                        self._business(*state.business_failures[self.path])
+                    elif self.path == "/api/fs/list":
                         self._list(body)
                     elif self.path == "/api/fs/get":
                         self._get(body)
@@ -777,6 +804,10 @@ class _OpenListHttpServer:
                         self._envelope(None)
                     else:
                         self._business(405, "method not allowed")
+
+            def do_PUT(self) -> None:  # noqa: N802
+                self._record("PUT")
+                self._reply(405)
 
             def _list(self, body: dict[str, object]) -> None:
                 path = str(body.get("path", ""))
@@ -803,6 +834,9 @@ class _OpenListHttpServer:
                     return
                 if mode == "empty_total_9":
                     self._envelope({"content": [], "total": 9})
+                    return
+                if page in state.list_responses:
+                    self._envelope(state.list_responses[page])
                     return
                 value = state.entries.get(path)
                 if value is None:
@@ -868,7 +902,7 @@ class _OpenListHttpServer:
             "name": path.rsplit("/", 1)[-1],
             "size": 0 if directory else len(payload),
             "is_dir": directory,
-            "modified": "2026-01-01T00:00:00Z",
+            "modified": self.modified.get(path, "2026-01-01T00:00:00Z"),
         }
 
     def _relocate(self, source: str, target: str) -> None:
@@ -1117,6 +1151,127 @@ class HttpOpenListStorageTests(unittest.TestCase):
                 self.assertGreaterEqual(
                     len([call for call in server.calls if call[1] == "/api/fs/list"]), 1
                 )
+
+    def test_directory_walk_stops_at_the_limit_without_authorizing_upload(self) -> None:
+        server = self._start(
+            {
+                "/Downloads": (True, b""),
+                **{f"/Downloads/{name}.mkv": (False, b"x") for name in "abc"},
+            }
+        )
+        storage = self._storage(server, page_size=1)
+        self.addCleanup(storage.close)
+
+        with patch("mediaflow.infrastructure.openlist_storage._MAX_DIRECTORY_PAGES", 2):
+            for operation in (
+                lambda: storage.list(""),
+                lambda: storage.stat("c.mkv"),
+                lambda: storage.exists("missing.mkv"),
+                lambda: storage.write("c.mkv", b"unapproved"),
+            ):
+                server.calls.clear()
+                error = self.assert_code(StorageErrorCode.IO_ERROR, operation)
+                self.assertIn("2-page traversal limit", str(error.__cause__))
+                self.assert_metadata_only(server)
+                self.assertEqual([1, 2], [body["page"] for _, _, body in server.calls])
+            self.assertEqual("b.mkv", storage.stat("b.mkv").path)
+            first = storage.list_page("", limit=1)
+            second = storage.list_page("", limit=1, cursor=first.next_cursor)
+            third = storage.list_page("", limit=1, cursor=second.next_cursor)
+            self.assertEqual(["c.mkv"], [entry.path for entry in third.entries])
+            self.assertIsNone(third.next_cursor)
+            self.assertEqual((False, b"x"), server.entries["/Downloads/c.mkv"])
+
+    def test_directory_can_finish_on_the_last_allowed_page(self) -> None:
+        server = self._start(
+            {"/Downloads": (True, b""), **{f"/Downloads/{name}": (False, b"x") for name in "ab"}}
+        )
+        storage = self._storage(server, page_size=1)
+        self.addCleanup(storage.close)
+        with patch("mediaflow.infrastructure.openlist_storage._MAX_DIRECTORY_PAGES", 2):
+            self.assertEqual(["a", "b"], [entry.path for entry in storage.list("")])
+            self.assertFalse(storage.exists("missing"))
+        self.assert_metadata_only(server)
+        self.assertEqual([1, 2, 1, 2], [body["page"] for _, _, body in server.calls])
+
+    def test_inconsistent_directory_pages_fail_without_returning_partial_data(self) -> None:
+        server = self._start(
+            {"/Downloads": (True, b""), **{f"/Downloads/{name}": (False, b"x") for name in "abcd"}}
+        )
+        storage = self._storage(server, page_size=2)
+        self.addCleanup(storage.close)
+        a = server._document("/Downloads/a")
+        c = server._document("/Downloads/c")
+        d = server._document("/Downloads/d")
+        for response in (
+            {"content": [], "total": 4},
+            {"content": [c], "total": 4},
+            {"content": [c, d], "total": 5},
+            {"content": [a, c], "total": 4},
+            {"content": [c, c], "total": 4},
+        ):
+            with self.subTest(response=response):
+                server.list_responses[2] = response
+                self.assert_code(StorageErrorCode.IO_ERROR, lambda: storage.list(""))
+                self.assert_code(StorageErrorCode.IO_ERROR, lambda: storage.exists("missing"))
+                self.assert_code(StorageErrorCode.IO_ERROR, lambda: storage.stat("c"))
+        self.assert_metadata_only(server)
+
+    def test_openlist_http_times_require_an_offset_and_are_normalized(self) -> None:
+        path = "/Downloads/a.mkv"
+        server = self._start(
+            {"/Downloads": (True, b""), path: (False, b"media")}, get_mode="success"
+        )
+        storage = self._storage(server)
+        self.addCleanup(storage.close)
+        for wire_time, expected in (
+            (
+                "2024-01-01T08:00:00.123456789+08:00",
+                datetime(2024, 1, 1, microsecond=123456, tzinfo=UTC),
+            ),
+            ("2023-12-31T19:00:00-05:00", datetime(2024, 1, 1, tzinfo=UTC)),
+            ("2024-01-01T00:00:00Z", datetime(2024, 1, 1, tzinfo=UTC)),
+        ):
+            with self.subTest(wire_time=wire_time):
+                server.modified[path] = wire_time
+                self.assertEqual(expected, storage.stat("a.mkv").modified_at)
+                self.assertEqual(expected, storage.list_page("", limit=1).entries[0].modified_at)
+        server.modified[path] = "2024-01-01T00:00:00"
+        self.assert_code(StorageErrorCode.IO_ERROR, lambda: storage.stat("a.mkv"))
+        self.assert_code(StorageErrorCode.IO_ERROR, lambda: storage.list(""))
+        self.assert_code(StorageErrorCode.IO_ERROR, lambda: storage.list_page("", limit=1))
+        self.assert_code(StorageErrorCode.IO_ERROR, lambda: storage.read("a.mkv"))
+        self.assertFalse(any(path.startswith("/raw/") for _, path, _ in server.calls))
+
+    def test_explicit_403_conflict_and_ambiguous_500_keep_distinct_native_outcomes(self) -> None:
+        server = self._start(
+            {
+                "/Downloads": (True, b""),
+                "/Downloads/a.mkv": (False, b"media"),
+                "/Downloads/folder": (True, b""),
+            }
+        )
+        storage = self._storage(server)
+        self.addCleanup(storage.close)
+        server.business_failures["/api/fs/rename"] = (403, "file [other.mkv] exists")
+        conflict = self.assert_code(
+            StorageErrorCode.ALREADY_EXISTS, lambda: storage.move("a.mkv", "other.mkv")
+        )
+        self.assertFalse(conflict.unverified_effect)
+        self.assertEqual(["/api/fs/rename"], [path for _, path, _ in server.calls])
+        self.assertIn("/Downloads/a.mkv", server.entries)
+
+        server.calls.clear()
+        server.business_failures["/api/fs/rename"] = (500, "file [other.mkv] exists")
+        uncertain = self.assert_code(
+            StorageErrorCode.CONNECTION_LOST, lambda: storage.move("a.mkv", "folder/other.mkv")
+        )
+        self.assertTrue(uncertain.unverified_effect)
+        self.assertEqual(("MOVE",), uncertain.known_steps)
+        self.assertEqual("rename", uncertain.mutation_stage)
+        self.assertEqual("folder/a.mkv", uncertain.intermediate_path)
+        self.assertEqual(["/api/fs/move", "/api/fs/rename"], [path for _, path, _ in server.calls])
+        self.assertIn("/Downloads/folder/a.mkv", server.entries)
 
     def test_read_still_requests_the_download_link_and_streams_content(self) -> None:
         server = self._start(
