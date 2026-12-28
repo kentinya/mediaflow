@@ -5,6 +5,10 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import {
+  authorityIdentity,
+  normalizeRuleFormAuthority,
+} from "../../src/entities/rules/rules-form";
 import { accountForToken, submitSignIn } from "./auth";
 import {
   applyInventoryScrollViewport,
@@ -78,6 +82,74 @@ async function addNamingPolicy(page: Page, id: string, name: string) {
 }
 
 test.describe("Rules workspace experience (real Python)", () => {
+  test("published policy IDs survive explicit edit links and inventory refresh", async ({
+    page,
+  }) => {
+    const inventory = "/rules?section=namingPolicies";
+    await connectOn(page, inventory);
+    const subjectsCreatedInList = [
+      ["策略一&b)#?", "特殊字符规则"],
+      ["_internal", "下划线规则"],
+      ["bad%ZZ.js", "百分号规则"],
+    ] as const;
+    for (const [id, name] of subjectsCreatedInList)
+      await addNamingPolicy(page, id, name);
+    const imported = ["🎬".repeat(64), "已发布的 Unicode 上限规则"] as const;
+    const rulesApi = "/api/operations/rules";
+    const authority = await page.request.get(`${rulesApi}/form-authority`);
+    expect(authority.ok()).toBe(true);
+    const { active, families } = normalizeRuleFormAuthority(
+      await authority.json(),
+    );
+    const published = await page.request.post(
+      `${rulesApi}/objects/namingPolicies`,
+      {
+        headers: { Origin: new URL(page.url()).origin },
+        data: {
+          object: {
+            ...families.namingPolicies.values,
+            id: imported[0],
+            name: imported[1],
+          },
+          ...authorityIdentity(active),
+        },
+      },
+    );
+    expect(published.ok(), await published.text()).toBe(true);
+    await page.reload();
+    const calls = recordApiCalls(page);
+
+    for (const [id, name] of [...subjectsCreatedInList, imported]) {
+      if (id === "_internal")
+        await page.setViewportSize({ width: 390, height: 520 });
+      const row = page.getByRole("listitem").filter({ hasText: name });
+      const edit = row.getByRole("button", { name: "编辑", exact: true });
+      const card = page.getByRole("dialog", { name: `编辑命名规则 · ${name}` });
+
+      await edit.click();
+      await expect(card.getByLabel(/^ID/)).toHaveValue(id);
+      await discardOpenCard(page);
+      await expect(edit).toBeFocused();
+
+      const link = `/rules/edit/namingPolicies/${encodeURIComponent(id)}`;
+      const navigation = await page.goto(link);
+      expect(navigation?.status()).toBe(200);
+      expect(navigation?.headers()["content-type"]).toContain("text/html");
+      await expect(card.getByLabel(/^ID/)).toHaveValue(id);
+
+      await expect(page).toHaveURL(new URL(inventory, page.url()).href);
+      await page.reload();
+      await expect(row).toBeVisible();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+
+      await page.goto(link);
+      await expect(card.getByLabel(/^ID/)).toHaveValue(id);
+      await discardOpenCard(page);
+      await expect(row).toBeVisible();
+    }
+    expect(calls.filter((call) => call.method !== "GET")).toEqual([]);
+  });
+
   test("policy card identities and actions fit at desktop and narrow widths", async ({
     page,
   }) => {

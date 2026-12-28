@@ -102,6 +102,25 @@ export const rulesPayload = {
 };
 
 describe("normalizeRulesWorkspace", () => {
+  it("uses code points for published object IDs and their inventory cursors", () => {
+    const id = "🎬".repeat(64);
+    const payload = {
+      ...rulesPayload,
+      hasMore: true,
+      nextAfter: id,
+      sections: {
+        ...rulesPayload.sections,
+        namingPolicies: [{ ...rulesPayload.sections.namingPolicies[0], id }],
+      },
+    };
+    const received = normalizeRulesWorkspace(payload);
+    expect(received.sections.namingPolicies[0]?.id).toBe(id);
+    expect(received.nextAfter).toBe(id);
+    expect(() =>
+      normalizeRulesWorkspace({ ...payload, nextAfter: id + "🎬" }),
+    ).toThrow("invalid field: rules.nextAfter");
+  });
+
   it("accepts the bounded exact-Active graph and preserves type identity", () => {
     const model = normalizeRulesWorkspace(rulesPayload);
     expect(model.sections.recognitionConfigurations[0]?.id).toBe("C");

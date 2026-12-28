@@ -22,7 +22,11 @@ import {
   readRecord,
 } from "../shared/normalize";
 import type { RuleFamily } from "./rules-workspace";
-import { isRulesObjectId } from "./recognition-configuration";
+import {
+  isBlankRulesObjectId,
+  isRulesObjectId,
+  normalizeRulesObjectId,
+} from "./rules-object-id";
 
 export const RULE_FORM_FAMILIES = [
   "metadataPolicies",
@@ -371,7 +375,7 @@ export function normalizeRuleFormAuthority(value: unknown): RuleFormAuthority {
     catalogs[family] = values.map((raw, index) => {
       const item = readRecord(raw, `catalogs.${family}[${index}]`);
       return {
-        id: normalizeBoundedText(item.id, `catalogs.${family}.id`, 64),
+        id: normalizeRulesObjectId(item.id, `catalogs.${family}.id`),
         name: normalizeBoundedText(item.name, `catalogs.${family}.name`, 120),
         enabled: normalizeBoolean(item.enabled, `catalogs.${family}.enabled`),
       } satisfies RuleCatalogItem;
@@ -557,7 +561,7 @@ export function validateRuleCandidate(
   const spec = authority.families[family];
   const limits = authority.limits;
   const id = asText(value.id);
-  if (id.trim() === "") {
+  if (isBlankRulesObjectId(id)) {
     issues.push({ field: "id", message: "ID 为必填项。" });
   } else if (!isRulesObjectId(id)) {
     issues.push({

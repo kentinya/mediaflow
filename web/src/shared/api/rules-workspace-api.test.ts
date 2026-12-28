@@ -119,6 +119,8 @@ describe("Rules workspace API", () => {
       ".proof",
       "-proof",
       "_proof",
+      "策略&规则)#?",
+      "\uFEFF",
       "a".repeat(64),
     ]) {
       expect(isRulesObjectId(objectId), JSON.stringify(objectId)).toBe(true);
@@ -126,6 +128,8 @@ describe("Rules workspace API", () => {
     for (const objectId of [
       "",
       "   ",
+      "\u0085",
+      "\u001c",
       "a".repeat(65),
       "中".repeat(65),
       "proof/type",

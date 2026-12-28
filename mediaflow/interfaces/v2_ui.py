@@ -18,6 +18,8 @@ import re
 import threading
 from pathlib import Path, PurePosixPath
 
+from mediaflow.application.configuration_values import is_canonical_object_id
+
 # The Web namespace shares the process root with the build artifact: the entry
 # document is ``/`` and every emitted asset keeps the URL Vite wrote for it.
 WEB_ROOT = "/"
@@ -40,18 +42,7 @@ _CONTENT_TYPES = {
 
 _INDEX_PATHS = (WEB_ROOT,)
 
-# The one built-SPA deep route whose operator identity is backend data, not a
-# filename. The backend rules identifier contract
-# (``RulesWorkspaceCommandService``) accepts bounded IDs containing ``.``,
-# ``+``, ``@`` and internal spaces — including shapes such as ``proof.js``,
-# ``proof.env`` or ``proof.type.bak`` that merely look like files. A refresh or
-# direct entry of ``/rules/edit/<family>/<encoded-id>`` must therefore receive
-# the entry document regardless of how the identity segment reads. The check
-# below is anchored to that exact route shape: an allowlisted rules family and
-# exactly one identity segment using the backend's bounded ASCII grammar. WSGI
-# has already percent-decoded PATH_INFO, and traversal is refused before this
-# runs. Every other dotted path outside this route stays an unknown asset that
-# fails closed.
+# A policy edit URL carries a published object ID, not an asset filename.
 _RULES_EDIT_PREFIX = "/rules/edit/"
 _RULES_EDIT_FAMILIES = frozenset(
     {
@@ -61,36 +52,7 @@ _RULES_EDIT_FAMILIES = frozenset(
         "organizePolicies",
     }
 )
-_RULES_EDIT_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:@+ -]{0,63}")
-
-
-def _rules_edit_segments(path: str) -> tuple[str, ...]:
-    if not path.startswith(_RULES_EDIT_PREFIX):
-        return ()
-    return tuple(path[len(_RULES_EDIT_PREFIX) :].split("/"))
-
-
-def _is_rules_edit_route(path: str) -> bool:
-    """Whether the request path is exactly one supported rules edit route.
-
-    A match never serves artifact bytes by itself: it only classifies the
-    request as the SPA entry-document case, so the final segment is operator
-    identity data rather than a filename. The identity check mirrors the
-    backend rules command's bounded ASCII grammar, including file-like dotted
-    IDs.
-    """
-
-    parts = _rules_edit_segments(path)
-    if len(parts) != 2 or parts[0] not in _RULES_EDIT_FAMILIES:
-        return False
-    object_id = parts[1]
-    return _RULES_EDIT_ID.fullmatch(object_id) is not None
-
-
-def _is_rules_edit_route_shape(path: str) -> bool:
-    """Identify an exact rules edit URL, including invalid family/ID values."""
-
-    return len(_rules_edit_segments(path)) == 2
+_MALFORMED_PERCENT_ESCAPE = re.compile(r"%(?![0-9a-fA-F]{2})")
 
 
 _cache_lock = threading.Lock()
@@ -154,7 +116,7 @@ def reset_v2_ui_cache() -> None:
         _cache = None
 
 
-def v2_ui_asset(path: str) -> tuple[str, bytes] | None:
+def v2_ui_asset(path: str, *, request_uri: str | None = None) -> tuple[str, bytes] | None:
     """Resolve one Web request path inside the canonical root namespace.
 
     Known built asset paths and the entry document are served. Unknown
@@ -168,17 +130,21 @@ def v2_ui_asset(path: str) -> tuple[str, bytes] | None:
 
     if ".." in PurePosixPath(path).parts:
         return None
+    if path.startswith(_RULES_EDIT_PREFIX):
+        parts = path[len(_RULES_EDIT_PREFIX) :].split("/")
+        if len(parts) == 2:
+            family, object_id = parts
+            if family not in _RULES_EDIT_FAMILIES or not is_canonical_object_id(object_id):
+                return None
+            # Only the raw URL can distinguish a malformed escape from an
+            # encoded literal percent in an already decoded PATH_INFO.
+            if request_uri and _MALFORMED_PERCENT_ESCAPE.search(request_uri.partition("?")[0]):
+                return None
+            return v2_ui_assets().get(WEB_ROOT)
     assets = v2_ui_assets()
-    if _is_rules_edit_route_shape(path):
-        if not _is_rules_edit_route(path):
-            return None
-        return assets.get(WEB_ROOT)
     asset = assets.get(path)
     if asset is not None:
         return asset
-    # A dotted path is an unknown asset unless it is exactly one legal rules
-    # edit route, whose identity segment is operator data published by the
-    # backend, not a request for artifact files.
-    if PurePosixPath(path).suffix and not _is_rules_edit_route(path):
+    if PurePosixPath(path).suffix:
         return None
     return assets.get(WEB_ROOT)

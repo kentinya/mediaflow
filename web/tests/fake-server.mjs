@@ -6747,6 +6747,27 @@ const RULES_FORM_AUTHORITY = JSON.parse(
 );
 
 const RULES_STATES = new Map();
+const RULES_OBJECT_FAMILIES = new Set([
+  "metadataPolicies",
+  "namingPolicies",
+  "classificationPolicies",
+  "organizePolicies",
+]);
+
+function isFixtureRulesObjectId(value) {
+  if (typeof value !== "string") return false;
+  const characters = [...value];
+  return (
+    characters.length <= 64 &&
+    characters.some(
+      (char) =>
+        !/\p{White_Space}/u.test(char) && (char < "\u001c" || char > "\u001f"),
+    ) &&
+    !value.includes("/") &&
+    !value.includes("\\") &&
+    !value.includes("\0")
+  );
+}
 
 function rulesState(session) {
   const key = session ?? "shared";
@@ -8590,13 +8611,6 @@ const server = createServer(async (req, res) => {
   // exact-Active authority exactly like the Python API. Identity-bearing
   // segments arrive percent-encoded; they are decoded once, validated against
   // the backend grammar, and never re-encoded into a different identity.
-  const RULES_OBJECT_ID = /^[A-Za-z0-9][A-Za-z0-9_.:@+ -]{0,63}$/;
-  const RULES_OBJECT_FAMILIES = new Set([
-    "metadataPolicies",
-    "namingPolicies",
-    "classificationPolicies",
-    "organizePolicies",
-  ]);
   const rulesObjectsMatch = url.pathname.match(
     /^\/api\/operations\/rules\/objects\/([^/]+)(?:\/([^/]+)(?:\/(copy|impact|disable-impact|state\/(?:enable|disable)))?)?$/,
   );
@@ -8693,8 +8707,7 @@ const server = createServer(async (req, res) => {
       if (
         !object ||
         typeof object !== "object" ||
-        objectId === null ||
-        !RULES_OBJECT_ID.test(objectId) ||
+        !isFixtureRulesObjectId(objectId) ||
         body.expectedRevisionId !== active.revisionId ||
         body.expectedVersion !== active.version
       ) {
@@ -8726,8 +8739,7 @@ const server = createServer(async (req, res) => {
     const objectId = decodeSegment(rulesObjectsMatch[2]);
     if (
       !RULES_OBJECT_FAMILIES.has(family) ||
-      objectId === null ||
-      !RULES_OBJECT_ID.test(objectId)
+      !isFixtureRulesObjectId(objectId)
     ) {
       respond(400, { error: { code: "rules_invalid_request" } });
       return;
@@ -15845,30 +15857,24 @@ const server = createServer(async (req, res) => {
   }
   if (url.pathname.startsWith("/")) {
     const relative = url.pathname.slice(1);
-    // The same narrow rules-edit exception the production Python boundary
-    // serves: the identity segment of the allowlisted rules edit route is
-    // operator data published by the backend (dots included, file-like shapes
-    // such as proof.js / proof.env / proof.type.bak included), never a request
-    // for artifact files, so a refresh receives the entry document. Every
-    // other dotted path outside that route stays a 404 (Task 41.6).
+    // A published policy ID is an edit route, not a filename.
     let decodedPathname = url.pathname;
+    let decoded = true;
     try {
       decodedPathname = decodeURIComponent(url.pathname);
     } catch {
-      // Keep malformed percent escapes in the path so the identity grammar
-      // below rejects them just as the production WSGI route does.
+      decoded = false;
     }
     const rulesEditShape = decodedPathname.match(
-      /^\/rules\/edit\/([^/]+)\/([^/]+)$/,
+      /^\/rules\/edit\/([^/]*)\/([^/]*)$/,
     );
-    const rulesEditMatch = decodedPathname.match(
-      /^\/rules\/edit\/(metadataPolicies|namingPolicies|classificationPolicies|organizePolicies)\/([^/]+)$/,
-    );
-    const isRulesEditEntry =
-      rulesEditMatch !== null &&
-      /^[A-Za-z0-9][A-Za-z0-9_.:@+ -]{0,63}$/.test(rulesEditMatch[2]);
     if (rulesEditShape) {
-      if (!isRulesEditEntry) {
+      const [, family, objectId] = rulesEditShape;
+      if (
+        !decoded ||
+        !RULES_OBJECT_FAMILIES.has(family) ||
+        !isFixtureRulesObjectId(objectId)
+      ) {
         res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
         res.end("not found");
         return;

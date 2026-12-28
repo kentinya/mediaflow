@@ -3,11 +3,10 @@ import {
   normalizeBoundedCount,
   normalizeBoundedText,
   normalizeEnum,
-  normalizeIdentityText,
-  normalizeOptionalIdentityText,
   normalizeOptionalText,
   readRecord,
 } from "../shared/normalize";
+import { normalizeRulesObjectId } from "./rules-object-id";
 
 export const RULE_FAMILIES = [
   "recognitionConfigurations",
@@ -221,7 +220,7 @@ function normalizeItem(value: unknown, family: RuleFamily): RuleInventoryItem {
     "unreferenced",
   ] as const);
   const item: RuleInventoryItem = {
-    id: normalizeIdentityText(source.id, "item.id", 64),
+    id: normalizeRulesObjectId(source.id, "item.id"),
     name: normalizeBoundedText(source.name, "item.name", 160),
     description: normalizeOptionalText(
       source.description,
@@ -311,12 +310,8 @@ export function normalizeRulesWorkspace(value: unknown): RulesWorkspaceModel {
       ? false
       : normalizeBoolean(source.hasMore, "rules.hasMore");
   let nextAfter: string | null = null;
-  if (source.nextAfter !== undefined && source.nextAfter !== null) {
-    nextAfter = normalizeOptionalIdentityText(
-      source.nextAfter,
-      "rules.nextAfter",
-      64,
-    );
+  if (source.nextAfter != null && source.nextAfter !== "") {
+    nextAfter = normalizeRulesObjectId(source.nextAfter, "rules.nextAfter");
   }
   return {
     available,

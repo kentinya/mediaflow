@@ -129,7 +129,7 @@ def handle_api_request(
         # boundary only ever returns built artifact bytes.
         if method != "GET":
             return error_response(start_response, 405, "method_not_allowed", "GET required")
-        ui_asset = v2_ui_asset(path)
+        ui_asset = v2_ui_asset(path, request_uri=environ.get("REQUEST_URI"))
         if ui_asset is None:
             return error_response(start_response, 404, "not_found", "route was not found")
         content_type, body = ui_asset

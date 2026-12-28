@@ -13,6 +13,7 @@ import {
   RULES_INVENTORY_LIMITS,
   type RulesWorkspaceModel,
 } from "./rules-workspace";
+import { isRulesObjectId, normalizeRulesObjectId } from "./rules-object-id";
 
 import {
   CONDITION_FIELD_LABELS,
@@ -21,35 +22,7 @@ import {
 
 const CONDITION_FIELDS = Object.keys(CONDITION_FIELD_LABELS);
 const CONDITION_OPERATORS = Object.keys(OPERATOR_LABELS);
-
-/**
- * The identity a published Active rules object actually carries.
- *
- * Typed policy-object routes, copy/remove/state commands and deep-link
- * segments share this exact published grammar: any non-blank text up to 64
- * characters without `/`, `\` or NUL. Separators, blank input and length
- * limits stay enforced; the real published ID is never trimmed or rewritten.
- */
-export function isRulesObjectId(value: string): boolean {
-  return isRecognitionObjectId(value);
-}
-
-/**
- * The identity a published Active object actually carries.
- *
- * `ConfigurationObjectService._canonical_objects` accepts any non-blank ID up
- * to 64 characters without `/`, `\` or NUL. A recognition read that used the
- * narrower typed-policy grammar would reject legal published rows and hide the
- * whole inventory, so the recognition list, detail GET and `view` address share
- * exactly this rule. The URL layer percent-encodes the text; an ID no
- * published section can hold still fails before any request.
- */
-export function isRecognitionObjectId(value: string): boolean {
-  if (value.trim().length === 0 || [...value].length > 64) return false;
-  // The same three characters the published section rejects as separators or
-  // terminators; the string check avoids a control character in a regex.
-  return !value.includes("/") && !value.includes("\\") && !value.includes("\0");
-}
+export { isRulesObjectId, isRulesObjectId as isRecognitionObjectId };
 
 /**
  * The exact `view` identity a Rules address carries, or `null`.
@@ -67,7 +40,7 @@ export function readRecognitionViewId(
   const values = search.getAll(key);
   if (values.length !== 1) return null;
   const value = readExactSearchString(values[0]!);
-  return value !== null && isRecognitionObjectId(value) ? value : null;
+  return isRulesObjectId(value) ? value : null;
 }
 
 export interface RecognitionConfigurationRow {
@@ -172,8 +145,7 @@ function row(value: unknown): RecognitionConfigurationRow {
 
 function recognitionRow(value: unknown): RecognitionConfigurationRow {
   const identity = row(value);
-  if (!isRecognitionObjectId(identity.id))
-    throw new Error("invalid recognition ID");
+  if (!isRulesObjectId(identity.id)) throw new Error("invalid recognition ID");
   return identity;
 }
 
@@ -204,10 +176,9 @@ export function normalizeRecognitionConfigurationIndex(
     nextAfter =
       source.nextAfter === null
         ? null
-        : normalizeIdentityText(
+        : normalizeRulesObjectId(
             source.nextAfter,
             "recognition.index.nextAfter",
-            64,
           );
   }
   return {

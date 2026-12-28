@@ -9,6 +9,18 @@ import { formAuthorityPayload } from "../../features/rules/rules-form-fixtures";
 
 const authority = normalizeRuleFormAuthority(formAuthorityPayload);
 
+it("keeps the exact published ID in the form authority catalog", () => {
+  const id = `${"🎬".repeat(63)} `;
+  const result = normalizeRuleFormAuthority({
+    ...formAuthorityPayload,
+    catalogs: {
+      ...formAuthorityPayload.catalogs,
+      namingPolicies: [{ id, name: "Naming", enabled: true }],
+    },
+  });
+  expect(result.catalogs.namingPolicies[0]?.id).toBe(id);
+});
+
 describe("classification relative paths", () => {
   it("requires a safe path and accepts it without any MediaLibrary selection", () => {
     const candidate = {

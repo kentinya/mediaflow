@@ -324,6 +324,9 @@ raw-ID cursors. A family editor or test binds the selected object, candidate and
 references to the same observed revision. Search, browsing and tests do not create Drafts, call a
 provider unless the explicit test requires it, or mutate Storage.
 
+Policy edit links use the same published ID rule as the Rules API. The Web entry
+route reads the URL-decoded ID without trimming it or treating it as an asset.
+
 Object-scoped tests validate and analyze the selected candidate and necessary references. The
 complete-flow test separately checks the exact Active graph and safe target composition without
 constructing Storage adapters or probing the destination. Neither analysis nor Save grants execution

@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from urllib.parse import unquote
+from urllib.parse import quote, unquote_to_bytes
 
 from mediaflow.domain.security import ApiPermission, ResolvedApiPrincipal
 from mediaflow.infrastructure.sqlite_runtime import SQLiteTaskRepository
@@ -27,15 +27,15 @@ class ExplodingRepository:
 def request(api, path: str, method: str = "GET", token: str | None = "unused-token"):
     status = []
     headers = []
-    query = ""
-    if "?" in path:
-        path, query = path.split("?", 1)
+    request_uri = path
+    path, _, query = request_uri.partition("?")
     environ = {
         "REQUEST_METHOD": method,
         # WSGI servers expose PATH_INFO after percent-decoding the request
         # path; model that here so encoded spaces/slashes exercise the same
         # boundary as production.
-        "PATH_INFO": unquote(path),
+        "PATH_INFO": unquote_to_bytes(path).decode("latin-1"),
+        "REQUEST_URI": request_uri,
         "QUERY_STRING": query,
         "CONTENT_LENGTH": "0",
         "REMOTE_ADDR": "127.0.0.1",
@@ -328,6 +328,25 @@ class V2UiStaticTests(unittest.TestCase):
                 status, _, _ = request(self.api, path)
                 self.assertEqual(status, 404)
 
+    def test_rules_edit_routes_accept_canonical_encoded_ids(self) -> None:
+        for object_id in (
+            "策略一",
+            "a&b)#?",
+            "_internal",
+            "-draft.js",
+            "proof!.js",
+            "bad%ZZ.js",
+            " spaced ",
+            "\ufeff",
+            "影" * 64,
+        ):
+            path = f"/rules/edit/namingPolicies/{quote(object_id, safe='')}"
+            with self.subTest(object_id=object_id):
+                status, headers, body = request(self.api, f"{path}?ignored=%ZZ", token=None)
+                self.assertEqual(status, 200)
+                self.assertEqual(headers["Content-Type"], "text/html; charset=utf-8")
+                self.assertEqual(body, INDEX_BYTES)
+
     def test_rules_edit_route_allowlist_stays_narrow(self) -> None:
         """Only the supported rules edit shape falls back to the entry doc;
         unknown families, non-rules dotted assets and traversal keep failing
@@ -337,12 +356,15 @@ class V2UiStaticTests(unittest.TestCase):
             "/rules/edit/notAFamily/proof.type",
             "/rules/edit/notAFamily/ordinary-id",
             "/rules/other/namingPolicies/season.01",
-            "/rules/edit/namingPolicies/proof!.js",
-            "/rules/edit/namingPolicies/-invalid.js",
             "/rules/edit/namingPolicies/bad%ZZ.js",
             "/rules/edit/namingPolicies/proof%2Ftype.js",
             "/rules/edit/namingPolicies/proof%5Ctype.js",
+            "/rules/edit/namingPolicies/proof%00type.js",
+            "/rules/edit/namingPolicies/%20%20",
+            "/rules/edit/namingPolicies/%C2%85",
+            "/rules/edit/namingPolicies/%2E%2E",
             f"/rules/edit/namingPolicies/{'a' * 65}",
+            f"/rules/edit/namingPolicies/{quote('影' * 65, safe='')}",
             "/../../etc/passwd",
             "/notes.md",
             "/rules/edit/notAFamily/proof.type.bak",

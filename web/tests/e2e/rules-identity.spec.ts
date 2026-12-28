@@ -57,10 +57,12 @@ function recordApiTraffic(page: Page): string[] {
 }
 
 const ID_CASES = [
-  { raw: "proof+type", encoded: "proof%2Btype", label: "加号 ID" },
-  { raw: "proof@type", encoded: "proof%40type", label: "At ID" },
-  { raw: "proof type", encoded: "proof%20type", label: "空格 ID" },
-  { raw: "proof.type", encoded: "proof.type", label: "点号 ID" },
+  "proof+type",
+  "proof@type",
+  "proof type",
+  "proof.type",
+  "策略&规则)#?",
+  "bad%ZZ.js",
 ] as const;
 
 /**
@@ -168,22 +170,22 @@ test.describe("Rules object identity", () => {
     }
   });
 
-  test("[PATCH-20261215-1] plus, at, space and dot IDs open for edit through SPA navigation", async ({
+  test("published special-character IDs reopen through sign-in on their exact edit links", async ({
     page,
   }) => {
     await resetRules(page, "?empty=1");
-    for (const idCase of ID_CASES) {
-      await seedNamingPolicy(page, idCase.raw);
+    for (const id of ID_CASES) {
+      await seedNamingPolicy(page, id);
     }
-    for (const idCase of ID_CASES) {
+    for (const id of ID_CASES) {
       // Each direct entry is a fresh document: the token is memory-only, so
       // every entry reconnects and the AuthBoundary continuation returns to
       // the same identity-bearing edit route.
-      await page.goto(`/rules/edit/namingPolicies/${idCase.encoded}`);
+      await page.goto(`/rules/edit/namingPolicies/${encodeURIComponent(id)}`);
       await connectAs(page);
       const card = page.getByRole("dialog", { name: /编辑命名规则/ });
       await expect(card).toBeVisible();
-      await expect(card.getByLabel(/^ID/)).toHaveValue(idCase.raw);
+      await expect(card.getByLabel(/^ID/)).toHaveValue(id);
       await expect(page).toHaveURL(/\/rules\?section=namingPolicies$/);
     }
   });
