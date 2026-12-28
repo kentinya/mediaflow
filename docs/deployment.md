@@ -247,7 +247,9 @@ unusable Active requires explicit replacement in System Settings; startup never 
 Each Compose service also declares a bounded healthcheck. The healthcheck runs
 `python -m mediaflow.container_probe check --service <name>` inside the same
 container and repeats the read-only preflight. The API additionally requests
-the loopback `/health` endpoint. The Worker additionally reads the shared runtime
+the loopback `/health` endpoint with an 8-second HTTP timeout inside a 12-second
+Compose timeout for the whole probe. The other roles retain a 3-second Compose
+timeout. The Worker additionally reads the shared runtime
 database and requires a live, schema-compatible registration advertising
 organizing work.
 

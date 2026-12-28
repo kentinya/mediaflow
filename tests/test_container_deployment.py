@@ -1395,6 +1395,8 @@ class ContainerArtifactTests(unittest.TestCase):
                 "api",
                 "--url",
                 "http://127.0.0.1:8080/health",
+                "--timeout",
+                "8",
             ],
             "worker": [
                 "CMD",
@@ -1436,7 +1438,7 @@ class ContainerArtifactTests(unittest.TestCase):
                 self.assertIsNotNone(healthcheck, f"{name} must declare a healthcheck")
                 self.assertEqual(healthcheck["test"], expected_probes[name])
                 self.assertEqual(healthcheck["retries"], 5)
-                self.assertEqual(healthcheck["timeout"], "3s")
+                self.assertEqual(healthcheck["timeout"], "12s" if name == "api" else "3s")
                 self.assertEqual(healthcheck["start_period"], "15s")
                 self.assertEqual(healthcheck["interval"], "10s")
                 targets = {item["target"] for item in definition["volumes"]}

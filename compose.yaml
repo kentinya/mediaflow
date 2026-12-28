@@ -54,6 +54,8 @@ services:
     command: ["api"]
     healthcheck:
       <<: *mediaflow-healthcheck
+      # Leave time for preflight in addition to the loopback HTTP deadline.
+      timeout: 12s
       test:
         [
           "CMD",
@@ -65,6 +67,8 @@ services:
           "api",
           "--url",
           "http://127.0.0.1:8080/health",
+          "--timeout",
+          "8",
         ]
     # The container listener is the fixed container port 8080, which is also
     # what the healthcheck above requests.  MEDIAFLOW_API_PORT here is the host

@@ -1,8 +1,10 @@
 # NO ACTIVE IMPLEMENTATION TASK
 
-Task details report scheduled manual organizing as a Worker workflow, including
-after settlement and restart. Unscheduled legacy records keep their synchronous
-label. Execution, cancellation and recovery behavior are unchanged.
+Authentication limits now share atomic, durable counters between API processes using the same
+SQLite database. The Compose API healthcheck uses an 8-second HTTP timeout within a 12-second
+probe budget. Other service probes and password hashing are unchanged.
 
-T3 validation: Python offline suite (2,283 tests, 7 fixture-gated skips),
-two real Chromium journeys, and Python and Web static checks.
+T4 validation: 2,288 offline Python tests (7 fixture-gated skips), 1,968 Web tests,
+17 real Chromium account journeys, static checks, installed-wheel and Docker release-security
+smoke. Two real API processes shared throttling across restart. Under a one-CPU container quota,
+1,037 concurrent sign-ins succeeded; all nine full probe executions passed.
