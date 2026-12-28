@@ -721,3 +721,102 @@ test("a wrong same-name candidate reaches the Task Center with its saved correct
     expect.objectContaining({ year: 2024 }),
   );
 });
+
+test("Files verifies episode-only TV in season one and defaults correction to TV", async ({
+  page,
+  request,
+}, testInfo) => {
+  test.setTimeout(180_000);
+  const readyFile = "剧名 EP55.mkv";
+  const missingFile = "误写剧名 EP56.mkv";
+  await request.post(`${BASE}/__harness__/register-manual-worker`);
+  await clearProbeCalls(request);
+  await connect(page);
+  await page.getByRole("link", { name: "Files", exact: true }).click();
+  await page
+    .getByRole("button", { name: /source/ })
+    .first()
+    .click();
+  await page.getByRole("button", { name: "EpisodeProbe", exact: true }).click();
+  for (const name of [readyFile, missingFile]) {
+    await page.getByRole("checkbox", { name: `选择 ${name}` }).check();
+  }
+  await page.getByRole("button", { name: "批量整理" }).click();
+  await expect(page).toHaveURL(/organizeDiscovery=/);
+  const discoveryId = new URL(page.url()).searchParams.get(
+    "organizeDiscovery",
+  )!;
+  const firstPreview = await driveDiscoveryFor(page, request, discoveryId);
+
+  const card = page.getByRole("dialog", { name: "整理所选文件" });
+  const overview = card.getByRole("region", { name: "本次整理概览" });
+  await expect(
+    overview.getByRole("button", { name: `查看 ${readyFile}` }),
+  ).toContainText("可确认");
+  const calls = await probeCalls(request);
+  expect(calls).toHaveLength(4);
+  expect(calls).toEqual(
+    expect.arrayContaining([
+      { mediaType: "tv", title: "剧名", year: null },
+      { providerId: "833", season: 1 },
+      { mediaType: "tv", title: "误写剧名", year: null },
+      { providerId: "834", season: 1 },
+    ]),
+  );
+
+  await overview.getByRole("button", { name: `查看 ${missingFile}` }).click();
+  await expect(card.getByText("修正作品搜索")).toBeVisible();
+  await expect(card.getByLabel("作品类型")).toHaveValue("tv");
+  await expect(
+    card.getByText(/^上次修正未通过验证：.*Season 1 .*missing episode\(s\) 56/),
+  ).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 640 });
+  await card.getByLabel("作品类型").scrollIntoViewIfNeeded();
+  await card.screenshot({
+    path: testInfo.outputPath("episode-correction-narrow.png"),
+  });
+  await card.getByLabel("搜索标题").fill("剧名");
+  await card.getByRole("button", { name: "搜索元数据" }).click();
+  await card.getByRole("radio", { name: /剧名 \(2020\).*剧集/ }).check();
+  await saveDialogDecision(page, card);
+  expect(await driveDiscoveryFor(page, request, discoveryId)).not.toBe(
+    firstPreview,
+  );
+  await expect(
+    overview.getByRole("heading", { name: "整理方案已更新" }),
+  ).toBeVisible();
+  await expect(
+    overview.getByRole("button", { name: `查看 ${missingFile}` }),
+  ).toContainText("可确认");
+
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await card.getByRole("button", { name: /整批复核/ }).click();
+  const targets = card.getByRole("region", { name: "来源与目标" });
+  await expect(targets).toContainText(
+    "Season 01/剧名 - S01E55 - Episode 55.mkv",
+  );
+  await expect(targets).toContainText(
+    "Season 01/剧名 - S01E56 - Episode 56.mkv",
+  );
+  await card.screenshot({
+    path: testInfo.outputPath("episode-targets-desktop.png"),
+  });
+
+  await card.getByRole("button", { name: "确认整理 2 项" }).click();
+  await expect(page).toHaveURL(/\/resourcelib\/files\?.*run=/);
+  const taskId = new URL(page.url()).searchParams.get("run");
+  const worker = await request.post(`${BASE}/__harness__/run-manual-worker`);
+  expect(worker.ok()).toBe(true);
+  expect(await worker.json()).toMatchObject({
+    completed: true,
+    taskId,
+    itemCount: 2,
+    status: "completed",
+  });
+  const detail = page.getByRole("dialog", { name: "运行详情" });
+  await expect(
+    detail
+      .getByRole("region", { name: "文件结果" })
+      .getByText("成功2", { exact: true }),
+  ).toBeVisible();
+});

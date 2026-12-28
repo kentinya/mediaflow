@@ -252,6 +252,10 @@ _SEASON_PROBE_CANDIDATES = (
         countries=("US",),
     ),
 )
+_EPISODE_PROBE_CANDIDATES = {
+    title: MediaCandidate("tmdb", provider_id, MediaType.TV, title, year=2020)
+    for title, provider_id in (("剧名", "833"), ("误写剧名", "834"))
+}
 
 
 class _SeasonProbeMetadataProvider(_YearSensitiveMetadataProvider):
@@ -267,7 +271,10 @@ class _SeasonProbeMetadataProvider(_YearSensitiveMetadataProvider):
     """
 
     def __init__(self, candidates, *, episodes: tuple[int, ...] = ()) -> None:
-        super().__init__((*candidates, *_SEASON_PROBE_CANDIDATES), episodes=episodes)
+        super().__init__(
+            (*candidates, *_SEASON_PROBE_CANDIDATES, *_EPISODE_PROBE_CANDIDATES.values()),
+            episodes=episodes,
+        )
 
     @staticmethod
     def _probe_title(query) -> str | None:
@@ -277,7 +284,24 @@ class _SeasonProbeMetadataProvider(_YearSensitiveMetadataProvider):
         )
         return str(title) if normalized == SEASON_PROBE_TITLE else None
 
+    def _episode_probe_search(self, media_type, query):
+        title = getattr(query, "title_candidate", getattr(query, "title", query))
+        candidate = _EPISODE_PROBE_CANDIDATES.get(title)
+        if candidate is None:
+            return None
+        self.search_calls.append(
+            {"mediaType": media_type, "title": title, "year": getattr(query, "year", None)}
+        )
+        return (candidate,) if media_type == "tv" else ()
+
+    def search_movie(self, query, policy=None, **kwargs):
+        probe = self._episode_probe_search("movie", query)
+        return probe if probe is not None else super().search_movie(query, policy, **kwargs)
+
     def search_tv(self, query, policy=None, **kwargs):
+        probe = self._episode_probe_search("tv", query)
+        if probe is not None:
+            return probe
         title = self._probe_title(query)
         if title is None:
             return super().search_tv(query, policy, **kwargs)
@@ -287,6 +311,21 @@ class _SeasonProbeMetadataProvider(_YearSensitiveMetadataProvider):
         return _SEASON_PROBE_CANDIDATES
 
     def get_season(self, provider_id, season, policy=None, **kwargs):
+        if provider_id in ("833", "834"):
+            self.search_calls.append({"providerId": provider_id, "season": season})
+            if season != 1:
+                raise MetadataError(MetadataErrorCode.NOT_FOUND, "season not found")
+            episodes = (55, 56) if provider_id == "833" else (55,)
+            return MediaIdentity(
+                "tmdb",
+                provider_id,
+                MediaType.TV,
+                "Season 1",
+                season=season,
+                episode_metadata=tuple(
+                    EpisodeIdentity(number, f"Episode {number}") for number in episodes
+                ),
+            )
         if provider_id not in (_SEASON_PROBE_WRONG_ID, _SEASON_PROBE_RIGHT_ID):
             return super().get_season(provider_id, season, policy, **kwargs)
         self.calls += 1
@@ -443,6 +482,12 @@ def build_managed_state(
     season_file = season_root / f"{SEASON_PROBE_TITLE}.2024.S04E01.mkv"
     season_file.write_bytes(b"season probe synthetic media")
     os.utime(season_file, (time.time() - 86400, time.time() - 86400))
+    episode_root = source_root / "EpisodeProbe"
+    episode_root.mkdir(parents=True, exist_ok=True)
+    for filename in ("剧名 EP55.mkv", "误写剧名 EP56.mkv"):
+        episode_file = episode_root / filename
+        episode_file.write_bytes(b"episode-only synthetic media")
+        os.utime(episode_file, (time.time() - 86400, time.time() - 86400))
     (dialog_root / "DialogPrepAction.2026.mkv").write_bytes(
         b"slice53 preparation analysis action synthetic media"
     )
@@ -850,6 +895,38 @@ def build_managed_state(
                 ],
             },
         },
+    )
+    document["metadataPolicies"].append(
+        {
+            "id": "episode-probe",
+            "providerId": "tmdb",
+            "mediaQueryType": "auto",
+            "automaticThreshold": 80,
+        }
+    )
+    document["recognitionConfigurations"].append(
+        {
+            "id": "episode-probe",
+            "name": "Episode probe",
+            "metadataPolicy": "episode-probe",
+            "namingPolicy": "B",
+            "classificationPolicy": "B",
+            "organizePolicy": "A",
+            "mediaLibraryId": "tv",
+            "matches": [
+                {
+                    "id": "episode-probe-video",
+                    "priority": 122,
+                    "score": 100,
+                    "stopOnMatch": True,
+                    "condition": {
+                        "field": "path",
+                        "operator": "contains",
+                        "value": "/EpisodeProbe/",
+                    },
+                }
+            ],
+        }
     )
     # RO-2/AC-16: a Files 整理 selection resolves each source's RecognitionType
     # through the *pinned* RecognitionRule.  A library whose sources are meant to

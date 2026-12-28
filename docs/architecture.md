@@ -190,6 +190,12 @@ cannot create a verified provider identity by itself. For episode NFO, `showtitl
 series query when nonempty. Otherwise the filename or directory supplies the series name. The
 configured provider verifies the work and requested episodes.
 
+With an Auto MetadataPolicy, a parsed season or episode selects TV lookup; otherwise lookup is
+for a movie. Explicit query types take precedence. For a TV match with episodes, the provider
+verifies them in the parsed season (including season 0), or season 1 if none was parsed. Naming
+uses the verified identity's season, without changing the parser evidence. Metadata correction
+starts from the lookup type that produced the finding.
+
 ## Storage abstraction
 
 The domain Storage port covers List, Stat, Exists, Read, Write, CreateDirectory, Move, Copy, Delete,

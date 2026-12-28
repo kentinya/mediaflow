@@ -308,6 +308,7 @@ class MetadataIdentificationResult:
     match: CandidateMatchResult | None = None
     query: str = ""
     error: MetadataError | None = None
+    lookup_media_type: MediaType | None = None
 
     @property
     def recognition_type_id(self) -> str:

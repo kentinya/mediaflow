@@ -8,6 +8,7 @@ from mediaflow.application.classification import (
     ClassificationPolicyRegistry,
     ClassificationPreviewService,
 )
+from mediaflow.application.media_parser import MediaParserService
 from mediaflow.application.metadata import (
     CandidateMatcher,
     MetadataCache,
@@ -34,6 +35,7 @@ from mediaflow.domain.naming import NamingResult
 from mediaflow.domain.parser import (
     EvidenceConfidence,
     EvidenceSource,
+    FileContext,
     ParseEvidence,
     ParseResult,
 )
@@ -1028,6 +1030,97 @@ class SeasonRecordingProvider(FakeProvider):
                 EpisodeIdentity(number, f"Episode {number}") for number in episodes
             ),
         )
+
+
+class EpisodeOnlyIdentificationTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.recognition = RecognitionResult(RecognitionType("C", "Type C"))
+        self.policy = MetadataPolicy("auto", "tmdb", automatic_threshold=80)
+        self.candidate = MediaCandidate("tmdb", "55", MediaType.TV, "剧名")
+
+    @staticmethod
+    def parse(filename):
+        return MediaParserService().parse(FileContext("local", "source", filename, filename))
+
+    def test_auto_queries_tv_and_verifies_the_requested_episode_in_the_effective_season(self):
+        for marker, parsed_season, effective_season in (
+            ("EP55", None, 1),
+            ("E55", None, 1),
+            ("第55集", None, 1),
+            ("S00E55", 0, 0),
+            ("S02E55", 2, 2),
+        ):
+            with self.subTest(marker=marker):
+                provider = SeasonRecordingProvider((self.candidate,), {"55": (55,)})
+                service = MetadataIdentificationService(MetadataProviderRegistry((provider,)))
+                parsed = self.parse(f"剧名 {marker}.mkv")
+                self.assertEqual((parsed.season, parsed.episodes), (parsed_season, (55,)))
+
+                result = service.identify(self.recognition, parsed, self.policy)
+
+                self.assertEqual(result.status, MetadataIdentificationStatus.MATCHED)
+                self.assertEqual(result.lookup_media_type, MediaType.TV)
+                self.assertEqual(result.identity.recognition_type_id, "C")
+                self.assertEqual(result.identity.season, effective_season)
+                self.assertEqual(result.identity.episodes, (55,))
+                self.assertEqual(result.identity.episode_title, "Episode 55")
+                season_call = f"get_season:55:{effective_season}"
+                self.assertEqual(
+                    provider.calls,
+                    ["search_tv", season_call, "get_tv:55"]
+                    if parsed_season == 2
+                    else ["search_tv", "get_tv:55", season_call],
+                )
+
+    def test_auto_ordinary_movie_and_explicit_movie_policy_only_search_movies(self):
+        for query_type, filename in (
+            (MediaQueryType.AUTO, "Movie.1999.mkv"),
+            (MediaQueryType.MOVIE, "剧名 EP55.mkv"),
+        ):
+            with self.subTest(query_type=query_type):
+                provider = SeasonRecordingProvider((self.candidate,), {"55": (55,)})
+                service = MetadataIdentificationService(MetadataProviderRegistry((provider,)))
+                result = service.identify(
+                    self.recognition,
+                    self.parse(filename),
+                    replace(self.policy, media_query_type=query_type),
+                )
+                self.assertEqual(result.status, MetadataIdentificationStatus.MATCHED)
+                self.assertEqual(result.identity.media_type, MediaType.MOVIE)
+                self.assertEqual(provider.calls, ["search_movie", "get_movie"])
+
+    def test_unavailable_default_season_episode_is_a_metadata_mismatch(self):
+        provider = SeasonRecordingProvider((self.candidate,), {"55": (54,)})
+        service = MetadataIdentificationService(MetadataProviderRegistry((provider,)))
+        result = service.identify(self.recognition, self.parse("剧名 EP55.mkv"), self.policy)
+
+        self.assertEqual(result.status, MetadataIdentificationStatus.METADATA_MISMATCH)
+        self.assertIsNone(result.identity)
+        self.assertEqual(result.lookup_media_type, MediaType.TV)
+        self.assertEqual(provider.calls, ["search_tv", "get_tv:55", "get_season:55:1"])
+        self.assertIn("Season 1 for '剧名' is missing episode(s) 55", result.match.reasons)
+
+    def test_existing_threshold_requires_confirmation_then_selection_verifies_season(self):
+        provider = SeasonRecordingProvider((self.candidate,), {"55": (55,)})
+        service = MetadataIdentificationService(MetadataProviderRegistry((provider,)))
+        parsed = self.parse("剧名 EP55.mkv")
+        policy = replace(self.policy, automatic_threshold=90)
+
+        result = service.identify(self.recognition, parsed, policy)
+        self.assertEqual(result.status, MetadataIdentificationStatus.NEED_CONFIRM)
+        self.assertIsNone(result.identity)
+        self.assertEqual(provider.calls, ["search_tv"])
+
+        selected = service.identify_by_provider_id(
+            self.recognition,
+            result.match.best_candidate.provider_id,
+            MediaType.TV,
+            policy,
+            parsed=parsed,
+        )
+        self.assertEqual(selected.status, MetadataIdentificationStatus.MATCHED)
+        self.assertEqual((selected.identity.season, selected.identity.episode), (1, 55))
+        self.assertEqual(provider.calls, ["search_tv", "get_tv:55", "get_season:55:1"])
 
 
 class TVSeasonIdentificationTests(unittest.TestCase):

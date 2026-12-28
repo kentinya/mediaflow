@@ -5,6 +5,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
+from mediaflow.application.metadata import inferred_lookup_media_type
 from mediaflow.domain.media_evidence import PipelineEvidence
 from mediaflow.domain.metadata import (
     MediaQueryType,
@@ -59,10 +60,7 @@ class MetadataCorrectionService:
         existing = self._repository.get_metadata_correction_for_item(item.item_id)
         if existing is not None:
             return self._reopen(existing, item, outcome, evidence, now)
-        media_type = {
-            MediaQueryType.MOVIE: MediaType.MOVIE,
-            MediaQueryType.TV: MediaType.TV,
-        }.get(policy.query_type, MediaType.TV if parsed.season is not None else MediaType.MOVIE)
+        media_type = identification.lookup_media_type or inferred_lookup_media_type(policy, parsed)
         original_query = (parsed.title_candidate or identification.query).strip()
         review = MetadataCorrectionReview(
             str(uuid5(NAMESPACE_URL, f"metadata-correction:{item.item_id}")),

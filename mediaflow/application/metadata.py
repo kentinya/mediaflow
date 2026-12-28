@@ -340,11 +340,7 @@ class MetadataIdentificationService:
                 media_type_override
             ):
                 raise ValueError("MetadataPolicy query type does not permit the selected identity")
-            media_type = (
-                media_type_override
-                or _expected_media_type(policy)
-                or (MediaType.TV if parsed.season is not None else MediaType.MOVIE)
-            )
+            media_type = media_type_override or inferred_lookup_media_type(policy, parsed)
             effective_policy = (
                 replace(
                     policy,
@@ -393,16 +389,19 @@ class MetadataIdentificationService:
                     )
                 )
             if required_season:
-                return self._identify_tv_with_season_validation(
-                    recognition,
-                    scoring_parsed,
-                    candidates,
-                    effective_policy,
-                    provider,
-                    force_refresh,
-                    consume_request,
-                    lambda: remaining_requests,
-                    year_evidence_only=not manual_search,
+                return replace(
+                    self._identify_tv_with_season_validation(
+                        recognition,
+                        scoring_parsed,
+                        candidates,
+                        effective_policy,
+                        provider,
+                        force_refresh,
+                        consume_request,
+                        lambda: remaining_requests,
+                        year_evidence_only=not manual_search,
+                    ),
+                    lookup_media_type=media_type,
                 )
             match = self._matcher.match(scoring_parsed, candidates, effective_policy)
             enriched_identities = {}
@@ -425,13 +424,7 @@ class MetadataIdentificationService:
                     # A TV match still needs its season verification/identity
                     # lookup after enrichment; S02+ validation reserves its own
                     # explicit season-plus-identity budget in its own branch.
-                    reserve_requests=(
-                        1
-                        if media_type is MediaType.TV
-                        and parsed.season is not None
-                        and parsed.episodes
-                        else 0
-                    ),
+                    reserve_requests=1 if media_type is MediaType.TV and parsed.episodes else 0,
                 )
                 match = self._matcher.match(scoring_parsed, candidates, effective_policy)
             if match.status is not CandidateMatchStatus.MATCHED or match.best_candidate is None:
@@ -440,7 +433,11 @@ class MetadataIdentificationService:
                     CandidateMatchStatus.AMBIGUOUS: MetadataIdentificationStatus.AMBIGUOUS,
                 }.get(match.status, MetadataIdentificationStatus.NOT_FOUND)
                 return MetadataIdentificationResult(
-                    status, recognition.recognition_type, match=match, query=parsed.title_candidate
+                    status,
+                    recognition.recognition_type,
+                    match=match,
+                    query=parsed.title_candidate,
+                    lookup_media_type=media_type,
                 )
             identity = enriched_identities.get(match.best_candidate.provider_id)
             if identity is None and media_type is MediaType.MOVIE:
@@ -467,6 +464,7 @@ class MetadataIdentificationService:
                             + ((verification.reason,) if verification.reason else ()),
                         ),
                         query=parsed.title_candidate,
+                        lookup_media_type=media_type,
                     )
                 identity = verification.identity
             identity = replace(
@@ -482,6 +480,7 @@ class MetadataIdentificationService:
                 identity,
                 match,
                 parsed.title_candidate,
+                lookup_media_type=media_type,
             )
         except MetadataError as error:
             return MetadataIdentificationResult(
@@ -489,6 +488,7 @@ class MetadataIdentificationService:
                 recognition.recognition_type,
                 query=parsed.title_candidate,
                 error=error,
+                lookup_media_type=media_type,
             )
 
     def _identify_tv_with_season_validation(
@@ -829,6 +829,7 @@ class MetadataIdentificationService:
                             reasons=((verification.reason,) if verification.reason else ()),
                         ),
                         query=provider_id,
+                        lookup_media_type=media_type,
                     )
                 identity = verification.identity
             identity = replace(
@@ -842,6 +843,7 @@ class MetadataIdentificationService:
                 recognition.recognition_type,
                 identity=identity,
                 query=provider_id,
+                lookup_media_type=media_type,
             )
         except MetadataError as error:
             if error.code is MetadataErrorCode.NOT_FOUND and missing_identity_is_mismatch:
@@ -854,17 +856,19 @@ class MetadataIdentificationService:
                     recognition.recognition_type,
                     match=CandidateMatchResult(CandidateMatchStatus.NOT_FOUND, reasons=(reason,)),
                     query=provider_id,
+                    lookup_media_type=media_type,
                 )
             return MetadataIdentificationResult(
                 MetadataIdentificationStatus.PROVIDER_ERROR,
                 recognition.recognition_type,
                 query=provider_id,
                 error=error,
+                lookup_media_type=media_type,
             )
 
     @staticmethod
     def _verify_episodes(provider, identity, parsed, policy, force_refresh, consume_request):
-        if parsed.season is None or not parsed.episodes:
+        if not parsed.episodes:
             return _EpisodeVerification(
                 replace(
                     identity,
@@ -874,27 +878,28 @@ class MetadataIdentificationService:
                 ),
                 None,
             )
+        season_number = parsed.season if parsed.season is not None else 1
         if consume_request is not None:
             consume_request()
         try:
             season = provider.get_season(
-                identity.provider_id, parsed.season, policy, force_refresh=force_refresh
+                identity.provider_id, season_number, policy, force_refresh=force_refresh
             )
         except MetadataError as error:
             if error.code is MetadataErrorCode.NOT_FOUND:
-                return _EpisodeVerification(None, _season_not_found_reason(identity, parsed.season))
+                return _EpisodeVerification(None, _season_not_found_reason(identity, season_number))
             raise
         available = {item.episode: item for item in season.episode_metadata}
         missing = tuple(number for number in parsed.episodes if number not in available)
         if missing:
             return _EpisodeVerification(
-                None, _episode_missing_reason(identity, parsed.season, missing)
+                None, _episode_missing_reason(identity, season_number, missing)
             )
         selected = tuple(available[number] for number in parsed.episodes)
         return _EpisodeVerification(
             replace(
                 identity,
-                season=parsed.season,
+                season=season_number,
                 episode=parsed.episodes[0],
                 episodes=parsed.episodes,
                 episode_title=selected[0].title,
@@ -998,6 +1003,12 @@ def _expected_media_type(policy: MetadataPolicy) -> MediaType | None:
     if policy.query_type is MediaQueryType.TV:
         return MediaType.TV
     return None
+
+
+def inferred_lookup_media_type(policy: MetadataPolicy, parsed: ParseResult) -> MediaType:
+    return _expected_media_type(policy) or (
+        MediaType.TV if parsed.season is not None or parsed.episodes else MediaType.MOVIE
+    )
 
 
 def _normalize_title(value: str) -> str:
