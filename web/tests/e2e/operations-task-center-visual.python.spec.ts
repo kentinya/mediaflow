@@ -284,6 +284,96 @@ test("capture the two task-center views and the problem-file states", async ({
   await page.unroute("**/api/operations/runs*");
 });
 
+test("inline item evidence collapses smoothly without delaying the selection", async ({
+  page,
+  request,
+}, testInfo) => {
+  const response = await request.post(
+    "/__harness__/seed-task-center-problem-page",
+  );
+  expect(response.ok()).toBe(true);
+  const { taskId, firstItemId } = (await response.json()) as {
+    taskId: string;
+    firstItemId: string;
+  };
+  await connect(page);
+  await page.getByRole("link", { name: "任务中心", exact: true }).click();
+  const task = page.getByRole("button", { name: /TaskCenter\/PagedMetadata/ });
+  const detail = page.getByRole("dialog", { name: "运行详情" });
+  const evidence = detail.getByRole("region", { name: "条目证据" });
+
+  for (const width of [1536, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await task.click();
+    await expect(page).toHaveURL(
+      (url) => url.searchParams.get("run") === taskId,
+    );
+    const row = detail.locator(`[data-run-item="${firstItemId}"]`);
+    const trigger = row.getByRole("button", { name: /查看证据/ });
+    const panel = row.locator(".mf-run-item-evidence");
+    await trigger.focus();
+    await trigger.press("Enter");
+    await expect(evidence).toBeVisible();
+    await expect(trigger).toHaveAttribute("aria-expanded", "true");
+    await trigger.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath(`open-${width}.png`) });
+
+    // Measure the actual painted layout, not just a class or final hidden state.
+    const collapse = await row.evaluate(async (item) => {
+      const button = item.querySelector<HTMLButtonElement>(
+        ".mf-run-item-row-button",
+      )!;
+      const panel = item.querySelector<HTMLElement>(".mf-run-item-evidence")!;
+      await Promise.all(panel.getAnimations().map((motion) => motion.finished));
+      const height = () => panel.getBoundingClientRect().height;
+      const before = height();
+      button.click();
+      const frames: number[] = [];
+      let inertAsItShrank = false;
+      for (let frame = 0; panel.isConnected && frame < 30; frame++) {
+        await new Promise(requestAnimationFrame);
+        const current = height();
+        if (current < before && current > 0) {
+          frames.push(current);
+          inertAsItShrank ||=
+            panel.inert && button.getAttribute("aria-expanded") === "false";
+        }
+      }
+      return { before, frames, inertAsItShrank };
+    });
+    expect(collapse.frames.length).toBeGreaterThan(1);
+    expect(collapse.frames[0]).toBeGreaterThan(collapse.before / 2);
+    expect(collapse.frames.at(-1)).toBeLessThan(collapse.before / 3);
+    expect(collapse.inertAsItShrank).toBe(true);
+    await expect(panel).toHaveCount(0);
+    await expect(page).not.toHaveURL(/[?&]item=/);
+    await expect(trigger).toBeFocused();
+    await page.screenshot({
+      path: testInfo.outputPath(`closed-${width}.png`),
+    });
+
+    // A second press while the panel is leaving reopens it; its earlier
+    // completion must not remove the newly opened evidence.
+    await trigger.press("Space");
+    await expect(evidence).toBeVisible();
+    await trigger.press("Space");
+    await expect(panel).toHaveAttribute("inert", "");
+    await trigger.press("Space");
+    await expect(panel).not.toHaveAttribute("inert", "");
+    await expect(evidence).toHaveCount(1);
+    await expect(trigger).toBeFocused();
+
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await trigger.press("Enter");
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+    await expect(panel).toHaveCount(0);
+    await detail.getByRole("button", { name: "关闭详情" }).click();
+    await expect(detail).toHaveCount(0);
+    await expect(task).toBeFocused();
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+  }
+});
+
 test("[Task60.5] titled pages keep one 10px title card inset and the same right action edge", async ({
   page,
 }) => {

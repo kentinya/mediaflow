@@ -13,7 +13,11 @@ import {
   runItemEvidenceQueryOptions,
 } from "./run-detail-query";
 import { canShowRetainedRange } from "./task-center-range";
-import { useId } from "react";
+import { type ReactNode, useId, useState } from "react";
+import {
+  useModalCardExit,
+  WORKSPACE_CARD_EXIT_MS,
+} from "../../../shared/ui/modal-card";
 import { useReadHint } from "../../../shared/ui/read-reveal";
 import { RunDetailListWait, DetailPager } from "./RunDetailListControls";
 import { RunItemEvidenceSection } from "./RunItemEvidenceSection";
@@ -78,6 +82,11 @@ export function RunItemsSection({
     }),
   );
   const evidencePanelId = useId();
+  const evidenceExit = useModalCardExit(WORKSPACE_CARD_EXIT_MS);
+  const [leavingEvidence, setLeavingEvidence] = useState<{
+    readonly itemId: string;
+    readonly content: ReactNode;
+  } | null>(null);
   const itemsPage =
     query.data !== undefined && query.data.ok ? query.data.model : null;
   // The evidence belongs under its own row only when this exact server page
@@ -158,6 +167,18 @@ export function RunItemsSection({
         }
       />
     ) : null;
+  const toggleInlineEvidence = (itemId: string) => {
+    const expanded = evidenceItem === itemId;
+    if (expanded && token !== null && !evidencePending) {
+      // Update the selection immediately; only the inert view eases out.
+      setLeavingEvidence({ itemId, content: evidence });
+      evidenceExit.beginClose(() => setLeavingEvidence(null));
+    } else {
+      evidenceExit.reset();
+      setLeavingEvidence(null);
+    }
+    onInspectItem(expanded ? null : itemId);
+  };
   return (
     <section className="mf-count-section" aria-label="主条目">
       <div className="mf-run-items-head">
@@ -235,6 +256,14 @@ export function RunItemsSection({
                 <ul className="mf-run-item-list" aria-label="任务条目">
                   {page.items.map((item) => {
                     const expanded = evidenceItem === item.itemId;
+                    const leaving =
+                      evidenceItem === null &&
+                      leavingEvidence?.itemId === item.itemId;
+                    const inlineEvidence = expanded
+                      ? evidence
+                      : leaving
+                        ? leavingEvidence.content
+                        : null;
                     // Use the same reading for the open row and its evidence.
                     // Page/filter membership remains owned by the list read.
                     const evidenceRead = evidenceQuery.data;
@@ -276,9 +305,7 @@ export function RunItemsSection({
                             }
                             aria-label={`${fileNameOf(item.sourcePath)}，${reading.disposition}；查看证据`}
                             title={`${item.storageId}:${item.sourcePath} · ${item.itemId}`}
-                            onClick={() =>
-                              onInspectItem(expanded ? null : item.itemId)
-                            }
+                            onClick={() => toggleInlineEvidence(item.itemId)}
                           >
                             <span
                               className="mf-run-item-tile"
@@ -308,10 +335,10 @@ export function RunItemsSection({
                             </div>
                           )}
                         </div>
-                        {expanded && evidence !== null && (
-                          <div className="mf-run-item-evidence">
+                        {inlineEvidence !== null && (
+                          <div className="mf-run-item-evidence" inert={leaving}>
                             <div className="mf-run-item-evidence-content">
-                              {evidence}
+                              {inlineEvidence}
                             </div>
                           </div>
                         )}
