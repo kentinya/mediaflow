@@ -188,7 +188,7 @@ nginx proxy on the host, keep the default loopback binding and configure:
 location / {
     client_max_body_size 1500000;
     proxy_pass http://127.0.0.1:8080;
-    proxy_set_header Host $host;
+    proxy_set_header Host $http_host;
     proxy_set_header X-Forwarded-For $remote_addr;
     proxy_set_header X-Forwarded-Proto $scheme;
 }
@@ -206,14 +206,17 @@ the bridge-side peer address. Keep the backend unreachable by clients that
 could connect through that same address. Apply the nginx configuration and
 restart the API after changing its environment.
 
-nginx replaces, rather than passes through, the client's `X-Forwarded-For`.
+nginx sets `X-Forwarded-For` and `X-Forwarded-Proto` itself.
 Waitress uses that address for authentication rate limits and audit only from
 the configured proxy peer, and honors its forwarded scheme for Secure cookies
 over HTTPS. If unset, rate limits continue to use the connection address and
 the existing loopback/private scheme-only behavior remains. Same-origin write
-protection still compares the browser `Origin`/`Referer` with `Host`; do not
-rewrite the host to a different name. Forwarded headers never grant account,
-role or request authority.
+protection compares the browser `Origin`/`Referer` against the request scheme,
+host and effective port. A missing port means 80 for HTTP or 443 for HTTPS.
+Keep the original `Host`, including any non-default port: `$host` omits the
+port and causes those writes to be rejected. MediaFlow does not use
+`X-Forwarded-Host` as a replacement. Proxy headers do not grant account or
+role authority.
 
 Startup and every new configuration input, including checked publication from
 System Settings, reject `api.principals` and `api.tokenEnv`. Remove those keys

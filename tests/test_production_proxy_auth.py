@@ -14,6 +14,7 @@ from waitress import create_server
 
 from mediaflow.application.accounts import AccountService
 from mediaflow.infrastructure.sqlite_runtime import SQLiteTaskRepository
+from mediaflow.interfaces.authentication_routes import same_origin_request
 from mediaflow.interfaces.service_api import MediaFlowApi
 from mediaflow.production_wsgi import serve
 
@@ -50,7 +51,12 @@ class ProductionProxyAuthTests(unittest.TestCase):
         return int(server.effective_port)
 
     def _login(
-        self, port: int, forwarded_for: str, *, password: str = "wrong-password"
+        self,
+        port: int,
+        forwarded_for: str,
+        *,
+        password: str = "wrong-password",
+        headers: dict[str, str] | None = None,
     ) -> tuple[int, dict, str | None]:
         with closing(HTTPConnection("127.0.0.1", port, timeout=5)) as connection:
             connection.request(
@@ -61,6 +67,7 @@ class ProductionProxyAuthTests(unittest.TestCase):
                     "Content-Type": "application/json",
                     "X-Forwarded-For": forwarded_for,
                     "X-Forwarded-Proto": "https",
+                    **(headers or {}),
                 },
             )
             response = connection.getresponse()
@@ -88,6 +95,49 @@ class ProductionProxyAuthTests(unittest.TestCase):
             [row.source_address for row in self.repository.list_account_auth_audit()],
         )
 
+    def test_browser_writes_follow_the_public_authority_not_the_listener_port(self) -> None:
+        for proxy, proto, host, origin in (
+            ("", "http", "nas.local:8080", "http://nas.local:8080"),
+            ("", "https", "nas.local:8443", "https://nas.local:8443"),
+            ("127.0.0.1", "http", "nas.local:80", "http://nas.local"),
+            ("127.0.0.1", "https", "nas.local", "https://nas.local:443"),
+        ):
+            with self.subTest(proxy=proxy, host=host):
+                listening_port = self._listen(proxy)
+                status, body, cookie = self._login(
+                    listening_port,
+                    "8.8.8.8",
+                    password="correct-horse",
+                    headers={"Host": host, "Origin": origin, "X-Forwarded-Proto": proto},
+                )
+                self.assertEqual(200, status, body)
+                self.assertIsNotNone(cookie)
+                self.assertEqual(proto == "https", "; Secure" in (cookie or ""))
+
+    def test_proxy_headers_do_not_replace_the_public_host_or_untrusted_scheme(self) -> None:
+        port = self._listen("127.0.0.2")
+        for origin, expected in (
+            ("http://nas.local", 200),
+            ("https://nas.local", 403),
+            ("http://other.local", 403),
+            ("http://nas.local:8080", 403),
+        ):
+            with self.subTest(origin=origin):
+                status, body, cookie = self._login(
+                    port,
+                    "198.51.100.20",
+                    password="correct-horse",
+                    headers={
+                        "Host": "nas.local:80",
+                        "Origin": origin,
+                        "X-Forwarded-Host": "other.local",
+                    },
+                )
+                self.assertEqual(expected, status, body)
+                if expected == 403:
+                    self.assertEqual("cross_site_write_rejected", body["error"]["code"])
+                    self.assertIsNone(cookie)
+
     def test_untrusted_forwarded_addresses_do_not_change_direct_client_limit(self) -> None:
         for trusted_proxy in ("", "127.0.0.2"):
             with self.subTest(trusted_proxy=trusted_proxy):
@@ -109,3 +159,40 @@ class ProductionProxyAuthTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "MEDIAFLOW_API_TRUSTED_PROXY"):
                     serve(object(), host="127.0.0.1", port=8080)
                 waiter.assert_not_called()
+
+
+class SameOriginRequestTests(unittest.TestCase):
+    def test_ipv6_and_referer_use_the_same_origin_rules(self) -> None:
+        environ = {
+            "HTTP_HOST": "[2001:DB8::1]:443",
+            "HTTP_REFERER": "https://[2001:db8:0:0::1]/configuration?panel=tokens",
+            "wsgi.url_scheme": "https",
+        }
+        self.assertTrue(same_origin_request(environ))
+        # A supplied Origin must agree even if the Referer is otherwise valid.
+        self.assertFalse(same_origin_request({**environ, "HTTP_ORIGIN": "null"}))
+
+    def test_missing_or_malformed_authority_is_rejected(self) -> None:
+        for host, origin in (
+            (None, "http://nas.local"),
+            ("nas.local", "http://nas.local:"),
+            ("nas.local", "http://nas.local:99999"),
+            ("nas.local:", "http://nas.local"),
+            ("nas.local/configuration", "http://nas.local"),
+            ("nas.local", "http://nas.local/configuration"),
+            ("nas.local", "http://user@nas.local"),
+            ("nas.local", "http://nas.\tlocal"),
+            ("[::1]extra", "http://[::1]"),
+        ):
+            with self.subTest(host=host, origin=origin):
+                self.assertFalse(
+                    same_origin_request(
+                        {
+                            "HTTP_HOST": host,
+                            "HTTP_ORIGIN": origin,
+                            "HTTP_X_FORWARDED_HOST": "nas.local",
+                            "SERVER_NAME": "nas.local",
+                            "wsgi.url_scheme": "http",
+                        }
+                    )
+                )

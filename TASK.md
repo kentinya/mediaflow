@@ -1,11 +1,9 @@
 # NO ACTIVE IMPLEMENTATION TASK
 
-Workspace code loads by route. Cold Chromium JavaScript dropped from
-1,842,567 bytes to 626,494 at sign-in and 670,227 through Explore (decoded
-build assets). Hashed manifest assets are immutable for one year; entry HTML
-and unversioned assets keep no-store.
+nginx preserves the original Host and its port. Same-origin writes compare
+the effective HTTP scheme, host and port, without a forwarded-Host fallback.
+Default ports normalize to 80 and 443; other ports must match exactly.
 
-T3 validation: Python offline suite (2,278 tests, 7 fixture-gated skips),
-Web typecheck, lint, formatting, 1,968 unit tests and production build,
-25 Chromium checks including real Python deep links and cache behavior,
-and the exact Docker candidate's release-security smoke.
+T4 validation: Python offline suite (2,283 tests, 7 fixture-gated skips),
+five real Chromium account/settings journeys, installed wheel and recovery,
+and Docker release-security plus a real nginx non-default-port check.

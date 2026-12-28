@@ -503,6 +503,68 @@ class WebAccountAuthTests(unittest.TestCase):
         self.assertEqual(401, status)
         self.assertEqual("unauthorized", document["error"]["code"])
 
+    def test_explicit_and_implicit_default_port_work_for_account_writes(self) -> None:
+        code, _ = self.service.issue_first_admin_code()
+        status, created, _ = request(
+            self.api,
+            "POST",
+            "/api/auth/bootstrap",
+            document={"code": code, "username": "admin", "password": "correct-horse"},
+            host="nas.local:80",
+            origin="http://nas.local",
+        )
+        self.assertEqual(201, status, created)
+
+        status, logged_in, headers = request(
+            self.api,
+            "POST",
+            "/api/auth/login",
+            document={"username": "admin", "password": "correct-horse"},
+            host="NAS.LOCAL",
+            origin="http://nas.local:80",
+        )
+        self.assertEqual(200, status, logged_in)
+        cookie = (set_cookie(headers) or "").split(";", 1)[0]
+        self.assertTrue(cookie)
+
+        status, denied, _ = request(
+            self.api,
+            "POST",
+            "/api/auth/tokens",
+            document={"name": "wrong-port"},
+            cookie=cookie,
+            host="nas.local",
+            origin="http://nas.local:8080",
+        )
+        self.assertEqual(403, status, denied)
+        self.assertEqual("cross_site_write_rejected", denied["error"]["code"])
+        self.assertEqual(
+            [],
+            request(self.api, "GET", "/api/auth/tokens", cookie=cookie)[1]["items"],
+        )
+
+        status, issued, _ = request(
+            self.api,
+            "POST",
+            "/api/auth/tokens",
+            document={"name": "monitor"},
+            cookie=cookie,
+            host="nas.local:80",
+            origin="http://nas.local",
+        )
+        self.assertEqual(201, status, issued)
+
+        status, changed, _ = request(
+            self.api,
+            "POST",
+            "/api/auth/password",
+            document={"currentPassword": "correct-horse", "newPassword": "changed-password"},
+            cookie=cookie,
+            host="nas.local",
+            origin="http://nas.local:80",
+        )
+        self.assertEqual(200, status, changed)
+
     def test_unknown_username_runs_same_password_derivation_as_wrong_password(self) -> None:
         self._admin()
         costs = []
@@ -586,8 +648,8 @@ class WebAccountAuthTests(unittest.TestCase):
                 "password": "correct-horse",
                 "remember": False,
             },
-            origin=ORIGIN,
-            source="198.51.100.22",
+            origin="https://127.0.0.1:8080",
+            source="127.0.0.1",
             forwarded_proto="https",
         )
         self.assertEqual(200, status)

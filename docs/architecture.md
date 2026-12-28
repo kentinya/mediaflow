@@ -60,8 +60,10 @@ an empty result or discard durable work.
 ## Identity and authorization
 
 SQLite stores the single Web administrator, server-side sessions and issued API tokens. The server
-sets an HttpOnly session cookie with SameSite protection and Secure over HTTPS. Cookie writes are
-same-origin checked. Authentication resolves a Web session or Bearer token to an auditable principal.
+sets an HttpOnly session cookie with SameSite protection and Secure over HTTPS. Cookie writes
+compare the browser origin with the request scheme, Host and effective port; a missing port
+uses the corresponding HTTP or HTTPS default, not the backend listener port. Authentication
+resolves a Web session or Bearer token to an auditable principal.
 `read_only` and `admin` tokens receive backend permission sets at issuance. Only an authenticated
 Web administrator manages tokens. A token principal remains distinct from the administrator session.
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hmac
 import ipaddress
+import re
 from collections.abc import Callable
 from datetime import UTC, datetime
 from http.cookies import SimpleCookie
@@ -29,6 +30,8 @@ _ACCOUNT_READ_PATHS = frozenset({"/api/auth/status", "/api/auth/session"})
 _ACCOUNT_ENTRY_PATHS = frozenset({"/api/auth/bootstrap", "/api/auth/login", "/api/auth/reset"})
 _ACCOUNT_SESSION_WRITE_PATHS = frozenset({"/api/auth/logout", "/api/auth/password"})
 PUBLIC_ACCOUNT_PATHS = _ACCOUNT_READ_PATHS | _ACCOUNT_ENTRY_PATHS | _ACCOUNT_SESSION_WRITE_PATHS
+_HTTP_DEFAULT_PORTS = {"http": 80, "https": 443}
+_HTTP_AUTHORITY = re.compile(r"([a-zA-Z0-9._-]+|\[[0-9a-fA-F:.]+\])(?::([0-9]{1,5}))?")
 
 
 def _source_address(environ: dict) -> str | None:
@@ -66,7 +69,7 @@ def _session_cookie(token: str, environ: dict, persistent: bool) -> tuple[str, s
     ]
     if persistent:
         parts.append("Max-Age=2592000")
-    if _secure_cookie_request(environ):
+    if _request_is_https(environ):
         parts.append("Secure")
     return ("Set-Cookie", "; ".join(parts))
 
@@ -78,17 +81,14 @@ def expired_session_cookie() -> tuple[str, str]:
     )
 
 
-def _secure_cookie_request(environ: dict) -> bool:
+def _request_is_https(environ: dict) -> bool:
     if str(environ.get("wsgi.url_scheme", "")).casefold() == "https":
         return True
     forwarded = str(environ.get("HTTP_X_FORWARDED_PROTO", "")).split(",", 1)[0].strip()
     if forwarded.casefold() != "https":
         return False
-    # The production Waitress adapter forwards X-Forwarded-Proto from the
-    # deployment's TLS reverse proxy. Only a loopback/private proxy peer is
-    # treated as that trusted boundary; a direct public client cannot make
-    # its own cookie Secure (which would only break its own sign-in) or
-    # claim another identity.
+    # Keep the existing scheme-only fallback for deployments with a local
+    # TLS proxy. Waitress sets the WSGI scheme itself for a configured peer.
     remote = str(environ.get("REMOTE_ADDR", "")).split(",", 1)[0].strip()
     try:
         address = ipaddress.ip_address(remote)
@@ -97,22 +97,42 @@ def _secure_cookie_request(environ: dict) -> bool:
     return address.is_loopback or address.is_private or address.is_link_local
 
 
+def _http_authority(value: str, default_port: int) -> tuple[str, int] | None:
+    match = _HTTP_AUTHORITY.fullmatch(value)
+    if match is None:
+        return None
+    host, explicit_port = match.groups()
+    port = default_port if explicit_port is None else int(explicit_port)
+    if not 1 <= port <= 65535:
+        return None
+    if host.startswith("["):
+        try:
+            host = str(ipaddress.IPv6Address(host[1:-1]))
+        except ValueError:
+            return None
+    return host.lower(), port
+
+
 def same_origin_request(environ: dict) -> bool:
-    origin = environ.get("HTTP_ORIGIN") or environ.get("HTTP_REFERER")
-    host = (
-        environ.get("HTTP_HOST")
-        or environ.get("HTTP_X_FORWARDED_HOST")
-        or environ.get("SERVER_NAME")
-    )
-    if not isinstance(origin, str) or not isinstance(host, str):
+    origin = environ.get("HTTP_ORIGIN")
+    source = origin or environ.get("HTTP_REFERER")
+    host = environ.get("HTTP_HOST")
+    if not isinstance(source, str) or not isinstance(host, str):
+        return False
+    if any(ord(character) < 32 or ord(character) == 127 for character in source):
         return False
     try:
-        parsed = urlsplit(origin)
+        parsed = urlsplit(source)
     except ValueError:
         return False
-    if parsed.scheme not in {"http", "https"} or not parsed.netloc or parsed.username:
+    scheme = "https" if _request_is_https(environ) else "http"
+    if parsed.scheme != scheme or (origin and (parsed.path or parsed.query or parsed.fragment)):
         return False
-    return parsed.netloc.casefold() == host.strip().casefold()
+    default_port = _HTTP_DEFAULT_PORTS[scheme]
+    request_authority = _http_authority(host.strip(), default_port)
+    return request_authority is not None and request_authority == _http_authority(
+        parsed.netloc, default_port
+    )
 
 
 def _origin_acceptable(environ: dict) -> bool:
