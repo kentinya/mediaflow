@@ -36,6 +36,7 @@ RUN groupadd --gid "${MEDIAFLOW_GID}" mediaflow \
 WORKDIR /opt/mediaflow
 
 COPY pyproject.toml ./
+COPY LICENSE ./
 COPY mediaflow ./mediaflow
 COPY --from=web-build /build/web/dist /opt/mediaflow/web/dist
 

@@ -158,3 +158,7 @@ MEDIAFLOW_API_HOST=127.0.0.1 MEDIAFLOW_API_PORT=8787 \
 [架构](docs/architecture.md) · [需求](docs/requirements.md) · [V2 需求](docs/v2-requirements.md) · [构建与发布](docs/release.md) · [开发约束](AGENTS.md) · [开发流程](docs/development-workflow.md)
 
 `main` 是当前开发分支，版本定义在 [pyproject.toml](pyproject.toml)。
+
+## 许可证
+
+MediaFlow 采用 [MIT 许可证](LICENSE)（SPDX：`MIT`）。第三方依赖仍遵循各自的许可证。
