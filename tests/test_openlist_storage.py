@@ -702,6 +702,7 @@ class HttpOpenListClientContractTests(unittest.TestCase):
             (409, "object not found", OpenListClientErrorKind.ALREADY_EXISTS),
             (429, "file [movie.mkv] exists", OpenListClientErrorKind.RATE_LIMITED),
             (500, "file [movie.mkv] exists", OpenListClientErrorKind.CONNECTION_LOST),
+            (500, "object not found", OpenListClientErrorKind.CONNECTION_LOST),
         ):
             with (
                 self.subTest(code=code, message=message),
@@ -825,6 +826,9 @@ class _OpenListHttpServer:
                     return
                 if mode == "business_500":
                     self._business(500)
+                    return
+                if mode == "missing_directory":
+                    self._business(500, "failed get objs: failed get dir: object not found")
                     return
                 if mode == "business_403":
                     self._business(403, "permission denied")
@@ -1107,6 +1111,67 @@ class HttpOpenListStorageTests(unittest.TestCase):
         self.assertEqual("/", metadata[0]["path"])
         self.assertIs(False, metadata[0]["refresh"])
 
+    def test_explicit_missing_parent_is_reported_as_absent(self) -> None:
+        server = self._start({"/Downloads": (True, b"")})
+        storage = self._storage(server)
+        self.addCleanup(storage.close)
+
+        for message in (
+            "object not found",
+            "failed get objs: failed get dir: object not found",
+            "failed get objs: failed get dir: failed to get obj: object not found",
+        ):
+            with self.subTest(message=message):
+                server.business_failures["/api/fs/list"] = (500, message)
+                self.assertFalse(storage.exists("剧集/Season 01/episode.mkv"))
+                self.assert_code(StorageErrorCode.NOT_FOUND, lambda: storage.list("剧集/Season 01"))
+
+        self.assert_metadata_only(server)
+
+    def test_ambiguous_list_errors_are_not_reported_as_absent(self) -> None:
+        server = self._start({"/Downloads": (True, b"")})
+        storage = self._storage(server)
+        self.addCleanup(storage.close)
+
+        for code, message, expected in (
+            (500, "internal server error", StorageErrorCode.CONNECTION_LOST),
+            (
+                500,
+                "failed get objs: failed to list objs: object not found",
+                StorageErrorCode.CONNECTION_LOST,
+            ),
+            (500, "permission denied: object not found", StorageErrorCode.CONNECTION_LOST),
+            (403, "object not found", StorageErrorCode.PERMISSION_DENIED),
+        ):
+            with self.subTest(code=code, message=message):
+                server.business_failures["/api/fs/list"] = (code, message)
+                self.assert_code(expected, lambda: storage.exists("剧集/Season 01/episode.mkv"))
+
+        self.assert_metadata_only(server)
+
+    def test_list_transport_errors_are_not_reported_as_absent(self) -> None:
+        import httpx
+
+        config = OpenListStorageConfig(
+            "openlist", "OpenList", "http://127.0.0.1", "fake", max_retries=0
+        )
+        client = HttpOpenListClient(config)
+        client._client.close()
+        storage = OpenListStorage(config, client)
+        for error, expected in (
+            (httpx.ReadError, StorageErrorCode.CONNECTION_LOST),
+            (httpx.ReadTimeout, StorageErrorCode.TIMEOUT),
+        ):
+            with self.subTest(error=error.__name__):
+
+                def handle(request, failure=error):
+                    self.assertEqual("/api/fs/list", request.url.path)
+                    raise failure("synthetic", request=request)
+
+                with httpx.Client(transport=httpx.MockTransport(handle)) as http:
+                    client._client = http
+                    self.assert_code(expected, lambda: storage.exists("Series/Season 01/ep.mkv"))
+
     def test_root_listing_failures_are_not_hidden_by_synthesis(self) -> None:
         cases = (
             ({"/": (True, b"")}, "/Missing", "http_404", StorageErrorCode.NOT_FOUND),
@@ -1136,6 +1201,7 @@ class HttpOpenListStorageTests(unittest.TestCase):
         }
         cases = (
             ("http_500", StorageErrorCode.CONNECTION_LOST),
+            ("missing_directory", StorageErrorCode.CONNECTION_LOST),
             ("business_403", StorageErrorCode.PERMISSION_DENIED),
             ("invalid", StorageErrorCode.IO_ERROR),
             ("empty_total_9", StorageErrorCode.IO_ERROR),
@@ -1147,6 +1213,7 @@ class HttpOpenListStorageTests(unittest.TestCase):
                 storage = self._storage(server, page_size=2)
                 self.addCleanup(storage.close)
                 self.assert_code(code, lambda: storage.stat("missing"))
+                self.assert_code(code, lambda: storage.exists("missing"))
                 self.assert_metadata_only(server)
                 self.assertGreaterEqual(
                     len([call for call in server.calls if call[1] == "/api/fs/list"]), 1

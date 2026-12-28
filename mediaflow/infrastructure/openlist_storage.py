@@ -36,6 +36,13 @@ Result = TypeVar("Result")
 MUTATION_SETTLE_SECONDS = 0.5
 _MAX_DIRECTORY_PAGES = 100
 _CONFLICT_403 = re.compile(r"file \[[^\r\n]+\] exists", re.IGNORECASE)
+_LIST_DIRECTORY_NOT_FOUND = frozenset(
+    {
+        "object not found",
+        "failed get objs: failed get dir: object not found",
+        "failed get objs: failed get dir: failed to get obj: object not found",
+    }
+)
 
 
 @dataclass(frozen=True, repr=False)
@@ -810,7 +817,10 @@ class HttpOpenListClient:
             yield chunk
 
     def _json(self, method: str, endpoint: str, body: dict[str, object]) -> object:
-        return self._envelope(self._request(method, endpoint, json=body))
+        return self._envelope(
+            self._request(method, endpoint, json=body),
+            first_directory_page=endpoint == "/api/fs/list" and body.get("page") == 1,
+        )
 
     def _request(
         self,
@@ -867,7 +877,7 @@ class HttpOpenListClient:
             else OpenListClientErrorKind.UNKNOWN,
         )
 
-    def _envelope(self, response: object) -> object:
+    def _envelope(self, response: object, *, first_directory_page: bool = False) -> object:
         try:
             payload = response.json()
         except (ValueError, TypeError) as error:
@@ -879,7 +889,17 @@ class HttpOpenListClient:
         if not isinstance(payload, dict) or not isinstance(payload.get("code"), int):
             raise OpenListClientError(OpenListClientErrorKind.INVALID_RESPONSE)
         if payload["code"] != 200:
-            self._raise_business(payload["code"], payload.get("message"))
+            code, message = payload["code"], payload.get("message")
+            # Only directory resolution may prove absence, not a failed continuation.
+            if (
+                first_directory_page
+                and response.status_code == 200
+                and code == 500
+                and isinstance(message, str)
+                and message.strip().casefold() in _LIST_DIRECTORY_NOT_FOUND
+            ):
+                raise OpenListClientError(OpenListClientErrorKind.NOT_FOUND)
+            self._raise_business(code, message)
         return payload.get("data")
 
     @staticmethod

@@ -8,6 +8,8 @@ returns HTTP 405, while directory listing, native move and native rename stay
 available.  The browser journey proves that the ordinary files page can browse,
 commit a bounded selection, review the exact summary, confirm it and let the
 real Worker complete native moves without fetching any download link.
+It also verifies that a missing target directory, an occupied target and
+an unreadable target directory produce different preview results.
 
 The fixture records every provider request so the browser proof can assert the
 endpoint, the exact ``refresh: false`` directory requests and the absence of
@@ -39,6 +41,7 @@ from scripts import operations_inventory_harness as inventory  # noqa: E402
 
 OPENLIST_TOKEN_ENV = "MEDIAFLOW_OPENLIST_HARNESS_TOKEN"
 OPENLIST_TOKEN = "openlist-harness-throwaway-token"
+UNREADABLE_TARGET_PARENT = "/Downloads/Movies/Movies/Anime/Four (2004) [tmdbid-104]"
 
 
 def _json_response(start_response, status: str, document: dict[str, object]):
@@ -60,6 +63,7 @@ class OpenListFixture:
     def __init__(self, entries: dict[str, tuple[bool, bytes]]) -> None:
         self.entries = dict(entries)
         self.calls: list[dict[str, object]] = []
+        self.list_failures: dict[str, tuple[int, str]] = {}
         self._lock = threading.Lock()
         state = self
 
@@ -126,9 +130,12 @@ class OpenListFixture:
                 if type(page) is not int or type(per_page) is not int or page < 1 or per_page < 1:
                     self._business(400, "invalid pagination")
                     return
+                if path in state.list_failures:
+                    self._business(*state.list_failures[path])
+                    return
                 value = state.entries.get(path)
                 if value is None:
-                    self._business(404, "not found")
+                    self._business(500, "failed get objs: failed get dir: object not found")
                     return
                 if not value[0]:
                     self._business(400, "not a directory")
@@ -218,6 +225,10 @@ class OpenListFixture:
             elif key.startswith(source + "/"):
                 self.entries[target + key[len(source) :]] = self.entries.pop(key)
 
+    def fail_list(self, path: str, code: int, message: str) -> None:
+        with self._lock:
+            self.list_failures[path] = code, message
+
     def snapshot(self) -> dict[str, object]:
         with self._lock:
             return {
@@ -241,8 +252,22 @@ FIXTURE_ENTRIES: dict[str, tuple[bool, bytes]] = {
     "/Downloads/Movies/Movies/Anime": (True, b""),
     "/Downloads/Movies/Movies/Anime/One (2001) [tmdbid-101]": (True, b""),
     "/Downloads/Movies/Movies/Anime/Two (2002) [tmdbid-102]": (True, b""),
+    "/Downloads/Movies/Movies/Anime/Three (2003) [tmdbid-103]": (True, b""),
+    "/Downloads/Movies/Movies/Anime/Three (2003) [tmdbid-103]/Three (2003).mkv": (
+        False,
+        b"occupied target",
+    ),
+    UNREADABLE_TARGET_PARENT: (True, b""),
+    "/Downloads/TV Shows": (True, b""),
+    "/Downloads/TV Shows/TV Shows": (True, b""),
+    "/Downloads/TV Shows/TV Shows/Series": (True, b""),
+    "/Downloads/EpisodeProbe": (True, b""),
+    "/Downloads/EpisodeProbe/剧名.2020.S01E55.mkv": (False, b"episode 55"),
+    "/Downloads/EpisodeProbe/剧名.2020.S01E56.mkv": (False, b"episode 56"),
     "/Downloads/One.2001.mkv": (False, b"openlist one metadata-only media"),
     "/Downloads/Two.2002.mkv": (False, b"openlist two metadata-only media"),
+    "/Downloads/Three.2003.mkv": (False, b"source with occupied target"),
+    "/Downloads/Four.2004.mkv": (False, b"source with unreadable target parent"),
 }
 
 STATE: OpenListFixture | None = None
@@ -316,6 +341,7 @@ def main(argv: list[str] | None = None) -> int:
         storage_adapters=storage_adapters,
         document_mutator=mutate,
     )
+    fixture.fail_list(UNREADABLE_TARGET_PARENT, 500, "internal server error")
     inventory.STATE = inventory.AppState(
         database,
         repository=repository,

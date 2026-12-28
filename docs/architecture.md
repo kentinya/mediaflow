@@ -237,7 +237,11 @@ starting media work or mutating Storage. Publication does not require Storage di
 
 OpenList full listings and metadata lookups walk at most 100 pages per directory. An incomplete
 walk fails instead of returning partial entries or establishing absence. Single-page browsing
-remains independent. The [OpenList v4 response](https://github.com/OpenListTeam/OpenList/blob/v4.2.10/server/handles/fsread.go)
+remains independent. An HTTP 200 / business 500 response with the explicit directory-resolution
+not-found error on the first list page means the directory is absent; other 500 responses remain
+errors. The [OpenList v4 list path](https://github.com/OpenListTeam/OpenList/blob/v4.2.10/internal/op/fs.go#L51-L63)
+distinguishes resolving the directory from reading its contents. The
+[OpenList v4 response](https://github.com/OpenListTeam/OpenList/blob/v4.2.10/server/handles/fsread.go)
 uses [offset-bearing Go timestamps](https://pkg.go.dev/time#Time.MarshalJSON); modification times
 normalize to UTC, and missing offsets are invalid. Content reads use the explicit content endpoint
 and streaming path. OpenList sends its token only to the configured origin (scheme, host and port),

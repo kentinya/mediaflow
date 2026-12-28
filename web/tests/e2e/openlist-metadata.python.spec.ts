@@ -1,5 +1,5 @@
 /**
- * OpenList metadata-only browse, bounded organize and native move proof.
+ * OpenList metadata-only browse, organize preview and native move proof.
  *
  * Run after `npm run build` under the dedicated real-Python harness:
  *
@@ -87,8 +87,25 @@ async function openFiles(page: Page): Promise<void> {
   await expect(
     page.getByRole("heading", { name: "文件", exact: true }),
   ).toBeVisible();
-  await expect(page.getByText("One.2001.mkv", { exact: true })).toBeVisible();
-  await expect(page.getByText("Two.2002.mkv", { exact: true })).toBeVisible();
+}
+
+async function previewSelectedFiles(page: Page): Promise<string> {
+  await page.getByRole("button", { name: "批量整理" }).click();
+  await expect(page).toHaveURL(/organizeDiscovery=/);
+  const discoveryId = new URL(page.url()).searchParams.get(
+    "organizeDiscovery",
+  )!;
+  for (let step = 0; step < 24; step += 1) {
+    const response = await page.request.post(
+      `/__harness__/run-discovery-worker?discoveryId=${encodeURIComponent(discoveryId)}`,
+    );
+    expect(response.ok()).toBe(true);
+    const advanced = (await response.json()) as DiscoveryAdvance;
+    if (advanced.advanced && advanced.previewId != null) {
+      return advanced.previewId;
+    }
+  }
+  throw new Error("The discovery did not link a preview.");
 }
 
 test("OpenList metadata-only stat completes a native move and rename with fs/get 405", async ({
@@ -109,24 +126,9 @@ test("OpenList metadata-only stat completes a native move and rename with fs/get
   for (const name of SOURCES) {
     await page.getByRole("checkbox", { name: `选择 ${name}` }).check();
   }
-  await page.getByRole("button", { name: "批量整理" }).click();
+  await previewSelectedFiles(page);
   const card = page.getByRole("dialog", { name: "整理所选文件" });
   await expect(card).toBeVisible();
-  await expect(page).toHaveURL(/organizeDiscovery=/);
-
-  let previewId: string | null = null;
-  for (let step = 0; step < 24; step += 1) {
-    const response = await page.request.post(
-      "/__harness__/run-discovery-worker",
-    );
-    expect(response.ok()).toBe(true);
-    const advanced = (await response.json()) as DiscoveryAdvance;
-    if (advanced.advanced && advanced.previewId != null) {
-      previewId = advanced.previewId;
-      break;
-    }
-  }
-  expect(previewId).not.toBeNull();
   await card
     .getByRole("region", { name: "本次整理概览" })
     .getByRole("button", { name: "查看 One.2001.mkv" })
@@ -264,4 +266,120 @@ test("OpenList metadata-only stat completes a native move and rename with fs/get
     path: `${EVIDENCE_DIR}/openlist-metadata.png`,
     fullPage: true,
   });
+});
+
+test("Files preview distinguishes an absent OpenList season directory from a conflict and a read failure", async ({
+  page,
+}, testInfo) => {
+  const registered = await page.request.post(
+    "/__harness__/register-manual-worker",
+  );
+  expect(registered.ok()).toBe(true);
+  await openFiles(page);
+  const episodes = ["剧名.2020.S01E55.mkv", "剧名.2020.S01E56.mkv"];
+  const occupiedSource = "Three.2003.mkv";
+  const unreadableSource = "Four.2004.mkv";
+  const classification = "/Downloads/TV Shows/TV Shows/Series";
+  const show = `${classification}/剧名 (2020)`;
+  const missingParent = `${show}/Season 01`;
+  const occupiedParent =
+    "/Downloads/Movies/Movies/Anime/Three (2003) [tmdbid-103]";
+  const unreadableParent =
+    "/Downloads/Movies/Movies/Anime/Four (2004) [tmdbid-104]";
+  const before = await providerState(page);
+  const paths = before.entries.map((entry) => entry.path);
+  expect(paths).toContain(classification);
+  expect(paths).not.toContain(show);
+  expect(paths).not.toContain(missingParent);
+  expect(paths).toContain(`${occupiedParent}/Three (2003).mkv`);
+
+  for (const name of ["EpisodeProbe", occupiedSource, unreadableSource]) {
+    await page.getByRole("checkbox", { name: `选择 ${name}` }).check();
+  }
+  const previewId = await previewSelectedFiles(page);
+  const card = page.getByRole("dialog", { name: "整理所选文件" });
+  const overview = card.getByRole("region", { name: "本次整理概览" });
+  for (const episode of episodes) {
+    await expect(
+      overview.getByRole("button", { name: `查看 ${episode}` }),
+    ).toContainText("可确认");
+  }
+
+  const result = await page.request.get(
+    `/api/operations/organize/previews/${encodeURIComponent(previewId)}`,
+    { headers: { Authorization: `Bearer ${ADMIN_TOKEN}` } },
+  );
+  expect(result.ok()).toBe(true);
+  const preview = (await result.json()) as {
+    items: Array<{
+      source: { filename: string };
+      status: string;
+      plan: { conflicts: Array<{ type: string; details: string }> };
+    }>;
+  };
+  expect(preview.items).toHaveLength(4);
+  const items = new Map(
+    preview.items.map((item) => [item.source.filename, item]),
+  );
+  for (const episode of episodes) {
+    expect(items.get(episode)).toMatchObject({
+      status: "previewed",
+      plan: { conflicts: [] },
+    });
+  }
+  expect(items.get(occupiedSource)).toMatchObject({
+    status: "blocked",
+    plan: { conflicts: [{ type: "DESTINATION_EXISTS" }] },
+  });
+  expect(items.get(unreadableSource)).toMatchObject({
+    status: "blocked",
+    plan: {
+      conflicts: [
+        {
+          type: "UNKNOWN",
+          details: expect.stringContaining("connection_lost"),
+        },
+      ],
+    },
+  });
+
+  await overview
+    .getByRole("button", { name: `查看 ${occupiedSource}` })
+    .click();
+  await expect(card.getByText("目标路径已有文件").first()).toBeVisible();
+  await card.getByRole("button", { name: "返回整理概览" }).click();
+  await card.getByRole("button", { name: /整批复核/ }).click();
+  const targets = card.getByRole("region", { name: "来源与目标" });
+  for (const episode of [55, 56]) {
+    await expect(targets).toContainText(
+      `Season 01/剧名 - S01E${episode} - Episode ${episode}.mkv`,
+    );
+  }
+  await expect(
+    card.getByRole("button", { name: "确认整理 2 项" }),
+  ).toBeEnabled();
+  await card.screenshot({ path: testInfo.outputPath("openlist-preview.png") });
+  await page.setViewportSize({ width: 390, height: 640 });
+  await expect(targets).toBeVisible();
+  await expect(
+    card.getByRole("button", { name: "确认整理 2 项" }),
+  ).toBeEnabled();
+  await card.screenshot({
+    path: testInfo.outputPath("openlist-preview-narrow.png"),
+  });
+
+  const after = await providerState(page);
+  expect(after.entries).toEqual(before.entries);
+  const calls = after.calls.slice(before.calls.length);
+  for (const call of calls) {
+    expect(call).toMatchObject({
+      method: "POST",
+      path: "/api/fs/list",
+      body: { refresh: false },
+      authorized: true,
+    });
+  }
+  expect(calls.map((call) => call.body?.path)).toEqual(
+    expect.arrayContaining([missingParent, occupiedParent, unreadableParent]),
+  );
 });
