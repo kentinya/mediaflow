@@ -760,6 +760,174 @@ class BilingualTitleTests(unittest.TestCase):
             if url.endswith("/search/tv")
         ]
 
+    @staticmethod
+    def season(*episodes):
+        return FakeResponse(
+            200,
+            {
+                "name": "Season 1",
+                "episodes": [
+                    {"episode_number": number, "name": f"Episode {number}"} for number in episodes
+                ],
+            },
+        )
+
+    def test_yearless_bilingual_episodes_earn_parse_and_verified_season_evidence_once(self):
+        for query, work, matched, source in (
+            (
+                "远岸灯塔 Lanterns on the Far Shore",
+                self.tv(100, "远岸灯塔", 2019, original_name="Lanterns on the Far Shore"),
+                "远岸灯塔",
+                "title",
+            ),
+            (
+                "山间来信，海上回声 Echoes Across the Water",
+                self.tv(
+                    200,
+                    "山間來信，海上回聲",
+                    2020,
+                    alternative_titles={"results": [{"title": "ECHOES ACROSS THE WATER"}]},
+                ),
+                "Echoes Across the Water",
+                "alternative_title",
+            ),
+        ):
+            with self.subTest(query=query):
+                result, calls = self.identify(
+                    f"{query}.S01E43-E57.mkv",
+                    (
+                        self.search(self.tv(1, "Unrelated Work", 2022), work),
+                        self.season(*range(43, 58)),
+                        FakeResponse(200, work),
+                    ),
+                    max_provider_requests=3,
+                    max_candidate_enrichments=0,
+                )
+                self.assertEqual(MetadataIdentificationStatus.MATCHED, result.status)
+                self.assertEqual(
+                    (1, tuple(range(43, 58))), (result.identity.season, result.identity.episodes)
+                )
+                self.assertEqual(95, result.match.score)
+                score = result.match.candidate_scores[0]
+                self.assertEqual(
+                    (matched, source), (score.matched_local_title, score.matched_title_source)
+                )
+                self.assertEqual(
+                    {"title": [65], "year": [0], "parse_evidence": [10], "season_episodes": [15]},
+                    {
+                        name: [part.score for part in score.components if part.name == name]
+                        for name in ("title", "year", "parse_evidence", "season_episodes")
+                    },
+                )
+                self.assertEqual([(query, None)], self.searches(calls))
+                self.assertTrue(calls[1][1].endswith(f"/tv/{work['id']}/season/1"))
+                self.assertTrue(calls[2][1].endswith(f"/tv/{work['id']}"))
+
+    def test_exact_bilingual_query_does_not_stand_in_for_parser_title_evidence(self):
+        query = "山间来信、海上回声 Echoes Across the Water"
+        work = MediaCandidate(
+            "tmdb",
+            "200",
+            MediaType.TV,
+            "山间来信，海上回声",
+            alternative_titles=("Echoes Across the Water",),
+        )
+        for evidence, expected in (
+            ((), 0),
+            (("title_candidate", "Unrelated Work"), 0),
+            (("title_candidate", "Echoes Across the Waters"), 0),
+            (("year", query), 0),
+            (("title_candidate", query), 10),
+        ):
+            with self.subTest(evidence=evidence):
+                parsed = ParseResult(
+                    query,
+                    evidence=(
+                        ParseEvidence(*evidence, EvidenceSource.FILENAME, EvidenceConfidence.HIGH),
+                    )
+                    if evidence
+                    else (),
+                )
+                result = CandidateMatcher().match(parsed, (work,), policy(MediaType.TV))
+                score = result.candidate_scores[0]
+                self.assertTrue(score.exact_title)
+                self.assertEqual(70 + expected, result.score)
+                self.assertEqual(
+                    [expected],
+                    [part.score for part in score.components if part.name == "parse_evidence"],
+                )
+
+    def test_punctuated_fallback_preserves_each_title_and_reserves_season_and_identity(self):
+        for chinese in (
+            "山间来信，海上回声",
+            "山间来信,海上回声",
+            "山间来信：海上回声",
+            "山间来信、海上回声",
+        ):
+            with self.subTest(chinese=chinese):
+                english = "Echoes Across the Water"
+                query = f"{english} - {chinese}"
+                work = self.tv(200, chinese, 2020)
+                result, calls = self.identify(
+                    f"{query}.EP19.mkv",
+                    (
+                        self.search(),
+                        self.search(),
+                        self.search(work),
+                        self.season(19),
+                        FakeResponse(200, work),
+                    ),
+                    max_provider_requests=5,
+                    max_candidate_enrichments=0,
+                )
+                self.assertEqual(MetadataIdentificationStatus.MATCHED, result.status)
+                self.assertEqual(95, result.match.score)
+                self.assertEqual(
+                    [(query, None), (english, None), (chinese, None)], self.searches(calls)
+                )
+                self.assertEqual(5, len(calls))
+
+    def test_yearless_bilingual_ambiguity_does_not_use_season_to_choose_a_work(self):
+        chinese = "山间来信，海上回声"
+        english = "Echoes Across the Water"
+        query = f"{chinese} {english}"
+        for other_title, gap in ((english, 0), (f"{english}s", 15)):
+            with self.subTest(other_title=other_title, gap=gap):
+                result, calls = self.identify(
+                    f"{query}.EP19.mkv",
+                    (self.search(self.tv(100, chinese, 2019), self.tv(200, other_title, 2020)),),
+                    minimum_score_gap=gap,
+                    max_candidate_enrichments=0,
+                )
+                self.assertEqual(MetadataIdentificationStatus.AMBIGUOUS, result.status)
+                self.assertIsNone(result.identity)
+                self.assertEqual(2, len(result.match.candidate_scores))
+                self.assertEqual([(query, None)], self.searches(calls))
+
+    def test_yearless_bilingual_episode_failure_does_not_adopt_the_work(self):
+        query = "远岸灯塔 Lanterns on the Far Shore"
+        work = self.tv(100, "远岸灯塔", 2019)
+        for season, status in (
+            (self.season(43), MetadataIdentificationStatus.METADATA_MISMATCH),
+            (FakeResponse(404), MetadataIdentificationStatus.METADATA_MISMATCH),
+            (FakeResponse(403), MetadataIdentificationStatus.PROVIDER_ERROR),
+        ):
+            with self.subTest(season=season.status_code, status=status):
+                result, calls = self.identify(
+                    f"{query}.S01E43E44.mkv",
+                    (self.search(work), season),
+                    max_provider_requests=3,
+                    max_candidate_enrichments=0,
+                )
+                self.assertEqual(status, result.status)
+                self.assertIsNone(result.identity)
+                self.assertEqual(2, len(calls))
+                self.assertTrue(calls[1][1].endswith("/tv/100/season/1"))
+                if season.status_code == 200:
+                    self.assertIn("missing episode(s) 44", result.match.reasons[0])
+                if status is MetadataIdentificationStatus.PROVIDER_ERROR:
+                    self.assertEqual(MetadataErrorCode.PERMISSION_DENIED, result.error.code)
+
     def test_full_query_scores_the_best_chinese_title_or_english_translation_once(self):
         for title, year, work, matched, title_source in (
             (
@@ -792,9 +960,9 @@ class BilingualTitleTests(unittest.TestCase):
                     f"{title}.{year}.mkv", (self.search(work), FakeResponse(200, work))
                 )
                 self.assertEqual(title, result.query)
-                self.assertEqual(90, result.match.score)
+                self.assertEqual(100, result.match.score)
                 self.assertEqual(MetadataIdentificationStatus.MATCHED, result.status)
-                self.assertEqual(90, result.identity.confidence)
+                self.assertEqual(100, result.identity.confidence)
                 score = result.match.candidate_scores[0]
                 self.assertEqual(matched, score.matched_local_title)
                 self.assertEqual(title_source, score.matched_title_source)
@@ -819,7 +987,7 @@ class BilingualTitleTests(unittest.TestCase):
         self.assertEqual(MetadataIdentificationStatus.MATCHED, result.status)
         self.assertEqual("200", result.identity.provider_id)
         self.assertEqual(
-            [("200", 90), ("400", 55)],
+            [("200", 100), ("400", 65)],
             [
                 (score.candidate.provider_id, score.total_score)
                 for score in result.match.candidate_scores
@@ -839,7 +1007,7 @@ class BilingualTitleTests(unittest.TestCase):
         )
         self.assertEqual(MetadataIdentificationStatus.AMBIGUOUS, result.status)
         self.assertIsNone(result.identity)
-        self.assertEqual([90, 90], [score.total_score for score in result.match.candidate_scores])
+        self.assertEqual([100, 100], [score.total_score for score in result.match.candidate_scores])
         self.assertEqual(3, len(self.searches(calls)))
 
     def test_confirmation_candidate_does_not_trigger_fallback(self):
@@ -849,7 +1017,7 @@ class BilingualTitleTests(unittest.TestCase):
             max_candidate_enrichments=0,
         )
         self.assertEqual(MetadataIdentificationStatus.NEED_CONFIRM, result.status)
-        self.assertEqual(70, result.match.score)
+        self.assertEqual(80, result.match.score)
         self.assertEqual([("锦衣之下 Under the Power", None)], self.searches(calls))
 
     def test_fallback_reserves_tv_identity_and_episode_requests(self):
@@ -888,16 +1056,17 @@ class BilingualTitleTests(unittest.TestCase):
         )
         result, calls = self.identify(
             "锦衣之下 Under the Power.2024.S02E01.mkv",
-            (self.search(), self.search(work), season),
+            (self.search(), self.search(work), season, FakeResponse(200, work)),
             max_provider_requests=4,
             max_candidate_enrichments=0,
         )
         self.assertEqual(
             [("锦衣之下 Under the Power", None), ("锦衣之下", None)], self.searches(calls)
         )
-        self.assertTrue(calls[-1][1].endswith("/tv/100/season/2"))
-        self.assertEqual(85, result.match.score)
-        self.assertEqual(MetadataIdentificationStatus.NEED_CONFIRM, result.status)
+        self.assertTrue(calls[-2][1].endswith("/tv/100/season/2"))
+        self.assertEqual((2, (1,)), (result.identity.season, result.identity.episodes))
+        self.assertEqual(95, result.match.score)
+        self.assertEqual(MetadataIdentificationStatus.MATCHED, result.status)
 
     def test_plain_and_mixed_character_titles_stay_whole(self):
         for title in ("锦衣之下", "Under the Power", "A计划", "X战警", "X 战警", "W 酒店大堂"):

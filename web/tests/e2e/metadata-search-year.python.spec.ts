@@ -95,12 +95,12 @@ test("Files preview accepts bilingual TV titles at the unchanged 90-point thresh
             query: work.query,
             status: "matched",
             match: {
-              score: 90,
+              score: 100,
               candidates: expect.arrayContaining([
                 expect.objectContaining({
                   mediaType: "tv",
                   providerId: work.id,
-                  score: 90,
+                  score: 100,
                   exactTitle: true,
                   exactYear: true,
                 }),
@@ -158,18 +158,37 @@ test("Files preview accepts bilingual TV titles at the unchanged 90-point thresh
   ).toHaveLength(0);
 });
 
-test("Files verifies a yearless TV match before offering the organize confirmation", async ({
+test("Files verifies yearless TV matches before offering the organize confirmation", async ({
   page,
   request,
 }, testInfo) => {
-  const title = "锦衣之下";
-  const filename = `${title}.S01E01.mkv`;
-  const statePath = `/__harness__/manual-file-state?file=${encodeURIComponent(`电视剧/${filename}`)}`;
+  const works = [
+    { query: "锦衣之下", title: "锦衣之下", id: "835" },
+    {
+      query: "远岸灯塔 Lanterns on the Far Shore",
+      title: "远岸灯塔",
+      id: "838",
+    },
+    {
+      query: "山间来信，海上回声 Echoes Across the Water",
+      title: "山間來信，海上回聲",
+      id: "839",
+    },
+  ].map((work) => {
+    const filename = `${work.query}.S01E01.mkv`;
+    return {
+      ...work,
+      filename,
+      statePath: `/__harness__/manual-file-state?file=${encodeURIComponent(`电视剧/${filename}`)}`,
+    };
+  });
   expect(
     (await request.post(`${BASE}/__harness__/register-manual-worker`)).ok(),
   ).toBe(true);
-  const before = await adminGet(request, statePath);
-  expect(before).toEqual({ sourceExists: true, destinationTargets: [] });
+  const unchanged = { sourceExists: true, destinationTargets: [] };
+  for (const { statePath } of works) {
+    expect(await adminGet(request, statePath)).toEqual(unchanged);
+  }
   await clearProbeCalls(request);
   await connect(page);
   const commands = recordCommands(page);
@@ -179,7 +198,9 @@ test("Files verifies a yearless TV match before offering the organize confirmati
     .first()
     .click();
   await page.getByRole("button", { name: "电视剧", exact: true }).click();
-  await page.getByRole("checkbox", { name: `选择 ${filename}` }).check();
+  for (const { filename } of works) {
+    await page.getByRole("checkbox", { name: `选择 ${filename}` }).check();
+  }
   await page.getByRole("button", { name: "批量整理" }).click();
   await expect(page).toHaveURL(/organizeDiscovery=/);
   const previewId = await driveDiscoveryFor(
@@ -187,49 +208,61 @@ test("Files verifies a yearless TV match before offering the organize confirmati
     request,
     new URL(page.url()).searchParams.get("organizeDiscovery")!,
   );
-  const preview = await adminGet(
+  const preview = (await adminGet(
     request,
     `/api/operations/organize/previews/${encodeURIComponent(previewId)}`,
-  );
-  expect(preview).toMatchObject({
-    items: [
-      {
-        status: "previewed",
-        source: { filename },
-        zeroMutation: true,
-        plan: {
-          analysis: {
-            parse: { year: null, season: 1, episode: 1 },
-            metadata: {
-              status: "matched",
-              match: {
-                score: 95,
-                reasons: expect.arrayContaining([
-                  expect.stringContaining("Season 1 episodes 1 verified"),
-                ]),
-              },
-              identity: { providerId: "835", season: 1, episode: 1 },
+  )) as { items: Array<{ source: { filename: string } }> };
+  expect(preview.items).toHaveLength(3);
+  for (const { filename, query, id } of works) {
+    expect(
+      preview.items.find((item) => item.source.filename === filename),
+    ).toMatchObject({
+      status: "previewed",
+      source: { filename },
+      zeroMutation: true,
+      plan: {
+        analysis: {
+          parse: { year: null, season: 1, episode: 1 },
+          metadata: {
+            query,
+            status: "matched",
+            match: {
+              score: 95,
+              reasons: expect.arrayContaining([
+                expect.stringContaining("Season 1 episodes 1 verified"),
+              ]),
             },
+            identity: { providerId: id, season: 1, episode: 1 },
           },
         },
       },
-    ],
-  });
-  expect(await probeCalls(request)).toEqual([
-    { mediaType: "tv", title, year: null },
-    { providerId: "835", season: 1 },
-  ]);
+    });
+  }
+  const calls = await probeCalls(request);
+  expect(calls).toHaveLength(6);
+  for (const { query, id } of works) {
+    expect(
+      calls.filter((call) => call.title === query || call.providerId === id),
+    ).toEqual([
+      { mediaType: "tv", title: query, year: null },
+      { providerId: id, season: 1 },
+    ]);
+  }
 
   const card = page.getByRole("dialog", { name: "整理所选文件" });
   const overview = card.getByRole("region", { name: "本次整理概览" });
-  await expect(
-    overview.getByRole("button", { name: `查看 ${filename}` }),
-  ).toContainText("可确认");
+  for (const { filename } of works) {
+    await expect(
+      overview.getByRole("button", { name: `查看 ${filename}` }),
+    ).toContainText("可确认");
+  }
   await card.getByRole("button", { name: /整批复核/ }).click();
-  await expect(card.getByRole("region", { name: "来源与目标" })).toContainText(
-    `Season 01/${title} - S01E01 - Episode 1.mkv`,
-  );
-  const confirm = card.getByRole("button", { name: "确认整理 1 项" });
+  for (const { title } of works) {
+    await expect(
+      card.getByRole("region", { name: "来源与目标" }),
+    ).toContainText(`Season 01/${title} - S01E01 - Episode 1.mkv`);
+  }
+  const confirm = card.getByRole("button", { name: "确认整理 3 项" });
   await expect(confirm).toBeEnabled();
   await card.screenshot({
     path: testInfo.outputPath("yearless-tv-desktop.png"),
@@ -245,7 +278,9 @@ test("Files verifies a yearless TV match before offering the organize confirmati
         command.method === "POST" && /\/(decision|execute)$/.test(command.path),
     ),
   ).toHaveLength(0);
-  expect(await adminGet(request, statePath)).toEqual(before);
+  for (const { statePath } of works) {
+    expect(await adminGet(request, statePath)).toEqual(unchanged);
+  }
 });
 
 interface RecordedCommand {

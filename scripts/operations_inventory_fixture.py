@@ -263,14 +263,38 @@ _BILINGUAL_SECOND = MediaCandidate(
     "tmdb", "836", MediaType.TV, "绝代双骄", year=2020, translated_titles=("Handsome Siblings",)
 )
 _BILINGUAL_OLDER = MediaCandidate("tmdb", "837", MediaType.TV, "绝代双骄", year=1999)
+YEARLESS_BILINGUAL_WORKS = {
+    "远岸灯塔 Lanterns on the Far Shore": MediaCandidate(
+        "tmdb",
+        "838",
+        MediaType.TV,
+        "远岸灯塔",
+        year=2019,
+        original_title="Lanterns on the Far Shore",
+    ),
+    "山间来信，海上回声 Echoes Across the Water": MediaCandidate(
+        "tmdb",
+        "839",
+        MediaType.TV,
+        "山間來信，海上回聲",
+        year=2020,
+        alternative_titles=("Echoes Across the Water",),
+    ),
+}
 _BILINGUAL_QUERIES = {
     "锦衣之下": (_BILINGUAL_OLDER, _BILINGUAL_FIRST, _BILINGUAL_SECOND),
     "锦衣之下 Under the Power": (_BILINGUAL_FIRST,),
     "绝代双骄 Handsome Siblings": (),
     "绝代双骄": (_BILINGUAL_OLDER, _BILINGUAL_SECOND),
     "Handsome Siblings": (_BILINGUAL_SECOND,),
+    **{query: (work,) for query, work in YEARLESS_BILINGUAL_WORKS.items()},
 }
-_BILINGUAL_WORKS = (_BILINGUAL_FIRST, _BILINGUAL_SECOND, _BILINGUAL_OLDER)
+_BILINGUAL_WORKS = (
+    _BILINGUAL_FIRST,
+    _BILINGUAL_SECOND,
+    _BILINGUAL_OLDER,
+    *YEARLESS_BILINGUAL_WORKS.values(),
+)
 _BILINGUAL_IDS = {work.provider_id for work in _BILINGUAL_WORKS}
 
 
@@ -534,6 +558,7 @@ def build_managed_state(
         "锦衣之下.S01E01.mkv",
         "锦衣之下 Under the Power.2019.S01E01.mkv",
         "绝代双骄 Handsome Siblings.2020.S01E01.mkv",
+        *(f"{query}.S01E01.mkv" for query in YEARLESS_BILINGUAL_WORKS),
     ):
         tv_file = tv_root / filename
         tv_file.write_bytes(b"TV title synthetic media")

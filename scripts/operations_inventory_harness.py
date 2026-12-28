@@ -224,6 +224,7 @@ from mediaflow.interfaces.v2_ui import asset_root  # noqa: E402
 from scripts.operations_inventory_fixture import (  # noqa: E402
     SCHEDULED_DEFINITION_ID,
     SEASON_PROBE_TITLE,
+    YEARLESS_BILINGUAL_WORKS,
     ManagedHarnessContext,
     add_recognition_match,
     build_managed_state,
@@ -3096,6 +3097,9 @@ def manual_file_state(state: AppState, filename: str = "Three.2003.mkv") -> dict
     harness itself created.
     """
 
+    bilingual_targets = {
+        f"电视剧/{query}.S01E01.mkv": work.title for query, work in YEARLESS_BILINGUAL_WORKS.items()
+    }
     allowed = (
         "One.2001.mkv",
         "Two.2002.mkv",
@@ -3131,10 +3135,11 @@ def manual_file_state(state: AppState, filename: str = "Three.2003.mkv") -> dict
         "YearProbe/DialogYear.2025.mkv",
         f"SeasonProbe/{SEASON_PROBE_TITLE}.2024.S04E01.mkv",
         "电视剧/锦衣之下.S01E01.mkv",
+        *bilingual_targets,
     )
     if filename not in allowed:
         raise RuntimeError(f"harness: unknown manual-file-state file {filename!r}")
-    stem = Path(filename).name.split(".")[0]
+    stem = bilingual_targets.get(filename, Path(filename).name.split(".")[0])
     source = state.managed.root / "source" / filename
     destination = state.managed.root / "destination"
     targets = sorted(

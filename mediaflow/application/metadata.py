@@ -139,7 +139,9 @@ SEARCH_YEAR_NOT_PROVIDED = object()
 SEASON_VERIFICATION_SCORE = 15.0
 
 _HAN_WORD = r"[\u3400-\u4dbf\u4e00-\u9fff]+"
-_HAN_TITLE = rf"{_HAN_WORD}(?:\s+{_HAN_WORD})*"
+# Keep punctuation between Han words inside the title. Only _TITLE_SEPARATOR
+# between complete script runs can separate the two titles.
+_HAN_TITLE = rf"{_HAN_WORD}(?:[\s,，、.。!！?？;；:：…·—–“”‘’「」『』《》〈〉（）]+{_HAN_WORD})*"
 _ENGLISH_TITLE = r"[A-Za-z0-9]+(?:[ '’&-]+[A-Za-z0-9]+)*"
 _TITLE_SEPARATOR = r"(?:\s+[-–—]\s+|\s*[:：|]\s*|\s+)"
 _BILINGUAL_TITLES = (
@@ -155,6 +157,10 @@ def _bilingual_title_parts(title: str) -> tuple[str, ...]:
         if match and re.search(r"[A-Za-z].*[A-Za-z]", match["english"]):
             return match.groups()
     return ()
+
+
+def _title_variants(title: str) -> tuple[str, ...]:
+    return (title, *_bilingual_title_parts(title))
 
 
 class CandidateMatcher:
@@ -233,11 +239,9 @@ class CandidateMatcher:
     ) -> CandidateScore:
         query_titles = tuple(
             dict.fromkeys(
-                (
-                    parsed.title_candidate,
-                    *parsed.alternative_title_candidates,
-                    *_bilingual_title_parts(parsed.title_candidate),
-                )
+                variant
+                for title in (parsed.title_candidate, *parsed.alternative_title_candidates)
+                for variant in _title_variants(title)
             )
         )
         candidate_titles = tuple(
@@ -259,7 +263,8 @@ class CandidateMatcher:
         similarity, query_title, matched_title, title_source = max(
             similarities, key=lambda item: item[0], default=(0.0, "", "", None)
         )
-        exact_title = _normalize_title(query_title) == _normalize_title(matched_title)
+        normalized_query = _normalize_title(query_title)
+        exact_title = bool(normalized_query) and normalized_query == _normalize_title(matched_title)
         title_score = 65.0 * similarity
         title_reason = (
             f"exact {title_source} match: {query_title!r} == {matched_title!r}"
@@ -307,17 +312,21 @@ class CandidateMatcher:
                 )
             )
         components.append(ScoreComponent("media_type", 5, "candidate media type is compatible"))
-        directory_score = 0.0
-        for evidence in parsed.evidence:
-            if evidence.field == "title_candidate" and _normalize_title(
-                evidence.value
-            ) == _normalize_title(candidate.title):
-                directory_score = 10.0
-                break
-        components.append(
-            ScoreComponent("parse_evidence", directory_score, "matching parser title evidence")
+        normalized_titles = {_normalize_title(title) for title, _ in candidate_titles} - {""}
+        evidence_score = (
+            10.0
+            if any(
+                _normalize_title(variant) in normalized_titles
+                for evidence in parsed.evidence
+                if evidence.field == "title_candidate"
+                for variant in _title_variants(evidence.value)
+            )
+            else 0.0
         )
-        total = max(0.0, min(100.0, title_score + year_score + 5 + directory_score))
+        components.append(
+            ScoreComponent("parse_evidence", evidence_score, "matching parser title evidence")
+        )
+        total = max(0.0, min(100.0, title_score + year_score + 5 + evidence_score))
         return CandidateScore(
             candidate,
             round(total, 3),

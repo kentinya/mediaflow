@@ -186,6 +186,9 @@ public evidence or logs.
 
 Organizing metadata keeps the complete parsed query. Clearly separated Chinese and English titles
 also participate as title alternatives, with only the best comparison contributing title points.
+Internal Chinese punctuation stays within the title. Parsed title evidence uses the same variants
+and normalization, earning its bounded contribution once only when it exactly supports a title
+or alias of the candidate.
 If the complete query has no candidate eligible for review, the same search may try those two
 titles within the existing request budget, reserving identity and required season lookups.
 Results are deduplicated by media type and provider ID before the shared scoring and review gates.
