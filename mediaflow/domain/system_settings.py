@@ -84,27 +84,6 @@ SYSTEM_SETTINGS_FIELDS: tuple[SystemSettingsField, ...] = tuple(
                 "string",
             ),
             SystemSettingsField(
-                "cachePath",
-                "Cache directory path",
-                "Database",
-                SystemSettingsBoundary.RESTART_REQUIRED,
-                "string",
-            ),
-            SystemSettingsField(
-                "logPath",
-                "Log directory path",
-                "Database",
-                SystemSettingsBoundary.RESTART_REQUIRED,
-                "string",
-            ),
-            SystemSettingsField(
-                "exportPath",
-                "Export directory path",
-                "Database",
-                SystemSettingsBoundary.RESTART_REQUIRED,
-                "string",
-            ),
-            SystemSettingsField(
                 "timezone",
                 "Automation statistics timezone",
                 "Localization",
@@ -248,9 +227,6 @@ class SystemSettings:
     # Database & storage paths
     database_path: str | None
     history_path: str | None
-    cache_path: str | None = None
-    log_path: str | None = None
-    export_path: str | None = None
 
     # Localization
     timezone: str | None = None
@@ -323,9 +299,6 @@ class SystemSettings:
             is_active=is_active,
             database_path=persistence.get("databasePath"),
             history_path=document.get("historyPath"),
-            cache_path=document.get("cachePath"),
-            log_path=document.get("logPath"),
-            export_path=document.get("exportPath"),
             timezone=timezone.strip() if isinstance(timezone, str) else timezone,
             worker_poll_seconds=_float_or_none(automation.get("workerPollSeconds")),
             scheduler_poll_seconds=_float_or_none(automation.get("schedulerPollSeconds")),
@@ -392,9 +365,6 @@ class SystemSettings:
         mapping = {
             "persistence.databasePath": self.database_path,
             "historyPath": self.history_path,
-            "cachePath": self.cache_path,
-            "logPath": self.log_path,
-            "exportPath": self.export_path,
             "timezone": self.timezone,
             "automation.workerPollSeconds": self.worker_poll_seconds,
             "automation.schedulerPollSeconds": self.scheduler_poll_seconds,
@@ -604,13 +574,7 @@ def _validate_field_value(
             }
         if field.field_path == "timezone":
             return _validate_timezone(value)
-        if field.field_path in {
-            "historyPath",
-            "cachePath",
-            "logPath",
-            "exportPath",
-            "persistence.databasePath",
-        }:
+        if field.field_path in {"historyPath", "persistence.databasePath"}:
             return _validate_path(field.field_path, value, bootstrap_database_path)
         return None
 

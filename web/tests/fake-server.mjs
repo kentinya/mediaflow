@@ -7037,30 +7037,6 @@ const SETTINGS_FIELD_META = [
     ".mediaflow/history.jsonl",
   ],
   [
-    "Database",
-    "cachePath",
-    "Cache directory path",
-    "string",
-    "restart_required",
-    null,
-  ],
-  [
-    "Database",
-    "logPath",
-    "Log directory path",
-    "string",
-    "restart_required",
-    null,
-  ],
-  [
-    "Database",
-    "exportPath",
-    "Export directory path",
-    "string",
-    "restart_required",
-    null,
-  ],
-  [
     "Logging",
     "operationalLogging.enabled",
     "Operational logging enabled",
@@ -7536,12 +7512,7 @@ function settingsProjection(state, revisionId, isActive) {
         "notifications.pollSeconds",
         "api.remoteExecution.enabled",
       ],
-      restartRequiredFields: [
-        "historyPath",
-        "cachePath",
-        "logPath",
-        "exportPath",
-      ],
+      restartRequiredFields: ["historyPath"],
     },
   };
 }

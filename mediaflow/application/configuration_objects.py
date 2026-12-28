@@ -34,6 +34,7 @@ from mediaflow.application.configuration_values import (
 )
 from mediaflow.application.storage_browser import StorageBrowserService
 from mediaflow.domain.automation import AutomationTaskDefinition
+from mediaflow.domain.configuration_input import reject_retired_system_paths
 from mediaflow.domain.configuration_integrity import canonical_document_digest
 from mediaflow.domain.configuration_management import (
     CONFIGURATION_REFERENCE_EVIDENCE_LIMIT,
@@ -217,6 +218,7 @@ class ConfigurationObjectService(
     ) -> ManagedConfigurationRevision:
         """Publish one complete candidate through the shared local validator."""
 
+        reject_retired_system_paths(document)
         return self._managed.publish_document(
             document,
             actor=actor,

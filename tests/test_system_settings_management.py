@@ -11,9 +11,12 @@ from pathlib import Path
 from unittest.mock import patch
 
 from mediaflow.application.configuration_snapshot import ManagedConfigurationService
+from mediaflow.domain.configuration_input import reject_retired_configuration_input
 from mediaflow.domain.configuration_management import (
     ConfigurationObjectKind,
 )
+from mediaflow.domain.input_validation import InputIssue, InputValidationError
+from mediaflow.domain.package_exchange import build_configuration_package
 from mediaflow.domain.security import ApiPermission, ResolvedApiPrincipal
 from mediaflow.domain.system_settings import (
     SystemSettings,
@@ -109,7 +112,10 @@ class SystemSettingsManagementTests(unittest.TestCase):
         self.assertEqual(projection["revisionVersion"], 1)
         self.assertNotIn("locale", projection["settings"])
         self.assertEqual(projection["settings"]["timezone"], "UTC")
-        self.assertEqual(projection["settings"]["cachePath"], ".mediaflow/cache")
+        self.assertEqual(
+            set(projection["sections"]["Database"]), {"persistence.databasePath", "historyPath"}
+        )
+        self.assertFalse({"cachePath", "logPath", "exportPath"} & projection["settings"].keys())
         self.assertEqual(
             projection["sections"]["Database"]["persistence.databasePath"]["boundary"],
             "bootstrap_immutable",
@@ -135,6 +141,66 @@ class SystemSettingsManagementTests(unittest.TestCase):
         errors = validate_settings_edit(edits, bootstrap_database_path=None)
         self.assertEqual(len(errors), 1)
         self.assertEqual(errors[0]["code"], "unknown_field")
+
+    def test_retired_paths_are_rejected_on_focused_and_full_configuration_inputs(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            api, service, active, repo = setup_test_api(directory)
+            authority = {
+                "expectedActiveRevisionId": active.revision_id,
+                "expectedActiveVersion": active.revision_sequence,
+                "expectedActiveDigest": active.digest,
+            }
+            revisions_before = repo.list_revisions(limit=100)
+
+            def submit(path, method, body):
+                return request(api, path, method=method, body=json.dumps(body).encode())
+
+            for field in ("cachePath", "logPath", "exportPath"):
+                with self.subTest(field=field):
+                    status, error = submit(
+                        "/api/system/settings",
+                        "PUT",
+                        {**authority, "edits": [{"fieldPath": field, "value": "unused"}]},
+                    )
+                    self.assertEqual(status, 422, error)
+                    self.assertEqual(
+                        error["error"]["details"]["errors"][0]["code"], "unknown_field"
+                    )
+
+                    # Explicit null is still a submitted field.
+                    document = {**active.document, field: None}
+                    with self.assertRaises(InputValidationError) as rejected:
+                        reject_retired_configuration_input(document)
+                    self.assertIs(rejected.exception.issue, InputIssue.RETIRED_SYSTEM_PATHS)
+
+                    status, error = submit(
+                        "/api/configuration/publish", "POST", {**authority, "document": document}
+                    )
+                    self.assertEqual(status, 400, error)
+                    self.assertEqual(error["error"]["details"]["reason"], "retired_system_paths")
+
+                    package = build_configuration_package(
+                        replace(active, document=document), active, generated_at=active.created_at
+                    )
+                    status, error = submit(
+                        "/api/configuration/packages", "POST", {"package": package}
+                    )
+                    self.assertEqual(status, 422, error)
+                    self.assertEqual(error["error"]["code"], "package_import_validation_failed")
+                    self.assertEqual(error["error"]["details"]["reason"], "retired_system_paths")
+                    self.assertEqual(service.active(), active)
+                    self.assertEqual(repo.list_revisions(limit=100), revisions_before)
+
+            status, published = submit(
+                "/api/configuration/publish",
+                "POST",
+                {**authority, "document": {**active.document, "historyPath": "history/new.jsonl"}},
+            )
+            self.assertEqual(status, 200, published)
+            current = service.active()
+            self.assertEqual(current.revision_id, published["revisionId"])
+            self.assertEqual(current.document["historyPath"], "history/new.jsonl")
+            self.assertEqual(current.document["persistence"], active.document["persistence"])
 
     def test_validation_rejects_retired_stale_age_field(self) -> None:
         edits = (SystemSettingsEdit("automation.staleJobAgeSeconds", 7200),)
@@ -607,7 +673,7 @@ class SystemSettingsManagementTests(unittest.TestCase):
                     self.assertEqual(len(repo.list_revisions(limit=100)), revision_count)
 
             status, applied = apply(
-                {"fieldPath": "cachePath", "value": ".mediaflow/cache-2"},
+                {"fieldPath": "historyPath", "value": ".mediaflow/history-2.jsonl"},
                 {"fieldPath": "timezone", "value": " Asia/Shanghai "},
             )
             self.assertEqual(status, 200)
@@ -619,21 +685,21 @@ class SystemSettingsManagementTests(unittest.TestCase):
             self.assertEqual(status, 200)
             self.assertEqual(view["revisionId"], new_id)
             self.assertTrue(view["isActive"])
-            self.assertEqual(view["settings"]["cachePath"], ".mediaflow/cache-2")
+            self.assertEqual(view["settings"]["historyPath"], ".mediaflow/history-2.jsonl")
             self.assertEqual(view["settings"]["timezone"], "Asia/Shanghai")
             self.assertNotIn("locale", view["settings"])
             self.assertEqual(
-                view["sections"]["Database"]["cachePath"]["boundary"], "restart_required"
+                view["sections"]["Database"]["historyPath"]["boundary"], "restart_required"
             )
             self.assertEqual(
                 view["sections"]["Localization"]["timezone"]["boundary"], "hot_consumed"
             )
             evidence = view["consumption"]
             self.assertEqual(evidence["runtimeSnapshotId"], new_id)
-            self.assertNotIn("cachePath", evidence["consumedFields"])
+            self.assertNotIn("historyPath", evidence["consumedFields"])
             self.assertNotIn("locale", evidence["consumedFields"])
             self.assertIn("timezone", evidence["consumedFields"])
-            self.assertIn("cachePath", evidence["restartRequiredFields"])
+            self.assertIn("historyPath", evidence["restartRequiredFields"])
             self.assertNotIn("timezone", evidence["restartRequiredFields"])
 
             status, metrics = request(api, metrics_path)
@@ -728,7 +794,7 @@ class SystemSettingsManagementTests(unittest.TestCase):
                 )
             )
 
-    def test_runtime_projection_preserves_extended_settings(self) -> None:
+    def test_published_runtime_keeps_supported_settings_from_before_path_retirement(self) -> None:
         from mediaflow.infrastructure.runtime_configuration import load_runtime_configuration
 
         doc = example_document()
@@ -740,9 +806,8 @@ class SystemSettingsManagementTests(unittest.TestCase):
 
         runtime = load_runtime_configuration(doc)
 
-        self.assertEqual(runtime.cache_path, ".mediaflow/cache")
-        self.assertEqual(runtime.log_path, ".mediaflow/logs")
-        self.assertEqual(runtime.export_path, ".mediaflow/exports")
+        self.assertEqual(runtime.history_path, doc["historyPath"])
+        self.assertEqual(runtime.database_path, doc["persistence"]["databasePath"])
         self.assertEqual(runtime.locale, "zh-CN")
         self.assertEqual(runtime.timezone, "Asia/Shanghai")
 

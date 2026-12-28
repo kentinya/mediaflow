@@ -70,6 +70,15 @@ _NAMING_LEGACY_FIELDS = frozenset(
 )
 
 
+def reject_retired_system_paths(document: object, *, baseline: object = None) -> None:
+    if not isinstance(document, Mapping):
+        return
+    base = baseline if isinstance(baseline, Mapping) else {}
+    for field in ("cachePath", "logPath", "exportPath"):
+        if field in document and (field not in base or document[field] != base[field]):
+            raise InputValidationError(InputIssue.RETIRED_SYSTEM_PATHS)
+
+
 def reject_retired_configuration_input(document: object, *, baseline: object = None) -> None:
     """Reject a retired spelling in newly submitted configuration.
 
@@ -84,6 +93,7 @@ def reject_retired_configuration_input(document: object, *, baseline: object = N
     base = baseline if isinstance(baseline, Mapping) else {}
 
     _reject_authority(document, base)
+    reject_retired_system_paths(document, baseline=base)
 
     automation = document.get("automation")
     if isinstance(automation, Mapping):
@@ -291,4 +301,4 @@ def _list(value: object) -> list:
     return copy.deepcopy(value) if isinstance(value, list) else []
 
 
-__all__ = ["reject_retired_configuration_input"]
+__all__ = ["reject_retired_configuration_input", "reject_retired_system_paths"]

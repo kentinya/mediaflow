@@ -212,6 +212,10 @@ The two save paths use the same direct publication rule:
   choices, numbers are validated without truncation or blank-to-zero conversion, and fields that
   require a restart are marked.
 
+`路径` edits the operation history file location (`historyPath`); the SQLite location belongs to
+the deployment bootstrap. New imports reject `cachePath`, `logPath` and `exportPath`.
+Remove them from a full JSON document before import, or use a package without those fields.
+
 The backend binds the exact Active baseline and validates the candidate locally. Invalid input
 or a stale baseline keeps the previous Active and the correctable input; there is no stored draft
 to resume.

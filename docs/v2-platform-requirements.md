@@ -52,6 +52,11 @@
 | V2-RUNTIME-002 | Scheduler and Notification Worker remain resident through absent/empty/unavailable configuration and adopt current valid configuration without restart. | No eligible schedule means no Task admission; unavailable Active never uses cached schedules. No usable Webhook means no send or targetless claim; preserve target identity and delivery recovery without silent retargeting. Configuration read failures explain waiting while preserving process and durable state. |
 | V2-STO-001 | Every provider-valid Storage root round-trips through typed Save, inventory, detail and Edit. | OpenList's empty root and `/` both represent its service root; render a clear provider-root label without dropping the row or rejecting the whole inventory. Existing saved empty-root entries remain readable. Other provider and Local confinement rules stay intact; failed list rendering never implies Save rollback or triggers automatic resubmission. |
 
+For the current V2 scope of `REQ-CONFIG-011` and `V2-CONFIG-003`, the consumed managed path
+is `historyPath`; `persistence.databasePath` stays bootstrap-owned. The unused `cachePath`,
+`logPath` and `exportPath` are not editable or accepted on import. Published revisions and pins
+remain immutable.
+
 ### Libraries and files
 
 | ID | Requirement | Current meaning |

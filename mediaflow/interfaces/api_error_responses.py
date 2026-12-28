@@ -15,6 +15,7 @@ from mediaflow.application.task_item_recovery import TaskItemRecoveryError
 from mediaflow.domain.api_tokens import ApiTokenAdmissionError
 from mediaflow.domain.automation import AutomationQueueFull
 from mediaflow.domain.explore import ExploreError, ExploreErrorCode
+from mediaflow.domain.input_validation import InputIssue, InputValidationError
 from mediaflow.domain.manual_organize import ManualIntentError
 from mediaflow.domain.notification import NotificationDeliveryConflict, WebhookFieldError
 from mediaflow.domain.recovery import RecoveryAdmissionError, RecoveryAdmissionReason
@@ -68,6 +69,8 @@ _WEBHOOK_FIELD_GUIDANCE = {
 
 
 def _invalid_request(error: ValueError, path: str) -> tuple[str, dict[str, object] | None]:
+    if isinstance(error, InputValidationError) and error.issue is InputIssue.RETIRED_SYSTEM_PATHS:
+        return error.issue.value, {"reason": error.issue.name.lower()}
     if isinstance(error, InvalidWebhookSecretReference):
         return _WEBHOOK_FIELD_GUIDANCE["secretEnv"], {
             "objectKind": "Webhook",

@@ -475,10 +475,10 @@ test("390px Settings applies the same direct publication and stays readable", as
   expect(overflow).toBeLessThanOrEqual(1);
 });
 
-test("a refused apply keeps the Active value and the operator's input", async ({
+test("the path group keeps only the history field editable and preserves Active after refusal", async ({
   page,
   request,
-}) => {
+}, testInfo) => {
   const publishes = recordPublishes(page);
   await connectOn(page, "/configuration");
   await expect(
@@ -491,6 +491,25 @@ test("a refused apply keeps the Active value and the operator's input", async ({
   await page.getByRole("button", { name: "路径", exact: true }).click();
   const historyPath = page.getByLabel("历史记录文件路径");
   await expect(historyPath).toHaveValue(originalPath);
+  for (const label of ["缓存目录", "日志目录", "导出目录"]) {
+    await expect(page.getByLabel(label, { exact: true })).toHaveCount(0);
+  }
+  expect(Object.keys(before.sections.Database).sort()).toEqual([
+    "historyPath",
+    "persistence.databasePath",
+  ]);
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(historyPath).toBeVisible();
+    expect(
+      await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth,
+      ),
+    ).toBeLessThanOrEqual(1);
+    await page.screenshot({ path: testInfo.outputPath(`paths-${width}.png`) });
+  }
   await historyPath.fill(".");
   await page.getByRole("button", { name: "应用更改" }).click();
 
@@ -510,6 +529,45 @@ test("a refused apply keeps the Active value and the operator's input", async ({
   // published Active value; the refusal never replaced it with the failed input.
   await page.getByRole("button", { name: "放弃本组修改" }).click();
   await expect(historyPath).toHaveValue(originalPath);
+});
+
+test("an import with a retired path is refused and a corrected file can publish", async ({
+  page,
+  request,
+}) => {
+  const before = await activeSettings(request);
+  const document = await activeDocument(request, before.revisionId);
+  await connectOn(page, "/configuration");
+  await openSection(page, "配置工具");
+  const panel = page.getByRole("region", { name: "导入配置" });
+  const input = panel.getByLabel("导入完整配置 JSON");
+  const apply = panel.getByRole("button", { name: "核对并应用" });
+
+  await selectConfigurationFile(
+    input,
+    JSON.stringify({ ...document, cachePath: "unused" }),
+  );
+  await apply.click();
+  await expect(
+    panel
+      .getByRole("alert")
+      .filter({ hasText: "配置不再支持 cachePath、logPath 和 exportPath" }),
+  ).toContainText("请移除这些字段后重新选择并应用");
+  await expect(
+    panel.getByText("configuration.json", { exact: true }),
+  ).toBeVisible();
+  expect((await activeSettings(request)).revisionId).toBe(before.revisionId);
+
+  await selectConfigurationFile(
+    input,
+    JSON.stringify(document),
+    "corrected.json",
+  );
+  await apply.click();
+  await expect(page.getByText("完整配置已发布", { exact: true })).toBeVisible();
+  const after = await activeSettings(request);
+  expect(after.revisionVersion).toBe(before.revisionVersion + 1);
+  expect(after.sections.Database).toEqual(before.sections.Database);
 });
 
 test("two sessions on one Active baseline publish once and keep the loser's input", async ({

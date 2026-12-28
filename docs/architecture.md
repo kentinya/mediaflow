@@ -135,6 +135,9 @@ republish, rebase a stale candidate or equate historical success with current co
 Automation's statistics calendar reads `timezone` from the current API runtime binding.
 Individual Cron definitions keep their own timezone. Legacy `locale` can round-trip in full
 managed documents, but the Settings projection and focused edits exclude it.
+The only managed path setting is the operation history file; the database locator stays
+bootstrap-owned. Removed cache, log and export paths are rejected on document and package import;
+reading a published revision does not rewrite it or its pins.
 
 ### Cursor-authentication key
 

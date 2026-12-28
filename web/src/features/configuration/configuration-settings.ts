@@ -69,9 +69,6 @@ interface FieldPresentation {
  */
 const FIELD_PRESENTATION: Readonly<Record<string, FieldPresentation>> = {
   historyPath: { label: "历史记录文件路径" },
-  cachePath: { label: "缓存目录" },
-  logPath: { label: "日志目录" },
-  exportPath: { label: "导出目录" },
   timezone: { label: "自动化统计时区", unit: "例如 Asia/Shanghai" },
   "operationalLogging.enabled": { label: "启用操作日志" },
   "operationalLogging.minimumLevel": { label: "最低日志级别" },
@@ -147,8 +144,7 @@ const GROUP_PRESENTATION: Readonly<Record<string, GroupPresentation>> = {
   },
   Database: {
     title: "路径",
-    description:
-      "历史、缓存、日志与导出目录；保存并激活后需要重启才会采用。部署数据库位置不可在此修改。",
+    description: "设置历史记录文件的位置。部署数据库位置不可在此修改。",
   },
   Logging: {
     title: "日志",

@@ -30,6 +30,9 @@ class InputIssue(StrEnum):
     RETIRED_STORAGE_FIELDS = (
         "top-level Storage connection fields are retired; move them to Storage.options"
     )
+    RETIRED_SYSTEM_PATHS = (
+        "cachePath, logPath and exportPath are not supported; remove them from the configuration"
+    )
     CLASSIFICATION_RULES_ARRAY = "classificationPolicies rules must be an array"
     CLASSIFICATION_RULE_OBJECT = "each classificationPolicies rule must be an object"
     CLASSIFICATION_RULE_RESULT = "each classificationPolicies rule result must contain only path"

@@ -247,6 +247,24 @@ export function useConfigurationImport({
   const importFailureMessage = (error: unknown, fromFile = false): string => {
     if (
       error instanceof ConfigurationApiError &&
+      error.details?.reason === "retired_system_paths"
+    ) {
+      const correction =
+        "配置不再支持 cachePath、logPath 和 exportPath。本次未发布，";
+      if (error.code === "package_import_validation_failed") {
+        return (
+          correction + "请选择不含这些字段的配置包，或导入修正后的完整 JSON。"
+        );
+      }
+      return (
+        correction +
+        (fromFile
+          ? "请移除这些字段后重新选择并应用。"
+          : "请移除这些字段后再次应用。")
+      );
+    }
+    if (
+      error instanceof ConfigurationApiError &&
       error.code === "invalid_request" &&
       error.details?.objectKind === "Webhook" &&
       error.details.field === "secretEnv" &&

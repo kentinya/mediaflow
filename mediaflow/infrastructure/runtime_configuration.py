@@ -91,9 +91,6 @@ class RuntimeConfiguration:
     configuration_snapshot_version: int | None = None
     automation_task_definitions: tuple[AutomationTaskDefinition, ...] = ()
     # Extended system settings
-    cache_path: str | None = None
-    log_path: str | None = None
-    export_path: str | None = None
     locale: str | None = None
     timezone: str | None = None
     automation_maximum_files_per_run: int = DEFAULT_MAXIMUM_FILES_PER_RUN
@@ -1190,24 +1187,6 @@ def recognition_reference_failure(
 
 def _extended_system_settings(document: dict) -> dict[str, Any]:
     result: dict[str, Any] = {}
-    for key, field_name in (
-        ("cachePath", "cache_path"),
-        ("logPath", "log_path"),
-        ("exportPath", "export_path"),
-    ):
-        val = document.get(key)
-        if val is not None:
-            if not isinstance(val, str) or not val.strip() or "\x00" in val:
-                raise ValueError(f"{key} must be a non-empty path string")
-            norm = posixpath.normpath(val)
-            if (
-                val.startswith(("/", "\\"))
-                or "\\" in val
-                or norm in {".", ".."}
-                or norm.startswith("../")
-            ):
-                raise ValueError(f"{key} must be a safe relative path")
-            result[field_name] = norm
     locale = document.get("locale")
     if locale is not None:
         if (

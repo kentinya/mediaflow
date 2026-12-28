@@ -827,12 +827,19 @@ def read_empty_baseline_through_web(stack: Stack) -> dict:
             expect(reloaded.active.revisionId).toBe(active.revisionId);
             await checkTools();
 
-            await page.getByText('诊断', {exact:true}).click();
-            const identity = page.locator(
-                'section.mf-settings-diagnostic-block').filter({hasText:'配置身份'});
-            await expect(identity).toContainText('生效版本');
-            await expect(identity.locator('code').filter({
-                hasText:active.revisionId}).first()).toContainText(active.revisionId);
+            await page.getByRole('button', {name:'配置 JSON', exact:true}).click();
+            const preview = page.getByLabel('系统配置 JSON', {exact:true});
+            await expect(preview).toHaveValue(new RegExp(`"revisionId": "${active.revisionId}"`));
+            const settings = JSON.parse(await preview.inputValue());
+            expect(Object.keys(settings.sections.Database).sort()).toEqual([
+                'historyPath', 'persistence.databasePath',
+            ]);
+            await page.getByRole('button', {name:'收起配置内容', exact:true}).click();
+            await page.getByRole('button', {name:'常规设置', exact:true}).click();
+            await page.getByRole('button', {name:'路径', exact:true}).click();
+            await expect(page.getByLabel('历史记录文件路径', {exact:true})).toBeVisible();
+            for (const label of ['缓存目录', '日志目录', '导出目录'])
+                await expect(page.getByLabel(label, {exact:true})).toHaveCount(0);
             await expect(emptyActiveMessage).toHaveCount(0);
             const browserState = await page.evaluate(async () => ({
                 localStorage: localStorage.length,
