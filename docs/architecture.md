@@ -67,10 +67,11 @@ current store, the session mode is backfilled from the original absolute lifetim
 
 Authentication rate limits use the WSGI client address. The production listener accepts a forwarded
 client address only from one explicitly configured proxy peer; direct connections use their own
-address. Proxy headers do not grant account or request authority. Each process tracks at most
-1,024 sources per login, setup or reset flow for the rolling failure window. At capacity, a new
-source gets the existing rate-limit response until a slot expires or is cleared by a success;
-live failure counters are not displaced.
+address. Proxy headers do not grant account or request authority. Password sign-in limits failures
+by account and source. Unknown names share a separate budget per source. A successful sign-in
+clears only that account and source's failures. Each process tracks at most 1,024 entries in each
+of the recognized-name, unknown-name, setup and reset limits. At capacity, a new entry in that
+limit is refused until a slot expires or is cleared by a success; live counters are not displaced.
 
 The backend checks current authority at publication and work admission. Audits record actor and
 bounded command identity without credentials. A command binds its principal, request identity,

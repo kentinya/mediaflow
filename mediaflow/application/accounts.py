@@ -40,6 +40,7 @@ ONE_TIME_CODE_TTL = timedelta(minutes=15)
 _RATE_WINDOW = timedelta(minutes=15)
 _RATE_LIMIT = 5
 _RATE_SOURCE_LIMIT = 1024
+_RateLimitKey = str | tuple[str, str]
 _PASSWORD_ALGORITHM = "pbkdf2_sha256"
 _PASSWORD_ITERATIONS = 310_000
 # A stable dummy verify keeps unknown-user and wrong-password timing comparable
@@ -173,7 +174,7 @@ class AccountService:
         self._repository = repository
         self._clock = clock
         self._rate_lock = threading.Lock()
-        self._failures: dict[str, OrderedDict[str, deque[datetime]]] = {}
+        self._failures: dict[str, OrderedDict[_RateLimitKey, deque[datetime]]] = {}
 
     # -- setup and recovery -------------------------------------------------
 
@@ -317,16 +318,22 @@ class AccountService:
         normalized_username = normalize_username(username)
         candidate_password = password if isinstance(password, str) else ""
         persistent = self._remember(remember)
-        now = self._clock()
-        key = normalized_username.casefold()
-        self._assert_not_rate_limited("login", source_address or key, now)
         account = self._repository.get_account_by_username(normalized_username)
+        source = source_address or "unknown"
+        key: _RateLimitKey
+        # Unrecognized names must not use the administrator's failure slots.
+        if account is None:
+            scope, key = "login_unknown", source
+        else:
+            scope, key = "login", (account.account_id, source)
+        now = self._clock()
+        self._assert_not_rate_limited(scope, key, now)
         stored_hash = (
             self._repository.account_password_hash(account.account_id) if account else None
         )
         password_valid = verify_password(candidate_password, stored_hash)
         if account is None or not password_valid:
-            self._record_failure("login", source_address or key)
+            self._record_failure(scope, key)
             raise AccountAuthenticationError(
                 "invalid_credentials",
                 "The login name or password is incorrect.",
@@ -356,7 +363,7 @@ class AccountService:
                 source_address,
             )
         )
-        self._record_success("login", source_address or key)
+        self._record_success(scope, key)
         return grant
 
     def authenticate(
@@ -543,7 +550,9 @@ class AccountService:
             persistent=grant.persistent,
         )
 
-    def _failure_bucket(self, scope: str, now: datetime) -> OrderedDict[str, deque[datetime]]:
+    def _failure_bucket(
+        self, scope: str, now: datetime
+    ) -> OrderedDict[_RateLimitKey, deque[datetime]]:
         bucket = self._failures.setdefault(scope, OrderedDict())
         cutoff = now - _RATE_WINDOW
         while bucket:
@@ -553,7 +562,7 @@ class AccountService:
             bucket.popitem(last=False)
         return bucket
 
-    def _assert_not_rate_limited(self, scope: str, key: str, now: datetime) -> None:
+    def _assert_not_rate_limited(self, scope: str, key: _RateLimitKey, now: datetime) -> None:
         with self._rate_lock:
             bucket = self._failure_bucket(scope, now)
             failures = bucket.get(key)
@@ -580,7 +589,7 @@ class AccountService:
                     durable_state="no account, session or password changed",
                 )
 
-    def _record_failure(self, scope: str, key: str) -> None:
+    def _record_failure(self, scope: str, key: _RateLimitKey) -> None:
         with self._rate_lock:
             # Concurrent verification can finish out of start order.
             now = self._clock()
@@ -594,7 +603,7 @@ class AccountService:
             failures.append(now)
             bucket.move_to_end(key)
 
-    def _record_success(self, scope: str, key: str) -> None:
+    def _record_success(self, scope: str, key: _RateLimitKey) -> None:
         with self._rate_lock:
             bucket = self._failures.get(scope)
             if bucket is not None:
