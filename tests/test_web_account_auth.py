@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
@@ -501,6 +502,31 @@ class WebAccountAuthTests(unittest.TestCase):
             )
         self.assertEqual(401, status)
         self.assertEqual("unauthorized", document["error"]["code"])
+
+    def test_unknown_username_runs_same_password_derivation_as_wrong_password(self) -> None:
+        self._admin()
+        costs = []
+        responses = []
+        for username in ("admin", "unknown"):
+            with patch(
+                "mediaflow.application.accounts.hashlib.pbkdf2_hmac", wraps=hashlib.pbkdf2_hmac
+            ) as derive:
+                status, document, headers = request(
+                    self.api,
+                    "POST",
+                    "/api/auth/login",
+                    document={"username": username, "password": "wrong-password"},
+                    origin=ORIGIN,
+                )
+                self.assertEqual(401, status, document)
+                self.assertEqual("invalid_credentials", document["error"]["code"])
+                self.assertIsNone(set_cookie(headers))
+                self.assertEqual(1, derive.call_count, username)
+                algorithm, password, salt, iterations = derive.call_args.args
+                costs.append((algorithm, password, len(salt), iterations))
+                responses.append(document)
+        self.assertEqual(costs[0], costs[1])
+        self.assertEqual(responses[0], responses[1])
 
     def test_https_cookie_is_secure_and_login_failures_are_rate_limited(self) -> None:
         self._admin()

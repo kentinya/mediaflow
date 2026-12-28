@@ -44,9 +44,7 @@ _PASSWORD_ALGORITHM = "pbkdf2_sha256"
 _PASSWORD_ITERATIONS = 310_000
 # A stable dummy verify keeps unknown-user and wrong-password timing comparable
 # without storing a real credential.
-_DUMMY_PASSWORD_HASH = (
-    "pbkdf2_sha256$310000$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
-)
+_DUMMY_PASSWORD_HASH = f"{_PASSWORD_ALGORITHM}${_PASSWORD_ITERATIONS}${'00' * 16}${'00' * 32}"
 
 
 def utc_now() -> datetime:
@@ -157,7 +155,7 @@ def verify_password(password: str, encoded: str | None) -> bool:
         salt,
         iterations,
     )
-    return hmac.compare_digest(actual, expected)
+    return hmac.compare_digest(actual, expected) and bool(encoded)
 
 
 def hash_secret(value: str) -> str:
