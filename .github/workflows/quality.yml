@@ -59,6 +59,8 @@ jobs:
       - name: Install Web dependencies
         run: npm ci
       - name: Typecheck
+        env:
+          NODE_OPTIONS: --max-old-space-size=2048
         run: npm run typecheck
       - name: Lint
         run: npm run lint
