@@ -1109,15 +1109,27 @@ def accept_media_free_stack(image: str, receiver: WebhookReceiver, keep: bool) -
             print(f"   keeping stack {stack.name} for inspection")
 
 
-def complete_transfer(
+def assert_transfer_routes_retired(
     stack: Stack, kind: str, source: str, destination: str, path: str, destination_field: str
 ) -> None:
     prefix = f"/api/{kind}/{source}/files"
+    file_path = Path(path)
+    directory = file_path.parent.as_posix() if file_path.parent != Path(".") else ""
+    listing = stack.json_api(prefix + "?" + urllib.parse.urlencode({"path": directory}))
+    if listing.get("sideEffects") != "none" or not any(
+        entry["name"] == file_path.name for entry in listing["entries"]
+    ):
+        raise RuntimeError(f"{kind} did not expose the live file through its read-only listing")
+
     query = urllib.parse.urlencode(
         {"path": path, "to": destination, "toPath": "", "operation": "copy", "conflict": "fail"}
     )
-    impact = stack.json_api(prefix + "/transfer-impact?" + query)
-    admitted = stack.json_api(
+    status, raw = stack.api(prefix + "/transfer-impact?" + query)
+    not_found = {"code": "not_found", "message": "route was not found"}
+    if status != 404 or json.loads(raw).get("error") != not_found:
+        raise RuntimeError(f"{kind} transfer-impact did not return ordinary route-not-found")
+    response = admit_json(
+        stack,
         prefix + "/transfers",
         method="POST",
         body={
@@ -1126,17 +1138,11 @@ def complete_transfer(
             destination_field: destination,
             "destinationDirectory": "",
             "conflictMode": "fail",
-            "manifestDigest": impact["manifestDigest"],
         },
+        expected=404,
     )
-
-    def complete():
-        current = stack.json_api(prefix + "/transfers/" + admitted["taskId"])
-        if current.get("terminal") and current["status"] != "SUCCESS":
-            raise RuntimeError(f"isolated transfer failed: {current}")
-        return current["status"] == "SUCCESS"
-
-    wait_until(complete, timeout=120, description=kind + " resident Copy completion")
+    if response.get("error") != not_found:
+        raise RuntimeError(f"{kind} transfers did not return ordinary route-not-found")
 
 
 def accept_media_stack(image: str, keep: bool, receiver: WebhookReceiver) -> None:
@@ -1241,10 +1247,8 @@ def accept_media_stack(image: str, keep: bool, receiver: WebhookReceiver) -> Non
             raise RuntimeError("reading configuration state replaced the media containers")
         print("   reading configuration state recreated no container")
 
-        # The real Local Storage proof runs through the *resident Worker*, which
-        # is the boundary this Task owns: a ResourceLibrary transfer admitted
-        # against the published Active must be consumed by an already-running
-        # Worker with no restart and no mount change.
+        # Prove the published library reaches real Local Storage without a
+        # mount change or restart before admitting supported Organize work.
         source_file = stack.source_root / "movies" / "Acceptance.Movie.2025.mkv"
         source_file.parent.mkdir(exist_ok=True)
         source_file.write_bytes(b"not-real-media")
@@ -1382,7 +1386,18 @@ def accept_media_stack(image: str, keep: bool, receiver: WebhookReceiver) -> Non
         if not proxy.requests:
             raise RuntimeError("production TMDB client did not reach the controlled TLS fixture")
         print("   explicit Execute produced exactly one original-byte COPY through the same Task")
-        complete_transfer(
+
+        def media_files() -> dict[Path, bytes]:
+            return {
+                path: path.read_bytes()
+                for root in (stack.source_root, stack.target_root)
+                for path in root.rglob("*")
+                if path.is_file()
+            }
+
+        files_before = media_files()
+        tasks_before = read_durable_counts(stack)["tasks"]
+        assert_transfer_routes_retired(
             stack,
             "resource-libraries",
             "source",
@@ -1390,7 +1405,7 @@ def accept_media_stack(image: str, keep: bool, receiver: WebhookReceiver) -> Non
             source_file.relative_to(stack.source_root).as_posix(),
             "destinationResourceLibraryId",
         )
-        complete_transfer(
+        assert_transfer_routes_retired(
             stack,
             "media-libraries",
             "movies",
@@ -1398,16 +1413,15 @@ def accept_media_stack(image: str, keep: bool, receiver: WebhookReceiver) -> Non
             organized[0].relative_to(stack.target_root / "Movies").as_posix(),
             "destinationMediaLibraryId",
         )
-        if not list((stack.target_root / "resource-copies").rglob("*.mkv")):
-            raise RuntimeError("ResourceLibrary Copy produced no destination file")
-        if not list((stack.target_root / "media-copies").rglob("*.mkv")):
-            raise RuntimeError("MediaLibrary Copy produced no destination file")
+        if media_files() != files_before or read_durable_counts(stack)["tasks"] != tasks_before:
+            raise RuntimeError("live browsing or retired transfer routes changed files or Tasks")
         final_identities = stack.process_ids()
         if identities != final_identities:
             raise RuntimeError("a resident process restarted across setup/publication/work")
         print("   process identities before: " + json.dumps(identities, sort_keys=True))
         print("   process identities after: " + json.dumps(final_identities, sort_keys=True))
-        print("   Organize and both library Copy operations completed; same processes")
+        print("   both libraries list live files; retired transfer routes create no files or Tasks")
+        print("   Organize completed in the same resident processes")
 
         print("== optional media-mount stack PASSED ==")
     finally:
