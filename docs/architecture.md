@@ -407,6 +407,12 @@ off the request path, even when new operational logging is disabled. Cleanup req
 Active policy that is still current at deletion. It does not delete security or configuration
 audits, Tasks, or Results.
 
+On the same background cadence, the API removes up to 500 `security_audit` rows older than
+90 days per transaction, oldest first. This fixed UTC age limit is independent of Active
+configuration and operational-log retention. A failed batch rolls back and is retried on a
+later pass without exposing the underlying exception. Other audit stores, Tasks and Results
+are outside this policy.
+
 ## Shared workspace feedback
 
 Rules, Storage, Notifications, Automation and Task Center reuse shared Web feedback timing and

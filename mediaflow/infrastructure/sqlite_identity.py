@@ -6,7 +6,7 @@ import json
 import sqlite3
 from _thread import RLock
 from dataclasses import replace
-from datetime import datetime
+from datetime import UTC, datetime
 
 from mediaflow.domain.accounts import (
     Account,
@@ -700,6 +700,26 @@ class SQLiteIdentityRepository:
                     value.source_address,
                 ),
             )
+
+    def prune_security_audit(self, *, before: datetime, limit: int) -> int:
+        if before.utcoffset() is None:
+            raise ValueError("security audit cutoff must include a timezone")
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
+            raise ValueError("security audit prune limit must be between 1 and 1000")
+        cutoff = before.astimezone(UTC).isoformat()
+        # Production audit writers store UTC ISO timestamps; do not compare
+        # timestamps in any other timezone lexically against a UTC cutoff.
+        with self._lock, self._connection:
+            return self._connection.execute(
+                """
+                DELETE FROM security_audit WHERE audit_id IN (
+                    SELECT audit_id FROM security_audit
+                    WHERE occurred_at < ? AND occurred_at GLOB '*+00:00'
+                    ORDER BY occurred_at, audit_id LIMIT ?
+                )
+                """,
+                (cutoff, limit),
+            ).rowcount
 
     def list_security_audit(self, *, limit: int = 100) -> tuple[SecurityAuditRecord, ...]:
         if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1 or limit > 1000:

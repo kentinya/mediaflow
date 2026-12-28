@@ -46,6 +46,7 @@ from mediaflow.application.notification import (
 from mediaflow.application.operational_log_retention import prune_active_operational_logs
 from mediaflow.application.processing_checkpoint import ProcessingCheckpointService
 from mediaflow.application.resident_services import ResidentServiceService
+from mediaflow.application.security_audit_retention import prune_expired_security_audit
 from mediaflow.application.strategy_test import strategy_runner_from_configuration
 from mediaflow.container_entrypoint import container_preflight_errors, load_environment_file
 from mediaflow.domain.automation import SchedulerConfigurationSnapshot
@@ -1032,11 +1033,19 @@ def _run_notification_worker(
 
 
 _API_HEARTBEAT_SECONDS = 5.0
-_OPERATIONAL_LOG_PRUNE_SECONDS = 60.0
+_API_RETENTION_SECONDS = 60.0
 
 
-def _api_resident_heartbeat(runtime, instance_id: str, *, maintain_logs: Callable[[], None]):
-    """Refresh API presence and run log maintenance off the request path."""
+def _api_resident_heartbeat(
+    runtime,
+    instance_id: str,
+    *,
+    maintain_logs: Callable[[], None],
+    maintain_audit: Callable[[], None],
+):
+    """Refresh API presence and run retention off the request path."""
+
+    maintenance = (("Security audit", maintain_audit), ("Operational log", maintain_logs))
 
     class _Heartbeat:
         def __init__(self) -> None:
@@ -1053,13 +1062,14 @@ def _api_resident_heartbeat(runtime, instance_id: str, *, maintain_logs: Callabl
                 now = time.monotonic()
                 if now < next_prune:
                     continue
-                next_prune = now + _OPERATIONAL_LOG_PRUNE_SECONDS
-                try:
-                    maintain_logs()
-                except Exception:
-                    logging.getLogger(__name__).warning(
-                        "Operational log retention could not run; it will retry"
-                    )
+                next_prune = now + _API_RETENTION_SECONDS
+                for category, maintain in maintenance:
+                    try:
+                        maintain()
+                    except Exception:
+                        logging.getLogger(__name__).warning(
+                            "%s retention could not run; it will retry", category
+                        )
 
         def start(self):
             self._thread.start()
@@ -1197,15 +1207,22 @@ def _serve_api(
         stdout.write(f"MediaFlow production API listening on {host}:{port}\n")
         stdout.flush()
 
-        log_repository: SQLiteTaskRepository | None = None
+        maintenance_repository: SQLiteTaskRepository | None = None
 
-        def maintain_logs() -> None:
-            nonlocal log_repository
-            if log_repository is None:
-                log_repository = maintenance.enter_context(runtime.repository())
-            prune_active_operational_logs(configuration_service, log_repository)
+        def retention_repository() -> SQLiteTaskRepository:
+            nonlocal maintenance_repository
+            if maintenance_repository is None:
+                maintenance_repository = maintenance.enter_context(runtime.repository())
+            return maintenance_repository
 
-        heartbeat = _api_resident_heartbeat(runtime, instance_id, maintain_logs=maintain_logs)
+        heartbeat = _api_resident_heartbeat(
+            runtime,
+            instance_id,
+            maintain_logs=lambda: prune_active_operational_logs(
+                configuration_service, retention_repository()
+            ),
+            maintain_audit=lambda: prune_expired_security_audit(retention_repository()),
+        )
         heartbeat.start()
         try:
             run_server(app, host=host, port=port, threads=threads)

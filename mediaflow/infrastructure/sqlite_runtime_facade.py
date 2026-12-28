@@ -187,6 +187,10 @@ class SQLiteRuntimeFacade(SQLiteRuntimeBinding):
         SQLiteIdentityRepository.append_security_audit,
         lambda r: r.identity.append_security_audit,
     )
+    prune_security_audit = bind(
+        SQLiteIdentityRepository.prune_security_audit,
+        lambda r: r.identity.prune_security_audit,
+    )
     list_security_audit = bind(
         SQLiteIdentityRepository.list_security_audit,
         lambda r: r.identity.list_security_audit,

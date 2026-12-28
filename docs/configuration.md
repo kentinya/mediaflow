@@ -228,6 +228,11 @@ The API service applies the published log retention days and record limit in the
 normally within a minute. Disabling new operational logs does not stop retention of existing
 logs. The limits do not apply to audit history or Task results.
 
+Security audit records returned by `GET /api/security-audit` have a separate, fixed 90-day
+retention period. The API removes older records in batches in the background, including
+after a restart. This policy does not apply to account or configuration audits, Tasks,
+results, or offline backups.
+
 `配置内容` is closed by default. The on-page system JSON is a projection of published settings,
 not a full import document; it excludes the rule families. Use 「下载完整配置包」 for the complete
 portable, redacted Active, which includes rules but not account, session or API token state.
