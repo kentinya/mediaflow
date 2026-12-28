@@ -178,9 +178,10 @@ still produce RecognitionType C. Cover this in automated tests.
   success, partial success, failure and effect certainty remain independent results; completed flow
   never proves successful file effects, and verified file effects cannot override failed flow.
   Support cooperative cancellation and per-item decision → analysis → exact summary → explicit
-  continuation with independent outcomes and safe recovery. Under `V2-TASK-003/007/010`,
-  organizing and ordinary-file Pause/resume-from-pause and the independent CLI `tasks retry-failed`
-  entrance are retired.
+  continuation with independent outcomes and safe recovery. The Web admits manual organizing for
+  execution by the resident Worker. Under `V2-TASK-003/007/010`, Pause and resume-from-pause are
+  retired for organizing and ordinary-file operations. The independent CLI `tasks retry-failed`
+  entry is also retired.
 - Persist each organize result: source, recognitionType, provider/providerId, namingPolicy,
   classificationPolicy, organizePolicy, target, status and error. Support JSON export.
 - Log levels: TRACE/DEBUG/INFO/WARN/ERROR; normal mode INFO, debug mode useful processing details.

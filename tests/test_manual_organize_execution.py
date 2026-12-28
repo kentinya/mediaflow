@@ -1114,6 +1114,11 @@ class CurrentSourceManualOrganizeTests(unittest.TestCase):
                 audit_count = len(repository.list_security_audit())
                 status, task_document = request(api, f"/api/tasks/{task_id}")
                 self.assertEqual(200, status)
+                self.assertIsNone(repository.get_task_scheduling(task_id))
+                lifecycle = task_document["lifecycle"]
+                self.assertEqual("synchronous_manual_organize", lifecycle["executionPath"])
+                self.assertTrue(lifecycle["terminal"])
+                self.assertFalse(lifecycle["actions"][0]["available"])
                 self.assertEqual(
                     task_id,
                     task_document["manualExecutionDiscovery"]["executions"][0]["taskId"],

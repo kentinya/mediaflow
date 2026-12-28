@@ -441,8 +441,10 @@ class ManualTaskDiscoveryTests(_DiscoveryFixture):
             # the retired controls are absent, not merely withheld.
             status, detail = self.request(value, f"/api/tasks/{task_id}")
             self.assertEqual(200, status, detail)
-            action_names = {action["action"] for action in detail["lifecycle"]["actions"]}
-            self.assertEqual({"cancel"}, action_names)
+            lifecycle = detail["lifecycle"]
+            self.assertEqual("operator_workflow", lifecycle["executionPath"])
+            self.assertEqual(["cancel"], [action["action"] for action in lifecycle["actions"]])
+            self.assertTrue(lifecycle["actions"][0]["available"])
 
             for action in ("pause", "resume"):
                 status, refused = self.request(

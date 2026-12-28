@@ -323,6 +323,10 @@ permitted effects. At confirmation the backend binds principal, plan, configurat
 scope, consumes single-use authority and atomically admits execution. The Worker revalidates the
 reviewed source and plan under its claim fence. `OrganizerExecutor` is the only Storage mutator.
 
+Task details report `operator_workflow` for manual organizing with a Task scheduling record,
+including after settlement. `synchronous_manual_organize` identifies unscheduled legacy records,
+which do not support cooperative cancellation.
+
 Four-type Task recovery composes decision, analysis, exact summary and explicit continuation within
 the existing Task lineage. It retains each original item, pin, attempt and result. A successful
 sibling is never repeated. Unknown effects require evidence and investigation, not replay. Details

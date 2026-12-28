@@ -135,12 +135,9 @@ class TaskExecutionPath(StrEnum):
     the Task observes that control at a supported boundary.
     """
 
-    #: Operator CLI workflows, queued Worker Jobs and continuations.  Every one
-    #: of them polls the durable pause request and the durable cancellation at
-    #: its item boundary.
+    #: Cooperative workflows, including manual organizing owned by the Worker.
     OPERATOR_WORKFLOW = "operator_workflow"
-    #: Web-native manual Organize admitted inside one synchronous API request.
-    #: It observes neither control, so neither is advertised.
+    #: Legacy manual organizing without a scheduling record or Worker control.
     SYNCHRONOUS_MANUAL_ORGANIZE = "synchronous_manual_organize"
 
 
@@ -151,11 +148,6 @@ class TaskExecutionContext:
     path: TaskExecutionPath
     #: Whether the owning workflow stores a cancellation request.
     cancellation_requested: bool = False
-    #: Whether this exact Task is owned by the Task scheduling kernel.  A
-    #: kernel-managed manual organizing Task publishes its controls through the
-    #: same Task control boundary the Files page uses; the legacy synchronous
-    #: manual path keeps its own refusal because it has no Worker boundary.
-    kernel_managed: bool = False
 
 
 class OperationsLifecycleConflict(RuntimeError):
@@ -1718,14 +1710,11 @@ def task_lifecycle_document(
     permission_reason = _permission_reason(permitted, ApiPermission.CANCEL_JOB)
 
     cancelable = task.status in TASK_CANCELLABLE_STATUSES
+    synchronous = execution.path is TaskExecutionPath.SYNCHRONOUS_MANUAL_ORGANIZE
     cancel_reason = permission_reason
     cancel_next_action = _WORKFLOW_CANCEL_NEXT_ACTION
     cancel_outcome = _WORKFLOW_CANCEL_OUTCOME
-    if (
-        cancel_reason is None
-        and execution.path is TaskExecutionPath.SYNCHRONOUS_MANUAL_ORGANIZE
-        and not execution.kernel_managed
-    ):
+    if cancel_reason is None and synchronous:
         cancel_reason = _SYNCHRONOUS_CANCEL_REASON
         cancel_next_action = _SYNCHRONOUS_NEXT_ACTION
     if cancel_reason is None and not cancelable:
@@ -1734,14 +1723,7 @@ def task_lifecycle_document(
         action="cancel",
         label="Cancel Task",
         path=f"/api/tasks/{task.task_id}/cancel",
-        available=(
-            permitted
-            and cancelable
-            and (
-                execution.kernel_managed
-                or execution.path is not TaskExecutionPath.SYNCHRONOUS_MANUAL_ORGANIZE
-            )
-        ),
+        available=permitted and cancelable and not synchronous,
         unavailable_reason=cancel_reason,
         durable_outcome=cancel_outcome,
         side_effects=(
@@ -1808,11 +1790,10 @@ class TaskLifecycleService:
         return tuple(self._repository.list_results(task_id))
 
     def execution_context(self, task: PersistentTask) -> TaskExecutionContext:
-        if task.command == MANUAL_ORGANIZE_TASK_COMMAND:
-            return TaskExecutionContext(
-                TaskExecutionPath.SYNCHRONOUS_MANUAL_ORGANIZE,
-                kernel_managed=self.is_kernel_managed(task.task_id),
-            )
+        if task.command == MANUAL_ORGANIZE_TASK_COMMAND and not self.is_kernel_managed(
+            task.task_id
+        ):
+            return TaskExecutionContext(TaskExecutionPath.SYNCHRONOUS_MANUAL_ORGANIZE)
         return TaskExecutionContext(TaskExecutionPath.OPERATOR_WORKFLOW)
 
     def require_version(self, task: PersistentTask, expected_version: str | None) -> None:
@@ -1841,8 +1822,7 @@ class TaskLifecycleService:
         task = self.require(task_id)
         if self.is_kernel_managed(task_id):
             return self._kernel_control(task_id, TaskControl.CANCEL, expected_version)
-        context = self.execution_context(task)
-        if context.path is TaskExecutionPath.SYNCHRONOUS_MANUAL_ORGANIZE:
+        if task.command == MANUAL_ORGANIZE_TASK_COMMAND:
             raise OperationsLifecycleConflict(
                 "cancel_unavailable",
                 _SYNCHRONOUS_CANCEL_REASON,

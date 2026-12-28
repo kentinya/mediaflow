@@ -1679,7 +1679,22 @@ test("a real Manual Organize Worker run keeps its reviewed plan through detail, 
   await expectRunTotal(page, seededRunTotal + 1);
   const row = page.getByRole("row").filter({ hasText: "One.2001.mkv" });
   await expect(row).toHaveCount(1);
+  const readExecutionPath = async () => {
+    const response = await page.waitForResponse(
+      (response) =>
+        response.request().method() === "GET" &&
+        new URL(response.url()).pathname ===
+          `/api/operations/runs/${encodeURIComponent(run.runId)}`,
+    );
+    expect(response.ok()).toBeTruthy();
+    const document = (await response.json()) as {
+      readonly lifecycle: { readonly executionPath: string };
+    };
+    return document.lifecycle.executionPath;
+  };
+  const firstExecutionPath = readExecutionPath();
   await row.getByRole("button").first().click();
+  expect(await firstExecutionPath).toBe("operator_workflow");
   const detail = page.getByRole("dialog", { name: "运行详情" });
   await expect(detail).toBeVisible();
   const items = detail.getByRole("region", { name: "主条目" });
@@ -1864,8 +1879,10 @@ test("a real Manual Organize Worker run keeps its reviewed plan through detail, 
   // prove the reviewed plan and result still come from durable history.
   const restart = await request.post(`${BASE}/__harness__/restart`);
   expect(restart.ok()).toBeTruthy();
+  const restoredExecutionPath = readExecutionPath();
   await page.reload();
   await reconnectAtCurrentRoute(page, TOKEN);
+  expect(await restoredExecutionPath).toBe("operator_workflow");
   await expect(page).toHaveURL(new RegExp(`run=${run.runId}`));
   await expect(page).toHaveURL(new RegExp(`item=${run.itemId}`));
   const reloadedDetail = page.getByRole("dialog", { name: "运行详情" });
