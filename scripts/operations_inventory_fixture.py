@@ -264,6 +264,7 @@ _BILINGUAL_SECOND = MediaCandidate(
 )
 _BILINGUAL_OLDER = MediaCandidate("tmdb", "837", MediaType.TV, "绝代双骄", year=1999)
 _BILINGUAL_QUERIES = {
+    "锦衣之下": (_BILINGUAL_OLDER, _BILINGUAL_FIRST, _BILINGUAL_SECOND),
     "锦衣之下 Under the Power": (_BILINGUAL_FIRST,),
     "绝代双骄 Handsome Siblings": (),
     "绝代双骄": (_BILINGUAL_OLDER, _BILINGUAL_SECOND),
@@ -530,12 +531,13 @@ def build_managed_state(
     tv_root = source_root / "电视剧"
     tv_root.mkdir(parents=True, exist_ok=True)
     for filename in (
+        "锦衣之下.S01E01.mkv",
         "锦衣之下 Under the Power.2019.S01E01.mkv",
         "绝代双骄 Handsome Siblings.2020.S01E01.mkv",
     ):
-        bilingual_file = tv_root / filename
-        bilingual_file.write_bytes(b"bilingual title synthetic media")
-        os.utime(bilingual_file, (time.time() - 86400, time.time() - 86400))
+        tv_file = tv_root / filename
+        tv_file.write_bytes(b"TV title synthetic media")
+        os.utime(tv_file, (time.time() - 86400, time.time() - 86400))
     (dialog_root / "DialogPrepAction.2026.mkv").write_bytes(
         b"slice53 preparation analysis action synthetic media"
     )

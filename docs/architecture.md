@@ -202,6 +202,13 @@ verifies them in the parsed season (including season 0), or season 1 if none was
 uses the verified identity's season, without changing the parser evidence. Metadata correction
 starts from the lookup type that produced the finding.
 
+Outside the existing later-season path, automatic TV search without a parsed year lets a single
+exact-title leader earn season/episode points before applying the automatic threshold. Other
+low-scoring results do not block verification if the leader clears the configured score gap;
+multiple exact-title works or close scores still require operator confirmation. The Provider must
+confirm the season and every requested episode within the existing request budget. Manual
+correction and the Files execution confirmation are unchanged.
+
 ## Storage abstraction
 
 The domain Storage port covers List, Stat, Exists, Read, Write, CreateDirectory, Move, Copy, Delete,

@@ -3130,6 +3130,7 @@ def manual_file_state(state: AppState, filename: str = "Three.2003.mkv") -> dict
         "Dialog/DialogLostSibling.2047.mkv",
         "YearProbe/DialogYear.2025.mkv",
         f"SeasonProbe/{SEASON_PROBE_TITLE}.2024.S04E01.mkv",
+        "电视剧/锦衣之下.S01E01.mkv",
     )
     if filename not in allowed:
         raise RuntimeError(f"harness: unknown manual-file-state file {filename!r}")

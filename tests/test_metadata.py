@@ -1276,13 +1276,13 @@ class EpisodeOnlyIdentificationTests(unittest.TestCase):
         self.assertEqual(provider.calls, ["search_tv", "get_tv:55", "get_season:55:1"])
         self.assertIn("Season 1 for '剧名' is missing episode(s) 55", result.match.reasons)
 
-    def test_existing_threshold_requires_confirmation_then_selection_verifies_season(self):
+    def test_manual_search_requires_confirmation_then_selection_verifies_season(self):
         provider = SeasonRecordingProvider((self.candidate,), {"55": (55,)})
         service = MetadataIdentificationService(MetadataProviderRegistry((provider,)))
         parsed = self.parse("剧名 EP55.mkv")
         policy = replace(self.policy, automatic_threshold=90)
 
-        result = service.identify(self.recognition, parsed, policy)
+        result = service.identify(self.recognition, parsed, policy, search_year=None)
         self.assertEqual(result.status, MetadataIdentificationStatus.NEED_CONFIRM)
         self.assertIsNone(result.identity)
         self.assertEqual(provider.calls, ["search_tv"])
@@ -1297,6 +1297,187 @@ class EpisodeOnlyIdentificationTests(unittest.TestCase):
         self.assertEqual(selected.status, MetadataIdentificationStatus.MATCHED)
         self.assertEqual((selected.identity.season, selected.identity.episode), (1, 55))
         self.assertEqual(provider.calls, ["search_tv", "get_tv:55", "get_season:55:1"])
+
+
+class YearlessTVIdentificationTests(unittest.TestCase):
+    def identify(
+        self,
+        filename,
+        candidates,
+        seasons,
+        *,
+        provider_class=SeasonRecordingProvider,
+        **policy_options,
+    ):
+        parsed = EpisodeOnlyIdentificationTests.parse(filename)
+        self.assertIsNone(parsed.year)
+        provider = provider_class(candidates, seasons)
+        result = MetadataIdentificationService(MetadataProviderRegistry((provider,))).identify(
+            RecognitionResult(RecognitionType("C", "TV")),
+            parsed,
+            policy(MediaType.TV, **policy_options),
+        )
+        self.assertEqual([None], provider.search_years)
+        return result, provider.calls
+
+    def test_exact_title_can_earn_the_existing_season_evidence(self):
+        for title, marker, season, episodes in (
+            ("潮汐档案", "S01E07", 1, (7,)),
+            ("Lantern Station", "S01E11E12", 1, (11, 12)),
+            ("纸上星河", "EP19", 1, (19,)),
+            ("North Pier", "S00E03", 0, (3,)),
+        ):
+            with self.subTest(title=title, marker=marker):
+                candidate = MediaCandidate("tmdb", "41", MediaType.TV, title, year=2018)
+                result, calls = self.identify(
+                    f"{title}.{marker}.mkv",
+                    (candidate,),
+                    {"41": episodes},
+                    max_provider_requests=3,
+                )
+                self.assertEqual(MetadataIdentificationStatus.MATCHED, result.status)
+                self.assertEqual(95, result.identity.confidence)
+                self.assertEqual("C", result.identity.recognition_type_id)
+                self.assertEqual(
+                    (season, episodes), (result.identity.season, result.identity.episodes)
+                )
+                components = result.match.candidate_scores[0].components
+                self.assertEqual(
+                    80, sum(part.score for part in components if part.name != "season_episodes")
+                )
+                self.assertEqual(
+                    [15], [part.score for part in components if part.name == "season_episodes"]
+                )
+                self.assertEqual(["search_tv", f"get_season:41:{season}", "get_tv:41"], calls)
+
+    def test_one_exact_title_with_weaker_search_results_is_still_verified(self):
+        for title, episode in (("潮汐档案", 7), ("Lantern Station", 11)):
+            with self.subTest(title=title):
+                candidates = (
+                    MediaCandidate("tmdb", "42", MediaType.TV, "Unrelated Work", year=2021),
+                    MediaCandidate("tmdb", "41", MediaType.TV, title, year=2018),
+                    MediaCandidate("tmdb", "43", MediaType.TV, f"{title} Revisited"),
+                )
+                result, calls = self.identify(
+                    f"{title}.S01E{episode:02}.mkv",
+                    candidates,
+                    {"41": (episode,)},
+                )
+                self.assertEqual(MetadataIdentificationStatus.MATCHED, result.status)
+                self.assertEqual("41", result.identity.provider_id)
+                self.assertEqual(95, result.match.score)
+                self.assertEqual(["search_tv", "get_season:41:1", "get_tv:41"], calls)
+
+    def test_enriched_tv_identity_is_reused_within_a_three_request_budget(self):
+        work = {"id": 41, "name": "Lantern Station", "first_air_date": "2018-01-01"}
+        transport = FakeTransport(
+            (
+                FakeResponse(200, {"results": [work], "total_pages": 1}),
+                FakeResponse(200, work),
+                FakeResponse(
+                    200,
+                    {"name": "Season 1", "episodes": [{"episode_number": 11, "name": "Eleven"}]},
+                ),
+            )
+        )
+        provider = TMDBProvider(TMDBClient(config(), transport))
+        result = MetadataIdentificationService(MetadataProviderRegistry((provider,))).identify(
+            RecognitionResult(RecognitionType("C", "TV")),
+            EpisodeOnlyIdentificationTests.parse("Lantern Station.S01E11.mkv"),
+            policy(MediaType.TV, max_provider_requests=3),
+        )
+        self.assertEqual(MetadataIdentificationStatus.MATCHED, result.status)
+        self.assertEqual((11,), result.identity.episodes)
+        self.assertEqual([], transport.responses)
+        self.assertEqual(3, len(transport.calls))
+
+    def test_ambiguity_stays_with_the_operator_without_a_season_call(self):
+        for title, alternative, marker, gap in (
+            ("潮汐档案", "潮汐档案", "S01E07", 5),
+            ("Lantern Station", "Lantern Station", "S01E11", 0),
+            ("Signals from Station Orion", "Signals from Station Orio", "EP19", 20),
+        ):
+            with self.subTest(title=title, alternative=alternative, gap=gap):
+                candidates = (
+                    MediaCandidate("tmdb", "41", MediaType.TV, title, year=2018),
+                    MediaCandidate("tmdb", "42", MediaType.TV, alternative, year=2021),
+                )
+                result, calls = self.identify(
+                    f"{title}.{marker}.mkv",
+                    candidates,
+                    {"41": (7, 11, 19)},
+                    minimum_score_gap=gap,
+                )
+                self.assertEqual(MetadataIdentificationStatus.AMBIGUOUS, result.status)
+                self.assertIsNone(result.identity)
+                self.assertEqual(2, len(result.match.candidate_scores))
+                self.assertEqual(["search_tv"], calls)
+
+    def test_single_fuzzy_candidate_or_missing_episode_marker_does_not_earn_evidence(self):
+        for filename, title in (
+            ("Lantern Station.S01E11.mkv", "Lantern Stations"),
+            ("潮汐档案.S01.mkv", "潮汐档案"),
+        ):
+            with self.subTest(filename=filename):
+                result, calls = self.identify(
+                    filename,
+                    (MediaCandidate("tmdb", "41", MediaType.TV, title),),
+                    {"41": (11,)},
+                )
+                self.assertIsNone(result.identity)
+                self.assertEqual(["search_tv"], calls)
+
+    def test_missing_season_or_missing_one_of_multiple_episodes_is_a_mismatch(self):
+        for title, marker, seasons, reason in (
+            ("潮汐档案", "S01E07", {}, "Season 1 is not available"),
+            ("Lantern Station", "S01E11E12", {"41": (11,)}, "missing episode(s) 12"),
+        ):
+            with self.subTest(title=title):
+                result, calls = self.identify(
+                    f"{title}.{marker}.mkv",
+                    (MediaCandidate("tmdb", "41", MediaType.TV, title),),
+                    seasons,
+                )
+                self.assertEqual(MetadataIdentificationStatus.METADATA_MISMATCH, result.status)
+                self.assertIsNone(result.identity)
+                self.assertIn(reason, result.match.reasons[0])
+                self.assertEqual(["search_tv", "get_season:41:1"], calls)
+
+    def test_provider_error_remains_a_technical_failure(self):
+        class TimeoutProvider(SeasonRecordingProvider):
+            def get_season(self, provider_id, season, policy=None, **kwargs):
+                self.calls.append(f"get_season:{provider_id}:{season}")
+                raise MetadataError(MetadataErrorCode.TIMEOUT, "slow provider")
+
+        result, calls = self.identify(
+            "纸上星河.EP19.mkv",
+            (MediaCandidate("tmdb", "41", MediaType.TV, "纸上星河"),),
+            {},
+            provider_class=TimeoutProvider,
+        )
+        self.assertEqual(MetadataIdentificationStatus.PROVIDER_ERROR, result.status)
+        self.assertIsNone(result.identity)
+        self.assertIs(result.error.code, MetadataErrorCode.TIMEOUT)
+        self.assertEqual(["search_tv", "get_season:41:1"], calls)
+
+    def test_request_budget_and_policy_threshold_still_require_confirmation(self):
+        for title, episode, budget, threshold, score, expected_calls, reason in (
+            ("潮汐档案", 7, 2, 90, 80, ["search_tv"], "request budget"),
+            ("Lantern Station", 11, 3, 98, 95, ["search_tv", "get_season:41:1"], "98.0"),
+        ):
+            with self.subTest(title=title, budget=budget, threshold=threshold):
+                result, calls = self.identify(
+                    f"{title}.S01E{episode:02}.mkv",
+                    (MediaCandidate("tmdb", "41", MediaType.TV, title),),
+                    {"41": (episode,)},
+                    max_provider_requests=budget,
+                    automatic_threshold=threshold,
+                )
+                self.assertEqual(MetadataIdentificationStatus.NEED_CONFIRM, result.status)
+                self.assertIsNone(result.identity)
+                self.assertEqual(score, result.match.score)
+                self.assertIn(reason, " ".join(result.match.reasons))
+                self.assertEqual(expected_calls, calls)
 
 
 class TVSeasonIdentificationTests(unittest.TestCase):

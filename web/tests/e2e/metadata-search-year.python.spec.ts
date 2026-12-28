@@ -158,6 +158,96 @@ test("Files preview accepts bilingual TV titles at the unchanged 90-point thresh
   ).toHaveLength(0);
 });
 
+test("Files verifies a yearless TV match before offering the organize confirmation", async ({
+  page,
+  request,
+}, testInfo) => {
+  const title = "锦衣之下";
+  const filename = `${title}.S01E01.mkv`;
+  const statePath = `/__harness__/manual-file-state?file=${encodeURIComponent(`电视剧/${filename}`)}`;
+  expect(
+    (await request.post(`${BASE}/__harness__/register-manual-worker`)).ok(),
+  ).toBe(true);
+  const before = await adminGet(request, statePath);
+  expect(before).toEqual({ sourceExists: true, destinationTargets: [] });
+  await clearProbeCalls(request);
+  await connect(page);
+  const commands = recordCommands(page);
+  await page.getByRole("link", { name: "Files", exact: true }).click();
+  await page
+    .getByRole("button", { name: /source/ })
+    .first()
+    .click();
+  await page.getByRole("button", { name: "电视剧", exact: true }).click();
+  await page.getByRole("checkbox", { name: `选择 ${filename}` }).check();
+  await page.getByRole("button", { name: "批量整理" }).click();
+  await expect(page).toHaveURL(/organizeDiscovery=/);
+  const previewId = await driveDiscoveryFor(
+    page,
+    request,
+    new URL(page.url()).searchParams.get("organizeDiscovery")!,
+  );
+  const preview = await adminGet(
+    request,
+    `/api/operations/organize/previews/${encodeURIComponent(previewId)}`,
+  );
+  expect(preview).toMatchObject({
+    items: [
+      {
+        status: "previewed",
+        source: { filename },
+        zeroMutation: true,
+        plan: {
+          analysis: {
+            parse: { year: null, season: 1, episode: 1 },
+            metadata: {
+              status: "matched",
+              match: {
+                score: 95,
+                reasons: expect.arrayContaining([
+                  expect.stringContaining("Season 1 episodes 1 verified"),
+                ]),
+              },
+              identity: { providerId: "835", season: 1, episode: 1 },
+            },
+          },
+        },
+      },
+    ],
+  });
+  expect(await probeCalls(request)).toEqual([
+    { mediaType: "tv", title, year: null },
+    { providerId: "835", season: 1 },
+  ]);
+
+  const card = page.getByRole("dialog", { name: "整理所选文件" });
+  const overview = card.getByRole("region", { name: "本次整理概览" });
+  await expect(
+    overview.getByRole("button", { name: `查看 ${filename}` }),
+  ).toContainText("可确认");
+  await card.getByRole("button", { name: /整批复核/ }).click();
+  await expect(card.getByRole("region", { name: "来源与目标" })).toContainText(
+    `Season 01/${title} - S01E01 - Episode 1.mkv`,
+  );
+  const confirm = card.getByRole("button", { name: "确认整理 1 项" });
+  await expect(confirm).toBeEnabled();
+  await card.screenshot({
+    path: testInfo.outputPath("yearless-tv-desktop.png"),
+  });
+  await page.setViewportSize({ width: 390, height: 640 });
+  await expect(confirm).toBeEnabled();
+  await card.screenshot({
+    path: testInfo.outputPath("yearless-tv-narrow.png"),
+  });
+  expect(
+    commands.filter(
+      (command) =>
+        command.method === "POST" && /\/(decision|execute)$/.test(command.path),
+    ),
+  ).toHaveLength(0);
+  expect(await adminGet(request, statePath)).toEqual(before);
+});
+
 interface RecordedCommand {
   readonly method: string;
   readonly path: string;

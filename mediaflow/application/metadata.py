@@ -132,7 +132,7 @@ class MetadataCache:
 #: is a real Provider search condition.
 SEARCH_YEAR_NOT_PROVIDED = object()
 
-#: Bounded positive evidence for a candidate whose required later season and
+#: Bounded positive evidence for a candidate whose required season and
 #: every requested episode were verified through the Provider season boundary.
 #: It is added to the title-based score so the exact published policy thresholds
 #: decide between automatic adoption and an operator candidate selection.
@@ -495,6 +495,52 @@ class MetadataIdentificationService:
                     reserve_requests=1 if media_type is MediaType.TV and parsed.episodes else 0,
                 )
                 match = self._matcher.match(scoring_parsed, candidates, effective_policy)
+            if (
+                media_type is MediaType.TV
+                and not manual_search
+                and media_type_override is None
+                and parsed.year is None
+                and parsed.episodes
+                and match.candidate_scores
+            ):
+                best = match.candidate_scores[0]
+                if best.exact_title and match.status is not CandidateMatchStatus.AMBIGUOUS:
+                    if any(
+                        score.exact_title
+                        and score.candidate.provider_id != best.candidate.provider_id
+                        for score in match.candidate_scores[1:]
+                    ):
+                        match = replace(
+                            match,
+                            status=CandidateMatchStatus.AMBIGUOUS,
+                            reasons=(
+                                "Multiple works match the title exactly without a parsed year",
+                            ),
+                            warnings=("automatic selection withheld",),
+                        )
+                    elif (
+                        match.status is not CandidateMatchStatus.MATCHED
+                        and _season_verified_ceiling(best) >= policy.confirmation_threshold
+                    ):
+                        # The ordinary score gap already cleared the other candidates.
+                        # Verify only the exact-title leader, never use episodes to break a tie.
+                        return replace(
+                            self._verify_tv_candidates(
+                                recognition,
+                                parsed,
+                                (best,),
+                                effective_policy,
+                                provider,
+                                enriched_identities,
+                                force_refresh,
+                                consume_request,
+                                lambda: remaining_requests,
+                                identity_request_reserve=int(
+                                    best.candidate.provider_id not in enriched_identities
+                                ),
+                            ),
+                            lookup_media_type=media_type,
+                        )
             if match.status is not CandidateMatchStatus.MATCHED or match.best_candidate is None:
                 status = {
                     CandidateMatchStatus.NEED_CONFIRM: MetadataIdentificationStatus.NEED_CONFIRM,
@@ -630,47 +676,72 @@ class MetadataIdentificationService:
                 ),
                 query=parsed.title_candidate,
             )
+        return self._verify_tv_candidates(
+            recognition,
+            parsed,
+            comparable,
+            policy,
+            provider,
+            enriched_identities,
+            force_refresh,
+            consume_request,
+            remaining_requests,
+        )
+
+    @staticmethod
+    def _verify_tv_candidates(
+        recognition,
+        parsed,
+        comparable,
+        policy,
+        provider,
+        enriched_identities,
+        force_refresh,
+        consume_request,
+        remaining_requests,
+        *,
+        identity_request_reserve: int = 1,
+    ) -> MetadataIdentificationResult:
+        season = parsed.season if parsed.season is not None else 1
         passed: list[tuple[CandidateScore, object]] = []
         failures: list[str] = []
         unvalidated: tuple[CandidateScore, ...] = ()
         for index, score in enumerate(comparable):
-            if remaining_requests() <= 1:
+            if remaining_requests() <= identity_request_reserve:
                 unvalidated = comparable[index:]
                 break
             consume_request()
             try:
                 season_identity = provider.get_season(
                     score.candidate.provider_id,
-                    parsed.season,
+                    season,
                     policy,
                     force_refresh=force_refresh,
                 )
             except MetadataError as error:
                 if error.code is MetadataErrorCode.NOT_FOUND:
-                    failures.append(_season_not_found_reason(score.candidate, parsed.season))
+                    failures.append(_season_not_found_reason(score.candidate, season))
                     continue
                 raise
             available = {item.episode for item in season_identity.episode_metadata}
             missing = tuple(number for number in parsed.episodes if number not in available)
             if missing:
-                failures.append(_episode_missing_reason(score.candidate, parsed.season, missing))
+                failures.append(_episode_missing_reason(score.candidate, season, missing))
                 continue
             passed.append((score, season_identity))
         passed_scores = tuple(
             _season_verified_score(
                 score,
-                _season_verified_reason(score.candidate, parsed.season, parsed.episodes),
+                _season_verified_reason(score.candidate, season, parsed.episodes),
             )
             for score, _ in passed
         )
         selected_scores = passed_scores + tuple(unvalidated)
         if unvalidated or len(passed) > 1:
             reasons = tuple(
-                _season_verified_reason(score.candidate, parsed.season, parsed.episodes)
+                _season_verified_reason(score.candidate, season, parsed.episodes)
                 for score, _ in passed
-            ) + tuple(
-                _season_unvalidated_reason(score.candidate, parsed.season) for score in unvalidated
-            )
+            ) + tuple(_season_unvalidated_reason(score.candidate, season) for score in unvalidated)
             best = selected_scores[0]
             return MetadataIdentificationResult(
                 MetadataIdentificationStatus.NEED_CONFIRM,
@@ -687,7 +758,7 @@ class MetadataIdentificationService:
             )
         if len(passed) == 1:
             score, season_identity = passed[0]
-            reason = _season_verified_reason(score.candidate, parsed.season, parsed.episodes)
+            reason = _season_verified_reason(score.candidate, season, parsed.episodes)
             verified_score = _season_verified_score(score, reason)
             if verified_score.total_score < policy.automatic_threshold:
                 # The verified season/episodes are real evidence, but the
@@ -722,7 +793,7 @@ class MetadataIdentificationService:
                             verified_score.candidate,
                             verified_score.total_score,
                             (verified_score,),
-                            (_identity_budget_reason(verified_score.candidate, parsed.season),),
+                            (_identity_budget_reason(verified_score.candidate, season),),
                             (),
                         ),
                         query=parsed.title_candidate,
@@ -735,7 +806,7 @@ class MetadataIdentificationService:
             selected = tuple(available[number] for number in parsed.episodes)
             identity = replace(
                 identity,
-                season=parsed.season,
+                season=season,
                 episode=parsed.episodes[0],
                 episodes=parsed.episodes,
                 episode_title=selected[0].title,
