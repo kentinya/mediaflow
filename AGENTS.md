@@ -180,7 +180,7 @@ still produce RecognitionType C. Cover this in automated tests.
   Support cooperative cancellation and per-item decision → analysis → exact summary → explicit
   continuation with independent outcomes and safe recovery. Under `V2-TASK-003/007/010`,
   organizing and ordinary-file Pause/resume-from-pause and the independent CLI `tasks retry-failed`
-  entrance are retired. Preserve completed/uncertain effects, original pins and result history.
+  entrance are retired.
 - Persist each organize result: source, recognitionType, provider/providerId, namingPolicy,
   classificationPolicy, organizePolicy, target, status and error. Support JSON export.
 - Log levels: TRACE/DEBUG/INFO/WARN/ERROR; normal mode INFO, debug mode useful processing details.
