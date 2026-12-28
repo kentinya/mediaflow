@@ -18,6 +18,7 @@
  */
 
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { Outlet } from "@tanstack/react-router";
 import {
   useAuthGeneration,
   useAuthToken,
@@ -50,6 +51,16 @@ import { useAutomationListRemoval } from "./use-automation-list-removal";
 import { useAutomationListRunOnce } from "./use-automation-list-run-once";
 import { useAutomationRecordsTab } from "./use-automation-records-tab";
 import type { AutomationLatestRunModel } from "../../../entities/operations/automation";
+
+// Direct lifecycle URLs forward their card to the persistent list.
+export function AutomationWorkspaceRoute() {
+  return (
+    <>
+      <AutomationListPage />
+      <Outlet />
+    </>
+  );
+}
 
 export function AutomationListPage({
   createDialogOpen = false,

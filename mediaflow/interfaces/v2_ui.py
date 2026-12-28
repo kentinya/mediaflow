@@ -13,9 +13,11 @@ from the repository checkout's ``web/dist`` next to the ``mediaflow`` package.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import threading
+from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 from mediaflow.application.configuration_values import is_canonical_object_id
@@ -53,10 +55,18 @@ _RULES_EDIT_FAMILIES = frozenset(
     }
 )
 _MALFORMED_PERCENT_ESCAPE = re.compile(r"%(?![0-9a-fA-F]{2})")
+_VERSIONED_ASSET = re.compile(r"assets/[^/]+-[A-Za-z0-9_-]{8}\.[^/]+")
+
+
+@dataclass(frozen=True, slots=True)
+class WebAsset:
+    content_type: str
+    body: bytes
+    immutable: bool = False
 
 
 _cache_lock = threading.Lock()
-_cache: dict[str, tuple[str, bytes]] | None = None
+_cache: dict[str, WebAsset] | None = None
 
 
 def asset_root() -> Path:
@@ -66,8 +76,32 @@ def asset_root() -> Path:
     return _DEFAULT_ASSET_ROOT
 
 
-def load_v2_assets(root: Path) -> dict[str, tuple[str, bytes]]:
-    """Load one built V2 artifact as a request-path to (content type, body) map.
+def _immutable_assets(root: Path) -> set[str]:
+    # Public files copied verbatim are not emitted in the Vite manifest.
+    try:
+        manifest = json.loads((root / ".vite" / "manifest.json").read_bytes())
+    except (OSError, ValueError):
+        return set()
+    if not isinstance(manifest, dict):
+        return set()
+    paths = set()
+    for entry in manifest.values():
+        if not isinstance(entry, dict):
+            continue
+        candidates = [entry.get("file")]
+        for key in ("css", "assets"):
+            if isinstance(entry.get(key), list):
+                candidates.extend(entry[key])
+        paths.update(
+            name
+            for name in candidates
+            if isinstance(name, str) and _VERSIONED_ASSET.fullmatch(name)
+        )
+    return paths
+
+
+def load_v2_assets(root: Path) -> dict[str, WebAsset]:
+    """Load one built V2 artifact as a request-path to asset map.
 
     Only allowlisted file types from the build output are served; unknown
     file types inside the artifact directory are never exposed. A missing or
@@ -77,7 +111,8 @@ def load_v2_assets(root: Path) -> dict[str, tuple[str, bytes]]:
     index = root / "index.html"
     if not index.is_file():
         return {}
-    assets: dict[str, tuple[str, bytes]] = {}
+    versioned = _immutable_assets(root)
+    assets: dict[str, WebAsset] = {}
     for file in sorted(root.rglob("*")):
         if not file.is_file() or file.is_symlink():
             continue
@@ -85,7 +120,13 @@ def load_v2_assets(root: Path) -> dict[str, tuple[str, bytes]]:
         if content_type is None:
             continue
         relative = file.relative_to(root).as_posix()
-        assets[f"/{relative}"] = (content_type, file.read_bytes())
+        if relative.startswith(".vite/"):
+            continue
+        assets[f"/{relative}"] = WebAsset(
+            content_type,
+            file.read_bytes(),
+            immutable=relative in versioned and file.suffix.lower() != ".html",
+        )
     entry = assets.get("/index.html")
     if entry is None:
         return {}
@@ -94,7 +135,7 @@ def load_v2_assets(root: Path) -> dict[str, tuple[str, bytes]]:
     return assets
 
 
-def v2_ui_assets() -> dict[str, tuple[str, bytes]]:
+def v2_ui_assets() -> dict[str, WebAsset]:
     """Return the process-cached V2 artifact map, loading it on first use.
 
     Serving keeps the artifact loaded at first request so the boundary stays
@@ -116,7 +157,7 @@ def reset_v2_ui_cache() -> None:
         _cache = None
 
 
-def v2_ui_asset(path: str, *, request_uri: str | None = None) -> tuple[str, bytes] | None:
+def v2_ui_asset(path: str, *, request_uri: str | None = None) -> WebAsset | None:
     """Resolve one Web request path inside the canonical root namespace.
 
     Known built asset paths and the entry document are served. Unknown
@@ -145,6 +186,6 @@ def v2_ui_asset(path: str, *, request_uri: str | None = None) -> tuple[str, byte
     asset = assets.get(path)
     if asset is not None:
         return asset
-    if PurePosixPath(path).suffix:
+    if path.startswith(("/assets/", "/.vite/")) or PurePosixPath(path).suffix:
         return None
     return assets.get(WEB_ROOT)

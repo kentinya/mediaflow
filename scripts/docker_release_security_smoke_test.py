@@ -145,7 +145,6 @@ def value_bytes(value: str) -> bytes:
 
 #: Every static surface shares the same transport and hardening headers.
 STATIC_SAFE_HEADERS = (
-    ("Cache-Control", "no-store"),
     ("X-Content-Type-Options", "nosniff"),
     ("Referrer-Policy", "no-referrer"),
     ("Permissions-Policy", "camera=(), microphone=(), geolocation=()"),
@@ -184,6 +183,7 @@ def assert_v2_static_serving(base: str, canaries) -> None:
         expected: int = 200,
         content_type: str | None = None,
         csp: str | None = V2_STATIC_CSP,
+        cache_control: str = "no-store",
     ) -> bytes:
         status, headers, body = request_full(url, method=method)
         assert_no_canaries(body, canaries, f"static response {url}")
@@ -194,7 +194,11 @@ def assert_v2_static_serving(base: str, canaries) -> None:
                 f"{url} Content-Type is {headers.get('content-type')!r}, expected {content_type!r}"
             )
         if csp is not None:
-            for name, value in (*STATIC_SAFE_HEADERS, ("Content-Security-Policy", csp)):
+            for name, value in (
+                *STATIC_SAFE_HEADERS,
+                ("Content-Security-Policy", csp),
+                ("Cache-Control", cache_control),
+            ):
                 if headers.get(name.lower()) != value:
                     raise RuntimeError(
                         f"{url} header {name} is {headers.get(name.lower())!r}, expected {value!r}"
@@ -216,7 +220,11 @@ def assert_v2_static_serving(base: str, canaries) -> None:
         kind = asset_kinds.get(suffix)
         if kind is None:
             continue
-        probe(f"{base}{reference}", content_type=kind)
+        probe(
+            f"{base}{reference}",
+            content_type=kind,
+            cache_control="public, max-age=31536000, immutable",
+        )
         if suffix == "js":
             javascript += 1
         elif suffix == "css":
@@ -227,6 +235,8 @@ def assert_v2_static_serving(base: str, canaries) -> None:
         )
 
     probe(f"{base}/", method="POST", expected=405, csp=None)
+    probe(f"{base}/favicon.svg", content_type="image/svg+xml")
+    probe(f"{base}/.vite/manifest.json", expected=404, csp=None)
     probe(f"{base}/missing-asset-abc123.js", expected=404, csp=None)
     probe(f"{base}/..%2f..%2fetc%2fpasswd", expected=404, csp=None)
 

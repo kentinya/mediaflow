@@ -1,3 +1,4 @@
+import { Outlet } from "@tanstack/react-router";
 import { useAuthToken } from "../../../shared/api/auth-context";
 import { NotificationDefinitionsList } from "./NotificationDefinitionsList";
 import { useNotificationTabSwitch } from "./NotificationWorkspaceHeader";
@@ -5,6 +6,18 @@ import { useNotificationDefinitions } from "./use-notification-definitions";
 import { useNotificationListCards } from "./use-notification-list-cards";
 import { useNotificationListFeedback } from "./use-notification-list-feedback";
 import { useNotificationListReadback } from "./use-notification-list-readback";
+
+// Keep the list mounted under its nested card entries.
+export function NotificationDefinitionsWorkspace() {
+  return (
+    <div className="mf-notifications-workspace">
+      <div className="mf-notifications-background">
+        <NotificationListPage />
+      </div>
+      <Outlet />
+    </div>
+  );
+}
 
 export function NotificationListPage() {
   const token = useAuthToken();

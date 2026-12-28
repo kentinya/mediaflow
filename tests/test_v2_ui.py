@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import json
 import os
 import tempfile
 import unittest
@@ -17,6 +18,10 @@ INDEX_BYTES = b"<!doctype html><html><body>V2 index</body></html>"
 ASSET_JS = b"console.log('built v2 asset');\n"
 ASSET_CSS = b".mf-shell{color:#edf5ef}\n"
 FAVICON_SVG = b"<svg xmlns='http://www.w3.org/2000/svg'></svg>"
+IMMUTABLE = "public, max-age=31536000, immutable"
+JS_PATH = "/assets/index-AB_cd123.js"
+CSS_PATH = "/assets/style-EF-gh456.css"
+ROUTE_CHUNK_PATH = "/assets/RulesWorkspacePage-abcd1234.js"
 
 
 class ExplodingRepository:
@@ -54,10 +59,21 @@ def request(api, path: str, method: str = "GET", token: str | None = "unused-tok
 
 def build_artifact(root: Path) -> None:
     (root / "assets").mkdir(parents=True)
+    (root / ".vite").mkdir()
     (root / "index.html").write_bytes(INDEX_BYTES)
-    (root / "assets" / "index-abc123.js").write_bytes(ASSET_JS)
-    (root / "assets" / "index-def456.css").write_bytes(ASSET_CSS)
+    (root / JS_PATH[1:]).write_bytes(ASSET_JS)
+    (root / CSS_PATH[1:]).write_bytes(ASSET_CSS)
+    (root / ROUTE_CHUNK_PATH[1:]).write_bytes(ASSET_JS)
     (root / "favicon.svg").write_bytes(FAVICON_SVG)
+    (root / ".vite" / "manifest.json").write_text(
+        json.dumps(
+            {
+                "index.html": {"file": JS_PATH[1:], "css": [CSS_PATH[1:]]},
+                "rules.tsx": {"file": ROUTE_CHUNK_PATH[1:], "isDynamicEntry": True},
+            }
+        ),
+        encoding="utf-8",
+    )
 
 
 def api_status_without_token() -> int:
@@ -104,25 +120,58 @@ class V2UiStaticTests(unittest.TestCase):
                 status, headers, body = request(self.api, path)
                 self.assertEqual(status, 200)
                 self.assertEqual(headers["Content-Type"], "text/html; charset=utf-8")
+                self.assertEqual(headers["Cache-Control"], "no-store")
                 self.assertEqual(body, INDEX_BYTES)
 
     def test_built_assets_are_served_with_deterministic_bytes(self) -> None:
-        status, headers, body = request(self.api, "/assets/index-abc123.js")
-        self.assertEqual(status, 200)
-        self.assertEqual(headers["Content-Type"], "text/javascript; charset=utf-8")
-        self.assertEqual(body, ASSET_JS)
-        status, headers, body = request(self.api, "/assets/index-def456.css")
-        self.assertEqual(status, 200)
-        self.assertEqual(headers["Content-Type"], "text/css; charset=utf-8")
-        self.assertEqual(body, ASSET_CSS)
+        for path, mime, content in (
+            (JS_PATH, "text/javascript; charset=utf-8", ASSET_JS),
+            (CSS_PATH, "text/css; charset=utf-8", ASSET_CSS),
+            (ROUTE_CHUNK_PATH, "text/javascript; charset=utf-8", ASSET_JS),
+        ):
+            with self.subTest(path=path):
+                status, headers, body = request(self.api, path, token=None)
+                self.assertEqual(status, 200)
+                self.assertEqual(headers["Content-Type"], mime)
+                self.assertEqual(headers["Cache-Control"], IMMUTABLE)
+                self.assertEqual(headers["X-Content-Type-Options"], "nosniff")
+                self.assertEqual(body, content)
         status, headers, body = request(self.api, "/favicon.svg")
         self.assertEqual(status, 200)
         self.assertEqual(headers["Content-Type"], "image/svg+xml")
+        self.assertEqual(headers["Cache-Control"], "no-store")
         self.assertEqual(body, FAVICON_SVG)
         status, headers, body = request(self.api, "/index.html")
         self.assertEqual(status, 200)
         self.assertEqual(headers["Content-Type"], "text/html; charset=utf-8")
+        self.assertEqual(headers["Cache-Control"], "no-store")
         self.assertEqual(body, INDEX_BYTES)
+
+    def test_only_versioned_manifest_members_are_immutable(self) -> None:
+        manifest_path = self.root / ".vite" / "manifest.json"
+        manifest = json.loads(manifest_path.read_bytes())
+        manifest["other"] = {"file": "assets/unversioned.js"}
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+        for filename in ("unversioned.js", "public-abcd1234.js"):
+            (self.root / "assets" / filename).write_bytes(ASSET_JS)
+            status, headers, body = request(self.api, f"/assets/{filename}")
+            self.assertEqual(status, 200)
+            self.assertEqual(headers["Cache-Control"], "no-store")
+            self.assertEqual(body, ASSET_JS)
+            reset_v2_ui_cache()
+
+    def test_missing_or_unreadable_manifest_defaults_to_no_store(self) -> None:
+        manifest = self.root / ".vite" / "manifest.json"
+        manifest.unlink()
+        for available in (False, True):
+            with self.subTest(available=available):
+                if available:
+                    manifest.write_bytes(b"not valid JSON")
+                reset_v2_ui_cache()
+                status, headers, body = request(self.api, JS_PATH)
+                self.assertEqual(status, 200)
+                self.assertEqual(headers["Cache-Control"], "no-store")
+                self.assertEqual(body, ASSET_JS)
 
     def test_v2_static_responses_carry_the_existing_safe_headers(self) -> None:
         _, headers, _ = request(self.api, "/")
@@ -151,15 +200,18 @@ class V2UiStaticTests(unittest.TestCase):
         (self.root / "notes.md").write_bytes(b"private note")
         (self.root / "secret.env").write_bytes(b"SECRET=value")
         for path in (
-            "/assets/index-zzz999.js",
+            "/assets/RulesWorkspacePage-zzzz1234.js",
+            "/assets/nonexistent",
+            "/.vite/manifest.json",
             "/nope.js",
             "/notes.md",
             "/secret.env",
             "/../../etc/passwd",
             "/..%2f..%2fetc%2fpasswd",
         ):
-            status, _, _ = request(self.api, path)
+            status, headers, _ = request(self.api, path)
             self.assertEqual(status, 404, path)
+            self.assertEqual(headers["Cache-Control"], "no-store")
 
     def test_retired_web_prefix_is_an_ordinary_unknown_client_route(self) -> None:
         """The retired Web prefix keeps no redirect, notice or second product.
@@ -183,7 +235,7 @@ class V2UiStaticTests(unittest.TestCase):
                 self.assertEqual(headers["Content-Type"], "text/html; charset=utf-8")
                 self.assertEqual(body, INDEX_BYTES)
         for path in (
-            "/ui-v2/assets/index-abc123.js",
+            f"/ui-v2{JS_PATH}",
             "/ui-v2/app.js",
             "/ui/app.js",
             "/ui/style.css",
@@ -262,7 +314,7 @@ class V2UiStaticTests(unittest.TestCase):
                 "/",
                 "/explore",
                 "/rules/edit/namingPolicies/season.01",
-                "/assets/index-abc123.js",
+                JS_PATH,
             ):
                 status, _, _ = request(self.api, path)
                 self.assertEqual(status, 404, path)
@@ -274,14 +326,15 @@ class V2UiStaticTests(unittest.TestCase):
             {
                 "/",
                 "/index.html",
-                "/assets/index-abc123.js",
-                "/assets/index-def456.css",
+                JS_PATH,
+                CSS_PATH,
+                ROUTE_CHUNK_PATH,
                 "/favicon.svg",
             },
         )
-        self.assertEqual(
-            assets["/assets/index-abc123.js"], ("text/javascript; charset=utf-8", ASSET_JS)
-        )
+        self.assertEqual(assets[JS_PATH].content_type, "text/javascript; charset=utf-8")
+        self.assertEqual(assets[JS_PATH].body, ASSET_JS)
+        self.assertTrue(assets[JS_PATH].immutable)
 
     def test_v2_asset_resolution_rejects_traversal_and_unknown_files(self) -> None:
         self.assertIsNone(v2_ui_asset("/../../etc/passwd"))

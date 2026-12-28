@@ -17,7 +17,7 @@ from mediaflow.interfaces.authentication_routes import (
     expired_session_cookie,
     same_origin_request,
 )
-from mediaflow.interfaces.v2_ui import v2_ui_asset
+from mediaflow.interfaces.v2_ui import WebAsset, v2_ui_asset
 
 if TYPE_CHECKING:
     from mediaflow.application.notification_delivery import NotificationDeliveryService
@@ -132,8 +132,7 @@ def handle_api_request(
         ui_asset = v2_ui_asset(path, request_uri=environ.get("REQUEST_URI"))
         if ui_asset is None:
             return error_response(start_response, 404, "not_found", "route was not found")
-        content_type, body = ui_asset
-        return _static_response(start_response, content_type, body)
+        return _static_response(start_response, ui_asset)
     except Exception as error:
         return api_error_response(
             error,
@@ -164,21 +163,18 @@ def _request_path(value: object) -> str:
         return text
 
 
-def _static_response(
-    start_response: Callable,
-    content_type: str,
-    body: bytes,
-) -> list[bytes]:
+def _static_response(start_response: Callable, asset: WebAsset) -> list[bytes]:
+    cache_control = "public, max-age=31536000, immutable" if asset.immutable else "no-store"
     start_response(
         "200 OK",
         [
-            ("Content-Type", content_type),
-            ("Content-Length", str(len(body))),
-            ("Cache-Control", "no-store"),
+            ("Content-Type", asset.content_type),
+            ("Content-Length", str(len(asset.body))),
+            ("Cache-Control", cache_control),
             ("Content-Security-Policy", _V2_STATIC_CSP),
             ("X-Content-Type-Options", "nosniff"),
             ("Referrer-Policy", "no-referrer"),
             ("Permissions-Policy", "camera=(), microphone=(), geolocation=()"),
         ],
     )
-    return [body]
+    return [asset.body]

@@ -41,6 +41,10 @@ The Python service serves the static React/TypeScript SPA at `/` and an unversio
 artifact is built with Vite and served by Python. It does not require a Node production server,
 server-side rendering or a second HTTP service.
 
+The entry and navigation shell load separately from workspace code. Python serves only hashed
+assets listed in the build manifest with one-year immutable caching; the manifest is internal.
+HTML and unversioned assets are not cached so a full reload can discover a new deployment.
+
 The container and installed runtime expose four independently supervised resident roles: API,
 Worker, Scheduler and Notification Worker. The bounded `host_operations` entry issues initial
 administrator codes and performs offline SQLite backup, verification and restore. The API does not

@@ -4,11 +4,13 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  lazyRouteComponent,
   Link,
   Outlet,
   useNavigate,
   useLocation,
   useParams,
+  useRouter,
   type RouterHistory,
 } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
@@ -19,22 +21,7 @@ import {
 import { rememberDirectCard } from "../shared/navigation/direct-card";
 import { EntryPage } from "../features/entry/EntryPage";
 import { ChangePasswordPage } from "../features/entry/ChangePasswordPage";
-import { ExplorePage } from "../features/explore/ExplorePage";
 import { parseExploreDetailToken } from "../entities/explore/explore";
-import { ConfigurationPage } from "../features/configuration/ConfigurationPage";
-import { StorageManagementPage } from "../features/storage/StorageManagementPage";
-import { RulesWorkspacePage } from "../features/rules/RulesWorkspacePage";
-import { RulesEditPage } from "../features/rules/RulesEditPage";
-import { MediaLibraryFilesPage } from "../features/library/MediaLibraryFilesPage";
-import { StorageFilesPage } from "../features/library/StorageFilesPage";
-import { OperationsLanding } from "../features/operations/tasks/OperationsLanding";
-import { OrganizeDiscoveryPage } from "../features/operations/organize/OrganizeDiscoveryPage";
-import { OrganizeIntentPage } from "../features/operations/organize/OrganizeIntentPage";
-import { AutomationListPage } from "../features/operations/automation/AutomationListPage";
-import { AutomationOccurrencesPage } from "../features/operations/automation/AutomationOccurrencesPage";
-import { AutomationRunOncePage } from "../features/operations/automation/AutomationRunOncePage";
-import { NotificationListPage } from "../features/operations/notifications/NotificationListPage";
-import { DeliveryListPage } from "../features/operations/notifications/DeliveryListPage";
 import { readOperationsDialog } from "../shared/navigation/operations-organize";
 import { AppShell } from "../shared/ui/AppShell";
 import { AuthBoundary } from "../shared/auth/AuthBoundary";
@@ -62,14 +49,26 @@ function RootRoute() {
   const token = useAuthToken();
   const generation = useAuthGeneration();
   const client = useQueryClient();
+  const appRouter = useRouter();
   const { pathname, search } = useLocation();
 
   return (
     <AppShell
       reloadPresentation={workspaceReloadPresentation(pathname, search)}
-      prepareDestination={(path) =>
-        workspaceEntryRead(client, token, generation, path)
-      }
+      prepareDestination={(path) => {
+        const destination = workspaceEntryRead(client, token, generation, path);
+        if (destination === undefined) return undefined;
+        return {
+          ...destination,
+          // Start the chunk and data reads together, retaining the current page
+          // until both settle. The destination owns their error presentation.
+          read: () =>
+            Promise.allSettled([
+              appRouter.preloadRoute({ to: path, search: {} }),
+              destination.read(),
+            ]),
+        };
+      }}
     >
       <AuthBoundary />
       <SessionScope>
@@ -125,19 +124,28 @@ const exploreRoute = createRoute({
     if (parsed === null) return {};
     return { detail: `${parsed.mediaType}-${parsed.providerId}` };
   },
-  component: ExplorePage,
+  component: lazyRouteComponent(
+    () => import("../features/explore/ExplorePage"),
+    "ExplorePage",
+  ),
 });
 
 const mediaLibraryFilesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "medialib/files",
-  component: MediaLibraryFilesPage,
+  component: lazyRouteComponent(
+    () => import("../features/library/MediaLibraryFilesPage"),
+    "MediaLibraryFilesPage",
+  ),
 });
 
 const resourceLibraryFilesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "resourcelib/files",
-  component: StorageFilesPage,
+  component: lazyRouteComponent(
+    () => import("../features/library/StorageFilesPage"),
+    "StorageFilesPage",
+  ),
 });
 
 const operationsRoute = createRoute({
@@ -156,31 +164,29 @@ const operationsRoute = createRoute({
     if (dialog !== null) return { ...search, dialog };
     return { ...search, dialog: undefined };
   },
-  component: OperationsLanding,
+  component: lazyRouteComponent(
+    () => import("../features/operations/tasks/OperationsLanding"),
+    "OperationsLanding",
+  ),
 });
 
 const organizeIntentRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "operations/organize/intent/$intentId",
-  component: OrganizeIntentPage,
+  component: lazyRouteComponent(
+    () => import("../features/operations/organize/OrganizeIntentPage"),
+    "OrganizeIntentPage",
+  ),
 });
 
 const organizeDiscoveryRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "operations/organize/discovery/$discoveryId",
-  component: OrganizeDiscoveryPage,
+  component: lazyRouteComponent(
+    () => import("../features/operations/organize/OrganizeDiscoveryPage"),
+    "OrganizeDiscoveryPage",
+  ),
 });
-
-// The list is the persistent workspace; explicit lifecycle URLs hand their
-// card to this page session and replace the address with the list.
-function AutomationWorkspaceRoute() {
-  return (
-    <>
-      <AutomationListPage />
-      <Outlet />
-    </>
-  );
-}
 
 function AutomationDirectLifecycleNew() {
   const token = useAuthToken();
@@ -218,7 +224,10 @@ function AutomationDirectLifecycleEdit() {
 const automationListRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "operations/automation",
-  component: AutomationWorkspaceRoute,
+  component: lazyRouteComponent(
+    () => import("../features/operations/automation/AutomationListPage"),
+    "AutomationWorkspaceRoute",
+  ),
 });
 
 const automationLifecycleRoute = createRoute({
@@ -236,31 +245,20 @@ const automationLifecycleNewRoute = createRoute({
 const automationOccurrencesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "operations/automation/occurrences/$definitionId",
-  component: AutomationOccurrencesPage,
+  component: lazyRouteComponent(
+    () => import("../features/operations/automation/AutomationOccurrencesPage"),
+    "AutomationOccurrencesPage",
+  ),
 });
 
 const automationRunOnceRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "operations/automation/run-once/$discoveryId",
-  component: AutomationRunOncePage,
+  component: lazyRouteComponent(
+    () => import("../features/operations/automation/AutomationRunOncePage"),
+    "AutomationRunOncePage",
+  ),
 });
-
-/**
- * The Notification list is the persistent background of every Notification
- * card. Nested card routes keep that list mounted, so opening a definition,
- * editor or delivery preserves its filter, page, scroll and focus and the
- * browser back journey returns to the same inventory.
- */
-function NotificationDefinitionsWorkspace() {
-  return (
-    <div className="mf-notifications-workspace">
-      <div className="mf-notifications-background">
-        <NotificationListPage />
-      </div>
-      <Outlet />
-    </div>
-  );
-}
 
 function NotificationDirectNew() {
   const token = useAuthToken();
@@ -298,7 +296,10 @@ function NotificationDirectNamed({ kind }: { readonly kind: "edit" | "copy" }) {
 const notificationListRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "operations/notifications",
-  component: NotificationDefinitionsWorkspace,
+  component: lazyRouteComponent(
+    () => import("../features/operations/notifications/NotificationListPage"),
+    "NotificationDefinitionsWorkspace",
+  ),
 });
 
 const notificationNewRoute = createRoute({
@@ -327,31 +328,46 @@ const notificationCopyRoute = createRoute({
 const deliveryListRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "operations/notifications/deliveries",
-  component: DeliveryListPage,
+  component: lazyRouteComponent(
+    () => import("../features/operations/notifications/DeliveryListPage"),
+    "DeliveryListPage",
+  ),
 });
 
 const configurationRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "configuration",
-  component: ConfigurationPage,
+  component: lazyRouteComponent(
+    () => import("../features/configuration/ConfigurationPage"),
+    "ConfigurationPage",
+  ),
 });
 
 const storageManagementRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "storage",
-  component: StorageManagementPage,
+  component: lazyRouteComponent(
+    () => import("../features/storage/StorageManagementPage"),
+    "StorageManagementPage",
+  ),
 });
 
 const rulesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "rules",
-  component: RulesWorkspacePage,
+  component: lazyRouteComponent(
+    () => import("../features/rules/RulesWorkspacePage"),
+    "RulesWorkspacePage",
+  ),
 });
 
 const rulesEditRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "rules/edit/$family/$objectId",
-  component: RulesEditPage,
+  component: lazyRouteComponent(
+    () => import("../features/rules/RulesEditPage"),
+    "RulesEditPage",
+  ),
 });
 
 const routeTree = rootRoute.addChildren([
