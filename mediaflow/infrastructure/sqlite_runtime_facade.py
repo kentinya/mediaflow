@@ -123,6 +123,14 @@ class SQLiteRuntimeFacade(SQLiteRuntimeBinding):
         SQLiteIdentityRepository.list_accounts,
         lambda r: r.identity.list_accounts,
     )
+    reserve_authentication_attempt = bind(
+        SQLiteIdentityRepository.reserve_authentication_attempt,
+        lambda r: r.identity.reserve_authentication_attempt,
+    )
+    finish_authentication_attempt = bind(
+        SQLiteIdentityRepository.finish_authentication_attempt,
+        lambda r: r.identity.finish_authentication_attempt,
+    )
     create_api_token = bind(
         SQLiteIdentityRepository.create_api_token,
         lambda r: r.identity.create_api_token,

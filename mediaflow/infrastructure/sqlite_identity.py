@@ -75,6 +75,85 @@ class SQLiteIdentityRepository:
             ).fetchall()
         return tuple(self._account(row) for row in rows)
 
+    def reserve_authentication_attempt(
+        self,
+        scope: str,
+        account_id: str | None,
+        source_address: str,
+        *,
+        now: datetime,
+        expires_at: datetime,
+        attempt_limit: int,
+        bucket_limit: int,
+    ) -> int | None:
+        """Check and reserve capacity before hashing, without holding the write lock during it."""
+
+        key = (scope, account_id or "", source_address)
+        with self._lock, self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            self._connection.execute(
+                "DELETE FROM account_auth_attempts WHERE expires_at < ?", (now.timestamp(),)
+            )
+            attempts = self._connection.execute(
+                "SELECT COUNT(*) FROM account_auth_attempts "
+                "WHERE scope = ? AND account_id = ? AND source_address = ?",
+                key,
+            ).fetchone()[0]
+            if attempts >= attempt_limit:
+                return None
+            if not attempts:
+                buckets = self._connection.execute(
+                    """
+                    SELECT COUNT(*) FROM (
+                        SELECT 1 FROM account_auth_attempts WHERE scope = ?
+                        GROUP BY account_id, source_address
+                    )
+                    """,
+                    (scope,),
+                ).fetchone()[0]
+                if buckets >= bucket_limit:
+                    return None
+            return self._connection.execute(
+                """
+                INSERT INTO account_auth_attempts(scope, account_id, source_address, expires_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                (*key, expires_at.timestamp()),
+            ).lastrowid
+
+    def finish_authentication_attempt(
+        self, attempt_id: int, *, failed_until: datetime | None = None
+    ) -> None:
+        """Charge a failed verification, or release a reservation without clearing failures."""
+
+        with self._lock, self._connection:
+            if failed_until is None:
+                self._connection.execute(
+                    "DELETE FROM account_auth_attempts WHERE attempt_id = ? AND failed = 0",
+                    (attempt_id,),
+                )
+            else:
+                self._connection.execute(
+                    "UPDATE account_auth_attempts SET failed = 1, expires_at = ? "
+                    "WHERE attempt_id = ? AND failed = 0",
+                    (failed_until.timestamp(), attempt_id),
+                )
+
+    def _clear_authentication_failures_locked(self, attempt_id: int) -> None:
+        key = self._connection.execute(
+            "SELECT scope, account_id, source_address FROM account_auth_attempts "
+            "WHERE attempt_id = ? AND failed = 0",
+            (attempt_id,),
+        ).fetchone()
+        if key is not None:
+            # A success does not release other requests still verifying a credential.
+            self._connection.execute(
+                "DELETE FROM account_auth_attempts "
+                "WHERE scope = ? AND account_id = ? AND source_address = ? "
+                "AND (failed = 1 OR attempt_id = ?)",
+                (*key, attempt_id),
+            )
+
     def create_api_token(
         self,
         value: ApiTokenRecord,
@@ -271,6 +350,7 @@ class SQLiteIdentityRepository:
         session: AccountSessionRecord,
         audit: AccountAuditRecord,
         now: datetime,
+        attempt_id: int,
     ) -> Account:
         """Atomically consume one setup code and create the only first admin."""
 
@@ -308,6 +388,7 @@ class SQLiteIdentityRepository:
                         detail=None,
                     )
                 )
+                self._clear_authentication_failures_locked(attempt_id)
                 self._connection.commit()
             except BaseException:
                 self._connection.rollback()
@@ -321,6 +402,7 @@ class SQLiteIdentityRepository:
         password_hash: str,
         now: datetime,
         audit: AccountAuditRecord,
+        attempt_id: int,
     ) -> Account:
         """Atomically reset one bound account's password and revoke its Web sessions."""
 
@@ -371,6 +453,7 @@ class SQLiteIdentityRepository:
                 )
                 self._mark_code_used_locked(code["code_id"], now)
                 self._insert_account_audit_locked(replace(audit, account_id=account_id))
+                self._clear_authentication_failures_locked(attempt_id)
                 self._connection.commit()
                 account = self._account(row)
             except BaseException:
@@ -378,9 +461,19 @@ class SQLiteIdentityRepository:
                 raise
         return replace(account, password_changed_at=now, updated_at=now)
 
-    def create_account_session(self, value: AccountSessionRecord) -> None:
+    def create_account_session(
+        self,
+        value: AccountSessionRecord,
+        *,
+        audit: AccountAuditRecord | None = None,
+        attempt_id: int | None = None,
+    ) -> None:
         with self._lock, self._connection:
             self._insert_session_locked(value)
+            if audit is not None:
+                self._insert_account_audit_locked(audit)
+            if attempt_id is not None:
+                self._clear_authentication_failures_locked(attempt_id)
 
     def authenticate_account_session(
         self,

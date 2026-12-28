@@ -74,10 +74,14 @@ current store, the session mode is backfilled from the original absolute lifetim
 Authentication rate limits use the WSGI client address. The production listener accepts a forwarded
 client address only from one explicitly configured proxy peer; direct connections use their own
 address. Proxy headers do not grant account or request authority. Password sign-in limits failures
-by account and source. Unknown names share a separate budget per source. A successful sign-in
-clears only that account and source's failures. Each process tracks at most 1,024 entries in each
-of the recognized-name, unknown-name, setup and reset limits. At capacity, a new entry in that
-limit is refused until a slot expires or is cleared by a success; live counters are not displaced.
+by account and source. Unknown names share a separate budget per source. The local runtime SQLite
+database shares the four limits (recognized-name, unknown-name, setup and reset) across API
+processes and restarts. Each limit holds at most 1,024 live buckets, and each bucket admits at most
+five failed or in-flight attempts. Admission reserves a slot atomically before credential
+verification without holding a database write lock during hashing. A failure stays counted for
+15 minutes after verification; an unfinished reservation expires 15 minutes after admission. A
+successful request clears its bucket's failures in the credential transaction, leaving other
+in-flight requests counted. At capacity, an unseen bucket waits for a slot to expire or be cleared.
 
 The backend checks current authority at publication and work admission. Audits record actor and
 bounded command identity without credentials. A command binds its principal, request identity,

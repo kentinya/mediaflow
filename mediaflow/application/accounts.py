@@ -13,8 +13,6 @@ import hashlib
 import hmac
 import re
 import secrets
-import threading
-from collections import OrderedDict, deque
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
@@ -40,7 +38,6 @@ ONE_TIME_CODE_TTL = timedelta(minutes=15)
 _RATE_WINDOW = timedelta(minutes=15)
 _RATE_LIMIT = 5
 _RATE_SOURCE_LIMIT = 1024
-_RateLimitKey = str | tuple[str, str]
 _PASSWORD_ALGORITHM = "pbkdf2_sha256"
 _PASSWORD_ITERATIONS = 310_000
 # A stable dummy verify keeps unknown-user and wrong-password timing comparable
@@ -173,8 +170,6 @@ class AccountService:
     def __init__(self, repository, *, clock=utc_now) -> None:
         self._repository = repository
         self._clock = clock
-        self._rate_lock = threading.Lock()
-        self._failures: dict[str, OrderedDict[_RateLimitKey, deque[datetime]]] = {}
 
     # -- setup and recovery -------------------------------------------------
 
@@ -267,7 +262,7 @@ class AccountService:
         normalized_code = normalize_code(code)
         persistent = self._remember(remember)
         now = self._clock()
-        self._assert_not_rate_limited("bootstrap", source_address or "unknown", now)
+        attempt = self._reserve_attempt("bootstrap", source_address, now)
         grant = self._new_grant(
             account_id=str(uuid4()),
             username=normalized_username,
@@ -291,11 +286,11 @@ class AccountService:
                     source_address,
                 ),
                 now=now,
+                attempt_id=attempt,
             )
         except AccountAuthenticationError:
-            self._record_failure("bootstrap", source_address or "unknown")
+            self._record_failure(attempt)
             raise
-        self._record_success("bootstrap", source_address or "unknown")
         return SessionGrant(
             grant.token,
             account,
@@ -319,21 +314,20 @@ class AccountService:
         candidate_password = password if isinstance(password, str) else ""
         persistent = self._remember(remember)
         account = self._repository.get_account_by_username(normalized_username)
-        source = source_address or "unknown"
-        key: _RateLimitKey
         # Unrecognized names must not use the administrator's failure slots.
-        if account is None:
-            scope, key = "login_unknown", source
-        else:
-            scope, key = "login", (account.account_id, source)
         now = self._clock()
-        self._assert_not_rate_limited(scope, key, now)
+        attempt = self._reserve_attempt(
+            "login" if account else "login_unknown",
+            source_address,
+            now,
+            account_id=account.account_id if account else None,
+        )
         stored_hash = (
             self._repository.account_password_hash(account.account_id) if account else None
         )
         password_valid = verify_password(candidate_password, stored_hash)
         if account is None or not password_valid:
-            self._record_failure(scope, key)
+            self._record_failure(attempt)
             raise AccountAuthenticationError(
                 "invalid_credentials",
                 "The login name or password is incorrect.",
@@ -342,6 +336,7 @@ class AccountService:
                 durable_state="no session was created",
             )
         if not account.enabled:
+            self._repository.finish_authentication_attempt(attempt)
             raise AccountAuthenticationError(
                 "account_disabled",
                 "This account is disabled.",
@@ -352,18 +347,18 @@ class AccountService:
                 durable_state="no session was created",
             )
         grant = self._new_grant_for_account(account, now=now, persistent=persistent)
-        self._repository.create_account_session(self._session_record(grant, now))
-        self._repository.append_account_audit(
-            AccountAuditRecord(
+        self._repository.create_account_session(
+            self._session_record(grant, now),
+            audit=AccountAuditRecord(
                 str(uuid4()),
                 now,
                 account.account_id,
                 "login",
                 "allowed",
                 source_address,
-            )
+            ),
+            attempt_id=attempt,
         )
-        self._record_success(scope, key)
         return grant
 
     def authenticate(
@@ -449,7 +444,7 @@ class AccountService:
         normalized_code = normalize_code(code)
         password = validate_password(new_password, field="newPassword")
         now = self._clock()
-        self._assert_not_rate_limited("reset", source_address or "unknown", now)
+        attempt = self._reserve_attempt("reset", source_address, now)
         password_hash = hash_password(password)
         try:
             account = self._repository.consume_reset_code(
@@ -464,11 +459,11 @@ class AccountService:
                     "allowed",
                     source_address,
                 ),
+                attempt_id=attempt,
             )
         except AccountAuthenticationError:
-            self._record_failure("reset", source_address or "unknown")
+            self._record_failure(attempt)
             raise
-        self._record_success("reset", source_address or "unknown")
         return account
 
     # -- permission checks --------------------------------------------------
@@ -550,61 +545,34 @@ class AccountService:
             persistent=grant.persistent,
         )
 
-    def _failure_bucket(
-        self, scope: str, now: datetime
-    ) -> OrderedDict[_RateLimitKey, deque[datetime]]:
-        bucket = self._failures.setdefault(scope, OrderedDict())
-        cutoff = now - _RATE_WINDOW
-        while bucket:
-            oldest = next(iter(bucket))
-            if bucket[oldest][-1] >= cutoff:
-                break
-            bucket.popitem(last=False)
-        return bucket
-
-    def _assert_not_rate_limited(self, scope: str, key: _RateLimitKey, now: datetime) -> None:
-        with self._rate_lock:
-            bucket = self._failure_bucket(scope, now)
-            failures = bucket.get(key)
-            if failures is not None:
-                cutoff = now - _RATE_WINDOW
-                while failures and failures[0] < cutoff:
-                    failures.popleft()
-                if not failures:
-                    del bucket[key]
-                    failures = None
-            limited = (
-                len(bucket) >= _RATE_SOURCE_LIMIT
-                if failures is None
-                else len(failures) >= _RATE_LIMIT
+    def _reserve_attempt(
+        self,
+        scope: str,
+        source_address: str | None,
+        now: datetime,
+        *,
+        account_id: str | None = None,
+    ) -> int:
+        attempt = self._repository.reserve_authentication_attempt(
+            scope,
+            account_id,
+            source_address or "unknown",
+            now=now,
+            expires_at=now + _RATE_WINDOW,
+            attempt_limit=_RATE_LIMIT,
+            bucket_limit=_RATE_SOURCE_LIMIT,
+        )
+        if attempt is None:
+            raise AccountAuthenticationError(
+                "too_many_attempts",
+                "Too many failed attempts. Wait before trying again.",
+                status=429,
+                next_action="wait 15 minutes, then use a newly issued code or the correct password",
+                durable_state="no account, session or password changed",
             )
-            if limited:
-                raise AccountAuthenticationError(
-                    "too_many_attempts",
-                    "Too many failed attempts. Wait before trying again.",
-                    status=429,
-                    next_action=(
-                        "wait 15 minutes, then use a newly issued code or the correct password"
-                    ),
-                    durable_state="no account, session or password changed",
-                )
+        return attempt
 
-    def _record_failure(self, scope: str, key: _RateLimitKey) -> None:
-        with self._rate_lock:
-            # Concurrent verification can finish out of start order.
-            now = self._clock()
-            bucket = self._failure_bucket(scope, now)
-            failures = bucket.get(key)
-            if failures is None:
-                # A concurrent failure may have used the last free slot.
-                if len(bucket) >= _RATE_SOURCE_LIMIT:
-                    return
-                failures = bucket[key] = deque(maxlen=_RATE_LIMIT)
-            failures.append(now)
-            bucket.move_to_end(key)
-
-    def _record_success(self, scope: str, key: _RateLimitKey) -> None:
-        with self._rate_lock:
-            bucket = self._failures.get(scope)
-            if bucket is not None:
-                bucket.pop(key, None)
+    def _record_failure(self, attempt: int) -> None:
+        self._repository.finish_authentication_attempt(
+            attempt, failed_until=self._clock() + _RATE_WINDOW
+        )

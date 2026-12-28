@@ -139,15 +139,14 @@ class ProductionProxyAuthTests(unittest.TestCase):
                     self.assertIsNone(cookie)
 
     def test_untrusted_forwarded_addresses_do_not_change_direct_client_limit(self) -> None:
-        for trusted_proxy in ("", "127.0.0.2"):
-            with self.subTest(trusted_proxy=trusted_proxy):
-                port = self._listen(trusted_proxy)
-                for _ in range(5):
-                    self.assertEqual(401, self._login(port, "198.51.100.20")[0])
-                status, body, cookie = self._login(port, "2001:db8::24", password="correct-horse")
-                self.assertEqual(429, status)
-                self.assertEqual("too_many_attempts", body["error"]["code"])
-                self.assertIsNone(cookie)
+        direct, unmatched_proxy = self._listen(""), self._listen("127.0.0.2")
+        for port in (direct, unmatched_proxy, direct, unmatched_proxy, direct):
+            self.assertEqual(401, self._login(port, "198.51.100.20")[0])
+        for port in (direct, unmatched_proxy):
+            status, body, cookie = self._login(port, "2001:db8::24", password="correct-horse")
+            self.assertEqual(429, status)
+            self.assertEqual("too_many_attempts", body["error"]["code"])
+            self.assertIsNone(cookie)
 
     def test_invalid_proxy_configuration_never_starts_the_listener(self) -> None:
         for value in ("*", "127.0.0.0/8", "127.0.0.1,127.0.0.2", "localhost"):

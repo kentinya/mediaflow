@@ -189,6 +189,18 @@ _ACCOUNT_TABLES_CREATE = """
     );
     CREATE INDEX IF NOT EXISTS account_auth_audit_occurred
         ON account_auth_audit(occurred_at, audit_id);
+    CREATE TABLE IF NOT EXISTS account_auth_attempts (
+        attempt_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        scope TEXT NOT NULL,
+        account_id TEXT NOT NULL,
+        source_address TEXT NOT NULL,
+        expires_at REAL NOT NULL,
+        failed INTEGER NOT NULL DEFAULT 0 CHECK (failed IN (0, 1))
+    );
+    CREATE INDEX IF NOT EXISTS account_auth_attempts_bucket
+        ON account_auth_attempts(scope, account_id, source_address);
+    CREATE INDEX IF NOT EXISTS account_auth_attempts_expiry
+        ON account_auth_attempts(expires_at);
     CREATE TABLE IF NOT EXISTS api_tokens (
         token_id TEXT PRIMARY KEY,
         account_id TEXT NOT NULL,
