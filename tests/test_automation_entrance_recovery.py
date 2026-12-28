@@ -444,20 +444,19 @@ class EntranceRecoveryJourneyTests(unittest.TestCase):
         return value.repository.get_task(task_id)
 
     def _target_disk_full(self, target_root: Path, *, contains: str | None = None):
-        """Inject one real ENOSPC at a target Storage write, never at business state."""
+        """Inject ENOSPC when Local creates the staged target file."""
 
-        original_open = Path.open
+        original_open = os.open
         root = target_root.resolve()
 
-        def disk_full(path, mode="r", *args, **kwargs):
-            candidate = Path(path)
-            if (
-                "w" in mode
-                and candidate.resolve().is_relative_to(root)
-                and (contains is None or contains in str(candidate))
-            ):
-                raise OSError(errno.ENOSPC, "No space left on device", str(candidate))
-            return original_open(path, mode, *args, **kwargs)
+        def disk_full(path, flags, *args, **kwargs):
+            if flags & os.O_CREAT:
+                candidate = Path(os.fsdecode(path))
+                if candidate.is_relative_to(root) and (
+                    contains is None or contains in str(candidate)
+                ):
+                    raise OSError(errno.ENOSPC, "No space left on device", str(candidate))
+            return original_open(path, flags, *args, **kwargs)
 
         return disk_full
 
@@ -520,7 +519,7 @@ class EntranceRecoveryJourneyTests(unittest.TestCase):
             self.assertEqual("confirmed", confirmed_summary["status"])
 
     def test_files_partial_target_write_keeps_unknown_effect_across_reopen(self):
-        """One real ENOSPC leaves a partial item whose effect is read back, not replayed."""
+        """An ENOSPC leaves a partial item whose effect is read back, not replayed."""
 
         self.media("Movies/One.2001.mkv")
         self.media("Movies/Two.2002.mkv")
@@ -544,7 +543,7 @@ class EntranceRecoveryJourneyTests(unittest.TestCase):
             self.assertEqual(2, len(ready), preview)
 
             with patch.object(
-                Path, "open", self._target_disk_full(value.target_root, contains="Two (2002)")
+                os, "open", self._target_disk_full(value.target_root, contains="Two (2002)")
             ):
                 settled = self._execute(value, task_id, preview, ready)
 

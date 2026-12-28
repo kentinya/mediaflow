@@ -1,9 +1,10 @@
 # NO ACTIVE IMPLEMENTATION TASK
 
-Rules policy edit links accept published Unicode and punctuation IDs without
-changing them. Opening a link does not change Active; the existing return to
-inventory and rejection of malformed links and unknown assets are preserved.
+New Local Storage stream writes request `0644` under the destination's umask
+or inherited POSIX ACLs. Data is staged privately and published atomically.
+Explicit overwrite, native operations and existing media permissions are unchanged.
 
-T3 validation: Python offline suite (2,271 tests, 7 fixture-gated skips), 177
-focused Web tests, 3 real Python browser journeys, 7 fixture browser tests,
-and Python and Web quality checks and build.
+T4 validation: Python offline suite (2,274 tests, 7 fixture-gated skips), two
+real Files organize browser journeys, installed wheel and recovery, Linux ACL
+and cross-UID readback, and Docker fresh deployment, release-security and
+restart/fault acceptance.

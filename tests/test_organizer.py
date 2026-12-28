@@ -1,3 +1,4 @@
+import os
 import tempfile
 import unittest
 from dataclasses import replace
@@ -456,6 +457,39 @@ class OrganizePlannerTest(unittest.TestCase):
         self.assertEqual(plan.plan_id, logger.records[0][2]["plan_id"])
         self.assertEqual("MOVE", logger.records[0][2]["operation"])
         self.assertIn("timestamp", logger.records[0][2])
+
+    @unittest.skipUnless(os.name == "posix", "requires POSIX file modes")
+    def test_cross_storage_copy_and_move_use_local_destination_creation_mode(self) -> None:
+        for operation in (OrganizeOperationType.COPY, OrganizeOperationType.MOVE):
+            with (
+                self.subTest(operation=operation),
+                tempfile.TemporaryDirectory() as source_root,
+                tempfile.TemporaryDirectory() as target_root,
+            ):
+                source_path = Path(source_root, "source.mkv")
+                source_path.write_bytes(b"complete-media")
+                source_path.chmod(0o600)
+                source = LocalStorage("source", source_root)
+                target = LocalStorage("target", target_root)
+                inputs = self._inputs()
+                inputs.update(
+                    source_storage_id=source.storage_id,
+                    media_library=replace(inputs["media_library"], storage_id=target.storage_id),
+                    type_policy=replace(
+                        inputs["type_policy"], organize_policy=OrganizePolicy("A", operation)
+                    ),
+                )
+                plan = OrganizePlanner().plan(**inputs)
+                result = OrganizerExecutor().execute(
+                    plan, {"source": source, "target": target}, execute=True
+                )
+                self.assertEqual(ExecutionStatus.SUCCESS, result.status)
+                output = Path(target_root, plan.target)
+                reference = output.with_name("reference")
+                os.close(os.open(reference, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644))
+                self.assertEqual(reference.stat().st_mode, output.stat().st_mode)
+                self.assertEqual(b"complete-media", output.read_bytes())
+                self.assertEqual(operation is OrganizeOperationType.COPY, source_path.exists())
 
     def test_cross_storage_move_delete_failure_records_partial_copy(self) -> None:
         class DeleteFailingStorage:

@@ -422,6 +422,19 @@ Plans and evidence retain Storage identity plus Storage-relative paths. A host m
 embedded into a remote Storage logical path. Local adapter confinement rejects absolute or escaping
 logical paths and resolves existing links before access.
 
+### Local media permissions
+
+New files streamed into Local Storage by cross-Storage Copy or Move request mode `0644`.
+The Worker process's umask or the destination's POSIX default ACL can restrict access.
+Native Copy, Move and HardLink keep their source permissions; explicit streaming overwrites
+keep the existing `0600` policy. Existing media are not changed.
+
+The Worker must be able to create a private staging directory alongside each destination file.
+For Jellyfin, Plex or another media consumer running under a different UID, grant its user or
+shared group read access to files and search (execute) access to every directory in the media path.
+Use the destination directory's ownership and ACLs along with the intended service umask; readable
+files alone are not enough if the media root itself is inaccessible.
+
 ### OpenList service root and Web recovery
 
 For OpenList, an empty `rootPath` or `/` denotes the provider's service root. It is not a Local host

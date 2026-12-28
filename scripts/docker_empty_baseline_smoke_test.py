@@ -1383,9 +1383,27 @@ def accept_media_stack(image: str, keep: bool, receiver: WebhookReceiver) -> Non
             )
         if not source_file.exists() or source_file.read_bytes() != source_bytes:
             raise RuntimeError("the organize COPY did not preserve its source")
+        run(
+            [
+                *stack.compose,
+                "exec",
+                "-T",
+                "--user",
+                "10002:10002",
+                "worker",
+                "python",
+                "-c",
+                "from pathlib import Path; import sys; target = Path(sys.argv[1]); "
+                "assert (target.stat().st_mode & 0o777) == 0o644; "
+                "assert len(target.read_bytes()) == int(sys.argv[2])",
+                "/media/organized/" + organized[0].relative_to(stack.target_root).as_posix(),
+                str(len(source_bytes)),
+            ],
+            environment=stack.environment,
+        )
         if not proxy.requests:
             raise RuntimeError("production TMDB client did not reach the controlled TLS fixture")
-        print("   explicit Execute produced exactly one original-byte COPY through the same Task")
+        print("   resident worker published one authorized COPY readable by a different UID/GID")
 
         def media_files() -> dict[Path, bytes]:
             return {

@@ -254,9 +254,13 @@ class LocalStorage:
 
         def perform() -> None:
             target = self._resolve(path, "write")
+            mode = 0o600 if overwrite else 0o644
 
             def stage(destination: Path) -> None:
-                with destination.open("wb") as stream:
+                # The OS applies umask or inherited ACLs to the requested mode.
+                with open(
+                    destination, "xb", opener=lambda name, flags: os.open(name, flags, mode)
+                ) as stream:
                     if isinstance(data, bytes | bytearray | memoryview):
                         stream.write(data)
                     else:
@@ -385,21 +389,19 @@ class LocalStorage:
         *,
         overwrite: bool,
     ) -> None:
-        descriptor, stage_name = tempfile.mkstemp(prefix=".mediaflow-stage-", dir=target.parent)
-        os.close(descriptor)
-        stage = Path(stage_name)
+        # A private directory keeps incomplete contents inaccessible while its
+        # files inherit the destination's POSIX default ACL on the same filesystem.
+        directory = Path(tempfile.mkdtemp(prefix=".mediaflow-stage-", dir=target.parent))
+        stage = directory / "payload"
         try:
             writer(stage)
             if overwrite:
                 os.replace(stage, target)
             else:
                 os.link(stage, target)
-                stage.unlink()
         finally:
-            try:
-                stage.unlink()
-            except FileNotFoundError:
-                pass
+            stage.unlink(missing_ok=True)
+            directory.rmdir()
 
     @staticmethod
     def _can_hard_link() -> bool:

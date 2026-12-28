@@ -2,6 +2,9 @@ import errno
 import hashlib
 import io
 import os
+import stat
+import subprocess
+import sys
 import tempfile
 import unittest
 from collections.abc import Callable
@@ -91,6 +94,55 @@ class LocalStorageTest(unittest.TestCase):
             self.assertEqual(b"streamed-media-content", stream.read())
         self.assert_storage_error(StorageErrorCode.NOT_FOUND, self.storage.read, "missing")
         self.assert_storage_error(StorageErrorCode.INVALID_PATH, self.storage.read, "")
+
+    @unittest.skipUnless(os.name == "posix", "requires POSIX file modes")
+    def test_streamed_creation_honors_process_umask_without_widening_overwrites(self) -> None:
+        # Set the process-global mask only in the isolated writer.
+        subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                """
+import io, os, sys
+from mediaflow.infrastructure.local_storage import LocalStorage
+
+storage = LocalStorage("test", sys.argv[1])
+for mask in (0o022, 0o027, 0o077):
+    os.umask(mask)
+    storage.write(f"new-{mask:o}.mkv", io.BytesIO(b"media"))
+storage.write("replace.mkv", b"original")
+os.umask(0o022)
+storage.write("replace.mkv", b"replacement", overwrite=True)
+""",
+                str(self.root),
+            ],
+            check=True,
+        )
+        for mask, expected in (("22", 0o644), ("27", 0o640), ("77", 0o600)):
+            with self.subTest(mask=mask):
+                output = self.root / f"new-{mask}.mkv"
+                self.assertEqual(expected, stat.S_IMODE(output.stat().st_mode))
+                self.assertEqual(b"media", output.read_bytes())
+        replacement = self.root / "replace.mkv"
+        self.assertEqual(0o600, stat.S_IMODE(replacement.stat().st_mode))
+        self.assertEqual(b"replacement", replacement.read_bytes())
+
+    @unittest.skipUnless(os.name == "posix", "requires POSIX file modes")
+    def test_streaming_stage_is_private_until_the_complete_file_is_published(self) -> None:
+        root = self.root
+        test = self
+
+        class ObservedStream(io.BytesIO):
+            def read(self, size=-1):
+                test.assertFalse((root / "target.mkv").exists())
+                (stage,) = root.glob(".mediaflow-stage-*")
+                test.assertTrue(stage.is_dir())
+                test.assertEqual(0, stat.S_IMODE(stage.stat().st_mode) & 0o077)
+                return super().read(size)
+
+        self.storage.write("target.mkv", ObservedStream(b"media"))
+        self.assertEqual(b"media", (root / "target.mkv").read_bytes())
+        self.assertEqual([], list(root.glob(".mediaflow-stage-*")))
 
     def test_write_requires_existing_parent_and_conflicts(self) -> None:
         self.assert_storage_error(
@@ -422,16 +474,20 @@ class LocalStorageTest(unittest.TestCase):
             Path(target).write_bytes(b"racer")
             raise FileExistsError("injected target race")
 
-        with patch("mediaflow.infrastructure.local_storage.os.link", target_race):
-            error = self.assert_storage_error(
-                StorageErrorCode.ALREADY_EXISTS,
-                self.storage.copy,
-                "source.mkv",
-                "target.mkv",
-            )
-        self.assertIsInstance(error.cause, FileExistsError)
-        self.assertEqual(b"racer", (self.root / "target.mkv").read_bytes())
-        self.assertEqual([], list(self.root.glob(".mediaflow-stage-*")))
+        for operation, arguments, target in (
+            (self.storage.copy, ("source.mkv", "copy.mkv"), "copy.mkv"),
+            (self.storage.write, ("write.mkv", b"source-media"), "write.mkv"),
+        ):
+            with (
+                self.subTest(operation=operation.__name__),
+                patch("mediaflow.infrastructure.local_storage.os.link", target_race),
+            ):
+                error = self.assert_storage_error(
+                    StorageErrorCode.ALREADY_EXISTS, operation, *arguments
+                )
+                self.assertIsInstance(error.cause, FileExistsError)
+                self.assertEqual(b"racer", (self.root / target).read_bytes())
+                self.assertEqual([], list(self.root.glob(".mediaflow-stage-*")))
 
     def test_atomic_publish_permission_failure_leaves_no_target_or_stage(self) -> None:
         with patch(

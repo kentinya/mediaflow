@@ -204,6 +204,11 @@ destination as an effect to roll back. Cross-Storage Move follows the explicit c
 verification and source-delete stages. A failed verification preserves the source. A known partial
 or unknown effect remains recorded for investigation and cannot be replayed without proof.
 
+Local streaming writes publish a complete file from a private stage on the destination filesystem.
+New files request mode `0644`; the filesystem applies umask or inherited POSIX default ACLs.
+Explicit streaming overwrites still request `0600`. Native Copy, Move and HardLink retain their
+source metadata semantics. No operation retroactively changes existing media permissions.
+
 The shared Web Storage browser and directory picker are bounded read-only operations. Card reads
 share an eight-second deadline; a slow request may reveal progress after 500 ms. A read never runs a
 write diagnostic. Storage diagnostics are explicit permission-checked commands bound to the Storage
