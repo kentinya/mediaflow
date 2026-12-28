@@ -26,7 +26,9 @@ from mediaflow.domain.security import (
 from mediaflow.domain.task_persistence import (
     PersistentResultRecord,
     PersistentTask,
+    PersistentTaskItem,
     PersistentTaskStatus,
+    TaskItemStatus,
 )
 from mediaflow.host_operations import main as host_main
 from mediaflow.infrastructure.runtime_configuration import RuntimeConfiguration
@@ -58,6 +60,21 @@ class SQLiteRestoreTests(unittest.TestCase):
             repository.create_task(
                 PersistentTask(
                     "task-1", "organize", PersistentTaskStatus.COMPLETED, False, NOW, NOW
+                )
+            )
+            repository.upsert_item(
+                PersistentTaskItem(
+                    "item-1",
+                    "task-1",
+                    "source",
+                    "library",
+                    "movie.mkv",
+                    "movie.mkv",
+                    TaskItemStatus.SKIPPED,
+                    "planned",
+                    1,
+                    NOW,
+                    NOW,
                 )
             )
             repository.append_result(

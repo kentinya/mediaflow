@@ -51,6 +51,7 @@ from mediaflow.infrastructure.runtime_configuration import (
 from mediaflow.infrastructure.sqlite_runtime import SQLiteTaskRepository
 from mediaflow.infrastructure.strategy_configuration import development_strategy_configuration
 from mediaflow.interfaces.service_api import MediaFlowApi
+from tests.source_fixtures import append_historical_dry_run
 from tests.source_fixtures import source_identity_from_storage as _source_identity
 from tests.test_manual_organize_intent import source_metadata_evidence
 
@@ -287,7 +288,8 @@ class ManualOrganizePreviewTests(unittest.TestCase):
         ) = fixture
         try:
             with SQLiteTaskRepository(database) as repository:
-                repository.append_result(
+                append_historical_dry_run(
+                    repository,
                     PersistentResultRecord(
                         "result-tv",
                         "task-tv",
@@ -307,7 +309,7 @@ class ManualOrganizePreviewTests(unittest.TestCase):
                         "dry_run",
                         NOW,
                         title="The Show",
-                    )
+                    ),
                 )
                 repository.append_evidence(
                     source_metadata_evidence(
@@ -927,7 +929,8 @@ class ManualOrganizePreviewTests(unittest.TestCase):
         ) = fixture
         try:
             with SQLiteTaskRepository(database) as repository:
-                repository.append_result(
+                append_historical_dry_run(
+                    repository,
                     PersistentResultRecord(
                         "result-offline",
                         "task-offline",
@@ -947,7 +950,7 @@ class ManualOrganizePreviewTests(unittest.TestCase):
                         "dry_run",
                         NOW,
                         title="One",
-                    )
+                    ),
                 )
                 repository.append_evidence(
                     source_metadata_evidence(

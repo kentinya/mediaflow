@@ -58,7 +58,10 @@ from mediaflow.infrastructure.sqlite_applicability import (
 from mediaflow.infrastructure.sqlite_configuration_schema import (
     CONFIGURATION_SCHEMA_VERSION,
 )
-from mediaflow.infrastructure.sqlite_initialization import execute_script
+from mediaflow.infrastructure.sqlite_initialization import (
+    configure_repository_connection,
+    execute_script,
+)
 from mediaflow.infrastructure.sqlite_runtime import SCHEMA_VERSION
 from mediaflow.infrastructure.sqlite_token_authority import require_live_api_token
 
@@ -82,8 +85,7 @@ class SQLiteConfigurationRepository:
         self._connection = sqlite3.connect(str(self._path), check_same_thread=False)
         self._lock = threading.RLock()
         try:
-            self._connection.row_factory = sqlite3.Row
-            self._connection.execute("PRAGMA foreign_keys = ON")
+            configure_repository_connection(self._connection)
             self._initialize()
         except BaseException:
             self._connection.close()

@@ -12,6 +12,7 @@ from mediaflow.infrastructure.sqlite_applicability import (
     read_database_markers_from_connection,
 )
 from mediaflow.infrastructure.sqlite_configuration_schema import CONFIGURATION_SCHEMA_VERSION
+from mediaflow.infrastructure.sqlite_initialization import configure_repository_connection
 from mediaflow.infrastructure.sqlite_run_queries import run_search_identity
 from mediaflow.infrastructure.sqlite_runtime_facade import SQLiteRuntimeFacade
 from mediaflow.infrastructure.sqlite_runtime_repositories import SQLiteRuntimeRepositories
@@ -38,20 +39,17 @@ class SQLiteTaskRepository(SQLiteRuntimeFacade):
         else:
             self._path.parent.mkdir(parents=True, exist_ok=True)
             self._connection = sqlite3.connect(str(self._path), check_same_thread=False)
-        self._connection.row_factory = sqlite3.Row
-        # The run-inventory document builds its searchable text through this
-        # deterministic scalar function, so every connection that can answer
-        # a run query publishes exactly the same searchable evidence rules.
-        self._connection.create_function(
-            "mf_run_search_text", 1, run_search_identity, deterministic=True
-        )
         self._lock = threading.RLock()
-        if not read_only:
-            try:
+        try:
+            configure_repository_connection(self._connection)
+            self._connection.create_function(
+                "mf_run_search_text", 1, run_search_identity, deterministic=True
+            )
+            if not read_only:
                 self._initialize()
-            except BaseException:
-                self._connection.close()
-                raise
+        except BaseException:
+            self._connection.close()
+            raise
         self._repositories = SQLiteRuntimeRepositories(self._connection, self._lock)
 
     @property

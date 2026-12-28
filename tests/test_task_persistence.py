@@ -22,6 +22,73 @@ from mediaflow.infrastructure.sqlite_runtime import SCHEMA_VERSION, SQLiteTaskRe
 
 
 class PersistentTaskTests(unittest.TestCase):
+    def test_connections_check_foreign_keys_before_writing_and_on_reopen(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory, "runtime.sqlite3")
+            with SQLiteTaskRepository(database) as repository:
+                self.assertEqual(
+                    1, repository._connection.execute("PRAGMA foreign_keys").fetchone()[0]
+                )
+                coordinator = PersistentTaskCoordinator(repository, repository)
+                task = coordinator.create("organize", execute_authorized=False)
+                item = coordinator.record_discovered(
+                    task.task_id, "source", "library", "movie.mkv", "movie.mkv"
+                )
+                with self.assertRaisesRegex(sqlite3.IntegrityError, "FOREIGN KEY"):
+                    repository.upsert_item(replace(item, item_id="orphan", task_id="missing"))
+                with self.assertRaisesRegex(sqlite3.IntegrityError, "FOREIGN KEY"):
+                    with repository._connection:
+                        repository._connection.execute(
+                            "DELETE FROM tasks WHERE task_id=?", (task.task_id,)
+                        )
+                self.assertEqual((item,), repository.list_items(task.task_id))
+                self.assertIsNotNone(repository.get_task(task.task_id))
+                repository.upsert_item(replace(item, stage="verified"))
+
+            for read_only in (False, True):
+                with (
+                    self.subTest(read_only=read_only),
+                    SQLiteTaskRepository(database, read_only=read_only) as repository,
+                ):
+                    self.assertEqual(
+                        1, repository._connection.execute("PRAGMA foreign_keys").fetchone()[0]
+                    )
+                    self.assertEqual(
+                        5000, repository._connection.execute("PRAGMA busy_timeout").fetchone()[0]
+                    )
+                    self.assertEqual("verified", repository.list_items(task.task_id)[0].stage)
+                    self.assertEqual(
+                        [], repository._connection.execute("PRAGMA foreign_key_check").fetchall()
+                    )
+
+    def test_reopen_preserves_legacy_rows_and_persistent_journal_mode(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory, "runtime.sqlite3")
+            with SQLiteTaskRepository(database) as repository:
+                self.assertEqual(
+                    "delete", repository._connection.execute("PRAGMA journal_mode").fetchone()[0]
+                )
+                coordinator = PersistentTaskCoordinator(repository, repository)
+                task = coordinator.create("organize", execute_authorized=False)
+                item = coordinator.record_discovered(
+                    task.task_id, "source", "library", "movie.mkv", "movie.mkv"
+                )
+            with closing(sqlite3.connect(database)) as old, old:
+                self.assertEqual("wal", old.execute("PRAGMA journal_mode = WAL").fetchone()[0])
+                old.execute("PRAGMA foreign_keys = OFF")
+                old.execute("DELETE FROM tasks WHERE task_id=?", (task.task_id,))
+
+            with SQLiteTaskRepository(database) as repository:
+                self.assertEqual(
+                    "wal", repository._connection.execute("PRAGMA journal_mode").fetchone()[0]
+                )
+                self.assertEqual(item, repository.get_item(item.item_id))
+                self.assertIsNone(repository.get_task(task.task_id))
+                self.assertEqual(
+                    ["task_items"],
+                    [row[0] for row in repository._connection.execute("PRAGMA foreign_key_check")],
+                )
+
     def test_schema_task_item_and_unicode_result_survive_reopen(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             database = Path(directory, "runtime.sqlite3")
@@ -1044,6 +1111,7 @@ class ManualRecoveryPreparationPersistenceTests(unittest.TestCase):
                     _manual_audit("intent-1"),
                 )
                 task_id, item_id = self._source_task_and_item(repository)
+                self._create_preview(repository, "preview-1")
                 preparation = ManualRecoveryPreparation(
                     "prep-1",
                     task_id,
@@ -1112,6 +1180,7 @@ class ManualRecoveryPreparationPersistenceTests(unittest.TestCase):
                     _manual_audit("intent-1"),
                 )
                 task_id, item_id = self._source_task_and_item(repository)
+                self._create_preview(repository, "preview-1")
                 repository.create_manual_recovery_preparation(
                     ManualRecoveryPreparation(
                         "prep-1",
@@ -1218,6 +1287,7 @@ class ManualRecoveryPreparationPersistenceTests(unittest.TestCase):
             )
             task_id, item_id = self._source_task_and_item(repository)
             for preparation_id, preview_id in (("prep-1", "preview-1"), ("prep-2", "preview-2")):
+                self._create_preview(repository, preview_id)
                 repository.create_manual_recovery_preparation(
                     ManualRecoveryPreparation(
                         preparation_id,
@@ -1326,6 +1396,7 @@ class ManualRecoveryPreparationPersistenceTests(unittest.TestCase):
                 self.assertEqual("prep-2", current.preparation_id)
                 # The current insert (which no longer writes retired fields)
                 # works on the rebuilt table.
+                self._create_preview(reopened, "preview-3")
                 reopened.create_manual_recovery_preparation(
                     ManualRecoveryPreparation(
                         "prep-3",
@@ -1440,6 +1511,46 @@ class ManualRecoveryPreparationPersistenceTests(unittest.TestCase):
             self.assertNotIn("analysis_result_id", columns)
             self.assertEqual(2, count)
             self.assertEqual(str(SCHEMA_VERSION), marker)
+
+    @staticmethod
+    def _create_preview(repository: SQLiteTaskRepository, preview_id: str) -> None:
+        from mediaflow.domain.manual_organize_preview import (
+            ManualOrganizePreview,
+            ManualPreviewItem,
+            ManualPreviewStatus,
+        )
+
+        intent = _manual_intent("intent-1")
+        (item,) = intent.items
+        preview_item = ManualPreviewItem(
+            preview_item_id=f"{preview_id}-item",
+            preview_id=preview_id,
+            intent_id=intent.intent_id,
+            item_id=item.item_id,
+            position=item.position,
+            intent_version=intent.version,
+            item_version=item.version,
+            source=item.source,
+            choice=item.choice,
+            configuration_snapshot_id=intent.snapshot_id,
+            configuration_snapshot_digest=intent.snapshot_digest,
+            source_fingerprint=item.source.fingerprint,
+            input_fingerprint="c" * 64,
+        )
+        repository.create_manual_preview(
+            ManualOrganizePreview(
+                preview_id,
+                intent.intent_id,
+                "operator",
+                intent.version,
+                intent.snapshot_id,
+                intent.snapshot_digest,
+                ManualPreviewStatus.FAILED,
+                (preview_item,),
+                intent.created_at,
+                intent.updated_at,
+            )
+        )
 
     def _source_task_and_item(self, repository):
         from mediaflow.application.task_runtime import PersistentTaskCoordinator

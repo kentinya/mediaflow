@@ -17,7 +17,9 @@ from mediaflow.domain.security import SecurityAuditRecord
 from mediaflow.domain.task_persistence import (
     PersistentResultRecord,
     PersistentTask,
+    PersistentTaskItem,
     PersistentTaskStatus,
+    TaskItemStatus,
 )
 from mediaflow.host_operations import main as host_main
 from mediaflow.infrastructure.sqlite_backup import SQLiteBackupService
@@ -48,6 +50,21 @@ class SQLiteBackupTests(unittest.TestCase):
                 repository.create_task(
                     PersistentTask(
                         "task-1", "organize", PersistentTaskStatus.COMPLETED, False, NOW, NOW
+                    )
+                )
+                repository.upsert_item(
+                    PersistentTaskItem(
+                        "item-1",
+                        "task-1",
+                        "source",
+                        "library",
+                        "movie.mkv",
+                        "movie.mkv",
+                        TaskItemStatus.SUCCESS,
+                        "completed",
+                        1,
+                        NOW,
+                        NOW,
                     )
                 )
                 repository.append_operational_log(

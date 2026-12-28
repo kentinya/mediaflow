@@ -912,14 +912,23 @@ def assert_v2_manual_organize(
     # an already reviewed identity without contacting an external service.
     seed = r"""
 from datetime import UTC, datetime
+from mediaflow.application.task_runtime import PersistentTaskCoordinator
 from mediaflow.domain.media_evidence import EvidenceSection, PipelineEvidence
-from mediaflow.domain.task_persistence import PersistentResultRecord
+from mediaflow.domain.task_persistence import PersistentResultRecord, PersistentTaskStatus
 from mediaflow.infrastructure.sqlite_runtime import SQLiteTaskRepository
 
 with SQLiteTaskRepository("/data/mediaflow.sqlite3") as repository:
+    coordinator = PersistentTaskCoordinator(repository, repository)
+    task = coordinator.create(
+        "organize", execute_authorized=False, status=PersistentTaskStatus.COMPLETED,
+    )
+    item = coordinator.record_discovered(
+        task.task_id, "source-storage", "source",
+        "Release Manual Organize.2001.mkv", "Release Manual Organize.2001.mkv",
+    )
     repository.append_evidence(PipelineEvidence(
-        evidence_id="release-manual-evidence", task_id="release-manual-task",
-        item_id="release-manual-item", attempts=1,
+        evidence_id="release-manual-evidence", task_id=task.task_id,
+        item_id=item.item_id, attempts=1,
         source_storage_id="source-storage", source_path="Release Manual Organize.2001.mkv",
         captured_at=datetime.now(UTC), configuration_snapshot_id=None,
         configuration_snapshot_digest=None, outcome="planned",
@@ -929,7 +938,7 @@ with SQLiteTaskRepository("/data/mediaflow.sqlite3") as repository:
         })},
     ))
     repository.append_result(PersistentResultRecord(
-        "release-manual-result", "release-manual-task", "release-manual-item",
+        "release-manual-result", task.task_id, item.item_id,
         "source-storage", "Release Manual Organize.2001.mkv", "media-target",
         "Movies/Release Manual Organize/Release Manual Organize (2001).mkv",
         "A", "tmdb", "603", "A", "A", "A", "A", "MOVE", "dry_run",

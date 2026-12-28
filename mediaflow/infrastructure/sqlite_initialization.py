@@ -1,4 +1,4 @@
-"""Helpers for the one atomic initial-write transaction of a SQLite store.
+"""Connection and schema initialization for the SQLite repositories.
 
 ``Connection.executescript`` commits any open transaction before it runs, which
 would split table creation from the schema-version marker and expose a
@@ -10,6 +10,17 @@ explicit ``BEGIN IMMEDIATE`` transaction.
 from __future__ import annotations
 
 import sqlite3
+
+
+def configure_repository_connection(connection: sqlite3.Connection) -> None:
+    """Set connection-local policy before opening any transaction."""
+
+    connection.row_factory = sqlite3.Row
+    connection.execute("PRAGMA busy_timeout = 5000")
+    connection.execute("PRAGMA foreign_keys = ON")
+    foreign_keys = connection.execute("PRAGMA foreign_keys").fetchone()
+    if foreign_keys is None or foreign_keys[0] != 1:
+        raise sqlite3.OperationalError("SQLite foreign key enforcement is unavailable")
 
 
 def execute_script(connection: sqlite3.Connection, script: str) -> None:

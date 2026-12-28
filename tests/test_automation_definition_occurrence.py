@@ -458,26 +458,15 @@ class AutomationDefinitionOccurrenceEmissionTests(unittest.TestCase):
                     # The occurrence and its Task are the same durable identity.
                     occurrence = reopened.get_latest_automation_definition_occurrence("atomic")
                     self.assertEqual(occurrence.task_id, task.task_id)
-                # Reset to the same due slot for the concurrency proof.
-                with reopened._lock:
-                    reopened._connection.execute(
-                        "DELETE FROM automation_definition_occurrences WHERE definition_id=?",
-                        ("atomic",),
-                    )
-                    reopened._connection.execute(
-                        "DELETE FROM tasks WHERE task_id=?",
-                        (admitted[0].task_id,),
-                    )
-                    reopened._connection.execute(
-                        "DELETE FROM task_scheduling WHERE task_id=?",
-                        (admitted[0].task_id,),
-                    )
-                    reopened._connection.execute(
-                        "UPDATE automation_definition_due_state SET next_run_at=? "
-                        "WHERE definition_id=?",
-                        (NOW.isoformat(), "atomic"),
-                    )
-                    reopened._connection.commit()
+            # Start from an unclaimed due slot for the concurrent admission proof.
+            database = Path(directory, "concurrent.sqlite3")
+            with SQLiteTaskRepository(database) as repository:
+                repository.initialize_automation_definition_due_state(
+                    value.definition_id,
+                    NOW,
+                    NOW,
+                    definition_fingerprint=value.definition_fingerprint,
+                )
 
             barrier = Barrier(2)
             results: list[tuple] = []

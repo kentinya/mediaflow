@@ -21,7 +21,12 @@ from mediaflow.domain.security import ApiPermission, ResolvedApiPrincipal
 from mediaflow.domain.task_persistence import PersistentResultRecord
 from mediaflow.infrastructure.sqlite_runtime import SQLiteTaskRepository
 from mediaflow.interfaces.service_api import MediaFlowApi
-from tests.source_fixtures import ObservationStorage, manual_source, runtime_with_library
+from tests.source_fixtures import (
+    ObservationStorage,
+    append_historical_dry_run,
+    manual_source,
+    runtime_with_library,
+)
 
 NOW = datetime(2026, 8, 23, 12, tzinfo=UTC)
 
@@ -111,7 +116,8 @@ class ManualOrganizeIntentTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             database = Path(directory, "runtime.sqlite3")
             with SQLiteTaskRepository(database) as repository:
-                repository.append_result(
+                append_historical_dry_run(
+                    repository,
                     PersistentResultRecord(
                         "result-c",
                         "task-c",
@@ -131,7 +137,7 @@ class ManualOrganizeIntentTests(unittest.TestCase):
                         "dry_run",
                         NOW,
                         title="The Matrix",
-                    )
+                    ),
                 )
                 intent = self._service(repository).create(
                     (self.sources["one"], self.sources["two"]), actor=" operator "
@@ -182,7 +188,8 @@ class ManualOrganizeIntentTests(unittest.TestCase):
     def test_query_type_controls_identity_types_and_legacy_media_type_is_ignored(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             with SQLiteTaskRepository(Path(directory, "runtime.sqlite3")) as repository:
-                repository.append_result(
+                append_historical_dry_run(
+                    repository,
                     PersistentResultRecord(
                         "result-tv",
                         "task-tv",
@@ -202,7 +209,7 @@ class ManualOrganizeIntentTests(unittest.TestCase):
                         "dry_run",
                         NOW,
                         title="The Show",
-                    )
+                    ),
                 )
                 repository.append_evidence(
                     source_metadata_evidence(
@@ -339,7 +346,8 @@ class ManualOrganizeIntentTests(unittest.TestCase):
                     )
                 self.assertEqual(raised.exception.code, "metadata_unverified")
                 self.assertEqual(service.get(intent.intent_id).version, 1)
-                repository.append_result(
+                append_historical_dry_run(
+                    repository,
                     PersistentResultRecord(
                         "result-c",
                         "task-c",
@@ -359,7 +367,7 @@ class ManualOrganizeIntentTests(unittest.TestCase):
                         "dry_run",
                         NOW,
                         title="The Matrix",
-                    )
+                    ),
                 )
                 with self.assertRaises(ManualIntentError) as raised:
                     service.update_choice(

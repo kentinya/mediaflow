@@ -121,6 +121,10 @@ refused before writes. Reopening an initialized configuration store validates it
 layout and cursor-key presence in a read transaction. Only schema creation or missing-key
 repair takes a write reservation, and both recheck the store before writing.
 
+Every runtime and managed configuration repository connection enables SQLite foreign keys and
+waits up to five seconds on SQLite lock contention. This enforces declared relationships on
+new writes without rewriting historical rows or changing the database's journal mode.
+
 Offline restore verifies a backup and publishes it to an empty controlled destination without
 overwriting the source. SQLite-internal locator history lets restored snapshots be consumed at the
 new deployment location while preserving their original bytes, IDs, digests and Task pins. New

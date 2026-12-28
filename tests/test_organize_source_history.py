@@ -620,6 +620,58 @@ class OrganizeSourceOutcomeRepositoryTests(unittest.TestCase):
             uncertain_effects=uncertain_effects,
         )
         self.repository.append_result(result)
+        now = created_at.isoformat()
+        connection = self.repository._connection
+        connection.execute(
+            """INSERT INTO manual_intents (
+                intent_id, actor, configuration_snapshot_id, configuration_snapshot_digest,
+                status, version, created_at, updated_at, next_action, options_json
+            ) VALUES ('intent', 'operator', 'snapshot', 'digest', 'open', 1, ?, ?, '', '{}')""",
+            (now, now),
+        )
+        connection.execute(
+            """INSERT INTO manual_previews (
+                preview_id, intent_id, actor, configuration_snapshot_id,
+                configuration_snapshot_digest, status, intent_version, created_at, updated_at,
+                next_action, zero_mutation,
+                unselected_item_ids_json
+            ) VALUES ('preview', 'intent', 'operator', 'snapshot', 'digest', 'previewed',
+                      1, ?, ?, '', 1, '[]')""",
+            (now, now),
+        )
+        connection.execute(
+            """INSERT INTO manual_preview_items (
+                preview_item_id, preview_id, intent_id, item_id, position, intent_version,
+                item_version, source_json, choice_json, configuration_snapshot_id,
+                configuration_snapshot_digest, source_fingerprint, source_evidence_versions_json,
+                review_versions_json, conflict_versions_json, input_fingerprint, plan_fingerprint,
+                status, plan_json, next_action, zero_mutation, execution_state, created_at,
+                updated_at
+            ) VALUES ('preview-item', 'preview', 'intent', 'intent-item', 0, 1, 1, '{}', '{}',
+                      'snapshot', 'digest', ?, '[]', '[]', '[]', 'input-fingerprint',
+                      'plan-fingerprint', 'previewed', '{}', '', 1, 'executed', ?, ?)""",
+            (fingerprint or "", now, now),
+        )
+        connection.execute(
+            """INSERT INTO manual_execution_authorizations (
+                authorization_id, preview_id, intent_id, intent_version, configuration_snapshot_id,
+                configuration_snapshot_digest, actor, permission, confirmation, scope_json,
+                created_at, expires_at, status, consumed_at, execution_id
+            ) VALUES ('authorization', 'preview', 'intent', 1, 'snapshot', 'digest', 'operator',
+                      'organize', 1, '{}', ?, ?, 'consumed', ?, 'execution')""",
+            (now, (created_at + timedelta(minutes=1)).isoformat(), now),
+        )
+        connection.execute(
+            """INSERT INTO manual_executions (
+                execution_id, preview_id, intent_id, authorization_id, task_id, actor,
+                intent_version, configuration_snapshot_id, configuration_snapshot_digest,
+                selected_item_ids_json,
+                unselected_item_ids_json, status, next_action, created_at, updated_at, completed_at
+            ) VALUES ('execution', 'preview', 'intent', 'authorization', ?, 'operator', 1,
+                      'snapshot', 'digest', '["intent-item"]', '[]', 'partial_success', '',
+                      ?, ?, ?)""",
+            (task.task_id, now, now, now),
+        )
         self.repository._connection.execute(
             "INSERT INTO manual_execution_items ("
             "execution_item_id, execution_id, preview_id, preview_item_id, intent_id, "

@@ -17,6 +17,41 @@ from mediaflow.domain.source_evidence import (
     occurrence_id_for,
     source_fingerprint,
 )
+from mediaflow.domain.task_persistence import (
+    PersistentResultRecord,
+    PersistentTask,
+    PersistentTaskItem,
+    PersistentTaskStatus,
+    TaskItemStatus,
+)
+from mediaflow.infrastructure.sqlite_runtime import SQLiteTaskRepository
+
+
+def append_historical_dry_run(
+    repository: SQLiteTaskRepository, result: PersistentResultRecord
+) -> None:
+    """Store reviewed source history with its originating Task and item."""
+
+    now = result.created_at
+    repository.create_task(
+        PersistentTask(result.task_id, "organize", PersistentTaskStatus.COMPLETED, False, now, now)
+    )
+    repository.upsert_item(
+        PersistentTaskItem(
+            result.item_id,
+            result.task_id,
+            result.source_storage_id,
+            "library",
+            result.source_path,
+            Path(result.source_path).name,
+            TaskItemStatus.SKIPPED,
+            "planned",
+            1,
+            now,
+            now,
+        )
+    )
+    repository.append_result(result)
 
 
 def manual_source(

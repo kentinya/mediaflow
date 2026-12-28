@@ -24,6 +24,7 @@ from mediaflow.application.organizer import OrganizerExecutor
 from mediaflow.application.processing_checkpoint import ProcessingCheckpointService
 from mediaflow.application.scanner import StorageScanner
 from mediaflow.application.strategy_test import SyntheticMetadataProvider
+from mediaflow.application.task_runtime import PersistentTaskCoordinator
 from mediaflow.domain.library import MediaLibrary, ResourceLibrary
 from mediaflow.domain.manual_execution import ManualExecutionError
 from mediaflow.domain.manual_organize_preview import (
@@ -51,6 +52,7 @@ from mediaflow.domain.security import ApiPermission, ResolvedApiPrincipal
 from mediaflow.domain.task_persistence import (
     ConfirmationStatus,
     ConflictConfirmation,
+    PersistentTaskStatus,
 )
 from mediaflow.infrastructure.local_storage import LocalStorage
 from mediaflow.infrastructure.runtime_configuration import (
@@ -1475,10 +1477,21 @@ class CurrentSourceManualOrganizeTests(unittest.TestCase):
                 item = blocked.items[0]
                 self.assertEqual(ManualPreviewItemStatus.BLOCKED, item.status)
                 plan = item.plan
+                coordinator = PersistentTaskCoordinator(repository, repository)
+                task = coordinator.create(
+                    "organize", execute_authorized=False, status=PersistentTaskStatus.COMPLETED
+                )
+                source_item = coordinator.record_discovered(
+                    task.task_id,
+                    "source",
+                    item.source.resource_library_id,
+                    plan["source"]["path"],
+                    item.source.filename,
+                )
                 confirmation = ConflictConfirmation(
                     str(uuid4()),
-                    "conflict-task",
-                    "conflict-item",
+                    task.task_id,
+                    source_item.item_id,
                     plan["planId"],
                     "DESTINATION_EXISTS",
                     "source",
