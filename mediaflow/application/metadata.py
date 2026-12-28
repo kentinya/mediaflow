@@ -138,6 +138,24 @@ SEARCH_YEAR_NOT_PROVIDED = object()
 #: decide between automatic adoption and an operator candidate selection.
 SEASON_VERIFICATION_SCORE = 15.0
 
+_HAN_WORD = r"[\u3400-\u4dbf\u4e00-\u9fff]+"
+_HAN_TITLE = rf"{_HAN_WORD}(?:\s+{_HAN_WORD})*"
+_ENGLISH_TITLE = r"[A-Za-z0-9]+(?:[ '’&-]+[A-Za-z0-9]+)*"
+_TITLE_SEPARATOR = r"(?:\s+[-–—]\s+|\s*[:：|]\s*|\s+)"
+_BILINGUAL_TITLES = (
+    re.compile(rf"({_HAN_TITLE}){_TITLE_SEPARATOR}(?P<english>{_ENGLISH_TITLE})"),
+    re.compile(rf"(?P<english>{_ENGLISH_TITLE}){_TITLE_SEPARATOR}({_HAN_TITLE})"),
+)
+
+
+def _bilingual_title_parts(title: str) -> tuple[str, ...]:
+    # Require two separately written titles, not a script change inside A计划 or X战警.
+    for pattern in _BILINGUAL_TITLES:
+        match = pattern.fullmatch(title.strip())
+        if match and re.search(r"[A-Za-z].*[A-Za-z]", match["english"]):
+            return match.groups()
+    return ()
+
 
 class CandidateMatcher:
     def match(
@@ -159,21 +177,7 @@ class CandidateMatcher:
                 CandidateMatchStatus.NOT_FOUND,
                 reasons=("No compatible candidates or usable title",),
             )
-        scored = tuple(
-            self._score(parsed, candidate, year_evidence_only=year_evidence_only)
-            for candidate in filtered
-        )
-        ordered = tuple(
-            sorted(
-                scored,
-                key=lambda item: (
-                    -item.total_score,
-                    -int(item.exact_title),
-                    -int(item.exact_year),
-                    _provider_id_key(item.candidate.provider_id),
-                ),
-            )
-        )
+        ordered = self._rank(parsed, filtered, year_evidence_only=year_evidence_only)
         best = ordered[0]
         second = ordered[1] if len(ordered) > 1 else None
         gap = best.total_score - second.total_score if second else 100
@@ -198,6 +202,28 @@ class CandidateMatcher:
             () if status is CandidateMatchStatus.MATCHED else ("automatic selection withheld",),
         )
 
+    def _rank(
+        self,
+        parsed: ParseResult,
+        candidates: tuple[MediaCandidate, ...],
+        *,
+        year_evidence_only: bool,
+    ) -> tuple[CandidateScore, ...]:
+        return tuple(
+            sorted(
+                (
+                    self._score(parsed, candidate, year_evidence_only=year_evidence_only)
+                    for candidate in candidates
+                ),
+                key=lambda item: (
+                    -item.total_score,
+                    -int(item.exact_title),
+                    -int(item.exact_year),
+                    _provider_id_key(item.candidate.provider_id),
+                ),
+            )
+        )
+
     @staticmethod
     def _score(
         parsed: ParseResult,
@@ -206,7 +232,13 @@ class CandidateMatcher:
         year_evidence_only: bool = False,
     ) -> CandidateScore:
         query_titles = tuple(
-            dict.fromkeys((parsed.title_candidate, *parsed.alternative_title_candidates))
+            dict.fromkeys(
+                (
+                    parsed.title_candidate,
+                    *parsed.alternative_title_candidates,
+                    *_bilingual_title_parts(parsed.title_candidate),
+                )
+            )
         )
         candidate_titles = tuple(
             (value, source)
@@ -373,21 +405,57 @@ class MetadataIdentificationService:
                 search_year if manual_search else None if required_season else parsed.year
             )
             scoring_parsed = replace(parsed, year=search_year) if manual_search else parsed
-            provider_query = replace(scoring_parsed, year=provider_year)
-            if media_type is MediaType.TV:
+            search = provider.search_tv if media_type is MediaType.TV else provider.search_movie
+
+            def search_title(title: str) -> tuple[MediaCandidate, ...]:
                 consume_request()
-                candidates = tuple(
-                    provider.search_tv(
-                        provider_query, effective_policy, force_refresh=force_refresh
+                return tuple(
+                    search(
+                        replace(scoring_parsed, title_candidate=title, year=provider_year),
+                        effective_policy,
+                        force_refresh=force_refresh,
                     )
                 )
-            else:
-                consume_request()
-                candidates = tuple(
-                    provider.search_movie(
-                        provider_query, effective_policy, force_refresh=force_refresh
-                    )
+
+            candidates = search_title(parsed.title_candidate)
+            title_parts = _bilingual_title_parts(parsed.title_candidate)
+            year_evidence_only = required_season and not manual_search
+            # Keep enough calls to adopt a match, including its required season check.
+            reserve_requests = 2 if media_type is MediaType.TV and parsed.episodes else 1
+            if title_parts and remaining_requests > reserve_requests:
+                primary = self._matcher.match(
+                    scoring_parsed,
+                    candidates,
+                    effective_policy,
+                    year_evidence_only=year_evidence_only,
                 )
+                usable = any(
+                    (_season_verified_ceiling(score) if required_season else score.total_score)
+                    >= policy.confirmation_threshold
+                    for score in primary.candidate_scores
+                )
+                if not usable:
+                    for title in title_parts:
+                        if remaining_requests <= reserve_requests:
+                            break
+                        candidates += search_title(title)
+                    merged = {}
+                    for candidate in candidates:
+                        if candidate.media_type is media_type:
+                            merged.setdefault(
+                                (candidate.media_type, candidate.provider_id), candidate
+                            )
+                    candidates = tuple(merged.values())
+                    # Do not let a full page of weak initial results crowd out better fallback hits.
+                    if len(candidates) > effective_policy.max_candidates:
+                        candidates = tuple(
+                            score.candidate
+                            for score in self._matcher._rank(
+                                scoring_parsed,
+                                candidates,
+                                year_evidence_only=year_evidence_only,
+                            )[: effective_policy.max_candidates]
+                        )
             if required_season:
                 return replace(
                     self._identify_tv_with_season_validation(
@@ -399,7 +467,7 @@ class MetadataIdentificationService:
                         force_refresh,
                         consume_request,
                         lambda: remaining_requests,
-                        year_evidence_only=not manual_search,
+                        year_evidence_only=year_evidence_only,
                     ),
                     lookup_media_type=media_type,
                 )

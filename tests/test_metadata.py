@@ -731,6 +731,182 @@ class CandidateMatcherTests(unittest.TestCase):
         self.assertEqual(result.best_candidate.provider_id, "2")
 
 
+class BilingualTitleTests(unittest.TestCase):
+    @staticmethod
+    def tv(provider_id, title, year, **extra):
+        return {"id": provider_id, "name": title, "first_air_date": f"{year}-01-01", **extra}
+
+    @staticmethod
+    def search(*candidates):
+        return FakeResponse(200, {"results": list(candidates), "total_pages": 1})
+
+    def identify(self, filename, responses, **limits):
+        transport = FakeTransport(responses)
+        provider = TMDBProvider(TMDBClient(config(), transport))
+        parsed = MediaParserService().parse(FileContext("local", "source", filename, filename))
+        result = MetadataIdentificationService(MetadataProviderRegistry((provider,))).identify(
+            RecognitionResult(RecognitionType("B", "TV"), "rule-tv"),
+            parsed,
+            policy(MediaType.TV, **limits),
+        )
+        self.assertEqual([], transport.responses)
+        return result, transport.calls
+
+    @staticmethod
+    def searches(calls):
+        return [
+            (params["query"], params.get("first_air_date_year"))
+            for _, url, params, _, _ in calls
+            if url.endswith("/search/tv")
+        ]
+
+    def test_full_query_scores_the_best_chinese_title_or_english_translation_once(self):
+        for title, year, work, matched, title_source in (
+            (
+                "锦衣之下 Under the Power",
+                2019,
+                self.tv(
+                    100,
+                    "锦衣之下",
+                    2019,
+                    translations={"translations": [{"data": {"name": "Under the Power"}}]},
+                ),
+                "锦衣之下",
+                "title",
+            ),
+            (
+                "绝代双骄 Handsome Siblings",
+                2020,
+                self.tv(
+                    200,
+                    "絕代雙驕",
+                    2020,
+                    translations={"translations": [{"data": {"name": "Handsome Siblings"}}]},
+                ),
+                "Handsome Siblings",
+                "translation",
+            ),
+        ):
+            with self.subTest(title=title):
+                result, calls = self.identify(
+                    f"{title}.{year}.mkv", (self.search(work), FakeResponse(200, work))
+                )
+                self.assertEqual(title, result.query)
+                self.assertEqual(90, result.match.score)
+                self.assertEqual(MetadataIdentificationStatus.MATCHED, result.status)
+                self.assertEqual(90, result.identity.confidence)
+                score = result.match.candidate_scores[0]
+                self.assertEqual(matched, score.matched_local_title)
+                self.assertEqual(title_source, score.matched_title_source)
+                self.assertEqual(
+                    [65], [part.score for part in score.components if part.name == "title"]
+                )
+                self.assertEqual([(title, year)], self.searches(calls))
+                self.assertEqual(2, len(calls))
+
+    def test_empty_full_search_merges_aliases_and_keeps_canonical_year(self):
+        right = self.tv(200, "绝代双骄", 2020)
+        old = self.tv(400, "绝代双骄", 1999)
+        result, calls = self.identify(
+            "绝代双骄.Handsome.Siblings.2020.mkv",
+            (self.search(), self.search(old, right), self.search(right), FakeResponse(200, right)),
+            max_candidates=2,
+        )
+        self.assertEqual(
+            [("绝代双骄 Handsome Siblings", 2020), ("绝代双骄", 2020), ("Handsome Siblings", 2020)],
+            self.searches(calls),
+        )
+        self.assertEqual(MetadataIdentificationStatus.MATCHED, result.status)
+        self.assertEqual("200", result.identity.provider_id)
+        self.assertEqual(
+            [("200", 90), ("400", 55)],
+            [
+                (score.candidate.provider_id, score.total_score)
+                for score in result.match.candidate_scores
+            ],
+        )
+
+    def test_fallback_keeps_close_candidates_for_confirmation(self):
+        result, calls = self.identify(
+            "Handsome Siblings - 绝代双骄.2020.mkv",
+            (
+                self.search(self.tv(1, "Unrelated Work", 2020)),
+                self.search(self.tv(200, "Handsome Siblings", 2020)),
+                self.search(self.tv(201, "绝代双骄", 2020)),
+            ),
+            max_candidates=2,
+            max_candidate_enrichments=0,
+        )
+        self.assertEqual(MetadataIdentificationStatus.AMBIGUOUS, result.status)
+        self.assertIsNone(result.identity)
+        self.assertEqual([90, 90], [score.total_score for score in result.match.candidate_scores])
+        self.assertEqual(3, len(self.searches(calls)))
+
+    def test_confirmation_candidate_does_not_trigger_fallback(self):
+        result, calls = self.identify(
+            "锦衣之下 Under the Power.mkv",
+            (self.search(self.tv(100, "锦衣之下", 2019)),),
+            max_candidate_enrichments=0,
+        )
+        self.assertEqual(MetadataIdentificationStatus.NEED_CONFIRM, result.status)
+        self.assertEqual(70, result.match.score)
+        self.assertEqual([("锦衣之下 Under the Power", None)], self.searches(calls))
+
+    def test_fallback_reserves_tv_identity_and_episode_requests(self):
+        work = self.tv(100, "锦衣之下", 2019)
+        season = FakeResponse(
+            200, {"name": "Season 1", "episodes": [{"episode_number": 1, "name": "One"}]}
+        )
+        result, calls = self.identify(
+            "锦衣之下 Under the Power.2019.S01E01.mkv",
+            (self.search(), self.search(work), FakeResponse(200, work), season),
+            max_provider_requests=4,
+        )
+        self.assertEqual(MetadataIdentificationStatus.MATCHED, result.status)
+        self.assertEqual((1,), result.identity.episodes)
+        self.assertEqual(
+            [("锦衣之下 Under the Power", 2019), ("锦衣之下", 2019)], self.searches(calls)
+        )
+        self.assertTrue(calls[-1][1].endswith("/tv/100/season/1"))
+        result, calls = self.identify(
+            "锦衣之下 Under the Power.2019.S01E01.mkv",
+            (self.search(),),
+            max_provider_requests=3,
+        )
+        self.assertEqual(MetadataIdentificationStatus.NOT_FOUND, result.status)
+        self.assertEqual(1, len(calls))
+
+    def test_technical_failure_is_not_an_empty_search(self):
+        result, calls = self.identify("锦衣之下 Under the Power.2019.mkv", (FakeResponse(403),))
+        self.assertEqual(MetadataIdentificationStatus.PROVIDER_ERROR, result.status)
+        self.assertEqual(1, len(calls))
+
+    def test_later_season_fallback_retains_unfiltered_search_and_verification(self):
+        work = self.tv(100, "锦衣之下", 2019)
+        season = FakeResponse(
+            200, {"name": "Season 2", "episodes": [{"episode_number": 1, "name": "One"}]}
+        )
+        result, calls = self.identify(
+            "锦衣之下 Under the Power.2024.S02E01.mkv",
+            (self.search(), self.search(work), season),
+            max_provider_requests=4,
+            max_candidate_enrichments=0,
+        )
+        self.assertEqual(
+            [("锦衣之下 Under the Power", None), ("锦衣之下", None)], self.searches(calls)
+        )
+        self.assertTrue(calls[-1][1].endswith("/tv/100/season/2"))
+        self.assertEqual(85, result.match.score)
+        self.assertEqual(MetadataIdentificationStatus.NEED_CONFIRM, result.status)
+
+    def test_plain_and_mixed_character_titles_stay_whole(self):
+        for title in ("锦衣之下", "Under the Power", "A计划", "X战警", "X 战警", "W 酒店大堂"):
+            with self.subTest(title=title):
+                result, calls = self.identify(f"{title}.2019.mkv", (self.search(),))
+                self.assertEqual(MetadataIdentificationStatus.NOT_FOUND, result.status)
+                self.assertEqual([(title, 2019)], self.searches(calls))
+
+
 class FakeProvider:
     provider_id = "tmdb"
     capabilities = ProviderCapabilities(True, True, True, True, True)

@@ -256,6 +256,21 @@ _EPISODE_PROBE_CANDIDATES = {
     title: MediaCandidate("tmdb", provider_id, MediaType.TV, title, year=2020)
     for title, provider_id in (("剧名", "833"), ("误写剧名", "834"))
 }
+_BILINGUAL_FIRST = MediaCandidate(
+    "tmdb", "835", MediaType.TV, "锦衣之下", year=2019, translated_titles=("Under the Power",)
+)
+_BILINGUAL_SECOND = MediaCandidate(
+    "tmdb", "836", MediaType.TV, "绝代双骄", year=2020, translated_titles=("Handsome Siblings",)
+)
+_BILINGUAL_OLDER = MediaCandidate("tmdb", "837", MediaType.TV, "绝代双骄", year=1999)
+_BILINGUAL_QUERIES = {
+    "锦衣之下 Under the Power": (_BILINGUAL_FIRST,),
+    "绝代双骄 Handsome Siblings": (),
+    "绝代双骄": (_BILINGUAL_OLDER, _BILINGUAL_SECOND),
+    "Handsome Siblings": (_BILINGUAL_SECOND,),
+}
+_BILINGUAL_WORKS = (_BILINGUAL_FIRST, _BILINGUAL_SECOND, _BILINGUAL_OLDER)
+_BILINGUAL_IDS = {work.provider_id for work in _BILINGUAL_WORKS}
 
 
 class _SeasonProbeMetadataProvider(_YearSensitiveMetadataProvider):
@@ -275,6 +290,7 @@ class _SeasonProbeMetadataProvider(_YearSensitiveMetadataProvider):
             (*candidates, *_SEASON_PROBE_CANDIDATES, *_EPISODE_PROBE_CANDIDATES.values()),
             episodes=episodes,
         )
+        self._bilingual = SyntheticMetadataProvider(_BILINGUAL_WORKS, (1,))
 
     @staticmethod
     def _probe_title(query) -> str | None:
@@ -294,11 +310,26 @@ class _SeasonProbeMetadataProvider(_YearSensitiveMetadataProvider):
         )
         return (candidate,) if media_type == "tv" else ()
 
+    def _bilingual_probe_search(self, media_type, query):
+        title = getattr(query, "title_candidate", getattr(query, "title", query))
+        if title not in _BILINGUAL_QUERIES:
+            return None
+        self.search_calls.append(
+            {"mediaType": media_type, "title": title, "year": getattr(query, "year", None)}
+        )
+        return _BILINGUAL_QUERIES[title] if media_type == "tv" else ()
+
     def search_movie(self, query, policy=None, **kwargs):
+        probe = self._bilingual_probe_search("movie", query)
+        if probe is not None:
+            return probe
         probe = self._episode_probe_search("movie", query)
         return probe if probe is not None else super().search_movie(query, policy, **kwargs)
 
     def search_tv(self, query, policy=None, **kwargs):
+        probe = self._bilingual_probe_search("tv", query)
+        if probe is not None:
+            return probe
         probe = self._episode_probe_search("tv", query)
         if probe is not None:
             return probe
@@ -310,7 +341,15 @@ class _SeasonProbeMetadataProvider(_YearSensitiveMetadataProvider):
         )
         return _SEASON_PROBE_CANDIDATES
 
+    def get_tv(self, provider_id, policy=None, **kwargs):
+        if provider_id in _BILINGUAL_IDS:
+            return self._bilingual.get_tv(provider_id, policy, **kwargs)
+        return super().get_tv(provider_id, policy, **kwargs)
+
     def get_season(self, provider_id, season, policy=None, **kwargs):
+        if provider_id in _BILINGUAL_IDS:
+            self.search_calls.append({"providerId": provider_id, "season": season})
+            return self._bilingual.get_season(provider_id, season, policy, **kwargs)
         if provider_id in ("833", "834"):
             self.search_calls.append({"providerId": provider_id, "season": season})
             if season != 1:
@@ -488,6 +527,15 @@ def build_managed_state(
         episode_file = episode_root / filename
         episode_file.write_bytes(b"episode-only synthetic media")
         os.utime(episode_file, (time.time() - 86400, time.time() - 86400))
+    tv_root = source_root / "电视剧"
+    tv_root.mkdir(parents=True, exist_ok=True)
+    for filename in (
+        "锦衣之下 Under the Power.2019.S01E01.mkv",
+        "绝代双骄 Handsome Siblings.2020.S01E01.mkv",
+    ):
+        bilingual_file = tv_root / filename
+        bilingual_file.write_bytes(b"bilingual title synthetic media")
+        os.utime(bilingual_file, (time.time() - 86400, time.time() - 86400))
     (dialog_root / "DialogPrepAction.2026.mkv").write_bytes(
         b"slice53 preparation analysis action synthetic media"
     )

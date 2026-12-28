@@ -34,6 +34,130 @@ const PROBE_FILE = "DialogYear.2025.mkv";
 const SEASON_PROBE_TITLE = "黑袍纠察队";
 const SEASON_PROBE_FILE = `${SEASON_PROBE_TITLE}.2024.S04E01.mkv`;
 
+test("Files preview accepts bilingual TV titles at the unchanged 90-point threshold", async ({
+  page,
+  request,
+}, testInfo) => {
+  const works = [
+    {
+      query: "锦衣之下 Under the Power",
+      title: "锦衣之下",
+      year: 2019,
+      id: "835",
+    },
+    {
+      query: "绝代双骄 Handsome Siblings",
+      title: "绝代双骄",
+      year: 2020,
+      id: "836",
+    },
+  ].map((work) => ({ ...work, file: `${work.query}.${work.year}.S01E01.mkv` }));
+  expect(
+    (await request.post(`${BASE}/__harness__/register-manual-worker`)).ok(),
+  ).toBe(true);
+  await clearProbeCalls(request);
+  await connect(page);
+  const commands = recordCommands(page);
+  await page.getByRole("link", { name: "Files", exact: true }).click();
+  await page
+    .getByRole("button", { name: /source/ })
+    .first()
+    .click();
+  await page.getByRole("button", { name: "电视剧", exact: true }).click();
+  for (const work of works) {
+    await page.getByRole("checkbox", { name: `选择 ${work.file}` }).check();
+  }
+  await page.getByRole("button", { name: "批量整理" }).click();
+  await expect(page).toHaveURL(/organizeDiscovery=/);
+  const previewId = await driveDiscoveryFor(
+    page,
+    request,
+    new URL(page.url()).searchParams.get("organizeDiscovery")!,
+  );
+  const preview = (await adminGet(
+    request,
+    `/api/operations/organize/previews/${encodeURIComponent(previewId)}`,
+  )) as {
+    items: Array<{ source: { filename: string }; plan: unknown }>;
+  };
+  expect(preview.items).toHaveLength(2);
+  const card = page.getByRole("dialog", { name: "整理所选文件" });
+  const overview = card.getByRole("region", { name: "本次整理概览" });
+  for (const work of works) {
+    expect(
+      preview.items.find((item) => item.source.filename === work.file),
+    ).toMatchObject({
+      status: "previewed",
+      zeroMutation: true,
+      plan: {
+        analysis: {
+          metadata: {
+            query: work.query,
+            status: "matched",
+            match: {
+              score: 90,
+              candidates: expect.arrayContaining([
+                expect.objectContaining({
+                  mediaType: "tv",
+                  providerId: work.id,
+                  score: 90,
+                  exactTitle: true,
+                  exactYear: true,
+                }),
+              ]),
+            },
+          },
+        },
+      },
+    });
+    await expect(
+      overview.getByRole("button", { name: `查看 ${work.file}` }),
+    ).toContainText("可确认");
+  }
+  const calls = await probeCalls(request);
+  const searches = calls.filter((call) => "title" in call);
+  expect(searches).toHaveLength(4);
+  expect(searches.filter((call) => call.year === 2019)).toEqual([
+    { mediaType: "tv", title: works[0]!.query, year: 2019 },
+  ]);
+  expect(searches.filter((call) => call.year === 2020)).toEqual([
+    { mediaType: "tv", title: works[1]!.query, year: 2020 },
+    { mediaType: "tv", title: "绝代双骄", year: 2020 },
+    { mediaType: "tv", title: "Handsome Siblings", year: 2020 },
+  ]);
+  expect(calls.filter((call) => "season" in call)).toEqual(
+    expect.arrayContaining(
+      works.map((work) => ({ providerId: work.id, season: 1 })),
+    ),
+  );
+
+  await card.getByRole("button", { name: /整批复核/ }).click();
+  const targets = card.getByRole("region", { name: "来源与目标" });
+  for (const work of works) {
+    await expect(targets).toContainText(
+      `Season 01/${work.title} - S01E01 - Episode 1.mkv`,
+    );
+  }
+  await expect(
+    card.getByRole("button", { name: "确认整理 2 项" }),
+  ).toBeEnabled();
+  await card.screenshot({
+    path: testInfo.outputPath("bilingual-preview-desktop.png"),
+  });
+  await page.setViewportSize({ width: 390, height: 640 });
+  await expect(
+    card.getByRole("button", { name: "确认整理 2 项" }),
+  ).toBeEnabled();
+  await card.screenshot({
+    path: testInfo.outputPath("bilingual-preview-narrow.png"),
+  });
+  expect(
+    commands.filter(
+      (command) => command.method === "POST" && /\/execute$/.test(command.path),
+    ),
+  ).toHaveLength(0);
+});
+
 interface RecordedCommand {
   readonly method: string;
   readonly path: string;

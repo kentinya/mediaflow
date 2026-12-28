@@ -184,6 +184,12 @@ models. Provider calls support bounded timeouts, rate-limit handling, configured
 rules, language, region and optional proxy. Credentials and raw provider exceptions do not enter
 public evidence or logs.
 
+Organizing metadata keeps the complete parsed query. Clearly separated Chinese and English titles
+also participate as title alternatives, with only the best comparison contributing title points.
+If the complete query has no candidate eligible for review, the same search may try those two
+titles within the existing request budget, reserving identity and required season lookups.
+Results are deduplicated by media type and provider ID before the shared scoring and review gates.
+
 Bounded same-directory NFO reads are read-only. XML DTD/ENTITY input and oversized documents are
 rejected. Movie/show/season/episode and external-ID evidence can supplement filename evidence. NFO
 cannot create a verified provider identity by itself. For episode NFO, `showtitle` supplies the
