@@ -21,4 +21,14 @@
 | [需求与稳定 ID](requirements.md) · [现行要求修订](v2-requirements.md) · [架构](architecture.md) | 产品范围、现行契约与组件边界。 |
 | [工作区反馈要求](v2-requirements.md#shared-feedback-requirements) · [共享读取和提交机制](architecture.md#shared-workspace-feedback) | 清单、弹卡与提交反馈。 |
 | [当前 Task](../TASK.md) · [Task 模板](../Task/TEMPLATE.md) | 当前授权范围和验收。 |
-| [历史验收与修正](https://github.com/kentinya/mediaflow/blob/9e39ac6501b6d3c862d54fbe9547b47c17330e9e/docs/README.md) | 固定提交中的验收账本和修正记录。 |
+| [历史验收与修正](#历史验收与修正) | 从本地 Git 查阅固定提交中的历次验收与修正记录。 |
+
+## 历史验收与修正
+
+在仓库根目录运行以下命令。本地有该提交时，无需联网：
+
+```sh
+git show 9e39ac6501b6d3c862d54fbe9547b47c17330e9e:docs/README.md
+```
+
+如果本地没有该提交，可在联网后[查看 GitHub 上的同一版本](https://github.com/kentinya/mediaflow/blob/9e39ac6501b6d3c862d54fbe9547b47c17330e9e/docs/README.md)。

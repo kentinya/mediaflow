@@ -7,8 +7,9 @@ remain in Git.
 ## 1. Define the Task
 
 For authorized work, use the [Task template](../Task/TEMPLATE.md) to record the starting commit,
-goal, scope and observable acceptance criteria. Start from actual code, configuration and entry
-points. Keep each Task coherent; fixes stay in the same Task. A planning-only request ends with
+goal, scope and observable acceptance criteria. Copy the full output of `git rev-parse HEAD`
+at the start of the Task into `Task Base`. Start from actual code, configuration and entry points.
+Keep each Task coherent; fixes stay in the same Task. A planning-only request ends with
 a proposal in the conversation or PR. Do not start another Task or expand scope without authorization.
 
 Small documentation or development workflow fixes may be made directly. So may small product
