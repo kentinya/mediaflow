@@ -1,6 +1,8 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { ClassificationRuleEditor } from "./ClassificationRuleEditor";
 import {
+  CATALOG_MATCH_LABEL,
+  classificationModeLabel,
   cloneRule,
   conditionsOfRule,
   conditionSummary,
@@ -161,7 +163,7 @@ function ClassificationRules({
         '[aria-invalid="true"]:not([disabled])',
       ) ??
       editor.querySelector<HTMLElement>(
-        "input:not([disabled]), select:not([disabled]), textarea:not([disabled])",
+        'input[type="radio"]:checked:not([disabled])',
       );
     (control ?? editor).focus();
   }, [focusRequest]);
@@ -224,7 +226,7 @@ function ClassificationRules({
         </div>
       ) : null}
       {rules.length === 0 ? (
-        <p className="mf-rules-field-hint">至少添加一条规则并填写相对路径。</p>
+        <p className="mf-rules-field-hint">至少添加一条规则，选择归档方式。</p>
       ) : (
         <div className="mf-rules-rules-wrap mf-classification-rule-list">
           <table
@@ -244,7 +246,7 @@ function ClassificationRules({
                   匹配条件
                 </th>
                 <th role="columnheader" scope="col">
-                  相对路径
+                  归档目录
                 </th>
                 <th role="columnheader" scope="col">
                   操作
@@ -252,149 +254,184 @@ function ClassificationRules({
               </tr>
             </thead>
             <tbody role="rowgroup">
-              {rules.map((rule, index) => (
-                <Fragment key={index}>
-                  <tr
-                    role="row"
-                    className="mf-classification-rule-row"
-                    data-invalid={
-                      ruleIssueCounts.has(index) ? "true" : undefined
-                    }
-                  >
-                    <td role="cell" className="mf-classification-rule-priority">
-                      <span
-                        className="mf-classification-cell-label"
-                        aria-hidden="true"
+              {rules.map((rule, index) => {
+                const result = resultOfRule(rule);
+                const grouped = result.groupByCatalogPrefix === true;
+                const path = relativePathText(result);
+                const additional = conditionSummary(
+                  conditionsOfRule(rule),
+                  grouped ? "" : "无条件（默认匹配）",
+                );
+                return (
+                  <Fragment key={index}>
+                    <tr
+                      role="row"
+                      className="mf-classification-rule-row"
+                      data-invalid={
+                        ruleIssueCounts.has(index) ? "true" : undefined
+                      }
+                    >
+                      <td
+                        role="cell"
+                        className="mf-classification-rule-priority"
                       >
-                        优先级{" "}
-                      </span>
-                      {typeof rule.priority === "number" ? rule.priority : 0}
-                    </td>
-                    <td role="cell" className="mf-classification-rule-identity">
-                      <span className="mf-rules-identity">
-                        <strong>
-                          {typeof rule.name === "string" ? rule.name : ""}
-                        </strong>
                         <span
-                          className="mf-rules-identity-separator"
+                          className="mf-classification-cell-label"
                           aria-hidden="true"
                         >
-                          {" / "}
+                          优先级{" "}
                         </span>
-                        <code>
-                          {typeof rule.id === "string" ? rule.id : ""}
-                        </code>
-                      </span>
-                      {ruleIssueCounts.has(index) ? (
-                        <span className="mf-rules-row-error"> 待修正</span>
-                      ) : null}
-                    </td>
-                    <td role="cell" className="mf-classification-rule-detail">
-                      <span
-                        className="mf-classification-cell-label"
-                        aria-hidden="true"
+                        {typeof rule.priority === "number" ? rule.priority : 0}
+                      </td>
+                      <td
+                        role="cell"
+                        className="mf-classification-rule-identity"
                       >
-                        匹配条件
-                      </span>
-                      <span>{conditionSummary(conditionsOfRule(rule))}</span>
-                    </td>
-                    <td role="cell" className="mf-classification-rule-detail">
-                      <span
-                        className="mf-classification-cell-label"
-                        aria-hidden="true"
+                        <span className="mf-rules-identity">
+                          <strong>
+                            {typeof rule.name === "string" ? rule.name : ""}
+                          </strong>
+                          <span
+                            className="mf-rules-identity-separator"
+                            aria-hidden="true"
+                          >
+                            {" / "}
+                          </span>
+                          <code>
+                            {typeof rule.id === "string" ? rule.id : ""}
+                          </code>
+                        </span>
+                        <small className="mf-classification-row-secondary">
+                          {rule.enabled !== false ? "已启用" : "已停用"}
+                        </small>
+                        {ruleIssueCounts.has(index) ? (
+                          <span className="mf-rules-row-error"> 待修正</span>
+                        ) : null}
+                      </td>
+                      <td role="cell" className="mf-classification-rule-detail">
+                        <span
+                          className="mf-classification-cell-label"
+                          aria-hidden="true"
+                        >
+                          匹配条件
+                        </span>
+                        <div>
+                          {grouped && <span>{CATALOG_MATCH_LABEL}</span>}
+                          {additional && (
+                            <span
+                              className={
+                                grouped
+                                  ? "mf-classification-row-secondary"
+                                  : undefined
+                              }
+                            >
+                              {additional}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td role="cell" className="mf-classification-rule-detail">
+                        <span
+                          className="mf-classification-cell-label"
+                          aria-hidden="true"
+                        >
+                          归档目录
+                        </span>
+                        <div>
+                          <span>{classificationModeLabel(grouped)}</span>
+                          <small className="mf-classification-row-secondary mf-classification-path">
+                            {grouped
+                              ? [path, "番号前缀"].filter(Boolean).join("/")
+                              : path || "未填写"}
+                          </small>
+                        </div>
+                      </td>
+                      <td
+                        role="cell"
+                        className="mf-classification-rule-actions"
                       >
-                        相对路径
-                      </span>
-                      <span className="mf-classification-path">
-                        {resultOfRule(rule).groupByCatalogPrefix === true
-                          ? [relativePathText(resultOfRule(rule)), "番号前缀"]
-                              .filter(Boolean)
-                              .join("/")
-                          : relativePathText(resultOfRule(rule)) || "未填写"}
-                      </span>
-                    </td>
-                    <td role="cell" className="mf-classification-rule-actions">
-                      <div className="mf-rules-actions">
-                        <button
-                          type="button"
-                          disabled={disabled}
-                          aria-label={`编辑规则 ${index + 1}`}
-                          aria-expanded={openIndex === index}
-                          onClick={() =>
-                            openIndex === index
-                              ? cancelRuleEditor()
-                              : openRuleEditor(index)
-                          }
-                        >
-                          {openIndex === index ? "收起" : "编辑"}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={disabled || index === 0}
-                          aria-label={`上移规则 ${index + 1}`}
-                          onClick={() => move(index, -1)}
-                        >
-                          上移
-                        </button>
-                        <button
-                          type="button"
-                          disabled={disabled || index === rules.length - 1}
-                          aria-label={`下移规则 ${index + 1}`}
-                          onClick={() => move(index, 1)}
-                        >
-                          下移
-                        </button>
-                        <button
-                          type="button"
-                          disabled={disabled}
-                          aria-label={`删除规则 ${index + 1}`}
-                          onClick={() => remove(index)}
-                        >
-                          删除
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                  {openIndex === index && openRule !== undefined ? (
-                    <tr role="row" className="mf-rules-inline-editor-row">
-                      <td role="cell" colSpan={5}>
-                        <div
-                          className="mf-rules-rule-editor"
-                          role="group"
-                          aria-label={`规则编辑 ${index + 1}`}
-                          ref={ruleEditorRef}
-                          tabIndex={-1}
-                          data-rule-editor={index}
-                        >
-                          <ClassificationRuleEditor
-                            rule={openRule}
+                        <div className="mf-rules-actions">
+                          <button
+                            type="button"
                             disabled={disabled}
-                            issues={issues}
-                            issuePrefix={`rules[${index}]`}
-                            onChange={(mutate) => patch(index, mutate)}
-                          />
-                          <div className="mf-actions">
-                            <button
-                              type="button"
-                              className="mf-button mf-button-secondary"
-                              onClick={cancelRuleEditor}
-                            >
-                              取消
-                            </button>
-                            <button
-                              type="button"
-                              className="mf-button mf-button-primary"
-                              onClick={applyRuleEditor}
-                            >
-                              应用
-                            </button>
-                          </div>
+                            aria-label={`编辑规则 ${index + 1}`}
+                            aria-expanded={openIndex === index}
+                            onClick={() =>
+                              openIndex === index
+                                ? cancelRuleEditor()
+                                : openRuleEditor(index)
+                            }
+                          >
+                            {openIndex === index ? "收起" : "编辑"}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={disabled || index === 0}
+                            aria-label={`上移规则 ${index + 1}`}
+                            onClick={() => move(index, -1)}
+                          >
+                            上移
+                          </button>
+                          <button
+                            type="button"
+                            disabled={disabled || index === rules.length - 1}
+                            aria-label={`下移规则 ${index + 1}`}
+                            onClick={() => move(index, 1)}
+                          >
+                            下移
+                          </button>
+                          <button
+                            type="button"
+                            disabled={disabled}
+                            aria-label={`删除规则 ${index + 1}`}
+                            onClick={() => remove(index)}
+                          >
+                            删除
+                          </button>
                         </div>
                       </td>
                     </tr>
-                  ) : null}
-                </Fragment>
-              ))}
+                    {openIndex === index && openRule !== undefined ? (
+                      <tr role="row" className="mf-rules-inline-editor-row">
+                        <td role="cell" colSpan={5}>
+                          <div
+                            className="mf-rules-rule-editor"
+                            role="group"
+                            aria-label={`规则编辑 ${index + 1}`}
+                            ref={ruleEditorRef}
+                            tabIndex={-1}
+                            data-rule-editor={index}
+                          >
+                            <ClassificationRuleEditor
+                              rule={openRule}
+                              disabled={disabled}
+                              issues={issues}
+                              issuePrefix={`rules[${index}]`}
+                              onChange={(mutate) => patch(index, mutate)}
+                            />
+                            <div className="mf-actions">
+                              <button
+                                type="button"
+                                className="mf-button mf-button-secondary"
+                                onClick={cancelRuleEditor}
+                              >
+                                取消
+                              </button>
+                              <button
+                                type="button"
+                                className="mf-button mf-button-primary"
+                                onClick={applyRuleEditor}
+                              >
+                                应用
+                              </button>
+                            </div>
+                          </div>
+                        </td>
+                      </tr>
+                    ) : null}
+                  </Fragment>
+                );
+              })}
             </tbody>
           </table>
         </div>

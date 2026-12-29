@@ -545,6 +545,36 @@ function asNumber(value: RuleFormValue | undefined): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
+export function classificationPathIssue(
+  path: unknown,
+  grouped: boolean,
+): string | undefined {
+  if (typeof path !== "string" && !Array.isArray(path))
+    return "规则需要一条安全的相对路径。";
+  const parts = Array.isArray(path)
+    ? path
+    : grouped && path === ""
+      ? []
+      : path.split("/");
+  if (
+    (!grouped && parts.length === 0) ||
+    parts.length + Number(grouped) > 32 ||
+    parts.some(
+      (part) =>
+        typeof part !== "string" ||
+        part.trim() === "" ||
+        part.length > 200 ||
+        /[/\\\0]/.test(part) ||
+        part === "." ||
+        part === "..",
+    )
+  )
+    return grouped
+      ? "按番号归档时，上级目录可留空，或填写最多 31 个安全的目录名称。"
+      : "相对路径只能由 1 到 32 个安全的非空名称段组成。";
+  return undefined;
+}
+
 /**
  * Validate one typed candidate before it travels to the backend.
  *
@@ -721,39 +751,12 @@ export function validateRuleCandidate(
       rules.forEach((rawRule, index) => {
         const rule = (rawRule ?? {}) as Record<string, unknown>;
         const result = (rule.result ?? {}) as Record<string, unknown>;
-        const path = result.path;
-        if (typeof path === "string" || Array.isArray(path)) {
-          const grouped = result.groupByCatalogPrefix === true;
-          const parts = Array.isArray(path)
-            ? path
-            : grouped && path === ""
-              ? []
-              : path.split("/");
-          if (
-            (!grouped && parts.length === 0) ||
-            parts.length + Number(grouped) > 32 ||
-            parts.some(
-              (part) =>
-                typeof part !== "string" ||
-                part.trim() === "" ||
-                part.length > 200 ||
-                /[/\\\0]/.test(part) ||
-                part === "." ||
-                part === "..",
-            )
-          )
-            issues.push({
-              field: `rules[${index}].path`,
-              message: grouped
-                ? "按番号分组时，相对路径可留空，或填写最多 31 个安全的目录名称。"
-                : "相对路径只能由 1 到 32 个安全的非空名称段组成。",
-            });
-        } else {
-          issues.push({
-            field: `rules[${index}].path`,
-            message: "规则需要一条安全的相对路径。",
-          });
-        }
+        const pathIssue = classificationPathIssue(
+          result.path,
+          result.groupByCatalogPrefix === true,
+        );
+        if (pathIssue)
+          issues.push({ field: `rules[${index}].path`, message: pathIssue });
         const conditions = (rule.conditions ?? {}) as Record<string, unknown>;
         for (const key of Object.keys(conditions)) {
           if (!authority.enums.classificationConditions.includes(key))

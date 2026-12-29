@@ -132,6 +132,7 @@ describe("classification destination authoring", () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "添加规则" }));
     const subdialog = await screen.findByRole("dialog", { name: "添加规则" });
+    await user.click(within(subdialog).getByText("使用现有模板"));
     const template = within(subdialog).getByRole("button", { name: "国漫" });
     expect(template).toHaveTextContent("相对目录：国漫");
     await user.click(template);
@@ -155,6 +156,7 @@ describe("classification destination authoring", () => {
     // Documentary prefills both media options; each selected option keeps its
     // own value identity so the two cannot collapse into one colour.
     await user.click(within(subdialog).getByRole("button", { name: "纪录片" }));
+    await user.click(within(subdialog).getByText("附加条件"));
     const movie = within(subdialog)
       .getByRole("checkbox", { name: /电影/ })
       .closest("label") as HTMLElement;
@@ -227,6 +229,7 @@ describe("classification destination authoring", () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "添加规则" }));
     const subdialog = await screen.findByRole("dialog", { name: "添加规则" });
+    await user.click(within(subdialog).getByText("使用现有模板"));
     await user.click(within(subdialog).getByRole("button", { name: "国漫" }));
     const name = within(subdialog).getByLabelText("名称");
     await user.clear(name);

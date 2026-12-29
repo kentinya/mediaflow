@@ -8,6 +8,7 @@ import { ClassificationRuleEditor } from "./ClassificationRuleEditor";
 import {
   buildClassificationRule,
   cloneRule,
+  resultOfRule,
   TEMPLATES,
   type RuleRow,
 } from "./classification-rule-draft";
@@ -130,6 +131,15 @@ export function useClassificationRuleAddDialog({
     );
     if (keepOpen) {
       const nextCandidate = buildClassificationRule(preset, newRules);
+      if (
+        nextCandidate &&
+        resultOfRule(candidate).groupByCatalogPrefix === true
+      ) {
+        nextCandidate.result = {
+          ...resultOfRule(nextCandidate),
+          groupByCatalogPrefix: true,
+        };
+      }
       setCandidate(nextCandidate);
       setCandidateBaseline(
         nextCandidate === null ? null : cloneRule(nextCandidate),
@@ -138,7 +148,7 @@ export function useClassificationRuleAddDialog({
       setDialogError(null);
       window.setTimeout(() => {
         subdialogRef.current
-          ?.querySelector<HTMLElement>("[data-preset]")
+          ?.querySelector<HTMLElement>('input[type="radio"]:checked')
           ?.focus();
       }, 0);
       return;
@@ -155,7 +165,9 @@ export function useClassificationRuleAddDialog({
       discardButtonRef.current?.focus();
       return;
     }
-    subdialogRef.current?.querySelector<HTMLElement>("[data-preset]")?.focus();
+    subdialogRef.current
+      ?.querySelector<HTMLElement>('input[type="radio"]:checked')
+      ?.focus();
   }, [dialogOpen, confirmDiscard]);
 
   const addDialog =
@@ -186,7 +198,7 @@ export function useClassificationRuleAddDialog({
             if (event.key !== "Tab") return;
             const focusables = Array.from(
               subdialogRef.current?.querySelectorAll<HTMLElement>(
-                'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
+                'button:not(:disabled), input:not(:disabled):not([type=radio]:not(:checked)), select:not(:disabled), textarea:not(:disabled), summary, [tabindex]:not([tabindex="-1"])',
               ) ?? [],
             ).filter((element) => element.offsetParent !== null);
             if (focusables.length === 0) return;
@@ -224,36 +236,38 @@ export function useClassificationRuleAddDialog({
             label="添加规则表单，可滚动"
             focusable
           >
-            <h4 className="mf-rules-subhead">创建方式</h4>
-            <div className="mf-rules-template-set">
-              <button
-                type="button"
-                data-preset="blank"
-                className="mf-rules-preset"
-                aria-pressed={preset === "blank"}
-                aria-label="空白规则"
-                onClick={() => choosePreset("blank")}
-              >
-                <strong>空白规则</strong>
-                <small>自行填写条件和目录</small>
-              </button>
-              {TEMPLATES.map((template) => (
+            <details className="mf-classification-disclosure">
+              <summary>使用现有模板</summary>
+              <div className="mf-rules-template-set">
                 <button
-                  key={template.id}
                   type="button"
-                  data-preset={template.id}
+                  data-preset="blank"
                   className="mf-rules-preset"
-                  aria-pressed={preset === template.id}
-                  aria-label={template.name}
-                  onClick={() => choosePreset(template.id)}
+                  aria-pressed={preset === "blank"}
+                  aria-label="空白规则"
+                  onClick={() => choosePreset("blank")}
                 >
-                  <strong>{template.name}</strong>
-                  <small>
-                    {template.summary} · 相对目录：{template.path}
-                  </small>
+                  <strong>空白规则</strong>
+                  <small>自行填写条件和目录</small>
                 </button>
-              ))}
-            </div>
+                {TEMPLATES.map((template) => (
+                  <button
+                    key={template.id}
+                    type="button"
+                    data-preset={template.id}
+                    className="mf-rules-preset"
+                    aria-pressed={preset === template.id}
+                    aria-label={template.name}
+                    onClick={() => choosePreset(template.id)}
+                  >
+                    <strong>{template.name}</strong>
+                    <small>
+                      {template.summary} · 相对目录：{template.path}
+                    </small>
+                  </button>
+                ))}
+              </div>
+            </details>
             <ClassificationRuleEditor
               rule={candidate}
               disabled={disabled}

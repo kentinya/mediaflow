@@ -44,13 +44,94 @@ test("Rules groups recognized catalog numbers in the exact Files plan and keeps 
     name: "编辑分类规则 · Catalog classification",
   });
   const editRule = classification.getByRole("button", { name: "编辑规则 1" });
+  const verifyLegacy = async (closeWith: "应用" | "取消") => {
+    const legacyRow = classification.getByRole("row", { name: /Legacy group/ });
+    await expect(
+      legacyRow.getByRole("cell", { name: "84", exact: true }),
+    ).toBeVisible();
+    await expect(legacyRow).toContainText("已停用");
+    await expect(legacyRow).toContainText("按番号归档");
+    await expect(legacyRow).toContainText("Documentary");
+    await legacyRow.getByRole("button", { name: "编辑规则 2" }).click();
+    const legacy = classification.getByRole("group", { name: "规则编辑 2" });
+    const grouped = legacy.getByRole("radio", { name: "按番号归档" });
+    await expect(grouped).toBeChecked();
+    await expect(legacy.getByLabel("上级目录")).toHaveValue("Legacy ");
+    await expect(
+      legacy.getByRole("checkbox", { name: "启用此规则" }),
+    ).not.toBeChecked();
+    await expect(legacy.getByLabel("优先级")).toHaveValue("84");
+    await legacy.getByText("附加条件").click();
+    await expect(
+      legacy.getByRole("checkbox", { name: "电影", exact: true }),
+    ).toBeChecked();
+    await expect(
+      legacy.getByRole("checkbox", { name: "纪录片", exact: true }),
+    ).toBeChecked();
+    if (closeWith === "应用") {
+      await legacy.getByRole("radio", { name: "固定目录" }).check();
+      await expect(legacy.getByLabel("相对路径")).toHaveValue("Legacy ");
+      await grouped.check();
+      await expect(legacy.getByLabel("上级目录")).toHaveValue("Legacy ");
+      await expect(
+        legacy.getByRole("checkbox", { name: "纪录片", exact: true }),
+      ).toBeChecked();
+    }
+    await legacy.getByRole("button", { name: closeWith, exact: true }).click();
+  };
+  await verifyLegacy("应用");
+  // The Add form is the same editor; do not publish the fixture rule yet.
+  await classification
+    .getByRole("button", { name: "添加规则", exact: true })
+    .click();
+  const add = classification.getByRole("dialog", { name: "添加规则" });
+  await expect(add.getByRole("radio", { name: "固定目录" })).toBeChecked();
+  await add.getByRole("radio", { name: "按番号归档" }).check();
+  const addPath = add.getByLabel("上级目录");
+  const addPreview = add.getByRole("region", { name: "归档预览" });
+  await expect(addPath).toHaveValue("");
+  await expect(addPreview.locator("code").nth(0)).toHaveText("ABC/");
+  await expect(addPreview.locator("code").nth(1)).toHaveText("FC2/");
+  await add.screenshot({
+    path: testInfo.outputPath("classification-add-desktop.png"),
+  });
+  await addPath.fill("../outside");
+  await expect(addPreview).toContainText("填写有效目录后显示示例");
+  await expect(addPreview.locator("code")).toHaveCount(0);
+  await addPath.fill("");
+  // Keep the new rule disabled so the exact Files plan continues using the first rule.
+  await add.getByRole("checkbox", { name: "启用此规则" }).uncheck();
+  await add.getByRole("button", { name: "添加", exact: true }).click();
+  await expect(add).toHaveCount(0);
+  await expect(
+    classification.getByRole("row", { name: /规则 3/ }),
+  ).toContainText("按番号归档");
+
   await editRule.click();
   const rule = classification.getByRole("group", { name: "规则编辑 1" });
-  const grouping = rule.getByRole("checkbox", { name: "按番号前缀分组" });
-  await expect(grouping).not.toBeChecked();
+  const grouping = rule.getByRole("radio", { name: "按番号归档" });
+  await expect(rule.getByRole("radio", { name: "固定目录" })).toBeChecked();
   await grouping.check();
+  const preview = rule.getByRole("region", { name: "归档预览" });
+  await expect(preview.locator("code").nth(0)).toHaveText("JAV/ABC/");
+  await expect(preview.locator("code").nth(1)).toHaveText("JAV/FC2/");
+  await expect(rule.getByText("相同番号前缀放进同一个目录")).toBeVisible();
+  await expect(rule.getByText("自动匹配")).toBeVisible();
+  await expect(rule.getByText("（可选）")).toBeVisible();
+  await rule
+    .getByRole("group", { name: "归档方式" })
+    .evaluate((element) =>
+      element.scrollIntoView({ block: "start", behavior: "instant" }),
+    );
+  await classification.screenshot({
+    path: testInfo.outputPath("classification-desktop.png"),
+  });
   await page.setViewportSize({ width: 390, height: 640 });
-  await grouping.scrollIntoViewIfNeeded();
+  await rule
+    .getByRole("group", { name: "归档方式" })
+    .evaluate((element) =>
+      element.scrollIntoView({ block: "start", behavior: "instant" }),
+    );
   await classification.screenshot({
     path: testInfo.outputPath("classification-narrow.png"),
   });
@@ -85,7 +166,16 @@ test("Rules groups recognized catalog numbers in the exact Files plan and keeps 
   await editCatalogPolicy();
   await editRule.click();
   await expect(grouping).toBeChecked();
-  await expect(rule.getByLabel("相对路径")).toHaveValue("JAV");
+  await expect(rule.getByLabel("上级目录")).toHaveValue("JAV");
+  await rule.getByRole("button", { name: "取消", exact: true }).click();
+  await verifyLegacy("取消");
+  await classification.getByRole("button", { name: "编辑规则 3" }).click();
+  const added = classification.getByRole("group", { name: "规则编辑 3" });
+  await expect(added.getByRole("radio", { name: "按番号归档" })).toBeChecked();
+  await expect(added.getByLabel("上级目录")).toHaveValue("");
+  await expect(
+    added.getByRole("checkbox", { name: "启用此规则" }),
+  ).not.toBeChecked();
 
   await page.goto("/rules?section=namingPolicies");
   await editCatalogPolicy();

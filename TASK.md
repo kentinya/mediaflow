@@ -1,12 +1,11 @@
 # NO ACTIVE IMPLEMENTATION TASK
 
-Classification rules can group recognized movie catalog numbers by prefix,
-under an optional base path. An independent naming option places movies
-directly in the group. Existing policies and exact confirmation are unchanged.
-Native Files checks demonstrated two files sharing a prefix and a separate FC2
-group, with zero mutations before confirmation.
+Classification rule Add and Edit now offer Fixed directory and Archive by
+catalog number, with local examples and optional conditions. Existing rules
+retain their conditions, priority, enabled state and path; stored grouping
+already maps to the new mode without migration.
 
-T4 validation: 2,346 Python tests (7 environment-gated skips), 1,968 Web unit
-tests, 393 default and 29 affected native Chromium checks, static gates,
-production build, installed-wheel smoke and isolated Docker release-security,
-restart/fault and empty-baseline checks. No live catalog queries or deployment.
+T3 validation passed: 106 focused Web tests, 82 Python tests, five native
+Chromium checks, static checks and production build. Native checks verified
+save/reopen, desktop and narrow layouts, and the exact Files plan and
+confirmation using isolated fixtures. No deployment.

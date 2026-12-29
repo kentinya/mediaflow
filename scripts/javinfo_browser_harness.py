@@ -68,7 +68,17 @@ def configure(document, provider_id="javinfo-multi", *, catalog_prefix=False):
             {
                 "id": "catalog",
                 "name": "Catalog classification",
-                "rules": [{"id": "catalog-folder", "conditions": {}, "result": {"path": ["JAV"]}}],
+                "rules": [
+                    {"id": "catalog-folder", "conditions": {}, "result": {"path": ["JAV"]}},
+                    {
+                        "id": "legacy-group",
+                        "name": "Legacy group",
+                        "priority": 84,
+                        "enabled": False,
+                        "conditions": {"mediaType": ["movie"], "genres": ["Documentary"]},
+                        "result": {"path": ["Legacy "], "groupByCatalogPrefix": True},
+                    },
+                ],
             }
         )
     document["recognitionConfigurations"].append(

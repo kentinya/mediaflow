@@ -2,6 +2,11 @@ import { CONDITION_LABELS } from "./classification-condition-options";
 import type { FormValues } from "./rules-policy-form-fields";
 
 export type RuleRow = Record<string, unknown>;
+export const CATALOG_MATCH_LABEL = "已识别到有效番号的电影";
+
+export function classificationModeLabel(grouped: boolean): string {
+  return grouped ? "按番号归档" : "固定目录";
+}
 
 export function readRules(values: FormValues): readonly RuleRow[] {
   return Array.isArray(values.rules)
@@ -26,7 +31,10 @@ export function conditionsOfRule(rule: RuleRow): Record<string, unknown> {
 }
 
 /** One bounded, business-language summary of a rule's real conditions. */
-export function conditionSummary(conditions: Record<string, unknown>): string {
+export function conditionSummary(
+  conditions: Record<string, unknown>,
+  emptyLabel = "无条件（默认匹配）",
+): string {
   const parts: string[] = [];
   for (const [field, raw] of Object.entries(conditions)) {
     const label = CONDITION_LABELS[field] ?? field;
@@ -39,7 +47,7 @@ export function conditionSummary(conditions: Record<string, unknown>): string {
       parts.push(`${label} = ${raw}`);
     }
   }
-  return parts.length > 0 ? parts.join("；") : "无条件（默认匹配）";
+  return parts.length > 0 ? parts.join("；") : emptyLabel;
 }
 
 export function relativePathText(

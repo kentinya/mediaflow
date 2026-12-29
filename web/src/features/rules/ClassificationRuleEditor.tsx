@@ -1,4 +1,5 @@
-import { useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { ClassificationArchiveFields } from "./ClassificationArchiveFields";
 import {
   CONDITION_LABELS,
   COUNTRY_OPTIONS,
@@ -9,7 +10,7 @@ import {
 } from "./classification-condition-options";
 import {
   conditionsOfRule,
-  relativePathText,
+  conditionSummary,
   resultOfRule,
   type RuleRow,
 } from "./classification-rule-draft";
@@ -172,9 +173,17 @@ export function ClassificationRuleEditor({
   readonly issuePrefix: string;
   readonly onChange: (mutate: (rule: RuleRow) => RuleRow) => void;
 }) {
-  const pathId = useId();
-  const result = resultOfRule(rule);
-  const grouped = result.groupByCatalogPrefix === true;
+  const conditionsRef = useRef<HTMLDetailsElement>(null);
+  const conditionIssues = Array.from(issues.entries()).filter(
+    ([key]) =>
+      issuePrefix !== "" && key.startsWith(`${issuePrefix}.conditions.`),
+  );
+  const hasConditionIssue = conditionIssues.length > 0;
+  const additionalConditions = conditionSummary(conditionsOfRule(rule), "");
+  useEffect(() => {
+    if (hasConditionIssue && conditionsRef.current)
+      conditionsRef.current.open = true;
+  }, [hasConditionIssue]);
   const issue = (field: string): string | undefined =>
     issuePrefix === "" ? undefined : issues.get(`${issuePrefix}.${field}`);
   const conditionIssue = (field: string) => issue(`conditions.${field}`);
@@ -191,6 +200,118 @@ export function ClassificationRuleEditor({
     }));
   return (
     <>
+      <ClassificationArchiveFields
+        result={resultOfRule(rule)}
+        disabled={disabled}
+        error={issue("path")}
+        changeMode={(groupByCatalogPrefix) =>
+          onChange((item) => ({
+            ...item,
+            result: { ...resultOfRule(item), groupByCatalogPrefix },
+          }))
+        }
+        changePath={(path) =>
+          onChange((item) => ({
+            ...item,
+            result: { ...resultOfRule(item), path },
+          }))
+        }
+      />
+      <details className="mf-classification-disclosure" ref={conditionsRef}>
+        <summary>
+          附加条件
+          <span className="mf-classification-disclosure-summary">
+            {additionalConditions || "可选 · 不额外限制"}
+          </span>
+        </summary>
+        <div className="mf-rules-chip-grid">
+          <MultiValueChips
+            label="媒体类型"
+            tone="media"
+            values={mediaTypesOf(conditionsOfRule(rule))}
+            options={MEDIA_TYPE_OPTIONS}
+            allowCustom={false}
+            disabled={disabled}
+            error={conditionIssue("mediaType")}
+            onChange={(next) =>
+              updateCondition("mediaType", next, (conditions) =>
+                writeMediaTypes(conditions, next),
+              )
+            }
+          />
+          <MultiValueChips
+            label="题材"
+            tone="genre"
+            values={listOf(conditionsOfRule(rule).genres)}
+            options={GENRE_OPTIONS}
+            allowCustom
+            disabled={disabled}
+            error={conditionIssue("genres")}
+            onChange={(next) => updateCondition("genres", next)}
+          />
+          <MultiValueChips
+            label="国家 / 地区"
+            tone="country"
+            values={listOf(conditionsOfRule(rule).countries)}
+            options={COUNTRY_OPTIONS}
+            allowCustom
+            disabled={disabled}
+            error={conditionIssue("countries")}
+            onChange={(next) => updateCondition("countries", next)}
+          />
+          <MultiValueChips
+            label="语言"
+            tone="language"
+            values={listOf(conditionsOfRule(rule).languages)}
+            options={LANGUAGE_OPTIONS}
+            allowCustom
+            disabled={disabled}
+            error={conditionIssue("languages")}
+            onChange={(next) => updateCondition("languages", next)}
+          />
+          <MultiValueChips
+            label="关键词"
+            tone="keyword"
+            values={listOf(conditionsOfRule(rule).keywords)}
+            options={[]}
+            allowCustom
+            disabled={disabled}
+            error={conditionIssue("keywords")}
+            onChange={(next) => updateCondition("keywords", next)}
+          />
+        </div>
+        <div className="mf-rules-rule-grid">
+          {(["yearMin", "yearMax", "canonicalYear"] as const).map((field) => (
+            <label key={field}>
+              {CONDITION_LABELS[field] ?? field}
+              <input
+                type="number"
+                value={
+                  typeof conditionsOfRule(rule)[field] === "number"
+                    ? String(conditionsOfRule(rule)[field])
+                    : ""
+                }
+                disabled={disabled}
+                aria-invalid={conditionIssue(field) ? true : undefined}
+                onChange={(event) =>
+                  onChange((item) => {
+                    const conditions = conditionsOfRule(item);
+                    const next = { ...conditions };
+                    if (event.target.value === "") delete next[field];
+                    else next[field] = Number(event.target.value);
+                    return { ...item, conditions: next };
+                  })
+                }
+              />
+            </label>
+          ))}
+        </div>
+        {conditionIssues.map(([key, message]) => (
+          <p className="mf-rules-field-error" role="alert" key={key}>
+            {message}
+          </p>
+        ))}
+      </details>
       <div className="mf-classification-rule-basics">
         <h4 className="mf-rules-subhead">基本信息</h4>
         <label className="mf-rules-switch mf-unified-enable">
@@ -271,145 +392,6 @@ export function ClassificationRuleEditor({
           />
         </label>
       </div>
-      <h4 className="mf-rules-subhead">匹配条件</h4>
-      <div className="mf-rules-chip-grid">
-        <MultiValueChips
-          label="媒体类型"
-          tone="media"
-          values={mediaTypesOf(conditionsOfRule(rule))}
-          options={MEDIA_TYPE_OPTIONS}
-          allowCustom={false}
-          disabled={disabled}
-          error={conditionIssue("mediaType")}
-          onChange={(next) =>
-            updateCondition("mediaType", next, (conditions) =>
-              writeMediaTypes(conditions, next),
-            )
-          }
-        />
-        <MultiValueChips
-          label="题材"
-          tone="genre"
-          values={listOf(conditionsOfRule(rule).genres)}
-          options={GENRE_OPTIONS}
-          allowCustom
-          disabled={disabled}
-          error={conditionIssue("genres")}
-          onChange={(next) => updateCondition("genres", next)}
-        />
-        <MultiValueChips
-          label="国家 / 地区"
-          tone="country"
-          values={listOf(conditionsOfRule(rule).countries)}
-          options={COUNTRY_OPTIONS}
-          allowCustom
-          disabled={disabled}
-          error={conditionIssue("countries")}
-          onChange={(next) => updateCondition("countries", next)}
-        />
-        <MultiValueChips
-          label="语言"
-          tone="language"
-          values={listOf(conditionsOfRule(rule).languages)}
-          options={LANGUAGE_OPTIONS}
-          allowCustom
-          disabled={disabled}
-          error={conditionIssue("languages")}
-          onChange={(next) => updateCondition("languages", next)}
-        />
-        <MultiValueChips
-          label="关键词"
-          tone="keyword"
-          values={listOf(conditionsOfRule(rule).keywords)}
-          options={[]}
-          allowCustom
-          disabled={disabled}
-          error={conditionIssue("keywords")}
-          onChange={(next) => updateCondition("keywords", next)}
-        />
-      </div>
-      <div className="mf-rules-rule-grid">
-        {(["yearMin", "yearMax", "canonicalYear"] as const).map((field) => (
-          <label key={field}>
-            {CONDITION_LABELS[field] ?? field}
-            <input
-              type="number"
-              value={
-                typeof conditionsOfRule(rule)[field] === "number"
-                  ? String(conditionsOfRule(rule)[field])
-                  : ""
-              }
-              disabled={disabled}
-              aria-invalid={conditionIssue(field) ? true : undefined}
-              onChange={(event) =>
-                onChange((item) => {
-                  const conditions = conditionsOfRule(item);
-                  const next = { ...conditions };
-                  if (event.target.value === "") delete next[field];
-                  else next[field] = Number(event.target.value);
-                  return { ...item, conditions: next };
-                })
-              }
-            />
-          </label>
-        ))}
-      </div>
-      <div className="mf-rules-rule-grid">
-        <label htmlFor={pathId}>
-          相对路径
-          <input
-            id={pathId}
-            value={relativePathText(result)}
-            disabled={disabled}
-            aria-invalid={issue("path") ? true : undefined}
-            aria-describedby={issue("path") ? `${pathId}-error` : undefined}
-            onChange={(event) => {
-              const path = event.target.value;
-              onChange((item) => ({
-                ...item,
-                result: { ...resultOfRule(item), path },
-              }));
-            }}
-          />
-        </label>
-        {issue("path") ? (
-          <p className="mf-rules-field-error" id={`${pathId}-error`}>
-            {issue("path")}
-          </p>
-        ) : null}
-      </div>
-      <label className="mf-rules-switch">
-        <input
-          type="checkbox"
-          checked={grouped}
-          disabled={disabled}
-          aria-describedby={grouped ? `${pathId}-group-hint` : undefined}
-          onChange={(event) => {
-            const groupByCatalogPrefix = event.target.checked;
-            onChange((item) => ({
-              ...item,
-              result: { ...resultOfRule(item), groupByCatalogPrefix },
-            }));
-          }}
-        />
-        <span>按番号前缀分组</span>
-      </label>
-      {grouped ? (
-        <p className="mf-rules-field-hint" id={`${pathId}-group-hint`}>
-          例如 ABC-123 归入 ABC，FC2-PPV-1234567 归入
-          FC2。相对路径留空时，从媒体库根目录分组。
-        </p>
-      ) : null}
-      {Array.from(issues.entries())
-        .filter(
-          ([key]) =>
-            issuePrefix !== "" && key.startsWith(`${issuePrefix}.conditions.`),
-        )
-        .map(([key, message]) => (
-          <p className="mf-rules-field-error" role="alert" key={key}>
-            {message}
-          </p>
-        ))}
     </>
   );
 }

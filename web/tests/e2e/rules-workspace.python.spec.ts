@@ -1105,6 +1105,7 @@ test.describe("Rules workspace experience (real Python)", () => {
             await card.getByRole("tab", { name: "设置" }).click();
             await card.getByRole("button", { name: "添加规则" }).click();
             const sub = card.getByRole("dialog", { name: "添加规则" });
+            await sub.getByText("使用现有模板").click();
             await sub.getByRole("button", { name: "国漫" }).click();
             await expect(sub).toHaveCSS("opacity", "1");
             await page.screenshot({
@@ -1732,6 +1733,7 @@ test.describe("Rules workspace experience (real Python)", () => {
       await page.setViewportSize(viewport);
       await openPolicy();
       const subdialog = await openSubdialog();
+      await subdialog.getByText("使用现有模板").click();
       const preset = subdialog.getByRole("button", { name: "国漫" });
       await expect(preset).toContainText("相对目录：国漫");
       await preset.click();
@@ -1790,7 +1792,7 @@ test.describe("Rules workspace experience (real Python)", () => {
         .filter({ hasText: "mainland-animation" });
       await expect(row).toContainText("优先级 120");
       await expect(
-        row.getByRole("cell").filter({ hasText: "相对路径" }),
+        row.getByRole("cell").filter({ hasText: "归档目录" }),
       ).toContainText("国漫");
       const edit = row.getByRole("button", { name: "编辑规则 1" });
       await edit.scrollIntoViewIfNeeded();
@@ -1902,7 +1904,9 @@ test.describe("Rules workspace experience (real Python)", () => {
       await dialog.getByLabel(/^名称/).fill(name);
       await dialog.getByRole("button", { name: "添加规则" }).click();
       const subdialog = dialog.getByRole("dialog", { name: "添加规则" });
+      await subdialog.getByText("使用现有模板").click();
       await subdialog.getByRole("button", { name: "动画电影" }).click();
+      await subdialog.getByText("附加条件").click();
       const tv = subdialog.getByRole("checkbox", { name: "剧集", exact: true });
       const tag = tv.locator("..");
       await expect(tv).not.toBeChecked();
@@ -1951,6 +1955,7 @@ test.describe("Rules workspace experience (real Python)", () => {
       });
       await reopened.getByRole("button", { name: "编辑规则 1" }).click();
       const editor = reopened.getByRole("group", { name: "规则编辑 1" });
+      await editor.getByText("附加条件").click();
       await assertChoiceLayout(editor, editor);
       await editor
         .getByRole("button", { name: `移除题材 ${values[1]}`, exact: true })
@@ -1961,6 +1966,7 @@ test.describe("Rules workspace experience (real Python)", () => {
       await editor.getByRole("button", { name: "取消", exact: true }).click();
       await reopened.getByRole("button", { name: "编辑规则 1" }).click();
       const restored = reopened.getByRole("group", { name: "规则编辑 1" });
+      await restored.getByText("附加条件").click();
       await expect(
         restored.locator('.mf-rules-chip[data-custom="true"]'),
       ).toHaveCount(2);

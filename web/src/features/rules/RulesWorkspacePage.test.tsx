@@ -1351,6 +1351,10 @@ describe("RulesWorkspacePage reference-aligned workspace", () => {
       name: "添加规则",
     });
     expect(
+      within(subdialog).getByRole("radio", { name: "固定目录" }),
+    ).toBeChecked();
+    await user.click(within(subdialog).getByText("使用现有模板"));
+    expect(
       within(subdialog).getByRole("button", { name: "空白规则" }),
     ).toBeVisible();
     await user.click(within(subdialog).getByRole("button", { name: "添加" }));
@@ -1375,7 +1379,7 @@ describe("RulesWorkspacePage reference-aligned workspace", () => {
       within(dialog).getByRole("columnheader", { name: "匹配条件" }),
     ).toBeVisible();
     expect(
-      within(dialog).getByRole("columnheader", { name: "相对路径" }),
+      within(dialog).getByRole("columnheader", { name: "归档目录" }),
     ).toBeVisible();
   });
 
@@ -1487,6 +1491,7 @@ describe("RulesWorkspacePage reference-aligned workspace", () => {
     const subdialog = await within(dialog).findByRole("dialog", {
       name: "添加规则",
     });
+    await user.click(within(subdialog).getByText("使用现有模板"));
     const presets = subdialog.querySelectorAll("[data-preset]");
     expect(presets).toHaveLength(9);
     const names = [
@@ -1515,6 +1520,7 @@ describe("RulesWorkspacePage reference-aligned workspace", () => {
     const again = await within(dialog).findByRole("dialog", {
       name: "添加规则",
     });
+    await user.click(within(again).getByText("使用现有模板"));
     await user.click(within(again).getByRole("button", { name: "国漫" }));
     await user.click(within(again).getByRole("button", { name: "添加" }));
 

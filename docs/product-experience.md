@@ -118,9 +118,12 @@ v1 station. With the javinfo backup preset, the separate connectivity test verif
 backup key; an explicit query may use the paid backup after a confirmed miss. Saving does not query.
 The MetadataPolicy editor hides language and region for LibreDMM alone. With javinfo backup,
 it shows only the language preference for backup titles. Switching providers keeps entered values.
-To keep different catalog numbers together, enable catalog-prefix grouping on a
-classification rule, with an optional base directory. Sample numbers in the single-rule
-test show the exact relative path without a catalog request. Turn off the per-movie
+A classification rule offers Fixed directory or Archive by catalog number. The latter
+matches movie identities with a valid catalog number, optionally restricted by additional
+conditions, and groups files by prefix under the optional base directory. Existing grouping
+rules open in this mode without changing their conditions, priority or enabled state.
+The editor shows local directory examples; the single-rule test accepts a sample number
+to show the exact relative path without a catalog request. Turn off the per-movie
 directory in the Naming Policy if the files should sit directly in that group.
 The Naming Policy editor shows templates for its selected application mode.
 Turning off the per-movie directory hides its template. Hidden templates keep
