@@ -1473,6 +1473,8 @@ def _bounded_metadata_analysis(value: object) -> dict[str, object] | None:
         "query": _bounded_evidence_text(value.get("query"), limit=192),
         "identity": _bounded_media_identity(value.get("identity")),
     }
+    if value.get("errorCode") == "catalog_pending":
+        document["errorCode"] = "catalog_pending"
     raw_match = value.get("match")
     if isinstance(raw_match, dict):
         document["match"] = {

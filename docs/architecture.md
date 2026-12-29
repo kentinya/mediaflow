@@ -197,6 +197,16 @@ published. A missing number or non-exact result stays in metadata correction. On
 item's Provider needs live credentials; unrelated policies stay locally valid. Existing naming,
 classification, RecognitionType, plan and confirmation contracts still apply.
 
+`libredmm` and `libredmm-javinfo` are opt-in exact-number Provider views
+(`V2-RULES-015`). They share one bounded cache and lookup session per process, using
+`GET /api/v1/movies/{id}` on the deployment-owned `LIBREDMM_BASE_URL` HTTPS origin
+(public site by default), without redirecting or sending the javinfo key to it.
+HTTP 202 is polled within the policy delay and request limits; unresolved requests remain
+distinct from misses. An exact v1 work list enters existing metadata choice/reanalysis with
+the chosen work ID. The ordered composite reserves a request for javinfo multi-catalog only
+when allowed by budget, and uses it only after an explicit v1 movie-not-found response.
+The policy reference and the matched source remain separate facts.
+
 Organizing metadata keeps the complete parsed query. Clearly separated Chinese and English titles
 also participate as title alternatives, with only the best comparison contributing title points.
 Internal Chinese punctuation stays within the title. Parsed title evidence uses the same variants

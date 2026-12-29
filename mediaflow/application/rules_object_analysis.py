@@ -522,6 +522,17 @@ class RulesObjectAnalysisService:
         catalog_probe = getattr(
             getattr(provider, "capabilities", None), "exact_movie_catalog", False
         )
+        connection_probe = getattr(provider, "probe_connection", None)
+        if catalog_probe and connection_probe is None:
+            return AnalysisResult(
+                "metadataPolicies",
+                object_id,
+                "not_applicable",
+                "此元数据服务没有单独的连通性探测",
+                result=document,
+                applicability="not_applicable",
+                next_action="输入一个完整番号，在「查询指定媒体」验证站点",
+            )
         document["probeLimits"] = {
             "searchPages": 0 if catalog_probe else 1,
             "providerRequests": 1,
@@ -533,7 +544,7 @@ class RulesObjectAnalysisService:
             # policy probes its actual search endpoint; the other query types
             # use the movie search the connectivity check needs.
             if catalog_probe:
-                provider.probe_connection(probe_policy)
+                connection_probe(probe_policy)
             elif policy.query_type is MediaQueryType.TV:
                 provider.search_tv(probe, probe_policy, force_refresh=True)
             else:
@@ -767,6 +778,9 @@ class RulesObjectAnalysisService:
             document["candidates"] = candidates
             document["reasons"] = [_bounded(reason, 240) for reason in result.match.reasons[:8]]
         document["verified"] = identity is not None
+        pending = (
+            result.error is not None and result.error.code is MetadataErrorCode.CATALOG_PENDING
+        )
         if document.get("mode") == "query":
             document["diagnostic"] = "query"
         failed = result.status is MetadataIdentificationStatus.PROVIDER_ERROR
@@ -781,6 +795,8 @@ class RulesObjectAnalysisService:
         }.get(status, f"查询完成:{status}")
         if document.get("mode") == "query" and status in {"need_confirm", "ambiguous"}:
             conclusion = f"{conclusion};请核对候选后再决定是否采用"
+        if pending:
+            conclusion = "LibreDMM 仍在处理该番号"
         return AnalysisResult(
             "metadataPolicies",
             object_id,
@@ -792,12 +808,16 @@ class RulesObjectAnalysisService:
             conclusion,
             result=document,
             message=(
-                _bounded(getattr(result.error, "code", "provider_error"), 128)
+                "尚未得到结果，未补查其他片库"
+                if pending
+                else _bounded(getattr(result.error, "code", "provider_error"), 128)
                 if failed
                 else "实时测试直接使用本策略的 Provider 端口;它不需要规则识别或类型绑定"
             ),
             next_action=(
-                "检查 Provider 凭据/连通性,然后显式重新运行实时测试"
+                "稍后重新查询这个番号"
+                if pending
+                else "检查 Provider 凭据/连通性,然后显式重新运行实时测试"
                 if failed
                 else "核对识别身份;实时结果不改变任何 Active 配置"
             ),

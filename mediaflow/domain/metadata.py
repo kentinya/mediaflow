@@ -327,6 +327,7 @@ class MetadataErrorCode(StrEnum):
     TIMEOUT = "timeout"
     CONNECTION_FAILED = "connection_failed"
     PROVIDER_UNAVAILABLE = "provider_unavailable"
+    CATALOG_PENDING = "catalog_pending"
     MALFORMED_RESPONSE = "malformed_response"
     #: One response body exceeded an explicitly requested read limit (Explore
     #: enforces a 2 MiB metadata bound, including responses without a
@@ -349,6 +350,14 @@ class MetadataError(RuntimeError):
         self.code = code
         self.workflow_retryable = workflow_retryable
         self.__cause__ = cause
+
+
+class CatalogChoiceRequired(MetadataError):
+    """One exact base number has distinct works requiring explicit selection."""
+
+    def __init__(self, candidates: tuple[MediaCandidate, ...]) -> None:
+        super().__init__(MetadataErrorCode.INVALID_REQUEST, "choose a work for this catalog number")
+        self.candidates = candidates
 
 
 class MetadataProvider(Protocol):

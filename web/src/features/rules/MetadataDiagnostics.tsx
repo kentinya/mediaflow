@@ -6,6 +6,9 @@ import {
   type RuleFormValue,
 } from "../../entities/rules/rules-form";
 import {
+  isExactCatalogProvider,
+  libreDmmFallbackId,
+  libreDmmProviderId,
   metadataCatalogLabel,
   multiCatalogProviderId,
   sourceCatalogLabel,
@@ -294,7 +297,9 @@ export function MetadataDiagnostics({
   observedActive,
 }: Props) {
   const catalog = metadataCatalogLabel(values.providerId);
-  const catalogLookup = Boolean(catalog);
+  const catalogLookup = isExactCatalogProvider(values.providerId);
+  const libreDmmOnly = values.providerId === libreDmmProviderId;
+  const libreDmmFallback = values.providerId === libreDmmFallbackId;
   const mountedRef = useRef(true);
   useEffect(
     () => () => {
@@ -651,31 +656,39 @@ export function MetadataDiagnostics({
         </div>
       ) : null}
       <div className="mf-rules-metadata-checks">
-        <section className="mf-rules-metadata-probe">
-          <h3>测试连通性</h3>
-          <p className="mf-rules-test-evidence">
-            {catalog
-              ? "验证 javinfo API Key，不查询作品，不消耗余额。"
-              : "对当前候选 Provider 发起一次有界连通性探测。"}
-          </p>
-          <button
-            type="button"
-            className="mf-button mf-button-primary"
-            onClick={() => void runConnectivity()}
-            disabled={connection.kind === "running" || authorityReadRequired}
-          >
-            {connection.kind === "running" ? "正在测试..." : "测试连通性"}
-          </button>
-          {connectionBody}
-        </section>
+        {!libreDmmOnly ? (
+          <section className="mf-rules-metadata-probe">
+            <h3>测试连通性</h3>
+            <p className="mf-rules-test-evidence">
+              {libreDmmFallback
+                ? "只验证 javinfo 补查所用的 API Key，不查询作品，不消耗余额。"
+                : catalog
+                  ? "验证 javinfo API Key，不查询作品，不消耗余额。"
+                  : "对当前候选 Provider 发起一次有界连通性探测。"}
+            </p>
+            <button
+              type="button"
+              className="mf-button mf-button-primary"
+              onClick={() => void runConnectivity()}
+              disabled={connection.kind === "running" || authorityReadRequired}
+            >
+              {connection.kind === "running" ? "正在测试..." : "测试连通性"}
+            </button>
+            {connectionBody}
+          </section>
+        ) : null}
         <section className="mf-rules-metadata-probe">
           <h3>查询指定媒体</h3>
           <p className="mf-rules-test-evidence">
-            {values.providerId === multiCatalogProviderId
-              ? "按完整番号合并查询适用片库；成功查询可能消耗账户余额。"
-              : catalogLookup
-                ? `按完整番号查询 ${catalog}；成功查询可能消耗账户余额。`
-                : "按当前策略查询一部电影或剧集。"}
+            {libreDmmOnly
+              ? "按完整番号查询配置的 LibreDMM 站点。"
+              : libreDmmFallback
+                ? "先查 LibreDMM，仅在明确查无此作品时补查 javinfo；补查成功可能计费。"
+                : values.providerId === multiCatalogProviderId
+                  ? "按完整番号合并查询适用片库；成功查询可能消耗账户余额。"
+                  : catalog
+                    ? `按完整番号查询 ${catalog}；成功查询可能消耗账户余额。`
+                    : "按当前策略查询一部电影或剧集。"}
           </p>
           <div className="mf-rules-object-test-inputs">
             <label>

@@ -113,7 +113,10 @@ next action. Unknown publication is reconciled against its exact request before 
 submission.
 
 Object tests bind their candidate and necessary references to the observed Active and remain
-zero-mutation. The separate complete-flow check evaluates the exact published graph, recognition
+zero-mutation. For LibreDMM, enter a complete number in Query Media to verify the configured
+v1 station. With the javinfo backup preset, the separate connectivity test verifies only its
+backup key; an explicit query may use the paid backup after a confirmed miss. Saving does not query.
+The separate complete-flow check evaluates the exact published graph, recognition
 competition and safe destination composition without probing destination Storage. A passing check
 does not establish destination reachability or grant execution authority. See
 [Configuration](configuration.md#native-v2-organizing-rules-management).
@@ -182,11 +185,12 @@ Task Center continuation reopens the exact preparation in place.
 
 When an exact plan is ready, review each primary file and its attached evidence. A metadata or
 classification decision saves only that legal decision and requests zero-mutation reanalysis. The
-resulting exact summary must be reviewed before confirmation. For files using a javinfo policy,
-the review shows the exact match and its catalog. The combined option in Rules lets ordinary and
-FC2 numbers use the same policy in one batch, looking up each number in its applicable catalog
-set. When no exact number matches, enter one number in the existing metadata correction form and
-reanalyze before checking the updated destination.
+resulting exact summary must be reviewed before confirmation. Exact-number policies show the
+matched catalog. Ordinary and FC2 numbers can use the same LibreDMM or multi-catalog policy.
+When LibreDMM returns several works for a number, choose the correct work and reanalyze.
+When no exact number matches, enter one number in the existing metadata correction form and
+reanalyze before checking the updated destination. A pending or failed station lookup is not
+a miss and cannot authorize the javinfo backup.
 Previous/Next preserve each file's draft and inclusion state. A changed source or plan requires a fresh summary. Ready, unready,
 unselected, refused and already-recorded items remain separate.
 

@@ -1148,8 +1148,11 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
             "javinfo-javarch",
             "javinfo-multi",
         }
-        self.assertEqual(set(providers), javinfo_catalogs | {"tmdb"})
-        for provider in javinfo_catalogs:
+        self.assertEqual(
+            set(providers), javinfo_catalogs | {"tmdb", "libredmm", "libredmm-javinfo"}
+        )
+        self.assertEqual(providers["libredmm"]["secretReadiness"], [])
+        for provider in javinfo_catalogs | {"libredmm-javinfo"}:
             self.assertEqual(
                 providers[provider]["secretReadiness"],
                 [{"field": "JAVINFO_API_KEY", "state": "SET"}],

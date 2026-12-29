@@ -1,5 +1,8 @@
 import {
+  libreDmmFallbackId,
+  libreDmmProviderId,
   metadataCatalogLabel,
+  metadataProviderLabel,
   multiCatalogProviderId,
 } from "../../entities/shared/metadata-catalogs";
 import {
@@ -15,11 +18,21 @@ export function MetadataPolicyFields(props: PolicyFormProps) {
     policyFormFields(props);
   const catalog = metadataCatalogLabel(values.providerId);
   const providerLabels = Object.fromEntries(
-    authority.providers.map(({ providerId }) => {
-      const label = metadataCatalogLabel(providerId);
-      return [providerId, label ? `javinfo · ${label}` : providerId];
-    }),
+    authority.providers.map(({ providerId }) => [
+      providerId,
+      metadataProviderLabel(providerId),
+    ]),
   );
+  const providerHint =
+    values.providerId === libreDmmFallbackId
+      ? "LibreDMM 明确查无结果才调用 javinfo；补查可能计费。"
+      : values.providerId === libreDmmProviderId
+        ? "按完整番号查部署指定的 LibreDMM 站点，不调用 javinfo。"
+        : values.providerId === multiCatalogProviderId
+          ? "普通番号查 FANZA、JavBus、JavDB；FC2 查 JavDB、Javarch。每个番号合并查询，成功可能计费。"
+          : catalog
+            ? `仅按番号查询 ${catalog}。选择「仅电影」；成功查询可能消耗账户余额。`
+            : "凭据由部署环境配置。";
   const readiness = authority.providers.find(
     (item) => item.providerId === textOf(values.providerId),
   );
@@ -67,11 +80,7 @@ export function MetadataPolicyFields(props: PolicyFormProps) {
           "providerId",
           authority.providers.map((item) => item.providerId),
           providerLabels,
-          values.providerId === multiCatalogProviderId
-            ? "普通番号查 FANZA、JavBus、JavDB；FC2 查 JavDB、Javarch。每个番号合并查询，成功可能计费。"
-            : catalog
-              ? `仅按番号查询 ${catalog}。选择「仅电影」；成功查询可能消耗账户余额。`
-              : "凭据由部署环境配置。",
+          providerHint,
           true,
         )}
         {select("mediaQueryType", authority.enums.mediaQueryTypes, {

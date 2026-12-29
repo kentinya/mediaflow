@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Real Files/Worker journey with a synthetic javinfo HTTP transport."""
+"""Real Files/Worker journey with synthetic exact-number catalog HTTP transports."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ import time
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 from wsgiref.simple_server import make_server
 
 import httpx
@@ -24,6 +25,10 @@ from mediaflow.infrastructure.javinfo import (  # noqa: E402
     JavinfoProvider,
     JavinfoSession,
 )
+from mediaflow.infrastructure.libredmm import LibreDmmSession  # noqa: E402
+from mediaflow.infrastructure.metadata_provider_bootstrap import (  # noqa: E402
+    metadata_provider_registry_from_environment,
+)
 from mediaflow.infrastructure.tmdb import HttpxTransport  # noqa: E402
 from scripts import operations_inventory_harness as inventory  # noqa: E402
 
@@ -32,14 +37,19 @@ CATALOG_HITS = {
     "DEMO-101": ("fanza,javbus,javdb", "javbus"),
     "FC2-PPV-1234567": ("javdb,javarch", "javarch"),
 }
+STATION = "https://fixture.libredmm.example"
+VARIANT_SOURCE = "DEMO-102.1080p.mkv"
+VARIANT_TARGET = "DEMO-102~5678"
+HEALTHY_SOURCE = "DEMO-103.1080p.mkv"
+PENDING_SOURCE = "QUEUE-101.1080p.mkv"
 
 
-def configure(document):
+def configure(document, provider_id="javinfo-multi"):
     document["metadataPolicies"].append(
         {
             "id": "catalog",
             "name": "Catalog lookup",
-            "providerId": "javinfo-multi",
+            "providerId": provider_id,
             "mediaQueryType": "movie",
         }
     )
@@ -72,15 +82,68 @@ def configure(document):
     )
 
 
+def libre_response(request, calls):
+    assert request.method == "GET" and not request.url.params
+    assert "x-javinfo-key" not in request.headers
+    code = request.url.path.removeprefix("/api/v1/movies/")
+    calls.append({"libredmm": code})
+    if code == "DEMO-102":
+        return httpx.Response(
+            200,
+            json={
+                "code": code,
+                "works": [
+                    {
+                        "code": f"{code}~1234",
+                        "title": "First synthetic cut",
+                        "release_date": "2020-01-02",
+                    },
+                    {
+                        "code": VARIANT_TARGET,
+                        "title": "Second synthetic cut",
+                        "release_date": "2021-01-02",
+                    },
+                ],
+            },
+        )
+    if code in ("DEMO-101", "DEMO-103", VARIANT_TARGET):
+        return httpx.Response(
+            200,
+            json={
+                "movie": {
+                    "code": code.partition("~")[0],
+                    "pseudo_code": code,
+                    "title": f"Synthetic {code}",
+                    "release_date": "2021-01-02",
+                    "genres": [{"id": 1, "name": "Action"}],
+                },
+            },
+        )
+    if code == "QUEUE-101":
+        return httpx.Response(202, headers={"Retry-After": "60"}, json={"err": "queued"})
+    return httpx.Response(
+        404, json={"title": "Not Found", "status": 404, "detail": "movie not found"}
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=4196)
+    parser.add_argument("--libredmm", action="store_true")
     args = parser.parse_args()
     calls = []
     config = JavinfoConfig("synthetic-browser-key")
     os.environ["JAVINFO_API_KEY"] = config.api_key
+    source_files = (
+        (*SOURCE_FILES, VARIANT_SOURCE, HEALTHY_SOURCE, PENDING_SOURCE)
+        if args.libredmm
+        else SOURCE_FILES
+    )
+    target_ids = (*CATALOG_HITS, VARIANT_TARGET) if args.libredmm else tuple(CATALOG_HITS)
 
     def respond(request):
+        if args.libredmm and request.url.host == "fixture.libredmm.example":
+            return libre_response(request, calls)
         if request.headers.get("x-javinfo-key") != config.api_key:
             return httpx.Response(401)
         if request.url.path == "/profile":
@@ -113,23 +176,47 @@ def main():
     ):
         root = Path(temp)
         database = root / "browser.sqlite3"
+        provider_id = "libredmm-javinfo" if args.libredmm else "javinfo-multi"
         repository, managed = inventory.build_managed_state(
-            database, root, document_mutator=configure
+            database, root, document_mutator=lambda document: configure(document, provider_id)
         )
         source = root / "source" / "Catalog"
         source.mkdir()
-        for filename in SOURCE_FILES:
+        for filename in source_files:
             file = source / filename
             file.write_bytes(filename.encode())
             now = time.time() - 86400
             os.utime(file, (now, now))
         session = JavinfoSession(config, HttpxTransport(config, client=client))
+        providers = [JavinfoProvider(session, provider_id) for provider_id in JAVINFO_CATALOGS]
+        if args.libredmm:
+
+            def libre_session(config):
+                assert config.base_url == STATION
+                return LibreDmmSession(config, HttpxTransport(config, client=client))
+
+            with (
+                patch(
+                    "mediaflow.infrastructure.metadata_provider_bootstrap.LibreDmmSession",
+                    side_effect=libre_session,
+                ),
+                patch(
+                    "mediaflow.infrastructure.metadata_provider_bootstrap.JavinfoSession",
+                    return_value=session,
+                ),
+            ):
+                libre_ids = ("libredmm", "libredmm-javinfo")
+                registry = metadata_provider_registry_from_environment(
+                    libre_ids,
+                    environ={"LIBREDMM_BASE_URL": STATION, "JAVINFO_API_KEY": config.api_key},
+                )
+            providers.extend(registry.resolve(provider_id) for provider_id in libre_ids)
         managed = replace(
             managed,
             metadata_registry=MetadataProviderRegistry(
                 (
                     managed.metadata_registry.resolve("tmdb"),
-                    *(JavinfoProvider(session, provider_id) for provider_id in JAVINFO_CATALOGS),
+                    *providers,
                 )
             ),
         )
@@ -145,10 +232,10 @@ def main():
                 body = json.dumps(
                     {
                         "calls": calls,
-                        "sources": [name for name in SOURCE_FILES if (source / name).is_file()],
+                        "sources": [name for name in source_files if (source / name).is_file()],
                         "targets": [
                             code
-                            for code in CATALOG_HITS
+                            for code in target_ids
                             if (
                                 root
                                 / "destination"

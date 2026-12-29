@@ -14,6 +14,7 @@ from mediaflow.domain.metadata import (
     CandidateMatchResult,
     CandidateMatchStatus,
     CandidateScore,
+    CatalogChoiceRequired,
     MediaCandidate,
     MediaQueryType,
     MediaType,
@@ -670,6 +671,30 @@ class MetadataIdentificationService:
             return not_found("当前片库不支持这个番号，请核对番号和规则所选片库。", number)
         try:
             identity = provider.get_movie(number, policy, force_refresh=force_refresh)
+        except CatalogChoiceRequired as choice:
+            candidates = tuple(
+                CandidateScore(
+                    candidate,
+                    100,
+                    (),
+                    exact_year=edited and search_year is not None and search_year == candidate.year,
+                )
+                for candidate in choice.candidates
+                if not edited or search_year is None or candidate.year == search_year
+            )
+            if not candidates:
+                return not_found("该番号的候选作品没有匹配的发行年份。", number)
+            return MetadataIdentificationResult(
+                MetadataIdentificationStatus.NEED_CONFIRM,
+                recognition_type,
+                match=CandidateMatchResult(
+                    CandidateMatchStatus.NEED_CONFIRM,
+                    candidate_scores=candidates,
+                    reasons=("请核对该番号对应的作品版本后再选择。",),
+                ),
+                query=number,
+                lookup_media_type=MediaType.MOVIE,
+            )
         except MetadataError as error:
             if error.code is MetadataErrorCode.NOT_FOUND:
                 return not_found("片库没有返回该番号的作品。", number)

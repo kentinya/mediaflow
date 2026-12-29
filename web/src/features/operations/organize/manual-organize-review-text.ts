@@ -34,25 +34,36 @@ function technicalTaskPointer(organizeTaskId: string | null): string {
  * name the same failed stage and the same real next step instead of falling
  * back to the raw generic failure message.
  */
-export function metadataTechnicalFailureReason(): string {
+export function metadataTechnicalFailureReason(
+  item: ManualPreviewItemModel,
+): string {
+  if (item.analysis?.metadata?.errorCode === "catalog_pending") {
+    return "LibreDMM 仍在处理该番号，未补查其他片库。该文件未进入执行，原文件未变更。";
+  }
   return "分析阶段的元数据服务查询失败。该文件未进入执行，原文件未变更。";
 }
 
 export function metadataTechnicalFailureNextStep(
+  item: ManualPreviewItemModel,
   organizeTaskId: string | null,
   flowEnded: boolean,
 ): string {
-  const nextStep = flowEnded
-    ? "该整理工作已结束；请关闭本弹窗后从资源库文件页重新选择该文件发起新的整理。"
-    : "请检查已配置的 Metadata Provider 的连接、凭据与可用性。";
+  const nextStep =
+    item.analysis?.metadata?.errorCode === "catalog_pending"
+      ? "请稍后从资源库文件页重新选择该文件发起整理。"
+      : flowEnded
+        ? "该整理工作已结束；请关闭本弹窗后从资源库文件页重新选择该文件发起新的整理。"
+        : "请检查已配置的 Metadata Provider 的连接、凭据与可用性。";
   return `${nextStep}${technicalTaskPointer(organizeTaskId)}`;
 }
 
 export function metadataTechnicalFailureSummary(
+  item: ManualPreviewItemModel,
   organizeTaskId: string | null,
   flowEnded: boolean,
 ): string {
-  return `${metadataTechnicalFailureReason()}${metadataTechnicalFailureNextStep(
+  return `${metadataTechnicalFailureReason(item)}${metadataTechnicalFailureNextStep(
+    item,
     organizeTaskId,
     flowEnded,
   )}`;

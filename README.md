@@ -89,6 +89,18 @@ MEDIAFLOW_TARGET_MEDIA_ROOT=/srv/media/organized
 
 ### 按番号整理 JAV
 
+推荐先在「整理规则 → 元数据策略」选择 **LibreDMM**，查询类型选「仅电影」。在「单项测试 → 查询指定媒体」
+输入一个完整番号验证站点，然后把策略绑定到 JAV 识别配置，从「文件」批量整理。LibreDMM 不用填写 javinfo Key。
+选择 **LibreDMM → javinfo 多片库** 时，要按下方配置 Key；只有 LibreDMM 明确查无此作品才会补查，
+补查成功可能计费。组合策略的最多 Provider 请求数至少设为 2，才有补查额度。
+
+不设置站点时使用 `https://www.libredmm.com`。要换站，在 API 和 Worker 共用的部署文件
+`.env.mediaflow` 中设置 `LIBREDMM_BASE_URL=https://你的站点域名` 后重启两者；
+只填 HTTPS 根地址，不填 API 路径。站点须支持新版 `GET /api/v1/movies/{番号}`，不兼容旧版路由，
+也不会在出错时自动切换站点。
+
+如需直接查 javinfo：
+
 1. 在 [javinfo](https://docs.javinfo.dev/docs/quickstart) 创建 API Key，将它写入部署凭据文件
    `.env.mediaflow` 的 `JAVINFO_API_KEY`，然后重启 API 和 Worker。所有片库共享该 Key；
    [成功查询可能计费](https://docs.javinfo.dev/docs/rate-limits)，连通性测试免费。只发送番号，

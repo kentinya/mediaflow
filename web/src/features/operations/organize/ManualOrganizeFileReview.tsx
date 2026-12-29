@@ -275,7 +275,7 @@ export function ManualOrganizeFileReview({
               <dt>原因与效果</dt>
               <dd>
                 {metadataTechnicalFailure
-                  ? metadataTechnicalFailureReason()
+                  ? metadataTechnicalFailureReason(item)
                   : "存储不支持计划操作。该文件未进入执行，原文件未变更。"}
               </dd>
             </div>
@@ -283,7 +283,9 @@ export function ManualOrganizeFileReview({
           <details className="mf-organize-diagnostics">
             <summary>查看处理历史</summary>
             {metadataTechnicalFailure && (
-              <p>{metadataTechnicalFailureNextStep(organizeTaskId, false)}</p>
+              <p>
+                {metadataTechnicalFailureNextStep(item, organizeTaskId, false)}
+              </p>
             )}
             <ItemFindings item={item} />
           </details>
@@ -380,8 +382,9 @@ export function ManualOrganizeFileReview({
         metadataFailure={
           metadataTechnicalFailure
             ? {
-                reason: metadataTechnicalFailureReason(),
+                reason: metadataTechnicalFailureReason(item),
                 nextStep: metadataTechnicalFailureNextStep(
+                  item,
                   organizeTaskId,
                   false,
                 ),
@@ -405,7 +408,7 @@ export function ManualOrganizeFileReview({
         mediaLibraries={mediaLibraries}
         metadataFailureNextStep={
           metadataTechnicalFailure
-            ? metadataTechnicalFailureNextStep(organizeTaskId, false)
+            ? metadataTechnicalFailureNextStep(item, organizeTaskId, false)
             : null
         }
         decisionStatus={decisionStatus}

@@ -231,6 +231,7 @@ export interface ManualPreviewMetadataMatchModel {
 export interface ManualPreviewMetadataAnalysisModel {
   readonly available: boolean;
   readonly status: string | null;
+  readonly errorCode?: string | null;
   readonly query: string | null;
   readonly identity: ManualPreviewMediaIdentityModel | null;
   readonly match: ManualPreviewMetadataMatchModel | null;
@@ -871,6 +872,9 @@ function normalizeMetadataAnalysis(
     return {
       available: normalizeBoolean(source["available"], "metadata.available"),
       status: optionalText(source, "status"),
+      ...(source["errorCode"] === undefined
+        ? {}
+        : { errorCode: optionalText(source, "errorCode") }),
       query: optionalText(source, "query"),
       identity: normalizeMediaIdentity(source["identity"]),
       match: normalizeMetadataMatch(source["match"]),

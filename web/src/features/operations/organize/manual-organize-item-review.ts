@@ -186,7 +186,7 @@ export function overviewPendingReason(
     return "存储不支持计划操作。该文件未进入执行，原文件未变更。";
   }
   if (previewItemTechnicalStage(item) === "metadata") {
-    return metadataTechnicalFailureSummary(organizeTaskId, false);
+    return metadataTechnicalFailureSummary(item, organizeTaskId, false);
   }
   // The durable TaskItem is the exact problem this row can still open. The
   // plan's own analysis is the fallback only while that read is unavailable;

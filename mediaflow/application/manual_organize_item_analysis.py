@@ -551,7 +551,10 @@ class ManualOrganizeItemAnalysis:
                         getattr(metadata, "error", None) or "metadata provider unavailable"
                     ),
                     next_action=(
-                        "add credit to the Metadata Provider account, then rerun analysis"
+                        "wait for LibreDMM to finish, then request new analysis for this file"
+                        if getattr(metadata.error, "code", None)
+                        is MetadataErrorCode.CATALOG_PENDING
+                        else "add credit to the Metadata Provider account, then rerun analysis"
                         if getattr(metadata.error, "code", None)
                         is MetadataErrorCode.BILLING_REQUIRED
                         else "inspect the configured Metadata Provider, then rerun Preview"
@@ -1419,6 +1422,7 @@ class ManualOrganizeItemAnalysis:
         return {
             "available": identity is not None,
             "status": metadata.status.value,
+            **({"errorCode": metadata.error.code.value} if metadata.error else {}),
             "query": _bounded(metadata.query),
             "identity": _identity_document(identity),
             "match": {
