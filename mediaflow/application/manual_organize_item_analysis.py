@@ -123,6 +123,7 @@ def _identity_document(identity) -> dict[str, object] | None:
     return {
         "provider": _bounded(identity.provider),
         "providerId": _bounded(identity.provider_id),
+        **({"sourceCatalog": identity.source_catalog} if identity.source_catalog else {}),
         "mediaType": identity.media_type.value,
         "title": _bounded(identity.title),
         "originalTitle": _bounded(identity.original_title),
@@ -228,6 +229,7 @@ def _compact_media_identity(value: object) -> dict[str, object] | None:
         for key in (
             "provider",
             "providerId",
+            "sourceCatalog",
             "mediaType",
             "title",
             "originalTitle",

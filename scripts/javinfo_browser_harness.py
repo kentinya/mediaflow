@@ -28,7 +28,10 @@ from mediaflow.infrastructure.tmdb import HttpxTransport  # noqa: E402
 from scripts import operations_inventory_harness as inventory  # noqa: E402
 
 SOURCE_FILES = ("DEMO-101.1080p.mkv", "FC2-PPV-1234566.1080p.mkv")
-CATALOG_HITS = {"DEMO-101": "fanza", "FC2-PPV-1234567": "javarch"}
+CATALOG_HITS = {
+    "DEMO-101": ("fanza,javbus,javdb", "javbus"),
+    "FC2-PPV-1234567": ("javdb,javarch", "javarch"),
+}
 
 
 def configure(document):
@@ -36,15 +39,7 @@ def configure(document):
         {
             "id": "catalog",
             "name": "Catalog lookup",
-            "providerId": "javinfo",
-            "mediaQueryType": "movie",
-        }
-    )
-    document["metadataPolicies"].append(
-        {
-            "id": "fc2",
-            "name": "FC2 catalog lookup",
-            "providerId": "javinfo-javarch",
+            "providerId": "javinfo-multi",
             "mediaQueryType": "movie",
         }
     )
@@ -75,21 +70,6 @@ def configure(document):
             ],
         }
     )
-    document["recognitionConfigurations"].append(
-        {
-            **document["recognitionConfigurations"][-1],
-            "id": "fc2-fixture",
-            "name": "FC2 catalog test",
-            "metadataPolicy": "fc2",
-            "matches": [
-                {
-                    "id": "fc2-fixture-file",
-                    "priority": 1000,
-                    "condition": {"field": "path", "operator": "contains", "value": "/FC2-"},
-                }
-            ],
-        }
-    )
 
 
 def main():
@@ -111,13 +91,13 @@ def main():
         params = dict(request.url.params)
         calls.append(params)
         code = params.get("q")
-        catalog = CATALOG_HITS.get(code)
-        if catalog is None or params.get("providers") != catalog:
+        hit = CATALOG_HITS.get(code)
+        if hit is None or params.get("providers") != hit[0]:
             return httpx.Response(404)
         return httpx.Response(
             200,
             json={
-                "source": catalog,
+                "source": hit[1],
                 "result": {
                     "dvdId": code,
                     "titleEn": f"Synthetic {code}",

@@ -184,16 +184,18 @@ models. Provider calls support bounded timeouts, rate-limit handling, configured
 rules, language, region and optional proxy. Credentials and raw provider exceptions do not enter
 public evidence or logs.
 
-Each explicitly selected javinfo Provider view pins a single catalog for exact movie numbers
+An explicitly selected javinfo Provider view can pin a single catalog for exact movie numbers
 (`V2-RULES-014`): FANZA via existing `javinfo`, or JavBus, JavDB and Javarch via
-`javinfo-javbus`, `javinfo-javdb` and `javinfo-javarch`. The views share account request
-limits and credit cooldown; cached results are isolated by Provider identity. The identification
-service extracts a unique catalog number from local filename evidence or accepts one edited number
-for correction. The adapter verifies the echoed source and catalog number before normalizing
-the work; it does not publish asset or stream URLs. A missing
-number or non-exact result stays in metadata correction. Only the recognized item's Provider needs
-live credentials; unrelated policies stay locally valid. Existing naming, classification,
-RecognitionType, plan and confirmation contracts still apply.
+`javinfo-javbus`, `javinfo-javdb` and `javinfo-javarch`. `javinfo-multi` requests the applicable
+set with one lookup: FANZA, JavBus and JavDB for ordinary numbers; JavDB and Javarch for FC2.
+The views share account request limits and credit cooldown; cached results are isolated by
+Provider identity. Identification extracts one unique catalog number from local filename evidence
+or accepts one edited number for correction. The adapter checks the echoed source against the
+requested set and verifies the exact catalog number. The Provider reference stays pinned; the
+actual catalog is separate preview and diagnostic evidence. Asset and stream URLs are not
+published. A missing number or non-exact result stays in metadata correction. Only the recognized
+item's Provider needs live credentials; unrelated policies stay locally valid. Existing naming,
+classification, RecognitionType, plan and confirmation contracts still apply.
 
 Organizing metadata keeps the complete parsed query. Clearly separated Chinese and English titles
 also participate as title alternatives, with only the best comparison contributing title points.

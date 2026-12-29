@@ -1141,7 +1141,13 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
         # Actual configured MediaLibrary authorities, never reference-image examples.
         self.assertEqual({item["id"] for item in authority["mediaLibraries"]}, {"movies", "tv"})
         providers = {item["providerId"]: item for item in authority["metadataProviders"]}
-        javinfo_catalogs = {"javinfo", "javinfo-javbus", "javinfo-javdb", "javinfo-javarch"}
+        javinfo_catalogs = {
+            "javinfo",
+            "javinfo-javbus",
+            "javinfo-javdb",
+            "javinfo-javarch",
+            "javinfo-multi",
+        }
         self.assertEqual(set(providers), javinfo_catalogs | {"tmdb"})
         for provider in javinfo_catalogs:
             self.assertEqual(

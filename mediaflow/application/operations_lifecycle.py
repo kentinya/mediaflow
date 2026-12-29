@@ -1369,6 +1369,8 @@ def _bounded_media_identity(value: object) -> dict[str, object] | None:
             "recognitionTypeId",
         )
     }
+    if (source_catalog := _bounded_identifier(value.get("sourceCatalog"))) is not None:
+        identity["sourceCatalog"] = source_catalog
     identity.update(
         {
             field: _bounded_number(value.get(field), maximum=100000)

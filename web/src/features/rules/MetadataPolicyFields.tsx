@@ -1,4 +1,7 @@
-import { metadataCatalogLabel } from "../../entities/shared/metadata-catalogs";
+import {
+  metadataCatalogLabel,
+  multiCatalogProviderId,
+} from "../../entities/shared/metadata-catalogs";
 import {
   RuleFormSection,
   policyFormFields,
@@ -64,9 +67,11 @@ export function MetadataPolicyFields(props: PolicyFormProps) {
           "providerId",
           authority.providers.map((item) => item.providerId),
           providerLabels,
-          catalog
-            ? `仅按番号查询 ${catalog}。选择「仅电影」；成功查询可能消耗账户余额。`
-            : "凭据由部署环境配置。",
+          values.providerId === multiCatalogProviderId
+            ? "普通番号查 FANZA、JavBus、JavDB；FC2 查 JavDB、Javarch。每个番号合并查询，成功可能计费。"
+            : catalog
+              ? `仅按番号查询 ${catalog}。选择「仅电影」；成功查询可能消耗账户余额。`
+              : "凭据由部署环境配置。",
           true,
         )}
         {select("mediaQueryType", authority.enums.mediaQueryTypes, {

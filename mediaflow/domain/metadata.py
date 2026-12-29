@@ -129,6 +129,7 @@ class MediaIdentity:
     matched_by: str | None = None
     recognition_type_id: str | None = None
     episode_metadata: tuple[EpisodeIdentity, ...] = ()
+    source_catalog: str | None = None
 
     @property
     def canonical_year(self) -> int | None:

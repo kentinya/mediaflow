@@ -4,9 +4,9 @@ import { accountForToken, submitSignIn } from "./auth";
 const FIRST = "DEMO-101.1080p.mkv";
 const SECOND = "FC2-PPV-1234566.1080p.mkv";
 const CATALOG_CALLS = [
-  { q: "DEMO-101", providers: "fanza" },
-  { q: "FC2-PPV-1234566", providers: "javarch" },
-  { q: "FC2-PPV-1234567", providers: "javarch" },
+  { q: "DEMO-101", providers: "fanza,javbus,javdb" },
+  { q: "FC2-PPV-1234566", providers: "javdb,javarch" },
+  { q: "FC2-PPV-1234567", providers: "javdb,javarch" },
 ];
 
 async function state(page: Page): Promise<{
@@ -34,7 +34,7 @@ async function prepare(page: Page, id: string): Promise<void> {
   throw new Error("The Worker did not link an exact Files review.");
 }
 
-test("Files uses each pinned catalog and corrects just the unmatched FC2 sibling", async ({
+test("Files uses one multi-catalog rule for a mixed batch and corrects just the unmatched sibling", async ({
   page,
 }, testInfo) => {
   test.setTimeout(120_000);
@@ -62,6 +62,12 @@ test("Files uses each pinned catalog and corrects just the unmatched FC2 sibling
   await expect(
     overview.getByRole("button", { name: `查看 ${FIRST}` }),
   ).toContainText("可确认");
+  await overview.getByRole("button", { name: `查看 ${FIRST}` }).click();
+  await expect(card.getByText(/片库：JavBus/)).toBeVisible();
+  await card.screenshot({
+    path: testInfo.outputPath("catalog-match-desktop.png"),
+  });
+  await card.getByRole("button", { name: "返回整理概览" }).click();
   await overview.getByRole("button", { name: `查看 ${SECOND}` }).click();
   const catalog = card.getByLabel("番号");
   await catalog.fill("fc2-1234567");
@@ -88,6 +94,9 @@ test("Files uses each pinned catalog and corrects just the unmatched FC2 sibling
   await expect(
     overview.getByRole("button", { name: `查看 ${SECOND}` }),
   ).toContainText("可确认");
+  await overview.getByRole("button", { name: `查看 ${SECOND}` }).click();
+  await expect(card.getByText(/片库：Javarch/)).toBeVisible();
+  await card.getByRole("button", { name: "返回整理概览" }).click();
   expect(await state(page)).toEqual({
     calls: CATALOG_CALLS,
     sources: [FIRST, SECOND],
@@ -128,17 +137,23 @@ test("Rules publishes a javinfo policy without a lookup and tests its two diagno
   await card.getByLabel(/^ID/).fill("catalog-rules-test");
   await card.getByLabel(/^名称/).fill("Catalog provider setup");
   const catalogs = card.getByLabel("元数据服务", { exact: true });
-  for (const label of ["FANZA", "JavDB", "JavBus", "Javarch（FC2-PPV）"]) {
+  for (const label of [
+    "FANZA",
+    "JavDB",
+    "JavBus",
+    "Javarch（FC2-PPV）",
+    "多片库",
+  ]) {
     await expect(
       catalogs.getByRole("option", { name: `javinfo · ${label}`, exact: true }),
     ).toBeAttached();
   }
-  await catalogs.selectOption("javinfo-javarch");
+  await catalogs.selectOption("javinfo-multi");
   await card.getByLabel("查询类型", { exact: true }).selectOption("movie");
   await expect(card.getByText("JAVINFO_API_KEY")).toBeVisible();
   await expect(card.getByText("已配置", { exact: true })).toBeVisible();
   await expect(
-    card.getByText(/按番号查询 Javarch.*成功查询可能消耗账户余额/),
+    card.getByText(/普通番号查 FANZA、JavBus、JavDB.*FC2 查 JavDB、Javarch/),
   ).toBeVisible();
   await page.setViewportSize({ width: 390, height: 640 });
   await catalogs.scrollIntoViewIfNeeded();
@@ -151,7 +166,7 @@ test("Rules publishes a javinfo policy without a lookup and tests its two diagno
   await card.getByRole("tab", { name: "单项测试" }).click();
   await card.getByRole("button", { name: "测试连通性" }).click();
   await expect(card.getByText(/连通性测试通过/)).toBeVisible();
-  await card.getByLabel("番号").fill("DEMO-101");
+  await card.getByLabel("番号").fill("不是番号");
   await card.getByRole("button", { name: "查询指定媒体" }).click();
   await expect(
     card.getByText("没有找到匹配的媒体", { exact: true }),
@@ -164,6 +179,7 @@ test("Rules publishes a javinfo policy without a lookup and tests its two diagno
   await card.getByLabel("年份（可选）").fill("2021");
   await card.getByRole("button", { name: "查询指定媒体" }).click();
   await expect(card.getByText(/Synthetic FC2-PPV-1234567/)).toBeVisible();
+  await expect(card.getByText(/片库：Javarch/)).toBeVisible();
   await card.screenshot({
     path: testInfo.outputPath("catalog-test-desktop.png"),
   });
@@ -171,7 +187,7 @@ test("Rules publishes a javinfo policy without a lookup and tests its two diagno
   expect(calls.calls).toEqual([
     ...before.calls,
     { probe: "profile" },
-    { q: "FC2-PPV-1234567", providers: "javarch" },
+    { q: "FC2-PPV-1234567", providers: "javdb,javarch" },
   ]);
 
   await card.getByRole("tab", { name: "设置" }).click();

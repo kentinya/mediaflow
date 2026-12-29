@@ -1,10 +1,13 @@
 # NO ACTIVE IMPLEMENTATION TASK
 
-Rules can pin FANZA, JavBus, JavDB, or Javarch for exact javinfo arranging and correction.
-Existing FANZA policies keep their meaning; JavDB and Javarch can match FC2. Catalogs share
-one deployment credential and do not fall back to each other.
+Rules has a javinfo multi-catalog preset so ordinary and FC2 numbers can use one
+organizing policy in the same batch. It makes one lookup for the applicable set
+per number and shows the exact match's catalog. Existing single-catalog policies,
+per-item correction and explicit confirmation are unchanged.
 
-T4 validation: 2,331 offline Python tests (7 environment-gated skips), 1,968 Web tests,
-393 default and 29 affected native Chromium checks, static gates, production build,
-installed-wheel smoke, and isolated Docker release-security, restart/fault, and
-empty-baseline checks. Live credentialed javinfo calls were not run.
+T4 validation: 2,333 offline Python tests (7 environment-gated skips), 1,968 Web unit
+tests, 393 default and 29 affected native Chromium checks, static gates, production
+build, installed-wheel smoke and isolated Docker release-security, restart/fault
+and empty-baseline checks. The first full browser run exposed a pagination race
+in the MediaLibrary refresh test; it now waits for pagination to finish before
+checking the first-page refresh. Live credentialed javinfo calls were not run.

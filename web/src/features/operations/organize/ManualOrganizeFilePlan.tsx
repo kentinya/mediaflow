@@ -3,6 +3,7 @@ import type { MediaLibraryListItem } from "../../../entities/library/media-libra
 import type { SystemResourceLibrary } from "../../../entities/library/system-status";
 import type { OrganizeIntentItemModel } from "../../../entities/operations/organize";
 import type { ManualPreviewItemModel } from "../../../entities/operations/preview";
+import { sourceCatalogLabel } from "../../../entities/shared/metadata-catalogs";
 import { StatusBanner } from "../../../shared/ui/StatusBanner";
 import {
   filesSourceLocation,
@@ -152,6 +153,9 @@ export function ManualOrganizeFilePlan({
                     : ""}
                   {item.mediaIdentity?.mediaType != null
                     ? ` · ${mediaTypeLabel(item.mediaIdentity.mediaType)}`
+                    : ""}
+                  {item.mediaIdentity?.sourceCatalog
+                    ? ` · 片库：${sourceCatalogLabel(item.mediaIdentity.sourceCatalog)}`
                     : ""}
                 </dd>
               </div>

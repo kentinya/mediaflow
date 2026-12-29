@@ -23,11 +23,14 @@ from mediaflow.domain.parser import ParseResult
 from mediaflow.infrastructure.tmdb import HTTPTransport, HttpxTransport
 
 JAVINFO_PROVIDER_ID = "javinfo"
+_NORMAL_CATALOGS = ("fanza", "javbus", "javdb")
+_FC2_CATALOGS = ("javdb", "javarch")
 JAVINFO_CATALOGS = {
-    JAVINFO_PROVIDER_ID: "fanza",
-    "javinfo-javbus": "javbus",
-    "javinfo-javdb": "javdb",
-    "javinfo-javarch": "javarch",
+    JAVINFO_PROVIDER_ID: ("fanza",),
+    "javinfo-javbus": ("javbus",),
+    "javinfo-javdb": ("javdb",),
+    "javinfo-javarch": ("javarch",),
+    "javinfo-multi": (*_NORMAL_CATALOGS, "javarch"),
 }
 _API_URL = "https://api.javinfo.dev"
 _NOT_FOUND = object()
@@ -133,14 +136,15 @@ class JavinfoProvider:
         provider_id: str = JAVINFO_PROVIDER_ID,
     ) -> None:
         self.provider_id = provider_id
-        self._source = JAVINFO_CATALOGS[provider_id]
+        self._catalogs = JAVINFO_CATALOGS[provider_id]
         self._session = session
 
     def accepts_catalog_number(self, number: str) -> bool:
-        is_fc2 = number.startswith("FC2-PPV-")
-        if self._source == "javarch":
-            return is_fc2
-        return not is_fc2 or self._source == "javdb"
+        return bool(self._catalogs_for(number))
+
+    def _catalogs_for(self, number: str) -> tuple[str, ...]:
+        supported = _FC2_CATALOGS if number.startswith("FC2-PPV-") else _NORMAL_CATALOGS
+        return tuple(catalog for catalog in self._catalogs if catalog in supported)
 
     def probe_connection(self, policy: MetadataPolicy) -> None:
         profile = self._session.get("/profile", {}, policy)
@@ -157,7 +161,8 @@ class JavinfoProvider:
         code = normalize_catalog_number(provider_id)
         if code is None:
             raise MetadataError(MetadataErrorCode.INVALID_REQUEST, "enter one catalog number")
-        if not self.accepts_catalog_number(code):
+        catalogs = self._catalogs_for(code)
+        if not catalogs:
             raise MetadataError(MetadataErrorCode.NOT_FOUND, "catalog does not support this number")
         policy = policy or MetadataPolicy("javinfo-default", self.provider_id)
         language = "ja" if (policy.language or "").lower().split("-", 1)[0] == "ja" else "en"
@@ -173,9 +178,12 @@ class JavinfoProvider:
         else:
             self._session.cache.invalidate(key)
         try:
-            document = self._session.get("/movie", {"q": code, "providers": self._source}, policy)
+            document = self._session.get(
+                "/movie", {"q": code, "providers": ",".join(catalogs)}, policy
+            )
             result = document.get("result")
-            if document.get("source") != self._source or not isinstance(result, dict):
+            source = document.get("source")
+            if source not in catalogs or not isinstance(result, dict):
                 raise _malformed()
             returned = result.get("dvdId")
             if not isinstance(returned, str) or normalize_catalog_number(returned) is None:
@@ -205,6 +213,7 @@ class JavinfoProvider:
             year=int(release_date[:4]) if release_date else None,
             release_date=release_date,
             canonical_release_date=release_date,
+            source_catalog=source,
         )
         self._session.cache.put(key, identity, policy.cache_policy.details_ttl)
         return identity

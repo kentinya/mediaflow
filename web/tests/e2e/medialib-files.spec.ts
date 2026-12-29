@@ -946,6 +946,11 @@ test("MediaLibrary updates the current list in the background", async ({
 }) => {
   await page.clock.install();
   await openMediaLibrary(page);
+  // The fixture automatically loads a second page; wait for it so its request
+  // cannot stand in for the background refresh of the page containing poster.jpg.
+  await expect(
+    page.getByRole("row", { name: "文件条目 fanart.jpg" }),
+  ).toBeVisible();
   const table = page.getByRole("table");
   const rowsBefore = (await table.boundingBox())!.y;
   let release!: () => void;
@@ -953,22 +958,19 @@ test("MediaLibrary updates the current list in the background", async ({
     release = resolve;
   });
   let requested = false;
-  await page.route(
-    /\/api\/media-libraries\/movies\/files(?:\?|$)/,
-    async (route) => {
-      requested = true;
-      const response = await route.fetch();
-      const document = await response.json();
-      await waiting;
-      const entries = document.entries.map(
-        (entry: { name: string; path: string }) =>
-          entry.name === "poster.jpg"
-            ? { ...entry, name: "updated.jpg", path: "updated.jpg" }
-            : entry,
-      );
-      await route.fulfill({ response, json: { ...document, entries } });
-    },
-  );
+  await page.route(/\/api\/media-libraries\/movies\/files$/, async (route) => {
+    requested = true;
+    const response = await route.fetch();
+    const document = await response.json();
+    await waiting;
+    const entries = document.entries.map(
+      (entry: { name: string; path: string }) =>
+        entry.name === "poster.jpg"
+          ? { ...entry, name: "updated.jpg", path: "updated.jpg" }
+          : entry,
+    );
+    await route.fulfill({ response, json: { ...document, entries } });
+  });
   try {
     await page.clock.fastForward(30_000);
     await expect.poll(() => requested).toBe(true);

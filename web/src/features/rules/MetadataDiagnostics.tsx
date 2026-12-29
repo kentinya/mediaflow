@@ -5,6 +5,11 @@ import {
   type RuleFormAuthority,
   type RuleFormValue,
 } from "../../entities/rules/rules-form";
+import {
+  metadataCatalogLabel,
+  multiCatalogProviderId,
+  sourceCatalogLabel,
+} from "../../entities/shared/metadata-catalogs";
 import { fetchRuleFormAuthority } from "../../shared/api/rules-workspace-api";
 import {
   runRulesObjectAnalysis,
@@ -556,6 +561,7 @@ export function MetadataDiagnostics({
       text(result.status) ??
       (model.outcome === "failed" ? "provider_error" : model.outcome);
     const identity = record(result.identity);
+    const sourceCatalog = text(identity?.sourceCatalog);
     const candidates = candidatesOf(result);
     const failed = model.outcome === "failed";
     return (
@@ -581,6 +587,9 @@ export function MetadataDiagnostics({
             识别身份：{text(identity.title) ?? "-"}
             {typeof identity.year === "number" ? `（${identity.year}）` : ""}
             {text(identity.mediaType) === "tv" ? " · 剧集" : " · 电影"}
+            {sourceCatalog
+              ? ` · 片库：${sourceCatalogLabel(sourceCatalog)}`
+              : ""}
           </p>
         ) : null}
         {candidates.length > 0 ? (
@@ -662,9 +671,11 @@ export function MetadataDiagnostics({
         <section className="mf-rules-metadata-probe">
           <h3>查询指定媒体</h3>
           <p className="mf-rules-test-evidence">
-            {catalogLookup
-              ? `按完整番号查询 ${catalog}；成功查询可能消耗账户余额。`
-              : "按当前策略查询一部电影或剧集。"}
+            {values.providerId === multiCatalogProviderId
+              ? "按完整番号合并查询适用片库；成功查询可能消耗账户余额。"
+              : catalogLookup
+                ? `按完整番号查询 ${catalog}；成功查询可能消耗账户余额。`
+                : "按当前策略查询一部电影或剧集。"}
           </p>
           <div className="mf-rules-object-test-inputs">
             <label>
@@ -714,4 +725,3 @@ export function MetadataDiagnostics({
     </section>
   );
 }
-import { metadataCatalogLabel } from "../../entities/shared/metadata-catalogs";

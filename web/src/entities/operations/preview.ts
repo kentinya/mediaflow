@@ -144,6 +144,7 @@ export interface ManualPreviewDestinationModel {
 export interface ManualPreviewMediaIdentityModel {
   readonly provider: string | null;
   readonly providerId: string | null;
+  readonly sourceCatalog?: string;
   readonly mediaType: string | null;
   readonly title: string | null;
   readonly originalTitle: string | null;
@@ -692,9 +693,11 @@ function normalizeMediaIdentity(
     return null;
   }
   try {
+    const sourceCatalog = optionalText(source, "sourceCatalog");
     return {
       provider: optionalText(source, "provider"),
       providerId: optionalText(source, "providerId"),
+      ...(sourceCatalog === null ? {} : { sourceCatalog }),
       mediaType: optionalText(source, "mediaType"),
       title: optionalText(source, "title"),
       originalTitle: optionalText(source, "originalTitle"),

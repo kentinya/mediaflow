@@ -149,6 +149,46 @@ class JavinfoTests(unittest.TestCase):
                 self.assertEqual(failed.exception.code, MetadataErrorCode.NOT_FOUND)
         self.assertEqual(self.calls, [])
 
+    def test_multi_catalog_pins_one_applicable_set_per_number_and_records_winner(self):
+        provider = JavinfoProvider(self.session, "javinfo-multi")
+        cases = [
+            ("DEMO-123", "fanza,javbus,javdb", "javbus", "DEMO-123"),
+            ("fc2-1234567", "javdb,javarch", "javarch", "FC2-PPV-1234567"),
+        ]
+        for number, catalogs, winner, canonical in cases:
+            with self.subTest(number=number):
+                self.responses.append(httpx.Response(200, json=_release(canonical, winner)))
+                found = provider.get_movie(number)
+                self.assertEqual(found.provider_id, canonical)
+                self.assertEqual(found.provider, "javinfo-multi")
+                self.assertEqual(found.source_catalog, winner)
+                self.assertEqual(provider.get_movie(canonical), found)
+                self.assertEqual(
+                    dict(self.calls[-1].url.params), {"q": canonical, "providers": catalogs}
+                )
+        self.assertEqual(len(self.calls), 2)
+
+    def test_multi_catalog_misses_mismatches_and_wrong_sources_do_not_fan_out_again(self):
+        provider = JavinfoProvider(self.session, "javinfo-multi")
+        for response, code in (
+            (httpx.Response(404), MetadataErrorCode.NOT_FOUND),
+            (
+                httpx.Response(200, json=_release("FC2-1234568", "javarch")),
+                MetadataErrorCode.NOT_FOUND,
+            ),
+            (
+                httpx.Response(200, json=_release("FC2-1234567", "fanza")),
+                MetadataErrorCode.MALFORMED_RESPONSE,
+            ),
+        ):
+            self.responses.append(response)
+            calls_before = len(self.calls)
+            with self.assertRaises(MetadataError) as failed:
+                provider.get_movie("FC2-1234567", force_refresh=True)
+            self.assertEqual(failed.exception.code, code)
+            self.assertEqual(len(self.calls), calls_before + 1)
+            self.assertEqual(self.calls[-1].url.params["providers"], "javdb,javarch")
+
     def test_service_factory_shares_account_across_lazily_selected_catalogs(self):
         factory = LazyMetadataProviderRegistryFactory(metadata_provider_registry_from_environment)
         with (

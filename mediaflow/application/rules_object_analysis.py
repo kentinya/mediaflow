@@ -740,6 +740,7 @@ class RulesObjectAnalysisService:
             {
                 "provider": _bounded(identity.provider, 96),
                 "providerId": _bounded(identity.provider_id, 128),
+                **({"sourceCatalog": identity.source_catalog} if identity.source_catalog else {}),
                 "mediaType": identity.media_type.value,
                 "title": _bounded(identity.title, 512),
                 "year": identity.canonical_year,
