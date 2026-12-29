@@ -1757,7 +1757,7 @@ describe("RulesWorkspacePage purpose-built family forms", () => {
     ).toBe(edited);
   });
 
-  it("Naming keeps the actual Movie/TV template families and variable hints", async () => {
+  it("Naming shows templates by mode and keeps hidden values and validation recoverable", async () => {
     stubRules();
     authStore.setToken("rules-token");
     renderApp("/rules?section=namingPolicies");
@@ -1765,6 +1765,7 @@ describe("RulesWorkspacePage purpose-built family forms", () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "添加命名规则" }));
     const dialog = await screen.findByRole("dialog", { name: "添加命名规则" });
+    const form = within(dialog);
 
     // Real template families are not collapsed into reference examples.
     for (const field of [
@@ -1775,9 +1776,43 @@ describe("RulesWorkspacePage purpose-built family forms", () => {
       "单集文件名模板",
       "多集文件名模板",
     ])
-      expect(within(dialog).getByLabelText(field)).toBeVisible();
-    expect(within(dialog).getByText("缺失字段")).toBeVisible();
-    expect(within(dialog).getByText(/可用变量/)).toBeVisible();
+      expect(form.getByLabelText(field)).toBeVisible();
+    expect(form.getByText("缺失字段")).toBeVisible();
+    expect(form.getByText(/可用变量/)).toBeVisible();
+
+    const mode = form.getByLabelText("应用方式");
+    const directoryLabel = /^电影目录模板/;
+    const toggle = () => form.getByLabelText("为每部电影创建子目录");
+    const directory = () => form.getByLabelText(directoryLabel);
+    await user.selectOptions(mode, "movie");
+    expect(form.queryByLabelText("单集文件名模板")).toBeNull();
+    fireEvent.change(directory(), { target: { value: "番号 {provider_id}" } });
+    await user.click(toggle());
+    expect(form.queryByLabelText(directoryLabel)).toBeNull();
+    expect(form.getByLabelText("电影文件名模板")).toBeVisible();
+    await user.selectOptions(mode, "tv");
+    expect(form.queryByLabelText("电影文件名模板")).toBeNull();
+    expect(form.getByLabelText("单集文件名模板")).toBeVisible();
+    await user.selectOptions(mode, "auto");
+    expect(form.getByLabelText("单集文件名模板")).toBeVisible();
+    expect(toggle()).not.toBeChecked();
+    await user.click(toggle());
+    expect(directory()).toHaveValue("番号 {provider_id}");
+
+    await user.click(directory());
+    fireEvent.change(directory(), { target: { value: "../unsafe" } });
+    await user.click(toggle());
+    expect(directory()).toHaveAttribute("aria-invalid", "true");
+    await user.selectOptions(mode, "tv");
+    expect(directory()).toBeVisible();
+    await user.click(directory());
+    fireEvent.change(directory(), { target: { value: "{provider_id}" } });
+    expect(directory()).toHaveValue("{provider_id}");
+    await user.click(mode);
+    expect(form.queryByLabelText(directoryLabel)).toBeNull();
+    await user.selectOptions(mode, "movie");
+    await user.click(toggle());
+    expect(directory()).toHaveValue("{provider_id}");
   });
 
   it("Metadata only shows applicable LibreDMM locale fields and retains values when switching providers", async () => {

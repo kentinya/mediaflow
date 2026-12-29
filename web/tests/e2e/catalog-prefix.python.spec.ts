@@ -95,13 +95,40 @@ test("Rules groups recognized catalog numbers in the exact Files plan and keeps 
   const movieDirectory = naming.getByRole("checkbox", {
     name: "为每部电影创建子目录",
   });
+  const namingMode = naming.getByLabel("应用方式", { exact: true });
+  const directoryTemplate = naming.getByLabel(/电影目录模板/);
+  const movieFilename = naming.getByLabel(/电影文件名模板/);
+  const seriesDirectory = naming.getByLabel(/剧集目录模板/);
   await expect(movieDirectory).toBeChecked();
+  await expect(seriesDirectory).toHaveCount(0);
+  await namingMode.selectOption("tv");
+  await expect(movieFilename).toHaveCount(0);
+  await expect(seriesDirectory).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 640 });
+  await seriesDirectory.scrollIntoViewIfNeeded();
+  await naming.screenshot({
+    path: testInfo.outputPath("naming-tv-narrow.png"),
+  });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await namingMode.selectOption("auto");
+  await expect(seriesDirectory).toBeVisible();
+  await expect(directoryTemplate).toHaveValue("{provider_id}");
+  await namingMode.selectOption("movie");
   await movieDirectory.uncheck();
-  await expect(naming.getByLabel(/电影目录模板/)).toBeDisabled();
+  await expect(directoryTemplate).toHaveCount(0);
+  await expect(movieFilename).toHaveValue("{provider_id}.{ext}");
+  await movieFilename.scrollIntoViewIfNeeded();
+  await naming.screenshot({
+    path: testInfo.outputPath("naming-movie-no-directory-desktop.png"),
+  });
   await naming.getByRole("button", { name: "保存", exact: true }).click();
   await expect(naming).toHaveCount(0);
   await editCatalogPolicy();
   await expect(movieDirectory).not.toBeChecked();
+  await expect(directoryTemplate).toHaveCount(0);
+  await movieDirectory.check();
+  await expect(directoryTemplate).toHaveValue("{provider_id}");
+  await movieDirectory.uncheck();
 
   expect(
     (await page.request.post("/__harness__/register-manual-worker")).ok(),

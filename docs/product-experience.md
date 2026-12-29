@@ -122,6 +122,9 @@ To keep different catalog numbers together, enable catalog-prefix grouping on a
 classification rule, with an optional base directory. Sample numbers in the single-rule
 test show the exact relative path without a catalog request. Turn off the per-movie
 directory in the Naming Policy if the files should sit directly in that group.
+The Naming Policy editor shows templates for its selected application mode.
+Turning off the per-movie directory hides its template. Hidden templates keep
+their values and remain available for correction if validation finds an error.
 The separate complete-flow check evaluates the exact published graph, recognition
 competition and safe destination composition without probing destination Storage. A passing check
 does not establish destination reachability or grant execution authority. See

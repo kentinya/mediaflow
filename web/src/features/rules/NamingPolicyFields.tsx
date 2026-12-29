@@ -62,6 +62,7 @@ function NamingTemplateEditor({
   value,
   variables,
   onChange,
+  onFocusChange,
 }: {
   readonly id: string;
   readonly label: string;
@@ -72,6 +73,7 @@ function NamingTemplateEditor({
   readonly value: string;
   readonly variables: readonly string[];
   readonly onChange: (next: string) => void;
+  readonly onFocusChange: (focused: boolean) => void;
 }) {
   const [composing, setComposing] = useState(false);
   const mirrorRef = useRef<HTMLDivElement | null>(null);
@@ -138,6 +140,8 @@ function NamingTemplateEditor({
           onCompositionStart={() => setComposing(true)}
           onCompositionEnd={() => setComposing(false)}
           onChange={(event) => onChange(event.target.value)}
+          onFocus={() => onFocusChange(true)}
+          onBlur={() => onFocusChange(false)}
         />
       </div>
     </RuleField>
@@ -157,7 +161,10 @@ const TV_TEMPLATE_FIELDS = new Set([
 
 export function NamingPolicyFields(props: PolicyFormProps) {
   const { authority, values, disabled, onChange } = props;
+  const [editingTemplate, setEditingTemplate] = useState<string | null>(null);
   const useMovieDirectory = values.useMovieDirectory !== false;
+  const usesMovieTemplates = values.mediaTypeMode !== "tv";
+  const usesTvTemplates = values.mediaTypeMode !== "movie";
   const {
     limits,
     id,
@@ -170,13 +177,29 @@ export function NamingPolicyFields(props: PolicyFormProps) {
     requiredHint,
   } = policyFormFields(props);
   const templates = authority.enums.namingTemplates;
-  const movieTemplates = templates.filter((item) =>
-    MOVIE_TEMPLATE_FIELDS.has(item),
+  // All templates still pass the same save validation. Keep an inactive
+  // template reachable when it needs correction and until editing ends.
+  const needsCorrection = (field: string) =>
+    issue(field) !== undefined || editingTemplate === field;
+  const movieTemplates = templates.filter(
+    (field) =>
+      MOVIE_TEMPLATE_FIELDS.has(field) &&
+      ((usesMovieTemplates &&
+        (field !== "directoryTemplate" || useMovieDirectory)) ||
+        needsCorrection(field)),
   );
-  const tvTemplates = templates.filter((item) => TV_TEMPLATE_FIELDS.has(item));
+  const tvTemplates = templates.filter(
+    (field) =>
+      TV_TEMPLATE_FIELDS.has(field) &&
+      (usesTvTemplates || needsCorrection(field)),
+  );
   const otherTemplates = templates.filter(
     (item) => !MOVIE_TEMPLATE_FIELDS.has(item) && !TV_TEMPLATE_FIELDS.has(item),
   );
+  const showMovieSection = usesMovieTemplates || movieTemplates.length > 0;
+  const showTvSection = usesTvTemplates || tvTemplates.length > 0;
+  const tvStep = 3 + Number(showMovieSection);
+  const otherStep = tvStep + Number(showTvSection);
   // One central variable reference below; repeating the whole variable list
   // under every template made long templates unreadable (Slice54 RO-2).
   const template = (field: string, hint?: string, required = false) => (
@@ -187,12 +210,11 @@ export function NamingPolicyFields(props: PolicyFormProps) {
       hint={hint}
       error={issue(field)}
       required={required}
-      disabled={
-        disabled || (field === "directoryTemplate" && !useMovieDirectory)
-      }
+      disabled={disabled}
       value={namingTemplateValue(field, values, authority)}
       variables={authority.enums.namingVariables}
       onChange={(next) => onChange(field, next)}
+      onFocusChange={(focused) => setEditingTemplate(focused ? field : null)}
     />
   );
   return (
@@ -215,32 +237,38 @@ export function NamingPolicyFields(props: PolicyFormProps) {
           tv: "电视剧模板",
         })}
       </RuleFormSection>
-      <RuleFormSection key="movie" title="电影模板" step={3}>
-        <label className="mf-rules-switch mf-rules-field-full">
-          <input
-            type="checkbox"
-            checked={useMovieDirectory}
-            disabled={disabled}
-            onChange={(event) =>
-              onChange("useMovieDirectory", event.target.checked)
-            }
-          />
-          <span>为每部电影创建子目录</span>
-        </label>
-        {movieTemplates.map((field) => template(field, undefined, true))}
-      </RuleFormSection>
-      <RuleFormSection key="tv" title="剧集模板" step={4}>
-        {tvTemplates.map((field) => template(field, undefined, true))}
-      </RuleFormSection>
+      {showMovieSection && (
+        <RuleFormSection key="movie" title="电影模板" step={3}>
+          {usesMovieTemplates && (
+            <label className="mf-rules-switch mf-rules-field-full">
+              <input
+                type="checkbox"
+                checked={useMovieDirectory}
+                disabled={disabled}
+                onChange={(event) =>
+                  onChange("useMovieDirectory", event.target.checked)
+                }
+              />
+              <span>为每部电影创建子目录</span>
+            </label>
+          )}
+          {movieTemplates.map((field) => template(field, undefined, true))}
+        </RuleFormSection>
+      )}
+      {showTvSection && (
+        <RuleFormSection key="tv" title="剧集模板" step={tvStep}>
+          {tvTemplates.map((field) => template(field, undefined, true))}
+        </RuleFormSection>
+      )}
       {otherTemplates.length > 0 && (
-        <RuleFormSection key="other" title="其他模板" step={5}>
+        <RuleFormSection key="other" title="其他模板" step={otherStep}>
           {otherTemplates.map((field) => template(field, undefined, true))}
         </RuleFormSection>
       )}
       <RuleFormSection
         key="variables"
         title="变量与缺失处理"
-        step={otherTemplates.length > 0 ? 6 : 5}
+        step={otherStep + Number(otherTemplates.length > 0)}
       >
         <p className="mf-rules-variable-list mf-rules-field-full">
           可用变量:

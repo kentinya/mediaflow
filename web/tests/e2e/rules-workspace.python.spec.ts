@@ -978,9 +978,11 @@ test.describe("Rules workspace experience (real Python)", () => {
           await expect(card.getByRole("alert")).toContainText("花括号格式无效");
           expect(calls.filter((call) => call.method === "PUT")).toHaveLength(0);
           await movieDirectory.fill(original.directoryTemplate);
+          await card.getByLabel("应用方式").selectOption("auto");
           await expect(
             card.getByLabel(templates.seasonDirectoryTemplate),
           ).toHaveValue("Season {season:02}");
+          await card.getByLabel("应用方式").selectOption(mediaTypeMode);
         } else {
           const second = await other.newPage();
           await connectOn(second, path);
