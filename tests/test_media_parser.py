@@ -193,6 +193,37 @@ class MediaParserTests(unittest.TestCase):
                 for field, value in expected.items():
                     self.assertEqual(getattr(result, field), value, field)
 
+    def test_release_notes_stay_out_of_title_without_changing_filename_tags(self) -> None:
+        filename = (
+            "里约大冒险【国版新索原盘 上译国配 中字】 "
+            "Rio.2011.CHN.2D.Blu-ray.1080p.AVC.DTS-HD.MA.5.1-doraemon.iso"
+        )
+        result = self.parser.parse(context(filename))
+        self.assertEqual(result.title_candidate, "里约大冒险 Rio")
+        self.assertEqual(result.year, 2011)
+        self.assertEqual(result.resolution_tag, "1080p")
+        self.assertEqual(result.source_tag, "BLURAY")
+        self.assertEqual(result.video_codec_tag, "H264")
+        self.assertEqual(result.audio_codec_tag, "DTS-HD MA")
+        self.assertEqual(result.audio_channels_tag, "5.1")
+        self.assertEqual(result.release_group, "doraemon")
+        self.assertEqual(result.extension, "iso")
+        self.assertEqual(result.original_filename, filename)
+        self.assertIn("国版新索原盘 上译国配 中字", result.normalized_filename)
+
+    def test_only_whole_recognized_bracket_notes_are_removed(self) -> None:
+        for filename, title in (
+            ("片名[上译国配]（中英双字）【港版原盘】副标题.mkv", "片名 副标题"),
+            ("(500).Days.of.Summer.(2009).[1080p].mkv", "(500) Days of Summer"),
+            ("片名【中字往事】（终章）[上译国配].2024.mkv", "片名【中字往事】（终章）"),
+            ("片名【中字 往事】[传说].2024.mkv", "片名【中字 往事】[传说]"),
+            ("片名【关于[国配]的往事】[中字].2024.mkv", "片名【关于[国配]的往事】"),
+            ("片名【中字.2024.mkv", "片名【中字"),
+            ("片名 国配 中字.2024.mkv", "片名 国配 中字"),
+        ):
+            with self.subTest(filename=filename):
+                self.assertEqual(self.parser.parse(context(filename)).title_candidate, title)
+
     def test_conflicts_are_preserved_as_warnings_and_alternatives(self) -> None:
         result = self.parser.parse(
             context("Movie.2020.S01E01.mkv", "Other Movie 2019", "Season 02")

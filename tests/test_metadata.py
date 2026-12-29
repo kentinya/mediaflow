@@ -3,6 +3,7 @@ from __future__ import annotations
 import threading
 import unittest
 from dataclasses import replace
+from unittest.mock import Mock
 
 from mediaflow.application.classification import (
     ClassificationPolicyRegistry,
@@ -1132,6 +1133,41 @@ class LocalizedProvider(FakeProvider):
 
 
 class MetadataServiceAndCacheTests(unittest.TestCase):
+    def test_movie_release_note_filename_reaches_existing_bilingual_fallback(self) -> None:
+        filename = (
+            "里约大冒险【国版新索原盘 上译国配 中字】 "
+            "Rio.2011.CHN.2D.Blu-ray.1080p.AVC.DTS-HD.MA.5.1-doraemon.iso"
+        )
+        parsed = MediaParserService().parse(FileContext("local", "source", filename, filename))
+        candidate = MediaCandidate("tmdb", "46195", MediaType.MOVIE, "里约大冒险", "Rio", 2011)
+        provider = Mock(
+            spec=FakeProvider, provider_id="tmdb", capabilities=FakeProvider.capabilities
+        )
+        provider.search_movie.side_effect = lambda query, *args, **kwargs: (
+            (candidate,) if query.title_candidate in {"里约大冒险", "Rio"} else ()
+        )
+        provider.get_movie.return_value = MediaIdentity(
+            "tmdb", "46195", MediaType.MOVIE, "里约大冒险", "Rio", 2011
+        )
+        result = MetadataIdentificationService(MetadataProviderRegistry((provider,))).identify(
+            RecognitionResult(RecognitionType("movie", "Movie"), "rule-movie"),
+            parsed,
+            policy(),
+        )
+
+        self.assertEqual(
+            [
+                (query.title_candidate, query.year)
+                for (query, _), _ in provider.search_movie.call_args_list
+            ],
+            [("里约大冒险 Rio", 2011), ("里约大冒险", 2011), ("Rio", 2011)],
+        )
+        self.assertEqual(result.status, MetadataIdentificationStatus.MATCHED)
+        self.assertEqual(result.identity.provider_id, "46195")
+        self.assertEqual(result.match.score, 100)
+        self.assertEqual(len(result.match.candidate_scores), 1)
+        provider.get_movie.assert_called_once()
+
     def test_region_adjusted_search_year_is_replaced_by_bounded_canonical_details(self) -> None:
         search = {
             "total_pages": 1,

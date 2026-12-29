@@ -121,15 +121,21 @@ SEASON_DIRECTORY = re.compile(r"(?i)^(?:season[ ._-]*|s)0*(\d{1,2})$")
 CHINESE_SEASON_DIRECTORY = re.compile(r"^第[ ]*0*(\d{1,2})[ ]*季$")
 MALFORMED_EPISODE = re.compile(r"(?i)(?:S\d{1,2}E(?!\d)|SXXE\d|S\d{1,2}EXX)")
 GENERIC_DIRECTORIES = {"downloads", "download", "movies", "movie", "tv", "media", "video", "videos"}
+_FILENAME_SEPARATORS = re.compile(r"[\s._\[\]{}()]+")
+_TITLE_BRACKET_PAIRS = dict(zip("[【(（［{", "]】)）］}", strict=True))
+_TITLE_BRACKET = re.compile(r"[\[\]【】()（）［］{}]")
+_RELEASE_NOTE_SEPARATOR = re.compile(r"[\s._,，、+]+")
+_RELEASE_NOTE_TOKEN = re.compile(
+    r"(?:国版|港版|台版|日版|美版)?(?:新索|蓝光)?原盘"
+    r"|(?:上译|央视)?国配|(?:国语|普通话|粤语)配音|粤配|国粤双语"
+    r"|中字|中英双字|(?:中文|中英|简中|繁中|简体|繁体|双语|无)字幕"
+)
 
 
 class FilenameNormalizer:
     @staticmethod
     def normalize(value: str) -> str:
-        value = value.replace("\u00a0", " ").replace("\u3000", " ")
-        value = re.sub(r"[._]+", " ", value)
-        value = re.sub(r"[\[\]{}()]", " ", value)
-        return re.sub(r"\s+", " ", value).strip()
+        return _FILENAME_SEPARATORS.sub(" ", value).strip()
 
 
 @dataclass(frozen=True)
@@ -207,7 +213,7 @@ class FilenameParser:
             match.span() for match in hdr_matches + version_matches + noise_matches
         )
         boundary = min((span[0] for span in boundary_spans), default=len(normalized))
-        title = _clean_title(normalized[:boundary])
+        title = _filename_title(stem, boundary if boundary_spans else None)
         release_group = self._release_group(stem, normalized, bool(boundary_spans))
         if release_group and title.endswith("-" + release_group):
             title = title[: -(len(release_group) + 1)].rstrip()
@@ -535,6 +541,43 @@ def _all_rules(value: str, rules) -> tuple[tuple[str, ...], tuple[re.Match[str],
 
 def _span(match: re.Match[str] | None) -> tuple[int, int] | None:
     return match.span() if match else None
+
+
+def _filename_title(stem: str, boundary: int | None) -> str:
+    if boundary is not None:
+        # Map the evidence boundary back to the stem, where title brackets still exist.
+        end = boundary
+        for separator in _FILENAME_SEPARATORS.finditer(stem):
+            if separator.start() >= end:
+                break
+            end += len(separator[0]) - (1 if separator.start() else 0)
+        # Do not keep the opening bracket of a year, episode or technical suffix.
+        stem = stem[:end].rstrip().rstrip("._ \t([{（【［")
+
+    return _clean_title(re.sub(r"[._]+", " ", _without_release_notes(stem)))
+
+
+def _without_release_notes(title: str) -> str:
+    # Only remove complete top-level groups, not a note-like phrase nested in a title.
+    closers: list[str] = []
+    parts: list[str] = []
+    start = kept_from = 0
+    for bracket in _TITLE_BRACKET.finditer(title):
+        value = bracket[0]
+        if closer := _TITLE_BRACKET_PAIRS.get(value):
+            if not closers:
+                start = bracket.start()
+            closers.append(closer)
+        elif closers and value == closers[-1]:
+            closers.pop()
+            if not closers:
+                content = title[start + 1 : bracket.start()]
+                tokens = _RELEASE_NOTE_SEPARATOR.split(content.strip())
+                if all(_RELEASE_NOTE_TOKEN.fullmatch(token) for token in tokens):
+                    parts.append(title[kept_from:start])
+                    kept_from = bracket.end()
+    parts.append(title[kept_from:])
+    return " ".join(parts)
 
 
 def _clean_title(value: str) -> str:
