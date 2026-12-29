@@ -16,6 +16,7 @@ from mediaflow.application.metadata import (
     MetadataCacheKey,
     MetadataIdentificationService,
     MetadataProviderRegistry,
+    _title_variants,
 )
 from mediaflow.application.strategy_test import strategy_runner_from_configuration
 from mediaflow.domain.classification import ClassificationContext, ClassificationStatus
@@ -734,6 +735,26 @@ class CandidateMatcherTests(unittest.TestCase):
 
 
 class BilingualTitleTests(unittest.TestCase):
+    def test_bracketed_chinese_title_variants_keep_the_complete_title(self):
+        for title, parts in (
+            ("[三体] Three-Body", ("三体", "Three-Body")),
+            (
+                "[山间来信，海上回声] Echoes Across the Water",
+                ("山间来信，海上回声", "Echoes Across the Water"),
+            ),
+            ("三体 Three-Body", ("三体", "Three-Body")),
+            ("A计划", ()),
+            ("X战警", ()),
+            ("星河 [回声] Echoes Across the Water", ()),
+            ("[星河] Echoes (Across the Water)", ()),
+            ("[星河 [回声]] Echoes Across the Water", ()),
+            ("[原盘 中字] Echoes Across the Water", ()),
+            ("[星河 Echoes Across the Water", ()),
+            ("[星河] 2023", ()),
+        ):
+            with self.subTest(title=title):
+                self.assertEqual((title, *parts), _title_variants(title))
+
     @staticmethod
     def tv(provider_id, title, year, **extra):
         return {"id": provider_id, "name": title, "first_air_date": f"{year}-01-01", **extra}
@@ -1027,24 +1048,26 @@ class BilingualTitleTests(unittest.TestCase):
         season = FakeResponse(
             200, {"name": "Season 1", "episodes": [{"episode_number": 1, "name": "One"}]}
         )
-        result, calls = self.identify(
-            "锦衣之下 Under the Power.2019.S01E01.mkv",
-            (self.search(), self.search(work), FakeResponse(200, work), season),
-            max_provider_requests=4,
-        )
-        self.assertEqual(MetadataIdentificationStatus.MATCHED, result.status)
-        self.assertEqual((1,), result.identity.episodes)
-        self.assertEqual(
-            [("锦衣之下 Under the Power", 2019), ("锦衣之下", 2019)], self.searches(calls)
-        )
-        self.assertTrue(calls[-1][1].endswith("/tv/100/season/1"))
-        result, calls = self.identify(
-            "锦衣之下 Under the Power.2019.S01E01.mkv",
-            (self.search(),),
-            max_provider_requests=3,
-        )
-        self.assertEqual(MetadataIdentificationStatus.NOT_FOUND, result.status)
-        self.assertEqual(1, len(calls))
+        for title in ("锦衣之下 Under the Power", "[锦衣之下] Under the Power"):
+            with self.subTest(title=title):
+                filename = f"{title}.2019.S01E01.mkv"
+                result, calls = self.identify(
+                    filename,
+                    (self.search(), self.search(work), FakeResponse(200, work), season),
+                    max_provider_requests=4,
+                )
+                self.assertEqual(MetadataIdentificationStatus.MATCHED, result.status)
+                self.assertEqual((1,), result.identity.episodes)
+                self.assertEqual([(title, 2019), ("锦衣之下", 2019)], self.searches(calls))
+                self.assertEqual(4, len(calls))
+                self.assertTrue(calls[-1][1].endswith("/tv/100/season/1"))
+                result, calls = self.identify(
+                    filename,
+                    (self.search(),),
+                    max_provider_requests=3,
+                )
+                self.assertEqual(MetadataIdentificationStatus.NOT_FOUND, result.status)
+                self.assertEqual(1, len(calls))
 
     def test_technical_failure_is_not_an_empty_search(self):
         result, calls = self.identify("锦衣之下 Under the Power.2019.mkv", (FakeResponse(403),))

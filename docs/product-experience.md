@@ -198,7 +198,9 @@ Task Center continuation reopens the exact preparation in place.
 When an exact plan is ready, review each primary file and its attached evidence. A metadata or
 classification decision saves only that legal decision and requests zero-mutation reanalysis. The
 resulting exact summary must be reviewed before confirmation. Exact-number policies show the
-matched catalog. Ordinary and FC2 numbers can use the same LibreDMM or multi-catalog policy.
+matched catalog. If a file has neither a usable work title nor a TMDB reference, supply the title in
+metadata correction; the ResourceLibrary root is not used as a search title.
+Ordinary and FC2 numbers can use the same LibreDMM or multi-catalog policy.
 When LibreDMM returns several works for a number, choose the correct work and reanalyze.
 When no exact number matches, enter one number in the existing metadata correction form and
 reanalyze before checking the updated destination. A pending or failed station lookup is not

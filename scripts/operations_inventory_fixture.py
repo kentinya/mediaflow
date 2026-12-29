@@ -284,6 +284,7 @@ YEARLESS_BILINGUAL_WORKS = {
 _BILINGUAL_QUERIES = {
     "锦衣之下": (_BILINGUAL_OLDER, _BILINGUAL_FIRST, _BILINGUAL_SECOND),
     "锦衣之下 Under the Power": (_BILINGUAL_FIRST,),
+    "[锦衣之下] Under the Power": (_BILINGUAL_FIRST,),
     "绝代双骄 Handsome Siblings": (),
     "绝代双骄": (_BILINGUAL_OLDER, _BILINGUAL_SECOND),
     "Handsome Siblings": (_BILINGUAL_SECOND,),
@@ -363,7 +364,12 @@ class _SeasonProbeMetadataProvider(_YearSensitiveMetadataProvider):
         return probe if probe is not None else super().search_movie(query, policy, **kwargs)
 
     def search_tv(self, query, policy=None, **kwargs):
-        if getattr(query, "title_candidate", getattr(query, "title", query)) == "棋魂":
+        title = getattr(query, "title_candidate", getattr(query, "title", query))
+        if title in ("Source", ""):
+            self.search_calls.append(
+                {"mediaType": "tv", "title": title, "year": getattr(query, "year", None)}
+            )
+        if title == "棋魂":
             return (_NUMERIC_EPISODE_WORK,)
         probe = self._bilingual_probe_search("tv", query)
         if probe is not None:
@@ -503,6 +509,10 @@ def build_managed_state(
     (rules_picker_root / "边界空格目录 ").mkdir(parents=True, exist_ok=True)
     source_root.mkdir(parents=True, exist_ok=True)
     (incoming_root / "Incoming").mkdir(parents=True, exist_ok=True)
+    work_source = incoming_root / "Source"
+    work_source.mkdir()
+    for name in ("[锦衣之下] Under the Power.2019.S01E01.mkv", "S01E02.mkv"):
+        (work_source / name).write_bytes(b"work title fixture")
     source_file = source_root / "One.2001.mkv"
     source_file.write_bytes(b"synthetic browser media")
     (source_root / "Two.2002.mkv").write_bytes(b"second synthetic browser media")
@@ -869,6 +879,36 @@ def build_managed_state(
     )
     document["resourceLibraries"][0]["storagePath"] = ""
     document["resourceLibraries"][0]["displayRootPath"] = str(source_root)
+    document["resourceLibraries"].append(
+        {
+            "id": "work-title-probe",
+            "name": "剧集标题测试",
+            "storageId": "incoming-storage",
+            "storagePath": "Source",
+            "enabled": True,
+            "extensions": ["mkv"],
+            "stability": {
+                "minimumAgeSeconds": 0,
+                "modifiedThresholdSeconds": 0,
+                "stableSizeDurationSeconds": 0,
+            },
+        }
+    )
+    add_recognition_match(
+        document,
+        "B",
+        {
+            "id": "work-title-probe-library",
+            "priority": 151,
+            "score": 100,
+            "stopOnMatch": True,
+            "condition": {
+                "field": "resource_library_id",
+                "operator": "equals",
+                "value": "work-title-probe",
+            },
+        },
+    )
     document["mediaLibraries"][0]["rootPath"] = "Movies"
     if include_cross_storage_destinations:
         document["resourceLibraries"].append(

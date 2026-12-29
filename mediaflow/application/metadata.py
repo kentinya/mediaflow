@@ -9,6 +9,7 @@ from dataclasses import dataclass, replace
 from difflib import SequenceMatcher
 from typing import Any
 
+from mediaflow.application.media_parser import is_release_note
 from mediaflow.domain.catalog_number import filename_catalog_numbers, normalize_catalog_number
 from mediaflow.domain.metadata import (
     CandidateMatchResult,
@@ -147,6 +148,7 @@ _HAN_TITLE = rf"{_HAN_WORD}(?:[\s,，、.。!！?？;；:：…·—–“”‘
 _ENGLISH_TITLE = r"[A-Za-z0-9]+(?:[ '’&-]+[A-Za-z0-9]+)*"
 _TITLE_SEPARATOR = r"(?:\s+[-–—]\s+|\s*[:：|]\s*|\s+)"
 _BILINGUAL_TITLES = (
+    re.compile(rf"\[\s*({_HAN_TITLE})\s*\]\s+(?P<english>{_ENGLISH_TITLE})"),
     re.compile(rf"({_HAN_TITLE}){_TITLE_SEPARATOR}(?P<english>{_ENGLISH_TITLE})"),
     re.compile(rf"(?P<english>{_ENGLISH_TITLE}){_TITLE_SEPARATOR}({_HAN_TITLE})"),
 )
@@ -154,9 +156,12 @@ _BILINGUAL_TITLES = (
 
 def _bilingual_title_parts(title: str) -> tuple[str, ...]:
     # Require two separately written titles, not a script change inside A计划 or X战警.
+    title = title.strip()
     for pattern in _BILINGUAL_TITLES:
-        match = pattern.fullmatch(title.strip())
+        match = pattern.fullmatch(title)
         if match and re.search(r"[A-Za-z].*[A-Za-z]", match["english"]):
+            if title.startswith("[") and is_release_note(match[1]):
+                return ()
             return match.groups()
     return ()
 

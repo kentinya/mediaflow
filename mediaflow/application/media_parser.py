@@ -404,8 +404,8 @@ class PathParser:
     def __init__(self, options: ParserOptions | None = None) -> None:
         self.options = options or ParserOptions()
 
-    def parse(self, context: FileContext) -> PathParseResult:
-        directories = context.parent_directories or self._directories(context)
+    def parse(self, context: FileContext, *, resource_root: str | None = None) -> PathParseResult:
+        directories = _work_directories(context, resource_root)
         directories = tuple(
             value
             for value in directories
@@ -468,10 +468,21 @@ class PathParser:
                 return year, match.span()
         return None, None
 
-    @staticmethod
-    def _directories(context: FileContext) -> tuple[str, ...]:
-        path = context.parent_path or str(PurePosixPath(context.path.replace("\\", "/")).parent)
-        return tuple(part for part in PurePosixPath(path).parts if part not in {"/", "."})
+
+def _work_directories(
+    context: FileContext, resource_root: str | None, *, include_root: bool = False
+) -> tuple[str, ...]:
+    if resource_root is not None:
+        parent = PurePosixPath(context.path.lstrip("/")).parent
+        root = PurePosixPath(resource_root.lstrip("/"))
+        if not parent.is_relative_to(root):
+            return ()
+        directories = parent.relative_to(root).parts
+        return (root.name, *directories) if include_root and root.name else directories
+    if context.parent_directories:
+        return context.parent_directories
+    path = context.parent_path or str(PurePosixPath(context.path.replace("\\", "/")).parent)
+    return tuple(part for part in PurePosixPath(path).parts if part not in {"/", "."})
 
 
 class ParseResultMerger:
@@ -530,21 +541,25 @@ class MediaParserService:
         self.filename_parser = FilenameParser(self.options)
         self.path_parser = PathParser(self.options)
 
-    def parse(self, context: FileContext) -> ParseResult:
+    def parse(self, context: FileContext, *, resource_root: str | None = None) -> ParseResult:
         filename = self.filename_parser.parse(context)
-        path = self.path_parser.parse(context)
+        path = self.path_parser.parse(context, resource_root=resource_root)
         return ParseResultMerger.merge(filename, path)
 
 
-def tagged_tv_directory(context: FileContext, parsed: ParseResult) -> tuple[str, int | None] | None:
+def tagged_tv_directory(
+    context: FileContext, parsed: ParseResult, *, resource_root: str | None = None
+) -> tuple[str, int | None] | None:
     """Read a tagged series folder immediately above the file or its season folder."""
-    if not context.parent_directories or parsed.nfo_media_type is NfoMediaType.MOVIE:
+    # A deliberately tagged library root can supply an explicit ID, not a title.
+    directories = _work_directories(context, resource_root, include_root=True)
+    if not directories or parsed.nfo_media_type is NfoMediaType.MOVIE:
         return None
-    directory = context.parent_directories[-1]
+    directory = directories[-1]
     if SEASON_DIRECTORY.fullmatch(FilenameNormalizer.normalize(directory)):
-        if len(context.parent_directories) < 2:
+        if len(directories) < 2:
             return None
-        directory = context.parent_directories[-2]
+        directory = directories[-2]
     ids = set(_TMDB_DIRECTORY_ID.findall(directory))
     if len(ids) != 1:
         return None
@@ -629,6 +644,13 @@ def _has_title_year_wrapper(stem: str, year_start: int, year_end: int) -> bool:
     return all(next(suffix, None) == closer for closer in reversed(closers))
 
 
+def is_release_note(value: str) -> bool:
+    return all(
+        _RELEASE_NOTE_TOKEN.fullmatch(token)
+        for token in _RELEASE_NOTE_SEPARATOR.split(value.strip())
+    )
+
+
 def _without_release_notes(title: str) -> str:
     # Only remove complete top-level groups, not a note-like phrase nested in a title.
     closers: list[str] = []
@@ -644,8 +666,7 @@ def _without_release_notes(title: str) -> str:
             closers.pop()
             if not closers:
                 content = title[start + 1 : bracket.start()]
-                tokens = _RELEASE_NOTE_SEPARATOR.split(content.strip())
-                if all(_RELEASE_NOTE_TOKEN.fullmatch(token) for token in tokens):
+                if is_release_note(content):
                     parts.append(title[kept_from:start])
                     kept_from = bracket.end()
     parts.append(title[kept_from:])

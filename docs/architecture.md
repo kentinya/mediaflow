@@ -189,6 +189,10 @@ With a pinned TMDB policy that allows TV, organizing can resolve a series folder
 episode candidate, subordinate to explicit markers and NFO evidence. An explicit season is
 verified as given. Without one, the numeric episode must exist in season 1 and in no other season.
 Naming refuses to render absent season/episode numbers required by the active templates.
+Only directories below the pinned ResourceLibrary root supply folder titles; a deliberately
+tagged root can still supply its explicit TMDB ID. Narrowing an Automation scan does not change
+that boundary. If a source lacks a usable work title and has no applicable TMDB reference,
+organizing opens metadata correction without a title search.
 
 An explicitly selected javinfo Provider view can pin a single catalog for exact movie numbers
 (`V2-RULES-014`): FANZA via existing `javinfo`, or JavBus, JavDB and Javarch via
@@ -214,6 +218,7 @@ when allowed by budget, and uses it only after an explicit v1 movie-not-found re
 The policy reference and the matched source remain separate facts.
 
 Organizing metadata keeps the complete parsed query. Clearly separated Chinese and English titles
+(including a leading `[中文标题]` followed by an English title)
 also participate as title alternatives, with only the best comparison contributing title points.
 Internal Chinese punctuation stays within the title. Parsed title evidence uses the same variants
 and normalization, earning its bounded contribution once only when it exactly supports a title

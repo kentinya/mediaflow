@@ -51,7 +51,8 @@ export function previewItemProblemKind(
     }
     if (
       metadataStatus === "not_found" ||
-      metadataStatus === "metadata_mismatch"
+      metadataStatus === "metadata_mismatch" ||
+      metadataStatus === "missing_work_information"
     ) {
       return "metadata_correction";
     }

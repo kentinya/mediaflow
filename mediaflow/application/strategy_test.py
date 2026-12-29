@@ -16,6 +16,7 @@ from mediaflow.application.metadata import (
     MetadataIdentificationService,
     MetadataPolicyRegistry,
     MetadataProviderRegistry,
+    inferred_lookup_media_type,
 )
 from mediaflow.application.naming import NamingPolicyRegistry, NamingPreviewService
 from mediaflow.application.nfo_parser import StorageNfoEnricher
@@ -36,6 +37,8 @@ from mediaflow.domain.classification import (
 from mediaflow.domain.classification_review import ClassificationSelection
 from mediaflow.domain.library import MediaLibrary, ResourceLibrary
 from mediaflow.domain.metadata import (
+    CandidateMatchResult,
+    CandidateMatchStatus,
     EpisodeIdentity,
     MediaCandidate,
     MediaIdentity,
@@ -56,7 +59,7 @@ from mediaflow.domain.naming import (
     NamingResult,
 )
 from mediaflow.domain.organizer import ExecutionResult, OrganizePlan, OrganizePolicy
-from mediaflow.domain.parser import FileContext, ParseResult
+from mediaflow.domain.parser import EvidenceSource, FileContext, ParseResult
 from mediaflow.domain.recognition import (
     RecognitionContext,
     RecognitionReason,
@@ -423,6 +426,7 @@ class StrategyTestRunner:
         forced_recognition_type_id: str | None = None,
         storage_path: str | None = None,
         source_storage: Storage | None = None,
+        resource_root: str | None = None,
     ) -> StrategyTestResult:
         # Validate the policy graph locally. The recognized item, not an unrelated
         # policy in the same graph, determines which live Provider must be available.
@@ -436,7 +440,7 @@ class StrategyTestRunner:
             resource_library_id=resource_library_id,
             storage_id=storage_id,
         )
-        parsed = self._parser.parse(context)
+        parsed = self._parser.parse(context, resource_root=resource_root)
         storage = source_storage or self._storages.get(storage_id)
         if storage is not None and storage_path is not None:
             nfo_context = FileContext(
@@ -621,7 +625,7 @@ class StrategyTestRunner:
                 )
             identification = MetadataIdentificationService(self._providers, self._matcher)
             tagged = (
-                tagged_tv_directory(context, parsed)
+                tagged_tv_directory(context, parsed, resource_root=resource_root)
                 if storage_path is not None
                 and metadata_policy.provider_id == "tmdb"
                 and metadata_policy.allows_media_type(MediaType.TV)
@@ -720,6 +724,32 @@ class StrategyTestRunner:
                     missing_identity_is_mismatch=True,
                     numeric_episode=numeric_episode,
                     from_directory=True,
+                )
+            elif (
+                resource_root is not None
+                and metadata_policy.provider_id == "tmdb"
+                and (
+                    not parsed.title_candidate
+                    or (
+                        inferred_lookup_media_type(metadata_policy, parsed) is MediaType.TV
+                        and parsed.title_candidate.isdecimal()
+                        and parsed.title_candidate == PurePosixPath(context.filename).stem
+                        and not any(
+                            evidence.field == "title_candidate"
+                            and evidence.source is EvidenceSource.NFO
+                            for evidence in parsed.evidence
+                        )
+                    )
+                )
+            ):
+                metadata = MetadataIdentificationResult(
+                    MetadataIdentificationStatus.MISSING_WORK_INFORMATION,
+                    recognition.recognition_type,
+                    match=CandidateMatchResult(
+                        CandidateMatchStatus.NOT_FOUND,
+                        reasons=("缺少作品信息：没有可用的作品标题或 TMDB ID。",),
+                    ),
+                    lookup_media_type=inferred_lookup_media_type(metadata_policy, parsed),
                 )
             else:
                 metadata = identification.identify(recognition, parsed, metadata_policy)

@@ -121,6 +121,138 @@ class MemoryStorage:
 
 
 class ResourceLibraryPipelineTests(unittest.TestCase):
+    def test_tv_lookup_uses_work_folders_but_not_the_resource_root(self) -> None:
+        configuration = development_strategy_configuration()
+        work = MediaCandidate("tmdb", "735", MediaType.TV, "山间来信", year=2020)
+        for relative_path, root, status, calls in (
+            (
+                "S01E16.mp4",
+                "Imports/Source",
+                MetadataIdentificationStatus.MISSING_WORK_INFORMATION,
+                0,
+            ),
+            ("16.mp4", "Imports/Source", MetadataIdentificationStatus.MISSING_WORK_INFORMATION, 0),
+            (
+                "S01E16.mp4",
+                "Imports/[tmdbid-735]/Season 01",
+                MetadataIdentificationStatus.MISSING_WORK_INFORMATION,
+                0,
+            ),
+            (
+                "山间来信/Season 01/S01E16.mp4",
+                "Imports/Source",
+                MetadataIdentificationStatus.MATCHED,
+                3,
+            ),
+            (
+                "[tmdbid-735]/Season 01/16.mp4",
+                "Imports/Source",
+                MetadataIdentificationStatus.MATCHED,
+                2,
+            ),
+            (
+                "Season 01/16.mp4",
+                "Imports/Source [tmdbid-735]",
+                MetadataIdentificationStatus.MATCHED,
+                2,
+            ),
+        ):
+            with self.subTest(path=relative_path), tempfile.TemporaryDirectory() as temp:
+                source_path = f"{root}/{relative_path}"
+                source = MemoryStorage("source", {source_path: b"episode"})
+                target = MemoryStorage("target")
+                storages = {"source": source, "target": target}
+                provider = SyntheticMetadataProvider((work,), (16,))
+                service = MediaOrganizerService(
+                    strategy_runner_from_configuration(
+                        configuration, MetadataProviderRegistry((provider,)), storages=storages
+                    ),
+                    StorageScanner(storages),
+                    storages,
+                    {"tv": MediaLibrary("tv", "TV", "target", "Library")},
+                    configuration.recognition_type_policies,
+                    JsonLinesOperationHistoryRepository(Path(temp, "history.jsonl")),
+                    source_library_roots={"tv": root},
+                )
+                # For Automation a scoped scan still uses the configured ResourceLibrary root.
+                scope = f"{root}/山间来信" if relative_path.startswith("山间来信/") else root
+                library = ResourceLibrary("tv", "TV", "source", scope)
+                (item,) = service.process_library(library).items
+                metadata = item.strategy.metadata
+                self.assertEqual((status, calls), (metadata.status, provider.calls))
+                self.assertNotIn("Source", item.strategy.parsed.title_candidate)
+                self.assertNotIn("Source", item.strategy.parsed.alternative_title_candidates)
+                if status is MetadataIdentificationStatus.MATCHED:
+                    self.assertEqual("735", metadata.identity.provider_id)
+                    self.assertEqual(
+                        (1, (16,)), (metadata.identity.season, metadata.identity.episodes)
+                    )
+                    self.assertEqual(ExecutionStatus.DRY_RUN, item.execution.status)
+                else:
+                    self.assertEqual("", metadata.query)
+                    self.assertIn("缺少作品信息", metadata.match.reasons[0])
+                    self.assertIsNone(item.plan)
+                self.assertEqual(0, source.mutations + target.mutations)
+
+    def test_bracketed_chinese_tv_title_requires_an_unambiguous_verified_episode(self) -> None:
+        filename = "[三体].Three-Body.2023.S01E16.2160p.WEB-DL.HEVC.mp4"
+        source_path = f"Incoming/{filename}"
+        candidate = MediaCandidate("tmdb", "204541", MediaType.TV, "三体", "Three-Body", 2023)
+        other = MediaCandidate("tmdb", "42", MediaType.TV, "Three-Body", year=2023)
+        configuration = development_strategy_configuration()
+        for candidates, episodes, status in (
+            ((candidate,), (16,), MetadataIdentificationStatus.MATCHED),
+            ((candidate,), (15,), MetadataIdentificationStatus.METADATA_MISMATCH),
+            ((candidate, other), (16,), MetadataIdentificationStatus.AMBIGUOUS),
+        ):
+            with self.subTest(status=status), tempfile.TemporaryDirectory() as temp:
+                source = MemoryStorage("source", {source_path: b"episode"})
+                target = MemoryStorage("target")
+                storages = {"source": source, "target": target}
+                provider = SyntheticMetadataProvider(candidates, episodes)
+                service = MediaOrganizerService(
+                    strategy_runner_from_configuration(
+                        configuration, MetadataProviderRegistry((provider,)), storages=storages
+                    ),
+                    StorageScanner(storages),
+                    storages,
+                    {"tv": MediaLibrary("tv", "TV", "target", "Library")},
+                    configuration.recognition_type_policies,
+                    JsonLinesOperationHistoryRepository(Path(temp, "history.jsonl")),
+                )
+                library = ResourceLibrary("tv", "TV", "source", "Incoming")
+                (item,) = service.process_library(library, execute=True).items
+                parsed = item.strategy.parsed
+                self.assertEqual(
+                    ("[三体] Three-Body", 2023, 1, (16,)),
+                    (parsed.title_candidate, parsed.year, parsed.season, parsed.episodes),
+                )
+                metadata = item.strategy.metadata
+                self.assertEqual(status, metadata.status, metadata.match)
+                self.assertEqual(parsed.title_candidate, metadata.query)
+                if status is MetadataIdentificationStatus.MATCHED:
+                    self.assertEqual(3, provider.calls)
+                    self.assertEqual("204541", metadata.identity.provider_id)
+                    self.assertEqual(100, metadata.match.score)
+                    self.assertEqual(
+                        (1, (16,)), (metadata.identity.season, metadata.identity.episodes)
+                    )
+                    self.assertEqual(ExecutionStatus.SUCCESS, item.execution.status)
+                    self.assertFalse(source.exists(source_path))
+                    self.assertTrue(target.exists(item.plan.destination_location.path))
+                else:
+                    self.assertIsNone(metadata.identity)
+                    self.assertIsNone(item.plan)
+                    self.assertEqual(0, source.mutations + target.mutations)
+                    if status is MetadataIdentificationStatus.METADATA_MISMATCH:
+                        self.assertEqual(3, provider.calls)
+                        self.assertIn("missing episode(s) 16", metadata.match.reasons[-1])
+                    else:
+                        self.assertEqual(
+                            [100, 100],
+                            [score.total_score for score in metadata.match.candidate_scores],
+                        )
+
     def test_bracketed_bilingual_movie_uses_existing_metadata_review_rules(self) -> None:
         filename = "[心灵厨房 Soul Kitchen 2009][原盘中字][21.06GB].iso"
         source_path = f"Incoming/{filename}"

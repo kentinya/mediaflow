@@ -1090,7 +1090,18 @@ class ManualOrganizeIntentService:
             resource_library_id=source.resource_library_id,
             storage_id=source.storage_id,
         )
-        parsed = MediaParserService().parse(context)
+        source_library = next(
+            (
+                library
+                for library in runtime.resource_libraries
+                if library.library_id == source.resource_library_id
+                and library.storage_id == source.storage_id
+            ),
+            None,
+        )
+        parsed = MediaParserService().parse(
+            context, resource_root=source_library.root_path if source_library is not None else None
+        )
         engine = RecognitionRuleEngine(
             tuple(strategy.recognition_types), tuple(strategy.recognition_rules)
         )

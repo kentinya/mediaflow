@@ -262,6 +262,7 @@ class MediaOrganizerService:
         analysis_only: bool = False,
         enforce_source_ownership: bool = False,
         exclude_failed_history: bool = False,
+        source_library_roots: dict[str, str] | None = None,
     ) -> None:
         self._strategy = strategy
         self._scanner = scanner
@@ -274,6 +275,7 @@ class MediaOrganizerService:
         self._history = history
         self._executor = executor or OrganizerExecutor()
         self._source_display_roots = source_display_roots or {}
+        self._source_library_roots = source_library_roots or {}
         self._logger = logger
         self._task_coordinator = task_coordinator
         self._task_id = task_id
@@ -515,11 +517,7 @@ class MediaOrganizerService:
                     return item
                 if (
                     strategy.metadata
-                    and strategy.metadata.status
-                    in {
-                        MetadataIdentificationStatus.NOT_FOUND,
-                        MetadataIdentificationStatus.METADATA_MISMATCH,
-                    }
+                    and strategy.metadata.status.requires_correction
                     and strategy.metadata_policy
                     and self._task_coordinator
                     and tracked_item
@@ -1212,6 +1210,9 @@ class MediaOrganizerService:
                 (resource_library.storage_id, storage_path)
             ),
             storage_path=storage_path,
+            resource_root=self._source_library_roots.get(
+                resource_library.library_id, resource_library.root_path
+            ),
         )
         if (
             strategy.metadata
@@ -1787,11 +1788,7 @@ class MediaOrganizerService:
                 else "WAITING_METADATA_CORRECTION"
                 if item.strategy
                 and item.strategy.metadata
-                and item.strategy.metadata.status
-                in {
-                    MetadataIdentificationStatus.NOT_FOUND,
-                    MetadataIdentificationStatus.METADATA_MISMATCH,
-                }
+                and item.strategy.metadata.status.requires_correction
                 else "WAITING_CLASSIFICATION"
                 if item.strategy
                 and item.strategy.classification
@@ -1863,10 +1860,7 @@ class MediaOrganizerService:
                     MetadataIdentificationStatus.AMBIGUOUS,
                 }:
                     return "waiting_metadata"
-                if metadata.status in {
-                    MetadataIdentificationStatus.NOT_FOUND,
-                    MetadataIdentificationStatus.METADATA_MISMATCH,
-                }:
+                if metadata.status.requires_correction:
                     return "waiting_metadata_correction"
             if (
                 strategy.classification is not None

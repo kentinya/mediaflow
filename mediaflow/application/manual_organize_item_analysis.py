@@ -311,35 +311,6 @@ class ManualOrganizeItemAnalysis:
         problem_task_id: str | None = None,
     ) -> _PreviewOutcome:
         runtime = self._load_runtime(intent.snapshot_id, intent.snapshot_digest)
-        if not item.choice.decided:
-            # RO-2/AC-16: the pinned RecognitionRule did not determine a type for this
-            # source, so the item stays a genuine native Recognition problem.  The
-            # analysis runs the ordinary rule engine over this exact source — it does
-            # not force, default or invent a type — and publishes the operator's
-            # decision as the item's own review.  Nothing is planned, targeted or
-            # mutated before that decision, and a rule that resolves later changes the
-            # problem type instead of silently rewriting the item.
-            return self._recognition_problem_outcome(
-                item,
-                runtime,
-                problem_task_id=problem_task_id,
-            )
-        type_policy = next(
-            (
-                value
-                for value in runtime.strategy.recognition_type_policies
-                if value.recognition_type_id == item.choice.recognition_type_id
-            ),
-            None,
-        )
-        if type_policy is None or not type_policy.enabled:
-            return _PreviewOutcome(
-                ManualPreviewItemStatus.BLOCKED,
-                error="the pinned RecognitionType policy is unavailable",
-                next_action=(
-                    "reload the intent under a valid Active snapshot, then request a fresh Preview"
-                ),
-            )
         source_library = next(
             (
                 value
@@ -356,6 +327,36 @@ class ManualOrganizeItemAnalysis:
                 error="the pinned ResourceLibrary authority is unavailable",
                 next_action=(
                     "repair the pinned ResourceLibrary/Storage configuration, then rerun Preview"
+                ),
+            )
+        if not item.choice.decided:
+            # RO-2/AC-16: the pinned RecognitionRule did not determine a type for this
+            # source, so the item stays a genuine native Recognition problem.  The
+            # analysis runs the ordinary rule engine over this exact source — it does
+            # not force, default or invent a type — and publishes the operator's
+            # decision as the item's own review.  Nothing is planned, targeted or
+            # mutated before that decision, and a rule that resolves later changes the
+            # problem type instead of silently rewriting the item.
+            return self._recognition_problem_outcome(
+                item,
+                runtime,
+                resource_root=source_library.root_path,
+                problem_task_id=problem_task_id,
+            )
+        type_policy = next(
+            (
+                value
+                for value in runtime.strategy.recognition_type_policies
+                if value.recognition_type_id == item.choice.recognition_type_id
+            ),
+            None,
+        )
+        if type_policy is None or not type_policy.enabled:
+            return _PreviewOutcome(
+                ManualPreviewItemStatus.BLOCKED,
+                error="the pinned RecognitionType policy is unavailable",
+                next_action=(
+                    "reload the intent under a valid Active snapshot, then request a fresh Preview"
                 ),
             )
         metadata_policy = next(
@@ -507,6 +508,7 @@ class ManualOrganizeItemAnalysis:
             forced_recognition_type_id=item.choice.recognition_type_id,
             storage_path=item.source.path,
             source_storage=source_storage,
+            resource_root=source_library.root_path,
         )
         self._analysis_checkpoint(
             analysis_checkpoint, "provider", visited_entries, analysed_items, total_items
@@ -590,16 +592,15 @@ class ManualOrganizeItemAnalysis:
                         if getattr(value, "enabled", False)
                     ),
                 )
-            if status in {
-                MetadataIdentificationStatus.NOT_FOUND,
-                MetadataIdentificationStatus.METADATA_MISMATCH,
-            }:
+            if status is not None and status.requires_correction:
                 outcome = _PreviewOutcome(
                     ManualPreviewItemStatus.BLOCKED,
                     plan=self._partial_plan(strategy, item, type_policy),
                     error=(
                         "metadata identity was not found under the pinned MetadataPolicy"
                         if status is MetadataIdentificationStatus.NOT_FOUND
+                        else metadata.match.reasons[0]
+                        if status is MetadataIdentificationStatus.MISSING_WORK_INFORMATION
                         else "Provider metadata did not verify the file season or episodes"
                     ),
                     next_action=(
@@ -1517,6 +1518,7 @@ class ManualOrganizeItemAnalysis:
         item,
         runtime,
         *,
+        resource_root: str,
         problem_task_id: str | None,
     ) -> _PreviewOutcome:
         """Publish one undecided source as its own native Recognition problem.
@@ -1535,7 +1537,7 @@ class ManualOrganizeItemAnalysis:
             resource_library_id=item.source.resource_library_id,
             storage_id=item.source.storage_id,
         )
-        parsed = MediaParserService().parse(context)
+        parsed = MediaParserService().parse(context, resource_root=resource_root)
         engine = RecognitionRuleEngine(
             tuple(runtime.strategy.recognition_types),
             tuple(runtime.strategy.recognition_rules),

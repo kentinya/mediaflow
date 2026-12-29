@@ -474,6 +474,7 @@ class DefinitionScopedExecutionService:
             self._history_factory(self._configuration.history_path),
             executor=OrganizerExecutor(self._logger),
             source_display_roots={resource.library_id: display_root},
+            source_library_roots={resource.library_id: resource.root_path},
             logger=self._logger,
             task_coordinator=coordinator,
             task_id=task.task_id,

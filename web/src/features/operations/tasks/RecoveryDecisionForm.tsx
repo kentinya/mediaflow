@@ -154,6 +154,9 @@ export function RecoveryDecisionForm(props: {
   const catalogLookup =
     decision.kind === "metadata_correction" &&
     isExactCatalogProvider(decision.providerId);
+  const missingWorkInformation =
+    decision.kind === "metadata_correction" &&
+    decision.outcome === "missing_work_information";
   const files = props.presentation === "files";
   const dialog = props.presentation === "dialog" || files;
   const recovery = props.presentation === "recovery";
@@ -297,15 +300,17 @@ export function RecoveryDecisionForm(props: {
             {DECISION_HEADINGS[decision.kind].title}
           </h4>
           <p className="mf-organize-decision-intro">
-            {catalogLookup
-              ? "输入一个完整番号（例如 ABC-123）并搜索，再选择候选作品。"
-              : decision.kind === "metadata_correction" &&
-                  decision.mediaType === "tv" &&
-                  decision.outcome === "metadata_mismatch"
-                ? "请核对所选剧集和文件的季集标记。选错作品时，可重新搜索并选择。"
-                : recovery && decision.kind === "metadata_correction"
-                  ? "当前搜索条件没有找到匹配的作品。可以调整标题、年份或作品类型后再搜索。"
-                  : DECISION_HEADINGS[decision.kind].hint}
+            {missingWorkInformation
+              ? "缺少作品信息。请先输入作品标题并搜索，再选择正确的作品。"
+              : catalogLookup
+                ? "输入一个完整番号（例如 ABC-123）并搜索，再选择候选作品。"
+                : decision.kind === "metadata_correction" &&
+                    decision.mediaType === "tv" &&
+                    decision.outcome === "metadata_mismatch"
+                  ? "请核对所选剧集和文件的季集标记。选错作品时，可重新搜索并选择。"
+                  : recovery && decision.kind === "metadata_correction"
+                    ? "当前搜索条件没有找到匹配的作品。可以调整标题、年份或作品类型后再搜索。"
+                    : DECISION_HEADINGS[decision.kind].hint}
           </p>
         </>
       ) : (
@@ -316,7 +321,9 @@ export function RecoveryDecisionForm(props: {
           )}
         </>
       )}
-      {decision.kind === "metadata_correction" && decision.reason ? (
+      {decision.kind === "metadata_correction" &&
+      decision.reason &&
+      !(compact && missingWorkInformation) ? (
         <p
           className={
             compact ? "mf-organize-decision-hint" : "mf-dashboard-meta"

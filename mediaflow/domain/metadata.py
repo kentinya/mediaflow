@@ -301,6 +301,11 @@ class MetadataIdentificationStatus(StrEnum):
     AMBIGUOUS = "ambiguous"
     PROVIDER_ERROR = "provider_error"
     METADATA_MISMATCH = "metadata_mismatch"
+    MISSING_WORK_INFORMATION = "missing_work_information"
+
+    @property
+    def requires_correction(self) -> bool:
+        return self in {self.NOT_FOUND, self.METADATA_MISMATCH, self.MISSING_WORK_INFORMATION}
 
 
 @dataclass(frozen=True)

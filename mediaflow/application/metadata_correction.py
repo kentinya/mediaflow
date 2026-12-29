@@ -48,11 +48,8 @@ class MetadataCorrectionService:
         *,
         evidence: PipelineEvidence | None = None,
     ) -> MetadataCorrectionReview:
-        if identification.status not in {
-            MetadataIdentificationStatus.NOT_FOUND,
-            MetadataIdentificationStatus.METADATA_MISMATCH,
-        }:
-            raise ValueError("metadata correction requires NotFound or Mismatch outcome")
+        if not identification.status.requires_correction:
+            raise ValueError("metadata identification does not require correction")
         now = datetime.now(UTC)
         outcome = metadata_correction_outcome(
             identification.status.value, _identification_reason(identification)
@@ -61,7 +58,11 @@ class MetadataCorrectionService:
         if existing is not None:
             return self._reopen(existing, item, outcome, evidence, now)
         media_type = identification.lookup_media_type or inferred_lookup_media_type(policy, parsed)
-        original_query = (parsed.title_candidate or identification.query).strip()
+        original_query = (
+            ""
+            if identification.status is MetadataIdentificationStatus.MISSING_WORK_INFORMATION
+            else (parsed.title_candidate or identification.query).strip()
+        )
         review = MetadataCorrectionReview(
             str(uuid5(NAMESPACE_URL, f"metadata-correction:{item.item_id}")),
             item.task_id,
@@ -71,7 +72,7 @@ class MetadataCorrectionService:
             identification.recognition_type_id,
             policy.policy_id,
             policy.provider_id,
-            (original_query or identification.query)[: self.MAX_QUERY],
+            original_query[: self.MAX_QUERY],
             parsed.year,
             media_type.value,
             outcome,

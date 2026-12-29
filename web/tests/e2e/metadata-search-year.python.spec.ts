@@ -34,6 +34,78 @@ const PROBE_FILE = "DialogYear.2025.mkv";
 const SEASON_PROBE_TITLE = "黑袍纠察队";
 const SEASON_PROBE_FILE = `${SEASON_PROBE_TITLE}.2024.S04E01.mkv`;
 
+test("Files accepts a bracketed bilingual title and asks for a missing work title without searching the library root", async ({
+  page,
+  request,
+}, testInfo) => {
+  const title = "[锦衣之下] Under the Power";
+  const ready = `${title}.2019.S01E01.mkv`;
+  const missing = "S01E02.mkv";
+  expect(
+    (await request.post(`${BASE}/__harness__/register-manual-worker`)).ok(),
+  ).toBe(true);
+  await clearProbeCalls(request);
+  await connect(page);
+  const commands = recordCommands(page);
+  await page.getByRole("link", { name: "Files", exact: true }).click();
+  await page.getByRole("button", { name: /剧集标题测试/ }).click();
+  for (const filename of [ready, missing]) {
+    await page.getByRole("checkbox", { name: `选择 ${filename}` }).check();
+  }
+  await page.getByRole("button", { name: "批量整理" }).click();
+  await expect(page).toHaveURL(/organizeDiscovery=/);
+  const discoveryId = new URL(page.url()).searchParams.get(
+    "organizeDiscovery",
+  )!;
+  const initialId = await driveDiscoveryFor(page, request, discoveryId);
+  const card = page.getByRole("dialog", { name: "整理所选文件" });
+  const overview = card.getByRole("region", { name: "本次整理概览" });
+  await expect(
+    overview.getByRole("button", { name: `查看 ${ready}` }),
+  ).toContainText("可确认");
+  expect(await probeCalls(request)).toEqual([
+    { mediaType: "tv", title, year: 2019 },
+    { providerId: "835", season: 1 },
+  ]);
+  await overview.getByRole("button", { name: `查看 ${missing}` }).click();
+  await expect(
+    card.getByText("缺少作品信息。请先输入作品标题并搜索，再选择正确的作品。"),
+  ).toBeVisible();
+  const searchTitle = card.getByLabel("搜索标题");
+  await expect(searchTitle).toHaveValue("");
+  const search = card.getByRole("button", { name: "搜索元数据" });
+  await expect(search).toBeDisabled();
+  await card.screenshot({
+    path: testInfo.outputPath("missing-work-desktop.png"),
+  });
+  await page.setViewportSize({ width: 390, height: 680 });
+  await searchTitle.scrollIntoViewIfNeeded();
+  await card.screenshot({
+    path: testInfo.outputPath("missing-work-narrow.png"),
+  });
+  await searchTitle.fill("棋魂");
+  await search.click();
+  await card.getByRole("radio", { name: /棋魂 \(2020\).*剧集/ }).check();
+  await saveDialogDecision(page, card);
+  expect(await driveDiscoveryFor(page, request, discoveryId)).not.toBe(
+    initialId,
+  );
+  await expect(
+    overview.getByRole("button", { name: `查看 ${missing}` }),
+  ).toContainText("可确认");
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await card.getByRole("button", { name: /整批复核/ }).click();
+  const targets = card.getByRole("region", { name: "来源与目标" });
+  await expect(targets).toContainText("锦衣之下 - S01E01");
+  await expect(targets).toContainText("棋魂 - S01E02");
+  await expect(
+    card.getByRole("button", { name: "确认整理 2 项" }),
+  ).toBeEnabled();
+  expect(commands.some((command) => /\/execute$/.test(command.path))).toBe(
+    false,
+  );
+});
+
 test("Files preview accepts bilingual TV titles at the unchanged 90-point threshold", async ({
   page,
   request,
