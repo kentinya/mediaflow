@@ -52,6 +52,7 @@ from mediaflow.domain.manual_execution import (
 from mediaflow.domain.manual_organize_preview import (
     ManualOrganizePreview,
     ManualPreviewItemStatus,
+    manual_preview_omitted_episode_number,
     manual_preview_plan_problem,
 )
 from mediaflow.domain.manual_safety import (
@@ -2022,6 +2023,12 @@ class ManualOrganizeExecutionService(ManualOrganizeWorkerMixin, ManualOrganizeEx
                 "the persisted Preview does not contain exact executor input",
                 code="plan_unavailable",
                 next_action="request a fresh Preview",
+            )
+        if manual_preview_omitted_episode_number(plan):
+            raise ManualExecutionError(
+                "旧方案缺少命名所需的季号或集号。",
+                code="plan_stale",
+                next_action="重新分析并核对新方案后再确认。",
             )
         if bool(execution_plan.get("overwriteAuthorized")) and not allow_overwrite:
             raise ManualExecutionError(

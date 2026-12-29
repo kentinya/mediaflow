@@ -52,6 +52,7 @@ from mediaflow.domain.manual_organize_preview import (
     ManualPreviewItemStatus,
     ManualPreviewStatus,
     ManualPreviewUnavailable,
+    manual_preview_omitted_episode_number,
 )
 from mediaflow.domain.manual_safety import safe_manual_error
 from mediaflow.domain.preview_analysis import PreviewAnalysisControlRequested
@@ -986,6 +987,8 @@ class ManualOrganizePreviewService:
             )
         if not value.current:
             return value
+        if projected := self._stale_episode_projection(value):
+            return projected
         stale_ids = self._stale_current_items(value)
         if stale_ids:
             reason = (
@@ -1021,6 +1024,8 @@ class ManualOrganizePreviewService:
             )
         if not value.current:
             return value
+        if projected := self._stale_episode_projection(value):
+            return projected
         stale_ids = self._stale_current_items(value)
         if not stale_ids:
             return value
@@ -1749,6 +1754,21 @@ class ManualOrganizePreviewService:
         method = getattr(self._repository, "mark_manual_preview_items_stale", None)
         if callable(method):
             method(intent_id, tuple(item_ids), preview_error(reason), self._clock())
+
+    @staticmethod
+    def _stale_episode_projection(value):
+        stale_ids = tuple(
+            item.item_id
+            for item in value.items
+            if item.current
+            and item.status is ManualPreviewItemStatus.PREVIEWED
+            and manual_preview_omitted_episode_number(item.plan)
+        )
+        if stale_ids:
+            return ManualOrganizePreviewService._stale_projection(
+                value, stale_ids, "旧方案缺少命名所需的季号或集号，请重新分析。"
+            )
+        return None
 
     @staticmethod
     def _stale_projection(value, item_ids, reason):

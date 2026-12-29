@@ -30,9 +30,11 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 from mediaflow.application.recovery_decisions import collect_resolved_continuation_decisions
+from mediaflow.domain.failure import decode_failure_explanation
 from mediaflow.domain.manual_organize import ManualSourceIdentity
 from mediaflow.domain.manual_organize_preview import (
     ManualPreviewItemStatus,
+    manual_preview_omitted_episode_number,
     manual_preview_plan_problem,
 )
 from mediaflow.domain.manual_recovery import (
@@ -85,9 +87,30 @@ class AutomaticTaskContinuationService:
 
         values = []
         for item in self._repository.list_items(task_id):
-            if item.status is TaskItemStatus.PENDING and item.stage in _DECIDED_ITEM_STAGES:
+            if (
+                item.status is TaskItemStatus.PENDING and item.stage in _DECIDED_ITEM_STAGES
+            ) or self._has_incomplete_unconfirmed_summary(item):
                 values.append(item)
         return tuple(values)
+
+    def _has_incomplete_unconfirmed_summary(self, item: PersistentTaskItem) -> bool:
+        if (
+            item.status is not TaskItemStatus.WAITING_CONFIRM
+            or item.stage != "continuation_planned"
+        ):
+            return False
+        preparation = self._repository.get_current_manual_recovery_preparation(
+            item.task_id, item.item_id
+        )
+        if (
+            preparation is None
+            or preparation.status is not ManualRecoveryPreparationStatus.PREPARED
+        ):
+            return False
+        preview = self._repository.get_manual_preview(preparation.preview_id)
+        return preview is not None and any(
+            manual_preview_omitted_episode_number(value.plan) for value in preview.items
+        )
 
     def run_pass(
         self,
@@ -475,12 +498,13 @@ class AutomaticTaskContinuationService:
     ) -> None:
         """Publish one effect-free failed continuation attempt under the claim."""
 
+        error = error if decode_failure_explanation(error) else error[:_MAX_REASON]
         completed = replace(
             item,
             status=TaskItemStatus.FAILED,
             stage="failed",
             updated_at=now,
-            error=error[:_MAX_REASON],
+            error=error,
         )
         result = PersistentResultRecord(
             f"{item.item_id}:{item.attempts}",
@@ -500,7 +524,7 @@ class AutomaticTaskContinuationService:
             operation,
             TaskItemStatus.FAILED.value,
             now,
-            error=error[:_MAX_REASON],
+            error=error,
             effect_certainty="none",
             source_occurrence_id=item.source_occurrence_id,
             source_fingerprint=item.source_fingerprint,

@@ -800,12 +800,14 @@ class ManualRecoveryContinuationService:
             source_task_id, source_item_id
         )
         if preparation is None:
-            native = self.native_preparation_summary(source_task_id, source_item_id)
-            if native is not None:
-                return native
-            return None
+            return self.native_preparation_summary(source_task_id, source_item_id)
         value = preparation.document()
         value["hasExecutionAuthority"] = False
+        if (
+            preparation.status is ManualRecoveryPreparationStatus.PREPARED
+            and self._preview_is_stale(preparation.preview_id)
+        ):
+            value["status"] = ManualRecoveryPreparationStatus.STALE.value
         return value
 
     def supports_source_item(self, source_task_id: str, source_item_id: str) -> bool:

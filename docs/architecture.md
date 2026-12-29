@@ -184,6 +184,12 @@ models. Provider calls support bounded timeouts, rate-limit handling, configured
 rules, language, region and optional proxy. Credentials and raw provider exceptions do not enter
 public evidence or logs.
 
+With a pinned TMDB policy that allows TV, organizing can resolve a series folder's
+`[tmdbid-…]` directly for an episodic source. Only there can a numeric filename stem supply an
+episode candidate, subordinate to explicit markers and NFO evidence. An explicit season is
+verified as given. Without one, the numeric episode must exist in season 1 and in no other season.
+Naming refuses to render absent season/episode numbers required by the active templates.
+
 An explicitly selected javinfo Provider view can pin a single catalog for exact movie numbers
 (`V2-RULES-014`): FANZA via existing `javinfo`, or JavBus, JavDB and Javarch via
 `javinfo-javbus`, `javinfo-javdb` and `javinfo-javarch`. `javinfo-multi` requests the applicable

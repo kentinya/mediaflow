@@ -10,7 +10,7 @@ from mediaflow.application.classification import (
     ClassificationPolicyRegistry,
     ClassificationPreviewService,
 )
-from mediaflow.application.media_parser import MediaParserService
+from mediaflow.application.media_parser import MediaParserService, tagged_tv_directory
 from mediaflow.application.metadata import (
     CandidateMatcher,
     MetadataIdentificationService,
@@ -48,7 +48,13 @@ from mediaflow.domain.metadata import (
 )
 from mediaflow.domain.metadata_correction import MetadataCorrectionSelection
 from mediaflow.domain.metadata_review import MetadataSelection
-from mediaflow.domain.naming import NamingContext, NamingError, NamingPolicy, NamingResult
+from mediaflow.domain.naming import (
+    NamingContext,
+    NamingError,
+    NamingErrorCode,
+    NamingPolicy,
+    NamingResult,
+)
 from mediaflow.domain.organizer import ExecutionResult, OrganizePlan, OrganizePolicy
 from mediaflow.domain.parser import FileContext, ParseResult
 from mediaflow.domain.recognition import (
@@ -123,6 +129,7 @@ class StrategyTestResult:
     plan_error: str | None = None
     plan_requested: bool = False
     execution: ExecutionResult | None = None
+    naming_error_code: NamingErrorCode | None = None
 
     @property
     def recognition_type_preserved(self) -> bool:
@@ -613,6 +620,14 @@ class StrategyTestRunner:
                     "live metadata mode requires a configured MetadataProvider registry"
                 )
             identification = MetadataIdentificationService(self._providers, self._matcher)
+            tagged = (
+                tagged_tv_directory(context, parsed)
+                if storage_path is not None
+                and metadata_policy.provider_id == "tmdb"
+                and metadata_policy.allows_media_type(MediaType.TV)
+                else None
+            )
+            numeric_episode = tagged[1] if tagged is not None else None
             if metadata_correction is not None:
                 if metadata_correction.recognition_type != recognition.recognition_type_id:
                     raise StrategyConfigurationError(
@@ -644,6 +659,7 @@ class StrategyTestRunner:
                         metadata_policy,
                         parsed=parsed,
                         missing_identity_is_mismatch=metadata_correction_mismatch_editable,
+                        numeric_episode=numeric_episode,
                     )
                 else:
                     corrected = replace(
@@ -692,11 +708,24 @@ class StrategyTestRunner:
                     metadata_policy,
                     parsed=parsed,
                     missing_identity_is_mismatch=True,
+                    numeric_episode=numeric_episode,
+                )
+            elif tagged is not None:
+                metadata = identification.identify_by_provider_id(
+                    recognition,
+                    tagged[0],
+                    MediaType.TV,
+                    metadata_policy,
+                    parsed=parsed,
+                    missing_identity_is_mismatch=True,
+                    numeric_episode=numeric_episode,
+                    from_directory=True,
                 )
             else:
                 metadata = identification.identify(recognition, parsed, metadata_policy)
         naming = None
         naming_error = None
+        naming_error_code = None
         if (show_naming or show_plan) and resolved and metadata and metadata.identity:
             try:
                 naming = NamingPreviewService(self._naming_policies).preview(
@@ -706,11 +735,13 @@ class StrategyTestRunner:
                         parsed,
                         parsed.original_filename,
                         parsed.extension,
+                        require_verified_episodes=live_metadata or durable_identity is not None,
                     ),
                     resolved.naming_policy_id,
                 )
             except NamingError as error:
                 naming_error = str(error)
+                naming_error_code = error.code
         classification = None
         classification_error = None
         if (show_classification or show_plan) and resolved and metadata and metadata.identity:
@@ -827,6 +858,7 @@ class StrategyTestRunner:
             plan_error,
             show_plan,
             execution,
+            naming_error_code,
         )
         if self._storage_guard and any(self._storage_guard.mutation_calls.values()):
             raise StrategyMutationError("strategy-test detected a Storage mutation")

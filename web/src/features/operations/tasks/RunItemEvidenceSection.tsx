@@ -256,6 +256,8 @@ export function RunItemEvidenceSection({
                   : null
               : null;
           const failure = decisionSettlement === null ? item.failure : null;
+          const missingEpisodeFields =
+            failure?.category === "missing_episode_fields";
           const failureReason =
             failure === null
               ? null
@@ -298,9 +300,18 @@ export function RunItemEvidenceSection({
                         <span
                           className={`mf-run-outcome mf-run-outcome-${outcome.tone}`}
                         >
-                          {fileResult ?? outcome.text}
+                          {missingEpisodeFields
+                            ? "未生成可执行方案"
+                            : (fileResult ?? outcome.text)}
                         </span>
-                        {failureReason !== null && <p>{failureReason}。</p>}
+                        {missingEpisodeFields ? (
+                          <>
+                            <p>{failure.message} 本次未执行文件操作。</p>
+                            <p>{failure.nextAction}</p>
+                          </>
+                        ) : (
+                          failureReason !== null && <p>{failureReason}。</p>
+                        )}
                       </dd>
                     </div>
                     <div>
@@ -362,7 +373,7 @@ export function RunItemEvidenceSection({
                         </dd>
                       </div>
                     )}
-                    {missingResult && (
+                    {missingResult && !missingEpisodeFields && (
                       <div>
                         <dt>最后已知状态</dt>
                         <dd>{missingResultCopy(active)}</dd>

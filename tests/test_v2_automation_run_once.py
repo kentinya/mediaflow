@@ -26,6 +26,7 @@ import shutil
 import tempfile
 import unittest
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -2322,6 +2323,52 @@ class RunOnceApiTests(unittest.TestCase):
             self.assertEqual("admin", preparation["actor"])
             self.assertTrue(detail["manualRecoveryAvailable"])
             self.assertTrue(detail["manualRecoveryAnalysisReady"])
+
+            # Expose the pre-fix serializer's missing-number warning on this
+            # persisted summary. No write is needed to test reading it back.
+            read_preview = value.repository.get_manual_preview
+            original = read_preview(preparation["preview_id"])
+            (original_item,) = original.items
+            legacy_plan = copy.deepcopy(original_item.plan)
+            legacy_plan["analysis"]["naming"]["warnings"].append("missing_variable:episode")
+            legacy = replace(original, items=(replace(original_item, plan=legacy_plan),))
+
+            def read_with_legacy_preview(preview_id):
+                return legacy if preview_id == legacy.preview_id else read_preview(preview_id)
+
+            with patch.object(value.repository, "get_manual_preview", read_with_legacy_preview):
+                route = f"/api/tasks/{task_id}/items/{item.item_id}/recovery"
+                status, stale = self.request(value, "GET", route)
+                self.assertEqual(200, status, stale)
+                self.assertEqual("stale", stale["manualRecoveryPreparation"]["status"])
+                self.assertFalse(stale["manualRecoveryAnalysisReady"])
+                status, rejected = self.request(
+                    value,
+                    "POST",
+                    f"/api/operations/organize/previews/{legacy.preview_id}/execute",
+                    {
+                        "preparationId": preparation["preparation_id"],
+                        "itemIds": [original_item.item_id],
+                        "confirmation": True,
+                        "expectedIntentVersion": original.intent_version,
+                    },
+                )
+                self.assertEqual(409, status, rejected)
+                status, continued = self.request(
+                    value,
+                    "POST",
+                    route + "/continue",
+                    {"expectedCheckpointVersion": stale["checkpoint"]["checkpoint_version"]},
+                )
+                self.assertEqual(202, status, continued)
+                self.assertIsNotNone(self.execute(value))
+                status, fresh = self.request(value, "GET", route)
+                self.assertEqual(200, status, fresh)
+                preparation = fresh["manualRecoveryPreparation"]
+                self.assertEqual("prepared", preparation["status"])
+                self.assertNotEqual(legacy.preview_id, preparation["preview_id"])
+                self.assertEqual([], value.source.mutations)
+                self.assertEqual([], value.target.mutations)
 
             status, preview = self.request(
                 value, "GET", f"/api/operations/organize/previews/{preparation['preview_id']}"

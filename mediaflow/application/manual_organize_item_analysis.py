@@ -15,6 +15,7 @@ from mediaflow.application.attachments import (
 )
 from mediaflow.application.conflict_resolution import ConflictResolver
 from mediaflow.application.duplicates import apply_hash_duplicate_detection
+from mediaflow.application.failure_explanation import missing_episode_fields_failure
 from mediaflow.application.media_parser import MediaParserService
 from mediaflow.application.metadata import MetadataProviderRegistry
 from mediaflow.application.organizer import OrganizePlanner, OrganizerExecutor
@@ -42,6 +43,7 @@ from mediaflow.domain.metadata import (
 )
 from mediaflow.domain.metadata_correction import MetadataCorrectionSelection
 from mediaflow.domain.metadata_review import MetadataSelection
+from mediaflow.domain.naming import NamingErrorCode
 from mediaflow.domain.organizer import (
     ConflictStrategy,
     DirectoryCleanupMode,
@@ -630,6 +632,14 @@ class ManualOrganizeItemAnalysis:
                 ),
             )
         if strategy.naming is None:
+            if strategy.naming_error_code is NamingErrorCode.MISSING_EPISODE_FIELDS:
+                failure = missing_episode_fields_failure(strategy.naming_error)
+                return _PreviewOutcome(
+                    ManualPreviewItemStatus.BLOCKED,
+                    plan=self._partial_plan(strategy, item, type_policy),
+                    error=failure.encode(),
+                    next_action=failure.next_action,
+                )
             return _PreviewOutcome(
                 ManualPreviewItemStatus.BLOCKED,
                 plan=self._partial_plan(strategy, item, type_policy),

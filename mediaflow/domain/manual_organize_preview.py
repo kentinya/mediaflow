@@ -24,6 +24,7 @@ from mediaflow.domain.manual_organize import (
     ManualSourceIdentity,
 )
 from mediaflow.domain.manual_safety import redact_manual_text, redact_manual_value
+from mediaflow.domain.naming import EPISODIC_NUMBER_VARIABLES
 
 MAX_MANUAL_PREVIEW_ITEMS = MAX_MANUAL_INTENT_ITEMS
 MAX_MANUAL_PREVIEW_VERSIONS = 100
@@ -56,6 +57,16 @@ class ManualPreviewItemStatus(StrEnum):
     TRUNCATED = "truncated"
     UNSELECTED = "unselected"
     CANCELLED = "cancelled"
+
+
+def manual_preview_omitted_episode_number(plan: dict[str, object] | None) -> bool:
+    """Recognize old exact plans that rendered without a required season/episode."""
+    analysis = plan.get("analysis") if plan else None
+    naming = analysis.get("naming") if isinstance(analysis, dict) else None
+    warnings = naming.get("warnings") if isinstance(naming, dict) else None
+    return isinstance(warnings, list) and any(
+        f"missing_variable:{field}" in warnings for field in EPISODIC_NUMBER_VARIABLES
+    )
 
 
 class ManualPreviewError(ManualIntentError):

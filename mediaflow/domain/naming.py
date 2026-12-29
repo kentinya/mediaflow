@@ -7,6 +7,8 @@ from enum import StrEnum
 from mediaflow.domain.metadata import MediaIdentity, MediaType
 from mediaflow.domain.parser import ParseResult
 
+EPISODIC_NUMBER_VARIABLES = frozenset(("season", "episode", "episodes", "episode_range"))
+
 
 class MissingVariableStrategy(StrEnum):
     ERROR = "error"
@@ -28,6 +30,7 @@ class NamingErrorCode(StrEnum):
     INVALID_TEMPLATE = "invalid_template"
     UNKNOWN_VARIABLE = "unknown_variable"
     MISSING_VARIABLE = "missing_variable"
+    MISSING_EPISODE_FIELDS = "missing_episode_fields"
     INVALID_FORMAT_SPECIFIER = "invalid_format_specifier"
     POLICY_NOT_FOUND = "policy_not_found"
     POLICY_DISABLED = "policy_disabled"
@@ -113,6 +116,7 @@ class NamingContext:
     parse_result: ParseResult
     original_filename: str = ""
     extension: str = ""
+    require_verified_episodes: bool = False
 
     def __post_init__(self) -> None:
         if not self.recognition_type_id.strip():

@@ -22,6 +22,7 @@ export function renderRecoveryAnalysisStatus({
 }) {
   const {
     checkpoint,
+    model,
     query,
     permitted,
     refreshReads,
@@ -110,7 +111,10 @@ export function renderRecoveryAnalysisStatus({
           currentAnalysisObservation?.code === "queue_full" ||
           currentAnalysisObservation?.code === "capacity_full"
             ? "共享队列已满。再次使用同一按钮只补做分析，原决定继续保留。"
-            : message
+            : (message ??
+              (model?.manualRecoveryPreparation?.status === "stale"
+                ? "当前方案已过期。重新分析后核对新目标，再确认整理。"
+                : null))
         }
         actions={actions}
       />

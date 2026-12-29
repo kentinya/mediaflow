@@ -7,6 +7,7 @@ from dataclasses import replace
 from mediaflow.application.workflow_retry import RetryExhausted
 from mediaflow.domain.failure import FailureExplanation
 from mediaflow.domain.metadata import MetadataError
+from mediaflow.domain.naming import NamingErrorCode
 from mediaflow.domain.organizer import ExecutionEffectCertainty, ExecutionStatus
 from mediaflow.domain.storage import StorageError
 
@@ -148,6 +149,8 @@ def classify_failure(
         # exact source-identity refusal) keeps its category and next action
         # instead of being re-classified from raw text.
         return error
+    if getattr(strategy, "naming_error_code", None) is NamingErrorCode.MISSING_EPISODE_FIELDS:
+        return missing_episode_fields_failure(strategy.naming_error)
     if _is_unstable(error, stage):
         return failure_explanation("unstable_source", durable="failed", retry_safe=True)
     if isinstance(error, MetadataError):
@@ -180,6 +183,17 @@ def classify_failure(
     if stage == "storage":
         return failure_explanation("storage_failure", retry_safe=True)
     return failure_explanation("workflow_failure")
+
+
+def missing_episode_fields_failure(message: str) -> FailureExplanation:
+    return FailureExplanation(
+        category=NamingErrorCode.MISSING_EPISODE_FIELDS.value,
+        message=message,
+        durable_state="分析已结束，未生成可执行方案。",
+        side_effects="none",
+        retry_safe=False,
+        next_action="请补全文件名中的季集标记（如 S01E02）或同名 NFO，再从资源库文件分析。",
+    )
 
 
 def sanitize_execution_errors(execution, explanation: FailureExplanation):

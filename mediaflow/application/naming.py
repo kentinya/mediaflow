@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from mediaflow.domain.metadata import MediaType
 from mediaflow.domain.naming import (
+    EPISODIC_NUMBER_VARIABLES,
     MissingVariableStrategy,
     NamingContext,
     NamingError,
@@ -204,6 +205,22 @@ class NamingEngine:
         variables, warnings = _variables(context)
         media_type = _media_type(context, policy)
         templates = self._templates(policy, media_type, variables)
+        missing = {
+            field
+            for template, _ in templates
+            for _, field, _, _ in string.Formatter().parse(template.value)
+            if field in EPISODIC_NUMBER_VARIABLES and variables[field] is None
+        }
+        if missing:
+            labels = []
+            if "season" in missing:
+                labels.append("季号")
+            if missing - {"season"}:
+                labels.append("集号")
+            raise NamingError(
+                NamingErrorCode.MISSING_EPISODE_FIELDS,
+                f"命名所需的{'和'.join(labels)}缺失或未核实。",
+            )
         segments: list[str] = []
         changes: list[str] = []
         for template, filename in templates:
@@ -284,9 +301,11 @@ def _variables(context: NamingContext) -> tuple[dict[str, object | None], list[s
     if year is None and parsed.year is not None:
         year = parsed.year
         warnings.append("missing_year_fallback:parse_result")
-    season = identity.season if identity.season is not None else parsed.season
-    raw_episodes = identity.episodes or parsed.episodes
-    episode = identity.episode if identity.episode is not None else parsed.episode
+    season, episode, raw_episodes = identity.season, identity.episode, identity.episodes
+    if not context.require_verified_episodes:
+        season = season if season is not None else parsed.season
+        episode = episode if episode is not None else parsed.episode
+        raw_episodes = raw_episodes or parsed.episodes
     if not raw_episodes and episode is not None:
         raw_episodes = (episode,)
     episode_numbers = tuple(sorted(set(raw_episodes)))

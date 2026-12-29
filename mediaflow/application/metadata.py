@@ -1058,6 +1058,8 @@ class MetadataIdentificationService:
         force_refresh: bool = False,
         parsed: ParseResult | None = None,
         missing_identity_is_mismatch: bool = False,
+        numeric_episode: int | None = None,
+        from_directory: bool = False,
     ) -> MetadataIdentificationResult:
         if recognition.recognition_type is None:
             raise ValueError("metadata identification requires a resolved recognition type")
@@ -1069,9 +1071,22 @@ class MetadataIdentificationService:
                 identity = provider.get_movie(provider_id, policy, force_refresh=force_refresh)
             else:
                 identity = provider.get_tv(provider_id, policy, force_refresh=force_refresh)
+            if from_directory and (
+                identity.provider_id != provider_id or identity.media_type != media_type
+            ):
+                raise MetadataError(
+                    MetadataErrorCode.MALFORMED_RESPONSE, "Provider returned a different work"
+                )
             if parsed is not None and media_type is MediaType.TV:
-                verification = self._verify_episodes(
-                    provider, identity, parsed, policy, force_refresh, None
+                if numeric_episode is not None and not parsed.episodes:
+                    episode = parsed.episode if parsed.episode is not None else numeric_episode
+                    parsed = replace(parsed, episode=episode, episodes=(episode,))
+                verification = (
+                    self._verify_default_season(provider, identity, parsed, policy, force_refresh)
+                    if numeric_episode is not None and parsed.season is None
+                    else self._verify_episodes(
+                        provider, identity, parsed, policy, force_refresh, None
+                    )
                 )
                 if verification.identity is None:
                     return MetadataIdentificationResult(
@@ -1088,7 +1103,7 @@ class MetadataIdentificationService:
             identity = replace(
                 identity,
                 confidence=100,
-                matched_by="manual_provider_id",
+                matched_by="directory_tmdb_id" if from_directory else "manual_provider_id",
                 recognition_type_id=recognition.recognition_type.type_id,
             )
             return MetadataIdentificationResult(
@@ -1125,9 +1140,11 @@ class MetadataIdentificationService:
             return _EpisodeVerification(
                 replace(
                     identity,
-                    season=parsed.season,
-                    episode=parsed.episode,
-                    episodes=parsed.episodes,
+                    season=None,
+                    episode=None,
+                    episodes=(),
+                    episode_title=None,
+                    episode_metadata=(),
                 ),
                 None,
             )
@@ -1142,24 +1159,62 @@ class MetadataIdentificationService:
             if error.code is MetadataErrorCode.NOT_FOUND:
                 return _EpisodeVerification(None, _season_not_found_reason(identity, season_number))
             raise
-        available = {item.episode: item for item in season.episode_metadata}
-        missing = tuple(number for number in parsed.episodes if number not in available)
-        if missing:
-            return _EpisodeVerification(
-                None, _episode_missing_reason(identity, season_number, missing)
-            )
-        selected = tuple(available[number] for number in parsed.episodes)
-        return _EpisodeVerification(
-            replace(
-                identity,
-                season=season_number,
-                episode=parsed.episodes[0],
-                episodes=parsed.episodes,
-                episode_title=selected[0].title,
-                episode_metadata=selected,
-            ),
-            None,
+        return _verified_season(identity, season, season_number, parsed.episodes)
+
+    @staticmethod
+    def _verify_default_season(provider, identity, parsed, policy, force_refresh):
+        seasons = identity.season_numbers
+        supplement = "请补充季号：用同名 NFO 后重新分析；若改名或移入季目录，请从 Files 重新选择。"
+        if seasons is None or len(seasons) >= policy.max_provider_requests:
+            return _EpisodeVerification(None, "无法核实其他季是否有同一集号。" + supplement)
+        episodes = _format_episodes(parsed.episodes)
+        default = None
+        others = []
+        for number in seasons:
+            try:
+                season = provider.get_season(
+                    identity.provider_id, number, policy, force_refresh=force_refresh
+                )
+            except MetadataError as error:
+                if error.code is MetadataErrorCode.NOT_FOUND:
+                    return _EpisodeVerification(None, f"第 {number} 季数据不可用。" + supplement)
+                raise
+            verified = _verified_season(identity, season, number, parsed.episodes)
+            if verified.identity is None:
+                continue
+            if number == 1:
+                default = verified
+            else:
+                others.append(number)
+        if others:
+            matched = ([1] if default is not None else []) + others
+            labels = "、".join(f"第 {number} 季" for number in matched)
+            reason = f"{labels}包含第 {episodes} 集。"
+            if default is None:
+                reason = f"第 1 季没有第 {episodes} 集，" + reason
+            return _EpisodeVerification(None, reason + supplement)
+        return default or _EpisodeVerification(
+            None, f"TMDB 各季均找不到第 {episodes} 集。请核对文件集号或同名 NFO，再重新分析。"
         )
+
+
+def _verified_season(identity, season, season_number, episodes):
+    available = {item.episode: item for item in season.episode_metadata}
+    missing = tuple(number for number in episodes if number not in available)
+    if missing:
+        return _EpisodeVerification(None, _episode_missing_reason(identity, season_number, missing))
+    selected = tuple(available[number] for number in episodes)
+    return _EpisodeVerification(
+        replace(
+            identity,
+            season=season_number,
+            episode=episodes[0],
+            episodes=episodes,
+            episode_title=selected[0].title,
+            episode_metadata=selected,
+        ),
+        None,
+    )
 
 
 @dataclass(frozen=True)

@@ -1230,7 +1230,20 @@ def _identity(payload: Any, media_type: MediaType, provider: str) -> MediaIdenti
         external_ids=external_ids,
         poster_path=candidate.poster_path,
         backdrop_path=candidate.backdrop_path,
+        season_numbers=_detail_season_numbers(payload) if media_type is MediaType.TV else None,
     )
+
+
+def _detail_season_numbers(payload: dict[str, Any]) -> tuple[int, ...] | None:
+    seasons = payload.get("seasons")
+    if not isinstance(seasons, list):
+        return None
+    numbers = [
+        season.get("season_number") if isinstance(season, dict) else None for season in seasons
+    ]
+    if not all(type(number) is int and number >= 0 for number in numbers):
+        return None
+    return tuple(sorted(set(numbers)))
 
 
 def _episode(payload: Any) -> EpisodeIdentity:

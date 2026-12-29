@@ -298,6 +298,10 @@ _BILINGUAL_WORKS = (
 _BILINGUAL_IDS = {work.provider_id for work in _BILINGUAL_WORKS}
 
 
+_NUMERIC_EPISODE_WORK = MediaCandidate("tmdb", "112217", MediaType.TV, "棋魂", year=2020)
+_TAGGED_EPISODE_WORK = MediaCandidate("tmdb", "286160", MediaType.TV, "美顺与长生", year=2025)
+
+
 class _SeasonProbeMetadataProvider(_YearSensitiveMetadataProvider):
     """Serve the Season-probe TV identities without touching any other fixture.
 
@@ -312,7 +316,14 @@ class _SeasonProbeMetadataProvider(_YearSensitiveMetadataProvider):
 
     def __init__(self, candidates, *, episodes: tuple[int, ...] = ()) -> None:
         super().__init__(
-            (*candidates, *_SEASON_PROBE_CANDIDATES, *_EPISODE_PROBE_CANDIDATES.values()),
+            (
+                *candidates,
+                *_SEASON_PROBE_CANDIDATES,
+                *_EPISODE_PROBE_CANDIDATES.values(),
+                _NUMERIC_EPISODE_WORK,
+                _TAGGED_EPISODE_WORK,
+                MediaCandidate("tmdb", "842", MediaType.MOVIE, "数字电影", year=2020),
+            ),
             episodes=episodes,
         )
         self._bilingual = SyntheticMetadataProvider(_BILINGUAL_WORKS, (1,))
@@ -352,6 +363,8 @@ class _SeasonProbeMetadataProvider(_YearSensitiveMetadataProvider):
         return probe if probe is not None else super().search_movie(query, policy, **kwargs)
 
     def search_tv(self, query, policy=None, **kwargs):
+        if getattr(query, "title_candidate", getattr(query, "title", query)) == "棋魂":
+            return (_NUMERIC_EPISODE_WORK,)
         probe = self._bilingual_probe_search("tv", query)
         if probe is not None:
             return probe
@@ -369,9 +382,31 @@ class _SeasonProbeMetadataProvider(_YearSensitiveMetadataProvider):
     def get_tv(self, provider_id, policy=None, **kwargs):
         if provider_id in _BILINGUAL_IDS:
             return self._bilingual.get_tv(provider_id, policy, **kwargs)
-        return super().get_tv(provider_id, policy, **kwargs)
+        identity = super().get_tv(provider_id, policy, **kwargs)
+        if provider_id == _TAGGED_EPISODE_WORK.provider_id:
+            self.search_calls.append({"providerId": provider_id})
+            return dataclasses.replace(identity, season_numbers=(1, 2))
+        return identity
 
     def get_season(self, provider_id, season, policy=None, **kwargs):
+        if provider_id in {"112217", _TAGGED_EPISODE_WORK.provider_id}:
+            self.search_calls.append({"providerId": provider_id, "season": season})
+            if season not in {1, 2}:
+                raise MetadataError(MetadataErrorCode.NOT_FOUND, "season not found")
+            if provider_id == _TAGGED_EPISODE_WORK.provider_id:
+                episodes = (5, 9) if season == 1 else (9, 12)
+            else:
+                episodes = range(1, 37) if season == 1 else (3, 4)
+            return MediaIdentity(
+                "tmdb",
+                provider_id,
+                MediaType.TV,
+                f"Season {season}",
+                season=season,
+                episode_metadata=tuple(
+                    EpisodeIdentity(number, f"Episode {number}") for number in episodes
+                ),
+            )
         if provider_id in _BILINGUAL_IDS:
             self.search_calls.append({"providerId": provider_id, "season": season})
             return self._bilingual.get_season(provider_id, season, policy, **kwargs)
@@ -563,6 +598,33 @@ def build_managed_state(
         tv_file = tv_root / filename
         tv_file.write_bytes(b"TV title synthetic media")
         os.utime(tv_file, (time.time() - 86400, time.time() - 86400))
+    numeric_root = source_root / "NumericEpisodes"
+    numeric_root.mkdir()
+    for name in (
+        "棋魂.2020.EP01.mp4",
+        "2.mp4",
+        "他剧.EP02.mp4",
+        "他剧.EP36.mp4",
+        "他剧.EP37.mp4",
+        "他剧.S02E03.mp4",
+        "8.mp4",
+        "99.mkv",
+    ):
+        source_file = numeric_root / name
+        source_file.write_bytes(b"numeric episode fixture")
+        old_time = time.time() - 86400
+        os.utime(source_file, (old_time, old_time))
+    (numeric_root / "8.nfo").write_text(
+        "<episodedetails><season>2</season><episode>4</episode></episodedetails>",
+        encoding="utf-8",
+    )
+    tagged_root = numeric_root / "美顺与长生 [tmdbid-286160] [cinedock-任务ID]"
+    (tagged_root / "第一季").mkdir(parents=True)
+    for name in ("05.mp4", "09.mp4", "12.mp4", "77.mp4", "第一季/09.mp4"):
+        source_file = tagged_root / name
+        source_file.write_bytes(b"tagged episode fixture")
+        old_time = time.time() - 86400
+        os.utime(source_file, (old_time, old_time))
     (dialog_root / "DialogPrepAction.2026.mkv").write_bytes(
         b"slice53 preparation analysis action synthetic media"
     )
@@ -979,6 +1041,24 @@ def build_managed_state(
             "automaticThreshold": 80,
         }
     )
+    for recognition_id, extension in (("B", "mp4"), ("C", "mkv")):
+        add_recognition_match(
+            document,
+            recognition_id,
+            {
+                "id": f"numeric-episode-probe-{extension}",
+                "priority": 122,
+                "score": 100,
+                "stopOnMatch": True,
+                "condition": {
+                    "operator": "and",
+                    "children": [
+                        {"field": "path", "operator": "contains", "value": "/NumericEpisodes/"},
+                        {"field": "extension", "operator": "equals", "value": extension},
+                    ],
+                },
+            },
+        )
     document["recognitionConfigurations"].append(
         {
             "id": "episode-probe",

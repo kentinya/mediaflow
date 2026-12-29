@@ -275,7 +275,7 @@ class ManualOrganizePreviewTests(unittest.TestCase):
     def test_legacy_policy_media_type_does_not_override_a_saved_tv_identity(self):
         """AC-3/4: an explicit tv selection stays tv under old mediaType=movie/Auto."""
 
-        fixture = self._fixture(("One.2001.mkv",))
+        fixture = self._fixture(("One.2001.S01E02.mkv",))
         (
             directory,
             target_directory,
@@ -295,7 +295,7 @@ class ManualOrganizePreviewTests(unittest.TestCase):
                         "task-tv",
                         "item-tv",
                         "source",
-                        "One.2001.mkv",
+                        "One.2001.S01E02.mkv",
                         None,
                         None,
                         "B",
@@ -313,7 +313,7 @@ class ManualOrganizePreviewTests(unittest.TestCase):
                 )
                 repository.append_evidence(
                     source_metadata_evidence(
-                        path="One.2001.mkv",
+                        path="One.2001.S01E02.mkv",
                         task_id="task-tv",
                         item_id="item-tv",
                         provider_id="603",
@@ -346,7 +346,8 @@ class ManualOrganizePreviewTests(unittest.TestCase):
                             "The Show",
                             year=2024,
                         ),
-                    )
+                    ),
+                    episodes=(2,),
                 )
                 source = MutationSpyStorage(LocalStorage("source", source_root))
                 target = MutationSpyStorage(LocalStorage("target", target_root))
@@ -406,6 +407,7 @@ class ManualOrganizePreviewTests(unittest.TestCase):
                 identity = item.plan["analysis"]["metadata"]["identity"]
                 self.assertEqual(identity["mediaType"], "tv")
                 self.assertEqual(identity["providerId"], "603")
+                self.assertEqual((identity["season"], identity["episode"]), (1, 2))
                 self.assertEqual(item.plan["operation"], "MOVE")
                 self.assertEqual([], source.calls)
                 self.assertEqual([], target.calls)

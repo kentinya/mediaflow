@@ -299,9 +299,13 @@ export function RecoveryDecisionForm(props: {
           <p className="mf-organize-decision-intro">
             {catalogLookup
               ? "输入一个完整番号（例如 ABC-123）并搜索，再选择候选作品。"
-              : recovery && decision.kind === "metadata_correction"
-                ? "当前搜索条件没有找到匹配的作品。可以调整标题、年份或作品类型后再搜索。"
-                : DECISION_HEADINGS[decision.kind].hint}
+              : decision.kind === "metadata_correction" &&
+                  decision.mediaType === "tv" &&
+                  decision.outcome === "metadata_mismatch"
+                ? "请核对所选剧集和文件的季集标记。选错作品时，可重新搜索并选择。"
+                : recovery && decision.kind === "metadata_correction"
+                  ? "当前搜索条件没有找到匹配的作品。可以调整标题、年份或作品类型后再搜索。"
+                  : DECISION_HEADINGS[decision.kind].hint}
           </p>
         </>
       ) : (

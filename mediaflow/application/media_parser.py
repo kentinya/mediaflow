@@ -9,6 +9,7 @@ from mediaflow.domain.parser import (
     EvidenceConfidence,
     EvidenceSource,
     FileContext,
+    NfoMediaType,
     ParseEvidence,
     ParserError,
     ParserErrorCode,
@@ -129,6 +130,7 @@ SEASON_DIRECTORY = re.compile(
 MALFORMED_EPISODE = re.compile(r"(?i)(?:S\d{1,2}E(?!\d)|SXXE\d|S\d{1,2}EXX)")
 GENERIC_DIRECTORIES = {"downloads", "download", "movies", "movie", "tv", "media", "video", "videos"}
 _STAGING_DIRECTORY = re.compile(r"\.cinedock-[0-9a-f]{12}", re.IGNORECASE)
+_TMDB_DIRECTORY_ID = re.compile(r"\[tmdbid-([1-9][0-9]{0,9})\]", re.IGNORECASE)
 _RELEASE_SITE_PREFIX = re.compile(
     r"(?P<group>[^.()\[\]{}（）【】]+)(?<!\s)\(www\.(?:[a-z0-9-]+\.)+[a-z]{2,}\)[._]+",
     re.IGNORECASE | re.ASCII,
@@ -532,6 +534,25 @@ class MediaParserService:
         filename = self.filename_parser.parse(context)
         path = self.path_parser.parse(context)
         return ParseResultMerger.merge(filename, path)
+
+
+def tagged_tv_directory(context: FileContext, parsed: ParseResult) -> tuple[str, int | None] | None:
+    """Read a tagged series folder immediately above the file or its season folder."""
+    if not context.parent_directories or parsed.nfo_media_type is NfoMediaType.MOVIE:
+        return None
+    directory = context.parent_directories[-1]
+    if SEASON_DIRECTORY.fullmatch(FilenameNormalizer.normalize(directory)):
+        if len(context.parent_directories) < 2:
+            return None
+        directory = context.parent_directories[-2]
+    ids = set(_TMDB_DIRECTORY_ID.findall(directory))
+    if len(ids) != 1:
+        return None
+    stem = parsed.original_filename.rsplit(".", 1)[0]
+    numeric_episode = int(stem) if re.fullmatch(r"[0-9]{1,4}", stem) else None
+    if numeric_episode is None and not parsed.episodes:
+        return None
+    return ids.pop(), numeric_episode
 
 
 def _season_number(value: str) -> int:

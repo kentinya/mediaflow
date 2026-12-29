@@ -209,6 +209,36 @@ class NamingTests(unittest.TestCase):
         )
         self.assertEqual(tv.filename, "The Matrix - S01E02.mkv")
 
+    def test_referenced_episode_numbers_cannot_be_omitted(self) -> None:
+        for strategy in MissingVariableStrategy:
+            for field in ("season", "episode", "episodes", "episode_range"):
+                with self.subTest(strategy=strategy, field=field):
+                    policy = replace(
+                        self.tv_policy,
+                        tv_season_directory_template="Episodes",
+                        tv_episode_file_template="{title} {" + field + "}.{ext}",
+                        missing_variable_strategy=strategy,
+                    )
+                    with self.assertRaises(NamingError) as error:
+                        self.engine.name(self.context(media_type=MediaType.TV), policy)
+                    self.assertEqual(error.exception.code, NamingErrorCode.MISSING_EPISODE_FIELDS)
+        policy = replace(
+            self.tv_policy,
+            tv_season_directory_template="Episodes",
+            tv_episode_file_template="{title}.{ext}",
+        )
+        result = self.engine.name(self.context(media_type=MediaType.TV), policy)
+        self.assertEqual(result.filename, "The Matrix.mkv")
+
+    def test_live_naming_does_not_use_unverified_parser_numbers(self) -> None:
+        context = self.context(
+            media_type=MediaType.TV,
+            parsed=ParseResult("Show", season=2, episode=3, episodes=(3,)),
+        )
+        self.assertIn("S02E03", self.engine.name(context, self.tv_policy).filename)
+        with self.assertRaisesRegex(NamingError, "季号和集号"):
+            self.engine.name(replace(context, require_verified_episodes=True), self.tv_policy)
+
     def test_parse_year_fallback_and_release_variables(self) -> None:
         parsed = ParseResult(
             "The Matrix",

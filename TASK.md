@@ -1,11 +1,32 @@
-# NO ACTIVE IMPLEMENTATION TASK
+# Task: Verify episodic naming after metadata correction
 
-Classification rule Add and Edit now offer Fixed directory and Archive by
-catalog number, with local examples and optional conditions. Existing rules
-retain their conditions, priority, enabled state and path; stored grouping
-already maps to the new mode without migration.
+Task Base: c1980fff63bc6820b82de2a4f342ca440d6ac65c
 
-T3 validation passed: 106 focused Web tests, 82 Python tests, five native
-Chromium checks, static checks and production build. Native checks verified
-save/reopen, desktop and narrow layouts, and the exact Files plan and
-confirmation using isolated fixtures. No deployment.
+## Goal and scope
+
+In organizing, resolve a TMDB-tagged series folder directly for numeric episodes,
+with or without a season subdirectory. Without a season marker, accept only
+episodes verified in season 1 and absent from every other season. Remove numeric
+inference after selection alone.
+Keep stronger episodic evidence and block unverified naming fields. Preserve
+same-Task analysis, original pins, per-item confirmation and successful siblings.
+No production changes.
+
+## Acceptance and checks
+
+- Verify direct TMDB references, unique and ambiguous cross-season results,
+  a missing episode, Chinese season subdirectories, explicit and NFO evidence,
+  unchanged untagged numeric files, and no confirmation for missing fields.
+- Old incomplete plans are not executed; use the existing zero-mutation
+  reanalysis path without replaying successful work.
+- REQ-META-002/006/008, REQ-NAME-003/005, REQ-ORG-003/005, REQ-RECOVERY-006/007,
+  V2-TASK-003/012–014, V2-OPS-016/021. Run applicable T4 shared and native gates in
+  [Development Workflow](docs/development-workflow.md#4-test-levels).
+
+## Validation
+
+- Offline Python: 2,361 tests, 7 skipped. Chromium Python/SQLite/Worker
+  metadata and recovery journeys: 8 passed. Static checks and isolated
+  installed-wheel smoke passed.
+- Docker release smoke remains pending: the local daemon is unavailable.
+  Evidence: `.git/validation-tagged-episodes-o1VCuu/`. No deployment.

@@ -1069,3 +1069,324 @@ test("Files verifies episode-only TV in season one and defaults correction to TV
       .getByText("成功2", { exact: true }),
   ).toBeVisible();
 });
+
+test("Task Center validates explicit episodes and does not infer untagged numbers", async ({
+  page,
+  request,
+}, testInfo) => {
+  test.setTimeout(180_000);
+  const first = "棋魂.2020.EP01.mp4";
+  const cases = [
+    { file: "他剧.EP02.mp4", target: "S01E02", season: 1, episode: 2 },
+    { file: "他剧.EP36.mp4", target: "S01E36", season: 1, episode: 36 },
+    { file: "他剧.S02E03.mp4", target: "S02E03", season: 2, episode: 3 },
+    { file: "8.mp4", target: "S02E04", season: 2, episode: 4 },
+    { file: "99.mkv", target: "数字电影", season: null, episode: null },
+    { file: "他剧.EP37.mp4", problem: /Season 1 .*missing episode\(s\) 37/ },
+    { file: "2.mp4", problem: /命名所需的季号和集号缺失或未核实/ },
+  ];
+  expect(
+    (await request.post(`${BASE}/__harness__/register-manual-worker`)).ok(),
+  ).toBe(true);
+  await connect(page);
+  const commands = recordCommands(page);
+  await page.getByRole("link", { name: "Files", exact: true }).click();
+  await page
+    .getByRole("button", { name: /source/ })
+    .first()
+    .click();
+  await page
+    .getByRole("button", { name: "NumericEpisodes", exact: true })
+    .click();
+  for (const file of [first, ...cases.map((value) => value.file)]) {
+    await page.getByRole("checkbox", { name: `选择 ${file}` }).check();
+  }
+  await page.getByRole("button", { name: "批量整理" }).click();
+  await expect(page).toHaveURL(/organizeDiscovery=/);
+  const discoveryId = new URL(page.url()).searchParams.get(
+    "organizeDiscovery",
+  )!;
+  const initialId = await driveDiscoveryFor(page, request, discoveryId);
+  const readPreview = async (id: string) =>
+    (await adminGet(request, `/api/operations/organize/previews/${id}`)) as {
+      configurationSnapshotId: string;
+      intentVersion: number;
+      executionCandidateItemIds: string[];
+      items: Array<{
+        itemId: string;
+        source: { filename: string };
+        status: string;
+        plan: { destination: { storageRelativePath: string } | null };
+      }>;
+    };
+  const initial = await readPreview(initialId);
+  expect(
+    initial.items
+      .filter((item) => item.status === "previewed")
+      .map((item) => item.source.filename),
+  ).toEqual([first]);
+  expect(
+    initial.items.find((item) => item.source.filename === "2.mp4"),
+  ).toMatchObject({
+    status: "blocked",
+    plan: { analysis: { parse: { season: null, episode: null } } },
+  });
+  const card = page.getByRole("dialog", { name: "整理所选文件" });
+  await card.getByRole("button", { name: /整批复核/ }).click();
+  await expect(card.getByRole("region", { name: "来源与目标" })).toContainText(
+    "S01E01",
+  );
+  await card.getByRole("button", { name: "确认整理 1 项" }).click();
+  await expect(page).toHaveURL(/run=/);
+  const taskId = new URL(page.url()).searchParams.get("run")!;
+  const worker = await request.post(`${BASE}/__harness__/run-manual-worker`);
+  expect(worker.ok()).toBe(true);
+  expect(await worker.json()).toMatchObject({ taskId, itemCount: 1 });
+  const detail = page.getByRole("dialog", { name: "运行详情" });
+  const results = detail.getByRole("region", { name: "文件结果" });
+  await expect(results.getByText("成功1", { exact: true })).toBeVisible();
+  await detail.getByRole("button", { name: "关闭详情" }).click();
+  await page.getByRole("link", { name: "任务中心", exact: true }).click();
+  await page.getByRole("button", { name: "需要处理", exact: true }).click();
+  const problemFiles = page.getByRole("region", { name: "问题文件" });
+  const recovery = detail.getByRole("region", { name: "条目审核与恢复" });
+  const summary = detail.getByRole("region", { name: "新计划摘要" });
+  const targets = new Set<string>();
+  await clearProbeCalls(request);
+
+  for (const probe of cases) {
+    const row = problemFiles.getByRole("listitem").filter({
+      hasText: new RegExp(
+        `(?:^|[^\\d])${probe.file.replace(".", "\\.")}(?![\\w.])`,
+      ),
+    });
+    await findAttentionEntry(page, problemFiles, row);
+    await row.getByRole("button").click();
+    expect(new URL(page.url()).searchParams.get("run")).toBe(taskId);
+    const itemId = new URL(page.url()).searchParams.get("item")!;
+    const title = probe.file === "99.mkv" ? "数字电影" : "棋魂";
+    await recovery
+      .getByRole("textbox", { name: "标题", exact: true })
+      .fill(title);
+    await recovery
+      .getByRole("spinbutton", { name: "年份", exact: true })
+      .fill("2020");
+    await recovery.getByRole("button", { name: "搜索元数据" }).click();
+    await recovery.getByRole("radio", { name: new RegExp(title) }).check();
+    await saveDialogDecision(page, recovery);
+    await advanceRecoveryItem(request, itemId);
+    const discovery = await adminGet(
+      request,
+      `/api/operations/organize/discoveries/${discoveryId}`,
+    );
+    const previewId = String(discovery.previewId);
+    const preview = await readPreview(previewId);
+    expect(preview.configurationSnapshotId).toBe(
+      initial.configurationSnapshotId,
+    );
+    const item = preview.items.find(
+      (value) => value.source.filename === probe.file,
+    )!;
+    if (probe.target) {
+      expect(item).toMatchObject({
+        status: "previewed",
+        plan: {
+          analysis: {
+            metadata: {
+              identity: { season: probe.season, episode: probe.episode },
+            },
+          },
+        },
+      });
+      const target = item.plan.destination!.storageRelativePath;
+      expect(target).toContain(probe.target);
+      expect(targets.has(target)).toBe(false);
+      targets.add(target);
+      await expect(summary).toContainText(target);
+      await expect(
+        summary.getByRole("checkbox", { name: `选择 ${probe.file}` }),
+      ).toBeEnabled();
+      if (probe.episode === 2) {
+        const confirmation = page.waitForResponse(
+          (response) =>
+            response.request().method() === "POST" &&
+            new URL(response.url()).pathname ===
+              `/api/operations/organize/previews/${previewId}/execute`,
+        );
+        await summary
+          .getByRole("button", { name: "确认继续整理 1 项" })
+          .click();
+        const admitted = await confirmation;
+        expect(admitted.ok()).toBe(true);
+        expect(admitted.request().postDataJSON().itemIds).toEqual([
+          item.itemId,
+        ]);
+        const executed = await request.post(
+          `${BASE}/__harness__/run-manual-worker`,
+        );
+        expect(executed.ok()).toBe(true);
+        expect(await executed.json()).toMatchObject({ taskId, itemCount: 1 });
+      }
+      if (probe.episode === 36) {
+        await summary.screenshot({
+          path: testInfo.outputPath("verified-episodes-desktop.png"),
+        });
+      }
+    } else {
+      expect(item.status).toBe("blocked");
+      expect(item.plan.destination).toBeNull();
+      expect(preview.executionCandidateItemIds).not.toContain(item.itemId);
+      await expect(detail.getByText(probe.problem!).first()).toBeVisible();
+      await expect(
+        summary.getByRole("button", { name: /确认继续整理/ }),
+      ).toHaveCount(0);
+      if (probe.file === "他剧.EP37.mp4") {
+        await expect(
+          recovery.getByText(/请核对所选剧集和文件的季集标记/),
+        ).toBeVisible();
+        await page.setViewportSize({ width: 390, height: 680 });
+        await recovery.screenshot({
+          path: testInfo.outputPath("unverified-episode-narrow.png"),
+        });
+        await page.setViewportSize({ width: 1280, height: 720 });
+      } else {
+        await expect(
+          detail.getByText(/请补全文件名中的季集标记/).first(),
+        ).toBeVisible();
+        const denied = await request.post(
+          `${BASE}/api/operations/organize/previews/${previewId}/execute`,
+          {
+            headers: { Authorization: `Bearer ${ADMIN_TOKEN}` },
+            data: {
+              itemIds: [item.itemId],
+              expectedIntentVersion: preview.intentVersion,
+              confirmation: true,
+            },
+          },
+        );
+        expect(denied.status()).toBe(409);
+      }
+    }
+    await expect(results.getByText("成功2", { exact: true })).toBeVisible();
+    await detail.getByRole("button", { name: "关闭详情" }).click();
+  }
+  const follows = await probeCalls(request);
+  expect(follows).toEqual(
+    expect.arrayContaining([
+      { providerId: "112217", season: 1 },
+      { providerId: "112217", season: 2 },
+    ]),
+  );
+  expect(
+    commands.filter(
+      (command) => command.method === "POST" && /\/execute$/.test(command.path),
+    ),
+  ).toHaveLength(2);
+});
+
+test("tagged folders verify season one and stop on episode numbers repeated in other seasons", async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(90_000);
+  const folder = "美顺与长生 [tmdbid-286160] [cinedock-任务ID]";
+  expect(
+    (await request.post(`${BASE}/__harness__/register-manual-worker`)).ok(),
+  ).toBe(true);
+  await clearProbeCalls(request);
+  await connect(page);
+  const commands = recordCommands(page);
+  await page.getByRole("link", { name: "Files", exact: true }).click();
+  await page
+    .getByRole("button", { name: /source/ })
+    .first()
+    .click();
+  await page
+    .getByRole("button", { name: "NumericEpisodes", exact: true })
+    .click();
+  await page.getByRole("checkbox", { name: `选择 ${folder}` }).check();
+  await page.getByRole("button", { name: "批量整理" }).click();
+  await expect(page).toHaveURL(/organizeDiscovery=/);
+  const previewId = await driveDiscoveryFor(
+    page,
+    request,
+    new URL(page.url()).searchParams.get("organizeDiscovery")!,
+  );
+  const preview = (await adminGet(
+    request,
+    `/api/operations/organize/previews/${previewId}`,
+  )) as {
+    executionCandidateItemIds: string[];
+    items: Array<{ source: { path: string }; itemId: string; plan: unknown }>;
+  };
+  expect(preview.items).toHaveLength(5);
+  const itemFor = (relative: string) =>
+    preview.items.find(
+      (item) => item.source.path === `NumericEpisodes/${folder}/${relative}`,
+    )!;
+  for (const [relative, episode] of [
+    ["05.mp4", 5],
+    ["第一季/09.mp4", 9],
+  ] as const) {
+    const item = itemFor(relative);
+    expect(item).toMatchObject({
+      status: "previewed",
+      plan: {
+        destination: {
+          storageRelativePath: expect.stringContaining(`S01E0${episode}`),
+        },
+        analysis: {
+          metadata: {
+            identity: {
+              providerId: "286160",
+              season: 1,
+              episode,
+              matchedBy: "directory_tmdb_id",
+            },
+          },
+        },
+      },
+    });
+    expect(preview.executionCandidateItemIds).toContain(item.itemId);
+  }
+  for (const [relative, reason] of [
+    ["09.mp4", "第 1 季、第 2 季包含第 9 集"],
+    ["12.mp4", "第 1 季没有第 12 集，第 2 季包含第 12 集"],
+    ["77.mp4", "各季均找不到第 77 集"],
+  ]) {
+    const item = itemFor(relative);
+    expect(item).toMatchObject({
+      status: "blocked",
+      plan: {
+        destination: null,
+        analysis: {
+          metadata: { match: { reasons: [expect.stringContaining(reason)] } },
+        },
+      },
+    });
+    expect(preview.executionCandidateItemIds).not.toContain(item.itemId);
+  }
+  const card = page.getByRole("dialog", { name: "整理所选文件" });
+  const overview = card.getByRole("region", { name: "本次整理概览" });
+  await overview.getByRole("button", { name: "查看 12.mp4" }).click();
+  await expect(
+    card.getByText(/第 1 季没有第 12 集，第 2 季包含第 12 集/).first(),
+  ).toBeVisible();
+  await expect(card.getByText(/请补充季号/).first()).toBeVisible();
+  await card.getByRole("button", { name: "返回整理概览" }).click();
+  await card.getByRole("button", { name: /整批复核/ }).click();
+  const targets = card.getByRole("region", { name: "来源与目标" });
+  await expect(targets).toContainText("S01E05");
+  await expect(targets).toContainText("S01E09");
+  await expect(
+    card.getByRole("button", { name: "确认整理 2 项" }),
+  ).toBeEnabled();
+  const calls = await probeCalls(request);
+  expect(calls.filter((call) => call.season === undefined)).toEqual(
+    Array.from({ length: 5 }, () => ({ providerId: "286160" })),
+  );
+  expect(calls.filter((call) => call.season === 2)).toHaveLength(4);
+  expect(commands.some((command) => /\/execute$/.test(command.path))).toBe(
+    false,
+  );
+});
