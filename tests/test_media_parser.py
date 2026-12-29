@@ -224,6 +224,20 @@ class MediaParserTests(unittest.TestCase):
             with self.subTest(filename=filename):
                 self.assertEqual(self.parser.parse(context(filename)).title_candidate, title)
 
+    def test_year_cut_removes_only_a_verified_title_wrapper(self) -> None:
+        for filename, title in (
+            ("[心灵厨房 Soul Kitchen 2009][原盘中字][21.06GB].iso", "心灵厨房 Soul Kitchen"),
+            ("[故事（终章），再见! (2009)][中字].iso", "故事（终章），再见!"),
+            ("【故事[中字]，再见！ 2009】[1080p].mkv", "故事[中字]，再见！"),
+            ("[REC].2009.[中字].mkv", "[REC]"),
+            ("[片名 2009)[中字].iso", "[片名"),
+            ("[片名 2009 未完][中字].iso", "[片名"),
+        ):
+            with self.subTest(filename=filename):
+                result = self.parser.parse(context(filename))
+                self.assertEqual(result.title_candidate, title)
+                self.assertEqual(result.year, 2009)
+
     def test_conflicts_are_preserved_as_warnings_and_alternatives(self) -> None:
         result = self.parser.parse(
             context("Movie.2020.S01E01.mkv", "Other Movie 2019", "Season 02")

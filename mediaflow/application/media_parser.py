@@ -234,7 +234,7 @@ class FilenameParser:
             match.span() for match in hdr_matches + version_matches + noise_matches
         )
         boundary = min((span[0] for span in boundary_spans), default=len(normalized))
-        title = _filename_title(stem, boundary if boundary_spans else None)
+        title = _filename_title(stem, boundary if boundary_spans else None, year_span)
         release_group = self._release_group(stem, normalized, bool(boundary_spans))
         if release_group and title.endswith("-" + release_group):
             title = title[: -(len(release_group) + 1)].rstrip()
@@ -575,7 +575,8 @@ def _span(match: re.Match[str] | None) -> tuple[int, int] | None:
     return match.span() if match else None
 
 
-def _filename_title(stem: str, boundary: int | None) -> str:
+def _filename_title(stem: str, boundary: int | None, year_span: tuple[int, int] | None) -> str:
+    start = 0
     if boundary is not None:
         # Map the evidence boundary back to the stem, where title brackets still exist.
         end = boundary
@@ -583,10 +584,28 @@ def _filename_title(stem: str, boundary: int | None) -> str:
             if separator.start() >= end:
                 break
             end += len(separator[0]) - (1 if separator.start() else 0)
+        if year_span and boundary == year_span[0]:
+            year_end = end + year_span[1] - year_span[0]
+            if _has_title_year_wrapper(stem, end, year_end):
+                start = 1
         # Do not keep the opening bracket of a year, episode or technical suffix.
         stem = stem[:end].rstrip().rstrip("._ \t([{（【［")
 
-    return _clean_title(re.sub(r"[._]+", " ", _without_release_notes(stem)))
+    return _clean_title(re.sub(r"[._]+", " ", _without_release_notes(stem)[start:]))
+
+
+def _has_title_year_wrapper(stem: str, year_start: int, year_end: int) -> bool:
+    if not year_start or stem[0] not in _TITLE_BRACKET_PAIRS:
+        return False
+    # The first group must still enclose the year and close immediately after it.
+    closers: list[str] = []
+    for bracket in _TITLE_BRACKET.finditer(stem, 0, year_start):
+        if closer := _TITLE_BRACKET_PAIRS.get(bracket[0]):
+            closers.append(closer)
+        elif bracket[0] != closers.pop() or not closers:
+            return False
+    suffix = (char for char in stem[year_end:] if not char.isspace())
+    return all(next(suffix, None) == closer for closer in reversed(closers))
 
 
 def _without_release_notes(title: str) -> str:

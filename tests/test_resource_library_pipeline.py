@@ -4,6 +4,7 @@ import io
 import posixpath
 import tempfile
 import unittest
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -15,8 +16,9 @@ from mediaflow.application.strategy_test import (
     SyntheticMetadataProvider,
     strategy_runner_from_configuration,
 )
+from mediaflow.domain.classification import ClassificationPolicy, ClassificationRule
 from mediaflow.domain.library import MediaLibrary, ResourceLibrary
-from mediaflow.domain.metadata import MediaCandidate, MediaType
+from mediaflow.domain.metadata import MediaCandidate, MediaType, MetadataIdentificationStatus
 from mediaflow.domain.organizer import ExecutionStatus
 from mediaflow.domain.storage import StorageCapabilities, StorageEntry, StorageEntryType
 from mediaflow.infrastructure.json_history import JsonLinesOperationHistoryRepository
@@ -119,6 +121,68 @@ class MemoryStorage:
 
 
 class ResourceLibraryPipelineTests(unittest.TestCase):
+    def test_bracketed_bilingual_movie_uses_existing_metadata_review_rules(self) -> None:
+        filename = "[心灵厨房 Soul Kitchen 2009][原盘中字][21.06GB].iso"
+        source_path = f"Incoming/{filename}"
+        candidate = MediaCandidate(
+            "tmdb", "31175", MediaType.MOVIE, "心灵厨房", "Soul Kitchen", 2009
+        )
+        configuration = development_strategy_configuration()
+        configuration = replace(
+            configuration,
+            classification_policies=(
+                ClassificationPolicy(
+                    "A", "Movies", (ClassificationRule("movies", "Movies", "Movies"),)
+                ),
+                configuration.classification_policies[1],
+            ),
+        )
+        for candidates, expected_status in (
+            ((candidate,), MetadataIdentificationStatus.MATCHED),
+            (
+                (candidate, replace(candidate, provider_id="42")),
+                MetadataIdentificationStatus.AMBIGUOUS,
+            ),
+        ):
+            with (
+                self.subTest(expected_status=expected_status),
+                tempfile.TemporaryDirectory() as temp,
+            ):
+                source = MemoryStorage("source", {source_path: b"movie"})
+                target = MemoryStorage("target")
+                storages = {"source": source, "target": target}
+                provider = SyntheticMetadataProvider(candidates)
+                service = MediaOrganizerService(
+                    strategy_runner_from_configuration(
+                        configuration, MetadataProviderRegistry((provider,)), storages=storages
+                    ),
+                    StorageScanner(storages),
+                    storages,
+                    {"movies": MediaLibrary("movies", "Movies", "target", "Library")},
+                    configuration.recognition_type_policies,
+                    JsonLinesOperationHistoryRepository(Path(temp, "history.jsonl")),
+                )
+                library = ResourceLibrary(
+                    "movies", "Movies", "source", "Incoming", file_extensions=("iso",)
+                )
+                (item,) = service.process_library(library).items
+                metadata = item.strategy.metadata
+                self.assertEqual(metadata.status, expected_status, metadata.match)
+                self.assertEqual(metadata.query, "心灵厨房 Soul Kitchen")
+                self.assertEqual(
+                    [score.total_score for score in metadata.match.candidate_scores],
+                    [100] * len(candidates),
+                )
+                if expected_status is MetadataIdentificationStatus.MATCHED:
+                    self.assertEqual(metadata.identity.provider_id, "31175")
+                    self.assertIsNone(item.error)
+                    self.assertEqual(item.execution.status, ExecutionStatus.DRY_RUN)
+                    self.assertTrue(item.plan.destination.endswith("/心灵厨房 (2009).iso"))
+                else:
+                    self.assertIsNone(metadata.identity)
+                    self.assertIsNone(item.plan)
+                self.assertEqual(source.mutations + target.mutations, 0)
+
     def test_scans_local_and_mock_openlist_without_mutation(self) -> None:
         local = MemoryStorage("local", {"Movies/Local.2024.mkv": b"local"})
         openlist = MemoryStorage("openlist", {"TV/Show.S01E01.mkv": b"remote"})
