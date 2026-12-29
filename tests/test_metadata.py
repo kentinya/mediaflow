@@ -17,6 +17,7 @@ from mediaflow.application.metadata import (
     MetadataIdentificationService,
     MetadataProviderRegistry,
 )
+from mediaflow.application.strategy_test import strategy_runner_from_configuration
 from mediaflow.domain.classification import ClassificationContext, ClassificationStatus
 from mediaflow.domain.metadata import (
     CandidateMatchStatus,
@@ -1133,6 +1134,25 @@ class LocalizedProvider(FakeProvider):
 
 
 class MetadataServiceAndCacheTests(unittest.TestCase):
+    def test_episode_in_cinedock_directory_does_not_send_a_year_filter(self) -> None:
+        transport = FakeTransport([FakeResponse(200, {"results": [], "total_pages": 1})])
+        provider = TMDBProvider(TMDBClient(config(), transport))
+        runner = strategy_runner_from_configuration(
+            development_strategy_configuration(), MetadataProviderRegistry((provider,))
+        )
+        result = runner.run_path(
+            "/.cinedock-3eb2097ab329/纸上星河.S01E01.mkv",
+            live_metadata=True,
+            resource_library_id="tv",
+        )
+
+        self.assertEqual(len(transport.calls), 1)
+        _, url, params, _, _ = transport.calls[0]
+        self.assertTrue(url.endswith("/search/tv"))
+        self.assertEqual(params["query"], "纸上星河")
+        self.assertNotIn("first_air_date_year", params)
+        self.assertIsNone(result.parsed.year)
+
     def test_movie_release_note_filename_reaches_existing_bilingual_fallback(self) -> None:
         filename = (
             "里约大冒险【国版新索原盘 上译国配 中字】 "

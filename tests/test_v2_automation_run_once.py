@@ -566,7 +566,7 @@ class RunOnceApiTests(unittest.TestCase):
             execution_authority=value.api._automation.execution_authority,
         )
 
-    def execute(self, value):
+    def execute(self, value, *, provider=None):
         """Run the next admitted Run once through its real durable identity.
 
         A Task-admitted run is advanced by the resident Task engine with the
@@ -585,7 +585,7 @@ class RunOnceApiTests(unittest.TestCase):
         from mediaflow.domain.metadata import MediaCandidate, MediaType
         from mediaflow.infrastructure.sqlite_runtime import SCHEMA_VERSION
 
-        provider = SyntheticMetadataProvider(
+        provider = provider or SyntheticMetadataProvider(
             (
                 MediaCandidate("tmdb", "1", MediaType.MOVIE, "One", year=2001),
                 MediaCandidate("tmdb", "2", MediaType.MOVIE, "Two", year=2002),
@@ -1830,6 +1830,67 @@ class RunOnceApiTests(unittest.TestCase):
                 items[0].status.value, ("waiting_metadata", "waiting_metadata_correction")
             )
             self.assertEqual([], value.source.mutations)
+
+    def test_tv_release_names_reach_tmdb_and_the_verified_season_target(self):
+        from mediaflow.infrastructure.tmdb import TMDBClient, TMDBProvider
+        from tests.test_metadata import FakeResponse, config
+
+        title = "爱，死亡和机器人"
+        first = self.media(f".cinedock-3eb2097ab329/{title}.S01E01.mkv")
+        fourth = self.media(f"梦幻天堂·龙网(www.321n.net).{title}.第四季.第01集.mkv")
+        work = {"id": 101, "name": title, "first_air_date": "2019-01-01"}
+        requests = []
+
+        class TMDBStub:
+            def request(self, method, url, *, params, headers, timeout):
+                route = url.split("/3/", 1)[1]
+                requests.append((route, params))
+                if route == "search/tv":
+                    matches = params["query"] == title and "first_air_date_year" not in params
+                    return FakeResponse(200, {"results": [work] if matches else []})
+                if route == "tv/101":
+                    return FakeResponse(200, work)
+                if route in {"tv/101/season/1", "tv/101/season/4"}:
+                    season = int(route[-1])
+                    return FakeResponse(
+                        200,
+                        {
+                            "name": f"Season {season}",
+                            "episodes": [{"episode_number": 1, "name": f"Opening {season}"}],
+                        },
+                    )
+                raise AssertionError(f"Unexpected TMDB request: {route}")
+
+        def use_tv_recognition(document):
+            movie, tv, *_ = document["recognitionConfigurations"]
+            tv["matches"], movie["matches"] = movie["matches"], []
+
+        self.change_document = use_tv_recognition
+        provider = TMDBProvider(TMDBClient(config(), TMDBStub()))
+        with self.journey() as value:
+            status, admission = self.admit(value)
+            self.assertEqual(status, 202, admission)
+            self.assertEqual(requests, [])
+            self.assertEqual(value.source.mutations + value.target.mutations, [])
+
+            result = self.execute(value, provider=provider)
+            searches = [params for route, params in requests if route == "search/tv"]
+            self.assertEqual([params["query"] for params in searches], [title])
+            self.assertNotIn("first_air_date_year", searches[0])
+            self.assertCountEqual(
+                [route for route, _ in requests],
+                ["search/tv", "tv/101/season/1", "tv/101/season/4", "tv/101"],
+            )
+            self.assertEqual(result.status.value, "completed")
+            expected_root = self.target_root / "Organized/TV/TV Shows/Series" / f"{title} (2019)"
+            for season, source in ((1, first), (4, fourth)):
+                target = (
+                    expected_root
+                    / f"Season {season:02}"
+                    / f"{title} - S{season:02}E01 - Opening {season}.mkv"
+                )
+                self.assertEqual(target.read_bytes(), b"m" * 512)
+                self.assertFalse(source.exists())
 
     def test_old_analysis_records_remain_analysis_only_on_plain_read(self):
         self.media("One.2001.mkv")

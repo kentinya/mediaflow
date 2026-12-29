@@ -116,11 +116,23 @@ STANDARD_EPISODE = re.compile(
 )
 X_EPISODE = re.compile(r"(?i)(?<!\w)(?P<season>\d{1,2})x(?P<episode>\d{1,4})(?!\d)")
 BARE_EPISODE = re.compile(r"(?i)(?<![A-Za-z0-9])(?:EP|E)[ ._-]?(?P<episode>\d{1,3})(?!\d)")
-CHINESE_EPISODE = re.compile(r"第[ ]*0*(?P<episode>\d{1,4})[ ]*(?:集|话)")
-SEASON_DIRECTORY = re.compile(r"(?i)^(?:season[ ._-]*|s)0*(\d{1,2})$")
-CHINESE_SEASON_DIRECTORY = re.compile(r"^第[ ]*0*(\d{1,2})[ ]*季$")
+_CHINESE_SEASON = (
+    r"第 *(?P<season>0*\d{1,2}|[零一二两三四五六七八九]|"
+    r"[一二三四五六七八九]?十[一二三四五六七八九]?) *季"
+)
+CHINESE_EPISODE = re.compile(
+    rf"(?:(?<!\S){_CHINESE_SEASON} *)?第 *0*(?P<episode>\d{{1,4}}) *(?:集|话)"
+)
+SEASON_DIRECTORY = re.compile(
+    rf"(?:season[ ._-]*|s)0*(?P<latin_season>\d{{1,2}})|{_CHINESE_SEASON}", re.IGNORECASE
+)
 MALFORMED_EPISODE = re.compile(r"(?i)(?:S\d{1,2}E(?!\d)|SXXE\d|S\d{1,2}EXX)")
 GENERIC_DIRECTORIES = {"downloads", "download", "movies", "movie", "tv", "media", "video", "videos"}
+_STAGING_DIRECTORY = re.compile(r"\.cinedock-[0-9a-f]{12}", re.IGNORECASE)
+_RELEASE_SITE_PREFIX = re.compile(
+    r"(?P<group>[^.()\[\]{}（）【】]+)(?<!\s)\(www\.(?:[a-z0-9-]+\.)+[a-z]{2,}\)[._]+",
+    re.IGNORECASE | re.ASCII,
+)
 _FILENAME_SEPARATORS = re.compile(r"[\s._\[\]{}()]+")
 _TITLE_BRACKET_PAIRS = dict(zip("[【(（［{", "]】)）］}", strict=True))
 _TITLE_BRACKET = re.compile(r"[\[\]【】()（）［］{}]")
@@ -166,6 +178,15 @@ class FilenameParser:
         )
         if not stem or not re.search(r"\w", stem, re.UNICODE):
             raise ParserError(ParserErrorCode.INVALID_INPUT, "filename has no parseable content")
+        if prefix := _RELEASE_SITE_PREFIX.match(stem):
+            # Exclude the entire prefix before interpreting title or tag evidence.
+            result = self._parse_text(actual_name, stem[prefix.end() :], extension)
+            if result.title_candidate:
+                return replace(
+                    result,
+                    normalized_filename=FilenameNormalizer.normalize(stem),
+                    release_group=result.release_group or prefix.group("group"),
+                )
         return self._parse_text(actual_name, stem, extension)
 
     def _parse_text(self, original: str, stem: str, extension: str) -> ParseResult:
@@ -336,8 +357,12 @@ class FilenameParser:
         if self.options.enable_chinese_episode_patterns:
             match = CHINESE_EPISODE.search(normalized)
             if match:
+                season = match.group("season")
                 return _EpisodeInfo(
-                    None, (int(match.group("episode")),), match.span(), EvidenceConfidence.HIGH
+                    _season_number(season) if season else None,
+                    (int(match.group("episode")),),
+                    match.span(),
+                    EvidenceConfidence.HIGH,
                 )
         match = BARE_EPISODE.search(normalized)
         if match:
@@ -380,18 +405,18 @@ class PathParser:
     def parse(self, context: FileContext) -> PathParseResult:
         directories = context.parent_directories or self._directories(context)
         directories = tuple(
-            value for value in directories[-4:] if value and value not in {"/", "."}
-        )
+            value
+            for value in directories
+            if value and value not in {"/", "."} and not _STAGING_DIRECTORY.fullmatch(value)
+        )[-4:]
         season = None
         season_index = None
         evidence: list[ParseEvidence] = []
         for index in range(len(directories) - 1, -1, -1):
             directory = FilenameNormalizer.normalize(directories[index])
-            match = SEASON_DIRECTORY.fullmatch(directory) or CHINESE_SEASON_DIRECTORY.fullmatch(
-                directory
-            )
+            match = SEASON_DIRECTORY.fullmatch(directory)
             if match:
-                season = int(match.group(1))
+                season = _season_number(match.group("latin_season") or match.group("season"))
                 season_index = index
                 evidence.append(
                     ParseEvidence(
@@ -407,10 +432,7 @@ class PathParser:
             title_directory = directories[season_index - 1]
         elif directories:
             candidate = directories[-1]
-            if not (
-                SEASON_DIRECTORY.fullmatch(FilenameNormalizer.normalize(candidate))
-                or CHINESE_SEASON_DIRECTORY.fullmatch(FilenameNormalizer.normalize(candidate))
-            ):
+            if not SEASON_DIRECTORY.fullmatch(FilenameNormalizer.normalize(candidate)):
                 title_directory = candidate
         normalized = FilenameNormalizer.normalize(title_directory)
         year, span = self._year(normalized)
@@ -512,10 +534,20 @@ class MediaParserService:
         return ParseResultMerger.merge(filename, path)
 
 
+def _season_number(value: str) -> int:
+    if value.isdecimal():
+        return int(value)
+    digits = "零一二三四五六七八九"
+    if "十" not in value:
+        return digits.index(value.replace("两", "二"))
+    tens, _, ones = value.partition("十")
+    return (digits.index(tens) if tens else 1) * 10 + (digits.index(ones) if ones else 0)
+
+
 def _year_matches(value: str) -> Iterator[re.Match[str]]:
     # Mask dimensions without shifting the offsets used to extract titles.
     without_frame_sizes = FRAME_SIZE_PATTERN.sub(lambda match: " " * len(match[0]), value)
-    return re.finditer(r"(?<!\d)(\d{4})(?!\d)", without_frame_sizes)
+    return re.finditer(r"(?<![A-Za-z\d])(\d{4})(?![A-Za-z\d])", without_frame_sizes)
 
 
 def _first_rule(value: str, rules):

@@ -265,6 +265,65 @@ class MediaParserTests(unittest.TestCase):
                 self.assertEqual(result.season, 1)
                 self.assertEqual(result.episodes, (2,))
 
+    def test_year_rejects_adjacent_ascii_letters_and_digits(self) -> None:
+        for stem, year in (
+            ("Film.v2019", None),
+            ("Film.2019remaster", None),
+            ("Film.12019", None),
+            ("Film.20191", None),
+            ("片名 (2019)", 2019),
+            ("片名.2019", 2019),
+            ("片名2019年", 2019),
+        ):
+            with self.subTest(stem=stem):
+                self.assertEqual(self.parser.parse(context(stem + ".mkv")).year, year)
+
+    def test_staging_directory_does_not_supply_title_or_year_evidence(self) -> None:
+        filename = "爱，死亡和机器人.S01E01.mkv"
+        staging = ".cinedock-3eb2097ab329"
+        result = self.parser.parse(context(filename, staging))
+        self.assertEqual(result.title_candidate, "爱，死亡和机器人")
+        self.assertIsNone(result.year)
+        self.assertEqual((result.season, result.episodes), (1, (1,)))
+        self.assertEqual(result.alternative_title_candidates, ())
+
+        for directories in (("爱，死亡和机器人 (2019)",), ("爱，死亡和机器人 (2019)", staging)):
+            with self.subTest(directories=directories):
+                result = self.parser.parse(context(filename, *directories))
+                self.assertEqual(result.year, 2019)
+                self.assertEqual(result.alternative_title_candidates, ())
+
+    def test_site_marked_release_prefix_and_chinese_season(self) -> None:
+        filename = "梦幻天堂·龙网(www.321n.net).爱，死亡和机器人.第四季.第01集.mkv"
+        result = self.parser.parse(context(filename))
+        self.assertEqual(result.title_candidate, "爱，死亡和机器人")
+        self.assertEqual((result.season, result.episodes, result.year), (4, (1,), None))
+        self.assertEqual(result.release_group, "梦幻天堂·龙网")
+        self.assertEqual(result.original_filename, filename)
+
+    def test_chinese_season_markers_keep_episode_and_title_boundaries(self) -> None:
+        for suffix, directories, season, episode in (
+            ("第04季.第01集", (), 4, 1),
+            ("第十季第2话", (), 10, 2),
+            ("第二十三季.第3集", (), 23, 3),
+            ("第零季.第4话", (), 0, 4),
+            ("第5集", ("片名 (2020)", "第四季"), 4, 5),
+        ):
+            with self.subTest(suffix=suffix, directories=directories):
+                result = self.parser.parse(context(f"片名.{suffix}.mkv", *directories))
+                self.assertEqual(result.title_candidate, "片名")
+                self.assertEqual((result.season, result.episodes), (season, (episode,)))
+
+        for stem, title in (
+            ("我的第四季.第01集", "我的第四季"),
+            ("故事.第四季.2024", "故事 第四季"),
+            ("片名(终章).副标题.S04E01", "片名(终章) 副标题"),
+            ("片名(www.example.com).2024", "片名(www example com)"),
+            ("片名 (www.example.com).副标题.S04E01", "片名 (www example com) 副标题"),
+        ):
+            with self.subTest(stem=stem):
+                self.assertEqual(self.parser.parse(context(stem + ".mkv")).title_candidate, title)
+
     def test_technical_suffixes_are_not_release_groups(self) -> None:
         cases = (
             ("Film.2024.WEB-DL", "source_tag", "WEB-DL"),
