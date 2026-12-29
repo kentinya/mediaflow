@@ -87,6 +87,18 @@ MEDIAFLOW_TARGET_MEDIA_ROOT=/srv/media/organized
 
 遇到识别、元数据、分类或冲突问题时，从「任务中心 → 需要处理」打开对应文件，修正后重新分析并确认。若显示「效果未确认」，先核对来源和目标的实际文件。[手动整理与恢复](docs/product-experience.md#manual-organize)
 
+### 按番号整理 JAV
+
+1. 在 [javinfo](https://docs.javinfo.dev/docs/quickstart) 创建 API Key，将它写入部署凭据文件
+   `.env.mediaflow` 的 `JAVINFO_API_KEY`，然后重启 API 和 Worker。查询的是 FANZA 目录，
+   [成功查询可能计费](https://docs.javinfo.dev/docs/rate-limits)；只发送番号，不上传视频、文件名或路径。
+2. 在「整理规则」新建元数据策略，元数据服务选 `javinfo`、查询类型选「仅电影」。
+   为 JAV 建独立识别配置，例如按专用来源目录匹配，再绑定该策略和目标媒体库。
+   命名可用目录 `{provider_id}`、文件名 `{provider_id}.{ext}`，保留番号。
+3. 在 Files 选中文件并点「批量整理」，核对目标后再确认。文件名如 `ABC-123.1080p.mkv`
+   只接受一个完整番号。含有多个番号或查无结果的文件保持原样；在元数据修正中输入一个番号再搜索。
+   本接入不使用其他片库兜底，FANZA 之外的目录（例如 FC2）不在此范围内。
+
 ## 自动化与通知
 
 | 入口 | 可以做什么 |

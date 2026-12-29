@@ -55,6 +55,7 @@ class ProviderCapabilities:
     can_find_by_external_id: bool = False
     can_get_images: bool = False
     can_get_alternative_titles: bool = False
+    exact_movie_catalog: bool = False
 
 
 @dataclass(frozen=True)
@@ -317,6 +318,7 @@ class MetadataIdentificationResult:
 
 class MetadataErrorCode(StrEnum):
     INVALID_REQUEST = "invalid_request"
+    BILLING_REQUIRED = "billing_required"
     AUTHENTICATION_FAILED = "authentication_failed"
     PERMISSION_DENIED = "permission_denied"
     NOT_FOUND = "not_found"
@@ -335,10 +337,16 @@ class MetadataErrorCode(StrEnum):
 
 class MetadataError(RuntimeError):
     def __init__(
-        self, code: MetadataErrorCode, message: str, *, cause: Exception | None = None
+        self,
+        code: MetadataErrorCode,
+        message: str,
+        *,
+        cause: Exception | None = None,
+        workflow_retryable: bool = True,
     ) -> None:
         super().__init__(message)
         self.code = code
+        self.workflow_retryable = workflow_retryable
         self.__cause__ = cause
 
 

@@ -288,6 +288,7 @@ export function MetadataDiagnostics({
   objectId,
   observedActive,
 }: Props) {
+  const catalogLookup = values.providerId === "javinfo";
   const mountedRef = useRef(true);
   useEffect(
     () => () => {
@@ -401,7 +402,9 @@ export function MetadataDiagnostics({
   const runQuery = async () => {
     const boundedTitle = title.trim();
     if (boundedTitle.length === 0) {
-      setInputError("请输入要查询的媒体名称");
+      setInputError(
+        catalogLookup ? "请输入完整番号" : "请输入要查询的媒体名称",
+      );
       return;
     }
     if (boundedTitle.length > 120) {
@@ -656,16 +659,18 @@ export function MetadataDiagnostics({
         <section className="mf-rules-metadata-probe">
           <h3>查询指定媒体</h3>
           <p className="mf-rules-test-evidence">
-            按当前策略查询一部电影或剧集。
+            {catalogLookup
+              ? "按完整番号查询 FANZA；成功查询可能消耗账户余额。"
+              : "按当前策略查询一部电影或剧集。"}
           </p>
           <div className="mf-rules-object-test-inputs">
             <label>
-              媒体名称
+              {catalogLookup ? "番号" : "媒体名称"}
               <input
                 type="text"
                 value={title}
                 maxLength={120}
-                placeholder="例如 黑客帝国"
+                placeholder={catalogLookup ? "例如 ABC-123" : "例如 黑客帝国"}
                 onChange={(event) => setTitle(event.target.value)}
               />
             </label>

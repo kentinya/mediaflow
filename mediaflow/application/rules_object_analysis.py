@@ -30,6 +30,7 @@ import copy
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
+from pathlib import PurePosixPath
 
 from mediaflow.application.classification import (
     ClassificationPolicyRegistry,
@@ -56,6 +57,7 @@ from mediaflow.application.strategy_test import (
     StrategyTestResult,
     strategy_runner_from_configuration,
 )
+from mediaflow.domain.catalog_number import filename_catalog_numbers, normalize_catalog_number
 from mediaflow.domain.classification import (
     ClassificationError,
     ClassificationStatus,
@@ -216,6 +218,8 @@ def _bounded(value: object, maximum: int = MAX_ANALYSIS_TEXT) -> str | None:
 
 
 def _metadata_error_category(code: MetadataErrorCode) -> str:
+    if code is MetadataErrorCode.BILLING_REQUIRED:
+        return "provider_billing_required"
     if code in {
         MetadataErrorCode.AUTHENTICATION_FAILED,
         MetadataErrorCode.PERMISSION_DENIED,
@@ -237,6 +241,8 @@ def _metadata_error_category(code: MetadataErrorCode) -> str:
 
 
 def _metadata_error_conclusion(code: MetadataErrorCode) -> str:
+    if code is MetadataErrorCode.BILLING_REQUIRED:
+        return "Provider 账户余额不足"
     if code in {
         MetadataErrorCode.AUTHENTICATION_FAILED,
         MetadataErrorCode.PERMISSION_DENIED,
@@ -253,6 +259,8 @@ def _metadata_error_conclusion(code: MetadataErrorCode) -> str:
 
 
 def _metadata_error_next_action(code: MetadataErrorCode) -> str:
+    if code is MetadataErrorCode.BILLING_REQUIRED:
+        return "补足 Provider 账户余额后重新测试"
     if code in {
         MetadataErrorCode.AUTHENTICATION_FAILED,
         MetadataErrorCode.PERMISSION_DENIED,
@@ -511,8 +519,11 @@ class RulesObjectAnalysisService:
             max_provider_requests=1,
             retry_policy=RetryPolicy(0),
         )
+        catalog_probe = getattr(
+            getattr(provider, "capabilities", None), "exact_movie_catalog", False
+        )
         document["probeLimits"] = {
-            "searchPages": 1,
+            "searchPages": 0 if catalog_probe else 1,
             "providerRequests": 1,
             "retryCount": 0,
         }
@@ -521,7 +532,9 @@ class RulesObjectAnalysisService:
             # live connection the operator just asked to test. A TV-only
             # policy probes its actual search endpoint; the other query types
             # use the movie search the connectivity check needs.
-            if policy.query_type is MediaQueryType.TV:
+            if catalog_probe:
+                provider.probe_connection(probe_policy)
+            elif policy.query_type is MediaQueryType.TV:
                 provider.search_tv(probe, probe_policy, force_refresh=True)
             else:
                 provider.search_movie(probe, probe_policy, force_refresh=True)
@@ -560,8 +573,16 @@ class RulesObjectAnalysisService:
             "valid",
             "连通性测试通过:Provider 已返回有界响应",
             result=document,
-            message="本次探测按候选 Provider、语言、区域与超时发起一次新请求，不重试",
-            next_action="查询指定媒体以验证真实识别结果;连通成功不代表标题一定可匹配",
+            message=(
+                "凭据验证通过，未查询番号或扣费"
+                if catalog_probe
+                else "本次探测按候选 Provider、语言、区域与超时发起一次新请求，不重试"
+            ),
+            next_action=(
+                "输入番号做实时测试"
+                if catalog_probe
+                else "查询指定媒体以验证真实识别结果;连通成功不代表标题一定可匹配"
+            ),
             provider_calls=1,
         )
 
@@ -674,8 +695,22 @@ class RulesObjectAnalysisService:
         recognition = RecognitionResult(
             recognition_type, "metadata-live-test", 1.0, RecognitionStatus.MATCHED
         )
+        provider_calls = 1
         try:
             identify_kwargs = {} if sample_year is None else {"search_year": sample_year}
+            provider = registry.resolve(policy.provider_id)
+            if getattr(getattr(provider, "capabilities", None), "exact_movie_catalog", False):
+                if sample.get("title"):
+                    number = normalize_catalog_number(query)
+                else:
+                    filename = PurePosixPath(query.replace("\\", "/"))
+                    numbers = filename_catalog_numbers(filename.name, filename.suffix)
+                    number = numbers[0] if len(numbers) == 1 else None
+                parsed = replace(parsed, title_candidate=number or "")
+                identify_kwargs = {"search_year": sample_year, "force_refresh": True}
+                provider_calls = int(
+                    number is not None and policy.allows_media_type(MediaType.MOVIE)
+                )
             result = MetadataIdentificationService(registry, CandidateMatcher()).identify(
                 recognition, parsed, policy, **identify_kwargs
             )
@@ -690,7 +725,7 @@ class RulesObjectAnalysisService:
                 message=_bounded(f"{type(error).__name__}", 384),
                 next_action="检查 Provider 可用性与凭据,然后显式重新运行实时测试",
                 failure_category="provider_error",
-                provider_calls=1,
+                provider_calls=provider_calls,
             )
         identity = result.identity
         document["status"] = result.status.value
@@ -764,7 +799,7 @@ class RulesObjectAnalysisService:
                 else "核对识别身份;实时结果不改变任何 Active 配置"
             ),
             failure_category="provider_error" if failed else None,
-            provider_calls=1,
+            provider_calls=provider_calls,
         )
 
     # -- NamingPolicy ---------------------------------------------------

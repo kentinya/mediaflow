@@ -175,7 +175,9 @@ def _definition_scoped_service(
         task_repository,
         configuration,
         storage_factory=configuration.create_storages,
-        provider_factory=metadata_provider_registry_from_environment,
+        provider_factory=LazyMetadataProviderRegistryFactory(
+            metadata_provider_registry_from_environment
+        ).deferred,
         strategy_factory=strategy_runner_from_configuration,
         history_factory=JsonLinesOperationHistoryRepository,
         execution_authority=AutomationExecutionAuthority(

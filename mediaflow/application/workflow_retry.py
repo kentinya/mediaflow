@@ -104,6 +104,8 @@ def classify_retryable_error(error: Exception) -> RetryCategory | None:
     if isinstance(error, RetrySignal):
         return error.category
     if isinstance(error, MetadataError):
+        if not error.workflow_retryable:
+            return None
         return {
             MetadataErrorCode.TIMEOUT: RetryCategory.TIMEOUT,
             MetadataErrorCode.CONNECTION_FAILED: RetryCategory.CONNECTION,

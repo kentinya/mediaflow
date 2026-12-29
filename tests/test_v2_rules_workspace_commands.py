@@ -1113,7 +1113,8 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
     # -- form authority from the actual domain ----------------------------
 
     def test_form_authority_exposes_actual_fields_references_and_secret_readiness(self) -> None:
-        status, authority = self.request("GET", FORM_AUTHORITY)
+        with patch.dict(os.environ, {"JAVINFO_API_KEY": "synthetic-javinfo-readiness-key"}):
+            status, authority = self.request("GET", FORM_AUTHORITY)
         self.assertEqual(status, 200)
         families = {item["family"]: item for item in authority["families"]}
         self.assertEqual(set(families), set(RULE_FAMILIES))
@@ -1139,10 +1140,15 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
 
         # Actual configured MediaLibrary authorities, never reference-image examples.
         self.assertEqual({item["id"] for item in authority["mediaLibraries"]}, {"movies", "tv"})
-        self.assertEqual([item["providerId"] for item in authority["metadataProviders"]], ["tmdb"])
+        providers = {item["providerId"]: item for item in authority["metadataProviders"]}
+        self.assertEqual(set(providers), {"javinfo", "tmdb"})
+        self.assertEqual(
+            providers["javinfo"]["secretReadiness"],
+            [{"field": "JAVINFO_API_KEY", "state": "SET"}],
+        )
+        self.assertNotIn("synthetic-javinfo-readiness-key", json.dumps(authority))
         readiness = {
-            entry["field"]: entry["state"]
-            for entry in authority["metadataProviders"][0]["secretReadiness"]
+            entry["field"]: entry["state"] for entry in providers["tmdb"]["secretReadiness"]
         }
         # Readiness reflects this deployment's actual environment, per name:
         # TMDB_ACCESS_TOKEN is set here, TMDB_TOKEN is not.

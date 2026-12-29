@@ -28,6 +28,7 @@ export default defineConfig({
     "**/manual-organize-dialog.python.spec.ts",
     "**/metadata-search-year.python.spec.ts",
     "**/openlist-metadata.python.spec.ts",
+    "**/javinfo.python.spec.ts",
     "**/rules-workspace.python.spec.ts",
   ],
   // The Node fake API is one process with shared in-memory state. Keep one

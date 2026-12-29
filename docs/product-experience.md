@@ -182,8 +182,10 @@ Task Center continuation reopens the exact preparation in place.
 
 When an exact plan is ready, review each primary file and its attached evidence. A metadata or
 classification decision saves only that legal decision and requests zero-mutation reanalysis. The
-resulting exact summary must be reviewed before confirmation. Previous/Next preserve each file's
-draft and inclusion state. A changed source or plan requires a fresh summary. Ready, unready,
+resulting exact summary must be reviewed before confirmation. For files using the javinfo policy,
+the review verifies the FANZA catalog number. When no exact number matches, enter one number in
+the existing metadata correction form and reanalyze before checking the updated destination.
+Previous/Next preserve each file's draft and inclusion state. A changed source or plan requires a fresh summary. Ready, unready,
 unselected, refused and already-recorded items remain separate.
 
 Batch confirmation binds the original summary, exact selected items, principal, configuration pin

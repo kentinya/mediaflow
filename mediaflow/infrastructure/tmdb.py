@@ -111,13 +111,21 @@ class _BoundedJsonResponse:
         return json.loads(self._body)
 
 
+class _HttpProxyConfig(Protocol):
+    @property
+    def proxy(self) -> str | None: ...
+
+
 class HttpxTransport:
-    def __init__(self, config: TMDBConfig, *, client: Any | None = None) -> None:
+    def __init__(
+        self, config: _HttpProxyConfig, *, client: Any | None = None, provider_name: str = "TMDB"
+    ) -> None:
         try:
             import httpx
         except ImportError as error:
-            raise RuntimeError("TMDBProvider requires the 'tmdb' optional dependency") from error
+            raise RuntimeError(f"{provider_name} requires the httpx dependency") from error
         self._httpx = httpx
+        self._provider_name = provider_name
         # An injected client is a test seam (local fake transport); production
         # construction is unchanged.
         self._client = client if client is not None else httpx.Client(proxy=config.proxy)
@@ -139,9 +147,9 @@ class HttpxTransport:
                 method, url, params=params, headers=headers, timeout=timeout
             )
         except self._httpx.TimeoutException as error:
-            raise TimeoutError("TMDB request timed out") from error
+            raise TimeoutError(f"{self._provider_name} request timed out") from error
         except self._httpx.RequestError as error:
-            raise OSError("TMDB connection failed") from error
+            raise OSError(f"{self._provider_name} connection failed") from error
 
     def _request_bounded(self, method, url, *, params, headers, timeout, limit):
         """Read at most ``limit`` bytes, including responses with no declared
@@ -154,9 +162,9 @@ class HttpxTransport:
             )
             response = self._client.send(request, stream=True)
         except self._httpx.TimeoutException as error:
-            raise TimeoutError("TMDB request timed out") from error
+            raise TimeoutError(f"{self._provider_name} request timed out") from error
         except self._httpx.RequestError as error:
-            raise OSError("TMDB connection failed") from error
+            raise OSError(f"{self._provider_name} connection failed") from error
         try:
             declared = response.headers.get("content-length")
             if declared is not None:
@@ -164,7 +172,7 @@ class HttpxTransport:
                     if int(declared) > limit:
                         raise MetadataError(
                             MetadataErrorCode.RESPONSE_TOO_LARGE,
-                            "TMDB response exceeded the configured read limit",
+                            f"{self._provider_name} response exceeded the configured read limit",
                         )
                 except ValueError:
                     pass
@@ -175,12 +183,12 @@ class HttpxTransport:
                     if len(body) > limit:
                         raise MetadataError(
                             MetadataErrorCode.RESPONSE_TOO_LARGE,
-                            "TMDB response exceeded the configured read limit",
+                            f"{self._provider_name} response exceeded the configured read limit",
                         )
             except self._httpx.TimeoutException as error:
-                raise TimeoutError("TMDB request timed out") from error
+                raise TimeoutError(f"{self._provider_name} request timed out") from error
             except self._httpx.RequestError as error:
-                raise OSError("TMDB connection failed") from error
+                raise OSError(f"{self._provider_name} connection failed") from error
             return _BoundedJsonResponse(response.status_code, response.headers, bytes(body))
         finally:
             response.close()

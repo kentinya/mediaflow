@@ -150,6 +150,9 @@ export function RecoveryDecisionForm(props: {
   readonly actionsTarget?: HTMLElement | null;
 }) {
   const { decision } = props;
+  const catalogLookup =
+    decision.kind === "metadata_correction" &&
+    decision.providerId === "javinfo";
   const files = props.presentation === "files";
   const dialog = props.presentation === "dialog" || files;
   const recovery = props.presentation === "recovery";
@@ -293,9 +296,11 @@ export function RecoveryDecisionForm(props: {
             {DECISION_HEADINGS[decision.kind].title}
           </h4>
           <p className="mf-organize-decision-intro">
-            {recovery && decision.kind === "metadata_correction"
-              ? "当前搜索条件没有找到匹配的作品。可以调整标题、年份或作品类型后再搜索。"
-              : DECISION_HEADINGS[decision.kind].hint}
+            {catalogLookup
+              ? "输入一个完整番号（例如 ABC-123）并搜索，再选择候选作品。"
+              : recovery && decision.kind === "metadata_correction"
+                ? "当前搜索条件没有找到匹配的作品。可以调整标题、年份或作品类型后再搜索。"
+                : DECISION_HEADINGS[decision.kind].hint}
           </p>
         </>
       ) : (
@@ -312,7 +317,7 @@ export function RecoveryDecisionForm(props: {
             compact ? "mf-organize-decision-hint" : "mf-dashboard-meta"
           }
         >
-          {recovery
+          {recovery || catalogLookup
             ? decision.reason
             : `上次修正未通过验证：${decision.reason}`}
         </p>
@@ -400,7 +405,7 @@ export function RecoveryDecisionForm(props: {
       {!compact && decision.kind === "metadata_correction" && (
         <>
           <label>
-            搜索标题
+            {catalogLookup ? "番号" : "搜索标题"}
             <input
               value={props.searchText}
               maxLength={500}
@@ -482,7 +487,7 @@ export function RecoveryDecisionForm(props: {
           <div className="mf-organize-decision-fields">
             <label className="mf-organize-decision-field mf-organize-decision-field-title">
               <span className="mf-organize-decision-label">
-                {recovery ? "标题" : "搜索标题"}
+                {catalogLookup ? "番号" : recovery ? "标题" : "搜索标题"}
               </span>
               <input
                 value={props.searchText}
@@ -519,7 +524,9 @@ export function RecoveryDecisionForm(props: {
           </div>
           {!recovery && (
             <p className="mf-organize-decision-hint">
-              标题、年份和作品类型只用于外部元数据搜索，不会修改文件名或目录。
+              {catalogLookup
+                ? "搜索不会修改文件。"
+                : "标题、年份和作品类型只用于外部元数据搜索，不会修改文件名或目录。"}
             </p>
           )}
           <div className="mf-actions">

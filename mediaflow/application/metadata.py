@@ -9,6 +9,7 @@ from dataclasses import dataclass, replace
 from difflib import SequenceMatcher
 from typing import Any
 
+from mediaflow.domain.catalog_number import filename_catalog_numbers, normalize_catalog_number
 from mediaflow.domain.metadata import (
     CandidateMatchResult,
     CandidateMatchStatus,
@@ -364,7 +365,6 @@ class MetadataIdentificationService:
                 recognition.recognition_type,
                 query=parsed.title_candidate,
             )
-        provider = self._providers.resolve(policy.provider_id)
         remaining_requests = policy.max_provider_requests
 
         def consume_request() -> None:
@@ -382,6 +382,31 @@ class MetadataIdentificationService:
             ):
                 raise ValueError("MetadataPolicy query type does not permit the selected identity")
             media_type = media_type_override or inferred_lookup_media_type(policy, parsed)
+            manual_search = search_year is not SEARCH_YEAR_NOT_PROVIDED
+            if (
+                manual_search
+                and search_year is not None
+                and (isinstance(search_year, bool) or not isinstance(search_year, int))
+            ):
+                raise ValueError("explicit search year must be an integer or None")
+            provider = self._resolve_provider(policy.provider_id)
+            if getattr(getattr(provider, "capabilities", None), "exact_movie_catalog", False):
+                media_type = media_type_override or (
+                    MediaType.MOVIE if policy.allows_media_type(MediaType.MOVIE) else MediaType.TV
+                )
+                if media_type is not MediaType.MOVIE:
+                    raise MetadataError(
+                        MetadataErrorCode.UNSUPPORTED_OPERATION,
+                        "The selected Provider looks up movie catalog numbers only",
+                    )
+                return self._identify_catalog_movie(
+                    provider,
+                    recognition.recognition_type,
+                    parsed,
+                    policy,
+                    force_refresh,
+                    search_year=search_year,
+                )
             effective_policy = (
                 replace(
                     policy,
@@ -392,13 +417,6 @@ class MetadataIdentificationService:
                 if media_type_override is not None
                 else policy
             )
-            manual_search = search_year is not SEARCH_YEAR_NOT_PROVIDED
-            if (
-                manual_search
-                and search_year is not None
-                and (isinstance(search_year, bool) or not isinstance(search_year, int))
-            ):
-                raise ValueError("explicit search year must be an integer or None")
             required_season = (
                 media_type is MediaType.TV
                 and parsed.season is not None
@@ -613,6 +631,66 @@ class MetadataIdentificationService:
                 error=error,
                 lookup_media_type=media_type,
             )
+
+    def _resolve_provider(self, provider_id: str) -> MetadataProvider:
+        try:
+            return self._providers.resolve(provider_id)
+        except LookupError:
+            raise MetadataError(
+                MetadataErrorCode.PROVIDER_UNAVAILABLE,
+                "The configured Metadata Provider is not available",
+            ) from None
+
+    @staticmethod
+    def _identify_catalog_movie(
+        provider, recognition_type, parsed, policy, force_refresh, *, search_year
+    ) -> MetadataIdentificationResult:
+        edited = search_year is not SEARCH_YEAR_NOT_PROVIDED
+        if edited or not parsed.original_filename:
+            number = normalize_catalog_number(parsed.title_candidate)
+            numbers = (number,) if number else ()
+        else:
+            numbers = filename_catalog_numbers(parsed.original_filename, parsed.extension)
+
+        def not_found(reason: str, query: str = "") -> MetadataIdentificationResult:
+            return MetadataIdentificationResult(
+                MetadataIdentificationStatus.NOT_FOUND,
+                recognition_type,
+                match=CandidateMatchResult(CandidateMatchStatus.NOT_FOUND, reasons=(reason,)),
+                query=query,
+                lookup_media_type=MediaType.MOVIE,
+            )
+
+        if len(numbers) > 1:
+            return not_found("文件名有多个番号，请输入其中一个完整番号。")
+        if not numbers:
+            return not_found("未找到支持的番号，请输入一个完整番号。")
+        number = numbers[0]
+        try:
+            identity = provider.get_movie(number, policy, force_refresh=force_refresh)
+        except MetadataError as error:
+            if error.code is MetadataErrorCode.NOT_FOUND:
+                return not_found("片库没有返回该番号的作品。", number)
+            raise
+        if edited and search_year is not None and search_year != identity.year:
+            return not_found("番号匹配，但发行年份不同。", number)
+        return MetadataIdentificationResult(
+            MetadataIdentificationStatus.MATCHED,
+            recognition_type,
+            identity=replace(
+                identity,
+                confidence=100,
+                matched_by="exact_catalog_number",
+                recognition_type_id=recognition_type.type_id,
+            ),
+            match=CandidateMatchResult(
+                CandidateMatchStatus.MATCHED,
+                score=100,
+                reasons=("Provider verified the exact catalog number",),
+            ),
+            query=number,
+            lookup_media_type=MediaType.MOVIE,
+        )
 
     def _identify_tv_with_season_validation(
         self,
@@ -958,8 +1036,8 @@ class MetadataIdentificationService:
             raise ValueError("metadata identification requires a resolved recognition type")
         if not policy.enabled or not policy.allows_media_type(media_type):
             raise ValueError("MetadataPolicy query type does not permit the selected identity")
-        provider = self._providers.resolve(policy.provider_id)
         try:
+            provider = self._resolve_provider(policy.provider_id)
             if media_type is MediaType.MOVIE:
                 identity = provider.get_movie(provider_id, policy, force_refresh=force_refresh)
             else:

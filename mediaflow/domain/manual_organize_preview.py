@@ -105,11 +105,18 @@ class ManualPreviewConflict(ManualPreviewError):
 class ManualPreviewUnavailable(ManualPreviewError):
     """The pinned runtime or a required read-only analysis dependency is unavailable."""
 
-    def __init__(self, message: str, *, details: dict[str, object] | None = None) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        details: dict[str, object] | None = None,
+        next_action: str | None = None,
+    ) -> None:
         super().__init__(
             message,
             code="manual_preview_unavailable",
-            next_action=(
+            next_action=next_action
+            or (
                 "inspect the pinned Active configuration and read-only analysis dependencies, "
                 "then explicitly rerun Preview"
             ),

@@ -9,6 +9,7 @@ export function MetadataPolicyFields(props: PolicyFormProps) {
   const { authority, values } = props;
   const { text, number, select, enableSwitch, enabledHint, requiredHint } =
     policyFormFields(props);
+  const catalogLookup = textOf(values.providerId) === "javinfo";
   const readiness = authority.providers.find(
     (item) => item.providerId === textOf(values.providerId),
   );
@@ -56,7 +57,9 @@ export function MetadataPolicyFields(props: PolicyFormProps) {
           "providerId",
           authority.providers.map((item) => item.providerId),
           undefined,
-          "仅显示已配置的服务。",
+          catalogLookup
+            ? "按番号查询 FANZA。选择「仅电影」；成功查询可能消耗账户余额。"
+            : "凭据由部署环境配置。",
           true,
         )}
         {select("mediaQueryType", authority.enums.mediaQueryTypes, {

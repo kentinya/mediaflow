@@ -417,8 +417,9 @@ class StrategyTestRunner:
         storage_path: str | None = None,
         source_storage: Storage | None = None,
     ) -> StrategyTestResult:
+        # Validate the policy graph locally. The recognized item, not an unrelated
+        # policy in the same graph, determines which live Provider must be available.
         self.validate_configuration(
-            live_metadata=live_metadata,
             show_naming=show_naming or show_plan,
             show_classification=show_classification or show_plan,
             show_plan=show_plan,

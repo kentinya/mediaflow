@@ -1898,6 +1898,11 @@ class ConfigurationPolicyAnalysisMixin:
                 "review the direct Provider ID and Movie/TV choice, then explicitly rerun the "
                 "Metadata correction test",
             ),
+            MetadataErrorCode.BILLING_REQUIRED: (
+                "billing_required",
+                "The Metadata Provider account has insufficient credit.",
+                "add credit to the Provider account, then explicitly rerun the test",
+            ),
             MetadataErrorCode.AUTHENTICATION_FAILED: (
                 "authentication_failed",
                 "The Metadata Provider rejected its credential.",

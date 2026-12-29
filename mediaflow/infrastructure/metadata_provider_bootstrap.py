@@ -5,6 +5,8 @@ from collections.abc import Callable, Iterable, Mapping
 from threading import Lock
 
 from mediaflow.application.metadata import MetadataProviderRegistry
+from mediaflow.domain.metadata import MetadataError, MetadataErrorCode, MetadataProvider
+from mediaflow.infrastructure.javinfo import JAVINFO_PROVIDER_ID, JavinfoConfig, JavinfoProvider
 from mediaflow.infrastructure.tmdb import TMDBClient, TMDBConfig, TMDBProvider
 
 
@@ -19,19 +21,15 @@ class MetadataProviderBootstrapError(RuntimeError):
 
 
 class LazyMetadataProviderRegistryFactory:
-    """Lazily publish one complete service-lifetime Provider registry.
-
-    Construction happens only on the first non-empty request.  The lock deliberately
-    covers construction: Provider initialization is infrequent, and publishing exactly
-    one cache-bearing Provider is more important than duplicate speculative work.
-    """
+    """Reuse each successfully bootstrapped Provider for this service lifetime."""
 
     def __init__(
         self,
         builder: Callable[[Iterable[str]], MetadataProviderRegistry] | None = None,
     ) -> None:
         self._builder = builder or metadata_provider_registry_from_environment
-        self._registry: MetadataProviderRegistry | None = None
+        self._providers: dict[str, MetadataProvider] = {}
+        self._registries: dict[tuple[str, ...], MetadataProviderRegistry] = {}
         self._lock = Lock()
 
     def __call__(self, provider_ids: Iterable[str]) -> MetadataProviderRegistry:
@@ -40,48 +38,67 @@ class LazyMetadataProviderRegistryFactory:
         if not requested:
             return MetadataProviderRegistry(())
         with self._lock:
-            if self._registry is None:
-                # Assign only after successful construction. A missing credential or other
-                # bootstrap error therefore remains explicitly retryable and cannot publish a
-                # partial/broken registry.
-                registry = self._builder(requested)
-                for provider_id in requested:
-                    try:
-                        registry.resolve(provider_id)
-                    except LookupError as error:
-                        raise MetadataProviderBootstrapError(
-                            "provider_not_configured",
-                            "The referenced Metadata Provider is not configured by this service.",
-                            "configure the referenced Provider, then explicitly rerun the live "
-                            "Metadata test",
-                        ) from error
-                self._registry = registry
-            return self._registry
+            existing = self._registries.get(requested)
+            if existing is not None:
+                return existing
+            missing = tuple(
+                provider_id for provider_id in requested if provider_id not in self._providers
+            )
+            if missing:
+                registry = self._builder(missing)
+                try:
+                    constructed = {
+                        provider_id: registry.resolve(provider_id) for provider_id in missing
+                    }
+                except LookupError as error:
+                    raise MetadataProviderBootstrapError(
+                        "provider_not_configured",
+                        "The referenced Metadata Provider is not configured by this service.",
+                        "configure the referenced Provider, then explicitly rerun the "
+                        "live Metadata test",
+                    ) from error
+                self._providers.update(constructed)
+            result = MetadataProviderRegistry(tuple(self._providers[key] for key in requested))
+            self._registries[requested] = result
+            return result
+
+    def deferred(self, provider_ids: Iterable[str]) -> MetadataProviderRegistry:
+        return _DeferredMetadataProviderRegistry(frozenset(provider_ids), self)
+
+
+class _DeferredMetadataProviderRegistry(MetadataProviderRegistry):
+    """A run's pinned Provider references; resolve credentials only for an actual item."""
+
+    def __init__(
+        self, allowed: frozenset[str], factory: LazyMetadataProviderRegistryFactory
+    ) -> None:
+        self._allowed = allowed
+        self._factory = factory
+
+    def resolve(self, provider_id: str) -> MetadataProvider:
+        if provider_id not in self._allowed:
+            raise LookupError("Metadata Provider is not referenced by the pinned configuration")
+        try:
+            return self._factory((provider_id,)).resolve(provider_id)
+        except MetadataProviderBootstrapError as error:
+            raise MetadataError(MetadataErrorCode.PROVIDER_UNAVAILABLE, error.message) from None
 
 
 def _requested_provider_ids(provider_ids: Iterable[str]) -> tuple[str, ...]:
     return tuple(dict.fromkeys(provider_ids))
 
 
-# The one deployment-owned Provider authority.  A managed MetadataPolicy may only
-# reference an id this service can actually construct, and its credential stays
-# an environment reference: `SUPPORTED_METADATA_PROVIDER_IDS` answers "which
-# provider ids exist here" and `TMDB_SECRET_ENV_FIELDS` answers "what must be set
-# for it to work".  Both are consumed by the rules-workspace readiness projection
-# and by this bootstrap, so a projection can never advertise a Provider that
-# construction would reject, and neither surface enumerates the pair twice.
-SUPPORTED_METADATA_PROVIDER_IDS: frozenset[str] = frozenset({"tmdb"})
+# The same reference authority drives bootstrap and the Rules credential projection.
 TMDB_SECRET_ENV_FIELDS: tuple[str, ...] = ("TMDB_ACCESS_TOKEN", "TMDB_TOKEN")
+_PROVIDER_SECRET_FIELDS = {
+    "tmdb": TMDB_SECRET_ENV_FIELDS,
+    JAVINFO_PROVIDER_ID: ("JAVINFO_API_KEY",),
+}
+SUPPORTED_METADATA_PROVIDER_IDS: frozenset[str] = frozenset(_PROVIDER_SECRET_FIELDS)
 
 
 def metadata_provider_secret_env_fields(provider_id: str) -> tuple[str, ...]:
-    """Return the deployment-owned environment names one Provider requires.
-
-    The result names variables only. It never reads or returns a value, so a
-    readiness projection built from it cannot leak a credential.
-    """
-
-    return TMDB_SECRET_ENV_FIELDS if provider_id == "tmdb" else ()
+    return _PROVIDER_SECRET_FIELDS.get(provider_id, ())
 
 
 def _validate_supported_provider_ids(requested: tuple[str, ...]) -> None:
@@ -107,24 +124,31 @@ def metadata_provider_registry_from_environment(
 
     requested = _requested_provider_ids(provider_ids)
     _validate_supported_provider_ids(requested)
-    if not requested:
-        return MetadataProviderRegistry(())
     source = os.environ if environ is None else environ
-    token = source.get("TMDB_ACCESS_TOKEN") or source.get("TMDB_TOKEN")
-    if not token:
-        raise MetadataProviderBootstrapError(
-            "missing_credential",
-            "The TMDB credential required by the effective MetadataPolicy is unavailable.",
-            "set TMDB_ACCESS_TOKEN in the service environment, restart the service, and explicitly "
-            "rerun the live Metadata test",
-        )
-    try:
-        provider = TMDBProvider(TMDBClient(TMDBConfig(token)))
-    except (RuntimeError, ValueError) as error:
-        raise MetadataProviderBootstrapError(
-            "provider_not_configured",
-            "The TMDB Provider could not be constructed by this service.",
-            "install/configure the TMDB Provider dependency, restart the service, and explicitly "
-            "rerun the live Metadata test",
-        ) from error
-    return MetadataProviderRegistry((provider,))
+    providers = []
+    for provider_id in requested:
+        names = metadata_provider_secret_env_fields(provider_id)
+        token = next((source.get(name) for name in names if source.get(name)), None)
+        name = "TMDB" if provider_id == "tmdb" else "javinfo"
+        if not token:
+            raise MetadataProviderBootstrapError(
+                "missing_credential",
+                f"The {name} credential required by the effective MetadataPolicy is unavailable.",
+                f"set {names[0]} in the service environment, restart the service, and explicitly "
+                "rerun the live Metadata test",
+            )
+        try:
+            provider = (
+                TMDBProvider(TMDBClient(TMDBConfig(token)))
+                if provider_id == "tmdb"
+                else JavinfoProvider(JavinfoConfig(token))
+            )
+        except (RuntimeError, ValueError) as error:
+            raise MetadataProviderBootstrapError(
+                "provider_not_configured",
+                f"The {name} Provider could not be constructed by this service.",
+                f"install/configure the {name} Provider dependency, restart the service, and "
+                "explicitly rerun the live Metadata test",
+            ) from error
+        providers.append(provider)
+    return MetadataProviderRegistry(tuple(providers))

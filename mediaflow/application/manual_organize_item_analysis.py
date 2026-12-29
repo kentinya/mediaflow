@@ -37,6 +37,7 @@ from mediaflow.domain.metadata import (
     MediaIdentity,
     MediaQueryType,
     MediaType,
+    MetadataErrorCode,
     MetadataIdentificationStatus,
 )
 from mediaflow.domain.metadata_correction import MetadataCorrectionSelection
@@ -51,6 +52,7 @@ from mediaflow.domain.organizer import (
     StorageLocation,
 )
 from mediaflow.domain.recognition import RecognitionContext, RecognitionStatus
+from mediaflow.infrastructure.metadata_provider_bootstrap import MetadataProviderBootstrapError
 
 _MAX_COLLECTION = 64
 
@@ -547,7 +549,10 @@ class ManualOrganizeItemAnalysis:
                         getattr(metadata, "error", None) or "metadata provider unavailable"
                     ),
                     next_action=(
-                        "inspect the configured Metadata Provider, then explicitly rerun Preview"
+                        "add credit to the Metadata Provider account, then rerun analysis"
+                        if getattr(metadata.error, "code", None)
+                        is MetadataErrorCode.BILLING_REQUIRED
+                        else "inspect the configured Metadata Provider, then rerun Preview"
                     ),
                 )
             if status in {
@@ -808,6 +813,8 @@ class ManualOrganizeItemAnalysis:
             registry = self._provider_factory(requested)
         except ManualPreviewError:
             raise
+        except MetadataProviderBootstrapError as error:
+            raise ManualPreviewUnavailable(error.message, next_action=error.next_action) from None
         except Exception as error:
             raise ManualPreviewUnavailable(
                 "the Metadata Provider authority required by this Preview is unavailable",
