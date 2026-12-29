@@ -3,13 +3,23 @@ from __future__ import annotations
 import re
 
 _WHOLE_NUMBER = re.compile(r"([A-Za-z]{2,10})[-_]?([0-9]{2,5})", re.ASCII)
+_FC2_NUMBER = r"(?:FC2[-_](?:PPV[-_])?|PPV[-_])([0-9]{4,9})"
+_WHOLE_FC2 = re.compile(_FC2_NUMBER, re.ASCII | re.IGNORECASE)
 _FILENAME_NUMBER = re.compile(
-    r"(?<![A-Za-z0-9])(?<![0-9][-_])([A-Za-z]{2,10})[-_]([0-9]{2,5})(?![A-Za-z0-9])", re.ASCII
+    rf"(?<![A-Za-z0-9])(?:{_FC2_NUMBER}|(?<![0-9][-_])[A-Z]{{2,10}}[-_][0-9]{{2,5}})"
+    r"(?![A-Za-z0-9])",
+    re.ASCII | re.IGNORECASE,
 )
 
 
 def normalize_catalog_number(value: str) -> str | None:
-    match = _WHOLE_NUMBER.fullmatch(value.strip())
+    value = value.strip()
+    fc2 = _WHOLE_FC2.fullmatch(value)
+    if fc2 and (value[:3].upper() == "FC2" or len(fc2[1]) in (6, 7)):
+        return f"FC2-PPV-{fc2[1]}"
+    match = _WHOLE_NUMBER.fullmatch(value)
+    if match and match[1].upper() == "PPV":
+        return None
     return f"{match[1].upper()}-{match[2]}" if match else None
 
 
@@ -22,6 +32,8 @@ def filename_catalog_numbers(filename: str, extension: str) -> tuple[str, ...]:
         return (number,)
     return tuple(
         dict.fromkeys(
-            f"{match[1].upper()}-{match[2]}" for match in _FILENAME_NUMBER.finditer(filename)
+            number
+            for match in _FILENAME_NUMBER.finditer(filename)
+            if (number := normalize_catalog_number(match[0])) is not None
         )
     )

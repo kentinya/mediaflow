@@ -90,14 +90,18 @@ MEDIAFLOW_TARGET_MEDIA_ROOT=/srv/media/organized
 ### 按番号整理 JAV
 
 1. 在 [javinfo](https://docs.javinfo.dev/docs/quickstart) 创建 API Key，将它写入部署凭据文件
-   `.env.mediaflow` 的 `JAVINFO_API_KEY`，然后重启 API 和 Worker。查询的是 FANZA 目录，
-   [成功查询可能计费](https://docs.javinfo.dev/docs/rate-limits)；只发送番号，不上传视频、文件名或路径。
-2. 在「整理规则」新建元数据策略，元数据服务选 `javinfo`、查询类型选「仅电影」。
+   `.env.mediaflow` 的 `JAVINFO_API_KEY`，然后重启 API 和 Worker。所有片库共享该 Key；
+   [成功查询可能计费](https://docs.javinfo.dev/docs/rate-limits)，连通性测试免费。只发送番号，
+   不上传视频、文件名或路径。
+2. 在「整理规则」新建元数据策略，元数据服务选 `javinfo · FANZA`、`javinfo · JavBus`、
+   `javinfo · JavDB` 或 `javinfo · Javarch（FC2-PPV）`，查询类型选「仅电影」。
+   已有的 `javinfo` 策略仍查 FANZA，不用迁移。FC2 文件选 Javarch 或 JavDB。
    为 JAV 建独立识别配置，例如按专用来源目录匹配，再绑定该策略和目标媒体库。
+   同一来源目录混放普通番号和 FC2 时，可加一条优先级更高、文件名包含 `FC2-` 的识别规则。
    命名可用目录 `{provider_id}`、文件名 `{provider_id}.{ext}`，保留番号。
 3. 在 Files 选中文件并点「批量整理」，核对目标后再确认。文件名如 `ABC-123.1080p.mkv`
-   只接受一个完整番号。含有多个番号或查无结果的文件保持原样；在元数据修正中输入一个番号再搜索。
-   本接入不使用其他片库兜底，FANZA 之外的目录（例如 FC2）不在此范围内。
+   或 `FC2-PPV-1234567.mkv` 只接受一个完整番号。含有多个番号或查无结果的文件保持原样；
+   在元数据修正中输入一个番号再搜索。每条规则只查选定的片库，不自动跨库重查。
 
 ## 自动化与通知
 

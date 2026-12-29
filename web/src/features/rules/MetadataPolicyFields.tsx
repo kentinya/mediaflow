@@ -1,3 +1,4 @@
+import { metadataCatalogLabel } from "../../entities/shared/metadata-catalogs";
 import {
   RuleFormSection,
   policyFormFields,
@@ -9,7 +10,13 @@ export function MetadataPolicyFields(props: PolicyFormProps) {
   const { authority, values } = props;
   const { text, number, select, enableSwitch, enabledHint, requiredHint } =
     policyFormFields(props);
-  const catalogLookup = textOf(values.providerId) === "javinfo";
+  const catalog = metadataCatalogLabel(values.providerId);
+  const providerLabels = Object.fromEntries(
+    authority.providers.map(({ providerId }) => {
+      const label = metadataCatalogLabel(providerId);
+      return [providerId, label ? `javinfo · ${label}` : providerId];
+    }),
+  );
   const readiness = authority.providers.find(
     (item) => item.providerId === textOf(values.providerId),
   );
@@ -56,9 +63,9 @@ export function MetadataPolicyFields(props: PolicyFormProps) {
         {select(
           "providerId",
           authority.providers.map((item) => item.providerId),
-          undefined,
-          catalogLookup
-            ? "按番号查询 FANZA。选择「仅电影」；成功查询可能消耗账户余额。"
+          providerLabels,
+          catalog
+            ? `仅按番号查询 ${catalog}。选择「仅电影」；成功查询可能消耗账户余额。`
             : "凭据由部署环境配置。",
           true,
         )}

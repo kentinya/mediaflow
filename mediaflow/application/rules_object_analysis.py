@@ -709,7 +709,9 @@ class RulesObjectAnalysisService:
                 parsed = replace(parsed, title_candidate=number or "")
                 identify_kwargs = {"search_year": sample_year, "force_refresh": True}
                 provider_calls = int(
-                    number is not None and policy.allows_media_type(MediaType.MOVIE)
+                    number is not None
+                    and provider.accepts_catalog_number(number)
+                    and policy.allows_media_type(MediaType.MOVIE)
                 )
             result = MetadataIdentificationService(registry, CandidateMatcher()).identify(
                 recognition, parsed, policy, **identify_kwargs

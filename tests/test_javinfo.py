@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import unittest
 from dataclasses import replace
+from unittest.mock import patch
 
 import httpx
 
@@ -18,7 +19,7 @@ from mediaflow.domain.metadata import (
 )
 from mediaflow.domain.parser import ParseResult
 from mediaflow.domain.recognition import RecognitionResult, RecognitionStatus, RecognitionType
-from mediaflow.infrastructure.javinfo import JavinfoConfig, JavinfoProvider
+from mediaflow.infrastructure.javinfo import JavinfoConfig, JavinfoProvider, JavinfoSession
 from mediaflow.infrastructure.metadata_provider_bootstrap import (
     LazyMetadataProviderRegistryFactory,
     MetadataProviderBootstrapError,
@@ -27,9 +28,9 @@ from mediaflow.infrastructure.metadata_provider_bootstrap import (
 from mediaflow.infrastructure.tmdb import HttpxTransport
 
 
-def _release(code="DEMO-123"):
+def _release(code="DEMO-123", source="fanza"):
     return {
-        "source": "fanza",
+        "source": source,
         "result": {
             "dvdId": code,
             "titleJa": "架空作品",
@@ -50,11 +51,12 @@ class JavinfoTests(unittest.TestCase):
         self.config = JavinfoConfig("synthetic-key")
         client = httpx.Client(transport=httpx.MockTransport(self._request))
         self.addCleanup(client.close)
-        self.provider = JavinfoProvider(
+        self.session = JavinfoSession(
             self.config,
             HttpxTransport(self.config, client=client, provider_name="javinfo"),
             sleeper=self.waits.append,
         )
+        self.provider = JavinfoProvider(self.session)
         self.policy = MetadataPolicy("catalog", "javinfo", language="ja")
         self.recognition = RecognitionResult(
             RecognitionType("custom-catalog", "Catalog"),
@@ -91,6 +93,81 @@ class JavinfoTests(unittest.TestCase):
         self.assertEqual(filename_catalog_numbers("Demo123.MKV", "mkv"), ("DEMO-123",))
         self.assertEqual(filename_catalog_numbers("FC2-PPV-123.mkv", "mkv"), ())
         self.assertEqual(filename_catalog_numbers("AAAAA-DEMO-1234x.mkv", "mkv"), ())
+
+    def test_fc2_aliases_normalize_without_matching_partial_or_distinct_numbers(self):
+        for value in ("fc2-1234567", "Fc2_ppv_1234567", "PPV-1234567"):
+            self.assertEqual(normalize_catalog_number(value), "FC2-PPV-1234567")
+        self.assertIsNone(normalize_catalog_number("PPV-123"))
+        self.assertIsNone(normalize_catalog_number("FC2-PPV-1234567890"))
+        self.assertEqual(
+            filename_catalog_numbers("[fc2_1234567] FC2-PPV-1234567.1080p.mkv", "mkv"),
+            ("FC2-PPV-1234567",),
+        )
+        self.assertEqual(
+            filename_catalog_numbers("DEMO-123 + FC2-PPV-1234567.mkv", "mkv"),
+            ("DEMO-123", "FC2-PPV-1234567"),
+        )
+        self.assertEqual(filename_catalog_numbers("FC2-PPV-1234567x.mkv", "mkv"), ())
+
+    def test_pinned_catalogs_verify_own_source_and_number_and_do_not_share_results(self):
+        cases = (
+            ("javinfo", "fanza", "DEMO-123", "demo_123"),
+            ("javinfo-javbus", "javbus", "DEMO-123", "DEMO-123"),
+            ("javinfo-javdb", "javdb", "FC2-PPV-1234567", "FC2-1234567"),
+            ("javinfo-javarch", "javarch", "FC2-PPV-1234567", "PPV-1234567"),
+        )
+        for provider_id, source, code, echoed_code in cases:
+            with self.subTest(provider=provider_id):
+                provider = JavinfoProvider(self.session, provider_id)
+                self.responses.append(httpx.Response(200, json=_release(echoed_code, source)))
+                self.assertEqual(provider.get_movie(code).provider_id, code)
+                self.assertEqual(provider.get_movie(code).provider, provider_id)
+                self.assertEqual(dict(self.calls[-1].url.params), {"q": code, "providers": source})
+        self.assertEqual(len(self.calls), len(cases))
+
+        provider = JavinfoProvider(self.session, "javinfo-javarch")
+        for response, expected in (
+            (_release("FC2-1234567", "javdb"), MetadataErrorCode.MALFORMED_RESPONSE),
+            (_release("FC2-1234568", "javarch"), MetadataErrorCode.NOT_FOUND),
+        ):
+            self.responses.append(httpx.Response(200, json=response))
+            with self.assertRaises(MetadataError) as failed:
+                provider.get_movie("FC2-1234567", force_refresh=True)
+            self.assertEqual(failed.exception.code, expected)
+        self.assertEqual(len(self.calls), 6)
+
+    def test_catalog_scope_miss_never_calls_another_catalog(self):
+        for provider_id, code in (
+            ("javinfo", "FC2-1234567"),
+            ("javinfo-javbus", "FC2-1234567"),
+            ("javinfo-javarch", "DEMO-123"),
+        ):
+            with self.subTest(provider=provider_id):
+                provider = JavinfoProvider(self.session, provider_id)
+                with self.assertRaises(MetadataError) as failed:
+                    provider.get_movie(code)
+                self.assertEqual(failed.exception.code, MetadataErrorCode.NOT_FOUND)
+        self.assertEqual(self.calls, [])
+
+    def test_service_factory_shares_account_across_lazily_selected_catalogs(self):
+        factory = LazyMetadataProviderRegistryFactory(metadata_provider_registry_from_environment)
+        with (
+            patch.dict("os.environ", {"JAVINFO_API_KEY": "synthetic-key"}, clear=True),
+            patch(
+                "mediaflow.infrastructure.metadata_provider_bootstrap.JavinfoSession",
+                return_value=self.session,
+            ) as make_session,
+        ):
+            registry = factory.deferred(("javinfo", "javinfo-javarch"))
+            first = registry.resolve("javinfo")
+            second = registry.resolve("javinfo-javarch")
+        make_session.assert_called_once()
+        self.responses.append(httpx.Response(402))
+        for provider, number in ((first, "DEMO-123"), (second, "FC2-1234567")):
+            with self.assertRaises(MetadataError) as failed:
+                provider.get_movie(number)
+            self.assertEqual(failed.exception.code, MetadataErrorCode.BILLING_REQUIRED)
+        self.assertEqual(len(self.calls), 1)
 
     def test_success_uses_one_exact_number_and_keeps_recognition_identity(self):
         self.responses.append(httpx.Response(200, json=_release("demo_123")))
@@ -197,6 +274,11 @@ class JavinfoTests(unittest.TestCase):
             self.assertFalse(failed.error.workflow_retryable)
         self.assertEqual(len(self.calls), 1)
         self.assertEqual(self.waits, [])
+        other = JavinfoProvider(self.session, "javinfo-javarch")
+        with self.assertRaises(MetadataError) as failed:
+            other.get_movie("FC2-1234567")
+        self.assertEqual(failed.exception.code, MetadataErrorCode.BILLING_REQUIRED)
+        self.assertEqual(len(self.calls), 1)
 
     def test_404_is_cached_until_explicit_refresh_and_503_retry_is_bounded(self):
         self.responses.append(httpx.Response(404))

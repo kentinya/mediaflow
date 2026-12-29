@@ -666,6 +666,8 @@ class MetadataIdentificationService:
         if not numbers:
             return not_found("未找到支持的番号，请输入一个完整番号。")
         number = numbers[0]
+        if not provider.accepts_catalog_number(number):
+            return not_found("当前片库不支持这个番号，请核对番号和规则所选片库。", number)
         try:
             identity = provider.get_movie(number, policy, force_refresh=force_refresh)
         except MetadataError as error:

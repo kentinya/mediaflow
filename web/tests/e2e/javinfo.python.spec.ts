@@ -2,7 +2,12 @@ import { expect, test, type Page } from "@playwright/test";
 import { accountForToken, submitSignIn } from "./auth";
 
 const FIRST = "DEMO-101.1080p.mkv";
-const SECOND = "DEMO-102.1080p.mkv";
+const SECOND = "FC2-PPV-1234566.1080p.mkv";
+const CATALOG_CALLS = [
+  { q: "DEMO-101", providers: "fanza" },
+  { q: "FC2-PPV-1234566", providers: "javarch" },
+  { q: "FC2-PPV-1234567", providers: "javarch" },
+];
 
 async function state(page: Page): Promise<{
   readonly calls: unknown[];
@@ -29,7 +34,7 @@ async function prepare(page: Page, id: string): Promise<void> {
   throw new Error("The Worker did not link an exact Files review.");
 }
 
-test("Files organizes exact catalog numbers and corrects just the unmatched sibling", async ({
+test("Files uses each pinned catalog and corrects just the unmatched FC2 sibling", async ({
   page,
 }, testInfo) => {
   test.setTimeout(120_000);
@@ -59,10 +64,12 @@ test("Files organizes exact catalog numbers and corrects just the unmatched sibl
   ).toContainText("可确认");
   await overview.getByRole("button", { name: `查看 ${SECOND}` }).click();
   const catalog = card.getByLabel("番号");
-  await catalog.fill("demo103");
+  await catalog.fill("fc2-1234567");
   await card.getByLabel("年份（可留空）").fill("");
   await card.getByRole("button", { name: "搜索元数据" }).click();
-  const candidate = card.getByRole("radio", { name: /Synthetic DEMO-103/ });
+  const candidate = card.getByRole("radio", {
+    name: /Synthetic FC2-PPV-1234567/,
+  });
   await candidate.check();
   await page.setViewportSize({ width: 390, height: 640 });
   await candidate.scrollIntoViewIfNeeded();
@@ -82,10 +89,7 @@ test("Files organizes exact catalog numbers and corrects just the unmatched sibl
     overview.getByRole("button", { name: `查看 ${SECOND}` }),
   ).toContainText("可确认");
   expect(await state(page)).toEqual({
-    calls: ["DEMO-101", "DEMO-102", "DEMO-103"].map((q) => ({
-      q,
-      providers: "fanza",
-    })),
+    calls: CATALOG_CALLS,
     sources: [FIRST, SECOND],
     targets: [],
   });
@@ -94,7 +98,7 @@ test("Files organizes exact catalog numbers and corrects just the unmatched sibl
   await card.getByRole("button", { name: /整批复核/ }).click();
   const targets = card.getByRole("region", { name: "来源与目标" });
   await expect(targets).toContainText("DEMO-101/DEMO-101.mkv");
-  await expect(targets).toContainText("DEMO-103/DEMO-103.mkv");
+  await expect(targets).toContainText("FC2-PPV-1234567/FC2-PPV-1234567.mkv");
   await card.screenshot({
     path: testInfo.outputPath("catalog-summary-desktop.png"),
   });
@@ -107,18 +111,15 @@ test("Files organizes exact catalog numbers and corrects just the unmatched sibl
     if ((await state(page)).targets.length === 2) break;
   }
   expect(await state(page)).toEqual({
-    calls: ["DEMO-101", "DEMO-102", "DEMO-103"].map((q) => ({
-      q,
-      providers: "fanza",
-    })),
+    calls: CATALOG_CALLS,
     sources: [],
-    targets: ["DEMO-101", "DEMO-103"],
+    targets: ["DEMO-101", "FC2-PPV-1234567"],
   });
 });
 
 test("Rules publishes a javinfo policy without a lookup and tests its two diagnostics explicitly", async ({
   page,
-}) => {
+}, testInfo) => {
   const before = await state(page);
   await page.goto("/rules?section=metadataPolicies");
   await submitSignIn(page, accountForToken("harness-admin-token"));
@@ -126,26 +127,51 @@ test("Rules publishes a javinfo policy without a lookup and tests its two diagno
   const card = page.getByRole("dialog", { name: "添加元数据策略" });
   await card.getByLabel(/^ID/).fill("catalog-rules-test");
   await card.getByLabel(/^名称/).fill("Catalog provider setup");
-  await card.getByLabel("元数据服务", { exact: true }).selectOption("javinfo");
+  const catalogs = card.getByLabel("元数据服务", { exact: true });
+  for (const label of ["FANZA", "JavDB", "JavBus", "Javarch（FC2-PPV）"]) {
+    await expect(
+      catalogs.getByRole("option", { name: `javinfo · ${label}`, exact: true }),
+    ).toBeAttached();
+  }
+  await catalogs.selectOption("javinfo-javarch");
   await card.getByLabel("查询类型", { exact: true }).selectOption("movie");
   await expect(card.getByText("JAVINFO_API_KEY")).toBeVisible();
+  await expect(card.getByText("已配置", { exact: true })).toBeVisible();
   await expect(
-    card.getByText(/按番号查询 FANZA.*成功查询可能消耗账户余额/),
+    card.getByText(/按番号查询 Javarch.*成功查询可能消耗账户余额/),
   ).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 640 });
+  await catalogs.scrollIntoViewIfNeeded();
+  await card.screenshot({
+    path: testInfo.outputPath("catalog-settings-narrow.png"),
+  });
   expect(await state(page)).toEqual(before);
 
+  await page.setViewportSize({ width: 1280, height: 800 });
   await card.getByRole("tab", { name: "单项测试" }).click();
   await card.getByRole("button", { name: "测试连通性" }).click();
   await expect(card.getByText(/连通性测试通过/)).toBeVisible();
   await card.getByLabel("番号").fill("DEMO-101");
+  await card.getByRole("button", { name: "查询指定媒体" }).click();
+  await expect(
+    card.getByText("没有找到匹配的媒体", { exact: true }),
+  ).toBeVisible();
+  expect((await state(page)).calls).toEqual([
+    ...before.calls,
+    { probe: "profile" },
+  ]);
+  await card.getByLabel("番号").fill("FC2-1234567");
   await card.getByLabel("年份（可选）").fill("2021");
   await card.getByRole("button", { name: "查询指定媒体" }).click();
-  await expect(card.getByText(/Synthetic DEMO-101/)).toBeVisible();
+  await expect(card.getByText(/Synthetic FC2-PPV-1234567/)).toBeVisible();
+  await card.screenshot({
+    path: testInfo.outputPath("catalog-test-desktop.png"),
+  });
   const calls = await state(page);
   expect(calls.calls).toEqual([
     ...before.calls,
     { probe: "profile" },
-    { q: "DEMO-101", providers: "fanza" },
+    { q: "FC2-PPV-1234567", providers: "javarch" },
   ]);
 
   await card.getByRole("tab", { name: "设置" }).click();

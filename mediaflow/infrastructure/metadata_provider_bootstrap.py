@@ -6,7 +6,12 @@ from threading import Lock
 
 from mediaflow.application.metadata import MetadataProviderRegistry
 from mediaflow.domain.metadata import MetadataError, MetadataErrorCode, MetadataProvider
-from mediaflow.infrastructure.javinfo import JAVINFO_PROVIDER_ID, JavinfoConfig, JavinfoProvider
+from mediaflow.infrastructure.javinfo import (
+    JAVINFO_CATALOGS,
+    JavinfoConfig,
+    JavinfoProvider,
+    JavinfoSession,
+)
 from mediaflow.infrastructure.tmdb import TMDBClient, TMDBConfig, TMDBProvider
 
 
@@ -28,6 +33,7 @@ class LazyMetadataProviderRegistryFactory:
         builder: Callable[[Iterable[str]], MetadataProviderRegistry] | None = None,
     ) -> None:
         self._builder = builder or metadata_provider_registry_from_environment
+        self._use_shared_javinfo = self._builder is metadata_provider_registry_from_environment
         self._providers: dict[str, MetadataProvider] = {}
         self._registries: dict[tuple[str, ...], MetadataProviderRegistry] = {}
         self._lock = Lock()
@@ -45,6 +51,9 @@ class LazyMetadataProviderRegistryFactory:
                 provider_id for provider_id in requested if provider_id not in self._providers
             )
             if missing:
+                # The catalog views share one key, connection limit and credit cooldown.
+                if self._use_shared_javinfo and any(key in JAVINFO_CATALOGS for key in missing):
+                    missing = _requested_provider_ids((*missing, *JAVINFO_CATALOGS))
                 registry = self._builder(missing)
                 try:
                     constructed = {
@@ -92,7 +101,7 @@ def _requested_provider_ids(provider_ids: Iterable[str]) -> tuple[str, ...]:
 TMDB_SECRET_ENV_FIELDS: tuple[str, ...] = ("TMDB_ACCESS_TOKEN", "TMDB_TOKEN")
 _PROVIDER_SECRET_FIELDS = {
     "tmdb": TMDB_SECRET_ENV_FIELDS,
-    JAVINFO_PROVIDER_ID: ("JAVINFO_API_KEY",),
+    **dict.fromkeys(JAVINFO_CATALOGS, ("JAVINFO_API_KEY",)),
 }
 SUPPORTED_METADATA_PROVIDER_IDS: frozenset[str] = frozenset(_PROVIDER_SECRET_FIELDS)
 
@@ -126,6 +135,7 @@ def metadata_provider_registry_from_environment(
     _validate_supported_provider_ids(requested)
     source = os.environ if environ is None else environ
     providers = []
+    javinfo_session = None
     for provider_id in requested:
         names = metadata_provider_secret_env_fields(provider_id)
         token = next((source.get(name) for name in names if source.get(name)), None)
@@ -138,11 +148,12 @@ def metadata_provider_registry_from_environment(
                 "rerun the live Metadata test",
             )
         try:
-            provider = (
-                TMDBProvider(TMDBClient(TMDBConfig(token)))
-                if provider_id == "tmdb"
-                else JavinfoProvider(JavinfoConfig(token))
-            )
+            if provider_id == "tmdb":
+                provider = TMDBProvider(TMDBClient(TMDBConfig(token)))
+            else:
+                if javinfo_session is None:
+                    javinfo_session = JavinfoSession(JavinfoConfig(token))
+                provider = JavinfoProvider(javinfo_session, provider_id)
         except (RuntimeError, ValueError) as error:
             raise MetadataProviderBootstrapError(
                 "provider_not_configured",

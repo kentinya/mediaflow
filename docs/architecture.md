@@ -184,10 +184,13 @@ models. Provider calls support bounded timeouts, rate-limit handling, configured
 rules, language, region and optional proxy. Credentials and raw provider exceptions do not enter
 public evidence or logs.
 
-The explicitly selected javinfo Provider uses the FANZA catalog for exact movie numbers only
-(`V2-RULES-014`). The identification service extracts a unique catalog number from local filename
-evidence or accepts one edited number for correction. The adapter verifies the echoed source and
-catalog number before normalizing the work; it does not publish asset or stream URLs. A missing
+Each explicitly selected javinfo Provider view pins a single catalog for exact movie numbers
+(`V2-RULES-014`): FANZA via existing `javinfo`, or JavBus, JavDB and Javarch via
+`javinfo-javbus`, `javinfo-javdb` and `javinfo-javarch`. The views share account request
+limits and credit cooldown; cached results are isolated by Provider identity. The identification
+service extracts a unique catalog number from local filename evidence or accepts one edited number
+for correction. The adapter verifies the echoed source and catalog number before normalizing
+the work; it does not publish asset or stream URLs. A missing
 number or non-exact result stays in metadata correction. Only the recognized item's Provider needs
 live credentials; unrelated policies stay locally valid. Existing naming, classification,
 RecognitionType, plan and confirmation contracts still apply.

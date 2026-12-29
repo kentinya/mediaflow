@@ -1,6 +1,7 @@
 import { Fragment, type ComponentProps } from "react";
 import { createPortal } from "react-dom";
 import { WorkspaceToast } from "../../../shared/ui/workspace-toast";
+import { metadataCatalogLabel } from "../../../entities/shared/metadata-catalogs";
 import type {
   MetadataSearchModel,
   TaskItemDecision,
@@ -152,7 +153,7 @@ export function RecoveryDecisionForm(props: {
   const { decision } = props;
   const catalogLookup =
     decision.kind === "metadata_correction" &&
-    decision.providerId === "javinfo";
+    Boolean(metadataCatalogLabel(decision.providerId));
   const files = props.presentation === "files";
   const dialog = props.presentation === "dialog" || files;
   const recovery = props.presentation === "recovery";

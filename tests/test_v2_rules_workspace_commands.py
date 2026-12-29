@@ -1141,11 +1141,13 @@ class RulesWorkspaceCommandTests(unittest.TestCase):
         # Actual configured MediaLibrary authorities, never reference-image examples.
         self.assertEqual({item["id"] for item in authority["mediaLibraries"]}, {"movies", "tv"})
         providers = {item["providerId"]: item for item in authority["metadataProviders"]}
-        self.assertEqual(set(providers), {"javinfo", "tmdb"})
-        self.assertEqual(
-            providers["javinfo"]["secretReadiness"],
-            [{"field": "JAVINFO_API_KEY", "state": "SET"}],
-        )
+        javinfo_catalogs = {"javinfo", "javinfo-javbus", "javinfo-javdb", "javinfo-javarch"}
+        self.assertEqual(set(providers), javinfo_catalogs | {"tmdb"})
+        for provider in javinfo_catalogs:
+            self.assertEqual(
+                providers[provider]["secretReadiness"],
+                [{"field": "JAVINFO_API_KEY", "state": "SET"}],
+            )
         self.assertNotIn("synthetic-javinfo-readiness-key", json.dumps(authority))
         readiness = {
             entry["field"]: entry["state"] for entry in providers["tmdb"]["secretReadiness"]

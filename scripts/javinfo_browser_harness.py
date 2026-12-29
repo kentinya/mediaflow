@@ -18,12 +18,17 @@ import httpx
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from mediaflow.application.metadata import MetadataProviderRegistry  # noqa: E402
-from mediaflow.infrastructure.javinfo import JavinfoConfig, JavinfoProvider  # noqa: E402
+from mediaflow.infrastructure.javinfo import (  # noqa: E402
+    JAVINFO_CATALOGS,
+    JavinfoConfig,
+    JavinfoProvider,
+    JavinfoSession,
+)
 from mediaflow.infrastructure.tmdb import HttpxTransport  # noqa: E402
 from scripts import operations_inventory_harness as inventory  # noqa: E402
 
-SOURCE_FILES = ("DEMO-101.1080p.mkv", "DEMO-102.1080p.mkv")
-CODES = ("DEMO-101", "DEMO-103")
+SOURCE_FILES = ("DEMO-101.1080p.mkv", "FC2-PPV-1234566.1080p.mkv")
+CATALOG_HITS = {"DEMO-101": "fanza", "FC2-PPV-1234567": "javarch"}
 
 
 def configure(document):
@@ -32,6 +37,14 @@ def configure(document):
             "id": "catalog",
             "name": "Catalog lookup",
             "providerId": "javinfo",
+            "mediaQueryType": "movie",
+        }
+    )
+    document["metadataPolicies"].append(
+        {
+            "id": "fc2",
+            "name": "FC2 catalog lookup",
+            "providerId": "javinfo-javarch",
             "mediaQueryType": "movie",
         }
     )
@@ -62,6 +75,21 @@ def configure(document):
             ],
         }
     )
+    document["recognitionConfigurations"].append(
+        {
+            **document["recognitionConfigurations"][-1],
+            "id": "fc2-fixture",
+            "name": "FC2 catalog test",
+            "metadataPolicy": "fc2",
+            "matches": [
+                {
+                    "id": "fc2-fixture-file",
+                    "priority": 1000,
+                    "condition": {"field": "path", "operator": "contains", "value": "/FC2-"},
+                }
+            ],
+        }
+    )
 
 
 def main():
@@ -70,6 +98,7 @@ def main():
     args = parser.parse_args()
     calls = []
     config = JavinfoConfig("synthetic-browser-key")
+    os.environ["JAVINFO_API_KEY"] = config.api_key
 
     def respond(request):
         if request.headers.get("x-javinfo-key") != config.api_key:
@@ -82,12 +111,13 @@ def main():
         params = dict(request.url.params)
         calls.append(params)
         code = params.get("q")
-        if code not in CODES or params.get("providers") != "fanza":
+        catalog = CATALOG_HITS.get(code)
+        if catalog is None or params.get("providers") != catalog:
             return httpx.Response(404)
         return httpx.Response(
             200,
             json={
-                "source": "fanza",
+                "source": catalog,
                 "result": {
                     "dvdId": code,
                     "titleEn": f"Synthetic {code}",
@@ -113,11 +143,14 @@ def main():
             file.write_bytes(filename.encode())
             now = time.time() - 86400
             os.utime(file, (now, now))
-        provider = JavinfoProvider(config, HttpxTransport(config, client=client))
+        session = JavinfoSession(config, HttpxTransport(config, client=client))
         managed = replace(
             managed,
             metadata_registry=MetadataProviderRegistry(
-                (managed.metadata_registry.resolve("tmdb"), provider)
+                (
+                    managed.metadata_registry.resolve("tmdb"),
+                    *(JavinfoProvider(session, provider_id) for provider_id in JAVINFO_CATALOGS),
+                )
             ),
         )
         inventory.STATE = inventory.AppState(
@@ -135,7 +168,7 @@ def main():
                         "sources": [name for name in SOURCE_FILES if (source / name).is_file()],
                         "targets": [
                             code
-                            for code in CODES
+                            for code in CATALOG_HITS
                             if (
                                 root
                                 / "destination"

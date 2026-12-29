@@ -288,7 +288,8 @@ export function MetadataDiagnostics({
   objectId,
   observedActive,
 }: Props) {
-  const catalogLookup = values.providerId === "javinfo";
+  const catalog = metadataCatalogLabel(values.providerId);
+  const catalogLookup = Boolean(catalog);
   const mountedRef = useRef(true);
   useEffect(
     () => () => {
@@ -644,7 +645,9 @@ export function MetadataDiagnostics({
         <section className="mf-rules-metadata-probe">
           <h3>测试连通性</h3>
           <p className="mf-rules-test-evidence">
-            对当前候选 Provider 发起一次有界连通性探测。
+            {catalog
+              ? "验证 javinfo API Key，不查询作品，不消耗余额。"
+              : "对当前候选 Provider 发起一次有界连通性探测。"}
           </p>
           <button
             type="button"
@@ -660,7 +663,7 @@ export function MetadataDiagnostics({
           <h3>查询指定媒体</h3>
           <p className="mf-rules-test-evidence">
             {catalogLookup
-              ? "按完整番号查询 FANZA；成功查询可能消耗账户余额。"
+              ? `按完整番号查询 ${catalog}；成功查询可能消耗账户余额。`
               : "按当前策略查询一部电影或剧集。"}
           </p>
           <div className="mf-rules-object-test-inputs">
@@ -670,7 +673,13 @@ export function MetadataDiagnostics({
                 type="text"
                 value={title}
                 maxLength={120}
-                placeholder={catalogLookup ? "例如 ABC-123" : "例如 黑客帝国"}
+                placeholder={
+                  values.providerId === "javinfo-javarch"
+                    ? "例如 FC2-PPV-1234567"
+                    : catalogLookup
+                      ? "例如 ABC-123"
+                      : "例如 黑客帝国"
+                }
                 onChange={(event) => setTitle(event.target.value)}
               />
             </label>
@@ -705,3 +714,4 @@ export function MetadataDiagnostics({
     </section>
   );
 }
+import { metadataCatalogLabel } from "../../entities/shared/metadata-catalogs";

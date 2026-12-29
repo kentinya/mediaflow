@@ -23,8 +23,13 @@ from mediaflow.domain.parser import ParseResult
 from mediaflow.infrastructure.tmdb import HTTPTransport, HttpxTransport
 
 JAVINFO_PROVIDER_ID = "javinfo"
+JAVINFO_CATALOGS = {
+    JAVINFO_PROVIDER_ID: "fanza",
+    "javinfo-javbus": "javbus",
+    "javinfo-javdb": "javdb",
+    "javinfo-javarch": "javarch",
+}
 _API_URL = "https://api.javinfo.dev"
-_SOURCE = "fanza"
 _NOT_FOUND = object()
 _HTTP_ERRORS = {
     400: (MetadataErrorCode.INVALID_REQUEST, "javinfo rejected the request"),
@@ -43,9 +48,8 @@ class JavinfoConfig:
     proxy: str | None = field(default=None, repr=False)
 
 
-class JavinfoProvider:
-    provider_id = JAVINFO_PROVIDER_ID
-    capabilities = ProviderCapabilities(can_search_movie=True, exact_movie_catalog=True)
+class JavinfoSession:
+    """Account-wide request limits and a cache shared by the pinned catalog adapters."""
 
     def __init__(
         self,
@@ -62,7 +66,7 @@ class JavinfoProvider:
         self._sleep = sleeper
         self._credit_check_after = 0.0
 
-    def _get(self, path: str, params: dict[str, str], policy: MetadataPolicy) -> dict[str, Any]:
+    def get(self, path: str, params: dict[str, str], policy: MetadataPolicy) -> dict[str, Any]:
         retry = policy.retry_policy
         for attempt in range(retry.retry_count + 1):
             try:
@@ -115,8 +119,31 @@ class JavinfoProvider:
             self._sleep(delay)
         raise AssertionError("retry policy permits at least one request")
 
+    @property
+    def cache(self) -> MetadataCache:
+        return self._cache
+
+
+class JavinfoProvider:
+    capabilities = ProviderCapabilities(can_search_movie=True, exact_movie_catalog=True)
+
+    def __init__(
+        self,
+        session: JavinfoSession,
+        provider_id: str = JAVINFO_PROVIDER_ID,
+    ) -> None:
+        self.provider_id = provider_id
+        self._source = JAVINFO_CATALOGS[provider_id]
+        self._session = session
+
+    def accepts_catalog_number(self, number: str) -> bool:
+        is_fc2 = number.startswith("FC2-PPV-")
+        if self._source == "javarch":
+            return is_fc2
+        return not is_fc2 or self._source == "javdb"
+
     def probe_connection(self, policy: MetadataPolicy) -> None:
-        profile = self._get("/profile", {}, policy)
+        profile = self._session.get("/profile", {}, policy)
         if (
             type(profile.get("balance")) not in {int, float}
             or type(profile.get("rpm")) not in {int, float}
@@ -130,23 +157,25 @@ class JavinfoProvider:
         code = normalize_catalog_number(provider_id)
         if code is None:
             raise MetadataError(MetadataErrorCode.INVALID_REQUEST, "enter one catalog number")
+        if not self.accepts_catalog_number(code):
+            raise MetadataError(MetadataErrorCode.NOT_FOUND, "catalog does not support this number")
         policy = policy or MetadataPolicy("javinfo-default", self.provider_id)
         language = "ja" if (policy.language or "").lower().split("-", 1)[0] == "ja" else "en"
         key = MetadataCacheKey(
             self.provider_id, "movie", (("catalog_number", code), ("language", language))
         )
         if not force_refresh:
-            cached = self._cache.get(key)
+            cached = self._session.cache.get(key)
             if cached is _NOT_FOUND:
                 raise MetadataError(*_HTTP_ERRORS[404])
             if cached is not None:
                 return cached
         else:
-            self._cache.invalidate(key)
+            self._session.cache.invalidate(key)
         try:
-            document = self._get("/movie", {"q": code, "providers": _SOURCE}, policy)
+            document = self._session.get("/movie", {"q": code, "providers": self._source}, policy)
             result = document.get("result")
-            if document.get("source") != _SOURCE or not isinstance(result, dict):
+            if document.get("source") != self._source or not isinstance(result, dict):
                 raise _malformed()
             returned = result.get("dvdId")
             if not isinstance(returned, str) or normalize_catalog_number(returned) is None:
@@ -155,7 +184,7 @@ class JavinfoProvider:
                 raise MetadataError(*_HTTP_ERRORS[404])
         except MetadataError as error:
             if error.code is MetadataErrorCode.NOT_FOUND:
-                self._cache.put(key, _NOT_FOUND, policy.cache_policy.negative_ttl)
+                self._session.cache.put(key, _NOT_FOUND, policy.cache_policy.negative_ttl)
             raise
         japanese, english = _text(result.get("titleJa")), _text(result.get("titleEn"))
         preferred = japanese if language == "ja" else english
@@ -177,7 +206,7 @@ class JavinfoProvider:
             release_date=release_date,
             canonical_release_date=release_date,
         )
-        self._cache.put(key, identity, policy.cache_policy.details_ttl)
+        self._session.cache.put(key, identity, policy.cache_policy.details_ttl)
         return identity
 
     def search_movie(
