@@ -42,9 +42,10 @@ VARIANT_SOURCE = "DEMO-102.1080p.mkv"
 VARIANT_TARGET = "DEMO-102~5678"
 HEALTHY_SOURCE = "DEMO-103.1080p.mkv"
 PENDING_SOURCE = "QUEUE-101.1080p.mkv"
+GROUPED_TARGET_IDS = ("DEMO-101", "DEMO-103", "FC2-PPV-1234567")
 
 
-def configure(document, provider_id="javinfo-multi"):
+def configure(document, provider_id="javinfo-multi", *, catalog_prefix=False):
     document["metadataPolicies"].append(
         {
             "id": "catalog",
@@ -62,13 +63,21 @@ def configure(document, provider_id="javinfo-multi"):
             "filenameTemplate": "{provider_id}.{ext}",
         }
     )
+    if catalog_prefix:
+        document["classificationPolicies"].append(
+            {
+                "id": "catalog",
+                "name": "Catalog classification",
+                "rules": [{"id": "catalog-folder", "conditions": {}, "result": {"path": ["JAV"]}}],
+            }
+        )
     document["recognitionConfigurations"].append(
         {
             "id": "jav-fixture",
             "name": "Catalog test",
             "metadataPolicy": "catalog",
             "namingPolicy": "catalog",
-            "classificationPolicy": "A",
+            "classificationPolicy": "catalog" if catalog_prefix else "A",
             "organizePolicy": "A",
             "mediaLibraryId": "movies",
             "matches": [
@@ -130,6 +139,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=4196)
     parser.add_argument("--libredmm", action="store_true")
+    parser.add_argument("--catalog-prefix", action="store_true")
     args = parser.parse_args()
     calls = []
     config = JavinfoConfig("synthetic-browser-key")
@@ -140,6 +150,9 @@ def main():
         else SOURCE_FILES
     )
     target_ids = (*CATALOG_HITS, VARIANT_TARGET) if args.libredmm else tuple(CATALOG_HITS)
+    if args.catalog_prefix:
+        source_files = tuple(f"{code}.1080p.mkv" for code in GROUPED_TARGET_IDS)
+        target_ids = GROUPED_TARGET_IDS
 
     def respond(request):
         if args.libredmm and request.url.host == "fixture.libredmm.example":
@@ -178,7 +191,11 @@ def main():
         database = root / "browser.sqlite3"
         provider_id = "libredmm-javinfo" if args.libredmm else "javinfo-multi"
         repository, managed = inventory.build_managed_state(
-            database, root, document_mutator=lambda document: configure(document, provider_id)
+            database,
+            root,
+            document_mutator=lambda document: configure(
+                document, provider_id, catalog_prefix=args.catalog_prefix
+            ),
         )
         source = root / "source" / "Catalog"
         source.mkdir()
@@ -227,25 +244,22 @@ def main():
             api=inventory.build_api(repository, managed=managed),
         )
 
+        def target_path(code):
+            base = root / "destination" / "Movies"
+            directory = (
+                base / "JAV" / code.partition("-")[0]
+                if args.catalog_prefix
+                else base / "Movies" / "Action" / code
+            )
+            return directory / f"{code}.mkv"
+
         def application(environ, start_response):
             if environ["PATH_INFO"] == "/__harness__/catalog-state":
                 body = json.dumps(
                     {
                         "calls": calls,
                         "sources": [name for name in source_files if (source / name).is_file()],
-                        "targets": [
-                            code
-                            for code in target_ids
-                            if (
-                                root
-                                / "destination"
-                                / "Movies"
-                                / "Movies"
-                                / "Action"
-                                / code
-                                / f"{code}.mkv"
-                            ).is_file()
-                        ],
+                        "targets": [code for code in target_ids if target_path(code).is_file()],
                     }
                 ).encode()
                 start_response("200 OK", [("Content-Type", "application/json")])

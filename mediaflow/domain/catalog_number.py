@@ -5,6 +5,7 @@ import re
 _WHOLE_NUMBER = re.compile(r"([A-Za-z]{2,10})[-_]?([0-9]{2,5})", re.ASCII)
 _FC2_NUMBER = r"(?:FC2[-_](?:PPV[-_])?|PPV[-_])([0-9]{4,9})"
 _WHOLE_FC2 = re.compile(_FC2_NUMBER, re.ASCII | re.IGNORECASE)
+_WORK_ANCHOR = re.compile(r"[0-9]{1,12}", re.ASCII)
 _FILENAME_NUMBER = re.compile(
     rf"(?<![A-Za-z0-9])(?:{_FC2_NUMBER}|(?<![0-9][-_])[A-Z]{{2,10}}[-_][0-9]{{2,5}})"
     r"(?![A-Za-z0-9])",
@@ -37,3 +38,11 @@ def filename_catalog_numbers(filename: str, extension: str) -> tuple[str, ...]:
             if (number := normalize_catalog_number(match[0])) is not None
         )
     )
+
+
+def catalog_number_prefix(provider_id: str) -> str | None:
+    base, separator, anchor = provider_id.partition("~")
+    if separator and not _WORK_ANCHOR.fullmatch(anchor):
+        return None
+    number = normalize_catalog_number(base)
+    return number.partition("-")[0] if number else None

@@ -15,6 +15,7 @@ from mediaflow.application.naming import (
 )
 from mediaflow.domain.automation import AutomationTaskDefinition
 from mediaflow.domain.classification import (
+    CLASSIFICATION_RESULT_FIELDS,
     ClassificationError,
     ClassificationErrorCode,
     ClassificationPolicy,
@@ -143,6 +144,7 @@ class ConfigurationObjectNormalization:
         "description",
         "enabled",
         "mediaTypeMode",
+        "useMovieDirectory",
         "directoryTemplate",
         "filenameTemplate",
         "seriesDirectoryTemplate",
@@ -181,7 +183,6 @@ class ConfigurationObjectNormalization:
         "yearMax",
         "keywords",
     }
-    _CLASSIFICATION_RESULT_FIELDS = {"path"}
     _ORGANIZE_POLICY_FIELDS = {
         "id",
         "operation",
@@ -397,6 +398,7 @@ class ConfigurationObjectNormalization:
             if not isinstance(description, str) or len(description) > 500 or "\x00" in description:
                 raise ValueError("NamingPolicy description must be bounded text")
             enabled = cls._bool(value, "enabled", True, "NamingPolicy")
+            use_movie_directory = cls._bool(value, "useMovieDirectory", True, "NamingPolicy")
             policy = NamingPolicy(
                 object_id,
                 name,
@@ -411,6 +413,7 @@ class ConfigurationObjectNormalization:
                 mode,
                 strategy,
                 max_component_length=max_length,
+                use_movie_directory=use_movie_directory,
             )
             validate_naming_policy(policy)
             result.update(templates)
@@ -423,6 +426,8 @@ class ConfigurationObjectNormalization:
                     "maxComponentLength": max_length,
                 }
             )
+            if not use_movie_directory:
+                result["useMovieDirectory"] = False
             return result
         if kind is ConfigurationObjectKind.METADATA_POLICY:
             provider_id = cls._metadata_identifier(value, "providerId", "MetadataPolicy")
@@ -700,20 +705,25 @@ class ConfigurationObjectNormalization:
                 f"ClassificationPolicy rules[{index}].conditions contains unsupported field "
                 f"{sorted(unknown)[0]!r}",
             )
-        if unknown := set(result).difference(cls._CLASSIFICATION_RESULT_FIELDS):
+        if unknown := set(result).difference(CLASSIFICATION_RESULT_FIELDS):
             raise ClassificationError(
                 ClassificationErrorCode.INVALID_RULE,
                 f"ClassificationPolicy rules[{index}].result contains unsupported field "
                 f"{sorted(unknown)[0]!r}",
             )
 
+        grouped = cls._bool(
+            result, "groupByCatalogPrefix", False, f"ClassificationPolicy rules[{index}].result"
+        )
         try:
-            relative_path, path_parts = normalize_classification_path(result.get("path"))
+            relative_path, path_parts = normalize_classification_path(
+                result.get("path"), allow_empty=grouped
+            )
         except ClassificationError as error:
             raise ClassificationError(
                 error.code, f"ClassificationPolicy rules[{index}].result.path: {error}"
             ) from error
-        if len(path_parts) > 32 or any(len(part) > 200 for part in path_parts):
+        if len(path_parts) + int(grouped) > 32 or any(len(part) > 200 for part in path_parts):
             raise ClassificationError(
                 ClassificationErrorCode.UNSAFE_PATH,
                 f"ClassificationPolicy rules[{index}].result.path must be a bounded path",
@@ -809,6 +819,7 @@ class ConfigurationObjectNormalization:
                 keywords=condition_strings("keywords"),
                 confidence=confidence,
                 description=description,
+                group_by_catalog_prefix=grouped,
             )
         except ClassificationError as error:
             if error.code is not ClassificationErrorCode.UNSAFE_PATH:
@@ -838,6 +849,8 @@ class ConfigurationObjectNormalization:
         normalized_result: dict[str, object] = {
             "path": list(path_parts),
         }
+        if grouped:
+            normalized_result["groupByCatalogPrefix"] = True
         normalized = {
             "id": rule_id,
             "name": name,

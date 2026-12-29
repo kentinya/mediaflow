@@ -173,6 +173,8 @@ export function ClassificationRuleEditor({
   readonly onChange: (mutate: (rule: RuleRow) => RuleRow) => void;
 }) {
   const pathId = useId();
+  const result = resultOfRule(rule);
+  const grouped = result.groupByCatalogPrefix === true;
   const issue = (field: string): string | undefined =>
     issuePrefix === "" ? undefined : issues.get(`${issuePrefix}.${field}`);
   const conditionIssue = (field: string) => issue(`conditions.${field}`);
@@ -357,13 +359,16 @@ export function ClassificationRuleEditor({
           相对路径
           <input
             id={pathId}
-            value={relativePathText(resultOfRule(rule))}
+            value={relativePathText(result)}
             disabled={disabled}
             aria-invalid={issue("path") ? true : undefined}
             aria-describedby={issue("path") ? `${pathId}-error` : undefined}
             onChange={(event) => {
               const path = event.target.value;
-              onChange((item) => ({ ...item, result: { path } }));
+              onChange((item) => ({
+                ...item,
+                result: { ...resultOfRule(item), path },
+              }));
             }}
           />
         </label>
@@ -373,6 +378,28 @@ export function ClassificationRuleEditor({
           </p>
         ) : null}
       </div>
+      <label className="mf-rules-switch">
+        <input
+          type="checkbox"
+          checked={grouped}
+          disabled={disabled}
+          aria-describedby={grouped ? `${pathId}-group-hint` : undefined}
+          onChange={(event) => {
+            const groupByCatalogPrefix = event.target.checked;
+            onChange((item) => ({
+              ...item,
+              result: { ...resultOfRule(item), groupByCatalogPrefix },
+            }));
+          }}
+        />
+        <span>按番号前缀分组</span>
+      </label>
+      {grouped ? (
+        <p className="mf-rules-field-hint" id={`${pathId}-group-hint`}>
+          例如 ABC-123 归入 ABC，FC2-PPV-1234567 归入
+          FC2。相对路径留空时，从媒体库根目录分组。
+        </p>
+      ) : null}
       {Array.from(issues.entries())
         .filter(
           ([key]) =>

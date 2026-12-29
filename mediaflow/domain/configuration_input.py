@@ -26,6 +26,7 @@ import copy
 from collections.abc import Mapping
 from typing import Any
 
+from mediaflow.domain.classification import CLASSIFICATION_RESULT_FIELDS
 from mediaflow.domain.configuration_integrity import MANAGED_CONFIGURATION_DOCUMENT_SCHEMA_VERSION
 from mediaflow.domain.input_validation import InputIssue, InputValidationError
 
@@ -241,10 +242,15 @@ def _check_classification_rules(document: Mapping[str, Any]) -> None:
                     f"{rules_path}[{rule_index}] must be an object",
                 )
             result = rule.get("result")
-            if not isinstance(result, Mapping) or set(result) != {"path"}:
+            if (
+                not isinstance(result, Mapping)
+                or "path" not in result
+                or result.keys() - CLASSIFICATION_RESULT_FIELDS
+            ):
                 raise InputValidationError(
                     InputIssue.CLASSIFICATION_RULE_RESULT,
-                    f"{rules_path}[{rule_index}].result must contain only path",
+                    f"{rules_path}[{rule_index}].result requires path and accepts only "
+                    "groupByCatalogPrefix as an additional field",
                 )
 
 

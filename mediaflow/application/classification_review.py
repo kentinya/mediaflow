@@ -42,13 +42,15 @@ class ClassificationReviewService:
             raise ValueError("classification review requires an unclassified outcome")
         if result.policy_id != policy.policy_id:
             raise ValueError("classification result policy does not match review policy")
-        rules = tuple(
-            sorted(
+        choices_with_paths = tuple(
+            (rule, path)
+            for rule in sorted(
                 (rule for rule in policy.rules if rule.enabled),
                 key=lambda rule: (-rule.priority, rule.rule_id),
-            )[: self.MAX_CHOICES]
-        )
-        if not rules:
+            )
+            if (path := rule.destination_for(identity)) is not None
+        )[: self.MAX_CHOICES]
+        if not choices_with_paths:
             raise ValueError("classification review requires configured enabled rule choices")
         now = datetime.now(UTC)
         review_id = str(uuid5(NAMESPACE_URL, f"classification-review:{item.item_id}"))
@@ -76,11 +78,11 @@ class ClassificationReviewService:
                 rule.rule_id[:200],
                 rule.name[: self.MAX_TEXT],
                 media_library_id[:200],
-                rule.path,
+                path,
                 rule.priority,
                 rule.description[: self.MAX_TEXT],
             )
-            for rank, rule in enumerate(rules, 1)
+            for rank, (rule, path) in enumerate(choices_with_paths, 1)
         )
         waiting = replace(
             item,

@@ -55,22 +55,37 @@ class ClassificationEngine:
                 f"ClassificationPolicy {policy.policy_id!r} is disabled",
             )
         matches = []
+        has_destination = False
+        missing_catalog = False
         for rule in policy.rules:
             if not rule.enabled:
                 continue
+            path = rule.destination_for(context.media_identity)
+            if path is None:
+                missing_catalog = True
+                continue
+            has_destination = True
             matched, evidence = _matches(rule, context)
             if matched:
-                matches.append((rule, evidence))
+                if rule.group_by_catalog_prefix:
+                    evidence += (f"番号前缀：{path.rsplit('/', 1)[-1]}",)
+                matches.append((rule, path, evidence))
         if not matches:
+            if missing_catalog and not has_destination:
+                raise ClassificationError(
+                    ClassificationErrorCode.INVALID_RULE,
+                    "按番号前缀分类需要有效的番号；请核对元数据或配置不按番号分组的分类规则。",
+                )
             return ClassificationResult(
                 policy_id=policy.policy_id,
                 recognition_type_id=context.recognition_type_id,
                 status=ClassificationStatus.UNCLASSIFIED,
                 warnings=("no classification rule matched",),
             )
-        rule, evidence = sorted(matches, key=lambda item: (-item[0].priority, item[0].rule_id))[0]
+        rule, path, evidence = min(matches, key=lambda item: (-item[0].priority, item[0].rule_id))
         return _result_for_rule(
             rule,
+            path,
             policy.policy_id,
             context.recognition_type_id,
             evidence,
@@ -79,19 +94,21 @@ class ClassificationEngine:
 
 def _result_for_rule(
     rule: ClassificationRule,
+    path: str,
     policy_id: str,
     recognition_type_id: str,
     evidence: tuple[str, ...],
 ) -> ClassificationResult:
+    category, _, subcategory = path.partition("/")
     return ClassificationResult(
-        rule.path,
+        path,
         policy_id,
         recognition_type_id,
         ClassificationStatus.CLASSIFIED,
         rule.rule_id,
         rule.name,
-        rule.category,
-        rule.subcategory,
+        category,
+        subcategory or None,
         rule.confidence,
         evidence,
     )
@@ -116,13 +133,15 @@ class ClassificationPreviewService:
         rule = next(
             (value for value in policy.rules if value.enabled and value.rule_id == rule_id), None
         )
-        if rule is None:
+        path = rule.destination_for(context.media_identity) if rule else None
+        if rule is None or path is None:
             raise ClassificationError(
                 ClassificationErrorCode.INVALID_RULE,
                 f"configured ClassificationRule {rule_id!r} is unavailable",
             )
         return _result_for_rule(
             rule,
+            path,
             policy.policy_id,
             context.recognition_type_id,
             (f"manual configured rule={rule.rule_id}",),

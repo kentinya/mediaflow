@@ -226,6 +226,7 @@ function buildIdentitySample(
     }
     for (const [key, value, label, maxLength] of [
       ["originalTitle", fields.originalTitle, "原始标题", 512],
+      ["providerId", fields.providerId, "番号", 128],
       ["overview", fields.overview, "简介", 2048],
     ] as const) {
       const normalized = boundedText(value, label, maxLength);
@@ -528,6 +529,11 @@ export function RulesObjectTestPanel({
   publicationEpoch = 0,
 }: Props) {
   const spec = FAMILY_ANALYSIS[family];
+  const catalogGrouping =
+    family === "classificationPolicies" &&
+    list(values.rules).some(
+      (rule) => record(record(rule)?.result)?.groupByCatalogPrefix === true,
+    );
   const testTitle =
     family === "namingPolicies"
       ? "命名预览"
@@ -716,6 +722,20 @@ export function RulesObjectTestPanel({
                         }
                       />
                     </label>
+                    {catalogGrouping ? (
+                      <label>
+                        番号
+                        <input
+                          aria-label="测试样本番号"
+                          value={identity.providerId}
+                          maxLength={128}
+                          placeholder="例如 ABC-123"
+                          onChange={(event) =>
+                            changeIdentity("providerId", event.target.value)
+                          }
+                        />
+                      </label>
+                    ) : null}
                     {family === "namingPolicies" ? (
                       <>
                         <label>

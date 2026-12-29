@@ -35,7 +35,9 @@ class InputIssue(StrEnum):
     )
     CLASSIFICATION_RULES_ARRAY = "classificationPolicies rules must be an array"
     CLASSIFICATION_RULE_OBJECT = "each classificationPolicies rule must be an object"
-    CLASSIFICATION_RULE_RESULT = "each classificationPolicies rule result must contain only path"
+    CLASSIFICATION_RULE_RESULT = (
+        "each classificationPolicies rule result requires path and may include groupByCatalogPrefix"
+    )
     DISABLED_STORAGE_REFERENCE = (
         "an enabled library references disabled Storage; enable the Storage or disable or rebind "
         "the library"

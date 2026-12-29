@@ -748,7 +748,8 @@ class StrategyTestRunner:
                     if (
                         rule is None
                         or resolved.media_library_id != classification_selection.media_library_id
-                        or rule.path != classification_selection.relative_path
+                        or rule.destination_for(metadata.identity)
+                        != classification_selection.relative_path
                     ):
                         raise StrategyConfigurationError(
                             "resolved classification selection rule no longer matches"

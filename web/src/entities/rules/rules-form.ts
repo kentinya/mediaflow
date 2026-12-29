@@ -723,10 +723,15 @@ export function validateRuleCandidate(
         const result = (rule.result ?? {}) as Record<string, unknown>;
         const path = result.path;
         if (typeof path === "string" || Array.isArray(path)) {
-          const parts = Array.isArray(path) ? path : path.split("/");
+          const grouped = result.groupByCatalogPrefix === true;
+          const parts = Array.isArray(path)
+            ? path
+            : grouped && path === ""
+              ? []
+              : path.split("/");
           if (
-            parts.length === 0 ||
-            parts.length > 32 ||
+            (!grouped && parts.length === 0) ||
+            parts.length + Number(grouped) > 32 ||
             parts.some(
               (part) =>
                 typeof part !== "string" ||
@@ -739,7 +744,9 @@ export function validateRuleCandidate(
           )
             issues.push({
               field: `rules[${index}].path`,
-              message: "相对路径只能由 1 到 32 个安全的非空名称段组成。",
+              message: grouped
+                ? "按番号分组时，相对路径可留空，或填写最多 31 个安全的目录名称。"
+                : "相对路径只能由 1 到 32 个安全的非空名称段组成。",
             });
         } else {
           issues.push({
@@ -1025,6 +1032,7 @@ const RULE_FORM_FIELD_ALLOWLIST: Readonly<
     "description",
     "enabled",
     "mediaTypeMode",
+    "useMovieDirectory",
     "directoryTemplate",
     "filenameTemplate",
     "seriesDirectoryTemplate",

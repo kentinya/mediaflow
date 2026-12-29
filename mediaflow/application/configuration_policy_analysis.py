@@ -123,6 +123,7 @@ class ConfigurationPolicyAnalysisMixin:
         "path",
         "title",
         "originalTitle",
+        "providerId",
         "mediaType",
         "recognitionType",
         "year",
@@ -366,6 +367,7 @@ class ConfigurationPolicyAnalysisMixin:
             NamingMediaTypeMode(str(normalized["mediaTypeMode"])),
             MissingVariableStrategy(str(normalized["missingVariableStrategy"])),
             max_component_length=int(normalized["maxComponentLength"]),
+            use_movie_directory=bool(normalized.get("useMovieDirectory", True)),
         )
 
     @classmethod
@@ -898,7 +900,7 @@ class ConfigurationPolicyAnalysisMixin:
         )
         identity = MediaIdentity(
             "offline-preview",
-            "synthetic",
+            cls._preview_text(sample.get("providerId"), "providerId", 128) or "synthetic",
             media_type,
             title or "",
             original_title=cls._preview_text(sample.get("originalTitle"), "originalTitle", 512),

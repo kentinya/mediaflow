@@ -433,8 +433,7 @@
   gap: 20px;
 }
 
-/* The accessible labelled enable switch, rendered only where the family's
-   backend authority reports an enable state. */
+/* Accessible labelled policy and rule switches. */
 .mf-rules-switch {
   display: inline-flex;
   align-items: center;
@@ -473,7 +472,7 @@
   transform: translateX(18px);
 }
 
-.mf-rules-switch-text {
+.mf-rules-switch > span {
   color: var(--theme-ink);
   font-size: 14px;
 }

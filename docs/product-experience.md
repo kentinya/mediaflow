@@ -116,6 +116,10 @@ Object tests bind their candidate and necessary references to the observed Activ
 zero-mutation. For LibreDMM, enter a complete number in Query Media to verify the configured
 v1 station. With the javinfo backup preset, the separate connectivity test verifies only its
 backup key; an explicit query may use the paid backup after a confirmed miss. Saving does not query.
+To keep different catalog numbers together, enable catalog-prefix grouping on a
+classification rule, with an optional base directory. Sample numbers in the single-rule
+test show the exact relative path without a catalog request. Turn off the per-movie
+directory in the Naming Policy if the files should sit directly in that group.
 The separate complete-flow check evaluates the exact published graph, recognition
 competition and safe destination composition without probing destination Storage. A passing check
 does not establish destination reachability or grant execution authority. See
@@ -191,6 +195,8 @@ When LibreDMM returns several works for a number, choose the correct work and re
 When no exact number matches, enter one number in the existing metadata correction form and
 reanalyze before checking the updated destination. A pending or failed station lookup is not
 a miss and cannot authorize the javinfo backup.
+For prefix grouping, review the resolved group (for example `JAV/ABC`) in the
+target path. A missing valid movie number cannot authorize a guessed folder.
 Previous/Next preserve each file's draft and inclusion state. A changed source or plan requires a fresh summary. Ready, unready,
 unselected, refused and already-recorded items remain separate.
 

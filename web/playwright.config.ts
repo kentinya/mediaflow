@@ -30,6 +30,7 @@ export default defineConfig({
     "**/openlist-metadata.python.spec.ts",
     "**/javinfo.python.spec.ts",
     "**/libredmm.python.spec.ts",
+    "**/catalog-prefix.python.spec.ts",
     "**/rules-workspace.python.spec.ts",
   ],
   // The Node fake API is one process with shared in-memory state. Keep one

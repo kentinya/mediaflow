@@ -93,7 +93,9 @@ def compose_destination(
         unsafe = "mediaLibrary.rootPath"
     elif unsafe_relative_destination_path(classification_relative_path):
         unsafe = "classification.relativePath"
-    elif unsafe_relative_destination_path(naming_directory):
+    elif (naming_directory or naming_directory_segments) and unsafe_relative_destination_path(
+        naming_directory
+    ):
         unsafe = "naming.directory"
     else:
         for index, segment in enumerate(naming_directory_segments):

@@ -4,10 +4,13 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 
+from mediaflow.domain.catalog_number import catalog_number_prefix
 from mediaflow.domain.metadata import MediaIdentity, MediaType
 from mediaflow.domain.naming import NamingResult
 from mediaflow.domain.parser import ParseResult
 from mediaflow.domain.recognition import RecognitionType
+
+CLASSIFICATION_RESULT_FIELDS = frozenset({"path", "groupByCatalogPrefix"})
 
 
 class ClassificationStatus(StrEnum):
@@ -47,6 +50,7 @@ class ClassificationRule:
     keywords: tuple[str, ...] = ()
     confidence: float = 100
     description: str = ""
+    group_by_catalog_prefix: bool = False
 
     def __post_init__(self) -> None:
         if not all(value.strip() for value in (self.rule_id, self.name)):
@@ -73,8 +77,25 @@ class ClassificationRule:
                     ClassificationErrorCode.INVALID_RULE,
                     "classification condition values must not be empty",
                 )
-        path, _segments = normalize_classification_path(self.path)
+        if type(self.group_by_catalog_prefix) is not bool:
+            raise ClassificationError(
+                ClassificationErrorCode.INVALID_RULE, "catalog prefix grouping must be boolean"
+            )
+        path, _segments = normalize_classification_path(
+            self.path, allow_empty=self.group_by_catalog_prefix
+        )
         object.__setattr__(self, "path", path)
+
+    def destination_for(self, identity: MediaIdentity) -> str | None:
+        """Resolve the relative path; grouped rules cannot route an unknown number."""
+        if not self.group_by_catalog_prefix:
+            return self.path
+        prefix = (
+            catalog_number_prefix(identity.provider_id)
+            if identity.media_type is MediaType.MOVIE
+            else None
+        )
+        return (f"{self.path}/{prefix}" if self.path else prefix) if prefix else None
 
     @property
     def category(self) -> str:
@@ -140,7 +161,9 @@ class ClassificationResult:
     warnings: tuple[str, ...] = ()
 
 
-def normalize_classification_path(value: str | Sequence[str]) -> tuple[str, tuple[str, ...]]:
+def normalize_classification_path(
+    value: str | Sequence[str], *, allow_empty: bool = False
+) -> tuple[str, tuple[str, ...]]:
     """Normalize one classification-relative destination path.
 
     This is the single backend normalization every consumer uses, so a string
@@ -150,6 +173,8 @@ def normalize_classification_path(value: str | Sequence[str]) -> tuple[str, tupl
     the composer applies.
     """
 
+    if allow_empty and (value == "" or value == [] or value == ()):
+        return "", ()
     if isinstance(value, str):
         raw_segments: Sequence[str] = value.split("/")
     elif isinstance(value, (list, tuple)):

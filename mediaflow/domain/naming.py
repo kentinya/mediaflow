@@ -74,8 +74,13 @@ class NamingPolicy:
     max_component_length: int = 200
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    use_movie_directory: bool = True
 
     def __post_init__(self) -> None:
+        if type(self.use_movie_directory) is not bool:
+            raise NamingError(
+                NamingErrorCode.INVALID_TEMPLATE, "movie directory option must be boolean"
+            )
         if not self.policy_id.strip() or not self.name.strip():
             raise NamingError(
                 NamingErrorCode.INVALID_TEMPLATE, "naming policy ID and name are required"

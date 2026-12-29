@@ -6,6 +6,7 @@ from typing import Any
 
 from mediaflow.application.strategy_test import StrategyTestConfiguration
 from mediaflow.domain.classification import (
+    CLASSIFICATION_RESULT_FIELDS,
     ClassificationPolicy,
     ClassificationRule,
     normalize_classification_path,
@@ -161,6 +162,7 @@ def _naming_policies(document, base, required):
             NamingMediaTypeMode(str(item.get("mediaTypeMode", "auto"))),
             MissingVariableStrategy(str(item.get("missingVariableStrategy", "omit_token"))),
             max_component_length=_integer(item, "maxComponentLength", 200),
+            use_movie_directory=_boolean(item, "useMovieDirectory", True),
         )
         for item in values
     )
@@ -218,9 +220,14 @@ def _classification_rule(value: Mapping[str, Any]) -> ClassificationRule:
         "confidence",
         "description",
     }
-    if set(value) - supported_fields or set(result) != {"path"}:
+    if (
+        set(value) - supported_fields
+        or "path" not in result
+        or result.keys() - CLASSIFICATION_RESULT_FIELDS
+    ):
         raise ValueError("classification rule must use conditions and result.path")
-    relative_path, _ = normalize_classification_path(result["path"])
+    grouped = _boolean(result, "groupByCatalogPrefix", False)
+    relative_path, _ = normalize_classification_path(result["path"], allow_empty=grouped)
     media_types = conditions.get("mediaType", conditions.get("mediaTypes", []))
     if isinstance(media_types, str):
         media_types = [media_types]
@@ -249,6 +256,7 @@ def _classification_rule(value: Mapping[str, Any]) -> ClassificationRule:
         keywords=_string_list(conditions, "keywords"),
         confidence=_number(value, "confidence", 100),
         description=str(value.get("description", "")),
+        group_by_catalog_prefix=grouped,
     )
 
 

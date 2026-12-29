@@ -296,6 +296,10 @@ A ResourceLibrary binds a Storage and root, scan/discovery policies, include/exc
 requirements and recognition rules. A MediaLibrary binds a destination Storage and root. Recognition
 configuration chooses the MediaLibrary; Classification contributes a safe relative path. The final
 target combines MediaLibrary root, classification path, naming directory and naming filename.
+Under `V2-RULES-016`, a grouped classification rule adds one bounded prefix from the
+resolved movie catalog ID after its optional base. The same resolver drives automatic
+classification and exact manual-choice paths. An independent movie naming flag can omit
+the naming directory without changing filename rendering or TV templates.
 
 ResourceLibrary Files and MediaLibrary use the shared live Storage browser under the current Active.
 Each page binds library kind and ID, relative directory, Active and a bounded cursor. The API preserves

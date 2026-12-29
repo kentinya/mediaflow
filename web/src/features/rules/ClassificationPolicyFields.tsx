@@ -306,7 +306,11 @@ function ClassificationRules({
                         相对路径
                       </span>
                       <span className="mf-classification-path">
-                        {relativePathText(resultOfRule(rule)) || "未填写"}
+                        {resultOfRule(rule).groupByCatalogPrefix === true
+                          ? [relativePathText(resultOfRule(rule)), "番号前缀"]
+                              .filter(Boolean)
+                              .join("/")
+                          : relativePathText(resultOfRule(rule)) || "未填写"}
                       </span>
                     </td>
                     <td role="cell" className="mf-classification-rule-actions">

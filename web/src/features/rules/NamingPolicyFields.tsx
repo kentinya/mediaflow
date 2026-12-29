@@ -157,6 +157,7 @@ const TV_TEMPLATE_FIELDS = new Set([
 
 export function NamingPolicyFields(props: PolicyFormProps) {
   const { authority, values, disabled, onChange } = props;
+  const useMovieDirectory = values.useMovieDirectory !== false;
   const {
     limits,
     id,
@@ -186,7 +187,9 @@ export function NamingPolicyFields(props: PolicyFormProps) {
       hint={hint}
       error={issue(field)}
       required={required}
-      disabled={disabled}
+      disabled={
+        disabled || (field === "directoryTemplate" && !useMovieDirectory)
+      }
       value={namingTemplateValue(field, values, authority)}
       variables={authority.enums.namingVariables}
       onChange={(next) => onChange(field, next)}
@@ -213,6 +216,17 @@ export function NamingPolicyFields(props: PolicyFormProps) {
         })}
       </RuleFormSection>
       <RuleFormSection key="movie" title="电影模板" step={3}>
+        <label className="mf-rules-switch mf-rules-field-full">
+          <input
+            type="checkbox"
+            checked={useMovieDirectory}
+            disabled={disabled}
+            onChange={(event) =>
+              onChange("useMovieDirectory", event.target.checked)
+            }
+          />
+          <span>为每部电影创建子目录</span>
+        </label>
         {movieTemplates.map((field) => template(field, undefined, true))}
       </RuleFormSection>
       <RuleFormSection key="tv" title="剧集模板" step={4}>

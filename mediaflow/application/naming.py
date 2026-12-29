@@ -219,7 +219,7 @@ class NamingEngine:
             if "component_truncated" in component_changes:
                 warnings.append("component_truncated")
         return NamingResult(
-            segments[0],
+            segments[0] if len(segments) > 1 else "",
             segments[-1],
             policy.policy_id,
             context.recognition_type_id,
@@ -235,10 +235,11 @@ class NamingEngine:
         policy: NamingPolicy, media_type: MediaType, variables: dict[str, object | None]
     ) -> tuple[tuple[NamingTemplate, bool], ...]:
         if media_type is MediaType.MOVIE:
-            return (
+            templates = (
                 (policy.movie_directory_template, False),
                 (policy.movie_file_template, True),
             )
+            return templates if policy.use_movie_directory else templates[1:]
         episodes = variables["episode_numbers"]
         episode_template = (
             policy.multi_episode_file_template
