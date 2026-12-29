@@ -198,9 +198,21 @@ test("Rules distinguishes station queries from backup credentials and does not p
   await card.getByLabel(/^ID/).fill("libredmm-test");
   await card.getByLabel(/^名称/).fill("LibreDMM station test");
   const services = card.getByLabel("元数据服务", { exact: true });
+  const language = card.getByLabel("语言", { exact: true });
+  const region = card.getByLabel("地区", { exact: true });
+  await expect(language).toHaveValue("zh-CN");
+  await region.fill("CN");
   await services.selectOption({ label: "LibreDMM" });
   await card.getByLabel("查询类型", { exact: true }).selectOption("movie");
   await expect(card.getByText("JAVINFO_API_KEY")).toHaveCount(0);
+  await expect(language).toHaveCount(0);
+  await expect(region).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 640 });
+  await services.scrollIntoViewIfNeeded();
+  await card.screenshot({
+    path: testInfo.outputPath("libredmm-only-settings-narrow.png"),
+  });
+  await page.setViewportSize({ width: 1280, height: 800 });
   expect(await state(page)).toEqual(before);
 
   await card.getByRole("tab", { name: "单项测试" }).click();
@@ -221,8 +233,10 @@ test("Rules distinguishes station queries from backup credentials and does not p
   await services.selectOption({ label: "LibreDMM → javinfo 多片库" });
   await expect(card.getByText("JAVINFO_API_KEY")).toBeVisible();
   await expect(card.getByText(/补查可能计费/)).toBeVisible();
+  await language.fill("ja");
+  await expect(region).toHaveCount(0);
   await page.setViewportSize({ width: 390, height: 640 });
-  await services.scrollIntoViewIfNeeded();
+  await language.scrollIntoViewIfNeeded();
   await card.screenshot({
     path: testInfo.outputPath("libredmm-settings-narrow.png"),
   });
@@ -249,8 +263,26 @@ test("Rules distinguishes station queries from backup credentials and does not p
   await card.getByRole("tab", { name: "设置" }).click();
   await card.getByRole("button", { name: "保存", exact: true }).click();
   await expect(card).toHaveCount(0);
-  await expect(
-    page.getByRole("listitem", { name: /libredmm-test/ }),
-  ).toContainText("LibreDMM station test");
+  const row = page.getByRole("listitem", { name: /libredmm-test/ });
+  await expect(row).toContainText("LibreDMM station test");
+  await row.getByRole("button", { name: "编辑", exact: true }).click();
+  const edit = page.getByRole("dialog", {
+    name: "编辑元数据策略 · LibreDMM station test",
+  });
+  const savedLanguage = edit.getByLabel("语言", { exact: true });
+  const savedRegion = edit.getByLabel("地区", { exact: true });
+  await expect(savedLanguage).toHaveValue("ja");
+  await expect(savedRegion).toHaveCount(0);
+  await savedLanguage.scrollIntoViewIfNeeded();
+  await edit.screenshot({
+    path: testInfo.outputPath("libredmm-backup-settings-desktop.png"),
+  });
+  const savedService = edit.getByLabel("元数据服务", { exact: true });
+  await savedService.selectOption("libredmm");
+  await expect(savedLanguage).toHaveCount(0);
+  await expect(savedRegion).toHaveCount(0);
+  await savedService.selectOption("tmdb");
+  await expect(savedLanguage).toHaveValue("ja");
+  await expect(savedRegion).toHaveValue("CN");
   expect(await state(page)).toEqual(afterChecks);
 });

@@ -1780,8 +1780,17 @@ describe("RulesWorkspacePage purpose-built family forms", () => {
     expect(within(dialog).getByText(/可用变量/)).toBeVisible();
   });
 
-  it("Metadata keeps Provider/media type, paired language/region and the bounded request controls", async () => {
-    stubRules();
+  it("Metadata only shows applicable LibreDMM locale fields and retains values when switching providers", async () => {
+    stubRules({
+      authority: {
+        ...formAuthorityPayload,
+        metadataProviders: [
+          ...formAuthorityPayload.metadataProviders,
+          { providerId: "libredmm", secretReadiness: [] },
+          { providerId: "libredmm-javinfo", secretReadiness: [] },
+        ],
+      },
+    });
     authStore.setToken("rules-token");
     renderApp("/rules?section=metadataPolicies");
     await screen.findByRole("heading", { name: "元数据策略" });
@@ -1791,14 +1800,31 @@ describe("RulesWorkspacePage purpose-built family forms", () => {
       name: "添加元数据策略",
     });
 
-    expect(within(dialog).getByLabelText("元数据服务")).toBeVisible();
+    const form = within(dialog);
+    const service = form.getByLabelText("元数据服务");
+    expect(service).toBeVisible();
     // The backend field for the query scope is 查询类型; the legacy free-text
     // media type control is never offered (see rules-form.test.ts), and the
     // local-test sample is not visible while the settings area is the default.
-    expect(within(dialog).getByLabelText("查询类型")).toBeVisible();
-    expect(within(dialog).queryByLabelText("媒体类型")).toBeNull();
-    expect(within(dialog).getByLabelText("语言")).toBeVisible();
-    expect(within(dialog).getByLabelText("地区")).toBeVisible();
+    expect(form.getByLabelText("查询类型")).toBeVisible();
+    expect(form.queryByLabelText("媒体类型")).toBeNull();
+    expect(form.getByLabelText("语言")).toBeVisible();
+    expect(form.getByLabelText("地区")).toBeVisible();
+    await user.selectOptions(service, "libredmm");
+    expect(form.queryByLabelText("语言")).toBeNull();
+    expect(form.queryByLabelText("地区")).toBeNull();
+    await user.selectOptions(service, "libredmm-javinfo");
+    const language = form.getByLabelText("语言");
+    expect(language).toBeVisible();
+    expect(form.getByText(/仅用于 javinfo 补查/)).toBeVisible();
+    expect(form.queryByLabelText("地区")).toBeNull();
+    await user.clear(language);
+    await user.type(language, "ja");
+    await user.selectOptions(service, "libredmm");
+    expect(form.queryByLabelText("语言")).toBeNull();
+    await user.selectOptions(service, "tmdb");
+    expect(form.getByLabelText("语言")).toHaveValue("ja");
+    expect(form.getByLabelText("地区")).toHaveValue("CN");
     for (const field of [
       "自动接受分数",
       "人工确认分数",

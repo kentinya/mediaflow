@@ -16,6 +16,8 @@ export function MetadataPolicyFields(props: PolicyFormProps) {
   const { authority, values } = props;
   const { text, number, select, enableSwitch, enabledHint, requiredHint } =
     policyFormFields(props);
+  const isLibreDmmOnly = values.providerId === libreDmmProviderId;
+  const usesJavinfoBackup = values.providerId === libreDmmFallbackId;
   const catalog = metadataCatalogLabel(values.providerId);
   const providerLabels = Object.fromEntries(
     authority.providers.map(({ providerId }) => [
@@ -23,16 +25,15 @@ export function MetadataPolicyFields(props: PolicyFormProps) {
       metadataProviderLabel(providerId),
     ]),
   );
-  const providerHint =
-    values.providerId === libreDmmFallbackId
-      ? "LibreDMM 明确查无结果才调用 javinfo；补查可能计费。"
-      : values.providerId === libreDmmProviderId
-        ? "按完整番号查部署指定的 LibreDMM 站点，不调用 javinfo。"
-        : values.providerId === multiCatalogProviderId
-          ? "普通番号查 FANZA、JavBus、JavDB；FC2 查 JavDB、Javarch。每个番号合并查询，成功可能计费。"
-          : catalog
-            ? `仅按番号查询 ${catalog}。选择「仅电影」；成功查询可能消耗账户余额。`
-            : "凭据由部署环境配置。";
+  const providerHint = usesJavinfoBackup
+    ? "LibreDMM 明确查无结果才调用 javinfo；补查可能计费。"
+    : isLibreDmmOnly
+      ? "按完整番号查部署指定的 LibreDMM 站点，不调用 javinfo。"
+      : values.providerId === multiCatalogProviderId
+        ? "普通番号查 FANZA、JavBus、JavDB；FC2 查 JavDB、Javarch。每个番号合并查询，成功可能计费。"
+        : catalog
+          ? `仅按番号查询 ${catalog}。选择「仅电影」；成功查询可能消耗账户余额。`
+          : "凭据由部署环境配置。";
   const readiness = authority.providers.find(
     (item) => item.providerId === textOf(values.providerId),
   );
@@ -91,11 +92,26 @@ export function MetadataPolicyFields(props: PolicyFormProps) {
         })}
         {readinessState}
       </RuleFormSection>
-      <RuleFormSection key="locale" title="语言与地区" step={3}>
-        {text("language", "例如 zh-CN")}
-        {text("region", "例如 CN")}
-      </RuleFormSection>
-      <RuleFormSection key="matching" title="候选接受与匹配" step={4}>
+      {!isLibreDmmOnly && (
+        <RuleFormSection
+          key="locale"
+          title={usesJavinfoBackup ? "补查语言" : "语言与地区"}
+          step={3}
+        >
+          {text(
+            "language",
+            usesJavinfoBackup
+              ? "仅用于 javinfo 补查：ja 优先日文，en 优先英文。"
+              : "例如 zh-CN",
+          )}
+          {!usesJavinfoBackup && text("region", "例如 CN")}
+        </RuleFormSection>
+      )}
+      <RuleFormSection
+        key="matching"
+        title="候选接受与匹配"
+        step={isLibreDmmOnly ? 3 : 4}
+      >
         {number("automaticThreshold", 0, 100, "达到该分数自动接受")}
         {number("confirmationThreshold", 0, 100, "低于该分数直接拒绝")}
         {number(
@@ -105,7 +121,11 @@ export function MetadataPolicyFields(props: PolicyFormProps) {
           "第一与第二候选的最小分差,单位为分数",
         )}
       </RuleFormSection>
-      <RuleFormSection key="limits" title="请求限制" step={5}>
+      <RuleFormSection
+        key="limits"
+        title="请求限制"
+        step={isLibreDmmOnly ? 4 : 5}
+      >
         {number("timeout", 1, 120, "单次 Provider 请求超时,单位为秒")}
         {number("retryCount", 0, 10, "单次请求的最大重试次数")}
         {number("maxSearchPages", 1, 10, "最大搜索页数")}
